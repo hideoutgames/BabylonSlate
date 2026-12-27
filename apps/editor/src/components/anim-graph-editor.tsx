@@ -34,6 +34,7 @@ import {
   type AnimClipCatalogEntry,
   type AnimGraphDimension,
   type AnimGraphDocument,
+  type AnimGraphVariable,
   type AnimState,
   type AnimStateMachine,
   type AnimStateAlias,
@@ -86,6 +87,7 @@ import { useGraphEditing } from "../context/graph-editing-context";
 import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
 import {
+  animVariableDefault,
   commitAnimGraphVariables,
   duplicateAnimGraphVariable,
   animGraphVariableNameError,
@@ -133,6 +135,7 @@ import { stateMachineBreakpointView } from "../lib/state-machine-breakpoints";
 import type { BreakpointEntry, BreakpointStore } from "../services/breakpoint-store";
 import { IconActionButton } from "./icon-action-button";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
+import { typeAssetPickerEntries } from "../lib/logic-graph-document";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
@@ -153,6 +156,7 @@ const VARIABLE_TYPES = [
   "string",
   "vec3",
   "rotator",
+  "enum",
   "tag",
   "tagContainer",
 ] as const;
@@ -304,6 +308,16 @@ function AnimGraphVariablesList() {
   const { doc, latestDoc, commit, machine, dimension, documentId, assetName } = useAnimGraphDocument();
   const { selectedIds, setSelectedId, setCanvas } = useAnimGraphEditing();
   const deleteCheck = useDeleteWithReferenceCheck();
+  const typeCatalog = useDataCatalog();
+  const enumAssets = useMemo(() => typeAssetPickerEntries(typeCatalog.types), [typeCatalog.types]);
+  const [enumPickVariableId, setEnumPickVariableId] = useState<string | null>(null);
+  /** The variable's new type, at that type's default: an Enum's first member. */
+  const retype = (variableId: string, typeId: AnimVariableTypeId, typeClassId: string | undefined) => {
+    const current = latestDoc();
+    commit(commitAnimGraphVariables(current, current.variables.map((row) => row.id === variableId
+      ? { ...row, typeId, typeClassId, defaultValue: animVariableDefault(typeId, typeClassId, typeCatalog.schemas) }
+      : row)));
+  };
   return (
     <PanelFrame>
       <div className="flex flex-col gap-3 p-2">
@@ -367,21 +381,7 @@ function AnimGraphVariablesList() {
                   onChange={(value) => {
                     const typeId: AnimVariableTypeId = value === "tagContainer" ? "struct" : value as AnimVariableTypeId;
                     const typeClassId = value === "tagContainer" ? "engine:TagContainer" : undefined;
-                    commit(
-                      commitAnimGraphVariables(
-                        doc,
-                        doc.variables.map((row) =>
-                          row.id === variable.id
-                            ? {
-                                ...row,
-                                typeId,
-                                typeClassId,
-                                defaultValue: defaultAnimVariableValue(typeId, typeClassId),
-                              }
-                            : row,
-                        ),
-                      ),
-                    );
+                    if (typeId !== variable.typeId || typeClassId !== variable.typeClassId) retype(variable.id, typeId, typeClassId);
                   }}
                 />
                 <IconActionButton
@@ -422,11 +422,14 @@ function AnimGraphVariablesList() {
               </div>
               <PropertyGrid
                 density="compact"
-                rows={variableDefaultPropertyRows(variable.typeId, variable.defaultValue, (defaultValue) => {
+                rows={[...animVariableEnumRows(variable, enumAssets, {
+                  onPick: () => setEnumPickVariableId(variable.id),
+                  onChange: (guid) => retype(variable.id, "enum", guid),
+                }), ...variableDefaultPropertyRows(variable.typeId, variable.defaultValue, (defaultValue) => {
                   const current = latestDoc();
                   commit(commitAnimGraphVariables(current, current.variables.map((row) =>
                     row.id === variable.id ? { ...row, defaultValue } : row)));
-                }, { typeClassId: variable.typeClassId, pinId: variable.id })}
+                }, { typeClassId: variable.typeClassId, pinId: variable.id, schemas: typeCatalog.schemas, enumMembers: typeCatalog.enumMembers })]}
                 data-testid={`anim-graph-variable-default-${variable.id}`}
               />
             </div>
@@ -471,9 +474,45 @@ function AnimGraphVariablesList() {
             ))}
         </div>
       </div>
+      <AssetPicker
+        open={enumPickVariableId !== null}
+        onOpenChange={(open) => {
+          if (!open) setEnumPickVariableId(null);
+        }}
+        assets={enumAssets}
+        allowedTypes={["Enum"]}
+        title="Pick Enum Type"
+        onPick={(guid) => {
+          if (enumPickVariableId && guid) retype(enumPickVariableId, "enum", guid);
+          setEnumPickVariableId(null);
+        }}
+        data-testid="anim-graph-variable-enum-picker"
+      />
       {deleteCheck.dialog}
     </PanelFrame>
   );
+}
+
+/** An Enum variable's **Enum Type** row, as a Blackboard key's; none for other types. */
+function animVariableEnumRows(
+  variable: AnimGraphVariable,
+  enumAssets: ReturnType<typeof typeAssetPickerEntries>,
+  { onPick, onChange }: { onPick: () => void; onChange: (guid: string | undefined) => void },
+): PropertyRow[] {
+  if (variable.typeId !== "enum") return [];
+  const guid = variable.typeClassId;
+  const asset = enumAssets.find((entry) => entry.type === "Enum" && entry.guid === guid);
+  return [{
+    id: `${variable.id}-enum`,
+    kind: "asset",
+    label: "Enum Type",
+    value: guid ?? null,
+    placeholder: "Pick Type",
+    onPick,
+    onChange: (next) => onChange(next || undefined),
+    ...assetRowIdentity(asset ? { name: asset.name, type: asset.type } : guid ? { name: guid, type: "Enum" } : undefined),
+    testId: `anim-graph-variable-enum-${variable.id}`,
+  }];
 }
 
 export function AnimGraphVariablesPanel(_props: IDockviewPanelProps) {
@@ -794,7 +833,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
 
   useEffect(() => {
     if (activeDocumentId !== documentId) return;
-    const animRows: Diagnostic[] = validateAnimGraph(doc, catalog, { dimension }).map((row) => ({
+    const animRows: Diagnostic[] = validateAnimGraph(doc, catalog, { dimension, enums: typeCatalog.schemas.enums }).map((row) => ({
       severity: row.severity,
       code: row.code,
       message: row.message,

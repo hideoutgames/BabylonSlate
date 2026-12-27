@@ -171,6 +171,13 @@ vi.mock("../context/document-context", async () => {
           },
           {
             header: {
+              guid: "stance", name: "Stance", type: "Enum",
+              payload: { kind: "enum", members: [{ id: "m-1", name: "Standing", value: 0 }, { id: "m-2", name: "Crouched", value: 1 }] },
+            },
+            path: "assets/Stance.hasset",
+          },
+          {
+            header: {
               guid: "settings", name: "Settings", type: "DataTree",
               payload: { defaultDefinitionGuid: "stats", entries: [{ id: "primary", parentId: null, name: "Primary", values: { Allowed: true } }] },
             },
@@ -511,6 +518,31 @@ describe("AnimGraphEditor", () => {
     expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
     expect(lastCommit().variables).toEqual([]);
+  });
+
+  it("makes a variable an Enum, starts it at the chosen Enum's first member and stores the member picked by id", async () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [{ id: "stance", name: "Stance", typeId: "bool", defaultValue: true }];
+    store.reset(doc as unknown as Record<string, unknown>);
+    render(
+      <DocumentWorkspaceProvider documentId={DOC_ID}>
+        <AnimGraphEditingProvider><AnimGraphVariablesPanel {...panelProps} /></AnimGraphEditingProvider>
+      </DocumentWorkspaceProvider>,
+    );
+    fireEvent.click(screen.getByTestId("anim-graph-variable-type-stance"));
+    fireEvent.click(await screen.findByTestId("search-item-enum"));
+    expect(lastCommit().variables).toEqual([{ id: "stance", name: "Stance", typeId: "enum", typeClassId: undefined, defaultValue: "" }]);
+    fireEvent.click(screen.getByTestId("property-stance-enum"));
+    expect(screen.queryByTestId("search-item-stats")).toBeNull();
+    fireEvent.click(await screen.findByTestId("search-item-stance"));
+    expect(lastCommit().variables).toEqual([{ id: "stance", name: "Stance", typeId: "enum", typeClassId: "stance", defaultValue: "m-1" }]);
+    const picker = screen.getByTestId("property-stance");
+    expect(picker.textContent).toContain("Standing");
+    fireEvent.click(picker);
+    const crouched = await screen.findByRole("option", { name: "Crouched" });
+    fireEvent.pointerDown(crouched);
+    fireEvent.click(crouched);
+    expect(lastCommit().variables[0]).toMatchObject({ typeClassId: "stance", defaultValue: "m-2" });
   });
 
   it("stores TagContainer selection on an Animation Graph variable", () => {

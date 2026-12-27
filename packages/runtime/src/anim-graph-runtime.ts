@@ -24,7 +24,7 @@ import {
   type AnimRootMotionDelta,
   type AnimTransition,
 } from "@haptic/anim-graph";
-import { ANIM_NOTIFY_EVENT } from "@haptic/scripting";
+import { ANIM_NOTIFY_EVENT, isCustomEasingCurveEnumValue } from "@haptic/scripting";
 import { FrameMap, namePlaces, ANIMATION_TICK_MODE_PROPERTY, parseAnimationTickMode } from "@haptic/core";
 import { animGraphGuidOf } from "./component-assets";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -64,6 +64,8 @@ interface AnimGraphRuntimeHost {
   spawnEventParticles(actor: Actor, assetGuid: string, bone: string): void;
   /** Moves the actor by a tick's root motion: travel along its own X and Z (in its units) and a turn about Y. */
   applyRootMotion(actor: Actor, motion: AnimRootMotionDelta, dtSeconds: number): void;
+  /** An Enum's member names, for the values scripts set graph variables to; undefined for an unknown Enum. */
+  enumMembers?(guid: string): readonly string[] | undefined;
   /** A Session Report warning about the actor. */
   warnActor?(actor: Actor, code: string, message: string): void;
 }
@@ -200,6 +202,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly graphByComponent = new Map<string, string>();
   /** Per-component maps pruned against `liveGraphByComponent` after a completed tick. */
   private readonly pruneMaps: readonly Map<string, unknown>[];
+  /** Each document's Enum variables, name to Enum guid. */
+  private readonly enumVariables = new WeakMap<AnimGraphDocument, ReadonlyMap<string, string>>();
   /** The document and variables revision each component's graph variables were last filled at. */
   private readonly seededVariables = new WeakMap<ActorComponent, { document: AnimGraphDocument; revision: number }>();
   private readonly callbacksByComponent = new WeakMap<ActorComponent, EvaluationCallbacks>();
@@ -477,6 +481,23 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   variableNames(target: unknown): { graph: string; names: readonly string[] } | undefined {
     const document = this.resolveControlTarget(target)?.document;
     return document ? { graph: document.name, names: document.variables.map((variable) => variable.name) } : undefined;
+  }
+
+  refusedEnumValue(target: unknown, name: string, value: unknown): { graph: string; members: readonly string[] } | undefined {
+    const document = this.resolveControlTarget(target)?.document;
+    if (!document) return undefined;
+    let enums = this.enumVariables.get(document);
+    if (!enums) {
+      enums = new Map(document.variables.flatMap((variable) =>
+        variable.typeId === "enum" && variable.typeClassId ? [[variable.name, variable.typeClassId] as const] : []));
+      this.enumVariables.set(document, enums);
+    }
+    const guid = enums.get(name);
+    if (guid === undefined || isCustomEasingCurveEnumValue(guid, value)) return undefined;
+    const members = this.host.enumMembers?.(guid);
+    // An Enum the game does not know (its asset is gone) has no members to check against.
+    if (!members || members.includes(value as string)) return undefined;
+    return { graph: document.name, members };
   }
 
   getCurrentState(target: unknown): { id: string; name: string } | null {

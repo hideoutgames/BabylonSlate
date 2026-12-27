@@ -37,9 +37,11 @@ import {
 import {
   ANIM_EXIT_TIME_REACHED_TYPE,
   ANIM_RULE_ENTER_NODE_ID,
+  animGraphMembersFromVariables,
   createDefaultTransitionRuleGraph,
   defaultAnimStatePosition,
   type AnimGraphDocument,
+  type AnimGraphVariable,
   type AnimState,
   type AnimTransition,
 } from "@haptic/anim-graph";
@@ -103,7 +105,10 @@ const FEATURE_TEST_TWO_D_NAMES = {
   /** Speed Sprite Blend Space of the robot's Idle and Walk, which its Walk state plays. */
   robotGait: "FT_2DRobotGait",
   torchAnimation: "FT_2DTorchSheetAnim",
+  torchUnlitAnimation: "FT_2DTorchUnlitAnim",
   torchGraph: "FT_2DTorchGraph",
+  torchMode: "FT_2DTorchMode",
+  torch: "FT_2DTorch",
   cameraProbe: "FT_2DCameraProbe",
   orbitLight: "FT_2DOrbitLight",
   navScout: "FT_2DNavScout",
@@ -113,6 +118,9 @@ const FEATURE_TEST_TWO_D_NAMES = {
   worldMap: "FT_2DWorldMap",
   skyIsland: "FT_2DSkyIsland",
 } as const;
+
+/** `FT_2DTorchMode`'s member ids, which stored values name. */
+const TORCH_MODE = { lit: "ft-2d-torch-lit", unlit: "ft-2d-torch-unlit" } as const;
 
 /** Custom sorting layer between Default and Foreground (world rendering group). */
 export const FEATURE_TEST_TWO_D_CHARACTERS_LAYER = "Characters";
@@ -248,13 +256,13 @@ const BODY_KINDS: ReadonlyArray<{ title: string; sprite: RobotSpriteKey; shape: 
 export async function buildFeatureTestTwoD(ctx: FeatureTestContext): Promise<void> {
   const sprites = await buildSprites(ctx);
   const { graph, slotAnimation } = await buildRobotGraph(ctx, sprites);
-  const torchGraph = await buildTorchGraph(ctx);
+  const torch = await saveTorch(ctx, sprites, await buildTorchGraph(ctx));
   const { tilemap, skyIsland, tilemaps, tilesets } = await buildTilemap(ctx);
   const cameraProbe = (await saveCameraProbe(ctx)).classId;
   const orbitLight = await saveOrbitLight(ctx);
   const textureSprite = await saveTextureSprite(ctx, sprites);
   const navScout = (await saveNavScout(ctx)).classId;
-  const scene = buildScene(ctx, { sprites, graph, slotAnimation, torchGraph, tilemap, skyIsland, cameraProbe, orbitLight, textureSprite, navScout });
+  const scene = buildScene(ctx, { sprites, graph, slotAnimation, torch, tilemap, skyIsland, cameraProbe, orbitLight, textureSprite, navScout });
   placeThreeDShadedSprite(ctx, sprites);
   await ctx.addSceneDocument({
     kind: "scene",
@@ -389,10 +397,14 @@ function robotAnimation(
 
 /**
  * A Sheet Sprite Animation cut from the Kenney tilesheet's 128 px cells (the
- * lit and flickering torch, as the decor Tileset animates them) and the
- * AnimationGraph that loops it.
+ * lit and flickering torch, as the decor Tileset animates them), one of the
+ * unlit torch, and the AnimationGraph that plays the one its `Mode` variable
+ * says: an Enum both transition rules compare with a member.
  */
 async function buildTorchGraph(ctx: FeatureTestContext): Promise<string> {
+  const modeGuid = (await ctx.createAsset("Enum", FOLDER, NAMES.torchMode, {
+    payload: (created) => ({ ...created, members: [{ id: TORCH_MODE.lit, name: "Lit", value: 0 }, { id: TORCH_MODE.unlit, name: "Unlit", value: 1 }] }),
+  })).guid;
   const textureGuid = requireRef(ctx.assets.textures.platformerTiles, "the Kenney platformer tilesheet Texture");
   const cellFrame = (cell: number) => ({
     textureGuid: "",
@@ -402,23 +414,89 @@ async function buildTorchGraph(ctx: FeatureTestContext): Promise<string> {
     // Decor: the torch casts no shadow of its own.
     collision: [],
   });
-  const animation: SpriteAnimationPayload = {
-    frameDurationMs: 160,
-    source: "sheet",
-    sheet: { textureGuid, cellWidth: TILE_PX, cellHeight: TILE_PX, margin: 0, spacing: 0 },
-    frames: [cellFrame(DECOR.torch), cellFrame(DECOR.torchFlicker)],
+  const sheetClip = async (name: string, cells: readonly number[]) => {
+    const animation: SpriteAnimationPayload = {
+      frameDurationMs: 160,
+      source: "sheet",
+      sheet: { textureGuid, cellWidth: TILE_PX, cellHeight: TILE_PX, margin: 0, spacing: 0 },
+      frames: cells.map(cellFrame),
+    };
+    const { guid } = await ctx.createAsset("SpriteAnimation", FOLDER, name, { payload: payload(animation) });
+    return { assetGuid: guid, clipName: "", durationMs: spriteAnimationDurationMs(animation) };
   };
-  const animationGuid = (await ctx.createAsset("SpriteAnimation", FOLDER, NAMES.torchAnimation, { payload: payload(animation) })).guid;
-  const burn = { assetGuid: animationGuid, clipName: "", durationMs: spriteAnimationDurationMs(animation) };
+  const burn = await sheetClip(NAMES.torchAnimation, [DECOR.torch, DECOR.torchFlicker]);
+  const out = await sheetClip(NAMES.torchUnlitAnimation, [DECOR.torchUnlit]);
+  const mode: AnimGraphVariable = { id: "ft-2d-torch-mode", name: "Mode", typeId: "enum", typeClassId: modeGuid, defaultValue: TORCH_MODE.lit };
+  const { x, y } = defaultAnimStatePosition(0);
+  const outAt = defaultAnimStatePosition(1);
   const graph: AnimGraphDocument = stateMachineGraph("2d", {
     name: NAMES.torchGraph,
     skeletonGuid: null,
     entryStateId: "burn",
-    states: [playerState("2d", "burn", "Burn", defaultAnimStatePosition(0).x, defaultAnimStatePosition(0).y, burn)],
-    transitions: [],
-    variables: [],
+    states: [playerState("2d", "burn", "Burn", x, y, burn), playerState("2d", "out", "Out", outAt.x, outAt.y, out)],
+    transitions: [
+      { id: "burn-to-out", fromStateId: "burn", toStateId: "out", blendSeconds: 0, priority: 0, ruleGraph: modeRule(mode, TORCH_MODE.unlit), sourceHandle: "right-out", targetHandle: "left-in" },
+      { id: "out-to-burn", fromStateId: "out", toStateId: "burn", blendSeconds: 0, priority: 0, ruleGraph: modeRule(mode, TORCH_MODE.lit), sourceHandle: "left-out", targetHandle: "right-in" },
+    ],
+    variables: [mode],
   });
   return (await ctx.createAsset("AnimationGraph2D", FOLDER, NAMES.torchGraph, { payload: payload(graph) })).guid;
+}
+
+/** A transition rule that enters while the Enum variable `mode` equals `member`. */
+function modeRule(mode: AnimGraphVariable, member: string): SerializedGraph {
+  const rule = createDefaultTransitionRuleGraph();
+  rule.nodes.push(
+    getVar("get-mode", animGraphMembersFromVariables([mode])[0]!, -240, 40),
+    gNode("is-member", "enum.equals", 0, 40, { enumGuid: mode.typeClassId, "default:b": member }),
+  );
+  rule.edges.push(gWire("get-mode", "value", "is-member", "a"), gWire("is-member", "out", ANIM_RULE_ENTER_NODE_ID, "value"));
+  return rule;
+}
+
+/**
+ * `FT_2DTorch`: the Sheet Torch, a Sprite with the torch graph. Its Begin Play sets the graph's Enum variable Mode to
+ * Unlit, asserts after half a second that the graph is in Out and Mode reads Unlit, then lights it again and asserts
+ * Burn. Mode comes and goes as the Enum, since the nodes' Target is this Class's own Animation Graph component.
+ */
+async function saveTorch(ctx: FeatureTestContext, sprites: SpriteGuids, graphGuid: string): Promise<{ classId: string; components: SerializedComponent[] }> {
+  const modeGuid = ctx.registry.list().find((asset) => asset.header.type === "Enum" && asset.header.name === NAMES.torchMode)!.header.guid;
+  const components = [
+    sprite("prefab-torch-sprite", sprites.robotIdle, "UI", 1),
+    comp("prefab-torch-graph", "AnimationGraphComponent", { graphGuid }),
+  ];
+  const mode = { "default:name": "Mode", enumGuid: modeGuid };
+  const graph = classGraph({
+    actorDefaults: { eventTick: "disabled" },
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("torch-graph", "component.getNamed", 0, 240, { componentClassId: "AnimationGraphComponent", implicitSelf: true }),
+      gNode("put-out", "anim.actor.setVariable", 280, 0, { ...mode, "default:value": TORCH_MODE.unlit }),
+      gNode("wait-out", "timers.delay", 600, 0, { "default:duration": 0.5 }),
+      gNode("out-state", "anim.actor.getCurrentState", 600, 240),
+      gNode("check-out", "debug.assertEqual", 920, 0, { "default:expected": "Out", "default:message": "Mode Unlit did not take the torch's Animation Graph to Out" }),
+      gNode("read-mode", "anim.actor.getVariable", 920, 240, mode),
+      gNode("is-unlit", "enum.equals", 1240, 240, { enumGuid: modeGuid, "default:b": TORCH_MODE.unlit }),
+      gNode("check-mode", "debug.assert", 1240, 0, { "default:message": "Get Anim Graph Variable did not read back the Mode the Class set" }),
+      gNode("light", "anim.actor.setVariable", 1560, 0, { ...mode, "default:value": TORCH_MODE.lit }),
+      gNode("wait-lit", "timers.delay", 1880, 0, { "default:duration": 0.5 }),
+      gNode("lit-state", "anim.actor.getCurrentState", 1880, 240),
+      gNode("check-lit", "debug.assertEqual", 2200, 0, { "default:expected": "Burn", "default:message": "Mode Lit did not take the torch's Animation Graph back to Burn" }),
+      printString("report", 2520, 0, "FT_2D Sheet Torch went out and burns again by its graph's Mode"),
+    ],
+    edges: [
+      gExec("begin", "put-out"),
+      ...gChain("put-out", "wait-out", "check-out", "check-mode", "light", "wait-lit", "check-lit", "report"),
+      ...["put-out", "out-state", "read-mode", "light", "lit-state"].map((id) => gWire("torch-graph", "out", id, "target")),
+      gWire("out-state", "name", "check-out", "actual"),
+      gWire("read-mode", "value", "is-unlit", "a"),
+      gWire("is-unlit", "out", "check-mode", "condition"),
+      gWire("lit-state", "name", "check-lit", "actual"),
+    ],
+  });
+  const { classId } = await ctx.saveClass({ folder: FOLDER, name: NAMES.torch, parentClass: "Actor", graph });
+  return { classId, components };
 }
 
 /**
@@ -1283,7 +1361,7 @@ async function saveTextureSprite(ctx: FeatureTestContext, sprites: SpriteGuids):
 function buildScene(
   ctx: FeatureTestContext,
   refs: {
-    sprites: SpriteGuids; graph: string; slotAnimation: string; torchGraph: string; tilemap: string; skyIsland: string; cameraProbe: string;
+    sprites: SpriteGuids; graph: string; slotAnimation: string; torch: { classId: string; components: SerializedComponent[] }; tilemap: string; skyIsland: string; cameraProbe: string;
     orbitLight: { classId: string; components: SerializedComponent[] };
     textureSprite: { classId: string; components: SerializedComponent[] };
     navScout: string;
@@ -1413,10 +1491,8 @@ function buildScene(
     sprite("ft-2d-high-z-order-sprite", refs.sprites.robotIdle, "UI", 2, { shadingMode: "unlit" }),
   ]);
   // The torch graph's Sheet animation replaces the placeholder robot pose with a tilesheet cell on its first tick.
-  add("animation", "ft-2d-anim-torch", "Sheet Torch", [tileCenterX(2), tileBottomY(4) + TILE / 2, 0], [
-    sprite("ft-2d-anim-torch-sprite", refs.sprites.robotIdle, "UI", 1),
-    comp("ft-2d-anim-torch-graph", "AnimationGraphComponent", { graphGuid: refs.torchGraph }),
-  ]);
+  ctx.addActor(actor("ft-2d-anim-torch", "Sheet Torch", tf([tileCenterX(2), tileBottomY(4) + TILE / 2, 0]),
+    instanceComponents("ft-2d-anim-torch", refs.torch.components), { folderId: FOLDERS.animation.id, classId: refs.torch.classId }), { scene });
 
   // 2D lighting: a dim blue Global light keeps the map readable, a warm Point light glows around the sheet torch, a
   // cone lamp above the pendulum points down (+Y turned 180 degrees), and a green Point light circles the Sky Island,

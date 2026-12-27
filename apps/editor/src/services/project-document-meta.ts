@@ -51,6 +51,7 @@ import { parseBlackboardDocument } from "@haptic/behaviour-tree";
 import { materialHeaderMeta } from "../lib/material-asset-filters";
 import { EMBEDDED_SCRIPT_HEADER_META, embeddedScriptHeaderMeta } from "../lib/embedded-script-header";
 import { withPlacedCustomEventMembers } from "./graph-class-symbols";
+import { animGraphEnumVariables } from "../lib/anim-graph-catalog";
 import { asEnumAsset, asStructureAsset } from "../lib/type-asset-payload";
 import { latentFunctionKey } from "@haptic/scripting";
 
@@ -71,6 +72,12 @@ function withLatentFunctionsMarked(graph: SerializedGraph, context: ClassHeaderC
       ? { ...member, async: true }
       : member),
   };
+}
+
+/** An Animation Graph's Enum variables, which the Class graphs naming them take their Enum from while it is closed. */
+function animGraphVariablesMeta(content: unknown): { variables: Array<{ name: string; typeId: "enum"; typeClassId: string }> } | undefined {
+  const variables = Object.entries(animGraphEnumVariables(content)).map(([name, typeClassId]) => ({ name, typeId: "enum" as const, typeClassId }));
+  return variables.length > 0 ? { variables } : undefined;
 }
 
 export function headerMetaForSave(
@@ -194,8 +201,9 @@ export function headerMetaForSave(
   // An actor's Inspector compares a closed graph's Skeleton with its Model's.
   if (type === "AnimationGraph3D") {
     const { skeletonGuid } = content as { skeletonGuid?: unknown };
-    return { skeletonGuid: typeof skeletonGuid === "string" && skeletonGuid ? skeletonGuid : null };
+    return { skeletonGuid: typeof skeletonGuid === "string" && skeletonGuid ? skeletonGuid : null, ...animGraphVariablesMeta(content) };
   }
+  if (type === "AnimationGraph2D") return animGraphVariablesMeta(content);
   // The clip catalog, Animation Graph previews and event lists read a closed Sprite Animation's frames and events.
   if (type === "SpriteAnimation") {
     return {

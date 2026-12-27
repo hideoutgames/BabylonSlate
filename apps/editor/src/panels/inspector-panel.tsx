@@ -81,6 +81,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { useAnimGraphCatalog } from "../lib/use-anim-graph-catalog";
 import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { reparentLostUses } from "../lib/reparent-impact";
@@ -237,6 +238,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const { classLabel } = useTimelinePropertyContext();
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
   const globalEvents = useGlobalEventCatalog();
+  const animGraphs = useAnimGraphCatalog();
   const graphHost = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
   const graphClassId = graphHost.classId;
   const parsedAnim = useMemo(
@@ -364,9 +366,11 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       functionId: activeFunctionId ?? undefined,
       scriptInterfaces,
       globalEvents,
+      animGraphs,
     });
   }, [
     activeFunctionId,
+    animGraphs,
     assetRegistry,
     classGraphs,
     globalEvents,

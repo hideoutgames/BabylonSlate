@@ -2,9 +2,12 @@ import {
   animGraphMembersFromVariables,
   type AnimGraphDocument,
   type AnimGraphVariable,
+  type AnimVariableTypeId,
+  defaultAnimVariableValue,
 } from "@haptic/anim-graph";
 import { memberNameError } from "@haptic/assets";
 import type { SerializedGraph } from "@haptic/core";
+import { firstEnumMember, type TypeSchemas } from "@haptic/scripting";
 import { syncVariableAccessNodes } from "./class-members";
 
 function syncGraph(
@@ -44,6 +47,11 @@ export function commitAnimGraphVariables(
     };
   }
   return { ...doc, animationObject, stateMachine, variables };
+}
+
+/** A new variable's default: its type's empty value, and an Enum's first member (none until the Enum is chosen). */
+export function animVariableDefault(typeId: AnimVariableTypeId, typeClassId: string | undefined, schemas: Pick<TypeSchemas, "enums">): unknown {
+  return typeId === "enum" ? firstEnumMember(typeClassId, schemas.enums) : defaultAnimVariableValue(typeId, typeClassId);
 }
 
 /** `var-<n>` with the smallest n no variable of the graph uses. */

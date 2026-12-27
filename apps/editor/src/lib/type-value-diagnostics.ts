@@ -1,7 +1,7 @@
 /**
  * Compiler Results and Play warnings for the stored Enum and Structure values of documents the runtime reads raw:
  * Scenes and Scene Layers (Timeline keys and event-track values), Data assets, Structures, Blackboards, Behaviour
- * Trees, Timeline Clip assets and Save Games, worded by display names. A value naming a deleted Enum member is
+ * Trees, Animation Graphs, Timeline Clip assets and Save Games, worded by display names. A value naming a deleted Enum member is
  * `enum.missing_member`; a Structure value holding a deleted field's key is `struct.missing_field`, one whose retyped
  * field no longer takes its value `struct.value_type_mismatch`. Every place comes from the one stored-value walk
  * (`mapDocumentTypedValues`). A placed actor's, component's or Actor Switcher entry's values are reported per actor
@@ -15,6 +15,7 @@ import { missingEnumMembersInDocument, structValueProblemsInDocument, type Runti
 /** Document types whose stored Enum and Structure values this reports. */
 export const TYPE_VALUE_DIAGNOSTIC_TYPES: ReadonlySet<string> = new Set([
   "Scene", "SceneLayer", "DataTree", "DataDefinition", "Structure", "Blackboard", "BehaviourTree", "TimelineClip2D", "TimelineClip3D", "SaveGame",
+  "AnimationGraph3D", "AnimationGraph2D",
 ]);
 
 /** Document types whose placed actors' values `classVariableValueDiagnostics` reports, each on its actor. */

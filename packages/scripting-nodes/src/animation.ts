@@ -1,6 +1,7 @@
 import {
   pin,
   type NodeDefinition,
+  type PinType,
   EXEC,
   BOOL,
   FLOAT,
@@ -55,6 +56,14 @@ function validateAnimVariableNames(graphs: readonly LogicGraph[], ctx: TypeConte
 export function registerAnimationValidationRules(): void {
   if (listValidationRules().some((rule) => rule.id === "anim.variableName")) return;
   registerValidationRule({ id: "anim.variableName", run: validateAnimVariableNames });
+}
+
+/**
+ * An Anim Graph Variable node's Value: the Enum of the variable it names, which the editor stamps on it (`enumGuid`)
+ * where the Target's graph is known while editing, else any value.
+ */
+function animVariableValueType(properties: Record<string, unknown>): PinType {
+  return typeof properties.enumGuid === "string" && properties.enumGuid ? enumRef(properties.enumGuid) : BOXED_WILDCARD;
 }
 
 function factExpr(field: string, fallback: string): string {
@@ -184,10 +193,10 @@ export const animationNodes: NodeDefinition[] = [
     title: "Get Anim Graph Variable",
     category: "animation",
     pure: true,
-    pins: () => [
+    pins: (properties) => [
       subject(pin("target", "target", "in", objectRef("AnimationGraphComponent"))),
       pin("name", "name", "in", STRING),
-      pin("value", "value", "out", BOXED_WILDCARD),
+      pin("value", "value", "out", animVariableValueType(properties)),
     ],
     codegen: (ctx) => ({
       value: shareIfContainerType(ctx, outputPinType(ctx, "value"), `ctx.getAnimGraphVariable(${ctx.input("target")}, ${ctx.input("name")})`),
@@ -197,12 +206,12 @@ export const animationNodes: NodeDefinition[] = [
     id: "anim.actor.setVariable",
     title: "Set Anim Graph Variable",
     category: "animation",
-    pins: () => [
+    pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       subject(pin("target", "target", "in", objectRef("AnimationGraphComponent"))),
       pin("name", "name", "in", STRING),
-      pin("value", "value", "in", BOXED_WILDCARD),
+      pin("value", "value", "in", animVariableValueType(properties)),
     ],
     codegen: (ctx) => {
       ctx.emit(

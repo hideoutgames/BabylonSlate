@@ -231,8 +231,18 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
   const reportFailedLoad = (error: unknown) => {
     if (!(error instanceof Error && error.name === "AbortError")) services.reportError(error);
   };
-  // Get Anim Graph Variable names a component's graph does not declare, each reported once.
-  const unknownAnimVariables = new WeakMap<ActorComponent, Set<string>>();
+  // What the Anim Graph Variable nodes refused of each component, reported once: a name its graph does not declare, a
+  // value that is no member of the variable's Enum.
+  const reportedAnimVariables = new WeakMap<ActorComponent, Set<string>>();
+  const reportAnimVariable = (component: ActorComponent, key: string, message: (actor: string) => string) => {
+    let reported = reportedAnimVariables.get(component);
+    if (!reported) reportedAnimVariables.set(component, reported = new Set());
+    if (reported.has(key)) return;
+    reported.add(key);
+    const owner = component.owner;
+    const actorName = owner instanceof Actor ? owner.getVariable("name") : undefined;
+    services.log("warning", "Script", message(typeof actorName === "string" && actorName.trim() ? actorName : owner?.classId ?? "an actor"));
+  };
   const layoutWarnings = new Set<string>();
   // Vector parameters: one member per width, each reading and writing only the parameter kind of its width.
   const setGlobalVector = (collection: unknown, name: string, value: unknown, width: VectorWidth): void => {
@@ -800,16 +810,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       const key = String(name ?? "");
       const declared = services.animGraphs?.variableNames?.(component);
       if (declared && !declared.names.includes(key)) {
-        let names = unknownAnimVariables.get(component);
-        if (!names) unknownAnimVariables.set(component, names = new Set());
-        if (!names.has(key)) {
-          names.add(key);
-          const owner = component.owner;
-          const actorName = owner instanceof Actor ? owner.getVariable("name") : undefined;
-          const actor = typeof actorName === "string" && actorName.trim() ? actorName : owner?.classId ?? "an actor";
-          services.log("warning", "Script", `Get Anim Graph Variable: the Animation Graph "${declared.graph}" of ${actor} has no variable "${key}".${
-            declared.names.length > 0 ? ` Use one of: ${declared.names.join(", ")}.` : " It declares no variables."}`);
-        }
+        reportAnimVariable(component, `name\0${key}`, (actor) => `Get Anim Graph Variable: the Animation Graph "${declared.graph}" of ${actor} has no variable "${key}".${
+          declared.names.length > 0 ? ` Use one of: ${declared.names.join(", ")}.` : " It declares no variables."}`);
       }
       return component.getVariable(key);
     },
@@ -819,7 +821,15 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         reportMissingComponent(target, 'Set Anim Graph Variable has no effect on "{name}": it is not an Animation Graph component.');
         return;
       }
-      component.setVariable(String(name ?? ""), value);
+      const key = String(name ?? "");
+      const refused = services.animGraphs?.refusedEnumValue?.(component, key, value);
+      if (refused) {
+        const given = typeof value === "string" ? `"${value}"` : String(value);
+        reportAnimVariable(component, `value\0${key}\0${given}`, (actor) => `Set Anim Graph Variable: ${given} is not a member of the Enum of the variable "${key}" in the Animation Graph "${refused.graph}" of ${actor}, so it keeps its value.${
+          refused.members.length > 0 ? ` Use one of: ${refused.members.join(", ")}.` : " The Enum has no members."}`);
+        return;
+      }
+      component.setVariable(key, value);
     },
     getAnimGraphCurrentState: (target) =>
       services.animGraphs?.getCurrentState(target) ?? null,

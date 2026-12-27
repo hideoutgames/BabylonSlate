@@ -210,6 +210,7 @@ export function GraphPanel(
     dataAssets,
     timelineAssets,
     globalEvents,
+    animGraphs,
     sceneLayerNames,
   } = useGraphPanelCatalogs();
   // A script never edited has no saved graph: the canvas, and every edit made from it, starts from the seeded
@@ -321,9 +322,11 @@ export function GraphPanel(
     functionId: activeFunctionId ?? undefined,
     scriptInterfaces,
     globalEvents,
+    animGraphs,
     saveGameDefinition,
   }), [
     activeFunctionId,
+    animGraphs,
     classId,
     dataAssets,
     globalEvents,
@@ -571,6 +574,7 @@ export function GraphPanel(
           otherClassGraphs,
           subsystemClasses,
           globalEvents,
+          animGraphs,
           saveGameDefinition,
           transformScriptBody,
           colorPalettes,
@@ -646,6 +650,7 @@ export function GraphPanel(
     ownedTimelineClips,
     timelineAssets,
     globalEvents,
+    animGraphs,
     saveGameDefinition,
     colorPalettes,
     indexed,

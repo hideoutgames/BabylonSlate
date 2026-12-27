@@ -76,6 +76,7 @@ import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
+import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
@@ -302,6 +303,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       typeSchemas,
       collectGlobalEventCatalog(assets, openDocuments),
       signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
+      collectAnimGraphCatalog(assets, openDocuments),
     );
   };
 
@@ -361,6 +363,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
+    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
     const saveGameDefinition = await loadGraphSaveGameDefinition(options.projectDocument(), assets, openDocuments, typeSchemas);
     const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     // Open Code assets are read and checked too, so Play reuses their analysis; graphs wait for their `async` methods.
@@ -376,6 +379,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
       inputAssets,
       globalEvents,
+      animGraphs: animGraphCatalog,
       saveGameDefinition,
       dataAssets,
       cache: compileCache,
@@ -394,6 +398,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       typeSchemas,
       globalEvents,
       signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
+      animGraphCatalog,
     );
   };
 
@@ -668,6 +673,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Every document validates and compiles against the same catalogs: build each once.
     const inputAssets = inputAssetCatalog(assets, openDocuments);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
+    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
     const materialDomains = materialDomainsFromAssets(assets, openDocuments);
     // Implementations and Call Interface nodes follow their interfaces; Play checks them as the graph panel does.
@@ -725,6 +731,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       classNames,
       inputAssets,
       globalEvents,
+      animGraphs: animGraphCatalog,
       saveGameDefinition,
       dataAssets,
       colorPalettes,
@@ -758,6 +765,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         scriptInterfaces,
         inputAssets,
         globalEvents,
+        animGraphs: animGraphCatalog,
         saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
@@ -827,6 +835,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         scriptInterfaces,
         inputAssets,
         globalEvents,
+        animGraphs: animGraphCatalog,
         saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
