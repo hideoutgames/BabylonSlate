@@ -45,7 +45,7 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
     guid: "project-guid",
     plugins: [],
     // The project root's folder tree as the registry builds it: the Asset Registry checks read its folders and roots.
-    registry: { generation: 0, list: () => indexed, getRoot: () => undefined, getByPath: (path: string) => indexed.find((entry) => entry.path === path),
+    registry: { generation: 0, isDeletedAfterWrites: async () => false, list: () => indexed, getRoot: () => undefined, getByPath: (path: string) => indexed.find((entry) => entry.path === path),
       listRoots: () => [{ id: "project" }], folderTree: () => ({ name: "assets", path: "assets", children: [], assets: [] }) },
     loadDocument: vi.fn(async (_kind: string, path: string) => fromDisk(files.get(path))),
     documentContentFromStored: (_kind: string, stored: { payload: unknown }) => fromDisk(stored.payload),
