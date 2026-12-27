@@ -1,6 +1,7 @@
 import {
   Handle,
   Position,
+  useStoreApi,
   useUpdateNodeInternals,
   type Node,
   type NodeProps,
@@ -28,9 +29,10 @@ import {
 import { AUTO_DISABLED_PROPERTY, MATH_EXPRESSION_NODE_ID, mathExpressionNodeState, nodeEnabledState } from "@haptic/scripting";
 import { MathExpressionFormulaField } from "./math-expression-formula";
 import { Badge } from "@haptic/ui/components/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
 import { useGraphEditorContext } from "./graph-editor-context";
-import { GraphNodeBodyContext, useConnectedInputs, useNodeErrorCount, useNodeRename, usePendingPinId, usePinDisplayType, usePinErrors, usePinPassesReference, usePinWired, usePreviewedNode } from "./graph-node-state";
+import { GraphNodeBodyContext, useConnectedInputs, useNodeErrors, useNodeRename, usePendingPinId, usePinDisplayType, usePinErrors, usePinPassesReference, usePinWired, usePreviewedNode } from "./graph-node-state";
 import { nodeCanBreak, useNodeBreakpoint } from "./graph-breakpoints";
 import { useNodeMenu } from "./use-node-menu";
 import { hasSerializedPins, isRerouteNodeData, type SerializedPin } from "./graph-types";
@@ -487,55 +489,126 @@ const PinRow = memo(function PinRow({
   );
 });
 
+/** How many of a node's errors its badge's tooltip lists. */
+const ERROR_TIP_LIMIT = 6;
+
 /**
  * A node's error count: a destructive Badge sitting just above the node's top edge, so it never covers
  * the title, the breakpoint tab or a title-bar pin (it moves to the left edge when the node has one).
- * Its 44px button reaches down to the node.
+ * Its 44px button reaches down to the node. Its tooltip lists the errors.
  */
 function NodeErrorBadge({
   nodeId,
-  count,
+  errors,
   leading = false,
 }: {
   nodeId: string;
-  count: number;
+  errors: readonly string[];
   leading?: boolean;
 }) {
+  return errors.length > 0 ? <NodeErrorButton nodeId={nodeId} errors={errors} leading={leading} /> : null;
+}
+
+/**
+ * Hover or keyboard focus shows the tooltip; a finger or pen tap toggles it. It closes when the canvas pans or zooms,
+ * as pin tooltips do.
+ */
+function NodeErrorButton({ nodeId, errors, leading }: { nodeId: string; errors: readonly string[]; leading: boolean }) {
   const { onNavigateRequest } = useGraphEditorContext();
+  const canvas = useStoreApi();
+  const [open, setOpen] = useState(false);
+  /** The last pointer on the badge is a finger or a pen. */
+  const touch = useRef(false);
+  /** Whether the tooltip was open as a tap began: the tap's own focus can open it before the click. */
+  const openAtPress = useRef(false);
+  const badge = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = () => setOpen(false);
+    // Capture: the canvas and its nodes keep some presses to themselves.
+    const onPointerDown = (event: PointerEvent) => {
+      if (!badge.current?.parentElement?.contains(event.target as Element)) close();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    const { transform } = canvas.getState();
+    const stop = canvas.subscribe((state) => {
+      if (state.transform.some((value, index) => value !== transform[index])) close();
+    });
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      stop();
+    };
+  }, [canvas, open]);
 
   const handleClick = useCallback(
     (event: MouseEvent) => {
       event.stopPropagation();
+      // A keyboard's click carries no press.
+      if (touch.current && event.detail > 0) setOpen(!openAtPress.current);
       onNavigateRequest?.({ nodeId });
     },
     [nodeId, onNavigateRequest],
   );
 
-  if (count <= 0) return null;
-  const label = count === 1 ? "1 Error" : `${count} Errors`;
+  const label = errors.length === 1 ? "1 Error" : `${errors.length} Errors`;
+  const hidden = errors.length - ERROR_TIP_LIMIT;
+  const lines = hidden > 0
+    ? [...errors.slice(0, ERROR_TIP_LIMIT), hidden === 1 ? "1 more error" : `${hidden} more errors`]
+    : errors;
 
   return (
-    <button
-      type="button"
-      className={cn(
-        "group/node-error absolute bottom-full z-10 flex h-11 items-end pb-1.5 outline-none",
-        leading ? "left-0" : "right-0",
-      )}
-      aria-label={label}
-      onClick={handleClick}
+    <Tooltip
+      open={open}
+      // It never takes a press: a node or pin it covers still does.
+      disableHoverablePopup
+      onOpenChange={(next, details) => {
+        // The mouse events a browser makes of a tap are no hover: their leave would close it at once.
+        if (touch.current && details.reason === "trigger-hover") return;
+        setOpen(next);
+      }}
     >
-      <span className="rounded-sm bg-graph-node shadow-md">
-        {/* Node chrome is drawn at twice chrome scale (16px titles), so the badge is too. */}
-        <Badge
-          variant="destructive"
-          size="lg"
-          className="h-8 gap-1.5 text-sm tabular-nums has-data-[icon=inline-start]:pl-2 [&>svg]:size-4! dark:group-hover/node-error:bg-destructive/30 group-focus-visible/node-error:ring-[3px] group-focus-visible/node-error:ring-destructive/40"
-        >
-          <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
-          {label}
-        </Badge>
-      </span>
-    </button>
+      <TooltipTrigger
+        type="button"
+        closeOnClick={false}
+        data-node-errors=""
+        className={cn(
+          "group/node-error absolute bottom-full z-10 flex h-11 items-end pb-1.5 outline-none",
+          leading ? "left-0" : "right-0",
+        )}
+        aria-label={label}
+        aria-description={lines.join("\n")}
+        onPointerEnter={(event) => {
+          touch.current = event.pointerType !== "mouse";
+        }}
+        onPointerDown={(event) => {
+          touch.current = event.pointerType !== "mouse";
+          openAtPress.current = open;
+        }}
+        onClick={handleClick}
+      >
+        <span ref={badge} className="rounded-sm bg-graph-node shadow-md">
+          {/* Node chrome is drawn at twice chrome scale (16px titles), so the badge is too. */}
+          <Badge
+            variant="destructive"
+            size="lg"
+            className="h-8 gap-1.5 text-sm tabular-nums has-data-[icon=inline-start]:pl-2 [&>svg]:size-4! dark:group-hover/node-error:bg-destructive/30 group-focus-visible/node-error:ring-[3px] group-focus-visible/node-error:ring-destructive/40"
+          >
+            <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
+            {label}
+          </Badge>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent
+        anchor={badge}
+        className="max-w-80 flex-col items-start gap-1 whitespace-normal wrap-anywhere"
+        data-testid="graph-node-errors-hint"
+      >
+        {lines.map((line, index) => (
+          <span key={index} className={index === ERROR_TIP_LIMIT ? "text-muted-foreground" : undefined}>{line}</span>
+        ))}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -682,7 +755,7 @@ export function BlueprintNodeShell({
   card?: boolean;
 }) {
   const { describeNode, nodeIcon, onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
-  const errorCount = useNodeErrorCount(nodeId);
+  const errors = useNodeErrors(nodeId);
   const previewed = usePreviewedNode(nodeId);
   const rename = useNodeRename(nodeId);
   const renaming = !card && rename.renaming;
@@ -701,7 +774,7 @@ export function BlueprintNodeShell({
 
   return (
     <div className={cn("group/node relative has-[[data-node-title]:hover]:[--node-title-hover-tab-opacity:0.4]", card && "group/title")}>
-      <NodeErrorBadge nodeId={nodeId} count={errorCount} leading={headerPins.length > 0} />
+      <NodeErrorBadge nodeId={nodeId} errors={errors} leading={headerPins.length > 0} />
       {previewed ? <NodePreviewTag label={previewed.label} /> : null}
       {/* Outside the shell, which clips its body to the rounded corners. */}
       <NodeBreakpointTab nodeId={nodeId} data={data} placement={card ? "cardTop" : "titleBar"} />
@@ -865,7 +938,7 @@ const VariableGetNode = memo(function VariableGetNode({
   const pins = hasSerializedPins(data) ? data.__pins : [];
   const pendingPinId = usePendingPinId(id);
   const pinHasError = usePinErrors(id);
-  const errorCount = useNodeErrorCount(id);
+  const errors = useNodeErrors(id);
   const dataPins = pins.filter((pin) => pin.kind !== "exec");
   const incoming = dataPins.filter((pin) => pin.direction === "in");
   const outgoing = dataPins.find((pin) => pin.direction === "out");
@@ -881,7 +954,7 @@ const VariableGetNode = memo(function VariableGetNode({
 
   return (
     <div className="relative" {...nodeMenu.bind}>
-      <NodeErrorBadge nodeId={id} count={errorCount} />
+      <NodeErrorBadge nodeId={id} errors={errors} />
       <div
         data-node-role="variable"
         data-node-kind="variable-get"
@@ -989,7 +1062,7 @@ const RerouteNode = memo(function RerouteNode({ id, data, selected }: NodeProps<
  */
 const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected }: NodeProps<CanvasNode>) {
   const { onFormulaCommit } = useGraphEditorContext();
-  const errorCount = useNodeErrorCount(id);
+  const errors = useNodeErrors(id);
   const nodeMenu = useNodeMenu(id);
   const pins = hasSerializedPins(data) ? data.__pins : [];
   const rows = zipPinRows(pins);
@@ -1029,7 +1102,7 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
   return (
     <div {...nodeMenu.bind}>
       <div className="group/node group/title relative">
-        <NodeErrorBadge nodeId={id} count={errorCount} />
+        <NodeErrorBadge nodeId={id} errors={errors} />
         <NodeBreakpointTab nodeId={id} data={data} placement="cardTop" />
         <div
           ref={cardRef}
