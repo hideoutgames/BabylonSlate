@@ -422,6 +422,73 @@ describe("AnimGraphEditor", () => {
     ]);
   });
 
+  it("edits every variable type's default value", () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [
+      { id: "b", name: "Grounded", typeId: "bool", defaultValue: false },
+      { id: "i", name: "Combo", typeId: "int", defaultValue: 0 },
+      { id: "f", name: "Speed", typeId: "float", defaultValue: 0 },
+      { id: "s", name: "Weapon", typeId: "string", defaultValue: "" },
+    ];
+    renderAnimGraph(doc);
+    const defaults = (id: string) => within(screen.getByTestId(`anim-graph-variable-default-${id}`));
+    fireEvent.click(defaults("b").getByRole("checkbox"));
+    for (const [id, text] of [["i", "3"], ["f", "1.5"], ["s", "Bow"]] as const) {
+      const field = defaults(id).getByRole("textbox");
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value: text } });
+      act(() => field.blur());
+    }
+    expect(lastCommit().variables.map((row) => row.defaultValue)).toEqual([true, 3, 1.5, "Bow"]);
+  });
+
+  it("refuses a variable name another variable has, with the reason, whatever its capitals", () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [
+      { id: "var-1", name: "Speed", typeId: "float", defaultValue: 0 },
+      { id: "var-2", name: "Turn", typeId: "float", defaultValue: 0 },
+    ];
+    renderAnimGraph(doc);
+    const name = screen.getByTestId("anim-graph-variable-name-var-2") as HTMLInputElement;
+    act(() => name.focus());
+    fireEvent.change(name, { target: { value: "speed" } });
+    act(() => name.blur());
+    expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(name.value).toBe("Turn");
+    expect(screen.getByText('A variable named "speed" already exists.')).toBeTruthy();
+    act(() => name.focus());
+    fireEvent.change(name, { target: { value: "Turn Rate" } });
+    expect(screen.queryByText('A variable named "speed" already exists.')).toBeNull();
+    act(() => name.blur());
+    expect(lastCommit().variables[1]!.name).toBe("Turn Rate");
+  });
+
+  it("keeps a state's graph and events when it is duplicated, and as they were copied when it is pasted", async () => {
+    const doc = locoGraph();
+    const run = machineOf(doc).states.find((state) => state.id === "run")!;
+    run.events = { enter: "RunStarted" };
+    const { container } = renderAnimGraph(doc);
+    const card = () => container.querySelector('.react-flow__node[data-id="run"]');
+    await waitFor(() => expect(card()).not.toBeNull());
+    fireEvent.click(card()!);
+    fireEvent.click(screen.getByTestId("graph-copy"));
+    fireEvent.click(screen.getByTestId("graph-duplicate"));
+    await waitFor(() => expect(machineOf(lastCommit()).states).toHaveLength(3));
+    const stored = machineOf(lastCommit()).states.find((state) => state.id === "run")!;
+    expect(playerData(lastCommit(), "run")).toMatchObject({ assetGuid: "anim-1" });
+    expect(machineOf(lastCommit()).states[2]).toMatchObject({ stateGraph: stored.stateGraph, events: run.events });
+
+    const edited = structuredClone(doc);
+    machineOf(edited).states = machineOf(edited).states.filter((state) => state.id !== "run");
+    machineOf(edited).transitions = [];
+    act(() => store.reset(edited as unknown as Record<string, unknown>));
+    await waitFor(() => expect(card()).toBeNull());
+    fireEvent.click(screen.getByTestId("graph-paste"));
+    await waitFor(() => expect(machineOf(lastCommit()).states).toHaveLength(2));
+    expect(machineOf(lastCommit()).states[1]).toMatchObject({ stateGraph: stored.stateGraph, events: run.events });
+    expect(machineOf(lastCommit()).entryStateId).toBe("idle");
+  });
+
   it("asks before removing a variable a transition rule reads, then removes it", () => {
     const doc = locoGraph();
     doc.variables = [{ id: "var-speed", name: "Speed", typeId: "float", defaultValue: 0 }];

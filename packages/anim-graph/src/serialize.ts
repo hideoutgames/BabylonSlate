@@ -5,7 +5,7 @@ import {
   createDefaultTransitionRuleGraph,
   defaultAnimStatePosition,
 } from "./graph";
-import { createStateGraph } from "./pose-graph";
+import { ANIM_POSE_SAVE_CACHED_TYPE, ANIM_POSE_USE_CACHED_TYPE, cachedPoseName, createStateGraph } from "./pose-graph";
 
 export type AnimStateSide = "top" | "right" | "bottom" | "left";
 
@@ -466,14 +466,51 @@ export function stateMachineToSerialized(machine: AnimStateMachine): SerializedG
   };
 }
 
+/** What a copy of a state takes from the original beside its card: its graph and the events it fires. */
+export type AnimStateContent = Pick<AnimState, "stateGraph" | "events">;
+
 /**
- * A State Machine canvas back onto the machine: states keep their graphs, a state new to the canvas (added or
- * pasted) starts with one player of the graph's dimension, and transitions keep their rules.
+ * The contents of copied states, deep-copied for the machine they join. Cached pose names are unique across the whole
+ * graph, so a copy's Save Cached Pose whose name a kept state saves takes the next free one (`Legs 2`), and the
+ * copies' Use Cached Pose nodes follow the copy. Node ids are per state graph and stay.
+ */
+function contentsForCopies(
+  copies: ReadonlyMap<string, AnimStateContent>,
+  kept: readonly AnimState[],
+): Map<string, AnimStateContent> {
+  const saves = (graph: SerializedGraph) =>
+    graph.nodes.flatMap((node) => (node.type === ANIM_POSE_SAVE_CACHED_TYPE && cachedPoseName(node) ? [cachedPoseName(node)] : []));
+  const taken = new Set(kept.flatMap((state) => saves(state.stateGraph)));
+  const contents = new Map([...copies].map(([id, content]) => [id, structuredClone(content)]));
+  const names = new Set([...contents.values()].flatMap((content) => saves(content.stateGraph)));
+  const renamed = new Map<string, string>();
+  for (const name of names) {
+    if (!taken.has(name)) continue;
+    let suffix = 2;
+    while (taken.has(`${name} ${suffix}`) || names.has(`${name} ${suffix}`)) suffix += 1;
+    renamed.set(name, `${name} ${suffix}`);
+    taken.add(`${name} ${suffix}`);
+  }
+  for (const content of contents.values()) {
+    for (const node of content.stateGraph.nodes) {
+      if (node.type !== ANIM_POSE_SAVE_CACHED_TYPE && node.type !== ANIM_POSE_USE_CACHED_TYPE) continue;
+      const name = renamed.get(cachedPoseName(node));
+      if (name) node.data = { ...node.data, name };
+    }
+  }
+  return contents;
+}
+
+/**
+ * A State Machine canvas back onto the machine: states keep their graphs, a state added to the canvas starts with one
+ * player of the graph's dimension, a pasted or duplicated one with its original's content (`copies`, by the copy's
+ * id), and transitions keep their rules. A copy of the entry state is not the entry state.
  */
 export function serializedToStateMachine(
   graph: SerializedGraph,
   previous: AnimStateMachine,
   dimension: AnimGraphDimension,
+  copies: ReadonlyMap<string, AnimStateContent> = new Map(),
 ): AnimStateMachine {
   const byId = new Map(previous.states.map((state) => [state.id, state]));
   const aliasById = new Map((previous.aliases ?? []).map((alias) => [alias.id, alias]));
@@ -489,9 +526,15 @@ export function serializedToStateMachine(
   };
   const stateNodes = graph.nodes.filter((node) => node.type !== ANIM_ALIAS_NODE_TYPE);
   const aliasNodes = graph.nodes.filter((node) => node.type === ANIM_ALIAS_NODE_TYPE);
+  const onCanvas = new Set(stateNodes.map((node) => node.id));
+  const contents = contentsForCopies(
+    new Map([...copies].filter(([id]) => onCanvas.has(id) && !byId.has(id))),
+    previous.states.filter((state) => onCanvas.has(state.id)),
+  );
   const states: AnimState[] = stateNodes.map((node, index) => {
     let name = typeof node.data.title === "string" ? node.data.title : node.id;
     const existing = byId.get(node.id);
+    const content = existing ?? contents.get(node.id);
     // Palette additions and pasted states share a title. Allocate a fresh label
     // while leaving explicitly renamed existing states for validation to explain.
     if (!existing) name = freeName(name.trim() || "State");
@@ -499,8 +542,8 @@ export function serializedToStateMachine(
       id: node.id,
       name,
       position: node.position ?? defaultAnimStatePosition(index),
-      stateGraph: existing?.stateGraph ?? createStateGraph(dimension),
-      ...(existing?.events ? { events: existing.events } : {}),
+      stateGraph: content?.stateGraph ?? createStateGraph(dimension),
+      ...(content?.events ? { events: content.events } : {}),
     };
   });
   const stateIds = new Set(states.map((state) => state.id));
@@ -517,7 +560,7 @@ export function serializedToStateMachine(
     };
   });
   const entry =
-    stateNodes.find((node) => node.data.entry === true)?.id ??
+    stateNodes.find((node) => node.data.entry === true && !contents.has(node.id))?.id ??
     states[0]?.id ??
     previous.entryStateId;
   return {

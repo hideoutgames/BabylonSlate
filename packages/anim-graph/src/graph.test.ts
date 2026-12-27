@@ -543,6 +543,34 @@ describe("State Machine canvas", () => {
     expect(singlePlayerOf(next.states[2]!.stateGraph)?.type).toBe("anim.frame.spritePlayer");
   });
 
+  it("gives a copied state its original's graph and events, never the entry, with cached pose names of its own", () => {
+    const machine = twoStates();
+    machine.states[0] = {
+      ...machine.states[0]!,
+      stateGraph: { nodes: [
+        node("save", "anim.pose.saveCachedPose", { name: "Legs" }), node("use", "anim.pose.useCachedPose", { name: "Legs" }),
+        node("other", "anim.pose.useCachedPose", { name: "Arms" }), node("output", "anim.pose.output", {}),
+      ], edges: [] },
+      events: { enter: "Started" },
+    };
+    const serialized = stateMachineToSerialized(machine);
+    serialized.nodes.unshift(node("copy", "anim.state", { title: "Idle", entry: true }));
+    const copies = new Map([["copy", machine.states[0]!]]);
+    const next = serializedToStateMachine(serialized, machine, "3d", copies);
+    const copy = next.states.find((state) => state.id === "copy")!;
+    expect(copy).toMatchObject({ name: "Idle 2", events: { enter: "Started" } });
+    expect(copy.stateGraph.nodes.map((row) => row.data.name)).toEqual(["Legs 2", "Legs 2", "Arms", undefined]);
+    expect(next.entryStateId).toBe("idle");
+    expect(next.states.find((state) => state.id === "idle")).toMatchObject({ stateGraph: machine.states[0]!.stateGraph });
+    // Cut, then paste: the original is gone, so its cached pose name is free again.
+    const cut = { ...machine, states: [machine.states[1]!], entryStateId: "run" };
+    const pasted = stateMachineToSerialized(cut);
+    pasted.nodes.push(node("copy", "anim.state", { title: "Idle", entry: true }));
+    const after = serializedToStateMachine(pasted, cut, "3d", copies);
+    expect(after.states[1]!.stateGraph).toEqual(machine.states[0]!.stateGraph);
+    expect(after.entryStateId).toBe("run");
+  });
+
   it("draws a Both Ways pair as one edge, keeps both rows on round-trip, and names the edge either direction lights", () => {
     const doc = machineDoc(twoStates().states, twoStates().transitions);
     const both = setTransitionBidirectional(doc, "idle-to-run", true);

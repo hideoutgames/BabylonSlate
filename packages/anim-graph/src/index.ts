@@ -73,6 +73,7 @@ export {
   normalizeAnimConnection,
   transitionAtWire,
   serializedToStateMachine,
+  type AnimStateContent,
   setTransitionBidirectional,
   flipTransitionDirection,
   patchTransition,
