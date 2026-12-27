@@ -96,6 +96,7 @@ export function GraphToolColumn({
             key={tool.mode}
             label={tool.label}
             side="right"
+            className="toolbar-island-tool"
             aria-pressed={mode === tool.mode}
             disabled={menuOpen}
             onClick={() => onModeChange(tool.mode)}

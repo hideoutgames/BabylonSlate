@@ -344,6 +344,7 @@ describe("ModelColliders", () => {
     fireEvent.click(screen.getByTestId("model-add-collider-box"));
     expect(screen.getByTestId("model-collider-gizmo-tools")).toBeTruthy();
     expect(screen.getByTestId("model-collider-gizmo-translate")).toBeTruthy();
+    expect(screen.getByTestId("model-collider-gizmo-tools").querySelector('[aria-pressed="true"]')!.classList).toContain("toolbar-island-tool");
     expect(screen.getByTestId("model-collider-gizmo-rotate")).toBeTruthy();
     expect(screen.getByTestId("model-collider-gizmo-scale")).toBeTruthy();
   });

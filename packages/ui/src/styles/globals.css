@@ -654,6 +654,27 @@
   box-shadow: none;
 }
 
+/* A tool of an exclusive set in an island (Select / Move / Rotate, a graph's Pointer / Pan, a brush): the chosen
+ * one is a neutral chip in a soft orange edge, with an orange icon. Every such button carries this class; on / off
+ * toggles in an island keep the plain fill above. */
+.toolbar-island button.toolbar-island-tool {
+  position: relative;
+  isolation: isolate;
+}
+
+.toolbar-island button.toolbar-island-tool[aria-pressed="true"]::before {
+  position: absolute;
+  inset: 2px;
+  z-index: -10;
+  border-radius: 5px;
+  background: var(--secondary);
+  content: "";
+}
+
+.toolbar-island button.toolbar-island-tool:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
 /* Inside an island a segmented group is part of the island, not a track of its own. */
 .toolbar-island [data-slot="toggle-group"] {
   background: transparent;

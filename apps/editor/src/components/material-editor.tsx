@@ -868,6 +868,7 @@ export function MaterialPreviewSurface({
                   <ToggleGroupItem
                     key={mesh}
                     value={mesh}
+                    className="toolbar-island-tool"
                     aria-label={PREVIEW_MESH_LABEL[mesh]}
                     data-testid={`material-preview-mesh-${mesh}`}
                     onClick={

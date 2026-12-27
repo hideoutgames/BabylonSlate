@@ -622,6 +622,7 @@ export function ViewportToolbar({
                         render={
                           <ToggleGroupItem
                             value={tool.id}
+                            className="toolbar-island-tool"
                             aria-label={tool.label}
                             aria-keyshortcuts={chord ? ariaKeyShortcuts(chord) : undefined}
                             data-testid={`${testIdPrefix}gizmo-tool-${tool.key}`}

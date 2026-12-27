@@ -947,6 +947,8 @@ describe("ViewportToolbar", () => {
     expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Select", "Move", "Rotate", "Scale"]);
     expect(within(rail).getByRole("button", { name: "Select" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(rail).getByRole("button", { name: "Move" }).getAttribute("aria-pressed")).toBe("false");
+    // The shared selected-tool look (`toolbar-island-tool` in globals.css).
+    expect(within(rail).getByRole("button", { name: "Select" }).classList).toContain("toolbar-island-tool");
     // Snapping and selection controls sit in the island beside the rail, not in it.
     expect(within(rail).queryByRole("button", { name: "Snap Grid" })).toBeNull();
     expect(within(screen.getByTestId("viewport-toolbar-start")).getByRole("button", { name: "Snap Grid" })).toBeTruthy();
@@ -1090,6 +1092,7 @@ describe("ViewportToolbar in brush modes", () => {
     expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(
       ["Navigate", "Raise", "Lower", "Smooth", "Flatten", "Paint Layer"],
     );
+    expect(within(rail).getByRole("button", { pressed: true }).classList).toContain("toolbar-island-tool");
     for (const gone of ["gizmo-tool-translate", "gizmo-space-toggle", "gizmo-snap-toggle", "gizmo-grid-settings", "viewport-drag-select", "viewport-drop", "viewport-mode-toggle", "viewport-game-camera-toggle"]) {
       expect(screen.queryByTestId(gone)).toBeNull();
     }
