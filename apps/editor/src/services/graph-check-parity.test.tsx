@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { IDockviewPanelProps } from "dockview-react";
-import { createDefaultAnimGraph } from "@haptic/anim-graph";
+import { createDefaultAnimGraph, createDefaultTransitionRuleGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
 import { documentId, type DocumentRef } from "@haptic/core";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
@@ -98,6 +98,34 @@ function animGraph(dimension: "3d" | "2d") {
   return { ...doc, animationObject: { ...doc.animationObject, nodes: [...doc.animationObject.nodes, lost] } };
 }
 
+/**
+ * Enum variables a rule and a state graph compare wrongly: two different Enums, one without an Enum, and one whose
+ * default is no member of `enumGuid`'s.
+ */
+function enumAnimGraph(dimension: "3d" | "2d", enumGuid: string) {
+  const doc = createDefaultAnimGraph("Loco", { dimension });
+  const first = doc.stateMachine.states[0]!, next = { ...structuredClone(first), id: "next", name: "Next" };
+  const position = { x: 0, y: 0 };
+  doc.variables = [
+    { id: "stance", name: "Stance", typeId: "enum", typeClassId: enumGuid, defaultValue: "m-gone" },
+    { id: "touch", name: "Touch", typeId: "enum", typeClassId: "engine:TouchPhase", defaultValue: "" },
+    { id: "loose", name: "Loose", typeId: "enum", defaultValue: "" },
+  ];
+  const get = (id: string, variableName: string, typeClassId?: string) =>
+    ({ id: `get-${id}`, type: "variables.get", position, data: { variableId: id, variableName, implicitSelf: true, typeId: "enum", ...(typeClassId ? { typeClassId } : {}) } });
+  const equal = (id: string) => ({ id, type: "enum.equals", position, data: { enumGuid } });
+  const rule = createDefaultTransitionRuleGraph();
+  const enter = rule.nodes.find((node) => node.type === "anim.rule.enterState")!.id;
+  rule.nodes.push(get("stance", "Stance", enumGuid), get("touch", "Touch", "engine:TouchPhase"), get("loose", "Loose"), equal("equal"), equal("bare"),
+    { id: "and", type: "boolean.and", position, data: {} });
+  const wire = (source: string, target: string, targetHandle: string, sourceHandle = "value") => ({ id: `${source}-${target}-${targetHandle}`, source, sourceHandle, target, targetHandle });
+  rule.edges.push(wire("get-stance", "equal", "a"), wire("get-touch", "equal", "b"), wire("get-stance", "bare", "a"), wire("get-loose", "bare", "b"),
+    wire("equal", "and", "a", "out"), wire("bare", "and", "b", "out"), wire("and", enter, "value", "out"));
+  doc.stateMachine.states = [first, next];
+  doc.stateMachine.transitions = [{ id: "go", fromStateId: first.id, toStateId: "next", blendSeconds: 0, priority: 0, ruleGraph: rule } as never];
+  return doc;
+}
+
 function behaviourTree() {
   const tree = createDefaultBehaviourTree();
   tree.nodes.find((node) => node.id === "sequence")!.children = ["gone"];
@@ -134,7 +162,8 @@ const materialEditor = (id: string) => (
 
 type AssetType = Parameters<typeof createProjectAsset>[0]["type"];
 const KINDS: { type: AssetType; kind: DocumentRef["kind"]; broken: (content: Record<string, unknown>, uses: string) => unknown; editor: (id: string) => ReactNode;
-  /** Another asset the content names by its GUID, and a row that must then be found. */ uses?: AssetType; finds?: string }[] = [
+  /** Another asset the content names by its GUID (else the Stance Enum), and a row that must then be found. */ uses?: AssetType; finds?: string;
+  /** What tells two cases of one type apart, and the only codes its rows may have. */ label?: string; codes?: string[] }[] = [
   { type: "Class", kind: "graph", broken: (content) => ({ ...content, ...SCRIPT }), editor: graphPanel },
   {
     type: "Class", kind: "graph", uses: "AnimationGraph2D", finds: "anim.spriteMissing", editor: graphPanel,
@@ -147,6 +176,11 @@ const KINDS: { type: AssetType; kind: DocumentRef["kind"]; broken: (content: Rec
   { type: "SceneLayer", kind: "scene-layer", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
   { type: "AnimationGraph3D", kind: "anim-graph-3d", broken: () => animGraph("3d"), editor: animEditor },
   { type: "AnimationGraph2D", kind: "anim-graph-2d", broken: () => animGraph("2d"), editor: animEditor },
+  ...(["3d", "2d"] as const).map((dimension) => ({
+    type: dimension === "3d" ? "AnimationGraph3D" as const : "AnimationGraph2D" as const, kind: `anim-graph-${dimension}` as const,
+    label: "with Enum variables", broken: (_content: Record<string, unknown>, enumGuid: string) => enumAnimGraph(dimension, enumGuid), editor: animEditor,
+    codes: ["enum.missing_member", "type.mismatch", "type.unbound_enum"],
+  })),
   {
     type: "BehaviourTree", kind: "behaviour-tree", broken: behaviourTree,
     editor: (id) => (
@@ -172,7 +206,7 @@ afterEach(async () => {
   seen.actions = seen.documents = seen.validation = null;
 });
 
-it.each(KINDS)("a $type's compile and its editor's live check find the same rows", async ({ type, kind, broken, editor, uses, finds }) => {
+it.each(KINDS.map((entry) => ({ ...entry, name: entry.label ? `${entry.type} ${entry.label}` : entry.type })))("$name: a compile and its editor's live check find the same rows", async ({ type, kind, broken, editor, uses, finds, codes }) => {
   const tree = (id: string | null) => (
     <DocumentProvider><DocumentProbe />
       <ValidationProvider scopeKey={id ?? undefined}><ValidationProbe />{id ? editor(id) : null}</ValidationProvider>
@@ -188,11 +222,12 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
   const asset = await act(() => createProjectAsset({
     registry: seen.documents!.assetRegistry!, rootId: "project", folderRelative: "", type, name: "Broken", ...(type === "Class" ? { parentClass: "Actor" } : {}),
   }));
+  const stance = await act(() => createProjectAsset({ registry: seen.documents!.assetRegistry!, rootId: "project", folderRelative: "", type: "Enum", name: "Stance" }));
   act(() => actions.noteAssetsCreated());
   const ref = { kind, path: asset.path, label: "Broken" } as DocumentRef, id = documentId(ref);
   await act(() => actions.openDocument(ref));
   const open = actions.getOpenDocuments().find((doc) => doc.id === id)!;
-  const content = broken(open.content as Record<string, unknown>, used?.header.guid ?? "");
+  const content = broken(open.content as Record<string, unknown>, used?.header.guid ?? stance.header.guid);
   await act(() => kind === "graph" ? actions.applyGraphChange(id, content as never)
     : kind === "scene" || kind === "scene-layer" ? actions.applySceneChange(id, content as never)
       : actions.applyAssetDocumentChange(id, content as never));
@@ -203,6 +238,7 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
   const [check] = await act(() => actions.checkOpenGraphs([id]));
   expect(check!.rows.length).toBeGreaterThan(0);
   if (finds) expect(check!.rows.map((row) => row.code)).toContain(finds);
+  if (codes) expect([...new Set(check!.rows.map((row) => row.code))].sort()).toEqual(codes);
   // A row of this graph no check finds: the live check has run once it is gone.
   const canary: Diagnostic = { severity: "error", code: "test.canary", message: "Canary", assetGuid: asset.path, graphId: id };
   const animCanary: Diagnostic = { ...canary, graphId: `${id}:anim` };

@@ -10,6 +10,7 @@ import {
   type MaterialFunctionDocument,
 } from "@haptic/shader-graph";
 import { animGraphClipCatalog, animGraphDocumentDiagnostics, asAnimGraph } from "../lib/anim-graph-checks";
+import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { asRecord } from "../lib/as-record";
 import { assetGraphDiagnostics } from "../lib/asset-graph-rows";
 import { classParentLookup } from "../lib/class-asset-lookup";
@@ -88,6 +89,7 @@ async function scriptCatalogs(assets: readonly IndexedAsset[], { open, project, 
     materialDomains: materialDomainsFromAssets(assets, openDocuments),
     dataAssets: collectDataGraphAssets(assets, openDocuments),
     globalEvents: collectGlobalEventCatalog(assets, openDocuments),
+    animGraphs: collectAnimGraphCatalog(assets, openDocuments),
   };
 }
 

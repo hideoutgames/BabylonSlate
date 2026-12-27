@@ -198,6 +198,7 @@ export function GraphPanel(
     dataAssets,
     timelineAssets,
     globalEvents,
+    animGraphs,
     sceneLayerNames,
   } = useGraphPanelCatalogs();
   // A script never edited has no saved graph: the canvas, and every edit made from it, starts from the seeded
@@ -280,9 +281,11 @@ export function GraphPanel(
     functionId: activeFunctionId ?? undefined,
     scriptInterfaces,
     globalEvents,
+    animGraphs,
     saveGameDefinition,
   }), [
     activeFunctionId,
+    animGraphs,
     classId,
     dataAssets,
     globalEvents,
@@ -485,9 +488,9 @@ export function GraphPanel(
   const transformScriptBody = useTypeScriptStripper(validationGraph);
   const checkCatalogs = useMemo((): ScriptGraphCatalogs => ({
     parentOf, hierarchy, otherClassGraphs, subsystemClasses, scriptInterfaces, sceneDocuments, sceneLayerNames,
-    timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
+    timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents, animGraphs,
   }), [
-    dataAssets, globalEvents, hierarchy, inputAssets, materialDomains, otherClassGraphs, parentOf, saveGameDefinition,
+    animGraphs, dataAssets, globalEvents, hierarchy, inputAssets, materialDomains, otherClassGraphs, parentOf, saveGameDefinition,
     sceneDocuments, sceneLayerNames, scriptInterfaces, subsystemClasses, timelineAssets, typeSchemas,
   ]);
   // The live check clears what an edit fixed; what it newly finds shows at the next compile. It is debounced so typing

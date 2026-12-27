@@ -107,12 +107,12 @@
 | Code | What it means and what to do |
 | --- | --- |
 | `type.unbound_struct` | No Structure is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
-| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
+| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**, or for an Animation Graph's variable under **Enum Type** in **Variables**. When a variable has none, the message names it and choosing the row selects it. |
 | `ref.unknown_guid` | The Structure or Enum used is no longer in the project. Choose another one, or delete what uses it. When a variable uses it, the message names the variable and choosing the row selects it. |
 | `object.create_invalid_class` | **Create Object** names a Class that is not a plain Object Class. Choose a Class whose parent is Object. |
 | `saveGame.missing_field` | A Save Game node names a field the default Save Game no longer has. Choose another field, or delete the node. |
 | `assetRegistry.missing_path` | An Asset Registry node names a folder or asset that does not exist. Choose an existing one. |
-| `enum.missing_member` | A stored value names a member its Enum no longer has, so the game uses the Enum's first member. The message names where the value is: a node, a variable, field or key default, a Class Default, a placed actor's or Actor Switcher entry's value, a Timeline key or event-track value, or a Data entry. Choose another member. |
+| `enum.missing_member` | A stored value names a member its Enum no longer has, so the game uses the Enum's first member. The message names where the value is: a node, a variable, field or key default (an Animation Graph variable's too), a Class Default, a placed actor's or Actor Switcher entry's value, a Timeline key or event-track value, or a Data entry. Choose another member. |
 | `struct.missing_field` | A stored Structure value holds a field its Structure no longer has, so the game ignores it. Set the value again to clear it. |
 | `struct.value_type_mismatch` | A stored Structure value no longer fits its field, whose type changed, so the game uses the field's default. Set the value again. |
 

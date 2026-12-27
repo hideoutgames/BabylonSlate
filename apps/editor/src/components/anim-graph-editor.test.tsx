@@ -172,6 +172,13 @@ vi.mock("../context/document-context", async () => {
           },
           {
             header: {
+              guid: "stance", name: "Stance", type: "Enum",
+              payload: { kind: "enum", members: [{ id: "m-1", name: "Standing", value: 0 }, { id: "m-2", name: "Crouched", value: 1 }] },
+            },
+            path: "assets/Stance.hasset",
+          },
+          {
+            header: {
               guid: "settings", name: "Settings", type: "DataTree",
               payload: { defaultDefinitionGuid: "stats", entries: [{ id: "primary", parentId: null, name: "Primary", values: { Allowed: true } }] },
             },
@@ -562,6 +569,79 @@ describe("AnimGraphEditor", () => {
     expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
     expect(lastCommit().variables).toEqual([]);
+  });
+
+  it("makes a variable an Enum, starts it at the chosen Enum's first member and stores the member picked by id", async () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [{ id: "stance", name: "Stance", typeId: "bool", defaultValue: true }];
+    store.reset(doc as unknown as Record<string, unknown>);
+    render(
+      <DocumentWorkspaceProvider documentId={DOC_ID}>
+        <AnimGraphEditingProvider><AnimGraphVariablesPanel {...panelProps} /></AnimGraphEditingProvider>
+      </DocumentWorkspaceProvider>,
+    );
+    fireEvent.click(screen.getByTestId("anim-graph-variable-type-stance"));
+    fireEvent.click(await screen.findByTestId("search-item-enum"));
+    expect(lastCommit().variables).toEqual([{ id: "stance", name: "Stance", typeId: "enum", typeClassId: undefined, defaultValue: "" }]);
+    fireEvent.click(screen.getByTestId("property-stance-enum"));
+    expect(screen.queryByTestId("search-item-stats")).toBeNull();
+    fireEvent.click(await screen.findByTestId("search-item-stance"));
+    expect(lastCommit().variables).toEqual([{ id: "stance", name: "Stance", typeId: "enum", typeClassId: "stance", defaultValue: "m-1" }]);
+    const picker = screen.getByTestId("property-stance");
+    expect(picker.textContent).toContain("Standing");
+    fireEvent.click(picker);
+    const crouched = await screen.findByRole("option", { name: "Crouched" });
+    fireEvent.pointerDown(crouched);
+    fireEvent.click(crouched);
+    expect(lastCommit().variables[0]).toMatchObject({ typeClassId: "stance", defaultValue: "m-2" });
+  });
+
+  it("lists at a compile a variable's gone member once and a closed rule's comparison of two Enums, which goes once it is fixed", async () => {
+    const doc = locoGraph();
+    doc.variables = [
+      { id: "stance", name: "Stance", typeId: "enum", typeClassId: "stance", defaultValue: "m-gone" },
+      { id: "ease", name: "Ease", typeId: "enum", typeClassId: "engine:EasingCurve", defaultValue: "Linear" },
+    ];
+    const at = { x: 0, y: 0 };
+    const rule = machineOf(doc).transitions[0]!.ruleGraph;
+    const enter = rule.nodes.find((node) => node.type === "anim.rule.enterState")!.id;
+    rule.nodes.push(
+      { id: "get-stance", type: "variables.get", position: at, data: { variableId: "stance", variableName: "Stance", typeId: "enum", typeClassId: "stance" } },
+      { id: "get-ease", type: "variables.get", position: at, data: { variableId: "ease", variableName: "Ease", typeId: "enum", typeClassId: "engine:EasingCurve" } },
+      { id: "equal", type: "enum.equals", position: at, data: { enumGuid: "stance" } },
+    );
+    rule.edges.push(
+      { id: "1", source: "get-stance", sourceHandle: "value", target: "equal", targetHandle: "a" },
+      { id: "2", source: "get-ease", sourceHandle: "value", target: "equal", targetHandle: "b" },
+      { id: "3", source: "equal", sourceHandle: "out", target: enter, targetHandle: "value" },
+    );
+    store.view.kind = "anim-graph-3d";
+    store.reset(doc as unknown as Record<string, unknown>);
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    render(
+      <ValidationProvider scopeKey={DOC_ID}>
+        <Probe />
+        <DocumentWorkspaceProvider documentId={DOC_ID}>
+          <AnimGraphEditingProvider><AnimGraphDocumentProvider><PrefabEditingProvider><GraphEditingProvider>
+            <AnimGraphGraphPanel {...panelProps} />
+          </GraphEditingProvider></PrefabEditingProvider></AnimGraphDocumentProvider></AnimGraphEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>,
+    );
+    const rows = () => validation.diagnosticsOf(DOC_ID).filter((row) => ["type.mismatch", "enum.missing_member"].includes(row.code)).map((row) => [row.code, row.graphId]);
+    const graphAsset = { path: "assets/Loco.anim3d.hasset", header: { guid: "loco-graph", name: "Loco", type: "AnimationGraph3D" } };
+    const assets = [graphAsset, { path: "assets/Stance.hasset", header: { guid: "stance", name: "Stance", type: "Enum",
+      payload: { kind: "enum", members: [{ id: "m-1", name: "Standing", value: 0 }] } } }];
+    await compileOpenGraphs(validation, [{ id: DOC_ID, ref: { kind: "anim-graph-3d", path: graphAsset.path }, content: store.getSnapshot() }], {
+      registry: { list: () => assets, getByPath: () => graphAsset, getByGuid: () => undefined, listRoots: () => [], folderTree: () => ({ path: "", children: [] }), generation: 1 },
+    });
+    expect(rows()).toEqual([["enum.missing_member", `${DOC_ID}:anim`], ["type.mismatch", `${DOC_ID}:idle-to-run`]]);
+    const fixed = structuredClone(doc);
+    machineOf(fixed).transitions[0]!.ruleGraph.edges = [];
+    fixed.variables[0]!.defaultValue = "m-1";
+    act(() => store.reset(fixed as unknown as Record<string, unknown>));
+    await waitFor(() => expect(rows()).toEqual([]));
   });
 
   it("stores TagContainer selection on an Animation Graph variable", () => {

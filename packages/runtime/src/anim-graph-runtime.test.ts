@@ -17,6 +17,8 @@ import { ScriptBreakpoints, type BreakpointHit } from "./script-breakpoints";
 import type { SlotClipLoad, SlotClipLoader } from "./script-host";
 import { tableDrops } from "@haptic/test-kit";
 
+const ENUM_MEMBERS: Record<string, string[]> = { stance: ["Standing", "Crouched"], "engine:EasingCurve": ["Linear"] };
+
 function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptBreakpoints(() => {})) {
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
   const actors = Array.from({ length: count }, () => {
@@ -47,6 +49,7 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
     playEventSound,
     spawnEventParticles,
     applyRootMotion,
+    enumMembers: (guid) => ENUM_MEMBERS[guid],
   });
   runtime.register("graph", document);
   return { actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles };
@@ -207,6 +210,27 @@ describe("AnimGraphRuntime", () => {
       state: expect.objectContaining({ stateId: "idle", timeMs: expect.closeTo(100) }),
     }]);
     expect(invokeAnimEvent.mock.calls.filter(([, event]) => event === "onInitializeAnimation")).toHaveLength(2);
+  });
+
+  it("refuses a value that is no member of an Enum variable's Enum, and only there", () => {
+    const document = createDefaultAnimGraph("Loco");
+    document.variables = [
+      { id: "stance", name: "Stance", typeId: "enum", typeClassId: "stance", defaultValue: "Standing" },
+      { id: "ease", name: "Ease", typeId: "enum", typeClassId: "engine:EasingCurve", defaultValue: "Linear" },
+      { id: "gone", name: "Gone", typeId: "enum", typeClassId: "deleted", defaultValue: "" },
+      { id: "speed", name: "Speed", typeId: "float", defaultValue: 0 },
+    ];
+    const { actors, runtime } = setup(document);
+    const component = actors[0]!.components[0]!;
+    const refused = { graph: "Loco", members: ["Standing", "Crouched"] };
+    expect(runtime.refusedEnumValue(component, "Stance", "Crouched")).toBeUndefined();
+    expect(runtime.refusedEnumValue(component, "Stance", "Prone")).toEqual(refused);
+    expect(runtime.refusedEnumValue(component, "Stance", 1)).toEqual(refused);
+    // A custom easing curve is no member but a value of its Enum; an unknown Enum has nothing to check against.
+    expect(runtime.refusedEnumValue(component, "Ease", "class:Bounce")).toBeUndefined();
+    expect(runtime.refusedEnumValue(component, "Ease", "Wobble")).toEqual({ graph: "Loco", members: ["Linear"] });
+    expect(runtime.refusedEnumValue(component, "Gone", "x")).toBeUndefined();
+    expect(runtime.refusedEnumValue(component, "Speed", "fast")).toBeUndefined();
   });
 
   it("gives each component its own copy of an object variable default", () => {
