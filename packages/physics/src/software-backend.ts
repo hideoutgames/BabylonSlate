@@ -69,7 +69,8 @@ function aabbForCollider(
   );
 }
 
-function aabbForShape(
+/** World-axis bounds of a shape at a pose. */
+export function aabbForShape(
   shape: ColliderShape,
   position: Vec3,
   rotation?: { x: number; y: number; z: number; w: number },
