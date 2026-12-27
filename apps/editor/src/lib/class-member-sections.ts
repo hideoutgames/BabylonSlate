@@ -148,6 +148,11 @@ export function nextNewMemberName(
   return nextCopyName(NEW_MEMBER_NAMES[kind], [...existingNames]);
 }
 
+/** What a new Color variable, its Reset and a new Color item start as: opaque, unlike the type's zero value, so a color picked for it shows. */
+export function newColorValue(): { x: number; y: number; z: number; w: number } {
+  return { x: 0, y: 0, z: 0, w: 1 };
+}
+
 /** Variable type fields for an Add Variable type-menu pick (`tagContainer` is a struct alias). */
 export function variableFieldsForPickerType(
   pickerType: string,
@@ -170,8 +175,7 @@ export function variableFieldsForPickerType(
       : pickerType === "class"
         ? "Object"
         : pickerType === "color"
-          // Opaque, unlike the type's zero value: a color picked for it shows.
-          ? { x: 0, y: 0, z: 0, w: 1 }
+          ? newColorValue()
           : defaultValueForMember(pickerType, typeClassId);
   return {
     typeId: pickerType,

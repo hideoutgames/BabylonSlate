@@ -30,7 +30,9 @@ import {
   type DocumentationGuide,
   type PinListRow,
   type VariableTypeFieldsValue,
+  type PropertyRow,
 } from "@haptic/editor-kit";
+import { newColorValue } from "../lib/class-member-sections";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -68,6 +70,9 @@ const MEMBER_GUIDES: Readonly<Record<GraphClassMemberKind, DocumentationGuide | 
   interface: "scriptInterface",
   event: null,
 };
+
+/** Reset makes a Color as a new one is. */
+const NEW_COLOR_TUPLE = Object.values(newColorValue()) as [number, number, number, number];
 
 /** A selected Class member's settings in the Inspector. */
 export function ClassMemberDetails(props: Parameters<typeof ClassMemberRows>[0]) {
@@ -229,7 +234,7 @@ function ClassMemberRows({
         onPickClass: (rowId, type) => setDefaultPick({ rowId, kind: "class", type }),
         unit: member.unit,
       },
-    );
+    ).map((row): PropertyRow => typeId === "color" && row.kind === "color4" ? { ...row, defaultValue: NEW_COLOR_TUPLE } : row);
     const entryRows = (field: "value" | "key", index: number, value: unknown, onChange: (value: unknown) => void) => {
       const key = field === "key", list = container === "array";
       const pick = (kind: "asset" | "class") => (rowId: string, type: string) => setDefaultPick({ entry: { index, field }, rowId, kind, type });
