@@ -156,6 +156,7 @@ export function createBehaviourTrees(rt: RuntimeComposition): BehaviourTreeRunti
     setSpriteClip: (actor, clip) => rt.setActorSpriteClip(actor, clip),
     actorName: (actor) => debugActorName(actor),
     actorSourceAsset: (actor) => actorSourceAsset(rt, actor),
+    loadingAssets: (actor) => rt.assetPreloads.loading(actor.guid),
     recordDiagnostic: (diagnostic) => recordDiagnostic(rt, diagnostic),
     breakpoints: () => rt.breakpoints,
     frameTrace: (object) => rt.scriptDebug.frameTrace(object),
