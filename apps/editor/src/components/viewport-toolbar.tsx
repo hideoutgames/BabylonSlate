@@ -129,7 +129,7 @@ export function ViewportToolbar({
   /** World viewports: the 2D / 3D switch and the View menu's shading choice. */
   showViewportModeToggle?: boolean;
   showGizmoTools?: boolean;
-  /** SceneLayers draw over the game; they have no game camera to look through. */
+  /** Only a Scene has a Default Camera to look through. */
   showGameCamera?: boolean;
   /**
    * A Scene's own viewport, the only one whose world draws as Pixel Art: the View menu's Show Pixel Art. A Prefab's or a
