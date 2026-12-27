@@ -100,7 +100,7 @@ While a Simulation runs, the simulated scene's **Inspector** shows the runtime o
 
 ### Pause on errors
 
-When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. The toolbar shows the error's text until you resume or stop; choose it to open that place again. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
+When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. The toolbar shows the error's text until you resume or stop; choose it to open that place again. The rest of that tick still runs. Outside a tick, as in **Event Begin Play** or a button's click, the event that reported the error runs to its end first, including what it calls. A script that throws ends where it threw. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
 
 When a Class cannot be loaded at all, no script runs. The error names that Class, and the editor opens it.
 
