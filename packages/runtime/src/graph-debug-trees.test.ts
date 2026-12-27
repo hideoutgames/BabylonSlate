@@ -209,6 +209,25 @@ describe("Animation Graph debugging", () => {
     expect(roster(anim("face")).map((entry) => entry.id)).toEqual(["anim-2"]);
   });
 
+  it("reports the variables the followed component holds, then only what changes", async () => {
+    const graph = locomotion();
+    graph.variables = [
+      { id: "speed", name: "Speed", typeId: "float", defaultValue: 0 },
+      { id: "aim", name: "Aim", typeId: "vec3", defaultValue: { x: 0, y: 1, z: 0 } },
+    ];
+    const { runtime, commands } = start({ playScene: heroes(), animGraphs: { loco: graph, face: createDefaultAnimGraph("Face") } });
+    runtime.tick();
+    runtime.getWorld().findActor("h2")!.components[0]!.setVariable("Speed", 3);
+    const reports = () => commands.flatMap((command) => command.type === "debugVariables" ? [[command.instanceId, command.values]] : []);
+    runtime.applyDebugObserve(anim("loco"), "anim-3");
+    expect(reports()).toEqual([["anim-3", [["Speed", "3"], ["Aim", "{x: 0, y: 1, z: 0}"]]]]);
+    runtime.tick();
+    runtime.getWorld().findActor("h2")!.components[0]!.setVariable("Speed", 4.5);
+    runtime.getWorld().findActor("h1")!.components[0]!.setVariable("Speed", 9);
+    runtime.tick();
+    expect(reports().slice(1)).toEqual([["anim-3", [["Speed", "4.5"]]]]);
+  });
+
   it("samples the active state every tick and flashes a transition when it is taken", async () => {
     const { runtime, commands, graphs } = await startHeroes();
     runtime.applyDebugObserve(anim("loco"), "anim-1");

@@ -192,6 +192,8 @@ The **Blackboard** window lists the current values of the object's Blackboard.
 
 The State Machine's canvas lights each state it plays in a tick: the active state, and the state a blend is leaving, whether or not they play a clip. A transition's wire lights up when the transition is taken. A Both Ways pair is one wire, so it lights for either direction. [Jump to State](../scripting/class/jump-to-state.md) changes the active state without a transition. Transition rule graphs and state graphs do not show a run.
 
+**Variables** and **Preview Values** show the current value of each of the graph's variables for the object you picked. The **Preview** window keeps playing on its own values.
+
 ### Watches
 
 The **Watches** window, opened from the **Windows** menu of a Class or of a Scene or Scene Layer in Script mode, keeps chosen values of the object you picked in view:

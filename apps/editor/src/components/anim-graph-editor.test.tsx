@@ -11,6 +11,8 @@ import {
   singlePlayerOf,
   type AnimGraphDocument,
 } from "@haptic/anim-graph";
+import { AnimGraphPreviewProvider } from "../context/anim-graph-preview-context";
+import { AnimGraphPreviewValuesPanel } from "./anim-graph-preview";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import type { GraphDebugStore } from "../services/graph-debug-store";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
@@ -1415,6 +1417,45 @@ describe("AnimGraphEditor while a Simulation debugs the graph", () => {
     runFrames();
     expect(animated).toContain(runState);
     expect(animated).not.toContain(container.querySelector('[data-id="idle"] [data-node-role="anim-state"]'));
+  });
+
+  it("shows the followed object's variables in Variables and Preview Values, and the Preview's own without one", () => {
+    const graph = locoGraph();
+    graph.variables = [{ id: "speed", name: "Speed", typeId: "float", defaultValue: 2 }, { id: "aim", name: "Aim", typeId: "bool", defaultValue: false }];
+    store.reset(graph as unknown as Record<string, unknown>);
+    const view = render(
+      <GraphDebugProvider>
+        <DebugProbe />
+        <ValidationProvider>
+          <DocumentWorkspaceProvider documentId={DOC_ID}>
+            <AnimGraphEditingProvider>
+              <AnimGraphPreviewProvider>
+                <AnimGraphVariablesPanel {...panelProps} />
+                <AnimGraphPreviewValuesPanel {...panelProps} />
+              </AnimGraphPreviewProvider>
+            </AnimGraphEditingProvider>
+          </DocumentWorkspaceProvider>
+        </ValidationProvider>
+      </GraphDebugProvider>,
+    );
+    const preview = view.getByTestId("anim-preview-values");
+    expect(preview.querySelectorAll("input").length).toBeGreaterThan(0);
+    expect(view.queryByTestId("anim-graph-variable-value-speed")).toBeNull();
+
+    act(() => {
+      debug!.setTarget(target);
+      debug!.receiveRoster({ target, reset: true, added: [{ id: "hero", kind: "component", label: "Hero" }], removed: [] });
+      debug!.receiveVariables({ target, instanceId: "hero", tickIndex: 4, values: [["Speed", "512.5"]] });
+    });
+    // Read from the object; the default stays beside it in Variables.
+    expect(view.getByTestId("anim-graph-variable-value-speed").textContent).toBe("Value512.5");
+    expect(view.getByTestId("anim-graph-variable-value-aim").textContent).toBe("ValueNo Value Yet");
+    expect(preview.textContent).toBe("Speed512.5AimNo Value Yet");
+    expect(preview.querySelectorAll("input, button")).toHaveLength(0);
+
+    act(() => debug!.select(null));
+    expect(view.queryByTestId("anim-graph-variable-value-speed")).toBeNull();
+    expect(view.getByTestId("anim-preview-values-reset")).toBeTruthy();
   });
 
   it("shares one parsed document and clip catalog across panels inside AnimGraphDocumentProvider", () => {

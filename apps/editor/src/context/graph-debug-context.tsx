@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ANIM_OBJECT_DEBUG_GRAPH_ID, ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type DebugObserveTarget } from "@haptic/bridge";
 import type { GraphRunTrace } from "@haptic/graph-ui";
 import { createBehaviourTreeRunTrace, createGraphRunTrace } from "../lib/graph-run-trace";
@@ -81,6 +81,27 @@ export function useBehaviourTreeRunTrace(treeGuid: string | undefined): GraphRun
     (store) => createBehaviourTreeRunTrace(store, treeGuid!),
     [treeGuid],
   );
+}
+
+/**
+ * The followed object's value of each of the Animation Graph's variables `names`, as text, while a Simulation (or Play
+ * stopped in the editor) follows one that runs `graphGuid`; null otherwise. A variable not reported yet has none.
+ */
+export function useFollowedAnimVariables(graphGuid: string | undefined, names: readonly string[]): ReadonlyMap<string, string> | null {
+  const store = useGraphDebugStore();
+  const subscribe = useCallback((listener: () => void) => {
+    if (!store) return () => {};
+    const offs = [store.subscribe(listener), store.subscribeValues(listener)];
+    return () => { for (const off of offs) off(); };
+  }, [store]);
+  // Kept by content: reports arrive every tick, and only a changed value renders.
+  const held = useSyncExternalStore(subscribe, () => {
+    const snapshot = store?.getSnapshot();
+    if (!snapshot || graphGuid === undefined || snapshot.selectedId === null ||
+      snapshot.target?.kind !== "animationGraph" || snapshot.target.assetGuid !== graphGuid) return null;
+    return JSON.stringify(names.map((name) => [name, store!.variable(name)]).filter(([, text]) => text !== undefined));
+  });
+  return useMemo(() => held === null ? null : new Map(JSON.parse(held) as Array<[string, string]>), [held]);
 }
 
 /** An Animation Graph's State Machine canvas while `shown`: the states the followed instance samples and the transitions it takes. */

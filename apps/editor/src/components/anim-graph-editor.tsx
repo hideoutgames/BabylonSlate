@@ -81,7 +81,8 @@ import { useSharedAnimGraphDocument } from "../context/anim-graph-document-conte
 import { animStateCanvas, useAnimGraphEditing, type AnimCanvas } from "../context/anim-graph-editing-context";
 import { useAppSettings } from "../context/app-settings-context";
 import { useGraphEditing } from "../context/graph-editing-context";
-import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
+import { useAnimStateMachineRunTrace, useFollowedAnimVariables } from "../context/graph-debug-context";
+import { watchReadingText } from "../lib/watch-readings";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
 import {
   animVariableDefault,
@@ -301,7 +302,8 @@ function TransitionBreakpointButton({
 
 function AnimGraphVariablesList() {
   const { activateDockPanel } = useDocumentActions();
-  const { doc, latestDoc, commit, machine, dimension, documentId, assetName } = useAnimGraphDocument();
+  const { doc, latestDoc, commit, machine, dimension, documentId, assetName, graphGuid } = useAnimGraphDocument();
+  const followed = useFollowedAnimVariables(graphGuid, doc.variables.map((variable) => variable.name));
   const { selectedIds, setSelectedId, setCanvas } = useAnimGraphEditing();
   const deleteCheck = useDeleteWithReferenceCheck();
   const typeCatalog = useDataCatalog();
@@ -425,7 +427,10 @@ function AnimGraphVariablesList() {
                   const current = latestDoc();
                   commit(commitAnimGraphVariables(current, current.variables.map((row) =>
                     row.id === variable.id ? { ...row, defaultValue } : row)));
-                }, { typeClassId: variable.typeClassId, pinId: variable.id, schemas: typeCatalog.schemas, enumMembers: typeCatalog.enumMembers }))]}
+                }, { typeClassId: variable.typeClassId, pinId: variable.id, schemas: typeCatalog.schemas, enumMembers: typeCatalog.enumMembers })),
+                // What the object the debugger follows holds now, beside the default it started from.
+                ...(followed ? [{ id: `${variable.id}-value`, kind: "info" as const, label: "Value", value: followed.get(variable.name) ?? watchReadingText({ kind: "noValue" }),
+                  testId: `anim-graph-variable-value-${variable.id}` }] : [])]}
                 data-testid={`anim-graph-variable-default-${variable.id}`}
               />
             </div>

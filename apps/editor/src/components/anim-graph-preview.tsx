@@ -11,6 +11,8 @@ import { PanelFrame, PropertyGrid, ToolbarStrip, type PropertyRow } from "@hapti
 import { Button } from "@haptic/ui/components/button";
 import { PauseIcon, PlayIcon, RotateCcwIcon, StepForwardIcon } from "lucide-react";
 import { useDocumentActions } from "../context/document-context";
+import { useFollowedAnimVariables } from "../context/graph-debug-context";
+import { watchReadingText } from "../lib/watch-readings";
 import { useAnimGraphPreview } from "../context/anim-graph-preview-context";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { useAnimPreviewModel } from "../lib/use-anim-preview-model";
@@ -235,25 +237,32 @@ function previewValueRow(variable: AnimGraphVariable, value: unknown, onChange: 
   }
 }
 
-/** Preview Values: each variable's value while the Preview runs, standing in for what the Animation Object sets. */
+/**
+ * Preview Values: each variable's value while the Preview runs, standing in for what the Animation Object sets. While the
+ * debugger follows an object running the graph, the values are that object's, to read.
+ */
 export function AnimGraphPreviewValuesPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { doc } = useAnimGraphDocument();
+  const { doc, graphGuid } = useAnimGraphDocument();
+  const followed = useFollowedAnimVariables(graphGuid, doc.variables.map((variable) => variable.name));
   const { enumMembers } = useDataCatalog();
   const session = useAnimGraphPreview();
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const rows = doc.variables.filter((variable) => !lacksEnum(variable)).flatMap((variable) =>
-    previewValueRow(variable, snapshot.values[variable.name], (value) => session.setValue(variable.name, value), enumMembers));
+  const rows = doc.variables.filter((variable) => !lacksEnum(variable)).flatMap((variable): PropertyRow[] => followed
+    ? [{ id: variable.id, kind: "info", label: variable.name, value: followed.get(variable.name) ?? watchReadingText({ kind: "noValue" }) }]
+    : previewValueRow(variable, snapshot.values[variable.name], (value) => session.setValue(variable.name, value), enumMembers));
   return (
     <PanelFrame data-testid="anim-preview-values">
       {rows.length > 0 ? (
         <>
           <PropertyGrid rows={rows} />
-          <div className="flex px-2 py-1.5">
-            <Button type="button" variant="outline" size="sm" data-testid="anim-preview-values-reset" onClick={() => session.resetValues()}>
-              Reset Values
-            </Button>
-          </div>
+          {followed ? null : (
+            <div className="flex px-2 py-1.5">
+              <Button type="button" variant="outline" size="sm" data-testid="anim-preview-values-reset" onClick={() => session.resetValues()}>
+                Reset Values
+              </Button>
+            </div>
+          )}
         </>
       ) : (
         <p className="px-3 py-2 text-sm text-muted-foreground">Add a Variable to set its value here while the Preview runs.</p>

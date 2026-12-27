@@ -624,6 +624,8 @@ export interface ScriptDebugObserverHost {
   emit(command: CommandMessage): void;
   /** Routes `ctx.debugTrace` to `trace` for runs on `object`; null removes it. */
   setDebugTrace(object: EngineObject | null, trace: ScriptDebugTrace | null): void;
+  /** The names of the variables declared by the Animation Graph an Animation Graph component runs. */
+  animGraphVariables(component: EngineObject): readonly string[];
   /** The session's breakpoints, which decide what the stop frame recorder records. */
   breakpoints(): ScriptBreakpoints | null;
 }
@@ -743,18 +745,21 @@ export class ScriptDebugObserver {
   }
 
   /**
-   * The followed instance's declared variables whose text changed. Any object's script can set them, so
+   * The followed object's declared variables whose text changed: a Class instance's own, or those of the Animation Graph
+   * a component runs, which it holds. Any object's script can set them, so
    * this does not wait for the instance's own graphs to run; an unchanged variables revision skips it.
    */
   private publishVariables(tickIndex: number): void {
     const object = this.followed;
     const target = this.target;
-    if (!object || target?.kind !== "class") return;
+    if (!object || (target?.kind !== "class" && target?.kind !== "animationGraph")) return;
     const revision = object.variablesRevision;
     if (revision === this.variablesRevision) return;
     this.variablesRevision = revision;
     const values: Array<[string, string]> = [];
-    for (const { name } of this.host.world().classRegistry.inheritedVariables(object.classId)) {
+    const names = target.kind === "animationGraph" ? this.host.animGraphVariables(object)
+      : this.host.world().classRegistry.inheritedVariables(object.classId).map(({ name }) => name);
+    for (const name of names) {
       const text = formatDebugValue(object.variables.get(name));
       if (this.variableTexts.get(name) === text) continue;
       this.variableTexts.set(name, text);
