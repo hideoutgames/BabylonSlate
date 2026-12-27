@@ -159,6 +159,22 @@ describe("bounded runtime Inspector", () => {
     } finally { runtime.stop(); }
   });
 
+  it("lists a component's variables on the component only, not on the engine actor class that forwards them", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate", playSceneGuid: "root",
+      playScene: { ...createDefaultScene(), actors: [createActor("box", "Box", { classId: "MeshActor", components: [createMeshComponent("mesh", "box")] })] } });
+    runtime.realizePlayWorld(); runtime.start();
+    let requestId = 0;
+    const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
+    const tree = await request({ kind: "identities" });
+    const rows = tree.payload?.kind === "identities" ? tree.payload.rows : [];
+    const names = async (kind: "actor" | "component") => {
+      const page = await request({ kind: "selection", target: rows.find(row => row.kind === kind)!.identity });
+      return page.payload?.kind === "selection" ? page.payload.properties.map(property => property.name) : [];
+    };
+    expect(await names("component")).toContain("Mesh Kind");
+    expect(await names("actor")).not.toContain("Mesh Kind");
+  });
+
   it("reads and writes vectors and colors as X, Y, Z, W records, keeping how each is stored", async () => {
     const light = { id: "lamp", classId: "LightComponent", properties: { lightKind: "point", color: [1, 0.5, 0.25], intensity: 1 } };
     const sprite = { id: "sprite", classId: "SpriteComponent", properties: { tint: [1, 1, 1, 0.5] } };

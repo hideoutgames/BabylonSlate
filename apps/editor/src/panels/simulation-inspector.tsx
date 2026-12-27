@@ -22,6 +22,7 @@ import {
 } from "../lib/material-asset-filters";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
+import { componentChoiceRows, type ChoiceRow } from "../lib/component-choice-rows";
 import { inspectNodeName } from "../lib/play-inspect-tree";
 import { OVERLAY_VISIBILITY_OPTIONS } from "../lib/overlay-visibility-rows";
 
@@ -36,6 +37,7 @@ function runtimeClassLabel(classId: unknown, assets: readonly AssetPickerEntry[]
 }
 
 function valueLabel(value: RuntimeInspectorValue, assets: readonly AssetPickerEntry[]): string {
+  if (value === null) return "None";
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (value.$runtime === "unavailable") return String(value.reason ?? "Unavailable");
     if (value.$runtime === "undefined") return "Not Set";
@@ -90,8 +92,10 @@ function RuntimeTransformFields({ store, target, transform, mode, disabled, reas
   </div>;
 }
 
-function RuntimePropertyField({ descriptor, target, store, materialGuid, assets, materialDomain, domainOf }: {
+function RuntimePropertyField({ descriptor, target, store, materialGuid, assets, choices, materialDomain, domainOf }: {
   descriptor: RuntimePropertyDescriptor; target: RuntimeObjectIdentity; store: SimulationInspectionStore; materialGuid?: string; assets: AssetPickerEntry[];
+  /** The property's choices in the authoring Inspector, when that edits it as a list. */
+  choices?: ChoiceRow["options"];
   /** The domain the selected component's Material field draws, as its Inspector row; undefined takes any Material. */
   materialDomain?: string;
   domainOf: MaterialDomainLookup;
@@ -160,6 +164,10 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
   } else if (descriptor.typeId === RUNTIME_VISIBILITY_TYPE_ID && typeof value === "string") {
     // A Scene Layer element's Visibility, as its Inspector row offers it.
     row = { ...base, kind: "enum", value, options: OVERLAY_VISIBILITY_OPTIONS, onChange: next => send(next) };
+  } else if (typeof value === "string" && choices?.some(option => option.value === value)) {
+    row = { ...base, kind: "enum", value, options: choices, onChange: next => send(next) };
+  } else if (descriptor.typeId === "asset" && typeof value === "string") {
+    row = { ...base, kind: "text", value: assets.find(asset => asset.guid === value)?.name ?? value, readOnly: true, disabled: false, onChange: () => {} };
   } else if (typeof value === "number") {
     row = { ...base, kind: "number", value, onChange: next => send(wrap(next), false), onCommit: next => send(wrap(next), true) };
   } else if (typeof value === "boolean") {
@@ -226,6 +234,9 @@ export function SimulationInspector({ store, panel, scrollView }: {
   const materialGuid = selection?.materialGuid ?? selection?.properties.find(property => property.key === "materialGuid")?.value;
   // A component's properties are its settings, documented as in Edit mode; the rest is the Simulation Inspector's own.
   const componentClassId = selection?.target.componentGuid ? selection.classId : null;
+  const choices = useMemo(() => selection && componentClassId
+    ? componentChoiceRows("simulation", { id: "component", classId: componentClassId, properties: Object.fromEntries(selection.properties.map(property => [property.key, property.value])) })
+    : null, [selection, componentClassId]);
   const propertyDocumentation = useMemo<DocumentationOwner>(
     () => componentClassId ? { kind: "component", classId: componentClassId } : GUIDE_OWNERS.simulationInspector,
     [componentClassId],
@@ -241,7 +252,7 @@ export function SimulationInspector({ store, panel, scrollView }: {
       </DocumentationOwnerContext.Provider> : null}
       <DocumentationOwnerContext.Provider value={propertyDocumentation}>
       {selection.properties.filter(property => `${property.name} ${property.typeId}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(descriptor =>
-        <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets}
+        <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets} choices={choices?.get(descriptor.key)?.options}
           materialGuid={typeof materialGuid === "string" ? materialGuid : undefined} materialDomain={componentMaterialDomain(selection.classId)} domainOf={domainOf} />)}
       </DocumentationOwnerContext.Provider>
       {selection.nextOffset !== undefined ? <Button size="sm" variant="outline" className="mx-2" onClick={store.loadMoreProperties}>Next Property Page</Button> : null}
