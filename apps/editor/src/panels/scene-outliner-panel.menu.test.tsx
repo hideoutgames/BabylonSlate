@@ -833,6 +833,11 @@ describe("SceneOutlinerPanel menus", () => {
     expect(rest).toEqual([]);
     expect(table).toMatchObject({ name: "Table Copy", parentId: "room", transform: at(5) });
     expect(lamp).toMatchObject({ name: "Lamp Copy", parentId: table!.id, transform: at(1) });
+    // The lamp goes with its table: only the table is selected.
+    harness.scene = applySceneChange.mock.calls[0]![1];
+    view.rerender(panel());
+    await waitFor(() => expect(screen.getAllByRole("treeitem").filter((row) => row.getAttribute("aria-selected") === "true")
+      .map((row) => row.getAttribute("data-testid"))).toEqual([`tree-row-actor:${table!.id}`]));
     if (action === "Paste") {
       // With the parent gone, a second paste lands where the original stood in the world.
       harness.scene = { ...scene, actors: [] };
