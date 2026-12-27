@@ -406,6 +406,11 @@
   font-weight: 500;
 }
 
+/* The close button starts where the label ends: neither takes the other's presses. */
+.chrome-tab-closable .chrome-tab-label {
+  padding-inline-end: 4px;
+}
+
 .chrome-tab-close {
   display: flex;
   min-width: 24px;
@@ -413,7 +418,6 @@
   min-height: var(--chrome-row, 28px);
   align-items: center;
   justify-content: center;
-  margin-inline-start: -4px;
   padding: 0 0 2px;
   color: var(--muted-foreground);
   height: 100%;
