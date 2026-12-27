@@ -169,7 +169,10 @@ export function variableFieldsForPickerType(
       ? undefined
       : pickerType === "class"
         ? "Object"
-        : defaultValueForMember(pickerType, typeClassId);
+        : pickerType === "color"
+          // Opaque, unlike the type's zero value: a color picked for it shows.
+          ? { x: 0, y: 0, z: 0, w: 1 }
+          : defaultValueForMember(pickerType, typeClassId);
   return {
     typeId: pickerType,
     ...(typeClassId ? { typeClassId } : {}),
