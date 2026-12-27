@@ -306,6 +306,7 @@ export {
   isSidewaysDragOut,
   rangeSelectTreeIds,
   type TreeDropPlacement,
+  type TreeLabelPart,
   type TreeRowTone,
   type TreeSelectOptions,
   type TreeViewDropHandle,

@@ -88,9 +88,17 @@ const TREE_TONE_CLASS: Record<TreeRowTone, string> = {
   destructive: "text-destructive",
 };
 
+/** A piece of a row's label; `muted` draws it in the muted text colour. */
+export interface TreeLabelPart {
+  text: string;
+  muted?: boolean;
+}
+
 export interface TreeViewNode {
   id: string;
   label: string;
+  /** `label` in pieces, for a row that draws part of it muted. Joined with single spaces they are exactly `label`. */
+  labelParts?: readonly TreeLabelPart[];
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
@@ -103,7 +111,7 @@ export interface TreeViewNode {
   /** Optional type cue, rendered between the disclosure and the label. */
   icon?: ReactNode;
   muted?: boolean;
-  /** Tints the label with a status colour: an added (`success`), changed (`warning`) or removed (`destructive`) item. */
+  /** Tints the label, except its muted parts, with a status colour: an added (`success`), changed (`warning`) or removed (`destructive`) item. */
   tone?: TreeRowTone;
   /** Double-click / double-tap on the label (or F2) requests an inline rename. */
   renamable?: boolean;
@@ -1064,7 +1072,14 @@ export function TreeView({
                     )}
                     data-tone={node.tone}
                   >
-                    {node.label}
+                    {node.labelParts
+                      ? node.labelParts.map((part, at) => (
+                          <Fragment key={at}>
+                            {at > 0 ? " " : null}
+                            <span className={part.muted ? "text-muted-foreground" : undefined}>{part.text}</span>
+                          </Fragment>
+                        ))
+                      : node.label}
                   </span>
                 )}
                 {node.labelSuffix && renamingId !== node.id ? (
