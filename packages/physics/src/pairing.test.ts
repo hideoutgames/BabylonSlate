@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { physicsActorDiagnostics, type PhysicsActorLike } from "./pairing";
 
 describe("physicsActorDiagnostics", () => {
-  it.each(["NavAgentComponent", "RagdollComponent", "WaterBuoyancyComponent"])(
+  it.each(["NavAgentComponent", "WaterBuoyancyComponent"])(
     "reports a Movement conflict with %s even when a mesh supplies collision",
     (classId) => {
       const actor = { id: "hero", components: [
@@ -19,6 +19,13 @@ describe("physicsActorDiagnostics", () => {
       expect(physicsActorDiagnostics(actor)).toEqual([]);
     },
   );
+
+  it("accepts a Ragdoll beside Movement, which rests while the Ragdoll is on", () => {
+    expect(physicsActorDiagnostics({ id: "hero", components: [
+      { id: "ragdoll", classId: "RagdollComponent", properties: { enabled: true } },
+      { id: "motor", classId: "MovementComponent" },
+    ] })).toEqual([]);
+  });
 
   it("accepts a dynamic or kinematic Rigid Body beside Movement, and reports a static one that cannot move", () => {
     const actor = (properties?: Record<string, unknown>) => ({ id: "hero", components: [

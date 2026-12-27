@@ -11,7 +11,7 @@ import {
   PanelFrame,
   PropertyGrid,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   assetRowIdentity,
   mergePropertyRows,
   useDocumentation,
@@ -1219,6 +1219,7 @@ function ParticleGraphCompilerResults({
   onFocusNode: (nodeId: string) => void;
   onReveal: (open: boolean) => void;
 }) {
+  const twoLineRowHeight = useTwoLineRowHeight();
   const [selectedRow, setSelectedRow] = useState<ShownGraphRow | null>(null);
   const selected =
     selectedRow && rows.some((row) => sameDiagnostic(row, selectedRow)) ? selectedRow : null;
@@ -1236,7 +1237,7 @@ function ParticleGraphCompilerResults({
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1 py-1">
-          <WindowedList itemCount={rows.length} rowHeight={WINDOWED_LIST_TOUCH_ROW_HEIGHT}>
+          <WindowedList itemCount={rows.length} rowHeight={twoLineRowHeight}>
             {(index) => {
               const row = rows[index]!;
               return (

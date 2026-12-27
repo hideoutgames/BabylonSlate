@@ -10,6 +10,7 @@ import {
 import { docsSidebar, NODE_GRAPHS } from "../src/sidebar";
 import { installNodePreviews } from "../src/node-previews/markdown";
 import { installEngineFunctionLines, readEngineFunctions } from "../src/engine-functions";
+import { componentPagesByClass, installComponentMemberLines, readObjectClasses } from "../src/component-members";
 import type { NodePreviews } from "../src/node-previews/types";
 import { EMBEDDED_HEAD_SCRIPT } from "./theme/embedded";
 
@@ -109,6 +110,7 @@ export default defineConfig({
       installRepoLinkRewriter(md);
       installNodePreviews(md, nodePreviews);
       installEngineFunctionLines(md, readEngineFunctions());
+      installComponentMemberLines(md, readObjectClasses(), componentPagesByClass(path.join(repoRoot, "docs")));
     },
   },
   vite: {

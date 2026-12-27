@@ -139,6 +139,8 @@ export type ValidateSerializedGraphOptions = {
   hierarchy?: ClassHierarchy;
   classId?: string;
   members?: readonly ClassMemberSymbol[];
+  /** The Animation Object, a rule or a state graph of an Animation Graph (`TypeContext.animationGraph`). */
+  animationGraph?: boolean;
   knownClassIds?: ReadonlySet<string>;
   implementedInterfaces?: readonly InterfaceMethodContext[];
   parentFunctionSignatures?: readonly ParentFunctionSignature[];
@@ -727,6 +729,7 @@ export function validateSerializedGraph(
     hierarchy: options.hierarchy ?? (options.parentOf ? classHierarchyFromParentOf(options.parentOf) : undefined),
     classId: options.classId,
     members: serialized ? withOwnStampedSymbols(options.members, serialized, options) : options.members,
+    animationGraph: options.animationGraph,
     knownClassIds: options.knownClassIds,
     classDisplayName: (classId: string) => options.classNames?.[classId] ?? classLabel(classId),
     // The graph panel, Play and the project compile check overrides and interface implementations alike: what the

@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import {
   chordFromEvent,
   chordHasCommandModifier,
@@ -92,7 +93,8 @@ export function KeybindProvider({
 
   useEffect(() => {
     const apple = isApplePlatform();
-    const pointers = new Set<number>();
+    /** The fingers and buttons down now, each with what stops watching for its release, also one the page never hears. */
+    const pointers = new Map<number, () => void>();
     // Earlier steps of a multi-step shortcut waiting for the next one.
     let pending: KeyChord | null = null;
     let pendingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -100,8 +102,14 @@ export function KeybindProvider({
       pending = null;
       clearTimeout(pendingTimer);
     };
-    const onPointerDown = (event: PointerEvent) => pointers.add(event.pointerId);
-    const onPointerUp = (event: PointerEvent) => pointers.delete(event.pointerId);
+    const releasePointer = (pointerId: number) => {
+      pointers.get(pointerId)?.();
+      pointers.delete(pointerId);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      releasePointer(event.pointerId);
+      pointers.set(event.pointerId, watchPointerRelease(event, () => releasePointer(event.pointerId)));
+    };
     /** The newest registration that may run now, if any. */
     const runnable = (commandId: EditorCommandId) => {
       const modal = modalPopupOpen();
@@ -166,15 +174,12 @@ export function KeybindProvider({
       }
     };
     window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerUp);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", clearPending);
     return () => {
       clearPending();
       window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerUp);
+      for (const pointerId of [...pointers.keys()]) releasePointer(pointerId);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", clearPending);
     };

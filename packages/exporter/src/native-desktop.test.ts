@@ -67,6 +67,7 @@ describe("Desktop game packages", () => {
 
   it("name the Windows executable after the project, without characters Windows refuses", () => {
     expect(desktopGameNames("Rocket: Run.", "windows-x64")).toEqual({ folder: "Rocket Run", executable: "Rocket Run.exe", archive: "Rocket_Run-Windows.zip" });
+    expect(desktopGameNames("Con", "windows-x64")).toEqual({ folder: "Con_", executable: "Con_.exe", archive: "Con_-Windows.zip" });
     const files = unzipSync(packageDesktopGame(input({ target: "windows-x64", runtime: runtime("electron.exe") })).bytes);
     expect(Object.keys(files)).toContain("Space Game/Space Game.exe");
     expect(Object.keys(files)).not.toContain("Space Game/electron.exe");

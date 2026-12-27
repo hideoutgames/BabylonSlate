@@ -78,6 +78,14 @@ for (const mode of ["Play"] as const) {
     await page.mouse.up();
     await expect.poll(() => colorAt(canvas, 200, 300)).toBe("blue");
     await expect.poll(() => colorAt(canvas, 0, 300)).toBe("red");
+    // The Debug Tools and another window take the page's focus, not the slider's: End still reaches it.
+    await page.getByTestId("play-tools-open").click();
+    await expect(page.getByTestId("play-panel-tab-console")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("play-panel-tab-console")).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await canvas.press("End");
+    await expect.poll(() => colorAt(canvas, 360, 300)).toBe("blue");
     await expect.poll(() => colorAt(canvas, 0, 0)).toBe("red");
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(() => colorAt(canvas, 0, 0)).toBe("blue");

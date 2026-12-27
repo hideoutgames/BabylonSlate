@@ -63,7 +63,7 @@ Hold or right-click an asset or folder, in the grid or the folder tree, to open 
 | Source Control | While [Source Control](../projects/source-control.md) is on: who holds the asset's lock, and lock actions such as **Lock** and **Release Lock** (see [Source Control in the Content Browser](#source-control-in-the-content-browser)). |
 | Delete | Delete the selection. |
 
-Double-tap empty space in the grid to open the **New Asset** menu there. Hold or right-click empty space in the grid for **New Folder**, **New Asset** and **Import**, or empty space in the folder tree for **New Folder**.
+Double-tap empty space in the grid to open the **New Asset** menu there. Hold or right-click empty space in the grid for **New Folder**, **New Asset** and **Import**, or empty space in the folder tree for **New Folder**. The menu of a top folder of the tree, such as **Content**, opens that folder and offers what the grid's empty space does.
 
 ### Create from assets
 
@@ -165,6 +165,8 @@ A Material's thumbnail and an actor Class's are drawn again when you save them, 
 A Material Instance, and a Material whose **Domain** is Particle or Post-Process, has no thumbnail: it keeps its type icon, and its menu has no **Generate Thumbnail**.
 
 An actor Class's thumbnail shows its components. A Class whose parent, at any depth, is **Scene Layer Actor** is drawn flat and straight on, as the 2D view shows it, and so is any other Class that draws only 2D elements, such as Sprites, Tilemaps and 2D components. Every other Class is drawn from an angle.
+
+A copy made with **Duplicate** or **Copy to Folder…** starts with the thumbnail of what it was copied from, until its own is drawn.
 
 A new project, whether from a starter, a template or an imported project, draws a thumbnail for every asset that has one when it first opens. They appear one by one while you work.
 

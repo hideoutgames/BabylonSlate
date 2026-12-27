@@ -1,6 +1,6 @@
 import { isStorageNotFound, type ProjectStorage } from "@haptic/core";
 import type { ContentRoot, IndexedAsset } from "@haptic/assets";
-import { codeIdeTypesInput, HAPTIC_DTS_FILE, hapticDts, IDE_TSCONFIG_FILE, ideTsconfig, type CodeIdeEngineApi } from "../lib/code-ide-types";
+import { codeIdeTypesInput, HAPTIC_DTS_FILE, hapticDts, headerComponents, IDE_TSCONFIG_FILE, ideTsconfig, type CodeIdeEngineApi } from "../lib/code-ide-types";
 import { codeClassNameFromAsset } from "../lib/class-asset-lookup";
 import { scriptContextMemberNames } from "../lib/code-completions";
 
@@ -45,7 +45,7 @@ export async function syncCodeIdeFiles(
 /**
  * What a set of assets means for `haptic.d.ts`: its Code assets' paths, class names and parents (a Function Library is
  * declared as its library), project and plugin roots alike, and, with any Code asset, each graph Class's parent, functions,
- * variables, Event Dispatchers and custom events, each Script Interface's name and functions, and each Enum's members and Structure's
+ * variables, Event Dispatchers, custom events and components, each Script Interface's name and functions, and each Enum's members and Structure's
  * fields, which it declares. Empty without Code assets.
  */
 export function codeIdeFilesKey(assets: readonly IndexedAsset[]): string {
@@ -53,7 +53,8 @@ export function codeIdeFilesKey(assets: readonly IndexedAsset[]): string {
     .map((asset) => `${asset.rootId}:${asset.path}:${asset.header.parentClass ?? ""}:${codeClassNameFromAsset(asset)}`).sort();
   if (code.length === 0) return "";
   const graphClasses = assets.filter((asset) => asset.header.type === "Class" && !asset.placeholder).map((asset) =>
-    `${asset.path}:${JSON.stringify([asset.header.parentClass ?? null, asset.header.payload?.functions ?? [], asset.header.payload?.variables ?? [], asset.header.payload?.dispatchers ?? [], asset.header.payload?.events ?? []])}`).sort();
+    `${asset.path}:${JSON.stringify([asset.header.parentClass ?? null, asset.header.payload?.functions ?? [], asset.header.payload?.variables ?? [], asset.header.payload?.dispatchers ?? [], asset.header.payload?.events ?? [],
+      headerComponents(asset).map((component) => [component.id, component.classId, component.name ?? null])])}`).sort();
   const interfaces = assets.filter((asset) => asset.header.type === "ScriptInterface" && !asset.placeholder).map((asset) =>
     `${asset.path}:${JSON.stringify([asset.header.name, asset.header.payload?.methods ?? []])}`).sort();
   const types = assets.filter((asset) => (asset.header.type === "Enum" || asset.header.type === "Structure") && !asset.placeholder).map((asset) =>

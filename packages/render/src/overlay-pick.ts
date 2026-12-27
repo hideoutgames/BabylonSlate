@@ -12,7 +12,7 @@ import { hasRenderTransform, renderLayoutWorldMatrix } from "./render-transform"
 export interface OverlayPickSource {
   serializedScene(): { actors: readonly SerializedActor[] } | null;
   meshForActor(actorId: string): AbstractMesh | null;
-  visualMeshesForActor(actorId: string): AbstractMesh[];
+  selectionMeshesForActor(actorId: string): AbstractMesh[];
 }
 
 const scratchInverse = new Matrix();
@@ -101,7 +101,7 @@ export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x
     const origin = overlayPickRoot(actor, source);
     if (!origin) return;
     origin.computeWorldMatrix(true);
-    const visuals = source.visualMeshesForActor(actor.id);
+    const visuals = source.selectionMeshesForActor(actor.id);
     if (!rayInsideOverlayBox(scene, origin, visuals, x, y)
       && !(overlaySlotParent(actor, (id) => byId.get(id)) && rayInsideMinimum(scene, origin, visuals, x, y, min))) return;
     // Clipped away there: the tap goes to what is visibly there instead.
@@ -114,7 +114,7 @@ export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x
 
 function pickedThroughRenderTransform(source: OverlayPickSource, actorId: string): boolean {
   const root = source.meshForActor(actorId);
-  return !!root && (hasRenderTransform(root) || source.visualMeshesForActor(actorId).some((mesh) => hasRenderTransform(mesh)));
+  return !!root && (hasRenderTransform(root) || source.selectionMeshesForActor(actorId).some((mesh) => hasRenderTransform(mesh)));
 }
 
 /**

@@ -146,7 +146,7 @@ export class MovementWorldSync {
       const props = this.settings.get(component);
       return { direction: this.convert(actor, props, args.input, finite(args.yaw)) };
     }
-    if (component.getVariable("enabled") === false) return {};
+    if (component.getVariable("enabled") === false || this.host.physics(actor)?.isActorBodySuppressed(actor)) return {};
     const state = this.state(component);
     switch (name) {
       case "setMovementInput": state.input = vector(args.direction); break;
@@ -275,8 +275,11 @@ export class MovementWorldSync {
       // Physics rejects duplicates; only one motor may attempt to move the actor.
       if (component.classId !== "MovementComponent" || anyLive(state.placement.ahead, actor)) continue;
       const props = this.settings.get(component);
-      if (!props.enabled) {
+      // An active ragdoll has the actor: Movement rests as with Enabled off, and goes on from there when it is let go.
+      if (!props.enabled || physics.isActorBodySuppressed(actor)) {
         state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
+        state.velocityWritten = false; state.rootMotion = null; state.frameRootMotion = null;
+        state.climb = 0; state.lift = 0;
         state.jumpRequested = false; state.jumpRemaining = 0;
         this.transitions(component, state, state.grounded, false);
         continue;

@@ -60,6 +60,8 @@ While the ragdoll is active:
 
 Turning the ragdoll off resumes animation where the game is now. There is no built-in get-up animation or blend.
 
+A character with [Movement](../components/movement.md#with-a-ragdoll) can go limp and recover: Movement rests while the ragdoll is active, and the character stands up where its body lies.
+
 ## Limits
 
 - One enabled Ragdoll per actor, with up to 128 bones. Use a smaller **Bone Names** list for detailed models.

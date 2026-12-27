@@ -4,7 +4,7 @@
  * (`codeBaseMembersFor`: New Asset's template, validation, completion, the compiled entry points and the runtime's
  * base classes) all read it.
  */
-import { ENGINE_DEFAULT_ACTOR_CLASS_IDS } from "@haptic/core";
+import { ENGINE_COMPONENT_CLASS_IDS, ENGINE_DEFAULT_ACTOR_CLASS_IDS } from "@haptic/core";
 import { ClassRegistry } from "./class-registry";
 import { isCreatableObjectChain, receivesEngineTick } from "./creatable-objects";
 import {
@@ -77,6 +77,51 @@ export function codeBaseIsReferencedObject(base: string): boolean {
  */
 export function codeMemberBasesOf(classIds: readonly string[]): string[] {
   return ENGINE_CODE_BASE_CLASSES.filter((base) => !OBJECTLESS_BASES.has(base) && engineClassAncestry(base).some((id) => classIds.includes(id)));
+}
+
+/** The engine classes with members of their own that no Code class extends: Code reaches their objects on a reference only. */
+const CODE_REFERENCE_CLASSES: readonly string[] = [...new Set<string>([
+  ...ENGINE_COMPONENT_CLASS_IDS,
+  // A 2D default actor, whose id no `extends` can name, a Layer Camera, a Scene, a Rich Text 2D letter, …
+  ...ENGINE_CLASS_SCRIPT_APIS.filter((api) => (api.variables?.length ?? 0) + (api.functions?.length ?? 0) > 0).map((api) => api.classId),
+])].filter((id) => !ENGINE_CODE_BASE_CLASSES.includes(id));
+
+/** Every class of `codeReferenceBasesOf`: the engine components, then the others. */
+export function codeReferenceClasses(): readonly string[] {
+  return CODE_REFERENCE_CLASSES;
+}
+
+/**
+ * Those of `classIds` whose objects Code reaches on a reference only (`Engine.Component.getComponent(…)`). Their members
+ * are installed on a shared base of that class id, as a Code base's are.
+ */
+export function codeReferenceBasesOf(classIds: readonly string[]): string[] {
+  return CODE_REFERENCE_CLASSES.filter((id) => classIds.includes(id));
+}
+
+/**
+ * An engine class's name in Code: its id, except that a leading `2D`, with which no JavaScript name starts, goes before
+ * `Component` or `Actor`, where engine classes such as `RichText2DLetter` and `Light2DActor` have it
+ * (`2DSliderComponent` is `Slider2DComponent`).
+ */
+export function codeEngineClassName(classId: string): string {
+  return classId.replace(/^2D(\w+)(Component|Actor)$/, (_, name: string, kind: string) => `${name}2D${kind}`);
+}
+
+const byCodeName = (classIds: readonly string[]): ReadonlyMap<string, string> => new Map(classIds.map((id) => [codeEngineClassName(id), id]));
+
+/** Actor Component and every engine component class, by its name in Code (`codeEngineClassName`). */
+export const CODE_COMPONENT_CLASSES = byCodeName(["ActorComponent", ...ENGINE_COMPONENT_CLASS_IDS]);
+
+/**
+ * The engine classes that are values in Code, by name: the bases a Class can extend, the 2D default actors included, and
+ * the components. `Object` is JavaScript's own.
+ */
+export const CODE_ENGINE_CLASSES = byCodeName([...ENGINE_BASE_CLASSES.filter((id) => id !== "Object"), ...ENGINE_COMPONENT_CLASS_IDS]);
+
+/** Whether a Code class of engine base `base` has `tickOnPause`: an actor or the Game Instance, which Tick on Pause is a setting of. */
+export function codeBaseTicksOnPause(base: string): boolean {
+  return engineClassAncestry(base).some((id) => id === "Actor" || id === "GameInstance");
 }
 
 const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };

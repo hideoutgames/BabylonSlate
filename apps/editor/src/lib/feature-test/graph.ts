@@ -155,6 +155,13 @@ export function getComponentVar(id: string, classId: string, propertyKey: string
   });
 }
 
+/** Set of an engine component's own variable on a wired component reference; `value` becomes the pin literal. */
+export function setComponentVar(id: string, classId: string, propertyKey: string, x: number, y: number, value: unknown): GraphNode {
+  const { data } = getComponentVar(id, classId, propertyKey, x, y);
+  if (data?.getOnly) throw new Error(`${classId}'s "${propertyKey}" cannot be set.`);
+  return gNode(id, "variables.set", x, y, { ...data, "default:value": value });
+}
+
 /** Print String, Development Only as its type's default. */
 export function printString(id: string, x: number, y: number, text: string): GraphNode {
   return gNode(id, "debug.printString", x, y, { "default:inString": text });

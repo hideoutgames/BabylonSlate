@@ -133,6 +133,8 @@ interface BehaviourTreeRuntimeHost {
    * that placed it, else the Class it was spawned from; undefined when neither is known.
    */
   actorSourceAsset(actor: Actor): string | undefined;
+  /** Whether the actor's own Class load has not settled, so a tree the runtime lacks may still arrive with it. */
+  loadingAssets(actor: Actor): boolean;
   recordDiagnostic(diagnostic: RuntimeDiagnostic): void;
   /** The session's node breakpoints, trees' included. */
   breakpoints(): ScriptBreakpoints;
@@ -811,7 +813,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
       // A removed BehaviourTreeComponent, or one switched to no tree or to one that is not
       // loaded, takes its old tree's running work with it.
       if (this.sourceBySlot.has(slotId)) this.resetEvaluation(actor, slotId, dtSeconds);
-      if (component) this.emitMissing(actor, guid);
+      if (component && !(guid && this.host.loadingAssets(actor))) this.emitMissing(actor, guid);
       return;
     }
     const blackboardGuid = this.stringGuid(component.getVariable("blackboardGuid")) ?? document.blackboardGuid;

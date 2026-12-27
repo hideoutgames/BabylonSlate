@@ -1,4 +1,4 @@
-import { SAFE_ZIP_MTIME } from "./zip-time";
+import { packagedZipMtime, SAFE_ZIP_MTIME } from "./zip-time";
 import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSceneSettings, sceneUsesProjectLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
@@ -544,7 +544,7 @@ export function zipFileMap(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
   )) {
     record[path] = data;
   }
-  return zipSync(record, { level: 6, mtime: SAFE_ZIP_MTIME });
+  return zipSync(record, { level: 6, mtime: packagedZipMtime() });
 }
 
 const OUTDATED_MANIFEST = "rebuild this game with the current exporter.";

@@ -377,7 +377,7 @@ export function useContextMenuGesture(
 
 /**
  * Long-press (~500 ms stationary) and contextmenu (mouse) open the same menu
- * (`useContextMenuGesture`). A scroll of the surface under an open menu closes it.
+ * (`useContextMenuGesture`). A scroll that moves the surface under an open menu closes it.
  */
 export function useContextMenu(
   options: UseContextMenuOptions,
@@ -393,6 +393,8 @@ export function useContextMenu(
     itemsRef.current = items;
   });
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  /** What was under the menu's corner when it opened: a scroll that moves it leaves the menu pointing elsewhere. */
+  const anchorRef = useRef<Element | null>(null);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -415,6 +417,7 @@ export function useContextMenu(
       const source = itemsOverride ?? itemsRef.current;
       const nextItems = typeof source === "function" ? source() : source;
       if (nextItems.length === 0) return;
+      anchorRef.current = document.elementFromPoint?.(clientX, clientY) ?? null;
       setMenu({
         open: true,
         x: clientX,
@@ -432,13 +435,17 @@ export function useContextMenu(
 
     const onScroll = (event: Event) => {
       // A short viewport can make the menu itself scroll; only movement of the
-      // underlying surface invalidates its anchor and dismisses it.
+      // underlying surface invalidates its anchor and dismisses it. Another
+      // panel's scroll does not: the same press can select a Content Browser
+      // tile, whose folder the tree then scrolls to.
       if (
         event.target instanceof Element &&
         event.target.closest(".context-menu-panel")
       ) {
         return;
       }
+      const anchor = anchorRef.current;
+      if (anchor?.isConnected && event.target instanceof Node && !event.target.contains(anchor)) return;
       closeMenu();
     };
 

@@ -652,7 +652,7 @@ export class ResourceCache {
       settle(error instanceof Error ? error : new Error(String(error)));
       retire?.();
       if (this.entries.get(entry.key) === entry && this.isUnreferenced(entry))
-        this.evictEntry(entry.key, "preparation");
+        this.evictEntry(entry.key);
     };
     const cancel = (reason: string) => failed(new Error(reason));
     entry.preparations ??= new Set();
@@ -868,7 +868,7 @@ export class ResourceCache {
     } catch (error) {
       preparation.onError();
       this.release(entry.key);
-      if (this.isUnreferenced(entry)) this.evictEntry(entry.key, "failed");
+      if (this.isUnreferenced(entry)) this.evictEntry(entry.key);
       throw error;
     }
     // Before any material binds it: engine-owned wrappers have no Scene to
@@ -912,7 +912,7 @@ export class ResourceCache {
       preparation.onError();
       disposeTexture(texture);
       this.release(entry.key);
-      if (this.isUnreferenced(entry)) this.evictEntry(entry.key, "admission");
+      if (this.isUnreferenced(entry)) this.evictEntry(entry.key);
       throw error;
     }
     return texture;
@@ -983,7 +983,7 @@ export class ResourceCache {
       preparation.onError();
       if (texture) disposeTexture(texture);
       this.release(entry.key);
-      if (this.isUnreferenced(entry)) this.evictEntry(entry.key, "failed");
+      if (this.isUnreferenced(entry)) this.evictEntry(entry.key);
       throw error;
     }
   }
@@ -1068,7 +1068,7 @@ export class ResourceCache {
       .sort((a, b) => a.lastUsed - b.lastUsed);
     for (const entry of candidates) {
       if (this.totalBytes <= target) break;
-      this.evictEntry(entry.key, "lru");
+      this.evictEntry(entry.key);
     }
   }
 
@@ -1167,7 +1167,7 @@ export class ResourceCache {
   private flushEntry(entry: CacheEntry, reason: string): void {
     if (reason !== "retained" && this.retained.has(entry.key)) return;
     if (this.isUnreferenced(entry)) {
-      this.evictEntry(entry.key, reason);
+      this.evictEntry(entry.key);
     } else if (entry.refCount > 0) {
       // A sampling whose last lease went while its entry was unreferenced stays pinned once another lease holds the
       // entry again; flush it like an unreferenced entry. Six-face cube wrappers record no sampling.
@@ -1176,7 +1176,7 @@ export class ResourceCache {
     }
   }
 
-  private evictEntry(assetGuid: string, reason: string): void {
+  private evictEntry(assetGuid: string): void {
     const entry = this.entries.get(this.resourceKey(assetGuid));
     if (!entry) return;
     this.handover?.keys.delete(entry.key);
@@ -1189,8 +1189,6 @@ export class ResourceCache {
     for (const cancel of [...entry.preparations ?? []]) cancel("Texture preparation cancelled during cache retirement");
     disposeEntryTextures(entry);
     revokeEntryBlobUrls(entry);
-    // The key joins the asset's guid and its content with a NUL, which a console shows as an unreadable mark.
-    console.info(`[resource-cache] evict ${assetGuid.replaceAll("\0", " ")} (${reason})`);
   }
 
   dispose(): void {
@@ -1198,7 +1196,7 @@ export class ResourceCache {
     this.handover = null;
     this.retained.clear();
     for (const guid of [...this.entries.keys()]) {
-      this.evictEntry(guid, "dispose");
+      this.evictEntry(guid);
     }
   }
 }

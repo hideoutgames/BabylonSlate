@@ -125,7 +125,7 @@ export {
   type KeyframeTimelineView,
 } from "./keyframe-timeline-model";
 export { ResetButton } from "./reset-button";
-export { PHONE_LAYOUT_QUERY, TOUCH_ROW_HEIGHT, isTouchUi, setTouchTargetScale, setTouchUi, useListRowHeight, useTouchUi } from "./touch-ui";
+export { PHONE_LAYOUT_QUERY, TOUCH_ROW_HEIGHT, isTouchUi, setTouchTargetScale, setTouchUi, useDensityScale, useListRowHeight, useScaledHeight, useTouchUi } from "./touch-ui";
 export {
   CONTEXT_MENU_LONG_PRESS_MS,
   DOUBLE_TAP_MS,
@@ -323,6 +323,7 @@ export {
 export {
   WindowedList,
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   PICKER_LIST_MAX_HEIGHT_PX,
   pickerListHeightPx,
   type WindowedListProps,

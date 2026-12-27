@@ -22,7 +22,7 @@ import { projectTypeSchemas, requireSaveGameDefinition } from "../lib/save-game-
  * asset preparation, load control (Audio Mixer volumes and Material parameter catalog included) and boot sequence, in-process. Play's host side is answered at
  * once (nothing draws here): loading screens and models count as shown, Scene Layers and streamed
  * scenes as ready, and preloads and streamed scenes get their sources from the same preparation,
- * by the tick after the one that asked.
+ * by the tick after the one that asked. A ragdoll takes a stand-in skeleton where its actor stands, so it simulates.
  * Havok loads its packaged wasm instead of the editor's URL, and save data stays in memory.
  * With `extensions`, the enabled gameplay extensions link for web Play and Workspace Trust is the
  * project's own, as in editor Play; without it, a trust-gated node refuses.
@@ -36,6 +36,19 @@ const emptySaveStorage: SaveGameStorage = {
   list: async () => [],
   withLock: (_key, operation) => operation(),
 };
+
+/** What the renderer captures for a ragdoll, without its Model: a person's spine and head above the actor's origin. */
+function standInPose(
+  runtime: RuntimeDriver, { slotId, requestId, boneNames }: Extract<CommandMessage, { type: "captureRagdollPose" }>,
+): Parameters<RuntimeDriver["applyRagdollPoseCaptured"]>[0] {
+  const actor = runtime.getWorld().getActors().find((entry) => runtime.actorSlot(entry) === slotId);
+  if (!actor) return { type: "ragdollPoseCaptured", slotId, requestId, error: "The ragdoll's actor is gone" };
+  const { x, y, z } = actor.transform.position;
+  const names = boneNames.length > 0 ? boneNames : ["hips", "chest", "head"];
+  return { type: "ragdollPoseCaptured", slotId, requestId, bones: names.map((name, index) => ({
+    name, parentName: names[index - 1] ?? null, position: { x, y: y + 90 + index * 35, z }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  })) };
+}
 
 export type ProjectSceneRun = {
   /** Session errors: failed asserts, uncaught errors, failed scene loads and a failed boot. */
@@ -170,6 +183,7 @@ export async function runProjectScene(options: {
         case "sceneLayerLoading": session.notifySceneLayerLoadingPainted(command.layerId, command.layerLoadId); break;
         case "sceneLayerRealized": session.notifySceneLayerReady(command.layerId, command.layerLoadId); break;
         case "sceneStreamRealized": session.notifySceneStreamReady(command.actorGuid, command.streamLoadId); break;
+        case "captureRagdollPose": session.applyRagdollPoseCaptured(standInPose(session, command)); break;
         case "assetPreload":
           void acquire(command.assetGuids, command.ownerId, lifetime.signal).then(
             () => session.notifyAssetPreloadResult({ preloadId: command.preloadId, success: true, progress: 1 }),

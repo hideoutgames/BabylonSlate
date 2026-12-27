@@ -207,7 +207,7 @@ export function GradientEditor({
                   ref={(element) => { stopRefs.current[index] = element; }}
                   type="button"
                   className={cn(
-                    "absolute top-0 flex h-7 w-7 -translate-x-1/2 touch-none flex-col items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default pointer-coarse:h-11 pointer-coarse:w-[min(44px,var(--gradient-stop-hit))]",
+                    "absolute top-0 flex h-[1.75rem] w-[1.75rem] -translate-x-1/2 touch-none flex-col items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default pointer-coarse:h-11 pointer-coarse:w-[min(44px,var(--gradient-stop-hit))]",
                     isSelected && "z-10",
                   )}
                   style={{ left: `${((key.time - start) / span) * 100}%`, "--gradient-stop-hit": `${hitFraction(index) * 100}%` } as CSSProperties}

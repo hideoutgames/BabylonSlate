@@ -70,7 +70,7 @@ import { applyEditorBillboardFromActor } from "./editor-billboard";
 import { isColliderVisualMesh, isColliderVisualTree } from "./collider-visual";
 import { visualMeshes } from "./visual-meshes";
 import { isTilemapChunkMesh } from "./tilemap-mesh";
-import { patchTilemapComponentMesh } from "./scene-component-mesh";
+import { isLayoutBoxPlane, patchTilemapComponentMesh } from "./scene-component-mesh";
 import { normalizeTilemapPayload, refreshStaleTilemapTerrains, type TilemapPayload } from "@haptic/assets";
 import { BitmapAllocationLimitError, rasterizedGlyphGeneration } from "./text2d-bitmap";
 import { refreshText2DMaterials, text2DBitmapBytes } from "./text2d-mesh";
@@ -1165,6 +1165,17 @@ export class EditorSceneSync {
       }
     }
     return drawn.length > 0 ? drawn : roots;
+  }
+
+  /**
+   * The meshes whose bounds a selected actor is outlined, framed and tapped by: its visuals, except that a layout box is
+   * its own rectangle, not what its nested components draw, which may be smaller or reach past it.
+   */
+  selectionMeshesForActor(actorId: string): AbstractMesh[] {
+    const mesh = this.meshes.get(actorId);
+    const boxes = mesh ? visualMeshesOfActorRoot(mesh).filter(isLayoutBoxPlane) : [];
+    if (boxes.length === 0) return this.visualMeshesForActor(actorId);
+    return [...boxes, ...this.visualMeshesForActor(actorId).filter((part) => !boxes.some((box) => part === box || part.isDescendantOf(box)))];
   }
 
   actorForMesh(meshName: string): string | null {

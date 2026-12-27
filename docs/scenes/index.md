@@ -67,7 +67,7 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 
 | Setting | Description |
 | --- | --- |
-| Name | The scene's display name. |
+| Name | The scene's display name, which scene events such as [Event On First Scene Loaded](../scripting/class/event-on-first-scene-loaded.md) report. Starts as the asset's name, and renaming the asset sets it again. |
 | Game Instance | Read-only. Set it in **Project Settings > Game**. |
 | Viewport | 3D or 2D. The same as the 2D / 3D switch in the viewport toolbar. |
 | Physics World | **3D (Havok)** or **2D (Rapier)**. A scene uses one or the other. |

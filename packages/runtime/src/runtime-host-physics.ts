@@ -17,7 +17,7 @@ interface PhysicsHostDeps {
   layerPhysics(layerGuid: string): PhysicsWorldSync | null;
   /** The world that simulates an actor (its Scene Layer's own, or main); null for a layer without physics. */
   physicsFor(actor: Actor): PhysicsWorldSync | null;
-  ragdolls: Pick<RagdollWorldSync, "addImpulse" | "retireActor">;
+  ragdolls: Pick<RagdollWorldSync, "addImpulse" | "scriptMoved">;
   /** Takes the impulse of an actor whose Movement is moved by its character controller. */
   movement: Pick<MovementWorldSync, "addImpulse">;
   /** Keeps the crowd agent of an actor a script placed where the script put it. */
@@ -180,7 +180,7 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
       deps.navigation().placeAgent(target);
     },
     teleportActor: (actor, options) => {
-      deps.ragdolls.retireActor(actor);
+      deps.ragdolls.scriptMoved(actor);
       deps.physicsFor(actor)?.teleportActor(actor, deps.world(), options);
       deps.navigation().placeAgent(actor);
     },

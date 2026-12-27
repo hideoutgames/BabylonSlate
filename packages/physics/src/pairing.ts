@@ -49,7 +49,6 @@ const MESH_COLLISION_2D =
 
 const MOVEMENT_CONFLICTS = new Map([
   ["NavAgentComponent", "Nav Agent"],
-  ["RagdollComponent", "Ragdoll"],
   ["WaterBuoyancyComponent", "Water Buoyancy"],
 ]);
 

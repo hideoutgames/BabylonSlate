@@ -145,7 +145,7 @@ import { componentTypeLabel } from "../panels/add-component-catalog";
 import { isPluginDocumentReadOnly, pluginRootId } from "../lib/plugin-ui";
 import { requestProjectThumbnails } from "../lib/model-thumbnail-queue";
 import {
-  normalizeProjectFolderName,
+  normalizeProjectName,
   offersPixelArtRendering,
   type BuiltInStarterKind,
   type CreateProjectOptions,
@@ -1031,7 +1031,7 @@ export class ProjectService {
         ),
       ) as { metadata?: { name?: unknown } };
       const base =
-        normalizeProjectFolderName(
+        normalizeProjectName(
           typeof manifest.metadata?.name === "string"
             ? manifest.metadata.name
             : picked[0]!.name
@@ -1074,7 +1074,7 @@ export class ProjectService {
   ): Promise<ProjectLoadResult & { created: boolean }> {
     const projectName =
       name && name.trim()
-        ? normalizeProjectFolderName(name)
+        ? normalizeProjectName(name)
         : isTestModeEnabled()
           ? TEST_PROJECT_NAME
           : "MyGame";
@@ -1106,7 +1106,7 @@ export class ProjectService {
     appearance?: ProjectAppearance;
     progress?: StepProgress;
   }): Promise<ProjectLoadResult> {
-    const projectName = normalizeProjectFolderName(options.name);
+    const projectName = normalizeProjectName(options.name);
     let owned: OwnedFolder | null = null;
     if (options.pickFolder) {
       await this.storage.pickProjectFolder();
@@ -1184,7 +1184,7 @@ export class ProjectService {
     signal?: AbortSignal;
     clone: (storage: ProjectStorage, folderId: string) => Promise<void>;
   }): Promise<ProjectFolderHandle> {
-    const projectName = normalizeProjectFolderName(options.name);
+    const projectName = normalizeProjectName(options.name);
     if (!projectName) throw new Error("Enter a project name.");
     const owned = await openOwnedDocumentsProject(this.storage, projectName);
     if (!owned.createdHere) {
