@@ -11,8 +11,10 @@ import {
   CODE_ASSET_TYPE,
   FALLBACK_FOLDER_NAME,
   foldNameCase,
+  holdsSearchWords,
   isExtensionAssetType,
   safeFolderName,
+  searchWords,
   uniqueAssetFileStem,
   isSceneWorkspaceKind,
   type PhysicsWorldKind,
@@ -226,10 +228,10 @@ export function buildParentClassTreeRows(
     if (!visited.has(id)) walk(id, 0);
   }
 
-  const query = options?.search?.trim().toLowerCase() ?? "";
-  if (!query) return rows;
+  const words = searchWords(options?.search ?? "");
+  if (words.length === 0) return rows;
   const matched = new Set(
-    rows.filter((row) => row.id.toLowerCase().includes(query) || row.label.toLowerCase().includes(query)).map((row) => row.id),
+    rows.filter((row) => holdsSearchWords(`${row.label} ${row.id}`.toLowerCase(), words)).map((row) => row.id),
   );
   // Keep ancestors of matches so the tree context stays readable.
   for (const id of [...matched]) {
