@@ -235,7 +235,7 @@ export function SimulationInspector({ store, panel, scrollView }: {
           materialGuid={typeof materialGuid === "string" ? materialGuid : undefined} materialDomain={componentMaterialDomain(selection.classId)} domainOf={domainOf} />)}
       </DocumentationOwnerContext.Provider>
       {selection.nextOffset !== undefined ? <Button size="sm" variant="outline" className="mx-2" onClick={store.loadMoreProperties}>Next Property Page</Button> : null}
-      <Button size="sm" variant="ghost" className="mx-2" onClick={store.firstProperties}>First Property Page</Button>
+      {state.selectionOffset > 0 ? <Button size="sm" variant="ghost" className="mx-2" onClick={store.firstProperties}>First Property Page</Button> : null}
     </div></EditorReadOnlyContext.Provider> : state.selected && !state.selectionError ? <p role="status" className="p-2 text-xs">Loading Selection…</p> : null}
   </PanelFrame>;
 }

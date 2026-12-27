@@ -53,6 +53,29 @@ it("keeps a focused text draft while runtime polls update and commits through th
   expect(store.getSnapshot()).toBe(before);
 });
 
+it("offers the first property page only after leaving it", async () => {
+  vi.useFakeTimers();
+  const store = new SimulationInspectionStore();
+  store.attach(async action => {
+    if (action.kind === "identities") return reply({ kind: "identities", unchanged: true, rows: [] });
+    const second = action.kind === "selection" && action.offset === 1;
+    return reply({ kind: "selection", target, classId: "Actor", transform: identitySerializedTransform(), transformCapability: "live",
+      properties: [{ key: second ? "b" : "a", name: second ? "Beta" : "Alpha", typeId: "string", capability: "live", value: "" }], ...(second ? {} : { nextOffset: 1 }) });
+  });
+  store.select(target);
+  const view = render(<DocumentWorkspaceProvider documentId="scene"><SimulationInspector store={store} panel={{} as IDockviewPanelProps} /></DocumentWorkspaceProvider>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.queryByText("First Property Page")).toBeNull();
+  fireEvent.click(screen.getByText("Next Property Page"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(screen.queryByText("Next Property Page")).toBeNull();
+  fireEvent.click(screen.getByText("First Property Page"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(screen.queryByText("First Property Page")).toBeNull();
+  expect(screen.getByText("Next Property Page")).toBeTruthy();
+  view.unmount();
+});
+
 it("edits particle parameters as a number, a vector and a color through the runtime transport", async () => {
   vi.useFakeTimers();
   const writes: unknown[] = [];
