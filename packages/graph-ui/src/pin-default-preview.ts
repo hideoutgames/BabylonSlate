@@ -150,12 +150,12 @@ function pinConstraintPreview(
     case "objectRef": {
       const classId =
         typeof type.classId === "string" ? type.classId.trim() : "";
-      return { kind: type.kind, text: classId, placeholder: true };
+      return { kind: type.kind, text: names?.[classId] ?? classId, placeholder: true };
     }
     case "classRef": {
       const classId =
         typeof type.classId === "string" ? type.classId.trim() : "";
-      return { kind: type.kind, text: classId };
+      return { kind: type.kind, text: names?.[classId] ?? classId };
     }
     case "assetRef": {
       const assetType =

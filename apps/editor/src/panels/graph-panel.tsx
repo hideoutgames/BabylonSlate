@@ -296,12 +296,16 @@ export function GraphPanel(
     for (const [guid, schema] of Object.entries(typeSchemas.enums)) {
       names[guid] = schema.name;
     }
-    // A Scene's, Scene Layer's or Timeline Asset's Class reads as its asset's name in a pin menu's type header.
+    // The Class of a Scene, Scene Layer, Timeline Asset or Timeline Clip reads as its name on a pin and in its menu.
     for (const scene of sceneDocuments) names[sceneAssetClassId(scene.guid)] = scene.name;
-    for (const asset of timelineAssets ?? []) names[asset.classId] = asset.name;
+    for (const asset of timelineAssets ?? []) {
+      names[asset.classId] = asset.name;
+      for (const clip of [...asset.clips, ...asset.clipAssets]) names[clip.classId] = clip.name;
+    }
+    for (const clip of ownedTimelineClips ?? []) names[clip.classId] = clip.name;
     Object.assign(names, sceneLayerNames);
     return names;
-  }, [sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas]);
+  }, [ownedTimelineClips, sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas]);
   const hydrateOptions = useMemo((): HydrateGraphOptions => ({
     parentOf,
     inputAssets,

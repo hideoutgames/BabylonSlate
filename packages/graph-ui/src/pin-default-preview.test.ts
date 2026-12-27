@@ -322,6 +322,13 @@ describe("pinDefaultPreview", () => {
       text: "Actor",
       placeholder: true,
     });
+    // A Timeline Asset's class id holds its guid: the host names it.
+    const timelinePin = { ...objectPin, type: { kind: "objectRef" as const, classId: "Timeline:1f" } };
+    expect(pinDefaultPreview(timelinePin, {}, false, { "Timeline:1f": "Door Swing Timeline" })).toEqual({
+      kind: "objectRef",
+      text: "Door Swing Timeline",
+      placeholder: true,
+    });
     // A pin that reads Self while unwired names Self in place of its class.
     expect(pinDefaultPreview({ ...objectPin, selfWhenUnwired: true }, {}, false)).toEqual({
       kind: "objectRef",
