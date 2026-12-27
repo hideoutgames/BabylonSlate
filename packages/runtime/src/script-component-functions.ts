@@ -1,8 +1,8 @@
 import { DEFORMER_MAX_COORDINATE, humanizePropertyLabel, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties } from "@haptic/core";
-import { Actor, ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor, LayerCamera, type ActorComponent, type EngineObject } from "@haptic/object-model";
+import { Actor, ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor, GameInstance, LayerCamera, type ActorComponent, type EngineObject } from "@haptic/object-model";
 import { particleParameterArg, particleParameterResult } from "./particle-parameter-bindings";
 import { copyPlainData } from "./plain-data";
-import { reportCodeMistake, UNKNOWN_COMPONENT_FUNCTION_DIAGNOSTIC_CODE } from "./destroyed-access";
+import { destroyedClassName, reportCodeMistake, UNKNOWN_COMPONENT_FUNCTION_DIAGNOSTIC_CODE } from "./destroyed-access";
 import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { splineComponentFunction } from "./spline-script";
@@ -51,9 +51,12 @@ function anyClassHasFunction(name: string): boolean {
   return everyFunctionName.has(name);
 }
 
-/** An object's class as messages name it: `Movement`, `2D Slider`, or a project class's own name. */
-export function objectClassDisplayName(component: EngineObject, classDisplayName: (classId: string) => string | undefined): string {
-  return classDisplayName(component.classId) ?? humanizePropertyLabel(component.classId.replace(/Component$/, ""));
+/** An object's class as messages name it: `Movement`, `2D Slider`, `Light Actor`, or a project class's own name. */
+export function objectClassDisplayName(object: EngineObject, classDisplayName: (classId: string) => string | undefined): string {
+  const name = destroyedClassName(object, classDisplayName);
+  if (name !== object.classId || classDisplayName(object.classId)) return name;
+  // A label that starts in lowercase is split into words.
+  return humanizePropertyLabel(`${name.charAt(0).toLowerCase()}${name.slice(1).replace(/Component$/, "")}`);
 }
 
 /** Reports a name `target` has no function of, which only Code can pass: a graph's Call node names one of its functions. */
@@ -66,7 +69,8 @@ function unknownFunction(host: ComponentFunctionHost, target: EngineObject, name
 }
 
 /**
- * `ctx.callComponentFunction` on an engine component, plus Add Camera Offset on a Layer Camera and the two Scene Layer actor functions. The checks
+ * `ctx.callComponentFunction` on an engine component, plus Add Camera Offset on a Layer Camera, the two Scene Layer actor functions and the Game
+ * Instance's two about its Scene, with the outputs its Call nodes read. The checks
  * run in order and the order is the precedence, including where the destroyed-component and owner
  * admission gates sit, so keep it one chain.
  */
@@ -87,6 +91,13 @@ export function callNativeComponentFunction(
   }
   if (target instanceof Actor && name === "getCurrentSceneLayerActor") {
     return { actor: host.services.getCurrentSceneLayerActor?.(target) ?? null };
+  }
+  if (target instanceof GameInstance) {
+    if (name === "getSceneLoadingProgress") return { progress: host.services.getSceneLoadingProgress?.() ?? 1 };
+    if (name === "getSceneReference") {
+      const scene = host.services.getSceneReference?.(target) ?? null;
+      return { scene: scene && !scene.destroyed ? scene : null };
+    }
   }
   const component = asActorComponent(target);
   if (!component) return target && !anyClassHasFunction(name) ? unknownFunction(host, target, name) : {};

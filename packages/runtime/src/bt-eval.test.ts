@@ -322,6 +322,35 @@ describe("runtime behaviour tree evaluation", () => {
     runtime.stop();
   });
 
+  it("does not report a tree missing while the actor's own Class load may still bring it, and reports it once that has settled without it", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, playSceneGuid: "scene-x", playScene: { ...aiScene({}), actors: [] },
+      classAssetGuids: { Guard: "guard-class", Spawner: "spawner-class" }, onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts([{ classId: "Guard", parentClassId: "Actor", assetGuid: "guard-class", anchors: [], source: "", entryPoints: [],
+      components: [{ id: "ai", classId: "BehaviourTreeComponent", properties: { treeGuid: "late" } }] },
+    { classId: "Spawner", parentClassId: "Actor", assetGuid: "spawner-class", anchors: [], source: 'export function begin(ctx) { ctx.spawnActorAsync("Guard"); }',
+      entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] }]);
+    // Another load holds the Class, so the Guard spawns at once and asks for a hold of its own.
+    runtime.setAssetLoadStates([{ guid: "guard-class", state: "ready" }]);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    const missing = () => commands.filter((command) => command.type === "diagnostic" && command.code === "bt.missing_tree").length;
+    runtime.spawnScriptedActor({ classId: "Spawner" });
+    runtime.tick();
+    runtime.tick();
+    const guard = runtime.getWorld().getActors().find((actor) => actor.classId === "Guard")!;
+    expect(guard.components.some((component) => component.classId === "BehaviourTreeComponent")).toBe(true);
+    expect(missing()).toBe(0);
+    const [request] = commands.flatMap((command) => command.type === "assetPreload" && command.ownerId === guard.guid ? [command] : []);
+    expect(request!.assetGuids).toEqual(["guard-class"]);
+    runtime.notifyAssetPreloadResult({ preloadId: request!.preloadId, success: true });
+    runtime.tick();
+    expect(missing()).toBe(1);
+    runtime.stop();
+  });
+
   it("groups a Scene Layer actor's missing tree under the Scene Layer asset", async () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
