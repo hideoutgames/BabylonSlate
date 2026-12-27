@@ -108,8 +108,7 @@ export function surfacePlacementAtViewCenter(
  * Moves each placed actor along its surface normal until its visual bounds
  * touch the surface plane through `point` from the front: a box placed by its
  * centre stops sinking into the floor, and a model whose origin is under its
- * feet is not lifted. Actors without visual bounds (lights, empties) or with
- * endless ones (Global Water Volume) stay.
+ * feet is not lifted. Actors without visual bounds (lights, empties, water) stay.
  */
 export function calculateSurfaceRestTransforms(options: {
   sceneData: SerializedScene;
@@ -128,8 +127,7 @@ export function calculateSurfaceRestTransforms(options: {
   for (const rest of options.rests) {
     const actor = actors.get(rest.actorId);
     const root = meshForActor(rest.actorId);
-    // A Global Water Volume reaches the horizon: moved off a wall by its bounds, it would land kilometres away.
-    if (!actor || !root || actor.components.some((component) => component.classId === "GlobalWaterVolumeComponent")) continue;
+    if (!actor || !root) continue;
     const bounds = actorVisualBounds(root, actorRoots);
     if (!bounds) continue;
     const point = Vector3.FromArray(rest.point);

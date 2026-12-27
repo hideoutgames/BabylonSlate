@@ -9,7 +9,7 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
    - **Actors** lists every built-in actor at once, in groups: Basic, Shapes, Lights, Environment, 2D, Water and Gameplay. The ones you placed last come first, under **Recently Used**. **Empty Actor** has no components, to add your own to or to use as a parent for others.
    - **Project** lists your project's Classes, Code, Prefabs, Models, Sprites, Tilemaps, Particle Systems, sounds and Water by folder. The buttons above them show one type at a time.
    - In a [Scene Layer](scene-layers.md#create-and-edit-a-layer), **Elements** comes first, with every built-in 2D element.
-3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. Where there is no surface, it stands on the grid. With neither within **Placement Trace Distance**, such as when you look at the sky, it is placed that far in front of the camera.
+3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. Water keeps its surface at that spot. Where there is no surface, it stands on the grid. With neither within **Placement Trace Distance**, such as when you look at the sky, it is placed that far in front of the camera.
 
 To choose the spot yourself, drag an entry into the viewport: **Place Actors** steps aside, and the actor lands where you let go. Letting go outside the viewport places nothing. On a touch screen, where the list scrolls, drag sideways or hold the entry first.
 

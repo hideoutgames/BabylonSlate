@@ -4,8 +4,9 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { createActor, createDefaultScene, identitySerializedTransform } from "@haptic/core";
+import { createActor, createDefaultScene } from "@haptic/core";
 import { markEditorHelperMesh } from "./helper-mesh";
+import { markWaterSurfaceMesh } from "./water-mesh-surface";
 import {
   calculateSurfaceRestTransforms,
   traceSurfacePlacement,
@@ -157,16 +158,15 @@ describe("calculateSurfaceRestTransforms", () => {
     expect(restOne(empty, [0, 0, 0], [0, 1, 0])).toEqual([]);
   });
 
-  it("leaves a Global Water Volume at the wall it was placed on, whatever its mesh spans", () => {
+  it("keeps a water surface on the point it was placed at, whatever its bounds span, and rests what stands on it", () => {
     const scene = sceneWithGround();
+    // Waves 75 high over an endless surface.
     const water = MeshBuilder.CreateBox("water", { width: 2_400_000, height: 150, depth: 2_400_000 }, scene);
-    const actor = createActor("a", "Global Water Volume", {
-      components: [{ id: "w", classId: "GlobalWaterVolumeComponent", properties: {}, parentId: null, transform: identitySerializedTransform() }],
-    });
-    expect(calculateSurfaceRestTransforms({
-      sceneData: { ...createDefaultScene(), actors: [actor] },
-      rests: [{ actorId: "a", point: [0, 0, 0], normal: [0, 0, -1] }],
-      meshForActor: () => water,
-    })).toEqual([]);
+    markWaterSurfaceMesh(water);
+    expect(restOne(water, [0, 0, 0], [0, 1, 0])).toEqual([]);
+    expect(restOne(water, [0, 0, 0], [0, 0, -1])).toEqual([]);
+    const boat = MeshBuilder.CreateBox("boat", { size: 1 }, scene);
+    boat.parent = water;
+    expect(restOne(water, [0, 0, 0], [0, 1, 0])[0]!.position.map((v) => +v.toFixed(5))).toEqual([0, 0.5, 0]);
   });
 });

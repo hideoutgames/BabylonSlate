@@ -6,6 +6,7 @@ import type { Node } from "@babylonjs/core/node";
 import { DEFAULT_EDITOR_DROP_DISTANCE, type SerializedScene, type SerializedTransform } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { isColliderVisualTree } from "./collider-visual";
+import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import {
   collisionSurfaces,
   collisionBounds,
@@ -151,18 +152,20 @@ export function calculateEditorDropTransforms(options: {
 
 /**
  * World AABB of an actor's own visible geometry: no child actors, lines,
- * collider visuals or editor icons, pick proxies and volumes.
+ * collider visuals or editor icons, pick proxies and volumes, and no water,
+ * whose bounds reach its highest wave (or the horizon) rather than its surface.
  */
 export function actorVisualBounds(
   root: AbstractMesh | null,
   actorRoots: ReadonlySet<AbstractMesh>,
 ): DropBounds | null {
-  return sourceBounds(root, actorRoots);
+  return sourceBounds(root, actorRoots, isWaterSurfaceMesh);
 }
 
 function sourceBounds(
   root: AbstractMesh | null,
   actorRoots: ReadonlySet<AbstractMesh>,
+  skip: (mesh: AbstractMesh) => boolean = () => false,
 ): DropBounds | null {
   if (!root) return null;
   let bounds: DropBounds | null = null;
@@ -173,7 +176,8 @@ function sourceBounds(
       owner !== root ||
       mesh instanceof LinesMesh ||
       mesh.getTotalVertices() === 0 ||
-      isColliderVisualTree(mesh)
+      isColliderVisualTree(mesh) ||
+      skip(mesh)
     )
       continue;
     const meta = mesh.metadata as {
