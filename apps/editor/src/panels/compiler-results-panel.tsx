@@ -13,8 +13,9 @@ import {
   PanelFrame,
   SelectableText,
   TREE_ROW_HEIGHT,
+  useScaledHeight,
+  useTwoLineRowHeight,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
 } from "@haptic/editor-kit";
 import {
   documentKindForAssetType,
@@ -296,10 +297,12 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   }, [assetRegistry, registryEpoch]);
   const locationOf = useDiagnosticLocations(diagnostics, openDocuments, registryName, reportLocationSources);
   // Stable per row list, so the windowed list can reuse its row offsets.
+  const headerHeight = useScaledHeight(TREE_ROW_HEIGHT);
+  const resultHeight = useTwoLineRowHeight();
   const rowHeight = useCallback(
     (index: number) =>
-      rows[index]?.kind === "header" ? TREE_ROW_HEIGHT : WINDOWED_LIST_TOUCH_ROW_HEIGHT,
-    [rows],
+      rows[index]?.kind === "header" ? headerHeight : resultHeight,
+    [headerHeight, resultHeight, rows],
   );
   // The row the editor is focused on is the selected one; it unselects when the focus ends.
   const selected = focusDiagnostic && diagnostics.includes(focusDiagnostic) ? focusDiagnostic : null;

@@ -1465,7 +1465,7 @@ function ClassMembersView({
         onPointerCancel={backgroundMenu.onPointerCancel}
       >
         <TreeView
-          rowHeight={touchSizing ? 44 : undefined}
+          touchRows={touchSizing}
           nodes={nodes}
           selectedId={selectedId}
           selectedIds={selectionIds}

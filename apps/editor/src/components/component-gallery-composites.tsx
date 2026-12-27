@@ -37,7 +37,7 @@ import {
   MultilineTextField,
   CommitTextInput,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   TypeColorMark,
   TYPE_VISUAL_ICON_TILE_SIZE,
   TypeVisualIcon,
@@ -133,6 +133,7 @@ const GALLERY_DELEGATE_SIGNATURES = [
 const GALLERY_ATLAS_MARKS: ReadonlyMap<number, AtlasTileMark> = new Map([[2, "dim"]]);
 
 export function GalleryComposites() {
+  const twoLineRowHeight = useTwoLineRowHeight();
   const [position, setPosition] = useState<[number, number, number]>([0, 1, 0]);
   const [scale, setScale] = useState<[number, number, number]>([1, 2, 1]);
   const [scaleLinked, setScaleLinked] = useState(false);
@@ -668,7 +669,7 @@ export function GalleryComposites() {
           <ScrollArea className="h-full p-2">
             <WindowedList
               itemCount={80}
-              rowHeight={WINDOWED_LIST_TOUCH_ROW_HEIGHT}
+              rowHeight={twoLineRowHeight}
             >
               {(index) => (
                 <div className="flex h-full items-center text-sm">

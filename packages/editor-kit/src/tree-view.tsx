@@ -16,6 +16,7 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { treeGuideSegments, treePath } from "./tree-guides";
 import { InlineRenameInput } from "./inline-rename";
+import { TOUCH_ROW_HEIGHT, useScaledHeight } from "./touch-ui";
 import { cn } from "@haptic/ui/lib/utils";
 import { CONTEXT_MENU_MOVE_TOLERANCE_PX } from "./use-context-menu";
 import { doubleTapWindowMs, dragArmDelayMs, holdDelayMs } from "./gesture-timing";
@@ -27,7 +28,7 @@ import {
   HIDDEN_VIEWPORT_HEIGHT,
 } from "./windowed-slice";
 
-/** Row height matches `--chrome-row` (28px). */
+/** Row height matches `--chrome-row` (28px), which Touch Target Size scales in the touch layout. */
 export const TREE_ROW_HEIGHT = 28;
 /** How far a line turns in toward a row, short of its disclosure and icon. */
 const TREE_BRANCH_WIDTH = 8;
@@ -158,6 +159,9 @@ export interface TreeViewProps {
   onRenameDone?: (id: string, name: string | null) => void;
   /** Why a row's new name is refused; the rename stays open showing it (`InlineRenameInput.validate`). */
   validateRename?: (id: string, name: string) => string | null;
+  /** Rows as tall as a whole press area, for a phone's touch layout. */
+  touchRows?: boolean;
+  /** A height of the caller's own, taken as it is; without one the rows follow Touch Target Size. */
   rowHeight?: number;
   emptyLabel?: string;
   "data-testid"?: string;
@@ -235,11 +239,14 @@ export function TreeView({
   onRenameRequest,
   onRenameDone,
   validateRename,
-  rowHeight = TREE_ROW_HEIGHT,
+  touchRows = false,
+  rowHeight: ownRowHeight,
   emptyLabel = "Nothing here yet",
   "data-testid": testId,
   "aria-label": accessibleName = "Tree",
 }: TreeViewProps) {
+  const scaledRowHeight = useScaledHeight(touchRows ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT);
+  const rowHeight = ownRowHeight ?? scaledRowHeight;
   const treeId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -1029,7 +1036,7 @@ export function TreeView({
                     className={cn(
                       "relative -mr-0.5 flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none",
                       // On a tablet the press reaches past the small button, over the row's height.
-                      rowHeight >= 44 ? "size-11" : "size-5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-1",
+                      rowHeight >= 44 ? "size-11" : "size-5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:inset-y-[calc((20px-var(--chrome-row,28px))/2)]",
                     )}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
@@ -1068,7 +1075,7 @@ export function TreeView({
                       value={node.renameValue ?? node.label}
                       aria-label={`Rename ${node.label}`}
                       data-testid={`tree-rename-${node.id}`}
-                      className="relative"
+                      className="relative max-h-full"
                       validate={validateRename ? (name) => validateRename(node.id, name) : undefined}
                       onDone={(name, reason) => {
                         onRenameDone(node.id, name);

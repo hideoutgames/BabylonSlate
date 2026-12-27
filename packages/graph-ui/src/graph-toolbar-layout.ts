@@ -17,12 +17,12 @@ const GAP = 2;
 const BUTTON = 28;
 const SEPARATOR = 7;
 
-function islandWidth(groups: readonly number[], extraWidth: number): number {
+function islandWidth(groups: readonly number[], extraWidth: number, scale: number): number {
   const items: number[] = [];
   for (const count of groups) {
     if (count === 0) continue;
     if (items.length > 0) items.push(SEPARATOR);
-    for (let index = 0; index < count; index += 1) items.push(BUTTON);
+    for (let index = 0; index < count; index += 1) items.push(BUTTON * scale);
   }
   if (extraWidth > 0) {
     if (items.length > 0) items.push(SEPARATOR);
@@ -35,13 +35,14 @@ function islandWidth(groups: readonly number[], extraWidth: number): number {
 /**
  * The actions that move into the island's More menu so it fits `availableWidth`
  * (the room right of the graph's left column), taken in `COLLAPSE_ORDER`. `extraWidth`
- * is the host's own controls after Format, which always stay. An unknown width (0 or
+ * is the host's own controls after Format, which always stay; `buttonScale` is Touch Target Size (`densityScale`). An unknown width (0 or
  * less: not laid out yet) collapses nothing.
  */
 export function graphToolbarOverflow(
   actions: readonly GraphToolbarAction[],
   availableWidth: number,
   extraWidth = 0,
+  buttonScale = 1,
 ): GraphToolbarAction[] {
   if (!(availableWidth > 0)) return [];
   const shown = new Set(actions);
@@ -49,6 +50,7 @@ export function graphToolbarOverflow(
   const width = () => islandWidth(
     [...ACTION_GROUPS.map((group) => group.filter((action) => shown.has(action)).length), overflow.length > 0 ? 1 : 0],
     extraWidth,
+    buttonScale,
   );
   for (const action of COLLAPSE_ORDER) {
     if (width() <= availableWidth) break;

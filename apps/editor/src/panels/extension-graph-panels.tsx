@@ -3,7 +3,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import type { ExtensionGraphDiagnostic, ExtensionGraphDocument, ExtensionGraphNode } from "@haptic/assets";
 import type { ExtensionJsonValue } from "@haptic/core";
 import {
-  LabelHint, PanelFrame, PropertySectionTitle, WindowedList, WINDOWED_LIST_TOUCH_ROW_HEIGHT, useEditorReadOnly, humanizePropertyLabel,
+  LabelHint, PanelFrame, PropertySectionTitle, WindowedList, useTwoLineRowHeight, useEditorReadOnly, humanizePropertyLabel,
   type NestedMenuItem,
 } from "@haptic/editor-kit";
 import { GraphEditor, type GraphDiagnostic, type GraphDocument, type GraphChangeMeta } from "@haptic/graph-ui";
@@ -241,6 +241,7 @@ function ExtensionGraphCompilerResults({ asset, assetName, onFocusNode, onReveal
   onFocusNode: (nodeId: string) => void;
   onReveal: (open: boolean) => void;
 }) {
+  const twoLineRowHeight = useTwoLineRowHeight();
   const rows = asset.diagnostics;
   const [selectedRow, setSelectedRow] = useState<ExtensionGraphDiagnostic | null>(null);
   const selected = selectedRow && rows.some((row) => sameDiagnostic(row, selectedRow)) ? selectedRow : null;
@@ -261,7 +262,7 @@ function ExtensionGraphCompilerResults({ asset, assetName, onFocusNode, onReveal
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1 py-1">
-          <WindowedList itemCount={rows.length} rowHeight={WINDOWED_LIST_TOUCH_ROW_HEIGHT}>
+          <WindowedList itemCount={rows.length} rowHeight={twoLineRowHeight}>
             {(index) => {
               const row = rows[index]!;
               return (

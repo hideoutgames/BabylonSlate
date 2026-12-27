@@ -274,7 +274,7 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
           setRenamingId(null);
           if (name !== null && name.trim()) commit(renameTimelineProxy(payload, proxyId, name), `timeline-clip-asset:rename-proxy:${proxyId}`);
         }}
-        rowHeight={touch ? 44 : undefined}
+        touchRows={touch}
         data-testid="timeline-proxies-list"
       /> : <Empty className="h-full gap-3 p-4">
         <EmptyHeader>

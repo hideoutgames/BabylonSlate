@@ -18,6 +18,7 @@ import {
 import { treeGuideSegments, treePath } from "./tree-guides";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
 import { CONTEXT_MENU_LONG_PRESS_MS, DOUBLE_TAP_MS, DRAG_ARM_MS, setGestureTiming } from "./gesture-timing";
+import { setTouchTargetScale, setTouchUi } from "./touch-ui";
 
 const nodes: TreeViewNode[] = [
   { id: "root", label: "Root", depth: 0, hasChildren: true, expanded: true },
@@ -137,6 +138,24 @@ describe("TreeView", () => {
     view.rerender(<TreeView nodes={without("b")} selectedId="d" onSelect={vi.fn()} />);
     view.rerender(<TreeView nodes={without("b", "d")} selectedId={null} onSelect={vi.fn()} />);
     expect(active()).toBe("tree-row-c");
+  });
+
+  it("positions its rows, and the window of them it mounts, by Touch Target Size in the touch layout", () => {
+    const rows = Array.from({ length: 200 }, (_, index): TreeViewNode => ({ id: `r${index}`, label: `R${index}`, depth: 0, hasChildren: false, expanded: false }));
+    const view = render(<TreeView nodes={rows} />);
+    const top = (id: string) => screen.getByTestId(`tree-row-${id}`).style.top;
+    const height = () => screen.getByTestId("tree-row-r1").style.height;
+    act(() => setTouchTargetScale(2));
+    // Compact Mode keeps the desktop's rows.
+    expect([top("r3"), height()]).toEqual(["84px", "28px"]);
+    act(() => setTouchUi(true));
+    expect([top("r3"), height()]).toEqual(["168px", "56px"]);
+    view.rerender(<TreeView nodes={rows} touchRows />);
+    expect([top("r3"), height()]).toEqual(["264px", "88px"]);
+    act(() => {
+      setTouchUi(false);
+      setTouchTargetScale(1);
+    });
   });
 
   it("hands the keyboard to a folder that collapses over the active row", () => {

@@ -172,7 +172,7 @@ export function ContentBrowserFolderNavigation({
           nodes={treeNodes}
           selectedId={treeSelectedId}
           selectedIds={treeSelectedIds}
-          rowHeight={touchSizing ? 44 : undefined}
+          touchRows={touchSizing}
           onSelect={onSelect}
           onToggleExpanded={onToggleExpanded}
           onReparent={onReparent}

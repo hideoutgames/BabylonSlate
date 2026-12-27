@@ -678,7 +678,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
         dragOutSideways
         onExternalDragMove={onDragMove}
         onExternalDragEnd={onDragEnd}
-        rowHeight={touchSizing ? 44 : undefined}
+        touchRows={touchSizing}
         aria-label="Assets"
         data-testid="scene-assets-list"
       />

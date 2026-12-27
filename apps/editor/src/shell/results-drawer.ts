@@ -87,6 +87,9 @@ interface Drawer {
   untouched: boolean;
 }
 
+/** A group's tab strip. */
+const TABS = ".dv-tabs-and-actions-container";
+
 /** The groups that hold a results window, by group; a collapsed one is only as tall as its tabs. */
 const drawers = new WeakMap<object, Drawer>();
 const listeners = new Set<() => void>();
@@ -111,7 +114,21 @@ export function drawerCollapsed(group: object): boolean | undefined {
 function tabsHeight(dock: DrawerDock, group: DrawerGroup): number {
   if (group.api.location.type !== "grid" || dock.hasMaximizedGroup()) return 0;
   const beside = (["up", "down"] as const).some((side) => dock.adjacentGroupInDirection(group as never, side));
-  return beside ? (group.element.querySelector(".dv-tabs-and-actions-container")?.clientHeight ?? 0) : 0;
+  return beside ? (group.element.querySelector(TABS)?.clientHeight ?? 0) : 0;
+}
+
+/** Makes the group as tall as its tabs, at the current Touch Target Size. */
+function shrinkToTabs(dock: DrawerDock, group: DrawerGroup): void {
+  const height = tabsHeight(dock, group);
+  if (height === 0) return;
+  const shrink = (to: number) => {
+    group.api.setConstraints({ minimumHeight: to, maximumHeight: to });
+    group.api.setSize({ height: to });
+  };
+  shrink(height);
+  // The dock takes its share of the gap between groups out of this one; the tabs need it back.
+  const missing = height - group.element.clientHeight;
+  if (missing > 0) shrink(height + missing);
 }
 
 /** Shrinks a group with a results window to its tabs, or gives it its height back. */
@@ -119,18 +136,10 @@ function setDrawerCollapsed(dock: DrawerDock, group: DrawerGroup, collapsed: boo
   const drawer = drawers.get(group);
   if (!drawer || drawer.collapsed === collapsed || !dock.groups.includes(group)) return;
   if (collapsed) {
-    const height = tabsHeight(dock, group);
-    if (height === 0) return;
+    if (tabsHeight(dock, group) === 0) return;
     // A layout saved with the drawer collapsed comes back at the window minimum, which is no height anyone chose.
     if (group.api.height > DOCK_WINDOW_MINIMUM_HEIGHT) drawer.openHeight = group.api.height;
-    const shrink = (to: number) => {
-      group.api.setConstraints({ minimumHeight: to, maximumHeight: to });
-      group.api.setSize({ height: to });
-    };
-    shrink(height);
-    // The dock takes its share of the gap between groups out of this one; the tabs need it back.
-    const missing = height - group.element.clientHeight;
-    if (missing > 0) shrink(height + missing);
+    shrinkToTabs(dock, group);
   } else {
     group.api.setConstraints({ minimumHeight: DOCK_WINDOW_MINIMUM_HEIGHT, maximumHeight: Number.MAX_SAFE_INTEGER });
     group.api.setSize({ height: drawer.openHeight });
@@ -182,6 +191,12 @@ export function useResultsDrawer(
     const dock = containerApi as unknown as DrawerDock;
     let group = api.group as unknown as DrawerGroup;
     let subscription: { dispose: () => void } | undefined;
+    // Touch Target Size changes the tabs' height, also while another document hides them.
+    const tabs = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (!drawers.get(group)?.collapsed) return;
+      const height = tabsHeight(dock, group);
+      if (height > 0 && height !== group.element.clientHeight) shrinkToTabs(dock, group);
+    });
     /** A relaid dock (a window opened, Focus) moves the panel to a new group, where the drawer is as it was. */
     const join = (carried?: Drawer) => {
       group = api.group as unknown as DrawerGroup;
@@ -195,10 +210,13 @@ export function useResultsDrawer(
       });
       if (carried ? carried.collapsed : emptyRef.current && api.isVisible) setDrawerCollapsed(dock, group, true);
       subscription = api.group.api.onDidActivePanelChange(() => openDrawer(dock, group));
+      const strip = group.element.querySelector(TABS);
+      if (strip) tabs?.observe(strip);
       notify();
     };
     const leave = () => {
       subscription?.dispose();
+      tabs?.disconnect();
       const drawer = drawers.get(group);
       const carried = drawer && { ...drawer };
       setDrawerCollapsed(dock, group, false);

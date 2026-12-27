@@ -198,7 +198,7 @@ export function PackagingDialog({
                 </span>
               ) : (
                 <span className="grid size-12 shrink-0 place-items-center rounded-xl border bg-muted">
-                  <PlatformMark target={target} className="size-7" />
+                  <PlatformMark target={target} className="size-[1.75rem]" />
                 </span>
               )}
               <div className="flex min-w-0 flex-col gap-0.5">

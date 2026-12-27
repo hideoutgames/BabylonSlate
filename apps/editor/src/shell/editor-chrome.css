@@ -413,8 +413,8 @@
 
 .chrome-tab-close {
   display: flex;
-  min-width: 24px;
-  width: 24px;
+  min-width: calc(24px * var(--density-scale, 1));
+  width: calc(24px * var(--density-scale, 1));
   min-height: var(--chrome-row, 28px);
   align-items: center;
   justify-content: center;
@@ -550,7 +550,7 @@
 
 .editor-statusbar {
   display: flex;
-  height: 22px;
+  height: calc(22px * var(--density-scale, 1));
   flex-shrink: 0;
   /* The status bar itself provides clearance at the bottom of the frame. */
   margin-bottom: calc(-1 * var(--safe-bottom));

@@ -219,7 +219,7 @@ export function GalleryTreeExample({ touch = false }: { touch?: boolean }) {
         <TreeView
           aria-label={touch ? "Touch Component Gallery Tree" : "Component Gallery Tree"}
           nodes={nodes}
-          rowHeight={touch ? 44 : undefined}
+          touchRows={touch}
           selectedId={`${prefix}${selectedId}`}
           onSelect={(id) => setSelectedId(id.slice(prefix.length))}
           onReparent={(dragId, targetId, placement = "into") => {
