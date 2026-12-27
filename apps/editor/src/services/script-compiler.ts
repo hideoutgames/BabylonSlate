@@ -47,6 +47,7 @@ import {
   materializeLogicGraph,
   type HydrateGraphOptions,
 } from "./graph-validation";
+import { codeComponentMembers } from "../lib/component-graph-members";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
 import type { ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
 import { parentLookup } from "./graph-class-symbols";
@@ -356,6 +357,8 @@ export function compileGraphDocument(
     command: consoleCommandFromGraph(logic, classId),
     ...metadata,
     ...(components ? { components } : {}),
+    // Code reads each component on the Class's objects by its Get node's name (`hero.movement`).
+    ...(components?.length && options.changedByCode ? { componentMembers: codeComponentMembers(components).map(({ name, component }) => ({ name, componentId: component.id })) } : {}),
     ...trustGatedField(compiledPieces.flatMap((piece) => piece.trustGatedNodes)),
   };
 }

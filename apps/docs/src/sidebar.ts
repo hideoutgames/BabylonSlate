@@ -116,6 +116,7 @@ function guideSidebar(): SidebarItem[] {
       "classes",
       "code",
       "engine-functions",
+      "component-members",
       "variables",
       "functions",
       "events",

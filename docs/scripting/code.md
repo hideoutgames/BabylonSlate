@@ -62,7 +62,13 @@ A class whose parent ticks (an Actor, an Actor Component, the Game Instance, a s
 | `this.tickEnabled` | Whether `tick` runs. On unless you turn it off. |
 | `this.tickInterval` | Seconds of game time between ticks; 0 (the default) ticks every frame. With an interval, `tick` runs on the first frame at or past each interval, with `deltaSeconds` the game time since the last tick, exactly as a graph Class's **Tick Interval** does (actors of one class spread their ticks over the interval). |
 
-New assets set `this.tickEnabled = true;` in their constructor. Set either property in the constructor or in any method at run time; a change takes effect from the next frame. Neither affects `physicsTick`, which runs at every physics step. Behaviour Tree ticks follow the tree, and setting these properties in a class whose parent does not tick is a warning, since they do nothing there.
+An Actor class and the Game Instance have a third:
+
+| Property | What it does |
+| --- | --- |
+| `this.tickOnPause` | Whether the object ticks while the game is [paused](class/set-game-paused.md). Off unless you turn it on. It is **Tick on Pause** in a graph Class's defaults, and what the code sets replaces the value a child Class or a placed actor has there. |
+
+New assets set `this.tickEnabled = true;` in their constructor. Set each property in the constructor or in any method at run time; a change takes effect from the next frame. `tickEnabled` and `tickInterval` do not affect `physicsTick`, which runs at every physics step. Behaviour Tree ticks follow the tree, and setting one of these properties in a class whose parent does not have it is a warning, since it does nothing there.
 
 ## What each parent gives you
 
@@ -139,7 +145,7 @@ export default class Sensor extends Actor {
 | `uiTextChanged`, `uiTextSubmitted` | `text: string` | 2D Text Input |
 | `uiSelectionChanged` | `index: number, value: string` | 2D Dropdown |
 
-- The parameters are the values the event node gives, in the order the node shows them. To tell components apart, compare `component` with one you hold, or read its name with `Engine.Object.getDisplayName(component)`.
+- The parameters are the values the event node gives, in the order the node shows them. To tell components apart, compare `component` with one you hold, such as [`this.play`](#components-by-name), or read its name with `Engine.Object.getDisplayName(component)`.
 - They run when the graph event would, with the same values: not at all while the actor's **Generate Hit Events** or **Generate Overlap Events** is off, and never after the actor is destroyed. A component that is gone by then is passed as `null`.
 - A pointer on a Scene Layer actor with several 2D Buttons that does not say which one reaches the actor itself, as it reaches an event node set to no component in a graph: `mouseEnter`, `mouseLeave`, `click`, `pressStart` and `pressEnd` then run with `component` `null`, on the actor's own class only.
 - An Actor Component class (and a [Code Component](../components/code-component.md)) has the same methods: they run for the events of the components of the actor it is on, with `this.self` the component and `this.owner` the actor. The actor's own method runs first, then each component's, in the actor's component order.
@@ -187,7 +193,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 | --- | --- |
 | `this.self` | The engine object the class runs on: the actor, the component, the Game Instance or the object. For a Behaviour Tree node, the actor whose tree runs it; for an Editor Utility Object, the one object the editor starts for its class; for a Function Library or a Debug Command, null. |
 | `this.owner` | For a component, its actor; otherwise null. |
-| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. |
+| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit), the [components' members](#components-in-code) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. |
 | `this.deltaSeconds` | The seconds the current tick covers. |
 | `this.log(...values)` | Writes the values to the **Output Log**. |
 | `this.print(value, duration?)` | Shows the value on screen for `duration` seconds (2 by default), as **Print** does. |
@@ -202,7 +208,7 @@ override async beginPlay() {
 }
 ```
 
-In a Code tab, typing `this.` suggests the class's own fields and methods first, then the public fields and methods of the Code classes it extends (nearest first, each marked with the name of the class that declares it), then these members (and `tickEnabled` and `tickInterval` where the parent ticks), then the [members you inherit](#members-you-inherit) from the engine. A name your class or a nearer parent declares is listed once, as that one. Choosing a method writes its call, with the cursor between the parentheses when it takes parameters. Members whose names start with `_` or `#`, and static members, are not suggested. A parent's members come from its last save. `this.ctx.` suggests the script API.
+In a Code tab, typing `this.` suggests the class's own fields and methods first, then the public fields and methods of the Code classes it extends (nearest first, each marked with the name of the class that declares it), then these members (and `tickEnabled` and `tickInterval` where the parent ticks), then the [members you inherit](#members-you-inherit) from the engine. A name your class or a nearer parent declares is listed once, as that one. Choosing a method writes its call, with the cursor between the parentheses when it takes parameters. Members whose names start with `_` or `#`, and static members, are not suggested. A parent's members come from its last save. `this.ctx.` suggests the script API. After a reference to a component or another engine object whose class the code tells, such as `movement.` after `const movement = this.getComponent(MovementComponent)`, or a field or parameter typed `MovementComponent`, it suggests that object's members with their types.
 
 ## Override with auto-complete
 
@@ -234,7 +240,7 @@ export default class Door extends Actor {
 }
 ```
 
-- **Which:** every [engine function](engine-functions.md) that acts on an object of the Parent's kind (its **Target** shows **Self**, or is the object it reads, writes or moves), with that object as `this`: an Actor class has `this.getActorLocation()`, `this.setActorLocation(location)`, `this.teleport(…)` and the rest; an Actor Component class has `this.getComponentRelativeLocation()`, `this.setVisibility(…)` and the rest; every class with an object has `this.getDisplayName()`. Engine classes' own variables and functions come too, such as a Scene Layer Actor Switcher's `this.currentIndex` (read-only) and `this.initialIndex`. A class that extends a [default actor](../scenes/actors.md#default-actors), such as `Text3DActor` or `LightActor`, has its component's variables and functions, which act on that component: `this.setText("Score")`, `this.text`, `this.intensity`. The 2D default actors (`2DTextActor` and the rest) begin with a digit, which `extends` cannot name, so only Class assets extend them. Where one would take the name of an engine function of the actor, the engine function wins. Nodes made for one component, such as **Set Light Intensity**, take a default actor in graphs, but their `Engine.*` functions still take the component. Classes with no object, such as a Function Library or a Debug Command, have none.
+- **Which:** every [engine function](engine-functions.md) that acts on an object of the Parent's kind (its **Target** shows **Self**, or is the object it reads, writes or moves), with that object as `this`: an Actor class has `this.getActorLocation()`, `this.setActorLocation(location)`, `this.teleport(…)` and the rest; an Actor Component class has `this.getComponentRelativeLocation()`, `this.setVisibility(…)` and the rest; every class with an object has `this.getDisplayName()`. Engine classes' own variables and functions come too, such as a Scene Layer Actor Switcher's `this.currentIndex` (read-only) and `this.initialIndex`. A class that extends a [default actor](../scenes/actors.md#default-actors), such as `Text3DActor` or `LightActor`, has its component's variables and functions, which act on that component: `this.setText("Score")`, `this.text`, `this.intensity`. Only Class assets extend the 2D default actors. Where one would take the name of an engine function of the actor, the engine function wins. Nodes made for one component, such as **Set Light Intensity**, take a default actor in graphs, but their `Engine.*` functions still take the component. Classes with no object, such as a Function Library or a Debug Command, have none.
 - **Scene Layer elements:** the Render Transform and layout functions (`this.setRenderTransformTranslation(…)`, `this.getLayoutSlot()`, `this.setSizeLimits(…)` and the rest) and their tweens act on a Scene Layer actor or a component on one, so only Scene Layer Actor classes (a switcher included) and Actor Component classes have them. Other classes, such as the Game Instance or a world Actor, call them as `Engine.SceneLayer.<function>(target, …)` on an element they hold. **Get Post-Process Entry** reads a Scene's or the Scene Layers' passes, which no Code class is, so it is on none.
 - **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
 - **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is an error. In the method, `super.<name>(…)` runs the engine's, as for any parent's method ([auto-complete](#override-with-auto-complete) writes it). A field with an inherited member's name is an error, as it would hide the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
@@ -503,8 +509,9 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 | --- | --- |
 | `number`, `string`, `boolean` | Float, String, Bool |
 | `Vector2`, `Vector3`, `Vector4`, `Rotator`, `Color`, `PaletteColor`, `Transform` | The value type of that name (`Vector` is a Vector3) |
-| `Actor`, `ActorComponent` or another engine class; a Code class or graph Class of the project | An object reference of that class |
+| `Actor`, `MovementComponent`, `Slider2DComponent` or another engine class by its [name in code](#classes-as-values); a Code class or graph Class of the project | An object reference of that class |
 | `Class` | A class reference |
+| `Class<Actor>`, with any of the classes above | A class reference limited to that class and its children |
 | `Texture`, `Material`, `Audio` or another asset type | An asset reference of that type |
 | The name of an Enum or Structure asset | That Enum or Structure: an Enum's value is its member's name as text (`"Red"`), a Structure's an object keyed by its fields' current names as the Structure shows them (`stats["Max Health"]`) |
 | `T[]`, `readonly T[]`, `Array<T>` | An Array of `T` |
@@ -514,7 +521,7 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 | `[1, 2]`, `["a"]`, `new Map([["a", 1]])` with no annotation | An Array or Map of the one type every element (and every key) has |
 | Anything else: another name, a union, an Array of Arrays, an empty `[]` or `new Map()` with no annotation | Wildcard |
 
-A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`) is worked out for each object when it starts, and its type still comes from the annotation.
+A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`, or a class such as `MovementComponent`) shows as None in the **Inspector** and is worked out for each object when it starts, and its type still comes from the annotation.
 
 ### Values between graphs and code
 
@@ -593,7 +600,7 @@ export default class Spawner extends Actor {
 
 Here `Minion` is a Code class with a `health` field and a `hurt` method, and `Door` a graph Class with an **Open By** function.
 
-- **What it has**: the public methods and fields of its Code class and the Code classes that class extends; the functions, custom events and variables of its graph Class, by their names in camelCase (**Open By** is `openBy(…)`, **Is Open** is `isOpen`); its Event Dispatchers ([Another object's dispatcher](#another-objects-dispatcher)); and the [members you inherit](#members-you-inherit) that a Code class of its kind has on `this` and your project's Code uses, such as `getActorLocation()`.
+- **What it has**: the public methods and fields of its Code class and the Code classes that class extends; the functions, custom events and variables of its graph Class, by their names in camelCase (**Open By** is `openBy(…)`, **Is Open** is `isOpen`), and its [components](#components-by-name); its Event Dispatchers ([Another object's dispatcher](#another-objects-dispatcher)); and the [members you inherit](#members-you-inherit) that a Code class of its kind has on `this` and your project's Code uses, such as `getActorLocation()`. A component has its own variables and functions too ([Components in code](#components-in-code)), and so do a Scene, a Scene Layer, its Layer Camera, the Scene Camera Manager and a Rich Text 2D letter.
 - **Calls run on that object**: inside `minion.hurt(3)`, `this.self`, `this.ctx` and the engine functions act on the minion, as when a graph calls **Hurt** on it. When the call returns, yours act on your object again, also after an `await`. A child class's override runs, as in any JavaScript.
 - **A graph function** takes its inputs in the order the function shows them. It returns its one output, an object with a field per output when it has several (named in camelCase), or nothing. One that waits, such as one with a **Delay**, returns a Promise: `await door.openSlowly(2)`.
 - **A custom event** of a graph Class is a function too: `flower.flash(2)` runs the **Flash** event on the flower, as **Call Custom Event** does, with its inputs in the order the event shows them. It returns nothing and does not wait for an event that waits. A function, variable or Event Dispatcher of the same Class with the same camelCase name comes first.
@@ -609,10 +616,95 @@ Here `Minion` is a Code class with a `health` field and a `hurt` method, and `Do
 
 A project class's name is a value in Code: the class, as a class pin holds it and `Engine.Assets.loadAsset<Class>` gives it. A Function Library's name is the library ([Function Libraries](#function-libraries)) and a Script Interface's name the interface ([Interfaces](#interfaces)). Pass it wherever an engine function takes a class, such as `Engine.Actor.spawnActor(Minion)`, `Engine.Actor.getAllActorsOfClass(Minion)` or `Engine.Casting.castToObject(other, Minion)`. A Code class is named by the name after its `class` keyword, a graph Class by its name in the **Content Browser** (`Door`; a name with spaces has underscores, `Front_Door`). Renaming a graph Class there renames it in your code too, also in a Code tab with unsaved changes. If code that names the Class already uses the new name for something else, **Rename** is refused with the file it found: change that code first.
 
-- A class named this way is part of your class, as a `loadAsset` reference is: it loads with it in Play and is packed into exported games.
-- A name two classes (or a class and a Script Interface) have, a name your source declares itself (a variable, a parameter or your own class) and your class's Parent are not class values. The Parent's name is its JavaScript class, for `extends` and `super`.
+- **Engine classes** are values too: every component (`MovementComponent`), every default actor (`LightActor`) and the other classes a Class can extend (`Actor`, `GameInstance`). The name is the class's own, with `2D` after the words, as no JavaScript name starts with a digit: 2D Slider is `Slider2DComponent`, its actor `Slider2DActor`, 2D Rich Text `RichText2DComponent`. [Component Members](component-members.md) lists the components' names. No project class can take one.
+- **Text is no class**: a class with a name in Code passed as text, such as `getComponent(actor, "MovementComponent")`, is an error in the Code tab that says what to write. Only `this.ctx`'s own functions take a class as text. The value of a class pin or variable is text inside, so Haptic cannot tell a name your code puts together while it runs from one.
+- A project class named this way is part of your class, as a `loadAsset` reference is: it loads with it in Play and is packed into exported games.
+- A name two classes (or a class and a Script Interface) have, and a name your source declares itself (a variable or a parameter), are not class values.
+- Your own class's name and its Parent's are their JavaScript classes, for `extends` and `super`. The engine functions take them as classes all the same: in `class Minion extends Actor`, `Engine.Actor.spawnActor(Minion)` and `Engine.Actor.getAllActorsOfClass(Actor)` work.
 - The value is the class itself, not a JavaScript class: `other instanceof Minion` does not work, and is reported as a warning. Use `Engine.Casting.castToObject(other, Minion)`, which returns the object or None.
 - In an [external editor](#edit-in-an-external-editor), the result of `spawnActor`, `castToObject` and the other functions that take a class has the type of the class you pass, so `minion.hurt(1)` and `door.openBy(90)` are checked there.
+
+## Components in code
+
+A reference to a component has every variable its **Get** and **Set** nodes have, and every function its **Call** nodes run, by the names the nodes show in camelCase: **Max Speed** is `maxSpeed`, **Set Movement Input** is `setMovementInput(…)`. Name the component's class to get one:
+
+```ts
+export default class Hero extends Actor {
+  movement: MovementComponent | null = null;
+
+  override beginPlay() {
+    this.movement = this.getComponent(MovementComponent);
+    this.movement.maxSpeed = 600;
+  }
+
+  override tick(deltaSeconds: number) {
+    this.movement.setMovementInput({ x: 1, y: 0, z: 0 });
+    if (Engine.Input.isKeyDown("Space")) this.movement.jump();
+  }
+}
+```
+
+In a Scene Layer, the same sets a 2D Slider and a 2D Text:
+
+```ts
+export default class Volume extends SceneLayerActor {
+  slider: Slider2DComponent | null = null;
+
+  override beginPlay() {
+    this.slider = this.getComponent(Slider2DComponent);
+    this.slider.setValue(0.5);
+  }
+
+  override uiValueChanged(value: number, component: ActorComponent) {
+    this.getComponent(Text2DComponent).text = `Volume ${Math.round(this.slider.value * 100)}`;
+  }
+}
+```
+
+- **Which:** [Component Members](component-members.md) lists every component's, with the name the nodes show. A component also has the functions that act on any component (`setVisibility(…)`, `getComponentRelativeLocation()`, `removeComponent()`), and the [engine functions](engine-functions.md) for its kind (`light.setLightIntensity(5)`).
+- **Where a reference comes from** does not matter: `getComponent`, `addComponent`, `Engine.Component.getAllComponentsOfType`, a field, a parameter, a graph's variable, or the class's own components ([below](#components-by-name)).
+- **Variables** read and write what **Get** and **Set** do, with the same limits and effects: a 2D Slider keeps its value in its range, and a changed Max Speed applies at once. Setting a read-only one (`movement.velocity`) stops the method with an error.
+- **Functions** take the node's inputs in order and return its output, an object with a field per output when it has several (`particle.getFloatParameter("Rate")` is `{ value, found }`), or nothing. One that waits returns a Promise to `await`, such as `mesh.tweenComponentLocation(…)`.
+- **A name the component does not have** is a warning in the Code tab where the code tells the component's class, such as **Movement has no maxSped, so this sets nothing.** Elsewhere, setting one is reported once when the game runs, with your asset and line, and sets nothing; reading one gives `undefined`, as on [any object](#other-objects).
+- **Destroyed components** behave as other destroyed objects: a call or a write is reported and does nothing.
+- **A control in a layer that is still loading** takes no value: `setValue(…)`, `setChecked(…)` and the other functions of 2D controls return `false`, as their nodes do. The layers a Scene starts with have loaded before Begin Play; one that a [Layer Component](../components/layer-component.md) shows, or that your game adds, can load later.
+- They cost nothing unless used: only the members your project's Code names are added.
+
+`this.ctx.callComponentFunction(component, name, inputs)` is what a graph's **Call** node runs, with internal names (`"jumpMovement"`) and no types. Code does not need it: call the function on the component. A name the component has no function of is an error, reported once with your asset and line.
+
+### Components by name
+
+The components a graph [Class](classes.md) lists in **Components** are members of its objects, as a graph has a variable for each. On another object they are on the reference (`hero.movement`), and in a Code class the graph Class extends, on `this`:
+
+```ts
+export default class MenuCode extends SceneLayerActor {
+  declare readonly play: Button2DComponent;
+  declare readonly volume: Slider2DComponent;
+
+  override beginPlay() {
+    this.volume.setValue(0.8);
+    this.play.setFocus();
+  }
+
+  override click(component: ActorComponent | null) {
+    if (component === this.play) this.log("play");
+  }
+}
+```
+
+Here a graph Class whose **Parent Class** is `MenuCode` has a 2D Button named **Play** and a 2D Slider named **Volume**.
+
+| In **Components** | In code |
+| --- | --- |
+| A renamed component: **Play**, **Foot Steps** | Its name in camelCase: `play`, `footSteps` |
+| One you have not renamed: **Movement**, **2D Button** | Its kind, with `2D` or `3D` after the words: `movement`, `button2D`, `text3D` |
+| Several of one name: **2D Button**, **2D Button 2** | The number the graph shows after the name: `button2D`, `button2D2` |
+
+- They are read-only. Renaming a component renames the member, so change your code too.
+- `declare` tells the Code tab and your code editor what the child Class adds, and compiles to nothing. Without it the member works, but is not checked. Leave out a starting value: a field with one is your class's own.
+- A name that no JavaScript name can be, such as **1st Slot**, gives no member; rename the component. Your class's own members, and the graph Class's functions, variables and events, come first when they have the same name.
+- Read them from `beginPlay` on, not in the constructor. On an object of a class without the component, the member is `undefined`.
+- Components added to one placed actor only belong to no Class: get them with `getComponent`.
 
 ## Interfaces
 
@@ -820,7 +912,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
 - If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the value types (`Vector3`, `Rotator`, `Color`…), the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it, the hand-written `Engine.Assets.loadAsset`, Save Game field functions, `Engine.GlobalEvents`, `Engine.Input`, `Engine.Interfaces` and `Engine.Subsystems` included), the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, `EventDispatcher`, your graph Classes with their functions, custom events, variables and Event Dispatchers as [other objects](#other-objects) have them, your Function Libraries with their functions, your Script Interfaces as TypeScript interfaces and your Enums and Structures as the types [Types of variables and pins](#types-of-variables-and-pins) gives them; and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Other engine classes than the bases and default actors, such as a component class or a Material Object, are loosely typed there. A graph Class's function that waits is declared as returning a `Promise`, as calling it does. Haptic rewrites `haptic.d.ts` when your Code assets, your graph Classes' functions, custom events, variables and Event Dispatchers, your Script Interfaces, your Enums or your Structures change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the value types (`Vector3`, `Rotator`, `Color`…), the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it, the hand-written `Engine.Assets.loadAsset`, Save Game field functions, `Engine.GlobalEvents`, `Engine.Input`, `Engine.Interfaces` and `Engine.Subsystems` included), the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, `EventDispatcher`, your graph Classes with their functions, custom events, variables, components and Event Dispatchers as [other objects](#other-objects) have them, your Function Libraries with their functions, your Script Interfaces as TypeScript interfaces and your Enums and Structures as the types [Types of variables and pins](#types-of-variables-and-pins) gives them; and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Each engine component and default actor is declared by its [name in code](#classes-as-values), with its members and their types. A few other engine classes, such as a Material Object, are loosely typed there. A graph Class's function that waits is declared as returning a `Promise`, as calling it does. Haptic rewrites `haptic.d.ts` when your Code assets, your graph Classes' functions, custom events, variables, components and Event Dispatchers, your Script Interfaces, your Enums or your Structures change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import`, `import(…)` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects
@@ -836,4 +928,5 @@ When you import assets or plugins that contain Code assets, Haptic lists them, w
 - [Code](../assets/code.md)
 - [Code Component](../components/code-component.md)
 - [Engine Functions](engine-functions.md)
+- [Component Members](component-members.md)
 - [Scripts in TypeScript](typescript.md)

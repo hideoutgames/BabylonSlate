@@ -75,7 +75,7 @@ export function animGraphDocumentDiagnostics(doc: AnimGraphDocument, context: An
   // still compiles it. The variables themselves are `validateAnimGraph`'s to check, once.
   const validateGraph = (graph: SerializedGraph, graphId: string) => animScriptRows(validateSerializedGraph(
     withoutVariableDefaults({ ...graph, members }),
-    { ...schemas, dataAssets, assetGuid: documentId, graphId, members: validationMembers(members) },
+    { ...schemas, dataAssets, assetGuid: documentId, graphId, members: validationMembers(members), animationGraph: true },
   ));
   const { states, transitions } = doc.stateMachine;
   return [

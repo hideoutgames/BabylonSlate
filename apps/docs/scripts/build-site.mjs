@@ -45,6 +45,7 @@ export function siteFingerprint(base) {
     "pnpm-lock.yaml",
     // Read by the site's config: the Engine Functions page and the heading ids.
     "packages/scripting-nodes/src/node-api-manifest.json",
+    "apps/editor/src/lib/code-object-manifest.json",
     "packages/build-config/src/docs-index-format.ts",
     ".vitepress/cache/node-previews/previews.json",
     ".vitepress/cache/node-previews/node-previews.css",

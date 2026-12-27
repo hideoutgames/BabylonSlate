@@ -252,6 +252,8 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
 
   const [check] = await act(() => actions.checkOpenGraphs([id]));
   expect(check!.rows.length).toBeGreaterThan(0);
+  // An Animation Graph's variable takes its Enum in Variables, wherever a node reads it.
+  expect(check!.rows.filter((row) => /has no Enum chosen.*Inspector/.test(row.message))).toEqual([]);
   if (finds) expect(check!.rows.map((row) => row.code)).toEqual(expect.arrayContaining(finds));
   // A row of this graph no check finds: the live check has run once it is gone.
   const canary: Diagnostic = { severity: "error", code: "test.canary", message: "Canary", assetGuid: asset.path, graphId: id };

@@ -15,6 +15,7 @@ const VALIDATOR_SOURCES = [
   "packages/scripting/src/flow-switch-pins.ts",
   "packages/scripting/src/data-values.ts",
   "packages/scripting/src/math-expression/parse.ts",
+  "packages/scripting-nodes/src/actor.ts",
   "packages/scripting-nodes/src/animation.ts",
   "packages/scripting-nodes/src/behaviour-tree.ts",
   "packages/scripting-nodes/src/material-pin-domains.ts",
