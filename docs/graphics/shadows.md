@@ -34,7 +34,7 @@ Shadow settings live in two places:
 | --- | --- | --- |
 | **Shadow Filter** | PCF | **PCF** softens edges. **Contact Hardening (PCSS)** adds a contact-hardening penumbra, in PBR only; flat ground under the sun stays free of its own shadow. |
 | **Contact Hardening Size** | 0.05 | PCSS light size. Larger values widen the penumbra. |
-| **Automatic Shadow Bias** | On | Scales directional bias per cascade, with Depth Bias as the minimum. Landscapes also get a normal offset scaled to the shadow resolution, so sculpted terrain does not shadow itself along its edges. |
+| **Automatic Shadow Bias** | On | Scales directional bias per cascade, with Depth Bias as the minimum, and keeps surfaces a point or spot light meets at an angle free of rings of their own shadow. Landscapes also get a normal offset scaled to the shadow resolution, so sculpted terrain does not shadow itself along its edges. |
 | **Shadow Depth Bias** | 0.0001 | Depth offset. High values detach shadows from surfaces. |
 | **Shadow Normal Bias** | 0.5 | Sets surfaces back from the light by this much, in world units (centimetres), more the steeper the light meets them. |
 | **Shadow Distance Fade** | 0.1 | Fades the far edge over this fraction of the distance. 0 turns fading off. |
@@ -74,7 +74,7 @@ The **Shadows Quality** setting in **Engine Settings > Scalability** applies one
 
 | Level | Distance (m) | Map size | First cascade detail | Cascades | Half-size far cascades | Filter quality | Local shadow lights | Local map size | Smallest far caster | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Low | 80 | 2048 | Map Size | 2 | 0 | Low | 1 | 512 | 3 texels | Off | Off |
+| Low | 80 | 2048 | Map Size | 3 | 0 | Medium | 1 | 512 | 3 texels | Off | Off |
 | Medium | 150 | 2048 | Map Size | 4 | 2 | Medium | 2 | 1024 | 2 texels | Off | Off |
 | High | 250 | 2048 | Map Size | 4 | 1 | High | 4 | 2048 | 1.5 texels | Off | Off |
 | Ultra | 400 | 4096 | Map Size | 4 | 2 | High | 8 | 2048 | 1 texel | High | On |
@@ -83,9 +83,11 @@ Applying a level also resets a Manual **Local Shadow Light Budget** to that leve
 
 All shadows share one shadow map: 4096 × 4096 at Low and Medium, 8192 × 8192 at High and Ultra where the device allows, and larger for an [8192 directional map](#8192-directional-maps). When its size changes, the old map is freed in one frame and the new one made in the next, so the two never hold GPU memory together: shadows are missing for at least that frame (a [Render Target](render-targets.md) capture a script asks for in that frame is taken in a later one), and `stat draws` in the [console](../debugging/console.md) lists **shadow atlas resizing**.
 
-The last cascades, those farthest from the camera, use half the **Directional Map Size** in each direction (never below 256, and never the first two cascades): far shadows are seen small, and the room they leave goes to closer shadows and local lights.
+From Medium up, the last cascades, those farthest from the camera, use half the **Directional Map Size** in each direction (never below 256, and never the first two cascades): far shadows are seen small, and the room they leave goes to closer shadows and local lights.
 
-Beyond the first cascade, an object narrower than the level's smallest far caster, measured in that cascade's shadow texels, casts no directional shadow there: its shadow would be too small to see. The first cascade, nearest the camera, keeps every caster.
+Beyond the first cascade, an object narrower than the level's smallest far caster, measured in that cascade's shadow texels, casts no directional shadow there: its shadow would be too small to see.
+
+An object whose directional shadow can't show in what the camera sees of a cascade is left out of it too. That saves draws and changes no picture: an object behind the camera costs nothing unless its shadow reaches the view. Cascades keep every object while something else also reads them, such as a Fast [Render Target Capture](render-targets.md#quality) or a [Reflection Probe](../components/reflection-probe.md), and with **Contact Hardening (PCSS)** or an orthographic camera.
 
 ### First cascade detail
 
@@ -102,9 +104,9 @@ At a larger map size the first cascade keeps the map size: twice would leave no 
 
 ### How cascades split the distance
 
-At Medium, High and Ultra, cascades get longer with distance: the first ends 6 to 8 metres from the camera, and each next one is a few times longer, up to **Shadow Distance**. Shadows close to the camera are sharp enough to look at from arm's length, and the far end keeps its detail. Shadows at some middle distances can be slightly softer than an even split would draw them.
+Cascades get longer with distance: the first ends 6 to 8 metres from the camera, and each next one is a few times longer, up to **Shadow Distance**. Shadows close to the camera are sharp enough to look at from arm's length, and the far end keeps its detail. Shadows at some middle distances can be slightly softer than an even split would draw them.
 
-At Low, when the camera's far clip is short, and for orthographic cameras, cascades split the distance more evenly.
+When the camera's far clip is short, and for orthographic cameras, cascades split the distance more evenly.
 
 With **Contact Hardening (PCSS)**, the sun's penumbrae near the camera are narrower than with an even split, because each texel covers less ground.
 
