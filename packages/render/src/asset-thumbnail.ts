@@ -33,6 +33,8 @@ import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBound, createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS, type HeldThreadBudget } from "./stall-deadline";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { withCaptureEffects } from "./effect-bridge";
+import { isEnvironmentLightingReady } from "./environment-lighting";
+import { lightThumbnailFromSky } from "./thumbnail-sky";
 import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
@@ -271,10 +273,12 @@ async function captureThumbnailFrame(
       } else if (isDecalDomainMaterial(material)) {
         // A Decal Material projects onto the preview's decal stage.
         host.applyMaterial(material);
+        lightThumbnailFromSky(host.scene);
         meshes = [...host.decalStageMeshes()];
       } else {
         // Always a sphere, independent of the Material document's preview choice.
         applyMaterialToVisualMeshes(host.mesh, material);
+        lightThumbnailFromSky(host.scene);
         meshes = [host.mesh];
       }
     } else {
@@ -297,6 +301,8 @@ async function captureThumbnailFrame(
         assets: { ...request.assets, modelPayloads, resourceCache: binding.cache, resolveMaterial },
       }), current, bounds);
       await whileCurrent(sync.whenEditorModelsReady(), current, bounds);
+      // After the sync, which applies the environment the actor's document has: none. What draws flat is unlit.
+      if (request.view !== "2d") lightThumbnailFromSky(host.scene);
       for (const animation of host.scene.animationGroups) animation.stop();
       meshes = [...new Set(request.prefab.actors.flatMap((actor) => {
         if (!hasSurfaceVisual(actor)) return [];
@@ -316,7 +322,8 @@ async function captureThumbnailFrame(
     // A wait ends unready when the capture stopped being current (cancelled, past
     // its ceiling, or its Scene was disposed) or its bound ran out. A disposed
     // Scene is no time limit, as in `whileCurrent`.
-    if (!(await waitUntilReady(() => meshes.every((mesh) => mesh.isReady(true)), current, budget, compiles))) {
+    // The sky's light comes first: a Material asked before it would link once without it and once with it.
+    if (!(await waitUntilReady(() => isEnvironmentLightingReady(host.scene) && meshes.every((mesh) => mesh.isReady(true)), current, budget, compiles))) {
       bounds.timedOut = !host.scene.isDisposed;
       return ranOut();
     }

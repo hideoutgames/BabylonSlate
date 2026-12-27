@@ -23,6 +23,7 @@ import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS } from "./stall-deadline";
 import { DriverCompileWatch } from "./driver-compile";
 import { withCaptureEffects } from "./effect-bridge";
+import { lightThumbnailFromSky } from "./thumbnail-sky";
 import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { nativePreparationForEngine } from "./native-preparation";
@@ -113,6 +114,7 @@ async function captureAdmittedModelThumbnail(
   try {
     loaded = await loadModelPreviewSource(host, bytes, options.importScale);
     if (!loaded || !wanted()) return thumbnailMiss(wanted());
+    lightThumbnailFromSky(host.scene);
     for (const group of loaded.animationGroups) group.stop();
     if (options.clipName !== undefined) {
       let group: AnimationGroup | null = null;
