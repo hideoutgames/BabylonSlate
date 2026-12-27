@@ -2,6 +2,7 @@ import { SimulationInspector } from "./simulation-inspector";
 import { ActorDefaultsGrid, GameInstanceDefaultsGrid } from "./actor-defaults-grid";
 import { PrefabRootTransformGrid } from "./prefab-root-transform-grid";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
+import { ClassEffectSources } from "../components/class-effect-sources";
 import { SceneLayerSwitcherFields } from "../components/scene-layer-switcher-fields";
 import { normalizeClassMemberCategory, isAnimGraphDocumentKind } from "@haptic/core";
 import { useMemo, useState } from "react";
@@ -708,6 +709,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
 
   return (
     <PanelFrame data-testid="inspector-panel" scrollMemory={view(`node:${graphView}:${selectedNode.id}`)}>
+      <ClassEffectSources graph={graph} parentClass={hostParentClass} parentOf={parentOf} otherClassGraphs={classGraphs}>
       <GraphNodeDetails
         graph={graph}
         inspectGraph={inspectGraph}
@@ -733,6 +735,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         delegateSignatures={delegateSignatures}
         animClipGraph={animClipGraph}
       />
+      </ClassEffectSources>
     </PanelFrame>
   );
 }

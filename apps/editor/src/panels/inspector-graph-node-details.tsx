@@ -33,6 +33,8 @@ import { useTextEditorTab } from "../lib/use-text-editor-tab";
 import type { GraphLocation } from "../lib/graph-location";
 import type { TextField } from "../services/text-editor-bindings";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
+import { edgesIntoNodeThroughKnots } from "../lib/reroute-wires";
+import { PinNameEditor, isPinNameRequest } from "../components/pin-name-editor";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { executeScriptNameError } from "@haptic/scripting-nodes";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
@@ -304,7 +306,27 @@ export function GraphNodeDetails({
     onPickAsset: setAssetPinPick,
     animPose,
   });
-  const { sections, pinDefaults: pinDefaultRows, pathDefaults, dataLiteralDefaults } = nodeRows;
+  const { sections, pathDefaults, dataLiteralDefaults } = nodeRows;
+  // A pin that names a parameter or a bone has the picker it has on its node.
+  const connectedInputIds = edgesIntoNodeThroughKnots(inspectGraph ?? graph, selectedNode.id)
+    .flatMap((edge) => edge.target === selectedNode.id && edge.targetHandle ? [edge.targetHandle] : []);
+  const pinDefaultRows = nodeRows.pinDefaults.map((row): PropertyRow => {
+    if (row.kind !== "text") return row;
+    const entry = nodeRows.literalDefaults.find((candidate) => candidate.pinId === row.id);
+    if (!entry) return row;
+    const request = {
+      // Apart from the same control on the node, which is on the page too.
+      nodeId: `inspector:${selectedNode.id}`, nodeType: selectedNode.type, nodeData: selectedNode.data, connectedInputIds,
+      pin: { id: entry.pinId, name: entry.name, kind: "data" as const, direction: "in" as const, type: entry.type },
+      value: row.value, disabled: Boolean(row.disabled), onChange: (value: unknown) => row.onChange(String(value ?? "")),
+    };
+    if (!isPinNameRequest(request)) return row;
+    return {
+      kind: "custom", id: row.id, label: row.label, value: row.value, defaultValue: row.defaultValue,
+      onChange: (value) => row.onChange(String(value ?? "")),
+      render: () => <PinNameEditor request={request} />,
+    };
+  });
   const isFlowSwitch = isFlowSwitchTypeId(selectedNode.type);
   const flowSwitchCases = isFlowSwitch
     ? flowSwitchCaseListValues(selectedNode.type, selectedNode.data)

@@ -1,7 +1,7 @@
 import { cn } from "@haptic/ui/lib/utils";
 import type { EnumMemberChoices } from "../lib/graph-inspector";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AttachPointPin, isAttachPointPin } from "../components/attach-point-pin";
+import { PinNameEditor, isPinNameRequest } from "../components/pin-name-editor";
 import { isEditorGraphClass } from "@haptic/core";
 import {
   AssetPicker, ClassPicker, PropertyGrid, humanizePropertyLabel,
@@ -23,12 +23,6 @@ import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-ope
 import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
-import { ParticleParameterNamePin } from "../components/particle-parameter-name-pin";
-import { GlobalParameterNamePin } from "../components/global-parameter-name-pin";
-import { globalParameterPinTypes } from "../lib/global-parameter-pin-types";
-import { MaterialParameterNamePin } from "../components/material-parameter-name-pin";
-import { materialParameterPinTypes } from "../lib/material-parameter-pin-types";
-import { particleParameterNameTypes } from "../lib/particle-parameter-name-types";
 import { collectDataGraphAssets, dataGraphAssetCreateOptions, type DataGraphAssetEntry } from "../lib/data-graph";
 
 const ENUM_KINDS = ["enum"] as const;
@@ -223,18 +217,7 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
   // whether a string pin gets an entry picker; the editors read the other catalogs from context.
   const render = useCallback<PinDefaultEditorRenderer>((request) => {
     const kind = request.pin.type.kind;
-    if (globalParameterPinTypes(request)) {
-      return <GlobalParameterNamePin key={`${request.nodeId}:${request.pin.id}`} request={request} />;
-    }
-    if (materialParameterPinTypes(request)) {
-      return <MaterialParameterNamePin key={`${request.nodeId}:${request.pin.id}`} request={request} />;
-    }
-    if (isAttachPointPin(request.nodeType, request.pin.id)) {
-      return <AttachPointPin key={`${request.nodeId}:${request.pin.id}`} request={request} />;
-    }
-    if (request.pin.id === "name" && particleParameterNameTypes(request.nodeType, request.nodeData) !== undefined) {
-      return <ParticleParameterNamePin key={`${request.nodeId}:${request.pin.id}`} request={request} />;
-    }
+    if (isPinNameRequest(request)) return <PinNameEditor key={`${request.nodeId}:${request.pin.id}`} request={request} />;
     if (kind !== "enumRef" && kind !== "classRef" && kind !== "assetRef" && !isInputAssetPin(request) &&
       entryPathOptions(request, dataTrees) === undefined) return null;
     return <ProjectPinEditor key={`${request.nodeId}:${request.pin.id}`} request={request} />;

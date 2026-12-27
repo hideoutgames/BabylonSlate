@@ -136,10 +136,7 @@ import {
 } from "../shell/function-graph-panels";
 import { claimFocusRouting, graphOwningNode } from "../lib/function-graph-focus";
 import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
-import { ClassParticleSystemsContext } from "../context/class-particle-systems-context";
-import { particleSystemGuidsOf } from "../lib/use-particle-system-parameters";
-import { meshMaterialGuidsOf } from "../lib/use-material-parameter-names";
-import { ClassMaterialsContext } from "../context/class-materials-context";
+import { ClassEffectSources } from "../components/class-effect-sources";
 import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 const VALIDATION_DEBOUNCE_MS = 250;
@@ -1146,27 +1143,6 @@ export function GraphPanel(
     [activeFunctionId, graphContent],
   );
 
-  // Own and inherited Particle components, for the particle parameter nodes' Name lists.
-  const classParticleSystems = useMemo(() => {
-    const components = [...(graphContent?.components ?? [])];
-    const seen = new Set<string>();
-    for (let ancestor = parentClass; ancestor && !seen.has(ancestor); ancestor = parentOf(ancestor) ?? "") {
-      seen.add(ancestor);
-      components.push(...(otherClassGraphs[ancestor]?.components ?? []));
-    }
-    return particleSystemGuidsOf({ components });
-  }, [graphContent, otherClassGraphs, parentClass, parentOf]);
-  // Own and inherited mesh components' Materials, for the Material parameter nodes' Name lists.
-  const classMaterials = useMemo(() => {
-    const components = [...(graphContent?.components ?? [])];
-    const seen = new Set<string>();
-    for (let ancestor = parentClass; ancestor && !seen.has(ancestor); ancestor = parentOf(ancestor) ?? "") {
-      seen.add(ancestor);
-      components.push(...(otherClassGraphs[ancestor]?.components ?? []));
-    }
-    return meshMaterialGuidsOf({ components });
-  }, [graphContent, otherClassGraphs, parentClass, parentOf]);
-
   // A canvas edit (or a pin action's whole next graph) into the open slice: Event Graph or function.
   const commitCanvasGraph = useCallback((next: SerializedGraph) => {
     // With a document, `graphContent` is its graph or the seeded default the canvas shows.
@@ -1282,8 +1258,7 @@ export function GraphPanel(
           </EmptyHeader>
         </Empty>
       ) : (
-        <ClassParticleSystemsContext.Provider value={classParticleSystems}>
-        <ClassMaterialsContext.Provider value={classMaterials}>
+        <ClassEffectSources graph={graphContent} parentClass={parentClass} parentOf={parentOf} otherClassGraphs={otherClassGraphs}>
         <GraphPinDefaultHostContext.Provider value={isEditorGraphHost({ parentClass, parentOf, assetType: indexed?.header.type })}>
           <div ref={canvasRef} className="h-full min-h-0">
           <GraphEditor
@@ -1335,8 +1310,7 @@ export function GraphPanel(
           />
           </div>
         </GraphPinDefaultHostContext.Provider>
-        </ClassMaterialsContext.Provider>
-        </ClassParticleSystemsContext.Provider>
+        </ClassEffectSources>
       )}
       {breakpointSettingsDialog}
       {containerRetype.dialog}
