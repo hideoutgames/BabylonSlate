@@ -80,7 +80,7 @@ import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-sa
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
-import { engineFramePhase, playFramePhase } from "./engine-frame-phase";
+import { engineFramePhase, engineFrameRequests, playFramePhase } from "./engine-frame-phase";
 import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
@@ -2683,6 +2683,8 @@ function initializeEngine(
         windowIsBackground: engine._windowIsBackground, renderEvenInBackground: engine.renderEvenInBackground,
         skipFrameRender: engine.skipFrameRender, maxFPS: engine.maxFPS ?? null,
         framePhase: engineFramePhase(engine), framePacing: options.playMode ? scheduler.activeFramePacing() : "everyFrame",
+        refreshIntervalMs: scheduler.displayRefreshIntervalMs, refreshReplacements: scheduler.refreshReplacements,
+        frameRequests: ((requests) => requests && { ...requests })(engineFrameRequests(engine)),
         sourceSize: source ? [source.width, source.height] as [number, number] : null,
         now: performance.now() } };
   };

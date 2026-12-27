@@ -1,3 +1,4 @@
+import { framePacingWindow, type FramePacingWindow } from "./frame-pacing-window";
 import type { DrawPass, RenderDiagnostics, WebGlCallGroup, WebGlCallTotals } from "@haptic/render";
 import type { PlaySessionResult } from "./play-session";
 import type { FrameAttribution, LongFrameAttribution } from "./frame-attribution";
@@ -1360,6 +1361,8 @@ export interface FeatureTestCheckSceneResult {
     runtimeFps: number | null;
     /** Game ticks per second over Play's sample (the tick index's growth); null where unread. */
     ticksPerSecond?: number | null;
+    /** How Play waited for its frames over that sample; null where unread. */
+    pacing?: FramePacingWindow | null;
     /**
      * The frame cap Play's own sample ran under, which a Profile and a Soak keep (a Benchmark and a Breakdown then set
      * theirs); null where unread, absent when Play did not load.
@@ -1957,6 +1960,7 @@ async function checkScene(
     const before = presentationCounts(play);
     const workBefore = play.snapshot().rendering?.rendererWork;
     const ticksBefore = { tick: play.tickIndex(), at: deps.now() };
+    const loopBefore = play.snapshot().rendering?.engineLoop;
     const sampled = await sampleWithCounters(play, deps.sampleFrames(limits.playSampleMs, signal), deps, signal);
     const sampledUntil = deps.now();
     const ticked = sampledUntil - ticksBefore.at;
@@ -1966,6 +1970,7 @@ async function checkScene(
     result.play.counters = { draws: sampled.draws, cpuMs: sampled.cpu, gpuMs: sampled.gpu, drawPasses: sampled.drawPasses, drawPassMs: sampled.drawPassMs };
     result.play.runtimeFps = play.runtimeFps();
     result.play.snapshot = play.snapshot();
+    result.play.pacing = framePacingWindow(loopBefore, result.play.snapshot.rendering?.engineLoop);
     const sampledWork = rendererWorkSince(workBefore, result.play.snapshot.rendering?.rendererWork);
     const drawnAfter = presentationCounts(play);
     result.play.work = sampledWork && before && drawnAfter ? { drawn: drawnAfter.drawn - before.drawn, work: sampledWork } : null;

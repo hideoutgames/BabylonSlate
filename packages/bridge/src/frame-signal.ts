@@ -40,10 +40,6 @@ const MIN_ESTIMATE_FRAMES = 4;
 const MAX_MEASURED_UNITS = 4;
 /** Frames in a row that fit no whole interval before the display is measured again (its refresh rate changed). */
 const RESEED_MISSES = 8;
-/** How close to a common refresh rate the mean of frames counted by the caller (`observe`) is taken as it: their times may be many milliseconds off. */
-const OBSERVED_KNOWN_TOLERANCE = 1e-2;
-/** Real time `observe` measures before it moves the interval: by then errors of 10 ms are a hundredth of it. */
-const OBSERVED_MIN_MS = 1000;
 /** How far timestamps may be from the true refresh times, in milliseconds: WebKit's timers outside cross-origin isolation. */
 const TIMESTAMP_QUANTUM_MS = 1.5;
 /** The closest a measured interval must come to a common refresh rate, relatively, to be taken as it in any case. */
@@ -123,20 +119,6 @@ export class FrameDeltaSmoother {
     return carried > 0 ? carried : 0;
   }
 
-  /**
-   * A frame `deltaMs` after the previous one that the caller knows to span `units` refresh intervals, however far off its
-   * time is (WebKit stamps an animation frame with when it runs, up to half an interval late): it joins the measurement,
-   * whose mean evens those errors out. Needs an interval already; changes no residual.
-   */
-  observe(deltaMs: number, units: number): void {
-    if (this.interval <= 0 || !(deltaMs > 0) || units > MAX_MEASURED_UNITS) return;
-    this.measure(deltaMs, units);
-    if (this.sumRaw < OBSERVED_MIN_MS) return;
-    const measured = this.sumRaw / this.sumUnits, known = nearestKnownInterval(measured);
-    if (Math.abs(this.interval - measured) <= OBSERVED_KNOWN_TOLERANCE * measured && this.interval === nearestKnownInterval(this.interval)) return;
-    this.interval = Math.abs(measured - known) <= OBSERVED_KNOWN_TOLERANCE * known ? known : measured;
-  }
-
   private measure(deltaMs: number, units: number): void {
     if (this.count === ESTIMATE_FRAMES) this.evictOldest();
     const index = (this.head + this.count) % ESTIMATE_FRAMES;
@@ -184,14 +166,8 @@ export class FrameDeltaSmoother {
     if (this.interval <= 0 || Math.abs(measured - this.interval) > tolerance * this.interval) this.interval = measured;
   }
 
-  /** Measures the display anew: it no longer has the measured interval. */
-  forgetInterval(): void {
+  private forgetInterval(): void {
     this.interval = 0;
-    this.forgetFrames();
-  }
-
-  /** Drops the measured frames and keeps the interval, for `observe` to correct from frames of its own. */
-  forgetFrames(): void {
     this.residual = 0;
     this.misses = 0;
     this.head = 0;

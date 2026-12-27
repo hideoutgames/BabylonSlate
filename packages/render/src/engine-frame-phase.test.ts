@@ -1,7 +1,7 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { engineFramePhase, observeFrameTasks, playFramePhase } from "./engine-frame-phase";
+import { engineFramePhase, engineFrameRequests, observeFrameTasks, playFramePhase } from "./engine-frame-phase";
 import { frameClockMs } from "./frame-clock";
 import { RenderScheduler } from "./render-scheduler";
 
@@ -371,9 +371,9 @@ describe("engine frame pacing under a frame cap", () => {
   it("measures the display again when it becomes faster, and paces on the new rate", () => {
     scheduler.setFrameCap(30);
     run(60);
-    for (const { hz, every } of [{ hz: 120, every: 4 }, { hz: 144, every: 5 }, { hz: 90, every: 3 }]) {
+    for (const { hz, every } of [{ hz: 144, every: 5 }, { hz: 90, every: 3 }, { hz: 50, every: 2 }]) {
       refresh = HZ(hz);
-      run(200);
+      run(300);
       const from = update;
       const before = asked;
       run(every * 20);
@@ -383,7 +383,7 @@ describe("engine frame pacing under a frame cap", () => {
     }
   });
 
-  it("keeps the pace when a new rate shares it", () => {
+  it("keeps the pace when a new rate shares it, and measures that rate once the cap tells them apart", () => {
     refresh = HZ(120);
     scheduler.setFrameCap(30);
     run(60);
@@ -392,6 +392,69 @@ describe("engine frame pacing under a frame cap", () => {
     const from = update;
     run(60);
     expect(new Set(gaps(ticked, from))).toEqual(new Set([3]));
+    scheduler.setFrameCap(60);
+    lease.wake();
+    run(120);
+    expect(scheduler.displayRefreshIntervalMs).toBeCloseTo(HZ(90), 9);
+    expect(new Set(gaps(ticked, from + 150))).toEqual(new Set([2]));
+  });
+
+  /** Animation frames delivered as an iPad's WebKit does: only every one, three, one, three refreshes. */
+  const deliver = (pattern: number[], frames: number) => {
+    for (let index = 0; index < frames; index++) {
+      const skipped = pattern[index % pattern.length]! - 1;
+      for (let at = 0; at < skipped; at++) { vsync += refresh; update += 1; vi.advanceTimersByTime(refresh); }
+      step();
+    }
+  };
+
+  it("never asks for every animation frame again once measured, whatever gaps come", () => {
+    scheduler.setFrameCap(30);
+    run(60);
+    for (const pattern of [[1, 3], [3, 1, 1], [3], [4, 1], [2, 3]]) {
+      deliver(pattern, 200);
+      expect(scheduler.displayRefreshIntervalMs, String(pattern)).toBeCloseTo(HZ(60), 9);
+      expect(scheduler.activeFramePacing(), String(pattern)).toBe("timer");
+    }
+    // Stalls between refreshes, long and short, one or many in a row.
+    for (const stall of [400, 95, 61, 3000]) for (let at = 0; at < 20; at++) {
+      vsync += stall;
+      vi.advanceTimersByTime(stall);
+      step();
+      if (at % 3 === 0) run(4);
+    }
+    expect(scheduler.displayRefreshIntervalMs).toBeCloseTo(HZ(60), 9);
+    expect(scheduler.refreshReplacements).toBe(0);
+    run(10);
+    const from = update;
+    run(40);
+    expect(new Set(gaps(ticked, from))).toEqual(new Set([2]));
+  });
+
+  it("measures a display that gives its first animation frames one and three refreshes apart", () => {
+    scheduler.setFrameCap(30);
+    deliver([1, 3], 12);
+    expect(scheduler.displayRefreshIntervalMs).toBeCloseTo(HZ(60), 9);
+    expect(scheduler.activeFramePacing()).toBe("timer");
+    run(4);
+    const from = update;
+    run(40);
+    expect(new Set(gaps(ticked, from))).toEqual(new Set([2]));
+  });
+
+  it("counts the animation frames it asks for and how late its timers come", () => {
+    scheduler.setFrameCap(30);
+    run(60);
+    const before = { ...engineFrameRequests(engine)! };
+    const native = globalThis.setTimeout;
+    let index = 0;
+    vi.stubGlobal("setTimeout", (callback: () => void, ms: number) => native(callback, ms + (index++ % 4 === 0 ? 10 : 2)));
+    run(80);
+    const after = engineFrameRequests(engine)!;
+    const timers = after.timers - before.timers;
+    expect(after.asked - before.asked).toBe(timers);
+    expect((after.lateTimers - before.lateTimers) / timers).toBeCloseTo(0.25, 1);
+    expect((after.timerLateMs - before.timerLateMs) / timers).toBeCloseTo(4, 0);
   });
 
   it("leaves one thing to wait for through a change of cap, a pause and a hidden page, and nothing once stopped", () => {

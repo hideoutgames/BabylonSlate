@@ -48,6 +48,17 @@ export function observeFrameTasks(observer: FrameTaskObserver): () => void {
   return () => { if (taskObserver === observer) taskObserver = null; };
 }
 
+/** What a playing Engine asked for since a game first played on it (`engineFrameRequests`): ever growing, read as differences. */
+export interface FrameRequests {
+  asked: number;
+  timers: number;
+  /** How late the timers came in all, and how many of them by more than `LATE_TIMER_MS`. */
+  timerLateMs: number;
+  lateTimers: number;
+}
+/** A timer this late misses its frame's refresh on a 60 Hz display, about (`REQUEST_MARGIN`). */
+export const LATE_TIMER_MS = 8;
+
 /** A playing view's hold on its Engine's phase. */
 export interface PlayFramePhaseLease {
   /** Debug (`framephase`): puts the Engine in `phase` while this view plays; null: back to Play's own. */
@@ -81,6 +92,9 @@ class EngineFrames {
   private inTask = false;
   private time = 0;
   private disposed = false;
+  /** Animation frames asked for, and how late the timers before them came, since the first playing view. */
+  readonly requests: FrameRequests = { asked: 0, timers: 0, timerLateMs: 0, lateTimers: 0 };
+  private timerDueAt = 0;
 
   constructor(engine: LoopEngine) {
     this.engine = engine;
@@ -123,7 +137,10 @@ class EngineFrames {
     this.callback = callback;
     this.inTask = false;
     const wait = this.waitMs();
-    if (wait > 0) this.timer = setTimeout(this.onTimer, wait);
+    if (wait > 0) {
+      this.timerDueAt = performance.now() + wait;
+      this.timer = setTimeout(this.onTimer, wait);
+    }
     else this.frame = this.requestFrame(this.onAnimationFrame);
     return this.queuedId;
   }
@@ -136,14 +153,22 @@ class EngineFrames {
   }
 
   private readonly onTimer = (): void => {
+    const late = Math.max(0, performance.now() - this.timerDueAt);
+    this.requests.timers += 1;
+    this.requests.timerLateMs += late;
+    if (late > LATE_TIMER_MS) this.requests.lateTimers += 1;
+    this.askNow();
+  };
+
+  private askNow(): void {
     this.timer = null;
     this.frame = this.requestFrame(this.onAnimationFrame);
-  };
+  }
 
   private wake(): void {
     if (this.timer === null) return;
     clearTimeout(this.timer);
-    this.onTimer();
+    this.askNow();
   }
 
   private readonly onAnimationFrame = (time: number): void => {
@@ -215,6 +240,7 @@ class EngineFrames {
   }
 
   private requestFrame(callback: FrameRequestCallback): number {
+    this.requests.asked += 1;
     const host = this.source ?? this.page();
     if (typeof host?.requestAnimationFrame === "function") return host.requestAnimationFrame(callback);
     // Without animation frames (Node), as Babylon does.
@@ -236,6 +262,11 @@ export function playFramePhase(engine: AbstractEngine): PlayFramePhaseLease {
   let frames = engines.get(engine);
   if (!frames) engines.set(engine, frames = new EngineFrames(engine as LoopEngine));
   return frames.lease();
+}
+
+/** What `engine` asked for since a game first played on it; null before. */
+export function engineFrameRequests(engine: AbstractEngine): Readonly<FrameRequests> | null {
+  return engines.get(engine)?.requests ?? null;
 }
 
 /** The phase `engine`'s frames run in now. */
