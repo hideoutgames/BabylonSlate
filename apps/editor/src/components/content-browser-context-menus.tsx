@@ -31,6 +31,8 @@ export interface ContentBrowserContextMenusDeps extends ContentBrowserTileMenuDe
   selectedRootWritable: boolean;
   /** Opens a folder in the grid. */
   setSelectedFolderPath: Dispatch<SetStateAction<string>>;
+  /** Whether the folder tree has keyboard focus: its open folder is then what a shortcut acts on without a selection. */
+  folderTreeFocused: () => boolean;
   selectedGuids: Set<string>;
   selectedFolderPaths: Set<string>;
   setSelectedGuids: Dispatch<SetStateAction<Set<string>>>;
@@ -107,6 +109,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     requestDeleteSnapshot,
     selectedRootWritable,
     setSelectedFolderPath,
+    folderTreeFocused,
     classParentOf,
     getOpenDocuments,
     selectedGuids,
@@ -449,7 +452,9 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
 
   const runSelectionAction = (actionId: "duplicate" | "rename" | "delete" | "show-references") => {
     const guids = [...selectedGuids];
-    const folders = [...selectedFolderPaths].filter(
+    // A folder a click in the tree only opened is not selected; its row still has the focus and the menu.
+    const chosen = guids.length + selectedFolderPaths.size === 0 && folderTreeFocused() ? [selectedFolderPath] : [...selectedFolderPaths];
+    const folders = chosen.filter(
       (path) => !isFolderTreeRoot(path, rootPrefixes),
     );
     if (guids.length + folders.length === 0) return;

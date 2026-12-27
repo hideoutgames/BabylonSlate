@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type RefObject } from "react";
 import { FolderPlusIcon, type LucideIcon } from "lucide-react";
 import type { IndexedAsset } from "@haptic/assets";
 import {
@@ -53,10 +53,12 @@ interface ContentBrowserFolderNavigationProps {
   onRenameDone: (id: string, name: string | null) => void;
   /** Opens an asset row's asset (double-click outside its name, or Enter), as its grid tile does. */
   onOpenAsset: (asset: IndexedAsset) => void;
-  /** Opens a row's menu, the one its grid tile has; a content root has none. */
+  /** Opens a row's menu, the one its grid tile has; a content root's is the empty grid's. */
   onRowMenu: (row: ContentBrowserTreeRow, clientX: number, clientY: number) => void;
   /** Lets asset tiles dragged out of the grid drop onto the rows. */
   dropHandle: NonNullable<TreeViewProps["dropHandle"]>;
+  /** The tree with the empty space under it. */
+  areaRef: RefObject<HTMLDivElement | null>;
 }
 
 /**
@@ -89,6 +91,7 @@ export function ContentBrowserFolderNavigation({
   onOpenAsset,
   onRowMenu,
   dropHandle,
+  areaRef,
 }: ContentBrowserFolderNavigationProps) {
   const treeNodes = useMemo(
     () =>
@@ -152,6 +155,7 @@ export function ContentBrowserFolderNavigation({
   return (
     <>
       <div
+        ref={areaRef}
         className="min-h-0 flex-1"
         data-testid="content-browser-tree-area"
         onContextMenu={(event) => {

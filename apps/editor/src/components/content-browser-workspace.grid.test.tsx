@@ -699,6 +699,27 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     expect(screen.getByTestId("content-item-assets/tex-0.hasset")).toBeTruthy();
   });
 
+  it("duplicates the folder that is open in the focused tree", async () => {
+    installPluginRegistry([texture(0), texture(1)]);
+    const duplicateFolder = vi.fn(async () => "Characters_2");
+    docs.assetRegistry = { ...(docs.assetRegistry as object), duplicateFolder };
+    render(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
+    const press = (target: HTMLElement, key: string) => {
+      target.focus();
+      fireEvent.keyDown(target, { key, code: `Key${key.toUpperCase()}`, ctrlKey: true });
+    };
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    tapTreeRow(within(tree).getByTestId("tree-row-assets/Characters"));
+    press(tree, "d");
+    await waitFor(() => expect(duplicateFolder).toHaveBeenCalledWith("project", "Characters", expect.anything()));
+    // The content root itself is never duplicated.
+    duplicateFolder.mockClear();
+    tapTreeRow(within(tree).getByTestId("tree-row-assets"));
+    press(tree, "d");
+    await act(async () => {});
+    expect(duplicateFolder).not.toHaveBeenCalled();
+  });
+
   it("drags an asset, or the selection it is in, from the grid onto a folder of the tree, and stays in the open folder", async () => {
     const { moveAsset } = installPluginRegistry([texture(0), texture(1), texture(2)], {});
     render(<ContentBrowserWorkspace />);

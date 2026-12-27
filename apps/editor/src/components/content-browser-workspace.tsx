@@ -645,6 +645,7 @@ function ContentBrowserWorkspaceBody({
   });
 
   const treeDropHandle = useRef<TreeViewDropHandle | null>(null);
+  const folderTreeRef = useRef<HTMLDivElement>(null);
   const tileDrag = useContentBrowserTileDrag({
     // On a phone the tree is in a sheet over the grid: there is nothing to drop on.
     enabled: !phone && !busy,
@@ -880,6 +881,7 @@ function ContentBrowserWorkspaceBody({
     requestDeleteSnapshot,
     selectedRootWritable,
     setSelectedFolderPath,
+    folderTreeFocused: () => folderTreeRef.current?.contains(document.activeElement) ?? false,
     classParentOf,
     getOpenDocuments,
     selectedGuids,
@@ -1028,6 +1030,7 @@ function ContentBrowserWorkspaceBody({
       onToggleExpanded={toggleFolderExpanded}
       onReparent={handleTreeReparent}
       dropHandle={treeDropHandle}
+      areaRef={folderTreeRef}
       renamingId={treeRenamingId}
       onRenameRequest={setTreeRenamingId}
       onRenameDone={finishTreeRename}
