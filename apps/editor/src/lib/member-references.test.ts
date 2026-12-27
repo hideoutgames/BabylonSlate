@@ -236,8 +236,8 @@ describe("countMemberReferences for other kinds", () => {
   const enumUser = doc("Enum User", {
     members: [{ id: "v", kind: "variable", name: "Tint", typeId: "enum", typeClassId: "e1", defaultValue: "Blue" }],
     nodes: [
-      node("make-red", "enum.make", { enumGuid: "e1", value: "Red" }),
-      node("make-red-other", "enum.make", { enumGuid: "e2", value: "Red" }),
+      node("make-red", "enum.make", { enumGuid: "e1", "default:value": "Red" }),
+      node("make-red-other", "enum.make", { enumGuid: "e2", "default:value": "Red" }),
       node("switch", "enum.switch", { enumGuid: "e1" }),
       node("pin-default", "flow.custom", {
         __pins: [{ id: "tint", direction: "in", type: { kind: "enumRef", guid: "e1" } }],
@@ -518,8 +518,8 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
   it("rewrites Make Enum, pin defaults, placed actors, Data Tree entries and Structure field defaults, and leaves the input as it was", () => {
     const content = {
       nodes: [
-        node("make", "enum.make", { enumGuid: "mode", value: "B" }),
-        node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
+        node("make", "enum.make", { enumGuid: "mode", "default:value": "B" }),
+        node("make-other", "enum.make", { enumGuid: "other", "default:value": "B" }),
         node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "B" } } }),
       ],
       edges: [],
@@ -537,8 +537,8 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
       next: {
         ...before,
         nodes: [
-          node("make", "enum.make", { enumGuid: "mode", value: "C" }),
-          node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
+          node("make", "enum.make", { enumGuid: "mode", "default:value": "C" }),
+          node("make-other", "enum.make", { enumGuid: "other", "default:value": "B" }),
           node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "C" } } }),
         ],
         actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { "v-loadouts": [{ Mode: "C" }] } }],

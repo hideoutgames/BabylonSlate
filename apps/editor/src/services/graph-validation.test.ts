@@ -2875,7 +2875,7 @@ describe("scriptPaletteNodes", () => {
               { name: "Red", value: 1 },
               { name: "Blue", value: 2 },
             ],
-            value: "Red",
+            "default:value": "Red",
           },
         },
         {
@@ -2934,10 +2934,10 @@ describe("scriptPaletteNodes", () => {
     const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data });
     const hydrated = hydrateSerializedGraphForEditor({
       nodes: [
-        node("make", "enum.make", { enumGuid: "engine:EasingCurve", value: "class:Deleted" }),
+        node("make", "enum.make", { enumGuid: "engine:EasingCurve", "default:value": "class:Deleted" }),
         node("select", "enum.select", { enumGuid: "engine:EasingCurve", "default:index": "class:Deleted" }),
         node("sw", "enum.switch", { enumGuid: "engine:EasingCurve" }),
-        node("team", "enum.make", { enumGuid: "enum-team", value: "class:Deleted" }),
+        node("team", "enum.make", { enumGuid: "enum-team", "default:value": "class:Deleted" }),
       ],
       edges: [],
     }, registry, { enums: { "engine:EasingCurve": curves, "enum-team": team } });

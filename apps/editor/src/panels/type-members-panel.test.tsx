@@ -427,7 +427,7 @@ describe("type asset member table", () => {
     {
       kind: "enum" as const,
       content: { kind: "enum", guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] },
-      user: { nodes: [{ id: "make", type: "enum.make", position: { x: 0, y: 0 }, data: { enumGuid: "e1", value: "Red" } }], edges: [] },
+      user: { nodes: [{ id: "make", type: "enum.make", position: { x: 0, y: 0 }, data: { enumGuid: "e1", "default:value": "Red" } }], edges: [] },
       remove: "enum-remove-member",
       title: "Delete Red?",
       rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "e1", memberName: "Red",
@@ -553,7 +553,7 @@ describe("type asset member table", () => {
   });
 
   it("removes an enum member nothing uses without asking", () => {
-    harness.user = { nodes: [{ id: "make", type: "enum.make", position: { x: 0, y: 0 }, data: { enumGuid: "e1", value: "Other" } }], edges: [] };
+    harness.user = { nodes: [{ id: "make", type: "enum.make", position: { x: 0, y: 0 }, data: { enumGuid: "e1", "default:value": "Other" } }], edges: [] };
     render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
     selectRow("member:0");
     fireEvent.click(screen.getByTestId("enum-remove-member"));

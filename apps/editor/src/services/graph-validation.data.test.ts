@@ -248,7 +248,7 @@ describe("Enum values whose member is gone", () => {
     const at = { x: 0, y: 0 };
     const graph: SerializedGraph = {
       nodes: [
-        { id: "make", type: "enum.make", position: at, data: { enumGuid: "team", value: "m-gone" } },
+        { id: "make", type: "enum.make", position: at, data: { enumGuid: "team", "default:value": "m-gone" } },
         { id: "equal", type: "enum.equals", position: at, data: { enumGuid: "team", "default:a": "m-red", "default:b": "m-gone" } },
         { id: "fine", type: "enum.equals", position: at, data: { enumGuid: "team", "default:a": "m-red", "default:b": "m-red" } },
       ],

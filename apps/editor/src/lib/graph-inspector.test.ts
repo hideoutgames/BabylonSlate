@@ -762,16 +762,15 @@ describe("custom easing curves in enum lists", () => {
     ] });
   });
 
-  it("offers the curves to Make Enum and keeps a stored one whose Class is gone", () => {
-    const rows = enumNodePropertyRows("enum.make", { enumGuid: "engine:EasingCurve", value: "class:Deleted" }, vi.fn(), {
-      enums: [{ guid: "engine:EasingCurve", name: "Easing Curve", members: [{ name: "linear" }, { name: "class:Snap" }] }],
+  it("starts Make Enum's Value at the new Enum Type's first member", () => {
+    const patch = vi.fn();
+    const rows = enumNodePropertyRows("enum.make", { enumGuid: "mode", "default:value": "m-walk" }, patch, {
+      enums: [{ guid: "team", name: "Team", members: [{ id: "m-red", name: "Red" }, { id: "m-blue", name: "Blue" }] }],
     });
-    const value = rows.find((row) => row.id === "value");
-    expect(value).toMatchObject({ kind: "enum", value: "class:Deleted", options: [
-      { value: "linear", label: "Linear" },
-      { value: "class:Snap", label: "Snap (Custom)" },
-      { value: "class:Deleted", label: "Deleted (Custom)" },
-    ] });
+    // Value is the node's own pin, edited with its other pin Defaults.
+    expect(rows.map((row) => row.id)).toEqual(["enumGuid"]);
+    (rows[0] as { onChange: (guid: string) => void }).onChange("team");
+    expect(patch).toHaveBeenCalledWith(expect.objectContaining({ enumGuid: "team", "default:value": "m-red" }));
   });
 
   it("offers the curves as key interpolations in a curve value's editor", () => {
