@@ -1212,3 +1212,31 @@ describe("PropertyGrid", () => {
     });
   });
 });
+
+// The stored value leaves the list once another is picked, which Base UI's Select answers by resetting itself.
+it("replaces an enum value its list no longer has with the picked one", async () => {
+  const written: string[] = [];
+  function Host() {
+    const [value, setValue] = useState("gone");
+    const options = [{ value: "axe", label: "Axe" }, { value: "bow", label: "Bow" }, ...(value === "gone" ? [{ value: "gone", label: "Missing Member" }] : [])];
+    return <PropertyGrid rows={[{ kind: "enum", id: "blade", label: "Blade", value, options, onChange: (next) => { written.push(next); setValue(next); } }]} />;
+  }
+  render(<Host />);
+  const pick = async (name: string) => {
+    fireEvent.click(screen.getByTestId("property-blade"));
+    const option = await screen.findByRole("option", { name });
+    act(() => {
+      dispatchPointerEvent(option, "pointerdown", { pointerType: "mouse" });
+      dispatchPointerEvent(option, "pointerup", { pointerType: "mouse" });
+    });
+    fireEvent.click(option, { detail: 1 });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  };
+  await pick("Bow");
+  await pick("Axe");
+  expect(written).toEqual(["bow", "axe"]);
+  expect(screen.getByTestId("property-blade").textContent).toContain("Axe");
+  // Typing on the closed list picks as well.
+  fireEvent.keyDown(screen.getByTestId("property-blade"), { key: "b" });
+  await waitFor(() => expect(written).toEqual(["bow", "axe", "bow"]));
+});
