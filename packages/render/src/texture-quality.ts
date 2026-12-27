@@ -6,7 +6,7 @@ import {
   NodeMaterialBlockConnectionPointTypes,
 } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import { NodeMaterialBlockTargets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
-import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import type { NodeMaterial, NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { PBRBaseMaterial } from "@babylonjs/core/Materials/PBR/pbrBaseMaterial";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Material } from "@babylonjs/core/Materials/material";
@@ -52,6 +52,8 @@ export class QualityTextureBlock extends TextureBlock {
   private qualityLease?: ResourceLease<Texture>;
   private qualitySource?: Texture;
   private qualityAnisotropy?: number;
+  /** Set while the texture's first row is its image's bottom (`turnedOver`). */
+  private turnedDefine = "";
   override get texture(): Texture | null {
     return this.qualityLease?.resource ?? super.texture;
   }
@@ -83,6 +85,18 @@ export class QualityTextureBlock extends TextureBlock {
   }
   override getClassName(): string {
     return "QualityTextureBlock";
+  }
+  /**
+   * Whether the texture reads upright only with V turned over (a Render Target Capture's). Babylon applies a texture's
+   * matrix in the vertex stage, which a fragment-only sample has none of, so the sample turns V itself.
+   */
+  private turnedOver(): boolean {
+    const source = super.texture;
+    return this.target === NodeMaterialBlockTargets.Fragment && source?.vScale === -1 && source.vOffset === 1;
+  }
+  override prepareDefines(defines: NodeMaterialDefines): void {
+    super.prepareDefines(defines);
+    if (this.turnedDefine && defines._areTexturesDirty) defines.setValue(this.turnedDefine, this.turnedOver(), true);
   }
   override bind(effect: Effect, material?: NodeMaterial): void {
     const source = super.texture;
@@ -129,12 +143,16 @@ export class QualityTextureBlock extends TextureBlock {
       "hapticTextureLodBias",
       NodeMaterialBlockConnectionPointTypes.Float,
     );
+    this.turnedDefine = state._getFreeDefineName("TEXTURE_TURNED_OVER");
+    const turnedUv = state._getFreeVariableName("hapticTextureUv");
+    state._emitFunction(turnedUv, `vec2 ${turnedUv}(vec2 uv) {\n#ifdef ${this.turnedDefine}\nuv.y = 1.0 - uv.y;\n#endif\nreturn uv;\n}\n`, "");
     const generated = state.compilationString
       .slice(start)
       .replace(
         new RegExp(textureLodSamplePattern(this.samplerName), "g"),
         "texture2D($1,$2,hapticTextureLodBias)",
-      );
+      )
+      .replace(new RegExp(`(\\w+\\(${this.samplerName},\\s*)([^(),]+)`, "g"), `$1${turnedUv}($2)`);
     state.compilationString =
       state.compilationString.slice(0, start) + generated;
     return result;
