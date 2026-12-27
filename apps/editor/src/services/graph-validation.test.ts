@@ -279,6 +279,17 @@ describe("requireClassGraphPayload", () => {
 });
 
 describe("hydrateSerializedGraphForEditor", () => {
+  it("gives Event On Command Run an output for each parameter, whatever pins it was saved with", () => {
+    const graph = (parameters: unknown[]): SerializedGraph => ({
+      nodes: [{ id: "run", type: "flow.event.commandRun", position: { x: 0, y: 0 }, data: { commandName: "give", parameters } }], edges: [], members: [],
+    });
+    const pinsOf = (hydrated: SerializedGraph) => (hydrated.nodes[0]!.data.__pins as SerializedPin[]).map((entry) => [entry.name, entry.type?.kind]);
+    const saved = hydrateSerializedGraphForEditor(graph([]), registry);
+    expect(pinsOf(saved)).toEqual([["then", "exec"]]);
+    saved.nodes[0]!.data = { ...saved.nodes[0]!.data, parameters: [{ name: "Amount", type: "int" }, { name: "Who", type: "string" }, { name: "Loud", type: "bool" }] };
+    expect(pinsOf(hydrateSerializedGraphForEditor(saved, registry))).toEqual([["then", "exec"], ["Amount", "int"], ["Who", "string"], ["Loud", "bool"]]);
+  });
+
   it("refreshes interface endpoint markers from the active function member", () => {
     const graph: SerializedGraph = {
       nodes: ["input", "output"].map((endpoint) => ({

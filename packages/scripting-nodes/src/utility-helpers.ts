@@ -209,7 +209,7 @@ const STRING_NODES: NodeDefinition[] = [
     [["string", "String", STRING], ["length", "Length", INT, 0], ["padCharacter", "Pad Character", STRING, " "]], out(STRING),
     "__util_padRight", "s, n, c", "String(s ?? \"\").padEnd(Math.max(0, Math.min(Number(n) || 0, 4096)), String(c ?? \"\") || \" \")", ["pad end"]),
   helperNode("string.formatFloat", "Format Float", "string", [value(), ["decimals", "Decimals", INT, 2]], out(STRING),
-    "__util_formatFloat", "v, d", "(Number.isFinite(v) ? v.toFixed(Math.max(0, Math.min(Math.trunc(Number(d) || 0), 20))) : String(v))", ["to fixed", "decimal places", "float to string"]),
+    "__util_formatFloat", "v, d", "(Number.isFinite(v) ? v.toFixed(Math.max(0, Math.min(Math.trunc(Number(d) || 0), 20))).replace(/^-(?=[0.]+$)/, \"\") : String(v))", ["to fixed", "decimal places", "float to string"]),
 ];
 
 /** Max Of / Min Of a Float or Int array: the first extreme item's Index and Value; -1 and 0 when empty. */
