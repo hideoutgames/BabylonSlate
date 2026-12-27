@@ -12,6 +12,7 @@ import {
   installPreviewEnvironment,
   setSceneRenderSettings,
   loadModelPreviewSource,
+  mapCanvasPointer,
   previewRigRoot,
   type GizmoHost,
   type MaterialPreviewPresenter,
@@ -136,7 +137,9 @@ export function SkeletonPreviewCanvas({
             if (type !== "move") presenter?.present({ force: true });
           },
           onTap: (x, y) => {
-            const pick = host?.scene.pick(x, y, (mesh) => socketsRef.current?.socketOf(mesh) != null);
+            if (!host) return;
+            const point = mapCanvasPointer(host.scene, x, y, pointerCanvas());
+            const pick = host.scene.pick(point.x, point.y, (mesh) => socketsRef.current?.socketOf(mesh) != null);
             const name = pick?.pickedMesh ? socketsRef.current?.socketOf(pick.pickedMesh) ?? null : null;
             callbacksRef.current.onSelectSocket?.(name);
           },
