@@ -168,6 +168,15 @@ it("names closed assets from their saved document, including function graph node
   });
 });
 
+it("names the nodes of a Scene's own script by their titles", async () => {
+  const level = { guid: "level", name: "Level", type: "Scene", path: "assets/Level.scene.hasset" };
+  renderReport([entry({ assetGuid: level.path, nodeId: "print" })],
+    sources({ findAsset: () => level, readContent: async () => ({ actors: [], script: HERO_GRAPH }) }));
+  await screen.findByText("Level");
+  const [row] = within(expand("Level")).getAllByTestId("session-report-row");
+  await waitFor(() => expect(row!.textContent).toContain("Level › Print String"));
+});
+
 it("names open assets from their working content instead of the saved document", async () => {
   renderReport([entry({ assetGuid: ENEMY_AI.guid, btNodeId: "move" })], sources());
   await screen.findByText("Enemy AI");
