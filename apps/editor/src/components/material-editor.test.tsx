@@ -947,7 +947,7 @@ describe("Material graph panel", () => {
   it("pastes nodes copied in another Material, without those its Material Domain cannot use", async () => {
     const fog = createDefaultMaterialDocument("Fog", "postProcess");
     fog.nodes.push(
-      { id: "depth", type: "input.sceneDepth", position: { x: 0, y: 300 }, properties: {} },
+      { id: "depth", type: "input.sceneNormal", position: { x: 0, y: 300 }, properties: {} },
       { id: "scale", type: "math.multiply", position: { x: 300, y: 300 }, properties: {} },
     );
     harness.content = fog as unknown as Record<string, unknown>;
@@ -964,8 +964,8 @@ describe("Material graph panel", () => {
     fireEvent.click(screen.getByTestId("graph-paste"));
     const types = lastCommit().nodes.map((node) => node.type);
     expect(types).toContain("math.multiply");
-    expect(types).not.toContain("input.sceneDepth");
-    expect(screen.getByTestId("graph-notice").textContent).toBe("Scene Depth isn't available in this graph.");
+    expect(types).not.toContain("input.sceneNormal");
+    expect(screen.getByTestId("graph-notice").textContent).toBe("Scene Normal isn't available in this graph.");
   });
   it("names a parameter added from Add Node without asking", () => {
     const doc = createDefaultMaterialDocument();
