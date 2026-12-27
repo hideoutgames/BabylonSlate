@@ -2941,12 +2941,12 @@ describe("scriptPaletteNodes", () => {
       ],
       edges: [],
     }, registry, { enums: { "engine:EasingCurve": curves, "enum-team": team } });
-    expect(hydrated.nodes[0]?.data.value).toBe("class:Deleted");
+    expect(hydrated.nodes[0]?.data["default:value"]).toBe("class:Deleted");
     expect(hydrated.nodes[1]?.data["default:index"]).toBe("class:Deleted");
     expect((hydrated.nodes[2]?.data.__pins as Array<{ id: string; name: string }>).map((pin) => pin.name))
       .toEqual(["exec", "value", "Linear", "Snap (Custom)", "Default"]);
     // Kept, by id, and reported (`enum.missing_member`); the game reads the first member.
-    expect(hydrated.nodes[3]?.data.value).toBe("class:Deleted");
+    expect(hydrated.nodes[3]?.data["default:value"]).toBe("class:Deleted");
   });
 
   it("keeps the last Switch enum guid after disconnect", () => {
@@ -3296,7 +3296,7 @@ describe("scriptPaletteNodes", () => {
     expect(make?.title).toBe("Make Team");
     expect(make?.defaultData).toMatchObject({
       enumGuid: "enum-team",
-      value: "Red",
+      "default:value": "Red",
     });
     expect(nodes.some((node) => node.id === "enum.switch:enum-team")).toBe(true);
     expect(nodes.some((node) => node.id === "enum.equals:enum-team")).toBe(true);
