@@ -47,7 +47,7 @@ export class WorkspaceErrorBoundary extends Component<
       return (
         <Alert
           variant="destructive"
-          className="m-4"
+          className="m-4 w-auto"
           hidden={this.props.active === false}
           data-testid="workspace-error"
         >
