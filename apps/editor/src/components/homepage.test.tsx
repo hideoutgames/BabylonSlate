@@ -654,6 +654,18 @@ describe("Haptic project browser", () => {
     );
   });
 
+  it("flags the name a renamed project shows as well as its folder's", () => {
+    renderHomepage({ projects: [{ ...listedProject("Orbit", "opfs"), label: "Voyage" }] });
+    createDialog();
+    const name = screen.getByTestId("create-project-name");
+    for (const taken of ["voyage", "Orbit"]) {
+      fireEvent.change(name, { target: { value: taken } });
+      expect(screen.getByTestId("create-project-name-issue").textContent).toBe("Name already exists.");
+    }
+    fireEvent.change(name, { target: { value: "Voyage 2" } });
+    expect(screen.queryByTestId("create-project-name-issue")).toBeNull();
+  });
+
   it("flags a duplicate name while typing and clears it for a free name", () => {
     renderHomepage({ projects: [listedProject("Orbit", "opfs")] });
     createDialog();
@@ -812,6 +824,17 @@ describe("Haptic project browser", () => {
       expect(onOpenProject).not.toHaveBeenCalled();
     },
   );
+
+  it("refuses to rename a project to another's shown or folder name, and keeps its own", () => {
+    renderHomepage({ projects: [listedProject("Game", "opfs"), { ...listedProject("Orbit", "opfs"), label: "Voyage" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Project Actions for Game" }));
+    fireEvent.click(screen.getByTestId("homepage-project-rename"));
+    const refused = (value: string) => {
+      fireEvent.change(screen.getByTestId("homepage-rename-input"), { target: { value } });
+      return (screen.getByTestId("homepage-rename-confirm") as HTMLButtonElement).disabled;
+    };
+    expect(["voyage", "Orbit", "game", "Game", "Voyage 2"].map(refused)).toEqual([true, true, false, false, false]);
+  });
 
   it("edits identity without creating or opening a project", async () => {
     let finishUpdate!: () => void;

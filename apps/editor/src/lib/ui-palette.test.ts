@@ -27,7 +27,7 @@ describe("2D UI taxonomy", () => {
   it("lists the groups in order, and each element once on a page of every group", () => {
     const sections = uiPaletteSections("place");
     expect(sections.map(({ group }) => group.label)).toEqual([
-      "Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers",
+      "Common", "Layout", "Input", "Form Controls", "Clip and Repeat", "Helpers",
     ]);
     const listed = sections.flatMap(({ elements }) => elements.map((entry) => entry.key));
     expect(new Set(listed).size).toBe(listed.length);
@@ -71,6 +71,16 @@ describe("uiSearchRank", () => {
     ["label", 3],
   ] as const)("ranks %s as %s", (query, rank) => {
     expect(uiSearchRank(query, text)).toBe(rank);
+  });
+
+  it("matches several words in any order, all of them needed", () => {
+    const clip = { title: "3D Timeline Clip", description: "Plays a clip of an actor" };
+    expect(uiSearchRank("timeline clip 3d", clip)).toBe(1);
+    expect(uiSearchRank("clip line", clip)).toBe(2);
+    expect(uiSearchRank("actor timeline", clip)).toBe(3);
+    expect(uiSearchRank("timeline sound", clip)).toBeNull();
+    // Typed as written, the title still comes first.
+    expect(uiSearchRank("3d time", clip)).toBe(0);
   });
 
   it("ranks a later title word below a title prefix", () => {

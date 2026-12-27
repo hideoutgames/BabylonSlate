@@ -283,7 +283,7 @@ export function useProjectSave({
           if (guid && open) journalBuffer.fileWritten(guid, open);
         }
         progress.phase("new-assets");
-        const failedAssets = (await writer.saveUnsavedAssets()).failed;
+        const { written: newAssetPaths, failed: failedAssets } = await writer.saveUnsavedAssets();
         progress.phase("compile");
         if (document.settings.compileOnSave) {
           setLastCompiledSignature(await playContent.compileOpenGraphs(document.settings.tags));
@@ -333,7 +333,9 @@ export function useProjectSave({
         // Saved Tilesets and Tilemaps draw again, and so do those showing a saved Texture or Tileset.
         const registry = projectService.registry;
         if (guid && registry) {
-          const savedGuids = saved.flatMap((doc) => projectService.guidForPath(doc.ref.path) ?? []);
+          // A new asset's first save writes it without a dirty document of its own.
+          const savedGuids = [...new Set([...saved.map((doc) => doc.ref.path), ...newAssetPaths])]
+            .flatMap((path) => projectService.guidForPath(path) ?? []);
           void tileThumbnailJobs(registry.list(), savedGuids, guid, document.settings.twoD.pixelsPerUnit)
             .then(enqueueModelThumbnailJobs)
             // A thumbnail that cannot be queued keeps the type icon.

@@ -29,12 +29,20 @@ export function isViewportShadingTarget(mesh: Mesh): boolean {
   return !isEditorHelperMesh(mesh);
 }
 
+const viewportWires = new WeakSet<Material>();
+
+/** Whether `material` is solid and only the Wireframe viewport mode draws it as wires; outlines still follow its shape. */
+export function drawsViewportWires(material: Material): boolean {
+  return viewportWires.has(material);
+}
+
 function lightingMaterial(material: Material): LightingMaterial {
   return material as LightingMaterial;
 }
 
 /**
- * Session overlay for editor Viewport Mode (PBR / Unlit / Wireframe).
+ * Session overlay for editor Viewport Mode (PBR / Unlit / Wireframe). Wireframe
+ * draws unlit too, so the wires keep each Material's color in an unlit scene.
  * Mutates live materials and restores authored flags; does not write scene
  * documents.
  */
@@ -62,7 +70,7 @@ export class ViewportShadingOverlay {
       this.capturedLights = true;
     }
     this.scene.lightsEnabled =
-      this.current === "unlit" ? false : this.lightsEnabledRestore;
+      this.current === "pbr" ? this.lightsEnabledRestore : false;
 
     const applied = new Set<Material>();
     for (const mesh of this.scene.meshes) {
@@ -103,6 +111,9 @@ export class ViewportShadingOverlay {
     const previousFill = material.fillMode;
     const previousUnlit = lit.unlit;
     const previousDisableLighting = lit.disableLighting;
+    const drawsUnlit = this.current !== "pbr";
+    if (this.current === "wireframe" && !original.wireframe && !original.pointsCloud) viewportWires.add(material);
+    else viewportWires.delete(material);
     if (this.current === "wireframe") {
       material.fillMode = Material.WireFrameFillMode;
     } else if (original.wireframe) {
@@ -113,18 +124,17 @@ export class ViewportShadingOverlay {
       material.fillMode = Material.TriangleFillMode;
     }
     if (original.unlit !== undefined) {
-      lit.unlit = this.current === "unlit" ? true : original.unlit;
+      lit.unlit = drawsUnlit ? true : original.unlit;
     }
     if (original.disableLighting !== undefined) {
       lit.disableLighting =
-        this.current === "unlit" ? true : original.disableLighting;
+        drawsUnlit ? true : original.disableLighting;
     }
     let changed =
       material.fillMode !== previousFill ||
       lit.unlit !== previousUnlit ||
       lit.disableLighting !== previousDisableLighting;
-    setEngineDefaultMaterialViewportUnlit(material, this.current === "unlit");
-    const drawsUnlit = this.current === "unlit";
+    setEngineDefaultMaterialViewportUnlit(material, drawsUnlit);
     for (const block of original.lightingBlocks) {
       if (!this.authoredUnlit.has(block)) this.authoredUnlit.set(block, block.unlit);
       block.unlit = drawsUnlit || this.authoredUnlit.get(block)!;

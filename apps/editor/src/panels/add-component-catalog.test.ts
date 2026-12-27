@@ -318,7 +318,7 @@ describe("Add Component 2D groups", () => {
     expect(byId.get("2DButtonComponent")?.category).toBe("Input");
     expect(byId.get("2DVerticalBoxComponent")?.category).toBe("Layout");
     expect(byId.get("2DSliderComponent")?.category).toBe("Form Controls");
-    expect(byId.get("2DMaskComponent")?.category).toBe("Clip And Repeat");
+    expect(byId.get("2DMaskComponent")?.category).toBe("Clip and Repeat");
     expect(byId.get("2DPainterComponent")?.category).toBe("Helpers");
     expect(overlay.some((entry) => entry.category === "Overlay")).toBe(false);
     const twoD = overlay.filter((entry) => entry.id.startsWith("2D") || entry.id === "2DPostProcessingPanelComponent");

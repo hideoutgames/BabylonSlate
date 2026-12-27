@@ -101,9 +101,13 @@ export async function importModel(
   );
 }
 
-function uniqueImportName(base: string, used: string[]): string {
+/** The names one file's assets take, by type: assets of different types share a name (`AssetRegistry.freeAssetName`). */
+type UsedImportNames = Map<ImportResult["type"], string[]>;
+
+function uniqueImportName(type: ImportResult["type"], base: string, usedNames: UsedImportNames): string {
+  const used = usedNames.get(type) ?? [];
   const name = nextCopyName(base, used);
-  used.push(name);
+  usedNames.set(type, [...used, name]);
   return name;
 }
 
@@ -118,7 +122,7 @@ function importFromBrowse(
 ): ImportResult[] {
   const results: ImportResult[] = [];
   const imageGuids: string[] = [];
-  const usedNames: string[] = [name];
+  const usedNames: UsedImportNames = new Map();
 
   for (const image of browse.images) {
     const guid = newAssetGuid();
@@ -142,7 +146,7 @@ function importFromBrowse(
     const usage = image.nearest ? "pixelArt" : "albedo";
     results.push({
       type: "Texture",
-      name: uniqueImportName(`${name}_${image.name}`, usedNames),
+      name: uniqueImportName("Texture", `${name}_${image.name}`, usedNames),
       guid,
       version: 1,
       dependencies: [],
@@ -163,7 +167,7 @@ function importFromBrowse(
   // The default Material fills a mesh's missing one; a file with nothing to draw (an animation library) gets none.
   if (browse.materials.length === 0 && browse.hasMeshes) {
     const textureGuid = imageGuids[0];
-    const materialName = uniqueImportName(`${name}_Material`, usedNames);
+    const materialName = uniqueImportName("Material", `${name}_Material`, usedNames);
     const materialGuid = newAssetGuid();
     materialGuids.push(materialGuid);
     results.push({
@@ -181,6 +185,7 @@ function importFromBrowse(
       const materialGuid = newAssetGuid();
       materialGuids.push(materialGuid);
       const materialName = uniqueImportName(
+        "Material",
         `${name}_${material.name}`,
         usedNames,
       );
@@ -232,7 +237,7 @@ function importFromBrowse(
     skeletonGuid = newAssetGuid();
     results.push({
       type: "Skeleton",
-      name: uniqueImportName(`${name}_Skeleton`, usedNames),
+      name: uniqueImportName("Skeleton", `${name}_Skeleton`, usedNames),
       guid: skeletonGuid,
       version: 1,
       dependencies: [modelGuid],
@@ -255,7 +260,7 @@ function importFromBrowse(
     animationGuids.push(guid);
     results.push({
       type: "Animation",
-      name: uniqueImportName(`${name}_${animation.name}`, usedNames),
+      name: uniqueImportName("Animation", `${name}_${animation.name}`, usedNames),
       guid,
       version: 1,
       dependencies: [modelGuid, ...(skeletonGuid ? [skeletonGuid] : [])],

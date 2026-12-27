@@ -158,7 +158,7 @@ describe("AddComponentMenu in a Scene Layer host", () => {
     renderLayer();
     expect(categoryRows()).toEqual([
       ["Common", "true"], ["Layout", "true"], ["Input", "true"], ["Form Controls", "true"],
-      ["Clip And Repeat", "true"], ["Helpers", "true"], ["Other", "false"], ["Project", "true"],
+      ["Clip and Repeat", "true"], ["Helpers", "true"], ["Other", "false"], ["Project", "true"],
     ]);
     expect(screen.queryByTestId("add-component-catalog-item-AudioComponent")).toBeNull();
     // 2D Button is listed in Common and again in its home group, Input.

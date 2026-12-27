@@ -35,6 +35,11 @@ describe("flattenOutliner type icons", () => {
     expect(glyphs).toEqual(["lucide-lightbulb", "lucide-sunrise", "lucide-spotlight", "lucide-lightbulb", "lucide-sun"]);
   });
 
+  it("finds an actor by every typed word in any order", () => {
+    const scene = sceneWith({ actors: [createActor("a", "Red Door"), createActor("b", "Red Wall")] });
+    expect(flattenOutliner(scene, { collapsed: new Set(), search: "door red" }).map((node) => node.id)).toEqual([actorRowId("a")]);
+  });
+
   it("distinguishes existing duplicate actor names in the tree and search", () => {
     const scene = sceneWith({ actors: [createActor("cam-a", "Camera"), createActor("cam-b", "Camera")] });
     for (const search of ["", "camera"]) {

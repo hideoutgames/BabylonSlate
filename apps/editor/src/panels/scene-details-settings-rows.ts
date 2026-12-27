@@ -3,6 +3,7 @@ import {
   actorCameraComponent,
   createDefaultSceneLayerCanvasDesign,
   createDefaultSceneSettings,
+  createEmptyScene,
   normalizeSceneFogSettings,
   normalizeSceneLayerCanvasDesign,
   SCENE_LAYER_ANCHOR_LABELS,
@@ -56,7 +57,8 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
   overlaySettingsRows: PropertyRow[];
 } {
   const { scene, projectDocument, classEntries, pickerAssets, changeScene, setEnvTexturePickOpen, setCameraPickerOpen } = input;
-  const defaults = createDefaultSceneSettings();
+  // What a new Scene of this viewport mode starts with, which 3D gives its own background and fog.
+  const defaults = createEmptyScene(scene.viewportMode).settings;
   const settingsRows: PropertyRow[] = [
     {
       kind: "text",

@@ -2,7 +2,6 @@ import type { IndexedAsset, TextureCompressionState as SavedTextureCompressionSt
 import {
   normalizeAnimationPayload,
   normalizeModelPayload,
-  assetFileSuffix,
   contentEntryNameError,
   PARTICLE_SYSTEM_MAX_EMITTERS,
 } from "@haptic/assets";
@@ -29,7 +28,6 @@ import { ENGINE_BASE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-mo
 import {
   classIdFromClassAsset,
   classParentLookup,
-  newAssetFileSuffix,
 } from "./class-asset-lookup";
 import { joinAssetFolderPath } from "./content-browser-tree";
 import { extensionAssetTypeVisual, findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "./extension-asset-types";
@@ -614,34 +612,33 @@ export function openScenePhysicsWorld(documents: readonly OpenTab[], activeDocum
 }
 
 /**
- * Whether New Asset refuses `name` in `folderPath`: another asset there whose file has the type's suffix
- * shows that name (letter case ignored). The file name is never the reason: the file-name rule numbers
+ * Whether New Asset refuses `name` in `folderPath`: another asset of the type there shows that name
+ * (letter case ignored). The file name is never the reason: the file-name rule numbers
  * a file that would collide (`Cafe` beside `Café`).
  */
 export function isNewAssetNameTaken(
-  assets: Iterable<{ path: string; header: { name: string } }>,
+  assets: Iterable<{ path: string; header: { name: string; type: string } }>,
   folderPath: string,
   type: CreatableAssetType | (string & {}),
   name: string,
 ): boolean {
   const wanted = foldNameCase(name.trim());
   if (!wanted) return false;
-  return shownInFolder(assets, folderPath, newAssetFileSuffix(type), wanted) !== null;
+  return shownInFolder(assets, folderPath, type, wanted) !== null;
 }
 
-/** The name another asset in `folderPath` whose file has `suffix` shows as `wanted` (case folded), or null. */
+/** The name another asset of `type` in `folderPath` shows as `wanted` (case folded), or null. */
 function shownInFolder(
-  assets: Iterable<{ path: string; header: { name: string; guid?: string } }>,
+  assets: Iterable<{ path: string; header: { name: string; type: string } }>,
   folderPath: string,
-  suffix: string,
+  type: string,
   wanted: string,
   exceptPath?: string,
 ): string | null {
   const prefix = `${folderPath.replace(/\/+$/, "")}/`;
   for (const asset of assets) {
     if (asset.path === exceptPath || !asset.path.startsWith(prefix)) continue;
-    const file = asset.path.slice(prefix.length);
-    if (file.includes("/") || assetFileSuffix(file) !== suffix) continue;
+    if (asset.path.slice(prefix.length).includes("/") || asset.header.type !== type) continue;
     if (foldNameCase(asset.header.name.trim()) === wanted) return asset.header.name.trim();
   }
   return null;
@@ -742,24 +739,24 @@ export function lastSceneClassDeleteLines(
   return lines;
 }
 
-/** Whether Rename refuses `newName` for the asset at `currentPath`: another asset of its kind in the folder shows it. */
+/** Whether Rename refuses `newName` for the asset `current`: another asset of its type in the folder shows it. */
 export function isRenameNameTaken(
-  assets: Iterable<{ path: string; header: { name: string } }>,
-  currentPath: string,
+  assets: Iterable<{ path: string; header: { name: string; type: string } }>,
+  current: { path: string; header: { type: string } },
   newName: string,
 ): boolean {
-  return takenRenameName(assets, currentPath, newName) !== null;
+  return takenRenameName(assets, current, newName) !== null;
 }
 
 /** The name of the asset `isRenameNameTaken` finds, as it shows it, or null. */
 export function takenRenameName(
-  assets: Iterable<{ path: string; header: { name: string } }>,
-  currentPath: string,
+  assets: Iterable<{ path: string; header: { name: string; type: string } }>,
+  current: { path: string; header: { type: string } },
   newName: string,
 ): string | null {
   if (contentEntryNameError(newName)) return null;
-  const folder = currentPath.includes("/") ? currentPath.slice(0, currentPath.lastIndexOf("/")) : "";
-  return shownInFolder(assets, folder, assetFileSuffix(currentPath.slice(folder.length + 1)), foldNameCase(newName.trim()), currentPath);
+  const folder = current.path.includes("/") ? current.path.slice(0, current.path.lastIndexOf("/")) : "";
+  return shownInFolder(assets, folder, current.header.type, foldNameCase(newName.trim()), current.path);
 }
 
 /**
