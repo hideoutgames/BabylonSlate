@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { decodeAssetDocument, encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -8,8 +9,9 @@ import {
 import { readHassetHeader } from "../packages/assets/src/hasset";
 import { placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
-import { openMainScene } from "./open-test-project";
+import { openAssetFromBrowser, openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
+import { trustProject } from "./project-trust";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS }, viewport: { width: 1280, height: 800 } });
@@ -24,6 +26,7 @@ const LOOK = { Name: "Mouse Look", Asset: "20000000-0000-4000-8000-000000000001"
 const REPORT = { Name: "Report", Asset: "20000000-0000-4000-8000-000000000002" };
 const CURSOR = { Name: "Cursor", Asset: "20000000-0000-4000-8000-000000000003" };
 const FAIL = { Name: "Fail", Asset: "20000000-0000-4000-8000-000000000004" };
+const STOP = { Name: "Stop", Asset: "20000000-0000-4000-8000-000000000005" };
 const TURN = { id: "turn", kind: "variable", name: "Turn", typeId: "float", defaultValue: 0 };
 
 /** The player's rows: a body, and a camera behind it on a Spring Arm, so turning the actor turns the view round it. */
@@ -36,7 +39,7 @@ const playerComponents = (): SerializedComponent[] => [
 /**
  * A third-person player: Event Tick adds Mouse Look (Mouse X, a quarter of a degree a pixel) to Turn and turns the actor
  * to it. K logs `TURN <degrees> <locked>`; C shows the cursor for a second, then hides it again. E logs an
- * error, which stops Play there.
+ * error, which stops Play there, and B runs a Log node for a breakpoint.
  */
 function lookGraph(): SerializedGraph {
   const node = (id: string, type: string, x: number, y: number, data: Record<string, unknown> = {}) =>
@@ -66,6 +69,8 @@ function lookGraph(): SerializedGraph {
       node("hide", "input.hideCursor", 900, 1200),
       node("fail", "input.actionEvent", 0, 1500, { valueType: "button", "default:binding": { Input: FAIL } }),
       node("error", "debug.log", 300, 1500, { severity: "error", "default:message": "Health is missing" }),
+      node("stop", "input.actionEvent", 0, 1800, { valueType: "button", "default:binding": { Input: STOP } }),
+      node("reached", "debug.log", 300, 1800, { severity: "log", "default:message": "Reached" }),
     ],
     edges: [
       wire("tick", "execOut", "set-turn", "execIn"), wire("turn-now", "value", "add", "a"), wire("look", "value", "add", "b"),
@@ -74,7 +79,7 @@ function lookGraph(): SerializedGraph {
       wire("report", "started", "log", "execIn"), wire("report-turn", "value", "text", "arg:turn"), wire("report-locked", "locked", "text", "arg:locked"),
       wire("text", "out", "log", "message"),
       wire("cursor", "started", "show", "execIn"), wire("show", "execOut", "wait", "execIn"), wire("wait", "execOut", "hide", "execIn"),
-      wire("fail", "started", "error", "execIn"),
+      wire("fail", "started", "error", "execIn"), wire("stop", "started", "reached", "execIn"),
     ],
     members: [TURN],
     components: playerComponents(),
@@ -88,6 +93,7 @@ async function mouseLookProject(): Promise<Map<string, Uint8Array>> {
     [REPORT, "InputAction", "button", { device: "key", code: "KeyK" }],
     [CURSOR, "InputAction", "button", { device: "key", code: "KeyC" }],
     [FAIL, "InputAction", "button", { device: "key", code: "KeyE" }],
+    [STOP, "InputAction", "button", { device: "key", code: "KeyB" }],
   ] as const) {
     const payload = normalizeInputAssetPayload(type, { valueType, bindings: [{ id: "binding-1", ...binding }] });
     files.set(`assets/Input/${Name}.${type === "InputAction" ? "inputaction" : "inputaxis"}.hasset`, await encodeAssetDocument(
@@ -146,9 +152,16 @@ const command = (page: Page, line: string) => page.evaluate((line) => (window as
 
 test("the view turns with the mouse: over the view before a press, past its edge once locked, until Escape and Stop", async ({ page }) => {
   test.setTimeout(240_000);
+  page.setDefaultTimeout(40_000);
   // Each poll presses K and waits for the game's answer, which software GL can hold back.
   const polled = expect.configure({ timeout: 30_000 });
   await openMinimalTestProject(page, await mouseLookProject());
+  expect(await page.evaluate(() => (window as unknown as { __hapticTest: { ensureMainGraphOpen(): Promise<boolean> } }).__hapticTest.ensureMainGraphOpen())).toBe(true);
+  const reached = page.getByTestId("graph-panel").locator('.react-flow__node[data-id="reached"]');
+  await page.locator('[data-testid="document-tab"][data-document-kind="graph"]').getByTestId("document-tab-select").click();
+  await reached.locator("[data-node-title]").click({ button: "right", timeout: 30_000 });
+  await page.getByRole("menuitem", { name: "Add Breakpoint" }).click();
+  await expect(reached.locator('[data-breakpoint="enabled"]')).toHaveCount(1);
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);
   await polled.poll(() => page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.tickIndex()), { timeout: 60_000 }).toBeGreaterThan(10);
@@ -192,7 +205,21 @@ test("the view turns with the mouse: over the view before a press, past its edge
   await page.mouse.click(middle.x, middle.y);
   await polled.poll(() => canvasLocked(page)).toBe(true);
 
-  // An error stops Play behind the editor, as a breakpoint does, and lets go; so does a pause. After either a press locks.
+  // A breakpoint stops Play behind the editor and lets go: the mouse works the editor again. After Resume a press locks.
+  await page.keyboard.press("KeyB");
+  await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-play-break", "", { timeout: 30_000 });
+  await polled.poll(() => canvasLocked(page)).toBe(false);
+  await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "reached");
+  await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
+  await expect(page.getByTestId("document-workspace-scene")).toBeVisible();
+  await page.getByTestId("play-break-resume").click();
+  await expect(canvas).toBeVisible();
+  await polled.poll(async () => {
+    await page.mouse.click(middle.x, middle.y);
+    return canvasLocked(page);
+  }).toBe(true);
+
+  // An error does the same, and so does a pause.
   await page.keyboard.press("KeyE");
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-play-break", "", { timeout: 30_000 });
   await polled.poll(() => canvasLocked(page)).toBe(false);
@@ -214,4 +241,68 @@ test("the view turns with the mouse: over the view before a press, past its edge
   await page.evaluate(() => (document.querySelector("[data-testid=play-overlay-close]") as HTMLElement).click());
   await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 60_000 });
   expect(await page.evaluate(() => document.pointerLockElement)).toBeNull();
+});
+
+/** The played camera's facing in degrees: yaw to the right, pitch down positive. */
+const facing = (page: Page) => page.evaluate(() => {
+  const scene = (window as unknown as { __hapticPlayTest: { measuredScene(): { activeCamera: { getWorldMatrix(): { m: ArrayLike<number> } } | null } | null } })
+    .__hapticPlayTest.measuredScene();
+  const m = scene?.activeCamera?.getWorldMatrix().m;
+  if (!m) return null;
+  return { yaw: Math.atan2(m[8]!, m[10]!) * 180 / Math.PI, pitch: Math.asin(-m[9]!) * 180 / Math.PI };
+});
+
+test("the Mouse look page's Code compiles and turns a Spring Arm's camera as the page says", async ({ page }) => {
+  test.setTimeout(180_000);
+  const files = await mouseLookProject();
+  // The page's own text, with this project's Look axis for the reference it leaves to the reader.
+  const guide = readFileSync(new URL("../docs/input/mouse-look.md", import.meta.url), "utf8");
+  const sample = /```ts\n([\s\S]*?)```/.exec(guide)![1]!;
+  const axisPath = `assets/Input/${LOOK.Name}.inputaxis.hasset`;
+  const source = sample.replace(/"assets\/Look\.inputaxis\.hasset#[^"]*"/, `"${axisPath}#${LOOK.Asset}"`);
+  expect(source).not.toBe(sample);
+  const axis = normalizeInputAssetPayload("InputAxis", { valueType: "2d", bindings: [
+    { id: "x", device: "mouseAxis", code: "x", component: "x", scale: 0.2 }, { id: "y", device: "mouseAxis", code: "y", component: "y", scale: 0.2 },
+  ] });
+  files.set(axisPath, await encodeAssetDocument(
+    { guid: LOOK.Asset, type: "InputAxis", name: LOOK.Name, version: 1, payload: axis as unknown as Record<string, unknown> }, { headerMeta: { valueType: "2d" } }));
+  const codeGuid = "20000000-0000-4000-8000-000000000020";
+  files.set("assets/MouseLook.ts", new TextEncoder().encode(source));
+  files.set("assets/MouseLook.code.hasset", await encodeAssetDocument(
+    { guid: codeGuid, type: "Code", name: "MouseLook", version: 1, payload: {} }, { parentClass: "ActorComponent" }));
+  const components = [...playerComponents(), { id: "look", classId: "CodeComponent", parentId: null, properties: { codeGuid },
+    transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } } as SerializedComponent];
+  const classDocument = await decodeAssetDocument(files.get(MAIN_CLASS_FILE)!);
+  files.set(MAIN_CLASS_FILE, await encodeAssetDocument(
+    { ...classDocument, payload: { nodes: [], edges: [], members: [], components } as unknown as Record<string, unknown> }, { parentClass: "Actor", dependencies: [codeGuid] }));
+  const sceneFile = files.get(MAIN_SCENE_FILE)!;
+  const sceneDocument = await decodeAssetDocument(sceneFile);
+  (sceneDocument.payload as unknown as SerializedScene).actors.find((actor) => actor.id === "actor-1")!.components = placedInstanceRows(components);
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument(sceneDocument, { dependencies: readHassetHeader(sceneFile).dependencies }));
+
+  await openMinimalTestProject(page, files);
+  await openAssetFromBrowser(page, "assets/MouseLook.code.hasset");
+  await expect(page.getByTestId("code-asset-editor").locator(".cm-content")).toContainText("class MouseLook extends ActorComponent");
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId("code-problems")).toHaveCount(0);
+  await openMainScene(page);
+  // Code opened from files runs only once the project is trusted, which the first Play asks for.
+  await page.getByTestId("play-preview").click();
+  await expect(page.getByTestId("project-trust-banner")).toBeVisible({ timeout: 60_000 });
+  const refused = page.getByTestId("play-failed-dialog");
+  if (await refused.isVisible()) await refused.getByRole("button", { name: "Close" }).click();
+  await trustProject(page);
+  await clickPlayAndWaitForOverlay(page);
+  const polled = expect.configure({ timeout: 30_000 });
+  await polled.poll(async () => (await facing(page))?.pitch ?? null, { timeout: 60_000 }).toBeCloseTo(15, 1);
+  const box = (await page.getByTestId("play-canvas").boundingBox())!;
+  const [x, y] = [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];
+  await page.mouse.move(x, y);
+  // 100 pixels right turn 20 degrees right; 50 up look 10 degrees less far down.
+  await page.mouse.move(x + 100, y - 50, { steps: 5 });
+  await polled.poll(() => facing(page)).toEqual({ yaw: expect.closeTo(20, 1), pitch: expect.closeTo(5, 1) });
+  // Moving far down stops at 60, and the camera never goes over.
+  await page.mouse.move(x + 100, y + 330, { steps: 5 });
+  await polled.poll(() => facing(page)).toEqual({ yaw: expect.closeTo(20, 1), pitch: expect.closeTo(60, 1) });
+  expect(await page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.problemLogs())).toEqual([]);
 });

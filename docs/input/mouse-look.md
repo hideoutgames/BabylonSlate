@@ -27,8 +27,10 @@ Do not multiply the value by **Delta Seconds**: it already is how far the mouse 
 
 ## The same in Code
 
+Create a [Code](../assets/code.md) asset named **MouseLook** with the Parent **Actor Component**, and add it to the player's Class beside the Spring Arm, from **Add Component > Project**. It replaces the graph above:
+
 ```ts
-export default class LookPlayer extends Actor {
+export default class MouseLook extends ActorComponent {
   yaw: number = 0;
   pitch: number = 15;
 
@@ -42,11 +44,13 @@ export default class LookPlayer extends Actor {
     const look = Engine.Input.getAxisValue<HapticVector2>("assets/Look.inputaxis.hasset#8c02…").value;
     this.yaw += look.x;
     this.pitch = Engine.Math.clamp(this.pitch - look.y, -60, 60);
-    const arm = this.ctx.getComponent(this.self, "SpringArmComponent");
-    Engine.Transform.setComponentWorldRotation(arm, { pitch: this.pitch, yaw: this.yaw, roll: 0 });
+    const arm = this.ctx.getComponent(this.owner, "SpringArmComponent");
+    if (arm) Engine.Transform.setComponentWorldRotation(arm, { pitch: this.pitch, yaw: this.yaw, roll: 0 });
   }
 }
 ```
+
+The text in `getAxisValue` is your own axis's reference: choose **Copy Asset Reference** on **Look** in the **Content Browser**.
 
 ## Look with a stick too
 
