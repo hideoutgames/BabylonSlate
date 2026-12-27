@@ -57,6 +57,7 @@ import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import { setPixelArtTextureFilter } from "./nearest-textures";
+import { borrowSunMaps } from "./shadow-caster-reach";
 import { findSceneShadowController, type ViewShadows } from "./shadow-controller";
 import { NodeTable } from "./node-table";
 
@@ -397,6 +398,7 @@ export class RenderTargetCaptures {
         this.captures.delete(actorId);
         for (const [guid, target] of this.targets) if (target.owner === actorId) this.retire(guid);
         previous.camera.dispose();
+        this.noteBorrowing();
       }
       return;
     }
@@ -412,6 +414,7 @@ export class RenderTargetCaptures {
       interval, phase: previous && previous.interval === interval ? previous.phase : takeUpdateRatePhase(this.scene, interval),
       due: !previous || previous.due || !sameCaptureSettings(previous.settings, settings), skipping: false,
     });
+    this.noteBorrowing();
     camera.fov = settings.fieldOfView * Math.PI / 180;
     camera.minZ = settings.nearClip;
     camera.maxZ = settings.farClip;
@@ -423,6 +426,12 @@ export class RenderTargetCaptures {
       // The outlines a capture of chosen actors draws follow its actor list.
       for (const target of this.targets.values()) if (target.owner === actorId) target.view?.outlines?.refresh();
     }
+  }
+  /** A Fast capture has no sun maps of its own (`attachView`): it reads the scene view's, which then keep every caster. */
+  private noteBorrowing(): void {
+    let borrows = false;
+    for (const { settings } of this.captures.values()) if (settings.enabled && settings.quality === "fast") borrows = true;
+    borrowSunMaps(this.scene, this, borrows);
   }
   syncAuthored(data: SerializedScene): void {
     const matrices = authoredActorMatrices(data.actors);

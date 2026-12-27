@@ -22,6 +22,7 @@ import { shadowDebugOff } from "./shadow-debug";
 import { boundsWithinShadowRange, casterWithinShadowRange, castsNoShadowDepth, deformsWithinBounds, hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import { cascadeTexelScale, castsIntoCascade } from "./shadow-caster-size";
 import type { ShadowCasterList } from "./shadow-caster-list";
+import { cascadeReach, type CascadeReach } from "./shadow-caster-reach";
 import type { RetainedShadowCasters } from "./shadow-retained-casters";
 import {
   casterNormalBias,
@@ -380,6 +381,8 @@ export function createShadowGenerator(
       const minTexels = layer > 0 && generator instanceof AtlasCascadedShadowGenerator ? generator.farCasterMinTexels : 0;
       const size = minTexels ? shadowTileSize(generator, layer) : 0;
       const scale = minTexels ? cascadeTexelScale(transform.m) : 0;
+      // A caster whose shadow cannot show where the view reads this cascade.
+      const reach = !asked && generator instanceof AtlasCascadedShadowGenerator ? cascadeReach(generator, context.scene) : null;
       let kept = 0;
       // A retained caster is drawn from the shared buffer (the observer below): Babylon's list leaves it out.
       const retained = context.retained?.begin(generator, activePlanes) ? context.retained : null;
@@ -392,7 +395,8 @@ export function createShadowGenerator(
         const still = rigid !== null && rigid[index] === 1;
         const posed = !still && deformsWithinBounds(mesh);
         // A moved one's numbers, read by the frame's caster walk, leave its bounding info's update due.
-        const bounds = numbers && still && (position || minTexels) ? worldBounds(mesh) : null;
+        const bounds = numbers && still && (position || minTexels || reach) ? worldBounds(mesh) : null;
+        if (reach && (still || posed || !hasDeformingShadowBounds(mesh)) && !reachesInBox(reach, layer, mesh, bounds)) continue;
         if (!(hides && isRevealPending(mesh)) &&
           (!position || (bounds ? boundsWithinShadowRange(bounds, position, range!) : casterWithinShadowRange(mesh, position, range!))) &&
           (!posed || !boxOutside(mesh.getBoundingInfo().boundingBox, activePlanes)) &&
@@ -424,6 +428,13 @@ export function createShadowGenerator(
     return !box || !boxOutside(box, activePlanes);
   };
   return generator;
+}
+
+/** Whether the shadow of `mesh`, whose bounds hold what it draws, can show where `cascade` is read (`CascadeReach.reaches`). */
+function reachesInBox(reach: CascadeReach, cascade: number, mesh: AbstractMesh, bounds: Float64Array | null): boolean {
+  if (bounds) return reach.reaches(cascade, bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!, bounds[4]!, bounds[5]!);
+  const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+  return reach.reaches(cascade, min.x, min.y, min.z, max.x, max.y, max.z);
 }
 
 /**

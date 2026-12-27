@@ -16,6 +16,7 @@ import { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
+import { noteShadowReceiver, readSunReceivers } from "./shadow-caster-reach";
 import { setMeshShadowFlags } from "./instance-pool";
 import { TimingTools } from "@babylonjs/core/Misc/timingTools";
 import {
@@ -283,6 +284,7 @@ export class SceneShadowController {
       this.departed.add(mesh);
       this.known.delete(mesh);
       this.pending.delete(mesh);
+      noteShadowReceiver(scene, mesh, false);
       // Only casters own a spatial leaf or generator render-list membership.
       if (!this.meshes.delete(mesh)) return;
       this.drawing.delete(mesh);
@@ -513,6 +515,10 @@ export class SceneShadowController {
     this.refresh.boundsRead(true);
     // A sync("admission") skips the walk, so frozen cascade caster bounds follow it here.
     let casterBounds: ReturnType<ShadowCasterList["bounds"]>;
+    if (this.holdsSun()) {
+      casterBounds = this.spatial.bounds();
+      readSunReceivers(this.scene, casterBounds?.min.y, this.views.fallsBack());
+    }
     for (const entry of this.entries.values())
       if (entry.generator && !entry.standby) {
         if (entry.generator instanceof CascadedShadowGenerator) {
@@ -534,6 +540,11 @@ export class SceneShadowController {
           generator.shadowCastersBoundingInfo.reConstruct(casterBounds.min, casterBounds.max);
       }
     });
+  }
+  /** Whether a sun map is drawn, the scene view's or a view's own. */
+  private holdsSun(): boolean {
+    for (const entry of this.entries.values()) if (entry.generator instanceof CascadedShadowGenerator && !entry.standby) return true;
+    return false;
   }
   /**
    * Reads whether each caster may draw (`castsNoShadowDepth`), before a walk: geometry applied or released, a level of
@@ -706,11 +717,13 @@ export class SceneShadowController {
       // Shadow maps draw the selected level through its master caster, and a
       // level mirrors its master's receiveShadows.
       if (mesh.isBlocked) {
+        noteShadowReceiver(scene, mesh, false);
         leaveCasters(mesh);
         continue;
       }
       if (!participatesInShadows(mesh)) {
         setFlags(mesh, false, false);
+        noteShadowReceiver(scene, mesh, false);
         leaveCasters(mesh);
         continue;
       }
@@ -718,6 +731,7 @@ export class SceneShadowController {
       const casts = participation.castShadows !== false && !neverCastsShadows(mesh);
       // A pool member receives and casts as its group does: it moves to the group that matches.
       setFlags(mesh, participation.receiveShadows !== false, casts || participation.spawnStandIn === true);
+      noteShadowReceiver(scene, mesh, !casts && participation.receiveShadows !== false);
       if (!casts) {
         leaveCasters(mesh);
         continue;

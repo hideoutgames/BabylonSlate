@@ -1121,6 +1121,12 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
     return this.views;
   }
 
+  /** Per cascade as last split: its far end in view depth and its length there, before it has drawn too. */
+  get cascadeSplits(): { ends: readonly number[]; lengths: readonly number[] } {
+    const csm = this as unknown as { _viewSpaceFrustumsZ: number[]; _frustumLengths: number[] };
+    return { ends: csm._viewSpaceFrustumsZ, lengths: csm._frustumLengths };
+  }
+
   /** Per cascade, its far end in view depth from the camera it was last drawn for (Babylon's `viewFrustumZ`). */
   get cascadeEnds(): readonly number[] {
     return this.ends;

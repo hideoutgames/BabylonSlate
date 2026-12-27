@@ -100,6 +100,11 @@ export class ShadowViewMaps {
   generator(light: Light, camera: Camera): ShadowGenerator | undefined {
     return this.views.get(camera)?.maps.get(light)?.generator;
   }
+  /** Whether a capture's own map found no room in the atlas: the capture then reads the scene view's (a reflection reads none). */
+  fallsBack(): boolean {
+    for (const view of this.views.values()) if (view.refused.size && !isReflectionCamera(view.camera)) return true;
+    return false;
+  }
   /**
    * Mirrors the maps a sync admitted with `settings`, after their releases and replacements, as tiles of the
    * `atlasEdge`-texel atlas (`ShadowAdmissionPlan.atlasEdge`). Whether any view's map was built or dropped.
