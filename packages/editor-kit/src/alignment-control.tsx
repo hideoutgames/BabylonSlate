@@ -244,7 +244,10 @@ export function AnchorGridControl({
       aria-disabled={disabled || undefined}
       data-mixed={mixed || undefined}
       data-testid={testId}
-      className={cn("grid w-fit shrink-0 overflow-hidden rounded-[min(var(--radius-md),10px)] border border-input", columns === 4 ? "grid-cols-4" : "grid-cols-3")}
+      className={cn("grid w-fit shrink-0 overflow-hidden rounded-[min(var(--radius-md),10px)] border border-input",
+        // Cells narrow in a field too small for whole touch cells, rather than lie over each other.
+        columns === 4 ? "grid-cols-4 pointer-coarse:grid-cols-[repeat(4,minmax(0,var(--touch-control)))]"
+          : "grid-cols-3 pointer-coarse:grid-cols-[repeat(3,minmax(0,var(--touch-control)))]")}
       onKeyDown={(event) => {
         const from = cells.current.findIndex((cell) => cell === event.target);
         const to = from < 0 ? null : anchorGridTarget(from, event.key, columns);
@@ -274,7 +277,7 @@ export function AnchorGridControl({
                   aria-label={option.label}
                   className={cn(
                     "size-5 min-w-0 rounded-none border-0 p-0 hover:bg-muted aria-pressed:bg-accent",
-                    "focus-visible:z-10 focus-visible:ring-inset pointer-coarse:size-[var(--touch-control)]",
+                    "focus-visible:z-10 focus-visible:ring-inset pointer-coarse:h-[var(--touch-control)] pointer-coarse:w-full",
                   )}
                   data-testid={testId ? `${testId}-${option.value}` : undefined}
                 />
