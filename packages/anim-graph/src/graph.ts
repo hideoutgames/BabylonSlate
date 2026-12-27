@@ -296,7 +296,8 @@ export function animPoseScriptClassId(guid: string, graphKey: string): string {
 }
 
 const ANIM_STATE_LAYOUT_ORIGIN = { x: 80, y: 80 };
-export const ANIM_STATE_LAYOUT_GAP_X = 280;
+/** Between the left edges of neighbouring states: the widest state card (280, `.anim-state-node`) and room for the wire. */
+export const ANIM_STATE_LAYOUT_GAP_X = 360;
 
 export function defaultAnimStatePosition(index: number): { x: number; y: number } {
   return {
