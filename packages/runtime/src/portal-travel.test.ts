@@ -230,6 +230,23 @@ describe("a Spring Arm behind a walker", () => {
       expect(length).toBeCloseTo(past + 2.5 * M - 0.15 * M, 0);
     });
   });
+
+  it.each([["straight", 0], ["at an angle", 35]] as const)("keeps its length %s into a portal on a solid wall and out of another", async (_way, yaw) => {
+    const wall = (id: string, x: number) => createActor(id, id, { transform: at([x, 2 * M, 0.51 * M]), components: [
+      part(`${id}-body`, "RigidBodyComponent", { motionType: "static" }),
+      part(`${id}-collider`, "ColliderComponent", { shape: { kind: "box", halfExtents: { x: 6 * M, y: 2 * M, z: 0.5 * M } } }),
+    ] });
+    // Its pivot stands ahead of the walker: past the plane, in the wall, before the walker is.
+    const arm = { ...part("arm", "SpringArmComponent", { armLength: 3 * M, cameraProbe: true, probeSize: 0.2 * M, probeReturnSpeed: 0 }), transform: at([0, 0.7 * M, 0.3 * M], [20, 0, 0]) };
+    const start: Triple = [-Math.tan(yaw * Math.PI / 180) * 2 * M, STAND, -2 * M];
+    await play([...chain(), wall("wall-1", 0), wall("wall-2", 20 * M), walker(start, [0, yaw, 0], [arm])], {}, ({ run, heard, commands }) => {
+      run(100, "walker", () => heard.length > 0);
+      expect(heard).toHaveLength(1);
+      run(30, "walker");
+      const lengths = commands.flatMap((command) => command.type === "springArmProbe" ? command.arms.map(({ length }) => length!) : []);
+      expect(Math.min(...lengths)).toBeGreaterThan(3 * M - 0.5);
+    });
+  });
 });
 
 describe("what else goes through", () => {

@@ -9,6 +9,7 @@ import type { CharacterOpening } from "@haptic/physics";
 import { actorParentGuid } from "./actor-world-transform";
 import { livePortals, nearOpening, PORTAL_NEAR, type LivePortal } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
+import type { ProbeLeg } from "./spring-arm-probe";
 
 /** Portals one actor goes through in one frame at most: a fall between two that face each other goes on for ever. */
 const MAX_PASSAGES = 4;
@@ -141,29 +142,49 @@ export class PortalTravel implements RuntimeSubsystem {
 
   /**
    * The straight parts of the way from `start` to a camera at `end` behind it, through the portals it leads through as
-   * the renderer has it (`PlayPortals`): by the portal the actor came from, where it came out of one.
+   * the renderer has it (`PlayPortals`): by the portal the actor came from, where it came out of one. What a portal
+   * hangs on is no obstacle: an end in an opening is moved out of it, to where a probe keeps `clear` of its plane, so
+   * nothing changes at once as the actor walks in and out. Null without portals.
    */
-  legsTo(start: Vec3, end: Vec3, actor: Actor): { start: Vec3; end: Vec3 }[] | null {
+  legsTo(start: Vec3, end: Vec3, actor: Actor, clear: number): ProbeLeg[] | null {
     if (!this.portals.length) return null;
     const root = this.rootOf(actor), arrivals = this.travelers.get(root)?.trail;
+    const middle = this.middleOf(root);
     const back = { x: start.x - end.x, y: start.y - end.y, z: start.z - end.z };
     const path = portalPath(start, end, back, this.portals, (into) => {
       const from = arrivals?.get(this.portals[into]!.component);
       return from ? this.portals.findIndex(({ component }) => component === from) : -1;
     });
-    if (!path) return null;
-    const legs: { start: Vec3; end: Vec3 }[] = [];
+    const legs: ProbeLeg[] = [];
+    const add = (from: Vec3, to: Vec3) => {
+      legs.push({ from, to, start: this.clearOf(from, clear, legs.length ? undefined : middle), end: this.clearOf(to, clear) });
+    };
     let from = start, to = end;
-    path.passages.forEach(({ into, out }, index) => {
+    path?.passages.forEach(({ into, out }, index) => {
       const share = path.lengths[index]! / Math.max(1e-9, Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z));
       const crossing = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share, z: from.z + (to.z - from.z) * share };
-      legs.push({ start: from, end: crossing });
+      add(from, crossing);
       const map = portalMap(this.portals[into]!.frame, this.portals[out]!.frame);
       from = mapPortalPoint(map, crossing);
       to = mapPortalPoint(map, to);
     });
-    legs.push({ start: from, end: to });
+    add(from, to);
     return legs;
+  }
+
+  /**
+   * `point` at least `clear` before the plane of an opening it is in, or up to that far behind; also farther behind one
+   * that its actor's `middle` is still before (an arm that starts ahead of its actor).
+   */
+  private clearOf(point: Vec3, clear: number, middle?: Vec3): Vec3 {
+    for (const { frame } of this.portals) {
+      const { x, y, z } = portalLocalPoint(frame, point);
+      if (z <= -clear || Math.abs(x) > frame.halfWidth || Math.abs(y) > frame.halfHeight) continue;
+      if (z > clear && !(middle && z < LEAVING_REACH && portalLocalPoint(frame, middle).z <= 0)) continue;
+      const out = quatRotateVector(frame.rotation, { x: 0, y: 0, z: -clear - z });
+      return { x: point.x + out.x, y: point.y + out.y, z: point.z + out.z };
+    }
+    return point;
   }
 
   private rootOf(actor: Actor): Actor {

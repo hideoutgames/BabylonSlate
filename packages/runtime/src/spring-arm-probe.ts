@@ -29,10 +29,10 @@ export interface SpringArmProbePhysics {
 interface SpringArmProbeHost {
   world: World;
   /**
-   * The way from an arm's pivot to its socket through the Portals in it, which the camera takes (`portalPath`); null
-   * when it leads through none. Absent without Portals.
+   * The way from an arm's pivot to its socket through the Portals in it, which the camera takes (`PortalTravel.legsTo`),
+   * for a sphere that keeps `clear` of the planes of their openings; null in a World without Portals.
    */
-  portalPath?: (start: Vec3, end: Vec3, actor: Actor) => ProbeLeg[] | null;
+  portalLegs?: (start: Vec3, end: Vec3, actor: Actor, clear: number) => ProbeLeg[] | null;
   physics: () => SpringArmProbePhysics;
   eligible: (actor: Actor) => boolean;
   slot: (actor: Actor) => number | undefined;
@@ -48,8 +48,8 @@ type ProbeState = {
   sentSlot: number;
 };
 
-/** A straight part of a probe's way, before, between or after Portals. */
-export type ProbeLeg = { start: Vec3; end: Vec3 };
+/** A straight part of the arm, before, between or after Portals, and the way its probe takes, clear of their openings. */
+export type ProbeLeg = { from: Vec3; to: Vec3; start: Vec3; end: Vec3 };
 
 type ProbeUpdate = { slotId: number; componentId: string; length: number | null };
 
@@ -149,7 +149,7 @@ export class SpringArmProbeSync implements RuntimeSubsystem {
     const span = Math.hypot(dx, dy, dz);
     let target = properties.armLength;
     if (span > MIN_PROBE_SPAN) {
-      const legs = this.host.portalPath?.(pivot.position, socket.position, actor);
+      const legs = this.host.portalLegs?.(pivot.position, socket.position, actor, properties.probeSize + PORTAL_CLEARANCE);
       const travel = legs ? this.probeLegs(legs, properties, actor) : this.sweep(pivot.position, socket.position, properties, actor);
       if (travel !== null) target = properties.armLength * Math.min(1, Math.max(0, travel / span));
     }
@@ -171,24 +171,17 @@ export class SpringArmProbeSync implements RuntimeSubsystem {
     return hit.hit ? hit.distance : null;
   }
 
-  /**
-   * The same through Portals: what holds a portal (the wall it hangs on) is no obstacle, so each leg is probed only as
-   * near an opening as the sphere fits before it.
-   */
+  /** The same through Portals: where the sphere stops, which may be a little off the arm, is measured along it. */
   private probeLegs(legs: readonly ProbeLeg[], properties: SpringArmProperties, actor: Actor): number | null {
-    const clear = properties.probeSize + PORTAL_CLEARANCE;
     let before = 0;
-    for (let index = 0; index < legs.length; index++) {
-      const { start, end } = legs[index]!;
-      const length = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
-      const from = index > 0 ? Math.min(length, clear) : 0, to = index < legs.length - 1 ? length - clear : length;
-      if (to > from) {
-        const at = (distance: number): Vec3 => {
-          const share = distance / length;
-          return { x: start.x + (end.x - start.x) * share, y: start.y + (end.y - start.y) * share, z: start.z + (end.z - start.z) * share };
-        };
-        const travel = this.sweep(at(from), at(to), properties, actor);
-        if (travel !== null) return before + from + travel;
+    for (const { from, to, start, end } of legs) {
+      const arm = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, way = { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
+      const length = Math.hypot(arm.x, arm.y, arm.z), span = Math.hypot(way.x, way.y, way.z);
+      const travel = length > MIN_PROBE_SPAN && span > MIN_PROBE_SPAN ? this.sweep(start, end, properties, actor) : null;
+      if (travel !== null) {
+        const share = travel / span;
+        const along = (start.x + way.x * share - from.x) * arm.x + (start.y + way.y * share - from.y) * arm.y + (start.z + way.z * share - from.z) * arm.z;
+        return before + Math.min(length, Math.max(0, along / length));
       }
       before += length;
     }

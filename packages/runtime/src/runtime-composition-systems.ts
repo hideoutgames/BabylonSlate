@@ -530,7 +530,7 @@ export function createCables(rt: RuntimeComposition): CableWorldSync {
 export function createSpringArmProbes(rt: RuntimeComposition): SpringArmProbeSync {
   return new SpringArmProbeSync({
     world: rt.world,
-    portalPath: (start, end, actor) => rt.portalTravel.legsTo(start, end, actor),
+    portalLegs: (start, end, actor, clear) => rt.portalTravel.legsTo(start, end, actor, clear),
     physics: () => rt.physics.main,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),

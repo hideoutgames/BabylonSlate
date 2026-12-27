@@ -76,7 +76,7 @@ Every setting is also a variable you can get and set. Changes show in the next f
 
 ## Walls and floors
 
-A character walks into a Portal on a solid wall, so you need no hole behind it. Other physics bodies do: a crate stops at the wall unless there is an opening in its collision.
+A character walks into a Portal on a solid wall, so you need no hole behind it, and the **Camera Probe** of its [Spring Arm](spring-arm.md) takes no notice of that wall either. Other physics bodies do: a crate stops at the wall unless there is an opening in its collision.
 
 ## Cost
 
