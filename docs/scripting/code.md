@@ -521,7 +521,7 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 | `[1, 2]`, `["a"]`, `new Map([["a", 1]])` with no annotation | An Array or Map of the one type every element (and every key) has |
 | Anything else: another name, a union, an Array of Arrays, an empty `[]` or `new Map()` with no annotation | Wildcard |
 
-A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`) is worked out for each object when it starts, and its type still comes from the annotation.
+A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`, or a class such as `MovementComponent`) shows as None in the **Inspector** and is worked out for each object when it starts, and its type still comes from the annotation.
 
 ### Values between graphs and code
 
@@ -667,6 +667,7 @@ export default class Volume extends SceneLayerActor {
 - **Functions** take the node's inputs in order and return its output, an object with a field per output when it has several (`particle.getFloatParameter("Rate")` is `{ value, found }`), or nothing. One that waits returns a Promise to `await`, such as `mesh.tweenComponentLocation(…)`.
 - **A name the component does not have** is a warning in the Code tab where the code tells the component's class, such as **Movement has no maxSped, so this sets nothing.** Elsewhere, setting one is reported once when the game runs, with your asset and line, and sets nothing; reading one gives `undefined`, as on [any object](#other-objects).
 - **Destroyed components** behave as other destroyed objects: a call or a write is reported and does nothing.
+- **A control in a layer that is still loading** takes no value: `setValue(…)`, `setChecked(…)` and the other functions of 2D controls return `false`, as their nodes do. The layers a Scene starts with have loaded before Begin Play; one that a [Layer Component](../components/layer-component.md) shows, or that your game adds, can load later.
 - They cost nothing unless used: only the members your project's Code names are added.
 
 `this.ctx.callComponentFunction(component, name, inputs)` is what a graph's **Call** node runs, with internal names (`"jumpMovement"`) and no types. Code does not need it: call the function on the component. A name the component has no function of is an error, reported once with your asset and line.

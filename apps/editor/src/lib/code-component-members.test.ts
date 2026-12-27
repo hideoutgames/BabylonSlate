@@ -152,6 +152,19 @@ describe("engine classes in Code", () => {
     }
   });
 
+  it("are a field's starting value, on an object of a graph child Class too", async () => {
+    const { bundles, problems } = await compileBody("    this.log(this.wanted === MovementComponent, this.none, this.getComponent(this.wanted).maxSpeed);", "Actor",
+      "wanted: Class<ActorComponent> | null = MovementComponent;\n  none: Class<Actor> | null = null;");
+    expect(problems).toEqual([]);
+    const child: SerializedGraph = { nodes: [], edges: [], components: [component("movement", "MovementComponent", { maxSpeed: 123 })] };
+    const graphs = compileGraphDocuments([{ path: "assets/Child.class.hasset", content: child, parentClassId: "User" }], { codeClasses: codeGraphCompileClasses(bundles) });
+    const { runtime, logs, reports } = await play([...bundles, ...graphs], child.components!, "scene", "Child");
+    await ticks(runtime, 2);
+    expect(logs()).toEqual(["true null 123"]);
+    expect(reports()).toEqual([]);
+    runtime.stop();
+  });
+
   it("name an engine class: no project class takes one, and none can be extended", async () => {
     const taken = await compileCode([{ name: "Slider", parent: "Actor", source: "export default class Slider2DComponent extends Actor {\n}" }]);
     expect(taken.diagnostics.map((entry) => entry.message)).toEqual(["Line 1: Slider2DComponent is an engine class; give the class another name."]);
