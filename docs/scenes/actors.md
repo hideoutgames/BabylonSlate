@@ -13,7 +13,7 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
 
 To choose the spot yourself, drag an entry into the viewport: **Place Actors** steps aside, and the actor lands where you let go. Letting go outside the viewport places nothing. On a touch screen, where the list scrolls, drag sideways or hold the entry first.
 
-Type to search everything at once. <kbd>Enter</kbd> places the highlighted entry, the best match until the arrow keys pick another. Search matches names, groups, descriptions and other common names (**floor** finds Ground), and for assets the type and folder.
+Type to search everything at once. <kbd>Enter</kbd> places the highlighted entry, the best match until the arrow keys pick another. Type several words in any order. Search matches names, groups, descriptions and other common names (**floor** finds Ground), and for assets the type and folder.
 
 **Place Actors** closes once you place something; turn on **Keep Open** (the pin) to place several in a row. Tap outside it or press <kbd>Esc</kbd> to close it. Until you close the project it reopens on the page you left it on, with the same asset type and **Keep Open**; Scenes and Scene Layers each keep their own.
 

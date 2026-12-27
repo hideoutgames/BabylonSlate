@@ -73,6 +73,16 @@ describe("uiSearchRank", () => {
     expect(uiSearchRank(query, text)).toBe(rank);
   });
 
+  it("matches several words in any order, all of them needed", () => {
+    const clip = { title: "3D Timeline Clip", description: "Plays a clip of an actor" };
+    expect(uiSearchRank("timeline clip 3d", clip)).toBe(1);
+    expect(uiSearchRank("clip line", clip)).toBe(2);
+    expect(uiSearchRank("actor timeline", clip)).toBe(3);
+    expect(uiSearchRank("timeline sound", clip)).toBeNull();
+    // Typed as written, the title still comes first.
+    expect(uiSearchRank("3d time", clip)).toBe(0);
+  });
+
   it("ranks a later title word below a title prefix", () => {
     expect(uiSearchRank("box", { title: "2D Vertical Box" })).toBe(1);
     expect(uiSearchRank("common", { title: "2D Panel" }, ["Common"])).toBe(3);

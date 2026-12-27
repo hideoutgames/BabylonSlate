@@ -126,22 +126,21 @@ export function PickerCreateGlyph() {
   );
 }
 
+/** The items whose text holds every typed word, in any order, under the pinned ones; the given order stays. */
 export function filterSearchItems(
   items: SearchDialogItem[],
   query: string,
 ): SearchDialogItem[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return items.some((item) => item.searchOnly) ? items.filter((item) => !item.searchOnly) : items;
+  const words = needle.split(/\s+/);
   const matches: SearchDialogItem[] = [];
   const pinned: SearchDialogItem[] = [];
   for (const item of items) {
     if (item.pinned) pinned.push(item);
-    else if (
-      `${item.label} ${item.description ?? ""} ${item.searchOnly ? "" : item.group ?? ""} ${item.keywords ?? ""}`
-        .toLowerCase()
-        .includes(needle)
-    ) {
-      matches.push(item);
+    else {
+      const text = `${item.label} ${item.description ?? ""} ${item.searchOnly ? "" : item.group ?? ""} ${item.keywords ?? ""}`.toLowerCase();
+      if (words.every((word) => text.includes(word))) matches.push(item);
     }
   }
   return [...pinned, ...matches];
@@ -160,6 +159,7 @@ export function bestSearchItem(items: readonly SearchDialogItem[], query: string
   return labelled((label) => label === needle)
     ?? labelled((label) => label.startsWith(needle))
     ?? labelled((label) => label.includes(needle))
+    ?? labelled((label) => needle.split(/\s+/).every((word) => label.includes(word)))
     ?? results[0];
 }
 
