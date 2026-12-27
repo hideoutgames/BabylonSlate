@@ -199,11 +199,6 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
       }
     >
       <div className="input-asset-editor flex flex-col gap-3 p-3">
-        <p className="text-sm text-muted-foreground">
-          {isAxis
-            ? "Combine controls into a movement value. Use the matching input event in your graph."
-            : "Any control below can trigger this action. Add its input event to your graph."}
-        </p>
         {isAxis && (
           <PropertyGrid
             rows={[
@@ -352,11 +347,11 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
             ))}
           </div>
         )}
-        <p role="status" className="text-xs text-muted-foreground">
-          {listening
-            ? "Press a key or key combination. Escape or leaving this window cancels."
-            : "Select a control to adjust its details. Changes use the document’s normal save and undo commands."}
-        </p>
+        {listening ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Press a key or key combination. Escape or leaving this window cancels.
+          </p>
+        ) : null}
       </div>
     </PanelFrame>
   );
@@ -454,11 +449,6 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
         {!rows.length && (
           <p className="text-sm text-muted-foreground">
             This control needs no additional settings.
-          </p>
-        )}
-        {!isAxis && (
-          <p className="text-xs text-muted-foreground">
-            Controls are alternatives: holding any one keeps the action active.
           </p>
         )}
       </div>

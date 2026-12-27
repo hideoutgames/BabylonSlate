@@ -13,6 +13,7 @@ import {
 import {
   normalizePluginSettings,
   type PluginSettingsPayload,
+  isBuiltInPlugin,
 } from "@haptic/assets";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -95,6 +96,8 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
     "Default";
   const availableDependencies = pluginDescriptors.filter(
     (plugin) =>
+      // Engine Content is always on, so nothing needs to depend on it.
+      !isBuiltInPlugin(plugin) &&
       plugin.pluginGuid !== settings.pluginGuid &&
       !settings.pluginDependencies.some(
         (dep) => dep.guid === plugin.pluginGuid,

@@ -22,6 +22,8 @@ import {
 } from "../lib/material-asset-filters";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
+import { componentNamedValueRows, type NamedValueRow } from "../lib/component-choice-rows";
+import { inspectNodeName } from "../lib/play-inspect-tree";
 import { OVERLAY_VISIBILITY_OPTIONS } from "../lib/overlay-visibility-rows";
 
 const MATERIAL_ASSET_TYPES = ["Material", "MaterialInstance"];
@@ -35,6 +37,7 @@ function runtimeClassLabel(classId: unknown, assets: readonly AssetPickerEntry[]
 }
 
 function valueLabel(value: RuntimeInspectorValue, assets: readonly AssetPickerEntry[]): string {
+  if (value === null) return "None";
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (value.$runtime === "unavailable") return String(value.reason ?? "Unavailable");
     if (value.$runtime === "undefined") return "Not Set";
@@ -89,8 +92,10 @@ function RuntimeTransformFields({ store, target, transform, mode, disabled, reas
   </div>;
 }
 
-function RuntimePropertyField({ descriptor, target, store, materialGuid, assets, materialDomain, domainOf }: {
+function RuntimePropertyField({ descriptor, target, store, materialGuid, assets, authored, materialDomain, domainOf }: {
   descriptor: RuntimePropertyDescriptor; target: RuntimeObjectIdentity; store: SimulationInspectionStore; materialGuid?: string; assets: AssetPickerEntry[];
+  /** The property's row in the authoring Inspector, when that shows a choice or On and Off; it holds the default of an unset one. */
+  authored?: NamedValueRow;
   /** The domain the selected component's Material field draws, as its Inspector row; undefined takes any Material. */
   materialDomain?: string;
   domainOf: MaterialDomainLookup;
@@ -123,7 +128,9 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     clearTimeout(colorTimerRef.current);
     colorTimerRef.current = setTimeout(finishColor, 150);
   };
-  const raw = field.draft;
+  const draft = field.draft;
+  const unset = draft !== null && typeof draft === "object" && !Array.isArray(draft) && draft.$runtime === "undefined";
+  const raw = unset && authored && !authored.mixed ? authored.value : draft;
   const materialValue = material && raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
   const value = materialValue ? materialValue.kind === "texture" ? materialValue.textureAssetGuid : materialValue.value : raw;
   const wrap = (next: RuntimeInspectorValue): RuntimeInspectorValue => materialValue
@@ -159,6 +166,10 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
   } else if (descriptor.typeId === RUNTIME_VISIBILITY_TYPE_ID && typeof value === "string") {
     // A Scene Layer element's Visibility, as its Inspector row offers it.
     row = { ...base, kind: "enum", value, options: OVERLAY_VISIBILITY_OPTIONS, onChange: next => send(next) };
+  } else if (typeof value === "string" && authored?.kind === "enum" && authored.options.some(option => option.value === value)) {
+    row = { ...base, kind: "enum", value, options: authored.options, onChange: next => send(next) };
+  } else if (descriptor.typeId === "asset" && typeof value === "string") {
+    row = { ...base, kind: "text", value: assets.find(asset => asset.guid === value)?.name ?? value, readOnly: true, disabled: false, onChange: () => {} };
   } else if (typeof value === "number") {
     row = { ...base, kind: "number", value, onChange: next => send(wrap(next), false), onCommit: next => send(wrap(next), true) };
   } else if (typeof value === "boolean") {
@@ -225,13 +236,18 @@ export function SimulationInspector({ store, panel, scrollView }: {
   const materialGuid = selection?.materialGuid ?? selection?.properties.find(property => property.key === "materialGuid")?.value;
   // A component's properties are its settings, documented as in Edit mode; the rest is the Simulation Inspector's own.
   const componentClassId = selection?.target.componentGuid ? selection.classId : null;
+  const authoredRows = useMemo(() => selection && componentClassId
+    ? componentNamedValueRows("simulation", { id: "component", classId: componentClassId, 
+        // Plain values only: a runtime placeholder (`$runtime`) is no setting the rows could read.
+        properties: Object.fromEntries(selection.properties.filter(property => property.value === null || typeof property.value !== "object").map(property => [property.key, property.value])) })
+    : null, [selection, componentClassId]);
   const propertyDocumentation = useMemo<DocumentationOwner>(
     () => componentClassId ? { kind: "component", classId: componentClassId } : GUIDE_OWNERS.simulationInspector,
     [componentClassId],
   );
   return <PanelFrame data-testid="simulation-inspector" scrollMemory={scrollView?.(`runtime:${identity ?? ""}`)}>
     <div className="p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Properties" /></div>
-    <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${selectedRow.name || selectedRow.classId}, tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
+    <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${inspectNodeName({ label: selectedRow.name || selectedRow.classId, classId: selectedRow.classId })}, tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
     {state.selectionError ? <p role="status" className="p-2 text-xs text-destructive">{state.selectionError}</p> : null}
     {selection ? <EditorReadOnlyContext.Provider value={false}><div key={identity} className="space-y-2 pb-2">
       {!search ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.simulationInspector}>
@@ -240,7 +256,7 @@ export function SimulationInspector({ store, panel, scrollView }: {
       </DocumentationOwnerContext.Provider> : null}
       <DocumentationOwnerContext.Provider value={propertyDocumentation}>
       {selection.properties.filter(property => `${property.name} ${property.typeId}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(descriptor =>
-        <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets}
+        <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets} authored={authoredRows?.get(descriptor.key)}
           materialGuid={typeof materialGuid === "string" ? materialGuid : undefined} materialDomain={componentMaterialDomain(selection.classId)} domainOf={domainOf} />)}
       </DocumentationOwnerContext.Provider>
       {selection.nextOffset !== undefined ? <Button size="sm" variant="outline" className="mx-2" onClick={store.loadMoreProperties}>Next Property Page</Button> : null}

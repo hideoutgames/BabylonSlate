@@ -1434,6 +1434,9 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
  * Calls `Describe` on both Spinner Classes and reads Game Instance variables through a Cast, then calls the Global
  * Event Scored, which it receives too, as does the Game Instance.
  */
+/** Variables of the Interface Probe whose values the placed probe sets for itself. */
+const PROBE_VAR = { route: "ft-script-var-route", loads: "ft-script-var-loads", buddy: "ft-script-var-buddy" } as const;
+
 async function saveInterfaceProbe(
   ctx: FeatureTestContext,
   types: ScriptingTypes,
@@ -1444,8 +1447,13 @@ async function saveInterfaceProbe(
     scaledMesh("prefab-mesh", "sphere", 0.7, materialGuid),
     textLabel("prefab-label", "Interface Probe", font, [0, 1, 0]),
   ];
+  // Empty in the Class: the placed probe holds its own Array, Map and actor.
+  const route = varMember(PROBE_VAR.route, "Route", "int", [], { container: "array" });
+  const loads = varMember(PROBE_VAR.loads, "Loads", "int", [], { container: "map", keyTypeId: "string" });
+  const buddy = varMember(PROBE_VAR.buddy, "Buddy", "object", undefined, { typeClassId: CLASS.spinner });
   const scored = scoredReceiver(types.scored, "probe", 0, 560, "ft-script-global-probe", "Interface Probe");
   const graph = classGraph({
+    members: [route, loads, buddy],
     components,
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
@@ -1471,6 +1479,15 @@ async function saveInterfaceProbe(
       getVarOn("get-object-class", GI_OBJECT_CLASS, CLASS.gameInstance, 1780, 340),
       format("report-text", 2000, 220, "Describe {fast} | {base} - Game Instance booted {booted}, object class {object}"),
       printText("report", 2240, 0, "ft-script-interface", undefined, 8),
+      // The placed probe's own values: three stops, 4 crates and the Fast Spinner.
+      getVar("get-route", route, 2480, 200),
+      gNode("route-length", "array.length", 2700, 200),
+      gNode("assert-route", "debug.assertEqual", 2920, 0, { "default:expected": 3, "default:message": "The placed Interface Probe lost its own Route" }),
+      getVar("get-loads", loads, 2920, 240),
+      gNode("crates", "map.get", 3140, 240, { "default:key": "crate" }),
+      gNode("assert-loads", "debug.assertEqual", 3360, 0, { "default:expected": 4, "default:message": "The placed Interface Probe lost its own Loads" }),
+      getVar("get-buddy", buddy, 3360, 240),
+      gNode("assert-buddy", "debug.assertIsValid", 3580, 0, { "default:message": "The placed Interface Probe's Buddy is not the actor it names" }),
       gNode("call-scored", "globalEvent.call", 2480, 0, scoredNode(types.scored, "call", { "default:ft-scored-points": 5, "default:ft-scored-source": "Interface Probe" })),
       ...scored.nodes,
     ],
@@ -1484,6 +1501,12 @@ async function saveInterfaceProbe(
       gExec("as-game-instance", "assert-booted", "success"),
       gExec("as-game-instance", "assert-game-instance", "failed"),
       ...gChain("assert-booted", "report", "call-scored"),
+      ...gChain("call-scored", "assert-route", "assert-loads", "assert-buddy"),
+      gWire("get-route", "value", "route-length", "array"),
+      gWire("route-length", "out", "assert-route", "actual"),
+      gWire("get-loads", "value", "crates", "map"),
+      gWire("crates", "out", "assert-loads", "actual"),
+      gWire("get-buddy", "value", "assert-buddy", "object"),
       ...scored.edges,
       gWire("get-booted", "value", "assert-booted", "condition"),
       gWire("find-fast", "out", "assert-fast", "object"),
@@ -2768,7 +2791,13 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
     variables: { [SPINNER_VAR.speedMode]: SPEED_MODE_ID.Fast },
   });
 
-  placeClass("ft-scripting-interface-probe", "Interface Probe", refs.interfaceProbe, zone.at(4.5, 0.6, -9), probesFolder);
+  placeClass("ft-scripting-interface-probe", "Interface Probe", refs.interfaceProbe, zone.at(4.5, 0.6, -9), probesFolder, {
+    variables: {
+      [PROBE_VAR.route]: [3, 1, 2],
+      [PROBE_VAR.loads]: [{ key: "crate", value: 4 }],
+      [PROBE_VAR.buddy]: { $sceneValue: "reference", actorId: "ft-scripting-spinner-fast" },
+    },
+  });
   placeClass("ft-scripting-object-probe", "Object Probe", refs.objectProbe, zone.at(7, 0.6, -6), probesFolder);
   placeClass("ft-scripting-palette-probe", "Palette Probe", refs.paletteProbe, zone.at(0, 0.6, -3), probesFolder);
   placeClass("ft-scripting-camera-shake-probe", "Camera Shake Probe", refs.cameraShakeProbe, zone.at(9.5, 0.6, -6), probesFolder);

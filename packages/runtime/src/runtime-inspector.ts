@@ -160,7 +160,10 @@ export class RuntimeInspector {
       values.set("tickInterval", { key: "tickInterval", name: "Tick Interval", typeId: "float", capability: "live" });
     }
     for (const classId of this.host.world.classRegistry.ancestry(target.classId).reverse()) {
-      for (const variable of engineScriptApiFor(classId)?.variables ?? []) {
+      const api = engineScriptApiFor(classId);
+      // An actor class that forwards its component's variables stores none of them: the component's own page lists them.
+      if (api?.forwardComponentClassId) continue;
+      for (const variable of api?.variables ?? []) {
         const { propertyKey: key, name, typeId, typeClassId, container } = variable;
         let capability: RuntimePropertyCapability = variable.getOnly || FORBIDDEN.has(key) ? "readOnly" : "restart";
         if (capability !== "readOnly" && target instanceof ActorComponent && classId === target.classId) {

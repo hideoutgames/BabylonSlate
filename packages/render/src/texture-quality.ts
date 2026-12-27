@@ -153,6 +153,8 @@ export class QualityTextureBlock extends TextureBlock {
         "texture2D($1,$2,hapticTextureLodBias)",
       )
       .replace(new RegExp(`(\\w+\\(${this.samplerName},\\s*)([^(),]+)`, "g"), `$1${turnedUv}($2)`);
+    if (new RegExp(`\\w+\\(${this.samplerName},(?!\\s*${turnedUv}\\()`).test(generated))
+      throw new Error("Babylon's texture sample no longer takes its UV as a plain name, as this block turns it.");
     state.compilationString =
       state.compilationString.slice(0, start) + generated;
     return result;

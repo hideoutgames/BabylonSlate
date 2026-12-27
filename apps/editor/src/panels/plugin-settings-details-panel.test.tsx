@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
+  ENGINE_CONTENT_PLUGIN_GUID,
   createDefaultPluginSettings,
   normalizePluginSettings,
   type PluginDescriptor,
@@ -73,6 +74,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Plugin Settings Details", () => {
+  it("leaves out Engine Content, which is always on", async () => {
+    harness.plugins.push({ ...plugin(ENGINE_CONTENT_PLUGIN_GUID, "Engine Content"), source: "engine" });
+    render(<PluginSettingsDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Dependency" }));
+    expect(await screen.findByTestId("search-item-base")).toBeTruthy();
+    expect(screen.queryByText("Engine Content")).toBeNull();
+  });
+
   it("adds a selected plugin dependency that survives normalization, excludes self and duplicates, and removes it", async () => {
     render(<PluginSettingsDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.click(screen.getByRole("button", { name: "Add Dependency" }));

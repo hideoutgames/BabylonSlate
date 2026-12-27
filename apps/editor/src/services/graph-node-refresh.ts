@@ -717,8 +717,8 @@ export function applyStructEnumSchema(
       properties.title = enumTypedNodeTitle(typeId, schema.name);
       // An empty Make Enum value is the first member. One naming a member the Enum no longer has is kept (by id) and
       // reported (`enum.missing_member`); the game reads it as the first member.
-      if (typeId === "enum.make" && (typeof properties.value !== "string" || !properties.value)) {
-        properties.value = firstEnumMember(guid, options?.enums);
+      if (typeId === "enum.make" && !properties["default:value"]) {
+        properties["default:value"] = firstEnumMember(guid, options?.enums);
       }
     }
   }

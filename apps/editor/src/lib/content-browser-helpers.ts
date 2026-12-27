@@ -230,9 +230,7 @@ export function buildParentClassTreeRows(
 
   const words = searchWords(options?.search ?? "");
   if (words.length === 0) return rows;
-  const matched = new Set(
-    rows.filter((row) => holdsSearchWords(`${row.label} ${row.id}`.toLowerCase(), words)).map((row) => row.id),
-  );
+  const matched = new Set(rows.filter((row) => holdsSearchWords(`${row.id} ${row.label}`.toLowerCase(), words)).map((row) => row.id));
   // Keep ancestors of matches so the tree context stays readable.
   for (const id of [...matched]) {
     for (const ancestor of walkAncestry(id, parentOf)) {
