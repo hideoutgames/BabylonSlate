@@ -1,5 +1,5 @@
 import { modelStartsWithCollision } from "@haptic/assets";
-import { ENGINE_COMPONENT_CLASS_IDS, movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
+import { defaultActorClassForComponent, ENGINE_COMPONENT_DESCRIPTORS, movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
 import type { PhysicsWorldKind, SerializedComponent, SerializedScene, ViewportMode } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
@@ -330,17 +330,20 @@ export function projectAddComponentItems(
   return items;
 }
 
-const ENGINE_COMPONENTS = new Set<string>(ENGINE_COMPONENT_CLASS_IDS);
-
 /** Where a class id's words part: before a capital, with `2D` and `3D` words of their own (`Light2DActor`, but `Level2Door`). */
 const CLASS_ID_WORD_END = /\dD(?=[A-Z])|[a-z](?=\dD(?![a-z])|[A-Z])|\d(?=[A-Z])(?!D(?![a-z]))/g;
 
-/** Class label a component shows until it is renamed; an engine component Add Component leaves out reads as the others do. */
+const ENGINE_COMPONENT_IDS: ReadonlySet<string> = new Set(ENGINE_COMPONENT_DESCRIPTORS.map((entry) => entry.classId));
+
+/**
+ * Class label a component shows until it is renamed. An engine component that Add Component leaves out reads as its
+ * default Actor does without `Actor` (`NavMesh`), else as its class id does without `Component` (`Landscape`).
+ */
 export function componentTypeLabel(classId: string): string {
-  const shown = ENGINE_COMPONENTS.has(classId) ? classId.replace(/Component$/, "") : classId;
   return (
     ADDABLE_COMPONENT_CLASSES.find((entry) => entry.id === classId)?.label ??
-    humanizePropertyLabel(shown.replace(CLASS_ID_WORD_END, "$& "))
+    defaultActorClassForComponent(classId)?.title.replace(/ Actor$/, "") ??
+    humanizePropertyLabel((ENGINE_COMPONENT_IDS.has(classId) ? classId.replace(/Component$/, "") : classId).replace(CLASS_ID_WORD_END, "$& "))
   );
 }
 

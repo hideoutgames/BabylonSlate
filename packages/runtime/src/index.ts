@@ -28,6 +28,7 @@ export { PhysicsWorldSync } from "./physics-sync";
 export type { LogEntry, LogSeverity } from "./log-ring";
 export { captureConsoleLogs } from "./console-capture";
 export {
+  diagnosticSourceKey,
   SessionDiagnosticAggregator,
   type RuntimeDiagnostic,
   type SessionReportEntry,

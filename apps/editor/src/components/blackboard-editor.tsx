@@ -30,6 +30,7 @@ import { useBlackboardEditing } from "../context/blackboard-editing-context";
 import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { IconActionButton } from "./icon-action-button";
+import { blackboardKeyPickerType } from "../lib/blackboard-key-type";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import {
   collectEnumMembers,
@@ -63,12 +64,6 @@ function keyNameError(keys: readonly BlackboardKey[], index: number, name: strin
 
 /** Open Structure, Enum and Data Definition tabs override their saved types. */
 const TYPE_KINDS = ["structure", "enum", "data-definition"] as const;
-
-/** Type-picker value for a key: TagContainer is a struct with an engine class. */
-function keyPickerType(key: BlackboardKey): string {
-  const typeId = typeIdFromPinType(key.type);
-  return typeId === "struct" && typeClassIdFromPinType(key.type) === "engine:TagContainer" ? "tagContainer" : typeId;
-}
 
 const keyRowId = (index: number) => `key:${index}`;
 const keyIndexFromRow = (id: string) => {
@@ -219,7 +214,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
             <PinTypePicker
               compact
               labels={{ struct: "Structure / Data Definition" }}
-              value={keyPickerType(entry)}
+              value={blackboardKeyPickerType(entry)}
               onChange={(type) => setType(index, type)}
               data-testid={`blackboard-key-type-${index}`}
             />
@@ -370,7 +365,7 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
           <span className="text-sm leading-snug text-foreground/75">Type</span>
           <PinTypePicker
             labels={{ struct: "Structure / Data Definition" }}
-            value={keyPickerType(key)}
+            value={blackboardKeyPickerType(key)}
             onChange={(selectedType) => {
               const typeId = selectedType === "tagContainer" ? "struct" : selectedType;
               const nextTypeClassId = selectedType === "tagContainer"

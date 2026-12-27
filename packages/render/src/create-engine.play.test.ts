@@ -2807,6 +2807,31 @@ describe("Play createEngine view", () => {
     }
   });
 
+  it("readies a Scene Layer created while its view is behind another tab without a drawn frame", async () => {
+    const engine = sharedEngine();
+    const { handle, canvas } = playHandle(engine);
+    await handle.prewarmSceneMaterials();
+    const frame = () => {
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    const world = handle.presentFirstFrame();
+    frame();
+    await world;
+    const owner = { layerId: "hud", layerLoadId: 1 };
+    handle.applyCommand({ type: "sceneLayerLoading", ...owner, assetGuid: "hud-asset" });
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(256, 256) });
+    await handle.prewarmSceneMaterials(owner);
+    let ready = false;
+    Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+    const presented = handle.presentFirstFrame(owner).then(() => { ready = true; });
+    await Promise.resolve();
+    expect(ready).toBe(false);
+    frame();
+    await presented;
+    expect(ready).toBe(true);
+  });
+
   it.each(["validates", "never validates"] as const)("gives a first frame that %s the first-frame budget", async (outcome) => {
     const engine = sharedEngine();
     const { handle } = playHandle(engine);

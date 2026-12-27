@@ -13,6 +13,7 @@ import {
 import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
+import { blackboardKeyPickerType } from "../lib/blackboard-key-type";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useResultsDrawer } from "../shell/results-drawer";
@@ -576,8 +577,8 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
                   >
                     <SelectableText>{key.name}</SelectableText>
                     <TypeColorMark
-                      colorVar={pinPickerColorVar(key.type.kind)}
-                      label={pinPickerLabel(key.type.kind)}
+                      colorVar={pinPickerColorVar(blackboardKeyPickerType(key))}
+                      label={pinPickerLabel(blackboardKeyPickerType(key))}
                     />
                   </li>
                 ))}

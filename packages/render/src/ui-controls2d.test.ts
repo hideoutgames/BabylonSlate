@@ -148,6 +148,13 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.checked).toBe(classId === "2DRadioButtonComponent");
   });
 
+  it("keeps a Toggle's knob inside a Toggle that is taller than wide", () => {
+    const { visual } = setup("2DToggleComponent", { width: 0.4 });
+    const [track, thumb] = ["track", "thumb"].map((role) => visual.surfaces.find((part) => part.role === role)!.mesh);
+    expect(thumb!.scaling.x).toBeLessThan(track!.scaling.x);
+    expect(thumb!.scaling.y).toBe(thumb!.scaling.x);
+  });
+
   it("keeps a Toggle's knob as far from the end of its track when a slot stretches it", () => {
     const gap = (width: number, checked: boolean) => {
       const { visual } = setup("2DToggleComponent", { width, checked });

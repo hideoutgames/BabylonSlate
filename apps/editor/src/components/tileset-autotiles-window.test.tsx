@@ -417,17 +417,17 @@ describe("TilesetAutotiles", () => {
 
     it("paints and erases a cell with a tap, with the pieces a Tilemap brush picks", () => {
       renderWindow(sheet(4, 4, [GROUND_SIDES], sidesBlock()));
-      // The sample's top strip runs from column 2 to 7: left end (tile 13), middles (14), right end (15).
-      expect([tileAt(2, 5), tileAt(3, 5), tileAt(7, 5)]).toEqual(["13", "14", "15"]);
+      // The sample's strip runs from column 8 to 10: left end (tile 13), middle (14), right end (15).
+      expect([tileAt(8, 4), tileAt(9, 4), tileAt(10, 4)]).toEqual(["13", "14", "15"]);
       expect(text("tileset-autotiles-preview-status")).toBe("Every cell has its piece");
-      fireEvent.click(previewCell(1, 5));
-      expect(previewCell(1, 5).dataset.terrain).toBe("ground");
-      expect([tileAt(1, 5), tileAt(2, 5)]).toEqual(["13", "14"]);
-      fireEvent.click(previewCell(1, 5));
-      expect(previewCell(1, 5).dataset.terrain).toBeUndefined();
-      expect(tileAt(2, 5)).toBe("13");
-      fireEvent.click(previewCell(2, 5));
-      expect(tileAt(3, 5)).toBe("13");
+      fireEvent.click(previewCell(7, 4));
+      expect(previewCell(7, 4).dataset.terrain).toBe("ground");
+      expect([tileAt(7, 4), tileAt(8, 4)]).toEqual(["13", "14"]);
+      fireEvent.click(previewCell(7, 4));
+      expect(previewCell(7, 4).dataset.terrain).toBeUndefined();
+      expect(tileAt(8, 4)).toBe("13");
+      fireEvent.click(previewCell(8, 4));
+      expect(tileAt(9, 4)).toBe("13");
     });
 
     it("toggles a cell between the autotile and its border autotile in a border set", () => {
@@ -447,11 +447,11 @@ describe("TilesetAutotiles", () => {
       fireEvent.click(previewCell(2, 5));
       expect(previewCell(2, 5).dataset.terrain).toBe("ground");
       // Each set keeps its own preview.
-      fireEvent.click(previewCell(5, 3));
+      fireEvent.click(previewCell(4, 3));
       fireEvent.click(row("ground"));
-      expect(previewCell(5, 3).dataset.terrain).toBeUndefined();
+      expect(previewCell(4, 3).dataset.terrain).toBeUndefined();
       fireEvent.click(row("ground-water"));
-      expect(previewCell(5, 3).dataset.terrain).toBe("water");
+      expect(previewCell(4, 3).dataset.terrain).toBe("water");
     });
 
     it("marks cells that use a nearby piece and says how many", () => {
@@ -459,18 +459,18 @@ describe("TilesetAutotiles", () => {
       const members = sidesBlock();
       delete members[16];
       renderWindow(sheet(4, 4, [GROUND_SIDES], members));
-      expect(previewCell(9, 1).dataset.standIn).toBe("true");
-      expect(previewCell(2, 5).dataset.standIn).toBeUndefined();
+      expect(previewCell(9, 2).dataset.standIn).toBe("true");
+      expect(previewCell(8, 4).dataset.standIn).toBeUndefined();
       expect(text("tileset-autotiles-preview-status")).toBe("1 cell uses a nearby piece");
       // The empty single is selected first: painting draws the closest piece, the bottom end (tile 4).
       expect(text("tileset-autotiles-selected-name")).toBe("Single");
       expect(text("tileset-autotiles-selected-tile")).toBe("No tile, so painting uses Tile 4");
-      expect(tileAt(9, 1)).toBe("4");
+      expect(tileAt(9, 2)).toBe("4");
       cleanup();
 
       renderWindow(sheet(4, 4, [GROUND_SIDES]));
-      expect(text("tileset-autotiles-preview-status")).toBe("13 cells have no tile yet");
-      expect(previewCell(2, 5).dataset).toMatchObject({ tileId: "0", standIn: "true" });
+      expect(text("tileset-autotiles-preview-status")).toBe("16 cells have no tile yet");
+      expect(previewCell(8, 4).dataset).toMatchObject({ tileId: "0", standIn: "true" });
     });
 
     it("highlights every cell that wants the selected piece, before the piece has a tile too", () => {
@@ -492,9 +492,9 @@ describe("TilesetAutotiles", () => {
 
     it("outlines the piece of a cell under a hovering mouse on the board", () => {
       renderWindow(sheet(4, 4, [GROUND_SIDES], sidesBlock()));
-      hover(previewCell(9, 1), "touch");
+      hover(previewCell(9, 2), "touch");
       expect(slot(0).dataset.previewHover).toBeUndefined();
-      hover(previewCell(9, 1), "mouse");
+      hover(previewCell(9, 2), "mouse");
       expect(slot(0).dataset.previewHover).toBe("true");
     });
 

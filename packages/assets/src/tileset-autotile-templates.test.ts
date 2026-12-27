@@ -274,7 +274,7 @@ describe("preview", () => {
   const cellsOf = (sample: Array<{ x: number; y: number; terrainId: string }>) =>
     new Map(sample.map((cell) => [key(cell.x, cell.y), cell.terrainId]));
 
-  it("samples an island with a hole, strips and a single for Blob, and strips for 4 Sides", () => {
+  it("samples an island with a hole, strips and a single for Blob, and every piece for 4 Sides", () => {
     const blob = cellsOf(autotilePreviewSample("blob", GROUND));
     // The island's top row runs from column 1 to 7, two rows below the map's top edge.
     expect(blob.get(key(1, 5))).toBe("ground");
@@ -284,10 +284,10 @@ describe("preview", () => {
     expect(blob.get(key(3, 4))).toBeUndefined();
     expect(blob.get(key(9, 0))).toBe("ground");
     expect(blob.get(key(1, 0))).toBe("ground");
-    const sides = cellsOf(autotilePreviewSample("sides", GROUND));
-    expect([...sides.keys()].sort()).toEqual([
-      "10,3", "2,5", "3,1", "3,5", "4,1", "4,5", "5,5", "6,5", "7,3", "7,5", "8,3", "9,1", "9,3",
-    ]);
+    // 4 Sides uses every piece once.
+    const sides = autotilePreviewTiles(standardSheet("sides"), GROUND, autotilePreviewSample("sides", GROUND), size);
+    expect(sides.size).toBe(16);
+    expect(new Set([...sides.values()].map((tile) => tile.want))).toEqual(new Set(terrainVariantMasks("sides")));
   });
 
   it("samples a border set as the autotile inside a field of its border autotile", () => {

@@ -336,9 +336,6 @@ function AnimTransitionEdge({
               })),
             );
           }}
-          onDoubleClick={(event) => {
-            event.stopPropagation();
-          }}
         />
       </EdgeLabelRenderer>
     </>
