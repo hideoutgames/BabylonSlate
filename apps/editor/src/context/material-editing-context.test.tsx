@@ -13,7 +13,7 @@ import { RefreshCwIcon } from "lucide-react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { ActionFeedbackButton } from "../components/action-feedback-button";
 import { DEFAULT_RENDER_EFFECTS } from "@haptic/core";
-import { createDefaultMaterialDocument, materialPreviewError, setMaterialDomain, type MaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, materialPreviewError, setMaterialDomain, validateMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import {
   MaterialEditingProvider,
   MANUAL_RENDER_COOLDOWN_MS,
@@ -722,6 +722,22 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(harness.cachedTextures).toHaveLength(1);
     expect(harness.cachedTextures[0]!.guid).toBe("tex-1");
     expect(await readBlobBytes(harness.cachedTextures[0]!.bytes)).toEqual(new Uint8Array([9, 9, 9]));
+  });
+
+  it("lists an error once when both the graph check and the compile report it", async () => {
+    harness.content!.nodes.push({ id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} });
+    harness.acquireResult = { ok: false, diagnostics: validateMaterialDocument(harness.content!) as [] };
+    let listed: string[] = [];
+    function Listed() {
+      listed = useMaterialEditing().diagnostics.map((entry) => entry.code);
+      return null;
+    }
+    mount(true, <><AttachCanvas /><RenderProbe /><DiagnosticsProbe /><Listed /></>);
+    // An invalid graph compiles only on request.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Render" }).hasAttribute("disabled")).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Render" }));
+    await waitFor(() => expect(screen.getByTestId("diagnostics").textContent).toContain("not in the Material catalog"));
+    expect(listed).toEqual(["material.unknownNode"]);
   });
 
   it("shows a program the Engine could not link, which fails only after the compile was accepted", async () => {
