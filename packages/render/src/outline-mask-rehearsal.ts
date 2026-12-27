@@ -10,6 +10,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
 import { ownSceneFrameGraph, releaseSceneFrameGraph } from "./scene-frame-graphs";
 import { withSceneReadinessState } from "./scene-readiness-signal";
+import { makingSelectionVariants } from "./selection-variants";
 import type { Rehearsal } from "./selection-warm-up";
 import type { SharedOutlineView } from "./shared-outline";
 import { SharedOutlineMaskRenderer } from "./shared-outline-mask";
@@ -64,7 +65,7 @@ export class OutlineMaskRehearsal {
     objects.objectList = { meshes: [mesh], particleSystems: [] };
     try {
       return withSceneReadinessState(this.scene, () => {
-        if (!objects.isReady()) return "waiting";
+        if (!makingSelectionVariants(this.scene, () => objects.isReady())) return "waiting";
         // An instance draws in its source's batch, through the source's sub-meshes.
         const drawn = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
         const effects = [mesh, drawn].flatMap((each) => each.subMeshes ?? []).map((subMesh) => subMesh._getDrawWrapper(objects.objectRenderer.renderPassId)?.effect);

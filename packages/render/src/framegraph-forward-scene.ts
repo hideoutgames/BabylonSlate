@@ -27,6 +27,7 @@ import { anyReflectsNow, couldReflect, mayReflectNow } from "./reflective-materi
 import type { SharedOutlineGroup, SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
+import { isSelectionVariant, selectionVariantCount } from "./selection-variants";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
@@ -194,7 +195,8 @@ const outlineAttachments = new WeakMap<SharedOutlineView, ForwardSceneFrameGraph
 /** Readiness-relevant collection sizes, compared in place each frame. */
 const membershipCounts: readonly ((scene: Scene) => number)[] = [
   (scene) => scene.meshes.length,
-  (scene) => scene.materials.length,
+  // Not the variants only a selection pass draws with, which asks for them itself.
+  (scene) => scene.materials.length - selectionVariantCount(scene),
   (scene) => scene.lights.length,
   // Not the ones only particle systems read: no mesh draws with one.
   (scene) => scene.textures.length - particleOwnTextureCount(scene),
@@ -786,8 +788,13 @@ export class ForwardSceneFrameGraph {
       if (mesh.isAnInstance) this.markReadinessDirty("meshRemoved", [(mesh as InstancedMesh).sourceMesh]);
     });
     if (this.auxiliary) watch(scene.onBeforeRenderObservable, () => this.hearDrawable());
-    watch(scene.onNewMaterialAddedObservable, mark("materialAdded"));
-    watch(scene.onMaterialRemovedObservable, mark("materialRemoved"));
+    // No mesh draws with a selection pass's own variant outside that pass (`selection-variants.ts`).
+    watch(scene.onNewMaterialAddedObservable, (material) => {
+      if (!isSelectionVariant(material)) this.markReadinessDirty("materialAdded");
+    });
+    watch(scene.onMaterialRemovedObservable, (material) => {
+      if (!isSelectionVariant(material)) this.markReadinessDirty("materialRemoved");
+    });
     watch(scene.onNewLightAddedObservable, (light) => { this.watchLight(light); this.markReadinessDirty("lightAdded"); });
     watch(scene.onLightRemovedObservable, (light) => { this.unwatchLight(light); this.markReadinessDirty("lightRemoved"); });
     // No mesh draws with a particle system's own textures (`particle-own-textures.ts`).

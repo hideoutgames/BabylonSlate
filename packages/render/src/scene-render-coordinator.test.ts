@@ -20,6 +20,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { SceneOutlineHost } from "./scene-outline-host";
+import { makingSelectionVariants } from "./selection-variants";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
 import { createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "@haptic/assets";
@@ -1541,6 +1542,54 @@ describe("selection outline changes", () => {
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.diagnostics().outlineReadinessChecks).toBe(settled);
     expect(renderer.strictReadinessChecks).toBe(strict);
+    renderer.dispose();
+  });
+
+  it("neither rebuilds the graph nor probes the Scene as a selection comes and goes in a view that keeps its targets", async () => {
+    const { renderer, outlines } = outlinedScene(false);
+    outlines.keepSelectionTargets(true);
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 0, depthCopies: 0 });
+    const { graphBuilds } = renderer.diagnostics();
+    // The instance's source takes its identity stream with its first selection, which the Scene's own draw follows once.
+    outlines.setSelection(["instance"]);
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    const strict = renderer.strictReadinessChecks;
+    for (const selected of [[], ["a"], [], ["instance"], []]) {
+      outlines.setSelection(selected);
+      expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+      expect(renderer.sharedOutlineDiagnostics().drawingPassCount, `selected ${selected.join()}`).toBe(selected.length ? 3 : 0);
+    }
+    expect(renderer.diagnostics().graphBuilds).toBe(graphBuilds);
+    expect(renderer.strictReadinessChecks).toBe(strict);
+    // Show Outlines off: the view gives the targets back.
+    outlines.keepSelectionTargets(false);
+    expect(renderer.render()).toMatchObject({ rendered: false });
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    expect(renderer.taskNames()).not.toContain("Shared outlines");
+    renderer.dispose();
+  });
+
+  it("probes no mesh for a variant only a selection pass draws with, and every mesh for any other Material", async () => {
+    const { scene, renderer } = outlinedScene(false);
+    // Babylon announces what joins the Scene on a later task.
+    const announced = () => new Promise((resolve) => setTimeout(resolve, 5));
+    await announced();
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true });
+    const strict = renderer.strictReadinessChecks;
+    const variant = makingSelectionVariants(scene, () => new StandardMaterial("variant", scene));
+    await announced();
+    renderer.render();
+    variant.dispose();
+    renderer.render();
+    expect(renderer.strictReadinessChecks).toBe(strict);
+    new StandardMaterial("authored", scene);
+    renderer.render();
+    expect(renderer.strictReadinessChecks).toBeGreaterThan(strict);
     renderer.dispose();
   });
 

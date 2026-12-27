@@ -6,6 +6,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import { acquireAuthoredMaterialVariant, type AuthoredMaterialVariant } from "./material-compiler";
 import { retireOwnedEffect } from "./owned-effect-retirement";
+import { makingSelectionVariants } from "./selection-variants";
 
 type PickVariant = { variant: AuthoredMaterialVariant; meshes: Set<Mesh> };
 type PickedMesh = { source: Material; stop: () => void };
@@ -51,7 +52,7 @@ export class PickPassMaterials {
     if (!source || source instanceof MultiMaterial || mesh.isDisposed()) return;
     let entry = this.variants.get(source);
     if (!entry) {
-      const variant = acquireAuthoredMaterialVariant(source, "objectId");
+      const variant = makingSelectionVariants(mesh.getScene(), () => acquireAuthoredMaterialVariant(source, "objectId"));
       if (!variant) return;
       this.variants.set(source, (entry = { variant, meshes: new Set() }));
     }
