@@ -421,6 +421,23 @@ describe("useContextMenu", () => {
     expect(queryByTestId("context-menu-panel")).toBeNull();
   });
 
+  it("stays open while another panel scrolls, as a folder tree does to the folder the press selected", () => {
+    const { target, state } = renderHost();
+    const other = document.body.appendChild(document.createElement("div"));
+    // jsdom lays nothing out, so it has no `elementFromPoint`.
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => target });
+    try {
+      fireEvent.contextMenu(target, { clientX: 1, clientY: 1 });
+      fireEvent.scroll(other);
+      expect(state()).toBe("open");
+      fireEvent.scroll(target.parentElement!);
+      expect(state()).toBe("closed");
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
+      other.remove();
+    }
+  });
+
   it("keeps an overflowing menu open while its own items scroll", () => {
     const onSelect = vi.fn();
     const { target, getByTestId, state } = renderHost([
