@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { createDefaultBlackboard } from "@haptic/behaviour-tree";
+import { setTouchTargetScale, setTouchUi } from "@haptic/editor-kit";
 import { BlackboardInspector, BlackboardKeys } from "./blackboard-editor";
 
 /** The AI Blackboard's own tab, when it is open. */
@@ -329,5 +330,18 @@ describe("BlackboardEditor", () => {
     fireEvent.click(screen.getByTestId("property-type-asset"));
     fireEvent.click(await screen.findByTestId("search-item-item"));
     expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ keys: [{ name: "Item", type: { kind: "structRef", guid: "item" }, defaultValue: { price: 12 } }] });
+  });
+
+  it("makes a touch row as tall as its type button, at every Touch Target Size", () => {
+    setTouchUi(true);
+    try {
+      render(<BlackboardKeys payload={{ name: "AI", keys: [{ name: "Home", type: { kind: "vec3" } }] }} onChange={vi.fn()} selected={null} onSelect={vi.fn()} />);
+      const row = () => screen.getByRole("treeitem").style.height;
+      expect(row()).toBe("32px");
+      act(() => setTouchTargetScale(2));
+      expect(row()).toBe("64px");
+    } finally {
+      act(() => { setTouchTargetScale(1); setTouchUi(false); });
+    }
   });
 });
