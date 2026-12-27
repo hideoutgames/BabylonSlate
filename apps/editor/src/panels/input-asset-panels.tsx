@@ -36,8 +36,12 @@ const DEVICES: Array<{ id: InputDevice; label: string }> = [
   { id: "mouseButton", label: "Mouse Button" },
   { id: "gamepadButton", label: "Gamepad Button" },
   { id: "gamepadAxis", label: "Gamepad Axis" },
+  { id: "mouseAxis", label: "Mouse Axis" },
   { id: "touch", label: "Touch" },
 ];
+
+/** A movement of the mouse is never held, so only an Input Axis offers it. */
+const ACTION_DEVICES = DEVICES.filter((device) => device.id !== "mouseAxis");
 
 type PresetBinding = Omit<Binding, "id">;
 /** A pair of keys: the first reads -1, the second +1, on `component` for a 2D axis. */
@@ -50,12 +54,18 @@ const stickAxis = (index: number, component?: "x" | "y"): PresetBinding => ({
   device: "gamepadAxis", code: `0:${index}`, ...(component ? { component, deadZone: 0.15, invert: component === "y" } : { deadZone: 0.15 }),
 });
 
+/** The mouse's movement in pixels; Scale turns it into what the game needs, such as degrees. */
+const mouseAxis = (code: "x" | "y", component?: "x" | "y"): PresetBinding => ({
+  device: "mouseAxis", code, ...(component ? { component } : {}), scale: 1,
+});
+
 /** Add Preset per Value: each writes controls for that Value, so no preset changes it. */
 const AXIS_PRESETS: Record<"1d" | "2d", Array<{ id: string; label: string; description?: string; bindings: () => PresetBinding[] }>> = {
   "1d": [
     { id: "ad", label: "A / D", bindings: () => keyPair("KeyA", "KeyD") },
     { id: "arrows", label: "Left / Right Arrows", bindings: () => keyPair("ArrowLeft", "ArrowRight") },
     { id: "left-x", label: "Left Stick X", bindings: () => [stickAxis(0)] },
+    { id: "mouse-x", label: "Mouse X", bindings: () => [mouseAxis("x")] },
   ],
   "2d": [
     { id: "wasd", label: "WASD", description: "Two-dimensional keyboard movement",
@@ -64,6 +74,7 @@ const AXIS_PRESETS: Record<"1d" | "2d", Array<{ id: string; label: string; descr
       bindings: () => [...keyPair("ArrowLeft", "ArrowRight", "x"), ...keyPair("ArrowDown", "ArrowUp", "y")] },
     { id: "left", label: "Left Stick", bindings: () => [stickAxis(0, "x"), stickAxis(1, "y")] },
     { id: "right", label: "Right Stick", bindings: () => [stickAxis(2, "x"), stickAxis(3, "y")] },
+    { id: "mouse", label: "Mouse", bindings: () => [mouseAxis("x", "x"), mouseAxis("y", "y")] },
   ],
 };
 
@@ -160,7 +171,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
         <>
           <SearchDropdown
             title="Add Control"
-            items={DEVICES}
+            items={isAxis ? DEVICES : ACTION_DEVICES}
             onSelect={(device) =>
               append([
                 {
@@ -405,7 +416,9 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
       id: "scale",
       kind: "number",
       label: digital ? "Value When Held" : "Scale",
-      description: "A negative value moves in the opposite direction.",
+      description: binding.device === "mouseAxis"
+        ? "Multiplies the pixels the mouse moved this tick: a movement, so do not multiply it by Delta Seconds. It adds unclamped, so a full stick and 40 pixels read 41."
+        : "A negative value moves in the opposite direction.",
       value: digital ? (binding.digitalValue ?? 1) : (binding.scale ?? 1),
       onChange: (value) =>
         patch(
@@ -414,7 +427,8 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
           digital ? "digitalValue" : "scale",
         ),
     });
-    if (!digital)
+    // How far the mouse moved is a distance: it has no Dead Zone.
+    if (!digital && binding.device !== "mouseAxis")
       rows.push(
         {
           id: "deadZone",
@@ -426,14 +440,15 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
           max: 1,
           onChange: (value) => patch(binding.id, { deadZone: value }, "deadZone"),
         },
-        {
-          id: "sensitivity",
-          kind: "number",
-          label: "Sensitivity",
-          value: binding.sensitivity ?? 1,
-          onChange: (value) => patch(binding.id, { sensitivity: value }, "sensitivity"),
-        },
       );
+    if (!digital)
+      rows.push({
+        id: "sensitivity",
+        kind: "number",
+        label: "Sensitivity",
+        value: binding.sensitivity ?? 1,
+        onChange: (value) => patch(binding.id, { sensitivity: value }, "sensitivity"),
+      });
     rows.push({
       id: "invert",
       kind: "boolean",

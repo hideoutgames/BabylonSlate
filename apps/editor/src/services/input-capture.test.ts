@@ -810,3 +810,131 @@ describe("device motion", () => {
     expect(motionEvents()).toEqual([expect.objectContaining({ beta: 15, gamma: 25 })]);
   });
 });
+
+describe("mouse movement", () => {
+  const cleanup: Array<() => void> = [];
+  afterEach(() => { for (const end of cleanup.splice(0).reverse()) end(); });
+
+  function fixture(options: Parameters<typeof attachInputCapture>[1] = {}) {
+    const canvas = document.createElement("canvas");
+    canvas.setPointerCapture = () => {};
+    document.body.append(canvas);
+    let locked: Element | null = null;
+    Object.defineProperty(document, "pointerLockElement", { configurable: true, get: () => locked });
+    const original = document.exitPointerLock;
+    document.exitPointerLock = () => setLocked(false);
+    cleanup.push(() => { Reflect.deleteProperty(document, "pointerLockElement"); document.exitPointerLock = original; });
+    /** The lock stands a moment before the page hears of it. */
+    const setElement = (on: boolean) => { locked = on ? canvas : null; };
+    const setLocked = (on: boolean) => { setElement(on); document.dispatchEvent(new Event("pointerlockchange")); };
+    const handle = attachInputCapture(canvas, options);
+    cleanup.push(() => handle.dispose());
+    /** The canvas sits 100 px from the page's left edge and 50 from its top. */
+    const mouse = (type: string, x: number, y: number, more: Record<string, unknown> = {}) => canvas.dispatchEvent(Object.assign(
+      new Event(type, { bubbles: true, cancelable: true }),
+      { pointerId: 1, pointerType: "mouse", button: type === "pointermove" ? -1 : 0, buttons: 0, clientX: 100 + x, clientY: 50 + y, offsetX: x, offsetY: y, movementX: 999, movementY: 999, ...more }));
+    const drain = () => handle.ring.drain();
+    const moved = () => drain().flatMap((event) => event.kind === "mouseMove" ? [[event.dx, event.dy]] : []);
+    return { canvas, handle, mouse, setElement, setLocked, drain, moved };
+  }
+
+  it("is the change of the mouse's place on the page, up positive, without a jump when it comes back into the view", () => {
+    const { mouse, moved } = fixture();
+    mouse("pointermove", 10, 10);
+    expect(moved()).toEqual([]);
+    mouse("pointermove", 14, 7);
+    mouse("pointermove", 20, 7);
+    expect(moved()).toEqual([[10, 3]]);
+    mouse("pointerleave", 0, 7);
+    mouse("pointermove", 300, 200);
+    expect(moved()).toEqual([]);
+    mouse("pointermove", 299, 200);
+    expect(moved()).toEqual([[-1, 0]]);
+  });
+
+  it("is none for a finger or a pen, for the free camera and for engine UI's own pointer", () => {
+    let freeCam = false;
+    const owned = new Set<number>();
+    const { mouse, moved } = fixture({ skipPointerAndKeyboard: () => freeCam, ownsPointer: (id) => owned.has(id) });
+    for (const pointerType of ["touch", "pen"]) {
+      mouse("pointerdown", 10, 10, { pointerId: 7, pointerType });
+      mouse("pointermove", 60, 60, { pointerId: 7, pointerType });
+      mouse("pointerup", 60, 60, { pointerId: 7, pointerType });
+    }
+    mouse("pointermove", 0, 0);
+    freeCam = true;
+    mouse("pointermove", 50, 0);
+    freeCam = false;
+    owned.add(1);
+    mouse("pointerdown", 60, 0, { buttons: 1 });
+    mouse("pointermove", 90, 0, { buttons: 1 });
+    owned.clear();
+    mouse("pointerup", 90, 0);
+    expect(moved()).toEqual([]);
+    // Back with the game, it counts from where the mouse is, not from where the game last saw it.
+    mouse("pointermove", 92, 0);
+    expect(moved()).toEqual([[2, 0]]);
+  });
+
+  it("is what the browser reports while locked, with the position kept where the lock began and the buttons working", () => {
+    const { mouse, setLocked, drain } = fixture();
+    mouse("pointermove", 40, 30);
+    drain();
+    setLocked(true);
+    mouse("pointermove", 0, 0, { movementX: 25, movementY: -8 });
+    mouse("pointerdown", 0, 0, { buttons: 1, movementX: 0, movementY: 0 });
+    mouse("pointermove", 0, 0, { buttons: 1, movementX: 5, movementY: 0 });
+    mouse("pointerup", 0, 0, { movementX: 0, movementY: 0 });
+    const events = drain();
+    expect(events[0]).toEqual({ kind: "mouseLock", tick: 0, locked: true });
+    expect(events.filter((event) => event.kind === "mouseMove")).toEqual([{ kind: "mouseMove", tick: 0, dx: 30, dy: 8 }]);
+    expect(events.flatMap((event) => event.kind === "pointer" ? [[event.phase, event.x, event.y]] : []))
+      .toEqual([["move", 40, 30], ["down", 40, 30], ["move", 40, 30], ["up", 40, 30]]);
+    setLocked(false);
+    // The cursor comes back somewhere: that is no movement.
+    mouse("pointermove", 200, 90);
+    expect(drain()).toEqual([{ kind: "mouseLock", tick: 0, locked: false }, expect.objectContaining({ kind: "pointer", x: 200, y: 90 })]);
+  });
+
+  it("ignores where the browser moves the mouse between asking for the lock and getting it", () => {
+    let asked = false;
+    const { mouse, setElement, setLocked, drain } = fixture({ locksMouse: () => asked });
+    mouse("pointermove", 40, 30);
+    drain();
+    asked = true;
+    // Chromium reports the page's corner around here, as a place before the lock stands or as a movement just after.
+    mouse("pointermove", -100, -50, { movementX: -140, movementY: -80 });
+    setElement(true);
+    mouse("pointermove", -100, -50, { movementX: -140, movementY: -80 });
+    setLocked(true);
+    mouse("pointermove", -100, -50, { movementX: 6, movementY: 0 });
+    const events = drain();
+    expect(events.flatMap((event) => event.kind === "mouseMove" ? [[event.dx, event.dy]] : [])).toEqual([[6, 0]]);
+    expect(events.flatMap((event) => event.kind === "pointer" ? [[event.x, event.y]] : [])).toEqual([[40, 30], [40, 30], [40, 30]]);
+  });
+
+  it("keeps the press that locked the mouse when the browser takes its capture away", () => {
+    let locking = true;
+    const { mouse, drain } = fixture({ locksMouse: () => locking });
+    mouse("pointerdown", 10, 10, { buttons: 1 });
+    mouse("lostpointercapture", 10, 10);
+    mouse("pointerup", 10, 10);
+    expect(drain().map((event) => event.kind === "pointer" && event.phase)).toEqual(["down", "up"]);
+    locking = false;
+    mouse("pointerdown", 10, 10, { buttons: 1 });
+    mouse("lostpointercapture", 10, 10);
+    expect(drain().map((event) => event.kind === "pointer" && event.phase)).toEqual(["down", "cancel"]);
+  });
+
+  it("drops what the mouse moved before input was taken away, and lets the lock go", () => {
+    const { mouse, setLocked, handle, drain } = fixture();
+    setLocked(true);
+    drain();
+    mouse("pointermove", 0, 0, { movementX: 25, movementY: 0 });
+    handle.setSuppressed(true);
+    mouse("pointermove", 50, 0);
+    mouse("pointermove", 80, 0);
+    expect(document.pointerLockElement).toBeNull();
+    expect(drain()).toEqual([{ kind: "mouseLock", tick: 0, locked: false }]);
+  });
+});

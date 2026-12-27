@@ -47,6 +47,7 @@ When something open uses <kbd>Esc</kbd>, it takes the press, and the next press 
 - An open menu, list, dialog or window closes. (A tooltip closes too, but the same press still stops.) In the [debug tools](#the-debug-tools), <kbd>Esc</kbd> closes their panel.
 - A text field you are typing in keeps <kbd>Esc</kbd>, for example to cancel a rename. This includes a game's [Text Input](../components/2d-text-input.md) and [Numeric Input](../components/2d-numeric-input.md).
 - An open [Dropdown](../components/2d-dropdown.md) list in the game closes.
+- A mouse [locked to the game](../input/index.md#mouse-lock) is let go, so you can reach the toolbar and the rest of the editor.
 
 <kbd>Esc</kbd> is reserved by the editor while you play there: the game does not receive it, so an <kbd>Esc</kbd> binding in an [Input Action](../assets/input-action.md) or a key event for it does nothing in **Play** or **Simulate**. Packaged games and [Preview Build](../publishing/preview-build.md), which runs the packaged game, give <kbd>Esc</kbd> to the game like any other key; stop a preview with its **Stop** button.
 

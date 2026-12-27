@@ -42,7 +42,7 @@ function playPointer({ canvas, input }: Pick<ReturnType<typeof editing>, "canvas
   const game = createPlayGameInput({
     canvas, options: { playMode: true }, pointerCanvas: () => ({ width: 800, height: 450 }), sceneLayerCompositor: null,
     scene: { getEngine: () => ({ getHardwareScalingLevel: () => 1, getRenderWidth: () => 800, getRenderHeight: () => 450 }) } as unknown as Context["scene"],
-    layerLoads: new Map(), overlayLayouts: {} as Context["overlayLayouts"], acceptsGameInput: () => true, joysticks: none, uiControls: input, playCursor: null,
+    layerLoads: new Map(), overlayLayouts: {} as Context["overlayLayouts"], acceptsGameInput: () => true, joysticks: none, uiControls: input, playCursor: null, mouseLock: null,
     dispatchOverlayPointer: (phase, x, y, pointerId) => phase === "down" && input.down(pointerId!, x < 500
       ? [{ layerId: "controls", actorGuid: "actor", componentId: "field", controlMeshName: "control", hitTest: "block" }] : [], x, y),
     overlayPointerState: createOverlayPointerState(), onRollback: () => {},

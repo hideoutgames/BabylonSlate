@@ -269,8 +269,12 @@ export function insidePreviewFrame(frame: FrameChain | null | undefined): boolea
   return false;
 }
 
-/** The editor frame may write the clipboard; every other permission is denied. */
+/**
+ * The editor frame may write the clipboard, and it and the Preview player may lock the mouse to the game; every other
+ * permission is denied.
+ */
 export function allowsEditorPermission(permission: string, requestingUrl: string, mainFrame: boolean): boolean {
+  if (permission === "pointerLock") return isEditorSender(requestingUrl, mainFrame) || (!mainFrame && isPreviewFrameUrl(requestingUrl));
   return permission === "clipboard-sanitized-write" && isEditorSender(requestingUrl, mainFrame);
 }
 

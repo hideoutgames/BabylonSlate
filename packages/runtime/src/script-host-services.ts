@@ -175,6 +175,9 @@ export interface ScriptHostServices {
   /** Set Input Mode, from the next tick; Get Input Mode reads the request. Absent outside a simulation. */
   setInputMode?(mode: unknown): void;
   getInputMode?(): string;
+  /** Set Mouse Lock and Is Mouse Locked. Absent outside a simulation. */
+  setMouseLock?(enabled: boolean): void;
+  isMouseLocked?(): boolean;
   /**
    * The session's device input: cursor, touches, keys, motion, rumble and vibration. A script reads it
    * from any call, not only one a tick dispatched.

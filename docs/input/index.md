@@ -1,13 +1,13 @@
 # Input
 
-Input Actions and Input Axes turn keys, mouse buttons, gamepad controls, on-screen joysticks, touch gestures and device tilt into named inputs your graphs respond to.
+Input Actions and Input Axes turn keys, mouse buttons and movement, gamepad controls, on-screen joysticks, touch gestures and device tilt into named inputs your graphs respond to.
 
 ## Actions and axes
 
 | Asset | Value | Examples |
 | --- | --- | --- |
 | [Input Action](../assets/input-action.md) | On or off. | Jump, Interact, Fire |
-| [Input Axis](../assets/input-axis.md) | A number from -1 to 1, or an X and Y pair. | Move, Look, Throttle |
+| [Input Axis](../assets/input-axis.md) | A number from -1 to 1, or an X and Y pair. With a [Mouse Axis](#mouse-movement) control, also how far the mouse moved. | Move, Look, Throttle |
 
 Create them in the **Content Browser** with **New Asset > Input > Input Action** or **Input Axis**. Each input is its own asset, so you can rename, move and reference it like any other.
 
@@ -15,26 +15,26 @@ Create them in the **Content Browser** with **New Asset > Input > Input Action**
 
 Open the asset. The **Bindings** window lists its controls; the **Inspector** edits the selected one.
 
-1. Tap **Add Control** and choose **Keyboard**, **Mouse Button**, **Gamepad Button**, **Gamepad Axis** or **Touch**.
+1. Tap **Add Control** and choose **Keyboard**, **Mouse Button**, **Gamepad Button**, **Gamepad Axis**, **Mouse Axis** (Input Axes only) or **Touch**.
 2. Pick the control from its list. For a key, you can tap **Listen** and press it instead; <kbd>Esc</kbd> cancels. A binding on <kbd>Esc</kbd> works in packaged games and Preview Build only: in **Play** and **Simulate**, <kbd>Esc</kbd> stops the game ([Stop with Esc](../debugging/index.md#stop-with-esc)).
 3. Add more controls as needed. Any of them can trigger the input.
 
-For an Input Axis, set **Value** to **1D Number** or **2D X and Y**. **Add Preset** adds a set of controls in one step and keeps the **Value**: a 1D axis offers **A / D**, **Left / Right Arrows** and **Left Stick X**; a 2D axis offers **WASD**, **Arrow Keys**, **Left Stick** and **Right Stick**.
+For an Input Axis, set **Value** to **1D Number** or **2D X and Y**. **Add Preset** adds a set of controls in one step and keeps the **Value**: a 1D axis offers **A / D**, **Left / Right Arrows**, **Left Stick X** and **Mouse X**; a 2D axis offers **WASD**, **Arrow Keys**, **Left Stick**, **Right Stick** and **Mouse**.
 
 | Setting | Description |
 | --- | --- |
 | Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard only. The control counts only while that modifier is held, on either side of the keyboard. A control on the same key without it stands aside while it is held ([How controls combine](#how-controls-combine)). |
 | Direction | 2D axes. Whether the control drives **X (Horizontal)** or **Y (Vertical)**. |
 | Value When Held | Axes, for keys and buttons. The value while held, such as -1 for left and 1 for right. |
-| Scale | Axes, for sticks and Touch controls. Multiplies the stick value. |
+| Scale | Axes, for sticks, Mouse Axis and Touch controls. Multiplies the stick value, or the pixels the mouse moved. |
 | Dead Zone | Axes, for sticks and Touch controls. Small movements below this are ignored. On a 2D axis, a stick bound with both its axes uses it on how far the stick is pushed in any direction ([How controls combine](#how-controls-combine)). |
-| Sensitivity | Axes, for sticks and Touch controls. An extra multiplier, useful for look controls. |
+| Sensitivity | Axes, for sticks, Mouse Axis and Touch controls. An extra multiplier, useful for look controls. |
 | Invert | Axes. Flips the sign. |
 
 ## Devices
 
 - **Gamepads:** up to four. Buttons use layout-neutral names such as **Face Button Down**, **Left Bumper** and **D-Pad Up**, so one binding works for any standard controller.
-- **Mouse:** Left, Middle, Right, Back and Forward buttons.
+- **Mouse:** Left, Middle, Right, Back and Forward buttons, and on an Input Axis how far it moves: **Mouse X** and **Mouse Y** ([Mouse movement](#mouse-movement)). The wheel is no control: it scrolls [Scene Layer](../scenes/scene-layers.md) scroll boxes.
 - **Touch:** the first finger on the screen acts as **Mouse Left**, so a Mouse Left binding also responds to taps. Every finger is also available to graphs, see [Touch](#touch). For on-screen controls, build a [Scene Layer](../scenes/scene-layers.md) with buttons, or add a [2D Joystick](../components/2d-joystick.md) and bind its **Joystick X**, **Joystick Y**, **D-Pad X** or **D-Pad Y** axis with a **Touch** control. A finger on a 2D Joystick, or on a Scene Layer control such as a 2D Slider, 2D Checkbox or 2D Text Input, is used only by that control: it does not also act as Mouse Left. A 2D Button press still does, unless [Set Input Mode](../scripting/class/set-input-mode.md) gives input to Scene Layers only.
 
 ## Respond to input in a graph
@@ -56,6 +56,7 @@ When several controls are active at once, an action stays held until all are rel
 
 - **1D axes** add their controls and clamp the total to -1 to 1.
 - **2D axes** add their controls and clamp the total to a length of 1, so moving diagonally is as fast as moving straight: <kbd>W</kbd> and <kbd>D</kbd> together give X 0.71 and Y 0.71, not 1 and 1. Keys and a stick on the same axis are added first, then clamped: <kbd>D</kbd> with the stick half up gives X 0.89 and Y 0.45.
+- **Mouse movement** adds to that total and is not clamped: an axis with **Right Stick X** and **Mouse X** reads 41 in a tick with the stick pushed fully right and the mouse moved 40 pixels right. Give the mouse an axis of its own unless you want the two added.
 - **Stick dead zone:** on a 2D axis, a gamepad stick bound with both of its axes, one to X and one to Y as the **Left Stick** and **Right Stick** presets do, applies its **Dead Zone** to how far the stick is pushed in any direction, not to each axis on its own. A small diagonal push moves, and a push mostly to the right with a little up keeps its upward part. Past the dead zone the value rises smoothly from 0 to 1 at full tilt. If the two controls have different dead zones, the larger is used. On a 1D axis, or for a stick axis bound without its partner, the dead zone applies to that axis alone.
 - **Modifiers:** a control that needs no modifier stands aside while you hold a modifier that another control on the same key needs. With **Walk** on <kbd>W</kbd> and **Sprint** on <kbd>Shift</kbd>+<kbd>W</kbd>, holding <kbd>W</kbd> walks; pressing <kbd>Shift</kbd> runs Walk's **Released** and Sprint's **Started** in the same tick, and letting go of <kbd>Shift</kbd> switches back the same way. Pressing <kbd>Shift</kbd> first and then <kbd>W</kbd> only sprints. Holding <kbd>Shift</kbd> with <kbd>Space</kbd> still jumps, as long as nothing uses <kbd>Shift</kbd>+<kbd>Space</kbd>. The same goes for a control that needs some of the held modifiers but not all: with <kbd>Shift</kbd>+<kbd>W</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> both bound, holding all three keys runs only the second.
 - The modifier rule looks at every Input Action and Input Axis in the game, including controls added or removed while it runs, and at axes as well as actions: if **Move** uses <kbd>W</kbd> and **Dash** uses <kbd>Shift</kbd>+<kbd>W</kbd>, holding <kbd>Shift</kbd> stops <kbd>W</kbd> from moving. Modifiers are <kbd>Shift</kbd>, <kbd>Ctrl</kbd>, <kbd>Alt</kbd> and <kbd>Command</kbd> or <kbd>Windows</kbd>, on either side of the keyboard.
@@ -79,11 +80,44 @@ A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `E
 | [Project Cursor to Scene](../scripting/class/project-cursor-to-scene.md) | What is under the pointer in the world. |
 | [Project World to Screen](../scripting/class/project-world-to-screen.md), [Deproject Screen to World](../scripting/class/deproject-screen-to-world.md) | Where a world point shows on the game view, and the ray from the camera through a point on it. |
 | [Show Cursor](../scripting/class/show-cursor.md), [Hide Cursor](../scripting/class/hide-cursor.md) | Show or hide the pointer over the game view. |
+| [Set Mouse Lock](../scripting/class/set-mouse-lock.md), [Is Mouse Locked](../scripting/class/is-mouse-locked.md) | [Lock](#mouse-lock) the mouse to the game view or keep it free, and read whether it is locked. |
 | [Set Gamepad Rumble](../scripting/class/set-gamepad-rumble.md) | Vibrates a gamepad. |
 | [Vibrate Device](../scripting/class/vibrate-device.md) | Vibrates an Android phone or tablet. iPhone and iPad browsers cannot vibrate. |
 | [Event On Gamepad Connected](../scripting/class/event-on-gamepad-connected.md), [Event On Gamepad Disconnected](../scripting/class/event-on-gamepad-disconnected.md) | Run when a pad appears or goes away. |
 
 Menus in Scene Layers can also be driven by your inputs: **Project Settings > Focus Navigation** picks the Input assets that move focus between buttons.
+
+## Mouse movement
+
+A **Mouse Axis** control on an Input Axis reads how far the mouse moved: **Mouse X** to the right and **Mouse Y** up are positive. [Mouse look](mouse-look.md) builds a third-person camera with it.
+
+- The value is the pixels the mouse moved since the last tick, times **Scale** and **Sensitivity**, and zero in a tick it did not move. A **Scale** of 0.2 on **Mouse X** gives a fifth of a degree per pixel to a camera that turns by the value.
+- It is a movement, not a rate, so do not multiply it by **Delta Seconds**: the same travel of the mouse then turns a camera as far at 30 frames a second as at 120. A stick is a rate: multiply its value by a speed and **Delta Seconds**, on an axis of its own.
+- Read it in [Event Tick](../scripting/class/event-tick.md) or its own event, once a tick. [Event Physics Tick](../scripting/class/event-physics-tick.md) can run several times in one frame, or not at all, and would count a movement as often as it runs.
+- It is not limited to -1 to 1, and has no **Dead Zone**.
+- **Started**, **Held** and **Released** follow the movement: **Held** runs in every tick the mouse moves, and **Released** in the first tick it does not.
+- [Event On Any Key Pressed](../scripting/class/event-on-any-key-pressed.md) does not run for it, and an Input Action cannot use it.
+
+### Mouse lock
+
+A camera that follows the mouse needs it to go on past the edge of the screen. So a game that has a **Mouse Axis** control locks the mouse to its view while the cursor is hidden, as it is until [Show Cursor](../scripting/class/show-cursor.md):
+
+- The first press of a mouse button on the game view locks it. The game gets that press too. A press on a Scene Layer control, such as a 2D Button, does not lock.
+- While it is locked there is no cursor, the movement keeps coming however far the mouse goes, and nothing outside the game gets it. Mouse buttons work as usual. Scene Layer controls get no mouse at all, since it points at nothing.
+- <kbd>Esc</kbd> lets the mouse go, in every browser, and the next press on the view locks it again. The browser usually keeps that <kbd>Esc</kbd> from the game, so to open a pause menu with it, watch [Is Mouse Locked](../scripting/class/is-mouse-locked.md) go from true to false.
+- It is also let go when the game shows the cursor, when [Set Input Mode](../scripting/class/set-input-mode.md) gives input to **Layers Only**, when Play is paused, stops, or stops at a breakpoint or an error, when the game's window loses focus or goes to the background, and while the console's free camera is on. After **Show Cursor** or **Layers Only** it locks again when the game hides the cursor or takes input back, or, where the browser asks for a press, at the next one. [Set Game Paused](../scripting/class/set-game-paused.md) alone keeps it.
+- Scripts read the cursor where it was when the lock began: [Get Cursor Position](../scripting/class/get-cursor-position.md) stays there, and so does the left mouse button's [touch](#touch), whose **Delta** is zero. To find what is in the middle of the view, use [Deproject Screen to World](../scripting/class/deproject-screen-to-world.md) with half of [Get Viewport Size](../scripting/class/get-viewport-size.md).
+- [Set Mouse Lock](../scripting/class/set-mouse-lock.md) asks for the lock from a graph, such as when the player presses **Start**, in a game without a **Mouse Axis** control too. Turned off, it keeps the mouse free in a game that hides the cursor.
+
+While the mouse is not locked, **Mouse X** and **Mouse Y** report how far it moves over the game view, and past its edge while a button is held. A game without a **Mouse Axis** control never locks the mouse unless it asks with **Set Mouse Lock**.
+
+| Where the game runs | Mouse X and Mouse Y |
+| --- | --- |
+| Desktop browsers, Preview Build and packaged desktop games | The mouse or trackpad, which locks. |
+| **Play** and **Simulate** in the editor | The same. <kbd>Esc</kbd> lets a locked mouse go, and pressed again it stops the game. |
+| iPhone and iPad | A mouse or trackpad attached to an iPad, over the game view. Where the browser cannot lock the mouse, as on iPad today, the movement ends at the edge of the screen. |
+| Android | An attached mouse, which locks where the browser can. |
+| Fingers and pens, anywhere | Always zero. Look with a [2D Joystick](../components/2d-joystick.md) or the **Two-Finger Drag** [gesture](#gestures) instead. |
 
 ## Input mode
 
@@ -165,4 +199,5 @@ Bind **Tilt X** and **Tilt Y** to the X and Y of a 2D Input Axis to steer with t
 
 ## In this section
 
+- [Mouse look](mouse-look.md): turn a third-person camera with the mouse.
 - [Rebinding](rebinding.md): let players change their controls at runtime.
