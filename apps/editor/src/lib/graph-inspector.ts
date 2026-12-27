@@ -488,7 +488,9 @@ function pushPinDefaultRows(
           label: entry.name,
           value: pinDefaultAsNumber(entry.value),
           defaultValue: pinDefaultAsNumber(typeDefault),
-          onChange: (value) => onPatch({ [key]: value }),
+          // An Int holds a whole number: a typed fraction is cut off, as on the node.
+          ...(entry.type.kind === "int" ? { precision: 0, sensitivity: 1 } : {}),
+          onChange: (value) => onPatch({ [key]: entry.type.kind === "int" ? Math.trunc(value) : value }),
         });
         break;
       case "string": {
