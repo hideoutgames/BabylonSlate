@@ -635,8 +635,9 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
       <MemberAccessChooser
         open={accessDrop !== null}
         anchor={accessDrop?.anchor ?? null}
-        memberName={accessNames.length > 1 ? `${accessNames.length} Members` : (accessNames[0] ?? "Component")}
+        memberName={accessNames[0] ?? "Component"}
         variableCount={accessNames.length}
+        countLabel="Components"
         showValidatedGet
         showSet={false}
         onOpenChange={(open) => {
