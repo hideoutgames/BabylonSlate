@@ -69,12 +69,13 @@ async function play(scenery: SerializedActor[] = [FLOOR], extra: SerializedCompo
   };
   const enable = (enabled: boolean) => runtime.invokeScriptEvent("Hero", "enable", actor, { enabled });
   /** The renderer's reply: an upright body, its root at the capsule's centre or `root` above it. */
-  const capture = (root = 0) => {
+  const capture = (root = 0, behind = 0) => {
     const request = commands.filter((entry) => entry.type === "captureRagdollPose").at(-1)!;
-    const { x, y, z } = actor.transform.position;
+    const { y, z } = actor.transform.position;
+    const x = actor.transform.position.x - behind;
     const bone = (name: string, parentName: string | null, height: number): RagdollBonePose =>
       ({ name, parentName, position: { x, y: y + height, z }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
-    runtime.applyRagdollPoseCaptured({ type: "ragdollPoseCaptured", slotId: request.slotId, requestId: request.requestId,
+    runtime.applyRagdollPoseCaptured({ type: "ragdollPoseCaptured", slotId: request.slotId, requestId: request.requestId, actorPosition: { x, y, z },
       bones: [bone("hips", null, root), bone("chest", "hips", 40), bone("head", "chest", 60)] });
   };
   const goLimp = () => { enable(true); capture(); expect(component("ragdoll").getVariable("status")).toBe("active"); };
@@ -126,6 +127,24 @@ describe("Movement beside a Ragdoll", () => {
       call("jumpMovement");
       tick(5);
       expect(actor.transform.position.y).toBeGreaterThan(STANDING + 20);
+    } finally { runtime.stop(); }
+  });
+
+  it("starts the limp body where the actor is, however late the drawn pose arrives", async () => {
+    const { runtime, actor, tick, enable, capture, backend } = await play();
+    try {
+      tick(60, RIGHT);
+      enable(true);
+      tick(6, RIGHT);
+      const { x } = actor.transform.position;
+      capture(0, 50);
+      expect(actor.transform.position.x).toBeCloseTo(x, 3);
+      expect(backend().sphereOverlap({ x, y: STANDING, z: 0 }, 5).actorIds).toContain("hero");
+      tick(90);
+      const lying = actor.transform.position.x;
+      enable(false);
+      // The actor stayed with its body, so standing up moves neither it nor a camera on it sideways.
+      expect(actor.transform.position.x).toBeCloseTo(lying, 1);
     } finally { runtime.stop(); }
   });
 

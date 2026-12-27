@@ -1,4 +1,4 @@
-import { parseRagdollProperties, type RagdollProperties, type Transform } from "@haptic/core";
+import { parseRagdollProperties, type RagdollBonePose, type RagdollProperties, type Transform } from "@haptic/core";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import { RagdollPhysics, type Vec3 } from "@haptic/physics";
@@ -184,7 +184,9 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     try {
       const sync = this.host.physics();
       const initialVelocity = sync.getActorVelocity(state.actor) ?? undefined;
-      physics = new RagdollPhysics(sync.getBackend(), state.actor.guid, state.requestId, message.bones,
+      const transform = composeActorWorldTransforms(this.findActor, [state.actor]).get(state.actor.guid)!;
+      const bodies = movedBones(message.bones, message.actorPosition, transform.position);
+      physics = new RagdollPhysics(sync.getBackend(), state.actor.guid, state.requestId, bodies,
         { ...state.properties, ...sync.collisionFilter(state.properties, state.component.getVariable("collisionPreset")) },
         initialVelocity,
         sync.claimContactReporting(state.actor));
@@ -193,7 +195,6 @@ export class RagdollWorldSync implements RuntimeSubsystem {
       const bones = physics.readPose();
       const root = bones.find((bone) => bone.name === physics!.rootBoneName);
       if (!root) throw new Error("The ragdoll has no root bone pose");
-      const transform = composeActorWorldTransforms(this.findActor, [state.actor]).get(state.actor.guid)!;
       state.offset = { x: transform.position.x - root.position.x, y: transform.position.y - root.position.y, z: transform.position.z - root.position.z };
       state.rotation = { ...transform.rotation };
       copyPosition(state.actor.transform.position, state.at);
@@ -418,6 +419,13 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     this.host.emit({ type: "clearRagdollPose", slotId: state.slotId, requestId: state.requestId });
     this.host.error(new Error(`${componentLabel(state.component)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
   }
+}
+
+/** The captured bones where the actor is now: it went on moving while the renderer drew and sent the pose. */
+function movedBones(bones: RagdollBonePose[], from: Readonly<Vec3> | undefined, to: Readonly<Vec3>): RagdollBonePose[] {
+  if (!from) return bones;
+  const x = to.x - from.x, y = to.y - from.y, z = to.z - from.z;
+  return bones.map((bone) => ({ ...bone, position: { x: bone.position.x + x, y: bone.position.y + y, z: bone.position.z + z } }));
 }
 
 function copyPosition(from: Readonly<Vec3>, to: Vec3): void {
