@@ -15,7 +15,9 @@ import {
   ANIM_CONTROL_SPRING_BONES_TYPE,
   ANIM_CONTROL_FOOT_PLACEMENT_TYPE,
   ANIM_POSE_APPLY_ADDITIVE_TYPE,
+  ANIM_POSE_LAYERED_BLEND_TYPE,
   isSkeletalControlType,
+  layeredBlendFilters,
   ANIM_FRAME_OUTPUT_TYPE,
   ANIM_POSE_SAVE_CACHED_TYPE,
   ANIM_POSE_USE_CACHED_TYPE,
@@ -601,6 +603,21 @@ export function validateAnimGraph(
       if (node.type === ANIM_CONTROL_FOOT_PLACEMENT_TYPE) {
         if (normalizeAnimFootPlacement(node.data).feet.length === 0) {
           diagnostics.push({ code: "anim.missingBone", message: "Foot Placement places no foot until it names one. Add a foot under Feet in the Inspector.", nodeId: node.id, location, severity: "warning" });
+        }
+        continue;
+      }
+      if (node.type === ANIM_POSE_LAYERED_BLEND_TYPE) {
+        const index = poseGraphIndex(graph);
+        const idle = layeredBlendFilters(node).flatMap((branches, input) =>
+          poseInputSource(index, node.id, `blendPose${input}`) && !branches.some(({ bone }) => bone.trim()) ? [input] : []);
+        if (idle.length > 0) {
+          diagnostics.push({
+            code: "anim.missingBranch",
+            message: `Layered Blend per Bone plays Blend Pose ${idle.join(", ")} on no bone until it has a branch. Add Branch in the Inspector.`,
+            nodeId: node.id,
+            location,
+            severity: "warning",
+          });
         }
         continue;
       }
