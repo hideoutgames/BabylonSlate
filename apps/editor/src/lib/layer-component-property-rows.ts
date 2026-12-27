@@ -1,4 +1,3 @@
-import { engineClassDisplayName } from "./code-members";
 import {
   LAYER_COMPONENT_BLEND_MODE_LABELS,
   LAYER_COMPONENT_BLEND_MODES,
@@ -12,6 +11,7 @@ import {
   type SerializedComponent,
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
+import { engineClassDisplayName } from "./code-members";
 import { rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 const CLASS_PREFIX = "class:";
