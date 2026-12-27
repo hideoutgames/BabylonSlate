@@ -484,6 +484,35 @@ describe("a name a component does not have", () => {
     }
   });
 
+  it("on an actor is the same: a warning where the source names a default actor, else one report when it runs", async () => {
+    const { bundles, problems } = await compileBody(`    const light = await Engine.Actor.spawnActor(LightActor);
+    light.intensitty = 5;
+    light.intensity = 6;
+    const label: Text2DActor | null = null;
+    if (label) label.txt = "a";
+    const others: any[] = [light, this.self, Engine.GameInstance.getGameInstance()];
+    for (const other of others) for (let turn = 0; turn < 3; turn++) other.helth = turn;
+    this.log(light.intensity, light.nothing, others.some((other) => "helth" in other && other.helth !== undefined), Object.keys(light).includes("helth"));`);
+    expect(problems).toEqual([
+      ["warning", "code.component_member", 5, "Line 5: Light Actor has no intensitty. Check its spelling, or cast the object to the Class that has it."],
+      ["warning", "code.component_member", 8, "Line 8: 2D Text Actor has no txt. Check its spelling, or cast the object to the Class that has it."],
+    ]);
+    const { runtime, logs, reports } = await play(bundles, []);
+    try {
+      await ticks(runtime, 3);
+      expect(logs()).toEqual(["6 undefined false false"]);
+      const unique = [...new Set(reports().map((row) => JSON.stringify(row)))].map((row) => JSON.parse(row) as unknown[]);
+      expect(unique).toEqual([
+        ["warning", "runtime.lostWrite", 5, "Light Actor has no intensitty, so nothing was set."],
+        ["warning", "runtime.lostWrite", 10, "Light Actor has no helth, so nothing was set."],
+        ["warning", "runtime.lostWrite", 10, "User has no helth, so nothing was set."],
+        ["warning", "runtime.lostWrite", 10, "Game Instance has no helth, so nothing was set."],
+      ]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("in ctx.callComponentFunction is a warning when it is written there", async () => {
     const { problems } = await compileBody(`    const movement = this.getComponent(MovementComponent);
     this.ctx.callComponentFunction(movement, "jumpMovement");

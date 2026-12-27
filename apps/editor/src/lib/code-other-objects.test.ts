@@ -600,7 +600,7 @@ describe("the engine object stays the engine's", () => {
   override async beginPlay() {
     const clash: any = await Engine.Actor.spawnActor(Clash);
     this.log(clash.spawnOrder === 99, clash.getVariable("Spawn Order"));
-    clash.someNote = "kept";
+    clash.someNote = "lost";
     this.log(Object.getOwnPropertyDescriptor(clash, "someNote")?.enumerable, JSON.stringify(Object.keys(clash).filter((key) => key === "spawnOrder" || key === "someNote")));
   }
 }
@@ -616,7 +616,7 @@ describe("the engine object stays the engine's", () => {
     try {
       runtime.spawnScriptedActor({ classId: "Looker" });
       await ticks(runtime, 6);
-      expect(logs()).toEqual(['false 99', 'true ["spawnOrder","someNote"]']);
+      expect(logs()).toEqual(['false 99', 'undefined ["spawnOrder"]']);
     } finally {
       runtime.stop();
     }
