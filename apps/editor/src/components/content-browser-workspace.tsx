@@ -879,6 +879,7 @@ function ContentBrowserWorkspaceBody({
     setReferenceGuid,
     requestDeleteSnapshot,
     selectedRootWritable,
+    setSelectedFolderPath,
     classParentOf,
     getOpenDocuments,
     selectedGuids,

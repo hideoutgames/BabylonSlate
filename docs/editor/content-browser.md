@@ -63,7 +63,7 @@ Hold or right-click an asset or folder, in the grid or the folder tree, to open 
 | Source Control | While [Source Control](../projects/source-control.md) is on: who holds the asset's lock, and lock actions such as **Lock** and **Release Lock** (see [Source Control in the Content Browser](#source-control-in-the-content-browser)). |
 | Delete | Delete the selection. |
 
-Double-tap empty space in the grid to open the **New Asset** menu there. Hold or right-click empty space in the grid for **New Folder**, **New Asset** and **Import**, or empty space in the folder tree for **New Folder**.
+Double-tap empty space in the grid to open the **New Asset** menu there. Hold or right-click empty space in the grid for **New Folder**, **New Asset** and **Import**, or empty space in the folder tree for **New Folder**. The menu of a top folder of the tree, such as **Content**, opens that folder and offers what the grid's empty space does.
 
 ### Create from assets
 

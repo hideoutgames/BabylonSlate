@@ -685,6 +685,20 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     expect((within(row("assets/Characters")).getByRole("textbox") as HTMLInputElement).value).toBe("Characters");
   });
 
+  it("opens the empty grid's menu for a content root's row, for that folder", () => {
+    installPluginRegistry([texture(0)]);
+    render(<ContentBrowserWorkspace />);
+    const tree = within(screen.getByTestId("content-browser-folder-tree"));
+    const menu = () => screen.queryAllByRole("menuitem").map((item) => item.dataset.testid);
+    fireEvent.contextMenu(screen.getByTestId("content-browser-asset-grid"));
+    const gridMenu = menu();
+    tapTreeRow(tree.getByTestId("tree-row-assets/Characters"));
+    fireEvent.contextMenu(tree.getByTestId("tree-row-assets"));
+    expect(menu()).toEqual(gridMenu);
+    expect(tree.getByTestId("tree-row-assets").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("content-item-assets/tex-0.hasset")).toBeTruthy();
+  });
+
   it("drags an asset, or the selection it is in, from the grid onto a folder of the tree, and stays in the open folder", async () => {
     const { moveAsset } = installPluginRegistry([texture(0), texture(1), texture(2)], {});
     render(<ContentBrowserWorkspace />);
