@@ -800,28 +800,33 @@ describe.each(["worker", "in-process"] as const)(
       await vi.waitFor(() => expect(onSessionEnded).toHaveBeenCalledOnce());
     });
 
-    it("feeds each Log node message to the host's Output Log once, with its category and severity", async () => {
+    it("feeds each script log and script problem to the host's Output Log and console once", async () => {
       const onRuntimeLog = vi.fn();
+      const onLog = vi.fn();
       const logger: ScriptBundleEntry = {
         assetGuid: "logger-class", classId: "logger", parentClassId: "Actor",
         source: [
           "export function onBeginPlay(ctx) {",
           "  ctx.log('warning', 'Fuel', 'Low');",
           "  ctx.log('error', 'Fuel', 'Empty');",
+          "  ctx.assertFailed('Tank');",
           "}",
         ].join("\n"),
         anchors: [],
         entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
       };
-      await play({ actors: [createActor("pump", "Pump", { classId: "logger" })], scripts: [logger], onRuntimeLog });
+      await play({ actors: [createActor("pump", "Pump", { classId: "logger" })], scripts: [logger], onRuntimeLog, onLog });
       // Host-side Play lines (the in-process fallback notice) reach the Output Log under "Play".
       const scriptLines = () => onRuntimeLog.mock.calls.map(([entry]) => entry).filter((entry) => entry.category !== "Play");
-      await vi.waitFor(() => expect(scriptLines()).toHaveLength(2));
-      // An error log also raises a runtime diagnostic; that one stays out of the Output Log feed.
+      await vi.waitFor(() => expect(scriptLines()).toHaveLength(3));
+      // An error also raises a runtime diagnostic, which counts in the Session Report and is not printed again.
       expect(scriptLines()).toEqual([
         { category: "Fuel", severity: "warning", message: "Low" },
         { category: "Fuel", severity: "error", message: "Empty" },
+        { category: "Assert", severity: "error", message: expect.stringContaining("Tank") },
       ]);
+      const printed = onLog.mock.calls.map(([message]) => String(message));
+      for (const message of ["Low", "Empty", "Tank"]) expect(printed.filter((line) => line.includes(message))).toHaveLength(1);
     });
 
     it("keeps a placed main actor at its authored position and runs Begin Play", async () => {

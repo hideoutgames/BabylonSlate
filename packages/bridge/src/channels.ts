@@ -1181,6 +1181,8 @@ export type CommandMessage =
       stack?: string;
       frameId: number;
       severity: "error" | "warning";
+      /** Its message reached the log as a `log` command, now or the first time it happened: hosts print it no more. */
+      logged?: true;
     }
   | {
       type: "stats";
