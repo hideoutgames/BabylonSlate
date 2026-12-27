@@ -1,4 +1,4 @@
-import { assetTypeLabel } from "@haptic/core";
+import { assetTypeLabel, formatValue } from "@haptic/core";
 import {
   useCallback,
   useContext,
@@ -605,7 +605,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
             {Object.entries(blackboardWatch).map(([key, value]) => (
               <div key={key}>
                 <SelectableText>
-                  {key}: {String(value)}
+                  {key}: {formatValue(value)}
                 </SelectableText>
               </div>
             ))}
