@@ -23,6 +23,7 @@ import type { ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { assetHeaderDependencyMetadata, classIdFromClassAsset } from "../lib/content-browser-helpers";
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
+import { openCodeHeaderMeta } from "../lib/code-header";
 import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 import {
   PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, PlayAssetPreparationError, PlayContentError, PlayScriptCompileError, PlaySourceError,
@@ -63,7 +64,12 @@ export function playDocumentOverrides(registry: AssetRegistry, documents: readon
     if (schemas) return schemas;
     const catalog = assets.map(asset => {
       const override = overrides.get(asset.header.guid);
-      return override ? { ...asset, header: { ...asset.header, payload: override.payload } } : asset;
+      if (!override) return asset;
+      // An open Code document is its source; what it declares is on its header.
+      const payload = asset.header.type === CODE_ASSET_TYPE
+        ? openCodeHeaderMeta(override.payload, assets, classIdFromClassAsset(asset)) ?? asset.header.payload
+        : override.payload;
+      return { ...asset, header: { ...asset.header, payload } };
     });
     for (const asset of catalog) {
       const override = overrides.get(asset.header.guid);
