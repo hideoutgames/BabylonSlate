@@ -977,7 +977,8 @@ describe("Water contact field", () => {
       expect(clear).toBeGreaterThan(0);
       kept.dispose();
     }
-  });
+    // The coverage run on a CI runner takes many times longer over these loops than a plain run does.
+  }, 30_000);
 
   it("finds a cross-section closed exactly where pairing its rounded endpoints by name leaves none over", () => {
     const paired = (segments: readonly number[]) => {
