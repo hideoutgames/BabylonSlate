@@ -756,6 +756,8 @@ describe("PropertyGrid", () => {
     // Typing on the closed field still chooses.
     const trigger = screen.getByTestId("property-class");
     act(() => trigger.focus());
+    // The closed field mounts its items a moment after it takes focus, and typing is matched against them.
+    await screen.findByRole("option", { name: "Selector", hidden: true });
     fireEvent.keyDown(trigger, { key: "s" });
     fireEvent.keyDown(trigger, { key: "e" });
     fireEvent.keyDown(trigger, { key: "l" });
