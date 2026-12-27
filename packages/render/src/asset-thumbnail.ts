@@ -35,7 +35,7 @@ import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { withCaptureEffects } from "./effect-bridge";
 import { isEnvironmentLightingReady } from "./environment-lighting";
 import { lightThumbnailFromSky } from "./thumbnail-sky";
-import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
+import { readDrawnTarget, transparentImageRgba } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
 
@@ -342,7 +342,7 @@ async function captureThumbnailFrame(
     const pixels = readback instanceof ArrayBuffer ? new Uint8Array(readback)
       : new Uint8Array(readback.buffer, readback.byteOffset, readback.byteLength);
     if (pixels.byteLength < size * size * 4) return thumbnailMiss(shouldContinue());
-    return { outcome: "captured", png: await encodeRgbaPngCompressed(size, size, new Uint8Array(flipReadPixelsRgba(pixels.subarray(0, size * size * 4), size, size))) };
+    return { outcome: "captured", png: await encodeRgbaPngCompressed(size, size, transparentImageRgba(pixels.subarray(0, size * size * 4), size, size)) };
   } catch (error) {
     // A wait that reached the ceiling rejects without saying why (ranOut tells it
     // by the clock), unlike the frame graph's own preparation bound.
