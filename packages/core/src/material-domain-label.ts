@@ -2,7 +2,7 @@
  * Each Material Domain as the Material editor's Domain row names it. Messages, pickers and filters read it here, so a
  * domain has one name everywhere.
  */
-export const MATERIAL_DOMAIN_LABELS: Readonly<Record<"surface" | "landscape" | "postProcess" | "particle" | "text" | "decal" | "ui", string>> = {
+export const MATERIAL_DOMAIN_LABELS: Readonly<Record<"surface" | "landscape" | "postProcess" | "particle" | "text" | "decal" | "ui" | "portal", string>> = {
   surface: "Surface",
   landscape: "Landscape",
   postProcess: "Post-Process",
@@ -10,6 +10,7 @@ export const MATERIAL_DOMAIN_LABELS: Readonly<Record<"surface" | "landscape" | "
   text: "Text",
   decal: "Decal",
   ui: "User Interface",
+  portal: "Portal",
 };
 
 /** A Material Domain's name (`postProcess` is Post-Process); an unknown domain is shown as stored. */

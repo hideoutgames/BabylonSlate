@@ -75,6 +75,7 @@ import { syncSceneLighting } from "./scene-lighting";
 import { retainEnvironmentSample } from "./environment-lighting";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
+import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
 import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
@@ -498,6 +499,8 @@ export function compileMaterialPlan(
     created.push(origin);
   }
   const outputNodes: NodeMaterialBlock[] = [];
+  /** The output pin that holds what of the surface shows. */
+  const opacityPin = plan.domain === "portal" ? "mask" : "opacity";
   let textGlyph: TextMaterialBlock | undefined;
   // Blocks are named by the operation's place in the plan, never its node id, so Materials of one graph shape generate
   // the same shader text and share a program (`shareCompiledProgram`).
@@ -571,6 +574,13 @@ export function compileMaterialPlan(
     }
     // A User Interface Material draws the mesh where it is, from its UV (Element UV), unlit and unfogged.
     if (plan.domain === "ui") plumbing.worldPosition?.connectTo(plumbing.clipPosition!);
+    // A Portal Material draws the surface where it is; its UV is the opening's own, whatever stands in for it nearer the eye.
+    if (plan.domain === "portal") {
+      plumbing.worldPosition?.connectTo(plumbing.clipPosition!);
+      const opening = createPortalOpening(MATERIAL_BLOCK_PREFIX, created, plumbing);
+      plumbing.uv = opening.uv;
+      plumbing.portalPoint = opening.point;
+    }
     // Only Surface and Landscape meshes have a second UV set. A particle quad (the Material preview's plane too), a
     // glyph and a User Interface element have one, which a UV node on channel 1 reads, as decals and Play's particles do.
     if (plan.domain !== "surface" && plan.domain !== "landscape") plumbing.uv2 = undefined;
@@ -980,7 +990,7 @@ export function compileMaterialPlan(
         const output = new SharedOutlineOutputBlock(`${MATERIAL_BLOCK_PREFIX}_outline`);
         identity.identity.connectTo(output.rgb);
         if (blendsOverScene(plan.blendMode))
-          outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(output.a);
+          outputPoint(opacityPin, `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(output.a);
         created.push(identity, output); outputNodes.push(output);
       } else if (shadowDepth) {
         // The shadow pass owns the final projection so native normal bias is
@@ -990,17 +1000,18 @@ export function compileMaterialPlan(
         outputNodes.push(createAuthoredShadowVertexOutput(MATERIAL_BLOCK_PREFIX, created, plumbing));
         const output = new AuthoredShadowFragmentOutput(`${MATERIAL_BLOCK_PREFIX}_shadowFragment`);
         if (blendsOverScene(plan.blendMode))
-          outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(output.opacity);
+          outputPoint(opacityPin, `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(output.opacity);
         created.push(output); outputNodes.push(output);
       } else if (options.surfaceVariant === "captureDepth" || options.surfaceVariant === "captureNormal") {
         outputNodes.push(createGeometryCaptureOutput(scene, options.surfaceVariant === "captureDepth", created, plumbing));
-      } else outputNodes.push(attachSurfaceShading(plan, options, created, plumbing, outputPoint));
+      } else if (plan.domain === "portal") outputNodes.push(attachPortalView(plan, created, plumbing, outputPoint));
+      else outputNodes.push(attachSurfaceShading(plan, options, created, plumbing, outputPoint));
       if (plan.blendMode === "masked") {
         // The colour variant writes alpha-to-coverage under MSAA (`alpha-to-coverage.ts`); pass variants only discard.
         const discard = new CoverageClipBlock(`${MATERIAL_BLOCK_PREFIX}_alphaClip`);
         discard.coverage = !auxiliary && !options.water && !options.overlay;
         const cutoff = createConstantBlock(`${MATERIAL_BLOCK_PREFIX}_alphaCutoff`, "float", [plan.alphaCutoff]);
-        const mask = outputPoint(plan.outputs.alphaClip ? "alphaClip" : "opacity", `${MATERIAL_BLOCK_PREFIX}_clipMask`, false);
+        const mask = outputPoint(plan.outputs.alphaClip ? "alphaClip" : opacityPin, `${MATERIAL_BLOCK_PREFIX}_clipMask`, false);
         mask?.connectTo(discard.value);
         cutoff.output.connectTo(discard.cutoff);
         created.push(discard, cutoff);
@@ -2247,6 +2258,31 @@ RegisterClass(
  * Wire the authored surface channels into either the PBR shading block or a
  * direct fragment write for unlit materials.
  */
+/** The Portal Output: the view through the portal, shifted by Offset and lit by Emissive; Translucent blends it by Mask. */
+function attachPortalView(
+  plan: MaterialBuildPlan,
+  created: NodeMaterialBlock[],
+  plumbing: MaterialPlumbing,
+  outputPoint: (pinId: string, name: string, asColor: boolean) => NodeMaterialConnectionPoint | null,
+): NodeMaterialBlock {
+  const fragment = new GeometrySurfaceOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`);
+  connectGeometrySurfaceOutput(fragment, plumbing, null, created);
+  const view = new PortalViewBlock(`${MATERIAL_BLOCK_PREFIX}_portalView`);
+  created.push(fragment, view);
+  plumbing.portalPoint!.connectTo(view.point);
+  plumbing.uv!.connectTo(view.uv);
+  // An unwired zero costs nothing and leaves the picture bit for bit.
+  const wired = (pin: string) => {
+    const operand = plan.outputs[pin];
+    return !!operand && !(operand.kind === "constant" && operand.value.every((value) => value === 0));
+  };
+  if (wired("offset")) outputPoint("offset", `${MATERIAL_BLOCK_PREFIX}_offset`, false)?.connectTo(view.offset);
+  if (wired("emissive")) outputPoint("emissive", `${MATERIAL_BLOCK_PREFIX}_emissive`, true)?.connectTo(view.emissive);
+  view.color.connectTo(fragment.rgb);
+  if (blendsOverScene(plan.blendMode)) outputPoint("mask", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(fragment.a);
+  return fragment;
+}
+
 function attachSurfaceShading(
   plan: MaterialBuildPlan,
   options: CompileMaterialOptions,

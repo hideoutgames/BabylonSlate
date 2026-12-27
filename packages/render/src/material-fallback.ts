@@ -41,7 +41,7 @@ function fallbackDocument(domain: MaterialDomain): MaterialDocument {
   node("pink", alpha ? "const.vec4" : "const.color", {}, color([1, 0, 1]));
   node("black", alpha ? "const.vec4" : "const.color", {}, color([0, 0, 0]));
   node("checker", "math.mix", { a: "pink", b: "black", alpha: "odd" });
-  node("output", `output.${domain}`, { [domain === "surface" || domain === "decal" ? "baseColor" : "color"]: "checker" });
+  node("output", `output.${domain}`, { [domain === "surface" || domain === "decal" ? "baseColor" : domain === "portal" ? "emissive" : "color"]: "checker" });
   const document: MaterialDocument = { ...createDefaultMaterialDocument("Material Fallback", domain), shadingModel: "unlit", twoSided: true, nodes, edges };
   documents.set(domain, document);
   return document;

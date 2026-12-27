@@ -10,6 +10,7 @@ import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
+import type { MaterialPlumbing } from "./material-block-registry";
 import { existingPortalFallbackTexture, portalSurfaceBinding, portalViewer } from "./portal-surface-state";
 
 const scratchOffset = new Matrix();
@@ -83,6 +84,15 @@ export class PortalOpeningBlock extends NodeMaterialBlock {
 }
 RegisterClass("BABYLON.PortalOpeningBlock", PortalOpeningBlock);
 
+/** Adds the opening's own UV and the point under each pixel to `plumbing`'s surface geometry. */
+export function createPortalOpening(name: string, created: NodeMaterialBlock[], plumbing: MaterialPlumbing): PortalOpeningBlock {
+  const opening = new PortalOpeningBlock(`${name}_portalOpening`);
+  plumbing.worldPosition!.connectTo(opening.worldPosition);
+  plumbing.uv!.connectTo(opening.meshUv);
+  created.push(opening);
+  return opening;
+}
+
 /** How far, in pixels, to move inward from the rim that `at` (0 to 1 across the opening) nears: `reach` pixels in at least. */
 const RIM_GLSL = `vec2 hapticPortalRim(float at, float reach) {
   vec2 across = vec2(dFdx(at), dFdy(at));
@@ -98,7 +108,8 @@ const RIM_GLSL = `vec2 hapticPortalRim(float at, float reach) {
  * What lies through the portal, in the colour of the pass that draws the surface: its picture's texel at this pixel,
  * bit for bit, plus Emissive. In the picture the far portal's plane cuts the ground where the surface meets it, so a
  * pixel on that edge mixes in what lies beyond: at the opening's rim the next whole pixel inward is taken instead. A viewer the portal drew no picture for finds its place in the last one drawn. Without
- * any, the surface is black; on a mesh that is no Portal's (a preview) it is a plain grey.
+ * any, the surface is black; on a mesh that is no Portal's (a preview) it is a plain grey,
+ * or Emissive alone.
  */
 export class PortalViewBlock extends NodeMaterialBlock {
   private define = "";
@@ -179,7 +190,8 @@ export class PortalViewBlock extends NodeMaterialBlock {
     state._emitFunctionFromInclude("helperFunctions", "Portal view colour");
     const clip = state._getFreeVariableName("hapticPortalClip"), uv = state._getFreeVariableName("hapticPortalUv");
     const output = this.color.associatedVariableName, p = this.parameters;
-    let code = `${state._declareOutput(this.color)} = vec3(0.18);\n`
+    // The stand-in is black under a glow, which then shows as it is.
+    let code = `${state._declareOutput(this.color)} = vec3(${this.emissive.isConnected ? "0.0" : "0.18"});\n`
       + `if (${p}.y > 0.5) ${output} = toGammaSpace(${output});\n`
       + `#ifdef ${this.define}\n${output} = vec3(0.0);\nif (${p}.x > 0.5) {\n`
       + `vec2 ${uv} = (gl_FragCoord.xy + hapticPortalRim(${this.uv.associatedVariableName}.x, ${p}.w) + hapticPortalRim(${this.uv.associatedVariableName}.y, ${p}.w)) * ${this.pixel};\n`

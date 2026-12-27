@@ -35,6 +35,7 @@ function materialTerminalTitle(domain: MaterialDomain): string {
   if (domain === "postProcess") return "Post-Process Output";
   if (domain === "particle") return "Particle Output";
   if (domain === "decal") return "Decal Output";
+  if (domain === "portal") return "Portal Output";
   return "Material Output";
 }
 import type {
@@ -218,7 +219,7 @@ function functionPlumbingDefinition(
 /** The output node of every Material domain. */
 /** Every domain once: a domain missing here fails to compile, so its output node cannot slip into a function. */
 const EVERY_DOMAIN: { readonly [domain in MaterialDomain]: true } = {
-  surface: true, landscape: true, text: true, ui: true, postProcess: true, particle: true, decal: true,
+  surface: true, landscape: true, text: true, ui: true, postProcess: true, particle: true, decal: true, portal: true,
 };
 const MATERIAL_TERMINAL_NODE_TYPES: ReadonlySet<string> = new Set(
   (Object.keys(EVERY_DOMAIN) as MaterialDomain[]).map((domain) => terminalNodeTypeFor(domain)),

@@ -29,6 +29,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { ThinTexture } from "@babylonjs/core/Materials/Textures/thinTexture";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
+import type { Material } from "@babylonjs/core/Materials/material";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -48,6 +49,7 @@ import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import { connectGeometrySurfaceOutput, GeometrySurfaceOutputBlock } from "./geometry-surface-output-block";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import type { MaterialPlumbing } from "./material-block-registry";
+import { isMaterialFallback } from "./material-fallback";
 import { setPixelArtTextureFilter } from "./nearest-textures";
 import { notePassListed } from "./pass-list-signal";
 import { drawsInsidePlanes, obliqueNearPlane, type ObliqueScratch, type TargetArea } from "./planar-mirror";
@@ -56,7 +58,7 @@ import {
   type PortalPicture, type PortalSurfaceBinding,
 } from "./portal-surface-state";
 import { registerViewOpenings } from "./portal-openings";
-import { PortalOpeningBlock, PortalViewBlock } from "./portal-view-block";
+import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
@@ -942,15 +944,6 @@ export function authoredPortalSurface(actorId: string, component: Pick<Serialize
   return { key: `${actorId}/${component.id}`, link: link && `${link.actorId}/${link.componentId}`, properties };
 }
 
-/** Adds the opening's own UV and the point under each pixel to `plumbing`'s surface geometry. */
-export function createPortalOpening(name: string, created: NodeMaterialBlock[], plumbing: MaterialPlumbing): PortalOpeningBlock {
-  const opening = new PortalOpeningBlock(`${name}_portalOpening`);
-  plumbing.worldPosition!.connectTo(opening.worldPosition);
-  plumbing.uv!.connectTo(opening.meshUv);
-  created.push(opening);
-  return opening;
-}
-
 /**
  * The scene's built-in portal material: the picture as it is. Like an authored Material it writes the spatial effects'
  * geometry outputs, since a geometry pass binds every attachment for it.
@@ -979,6 +972,14 @@ function builtInPortalMaterial(scene: Scene): NodeMaterial {
   return material;
 }
 
+/** Materials of another Domain a Portal was given, each said once. */
+const refused = new WeakSet<Material>();
+
+/** Whether `material` is a Portal-domain Material (`compileMaterialPlan` stamps its domain). */
+export function isPortalDomainMaterial(material: Material | null | undefined): boolean {
+  return (material?.metadata as { materialDomain?: unknown } | null | undefined)?.materialDomain === "portal";
+}
+
 /**
  * Creates a Portal component's surface: a Width × Height plane facing local -Z drawing the built-in portal material,
  * registered with the scene's portal owner. A Portal Material replaces the material afterwards; clearing it (a null
@@ -989,7 +990,15 @@ export function createPortalSurfaceMesh(scene: Scene, name: string, options: Por
   const owner = ownerFor(scene);
   const builtIn = builtInPortalMaterial(scene);
   mesh.material = builtIn;
-  mesh.onMaterialChangedObservable.add(() => { if (!mesh.material && !mesh.isDisposed()) mesh.material = builtIn; });
+  mesh.onMaterialChangedObservable.add(() => {
+    if (mesh.isDisposed() || mesh.material === builtIn || isPortalDomainMaterial(mesh.material)) return;
+    // Only a Portal Material shows the view: another one, or the checkerboard of one that does not compile, opens it whole.
+    if (mesh.material && !isMaterialFallback(mesh.material) && !refused.has(mesh.material)) {
+      refused.add(mesh.material);
+      console.warn(`[render] The Material ${mesh.material.name} is not a Portal Material (Domain: Portal), so the Portal shows its whole opening.`);
+    }
+    mesh.material = builtIn;
+  });
   mesh.setEnabled(options.properties.enabled);
   mesh.receiveShadows = false;
   owner.add(mesh, options);
