@@ -101,8 +101,11 @@ export function hapticShadowGlsl(surface: boolean): string {
 // (\`dPdx\`, \`dPdy\`, taken where control flow is uniform). ESSL 3.00 has no \`textureLod\` for an array compare sampler:
 // zero gradients ask for level 0 explicitly, as \`textureLod\` did. An implicit level (\`texture\`) would leave it to
 // derivatives, which the light loop's divergent branches leave undefined.
+float hapticAtlasTap(vec2 uv, float layer, float depth) {
+  return textureGrad(hapticShadowAtlas, vec4(uv, layer, depth), vec2(0.0), vec2(0.0));
+}
 float hapticShadowTap(vec4 tile, float layer, vec2 texel, float depth) {
-  return textureGrad(hapticShadowAtlas, vec4(clamp(tile.xy + texel * tile.w, tile.xy + tile.w, tile.xy + tile.z - tile.w), layer, depth), vec2(0.0), vec2(0.0));
+  return hapticAtlasTap(clamp(tile.xy + texel * tile.w, tile.xy + tile.w, tile.xy + tile.z - tile.w), layer, depth);
 }
 
 ${surface ? `// The receiver plane's depth change per texel of a \`size\`-texel tile of \`view\`, or none where a singular or grazing
@@ -238,49 +241,56 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
 #endif
   vec2 st = fract(texels + 0.5);
   vec2 corner = floor(texels + 0.5) - 0.5;
+  // Each tap reads the four texels from a whole number of texels off \`corner\` on, the same for every position, and
+  // compares at the lowest depth the receiver's plane takes over them (\`hapticPlaneTap\`, worked out once for all).
+  float plane = depth + dot(gradient, corner - texels) + min(gradient.x, 0.0) + min(gradient.y, 0.0);
+  vec2 low = tile.xy + tile.w;
+  vec2 high = tile.xy + tile.z - tile.w;
   if (texelsWide < 4.0) {
     vec2 w0 = 3.0 - 2.0 * st;
     vec2 w1 = 1.0 + 2.0 * st;
-    vec2 a = corner + (2.0 - st) / w0 - 1.0;
-    vec2 b = corner + st / w1 + 1.0;
-    lit = (w0.x * w0.y * hapticPlaneTap(tile, layer, vec2(a.x, a.y), texels, depth, gradient, maximum)
-      + w1.x * w0.y * hapticPlaneTap(tile, layer, vec2(b.x, a.y), texels, depth, gradient, maximum)
-      + w0.x * w1.y * hapticPlaneTap(tile, layer, vec2(a.x, b.y), texels, depth, gradient, maximum)
-      + w1.x * w1.y * hapticPlaneTap(tile, layer, vec2(b.x, b.y), texels, depth, gradient, maximum)) / 16.0;
+    vec2 a = clamp(tile.xy + (corner + (2.0 - st) / w0 - 1.0) * tile.w, low, high);
+    vec2 b = clamp(tile.xy + (corner + st / w1 + 1.0) * tile.w, low, high);
+    vec4 at = clamp(plane + gradient.x * vec4(-1.0, 1.0, -1.0, 1.0) + gradient.y * vec4(-1.0, -1.0, 1.0, 1.0), 0.0, maximum);
+    lit = (w0.x * w0.y * hapticAtlasTap(vec2(a.x, a.y), layer, at.x) + w1.x * w0.y * hapticAtlasTap(vec2(b.x, a.y), layer, at.y)
+      + w0.x * w1.y * hapticAtlasTap(vec2(a.x, b.y), layer, at.z) + w1.x * w1.y * hapticAtlasTap(vec2(b.x, b.y), layer, at.w)) / 16.0;
   }
 #ifndef HAPTIC_SHADOW_NARROW
   else if (texelsWide < 6.0) {
     vec2 w0 = 4.0 - 3.0 * st;
     vec2 w2 = 1.0 + 3.0 * st;
-    vec2 a = corner + (3.0 - 2.0 * st) / w0 - 2.0;
-    vec2 b = corner + (3.0 + st) / 7.0;
-    vec2 c = corner + st / w2 + 2.0;
+    vec2 a = clamp(tile.xy + (corner + (3.0 - 2.0 * st) / w0 - 2.0) * tile.w, low, high);
+    vec2 b = clamp(tile.xy + (corner + (3.0 + st) / 7.0) * tile.w, low, high);
+    vec2 c = clamp(tile.xy + (corner + st / w2 + 2.0) * tile.w, low, high);
     // The corners and the middle first: where they agree, as everywhere but at a shadow's edge, so does the rest.
-    vec4 corners = vec4(hapticPlaneTap(tile, layer, vec2(a.x, a.y), texels, depth, gradient, maximum),
-      hapticPlaneTap(tile, layer, vec2(c.x, a.y), texels, depth, gradient, maximum),
-      hapticPlaneTap(tile, layer, vec2(a.x, c.y), texels, depth, gradient, maximum),
-      hapticPlaneTap(tile, layer, vec2(c.x, c.y), texels, depth, gradient, maximum));
-    lit = hapticPlaneTap(tile, layer, vec2(b.x, b.y), texels, depth, gradient, maximum);
+    vec4 at = clamp(plane + gradient.x * vec4(-2.0, 2.0, -2.0, 2.0) + gradient.y * vec4(-2.0, -2.0, 2.0, 2.0), 0.0, maximum);
+    vec4 corners = vec4(hapticAtlasTap(vec2(a.x, a.y), layer, at.x), hapticAtlasTap(vec2(c.x, a.y), layer, at.y),
+      hapticAtlasTap(vec2(a.x, c.y), layer, at.z), hapticAtlasTap(vec2(c.x, c.y), layer, at.w));
+    lit = hapticAtlasTap(b, layer, clamp(plane, 0.0, maximum));
     float agreed = dot(corners, vec4(1.0)) + lit;
     if (agreed > 0.0 && agreed < 5.0) {
+      at = clamp(plane + 2.0 * vec4(-gradient.y, -gradient.x, gradient.x, gradient.y), 0.0, maximum);
       lit = (dot(corners, vec4(w0.x * w0.y, w2.x * w0.y, w0.x * w2.y, w2.x * w2.y)) + 49.0 * lit
-        + 7.0 * w0.y * hapticPlaneTap(tile, layer, vec2(b.x, a.y), texels, depth, gradient, maximum)
-        + w0.x * 7.0 * hapticPlaneTap(tile, layer, vec2(a.x, b.y), texels, depth, gradient, maximum)
-        + w2.x * 7.0 * hapticPlaneTap(tile, layer, vec2(c.x, b.y), texels, depth, gradient, maximum)
-        + 7.0 * w2.y * hapticPlaneTap(tile, layer, vec2(b.x, c.y), texels, depth, gradient, maximum)) / 144.0;
+        + 7.0 * w0.y * hapticAtlasTap(vec2(b.x, a.y), layer, at.x) + w0.x * 7.0 * hapticAtlasTap(vec2(a.x, b.y), layer, at.y)
+        + w2.x * 7.0 * hapticAtlasTap(vec2(c.x, b.y), layer, at.z) + 7.0 * w2.y * hapticAtlasTap(vec2(b.x, c.y), layer, at.w)) / 144.0;
     }
   } else {
-    vec2 w[4] = vec2[4](5.0 * st - 6.0, 11.0 * st - 28.0, -(11.0 * st + 17.0), -(5.0 * st + 1.0));
-    vec2 o[4] = vec2[4]((4.0 * st - 5.0) / w[0] - 3.0, (4.0 * st - 16.0) / w[1] - 1.0, -(7.0 * st + 5.0) / w[2] + 1.0, -st / w[3] + 3.0);
+    vec4 wx = vec4(5.0, 11.0, -11.0, -5.0) * st.x - vec4(6.0, 28.0, 17.0, 1.0);
+    vec4 wy = vec4(5.0, 11.0, -11.0, -5.0) * st.y - vec4(6.0, 28.0, 17.0, 1.0);
+    vec4 x = clamp(tile.x + (corner.x + (vec4(4.0, 4.0, -7.0, -1.0) * st.x - vec4(5.0, 16.0, 5.0, 0.0)) / wx + vec4(-3.0, -1.0, 1.0, 3.0)) * tile.w, low.x, high.x);
+    vec4 y = clamp(tile.y + (corner.y + (vec4(4.0, 4.0, -7.0, -1.0) * st.y - vec4(5.0, 16.0, 5.0, 0.0)) / wy + vec4(-3.0, -1.0, 1.0, 3.0)) * tile.w, low.y, high.y);
     // As above, its four corners and the middle before the sixteen.
-    lit = hapticPlaneTap(tile, layer, texels, texels, depth, gradient, maximum);
-    float agreed = lit;
-    for (int i = 0; i < 4; i++) agreed += hapticPlaneTap(tile, layer, corner + vec2(o[3 * (i & 1)].x, o[3 * (i >> 1)].y), texels, depth, gradient, maximum);
+    vec4 at = clamp(plane + gradient.x * vec4(-3.0, 3.0, -3.0, 3.0) + gradient.y * vec4(-3.0, -3.0, 3.0, 3.0), 0.0, maximum);
+    lit = hapticAtlasTap(clamp(tile.xy + texels * tile.w, low, high), layer, clamp(plane, 0.0, maximum));
+    float agreed = lit + hapticAtlasTap(vec2(x.x, y.x), layer, at.x) + hapticAtlasTap(vec2(x.w, y.x), layer, at.y)
+      + hapticAtlasTap(vec2(x.x, y.w), layer, at.z) + hapticAtlasTap(vec2(x.w, y.w), layer, at.w);
     if (agreed > 0.0 && agreed < 5.0) {
       lit = 0.0;
-      for (int j = 0; j < 4; j++)
-        for (int i = 0; i < 4; i++)
-          lit += w[i].x * w[j].y * hapticPlaneTap(tile, layer, corner + vec2(o[i].x, o[j].y), texels, depth, gradient, maximum);
+      for (int j = 0; j < 4; j++) {
+        at = clamp(plane + gradient.x * vec4(-3.0, -1.0, 1.0, 3.0) + gradient.y * float(2 * j - 3), 0.0, maximum);
+        lit += wy[j] * dot(wx, vec4(hapticAtlasTap(vec2(x.x, y[j]), layer, at.x), hapticAtlasTap(vec2(x.y, y[j]), layer, at.y),
+          hapticAtlasTap(vec2(x.z, y[j]), layer, at.z), hapticAtlasTap(vec2(x.w, y[j]), layer, at.w)));
+      }
       lit /= 2704.0;
     }
   }
@@ -288,8 +298,8 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
 #ifdef HAPTIC_CEL
   // CEL's shadow edge: the filtered share sharpened to a ramp of roughly one screen pixel, without a derivative of the
   // share (the loop calling this is not uniform control flow). Wherever the share is at least a half (the old hard
-  // step's lit side) the light is full: a lit slope facing a local light reads well under one (the kernel's far taps
-  // compare against the receiver's depth at the centre, without a receiver plane), which must not darken it. The ramp
+  // step's lit side) the light is full: without automatic bias a lit slope reads well under one (the kernel's far taps
+  // compare against the receiver's depth at the centre), which must not darken it. The ramp
   // lies on the shadow's side of that half. \`footprint\` is one pixel's size in the tile's texels, from the
   // position's change across the pixel through the view (the quotient rule for a perspective view); the four-tap
   // kernel's edge ramps over about \`CEL_SHADOW_EDGE_TEXELS\`.
