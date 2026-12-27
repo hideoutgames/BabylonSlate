@@ -329,17 +329,17 @@ describe("SkyboxCreatorPreview", () => {
         onCreate={() => {}}
       />,
     );
-    mockRect(screen.getByTestId("skybox-creator-net-host"), 800, 300);
+    mockRect(screen.getByTestId("skybox-creator-net-host"), 800, 364);
     rerender(
       <SkyboxCreatorPreview
         payload={createDefaultSkyboxCreatorPayload() as unknown as Record<string, unknown>}
         onCreate={() => {}}
       />,
     );
-    // 12px stays clear around the fitted net.
+    // 32px stays clear around the fitted net: the rotate handle reaches 30px above it.
     const net = screen.getByTestId("skybox-creator-net");
-    expect(net.style.width).toBe("368px");
-    expect(net.style.height).toBe("276px");
+    expect(net.style.width).toBe("400px");
+    expect(net.style.height).toBe("300px");
     const front = screen.getByTestId("skybox-creator-cell-front");
     expect(front.style.width).toBe("");
     expect(front.style.height).toBe("");
@@ -360,8 +360,8 @@ describe("SkyboxCreatorPreview", () => {
       />,
     );
     const net = screen.getByTestId("skybox-creator-net");
-    expect(net.style.width).toBe("376px");
-    expect(net.style.height).toBe("282px");
+    expect(net.style.width).toBe("336px");
+    expect(net.style.height).toBe("252px");
     const front = screen.getByTestId("skybox-creator-cell-front");
     expect(front.style.width).toBe("");
     expect(front.style.height).toBe("");
