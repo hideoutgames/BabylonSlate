@@ -19,8 +19,13 @@ export type AudioPreviewPlayResult = {
 export type AudioPreviewSession = {
   prefetch(payload: AudioPayload | Record<string, unknown>): Promise<void>;
   play(payload: AudioPayload | Record<string, unknown>): AudioPreviewPlayResult;
+  /**
+   * Applies the Audio's settings to the voice that plays: Volume and Pitch at once (Randomize Pitch keeps the voice's
+   * pick, moved into the range), and Loop off lets the pass that plays end. `clipSeconds` is the clip's length.
+   */
+  update(payload: AudioPayload | Record<string, unknown>, clipSeconds: number | null): void;
   clipBytes(chunkId: string): Uint8Array | undefined;
-  /** Seconds of the clip played by the current voice (pitch applied, loops not wrapped); null before it starts. */
+  /** Seconds of the clip the current voice has played (pitch applied, loops not wrapped until Loop goes off); null before it starts. */
   playedSeconds(): number | null;
   stop(): void;
   dispose(): void;
@@ -38,7 +43,10 @@ export function createAudioPreviewSession(options: {
   const random = options.random ?? Math.random;
   const now = options.now ?? (() => performance.now());
   let voiceId: string | null = null;
-  let started: { at: number; rate: number } | null = null;
+  /** The clip seconds played at `at`, and the rate since. */
+  let started: { at: number; rate: number; seconds: number } | null = null;
+  /** What the current voice plays with. */
+  let settings: { gain: number; loop: boolean; pitch: number } | null = null;
   let sequence = 0;
   let disposed = false;
   const lifecycle = attachAudioLifecycle(options.backend);
@@ -47,11 +55,14 @@ export function createAudioPreviewSession(options: {
     if (!disposed) options.onError?.({ code: "audio.engine_unavailable", message: "Audio preview is unavailable. Reopen the Audio to try again." });
   });
 
+  const played = () => (started ? started.seconds + ((now() - started.at) / 1000) * started.rate : null);
+
   const stop = () => {
     if (!voiceId) return;
     const id = voiceId;
     voiceId = null;
     started = null;
+    settings = null;
     options.backend.stop(id);
   };
 
@@ -59,6 +70,7 @@ export function createAudioPreviewSession(options: {
     if (voiceId !== id) return;
     voiceId = null;
     started = null;
+    settings = null;
     options.backend.stop(id);
     options.onEnded?.();
   };
@@ -93,6 +105,7 @@ export function createAudioPreviewSession(options: {
       stop();
       const id = `preview-${++sequence}`;
       voiceId = id;
+      settings = { gain: audio.volume, loop: audio.loop, pitch };
       const failed = () => {
         if (voiceId !== id || disposed) return;
         stop();
@@ -116,8 +129,12 @@ export function createAudioPreviewSession(options: {
           options.backend.stop(id);
           return;
         }
-        options.backend.setVoicePlaybackRate(id, pitch);
-        started = { at: now(), rate: pitch };
+        // A setting changed while the voice was being made applies as it starts.
+        const live = settings!;
+        options.backend.setVoicePlaybackRate(id, live.pitch);
+        if (live.gain !== audio.volume) options.backend.setVoiceGain(id, live.gain);
+        if (live.loop !== audio.loop) options.backend.setVoiceLoop(id, live.loop);
+        started = { at: now(), rate: live.pitch, seconds: 0 };
       }).catch(failed);
       return {
         ok: true,
@@ -126,9 +143,27 @@ export function createAudioPreviewSession(options: {
         pitch,
       };
     },
-    playedSeconds() {
-      return started ? ((now() - started.at) / 1000) * started.rate : null;
+    update(payload, clipSeconds) {
+      if (!voiceId || !settings) return;
+      const audio = normalizeAudioPayload(payload);
+      const low = Math.min(audio.pitchMin, audio.pitchMax), high = Math.max(audio.pitchMin, audio.pitchMax);
+      const pitch = audio.pitchRandom ? Math.min(high, Math.max(low, settings.pitch)) : audio.pitch;
+      const previous = settings;
+      settings = { gain: audio.volume, loop: audio.loop, pitch };
+      // Not made yet: `play` applies the settings when it is.
+      if (!started) return;
+      if (pitch !== previous.pitch) {
+        options.backend.setVoicePlaybackRate(voiceId, pitch);
+        started = { at: now(), rate: pitch, seconds: played()! };
+      }
+      if (audio.volume !== previous.gain) options.backend.setVoiceGain(voiceId, audio.volume);
+      if (audio.loop !== previous.loop) {
+        options.backend.setVoiceLoop(voiceId, audio.loop);
+        // The pass that plays is the last: its position counts from its own start.
+        if (!audio.loop && clipSeconds) started = { at: now(), rate: pitch, seconds: played()! % clipSeconds };
+      }
     },
+    playedSeconds: played,
     stop,
     dispose() {
       if (disposed) return;

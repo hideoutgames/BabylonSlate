@@ -75,6 +75,8 @@ export interface AudioPlaybackBackend {
    */
   setVoicePose(voiceId: string, pose: AudioPose): boolean;
   setVoicePlaybackRate(voiceId: string, rate: number): boolean;
+  /** Turns a live voice's looping on or off: off lets the pass that is playing end, and the voice with it. */
+  setVoiceLoop(voiceId: string, loop: boolean): boolean;
   setListenerPose(pose: AudioPose): boolean;
   setReverbWet(wet: number): void;
   /** At `wet` 0 the reverb takes no more sound in, and what still rings in it keeps the decay and damping it had. */
@@ -123,6 +125,7 @@ export class FakeAudioPlaybackBackend implements AudioPlaybackBackend {
   poses = new Map<string, AudioPose>();
   gains = new Map<string, number>();
   playbackRates = new Map<string, number>();
+  loops = new Map<string, boolean>();
   muffles = new Map<string, number>();
   /** Each voice's distance gain: its play request's, then each `setVoiceAttenuation`. */
   attenuations = new Map<string, number>();
@@ -180,6 +183,11 @@ export class FakeAudioPlaybackBackend implements AudioPlaybackBackend {
 
   setVoicePlaybackRate(voiceId: string, rate: number): boolean {
     this.playbackRates.set(voiceId, rate);
+    return true;
+  }
+
+  setVoiceLoop(voiceId: string, loop: boolean): boolean {
+    this.loops.set(voiceId, loop);
     return true;
   }
 
