@@ -424,7 +424,7 @@ export default class Progress extends GameInstance {
 }
 ```
 
-- `getSaveField(name)` and `setSaveField(name, value)` take the field's name as the Save Game shows it. Values are checked and converted as the nodes do: a Map field reads as a `Map`, an Actor Reference field as the actor, and a field the Save Game does not have, or a value of the wrong type, stops the method with the node's error. After renaming a field, change the name in your code too.
+- `getSaveField(name)` and `setSaveField(name, value)` take the field's name as the Save Game shows it. Values are checked and converted as the nodes do: a Map field reads as a `Map` and an Actor Reference field as the actor. A field the Save Game does not have stops the method with the node's error. A value of the wrong type is reported as an error, the field keeps its value and the method goes on. After renaming a field, change the name in your code too.
 - `Engine.SaveGame.getSaveData()` is the live record of every field, by name, as [Get Save Data](class/get-save-data.md) gives it. Writing to it skips the checks until **Save Game** fails with `invalid`, so write with `setSaveField`.
 - `saveMigration(fromVersion)` runs for each step registered with `Engine.SaveGame.registerSaveMigration`, as [Event On Save Migration](class/event-on-save-migration.md) does. Inside it, `getMigrationField` and `setMigrationField` read and change the staged save, by a field's name, or by its permanent ID for a field you removed. Throwing an error cancels the load and keeps the original save. Any class with an object can have it: Actors, components, the Game Instance, subsystems and Objects. [Override with auto-complete](#override-with-auto-complete) writes it.
 
