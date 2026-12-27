@@ -861,6 +861,8 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
             label: field.label,
             value: String(raw ?? ""),
             options: field.options ?? fieldKeyOptions,
+            // Nodes look keys up by name, so a key reads as it is spelled.
+            ...(field.kind === "blackboardKey" ? { verbatim: true } : {}),
             onChange: (value: string) => {
               if (field.key === "clipKind") {
                 write({ clipKind: value, clipAssetGuid: "", clipName: "" });
