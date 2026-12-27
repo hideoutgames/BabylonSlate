@@ -8,8 +8,8 @@
  * Covered: placed actor and component values (`variables`, by member id), Actor Switcher entry values (`variables`, by
  * member id), declared defaults (Structure, Data Definition and Save Game fields, Blackboard keys, Timeline event
  * inputs), Data Tree entry values (by the entry's schema, else its Definition), Behaviour Tree Set Blackboard and
- * Compare Blackboard Value values (by the key's type), Timeline Enum keys on Class-variable tracks and event-track key
- * values. Data Tree entries lose their field-id `schema` snapshot on the way to the game, which keys them by name.
+ * Compare Blackboard Value values (by the key's type), Animation Graph variables' defaults, Timeline Enum keys on
+ * Class-variable tracks and event-track key values. Data Tree entries lose their field-id `schema` snapshot on the way to the game, which keys them by name.
  *
  * Class variables are named by member id too, and the game gets names: an Actor Switcher entry's `variables` join its
  * spawn `defaults` by variable name, and a Class-variable Timeline track's `target.property` (a member id) becomes the
@@ -185,7 +185,7 @@ export function classVariableValuesForRuntime(
 /** Document types that can hold stored Enum or Structure values the runtime reads raw (`ActorDefaults` and `Prefab` are a compiled Class's). */
 export const RUNTIME_VALUE_DOCUMENT_TYPES: ReadonlySet<string> = new Set([
   "Scene", "SceneLayer", "DataTree", "DataDefinition", "Structure", "Blackboard", "BehaviourTree",
-  "TimelineClip2D", "TimelineClip3D", "ActorDefaults", "Prefab",
+  "TimelineClip2D", "TimelineClip3D", "AnimationGraph3D", "AnimationGraph2D", "ActorDefaults", "Prefab",
 ]);
 
 /**

@@ -15,7 +15,8 @@ export const PREVIEW_SKYBOX_MESH_NAME = "previewSkybox";
  * and draws black. Frame readiness therefore waits for the sky's upload and filtering, so reflections never appear
  * after the first frame.
  *
- * Prefab Preview opts out (black clear); thumbnail and hidden retarget hosts never call this.
+ * Prefab Preview opts out (black clear), and hidden retarget hosts never call this. Thumbnails take the light of one
+ * shared sky and draw none (`thumbnail-sky.ts`).
  */
 export function installPreviewEnvironment(scene: Scene): Mesh {
   const sky = createSkyboxMeshFor(scene, PREVIEW_SKYBOX_MESH_NAME, parseSkyboxProperties(undefined));

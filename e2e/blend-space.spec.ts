@@ -26,19 +26,19 @@ test.describe("Blend Space", () => {
     const walk = animations.getByRole("listitem").filter({ hasText: /^mannequin_walk/ });
     await expect(walk).toHaveCount(1);
 
-    // Idle at the preview point's start (Speed 0), then Walk at Speed 2.
+    // Idle at the preview point's start (Speed 0), then Walk at Speed 200.
     await idle.getByRole("button", { name: "Add at Preview Point" }).click();
     await expect(page.getByTestId("blend-space-sample-0")).toHaveAttribute("data-x", "0");
     const box = (await grid.boundingBox())!;
-    // The plot spans 48 px from the left to 20 px from the right for Speed 0 … 6.
-    const atSpeed = (speed: number) => box.x + 48 + ((box.width - 68) * speed) / 6;
-    await page.mouse.click(atSpeed(2), box.y + box.height / 2);
-    await expect(grid).toHaveAttribute("data-point-x", /^(1\.9|2)/);
+    // The plot spans 48 px from the left to 20 px from the right for Speed 0 … 500.
+    const atSpeed = (speed: number) => box.x + 48 + ((box.width - 68) * speed) / 500;
+    await page.mouse.click(atSpeed(200), box.y + box.height / 2);
+    await expect(grid).toHaveAttribute("data-point-x", /^(19|20)\d/);
     await walk.getByRole("button", { name: "Add at Preview Point" }).click();
-    await expect(page.getByTestId("blend-space-sample-1")).toHaveAttribute("data-x", "2");
+    await expect(page.getByTestId("blend-space-sample-1")).toHaveAttribute("data-x", "200");
 
     // Halfway between them both play.
-    await page.mouse.click(atSpeed(1), box.y + box.height / 2);
+    await page.mouse.click(atSpeed(100), box.y + box.height / 2);
     await expect(page.getByTestId("blend-space-weights")).toContainText("mannequin_idle0.5");
     await expect(page.getByTestId("blend-space-weights")).toContainText("mannequin_walk");
 
@@ -55,9 +55,9 @@ test.describe("Blend Space", () => {
     const sprint = animations.getByRole("listitem").filter({ hasText: /^mannequin_sprint/ });
     await sprint.hover();
     await page.mouse.down();
-    await page.mouse.move(atSpeed(4), box.y + box.height / 2, { steps: 12 });
+    await page.mouse.move(atSpeed(400), box.y + box.height / 2, { steps: 12 });
     await page.mouse.up();
-    await expect(page.getByTestId("blend-space-sample-2")).toHaveAttribute("data-x", "4");
+    await expect(page.getByTestId("blend-space-sample-2")).toHaveAttribute("data-x", "400");
     await expect(page.getByTestId("blend-space-sample-2")).toHaveAttribute("data-selected", "true");
     // Double-clicking an Animation in the list opens it.
     await idle.locator("span").first().dblclick();

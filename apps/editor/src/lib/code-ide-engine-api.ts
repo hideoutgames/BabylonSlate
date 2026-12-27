@@ -7,7 +7,7 @@
  */
 import { docsNodeKey, type DocsIndex } from "@haptic/build-config/docs-index-format";
 import { ASSET_TYPES } from "@haptic/core";
-import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import { codeEngineClassName, codeReferenceClasses, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { codeNodeApi, codeNodeApiMath, scheduleCodeNodeApiBuild } from "./code-api";
 import { engineApiDeclarations, engineMemberDeclarations, type EngineMemberDeclaration } from "./code-api-declarations";
 import { codeApiMembersOf } from "./code-api-members";
@@ -23,16 +23,11 @@ let built: { api: CodeIdeEngineApi; index: DocsIndex | null } | null = null;
 export function codeIdeEngineApiNow(index: DocsIndex | null = null): CodeIdeEngineApi {
   if (built && built.index === index) return built.api;
   const byBase = new Map<string, EngineMemberDeclaration[]>();
-  for (const base of ENGINE_CODE_BASE_CLASSES) {
-    const members = codeApiMembersOf(base);
-    if (members.length === 0) continue;
-    byBase.set(base, members.map((member) => ({
-      name: member.name, kind: member.kind, async: member.async,
-      ...(member.readOnly ? { readOnly: true } : {}),
-      ...(member.fn ? { fn: member.fn } : {}),
-      // A catalog variable's type id, as its Get node reads it ("float 'array'" in the member's detail).
-      ...(member.kind === "property" ? { typeId: member.detail.split(" ")[0], ...(member.detail.includes(" ") ? { container: member.detail.split(" ")[1] } : {}) } : {}),
-    })));
+  // Each base, and each engine class only references have, by its name in Code; a component's class extends ActorComponent.
+  const declared = new Map([...ENGINE_CODE_BASE_CLASSES, ...codeReferenceClasses()].map((id) => [codeEngineClassName(id), id]));
+  for (const [name, classId] of declared) {
+    const members = codeApiMembersOf(classId);
+    if (members.length > 0) byBase.set(name, [...members]);
   }
   const docs = index ? (fn: { id: string }) => index.nodes[docsNodeKey("script", fn.id)] : undefined;
   const api = {

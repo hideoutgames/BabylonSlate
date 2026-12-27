@@ -73,7 +73,8 @@ export interface NodeApiMemberUse {
   bases: readonly string[];
   /** A method that is a node function with its Self parameter (`selfIndex`) bound to the object. */
   fn?: NodeApiFunction;
-  /** A catalog variable: its getter, and its setter (none: get-only). */
+  /** A catalog variable: its type as signatures write it, its getter, and its setter (none: get-only). */
+  type?: string;
   get?: NodeApiCompiledMember;
   set?: NodeApiCompiledMember;
   /** A catalog function: a method of its other parameters. */
@@ -85,12 +86,19 @@ export function isNodeApiEventType(type: string): boolean {
   return type === "Event" || type.startsWith("Event<");
 }
 
+/** Whether a signature type is a class (`Class<Actor>`) or an array of them, which code may pass by a JavaScript class. */
+function isClassType(type: string | undefined): boolean {
+  return /^Class\b/.test(type ?? "");
+}
+
 /**
  * The value a function passes on for its `index`th parameter `name`: a function passed for an Event becomes the
- * runtime's delegate for it (`CodeApiScope.delegate`), owned by the object of the call in progress.
+ * runtime's delegate for it (`CodeApiScope.delegate`), owned by the object of the call in progress, and a class its id
+ * (`CodeApiScope.classValue`).
  */
 function passedArgument(fn: NodeApiFunction, index: number, name: string): string {
   const param = fn.params[index];
+  if (isClassType(param?.type)) return `scope.classValue(${name})`;
   return param && isNodeApiEventType(param.type) ? `scope.delegate(${name}, ${JSON.stringify(`Engine.${fn.namespace}.${fn.name}`)})` : name;
 }
 
@@ -169,6 +177,15 @@ export function nodeApiModule(
   };
 }
 
+/** The fields of the values graphs also read from the array some components store them as (a 2D Text's Color). */
+const STORED_AS_ARRAY: Readonly<Record<string, readonly string[]>> = {
+  Vector2: ["x", "y"], Vector3: ["x", "y", "z"], Vector4: ["x", "y", "z", "w"], Quaternion: ["x", "y", "z", "w"],
+  Color: ["x", "y", "z", "w"], Rotator: ["pitch", "yaw", "roll"],
+};
+
+/** `__hapticFields(value, names)`: a value stored as an array, as the object Code has it as; a color without alpha is opaque. */
+const FIELDS_OF_ARRAY = "const __hapticFields = (value, names) => Array.isArray(value) ? Object.fromEntries(names.map((name, index) => [name, value[index] ?? (name === \"w\" ? 1 : 0)])) : value;";
+
 /**
  * `__hapticCodeMembers(scope)`: installs each member on its engine bases' prototypes, once per base (a member another
  * module installed stays), so it is shared by every Code class of that base and reachable on any of their objects.
@@ -200,14 +217,17 @@ function memberLines(members: readonly NodeApiMemberUse[], constant: ReadonlyMap
       descriptor = `{ value: function (${names.join(", ")}) { return ${invoke(own(member.call), member.call.usesContext, ["this.self", ...names], member.call.async)}; }, writable: true }`;
     } else {
       const get = member.get!;
-      const getter = `get: function () { return ${invoke(own(get), get.usesContext, ["this.self"], false)}; }`;
+      const fields = STORED_AS_ARRAY[member.type ?? ""];
+      const read = invoke(own(get), get.usesContext, ["this.self"], false);
+      const getter = `get: function () { return ${fields ? `__hapticFields(${read}, ${JSON.stringify(fields)})` : read}; }`;
       const setter = member.set
-        ? `set: function (value) { ${invoke(own(member.set), member.set.usesContext, ["this.self", "value"], false)}; }`
+        ? `set: function (value) { ${invoke(own(member.set), member.set.usesContext, ["this.self", isClassType(member.type) ? "scope.classValue(value)" : "value"], false)}; }`
         : `set: function () { throw new TypeError(${JSON.stringify(`${member.name} is read-only.`)}); }`;
       descriptor = `{ ${getter}, ${setter} }`;
     }
     installs.push(`  install(${JSON.stringify(member.bases)}, ${JSON.stringify(member.name)}, ${descriptor});`);
   }
+  if (installs.some((line) => line.includes("__hapticFields("))) lines.push(FIELDS_OF_ARRAY);
   lines.push(...compiled, "function __hapticCodeMembers(scope) {",
     "  const install = (bases, name, descriptor) => {",
     "    for (const base of bases) {",

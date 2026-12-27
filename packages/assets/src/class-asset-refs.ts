@@ -161,7 +161,7 @@ function declaredType(record: Row, key: string, types: StoredValueTypes, documen
     case "appearTransition":
     case "Interpolation": return CLASS_OR_MEMBER;
     // An Enum node's member, and the members it copied.
-    case "default:value": return typeof record.enumGuid === "string" ? CLASS_OR_MEMBER : undefined;
+    case "default:value": return typeof record.enumGuid === "string" || typeof record.variableEnumGuid === "string" ? CLASS_OR_MEMBER : undefined;
     case "members": return typeof record.enumGuid === "string" ? { ...recordOf([{ name: "name", ...CLASS_OR_MEMBER }]), container: "array" } : undefined;
     default: return undefined;
   }

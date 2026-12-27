@@ -629,8 +629,8 @@ export class ActorComponent extends EngineObject {
     this.owner?.world?.markStructureChanged?.(this.owner);
     super.callOnDestroyed();
     // A script holding the component's Material object sees it destroyed, and the component lets go of it.
-    if (this.materialObject) this.materialObject.destroyed = true;
-    this.materialObject = null;
+    if (this.cachedMaterialObject) this.cachedMaterialObject.destroyed = true;
+    this.cachedMaterialObject = null;
   }
 
   protected override onDestroyedFlagChanged(): void {
@@ -644,7 +644,8 @@ export class ActorComponent extends EngineObject {
       : new ComponentVariables(this, entries);
   }
 
-  private materialObject: MaterialObject | null = null;
+  /** The material instance behind variable `materialObject`; named apart, so the member of that name stays Code's. */
+  private cachedMaterialObject: MaterialObject | null = null;
   private creationCalled = false;
   // `classId` never changes, so its class checks run once. Field initializers
   // run before the constructor body's first `getVariable`.
@@ -806,22 +807,22 @@ export class ActorComponent extends EngineObject {
       typeof guid !== "string" ||
       !guid.trim()
     ) {
-      if (this.materialObject) this.materialObject.destroyed = true;
-      this.materialObject = null;
+      if (this.cachedMaterialObject) this.cachedMaterialObject.destroyed = true;
+      this.cachedMaterialObject = null;
       return null;
     }
     if (
-      !this.materialObject ||
-      this.materialObject.materialAssetGuid !== guid
+      !this.cachedMaterialObject ||
+      this.cachedMaterialObject.materialAssetGuid !== guid
     ) {
-      if (this.materialObject) this.materialObject.destroyed = true;
-      this.materialObject = new MaterialObject(
+      if (this.cachedMaterialObject) this.cachedMaterialObject.destroyed = true;
+      this.cachedMaterialObject = new MaterialObject(
         this,
         guid,
         ++this.materialRevision,
       );
     }
-    return this.materialObject;
+    return this.cachedMaterialObject;
   }
 
   override setVariable(name: string, value: unknown): void {
@@ -831,8 +832,8 @@ export class ActorComponent extends EngineObject {
     if (this.materialObjectClass) {
       if (name === "materialObject") return;
       if (name === "materialGuid" && value !== super.getVariable(name)) {
-        if (this.materialObject) this.materialObject.destroyed = true;
-        this.materialObject = null;
+        if (this.cachedMaterialObject) this.cachedMaterialObject.destroyed = true;
+        this.cachedMaterialObject = null;
         this.materialInstance = undefined;
       }
     }

@@ -32,6 +32,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { defaultSaveGameDefinition, loadDefaultSaveGameDefinition, resolveSaveGameDefinition } from "../lib/save-game-catalog";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
 import { timelineScriptAssets, type TimelineScriptAsset } from "../lib/timeline-script-catalog";
+import { useAnimGraphCatalog } from "../lib/use-anim-graph-catalog";
 import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 
 const CLASS_KINDS = ["graph"] as const;
@@ -251,6 +252,7 @@ export function useGraphPanelCatalogs() {
   }, [assetRegistry, clipSources, registryEpoch]);
   const timelineAssets = useMemo(() => JSON.parse(timelineSignature) as TimelineScriptAsset[], [timelineSignature]);
   const globalEvents = useGlobalEventCatalog();
+  const animGraphs = useAnimGraphCatalog();
 
   return {
     parentOf,
@@ -268,6 +270,7 @@ export function useGraphPanelCatalogs() {
     dataAssets,
     timelineAssets,
     globalEvents,
+    animGraphs,
     sceneLayerNames: sceneLayerScripts.names,
   };
 }
