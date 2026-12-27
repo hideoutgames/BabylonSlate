@@ -264,6 +264,31 @@ describe("applyAnimStateToScene", () => {
     engine.dispose();
   });
 
+  it("draws nothing for a cell the sheet lacks, flipped or not, and the next frame at its size again", () => {
+    const cell = { textureGuid: "sheet", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [], width: 16, height: 16 };
+    const sheet: SpriteAnimationPayload = {
+      frameDurationMs: 100,
+      source: "sheet",
+      sheet: { ...createDefaultSpriteAnimationSheet(), textureGuid: "sheet" },
+      frames: [{ ...cell, cell: 9 }, { ...cell, cell: 1, uv: { u0: 0, v0: 0.5, u1: 0.5, v1: 0 } }],
+    };
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const mesh = createSpriteQuad(scene, "hero", { pivot: { x: 0.5, y: 0.5 }, width: 16, height: 16 });
+    const size = () => {
+      const positions = mesh.getVerticesData(VertexBuffer.PositionKind) ?? [];
+      return [positions[3]! - positions[0]!, positions[7]! - positions[1]!];
+    };
+    for (const flipX of [false, true]) {
+      applySpriteAnimationAssetFrame(mesh, sheet, 0, { flipX, pixelsPerUnit: 1 });
+      expect(size()).toEqual([0, 0]);
+      applySpriteAnimationAssetFrame(mesh, sheet, 0.75, { flipX, pixelsPerUnit: 1 });
+      expect(size()).toEqual([16, 16]);
+    }
+    scene.dispose();
+    engine.dispose();
+  });
+
   it("mirrors a flipped frame's UVs about its pivot", () => {
     const sheet: SpriteAnimationPayload = {
       frameDurationMs: 100,
