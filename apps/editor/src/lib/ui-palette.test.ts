@@ -27,7 +27,7 @@ describe("2D UI taxonomy", () => {
   it("lists the groups in order, and each element once on a page of every group", () => {
     const sections = uiPaletteSections("place");
     expect(sections.map(({ group }) => group.label)).toEqual([
-      "Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers",
+      "Common", "Layout", "Input", "Form Controls", "Clip and Repeat", "Helpers",
     ]);
     const listed = sections.flatMap(({ elements }) => elements.map((entry) => entry.key));
     expect(new Set(listed).size).toBe(listed.length);

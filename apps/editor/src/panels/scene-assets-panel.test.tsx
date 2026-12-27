@@ -229,7 +229,7 @@ describe("SceneAssetsPanel", () => {
     expect(ids).not.toContain("asset-door");
     expect(ids).not.toContain("asset-stack");
     const headings = within(screen.getByTestId("scene-assets-grid")).getAllByRole("heading").map((heading) => heading.textContent);
-    expect(headings).toEqual(["Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers", "Project"]);
+    expect(headings).toEqual(["Common", "Layout", "Input", "Form Controls", "Clip and Repeat", "Helpers", "Project"]);
 
     // The list names each element's group where an asset shows its type.
     fireEvent.click(screen.getByTestId("scene-assets-view-list"));

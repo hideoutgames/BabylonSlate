@@ -19,7 +19,7 @@ export const UI_GROUPS: readonly UIGroup[] = [
   { id: "layout", label: "Layout" },
   { id: "input", label: "Input" },
   { id: "formControls", label: "Form Controls" },
-  { id: "clipAndRepeat", label: "Clip And Repeat" },
+  { id: "clipAndRepeat", label: "Clip and Repeat" },
   { id: "helpers", label: "Helpers" },
 ];
 
