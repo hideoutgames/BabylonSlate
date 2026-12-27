@@ -43,7 +43,7 @@ A Tileset with no Texture still paints and plays: each tile draws as a flat colo
 | Setting | Description |
 | --- | --- |
 | Tile Flags | Eight on/off flags stored with the tile. |
-| Animation Frames | Tile numbers to cycle through, separated by commas. Leave empty for a still tile. |
+| Animation Frames | Tile numbers to cycle through, separated by commas. Leave empty for a still tile. The setting names any number that is not a tile of the sheet; that frame shows the painted tile. |
 | Frame Duration | Length of each animation frame. Default 100. |
 
 **Collision**: the selected tile drawn large with its collision shapes, and the list of shapes with **Add Shape**. A box over the whole tile makes it a solid tile, which merges with solid neighbours on a Tilemap. See [Collision shapes](../2d/index.md#collision-shapes).

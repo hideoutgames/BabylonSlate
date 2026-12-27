@@ -35,6 +35,7 @@ import {
   ensureTilesetTiles,
   tilesetTerrainById,
   tilesetTileRect,
+  tilesetAtlasTileCount,
   DEFAULT_TILE_ANIMATION_FRAME_DURATION_MS,
   normalizeTilesetPayload,
   fullCollision2DBlocks,
@@ -443,6 +444,7 @@ export function TilesetEditor({
       onChange: (value) => commit({ ...tileset, spacing: value }, "spacing"),
     },
   ];
+  const missingFrames = [...new Set((selected?.animation ?? []).filter((id) => id > tilesetAtlasTileCount(tileset)))];
   const tileRows: PropertyRow[] = [
     {
       id: "flags",
@@ -457,6 +459,9 @@ export function TilesetEditor({
       kind: "text",
       label: "Animation Frames",
       value: (selected?.animation ?? []).join(", "),
+      error: missingFrames.length === 0 ? undefined
+        : missingFrames.length === 1 ? `Tile ${missingFrames[0]} is not in this Tileset.`
+          : `Tiles ${missingFrames.join(", ")} are not in this Tileset.`,
       onChange: (value) =>
         patchTile({
           animation: value
