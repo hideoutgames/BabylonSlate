@@ -591,8 +591,11 @@ export class DocumentService {
       // acquire a scope and read the document when the user actually needs it.
       this.state.openDocuments.set(id, {
         id,
-        // Labelled as openDocument labels it on load: by the asset's display name.
-        ref: createDocumentRef(kind, path, undefined, projectService.registry?.getByPath(path)?.header?.name),
+        // Labelled as openDocument labels it on load: by the asset's display name, or a plugin's Display Name (its
+        // settings file is no content the registry holds).
+        ref: createDocumentRef(kind, path, undefined, kind === "plugin-settings"
+          ? projectService.plugins?.find((plugin) => plugin.settingsPath === path)?.settings.displayName
+          : projectService.registry?.getByPath(path)?.header?.name),
         content: null,
         layout: layouts.documents[id] ?? null,
         dirty: false,

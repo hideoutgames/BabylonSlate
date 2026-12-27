@@ -680,6 +680,17 @@ describe("DocumentService", () => {
     expect([sceneId, graphId].map((id) => service.getDocument(id)?.ref.label)).toEqual(restoredLabels);
   });
 
+  it("labels a restored plugin settings tab with the plugin's Display Name", async () => {
+    const service = new DocumentService();
+    const path = "plugins/my-tools/my-tools.plugin.hasset";
+    const id = documentId({ kind: "plugin-settings", path });
+    const projectService = Object.assign(createMockProjectService(), {
+      plugins: [{ settingsPath: path, settings: { displayName: "My Tools 2" } }],
+    });
+    await service.initializeFromProject(projectService, createEmptyProject("Test"), { documents: {}, tabOrder: [id], activeDocumentId: id });
+    expect(service.getDocument(id)?.ref.label).toBe("My Tools 2");
+  });
+
   it("pins an open scene immediately after content browser even when other assets were opened first", async () => {
     const service = new DocumentService();
     service.ensureContentBrowserTab();
