@@ -1181,6 +1181,8 @@ export type CommandMessage =
       stack?: string;
       frameId: number;
       severity: "error" | "warning";
+      /** Its message already went out as a `log` command, so a console that prints both prints it once. */
+      logged?: true;
     }
   | {
       type: "stats";

@@ -8,8 +8,6 @@ import {
   type createPlayPauseGate,
   createRuntimeFromLoad,
   captureConsoleLogs,
-  DESTROYED_ACCESS_DIAGNOSTIC_CODE,
-  NULL_ACCESS_DIAGNOSTIC_CODE,
   SessionDiagnosticAggregator,
   type RuntimeDriver,
   type SessionReportEntry,
@@ -651,21 +649,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     reportConsoleLog?.(command.message, severity);
     reportOutputLog?.({ category: command.category, severity, message: command.message });
   };
-  // A script error log, failed assert or null or destroyed-object access already reached the Output Log as its log
-  // line. A null or destroyed access repeats every time its node runs: only its first reaches the console, the rest
-  // count in its Session Report entry.
-  const reportDiagnosticLog = (command: Extract<CommandMessage, { type: "diagnostic" }>, repeat = false) => {
-    const severity = command.severity ?? "error";
-    const access = command.code === DESTROYED_ACCESS_DIAGNOSTIC_CODE || command.code === NULL_ACCESS_DIAGNOSTIC_CODE;
-    if (command.code === "runtime.log" || command.code === "runtime.assert" || access) {
-      if (!(access && repeat)) reportConsoleLog?.(command.message, severity);
-    } else {
-      options.onLog?.(command.message, severity);
-    }
-  };
   const receiveDiagnostic = (command: Extract<CommandMessage, { type: "diagnostic" }>) => {
     const diagnostic = diagnosticFromCommand(command);
-    reportDiagnosticLog(command, diagnostic !== null && workerDiagnostics.has(diagnostic));
+    if (!command.logged) options.onLog?.(command.message, command.severity ?? "error");
     if (diagnostic) workerDiagnostics.push(diagnostic);
   };
   /** The stopping worker raised diagnostics after Stop read the report. */

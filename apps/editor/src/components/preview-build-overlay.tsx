@@ -298,6 +298,7 @@ export function PreviewBuildOverlay({
       const command = data.command;
       if (
         ["log", "print", "diagnostic"].includes(command?.type) &&
+        !command.logged &&
         typeof command.message === "string"
       ) {
         pushLog(
