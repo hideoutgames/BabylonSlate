@@ -983,7 +983,6 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           <Checkbox
             id={`property-${row.id}`}
             aria-labelledby={`property-${row.id}-caption`}
-            className="size-4"
             checked={row.mixed ? false : row.value}
             indeterminate={row.mixed}
             disabled={row.disabled}

@@ -11,15 +11,16 @@
  * (`runtime.lostWrite`). Completion after a reference (`codeEngineClassAt`) and the Code tab's problems
  * (`codeComponentUse`) read the same inference.
  */
-import { humanizePropertyLabel } from "@haptic/core";
+import { ENGINE_DEFAULT_ACTOR_CLASS_IDS } from "@haptic/core";
 import {
-  CODE_COMPONENT_CLASSES, CODE_ENGINE_CLASSES, codeEngineClassName, ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor, isComponentMemberName,
+  CODE_COMPONENT_CLASSES, CODE_ENGINE_CLASSES, codeEngineClassName, ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor, isComponentMemberName, isEngineObjectMemberName,
 } from "@haptic/object-model";
 import type { NodeApiFunction } from "@haptic/scripting";
 import { codeNodeApi } from "./code-api";
 import { CODE_API_CLASS_GENERICS } from "./code-api-class-generics";
 import { isNode, patternNames, type AstNode, type CodeApiParse } from "./code-api-compile";
 import { codeObjectMembersOf } from "./code-api-members";
+import { engineClassDisplayName } from "./code-members";
 import type { CodeSourceDiagnostic } from "./code-source";
 import { codeAnnotationValueType } from "./code-types";
 
@@ -236,17 +237,22 @@ function objectSource(program: AstNode, authored: string): ObjectSource {
   };
 }
 
-/** A component class as messages name it: `Movement`, `2D Slider`. */
-function componentTitle(classId: string): string {
-  return humanizePropertyLabel(classId.replace(/Component$/, ""));
+/** An engine class as messages name it: `Movement`, `2D Slider`, `Light Actor`. */
+function classTitle(classId: string): string {
+  return engineClassDisplayName(classId.replace(/Component$/, "")).replace(/^2 ?D(?=[A-Z])/, "2D ");
 }
 
+/** The default actors (Light Actor, 2D Text Actor), which a graph Class can extend and add members to. */
+const DEFAULT_ACTORS: ReadonlySet<string> = new Set(ENGINE_DEFAULT_ACTOR_CLASS_IDS);
+
 /**
- * The members of a component of class `classId` by name; null for an object whose members the source cannot tell: one of
- * a class projects extend (an Actor, an Actor Component), and a Code Component, which has its Code class's members too.
+ * The members of a component or default actor of class `classId` by name; null for an object whose members the source
+ * cannot tell: one of the classes projects build on (an Actor, a Scene Layer Actor, an Actor Component), and a Code
+ * Component, which has its Code class's members too.
  */
 function knownMembers(classId: string) {
-  if (classId === "CodeComponent" || classId === "ActorComponent" || !CODE_COMPONENT_CLASSES.has(codeEngineClassName(classId))) return null;
+  if (classId === "CodeComponent" || classId === "ActorComponent") return null;
+  if (!DEFAULT_ACTORS.has(classId) && !CODE_COMPONENT_CLASSES.has(codeEngineClassName(classId))) return null;
   return new Map(codeObjectMembersOf(classId).map((member) => [member.name, member]));
 }
 
@@ -260,7 +266,8 @@ export interface CodeComponentUse {
 /**
  * The problems of a source's component references:
  * - `code.class_text` (error): a class with a name in Code passed as text (`getComponent(actor, "MovementComponent")`).
- * - `code.component_member` (warning): a member the component does not have, read, called or written.
+ * - `code.component_member` (warning): a member the component does not have, read, called or written, or one a default
+ *   actor does not have, written (its child Classes may have others).
  * - `code.component_read_only` (warning): an assignment to a read-only variable or a function, which throws.
  * - `code.component_function` (warning): `ctx.callComponentFunction` with a name no engine class has a function of.
  * `className` gives a project class's name in Code by its class id.
@@ -290,16 +297,19 @@ export function codeComponentUse(
     const held = typeOf(node.object);
     if (!held || held.array) return;
     const members = knownMembers(held.classId);
-    if (!members || isComponentMemberName(name)) return;
+    const actor = DEFAULT_ACTORS.has(held.classId);
+    if (!members || (actor ? !written || isEngineObjectMemberName(name) : isComponentMemberName(name))) return;
     const member = members.get(name);
     if (!member) {
       // `typeof text.hurt` asks whether there is one.
       if (parent?.type === "UnaryExpression" && parent.operator === "typeof") return;
-      report("code.component_member", `${componentTitle(held.classId)} has no ${name}${written ? ", so this sets nothing" : ""}. Use a member it has, or check its spelling.`, node.property, "warning");
+      report("code.component_member", actor
+        ? `${classTitle(held.classId)} has no ${name}. Check its spelling, or cast the object to the Class that has it.`
+        : `${classTitle(held.classId)} has no ${name}${written ? ", so this sets nothing" : ""}. Use a member it has, or check its spelling.`, node.property, "warning");
     } else if (written && (member.kind === "method" || member.readOnly)) {
       report("code.component_read_only", member.kind === "method"
-        ? `${name} is a function of ${componentTitle(held.classId)}; it cannot be assigned.`
-        : `${name} is read-only on ${componentTitle(held.classId)}; assigning it stops the method with an error.`, node.property, "warning");
+        ? `${name} is a function of ${classTitle(held.classId)}; it cannot be assigned.`
+        : `${name} is read-only on ${classTitle(held.classId)}; assigning it stops the method with an error.`, node.property, "warning");
     }
   });
   return { assigned: [...assigned].sort(), diagnostics };
@@ -339,7 +349,7 @@ function componentFunctionProblem(node: AstNode, typeOf: (node: unknown) => Engi
   const held = typeOf(target);
   if (held && !held.array && knownMembers(held.classId)) {
     if (engineScriptApiFor(held.classId)?.functions?.some((fn) => fn.runtime === name)) return;
-    report("code.component_function", `${componentTitle(held.classId)} has no function "${name}". Call its functions on the component itself.`, nameArgument!, "warning");
+    report("code.component_function", `${classTitle(held.classId)} has no function "${name}". Call its functions on the component itself.`, nameArgument!, "warning");
     return;
   }
   functionRuntimes ??= new Set(ENGINE_CLASS_SCRIPT_APIS.flatMap((api) => (api.functions ?? []).map((fn) => fn.runtime)));

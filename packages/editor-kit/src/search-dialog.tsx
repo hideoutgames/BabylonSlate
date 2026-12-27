@@ -20,13 +20,14 @@ import {
 } from "@haptic/ui/components/dialog";
 import { cn } from "@haptic/ui/lib/utils";
 import { popupMenuFrame } from "./catalog-menu";
+import { useScaledHeight } from "./touch-ui";
 import { SearchInput } from "./search-input";
 import { PickerIdentity } from "./picker-identity";
 import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
 import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 import {
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   pickerListHeightPx,
 } from "./windowed-list";
 
@@ -215,6 +216,8 @@ export function SearchDialog({
   const [activeId, setActiveId] = useState<string | null>(null);
   const queryRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const rowHeight = useTwoLineRowHeight();
+  const chromeHeight = useScaledHeight(POPUP_CHROME_HEIGHT);
   const focusesSearch = useSearchFocusOnOpen();
   const listId = useId();
   const filtered = useMemo(
@@ -284,10 +287,10 @@ export function SearchDialog({
     if (!open) return null;
     const { left, top, width, height } = popupMenuFrame(openAnchor, {
       width: POPUP_WIDTH,
-      height: POPUP_CHROME_HEIGHT + pickerListHeightPx(items.length),
+      height: chromeHeight + pickerListHeightPx(items.length, rowHeight),
     });
     return { left, top, width, maxHeight: height };
-  }, [items.length, open, openAnchor]);
+  }, [chromeHeight, items.length, open, openAnchor, rowHeight]);
   const lastPinnedIndex = filtered.filter((item) => item.pinned).length - 1;
   const onOpenChangeRef = useRef(onOpenChange);
   const openRef = useRef(open);
@@ -314,18 +317,18 @@ export function SearchDialog({
     if (!open) return;
     const list = listRef.current;
     if (!list || activeIndex < 0) return;
-    const top = activeIndex * WINDOWED_LIST_TOUCH_ROW_HEIGHT;
+    const top = activeIndex * rowHeight;
     if (top < list.scrollTop) list.scrollTop = top;
     else if (
-      top + WINDOWED_LIST_TOUCH_ROW_HEIGHT >
+      top + rowHeight >
       list.scrollTop + list.clientHeight
     ) {
       list.scrollTop = Math.max(
         0,
-        top + WINDOWED_LIST_TOUCH_ROW_HEIGHT - list.clientHeight,
+        top + rowHeight - list.clientHeight,
       );
     }
-  }, [activeIndex, open]);
+  }, [activeIndex, open, rowHeight]);
 
   return (
     <Dialog
@@ -381,7 +384,7 @@ export function SearchDialog({
             onKeyDown={navigate}
             className="min-h-0 overflow-y-auto overscroll-y-contain p-1 touch-pan-y"
             style={{
-              height: pickerListHeightPx(filtered.length) + 8,
+              height: pickerListHeightPx(filtered.length, rowHeight) + 8,
               overflowY: "auto",
             }}
             role="listbox"
@@ -394,7 +397,7 @@ export function SearchDialog({
                 key={query}
                 activeIndex={activeIndex}
                 itemCount={filtered.length}
-                rowHeight={WINDOWED_LIST_TOUCH_ROW_HEIGHT}
+                rowHeight={rowHeight}
               >
                 {(index) => {
                   const item = filtered[index]!;

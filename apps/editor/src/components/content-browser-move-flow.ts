@@ -70,7 +70,7 @@ export function remapFolderSelection(
 /** What Move…, Copy to Folder…, the copy runner and folder tree drops read and act through. */
 export interface ContentBrowserMoveFlowDeps extends Pick<
   ReturnType<typeof useDocumentActions>,
-  "getAuthoringLock" | "getOpenDocuments" | "repathProjectFolder" | "refreshAssetRegistry" | "saveAll"
+  "getAuthoringLock" | "getOpenDocuments" | "loadAssetThumbnail" | "writeAssetThumbnail" | "repathProjectFolder" | "refreshAssetRegistry" | "saveAll"
 > {
   /** Owned by the workspace, which also reads it to tell which operation dialog is open. */
   moveTarget: MoveTarget | null;
@@ -139,6 +139,8 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     refuseTheirsAssetPaths,
     getAuthoringLock,
     getOpenDocuments,
+    loadAssetThumbnail,
+    writeAssetThumbnail,
     repairDocumentPath,
     transferFolderLocks,
     repathProjectFolder,
@@ -150,6 +152,18 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
   const copyAbortRef = useRef<AbortController | null>(null);
   /** The open documents a copy would take without their unsaved edits, while it asks to save them. */
   const [unsavedCopy, setUnsavedCopy] = useState<{ names: string[]; answer: (save: boolean) => void } | null>(null);
+
+  /** Gives each copy its source's stored thumbnail, which its own replaces once drawn; a source without one leaves the icon. */
+  const copyThumbnails = useCallback(async (copies: ReadonlyArray<readonly [source: string, copy: string]>) => {
+    for (const [source, copy] of copies) {
+      try {
+        const thumbnail = await loadAssetThumbnail(source);
+        if (thumbnail) await writeAssetThumbnail(copy, thumbnail);
+      } catch {
+        // The copy keeps its type icon.
+      }
+    }
+  }, [loadAssetThumbnail, writeAssetThumbnail]);
 
   /**
    * Runs Copy to Folder or Duplicate behind the cancelable progress dialog.
@@ -178,6 +192,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     copyAbortRef.current = controller;
     const total = steps.reduce((sum, step) => sum + step.units, 0);
     const undo: Array<() => Promise<void>> = [];
+    const copies: Array<readonly [string, string]> = [];
     let completed = 0;
     setCopyProgress({ operation, name: steps[0]?.name ?? "", completed, total, canceling: false });
     try {
@@ -188,11 +203,13 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
         undo.push(await step.run({
           signal: controller.signal,
           onProgress: (copied) => setCopyProgress((current) => current && { ...current, completed: base + copied }),
+          onCopied: (source, copy) => copies.push([source, copy]),
         }));
         completed = base + step.units;
         setCopyProgress((current) => current && { ...current, completed });
         step.onDone?.();
       }
+      void copyThumbnails(copies);
       return true;
     } catch (error) {
       if (!controller.signal.aborted) throw error;
@@ -202,7 +219,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       copyAbortRef.current = null;
       setCopyProgress(null);
     }
-  }, [getOpenDocuments, saveAll]);
+  }, [copyThumbnails, getOpenDocuments, saveAll]);
 
   const cancelCopy = useCallback(() => {
     copyAbortRef.current?.abort();

@@ -41,6 +41,16 @@ function fixture() {
 }
 
 describe("skeletal ragdoll pose handoff", () => {
+  it("says where the actor was drawn when it captured the bones", () => {
+    const { scene, root, capture } = fixture();
+    root.skeleton = new Skeleton("one", "one", scene);
+    new Bone("hips", root.skeleton, null, Matrix.Translation(0, 1, 0));
+    root.position.set(3, 2, 1);
+    const captured = capture();
+    expect(captured.bones![0]!.position).toEqual({ x: 3, y: 3, z: 1 });
+    expect(captured.actorPosition).toEqual({ x: 3, y: 2, z: 1 });
+  });
+
   it.each([[16, false], [64, false], [64, true]] as const)("applies a %i-bone chain (linked=%s) with linear hierarchy work and stable bind matrices", (count, linked) => {
     const { scene, root, controller, capture } = fixture();
     const skeleton = new Skeleton("chain", "chain", scene);

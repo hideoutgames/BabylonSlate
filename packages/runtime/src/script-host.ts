@@ -1238,7 +1238,7 @@ export class ScriptHost {
           for (const method of script.code.methods ?? []) names.add(method);
           for (const member of script.code.engineMembers ?? []) names.add(member);
           for (const { field } of script.code.dispatchers ?? []) names.add(field);
-          // What it assigns on other objects: a component without the property reports the write (`lostWrite`).
+          // What it assigns on other objects: one without the property reports the write (`lostWrite`).
           for (const name of script.code.assigned ?? []) names.add(name);
           continue;
         }
@@ -1389,7 +1389,7 @@ export class ScriptHost {
   }
 
   /** `CodeMemberResolver.lostWrite`: once per line of code and property, with a count, as other script mistakes are. */
-  private reportLostWrite(target: ActorComponent, name: string): void {
+  private reportLostWrite(target: EngineObject, name: string): void {
     const className = objectClassDisplayName(target, (classId) => this.classDisplayName(classId));
     reportCodeMistake(this.services, {
       severity: "warning", code: LOST_WRITE_DIAGNOSTIC_CODE,

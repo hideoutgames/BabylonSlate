@@ -83,7 +83,7 @@ import {
   isBuiltInStarterKind,
   offersPixelArtRendering,
   randomProjectName,
-  normalizeProjectFolderName,
+  normalizeProjectName,
   remoteNeedsAppStorage,
   type CreateProjectOptions,
   type LaunchPhase,
@@ -1063,7 +1063,7 @@ export function Homepage({
                       ? {}
                       : { pickFolder: pickFolder && !(remote && remoteNeedsAppStorage(hostPlatform)) }),
                   };
-                  const folderName = normalizeProjectFolderName(createName);
+                  const folderName = normalizeProjectName(createName);
                   if (!folderName) return;
                   if (isBuiltInStarterKind(templateId))
                     await onCreateEmpty(folderName, {

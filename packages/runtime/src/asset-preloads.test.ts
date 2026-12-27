@@ -321,6 +321,50 @@ describe("references to an asset set the host already holds", () => {
     expect(requests()).toEqual([handle, retry]);
   });
 
+  it("releases a set only once the requests that found their assets ready through it have settled", () => {
+    const { manager, requests, releases } = sharedSetup();
+    // A console command's Class load, whose Classes the command spawns while they are ready.
+    const command = manager.request(["command-class"], "command");
+    manager.receive({ preloadId: command, success: true });
+    manager.setStates([{ guid: "guard-class", state: "ready" }, { guid: "door-class", state: "ready" }]);
+    const [guard, door] = [manager.request(["guard-class"], "guard"), manager.request(["door-class"], "door")];
+    // Not ready when requested, so it does not rely on what another load holds.
+    manager.request(["cold-class"], "reader");
+    manager.releaseOwner("command");
+    expect(releases()).toEqual([]);
+    manager.receive({ preloadId: guard, success: true });
+    expect(releases()).toEqual([]);
+    // A hold that ends without loading waits for nothing more either.
+    manager.releaseOwner("door");
+    expect(releases()).toEqual([door, command]);
+    expect(manager.loading("reader")).toBe(true);
+    expect(manager.loading("guard")).toBe(false);
+    expect(requests()).toHaveLength(4);
+  });
+
+  it("takes up a set whose release still waits, and releases it at Stop", () => {
+    const { manager, requests, releases, runLater } = sharedSetup();
+    const command = manager.request(["command-class"], "command");
+    manager.receive({ preloadId: command, success: true });
+    manager.setStates([{ guid: "guard-class", state: "ready" }]);
+    const guard = manager.request(["guard-class"], "guard");
+    manager.releaseOwner("command");
+    const again = manager.request(["command-class"], "command");
+    runLater();
+    expect(manager.handleState(again)).toBe("Loaded");
+    manager.receive({ preloadId: guard, success: true });
+    expect(releases()).toEqual([]);
+    expect(requests()).toEqual([command, guard]);
+    manager.request(["guard-class", "command-class"], "other");
+    manager.setStates([{ guid: "other-class", state: "ready" }]);
+    const other = manager.request(["other-class"], "other");
+    manager.releaseOwner("command");
+    expect(releases()).toEqual([]);
+    manager.dispose();
+    expect(releases().filter((id) => id === command)).toHaveLength(1);
+    expect(releases()).toEqual(expect.arrayContaining([guard, other]));
+  });
+
   it("releases the host request once, after its last reference goes, by any release path", async () => {
     const { manager, requests, releases, runLater } = sharedSetup();
     const spawner = manager.request(["item-class"], "spawner");

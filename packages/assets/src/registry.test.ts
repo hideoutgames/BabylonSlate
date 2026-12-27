@@ -2304,8 +2304,10 @@ describe("AssetRegistry", () => {
     await registry.mountRoot(projectContentRoot());
     await registry.createFolder("project", "fx/nested");
 
-    const copied = await registry.duplicateFolder("project", "fx");
+    const pairs: string[][] = [];
+    const copied = await registry.duplicateFolder("project", "fx", { onCopied: (...pair) => pairs.push(pair) });
     expect(copied).toBe("fx_2");
+    expect(pairs).toEqual([["spark-1", registry.getByPath("assets/fx_2/spark.hasset")!.header.guid]]);
     expect(registry.folderTree("project").children.map((c) => c.name).sort()).toEqual(
       ["fx", "fx_2"],
     );

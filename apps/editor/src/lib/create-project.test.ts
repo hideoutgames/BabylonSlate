@@ -3,7 +3,7 @@ import type { NewRepositoryRequest, PublishOutcome } from "../services/source-co
 import {
   createProjectNameIssue,
   createStepProgress,
-  normalizeProjectFolderName,
+  normalizeProjectName,
   publishCreatedProject,
   randomProjectName,
   type LaunchPhase,
@@ -49,15 +49,15 @@ describe("createStepProgress", () => {
   });
 });
 
-describe("normalizeProjectFolderName", () => {
-  it("uses the display name as the folder name", () => {
-    expect(normalizeProjectFolderName("MyGame")).toBe("MyGame");
-    expect(normalizeProjectFolderName("TestProject")).toBe("TestProject");
+describe("normalizeProjectName", () => {
+  it("keeps the typed name", () => {
+    expect(normalizeProjectName("MyGame")).toBe("MyGame");
+    expect(normalizeProjectName("TestProject")).toBe("TestProject");
   });
 
   it("trims whitespace and rejects a blank name", () => {
-    expect(normalizeProjectFolderName("  Hero  ")).toBe("Hero");
-    expect(normalizeProjectFolderName("   ")).toBe("");
+    expect(normalizeProjectName("  Hero  ")).toBe("Hero");
+    expect(normalizeProjectName("   ")).toBe("");
   });
 });
 
@@ -65,6 +65,11 @@ describe("createProjectNameIssue", () => {
   it("reports Name required when the display name is blank", () => {
     expect(createProjectNameIssue("   ", [])).toBe("Name required.");
     expect(createProjectNameIssue("", ["MyGame"])).toBe("Name required.");
+  });
+
+  it("reports a name whose folder a listed project has", () => {
+    expect(createProjectNameIssue("Who?", ["who"])).toBe("Name already exists.");
+    expect(createProjectNameIssue("CON", ["con_"])).toBe("Name already exists.");
   });
 
   it("returns null for a free name", () => {

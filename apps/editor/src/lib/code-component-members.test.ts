@@ -384,6 +384,25 @@ describe("the other engine objects a graph has members of", () => {
   });
 });
 
+describe("the Game Instance's functions about its Scene", () => {
+  it("answer through ctx.callComponentFunction, as the graph's Call nodes run them, and on the reference", async () => {
+    const { bundles, problems } = await compileBody(`    const game = Engine.GameInstance.getGameInstance();
+    const call = (name) => this.ctx.callComponentFunction(game, name);
+    this.log(call("getSceneLoadingProgress").progress, call("getSceneReference").scene === Engine.GameInstance.getSceneReference(), call("getSceneReference").scene !== null);
+    this.log(game.getSceneLoadingProgress(), game.getSceneReference() === call("getSceneReference").scene);
+    this.log(call("getScene" + "Name").success);`);
+    expect(problems).toEqual([]);
+    const { runtime, logs, reports } = await play(bundles, []);
+    try {
+      await ticks(runtime, 2);
+      expect(logs()).toEqual(["1 true true", "1 true", "false"]);
+      expect(reports()).toEqual([["error", "runtime.unknownComponentFunction", 5, 'Game Instance has no function "getSceneName", so nothing was called.']]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 describe("a Rich Text 2D letter", () => {
   it("has its variables on the reference a Letter Effect gets, as the graph's Get and Set nodes give them", async () => {
     const { bundles, diagnostics } = await compileCode([{ name: "Tilt", parent: "RichText2DLetterEffect", source: `export default class Tilt extends RichText2DLetterEffect {
@@ -460,6 +479,35 @@ describe("a name a component does not have", () => {
       ]);
       expect(logged()).toBe(2);
       expect(logs()).toEqual(["undefined false", "on"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("on an actor is the same: a warning where the source names a default actor, else one report when it runs", async () => {
+    const { bundles, problems } = await compileBody(`    const light = await Engine.Actor.spawnActor(LightActor);
+    light.intensitty = 5;
+    light.intensity = 6;
+    const label: Text2DActor | null = null;
+    if (label) label.txt = "a";
+    const others: any[] = [light, this.self, Engine.GameInstance.getGameInstance()];
+    for (const other of others) for (let turn = 0; turn < 3; turn++) other.helth = turn;
+    this.log(light.intensity, light.nothing, others.some((other) => "helth" in other && other.helth !== undefined), Object.keys(light).includes("helth"));`);
+    expect(problems).toEqual([
+      ["warning", "code.component_member", 5, "Line 5: Light Actor has no intensitty. Check its spelling, or cast the object to the Class that has it."],
+      ["warning", "code.component_member", 8, "Line 8: 2D Text Actor has no txt. Check its spelling, or cast the object to the Class that has it."],
+    ]);
+    const { runtime, logs, reports } = await play(bundles, []);
+    try {
+      await ticks(runtime, 3);
+      expect(logs()).toEqual(["6 undefined false false"]);
+      const unique = [...new Set(reports().map((row) => JSON.stringify(row)))].map((row) => JSON.parse(row) as unknown[]);
+      expect(unique).toEqual([
+        ["warning", "runtime.lostWrite", 5, "Light Actor has no intensitty, so nothing was set."],
+        ["warning", "runtime.lostWrite", 10, "Light Actor has no helth, so nothing was set."],
+        ["warning", "runtime.lostWrite", 10, "User has no helth, so nothing was set."],
+        ["warning", "runtime.lostWrite", 10, "Game Instance has no helth, so nothing was set."],
+      ]);
     } finally {
       runtime.stop();
     }
@@ -705,8 +753,18 @@ describe("components in haptic.d.ts and completion", () => {
       "Type 'number' is not assignable to type 'string'.",
       "Cannot assign to 'velocity' because it is a read-only property.",
     ]);
-    // No component's member contradicts Actor Component's, which its class extends.
-    expect(typeCheck("export default class User extends Actor {}", true).filter((problem) => /^Interface '\w+Component'/.test(problem))).toEqual([]);
+    // haptic.d.ts itself has no error either, which skipLibCheck keeps an editor from showing.
+    expect(typeCheck("export default class User extends Actor {}", true)).toEqual([]);
+    // One name for the asset and the object in the game, and for a 2D Painter's own function and its actor's.
+    expect(typeCheck(`export default class User extends Actor {
+  level: Scene | null = null;
+  override beginPlay() {
+    Engine.Scene.changeScene(this.level);
+    const down: { x: number; y: number; z: number } = (Engine.GameInstance.getSceneReference() as Scene).gravity;
+    const drawn: boolean = Engine.Actor.getActorOfClass(Painter2DActor).moveTo({ x: 1, y: 2 });
+    void down; void drawn;
+  }
+}`)).toEqual([]);
   }, 60_000);
 
   it("list a reference's members with their types, and only what is known", async () => {

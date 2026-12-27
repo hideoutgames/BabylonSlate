@@ -69,6 +69,10 @@ interface Hosted {
   state: "Loading" | "Loaded";
   progress: number;
   refs: Set<Preload>;
+  /** Its assets were all ready when it was asked for: another load holds them until this one has settled. */
+  relies: boolean;
+  /** No reference is left: the Loading requests that rely on what others hold, which its release still waits for. */
+  awaits: Set<Hosted> | null;
 }
 
 /**
@@ -80,6 +84,10 @@ interface Hosted {
  * Every request is a reference with its own id. References to the same asset set share one host transaction: a
  * request for a set the host is still preparing joins it, and one for a set it has prepared completes without asking
  * the host again, on a later task as a host answer would.
+ *
+ * A set's release waits for the requests that then rely on assets another load holds. A Class spawned because the
+ * spawner's load had made it ready asks for a hold of its own; were the spawner's released first, the host would drop
+ * the live actor's scripts and assets and send them again.
  */
 export class RuntimeAssetPreloads {
   private readonly sessionId = ++nextSessionId;
@@ -189,6 +197,7 @@ export class RuntimeAssetPreloads {
       if (hosted.progress < 1) return;
       hosted.state = "Loaded";
       for (const entry of refs) if (entry.state === "Loading") this.settle(entry.id, entry, true);
+      this.releaseAwaiting(hosted);
       return;
     }
     const failure: Failure = {
@@ -242,12 +251,19 @@ export class RuntimeAssetPreloads {
     for (const entry of states) this.states.set(entry.guid, entry.state);
   }
 
+  /** Whether one of the owner's loads has not settled, so an asset the runtime lacks may still arrive. */
+  loading(ownerId: string): boolean {
+    for (const entry of this.preloads.values()) if (entry.ownerId === ownerId && entry.state === "Loading") return true;
+    return false;
+  }
+
   getState(guid: string): RuntimeAssetLoadState { return this.states.get(spriteValueAssetGuid(guid)) ?? "unloaded"; }
 
   dispose(): void {
     if (this.stopped) return;
     this.stopped = true;
     for (const id of [...this.preloads.keys()]) this.release(id);
+    for (const hosted of [...this.hostedById.values()]) this.endHosted(hosted);
     this.states.clear();
     this.automatic.clear();
   }
@@ -271,6 +287,7 @@ export class RuntimeAssetPreloads {
     const shared = key ? this.hostedByKey.get(key) : undefined;
     if (!shared) { this.send(preloadId, entry, key, options); return; }
     shared.refs.add(entry);
+    shared.awaits = null;
     entry.hosted = shared;
     entry.progress = shared.progress;
     if (shared.state === "Loaded") {
@@ -281,7 +298,8 @@ export class RuntimeAssetPreloads {
   }
 
   private send(preloadId: string, entry: Preload, key: string, options: RuntimeAssetPreloadOptions): void {
-    const hosted: Hosted = { id: preloadId, key, state: "Loading", progress: 0, refs: new Set([entry]) };
+    const hosted: Hosted = { id: preloadId, key, state: "Loading", progress: 0, refs: new Set([entry]),
+      relies: entry.assetGuids.length > 0 && entry.assetGuids.every(guid => this.getState(guid) === "ready"), awaits: null };
     entry.hosted = hosted;
     this.hostedById.set(preloadId, hosted);
     if (key) this.hostedByKey.set(key, hosted);
@@ -313,7 +331,19 @@ export class RuntimeAssetPreloads {
     entry.hosted = null;
     hosted.refs.delete(entry);
     if (hosted.refs.size) return;
+    if (hosted.state === "Loaded" && !this.stopped) {
+      const awaits = new Set([...this.hostedById.values()].filter(other => other.relies && other.state === "Loading"));
+      if (awaits.size) { hosted.awaits = awaits; return; }
+    }
     this.endHosted(hosted);
+  }
+
+  /** `settled` holds its assets itself, or never will: the releases that waited for it alone go out. */
+  private releaseAwaiting(settled: Hosted): void {
+    if (!settled.relies) return;
+    for (const hosted of [...this.hostedById.values()]) {
+      if (hosted.awaits?.delete(settled) && !hosted.awaits.size) this.endHosted(hosted);
+    }
   }
 
   /** Forgets the transaction and tells the host to release its sources. */
@@ -321,5 +351,6 @@ export class RuntimeAssetPreloads {
     this.hostedById.delete(hosted.id);
     if (this.hostedByKey.get(hosted.key) === hosted) this.hostedByKey.delete(hosted.key);
     this.emit({ type: "assetPreloadRelease", preloadId: hosted.id });
+    if (hosted.state === "Loading") this.releaseAwaiting(hosted);
   }
 }

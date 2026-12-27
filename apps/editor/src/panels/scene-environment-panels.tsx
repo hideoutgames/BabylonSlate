@@ -112,7 +112,7 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
       </ToolbarStrip>
       {entries.length ? <div className="min-h-0 flex-1 py-1">
         <TreeView aria-label={landscape ? "Landscape Components" : "Foliage Components"}
-          rowHeight={touchRows ? 44 : undefined}
+          touchRows={touchRows}
           nodes={entries.map(({ actor, component, id }) => {
             // An actor with several of them tells each apart by its id.
             const detail = actor.components.filter((c) => c.classId === classId).length > 1 ? `(${component.id})` : undefined;
