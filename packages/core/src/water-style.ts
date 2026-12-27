@@ -67,6 +67,17 @@ export const WATER_STYLES = {
     waves: {},
     light: { skyLift: 0.3, skyKeep: 0.85, glint: 1.5, sparkle: 0.3, scatter: 0.1, streak: 0, haze: 0.5 },
   },
+  sunny: {
+    label: "Sunny",
+    description: "Warm blue-green water with a glittering sun path.",
+    shading: "realistic",
+    look: {
+      shallowColor: [0.42, 0.98, 0.9], deepColor: [0.02, 0.31, 0.4], depthColorDistance: 7 * M, colorVariation: 0.7,
+      crestFoam: 0.14, subsurface: 1.8, caustics: 0.9,
+    },
+    waves: { waveHeight: 0.3 * M },
+    light: { skyLift: 0.26, skyKeep: 0.8, glint: 1.4, sparkle: 1, scatter: 0.16, streak: 0, haze: 0.5 },
+  },
   overcast: {
     label: "Overcast",
     description: "Slate blue open sea under a pale sky.",
