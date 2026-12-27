@@ -27,6 +27,7 @@ Text fields keep the system's own selection, copy and paste menus. Tapping or dr
 | Three-finger drag | Fly: drag sideways to strafe, up and down to move forward and back. | Pan the view. |
 
 - Hold Ctrl, Command or Shift while tapping to add to the selection.
+- The text field you type in stays above the on-screen keyboard. If it cannot scroll there, the editor moves up until the keyboard closes.
 - Tapping or dragging in the viewport closes the on-screen keyboard, and the shortcuts you press next act on the viewport.
 - The viewport menu waits twice your **Hold Time**, so holding before a drag does not open it.
 - **Drag Select** in the viewport toolbar turns the next one-finger drag into a selection rectangle, in 2D and 3D.
