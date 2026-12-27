@@ -907,6 +907,8 @@ export class AtlasShadowGenerator extends ShadowGenerator implements AtlasShadow
    * its width in the world when admission gave the tiles less (`shadowKernelScale`); 0 is the tiles' own.
    */
   filterReferenceSize = 0;
+  /** Automatic bias (`ShadowSettings.autoBias`): receivers compare against their own plane, as the sun's cascades' do. */
+  autoBias = false;
   private drawn = false;
   /** Which faces the next render draws, and where. Set as Babylon's constructor initialises the map. */
   declare private redraws: TileRedraws;

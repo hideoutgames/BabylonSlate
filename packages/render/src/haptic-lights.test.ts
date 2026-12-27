@@ -554,6 +554,10 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     expect(read("hapticShadowViews", 5 * VIEW + 16, 8)).toEqual([0, 0, 1, texel, 0.25, 4, 0, 0].map(Math.fround));
     expect(read("hapticShadowViews", 5 * VIEW + 29, 1)).toEqual([1]);
     read("hapticShadowViews", 5 * VIEW + 24, 4).forEach((value, index) => expect(value).toBeCloseTo([0.5, 20, 0, 0.08][index]!, 4));
+    // Under automatic bias it compares against the receiver's plane.
+    first!.autoBias = true;
+    syncSceneLighting(scene);
+    expect([read("hapticShadowViews", 4 * VIEW + 23, 1), read("hapticShadowViews", 5 * VIEW + 23, 1)]).toEqual([[1], [0]]);
     // A light's or the Scene's shadows switched off sample none.
     spots[0]!.shadowEnabled = false;
     syncSceneLighting(scene);

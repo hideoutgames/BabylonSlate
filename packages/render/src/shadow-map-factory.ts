@@ -486,7 +486,10 @@ export function applyShadowSettings(
   generator.bias = settings.depthBias;
   generator.normalBias = settings.normalBias;
   generator.frustumEdgeFalloff = 0;
-  if (generator instanceof AtlasShadowGenerator) generator.filterReferenceSize = settings.localMapSize;
+  if (generator instanceof AtlasShadowGenerator) {
+    generator.filterReferenceSize = settings.localMapSize;
+    generator.autoBias = settings.autoBias;
+  }
   if (generator instanceof AtlasCascadedShadowGenerator) {
     generator.fadeFraction = settings.fadeFraction;
     generator.autoBias = settings.autoBias;

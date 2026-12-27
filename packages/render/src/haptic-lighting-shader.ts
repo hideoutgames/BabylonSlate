@@ -96,8 +96,8 @@ export function hapticShadowGlsl(surface: boolean): string {
 // quality (0 low: Castaño's four weighted bilinear compare taps over 3 × 3 texels; 1 medium: his nine over 5 × 5; 2 high:
 // his sixteen over 7 × 7; a view with coarser texels than its reference takes his smaller kernel nearest that width in
 // the world, so the softness holds across cascades and tiles),
-// each tap kept a texel inside the view's tile so a neighbouring tile never bleeds in. A sun cascade
-// with automatic bias compares each tap against the receiver's plane, from the position's change across the pixel
+// each tap kept a texel inside the view's tile so a neighbouring tile never bleeds in. With automatic bias each tap
+// compares against the receiver's plane, from the position's change across the pixel
 // (\`dPdx\`, \`dPdy\`, taken where control flow is uniform). ESSL 3.00 has no \`textureLod\` for an array compare sampler:
 // zero gradients ask for level 0 explicitly, as \`textureLod\` did. An implicit level (\`texture\`) would leave it to
 // derivatives, which the light loop's divergent branches leave undefined.
@@ -105,11 +105,15 @@ float hapticShadowTap(vec4 tile, float layer, vec2 texel, float depth) {
   return textureGrad(hapticShadowAtlas, vec4(clamp(tile.xy + texel * tile.w, tile.xy + tile.w, tile.xy + tile.z - tile.w), layer, depth), vec2(0.0), vec2(0.0));
 }
 
-${surface ? `// The receiver plane's depth change per texel of a \`size\`-texel tile of the orthographic \`view\`, or none where a
-// singular or grazing projection cannot tell it.
-vec2 hapticReceiverGradient(mat4 view, vec3 dPdx, vec3 dPdy, float size) {
-  vec3 dx = (view * vec4(dPdx, 0.0)).xyz * 0.5;
-  vec3 dy = (view * vec4(dPdy, 0.0)).xyz * 0.5;
+${surface ? `// The receiver plane's depth change per texel of a \`size\`-texel tile of \`view\`, or none where a singular or grazing
+// projection cannot tell it. A plane in the world is one in the view's NDC as well, under a perspective projection (a
+// point or spot light's, \`ndc\` and \`w\` the position's there) as under a cascade's parallel one, so one change per texel
+// holds across the whole filter.
+vec2 hapticReceiverGradient(mat4 view, vec3 ndc, float w, vec3 dPdx, vec3 dPdy, float size) {
+  vec4 clipDx = view * vec4(dPdx, 0.0);
+  vec4 clipDy = view * vec4(dPdy, 0.0);
+  vec3 dx = (clipDx.xyz - ndc * clipDx.w) * (0.5 / w);
+  vec3 dy = (clipDy.xyz - ndc * clipDy.w) * (0.5 / w);
   float scale = max(max(abs(dx.x), abs(dx.y)), max(abs(dy.x), abs(dy.y)));
   if (scale <= 1e-20 || scale >= 1e20) return vec2(0.0);
   dx /= scale;
@@ -134,9 +138,10 @@ float hapticPlaneTap(vec4 tile, float layer, vec2 tap, vec2 origin, float depth,
 // from the receiver, on Babylon's Poisson discs turned per position, each a bilinear comparison as Babylon's depth texture
 // takes. A perspective view compares Babylon's depth metric over its planes (\`contact.xy\`), a cascade its depth scaled
 // by its depth correction (\`contact.z\`). Low, medium and high quality take 16, 16 and 32 search taps and 16, 32 and 64
-// compare taps; 1 without a blocker. With receiver-plane bias (\`gradient\`, a cascade's under automatic bias) each read
-// and tap compares against the receiver's plane there, as the view's PCF does, where Babylon's PCSS compares against the
-// receiver's own depth: a flat receiver does not shadow itself. Without it, the blockers' mean distance is Babylon's.
+// compare taps; 1 without a blocker. With receiver-plane bias (\`gradient\`, under automatic bias) each tap, and a
+// cascade's each read, compares against the receiver's plane there, as the view's PCF does, where Babylon's PCSS compares
+// against the receiver's own depth: a flat receiver does not shadow itself. A perspective view's search compares another
+// metric, which is no plane over its texels: its blockers' mean distance is Babylon's.
 // CEL and non-Contact-Hardening programs omit PCSS entirely (\`HAPTIC_SHADOW_CONTACT_HARDENING\`) and do not declare the plain read.
 #ifdef HAPTIC_SHADOW_CONTACT_HARDENING
 ${poissonGlsl("hapticPoisson32", POISSON_32)}${poissonGlsl("hapticPoisson64", POISSON_64)}
@@ -160,6 +165,7 @@ float hapticContactLit(vec4 tile, float layer, vec4 shading, vec4 contact, vec4 
   vec2 correction = cascade ? contact.xy : vec2(1.0);
   float receiver = cascade ? depth : (clip.z + contact.x) / (contact.x + contact.y);
   vec2 search = contact.w * size * correction;
+  vec2 rise = cascade ? gradient : vec2(0.0);
   float blockers = 0.0;
   float sum = 0.0;
   for (int i = 0; i < 32; i++) {
@@ -167,7 +173,7 @@ float hapticContactLit(vec4 tile, float layer, vec4 shading, vec4 contact, vec4 
     vec2 tap = texels + search * hapticPoisson32[i];
     float stored = hapticShadowDepth(tile, layer, tap, size);
     float blocker = cascade ? stored : hapticDepthMetric(contact.xy, stored * 2.0 - 1.0);
-    float surface = receiver + dot(gradient, clamp(floor(tap), vec2(0.0), vec2(size - 1.0)) + 0.5 - texels);
+    float surface = receiver + dot(rise, clamp(floor(tap), vec2(0.0), vec2(size - 1.0)) + 0.5 - texels);
     if (blocker < surface) {
       sum += surface - blocker;
       blockers += 1.0;
@@ -212,7 +218,7 @@ float hapticContactLit(vec4 tile, float layer, vec4 shading, vec4 contact, vec4 
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || depth < 0.0 || depth > 1.0) return 1.0;
   float size = tile.z / tile.w;
   vec2 texels = uv * size;
-${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, dPdx, dPdy, size) : vec2(0.0);
+${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, ndc, clip.w, dPdx, dPdy, size) : vec2(0.0);
 #ifdef HAPTIC_SHADOW_CONTACT_HARDENING
   if (shading.y > 2.5) return mix(shading.x, 1.0, hapticContactLit(tile, layer, shading, hapticShadowViews[base + 6], clip, depth, texels, size, gradient, maximum));
 #endif
@@ -597,7 +603,7 @@ hapticArea hapticAreaLight(vec3 P, vec3 N, vec3 V, int i, mat3 mInv) {
 
 // Every light of the block: diffuse irradiance (before the surface's diffuse colour) and specular radiance.
 void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec3 diffuse, inout vec3 specular) {
-  // Before any branch: the sun's receiver plane reads them.
+  // Before any branch: the shadows' receiver plane reads them.
   vec3 dPdx = dFdx(P);
   vec3 dPdy = dFdy(P);
   // The fill is a sky and a ground, with no point to reflect: diffuse only. A highlight from its direction would sit
@@ -639,16 +645,12 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
     float distanceSquared = 0.0;
     // The shadow view this slot looks up, or none.
     float view = -1.0;
-    vec3 viewDx = vec3(0.0);
-    vec3 viewDy = vec3(0.0);
     float lightDistance = 0.0;
     vec3 L = vec3(0.0);
     float cone = 1.0;
     if (slot == 0) {
       if (sunCascade >= 0 && sunFacing) {
         view = sun.first + float(sunCascade);
-        viewDx = dPdx;
-        viewDy = dPdy;
       }
     } else {
       spot = points == 0u;
@@ -682,7 +684,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
       if (dot(N, L) <= 0.0) continue;
       view = spot ?hapticSpot[i * 4 + 3].x : hapticPointShadowView(hapticPoint[i * 3 + 2], -offset);
     }
-    float lit = hapticShadow(view, P, viewDx, viewDy);
+    float lit = hapticShadow(view, P, dPdx, dPdy);
     if (slot == 0) {
       float sunShadow = sun.fades ? mix(lit, 1.0, sun.fade) : lit;
       for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
@@ -880,7 +882,7 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
 #endif
       view = spot ? hapticSpot[i * 4 + 3].x : hapticPointShadowView(hapticPoint[i * 3 + 2], -offset);
     }
-    // Every view takes the pixel's footprint, for CEL's one-pixel shadow edge; only a cascade's receiver plane reads it.
+    // Every view takes the pixel's footprint, for its receiver plane and CEL's one-pixel shadow edge.
     float lit = hapticShadow(view, P, dPdx, dPdy);
     if (slot == 0) {
       sunShadow = lit;
