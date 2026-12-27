@@ -27,7 +27,7 @@ Double-tap a Blend Space to open it. Its windows:
 | Setting | Description |
 | --- | --- |
 | Name | What drives the axis, shown on the Grid, such as Speed. |
-| Minimum, Maximum | The axis's range. An input outside it clamps to the nearest end, or wraps with **Wrap**. |
+| Minimum, Maximum | The axis's range. A new Speed axis runs from 0 to 500, a new [Movement](../components/movement.md) component's **Max Speed**. An input outside it clamps to the nearest end, or wraps with **Wrap**. |
 | Grid Divisions | Grid cells across the range. Samples snap to the grid lines. |
 | Smoothing Time | How long a change of the input takes to settle, in seconds. 0 follows it at once. |
 | Wrap | Joins the ends, so an input past one comes in at the other, as for an angle from −180 to 180. Place the same Animation at both ends. |

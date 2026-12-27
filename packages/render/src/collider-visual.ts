@@ -4,7 +4,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { Scene } from "@babylonjs/core/scene";
-import { convexHullEdges } from "@haptic/assets";
+import { convexHullEdges, convexHullMesh } from "@haptic/assets";
 import type { AuthoredColliderShape, ColliderShape } from "@haptic/physics";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { RENDERING_GROUP } from "./sorting";
@@ -249,6 +249,53 @@ export function createColliderVisualMesh(
   // Sprite Collision has no shape of its own: the Sprite and Sprite Animation editors show its shapes.
   const edges = shape.kind === "sprite" ? [] : (options?.bends && shape.kind === "mesh" && bendEdges(shape)) || shapeEdges(shape);
   return createDashedEdgesMesh(scene, name, edges, color, options);
+}
+
+/** Rings of a round shape's pick solid from pole to pole, and points around each. */
+const PICK_RINGS = 8;
+const PICK_SEGMENTS = 16;
+
+/**
+ * The shape's solid surface under its dashed visual, for picking it anywhere rather than on a dash: never drawn, and
+ * reached only by a pick whose predicate asks for it. Null when the shape has no volume.
+ */
+export function createColliderPickMesh(scene: Scene, name: string, shape: ColliderShape): Mesh | null {
+  const data = new VertexData();
+  if (shape.kind === "mesh") {
+    data.positions = Array.from(shape.positions);
+    data.indices = Array.from(shape.indices);
+  } else {
+    const { vertices, indices } = convexHullMesh(
+      shape.kind === "sphere" ? roundPoints(shape.radius, 0)
+        : shape.kind === "capsule" ? roundPoints(shape.radius, shape.halfHeight)
+          : shapeEdges(shape).flat(),
+    );
+    data.positions = vertices.flatMap(({ x, y, z }) => [x, y, z]);
+    data.indices = indices;
+  }
+  if (data.indices.length === 0) return null;
+  const mesh = new Mesh(name, scene);
+  data.applyToMesh(mesh);
+  mesh.metadata = { editorColliderVisual: true };
+  mesh.isVisible = false;
+  mesh.isPickable = false;
+  return mesh;
+}
+
+/** Points on a sphere, its halves `halfHeight` apart along Y as a capsule's ends are. */
+function roundPoints(radius: number, halfHeight: number): Vector3[] {
+  const points: Vector3[] = [];
+  for (let ring = 0; ring <= PICK_RINGS; ring++) {
+    const polar = (ring / PICK_RINGS) * Math.PI;
+    const y = Math.cos(polar) * radius;
+    for (let step = 0; step < PICK_SEGMENTS; step++) {
+      const angle = (step / PICK_SEGMENTS) * Math.PI * 2;
+      const [x, z] = [Math.sin(polar) * Math.cos(angle) * radius, Math.sin(polar) * Math.sin(angle) * radius];
+      if (y > -1e-6) points.push(new Vector3(x, y + halfHeight, z));
+      if (y < 1e-6) points.push(new Vector3(x, y - halfHeight, z));
+    }
+  }
+  return points;
 }
 
 /** The most edges drawn of a triangle shape. One with more shows its hull. */
