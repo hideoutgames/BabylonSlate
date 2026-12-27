@@ -855,10 +855,11 @@ export function MaterialEditingProvider({
   });
 
   // Compile builds a stale preview first, as Render does: only the build finds a Custom GLSL node's or a link error.
+  const previewBuildable = !frozen && canvas !== null && sharedEngine !== null && lowering?.ok === true;
   const previewBuildRef = useRef({ state: previewState, buildable: false, errors: 0 });
   previewBuildRef.current = {
     state: previewState,
-    buildable: !frozen && canvas !== null && sharedEngine !== null && lowering?.ok === true,
+    buildable: previewBuildable,
     errors: previewRows?.filter((row) => row.severity === "error").length ?? 0,
   };
   const registerPreviewBuild = useOptionalValidation()?.registerPreviewBuild;
@@ -878,6 +879,14 @@ export function MaterialEditingProvider({
       return previewBuildRef.current.errors;
     });
   }, [documentId, isFunctionDocument, isInstanceDocument, registerPreviewBuild]);
+  // Saved or not, a Material whose preview has not drawn it as it is now has something left for Compile to find.
+  const setPreviewStale = useOptionalValidation()?.setPreviewStale;
+  const previewStale = !isFunctionDocument && !isInstanceDocument && previewBuildable && previewState.status === "dirty";
+  useEffect(() => {
+    if (!previewStale) return;
+    setPreviewStale?.(documentId, true);
+    return () => setPreviewStale?.(documentId, false);
+  }, [documentId, previewStale, setPreviewStale]);
 
   const value = useMemo<MaterialEditingValue>(
     () => ({

@@ -365,6 +365,25 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(validation.diagnosticsOf(id).map((row) => [row.code, row.nodeId, row.source])).toEqual([["material.compile.glsl", "output", "preview"]]);
   });
 
+  it("leaves Compile something to do after a save while the preview has not drawn the edits, until it has", async () => {
+    // Custom GLSL waits for Render, and so for Compile.
+    harness.content!.nodes.push({ id: "glsl", type: "custom.glsl", position: { x: 0, y: 0 }, properties: {
+      inputs: [], outputs: [{ id: "out", name: "Out", type: "float" }], body: "return 1.0;",
+    } });
+    harness.content!.edges = [{ id: "glsl-out", sourceNodeId: "glsl", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" }];
+    const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    render(<ValidationProvider scopeKey={id}>{materialTree(true, <><AttachCanvas /><Probe /><PreviewStateProbe /></>)}</ValidationProvider>);
+    // What a save reveals: it starts no build.
+    act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows: [] }]));
+    await waitFor(() => expect(validation.compileCheckOf(id)?.unseen).toBe(true));
+    let built = false;
+    void validation.buildPreview(id).then(() => { built = true; });
+    await waitFor(() => expect(built).toBe(true));
+    expect(validation.compileCheckOf(id)?.unseen).toBe(false);
+  });
+
   it("says that the shader took too long when the build outlasts Compile's wait, until the build ends", async () => {
     const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
     let finish!: (rows: never[]) => void;

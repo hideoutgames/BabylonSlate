@@ -180,7 +180,7 @@ afterEach(() => {
   state.listed = [];
   state.compileCheck = null;
   state.setDiagnostics.mockClear();
-  state.revealDiagnostics.mockClear();
+  state.revealDiagnostics.mockReset();
   state.buildPreview.mockReset().mockResolvedValue(0);
   state.checkOpenGraphs.mockReset().mockResolvedValue([]);
   state.requestPlay.mockClear();
@@ -574,12 +574,14 @@ describe("chrome Compile", () => {
   };
 
   it("shows the focused Class's problems, with what only its compile finds, and no other Class's", async () => {
-    open("graph");
+    const { content } = open("graph");
     const generated: Diagnostic = { ...issue("assets/Focused.hasset", "could not be compiled"), code: "compile.codegen_failed", source: "play" };
     // Compile covers the project, so it returns every class's validation.
     state.compileDiagnostics = [issue("assets/Villain.class.hasset", "villain problem"), generated];
-    const check = { documentId: "focused", path: "assets/Focused.hasset", content: {}, rows: [issue("assets/Focused.hasset", "focused problem")] };
+    const check = { documentId: "focused", path: "assets/Focused.hasset", content, rows: [issue("assets/Focused.hasset", "focused problem")] };
     state.checkOpenGraphs.mockResolvedValue([check]);
+    state.revealDiagnostics.mockImplementation(() => { state.listed = [...check.rows, generated]; state.compileCheck = { content: check.content, unseen: false }; });
+    state.scriptsStale = false;
     render(<Chrome />);
 
     fireEvent.click(compileButton()!);
@@ -594,6 +596,44 @@ describe("chrome Compile", () => {
     await waitFor(() => expect(compileButton()!.getAttribute("data-action-state")).toBe("error"));
     // The window opens itself for what is new; Compile brings nothing forward.
     expect(state.activateDockPanel).not.toHaveBeenCalled();
+  });
+
+  it("shows its failure only while its errors are listed and no edit waits for a compile", async () => {
+    const content = { nodes: [], edges: [] };
+    const own = issue("assets/Focused.hasset", "focused problem");
+    const failed = async () => {
+      open("material", content);
+      state.compileCheck = null;
+      state.checkOpenGraphs.mockResolvedValue([{ documentId: "focused", path: "assets/Focused.hasset", content, rows: [own] }]);
+      state.revealDiagnostics.mockImplementation(() => { state.listed = [own]; state.compileCheck = { content, unseen: false }; });
+      const view = render(<Chrome />);
+      fireEvent.click(compileButton()!);
+      await waitFor(() => expect(compileButton()!.getAttribute("data-action-state")).toBe("error"));
+      return () => {
+        view.rerender(<Chrome />);
+        return [compileButton()!.getAttribute("data-action-state"), compileButton()!.disabled];
+      };
+    };
+    // Fixed: another asset's error, from Play, does not keep it. A problem that is back does not bring the failure back.
+    let shown = await failed();
+    state.listed = [issue("assets/Villain.class.hasset", "from Play")];
+    expect(shown()).toEqual(["idle", true]);
+    state.listed = [own];
+    expect(shown()).toEqual(["idle", true]);
+    cleanup();
+    // Edited while the error stays.
+    shown = await failed();
+    state.compileCheck = { content, unseen: true };
+    expect(shown()).toEqual(["idle", false]);
+    cleanup();
+    // A Compile that could not run lists nothing, so its failure stays.
+    open("material", content);
+    state.compileCheck = null;
+    state.listed = [];
+    state.checkOpenGraphs.mockRejectedValue(new Error("unreadable"));
+    render(<Chrome />);
+    fireEvent.click(compileButton()!);
+    await waitFor(() => expect(compileButton()!.getAttribute("data-action-state")).toBe("error"));
   });
 
   it.each(["material", "material-function", "particle-graph", "extension-graph", "behaviour-tree"] as const)(
