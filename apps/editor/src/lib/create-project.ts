@@ -31,7 +31,6 @@ export function randomProjectName(
   existingNames: readonly string[],
   random: () => number = Math.random,
 ): string {
-  const taken = (name: string) => createProjectNameIssue(name, existingNames);
   let name = "";
   for (let attempt = 0; attempt < 24; attempt++) {
     name = [
@@ -39,11 +38,16 @@ export function randomProjectName(
       pick(NAME_NOUNS, random),
       pick(NAME_HEADS, random),
     ].join(" ");
-    if (!taken(name)) return name;
+    if (!createProjectNameIssue(name, existingNames)) return name;
   }
-  for (let suffix = 2; ; suffix++) {
-    if (!taken(`${name} ${suffix}`)) return `${name} ${suffix}`;
-  }
+  return freeProjectName(name, existingNames);
+}
+
+/** `name`, numbered when a listed project has it: `Game`, `Game 2`. */
+export function freeProjectName(name: string, existingNames: readonly string[]): string {
+  let free = name;
+  for (let suffix = 2; createProjectNameIssue(free, existingNames) === "Name already exists."; suffix++) free = `${name} ${suffix}`;
+  return free;
 }
 
 /** Folder name written to storage; empty when the display name is blank. */

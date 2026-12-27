@@ -188,6 +188,9 @@ interface HomepageProps {
   onSettingsChanged: () => Promise<void>;
 }
 
+/** A renamed project keeps its folder, so the names the list shows are taken as well as the folders'. */
+const namesOf = (projects: readonly ListedProject[]) => projects.flatMap((project) => [project.name, project.label]);
+
 export function Homepage({
   projects,
   dataReady = true,
@@ -356,12 +359,14 @@ export function Homepage({
     if (next === "remote" && remoteNeedsAppStorage(hostPlatform)) setPickFolder(false);
   };
   const createName = name.trim() || suggestedName;
-  // A renamed project keeps its folder, so the names the list shows are taken as well as the folders'.
-  const takenNames = projects.flatMap((project) => [project.name, project.label]);
+  const takenNames = namesOf(projects);
   const nameIssue = editTarget
-    ? name.trim()
-      ? null
-      : "Name Required"
+    ? !name.trim()
+      ? "Name Required"
+      // Its own names stay open to it, also where another project already shows the same one.
+      : name.trim() === editTarget.label
+        ? null
+        : createProjectNameIssue(name, namesOf(projects.filter((project) => project.id !== editTarget.id)))
     : createProjectNameIssue(createName, takenNames);
   const deleting = !!removeTarget && removeDeletesProject(removeTarget.tier);
   const visibleProjects = useMemo(
@@ -1166,7 +1171,7 @@ export function Homepage({
           <CloneProjectDialog
             open
             onOpenChange={setCloneOpen}
-            existingNames={projects.map((project) => project.name)}
+            existingNames={takenNames}
             onClone={async (request, transfer, signal) => {
               const handle = await onCloneProject(request, transfer, signal);
               setCloneOpen(false);

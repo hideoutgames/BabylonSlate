@@ -825,6 +825,17 @@ describe("Haptic project browser", () => {
     },
   );
 
+  it("refuses to rename a project to another's shown or folder name, and keeps its own", () => {
+    renderHomepage({ projects: [listedProject("Game", "opfs"), { ...listedProject("Orbit", "opfs"), label: "Voyage" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Project Actions for Game" }));
+    fireEvent.click(screen.getByTestId("homepage-project-rename"));
+    const refused = (value: string) => {
+      fireEvent.change(screen.getByTestId("homepage-rename-input"), { target: { value } });
+      return (screen.getByTestId("homepage-rename-confirm") as HTMLButtonElement).disabled;
+    };
+    expect(["voyage", "Orbit", "game", "Game", "Voyage 2"].map(refused)).toEqual([true, true, false, false, false]);
+  });
+
   it("edits identity without creating or opening a project", async () => {
     let finishUpdate!: () => void;
     const onUpdateProject = vi.fn(() => new Promise<void>((resolve) => { finishUpdate = resolve; }));
