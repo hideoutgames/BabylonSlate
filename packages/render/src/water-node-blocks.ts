@@ -52,6 +52,7 @@ import {
 } from "./water-surface-block";
 import { WATER_DEBUG_NO_FOAM_DEFINE, waterDebugOff } from "./water-debug";
 import { unfittedCameraPlanes } from "./ortho-depth-fit";
+import { bindUniformValues, uniformValues } from "./uniform-values";
 
 /**
  * The water nodes' fragment blocks: Water Foam, Water Depth Fade, Water Scene Color and Water Reflection. Each reads
@@ -324,48 +325,36 @@ function contactStrength(w: WaterDefinition): number {
   return smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85) * smooth(0, 0.05 * UNITS_PER_METRE, w.contactFoamWidth);
 }
 
-/** The value `bindValues` binds: arguments would allocate each number, and five water blocks bind the same ones per draw. */
-const boundValues = new Float64Array(4);
-/**
- * Binds `boundValues` as `name`, unless the program holds them: the very test Babylon's own `setFloat4` makes before it
- * calls WebGL, on the same cache, so what the program holds is the same. An engine without that cache binds every time.
- */
-function bindValues(effect: Effect, name: string): void {
-  const v = boundValues, held = (effect.getPipelineContext() as { _valueCache?: Record<string, ArrayLike<number> | null | undefined> } | null)?._valueCache?.[name];
-  if (held && held.length === 4 && held[0] === v[0] && held[1] === v[1] && held[2] === v[2] && held[3] === v[3]) return;
-  effect.setFloat4(name, v[0]!, v[1]!, v[2]!, v[3]!);
-}
-
 /** Origin, look and foam terms and the terrain and contact fields of `mesh` (neutral placeholders off a water mesh). */
 export function bindSurface(effect: Effect, scene: Scene, mesh: AbstractMesh | undefined): void {
-  const surface = meshWaterNodeSurface(mesh), w = surface?.water, v = boundValues;
+  const surface = meshWaterNodeSurface(mesh), w = surface?.water, v = uniformValues;
   const origin = scene.floatingOriginMode ? scene.floatingOriginOffset : Vector3.ZeroReadOnly;
-  v[0] = origin.x; v[1] = origin.y; v[2] = origin.z; v[3] = 0; bindValues(effect, ORIGIN_UNIFORM);
+  v[0] = origin.x; v[1] = origin.y; v[2] = origin.z; v[3] = 0; bindUniformValues(effect, ORIGIN_UNIFORM);
   const ortho = scene.activeCamera?.mode === Camera.ORTHOGRAPHIC_CAMERA ? 1 : 0;
-  v[0] = w?.refraction ?? 0; v[1] = w?.roughness ?? 0.1; v[2] = w?.reflectionStrength ?? 1; v[3] = ortho; bindValues(effect, LOOK_UNIFORM);
-  v[0] = w?.foamWidth ?? 0; v[1] = w?.contactFoamWidth ?? 0; v[2] = w ? contactStrength(w) : 0; v[3] = w?.depthColorDistance ?? 4 * UNITS_PER_METRE; bindValues(effect, FOAM_UNIFORM);
+  v[0] = w?.refraction ?? 0; v[1] = w?.roughness ?? 0.1; v[2] = w?.reflectionStrength ?? 1; v[3] = ortho; bindUniformValues(effect, LOOK_UNIFORM);
+  v[0] = w?.foamWidth ?? 0; v[1] = w?.contactFoamWidth ?? 0; v[2] = w ? contactStrength(w) : 0; v[3] = w?.depthColorDistance ?? 4 * UNITS_PER_METRE; bindUniformValues(effect, FOAM_UNIFORM);
   const field = surface?.field?.texture ? surface.field : null;
   effect.setTexture(FIELD_SAMPLER, field?.texture ?? placeholderField(scene));
   if (field) {
     const bounds = field.bounds, depth = field.depthRange, texel = field.texelSize;
-    v[0] = bounds[0]!; v[1] = bounds[1]!; v[2] = bounds[2]!; v[3] = bounds[3]!; bindValues(effect, "hapticWaterFieldBounds");
-    v[0] = 1; v[1] = field.fineDepthMin; v[2] = depth[0]!; v[3] = depth[1]!; bindValues(effect, "hapticWaterFieldInfo");
+    v[0] = bounds[0]!; v[1] = bounds[1]!; v[2] = bounds[2]!; v[3] = bounds[3]!; bindUniformValues(effect, "hapticWaterFieldBounds");
+    v[0] = 1; v[1] = field.fineDepthMin; v[2] = depth[0]!; v[3] = depth[1]!; bindUniformValues(effect, "hapticWaterFieldInfo");
     // w: the asset has waves, which move the shoreline (`shorelineSource`).
-    v[0] = texel[0]; v[1] = texel[1]; v[2] = field.fineDepthSpan; v[3] = (w?.waveHeight ?? 0) > 0 ? 1 : 0; bindValues(effect, "hapticWaterFieldStep");
+    v[0] = texel[0]; v[1] = texel[1]; v[2] = field.fineDepthSpan; v[3] = (w?.waveHeight ?? 0) > 0 ? 1 : 0; bindUniformValues(effect, "hapticWaterFieldStep");
   } else {
-    v[0] = 0; v[1] = 0; v[2] = 1; v[3] = 1; bindValues(effect, "hapticWaterFieldBounds");
-    v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 1; bindValues(effect, "hapticWaterFieldInfo");
-    v[0] = 1; v[1] = 1; v[2] = 1; v[3] = 0; bindValues(effect, "hapticWaterFieldStep");
+    v[0] = 0; v[1] = 0; v[2] = 1; v[3] = 1; bindUniformValues(effect, "hapticWaterFieldBounds");
+    v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 1; bindUniformValues(effect, "hapticWaterFieldInfo");
+    v[0] = 1; v[1] = 1; v[2] = 1; v[3] = 0; bindUniformValues(effect, "hapticWaterFieldStep");
   }
   const contacts = surface?.contacts?.texture ? surface.contacts : null;
   effect.setTexture(CONTACT_SAMPLER, contacts?.texture ?? placeholderField(scene));
   if (contacts) {
     const bounds = contacts.bounds;
-    v[0] = bounds[0]!; v[1] = bounds[1]!; v[2] = bounds[2]!; v[3] = bounds[3]!; bindValues(effect, "hapticWaterContactBounds");
-    v[0] = 1; v[1] = contacts.range; v[2] = contacts.amplitude; v[3] = 0; bindValues(effect, "hapticWaterContactInfo");
+    v[0] = bounds[0]!; v[1] = bounds[1]!; v[2] = bounds[2]!; v[3] = bounds[3]!; bindUniformValues(effect, "hapticWaterContactBounds");
+    v[0] = 1; v[1] = contacts.range; v[2] = contacts.amplitude; v[3] = 0; bindUniformValues(effect, "hapticWaterContactInfo");
   } else {
-    v[0] = 0; v[1] = 0; v[2] = 1; v[3] = 1; bindValues(effect, "hapticWaterContactBounds");
-    v[0] = 0; v[1] = w ? contactRange(w) : 8; v[2] = 1; v[3] = 0; bindValues(effect, "hapticWaterContactInfo");
+    v[0] = 0; v[1] = 0; v[2] = 1; v[3] = 1; bindUniformValues(effect, "hapticWaterContactBounds");
+    v[0] = 0; v[1] = w ? contactRange(w) : 8; v[2] = 1; v[3] = 0; bindUniformValues(effect, "hapticWaterContactInfo");
   }
 }
 
@@ -380,14 +369,15 @@ function causticsStrength(scene: Scene, water: WaterDefinition | undefined): num
 
 /** The pass's scene copy and the screen terms that read it (Babylon's empty texture where the pass has none). */
 function bindCopy(effect: Effect, scene: Scene, mesh: AbstractMesh | undefined): void {
+  const v = uniformValues;
   const copy = waterSceneCopyForPass(scene, scene.getEngine().currentRenderPassId);
   effect.setTexture(WATER_NODE_SCENE_SAMPLER, copy?.texture ?? EMPTY_TEXTURE);
   const projection = scene.getProjectionMatrix().m, camera = scene.activeCamera;
   const x = copy ? copy.invSize[0] : 0, y = copy ? copy.invSize[1] : 0;
-  effect.setFloat4(SCREEN_UNIFORM, x, y, projection[0]!, projection[5]!);
+  v[0] = x; v[1] = y; v[2] = projection[0]!; v[3] = projection[5]!; bindUniformValues(effect, SCREEN_UNIFORM);
   const far = camera ? unfittedCameraPlanes(camera).far : 0;
   const distance = Math.min(far > 0 ? far : MARCH_DISTANCE, MARCH_DISTANCE);
-  effect.setFloat4(MARCH_UNIFORM, x, y, meshWaterNodeSurface(mesh)?.water.refraction ?? 0, distance);
+  v[0] = x; v[1] = y; v[2] = meshWaterNodeSurface(mesh)?.water.refraction ?? 0; v[3] = distance; bindUniformValues(effect, MARCH_UNIFORM);
 }
 
 /** Whether the variant drawing `mesh` samples the copy for its reflection march (`WATER_NODE_SSR_DEFINE`): its step count, else 0. */
@@ -423,24 +413,25 @@ export function waterSkyCube(scene: Scene): BaseTexture | null {
 
 /** Uniforms of the analytic sky and of the cube `texture` (when there is one). Allocation-free. */
 export function bindSky(effect: Effect, scene: Scene, texture: BaseTexture | null): void {
+  const v = uniformValues;
   const light = sceneWaterNodeLighting(scene);
-  effect.setFloat4("hapticWaterNodeSky", light.sky[0]!, light.sky[1]!, light.sky[2]!, 0);
-  effect.setFloat4("hapticWaterNodeHorizon", light.horizon[0]!, light.horizon[1]!, light.horizon[2]!, 0);
-  effect.setFloat4("hapticWaterNodeSun", light.sun[0]!, light.sun[1]!, light.sun[2]!, light.sun[3]!);
-  effect.setFloat4("hapticWaterNodeSunColor", light.sunColor[0]!, light.sunColor[1]!, light.sunColor[2]!, 0);
-  effect.setFloat4("hapticWaterNodeSunShape", light.sunShape[0]!, light.sunShape[1]!, light.sunShape[2]!, light.sunShape[3]!);
+  v[0] = light.sky[0]!; v[1] = light.sky[1]!; v[2] = light.sky[2]!; v[3] = 0; bindUniformValues(effect, "hapticWaterNodeSky");
+  v[0] = light.horizon[0]!; v[1] = light.horizon[1]!; v[2] = light.horizon[2]!; v[3] = 0; bindUniformValues(effect, "hapticWaterNodeHorizon");
+  v[0] = light.sun[0]!; v[1] = light.sun[1]!; v[2] = light.sun[2]!; v[3] = light.sun[3]!; bindUniformValues(effect, "hapticWaterNodeSun");
+  v[0] = light.sunColor[0]!; v[1] = light.sunColor[1]!; v[2] = light.sunColor[2]!; v[3] = 0; bindUniformValues(effect, "hapticWaterNodeSunColor");
+  v[0] = light.sunShape[0]!; v[1] = light.sunShape[1]!; v[2] = light.sunShape[2]!; v[3] = light.sunShape[3]!; bindUniformValues(effect, "hapticWaterNodeSunShape");
   const style = waterStyleDefinition(drawnWaterStyling(scene).style).light;
-  effect.setFloat4(HAZE_UNIFORM, light.haze[0]! * style.haze, light.haze[1]!, light.haze[2]!, light.haze[3]!);
-  effect.setFloat4(STYLE_UNIFORM, style.skyLift, style.skyKeep, style.glint, style.sparkle);
+  v[0] = light.haze[0]! * style.haze; v[1] = light.haze[1]!; v[2] = light.haze[2]!; v[3] = light.haze[3]!; bindUniformValues(effect, HAZE_UNIFORM);
+  v[0] = style.skyLift; v[1] = style.skyKeep; v[2] = style.glint; v[3] = style.sparkle; bindUniformValues(effect, STYLE_UNIFORM);
   bindSceneFog(effect, scene);
   effect.setTexture(WATER_NODE_ENV_SAMPLER, texture ?? EMPTY_TEXTURE);
   if (!texture) return;
   const size = texture.getSize().width, lods = Math.max(0, Math.log2(Math.max(size, 1)));
-  effect.setFloat4("hapticWaterNodeEnv", lods * texture.lodGenerationScale, texture.isRGBD ? 1 : 0, texture.gammaSpace ? 1 : 0, texture.level * scene.environmentIntensity);
+  v[0] = lods * texture.lodGenerationScale; v[1] = texture.isRGBD ? 1 : 0; v[2] = texture.gammaSpace ? 1 : 0; v[3] = texture.level * scene.environmentIntensity; bindUniformValues(effect, "hapticWaterNodeEnv");
   // Babylon's cube lookups: an inverted cubic map flips Y; Z flips with `invertZ`, and again for a right-handed skybox.
   const skybox = texture.coordinatesMode === Texture.SKYBOX_MODE;
   const flipZ = skybox && scene.useRightHandedSystem ? !texture.invertZ : texture.invertZ;
-  effect.setFloat4("hapticWaterNodeEnvFlip", 1, texture.coordinatesMode === Texture.INVCUBIC_MODE ? -1 : 1, flipZ ? -1 : 1, texture.lodGenerationOffset);
+  v[0] = 1; v[1] = texture.coordinatesMode === Texture.INVCUBIC_MODE ? -1 : 1; v[2] = flipZ ? -1 : 1; v[3] = texture.lodGenerationOffset; bindUniformValues(effect, "hapticWaterNodeEnvFlip");
   effect.setMatrix(ENV_MATRIX, texture.getReflectionTextureMatrix());
 }
 
@@ -1021,10 +1012,11 @@ const colorScratch = new Color3(), linearScratch = new Color3();
  * scene's `light` on the water with Deep Color, Color Variation with Foam Color.
  */
 function bindColors(effect: Effect, names: readonly string[], water: WaterDefinition, light: number, exact: boolean): void {
+  const v = uniformValues;
   for (let i = 0; i < names.length; i++) {
     const color = water[COLOR_FIELDS[i]!];
     colorScratch.set(color[0], color[1], color[2]).toLinearSpaceToRef(linearScratch, exact);
-    effect.setFloat4(names[i]!, linearScratch.r, linearScratch.g, linearScratch.b, i === 0 ? water.opacity : i === 1 ? light : water.colorVariation);
+    v[0] = linearScratch.r; v[1] = linearScratch.g; v[2] = linearScratch.b; v[3] = i === 0 ? water.opacity : i === 1 ? light : water.colorVariation; bindUniformValues(effect, names[i]!);
   }
 }
 
