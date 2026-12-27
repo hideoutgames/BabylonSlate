@@ -34,6 +34,7 @@ import {
   hydrateBehaviourTreeForEditor,
   kindForCatalogClassId,
   moveAttachment,
+  propertiesForChangedClass,
   propertyFieldsForClassId,
   duplicateAttachment,
   removeAttachment,
@@ -957,6 +958,9 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
     });
   };
 
+  const changedClass = (from: { classId: string; properties: Record<string, unknown> }, classId: string) =>
+    propertiesForChangedClass(from, classId, (key) => blackboardKeyEntries.find((entry) => entry.name === key)?.type.kind);
+
   /** A node's Class and property rows; they read and write through `edit`, so a batch changes every selected node at once. */
   const nodeRows = (node: BtNode): PropertyRow[] => {
     const classOptions = (
@@ -976,7 +980,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
             patchNode(edit.read(), node.id, {
               classId,
               kind: kindForCatalogClassId(classId, parentOf),
-              properties: { ...node.properties },
+              properties: changedClass(node, classId),
             }),
           ),
       },
@@ -1050,7 +1054,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         commit(
           patchNode(doc, selected.id, {
             decorators: selected.decorators.map((row) =>
-              row.id === attachment.id ? { ...row, classId } : row,
+              row.id === attachment.id ? { ...row, classId, properties: changedClass(row, classId) } : row,
             ),
           }),
         ),
@@ -1115,7 +1119,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         commit(
           patchNode(doc, selected.id, {
             services: selected.services.map((row) =>
-              row.id === attachment.id ? { ...row, classId } : row,
+              row.id === attachment.id ? { ...row, classId, properties: changedClass(row, classId) } : row,
             ),
           }),
         ),
