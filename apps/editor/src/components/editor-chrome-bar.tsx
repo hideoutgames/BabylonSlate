@@ -663,8 +663,15 @@ export function EditorChromeBar({
     ? listedErrors
     : diagnostics.filter((row) => row.severity === "error" && ownsGraphRow(row, activeDocumentId!, activeRef?.path ?? "")).length;
   const canCompile = Boolean(projectName) && graphNeedsCompile;
+  /** The last Compile failed for problems it listed, not because it could not run. */
+  const [compileListedErrors, setCompileListedErrors] = useState(false);
+  // Compile's failure holds while the document still lists that compile's errors and has no edits a compile has not seen.
+  const compileFailureStands = !compileListedErrors || (!graphNeedsCompile && activeDocumentId !== null && diagnostics.some((entry) =>
+    entry.severity === "error" && (ownsGraphRow(entry, activeDocumentId, activeRef?.path ?? "") || (entry.source === "play" && entry.assetGuid === activeRef?.path))));
+
   /** Checks the focused document's graphs and shows what it finds; Compiler Results opens itself for a new problem. */
   const compileFocusedGraph = async () => {
+    setCompileListedErrors(false);
     const focused = getOpenDocuments().find((doc) => doc.id === activeDocumentId);
     if (!focused || !isGraphDocumentKind(focused.ref.kind)) return;
     const { id, ref: { kind, path } } = focused;
@@ -680,7 +687,10 @@ export function EditorChromeBar({
     });
     revealDiagnostics(checks, { asked: true });
     const errors = [...compiled, ...checks.flatMap((entry) => entry.rows)].filter((entry) => entry.severity === "error").length + buildErrors;
-    if (errors > 0) throw new Error(`${errors} Error(s). See Compiler Results.`);
+    if (errors > 0) {
+      setCompileListedErrors(true);
+      throw new Error(`${errors} Error(s). See Compiler Results.`);
+    }
   };
   const openCompilerResults = () => {
     const panel = activeKind && isDockviewDocumentKind(activeKind) ? resultsDockPanel(activeKind) : undefined;
@@ -1031,6 +1041,7 @@ export function EditorChromeBar({
                 data-testid="compile-graph"
                 className="chrome-action-button"
                 label="Compile"
+                errorStands={compileFailureStands}
                 disabled={!canCompile}
                 onAction={compileFocusedGraph}
               >
