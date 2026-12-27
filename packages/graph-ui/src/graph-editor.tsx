@@ -1504,11 +1504,24 @@ function FocusedNodeSync({
   fitViewOptions: GraphViewport["focusedFitViewOptions"];
 }) {
   const { fitView, setEdges, setNodes } = useReactFlow();
+  const pane = useStore((state) => state.domNode);
   const nodeExists = useStore((state) => !!focusedNodeId && state.nodeLookup.has(focusedNodeId));
   const canFrame = useStore((state) => {
     const node = focusedNodeId ? state.nodeLookup.get(focusedNodeId) : undefined;
     return !!(node?.measured.width && node.measured.height && state.panZoom) && paneHasSize(state);
   });
+
+  // React Flow animates across the size its own observer last saw. For a tab that only just shows that is still the
+  // hidden pane's nothing, and every step of the way would be NaN: the node is framed at once then.
+  const laidOut = useRef(false);
+  useEffect(() => {
+    if (!pane) return;
+    const observer = new ResizeObserver(([entry]) => {
+      laidOut.current = !!entry && entry.contentRect.width > 0 && entry.contentRect.height > 0;
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [pane]);
 
   useEffect(() => {
     if (!focusedNodeId || !nodeExists) return;
@@ -1530,6 +1543,7 @@ function FocusedNodeSync({
     void fitView({
       nodes: [{ id: focusedNodeId }],
       ...fitViewOptions,
+      ...(laidOut.current ? {} : { duration: 0 }),
     });
   }, [canFrame, fitView, fitViewOptions, focusRequest, focusedNodeId]);
 

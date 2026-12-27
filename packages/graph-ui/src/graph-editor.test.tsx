@@ -4954,6 +4954,38 @@ describe("GraphEditor", () => {
     }
   });
 
+  it("frames a node focused as its hidden tab shows again without an animation that has no size", async () => {
+    const { frame, restore } = stubTabLayout();
+    const drawn = new Set<string | null>();
+    let watch: MutationObserver | undefined;
+    try {
+      const view = (hidden: boolean, focusedNodeId?: string) => (
+        <div data-hidden-tab={hidden ? "" : undefined}>
+          <GraphEditor initialGraph={graphWithPins()} focusedNodeId={focusedNodeId} />
+        </div>
+      );
+      const { container, rerender } = render(view(false));
+      await frame();
+      await frame();
+      const transform = () => (container.querySelector(".react-flow__viewport") as HTMLElement).style.transform;
+      const before = transform();
+      rerender(view(true));
+      await frame();
+      const dot = container.querySelector(".react-flow__background circle")!;
+      watch = new MutationObserver(() => drawn.add(dot.getAttribute("cx")));
+      watch.observe(dot, { attributes: true });
+      // A breakpoint stop shows the tab and focuses the node before the browser has told anyone the pane's new size.
+      rerender(view(false, "log-a"));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+      await frame();
+      await waitFor(() => expect(transform()).not.toBe(before));
+      expect([...drawn]).not.toContain("NaN");
+    } finally {
+      watch?.disconnect();
+      restore();
+    }
+  });
+
   it("reports an empty selection when the pane is clicked", async () => {
     const onSelectionChange = vi.fn();
     const { container, rerender } = render(
