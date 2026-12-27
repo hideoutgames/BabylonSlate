@@ -555,7 +555,7 @@ describe("State Machine canvas", () => {
     };
     const serialized = stateMachineToSerialized(machine);
     serialized.nodes.unshift(node("copy", "anim.state", { title: "Idle", entry: true }));
-    const copies = new Map([["copy", machine.states[0]!]]);
+    const copies = { machine, ids: new Map([["idle", "copy"]]) };
     const next = serializedToStateMachine(serialized, machine, "3d", copies);
     const copy = next.states.find((state) => state.id === "copy")!;
     expect(copy).toMatchObject({ name: "Idle 2", events: { enter: "Started" } });
@@ -569,6 +569,39 @@ describe("State Machine canvas", () => {
     const after = serializedToStateMachine(pasted, cut, "3d", copies);
     expect(after.states[1]!.stateGraph).toEqual(machine.states[0]!.stateGraph);
     expect(after.entryStateId).toBe("run");
+  });
+
+  it("gives copied transitions their originals' rules and settings, both ways of a pair included, and a copied alias its states", () => {
+    const rule = (id: string) => ({ nodes: [node(id, "math.boolean", { value: true })], edges: [] });
+    const sides = { sourceHandle: "right-out", targetHandle: "left-in" };
+    const machine: AnimStateMachine = {
+      ...twoStates(),
+      transitions: [
+        transition("there", "idle", "run", { ...sides, blendSeconds: 0.5, priority: 3, ruleGraph: rule("a") }),
+        transition("back", "run", "idle", { sourceHandle: "left-out", targetHandle: "right-in", blendSeconds: 0.7, priority: 4, ruleGraph: rule("b") }),
+        transition("hit", "any", "run", { ...sides, priority: 1, ruleGraph: rule("c") }),
+      ],
+      aliases: [{ id: "any", name: "Any", position: { x: 0, y: 0 }, anyState: false, stateIds: ["idle", "run"] }],
+    };
+    const paste = (ids: Record<string, string>) => {
+      const canvas = stateMachineToSerialized(machine);
+      const copies = canvas.nodes.filter((row) => ids[row.id]).map((row) => ({ ...row, id: ids[row.id]! }));
+      const wires = canvas.edges.filter((edge) => ids[edge.source] && ids[edge.target])
+        .map((edge) => ({ ...edge, id: `wire-${edge.id}`, source: ids[edge.source]!, target: ids[edge.target]! }));
+      return serializedToStateMachine({ nodes: [...canvas.nodes, ...copies], edges: [...canvas.edges, ...wires] }, machine, "3d",
+        { machine, ids: new Map(Object.entries(ids)) });
+    };
+    const all = paste({ idle: "idle-c", run: "run-c", any: "any-c" });
+    expect(all.transitions.slice(0, 3)).toEqual(machine.transitions);
+    expect(all.transitions.slice(3)).toEqual([
+      { ...machine.transitions[0], id: "wire-there", fromStateId: "idle-c", toStateId: "run-c" },
+      { ...machine.transitions[1], id: "transition-1", fromStateId: "run-c", toStateId: "idle-c" },
+      { ...machine.transitions[2], id: "wire-hit", fromStateId: "any-c", toStateId: "run-c" },
+    ]);
+    expect(all.transitions[3]!.ruleGraph).not.toBe(machine.transitions[0]!.ruleGraph);
+    expect(all.aliases![1]!.stateIds).toEqual(["idle-c", "run-c"]);
+    // A state not copied with the alias stays the original.
+    expect(paste({ any: "any-c", run: "run-c" }).aliases![1]!.stateIds).toEqual(["idle", "run-c"]);
   });
 
   it("draws a Both Ways pair as one edge, keeps both rows on round-trip, and names the edge either direction lights", () => {

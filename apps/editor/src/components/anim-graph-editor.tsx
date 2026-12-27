@@ -21,7 +21,7 @@ import {
   primaryPosePlayer,
   ANIM_POSE_BLEND_SPACE_PLAYER_TYPE,
   serializedToStateMachine,
-  type AnimStateContent,
+  type AnimMachineCopy,
   setTransitionBidirectional,
   singlePlayerOf,
   stateMachineToSerialized,
@@ -610,32 +610,32 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     ruleSurface,
   );
   const { setDiagnostics, diagnostics, focusDiagnostic } = useValidation();
-  // Copy takes each state's content with its card, so a state cut or changed before Paste pastes as it was copied.
+  // Copy takes the machine as it is with the cards, so states cut or changed before Paste paste as they were copied.
+  const copiedMachineRef = useRef<AnimStateMachine | null>(null);
   const [machineClipboard] = useState<GraphClipboard>(() => {
     const clipboard = createGraphClipboard();
     return {
       ...clipboard,
       write: (clip) => {
-        const states = new Map(latestDocRef.current().stateMachine.states.map((state) => [state.id, state]));
-        clipboard.write({
-          ...clip,
-          nodes: clip.nodes.map((node) => ({ ...node, data: { ...node.data, copiedState: states.get(node.id) } })),
-        });
+        copiedMachineRef.current = latestDocRef.current().stateMachine;
+        clipboard.write({ ...clip, nodes: clip.nodes.map((node) => ({ ...node, data: { ...node.data, fromClipboard: true } })) });
       },
     };
   });
-  /** The content of copies on their way from the canvas to the document, by the copy's id. */
-  const stateCopiesRef = useRef(new Map<string, AnimStateContent>());
+  /** Copies on their way from the canvas to the document. */
+  const machineCopyRef = useRef<AnimMachineCopy | undefined>(undefined);
   const prepareStatePaste = useCallback(
     (pasted: GraphPasteElements, _current: GraphPasteElements, idMap: ReadonlyMap<string, string>): GraphPasteResult => {
-      const originals = new Map([...idMap].map(([original, copy]) => [copy, original]));
-      const states = latestDocRef.current().stateMachine.states;
+      // Duplicate copies the machine as it is now.
+      const pasting = pasted.nodes.some((node) => node.data.fromClipboard === true);
+      machineCopyRef.current = {
+        machine: (pasting ? copiedMachineRef.current : null) ?? latestDocRef.current().stateMachine,
+        ids: idMap,
+      };
       return {
         nodes: pasted.nodes.map((node) => {
-          const { copiedState, ...data } = node.data;
-          // Duplicate copies the state as it is now.
-          const content = (copiedState as AnimState | undefined) ?? states.find((state) => state.id === originals.get(node.id));
-          if (content) stateCopiesRef.current.set(node.id, { stateGraph: content.stateGraph, events: content.events });
+          const data = { ...node.data };
+          delete data.fromClipboard;
           return { ...node, data };
         }),
       };
@@ -972,8 +972,8 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             formattedSidesRef.current = null;
             queueMicrotask(() => {
               const current = latestDoc();
-              const canvas = serializedToStateMachine(next, current.stateMachine, dimension, stateCopiesRef.current);
-              stateCopiesRef.current = new Map();
+              const canvas = serializedToStateMachine(next, current.stateMachine, dimension, machineCopyRef.current);
+              machineCopyRef.current = undefined;
               const updated = formattedSides ? withFormattedSides(canvas, formattedSides) : canvas;
               const kept = keepSelection.filter((id) =>
                 updated.states.some((row) => row.id === id),

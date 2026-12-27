@@ -466,13 +466,37 @@ export function stateMachineToSerialized(machine: AnimStateMachine): SerializedG
   };
 }
 
-/** What a copy of a state takes from the original beside its card: its graph and the events it fires. */
-export type AnimStateContent = Pick<AnimState, "stateGraph" | "events">;
+/** Nodes pasted or duplicated on the canvas: the machine they were copied from, and each original's id → its copy's. */
+export interface AnimMachineCopy {
+  machine: AnimStateMachine;
+  ids: ReadonlyMap<string, string>;
+}
+
+type AnimStateContent = Pick<AnimState, "stateGraph" | "events">;
 
 /**
- * The contents of copied states, deep-copied for the machine they join. Cached pose names are unique across the whole
- * graph, so a copy's Save Cached Pose whose name a kept state saves takes the next free one (`Legs 2`), and the
- * copies' Use Cached Pose nodes follow the copy. Node ids are per state graph and stay.
+ * The transitions between copied states (or from a copied State Alias), in their originals' order, with their rule,
+ * blend time, priority and sides. `drawn` are the canvas's new wires: the hidden second of a Both Ways pair has none.
+ */
+function copiedTransitions(copy: AnimMachineCopy, isNew: (id: string) => boolean, drawn: readonly AnimTransition[], taken: Set<string>): AnimTransition[] {
+  let suffix = 1;
+  const freeId = () => {
+    while (taken.has(`transition-${suffix}`)) suffix += 1;
+    taken.add(`transition-${suffix}`);
+    return `transition-${suffix}`;
+  };
+  return copy.machine.transitions.flatMap((original) => {
+    const fromStateId = copy.ids.get(original.fromStateId), toStateId = copy.ids.get(original.toStateId);
+    if (!fromStateId || !toStateId || !isNew(fromStateId) || !isNew(toStateId)) return [];
+    const wire = drawn.find((row) => row.fromStateId === fromStateId && row.toStateId === toStateId);
+    return [{ ...structuredClone(original), id: wire?.id ?? freeId(), fromStateId, toStateId }];
+  });
+}
+
+/**
+ * The contents of copied states, deep-copied for the machine they join, by the copy's id. Cached pose names are unique
+ * across the whole graph, so a copy's Save Cached Pose whose name a kept state saves takes the next free one
+ * (`Legs 2`), and the copies' Use Cached Pose nodes follow the copy. Node ids are per state graph and stay.
  */
 function contentsForCopies(
   copies: ReadonlyMap<string, AnimStateContent>,
@@ -503,14 +527,14 @@ function contentsForCopies(
 
 /**
  * A State Machine canvas back onto the machine: states keep their graphs, a state added to the canvas starts with one
- * player of the graph's dimension, a pasted or duplicated one with its original's content (`copies`, by the copy's
- * id), and transitions keep their rules. A copy of the entry state is not the entry state.
+ * player of the graph's dimension, a pasted or duplicated one (`copy`) with its original's content, and transitions
+ * keep their rules, copied ones their original's. A copy of the entry state is not the entry state.
  */
 export function serializedToStateMachine(
   graph: SerializedGraph,
   previous: AnimStateMachine,
   dimension: AnimGraphDimension,
-  copies: ReadonlyMap<string, AnimStateContent> = new Map(),
+  copy?: AnimMachineCopy,
 ): AnimStateMachine {
   const byId = new Map(previous.states.map((state) => [state.id, state]));
   const aliasById = new Map((previous.aliases ?? []).map((alias) => [alias.id, alias]));
@@ -528,7 +552,10 @@ export function serializedToStateMachine(
   const aliasNodes = graph.nodes.filter((node) => node.type === ANIM_ALIAS_NODE_TYPE);
   const onCanvas = new Set(stateNodes.map((node) => node.id));
   const contents = contentsForCopies(
-    new Map([...copies].filter(([id]) => onCanvas.has(id) && !byId.has(id))),
+    new Map((copy?.machine.states ?? []).flatMap((state) => {
+      const id = copy!.ids.get(state.id);
+      return id && onCanvas.has(id) && !byId.has(id) ? [[id, state] as const] : [];
+    })),
     previous.states.filter((state) => onCanvas.has(state.id)),
   );
   const states: AnimState[] = stateNodes.map((node, index) => {
@@ -547,6 +574,11 @@ export function serializedToStateMachine(
     };
   });
   const stateIds = new Set(states.map((state) => state.id));
+  /** The states a copied alias leaves from: their copies where they were copied with it. */
+  const copiedStateIds = (aliasId: string) => {
+    const original = (copy?.machine.aliases ?? []).find((alias) => copy!.ids.get(alias.id) === aliasId);
+    return (original?.stateIds ?? []).map((id) => copy!.ids.get(id) ?? id);
+  };
   const aliases: AnimStateAlias[] = aliasNodes.map((node) => {
     const existing = aliasById.get(node.id);
     const title = typeof node.data.title === "string" ? node.data.title : "";
@@ -556,20 +588,26 @@ export function serializedToStateMachine(
       position: node.position,
       anyState: existing?.anyState ?? node.data.anyState !== false,
       // A deleted state leaves the aliases that covered it.
-      stateIds: (existing?.stateIds ?? []).filter((id) => stateIds.has(id)),
+      stateIds: (existing?.stateIds ?? copiedStateIds(node.id)).filter((id) => stateIds.has(id)),
     };
   });
   const entry =
     stateNodes.find((node) => node.data.entry === true && !contents.has(node.id))?.id ??
     states[0]?.id ??
     previous.entryStateId;
+  // A transition into a State Alias is refused on the canvas; one that arrives anyway (a paste) is dropped.
+  const drawn = mergeTransitions(graph.edges, previous.transitions).filter((row) => !aliasNodes.some((node) => node.id === row.toStateId));
+  const nodeIds = new Set(graph.nodes.map((node) => node.id));
+  const copied = copy
+    ? copiedTransitions(copy, (id) => nodeIds.has(id) && !byId.has(id) && !aliasById.has(id), drawn, new Set(drawn.map((row) => row.id)))
+    : [];
+  const replaced = new Set(copied.map((row) => row.id));
   return {
     ...previous,
     entryStateId: entry,
     states,
     aliases,
-    // A transition into a State Alias is refused on the canvas; one that arrives anyway (a paste) is dropped.
-    transitions: mergeTransitions(graph.edges, previous.transitions).filter((row) => !aliasNodes.some((node) => node.id === row.toStateId)),
+    transitions: [...drawn.filter((row) => !replaced.has(row.id)), ...copied],
   };
 }
 
