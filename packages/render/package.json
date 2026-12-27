@@ -34,6 +34,7 @@
     "./src/overlay-background-blur.ts",
     "./src/overlay-style-block.ts",
     "./src/particle-service.ts",
+    "./src/scene-depth-blocks.ts",
     "./src/scene-fog-block.ts",
     "./src/scene-output-copy.ts",
     "./src/shadow-bias.ts",
