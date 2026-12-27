@@ -27,7 +27,7 @@ aside: false
 <a href="./input/"><IconGamepad2 class="haptic-icon" :size="22" :stroke-width="1.75" aria-hidden="true" /><strong>Input</strong><span>Actions, axes, touch and gamepads.</span></a>
 <a href="./debugging/"><IconBug class="haptic-icon" :size="22" :stroke-width="1.75" aria-hidden="true" /><strong>Debugging</strong><span>Play tools, the console and the profiler.</span></a>
 <a href="./projects/"><IconFolderOpen class="haptic-icon" :size="22" :stroke-width="1.75" aria-hidden="true" /><strong>Projects</strong><span>Storage, plugins, extensions and source control.</span></a>
-<a href="./publishing/"><IconGlobe class="haptic-icon" :size="22" :stroke-width="1.75" aria-hidden="true" /><strong>Publishing</strong><span>Export your game for the web.</span></a>
+<a href="./publishing/"><IconGlobe class="haptic-icon" :size="22" :stroke-width="1.75" aria-hidden="true" /><strong>Publishing</strong><span>Web, desktop and mobile games.</span></a>
 </div>
 <p class="haptic-legal">© 2026 Bru Development ENK. Haptic™ is a trademark of Bru Development ENK.</p>
 </div>
