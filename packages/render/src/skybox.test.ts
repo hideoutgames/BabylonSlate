@@ -3,6 +3,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,7 @@ import {
 import { resourceCacheForEngine } from "./resource-cache";
 import { installTextureBytes } from "./mesh-assets";
 import { RENDERING_GROUP } from "./sorting";
+import { ktx2HeaderBytes } from "./texture-test-fixtures";
 import { applyAuthoredCameraLens } from "./scene-illumination";
 
 describe("editor skybox mesh", () => {
@@ -36,6 +38,7 @@ describe("editor skybox mesh", () => {
   }> = [];
 
   afterEach(() => {
+    vi.restoreAllMocks();
     while (handles.length > 0) {
       const handle = handles.pop();
       handle?.scene.dispose();
@@ -238,5 +241,41 @@ describe("editor skybox mesh", () => {
     } finally {
       lease.release();
     }
+  });
+
+  it.each([
+    ["raw", (bytes: Uint8Array) => bytes],
+    ["installed", (bytes: Uint8Array) => installTextureBytes(new Map([["tex-face", bytes]]))!.get("tex-face")!],
+  ])("loads %s compressed face bytes as a PNG the browser decodes, kept until the cube goes", async (_kind, source) => {
+    const { scene, engine } = createHandle();
+    const cubes = vi.spyOn(engine, "createCubeTexture").mockImplementation((url, _scene, _files, noMipmap, onLoad) => {
+      const internal = engine.createTexture(url, noMipmap ?? false, false, null);
+      internal.isCube = true;
+      internal.isReady = true;
+      onLoad?.();
+      return internal;
+    });
+    // The decoder's own script does not load outside a browser.
+    vi.spyOn(KhronosTextureContainer2 as unknown as { _Initialize: () => void }, "_Initialize").mockImplementation(() => {});
+    const decode = vi.spyOn(KhronosTextureContainer2.prototype, "_decodeAsync")
+      .mockResolvedValue({ width: 1, height: 1, mipmaps: [{ width: 1, height: 1, data: new Uint8Array([200, 20, 20, 255]) }] } as never);
+    const created: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => `blob:${created.push(blob as Blob)}`);
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const lease = resolveSkyboxCubeTexture(
+      scene,
+      { px: null, py: "tex-face", pz: null, nx: null, ny: null, nz: null },
+      { resourceCache: resourceCacheForEngine(engine), textureBytes: new Map([["tex-face", source(ktx2HeaderBytes(1, 1))]]) },
+    );
+    await lease.ready;
+    expect(decode).toHaveBeenCalledWith(expect.anything(), { forceRGBA: true });
+    const files = cubes.mock.calls[0]![2]!;
+    const png = created[Number(files[1]!.slice("blob:".length)) - 1]!;
+    expect(png.type).toBe("image/png");
+    expect(files.filter((file) => file.startsWith("blob:"))).toHaveLength(1);
+    expect(revoke).not.toHaveBeenCalledWith(files[1]);
+    lease.release();
+    resourceCacheForEngine(engine).flushUnreferenced();
+    expect(revoke).toHaveBeenCalledWith(files[1]);
   });
 });
