@@ -1234,7 +1234,7 @@ describe("content-browser-helpers", () => {
   });
 
   it("names engine bases as the editor shows them and finds one by that name or its class name", () => {
-    for (const search of ["Scene Layer Actor S", "scenelayeractors"]) {
+    for (const search of ["Scene Layer Actor S", "scenelayeractors", "switcher layer"]) {
       expect(buildParentClassTreeRows([], { search }).map((row) => row.label)).toEqual(["Object", "Actor", "Scene Layer Actor", "Scene Layer Actor Switcher"]);
     }
     // Every typed word, in any order.

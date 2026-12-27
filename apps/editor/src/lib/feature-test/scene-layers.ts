@@ -881,8 +881,9 @@ function addForms(refs: LayerRefs, add: AddActor): void {
   });
   control("ft-ui-dropdown", "Dropdown", "2DDropdownComponent", {
     width: 246,
-    options: ["Low", "Medium", "High", "Epic"],
-    selectedIndex: 2,
+    // The chosen option is longer than the control, so it ends with an ellipsis, closed and in the open list.
+    options: ["Low", "Medium", "High", "Epic with every effect and the longest view distance"],
+    selectedIndex: 3,
   });
   // The fill part uses the scrolling overlay Material and the track an Instance of the rounded panel Material,
   // instead of the native mesh.
