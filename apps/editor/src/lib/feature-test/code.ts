@@ -314,7 +314,13 @@ export default class FT_CodeParts extends Actor {
     this.caption.setText("Speed " + this.movement.maxSpeed);
     // Another object's components: the Slider and 2D Text of the Scene Layer actor the Screen shows.
     const panel = Engine.Casting.castToObject(this.screen.getLayerActor(), FT_CodeDialPanel);
-    Engine.Debug.assertEqual(panel.level.setValue(0.75), true, "FT_CodeParts sets the Slider");
+    // A control takes a value once its layer has loaded, for at most ten seconds here; until then Set Value gives false.
+    let isSet = panel.level.setValue(0.75);
+    for (let wait = 0; !isSet && wait < 100; wait++) {
+      await Engine.Timers.delay(0.1);
+      isSet = panel.level.setValue(0.75);
+    }
+    Engine.Debug.assert(isSet, "FT_CodeParts sets the Slider");
     await Engine.Timers.delay(0.1);
     Engine.Debug.assertEqual(panel.reading.text, "Level 75", "FT_CodeDial shows the Slider's value");
     this.log("FT_CodeParts says", this.caption.text, "and", panel.reading.text);
