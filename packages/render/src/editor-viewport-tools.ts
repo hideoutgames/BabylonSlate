@@ -356,6 +356,9 @@ export function createEditorViewportTools({
   });
   onRollback(() => boundsOutlines.dispose());
   let showOutlines = true;
+  // A Scene Layer's elements are all outlined by their bounds, so its view never draws a silhouette.
+  const syncSelectionTargets = () => outlineHost.keepSelectionTargets(showOutlines && options.overlayTransformBox !== true);
+  syncSelectionTargets();
   let silhouetteActorIds: readonly string[] = [];
   const outlinedByBounds = (id: string) => outlinesActorBounds(editorSync.lastSceneActor(id), options.overlayTransformBox === true);
   /** `force` publishes the silhouettes even when unchanged (a new selection or rebuilt meshes). */
@@ -677,6 +680,7 @@ export function createEditorViewportTools({
     setShowOutlines: (visible: boolean) => {
       if (visible === showOutlines) return;
       showOutlines = visible;
+      syncSelectionTargets();
       gizmos.setOverlayFrameVisible(visible);
       syncGuideFrames();
       syncSelectionOutlines(true);

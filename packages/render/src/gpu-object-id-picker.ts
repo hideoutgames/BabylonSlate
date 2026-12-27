@@ -17,6 +17,7 @@ import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 import { LogicalGeometryTask } from "./framegraph-logical-buffers";
 import { pickCandidates } from "./gpu-pick-candidates";
+import { PickPassMaterials } from "./gpu-pick-materials";
 import { isRevealPending } from "./reveal-pending";
 import { onSceneReadinessDirty, pinFloatingOrigin } from "./scene-readiness-signal";
 
@@ -189,6 +190,7 @@ class PickPass {
   private graph: FrameGraph | undefined;
   private clear: FrameGraphClearTextureTask | undefined;
   private geometry: LogicalGeometryTask | undefined;
+  private materials: PickPassMaterials | undefined;
   private ids: ReadonlyMap<AbstractMesh, number> = new Map();
   /** Refilled from the tap before each probe and draw; the renderer's init hook binds them as the scene matrices. */
   private readonly view = new Matrix();
@@ -234,6 +236,7 @@ class PickPass {
         textureFormat: Constants.TEXTUREFORMAT_RGBA,
       });
       const renderer = geometry.objectRenderer;
+      this.materials = new PickPassMaterials(renderer.renderPassId);
       renderer.dontSetTransformationMatrix = true;
       // initRender runs inside execute() and readiness probes (which restore
       // the scene matrices themselves); `render` fills the projection first.
@@ -301,12 +304,12 @@ class PickPass {
   }
 
   dispose(): void {
-    const { graph, clear, geometry } = this;
-    this.graph = this.clear = this.geometry = undefined;
+    const { graph, clear, geometry, materials } = this;
+    this.graph = this.clear = this.geometry = this.materials = undefined;
     // FrameGraph.dispose resets its tasks without disposing them: the geometry
     // task owns the ObjectRenderer, whose render pass ids are released here.
     if (graph) releaseSceneFrameGraph(this.scene, graph);
-    for (const release of [() => geometry?.dispose(), () => clear?.dispose(), () => graph?.dispose()]) {
+    for (const release of [() => materials?.dispose(), () => geometry?.dispose(), () => clear?.dispose(), () => graph?.dispose()]) {
       try { release(); } catch { /* the remaining parts still have to be released */ }
     }
   }
@@ -342,6 +345,7 @@ class PickPass {
     pickPixelProjection(tap.projection, tap.px, tap.py, tap.width, tap.height, this.projection);
     this.geometry.camera = tap.camera;
     this.geometry.objectList = { meshes, particleSystems: [] };
+    this.materials?.use(meshes);
   }
 }
 
@@ -586,8 +590,8 @@ class ScenePicker {
 const pickers = new WeakMap<Scene, ScenePicker>();
 
 /**
- * Pick through each mesh's own material in a geometry pass writing Babylon's
- * object-ID texture. Vertex deformation (skinning, morphs, lattice, water,
+ * Pick through each mesh's own material, or its unlit `objectId` variant
+ * (`gpu-pick-materials.ts`), in a geometry pass writing Babylon's object-ID texture. Vertex deformation (skinning, morphs, lattice, water,
  * node-material offsets) therefore matches what is drawn, unlike the CPU ray
  * against bind-pose geometry. Only the tapped pixel is rendered: a pick
  * projection fills 1×1 object-ID and depth targets with it, so the pass costs

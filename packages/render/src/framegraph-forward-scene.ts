@@ -878,13 +878,13 @@ export class ForwardSceneFrameGraph {
     this.outlineView = view;
     this.observedOutlineRevision = -1;
     this.probedOutlineSources = view.sourceRevision;
-    if (view.active) {
+    if (view.planned) {
       invalidate();
       if (!this.pending) this.releaseGraph();
     }
     return () => {
       if (this.outlineView !== view) return;
-      const wasActive = view.active || this.preparedOutlineView === view;
+      const wasActive = view.planned || this.preparedOutlineView === view;
       outlineAttachments.delete(view);
       this.outlineView = undefined;
       this.observedOutlineRevision = -1;
@@ -912,8 +912,9 @@ export class ForwardSceneFrameGraph {
       : 0;
     const graphEffects =
       this.effectsGraph?.tasks.filter((task) => task !== this.outlineTask && !task.disabled).length ?? 0;
-    // The outlines' own composition is a pass of its own; a Display Color pass that composites the stroke is counted already.
-    return stackPasses + graphEffects + (this.outlineTask && !this.outlineTask.externalCompose ? 1 : 0);
+    // The outlines' own composition is a pass of its own, disabled while nothing is outlined; a Display Color pass that
+    // composites the stroke is counted already.
+    return stackPasses + graphEffects + (this.outlineTask?.view.active && !this.outlineTask.externalCompose ? 1 : 0);
   }
 
   /**
@@ -1867,7 +1868,7 @@ export class ForwardSceneFrameGraph {
       if (!this.graph) {
         if (this.displayColorPrograms && this.displayColorPrograms.key !== effectsKey) this.releaseDisplayColorPrograms();
         this.graph = new FrameGraph(scene);
-        this.preparedOutlineView = this.outlineView?.active ? this.outlineView : undefined;
+        this.preparedOutlineView = this.outlineView?.planned ? this.outlineView : undefined;
         // Explicit owner: Scene.dispose must not race an asynchronous build.
         ownSceneFrameGraph(scene, this.graph);
         this.outputColor = output.color;
@@ -1998,7 +1999,7 @@ export class ForwardSceneFrameGraph {
           });
           if (this.effectsGraph.shortfall) shortfalls.push(this.effectsGraph.shortfall);
           if (this.effectsGraph.pixelArtShortfall) shortfalls.push(this.effectsGraph.pixelArtShortfall);
-          if (grid && this.preparedOutlineView?.groupActive("selection")) {
+          if (grid && this.preparedOutlineView?.plansGroup("selection")) {
             const selection = new FrameGraphSharedOutlineTask("Selection outlines", this.graph, this.preparedOutlineView, { groups: SELECTION_OUTLINE_GROUPS });
             selection.camera = camera;
             selection.targetTexture = this.effectsGraph.outputTexture;
@@ -2471,11 +2472,11 @@ export class ForwardSceneFrameGraph {
    * activation, a group the task has no targets for becoming active, or an
    * attached-view change alters the graph structure. */
   private outlineMatches(): boolean {
-    if (this.preparedOutlineView !== (this.outlineView?.active ? this.outlineView : undefined)) return false;
+    if (this.preparedOutlineView !== (this.outlineView?.planned ? this.outlineView : undefined)) return false;
     // Pixel Art built its game-pixel outlines, or its selection outline, only if the view had them then.
     const view = this.preparedOutlineView;
     if (this.pixelArt && view && ((drawsGameOutlines(view) && !this.pixelArt.gameOutlines) ||
-      (view.groupActive("selection") && !this.selectionOutlineTask))) return false;
+      (view.plansGroup("selection") && !this.selectionOutlineTask))) return false;
     return (this.outlineTask?.coversActiveGroups() ?? true) && (this.selectionOutlineTask?.coversActiveGroups() ?? true);
   }
 

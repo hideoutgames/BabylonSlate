@@ -92,18 +92,31 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   /**
    * The view's scene depth as its object pass left it, single-sample (resolved where the pass is multisampled). With
    * it, and when it is the target's size, the strict mask starts from a copy of it and its pass draws the outlined
-   * meshes and only the occluders that depth lacks (`writesSceneDepth`), instead of every occluder again.
+   * meshes and only the occluders that depth lacks (`writesSceneDepth`), instead of every occluder again. Set it before
+   * the task records: the copy's program compiles from then on, and never in a task without it (an editor viewport's).
    */
-  sceneDepthTexture: FrameGraphTextureHandle | undefined;
+  get sceneDepthTexture(): FrameGraphTextureHandle | undefined { return this.sceneDepth; }
+  set sceneDepthTexture(texture: FrameGraphTextureHandle | undefined) {
+    this.sceneDepth = texture;
+    if (texture !== undefined) this.seed ??= new EffectWrapper({
+      name: `${this.name} Depth Seed`, engine: this._frameGraph.engine, useShaderStore: true,
+      fragmentShader: SHARED_OUTLINE_DEPTH_SEED_SHADER,
+      uniformNames: ["sampleSpread"], samplerNames: ["sceneDepth"],
+      shaderLanguage: ShaderLanguage.GLSL,
+      onError: this.compileFailure.for(`${this.name} Depth Seed`),
+    });
+  }
+  private sceneDepth: FrameGraphTextureHandle | undefined;
   /** `targetTexture` with the strokes blended on; never resolved when the composition is external. */
   readonly outputTexture: FrameGraphTextureHandle;
   readonly view: SharedOutlineView;
   /** Whether another pass composites the stroke (`SharedOutlineTaskOptions.externalCompose`). */
   readonly externalCompose: boolean;
   /**
-   * The groups this task draws, fixed as it is built: those active then. An inactive group's targets and passes are
-   * never created (the selection group never is in Play, which has no selection). A group that activates later needs a
-   * new graph (`coversActiveGroups`); one that deactivates keeps its targets, its passes disabled, until the graph is
+   * The groups this task draws, fixed as it is built: those active then, and those its view keeps
+   * (`SharedOutlineView.keepGroups`). Any other group's targets and passes are never created (the selection group never
+   * is in Play, which has no selection). A group that activates later needs a new graph (`coversActiveGroups`); one that
+   * deactivates keeps its targets, its passes disabled, until the graph is
    * built again, so outlines a script toggles each tick rebuild the graph at most once per group. Emptied where the
    * ledger has no room for their targets (`shortfall`).
    */
@@ -115,7 +128,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   private readonly masks: MaskRecord[] = [];
   /** The composition's own Effect; none when the composition is external. */
   private readonly compose: EffectWrapper | undefined;
-  private readonly seed: EffectWrapper;
+  /** Copies the scene's depth into the strict mask's; made with `sceneDepthTexture`. */
+  private seed: EffectWrapper | undefined;
   /** Marks the blocks of the masks with a silhouette in or beside them (`SHARED_OUTLINE_TILES_SHADER`), which the stroke reads first. */
   private readonly tile: EffectWrapper;
   private tiles: FrameGraphTextureHandle | undefined;
@@ -149,7 +163,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     this.view = view;
     this.externalCompose = options.externalCompose ?? false;
     this.allowed = options.groups ?? SHARED_OUTLINE_GROUPS;
-    this.groups = view.active ? this.allowed.filter((group) => view.groupActive(group)) : [];
+    this.groups = this.allowed.filter((group) => view.plansGroup(group));
     this.outputTexture = graph.textureManager.createDanglingHandle();
     registerSharedOutlineShaders();
     this.compose = this.externalCompose ? undefined : new EffectWrapper({
@@ -160,13 +174,6 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       shaderLanguage: ShaderLanguage.GLSL,
       onError: this.compileFailure.for(`${name} Compose`),
     });
-    this.seed = new EffectWrapper({
-      name: `${name} Depth Seed`, engine: graph.engine, useShaderStore: true,
-      fragmentShader: SHARED_OUTLINE_DEPTH_SEED_SHADER,
-      uniformNames: ["sampleSpread"], samplerNames: ["sceneDepth"],
-      shaderLanguage: ShaderLanguage.GLSL,
-      onError: this.compileFailure.for(`${name} Depth Seed`),
-    });
     this.tile = new EffectWrapper({
       name: `${name} Tiles`, engine: graph.engine, useShaderStore: true,
       fragmentShader: SHARED_OUTLINE_TILES_SHADER,
@@ -176,9 +183,9 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     });
     this.onBeforeTaskExecute.add(() => { this.view.owner.releaseDepartedIdentities(); this.sync(true); });
   }
-  /** Whether every group the view has active has its targets here; when not, the graph must be built again. */
+  /** Whether every group the view plans has its targets here; when not, the graph must be built again. */
   coversActiveGroups(): boolean {
-    return !this.view.active || this.shortfall !== undefined || this.allowed.every((group) => this.groups.includes(group) || !this.view.groupActive(group));
+    return this.shortfall !== undefined || this.allowed.every((group) => this.groups.includes(group) || !this.view.plansGroup(group));
   }
   /** Whether `group` has its targets here and is active this frame. */
   private drawsGroup(group: SharedOutlineGroup): boolean { return this.view.active && this.groups.includes(group) && this.view.groupActive(group); }
@@ -371,10 +378,10 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   }
   /** The strict mask's depth, cleared, takes the scene's: one full-screen draw in place of every occluder that depth holds. */
   private drawSeed(context: FrameGraphRenderContext, sceneDepth: FrameGraphTextureHandle): void {
-    const engine = this._frameGraph.engine, effect = this.seed.effect;
+    const engine = this._frameGraph.engine, seed = this.seed!, effect = seed.effect;
     const samples = this._frameGraph.textureManager.getTextureDescription(sceneDepth).options.samples ?? 1, spread = samples > 1 ? 1 : 0;
     context.setTextureSamplingMode(sceneDepth, Texture.NEAREST_SAMPLINGMODE);
-    context.applyFullScreenEffect(this.seed.drawWrapper, () => {
+    context.applyFullScreenEffect(seed.drawWrapper, () => {
       // The context turns depth writes off for a full-screen draw; this one exists to write depth, whatever it holds.
       engine.setDepthWrite(true);
       engine.setDepthFunction(Constants.ALWAYS);
@@ -415,7 +422,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       if (active && !strokes) strokes = record.group === "strict" ? this.view.strictStrokesShow : meshes.length > 0;
       const list = record.objects.objectList;
       if (list.meshes !== meshes) list.meshes = meshes;
-      record.renderer.prune();
+      record.renderer.prune(active);
     }
     const drawn = this.view.active && strokes;
     this.strokesDrawn = strokes;
@@ -440,11 +447,15 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   private probe(onlyNew: boolean): boolean {
     if (this.disposed) return false;
     this.sync();
-    if (!this.view.active) return true;
+    if (!this.view.active) {
+      // A group that is outlined again is probed anew: any Material may have changed meanwhile.
+      for (const record of this.masks) record.probed = undefined;
+      return true;
+    }
     // Probe every group even after a failure, so each starts its own compilation.
     let ready = this.compose?.isReady() ?? true;
     if (this.masks.length && !this.tile.isReady()) ready = false;
-    if (this.seeds && !this.seed.isReady()) ready = false;
+    if (this.seeds && !this.seed!.isReady()) ready = false;
     for (const record of this.masks) {
       if (!this.view.groupActive(record.group)) { record.probed = undefined; continue; }
       const list = record.objects.objectList, meshes = list.meshes!;
@@ -484,7 +495,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     }
     const compose = this.compose;
     if (compose) this.retirements.push(retireOwnedEffect(compose.effect, () => compose.dispose()));
-    for (const wrapper of [this.seed, this.tile]) this.retirements.push(retireOwnedEffect(wrapper.effect, () => wrapper.dispose()));
+    for (const wrapper of [this.seed, this.tile]) if (wrapper) this.retirements.push(retireOwnedEffect(wrapper.effect, () => wrapper.dispose()));
     super.dispose();
   }
   async whenDisposed(): Promise<void> { await Promise.all([

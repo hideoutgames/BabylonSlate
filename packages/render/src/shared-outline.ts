@@ -489,6 +489,22 @@ export class SharedOutlineView {
     for (const entry of this.contributions.values()) if (entry.targets.length > 0) return true;
     return false;
   }
+  private kept: ReadonlySet<SharedOutlineGroup> = new Set();
+  /**
+   * The groups whose targets a graph of this view holds while nothing of them is outlined. An editor viewport keeps the
+   * selection's: a graph built without them is built again, scene targets and all, by the first selection and again by
+   * each one that follows an empty one. Their passes stay disabled while the group is inactive.
+   */
+  keepGroups(groups: readonly SharedOutlineGroup[]): void {
+    if (this.isDisposed || (groups.length === this.kept.size && groups.every((group) => this.kept.has(group)))) return;
+    this.kept = new Set(groups);
+    this.revision++;
+    if (!this.planned) this.releaseStyles();
+  }
+  /** Whether a graph of this view holds `group`'s targets: something of it is outlined, or the view keeps it. */
+  plansGroup(group: SharedOutlineGroup): boolean { return this.planned && (this.kept.has(group) || this.groupActive(group)); }
+  /** Whether a graph of this view has an outline task: something is outlined, or the view keeps a group. */
+  get planned(): boolean { return !this.isDisposed && (this.kept.size > 0 || this.active); }
   /** Publish a complete host snapshot or retain the previous accepted snapshot. */
   replaceContributions(entries: ReadonlyMap<string, SharedOutlineContribution>, occluders: readonly AbstractMesh[] | null): void {
     if (this.isDisposed) throw new Error("Shared outline view is disposed.");
@@ -518,7 +534,7 @@ export class SharedOutlineView {
     }
     this.occluders = nextOccluders;
     this.revision++;
-    if (!this.active) this.releaseStyles();
+    if (!this.planned) this.releaseStyles();
   }
   /**
    * True when every entry already equals its stored, validated contribution, so normalizing the snapshot would
@@ -536,9 +552,9 @@ export class SharedOutlineView {
   rewriteStyles(): void { this.preparedRevision = -1; }
   /** Style data changes are independent of graph/material topology. */
   prepare(): void {
-    // Only an active prepare records its revision; every activity change bumps it.
+    // Only a planned prepare records its revision; every change of what is planned bumps it.
     if (this.preparedRevision === this.revision) return;
-    if (!this.active) { this.releaseStyles(); return; }
+    if (!this.planned) { this.releaseStyles(); return; }
     const count = 2 ** Math.ceil(Math.log2(Math.max(16, this.owner.maximumIdentity + 1)));
     const maxSize = this.scene.getEngine().getCaps().maxTextureSize;
     // Second half stores fade metadata in the same sampler. Keeping this layout

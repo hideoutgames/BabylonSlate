@@ -329,10 +329,11 @@ it("waits for the depth copy's program only where the strict mask is seeded", as
   expect(seeded.task.isReady()).toBe(false);
   compiling.mockRestore();
   expect(seeded.task.isReady()).toBe(true);
-  // A mask that draws its own occluders never draws the copy.
+  // A mask that draws its own occluders never draws the copy, nor compiles its program: an editor viewport's view.
+  const createEffect = vi.spyOn(NullEngine.prototype, "createEffect");
   const own = await outlineGraph();
-  pending(own.task);
   expect(own.task.isReady()).toBe(true);
+  expect(createEffect.mock.calls.map(([names]) => JSON.stringify(names)).filter((names) => names.includes("DepthSeed"))).toEqual([]);
 });
 
 

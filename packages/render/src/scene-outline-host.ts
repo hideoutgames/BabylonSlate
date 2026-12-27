@@ -252,6 +252,17 @@ export class SceneOutlineHost {
     this.sync(this.actors, [...actorIds]);
   }
 
+  /**
+   * Whether the view's graph keeps the selection's outline targets while nothing is selected
+   * (`SharedOutlineView.keepGroups`): an editor viewport that outlines what is selected.
+   */
+  keepSelectionTargets(keep: boolean): void {
+    if (this.disposed) return;
+    const { revision } = this.view;
+    this.view.keepGroups(keep ? ["selection"] : []);
+    if (revision !== this.view.revision) this.invalidate();
+  }
+
   /** Scalar comparison only on unchanged frames; no membership scan/upload. */
   refreshSettings(): void {
     if (this.disposed) return;
