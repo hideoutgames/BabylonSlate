@@ -173,9 +173,9 @@ describe("Basic 3D's floor and camera", () => {
     expect(boxes.map(({ baked }) => baked)).toEqual([true, false]);
     expect(boxes[0]!.width).toBeCloseTo(10_000, 6);
     expect(boxes[0]!.top).toBeCloseTo(0, 6);
-    // Its edges lie half a kilometre away, a centimetre under the floor: never the same surface.
+    // Its edges lie half a kilometre away, 10 cm under the floor: a smaller gap is lost in a software renderer's depth.
     expect(boxes[1]!.width).toBeCloseTo(100_000, 6);
-    expect(boxes[1]!.top).toBeCloseTo(-1, 6);
+    expect(boxes[1]!.top).toBeCloseTo(-10, 6);
   });
 
   it("frames the Mannequin: the camera looks through its capsule from within ten metres", () => {
