@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { transformSummary } from "../lib/transform-value-rows";
 import { enumMemberLabel, type EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
-import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
+import { buildDataTreeIndex, type DataDefinitionField, type DataTreeEntry } from "@haptic/core";
 import { createDataEntryForDefinition, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
 import { normalizePaletteColorValue, normalizeTag, type ColorPalette, type PaletteRgba, type TagContainer, type TagDefinition } from "@haptic/core";
 import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, MISSING_PALETTE_COLOR_LABEL, NestedMenu, NumberField, PanelFrame, PropertyGrid, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, paletteColorSummary, resolveTypeVisual, swatchHex, tagDisplayName, primeSoftKeyboard, useColorPalettes, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
@@ -190,7 +190,7 @@ function compareCellSortKeys(left: CellSortKey, right: CellSortKey): number {
   return 0;
 }
 function DataEntryCell({ field, value, label, editable, enums, onChange, preview }: {
-  field: StructField; value: unknown; label: string; editable: boolean;
+  field: StructField & Pick<DataDefinitionField, "min" | "max">; value: unknown; label: string; editable: boolean;
   enums: EnumMemberChoices; onChange: (value: unknown) => void; preview: string;
 }) {
   const { entries: tags } = useTags();
