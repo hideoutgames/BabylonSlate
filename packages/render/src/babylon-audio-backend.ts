@@ -497,6 +497,13 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     return true;
   }
 
+  setVoiceLoop(voiceId: string, loop: boolean): boolean {
+    const sound = this.voices.get(voiceId);
+    if (!sound) return false;
+    sound.loop = loop;
+    return true;
+  }
+
   setListenerPose(pose: AudioPose): boolean {
     const listener = this.engine?.listener;
     if (!listener) return false;

@@ -218,7 +218,7 @@ export function ModelEditor({
       onPick: () => setPickIndex(slot.index),
       onChange: (value) => setSlotGuid(slot.index, value),
       ...assetRowIdentity(
-        material ? { name: material.name, type: "Material" } : undefined,
+        material ? { name: material.name, type: material.type } : undefined,
       ),
     };
   });

@@ -42,6 +42,28 @@ export function disposeKeepingLinkingEffects(effects: Iterable<Effect | null | u
 }
 
 /**
+ * Runs `update`, which has an `EffectWrapper` replace its Effect (`updateEffect`), and returns when the replaced one is
+ * released, or null without one. Babylon gives back the wrapper's own reference on it (once it has compiled), so the
+ * retirement holds and releases one of ours: releasing the wrapper's again would delete a program that a bridge
+ * (`bridgeEngineEffects`) or another pass still draws with.
+ */
+export function retireReplacedEffect(effect: () => Effect | null | undefined, update: () => void): OwnedEffectRetirement | null {
+  const previous = effect();
+  if (!previous || previous.isDisposed) {
+    update();
+    return null;
+  }
+  previous._refCount += 1;
+  try {
+    update();
+  } catch (error) {
+    previous.dispose();
+    throw error;
+  }
+  return retireOwnedEffect(previous, () => previous.dispose(), effect() === previous ? 1 : 2);
+}
+
+/**
  * Retain one owned DrawWrapper reference while its last WebGL program compiles.
  * Pinned Babylon 9.40: native parallel compilation polls the same program after
  * EffectWrapper.dispose() normally decrements that reference and deletes it.
@@ -50,6 +72,8 @@ export function disposeKeepingLinkingEffects(effects: Iterable<Effect | null | u
 export function retireOwnedEffect(
   effect: Effect | null,
   disposeResources: () => void,
+  /** References the owner and Babylon hold together: with no more than these, the program goes with the release. */
+  ownReferences = 1,
 ): OwnedEffectRetirement {
   let resolveCompletion!: () => void;
   let rejectCompletion!: (error: unknown) => void;
@@ -112,7 +136,7 @@ export function retireOwnedEffect(
   };
   const pipeline = effect?.getPipelineContext();
   const pending = effect && !effect.isDisposed && !engine!.isDisposed &&
-    effect._refCount === 1 &&
+    effect._refCount <= ownReferences &&
     pipeline?.isAsync && Boolean((pipeline as { program?: unknown }).program) &&
     !effect.isReady() && !(effect.getCompilationError() && effect.allFallbacksProcessed());
   if (engine && !engine.isDisposed) {

@@ -545,12 +545,12 @@ describe("BehaviourTreeEditor", () => {
     expect(added).toBeDefined();
     fireEvent.click(screen.getByTestId(`bt-node-${added.id}`));
     fireEvent.click(screen.getByTestId("property-key"));
-    expect(await screen.findByRole("option", { name: "Position 2D" })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: "Alert" })).toBeNull();
-    expect(screen.queryByRole("option", { name: "Hp" })).toBeNull();
-    expect(screen.getByRole("option", { name: "Actor" })).toBeTruthy();
-    expect(screen.getByRole("option", { name: "Target" })).toBeTruthy();
-    const option = screen.getByRole("option", { name: "Position" });
+    expect(await screen.findByRole("option", { name: "position2d" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "alert" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "hp" })).toBeNull();
+    expect(screen.getByRole("option", { name: "actor" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "target" })).toBeTruthy();
+    const option = screen.getByRole("option", { name: "position" });
     fireEvent.pointerDown(option);
     fireEvent.click(option);
     await waitFor(() => {
@@ -673,6 +673,23 @@ describe("BehaviourTreeEditor", () => {
     expect(root?.decorators.some((row) => row.classId === "bt.decorator.loop")).toBe(
       true,
     );
+  });
+
+  it("chooses a decorator's Observed Keys from the Blackboard, and marks one it no longer has until it is unticked", () => {
+    const doc = treeWithWait();
+    doc.nodes.find((node) => node.id === "task")!.decorators = [
+      { id: "gate", classId: "bt.decorator.loop", abortMode: "none", observedKeys: ["gone"], properties: {} },
+    ];
+    renderTree(doc);
+    fireEvent.click(screen.getByTestId("bt-decorator-gate"));
+    const row = (key: string) => within(screen.getByTestId(`property-row-observed-${key}`)).getByRole("checkbox");
+    const observed = () => lastCommit().nodes.find((node) => node.id === "task")!.decorators[0]!.observedKeys;
+    expect(screen.getByTestId("bt-observed-keys").textContent).toContain("gone (Not in Blackboard)");
+    fireEvent.click(row("hp"));
+    expect(observed()).toEqual(["gone", "hp"]);
+    fireEvent.click(row("gone"));
+    expect(observed()).toEqual(["hp"]);
+    expect(screen.queryByTestId("property-row-observed-gone")).toBeNull();
   });
 
   it("edits Wait duration in Details", () => {
@@ -1127,7 +1144,7 @@ describe("BehaviourTreeEditor", () => {
     renderTree(doc);
     fireEvent.click(screen.getByTestId("bt-node-task"));
     fireEvent.click(screen.getByTestId("property-key"));
-    const option = await screen.findByRole("option", { name: "Hp" });
+    const option = await screen.findByRole("option", { name: "hp" });
     fireEvent.pointerDown(option);
     fireEvent.click(option);
     const task = lastCommit().nodes.find((node) => node.id === "task");

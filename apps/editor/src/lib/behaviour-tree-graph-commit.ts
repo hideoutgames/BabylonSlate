@@ -1,4 +1,5 @@
 import {
+  BT_LAYOUT_ATTACHMENT_ROW,
   BT_LAYOUT_NODE_HEIGHT,
   BT_LAYOUT_NODE_WIDTH,
   applyNodePositions,
@@ -16,24 +17,27 @@ export function asTree(payload: Record<string, unknown>): BehaviourTreeDocument 
 }
 
 /**
- * The tree with a node just added as the last child of `parentId` drawn right of its siblings, clear of other nodes:
- * children run from left to right, so drawn among them it would change places on the next edit.
+ * The tree with a node just added as the last child of `parentId` drawn under its parent, clear of other nodes: right
+ * of its siblings, since children run from left to right and drawn among them it would change places on the next edit.
  */
 function placeLastChild(tree: BehaviourTreeDocument, nodeId: string, parentId: string): BehaviourTreeDocument {
   const positions = tree.editorPositions ?? {};
-  const own = positions[nodeId];
-  const siblings = (tree.nodes.find((node) => node.id === parentId)?.children ?? [])
+  const parent = tree.nodes.find((node) => node.id === parentId);
+  const above = positions[parentId];
+  const siblings = (parent?.children ?? [])
     .flatMap((id) => id !== nodeId && positions[id] ? [positions[id]] : []);
   const last = siblings.reduce((right, position) => (position.x > right.x ? position : right), siblings[0]!);
-  if (!own || !last || own.x > last.x) return tree;
+  if (!parent || (!last && !above)) return tree;
+  // The parent's decorators and services make its card taller.
+  const y = last?.y ?? above!.y + BT_LAYOUT_NODE_HEIGHT + (parent.decorators.length + parent.services.length) * BT_LAYOUT_ATTACHMENT_ROW;
   const others = Object.entries(positions).flatMap(([id, position]) => id === nodeId ? [] : [position]);
-  let x = last.x + BT_LAYOUT_NODE_WIDTH;
+  let x = last ? last.x + BT_LAYOUT_NODE_WIDTH : above!.x;
   for (let blocked = true; blocked;) {
-    const over = others.find((other) => Math.abs(other.x - x) < BT_LAYOUT_NODE_WIDTH && Math.abs(other.y - last.y) < BT_LAYOUT_NODE_HEIGHT);
+    const over = others.find((other) => Math.abs(other.x - x) < BT_LAYOUT_NODE_WIDTH && Math.abs(other.y - y) < BT_LAYOUT_NODE_HEIGHT);
     blocked = over !== undefined;
     if (over) x = over.x + BT_LAYOUT_NODE_WIDTH;
   }
-  return { ...tree, editorPositions: { ...positions, [nodeId]: { x, y: last.y } } };
+  return { ...tree, editorPositions: { ...positions, [nodeId]: { x, y } } };
 }
 
 /**

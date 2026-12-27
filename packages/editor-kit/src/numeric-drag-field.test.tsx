@@ -418,7 +418,7 @@ describe("NumericDragField", () => {
     expect(onDragEnd).not.toHaveBeenCalled();
   });
 
-  it("ends a typed edit that fails validation on the last value it sent", () => {
+  it("puts back the value from before a typed edit that ends failing validation", () => {
     const onDragEnd = vi.fn();
     render(
       <StatefulField
@@ -433,8 +433,9 @@ describe("NumericDragField", () => {
     fireEvent.change(input, { target: { value: "13" } });
     fireEvent.blur(input);
 
-    expect(input.value).toBe("12");
-    expect(onDragEnd).toHaveBeenCalledExactlyOnceWith(12, "typed");
+    expect(input.value).toBe("5");
+    expect(onDragEnd).not.toHaveBeenCalled();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
   });
 
   it("keeps out-of-range text as a draft and explains clamping on blur", () => {

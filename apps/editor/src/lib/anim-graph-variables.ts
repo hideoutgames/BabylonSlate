@@ -3,6 +3,7 @@ import {
   type AnimGraphDocument,
   type AnimGraphVariable,
 } from "@haptic/anim-graph";
+import { memberNameError } from "@haptic/assets";
 import type { SerializedGraph } from "@haptic/core";
 import { syncVariableAccessNodes } from "./class-members";
 
@@ -55,11 +56,18 @@ export function uniqueAnimGraphVariableId(doc: AnimGraphDocument): string {
 
 /** `base`, or `base <n>` with the smallest n from 2 that no variable of the graph is named. */
 export function uniqueAnimGraphVariableName(doc: AnimGraphDocument, base = "Variable"): string {
-  const names = new Set(doc.variables.map((variable) => variable.name));
-  if (!names.has(base)) return base;
+  const names = new Set(doc.variables.map((variable) => variable.name.trim().toLowerCase()));
+  if (!names.has(base.toLowerCase())) return base;
   let index = 2;
-  while (names.has(`${base} ${index}`)) index += 1;
+  while (names.has(`${base} ${index}`.toLowerCase())) index += 1;
   return `${base} ${index}`;
+}
+
+/** Why `name` cannot name variable `variableId`, or null. Names differ in more than capitals, as validation reads them. */
+export function animGraphVariableNameError(doc: AnimGraphDocument, variableId: string, name: string): string | null {
+  return memberNameError(name, doc.variables.filter((row) => row.id !== variableId).map((row) => row.name), {
+    noun: "variable", caseInsensitive: true,
+  });
 }
 
 /**

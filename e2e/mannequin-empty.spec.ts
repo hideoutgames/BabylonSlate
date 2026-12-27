@@ -121,10 +121,10 @@ test.describe("3D Empty Kenney Mannequin", () => {
     await expect(skeletonCanvas).toHaveAttribute("data-sockets", "1");
     await expect(skeletonCanvas).toHaveAttribute("data-selected-socket", "torso_Socket");
     await expect(page.getByTestId("skeleton-socket-details")).toContainText("Position");
-    // Its gizmo draws through the preview renderer; dragging the X handle moves the socket in its bone's space.
+    // Its gizmo draws through the preview renderer; dragging the X handle moves the socket along its bone's axes.
     const socketInputs = () => page.getByTestId("skeleton-socket-details").locator("input")
       .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
-    expect((await socketInputs()).slice(2, 5)).toEqual(["0", "0", "0"]);
+    expect((await socketInputs()).slice(2, 5)).toEqual(["0 cm", "0 cm", "0 cm"]);
     await page.waitForTimeout(1000);
     await skeletonCanvas.screenshot({
       path: testInfo.outputPath("skeleton-socket.png"),
@@ -135,7 +135,7 @@ test.describe("3D Empty Kenney Mannequin", () => {
     await page.mouse.down();
     await page.mouse.move(handle.x + 80, handle.y, { steps: 16 });
     await page.mouse.up();
-    await expect.poll(async () => (await socketInputs())[2]).not.toBe("0");
+    await expect.poll(async () => (await socketInputs())[2]).not.toBe("0 cm");
 
     await openAssetFromBrowser(
       page,

@@ -269,7 +269,7 @@ describe("render bone attachment", () => {
     binding.meshAssetGuids.set(2, "hero");
     binding.modelPayloads = new Map([["hero", {
       ...normalizeModelPayload({}),
-      sockets: [{ name: "Grip", bone: "Hand", position: [0, 0.1, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }],
+      sockets: [{ name: "Grip", bone: "Hand", position: [6, 5, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }],
     }]]);
     await beginSlotModelAnimLoad(scene, binding, 2, "hero", installAssetBytes(encodeGlbJsonBin(split.json, split.bin)), target);
     const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
@@ -290,10 +290,11 @@ describe("render bone attachment", () => {
     expect(world()).toEqual({ scale: [1, 1, 1], at: [0, 206, 0] });
     // glTF is right-handed: the actor stands with the bone's up and forward, not mirrored into it.
     expect(child.getWorldMatrix().asArray().slice(0, 11).map(round)).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-    // A socket is placed in the bone's space, and its own scale applies.
+    // A socket is placed in centimetres along the bone's axes (its X is four times as long, and mirrored), on an actor
+    // at twice its size, and its own scale applies.
     attach("Grip");
     apply();
-    expect(world()).toEqual({ scale: [2, 2, 2], at: [0, 222, 0] });
+    expect(world()).toEqual({ scale: [2, 2, 2], at: [-12, 222, 0] });
     // A clip that scales the bone scales what it carries.
     const hand = target.getChildTransformNodes(false).find((node) => node.name === "Hand")!;
     hand.scaling.scaleInPlace(3);
@@ -301,6 +302,9 @@ describe("render bone attachment", () => {
     attach("Hand");
     apply();
     expect(world()).toEqual({ scale: [3, 3, 3], at: [0, 200, 0] });
+    attach("Grip");
+    apply();
+    expect(world()).toEqual({ scale: [6, 6, 6], at: [-36, 230, 0] });
   });
 
   it("waits for model loading, survives replacement, and clears stale bindings on detach and target retirement", () => {

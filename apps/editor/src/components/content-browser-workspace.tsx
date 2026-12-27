@@ -1031,6 +1031,15 @@ function ContentBrowserWorkspaceBody({
     />
   );
 
+  const assignSkeletonChoices = assignSkeletonPickerOpen && menuTargetGuidsRef.current[0]
+    ? assignableSkeletons(withOpenDocumentPayloads(allAssets, getOpenDocuments()), menuTargetGuidsRef.current[0]).map((asset) => ({
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+      }))
+    : [];
+
   return (
     <div
       ref={workspaceRef}
@@ -1285,14 +1294,8 @@ function ContentBrowserWorkspaceBody({
       <AssetPicker
         open={assignSkeletonPickerOpen}
         onOpenChange={setAssignSkeletonPickerOpen}
-        assets={assignSkeletonPickerOpen && menuTargetGuidsRef.current[0]
-          ? assignableSkeletons(withOpenDocumentPayloads(allAssets, getOpenDocuments()), menuTargetGuidsRef.current[0]).map((asset) => ({
-              guid: asset.header.guid,
-              name: asset.header.name,
-              type: asset.header.type,
-              path: asset.path,
-            }))
-          : []}
+        assets={assignSkeletonChoices}
+        {...(assignSkeletonChoices.length === 0 ? { emptyLabel: "No Other Skeleton Has Matching Bones" } : {})}
         allowedTypes={["Skeleton"]}
         title="Assign Skeleton"
         allowNone={false}

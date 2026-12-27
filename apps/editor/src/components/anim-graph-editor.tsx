@@ -17,9 +17,11 @@ import {
   patchStateGraph,
   patchStateMachine,
   patchTransition,
+  isPoseOutputType,
   primaryPosePlayer,
   ANIM_POSE_BLEND_SPACE_PLAYER_TYPE,
   serializedToStateMachine,
+  type AnimMachineCopy,
   setTransitionBidirectional,
   singlePlayerOf,
   stateMachineToSerialized,
@@ -60,10 +62,13 @@ import {
   GraphEditor,
   animGraphEdgeTypes,
   animGraphNodeTypes,
+  createGraphClipboard,
   formatStateMachineLayout,
   formatStateMachineSides,
   type GraphFormatLayout,
+  type GraphClipboard,
   type GraphPasteElements,
+  type GraphPasteResult,
   type PaletteNode,
 } from "@haptic/graph-ui";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type BreakpointLocation } from "@haptic/bridge";
@@ -83,9 +88,16 @@ import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-conte
 import {
   commitAnimGraphVariables,
   duplicateAnimGraphVariable,
+  animGraphVariableNameError,
   uniqueAnimGraphVariableId,
   uniqueAnimGraphVariableName,
 } from "../lib/anim-graph-variables";
+import {
+  animGraphDiagnosticsId,
+  animRuleGraphDiagnosticsId,
+  animStateGraphDiagnosticsId,
+  isAnimStateGraphDiagnosticsId,
+} from "../lib/anim-graph-diagnostics";
 import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { animGraphPlaysAsset, animSyncGroupRow } from "../lib/anim-pose-inspector";
 import { GraphPanel } from "../panels/graph-panel";
@@ -209,7 +221,10 @@ function stateClipLabel(
       const guid = typeof primary.data.assetGuid === "string" ? primary.data.assetGuid : "";
       return guid ? catalogByGuid.get(guid)?.name ?? "Missing Blend Space" : "No Blend Space";
     }
-    return primary ? "State Graph" : "No Clip";
+    if (primary) return "State Graph";
+    // A cached pose, a Slot over one or a Rest Pose reaches the output without a player of this graph's own.
+    const outputs = new Set(state.stateGraph.nodes.filter((node) => isPoseOutputType(node.type)).map((node) => node.id));
+    return state.stateGraph.edges.some((edge) => outputs.has(edge.target)) ? "State Graph" : "No Clip";
   }
   const assetGuid = typeof player.data.assetGuid === "string" ? player.data.assetGuid : "";
   if (!assetGuid) return "No Clip";
@@ -321,19 +336,20 @@ function AnimGraphVariablesList() {
           {doc.variables.map((variable) => (
             <div
               key={variable.id}
-              className="flex flex-col gap-1 px-1"
+              className="flex flex-col gap-1 px-1 pb-2"
               data-testid={`anim-graph-variable-${variable.id}`}
             >
-              <div className="flex min-h-[var(--chrome-row,28px)] items-center gap-1">
+              {/* The name has a line of its own, so a long one stays readable in a narrow panel. */}
+              <div className="flex min-h-[var(--chrome-row,28px)] items-center">
                 <CommitTextInput
                   className="h-7 min-h-7"
                   value={variable.name}
                   aria-label="Variable Name"
                   data-testid={`anim-graph-variable-name-${variable.id}`}
+                  validate={(text) => animGraphVariableNameError(doc, variable.id, text)}
                   onCommit={(text) => {
-                    // An empty name is ignored: the field shows the stored one again.
                     const name = text.trim();
-                    if (!name || name === variable.name) return;
+                    if (name === variable.name) return;
                     commit(
                       commitAnimGraphVariables(
                         doc,
@@ -342,6 +358,8 @@ function AnimGraphVariablesList() {
                     );
                   }}
                 />
+              </div>
+              <div className="flex min-h-[var(--chrome-row,28px)] items-center gap-1">
                 <PinTypePicker
                   value={variable.typeId === "struct" && variable.typeClassId === "engine:TagContainer" ? "tagContainer" : variable.typeId}
                   types={VARIABLE_TYPES}
@@ -402,16 +420,15 @@ function AnimGraphVariablesList() {
                   <Trash2Icon />
                 </IconActionButton>
               </div>
-              {variable.typeId === "tag" || variable.typeId === "vec3" || variable.typeId === "rotator" ||
-                (variable.typeId === "struct" && variable.typeClassId === "engine:TagContainer") ? (
-                <PropertyGrid
-                  rows={variableDefaultPropertyRows(variable.typeId, variable.defaultValue, (defaultValue) => {
-                    commit(commitAnimGraphVariables(doc, doc.variables.map((row) =>
-                      row.id === variable.id ? { ...row, defaultValue } : row)));
-                  }, { typeClassId: variable.typeClassId, pinId: variable.id })}
-                  data-testid={`anim-graph-variable-default-${variable.id}`}
-                />
-              ) : null}
+              <PropertyGrid
+                density="compact"
+                rows={variableDefaultPropertyRows(variable.typeId, variable.defaultValue, (defaultValue) => {
+                  const current = latestDoc();
+                  commit(commitAnimGraphVariables(current, current.variables.map((row) =>
+                    row.id === variable.id ? { ...row, defaultValue } : row)));
+                }, { typeClassId: variable.typeClassId, pinId: variable.id })}
+                data-testid={`anim-graph-variable-default-${variable.id}`}
+              />
             </div>
           ))}
         </div>
@@ -556,15 +573,6 @@ function animValidationMembers(members: ReturnType<typeof animGraphMembersFromVa
   }));
 }
 
-/** The graph id a state graph's validation rows go under; the State Machine's own publishing leaves them. */
-function animStateGraphDiagnosticsId(documentId: string, stateId: string): string {
-  return `${documentId}:pose-state:${stateId}`;
-}
-
-function isAnimStateGraphDiagnosticsId(documentId: string, graphId: string): boolean {
-  return graphId.startsWith(`${documentId}:pose-`);
-}
-
 /**
  * The State Machine (Graph): states, aliases and transitions. Double-tap a state, or **Open State Graph** in the
  * Inspector, to open its graph in its own tab beside this one; a transition's rule still opens here, with **Back to
@@ -603,6 +611,38 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     ruleSurface,
   );
   const { setDiagnostics, diagnostics, focusDiagnostic } = useValidation();
+  // Copy takes the machine as it is with the cards, so states cut or changed before Paste paste as they were copied.
+  const copiedMachineRef = useRef<AnimStateMachine | null>(null);
+  const [machineClipboard] = useState<GraphClipboard>(() => {
+    const clipboard = createGraphClipboard();
+    return {
+      ...clipboard,
+      write: (clip) => {
+        copiedMachineRef.current = latestDocRef.current().stateMachine;
+        clipboard.write({ ...clip, nodes: clip.nodes.map((node) => ({ ...node, data: { ...node.data, fromClipboard: true } })) });
+      },
+    };
+  });
+  /** Copies on their way from the canvas to the document. */
+  const machineCopyRef = useRef<AnimMachineCopy | undefined>(undefined);
+  const prepareStatePaste = useCallback(
+    (pasted: GraphPasteElements, _current: GraphPasteElements, idMap: ReadonlyMap<string, string>): GraphPasteResult => {
+      // Duplicate copies the machine as it is now.
+      const pasting = pasted.nodes.some((node) => node.data.fromClipboard === true);
+      machineCopyRef.current = {
+        machine: (pasting ? copiedMachineRef.current : null) ?? latestDocRef.current().stateMachine,
+        ids: idMap,
+      };
+      return {
+        nodes: pasted.nodes.map((node) => {
+          const data = { ...node.data };
+          delete data.fromClipboard;
+          return { ...node, data };
+        }),
+      };
+    },
+    [],
+  );
   // Breakpoints use the session's terms: the graph's guid and the State Machine's debug graph id.
   const breakpointStore = useBreakpointStore();
   const latestDocRef = useRef(latestDoc);
@@ -759,7 +799,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       code: row.code,
       message: row.message,
       assetGuid: documentId,
-      graphId: `${documentId}:anim`,
+      graphId: animGraphDiagnosticsId(documentId),
       nodeId: row.nodeId,
     }));
     const ruleRows =
@@ -768,7 +808,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             ...typeCatalog.schemas,
             dataAssets,
             assetGuid: documentId,
-            graphId: `${documentId}:${openTransition.id}`,
+            graphId: animRuleGraphDiagnosticsId(documentId, openTransition.id),
             members: animValidationMembers(ruleMembers),
           })
         : [];
@@ -880,6 +920,8 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
           initialGraph={initialGraph}
           runTrace={runTrace}
           breakpoints={breakpoints}
+          clipboard={machineClipboard}
+          preparePaste={prepareStatePaste}
           commitPositionsOnDragEnd
           paletteNodes={ANIM_PALETTE_NODES}
           nodeTypes={animGraphNodeTypes}
@@ -931,7 +973,8 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             formattedSidesRef.current = null;
             queueMicrotask(() => {
               const current = latestDoc();
-              const canvas = serializedToStateMachine(next, current.stateMachine, dimension);
+              const canvas = serializedToStateMachine(next, current.stateMachine, dimension, machineCopyRef.current);
+              machineCopyRef.current = undefined;
               const updated = formattedSides ? withFormattedSides(canvas, formattedSides) : canvas;
               const kept = keepSelection.filter((id) =>
                 updated.states.some((row) => row.id === id),
@@ -1047,7 +1090,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const graphDiagnostics = useMemo(
     () =>
       diagnostics
-        .filter((row) => row.graphId === diagnosticsId || row.graphId === `${documentId}:anim`)
+        .filter((row) => row.graphId === diagnosticsId || row.graphId === animGraphDiagnosticsId(documentId))
         .map((row) => ({ nodeId: row.nodeId, pinId: row.pinId, severity: row.severity, message: row.message })),
     [diagnostics, diagnosticsId, documentId],
   );

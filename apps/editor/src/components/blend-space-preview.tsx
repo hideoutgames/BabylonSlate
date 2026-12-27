@@ -35,7 +35,7 @@ function BlendSpacePreviewTransport({ session, children }: { session: BlendSpace
       </Button>
       <PlaybackSpeedSelect value={snapshot.speed} onChange={(speed) => session.setSpeed(speed)} data-testid="blend-space-preview-speed" />
       {children}
-      <span className="ml-auto min-w-0 truncate px-1 text-xs tabular-nums text-muted-foreground" data-testid="blend-space-preview-cycle">
+      <span className="min-w-24 flex-1 basis-0 truncate px-1 text-right text-xs tabular-nums text-muted-foreground" data-testid="blend-space-preview-cycle">
         {snapshot.state ? `${Math.round(snapshot.state.normalisedTime * 100)}% of ${snapshot.state.facts.durationSeconds.toFixed(2)} s` : ""}
       </span>
     </ToolbarStrip>

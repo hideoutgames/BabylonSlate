@@ -122,7 +122,8 @@ function PreviewTransport({ extra }: { extra?: ReactNode }) {
       </IconActionButton>
       <PlaybackSpeedSelect value={snapshot.speed} onChange={(speed) => session.setSpeed(speed)} data-testid="anim-preview-speed" />
       {extra}
-      <span className="ml-auto min-w-0 truncate px-1 text-xs text-muted-foreground tabular-nums" data-testid="anim-preview-state">
+      {/* Its width never follows its text: a name that made the toolbar wrap would resize the Preview at each transition. */}
+      <span className="min-w-24 flex-1 basis-0 truncate px-1 text-right text-xs text-muted-foreground tabular-nums" data-testid="anim-preview-state">
         {state ? `${stateName}, ${state.facts.elapsedSeconds.toFixed(2)} s` : ""}
       </span>
     </ToolbarStrip>

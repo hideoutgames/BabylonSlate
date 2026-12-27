@@ -1,3 +1,4 @@
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import type { Scene } from "@babylonjs/core/scene";
 
 export type PointerCanvasSize = {
@@ -33,6 +34,17 @@ function mapCanvasToPick(
   };
 }
 
+/**
+ * How much wider the active camera draws than Babylon picks. A preview draws at its own target's aspect
+ * (`outputRenderTarget`), while the picking ray's projection takes the Engine drawing buffer's.
+ */
+function drawnToPickAspect(scene: Scene, pick: PointerCanvasSize): number {
+  const camera = scene.activeCamera;
+  const target = camera?.outputRenderTarget?.getSize();
+  if (!target || camera!.mode !== Camera.PERSPECTIVE_CAMERA || !(target.width > 0) || !(target.height > 0)) return 1;
+  return (target.width / target.height) / (pick.width / pick.height);
+}
+
 /** Identity when `canvas` is omitted or empty. */
 export function mapCanvasPointer(
   scene: Scene,
@@ -43,5 +55,8 @@ export function mapCanvasPointer(
   if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
     return { x: canvasX, y: canvasY };
   }
-  return mapCanvasToPick(canvasX, canvasY, canvas, pickBufferSize(scene));
+  const pick = pickBufferSize(scene);
+  const mapped = mapCanvasToPick(canvasX, canvasY, canvas, pick);
+  const centre = pick.width / 2;
+  return { x: centre + (mapped.x - centre) * drawnToPickAspect(scene, pick), y: mapped.y };
 }

@@ -113,6 +113,13 @@
   }
 }
 
+/* Three axes share a narrow side panel (Animation Graph variables): less padding leaves room for `-1000`. */
+@container property-grid (max-width: 14rem) {
+  [data-slot="property-grid"] [data-kind="vector3"] .numeric-drag-field [data-slot="input"] {
+    padding-inline: 0.25rem;
+  }
+}
+
 /* Disabled remains the interaction contract; inspection values stay readable. */
 [data-slot="property-grid"][data-readonly="true"] :is([data-slot="field-label"], :disabled, [aria-disabled="true"], [data-disabled]) {
   opacity: 1;

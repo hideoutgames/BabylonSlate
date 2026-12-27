@@ -206,6 +206,12 @@ export function AudioPreview({
     };
   }, [path, readAssetChunk, clipIds, waveformOf]);
 
+  // The Inspector and the Loop toggle change the sound that plays.
+  const { volume, loop, pitchRandom, pitch, pitchMin, pitchMax } = audio;
+  useEffect(() => {
+    previewSessionRef.current?.update(audioRef.current, waveformDuration);
+  }, [volume, loop, pitchRandom, pitch, pitchMin, pitchMax, waveformDuration]);
+
   const playedSeconds = useCallback(() => previewSessionRef.current?.playedSeconds() ?? null, []);
 
   const stopPreview = useCallback(() => {

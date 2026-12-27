@@ -71,7 +71,7 @@ export function AssetPickerControl({
           : "grid-cols-[minmax(0,1fr)]",
       )}
     >
-      <div className="grid min-w-0">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
         <PickerAssetGuidContext.Provider value={guid || null}>{children}</PickerAssetGuidContext.Provider>
       </div>
       {showOpen && api ? (

@@ -359,6 +359,19 @@ describe("Assign Skeleton", () => {
     expect(docs.applyAssetDocumentChange).toHaveBeenLastCalledWith("assets/other-rig.hasset", expect.objectContaining({ bones: ARM.map((entry) => expect.objectContaining({ name: entry.name })) }));
   });
 
+  it("says that no other Skeleton matches when the project has some and none do", async () => {
+    docs.thumbnailsEnabled = false;
+    installRegistry([
+      entry("rogue-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: ARM }),
+      entry("raptor-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: [bone("tail", null)] }),
+      entry("rogue", "Model", { materialSlots: [], skeletonGuid: "rogue-rig" }),
+    ]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/rogue.hasset"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Assign Skeleton…" }));
+    expect((await screen.findByTestId("content-browser-assign-skeleton-picker")).textContent).toContain("No Other Skeleton Has Matching Bones");
+  });
+
   it("retargets an Animation from its open document and the Skeleton's, saved or not", async () => {
     docs.thumbnailsEnabled = false;
     installRegistry([
