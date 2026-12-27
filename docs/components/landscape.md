@@ -21,7 +21,7 @@ A Landscape is created in Landscape mode, not through **Add Component** or **Pla
 | Raise, Lower | Moves points up or down. |
 | Smooth | Averages points with their neighbours. |
 | Flatten | Moves points toward **Flatten Height**. |
-| Paint Layer | Paints **Paint Layer** 1 to 4 for the Landscape Material to use. |
+| Paint Layer | Paints **Paint Layer** 1 to 4 for the Landscape Material to use. The paint shows only with a Landscape Material that reads it. |
 
 **Landscape Settings > Brush** sets **Radius** (default 400, in centimetres), **Strength** (0.25) and **Falloff** (0.5). **Flatten Height** shows for Flatten and **Paint Layer** for Paint Layer.
 
