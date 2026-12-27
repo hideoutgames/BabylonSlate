@@ -115,6 +115,7 @@ import {
   MODEL_DOCUMENT_KINDS,
   modelSimpleColliderCounter,
   classPhysicsDiagnostics,
+  spriteGraphNamer,
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
@@ -603,6 +604,7 @@ export function GraphPanel(
             assetGuid,
             graphId: documentId,
             modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
+            spriteGraphName: spriteGraphNamer(assetRegistry),
           },
         ),
         // This document's graph rows only: Play and Compile rows for other assets stay, and so do those that these

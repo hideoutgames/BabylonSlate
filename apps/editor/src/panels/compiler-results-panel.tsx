@@ -47,6 +47,7 @@ import {
   MODEL_DOCUMENT_KINDS,
   modelSimpleColliderCounter,
   physicsPairingDiagnostics,
+  spriteGraphNamer,
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
@@ -252,6 +253,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
           ...options,
           physicsWorld: scene?.settings.physicsWorld,
           modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
+          spriteGraphName: spriteGraphNamer(assetRegistry),
         }),
         ...actorTransformDiagnostics(actors, options),
       ].map(asContentRow) : []),

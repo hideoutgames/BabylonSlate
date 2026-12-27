@@ -1514,7 +1514,7 @@ function initializeEngine(
   // Once per slot and clip for this Play session. A model whose clips are still loading is not
   // reported, so it does not use up the warning.
   const warnMissingClip = onceMissingClip((info) =>
-    console.warn(`[render] missing ${info.clipKind} clip "${info.clipName}" on slot ${info.slotId}`));
+    console.warn(`[render] ${commandSources.actorName(info.slotId) ?? `Slot ${info.slotId}`} has no ${info.clipKind} clip${info.clipName ? ` "${info.clipName}"` : ""} to show`));
   const animHostReportingMissing = sceneAnimHostFromBinding(binding, animHostOptions((info) => {
     const clips = binding.slotPoseClips?.get(info.slotId);
     if (info.clipKind === "animation" && (!clips || clips.length === 0)) return;

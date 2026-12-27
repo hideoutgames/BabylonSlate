@@ -114,7 +114,7 @@ import { GraphDebugInstanceSelect } from "./graph-debug-instance-select";
 import { documentGraphDebugTarget } from "../lib/graph-debug-target";
 import { useValidation } from "../context/validation-context";
 import type { OpenDocument } from "../services/document-service";
-import { classPhysicsDiagnostics, modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
+import { classPhysicsDiagnostics, modelSimpleColliderCounter, spriteGraphNamer } from "../lib/physics-pairing-diagnostics";
 import { mergePrefabComponents } from "../lib/prefab-preview";
 import { prefabAncestors } from "../lib/prefab-component-views";
 import { classParentLookup } from "../lib/content-browser-helpers";
@@ -684,7 +684,7 @@ export function EditorChromeBar({
               prefabAncestors(classIdForGraphPath(focused.ref.path), classParentLookup(assets), assets, openDocuments),
               (focused.content as SerializedGraph).components ?? [],
             ),
-            { assetGuid: focused.ref.path, graphId: focused.id, modelSimpleColliderCount },
+            { assetGuid: focused.ref.path, graphId: focused.id, modelSimpleColliderCount, spriteGraphName: spriteGraphNamer(assetRegistry) },
           )
         : []),
     ];
