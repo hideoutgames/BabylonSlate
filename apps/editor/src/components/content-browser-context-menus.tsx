@@ -1,4 +1,4 @@
-import { isThumbnailableAssetType, normalizeFontPayload } from "@haptic/assets";
+import { normalizeFontPayload } from "@haptic/assets";
 import { isClassAssetType } from "@haptic/core";
 import { useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { FolderPlusIcon, Grid2x2Icon, PlusIcon, UploadIcon } from "lucide-react";
@@ -22,6 +22,7 @@ import { codeExternalEditorHost } from "../lib/code-external-editor";
 import type { ContentBrowserTreeRow } from "../lib/content-browser-tree";
 import { msdfAtlasWriteBlocker } from "../lib/font-msdf-atlas";
 import { isNewClassParentAllowed } from "../lib/create-project-asset";
+import { assetHasThumbnail } from "../lib/thumbnail-jobs";
 import { contentBrowserTileMenuItems, type ContentBrowserTileMenuDeps } from "./content-browser-tile-menu";
 import { useExtensionMenuItems } from "./use-extension-menu-items";
 
@@ -277,7 +278,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
             const type = asset.header.type;
             return type === "Class"
               ? classDocumentShowsPrefab(asset.header.parentClass, classParentOf)
-              : isThumbnailableAssetType(type);
+              : assetHasThumbnail(asset.header);
           }),
           canOpenExternally: codeExternalEditorHost() !== null,
           singleAssetType:

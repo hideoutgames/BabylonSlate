@@ -2519,6 +2519,22 @@ describe("ContentBrowserWorkspace grid window", () => {
     }
   });
 
+  it("offers no thumbnail for a Material that draws on no surface", async () => {
+    const [surface, particle] = [texture(0), texture(1)];
+    for (const [asset, domain] of [[surface!, "surface"], [particle!, "particle"]] as const) {
+      asset.header.type = "Material";
+      asset.header.payload = { domain };
+    }
+    installRegistry([surface!, particle!]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId(`content-item-${surface!.path}`));
+    expect(screen.getByRole("menuitem", { name: "Generate Thumbnail" })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.contextMenu(screen.getByTestId(`content-item-${particle!.path}`));
+    await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Generate Thumbnail" })).toBeNull());
+    expect(screen.getByRole("menuitem", { name: /Rename/ })).toBeTruthy();
+  });
+
   it.each([["Model", "Animation"], ["Material", "Class"]])("shows %s and %s thumbnails when capture finishes, then replaces recaptures", async (firstType, secondType) => {
     const model = texture(0);
     model.header.type = firstType!;
