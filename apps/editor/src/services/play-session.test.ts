@@ -22,7 +22,6 @@ import {
   playSessionBootControls,
   previewFixtureThrowHint,
   printEntryFromCommand,
-  resolvePlayFrameCap,
   applyPlayActiveScene,
   texturesRetainedAfterPlay,
 } from "./play-session";
@@ -304,20 +303,6 @@ describe("inspectSnapshotFromCommand", () => {
     ).toBe(true);
     expect(received).toEqual([{ tickIndex: 9, nodes: [] }]);
     expect(waiters).toHaveLength(0);
-  });
-});
-
-describe("resolvePlayFrameCap", () => {
-  it("follows the display (0) for omitted, zero or invalid caps, never Infinity", () => {
-    expect(resolvePlayFrameCap()).toBe(0);
-    expect(resolvePlayFrameCap(0)).toBe(0);
-    expect(resolvePlayFrameCap(-1)).toBe(0);
-    expect(resolvePlayFrameCap(Number.NaN)).toBe(0);
-    expect(resolvePlayFrameCap(Number.POSITIVE_INFINITY)).toBe(0);
-  });
-
-  it("keeps a positive session cap", () => {
-    expect(resolvePlayFrameCap(30)).toBe(30);
   });
 });
 

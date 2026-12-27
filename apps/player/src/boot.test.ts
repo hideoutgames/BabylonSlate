@@ -187,6 +187,21 @@ describe("player startup and Stop ownership", () => {
   });
 
   it.each([
+    ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", 5, "automatic", { frameCap: 30, frameCapAutomatic: true }],
+    ["a Mac", "Macintosh; Intel Mac OS X 10_15_7", 0, "automatic", { frameCap: 0, frameCapAutomatic: true }],
+    ["an iPad, with Display Refresh Rate chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 0, { frameCap: 0, frameCapAutomatic: false }],
+    ["an iPad, with 60 chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 60, { frameCap: 60, frameCapAutomatic: false }],
+  ] as const)("starts the view and the game at Play Frame Cap's rate for %s", async (_device, platform, maxTouchPoints, setting, expected) => {
+    const { game, canvas } = await fixture();
+    game.manifest.playFrameCap = setting;
+    vi.stubGlobal("navigator", { userAgent: `Mozilla/5.0 (${platform}) AppleWebKit/605.1.15`, maxTouchPoints, getGamepads: () => [] });
+    sessions.push(startPlayer({ game, canvas }));
+    expect(vi.mocked(rendering.createGameEngine).mock.calls[0]![1]).toMatchObject({ frameCap: expected.frameCap });
+    const load = TestWorker.instances[0]!.messages.find((entry) => entry.channel === "control" && entry.payload.type === "load");
+    expect(load?.payload).toMatchObject(expected);
+  });
+
+  it.each([
     ["the page an exported game and Preview Build open", () => readFileSync(path.resolve(process.cwd(), "apps/player/index.html"), "utf8")],
     ["the page an export writes without a built player", defaultPlayerIndexHtml],
   ])("lists prints under Stats in the overlay column of %s, so an opened Stats never stands behind them", async (_which, html) => {

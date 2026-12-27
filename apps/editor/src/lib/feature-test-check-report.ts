@@ -1,5 +1,6 @@
 import {
   ADD_ONE_CAP_MS,
+  BENCHMARK_FRAME_CAP,
   breakdownAdditivity,
   breakdownDelta,
   breakdownOverCap,
@@ -38,6 +39,7 @@ import {
   type FeatureTestAutomationInfo,
   type FeatureTestCheckNarrowing,
   type FeatureTestDeviceStates,
+  type FeatureTestFrameCap,
   type ProfileComparison,
   type SampledGpuProbe,
   type CounterStats,
@@ -339,6 +341,12 @@ function frames(stats: FrameStats | null): string {
   return `${stats.fps.toFixed(0)} fps (p95 ${stats.p95Ms.toFixed(0)} ms, max ${stats.maxMs.toFixed(0)} ms, ${stats.stalls} stalls >100 ms)`;
 }
 
+/** `30 fps, from Automatic`: a rate at the cap is the setting's, not the device's limit. */
+function frameCapText(cap: FeatureTestFrameCap | null | undefined): string {
+  if (!cap) return "unknown";
+  return `${cap.fps > 0 ? `${cap.fps} fps` : "the display's refresh rate"}${cap.automatic ? ", from Automatic" : ""}`;
+}
+
 /** A report's Breakdown method; reports without one ran add-one. */
 function reportMethod(report: FeatureTestCheckReport): FeatureTestBreakdownMethod {
   return report.breakdown?.method ?? FEATURE_TEST_BREAKDOWN_DEFAULT_METHOD;
@@ -494,7 +502,7 @@ function soakThreadLines(rows: readonly FeatureTestSoakRow[]): string[] {
 }
 
 /** A Soak's section: how it ran, its rows, and what changed from its first rows to its last. */
-function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates | undefined): string[] {
+function soakLines(soak: FeatureTestSoakResult, frameCap: FeatureTestFrameCap | null | undefined, states: FeatureTestDeviceStates | undefined): string[] {
   const { options, rows } = soak;
   const reported = rows.some((row) => row.device);
   const one = (value: number | null) => (value === null ? "-" : value.toFixed(1));
@@ -530,7 +538,7 @@ function soakLines(soak: FeatureTestSoakResult, states: FeatureTestDeviceStates 
   const summary = soakSummary(rows);
   const changes = (states?.changes ?? []).filter((change) => change.atMs >= soak.startMs);
   return [
-    `  Soak: ${options.minutes} min, a row every ${options.rowSeconds} s, ${options.quality ? `at quality ${options.quality}` : "at the session's quality tier"}, the project's frame cap (${soak.frameCap === 0 ? "the display's refresh rate" : `${soak.frameCap ?? "?"} fps`})`,
+    `  Soak: ${options.minutes} min, a row every ${options.rowSeconds} s, ${options.quality ? `at quality ${options.quality}` : "at the session's quality tier"}, the session's frame cap (${frameCapText(frameCap)})`,
     ...(options.probes === false ? ["  Without its own probes: no GPU-busy fences and no synthetic loads"] : []),
     ...(soak.restart ? [`  Play was stopped and started again at ${clock(soak.restart.atMs)} (${(soak.restart.ms / 1000).toFixed(1)} s), in the same page`] : []),
     ...(soak.ended ? [`  ENDED EARLY: ${soak.ended}; ${rows.length} of ${soakRowCount(options)} rows measured`] : []),
@@ -560,7 +568,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
   const play = scene.play;
   if (play.status === "loaded") {
     const phase = play.snapshot?.rendering?.engineLoop?.framePhase;
-    lines.push(`  Play: loaded in ${s(play.ms)}; ${frames(play.frames)}${play.frames ? `; intervals 1/2/3/4+: ${intervalsText(play.frames)} (of animation frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? `; render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${phase ? `; frames drawn ${FRAME_PHASE_TEXT[phase]}` : ""}${typeof play.ticksPerSecond === "number" ? `; game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}`);
+    lines.push(`  Play: loaded in ${s(play.ms)}; frame cap ${frameCapText(play.frameCap)}; ${frames(play.frames)}${play.frames ? `; intervals 1/2/3/4+: ${intervalsText(play.frames)} (of animation frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? `; render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${phase ? `; frames drawn ${FRAME_PHASE_TEXT[phase]}` : ""}${typeof play.ticksPerSecond === "number" ? `; game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}`);
     if (play.longFrames) lines.push(`  Long frames: ${longFramesText(play.longFrames)}`, `  (${LONG_FRAMES_LEGEND})`);
     const snap = play.snapshot;
     if (snap) {
@@ -638,11 +646,11 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
   } else if (play.benchmark.length && mode === "profile") {
     lines.push(...profileLines(scene));
   } else if (play.soak) {
-    lines.push(...soakLines(play.soak, report.deviceStates));
+    lines.push(...soakLines(play.soak, play.frameCap, report.deviceStates));
   } else if (play.benchmark.length) {
     // The device's column only where the host reports it: the header says so once where it does not.
     const reported = play.benchmark.some((sample) => sample.device);
-    lines.push("  Benchmark (frame cap lifted):", `  Frames in flight: ${framesInFlightText(play.benchmark)}`, `    ${pad("Profile", 18)}${pad("fps", 6)}${pad("p95", 8)}${pad("cpu", 20)}${pad("gpu", 20)}${pad("draws", 14)}${reported ? `${pad("resolution", 20)}device` : "resolution"}`);
+    lines.push(`  Benchmark (frame cap lifted to ${BENCHMARK_FRAME_CAP}):`, `  Frames in flight: ${framesInFlightText(play.benchmark)}`, `    ${pad("Profile", 18)}${pad("fps", 6)}${pad("p95", 8)}${pad("cpu", 20)}${pad("gpu", 20)}${pad("draws", 14)}${reported ? `${pad("resolution", 20)}device` : "resolution"}`);
     for (const sample of play.benchmark) {
       lines.push(`    ${pad(sample.label, 18)}${pad(sample.frames ? sample.frames.fps.toFixed(0) : "-", 6)}${pad(sample.frames ? `${sample.frames.p95Ms.toFixed(0)}ms` : "-", 8)}${pad(msText(sample.cpu), 20)}${pad(msText(sample.gpu), 20)}${pad(sample.draws ? rangeText(sample.draws, 0) : String(sample.drawCalls), 14)}${reported ? `${pad(sample.resolution ?? "-", 20)}${deviceText(sample.device) || "-"}` : sample.resolution ?? "-"}`);
     }
@@ -1070,7 +1078,7 @@ function profileLines(scene: FeatureTestCheckSceneResult): string[] {
   const drift = breakdownWarmupDrift(samples);
   const timed = samples.find((sample) => sample.gpuBusy);
   const lines = [
-    `  Profile at the session's quality tier and frame cap (${scene.play.profile?.frameCap ?? "?"} fps), about 14 minutes on a desktop: a short warm-up at the control view, then at fixed camera views every step twice between baselines, A B A B A, the camera held between them; each step and baseline sampled 3 s with gpubusy and the passive GPU probes once no shader is first drawn or compiling for 1 s, then probed with serialised frames, a burst, the pass timers and the synthetic CPU load before it is restored (GPU probes, below):`,
+    `  Profile at the session's quality tier and frame cap (${frameCapText(scene.play.frameCap)}), about 14 minutes on a desktop: a short warm-up at the control view, then at fixed camera views every step twice between baselines, A B A B A, the camera held between them; each step and baseline sampled 3 s with gpubusy and the passive GPU probes once no shader is first drawn or compiling for 1 s, then probed with serialised frames, a burst, the pass timers and the synthetic CPU load before it is restored (GPU probes, below):`,
     `  Settings: ${first?.settings ? Object.entries(first.settings).map(([field, value]) => `${field} ${value}`).join("; ") : "unknown"}`,
     `  Frames in flight: ${framesInFlightText(samples)}`,
     `  Resolution held: ${heldResolutionText(profile?.resolution ?? null)}`,

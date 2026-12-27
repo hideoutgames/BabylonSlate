@@ -62,7 +62,7 @@ interface RuntimeConsoleHost {
   scriptHost(): Pick<ScriptHost, "invokeCommand" | "invokeCommandAsync">;
   assetPreloads(): Pick<RuntimeAssetPreloads, "getState" | "acquire" | "release">;
   sceneRealizer(): Pick<SceneRealizer, "change">;
-  scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "requested" | "resetFrameCap">;
+  scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "requested" | "frameCapAutomatic" | "resetFrameCap">;
   requestScalability(request: ScalabilityRequest): void;
   physics(): Pick<RuntimePhysicsWorlds, "setShowCollision" | "main" | "syncLayers" | "emitDebugColliders">;
   navigation(): Pick<RuntimeNavigation, "setShowNav" | "setShowPathfinding" | "setShowNavAgent">;
@@ -249,6 +249,7 @@ export class RuntimeConsole {
         host.requestScalability({ kind: "patch", frameCap: Number.isFinite(fps) && fps > 0 ? fps : PLAY_FRAME_CAP_DISPLAY });
       },
       getFrameCap: () => host.scalability().requested.frameCap,
+      isFrameCapAutomatic: () => host.scalability().frameCapAutomatic,
       setVolume: (volume) => host.emit({ type: "setGlobalVolume", volume }),
       getVolume: () => host.globalVolume(),
       quit: () => {

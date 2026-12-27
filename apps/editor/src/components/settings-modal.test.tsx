@@ -659,17 +659,22 @@ it("disables Project Settings and says why while the project is read-only, and n
   expect(screen.queryByText("Read-only during Simulation Play")).toBeNull();
 });
 
-it("follows the display by default and stages a Play Frame Cap in frames per second until Done", async () => {
+it("starts Play Frame Cap on Automatic, with what that is on a computer, and stages another choice until Done", async () => {
   showRenderingSections("playPreview");
   render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
   fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
   const mode = screen.getByTestId("setting-play-frame-cap");
-  expect(mode.textContent).toContain("Display Refresh Rate");
+  expect(mode.textContent).toContain("Automatic (Display Refresh Rate)");
   expect(screen.queryByTestId("setting-play-frame-cap-fps")).toBeNull();
-  fireEvent.click(mode);
-  const option = await screen.findByRole("option", { name: "Frames per Second" });
-  fireEvent.pointerDown(option);
-  fireEvent.click(option);
+  const choose = async (name: string) => {
+    fireEvent.click(mode);
+    const option = await screen.findByRole("option", { name });
+    const names = screen.getAllByRole("option").map((entry) => entry.textContent);
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    return names;
+  };
+  expect(await choose("Frames per Second")).toEqual(["Automatic (Display Refresh Rate)", "Display Refresh Rate", "Frames per Second"]);
   const fps = await screen.findByTestId("setting-play-frame-cap-fps") as HTMLInputElement;
   expect(fps.value).toBe("60");
   fireEvent.change(fps, { target: { value: "30" } });
@@ -677,6 +682,34 @@ it("follows the display by default and stages a Play Frame Cap in frames per sec
   expect(updateProjectSettings).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(updateProjectSettings).toHaveBeenLastCalledWith(expect.objectContaining({ playFrameCap: 30 }));
+});
+
+it("keeps Display Refresh Rate apart from Automatic, and Reset returns Play Frame Cap to Automatic", async () => {
+  showRenderingSections("playPreview");
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+  fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+  const mode = screen.getByTestId("setting-play-frame-cap");
+  fireEvent.click(mode);
+  const option = await screen.findByRole("option", { name: "Display Refresh Rate" });
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+  await waitFor(() => expect(mode.textContent).toBe("Display Refresh Rate"));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Play Frame Cap" }));
+  await waitFor(() => expect(mode.textContent).toContain("Automatic"));
+});
+
+it("shows 30 FPS for Automatic where the editor runs on an iPad", () => {
+  vi.stubGlobal("navigator", Object.create(navigator, {
+    userAgent: { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15" }, maxTouchPoints: { value: 5 },
+  }));
+  try {
+    showRenderingSections("playPreview");
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+    expect(screen.getByTestId("setting-play-frame-cap").textContent).toContain("Automatic (30 FPS)");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("says why an Engine Settings change was not saved, until one is", async () => {

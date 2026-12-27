@@ -1,4 +1,6 @@
 import {
+  PLAY_FRAME_CAP_AUTOMATIC,
+  PLAY_FRAME_CAP_DISPLAY,
   PROJECT_FILE,
   collisionResponseTo,
   defaultExportPreset,
@@ -130,6 +132,8 @@ function shortId(id: string): string {
 
 const onOff: Format = (value) => (value ? "On" : "Off");
 const number: Format = (value) => (typeof value === "number" ? formatSettingNumber(value) : formatDiffValue(value));
+const playFrameCap: Format = (value, lookup) =>
+  value === PLAY_FRAME_CAP_AUTOMATIC ? "Automatic" : value === PLAY_FRAME_CAP_DISPLAY ? "Display Refresh Rate" : number(value, lookup);
 const withUnit = (unit: string): Format => (value) => `${number(value, EMPTY_PROJECT_DIFF_LOOKUP)} ${unit}`;
 const choice = (names: Readonly<Record<string, string>>): Format => (value) => names[String(value)] ?? formatDiffValue(value);
 const text: Format = (value) => formatDiffValue(value);
@@ -717,7 +721,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   // Water
   rendering("water.blendDistance", "Water Blend Distance", number),
   // Play Preview
-  value("playFrameCap", "rendering", "Play Frame Cap", number),
+  value("playFrameCap", "rendering", "Play Frame Cap", playFrameCap),
   value("playPreview.followSystem", "rendering", "Follow System", onOff),
   value("playPreview.aspect", "rendering", "Aspect Ratio", text, {
     keys: ["playPreview.aspectWidth", "playPreview.aspectHeight"],

@@ -1,5 +1,5 @@
 import type { CodeGraphCompileClass } from "./script-compiler";
-import type { SaveGameConfiguration } from "@haptic/core";
+import type { PlayFrameCap, SaveGameConfiguration } from "@haptic/core";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
 import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, assetTypeLabel, isExtensionAssetType, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, classIdForAssetPath, isAnimGraphAssetType, isClassAssetType, isEditorOnlyAsset, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
@@ -182,7 +182,7 @@ export type CollectExportGameParams = {
   defaultFontGuid?: string | null;
   /** Project Global Fallback, written to game.json for the player's font stacks. */
   globalFallback?: string;
-  playFrameCap: number;
+  playFrameCap: PlayFrameCap;
   garbageCollectionIntervalSeconds?: number;
   physicsRate?: number;
   maxPhysicsStepsPerFrame?: number;

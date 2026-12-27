@@ -1068,13 +1068,25 @@ export function settingsChanges(
 }
 
 /** Above any display refresh, so a Benchmark measures the device rather than the project frame cap. */
-const BENCHMARK_FRAME_CAP = 240;
+export const BENCHMARK_FRAME_CAP = 240;
 /**
  * A Breakdown samples at the normal 60 fps cap. iOS Safari paces requestAnimationFrame to the display, so a lifted cap
  * gains no frames there; it only lets submitted frames queue behind a busy GPU, which made frames slower than capped
  * Play and drift during the run.
  */
 const BREAKDOWN_FRAME_CAP = 60;
+
+/** Play's frame cap as a check found it (`framecap`): `fps` 0 follows the display; `automatic`: the project left it to the device. */
+export interface FeatureTestFrameCap {
+  fps: number;
+  automatic: boolean;
+}
+
+/** Reads `framecap`'s answer; null when it names no cap. */
+export function parseFrameCap(output: string): FeatureTestFrameCap | null {
+  const fps = /\d+(?:\.\d+)?/.exec(output)?.[0];
+  return fps === undefined ? null : { fps: Number(fps), automatic: /\bAutomatic\b/.test(output) };
+}
 
 export interface FeatureTestBenchmarkSample {
   label: string;
@@ -1217,8 +1229,6 @@ export interface FeatureTestProfileResult {
    * Profile pinned it; null when not reached.
    */
   resolution?: { scale: number; levelBefore: number | null } | null;
-  /** Play's frame cap as the Profile found it (`framecap`); absent before it was read. */
-  frameCap?: number;
 }
 
 /** How often a view held frames: per second, and as a share of its attempts (drawn plus held). */
@@ -1350,6 +1360,11 @@ export interface FeatureTestCheckSceneResult {
     runtimeFps: number | null;
     /** Game ticks per second over Play's sample (the tick index's growth); null where unread. */
     ticksPerSecond?: number | null;
+    /**
+     * The frame cap Play's own sample ran under, which a Profile and a Soak keep (a Benchmark and a Breakdown then set
+     * theirs); null where unread, absent when Play did not load.
+     */
+    frameCap?: FeatureTestFrameCap | null;
     snapshot: ReturnType<PlayProbe["snapshot"]> | null;
     /** Play's per-frame counters while it was sampled; absent when Play did not load. */
     counters?: PlayCounters | null;
@@ -1935,6 +1950,9 @@ async function checkScene(
       if (!command.success) result.problems.push(`Command ${line} failed: ${sentence(command.output || "no output")}`);
     }
     if (result.play.commands.length) await settleView(play, deps, signal, limits.profileSettleMs, limits.profileCompileMs);
+    // After the run's own commands, which may set it.
+    const cap = await run("framecap");
+    result.play.frameCap = cap.success ? parseFrameCap(cap.output) : null;
     deps.onProgress?.(`${scene.name}: measuring Play`);
     const before = presentationCounts(play);
     const workBefore = play.snapshot().rendering?.rendererWork;
@@ -1965,12 +1983,12 @@ async function checkScene(
     if (mode === "benchmark" || mode === "breakdown" || mode === "profile") {
       result.play.firstDrawsBeforeSweep = play.snapshot().rendering?.firstDraws ?? null;
       if (mode === "profile") result.play.profile = { instancePool: null, endChanges: null, holdRate: null, resolution: null };
-      await benchmarkProfiles(scene.name, mode, method, play, run, deps, signal, limits, result.play.benchmark, result.play.profile, narrowing);
+      await benchmarkProfiles(scene.name, mode, method, play, run, deps, signal, limits, result.play.benchmark, result.play.frameCap?.fps ?? null, result.play.profile, narrowing);
       for (const sample of result.play.benchmark) {
         for (const failure of sample.failed) result.problems.push(`${sample.label}: ${failure}`);
       }
     } else if (mode === "soak") {
-      const rows: FeatureTestSoakResult = { options: soak.options, startMs: soak.startMs(), frameCap: null, rows: [], ended: null };
+      const rows: FeatureTestSoakResult = { options: soak.options, startMs: soak.startMs(), rows: [], ended: null };
       result.play.soak = rows;
       const restartPlay = async (): Promise<string | null> => {
         const loadMs = result.play.ms;
@@ -2442,7 +2460,7 @@ const PROFILE_BASE: FeatureTestBreakdownBase = { label: "the session's quality",
  * Breakdown or Profile step after it, into `samples`, one as each finishes. A Profile then restores the session's
  * quality and checks it; a Benchmark and a Breakdown restore the cap alone, their session ending with the sweep. A step
  * whose fields already hold its values is skipped (`breakdownSkip`), and so is the baseline after it, the one before
- * still being adjacent. A Profile also fills `profile`.
+ * still being adjacent. A Profile also fills `profile`. `sessionCap` is the cap Play ran under before the sweep.
  */
 async function benchmarkProfiles(
   sceneName: string,
@@ -2454,6 +2472,7 @@ async function benchmarkProfiles(
   signal: AbortSignal,
   limits: FeatureTestCheckTimeouts,
   samples: FeatureTestBenchmarkSample[],
+  sessionCap: number | null,
   profile?: FeatureTestProfileResult,
   narrowing: FeatureTestCheckNarrowing = {},
 ): Promise<void> {
@@ -2473,7 +2492,6 @@ async function benchmarkProfiles(
   const base: FeatureTestBreakdownBase = breakdown ? FEATURE_TEST_BREAKDOWN_BASES[method]
     : pin ? { ...PROFILE_BASE, commands: [`quality resolution scale ${pin.scale}`] } : PROFILE_BASE;
   // A Profile keeps the session's frame cap.
-  const cap = /(\d+)/.exec((await run("framecap")).output)?.[1];
   if (mode !== "profile") await run(`framecap ${breakdown ? BREAKDOWN_FRAME_CAP : BENCHMARK_FRAME_CAP}`);
   // A Profile's plan depends on the session as its warm-up found it.
   let steps: readonly FeatureTestBreakdownSequenceStep[] = mode === "benchmark"
@@ -2707,8 +2725,6 @@ async function benchmarkProfiles(
         profile.instancePool = rendering?.instancePool ?? null;
         profile.holdRate = profileHoldRate(samples);
       }
-      const frameCap = Number(cap ?? 60) || 60;
-      if (profile) profile.frameCap = frameCap;
       steps = featureTestProfileSequence(profileState(samples.find((sample) => sample.warmup)?.settings));
     }
     for (const [index, step] of steps.entries()) {
@@ -2814,7 +2830,7 @@ async function benchmarkProfiles(
         // is restored (quality, render path, camera), since a view about to be torn down would prepare it first: a tier
         // switch allocates its render targets beside the last step's and compiles its variants, with Stop already under
         // way. The cap is pacing only.
-        await run(`framecap ${cap ?? 60}`);
+        await run(`framecap ${sessionCap ?? 60}`);
       }
     }
   }

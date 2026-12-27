@@ -279,7 +279,7 @@ export function createPropertyWrites(rt: RuntimeComposition, options: RuntimeDri
 
 export function createScalability(rt: RuntimeComposition, options: RuntimeDriverOptions): ScalabilitySession {
   return new ScalabilitySession(options.renderSettings, options.frameCap, options.playScene?.settings,
-    (transaction) => rt.emit({ type: "setScalability", transaction }));
+    (transaction) => rt.emit({ type: "setScalability", transaction }), options.frameCapAutomatic);
 }
 
 export function createPhysics(

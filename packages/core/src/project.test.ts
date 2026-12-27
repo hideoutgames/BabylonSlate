@@ -77,7 +77,7 @@ describe("project schema", () => {
     expect(project.settings.startupSceneGuid).toBeNull();
     expect(project.settings.gameInstanceClass).toBeNull();
     // Display Refresh Rate.
-    expect(project.settings.playFrameCap).toBe(0);
+    expect(project.settings.playFrameCap).toBe("automatic");
     expect(project.settings.physics).toMatchObject({ physicsRate: 60, maxPhysicsStepsPerFrame: 4 });
     expect(project.settings.playPreview).toEqual({
       followSystem: true,
@@ -304,12 +304,13 @@ describe("project schema", () => {
     expect(resolveActorTags([{ properties: { actorTags: { Tags: [] } } }, { properties: { actorTags: { Tags: [5] } } }])).toEqual({ Tags: [] });
   });
 
-  it("defaults playFrameCap to the display's refresh rate (0) and keeps a positive cap", () => {
-    expect(normalizeProjectSettings(undefined).playFrameCap).toBe(0);
-    expect(normalizeProjectSettings({}).playFrameCap).toBe(0);
-    for (const playFrameCap of [0, -1, NaN, Infinity, -Infinity])
-      expect(normalizeProjectSettings({ playFrameCap }).playFrameCap).toBe(0);
-    expect(normalizeProjectSettings({ playFrameCap: 30 }).playFrameCap).toBe(30);
+  it("defaults playFrameCap to Automatic and keeps the display's refresh rate (0) and a positive cap", () => {
+    expect(normalizeProjectSettings(undefined).playFrameCap).toBe("automatic");
+    expect(normalizeProjectSettings({}).playFrameCap).toBe("automatic");
+    for (const playFrameCap of [-1, NaN, Infinity, "30" as never, null as never])
+      expect(normalizeProjectSettings({ playFrameCap }).playFrameCap).toBe("automatic");
+    for (const playFrameCap of [0, 30, 60, 240])
+      expect(normalizeProjectSettings({ playFrameCap }).playFrameCap).toBe(playFrameCap);
   });
 
   it("defaults Physics Rate to 60 Hz and Max Physics Steps per Frame to 4, keeping whole values in range", () => {

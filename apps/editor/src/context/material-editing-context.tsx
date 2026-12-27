@@ -53,7 +53,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
-import { DEFAULT_RENDER_EFFECTS, type MaterialParameterValue } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, resolvePlayFrameCap, type MaterialParameterValue } from "@haptic/core";
 import {
   useDocumentActions,
   useProjectState,
@@ -231,8 +231,8 @@ export function MaterialEditingProvider({
   }, []);
 
   // A cap that follows the display (0) budgets a 60 Hz frame, the display rate Haptic plans for.
-  const playFrameCap = projectDocument?.settings.playFrameCap ?? 0;
-  const frameBudgetMs = 1000 / (playFrameCap > 0 ? playFrameCap : 60);
+  const { frameCap } = resolvePlayFrameCap(projectDocument?.settings.playFrameCap);
+  const frameBudgetMs = 1000 / (frameCap > 0 ? frameCap : 60);
 
   // Keyed on `content`, not on the open-document entry: the store can replace
   // a document's content while keeping the entry identity, and memoizing on

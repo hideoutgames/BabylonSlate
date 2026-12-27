@@ -109,8 +109,6 @@ export interface FeatureTestSoakResult {
   options: FeatureTestSoakOptions;
   /** When the soak started, from the start of the check: what `FeatureTestDeviceStates.changes` is timed from. */
   startMs: number;
-  /** Play's frame cap (`framecap`), which the soak leaves as it is; null unread. */
-  frameCap: number | null;
   rows: FeatureTestSoakRow[];
   /** When Play was stopped and started again (`restartPlayAtMinutes`), from the start of the soak, and how long it took. */
   restart?: { atMs: number; ms: number };
@@ -205,8 +203,6 @@ export async function runSoak(sceneName: string, result: FeatureTestSoakResult, 
     if (deps.renderingContextLost?.() || losses() > lossesBefore) return "the graphics context was lost";
     return tools.playClosed() ? "Play closed" : null;
   };
-  const cap = /(\d+)/.exec((await run("framecap")).output)?.[1];
-  result.frameCap = cap ? Number(cap) : null;
   const setQuality = async () => {
     if (!options.quality) return;
     const line = `quality ${options.quality}`;

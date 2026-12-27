@@ -888,12 +888,12 @@ describe("device state and Soak in the report", () => {
       { atMs: 5_000, from: state("fair"), to: state("nominal") }, { atMs: 85_000, from: state("nominal"), to: state("fair") },
     ];
     const text = lines(checked({ mode: "soak", deviceStates: { atStart: state("fair"), changes } }, {
-      soak: { options: { minutes: 2, rowSeconds: 30, quality: null }, startMs: 20_000, frameCap: 60, rows, ended: null },
+      soak: { options: { minutes: 2, rowSeconds: 30, quality: null }, startMs: 20_000, rows, ended: null }, frameCap: { fps: 30, automatic: true },
     }));
-    expect(text).toContain("  Soak: 2 min, a row every 30 s, at the session's quality tier, the project's frame cap (60 fps)");
+    expect(text).toContain("  Soak: 2 min, a row every 30 s, at the session's quality tier, the session's frame cap (30 fps, from Automatic)");
     // A cap of 0 is the display's own rate, not no frames.
-    expect(lines(checked({ mode: "soak" }, { soak: { options: { minutes: 1, rowSeconds: 30, quality: "low" }, startMs: 0, frameCap: 0, rows: [], ended: null } })))
-      .toContain("  Soak: 1 min, a row every 30 s, at quality low, the project's frame cap (the display's refresh rate)");
+    expect(lines(checked({ mode: "soak" }, { soak: { options: { minutes: 1, rowSeconds: 30, quality: "low" }, startMs: 0, rows: [], ended: null }, frameCap: { fps: 0, automatic: false } })))
+      .toContain("  Soak: 1 min, a row every 30 s, at quality low, the session's frame cap (the display's refresh rate)");
     expect(text.find((line) => line.startsWith("    1:30 "))!.trim().split(/\s{2,}/)).toEqual([
       "1:30", "40.0", "25.0", "34", "50/25/25/0%", "8.0", "12.5", "8.0", "10.0", "480", "fair", "off", "84%, charging", "400 MB", "2000 MB", "900/80/40", "5 (7000)", "1180x788@2.00",
     ]);

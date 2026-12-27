@@ -22,7 +22,7 @@ import {
   resolvedOverlayActorSlot,
   overlaySlotParent,
   parseText2DMsdfAtlas,
-  PLAY_FRAME_CAP_DISPLAY,
+  PLAY_FRAME_CAP_AUTOMATIC,
   type ProjectDocument,
   type SerializedComponent,
   type SerializedGraph,
@@ -1059,7 +1059,7 @@ describe("FeatureTest starter", () => {
       physicsRate: FEATURE_TEST_PHYSICS_RATE, maxPhysicsStepsPerFrame: FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME,
     });
     // Play follows the display; the Feature Test Check sets its own cap for measurements.
-    expect(document.settings.playFrameCap).toBe(PLAY_FRAME_CAP_DISPLAY);
+    expect(document.settings.playFrameCap).toBe(PLAY_FRAME_CAP_AUTOMATIC);
     expect(document.settings.garbageCollectionIntervalSeconds).toBe(0.5);
   });
 

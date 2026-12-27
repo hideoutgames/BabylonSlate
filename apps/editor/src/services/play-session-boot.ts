@@ -19,10 +19,9 @@ import { editorThirdPartyNoticesUrl } from "../lib/public-engine-assets";
 import { snapshotVerificationRequested } from "../lib/snapshot-verification-setting";
 import type { GameWorkerHost } from "./game-worker-host";
 import { deviceEnvironment } from "@haptic/vfs";
-import { newSessionSeed } from "@haptic/core";
+import { newSessionSeed, resolvePlayFrameCap } from "@haptic/core";
 import { selectedAudioMixerVolumes } from "@haptic/render";
 import { playLoadControl } from "./play-physics";
-import { resolvePlayFrameCap } from "./play-session-helpers";
 import type { PlaySessionOptions } from "./play-session-types";
 
 const FIXTURE_ASSET = "preview-fixture";
@@ -180,7 +179,7 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     sessionGeneration: options.sessionGeneration,
     simulationAssetGuids: options.simulationAssetGuids ? [...options.simulationAssetGuids] : undefined,
     saveGame: options.saveGame,
-    frameCap: resolvePlayFrameCap(options.frameCap),
+    ...resolvePlayFrameCap(options.frameCap),
     // The Play view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
     frameSource: "host",
     ...(options.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: options.garbageCollectionIntervalSeconds } : {}),

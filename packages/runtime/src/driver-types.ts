@@ -90,6 +90,8 @@ export interface RuntimeDriverOptions {
   renderSettings?: RenderSettings;
   /** Initial render cap for console readback; does not change the simulation step. */
   frameCap?: number;
+  /** `frameCap` is what the project's Automatic Play Frame Cap gave this device (`resolvePlayFrameCap`). */
+  frameCapAutomatic?: boolean;
   /** Serialized trace retention budget in bytes for this session. */
   traceByteBudget?: number;
   project?: { name: string; version: string; buildNumber: number };

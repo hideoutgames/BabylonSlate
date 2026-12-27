@@ -4,6 +4,7 @@ import type {
   SerializedScene,
   ConsoleCommandMetadata,
   AssetPackageQuery,
+  PlayFrameCap,
 } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 
@@ -174,8 +175,8 @@ export type GameManifest = {
   bundleDebugger: boolean;
   /** The project's rendering settings with the packaged Scalability (`packagedScalability`): the game's starting values. */
   render: RenderSettings;
-  /** Play frame cap in fps; 0 follows the display's refresh rate. */
-  playFrameCap: number;
+  /** The project's Play Frame Cap as authored: the player resolves Automatic on the device the game runs on. */
+  playFrameCap: PlayFrameCap;
   /** Project Garbage Collection Interval in real seconds. */
   garbageCollectionIntervalSeconds: number;
   /** Project Physics Rate in Hz. */
@@ -231,7 +232,7 @@ export type ExportGameOptions = {
    * caller), serialized as game.json `render`. The exporter never reads Engine Settings itself.
    */
   renderSettings: RenderSettings;
-  playFrameCap?: number;
+  playFrameCap?: PlayFrameCap;
   garbageCollectionIntervalSeconds?: number;
   /** Project Physics Rate (Hz) and Max Physics Steps per Frame; omitted: 60 and 4. */
   physicsRate?: number;

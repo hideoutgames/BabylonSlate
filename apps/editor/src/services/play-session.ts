@@ -3,7 +3,7 @@ import {
   SessionTrailEventKind,
 } from "@haptic/core";
 import { createSaveGameStorage, isTestModeEnabled } from "@haptic/vfs";
-import type { ScalabilityAcknowledgement } from "@haptic/core";
+import { resolvePlayFrameCap, type ScalabilityAcknowledgement } from "@haptic/core";
 import {
   type createPlayPauseGate,
   createRuntimeFromLoad,
@@ -75,7 +75,6 @@ import {
   diagnosticFromCommand,
   isFatalPlayDiagnostic,
   printEntryFromCommand,
-  resolvePlayFrameCap,
   shouldForwardPlayEngineCommand,
   texturesRetainedAfterPlay,
 } from "./play-session-helpers";
@@ -107,7 +106,6 @@ export {
   applyPlaySessionStep,
   applyPlayGraphDebugObserve,
   texturesRetainedAfterPlay,
-  resolvePlayFrameCap,
   printEntryFromCommand,
   applyWorkerPlayStats,
   applyPlayFpsSample,
@@ -291,7 +289,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       if (stopped || (!worker && !runtime)) return;
       void setPauseReason("rendering", held).catch(reportPauseError);
     },
-    frameCap: resolvePlayFrameCap(options.frameCap),
+    frameCap: resolvePlayFrameCap(options.frameCap).frameCap,
     spritePayloads: options.spritePayloads,
     spriteAnimations: options.spriteAnimationPayloads,
     waterPayloads: options.waterPayloads,

@@ -250,7 +250,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Water Blend Distance", "setting-water-blend-distance", "River Lake Ocean Merge"],
     ]],
     ["playPreview", "Play Preview", [
-      ["Play Frame Cap", "setting-play-frame-cap", "Display Refresh Rate Frames per Second FPS"],
+      ["Play Frame Cap", "setting-play-frame-cap", "Automatic Display Refresh Rate Frames per Second FPS"],
       ["Follow System", "setting-play-follow-system", "Aspect Ratio"],
       ["Aspect Ratio", "setting-play-aspect-width", "Play Aspect Width Height"],
     ]],

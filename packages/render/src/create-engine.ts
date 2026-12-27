@@ -48,7 +48,7 @@ import { discardsSamples, setDiscardSamples } from "./sample-discard";
 import { RuntimeScalability } from "./runtime-scalability";
 import { RagdollPoseController } from "./ragdoll-pose";
 import { updateBoneAttachments } from "./bone-attachment";
-import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizePlayFrameCap, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, wholeAspectScale, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
+import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizeFrameCap, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, wholeAspectScale, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
@@ -2962,7 +2962,7 @@ function initializeEngine(
   if (options.playMode) {
     let appliedOutput = normalizeRenderSettings(options.renderSettings);
     runtimeScalability = new RuntimeScalability({ revision: 0, overrides: {}, settings: {
-      render: appliedOutput, frameCap: normalizePlayFrameCap(options.frameCap),
+      render: appliedOutput, frameCap: normalizeFrameCap(options.frameCap),
     } }, {
       apply: (transaction) => {
         markSessionTrail(`play: quality change ${transaction.revision} applied`);

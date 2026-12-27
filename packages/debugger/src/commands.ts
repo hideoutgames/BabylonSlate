@@ -178,11 +178,14 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "framecap",
       tier: "core",
       category: "engine",
-      description: "Set frame cap (0 follows the display's refresh rate; reset returns to the session's)",
+      description: "Show or set the frame cap (0 follows the display's refresh rate; reset returns to the project's Play Frame Cap)",
       parameters: [{ name: "fps", type: "int", optional: true, keywords: ["reset"] }],
       run(args, host) {
         // 0 is the display's refresh rate; the number stays first so scripts can read it back.
-        const show = (fps: number) => `framecap ${fps}${fps > 0 ? "" : " (display refresh rate)"}`;
+        const show = (fps: number) => {
+          const notes = [...(fps > 0 ? [] : ["display refresh rate"]), ...(host.isFrameCapAutomatic?.() ? ["Automatic"] : [])];
+          return `framecap ${fps}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+        };
         if (args.fps === undefined) {
           return ok(show(host.getFrameCap?.() ?? 0));
         }

@@ -40,6 +40,7 @@ import {
   DEFAULT_PLAY_PREVIEW_PROJECT_SETTINGS,
   DEFAULT_RENDER_PROJECT_SETTINGS,
   normalizeRenderSettings,
+  type PlayFrameCap,
   type PlayPreviewProjectSettings,
   type RenderSettings,
   type AudioProjectSettings,
@@ -155,7 +156,7 @@ export interface PlayOverlayProps {
   releaseInitialSources?: () => void | import("@haptic/bridge").ControlMessage[];
   sceneLayers?: Array<{ guid: string; layer: SerializedSceneLayer }>;
   /** Project `playFrameCap` applied once when the session starts. */
-  frameCap?: number;
+  frameCap?: PlayFrameCap;
   /** Project Garbage Collection Interval, applied when the session starts. */
   garbageCollectionIntervalSeconds?: number;
   /** Project Physics Rate and Max Physics Steps per Frame, applied when the session starts. */
