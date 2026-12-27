@@ -23,6 +23,7 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 | --- | --- |
 | Usage | **Albedo**, **Normal**, **Pixel Art**, **UI**, **Skybox**, **Particle** or **Color Grading LUT**. Changing it can start a new compression. |
 | Downsample | Store the texture at **Full**, **1/2**, **1/4**, **1/8** or **1/16** size. |
+| Smooth Filtering | Off by default. Materials blend this Texture's pixels and use smaller versions of it at a distance, even where a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** or the project's **Nearest Texture Filtering** asks for hard-edged ones. Turn it on when an imported model shows lines or blocks that should be smooth. Shown for Albedo, Normal and Pixel Art only; Sprites, tiles and 2D images keep their hard pixels. |
 | Compression Quality | Effort of the GPU compression, from 0 (fastest) to 3 (best); 1 by default. 2 takes three to four times as long as 1 and is only slightly closer to the source. Shown for Albedo, Normal and Particle only. |
 | Dependencies | How many assets this Texture depends on. Read-only; shown when there are any. |
 

@@ -313,6 +313,18 @@ export function applyTextureDownsampleChange(
   };
 }
 
+/** Usages a Material samples by its own Filter, where Smooth Filtering has something to say. */
+export function textureOffersSmoothFiltering(usage: string): boolean {
+  return usage === "albedo" || usage === "normal" || usage === "pixelArt";
+}
+
+export function patchTextureSmoothFiltering(payload: Record<string, unknown>, on: boolean): Record<string, unknown> {
+  const next = { ...payload };
+  if (on) next.smoothFiltering = true;
+  else delete next.smoothFiltering;
+  return next;
+}
+
 export function applyTextureCompressionQualityChange(
   payload: Record<string, unknown>,
   value: number,

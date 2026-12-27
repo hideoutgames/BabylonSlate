@@ -501,6 +501,7 @@ export async function exportGame(
         : 100,
     pixelPerfect: options.pixelPerfect === true,
     nearestTextures: options.nearestTextures === true,
+    ...smoothTextureField(options.smoothTextures, new Set(index.map(({ guid }) => guid))),
     sortingLayers: normalizeSortingLayers(options.sortingLayers),
     physicsWorld: options.physicsWorld ?? "3d",
     platform: options.platform,
@@ -553,6 +554,12 @@ function normalizeGlobalFallback(value: unknown): string {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : "sans-serif";
 }
 
+
+/** The manifest's `smoothTextures`: those of `guids` the game holds (`packed`), and no field without one. */
+function smoothTextureField(guids: unknown, packed?: ReadonlySet<string>): Pick<GameManifest, "smoothTextures"> {
+  const smooth = Array.isArray(guids) ? guids.filter((guid): guid is string => typeof guid === "string" && (!packed || packed.has(guid))).sort() : [];
+  return smooth.length ? { smoothTextures: smooth } : {};
+}
 
 /** Fields `exportGame` always writes; a manifest without one predates the current exporter. */
 const REQUIRED_MANIFEST_FIELDS = [
@@ -619,6 +626,7 @@ export function parseGameManifest(source: string): GameManifest {
         : 44,
     pixelPerfect: parsed.pixelPerfect === true,
     nearestTextures: parsed.nearestTextures === true,
+    ...smoothTextureField(parsed.smoothTextures),
     sortingLayers: [...sortingLayers],
     collisionPresets,
     colorPalettes: normalizeColorPalettes(parsed.colorPalettes),

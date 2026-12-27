@@ -18,7 +18,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { setNearestTextures } from "@haptic/render";
+import { setNearestTextures, setSmoothTextures } from "@haptic/render";
 import {
   DEFAULT_INFINITE_LOOP_DETECTION,
   DEFAULT_LOOP_COUNT,
@@ -97,7 +97,7 @@ import {
   type SessionReportNavigationResult,
 } from "../services/diagnostic-navigation";
 import { requestDocumentFocus } from "../lib/document-focus-request";
-import { readStoredAssetDocument } from "@haptic/assets";
+import { readStoredAssetDocument, smoothTextureGuids } from "@haptic/assets";
 import { attachLifecyclePause } from "@haptic/render/lifecycle-pause";
 import { setEncodeQueuePauseReason } from "../services/encode-queue-pause";
 import { setEditorQuiet } from "../lib/editor-quiet";
@@ -663,6 +663,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     const engine = engineRef.current;
     if (engine) setNearestTextures(engine, nearestTextures);
   }, [engineRef, nearestTextures, sharedEngineGeneration]);
+  // So are the Textures with Smooth Filtering on, which sample smoothly whatever a Material asks for.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (engine) setSmoothTextures(engine, smoothTextureGuids(assetRegistry?.list() ?? []));
+  }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration]);
   // A lost context means memory pressure: Play releases the editor's views on that Engine from then on.
   useEffect(() => {
     const engine = engineRef.current;

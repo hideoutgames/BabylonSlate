@@ -231,6 +231,13 @@ describe("FeatureTest starter", () => {
     expect(ENGINE_BASE_CLASSES.filter((base) => !parents.has(base))).toEqual([]);
   });
 
+  it("smooths a Texture its model's file asks to keep hard-edged, and draws the trees' colour ramps filtered and even", () => {
+    const textures = reopened.registry!.list().filter((asset) => asset.header.type === "Texture" && asset.path.startsWith("assets/"));
+    const settings = textures.map(({ header: { payload } }) => `${String(payload.usage)} ${String(payload.smoothFiltering ?? false)} ${String(payload.downsample ?? 1)}`);
+    expect(settings).toContain("pixelArt true 1");
+    expect(settings).toContain("albedo false 8");
+  });
+
   it("reopens an Animation whose authored Duration differs from its clip length", () => {
     const authored = reopened.registry!.list()
       .filter((asset) => asset.header.type === "Animation")

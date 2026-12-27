@@ -13,7 +13,11 @@ import {
   resourceCacheForEngine,
   releaseResourceCacheForEngine,
   TEXTURE_HANDOVER_CLAIM_MS,
+  assetTextureSampling,
+  materialTextureSampling,
+  MATERIAL_TEXTURE_SAMPLING,
 } from "./resource-cache";
+import { setSmoothTextures } from "./nearest-textures";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { accountedEntry, setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { packRawRgbaTexture } from "@haptic/assets";
@@ -39,6 +43,21 @@ function textureEngine() {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("a Material's sampling of a Texture with Smooth Filtering on", () => {
+  it("blends its texels with mip levels where a Texture Sample asks for Nearest, and leaves every other Texture's alone", () => {
+    const engine = new NullEngine();
+    try {
+      setSmoothTextures(engine, new Set(["bark"]));
+      const nearest = materialTextureSampling("nearest");
+      expect(assetTextureSampling(engine, "leaves", nearest)).toEqual({ ...PIXEL_ART_TEXTURE_SAMPLING, ...MATERIAL_TEXTURE_SAMPLING });
+      expect(assetTextureSampling(engine, "bark", nearest)).toEqual(MATERIAL_TEXTURE_SAMPLING);
+      expect(assetTextureSampling(engine, "bark", { readable: true })).toEqual({ ...MATERIAL_TEXTURE_SAMPLING, readable: true });
+    } finally {
+      engine.dispose();
+    }
+  });
 });
 
 describe("bounded texture preparation ownership", () => {

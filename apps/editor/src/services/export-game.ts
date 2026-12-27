@@ -192,6 +192,7 @@ export type CollectExportGameParams = {
   pixelPerfect?: boolean;
   /** Nearest Texture Filtering as the game draws it (`nearestTextureFiltering`). */
   nearestTextures?: boolean;
+  smoothTextures?: readonly string[];
   physicsWorld: "2d" | "3d";
   /** The platform the game is packaged for: its platform directives and modules apply. */
   platform: import("@haptic/core").BuildPlatform;
@@ -931,6 +932,7 @@ export async function collectAndExportGame(
     sortingLayers: params.sortingLayers,
     pixelPerfect: params.pixelPerfect,
     nearestTextures: params.nearestTextures,
+    smoothTextures: params.smoothTextures,
     physicsWorld: params.physicsWorld,
     platform: params.platform,
     collisionPresets: params.collisionPresets,

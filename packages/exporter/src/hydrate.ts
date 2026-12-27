@@ -130,6 +130,8 @@ export type PackedGameContent = {
   sortingLayers: readonly string[];
   pixelPerfect: boolean;
   nearestTextures: boolean;
+  /** Textures with Smooth Filtering on. */
+  smoothTextures: ReadonlySet<string>;
   audioLibrary: PackedAudioLibrary;
   particleLibrary: ParticleLibrary;
   modelClipAnimationGuids: Map<string, Map<string, string>>;
@@ -463,6 +465,7 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
     sortingLayers: game.manifest.sortingLayers,
     pixelPerfect: game.manifest.pixelPerfect === true,
     nearestTextures: game.manifest.nearestTextures === true,
+    smoothTextures: new Set(game.manifest.smoothTextures),
     audioLibrary: {
       sourceRevisions: new Map((game.manifest.assets ?? []).filter(entry => entry.type === "Audio" && audio.has(entry.guid) && entry.revision).map(entry => [entry.guid, entry.revision!])),
       mixerGuid: game.manifest.audioMixerGuid?.trim() || null,

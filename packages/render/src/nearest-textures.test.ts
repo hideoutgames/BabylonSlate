@@ -7,7 +7,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
   LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, observeNearestTextures, pixelArtTextureLevelStats, resampleMaterialTexture,
-  retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, trackMaterialTexture,
+  retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, setSmoothTextures, trackMaterialTexture,
 } from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
@@ -69,6 +69,24 @@ describe("Nearest Texture Filtering", () => {
     stop();
     setNearestTextures(first, false);
     expect(heard).toEqual(["first"]);
+  });
+
+  it("leaves the Textures with Smooth Filtering on at their own sampling, and follows the setting as it changes", () => {
+    const value = engine();
+    const scene = new Scene(value);
+    const bark = texture(scene), leaves = texture(scene);
+    trackMaterialTexture(value, bark, undefined, undefined, "bark");
+    trackMaterialTexture(value, leaves, undefined, undefined, "leaves");
+    const heard: boolean[] = [];
+    observeNearestTextures(value, (assets) => heard.push(assets));
+    setSmoothTextures(value, new Set(["bark"]));
+    setNearestTextures(value, true);
+    expect([bark.samplingMode, leaves.samplingMode]).toEqual([TRILINEAR, NEAREST]);
+    setSmoothTextures(value, new Set(["leaves"]));
+    expect([bark.samplingMode, leaves.samplingMode]).toEqual([NEAREST, TRILINEAR]);
+    // The same Textures again change nothing.
+    setSmoothTextures(value, new Set(["leaves"]));
+    expect(heard).toEqual([true, false, true]);
   });
 
   it("rebinds every draw of the Engine's Scenes once at the next frame", () => {

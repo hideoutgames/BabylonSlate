@@ -175,7 +175,7 @@ import {
   ALBEDO_2D_TEXTURE_SAMPLING,
   bindResourceCacheToHandle,
   acquireMaterialTexture,
-  materialTextureSampling,
+  assetTextureSampling, materialTextureSampling,
   MATERIAL_TEXTURE_SAMPLING,
   releaseResourceCacheForEngine,
   ResourceCache,
@@ -249,7 +249,7 @@ import {
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
-import { nearestTexturesEnabled, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures } from "./nearest-textures";
+import { nearestTexturesEnabled, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures, setSmoothTextures, smoothTexture } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
@@ -1252,8 +1252,11 @@ function initializeEngine(
     worldLayerCamera?.fit(cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()), sceneCameraLensExtent(scene));
   fitWorldLayerCamera();
   if (options.nearestTextures !== undefined) setNearestTextures(engine, options.nearestTextures);
+  if (options.smoothTextures) setSmoothTextures(engine, options.smoothTextures);
   // The Engine's other views (the editor's settings) switch it too: this view redraws with the new sampling.
-  const releaseNearestTextures = observeNearestTextures(engine, () => {
+  let smoothTexturesChanged: (() => void) | null = null;
+  const releaseNearestTextures = observeNearestTextures(engine, (assets) => {
+    if (assets) smoothTexturesChanged?.();
     syncPixelMatchedCameras();
     scheduler.invalidate("asset");
   });
@@ -1395,7 +1398,7 @@ function initializeEngine(
   const materialLibrary = new MaterialLibrary({
     globalParameters,
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
-    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? assetByteFingerprint(source) : undefined; },
+    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${smoothTexture(engine, guid) ? " smooth" : ""}` : undefined; },
     functions: () => materialFunctionRecord,
     acquireTexture: (guid, consumerScene, filter) => {
       if (binding.renderTargetTextures?.has(guid)) {
@@ -1410,7 +1413,7 @@ function initializeEngine(
     textureReady: (guid, filter) => {
       if (binding.renderTargetTextures?.has(guid)) return false;
       const bytes = binding.textureBytes?.get(guid);
-      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
+      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(filter)));
     },
     onTextureError: reportMaterialDiagnostic,
     onMaterialFailure: (assetGuid, diagnostics) => {
@@ -2175,6 +2178,26 @@ function initializeEngine(
   const refreshLayerPreviews = () => {
     if (batchingEditorApply) deferredPreviewRefresh = true;
     else layerPreviews?.refresh();
+  };
+  /** Asks for every Material again after what they are built from changed: a document, a Function, a Texture's Smooth Filtering. */
+  const reapplyMaterials = () => {
+    for (const root of binding.meshes.values()) { refreshText2DMaterials(root, binding); refreshJoystick2DMaterials(root, binding); refreshUIControl2DMaterials(root, binding); }
+    rebuildPostProcessStack();
+    refreshLayerPreviews();
+    if (batchingEditorApply) {
+      deferredEditorApply = true;
+      return;
+    }
+    const serialized = editorSync?.serializedScene();
+    if (editorSync && serialized) editorSync.apply(serialized);
+    freezeLibraryMaterials();
+    scheduler.invalidate("asset");
+  };
+  // Another view of the Engine changed which Textures filter smoothly: what this view's Materials sample is another one.
+  smoothTexturesChanged = () => {
+    materialRevision += 1;
+    refreshDecalMaterials(scene);
+    reapplyMaterials();
   };
   /** After an editor mesh rebuild, so a selected lens previews the live meshes; a batch refreshes once at its end. */
   const refreshEditorRenderTargets = () => {
@@ -4733,7 +4756,7 @@ function initializeEngine(
             for (const binding of lowered.plan.textures) {
               let samplings = materialSamplings.get(binding.textureGuid);
               if (!samplings) materialSamplings.set(binding.textureGuid, samplings = new Map());
-              samplings.set(binding.filter ?? "linear", { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(binding.filter) });
+              samplings.set(binding.filter ?? "linear", assetTextureSampling(engine, binding.textureGuid, materialTextureSampling(binding.filter)));
             }
           }
           // The textures the scope's Sprites, Sprite Animations and Tilesets draw, in the sampling their quads lease.
@@ -4901,18 +4924,7 @@ function initializeEngine(
       documents: ReadonlyMap<string, MaterialDocument>,
       functions?: ReadonlyMap<string, MaterialFunctionDocument>,
     ) => {
-      if (!installMaterialDocuments(documents, functions)) return;
-      for (const root of binding.meshes.values()) { refreshText2DMaterials(root, binding); refreshJoystick2DMaterials(root, binding); refreshUIControl2DMaterials(root, binding); }
-      rebuildPostProcessStack();
-      refreshLayerPreviews();
-      if (batchingEditorApply) {
-        deferredEditorApply = true;
-        return;
-      }
-      const serialized = editorSync?.serializedScene();
-      if (editorSync && serialized) editorSync.apply(serialized);
-      freezeLibraryMaterials();
-      scheduler.invalidate("asset");
+      if (installMaterialDocuments(documents, functions)) reapplyMaterials();
     },
     batchEditorApply: (run) => {
       if (batchingEditorApply) {

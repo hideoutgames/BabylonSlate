@@ -43,7 +43,7 @@ Each Sprite and Tilemap has a **Shading Mode**:
 
 Sprites, tiles and 2D images always sample their textures with nearest-neighbour filtering, so pixel art stays crisp. Materials blend neighbouring texels unless a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** is **Nearest**.
 
-To give a whole project the pixel-art look, turn on **Pixel-Perfect Mode** and then **Nearest Texture Filtering**. Every Material texture then draws each texel as a hard-edged square, on 3D models as well, in the editor, Play and exported games. The change shows at once, so you can compare both looks and turn it off again.
+To give a whole project the pixel-art look, turn on **Pixel-Perfect Mode** and then **Nearest Texture Filtering**. Every Material texture then draws each texel as a hard-edged square, on 3D models as well, in the editor, Play and exported games. The change shows at once, so you can compare both looks and turn it off again. To keep one Texture smooth, turn on its [Smooth Filtering](../assets/texture.md#settings).
 
 While **Nearest Texture Filtering** is on, images you import get the **Pixel Art** usage unless their file name names another one (such as a normal map or a LUT). Pixel Art textures keep their exact source pixels: they are never compressed or scaled down. You can change the usage in the Texture's **Inspector**. See [Importing Assets](../editor/importing.md).
 

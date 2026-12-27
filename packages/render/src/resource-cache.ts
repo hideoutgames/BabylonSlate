@@ -11,7 +11,7 @@ import { InternalTextureSource, type InternalTexture } from "@babylonjs/core/Mat
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { assetByteFingerprint as contentKey } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { trackMaterialTexture } from "./nearest-textures";
+import { smoothTexture, trackMaterialTexture } from "./nearest-textures";
 import {
   TEXTURE_BYTE_CEILING,
   TEXTURE_EVICTION_TARGET_FACTOR,
@@ -1260,6 +1260,16 @@ export function materialTextureSampling(filter?: MaterialTextureFilter): Texture
   return filter === "nearest" ? PIXEL_ART_TEXTURE_SAMPLING : undefined;
 }
 
+/** `sampling` as a Material takes the Texture `guid`: without pixel art's nearest texels where its asset asks for Smooth Filtering. */
+export function assetTextureSampling(engine: AbstractEngine, guid: string, sampling?: TextureSamplingOptions): TextureSamplingOptions {
+  if (sampling?.samplingMode !== Texture.NEAREST_SAMPLINGMODE || !smoothTexture(engine, guid)) return { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
+  const smooth = { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
+  delete smooth.samplingMode;
+  delete smooth.noMipmap;
+  delete smooth.anisotropicFilteringLevel;
+  return smooth;
+}
+
 export function acquireMaterialTexture(
   cache: TextureResources,
   assetGuid: string,
@@ -1272,14 +1282,14 @@ export function acquireMaterialTexture(
     assetGuid,
     engine,
     bytes,
-    { ...MATERIAL_TEXTURE_SAMPLING, ...options },
+    assetTextureSampling(engine, assetGuid, options),
   );
   if (lease.resource.isCube) { lease.release(); return null; }
   // The cache's own uploads are Textures; an injected cache (a preview's or a test's) may hand back anything.
   if (lease.resource instanceof Texture) {
     const texture = lease.resource;
     // Mip levels given later are part of what the cache holds for the texture, until it goes.
-    trackMaterialTexture(engine, texture, lease.ready, () => textureRequests.get(texture)?.cache.remeasureTexture(texture));
+    trackMaterialTexture(engine, texture, lease.ready, () => textureRequests.get(texture)?.cache.remeasureTexture(texture), assetGuid);
   }
   return lease as ResourceLease<Texture>;
 }

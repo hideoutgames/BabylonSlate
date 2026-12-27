@@ -186,13 +186,14 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     }
   }
 
-  const present = withCollisionCopies(withLinearTextures(await host.loadBytes(holidayModelPath("present-a-cube"))), (name) => ({ name: `UBX_${name}` }));
+  const present = withCollisionCopies(await host.loadBytes(holidayModelPath("present-a-cube")), (name) => ({ name: `UBX_${name}` }));
   const presentAssets = await ctx.importFile(MODELS, "FT_CollisionPresent.glb", present, {
     modelImportScale: host.modelImportScale,
     sidecars,
   });
   assets.collisionPresent = single(presentAssets, "Model").header.guid;
-  await changeTextures(ctx, presentAssets, { downsample: 8 });
+  // As the pack made it, asking for hard texels, which its Texture's Smooth Filtering overrules.
+  await changeTextures(ctx, presentAssets, { smoothFiltering: true });
 
   await importKayKit(ctx);
   await importVelociraptor(ctx, await velociraptorGlb);
