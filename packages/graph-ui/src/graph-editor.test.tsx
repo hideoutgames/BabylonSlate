@@ -4552,6 +4552,7 @@ describe("GraphEditor", () => {
     const close = getByTestId("graph-add-node");
     expect(close.getAttribute("aria-label")).toBe("Close Add Node");
     expect(close.getAttribute("aria-pressed")).toBe("true");
+    expect(close.classList).toContain("toolbar-island-tool");
     // The rail and the zoom island stay, dimmed and inactive.
     for (const id of ["graph-tool-pointer", "graph-tool-drag-select", "graph-tool-pan", "graph-cut-links"]) {
       expect(getByTestId(id)).toHaveProperty("disabled", true);

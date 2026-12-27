@@ -654,9 +654,9 @@
   box-shadow: none;
 }
 
-/* A tool of an exclusive set in an island (Select / Move / Rotate, a graph's Pointer / Pan, a brush): the chosen
- * one is a neutral chip in a soft orange edge, with an orange icon. Every such button carries this class; on / off
- * toggles in an island keep the plain fill above. */
+/* A button in an island that can be chosen or on: a tool of a set (Select / Move / Rotate, a graph's Pointer / Pan,
+ * a brush) or an on / off toggle (Snap Grid, Show Collision). Pressed, it is a neutral chip in a soft orange edge,
+ * with an orange icon. Every such button carries this class, except the Play bar's neutral ones. */
 .toolbar-island button.toolbar-island-tool {
   position: relative;
   isolation: isolate;

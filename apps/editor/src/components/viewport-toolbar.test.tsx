@@ -506,6 +506,7 @@ describe("ViewportToolbar", () => {
     expect(snap.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("viewport-view").textContent).toContain("Wireframe");
     expect(screen.getByTestId("viewport-game-camera-toggle").getAttribute("aria-pressed")).toBe("true");
+    for (const on of [snap, screen.getByTestId("viewport-game-camera-toggle")]) expect(on.classList).toContain("toolbar-island-tool");
     fireEvent.click(snap);
     expect(harness.setSnapEnabled).toHaveBeenCalledWith(false);
     expect(harness.applySceneChange).toHaveBeenCalledWith(
@@ -952,6 +953,12 @@ describe("ViewportToolbar", () => {
     // Snapping and selection controls sit in the island beside the rail, not in it.
     expect(within(rail).queryByRole("button", { name: "Snap Grid" })).toBeNull();
     expect(within(screen.getByTestId("viewport-toolbar-start")).getByRole("button", { name: "Snap Grid" })).toBeTruthy();
+  });
+
+  it("gives Drag Select the shared selected look while it is on", () => {
+    harness.dragSelectActive = true;
+    renderToolbar();
+    expect(screen.getByRole("button", { name: "Drag Select", pressed: true }).classList).toContain("toolbar-island-tool");
   });
 
   it("has no rail where gizmo tools are hidden, and keeps snapping at the edge", () => {

@@ -168,6 +168,7 @@ export function ParticlePreviewSurface({
             <IconActionButton
               label="Loop Preview"
               variant="ghost"
+              className="toolbar-island-tool"
               aria-pressed={loop}
               onClick={() => onLoopChange(!loop)}
               data-testid="particle-preview-loop"
@@ -177,6 +178,7 @@ export function ParticlePreviewSurface({
             <IconActionButton
               label={paused ? "Play" : "Pause"}
               variant="ghost"
+              className="toolbar-island-tool"
               aria-pressed={paused}
               onClick={() => onPausedChange(!paused)}
               data-testid="particle-preview-play"

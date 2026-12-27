@@ -408,6 +408,7 @@ export function ModelPreviewCanvas({
           <Toggle
             size="sm"
             variant="outline"
+            className="toolbar-island-tool"
             pressed={showCollision}
             onPressedChange={setShowCollision}
             aria-label="Show Collision"

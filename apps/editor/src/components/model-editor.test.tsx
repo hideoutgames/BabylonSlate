@@ -247,6 +247,7 @@ describe("ModelPreview", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle.classList).toContain("toolbar-island-tool");
     rerender(preview("reopened"));
     expect(screen.getByTestId("model-show-collision").getAttribute("aria-pressed")).toBe("false");
   });

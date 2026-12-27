@@ -686,6 +686,7 @@ export function ViewportToolbar({
                     <Toggle
                       variant="outline"
                       size="sm"
+                      className="toolbar-island-tool"
                       aria-label="Snap Grid"
                       aria-keyshortcuts={snapChord ? ariaKeyShortcuts(snapChord) : undefined}
                       {...snapMenu}
@@ -737,6 +738,7 @@ export function ViewportToolbar({
                   <Toggle
                     variant="outline"
                     size="sm"
+                    className="toolbar-island-tool"
                     aria-label="Drag Select"
                     aria-keyshortcuts={dragSelectChord ? ariaKeyShortcuts(dragSelectChord) : undefined}
                     pressed={dragSelectActive}
@@ -858,6 +860,7 @@ export function ViewportToolbar({
                   <Toggle
                     variant="outline"
                     size="sm"
+                    className="toolbar-island-tool"
                     aria-label="Game Camera"
                     aria-keyshortcuts={gameCameraChord ? ariaKeyShortcuts(gameCameraChord) : undefined}
                     {...gameCameraMenu}
