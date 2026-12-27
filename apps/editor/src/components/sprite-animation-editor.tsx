@@ -447,7 +447,7 @@ export function SpriteAnimationPreview({
           />
         </div>
         <div
-          className="flex gap-1.5 overflow-x-auto pb-0.5"
+          className="-mx-0.5 flex gap-1.5 overflow-x-auto p-0.5"
           role="group"
           aria-label="Frames"
           data-testid="sprite-animation-frame-strip"
@@ -881,7 +881,7 @@ export function SpriteAnimationDetails({
         <span data-testid="sprite-animation-selected-frame">Frame {selectedFrameIndex + 1}</span>
       </PropertySectionTitle>
       <PropertyGrid rows={frameRows} />
-      <FieldSet className="gap-1 px-3 py-2" data-testid="sprite-animation-collision-section">
+      <FieldSet className="gap-1 px-2 py-2" data-testid="sprite-animation-collision-section">
         <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
         <Collision2DShapeList
           shapes={collision}

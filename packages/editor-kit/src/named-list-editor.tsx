@@ -57,7 +57,7 @@ export function NamedListEditor({
   title,
   inheritance,
   itemLabel = "Name",
-  addPlaceholder = "name",
+  addPlaceholder = "Name",
   addLabel = "Add",
   uniqueNames = false,
   checkName,
@@ -94,7 +94,7 @@ export function NamedListEditor({
   return (
     <div className="flex flex-col gap-1" data-testid={rootId} {...inheritedEditorProps(inheritance)}>
       {title ? (
-        <div className="flex min-w-0 items-center gap-1 text-sm font-medium" {...inheritedLabelProps}>
+        <div className="flex min-w-0 items-center gap-1 px-1 text-sm font-medium" {...inheritedLabelProps}>
           <span className="min-w-0 flex-1">{title}</span>
           <InheritanceReset name={title} inheritance={inheritance} />
         </div>
