@@ -6,7 +6,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { CelShadingSettings, OutlineBinding, PixelArtSettings, RenderMode, SerializedActor, SerializedScene } from "@haptic/core";
 import { isColliderVisualTree } from "./collider-visual";
 import { isSkyboxMesh } from "./skybox";
-import { isViewportShadingTarget } from "./viewport-shading-mode";
+import { drawsViewportWires, isViewportShadingTarget } from "./viewport-shading-mode";
 import { scenePixelArt, sceneRenderingSettings } from "./render-settings";
 import { SELECTION_COLOR } from "./selection-style";
 import { SharedOutlineOwner, type SharedOutlineContribution, type SharedOutlineTarget, type SharedOutlineView } from "./shared-outline";
@@ -276,8 +276,8 @@ export class SceneOutlineHost {
       isSkyboxMesh(mesh) || isColliderVisualTree(mesh)) return false;
     const source = mesh.isAnInstance ? (mesh as InstancedMesh).sourceMesh : mesh as Mesh;
     if (!isViewportShadingTarget(source)) return false;
-    const fill = (mesh.material ?? this.scene.defaultMaterial).fillMode;
-    return fill === Material.TriangleFillMode || fill === Material.TriangleStripDrawMode || fill === Material.TriangleFanDrawMode;
+    const material = mesh.material ?? this.scene.defaultMaterial, fill = material.fillMode;
+    return drawsViewportWires(material) || fill === Material.TriangleFillMode || fill === Material.TriangleStripDrawMode || fill === Material.TriangleFanDrawMode;
   }
 
   /**

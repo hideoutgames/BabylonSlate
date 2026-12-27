@@ -18,7 +18,7 @@ export const BT_CHILDREN_HANDLE = "children";
 export const BT_LAYOUT_NODE_WIDTH = 248;
 export const BT_LAYOUT_NODE_HEIGHT = 180;
 /** Each decorator/service row is a 44px touch target on the host node. */
-const BT_LAYOUT_ATTACHMENT_ROW = 44;
+export const BT_LAYOUT_ATTACHMENT_ROW = 44;
 export const BT_DUPLICATE_OFFSET: BtEditorPosition = { x: 40, y: 40 };
 
 export type BtPin = {

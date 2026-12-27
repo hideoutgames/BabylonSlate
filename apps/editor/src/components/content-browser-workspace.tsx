@@ -842,6 +842,7 @@ function ContentBrowserWorkspaceBody({
     emptyGridBind,
     openTileMenu,
     openFolderMenu,
+    openTreeRowMenu,
     runSelectionAction,
   } = useContentBrowserContextMenus({
     menuTargetGuidsRef,
@@ -868,6 +869,7 @@ function ContentBrowserWorkspaceBody({
     folderAssetCount,
     runCopySteps,
     startRename,
+    startTreeRename: setTreeRenamingId,
     setRetargetPickerOpen,
     setAssignSkeletonPickerOpen,
     openMoveForSnapshot,
@@ -1028,8 +1030,18 @@ function ContentBrowserWorkspaceBody({
       onOpenAsset={(asset) => {
         void openOrFocusDocument(asset);
       }}
+      onRowMenu={openTreeRowMenu}
     />
   );
+
+  const assignSkeletonChoices = assignSkeletonPickerOpen && menuTargetGuidsRef.current[0]
+    ? assignableSkeletons(withOpenDocumentPayloads(allAssets, getOpenDocuments()), menuTargetGuidsRef.current[0]).map((asset) => ({
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+      }))
+    : [];
 
   return (
     <div
@@ -1285,14 +1297,8 @@ function ContentBrowserWorkspaceBody({
       <AssetPicker
         open={assignSkeletonPickerOpen}
         onOpenChange={setAssignSkeletonPickerOpen}
-        assets={assignSkeletonPickerOpen && menuTargetGuidsRef.current[0]
-          ? assignableSkeletons(withOpenDocumentPayloads(allAssets, getOpenDocuments()), menuTargetGuidsRef.current[0]).map((asset) => ({
-              guid: asset.header.guid,
-              name: asset.header.name,
-              type: asset.header.type,
-              path: asset.path,
-            }))
-          : []}
+        assets={assignSkeletonChoices}
+        {...(assignSkeletonChoices.length === 0 ? { emptyLabel: "No Other Skeleton Has Matching Bones" } : {})}
         allowedTypes={["Skeleton"]}
         title="Assign Skeleton"
         allowNone={false}

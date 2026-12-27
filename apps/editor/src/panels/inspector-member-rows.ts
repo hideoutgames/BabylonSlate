@@ -1,6 +1,7 @@
 import { declaredValueUnit, type GraphClassMember } from "@haptic/core";
 import type { PinListRow } from "@haptic/editor-kit";
 import { defaultValueForMember } from "@haptic/scripting";
+import { newColorValue } from "../lib/class-member-sections";
 import type { typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 
 /**
@@ -120,6 +121,7 @@ export function defaultValueForVariableType(
     return undefined;
   }
   if (spec.typeId === "class") return spec.typeClassId ?? "Object";
+  if (spec.typeId === "color") return newColorValue();
   return defaultValueForMember(spec.typeId, spec.typeClassId, schemas);
 }
 
@@ -131,6 +133,7 @@ export function seedVariableEntry(
   if (typeId === "object" || typeId === "wildcard") {
     return null;
   }
+  if (typeId === "color") return newColorValue();
   return defaultValueForMember(typeId, typeClassId, schemas);
 }
 

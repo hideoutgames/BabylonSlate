@@ -251,6 +251,24 @@ describe("pin context menu", () => {
     expect(menuEntries()).toContain("copy");
   });
 
+  it("stays the pin's menu after a pick that keeps it open", () => {
+    let watched = false;
+    const { container } = render(
+      <GraphEditor
+        initialGraph={wiredGraph()}
+        contextMenuItemsForPin={() => [{
+          type: "checkbox", id: "watch", label: "Watch Pin", checked: watched, onCheckedChange: (next) => { watched = next; },
+        }]}
+      />,
+    );
+    fireEvent.contextMenu(pin(container, "log-b", "execOut"));
+    // A real press on the row: it reaches the node through the menu's portal.
+    fireEvent.pointerDown(item("watch")!);
+    fireEvent.click(item("watch")!);
+    expect(menuEntries()).toEqual(["pin-type", "break-pin-links", "watch"]);
+    expect(item("watch")!.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("marks the pin's cell while its menu is open and clears it on every way it closes", () => {
     const onChange = vi.fn();
     const { container, rerender } = render(<GraphEditor initialGraph={wiredGraph()} onChange={onChange} />);

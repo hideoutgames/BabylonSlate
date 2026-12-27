@@ -9,6 +9,7 @@ import {
   actorFramingRadius,
   actorFramingTarget,
   authoredActorFramingBounds,
+  combinedFramingBounds,
 } from "./actor-framing";
 
 const handles: Array<{ engine: { dispose: () => void }; scene: { dispose: () => void } }> =
@@ -73,6 +74,15 @@ describe("actorFramingRadius", () => {
     const { scene } = createHandle();
     const helper = MeshBuilder.CreatePlane("icon", { size: 50 }, scene);
     expect(actorFramingRadius(helper, { minZ: 800, defaultRadius: 50 })).toBe(1600);
+  });
+});
+
+describe("combinedFramingBounds", () => {
+  it("spans every box, so several actors frame together", () => {
+    const box = (min: [number, number, number], max: [number, number, number]) => ({ min: Vector3.FromArray(min), max: Vector3.FromArray(max) });
+    const all = combinedFramingBounds([box([0, 0, 0], [1, 9, 1]), box([-500, 2, 3], [-400, 4, 5]), box([10, -7, 0], [20, 0, 800])])!;
+    expect([all.min.asArray(), all.max.asArray()]).toEqual([[-500, -7, 0], [20, 9, 800]]);
+    expect(combinedFramingBounds([])).toBeNull();
   });
 });
 

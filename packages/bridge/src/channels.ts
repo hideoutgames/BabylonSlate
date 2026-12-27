@@ -714,9 +714,9 @@ export type DebugObserveTarget =
 
 /** One live object a graph can be debugged against. */
 export type DebugInstance = {
-  /** Guid of the actor, component, Game Instance or subsystem. */
+  /** Guid of the actor, component, Game Instance, subsystem, Scene or Scene Layer. */
   id: string;
-  kind: "actor" | "component" | "gameInstance" | "subsystem";
+  kind: "actor" | "component" | "gameInstance" | "subsystem" | "scene" | "sceneLayer";
   /** The object's name, else its class id. */
   label: string;
   /** A component's owning actor, by the same rule. */
@@ -1181,6 +1181,8 @@ export type CommandMessage =
       stack?: string;
       frameId: number;
       severity: "error" | "warning";
+      /** Its message reached the log as a `log` command, now or the first time it happened: hosts print it no more. */
+      logged?: true;
     }
   | {
       type: "stats";

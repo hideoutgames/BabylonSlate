@@ -128,7 +128,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
       const asset = assetRegistry?.getByGuid(entry.guid);
       if (!asset) return null;
       // Only the shown name can be taken: the file name follows by the file-name rule, numbered on a collision.
-      const taken = takenRenameName(allAssets, asset.path, entry.value);
+      const taken = takenRenameName(allAssets, asset, entry.value);
       if (taken !== null) return takenMessage("asset", entry.value.trim(), taken);
       // The path the file would get, as Rename checks it (a path Windows cannot hold is refused).
       try {

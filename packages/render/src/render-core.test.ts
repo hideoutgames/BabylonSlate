@@ -42,6 +42,17 @@ describe("resource cache", () => {
     cache.dispose();
   });
 
+  it("logs an eviction in printable characters", () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    const cache = new ResourceCache();
+    cache.acquireBlobUrl("guid-1", new Uint8Array([1, 2, 3])).release();
+    cache.flushUnreferenced();
+    cache.dispose();
+    const lines = log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("evict"));
+    log.mockRestore();
+    expect(lines).toEqual([expect.stringMatching(/^\[resource-cache\] evict guid-1 [\x20-\x7e]+ \(\w+\)$/)]);
+  });
+
   it("evicts unreferenced entries over the ceiling", () => {
     const cache = new ResourceCache();
     setTestTextureBudget(cache, 100);

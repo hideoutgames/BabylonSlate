@@ -16,6 +16,7 @@ function input(overrides: Partial<DesktopGamePackageInput> = {}): DesktopGamePac
     host: strToU8("host();"),
     game: new Map([["index.html", strToU8("<html>")]]),
     name: "Space Game",
+    displayName: "Space Game",
     version: "1.2.0-beta.3",
     gameId: "project-guid",
     appId: "com.example.spacegame",

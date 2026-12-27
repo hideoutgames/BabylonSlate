@@ -102,6 +102,34 @@ describe("Class variable values by member id", () => {
     expect(rows()).toEqual(["Hero 1's Mood value 3 is not an Enum any more, so the game uses the variable's default. Set the value again."]);
   });
 
+  it("a placed actor's Array, Map and Object values reach Play, an Object value as the actor it names", async () => {
+    const members: GraphClassMember[] = [
+      { id: "var-scores", kind: "variable", name: "Scores", typeId: "int", container: "array", defaultValue: [1] },
+      { id: "var-ammo", kind: "variable", name: "Ammo", typeId: "int", container: "map", keyTypeId: "string", defaultValue: [] },
+      { id: "var-target", kind: "variable", name: "Target", typeId: "object", typeClassId: "Actor" },
+    ];
+    const begin = beginPlay("b-begin");
+    const gets = members.map((member) => getVar(`get-${member.id}`, member, "Holder"));
+    const show = node("b-show", "debug.executeScript", {
+      inputs: [
+        { name: "scores", type: { kind: "array", element: { kind: "int" } } },
+        { name: "ammo", type: { kind: "map", key: { kind: "string" }, value: { kind: "int" } } },
+        { name: "target", type: { kind: "objectRef", classId: "Actor" } },
+      ],
+      outputs: [],
+      body: 'ctx.log("log", "Kit", JSON.stringify([scores, [...ammo], target ? target.getVariable("name") : null]));',
+    });
+    const holder: ClassDoc = { name: "Holder", parent: "Actor", graph: {
+      nodes: [begin, ...gets, show], members,
+      edges: [...chain(begin, show), ...["scores", "ammo", "target"].map((input, index) => link(gets[index]!, members[index]!.name, show, sayIn(input)))],
+    } };
+    const placed = createActor("a0", "Hero 1", { classId: "Holder", variables: {
+      "var-scores": [4, 5], "var-ammo": [{ key: "bow", value: 3 }], "var-target": { $sceneValue: "reference", actorId: "a1" },
+    } });
+    expect(await logs([holder], [placed, createActor("a1", "Gate", { classId: "Actor" }), createActor("a2", "Hero 2", { classId: "Holder" })]))
+      .toEqual(['[[4,5],[["bow",3]],"Gate"]', "[[1],[],null]"]);
+  });
+
   it("a value for a variable that is gone is kept on save, shown with Remove Value, and ignored by the game", async () => {
     const placed = createActor("a0", "Hero 1", { classId: "Base", variables: { "var-gone": 3, [HEALTH.id]: 40 } });
     const saved = normalizeScene(JSON.parse(JSON.stringify({ ...createDefaultScene(), actors: [placed] })));

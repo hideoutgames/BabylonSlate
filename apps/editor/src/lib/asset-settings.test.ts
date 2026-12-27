@@ -166,7 +166,7 @@ describe("asset settings payloads", () => {
     });
   });
 
-  it("re-encodes when Usage enters or leaves Particle, which changes the encode size", () => {
+  it("re-encodes when Usage needs an encode the Texture may lack: from an uncompressed Usage, or into or out of Particle", () => {
     const requeues = (from: string, to: string) =>
       applyTextureUsageChange({ usage: from, compressionState: "compressed" }, to);
     expect(requeues("albedo", "particle")).toEqual({
@@ -177,6 +177,8 @@ describe("asset settings payloads", () => {
     expect(requeues("particle", "normal").shouldRequeue).toBe(true);
     // Leaving to an uncompressed Usage has nothing to encode.
     expect(requeues("particle", "pixelArt").shouldRequeue).toBe(false);
+    // A Texture that stayed uncompressed until now has no encode to draw.
+    expect(requeues("pixelArt", "albedo").shouldRequeue).toBe(true);
     // Other Usage edits keep their current behaviour.
     expect(requeues("albedo", "normal").shouldRequeue).toBe(false);
     expect(requeues("particle", "particle").shouldRequeue).toBe(false);
@@ -223,7 +225,7 @@ describe("asset settings payloads", () => {
     ["structure", "Hit/Me:now", null],
     // Interface methods are handler keys; implementing functions export under jsIdent(name).
     ["interface", "Use", 'A method named "Use" already exists.'],
-    ["interface", "Hit/Me", 'A method named "Hit/Me" already exists.'],
+    ["interface", "Hit/Me", '"Hit/Me" and "Hit_Me" are both Hit_Me in scripts. Use a different name.'],
     ["interface", "Hit:Me:now", null],
     ["interface", "", "Enter a method name."],
   ] as const)("names a %s member %j → %j", (kind, name, expected) => {

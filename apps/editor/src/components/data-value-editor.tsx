@@ -5,13 +5,14 @@ import { AssetPicker, ClassPicker, EntryListEditor, PropertyGrid, humanizeProper
 import { Button } from "@haptic/ui/components/button";
 import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
 import { assetPickerAllowedTypes, variableDefaultPropertyRows } from "../lib/graph-inspector";
+import { nextMapKey, useMapKeyEdits } from "../lib/map-default-keys";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import type { useDataCatalog } from "../lib/use-data-catalog";
 
 const TOUCH_ACTION = "pointer-coarse:min-h-[var(--touch-control)]";
 
 /** Compose the same typed controls as Class defaults without hydrating away retired fields. */
-export function DataValueEditor({ field, value, defaultValue, onChange, label, path, disabled, catalog, issues, depth = 0, visitedDefinitions = new Set<string>() }: {
+export function DataValueEditor({ field, value, defaultValue, onChange, label, path, disabled, catalog, issues, depth = 0, visitedDefinitions = new Set<string>(), decorateRows }: {
   field: StructField & { description?: string; min?: number; max?: number };
   value: unknown;
   defaultValue: unknown;
@@ -23,8 +24,12 @@ export function DataValueEditor({ field, value, defaultValue, onChange, label, p
   issues: readonly { code: string; path: string }[];
   depth?: number;
   visitedDefinitions?: ReadonlySet<string>;
+  /** Changes the rows of one value before they show: a Map key's commit and error. */
+  decorateRows?: (rows: readonly PropertyRow[]) => PropertyRow[];
 }) {
   const id = useId();
+  const mapEntries = field.container === "map" ? parseMapDefaultEntries(value) : [];
+  const mapKeys = useMapKeyEdits(mapEntries);
   const [assetPicker, setAssetPicker] = useState<{ rowId: string; allowedTypes: string[] } | null>(null);
   const [classPicker, setClassPicker] = useState<{ rowId: string; base: string } | null>(null);
   if (depth > 64) return <p className="text-xs text-destructive">{label}: Data nesting limit exceeded.</p>;
@@ -48,10 +53,10 @@ export function DataValueEditor({ field, value, defaultValue, onChange, label, p
         onCreate={() => seed(field.typeId, field.typeClassId)} onChange={change}
         renderItem={({ item, index, onChange: changeItem }) => <DataValueEditor {...shared} field={single} value={item} defaultValue={seed(field.typeId, field.typeClassId)} onChange={changeItem} label={`${label} Item ${index + 1}`} path={`${path}.${index}`} />}
       /> : <EntryListEditor
-        items={parseMapDefaultEntries(value)} touchAdaptive addLabel="Add Entry" countNoun={{ one: "entry", other: "entries" }}
-        onCreate={() => ({ key: seed(field.keyTypeId ?? "string", field.keyTypeClassId), value: seed(field.typeId, field.typeClassId) })} onChange={change}
+        items={mapEntries} touchAdaptive addLabel="Add Entry" countNoun={{ one: "entry", other: "entries" }}
+        onCreate={() => ({ key: nextMapKey({ typeId: field.keyTypeId ?? "string", typeClassId: field.keyTypeClassId }, mapEntries, catalog.enumMembers, seed(field.keyTypeId ?? "string", field.keyTypeClassId)), value: seed(field.typeId, field.typeClassId) })} onChange={change}
         renderItem={({ item, index, onChange: changeItem }) => <>
-          <DataValueEditor {...shared} field={{ id: `${field.id}.key`, name: "Key", typeId: field.keyTypeId ?? "string", typeClassId: field.keyTypeClassId }} value={item.key} defaultValue={seed(field.keyTypeId ?? "string", field.keyTypeClassId)} onChange={(key) => changeItem({ ...item, key })} label={`${label} Key ${index + 1}`} path={`${path}.${index}.key`} />
+          <DataValueEditor {...shared} field={{ id: `${field.id}.key`, name: "Key", typeId: field.keyTypeId ?? "string", typeClassId: field.keyTypeClassId }} value={item.key} defaultValue={seed(field.keyTypeId ?? "string", field.keyTypeClassId)} onChange={mapKeys.change(index, (key) => changeItem({ ...item, key }))} decorateRows={(rows) => mapKeys.rows(index, rows)} label={`${label} Key ${index + 1}`} path={`${path}.${index}.key`} />
           <DataValueEditor {...shared} field={single} value={item.value} defaultValue={seed(field.typeId, field.typeClassId)} onChange={(next) => changeItem({ ...item, value: next })} label={`${label} Value ${index + 1}`} path={`${path}.${index}.value`} />
         </>}
       />}
@@ -79,7 +84,7 @@ export function DataValueEditor({ field, value, defaultValue, onChange, label, p
     labelAccessory: invalid && index === 0 ? <Button size="xs" variant="ghost" className={TOUCH_ACTION} disabled={disabled} aria-label={`Reset ${label}`} onClick={() => change(structuredClone(resetValue))}>Reset</Button> : undefined,
   } as PropertyRow));
   return <div data-data-field={path}>
-    <PropertyGrid rows={rows} />
+    <PropertyGrid rows={decorateRows?.(rows) ?? rows} />
     {assetPicker ? <AssetPicker open onOpenChange={(open) => { if (!open) setAssetPicker(null); }} assets={catalog.pickerAssets} allowedTypes={assetPicker.allowedTypes} title="Choose Asset" allowNone onPick={(guid) => {
       const row = generated.find((entry) => entry.id === assetPicker?.rowId);
       if (row?.kind === "asset") row.onChange(guid ?? "");

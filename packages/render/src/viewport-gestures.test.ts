@@ -36,7 +36,7 @@ class FakeCanvas {
   }
 
   emit(type: string, event: Record<string, unknown>): void {
-    const payload = { preventDefault: () => {}, ...event } as unknown as Event;
+    const payload = { preventDefault: () => {}, timeStamp: performance.now(), ...event } as unknown as Event;
     for (const listener of this.listeners.get(type) ?? []) {
       listener(payload);
     }
@@ -190,6 +190,23 @@ describe("attachViewportGestures", () => {
     expect(marquees).toEqual([{ x: 60, y: 100, width: 40, height: 40 }]);
     expect(controller.camera.target.equals(targetBefore)).toBe(true);
     vi.useRealTimers();
+  });
+
+  it("tells a 2D drag from a hold by when the finger moved, not when a busy page handled it", () => {
+    const marquees: unknown[] = [];
+    const { controller } = attach("2d", { onMarquee: (rect) => marquees.push(rect) });
+    const drag = (movedAfter: number, move = {}) => {
+      const before = controller.camera.target.clone();
+      canvas.emit("pointerdown", { ...pointer(1, 100, 100), timeStamp: 1000 });
+      canvas.emit("pointermove", { ...pointer(1, 60, 140), timeStamp: 1000 + movedAfter, ...move });
+      canvas.emit("pointerup", { ...pointer(1, 60, 140), timeStamp: 1010 + movedAfter });
+      return !controller.camera.target.equals(before);
+    };
+    expect([drag(16), marquees.length]).toEqual([true, 0]);
+    expect([drag(250), marquees.length]).toEqual([false, 1]);
+    // Merged into one late event: the first of them says when the finger moved.
+    const merged = [{ ...pointer(1, 98, 102), timeStamp: 1010 }, { ...pointer(1, 80, 120), timeStamp: 1020 }];
+    expect([drag(400, { getCoalescedEvents: () => merged }), marquees.length]).toEqual([true, 1]);
   });
 
   it("does not arm a 2D hold marquee for the finger left after a pinch", () => {

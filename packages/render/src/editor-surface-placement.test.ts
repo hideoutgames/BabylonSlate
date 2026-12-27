@@ -6,6 +6,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createActor, createDefaultScene } from "@haptic/core";
 import { markEditorHelperMesh } from "./helper-mesh";
+import { markWaterSurfaceMesh } from "./water-mesh-surface";
 import {
   calculateSurfaceRestTransforms,
   traceSurfacePlacement,
@@ -60,6 +61,14 @@ describe("traceSurfacePlacement", () => {
     const below = traceSurfacePlacement(scene, new Vector3(0, -6, 20), new Vector3(0, 0.6, 0.8), 25);
     expect(below.position.map((v) => +v.toFixed(5))).toEqual([0, 0, 28]);
     expect(below.normal).toEqual([0, 1, 0]);
+  });
+
+  it("puts an actor exactly on the origin when the view looks at it", () => {
+    const scene = new Scene(new NullEngine());
+    engines.push(scene.getEngine() as NullEngine);
+    for (const eye of [new Vector3(0, 384, -921), new Vector3(300, 700, -1100), new Vector3(-17.3, 41.9, 88.1)]) {
+      expect(traceSurfacePlacement(scene, eye, eye.negate(), 2500).position).toEqual([0, 0, 0]);
+    }
   });
 
   it("lands on a surface below the grid rather than on the grid above it", () => {
@@ -147,5 +156,17 @@ describe("calculateSurfaceRestTransforms", () => {
     const empty = MeshBuilder.CreateBox("empty", { size: 1 }, scene);
     empty.metadata = { editorPickProxy: true };
     expect(restOne(empty, [0, 0, 0], [0, 1, 0])).toEqual([]);
+  });
+
+  it("keeps a water surface on the point it was placed at, whatever its bounds span, and rests what stands on it", () => {
+    const scene = sceneWithGround();
+    // Waves 75 high over an endless surface.
+    const water = MeshBuilder.CreateBox("water", { width: 2_400_000, height: 150, depth: 2_400_000 }, scene);
+    markWaterSurfaceMesh(water);
+    expect(restOne(water, [0, 0, 0], [0, 1, 0])).toEqual([]);
+    expect(restOne(water, [0, 0, 0], [0, 0, -1])).toEqual([]);
+    const boat = MeshBuilder.CreateBox("boat", { size: 1 }, scene);
+    boat.parent = water;
+    expect(restOne(water, [0, 0, 0], [0, 1, 0])[0]!.position.map((v) => +v.toFixed(5))).toEqual([0, 0.5, 0]);
   });
 });

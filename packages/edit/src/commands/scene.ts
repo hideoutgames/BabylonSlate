@@ -223,6 +223,11 @@ export class SetActorTransformCommand implements EditCommand<SerializedScene> {
     if (!(next instanceof SetActorTransformCommand) || next.actorId !== this.actorId) return undefined;
     return new SetActorTransformCommand(this.actorId, this.from, next.to);
   }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to);
+  }
 }
 
 export interface ActorTransformEntry {
@@ -309,6 +314,11 @@ export class SetActorsTransformsCommand implements EditCommand<SerializedScene> 
       merged.push({ actorId: entry.actorId, from, to: entry.to });
     }
     return new SetActorsTransformsCommand(merged);
+  }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return this.entries.every((entry) => sameSnapshot(entry.from, entry.to));
   }
 }
 
@@ -864,6 +874,11 @@ export class SetComponentTransformCommand
       next.to,
       mergeComponentLinkage(this.linkage, next.linkage),
     );
+  }
+
+  /** The gesture ended where it began. */
+  unchanged(): boolean {
+    return sameSnapshot(this.from, this.to) && sameSnapshot(this.linkage?.from, this.linkage?.to);
   }
 }
 

@@ -899,9 +899,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       .getState()
       .openDocuments.get(documentId({ kind, path }));
     if (openDoc?.content) return openDoc.content;
+    const { registry } = projectService;
+    const asset = registry?.getByPath(path);
     try {
       return await projectService.loadDocument(kind, path);
     } catch (error) {
+      if (asset && await registry?.isDeletedAfterWrites(asset)) return null;
       console.error(`[play] failed to load ${kind} ${path}`, error);
       return null;
     }

@@ -70,3 +70,18 @@ it("keeps one compiled pass while its source's form stays the same", async () =>
   expect(conversion.ready(true)).toBe(true);
   expect(created).not.toHaveBeenCalled();
 });
+
+it("releases a replaced pass once, so a program others still hold is not deleted under them", async () => {
+  const { engine, conversion } = fixture();
+  const other = new DisplayConversion(engine);
+  disposers.push(() => other.dispose());
+  await vi.waitFor(() => expect(other.ready(true)).toBe(true));
+  const created: Effect[] = [];
+  const createEffect = engine.createEffect.bind(engine);
+  vi.spyOn(engine, "createEffect").mockImplementation((...args) => { const effect = createEffect(...args); created.push(effect); return effect; });
+  // Its linear form is the other conversion's program, from the Engine's cache; the other form then replaces it.
+  await vi.waitFor(() => expect(conversion.ready(false)).toBe(true));
+  const linear = created.find((effect) => effect.defines.includes("#define FROMLINEARSPACE"))!;
+  expect(linear.isDisposed).toBe(false);
+  expect(linear._refCount).toBe(1);
+});

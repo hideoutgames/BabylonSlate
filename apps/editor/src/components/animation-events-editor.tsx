@@ -278,7 +278,7 @@ export function AnimationEventsEditor({
           </ModuleCard>
           </div>
         ))}
-        <div className="flex py-1">
+        <div className="flex px-2 py-1">
           <Button
             type="button"
             variant="outline"

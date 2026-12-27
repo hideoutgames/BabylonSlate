@@ -38,7 +38,7 @@ With a decorator or service selected, **Move Up**, **Move Down**, **Duplicate** 
 | --- | --- |
 | Decorator | The condition's type. |
 | Abort Mode | **None**, **Self**, **Lower Priority** or **Both**. Decides what happens when the condition changes. |
-| Observed Keys | Blackboard keys that trigger the check again. **Add Key** adds one. |
+| Observed Keys | Blackboard keys that trigger the check again: tick any of the linked Blackboard's keys. A key the Blackboard no longer has stays listed as **Not in Blackboard** until you untick it. |
 | Service | The service's type. |
 | Interval | How often the service runs. |
 | Random Deviation | Random offset added to the interval. |

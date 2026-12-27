@@ -25,7 +25,7 @@ function installRegistry() {
     "plugin:foo": node("plugins/Foo/assets", [node("plugins/Foo/assets/Props")]),
   };
   docs.assetRegistry = {
-    listRoots: () => Object.keys(trees).map((id) => ({ id })),
+    listRoots: () => Object.keys(trees).map((id) => ({ id, label: id === "project" ? "Content" : "Foo Kit" })),
     folderTree: (id: string) => trees[id],
   };
 }
@@ -76,7 +76,9 @@ describe("AlwaysPackageFoldersField", () => {
     const picker = screen.getByTestId("settings-always-package-folders-picker");
     const confirm = screen.getByTestId("settings-always-package-folders-picker-confirm");
     expect(confirm.hasAttribute("disabled")).toBe(true);
-    // Every content root is offered, including plugin folders.
+    // Every content root is offered under its name, including plugin folders.
+    expect(within(picker).getByTestId("tree-row-assets").textContent).toBe("Content");
+    expect(within(picker).getByTestId("tree-row-plugins/Foo/assets").textContent).toBe("Foo Kit");
     expect(within(picker).getByTestId("tree-row-plugins/Foo/assets/Props")).toBeTruthy();
     tap("assets/Weapons");
     expect(confirm.hasAttribute("disabled")).toBe(true);

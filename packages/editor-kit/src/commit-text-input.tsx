@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDraftFlush } from "./text-draft";
@@ -7,6 +8,8 @@ export interface CommitTextInputProps {
   value: string;
   /** The typed text, once per finished edit that changed it; the caller trims or refuses it. */
   onCommit: (value: string) => void;
+  /** Why the typed text cannot apply, or null: refused text is not committed and the reason shows under the field. */
+  validate?: (value: string) => string | null;
   id?: string;
   className?: string;
   placeholder?: string;
@@ -19,18 +22,23 @@ export interface CommitTextInputProps {
  * A single-line text edited in place that applies once, on Enter, leaving the field or Save All; Escape restores.
  * After the edit the field shows `value` again, so text the caller refuses shows the stored text.
  */
-export function CommitTextInput({ value, onCommit, id, className, placeholder, disabled, "aria-label": ariaLabel, "data-testid": testId }: CommitTextInputProps) {
+export function CommitTextInput({ value, onCommit, validate, id, className, placeholder, disabled, "aria-label": ariaLabel, "data-testid": testId }: CommitTextInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const finish = () => {
     if (draft === null) return false;
     setDraft(null);
     if (draft === value) return false;
+    const refused = validate?.(draft) ?? null;
+    setError(refused);
+    if (refused) return false;
     onCommit(draft);
     return true;
   };
   // Save All commits text still being typed, as leaving the field does.
   useDraftFlush(finish);
-  return (
+  const input = (
     <Input
       id={id}
       aria-label={ariaLabel}
@@ -41,7 +49,12 @@ export function CommitTextInput({ value, onCommit, id, className, placeholder, d
       spellCheck={false}
       autoComplete="off"
       data-testid={testId}
-      onChange={(event) => setDraft(event.target.value)}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? errorId : undefined}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        setError(null);
+      }}
       onBlur={() => { finish(); }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -52,11 +65,19 @@ export function CommitTextInput({ value, onCommit, id, className, placeholder, d
           event.preventDefault();
           event.stopPropagation();
           setDraft(null);
+          setError(null);
           // Blurring after the reset commits nothing: the field shows the stored text again.
           const input = event.currentTarget;
           requestAnimationFrame(() => input.blur());
         }
       }}
     />
+  );
+  if (!validate) return input;
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      {input}
+      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
+    </div>
   );
 }

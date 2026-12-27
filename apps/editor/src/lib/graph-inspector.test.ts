@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { PropertyRow } from "@haptic/editor-kit";
 import { COLOR, FLOAT, STRING, VEC2, VEC4, assetRef, classRef, enumRef, mergeEngineTypeSchemas, objectRef, pin, type PinType } from "@haptic/scripting";
 import {
   collectEnumMembers,
@@ -762,16 +763,15 @@ describe("custom easing curves in enum lists", () => {
     ] });
   });
 
-  it("offers the curves to Make Enum and keeps a stored one whose Class is gone", () => {
-    const rows = enumNodePropertyRows("enum.make", { enumGuid: "engine:EasingCurve", value: "class:Deleted" }, vi.fn(), {
-      enums: [{ guid: "engine:EasingCurve", name: "Easing Curve", members: [{ name: "linear" }, { name: "class:Snap" }] }],
+  it("starts Make Enum's Value at the new Enum Type's first member", () => {
+    const patch = vi.fn();
+    const rows = enumNodePropertyRows("enum.make", { enumGuid: "mode", "default:value": "m-walk" }, patch, {
+      enums: [{ guid: "team", name: "Team", members: [{ id: "m-red", name: "Red" }, { id: "m-blue", name: "Blue" }] }],
     });
-    const value = rows.find((row) => row.id === "value");
-    expect(value).toMatchObject({ kind: "enum", value: "class:Deleted", options: [
-      { value: "linear", label: "Linear" },
-      { value: "class:Snap", label: "Snap (Custom)" },
-      { value: "class:Deleted", label: "Deleted (Custom)" },
-    ] });
+    // Value is the node's own pin, edited with its other pin Defaults.
+    expect(rows.map((row) => row.id)).toEqual(["enumGuid"]);
+    (rows[0] as { onChange: (guid: string) => void }).onChange("team");
+    expect(patch).toHaveBeenCalledWith(expect.objectContaining({ enumGuid: "team", "default:value": "m-red" }));
   });
 
   it("offers the curves as key interpolations in a curve value's editor", () => {
@@ -784,6 +784,20 @@ describe("custom easing curves in enum lists", () => {
 });
 
 describe("variableDefaultPropertyRows structs and enums", () => {
+  it("keeps an Int whole, cutting off a typed fraction as a node's pin does, alone and in a Structure", () => {
+    const onChange = vi.fn();
+    const intRow = (rows: PropertyRow[]) => rows.find((row): row is Extract<PropertyRow, { kind: "number" }> => row.kind === "number")!;
+    const row = intRow(variableDefaultPropertyRows("int", 1, onChange));
+    expect(row.precision).toBe(0);
+    row.onChange(2.7);
+    row.onChange(-2.7);
+    intRow(variableDefaultPropertyRows("struct", { hp: 1 }, onChange, {
+      typeClassId: "stats", schemas: { enums: {}, structs: { stats: { name: "Stats", fields: [{ id: "hp", name: "Health", typeId: "int" }] } } },
+    })).onChange(3.9);
+    intRow(variableDefaultPropertyRows("float", 1, onChange)).onChange(2.7);
+    expect(onChange.mock.calls.map(([value]) => value)).toEqual([2, -2, { hp: 3 }, 2.7]);
+  });
+
   it("expands nested Structure fields as Title Case rows", () => {
     const onChange = vi.fn();
     const schemas = {

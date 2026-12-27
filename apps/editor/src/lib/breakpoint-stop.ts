@@ -14,7 +14,7 @@ import { sessionReportNodeTitle } from "./session-report-locations";
 
 /** Where a session stopped, named for the toolbar: asset, event or function, node and object. */
 export type BreakpointStop = {
-  /** The Class, Behaviour Tree or Animation Graph. */
+  /** The Class, Scene, Scene Layer, Behaviour Tree or Animation Graph. */
   className: string;
   /** The event or function a Class run started from; a tree or state machine has none. */
   entryName?: string;
@@ -35,7 +35,7 @@ const EVENT_NAMES: Record<BreakpointEvent, string> = {
   taken: "Taken",
 };
 
-/** A Behaviour Tree's or State Machine's breakpoints are keyed by the asset's guid, a Class's by its path. */
+/** A Behaviour Tree's or State Machine's breakpoints are keyed by the asset's guid, a script's by its asset's path. */
 const isGuidKeyed = (graphId: string | undefined) =>
   graphId === BT_DEBUG_GRAPH_ID || graphId === ANIM_STATE_MACHINE_DEBUG_GRAPH_ID;
 
@@ -54,11 +54,18 @@ export function useBreakpointStop(cause: SessionPauseCause | null | undefined): 
     return found && !found.placeholder ? found : undefined;
   }, [assetRegistry, byGuid, registryEpoch]);
   const assetKind = asset ? documentKindForAssetType(asset.header.type) : null;
+  // A Scene's or Scene Layer's script names its own asset by path, as a Class does.
+  const script = useMemo(() => {
+    void registryEpoch;
+    const found = isStop && !byGuid ? assetRegistry?.getByPath(cause!.assetGuid!) : undefined;
+    const kind = found && documentKindForAssetType(found.header.type);
+    return kind === "scene" || kind === "scene-layer" ? { kind, name: found!.header.name } : undefined;
+  }, [assetRegistry, byGuid, cause, isStop, registryEpoch]);
   const openId = !isStop
     ? null
     : byGuid
       ? asset && assetKind ? documentId({ kind: assetKind, path: asset.path }) : null
-      : documentId({ kind: "graph", path: cause!.assetGuid! });
+      : documentId({ kind: script?.kind ?? "graph", path: cause!.assetGuid! });
   const doc = useOpenDocument(openId);
   return useMemo(() => {
     if (!isStop || !cause) return null;
@@ -78,11 +85,11 @@ export function useBreakpointStop(cause: SessionPauseCause | null | undefined): 
         ...objectName,
       };
     }
-    // The title the open Class's canvas shows for a node (catalog titles come from hydration).
+    // The title the open Class's or script's canvas shows for a node (catalog titles come from hydration).
     const titleOf = (id: string | undefined) =>
       content && id ? sessionReportNodeTitle("Class", content, id) ?? undefined : undefined;
     return {
-      className: entry?.label.className ?? classIdForGraphPath(assetGuid!),
+      className: script?.name ?? entry?.label.className ?? classIdForGraphPath(assetGuid!),
       // A function's runs start at its entry, which is named for the function.
       entryName: graphId && graphId !== "event-graph"
         ? entry?.label.graphName ?? graphId
@@ -90,7 +97,7 @@ export function useBreakpointStop(cause: SessionPauseCause | null | undefined): 
       nodeTitle: titleOf(nodeId) ?? entry?.label.nodeTitle ?? nodeId!,
       ...objectName,
     };
-  }, [asset, byGuid, cause, doc?.content, isStop, store]);
+  }, [asset, byGuid, cause, doc?.content, isStop, script, store]);
 }
 
 /** The error a session paused on (Pause on Errors). Null for any other pause. */

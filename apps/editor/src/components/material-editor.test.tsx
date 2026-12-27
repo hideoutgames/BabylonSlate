@@ -19,6 +19,7 @@ import {
   normalizeMaterialDocument,
   normalizeMaterialFunctionDocument,
   type MaterialDocument,
+  type MaterialFunctionDocument,
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
@@ -38,6 +39,7 @@ const harness: {
   setPreviewNode: ReturnType<typeof vi.fn>;
   /** The provider's Material Instance state, for a `material-instance` tab. */
   instance: unknown;
+  functions: Record<string, MaterialFunctionDocument>;
   zoomDrive: { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; step: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
 } = {
   content: createDefaultMaterialDocument("Rock") as unknown as Record<
@@ -55,6 +57,7 @@ const harness: {
   previewNode: null,
   setPreviewNode: vi.fn(),
   instance: null,
+  functions: {},
   zoomDrive: { start: vi.fn(), stop: vi.fn(), step: vi.fn(), dispose: vi.fn() },
 };
 let assetRegistry: AssetRegistry;
@@ -80,16 +83,16 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 
 vi.mock("../context/material-editing-context", () => ({
   useMaterialEditing: () => ({
-    functions: {},
+    functions: harness.functions,
     // The provider lowers the open document once for every panel.
-    lowering: lowerMaterialDocument(normalizeMaterialDocument(harness.content), { functions: {} }),
+    lowering: lowerMaterialDocument(normalizeMaterialDocument(harness.content), { functions: harness.functions }),
     previewState: harness.previewState,
     // As the provider checks the open document.
     diagnostics: materialDocumentDiagnostics({
       material: harness.kind === "material" ? normalizeMaterialDocument(harness.content) : null,
       materialFunction: harness.kind === "material-function" ? normalizeMaterialFunctionDocument(harness.content) : null,
       instance: harness.instance as never,
-    }, { functions: {}, textureExists: () => true }),
+    }, { functions: harness.functions, textureExists: () => true }),
     compileDiagnostics: [],
     selectedNodeIds: harness.selectedNodeIds ?? (harness.selectedNodeId ? [harness.selectedNodeId] : []),
     selectedNodeId: harness.selectedNodeIds?.[0] ?? harness.selectedNodeId,
@@ -160,6 +163,7 @@ beforeEach(async () => {
   harness.previewNode = null;
   harness.setPreviewNode = vi.fn();
   harness.instance = null;
+  harness.functions = {};
 });
 
 afterEach(() => {
@@ -447,6 +451,16 @@ describe("Material details panel", () => {
     const committed = lastCommit();
     expect(committed).toMatchObject({ domain: "ui", shadingModel: "unlit", blendMode: "translucent", twoSided: true });
     expect(committed.nodes.filter((node) => node.type.startsWith("output."))).toEqual([expect.objectContaining({ type: "output.ui" })]);
+  });
+
+  it("leaves a Material without Bounds Padding as it was when a typed one is cancelled", () => {
+    render(<MaterialDetailsPanel {...panelProps} />);
+    const before = structuredClone(harness.content);
+    const field = screen.getByTestId("property-boundsPadding");
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(lastCommit().boundsPadding).toBe(7);
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(lastCommit()).toEqual(before);
   });
 
   it("hides material settings and shows node details when a node is selected", () => {
@@ -820,6 +834,16 @@ describe("Material compiler results", () => {
     expect(harness.focusNode).toHaveBeenCalledWith("bogus");
   });
 
+  it("names a called function's unwired Texture input by its name", () => {
+    const doc = createDefaultMaterialDocument("Rock");
+    doc.nodes.push({ id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "function-1" } });
+    doc.edges = [{ id: "result", sourceNodeId: "call", sourcePinId: "out_value", targetNodeId: "output", targetPinId: "baseColor" }];
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.functions = { "function-1": { ...createDefaultMaterialFunctionDocument("Blend"), inputs: [{ id: "p_1f3a", name: "Picture", type: "texture" }] } };
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    expect(screen.getByTestId("material-diagnostic-material.missingInput").textContent).toMatch(/Rock › Blend › Picture$/);
+  });
+
   it("frames the node again and brings the Graph forward when a row is opened", () => {
     const doc = createDefaultMaterialDocument("Rock");
     doc.nodes.push({ id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} });
@@ -901,6 +925,34 @@ describe("Material function interface", () => {
     render(<MaterialFunctionInterfacePanel {...panelProps} />);
     expect(screen.getByTestId("material-function-inputs")).toBeTruthy();
     expect(screen.getByTestId("material-function-outputs")).toBeTruthy();
+  });
+
+  it.each([["input", true], ["output", false]] as const)("lists Texture among the types of a new %s: %s", (list, offered) => {
+    harness.kind = "material-function";
+    harness.content = createDefaultMaterialFunctionDocument("Tint") as unknown as Record<string, unknown>;
+    render(<MaterialFunctionInterfacePanel {...panelProps} />);
+    fireEvent.click(screen.getByTestId(`material-function-${list}-add`));
+    expect(screen.getByRole("menuitem", { name: "Vector3" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Texture" }) !== null).toBe(offered);
+  });
+
+  it("refuses an input or output name another one in its list has", () => {
+    harness.kind = "material-function";
+    harness.content = {
+      ...createDefaultMaterialFunctionDocument("Tint"),
+      inputs: [{ id: "a", name: "Color", type: "vec3" }, { id: "b", name: "Amount", type: "float" }],
+      outputs: [{ id: "c", name: "Result", type: "vec3" }, { id: "d", name: "Mask", type: "float" }],
+    } as unknown as Record<string, unknown>;
+    render(<MaterialFunctionInterfacePanel {...panelProps} />);
+    for (const [from, to] of [["Amount", "Color"], ["Mask", "Result"]] as const) {
+      fireEvent.doubleClick(screen.getByText(from));
+      const field = screen.getByDisplayValue(from);
+      fireEvent.change(field, { target: { value: to } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText(`A pin named "${to}" already exists.`)).toBeTruthy();
+      expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByDisplayValue(to), { key: "Escape" });
+    }
   });
 });
 

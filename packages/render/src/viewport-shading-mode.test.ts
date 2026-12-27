@@ -148,11 +148,11 @@ describe("ViewportShadingOverlay", () => {
           expect(sky.material).toBe(material);
           expect(material.wireframe).toBe(false);
           expect(material.isFrozen).toBe(true);
-          // A graph surface draws Unlit through its light block, with the Scene's lights off.
+          // A graph surface draws Unlit and Wireframe through its light block, with the Scene's lights off.
           const surfaceDefines = await shaderDefines(scene, surface);
-          if (mode === "unlit") expect(surfaceDefines).toContain("#define HAPTIC_UNLIT");
+          if (mode !== "pbr") expect(surfaceDefines).toContain("#define HAPTIC_UNLIT");
           else expect(surfaceDefines).not.toContain("#define HAPTIC_UNLIT");
-          expect(scene.lightsEnabled).toBe(mode !== "unlit");
+          expect(scene.lightsEnabled).toBe(mode === "pbr");
           expect(surface.material.wireframe).toBe(mode === "wireframe");
         }
       } finally {
@@ -232,7 +232,7 @@ describe("ViewportShadingOverlay", () => {
   });
 
   it.each(["compiled", "native"] as const)(
-    "refreshes the frozen %s PBR shader through Unlit and restores shading",
+    "refreshes the frozen %s PBR shader through Unlit and Wireframe and restores shading",
     async (kind) => {
       const { engine, scene } = createTestEngine();
       try {
@@ -258,7 +258,7 @@ describe("ViewportShadingOverlay", () => {
         overlay.apply();
         expect(await shaderDefines(scene, mesh)).toContain(unlit);
         overlay.setMode("wireframe");
-        expect(await shaderDefines(scene, mesh)).not.toContain(unlit);
+        expect(await shaderDefines(scene, mesh)).toContain(unlit);
         expect(material.wireframe).toBe(true);
         overlay.setMode("pbr");
         expect(await shaderDefines(scene, mesh)).not.toContain(unlit);
@@ -313,7 +313,12 @@ describe("ViewportShadingOverlay", () => {
     const overlay = new ViewportShadingOverlay(scene);
     overlay.setMode("wireframe");
     expect(mesh.material.wireframe).toBe(true);
+    // Unlit, so the wires show the Material's color where the scene has no light.
+    expect((mesh.material as StandardMaterial).disableLighting).toBe(true);
     expect(helper.material.wireframe).toBe(false);
+    expect((helper.material as StandardMaterial).disableLighting).toBe(false);
+    overlay.setMode("pbr");
+    expect((mesh.material as StandardMaterial).disableLighting).toBe(false);
     engine.dispose();
   });
 

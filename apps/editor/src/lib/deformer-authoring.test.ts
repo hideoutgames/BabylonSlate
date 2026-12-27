@@ -33,6 +33,19 @@ describe("deformer authoring", () => {
     expect(resized.offsets).toEqual(Array(192).fill(0));
   });
 
+  it("names the components a Deformer and a Cable can target as scripts do, never by id", () => {
+    const components: SerializedComponent[] = [createMeshComponent("4f1c-a"), { ...createMeshComponent("4f1c-b"), name: "Lid" }, createMeshComponent("4f1c-c"),
+      { id: "4f1c-d", classId: "DeformerComponent", properties: {} }, { id: "4f1c-e", classId: "CableComponent", properties: {} }];
+    const targets = (component: SerializedComponent, label: string) => {
+      const row = componentPropertySections("owner", component, vi.fn(), {
+        sortingLayers: [], collisionLayers: [], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {}, actorComponents: () => components,
+      }).own.find((entry) => entry.label === label);
+      return row?.kind === "enum" ? row.options.map((option) => option.label) : null;
+    };
+    expect(targets(components[3]!, "Target Mesh")).toEqual(["None", "Mesh", "Lid", "Mesh 2"]);
+    expect(targets(components[4]!, "Target Component")).toEqual(["Cable Origin", "Mesh", "Lid", "Mesh 2", "Deformer"]);
+  });
+
   it("keeps duplicated, inherited and Class preview cages bound to their own mesh", () => {
     const mesh = createMeshComponent("mesh");
     const cage: SerializedComponent = { id: "cage", classId: "DeformerComponent",

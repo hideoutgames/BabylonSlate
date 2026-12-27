@@ -40,3 +40,8 @@ export function remapScenePropertyReferences(
 export function clearScenePropertyReferences(value: unknown, actorIds: ReadonlySet<string>): unknown {
   return mapSceneReferences(value, (reference) => actorIds.has(reference.actorId) ? null : reference);
 }
+
+/** Whether `value` holds a typed scene object reference at any depth. */
+export function holdsScenePropertyReference(value: unknown): boolean {
+  return mapSceneReferences(value, () => null) !== value;
+}

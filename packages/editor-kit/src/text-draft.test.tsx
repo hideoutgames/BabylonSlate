@@ -120,7 +120,7 @@ describe("flushTextDrafts (Save All with focus still in a field)", () => {
     act(() => { flushTextDrafts(); });
     expect(onChange).not.toHaveBeenCalled();
     expect(field.value).toBe("5");
-    expect(screen.getByText("Enter a number or expression. Restored the last valid value.")).toBeTruthy();
+    expect(screen.getByText("Enter a number or expression. Restored the previous value.")).toBeTruthy();
   });
 
   it("commits an inline rename being typed and closes it with the save reason", () => {

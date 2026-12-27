@@ -351,10 +351,6 @@ function enumMemberDiagnostics(
   for (const graph of graphs) {
     for (const node of graph.nodes) {
       const title = typeof node.properties.title === "string" && node.properties.title ? node.properties.title : node.typeId;
-      if (node.typeId === "enum.make" && typeof node.properties.enumGuid === "string") {
-        report(missingEnumMemberIn({ typeId: "enum", typeClassId: node.properties.enumGuid }, node.properties.value, schemas), title, graph.id, node.id);
-        continue;
-      }
       for (const pin of node.pins) {
         if (pin.direction !== "in" || pin.kind !== "data") continue;
         const slot = typedValueSlotOfPinType(pin.type);

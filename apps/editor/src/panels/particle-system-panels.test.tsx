@@ -106,18 +106,19 @@ afterEach(() => {
 
 function renderEditor(initial: ParticleSystemPayload) {
   let current = initial;
+  const mergeKeys: (string | undefined)[] = [];
   function Harness() {
     const [payload, setPayload] = useState(initial);
     current = payload;
     return (
       <ParticleSystemEditor
         payload={payload as unknown as Record<string, unknown>}
-        onChange={(next) => setPayload(normalizeParticleSystemPayload(next))}
+        onChange={(next, mergeKey) => { mergeKeys.push(mergeKey); setPayload(normalizeParticleSystemPayload(next)); }}
       />
     );
   }
   render(<Harness />);
-  return { read: () => current };
+  return { read: () => current, mergeKeys };
 }
 
 async function pickEmitter(guid: string) {
@@ -209,6 +210,8 @@ describe("ParticleSystemEditor", () => {
     fireEvent.change(edited, { target: { value: "2" } });
     fireEvent.blur(edited);
     expect(editor.read().parameterDefaults).toEqual({});
+    // Adding, changing and dropping the default share a key, so typing "35" or a scrub is one Undo step.
+    expect(new Set(editor.mergeKeys)).toEqual(new Set(["particle-system:parameter:Heat"]));
   });
 });
 

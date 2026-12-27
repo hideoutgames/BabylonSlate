@@ -149,7 +149,7 @@ describe("Class graph Reroute knots", () => {
   it("takes an enum node's Enum from an enum value wired through a knot", () => {
     const enums = { "enum-team": { name: "Team", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] } };
     const hydrated = hydrateSerializedGraphForEditor({
-      nodes: [node("team", "enum.make", { enumGuid: "enum-team", value: "Blue" }), knot("k"), node("same", "enum.equals")],
+      nodes: [node("team", "enum.make", { enumGuid: "enum-team", "default:value": "Blue" }), knot("k"), node("same", "enum.equals")],
       edges: [wire("a", "team.out", "k.in"), wire("b", "k.out", "same.a")],
     }, registry, { enums });
     expect(hydrated.nodes.find((entry) => entry.id === "same")!.data).toMatchObject({ enumGuid: "enum-team" });

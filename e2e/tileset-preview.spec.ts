@@ -16,7 +16,7 @@ import {
   SCENE_SCHEMA_VERSION,
 } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
-import { openMainScene } from "./open-test-project";
+import { openAssetFromBrowser, openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
 import { expectGreenIllumination } from "./preview-parity";
 
@@ -214,4 +214,21 @@ test("encoded Tilemap atlas renders its pixels in Scene Preview and Play", async
   await clickPlayAndWaitForOverlay(page);
   await expectGreenIllumination(page.getByTestId("play-canvas"));
   await page.getByTestId("play-overlay-close").click();
+});
+
+test("a mouse drag across the sheet selects its tiles instead of dragging the image", async ({ page }) => {
+  await openMinimalTestProject(page, await atlasFiles(page, 64, 64));
+  await openAssetFromBrowser(page, "assets/ground.tileset.hasset");
+  await page.getByTestId("tileset-tool-select").click();
+  const image = page.getByTestId("tileset-preview-image");
+  await expect(image.locator("img")).toBeVisible();
+  const box = (await image.boundingBox())!;
+  const tile = box.width / 4;
+  // From the first tile to the third column of the second row.
+  await page.mouse.move(box.x + tile * 0.5, box.y + tile * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + tile * 1.5, box.y + tile, { steps: 3 });
+  await page.mouse.move(box.x + tile * 2.5, box.y + tile * 1.5, { steps: 3 });
+  await page.mouse.up();
+  await expect(page.getByTestId("tileset-selected-label")).toHaveText("6 Tiles");
 });

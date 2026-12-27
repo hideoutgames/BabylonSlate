@@ -546,7 +546,6 @@ export function SettingsModal({
                 max={GARBAGE_COLLECTION_INTERVAL_SECONDS.max}
                 step={0.1}
                 unit="s"
-                rejectOutOfRange
                 aria-describedby="settings-garbage-collection-description"
                 className="min-h-[var(--chrome-row,28px)]"
                 value={projectDocument.settings.garbageCollectionIntervalSeconds}
@@ -624,7 +623,6 @@ export function SettingsModal({
                 max={PHYSICS_RATE_HZ.max}
                 integer
                 unit="Hz"
-                rejectOutOfRange
                 aria-describedby="settings-physics-rate-description"
                 className="min-h-[var(--chrome-row,28px)]"
                 value={projectDocument.settings.physics.physicsRate}
@@ -648,7 +646,6 @@ export function SettingsModal({
                 min={MAX_PHYSICS_STEPS_PER_FRAME.min}
                 max={MAX_PHYSICS_STEPS_PER_FRAME.max}
                 integer
-                rejectOutOfRange
                 aria-describedby="settings-max-physics-steps-description"
                 className="min-h-[var(--chrome-row,28px)]"
                 value={projectDocument.settings.physics.maxPhysicsStepsPerFrame}
@@ -845,7 +842,7 @@ export function SettingsModal({
         {showProjectBody &&
         projectDocument &&
         activeCategoryId === "plugins" ? (
-        <ProjectPluginsSettings />
+        <ProjectPluginsSettings onDocumentOpened={() => changeOpen(false)} />
       ) : null}
       {showProjectBody && projectDocument && activeCategoryId === "extensions" ? (
         <ProjectExtensionsSettings />

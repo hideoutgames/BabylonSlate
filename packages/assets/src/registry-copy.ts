@@ -66,7 +66,7 @@ export async function duplicateAssetUnlocked(
   const suffix = assetFileSuffix(fileName);
   // The copy's display name follows the source's (`Hero` → `Hero 2`); its file takes that name's safe stem.
   const sourceName = decoded.header.name?.trim() || stripAssetFileSuffix(fileName) || "Asset";
-  const uniqueName = host.freeAssetName(rootId, targetFolderRelative, sourceName, suffix);
+  const uniqueName = host.freeAssetName(rootId, targetFolderRelative, sourceName, decoded.header.type);
   // Pick and claim the copy's path together. A path holding a file the index does not know (on disk, or a
   // Code copy's `.ts`) stays reserved while the next one is picked, so the rule numbers past it.
   const skipped: Array<() => void> = [];

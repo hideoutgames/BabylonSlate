@@ -595,15 +595,15 @@ export function glowGraph(name: string, materialGuid: string, globalParameters: 
       { position: 1, value: [0.4, 0.1, 0.8, 0] },
     ],
   });
-  edit("updateColor", {}, 1700);
-  edit("output", {}, 2120);
+  edit("updateColor", {}, 1850);
+  edit("output", {}, 2270);
   // Emit Rate is the Glow Rate parameter, so gameplay and the System can retune it by name.
   graph.parameters = [{ id: "ft-fx-glow-rate", name: "Glow Rate", type: "float", defaultValue: [90] }];
   graph.nodes.push(
     {
       id: "glowRate",
       type: "input.parameter",
-      position: { x: 1700, y: 300 },
+      position: { x: 1850, y: 300 },
       properties: { parameterId: "ft-fx-glow-rate", valueType: "float" },
     },
     {
@@ -616,7 +616,7 @@ export function glowGraph(name: string, materialGuid: string, globalParameters: 
     {
       id: "gravity",
       type: "force.gravity",
-      position: { x: 1280, y: 0 },
+      position: { x: 1430, y: 0 },
       properties: { ...newParticleNodeProperties("force.gravity"), "default:acceleration": [0, m(1.5), 0] },
     },
     {

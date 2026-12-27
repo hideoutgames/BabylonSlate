@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EnumMemberChoices } from "../lib/graph-inspector";
 import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, InheritanceReset, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
-import { isClassAssetType, normalizeOverlayVisibility, parseMapDefaultEntries, sceneLayerActorSwitcherStartIndex, storedOverlayVisibility, type GraphClassMember, type SerializedGraph } from "@haptic/core";
+import { isClassAssetType, normalizeOverlayVisibility, sceneLayerActorSwitcherStartIndex, storedOverlayVisibility, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@haptic/ui/components/field";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useEditorSessionState, useSwitcherPreviewEntries } from "../context/editor-session-state-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { seedVariableEntry } from "../panels/inspector-member-rows";
+import { ContainerValueEditor } from "./container-value-editor";
 import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { jsonEqual } from "../lib/component-overrides";
 import { withoutOverride } from "../lib/override-row";
@@ -189,16 +191,12 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
   ];
   return <DisclosureSection data-testid={`switcher-defaults-${index}`} title="Defaults" open={open} onOpenChange={setOpen}>
     <PropertyGrid density="compact" rows={rows} />
-    {members.filter(member => member.container === "array").map(member => {
-      const raw = valueOf(member), items = Array.isArray(raw) ? raw : [];
-      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} inheritance={listInheritance(member)} items={items} onChange={write(member)} onCreate={() => member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : ""} addLabel="Add Default Item" renderItem={({ item, index: itemIndex, onChange: update }) => <PropertyGrid density="compact" rows={scalarRows(member, item, update, `-${itemIndex}`)} />} />;
-    })}
-    {members.filter(member => member.container === "map").map(member => {
-      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} inheritance={listInheritance(member)} items={parseMapDefaultEntries(valueOf(member))} onChange={write(member)} onCreate={() => ({ key: "", value: member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : "" })} addLabel="Add Default Entry" renderItem={({ item, index: entryIndex, onChange: update }) => <PropertyGrid density="compact" rows={[
-        ...scalarRows({ ...member, name: "Key", typeId: member.keyTypeId ?? "string", typeClassId: member.keyTypeClassId }, item.key, value => update({ ...item, key: value }), `-${entryIndex}-key`),
-        ...scalarRows({ ...member, name: "Value" }, item.value, value => update({ ...item, value }), `-${entryIndex}-value`),
-      ]} />} />;
-    })}
+    {members.map(member => member.container !== "array" && member.container !== "map" ? null :
+      <ContainerValueEditor key={member.id} container={member.container} item={{ typeId: member.typeId ?? "string", typeClassId: member.typeClassId }}
+        mapKey={{ typeId: member.keyTypeId ?? "string", typeClassId: member.keyTypeClassId }} title={humanizePropertyLabel(member.name)}
+        inheritance={listInheritance(member)} value={valueOf(member)} onChange={write(member)} enumMembers={enumMembers}
+        seed={type => seedVariableEntry(type.typeId, type.typeClassId, schemas)} data-testid={`switcher-default-${index}-${member.id}`}
+        rowsOf={(type, value, change, { label, pinId }) => scalarRows({ ...member, ...type, name: label }, value, change, `-${pinId}`)} />)}
     <AssetPicker open={pick?.kind === "asset"} onOpenChange={value => { if (!value) setPick(null); }} assets={assets} allowedTypes={pick?.constraint && pick.constraint !== "Asset" ? [pick.constraint] : undefined} allowNone onPick={value => { pick?.change(value); setPick(null); }} />
     <ClassPicker open={pick?.kind === "class"} onOpenChange={value => { if (!value) setPick(null); }} classes={classes.filter(entry => !pick?.constraint || entry.ancestry?.includes(pick.constraint) || entry.id === pick.constraint)} allowNone onPick={value => { pick?.change(value); setPick(null); }} />
   </DisclosureSection>;

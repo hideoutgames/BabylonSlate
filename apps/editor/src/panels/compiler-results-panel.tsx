@@ -50,6 +50,7 @@ import {
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
+import { animGraphDiagnosticsName } from "../lib/anim-graph-diagnostics";
 import { asRecord } from "../lib/as-record";
 import { asContentRow, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
 import { belongsToDocument } from "../lib/graph-diagnostics-scope";
@@ -394,6 +395,9 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     // A function's rows are grouped under the function's id.
     const owner = openDocuments.find((entry) => entry.ref.path === assetGuid || entry.id === assetGuid);
     if (!owner) return graphId;
+    if (isAnimGraphDocumentKind(owner.ref.kind)) {
+      return `${owner.ref.label} › ${animGraphDiagnosticsName(owner.id, owner.content, graphId) ?? graphId}`;
+    }
     const member = serializedGraphFromDocument(owner.ref.kind, owner.content)?.members
       ?.find((entry) => entry.id === graphId);
     return `${owner.ref.label} › ${member?.name ?? graphId}`;

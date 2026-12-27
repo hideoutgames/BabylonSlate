@@ -1,4 +1,4 @@
-import { overlayActorVisibility, overlayVisibilityDrawn } from "@haptic/core";
+import { holdsSearchWords, overlayActorVisibility, overlayVisibilityDrawn, searchWords } from "@haptic/core";
 import type { SerializedActor, SerializedComponent, SerializedOutlinerFolder, SerializedScene } from "@haptic/core";
 import { engineParentOf, TreeFolderIcon, type TreeViewNode } from "@haptic/editor-kit";
 import { OutlinerActorIcon } from "./outliner-actor-icon";
@@ -74,7 +74,7 @@ export function flattenOutliner(
       ...(parts.detail ? { renameSuffix: parts.detail } : {}),
     };
   };
-  const needle = options.search.trim().toLowerCase();
+  const words = searchWords(options.search);
   const actorParentById = new Map(
     scene.actors.map((actor) => [actor.id, actor.parentId]),
   );
@@ -113,11 +113,11 @@ export function flattenOutliner(
     return parts.join(" / ");
   };
 
-  if (needle) {
+  if (words.length > 0) {
     // Search flattens the hierarchy: matches are what the user is looking for.
     const rows: TreeViewNode[] = [];
     for (const folder of scene.folders) {
-      if (!folder.name.toLowerCase().includes(needle)) continue;
+      if (!holdsSearchWords(folder.name.toLowerCase(), words)) continue;
       rows.push({
         id: folderRowId(folder.id),
         label: folderPath(folder.id),
@@ -132,7 +132,7 @@ export function flattenOutliner(
     for (const actor of scene.actors) {
       const row = actorLabel(actor);
       // The name, or the type a custom name shows after it.
-      if (!`${actor.name} ${row.renameSuffix ?? ""}`.toLowerCase().includes(needle)) continue;
+      if (!holdsSearchWords(`${actor.name} ${row.renameSuffix ?? ""}`.toLowerCase(), words)) continue;
       const path = folderPath(actor.folderId);
       rows.push({
         id: actorRowId(actor.id),

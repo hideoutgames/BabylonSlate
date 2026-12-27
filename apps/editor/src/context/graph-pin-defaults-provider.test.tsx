@@ -112,7 +112,7 @@ describe("project-backed inline pin defaults", () => {
     const input = request({ kind: "enumRef", guid: "mood" }, "m-ready");
     render(<GraphPinDefaultEditor request={input} catalogs={catalogs} />);
     fireEvent.click(screen.getByRole("combobox", { name: "Value" }));
-    const option = await screen.findByRole("option", { name: "In Motion" });
+    const option = await screen.findByRole("option", { name: "inMotion" });
     fireEvent.pointerDown(option, { pointerType: "mouse" });
     fireEvent.click(option);
     expect(input.onChange).toHaveBeenCalledWith("m-moving");

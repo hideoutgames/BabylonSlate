@@ -448,20 +448,21 @@ export function createDefaultParticleGraphDocument(
     materialGuid: null,
     settings: createDefaultParticleGraphSettings(),
     parameters: [],
+    // Columns stand clear of the widest node before them, Create Particle's 465.
     nodes: [
       node("create", "particle.create", 0, 0, {
         "default:lifetime": [1.5],
         // 30 cm particles from a 50 cm sphere.
         "default:size": [0.3 * UNITS_PER_METRE],
       }),
-      node("shape", "shape.sphere", 450, 0, { "default:radius": [0.5 * UNITS_PER_METRE] }),
-      node("velocity", "update.basicPosition", 870, 0),
-      node("initialColor", "input.contextual.initialColor", 450, 400),
+      node("shape", "shape.sphere", 520, 0, { "default:radius": [0.5 * UNITS_PER_METRE] }),
+      node("velocity", "update.basicPosition", 1020, 0),
+      node("initialColor", "input.contextual.initialColor", 520, 400),
       node("normalizedAge", "input.contextual.normalizedAge", 0, 580),
-      node("gradient", "gradient.sample", 450, 580),
-      node("multiply", "math.multiply", 870, 400),
-      node("updateColor", "update.color", 1280, 0),
-      node("output", PARTICLE_OUTPUT_NODE_TYPE, 1700, 0),
+      node("gradient", "gradient.sample", 520, 580),
+      node("multiply", "math.multiply", 1020, 400),
+      node("updateColor", "update.color", 1430, 0),
+      node("output", PARTICLE_OUTPUT_NODE_TYPE, 1840, 0),
     ],
     edges: [
       edge("e-create-shape", "create", "out", "shape", "particle"),

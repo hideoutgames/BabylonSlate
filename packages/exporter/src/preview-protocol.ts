@@ -66,6 +66,10 @@ export type PreviewDiagnosticsMessage = {
     nodeId?: string;
     btNodeId?: string;
     bodyLine?: number;
+    bodyColumn?: number;
+    stack?: string;
+    /** How often it was reported; absent once. */
+    count?: number;
   }>;
 };
 
@@ -83,6 +87,7 @@ export function isPreviewPackMessage(
   );
 }
 
+const isOptionalNumber = (value: unknown): boolean => value === undefined || typeof value === "number";
 const isOptionalString = (value: unknown): boolean => value === undefined || typeof value === "string";
 
 function isPreviewDiagnostic(value: unknown): boolean {
@@ -90,8 +95,8 @@ function isPreviewDiagnostic(value: unknown): boolean {
   const entry = value as Record<string, unknown>;
   return typeof entry.message === "string" && typeof entry.severity === "string" &&
     isOptionalString(entry.code) && isOptionalString(entry.assetGuid) && isOptionalString(entry.graphId) &&
-    isOptionalString(entry.nodeId) && isOptionalString(entry.btNodeId) &&
-    (entry.bodyLine === undefined || typeof entry.bodyLine === "number");
+    isOptionalString(entry.nodeId) && isOptionalString(entry.btNodeId) && isOptionalString(entry.stack) &&
+    isOptionalNumber(entry.bodyLine) && isOptionalNumber(entry.bodyColumn) && isOptionalNumber(entry.count);
 }
 
 export function isPreviewDiagnosticsMessage(

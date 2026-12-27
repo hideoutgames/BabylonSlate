@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
 import { AssetOpenProvider } from "@haptic/editor-kit";
@@ -25,7 +25,7 @@ const applyGraphChange = vi.hoisted(() =>
     async () => true,
   ),
 );
-const fixture = vi.hoisted(() => ({ kind: "asset" as "asset" | "class" | "create" | "globalEvent" }));
+const fixture = vi.hoisted(() => ({ kind: "asset" as "asset" | "class" | "create" | "globalEvent" | "globalParameter" }));
 
 vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({
@@ -59,7 +59,21 @@ vi.mock("../context/document-context", async () => {
       },
       content: {
         nodes: [
-          fixture.kind === "globalEvent" ? {
+          fixture.kind === "globalParameter" ? {
+            id: "play-1",
+            type: "globalParameters.getFloatParameter",
+            position: { x: 80, y: 80 },
+            data: {
+              title: "Get Global Float Parameter",
+              __nodeType: "globalParameters.getFloatParameter",
+              __pins: [
+                pin("collection", "Collection", "in", assetRef("GlobalParameterCollection")),
+                pin("parameter", "Parameter", "in", { kind: "string" }),
+              ],
+              "default:collection": "weather",
+              "default:parameter": "Rain",
+            },
+          } : fixture.kind === "globalEvent" ? {
             id: "play-1",
             type: "globalEvent.call",
             position: { x: 80, y: 80 },
@@ -131,6 +145,16 @@ vi.mock("../context/document-context", async () => {
           payload: { name: "Score", fields: [{ id: "field-amount", name: "Amount", typeId: "int" }] },
         },
         path: "assets/Score.globalevent.hasset",
+      },
+      {
+        header: {
+          guid: "weather",
+          name: "Weather",
+          type: "GlobalParameterCollection",
+          parentClass: null,
+          payload: { parameters: [{ id: "wind", name: "Wind", type: "float", value: 0 }, { id: "fog", name: "Fog", type: "color", value: [0, 0, 0, 1] }] },
+        },
+        path: "assets/Weather.globalparams.hasset",
       },
     ];
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
@@ -216,6 +240,21 @@ describe("Inspector node pin Defaults", () => {
     fixture.kind = "globalEvent";
     renderPlaySoundInspector();
     expect(screen.getByTestId("property-field-amount")).toBeTruthy();
+  });
+
+  it("picks a Global Parameter's name from its Collection as the node does, marking one the Collection lacks", async () => {
+    fixture.kind = "globalParameter";
+    renderPlaySoundInspector();
+    const picker = within(screen.getByTestId("property-row-parameter")).getByRole("combobox");
+    expect(picker.textContent).toContain("Rain (Not in Collection)");
+    fireEvent.click(picker);
+    // Only the node's own type: Fog is a Color.
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Rain (Not in Collection)", "Wind"]);
+    const wind = screen.getByRole("option", { name: "Wind" });
+    fireEvent.pointerDown(wind);
+    fireEvent.click(wind);
+    await waitFor(() => expect(applyGraphChange).toHaveBeenCalled());
+    expect(applyGraphChange.mock.calls.at(-1)![1].nodes[0]!.data["default:parameter"]).toBe("Wind");
   });
 
   it("lists the picked Class's Expose on Spawn variables on a node that still stores the pins it was added with", async () => {

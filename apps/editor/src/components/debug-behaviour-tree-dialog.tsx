@@ -1,3 +1,4 @@
+import { titleForBtClassId } from "@haptic/behaviour-tree";
 import type { DebugBehaviourTree } from "@haptic/bridge";
 import { sanitizeInspectValue } from "@haptic/object-model";
 import { useMemo, useState } from "react";
@@ -54,11 +55,22 @@ export function DebugBehaviourTreeDialog({
     return ids;
   }, [open, tree]);
   const treeNodes = tree?.nodes;
+  // The evaluator stores a composite's result only when it ends: until then it runs while anything under it does.
+  const running = useMemo(() => {
+    const ids = new Set<string>();
+    if (!open || !tree || tree.status !== "running") return ids;
+    const parents = new Map(tree.nodes.flatMap((node) => node.children.map((child) => [child, node.id] as const)));
+    for (const node of tree.nodes) {
+      if (tree.lastResults[node.id] !== "running" && node.id !== tree.btNodeId) continue;
+      for (let id: string | undefined = node.id; id && !ids.has(id); id = parents.get(id)) ids.add(id);
+    }
+    return ids;
+  }, [open, tree]);
   const names = useMemo(() => {
     const map = new Map<string, string>();
     if (!open || !treeNodes) return map;
     for (const node of treeNodes) {
-      map.set(node.id, humanizePropertyLabel(node.classId || node.kind));
+      map.set(node.id, titleForBtClassId(node.classId || node.kind));
     }
     return map;
   }, [open, treeNodes]);
@@ -131,7 +143,7 @@ export function DebugBehaviourTreeDialog({
                         <SelectableText>{names.get(node.id)}</SelectableText>
                         <Badge variant="outline">
                           {humanizePropertyLabel(
-                            tree.lastResults[node.id] ?? "idle",
+                            running.has(node.id) ? "running" : tree.lastResults[node.id] ?? "idle",
                           )}
                         </Badge>
                       </div>
@@ -149,7 +161,7 @@ export function DebugBehaviourTreeDialog({
                         node.decorators.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Decorator: {humanizePropertyLabel(item.classId)},{" "}
+                              Decorator: {titleForBtClassId(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}
@@ -160,7 +172,7 @@ export function DebugBehaviourTreeDialog({
                         node.services.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Service: {humanizePropertyLabel(item.classId)},{" "}
+                              Service: {titleForBtClassId(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}
@@ -191,9 +203,7 @@ export function DebugBehaviourTreeDialog({
                     {Object.entries(tree.blackboard).map(([name, value]) => (
                       <div key={name}>
                         <dt className="font-medium">
-                          <SelectableText>
-                            {humanizePropertyLabel(name)}
-                          </SelectableText>
+                          <SelectableText>{name}</SelectableText>
                         </dt>
                         <dd className="whitespace-pre-wrap break-all font-mono text-muted-foreground">
                           {tree.blackboardTypes?.[name] ? (

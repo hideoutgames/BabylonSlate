@@ -1,5 +1,6 @@
 import {
   DEFORMER_COMPONENT_CLASS_ID,
+  holdsScenePropertyReference,
   isFocusTargetClass,
   normalizeMaterialInstanceOverrides,
   overlaySlotParentClassUsesPadding,
@@ -80,7 +81,15 @@ export function pasteComponentData<T extends SerializedComponent>(target: T, cop
     else delete properties[key];
   }
   const next: T = { ...target, properties };
-  if (copied.variables) next.variables = structuredClone(copied.variables);
+  // An Object variable's value names an actor of the copy's own Scene, so the target keeps its own.
+  const variables: Record<string, unknown> = {};
+  for (const [memberId, value] of Object.entries(copied.variables ?? {})) {
+    if (!holdsScenePropertyReference(value)) variables[memberId] = structuredClone(value);
+  }
+  for (const [memberId, value] of Object.entries(target.variables ?? {})) {
+    if (holdsScenePropertyReference(value)) variables[memberId] = value;
+  }
+  if (Object.keys(variables).length > 0) next.variables = variables;
   else delete next.variables;
   if (copied.materialInstance) next.materialInstance = structuredClone(copied.materialInstance);
   else delete next.materialInstance;

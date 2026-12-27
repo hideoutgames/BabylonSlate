@@ -1708,11 +1708,23 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByTestId("property-scene-fog-density")).toHaveProperty("value", "0.000125");
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Density" }));
     applyChange();
-    expect(scene().settings).toMatchObject({ fogDensity: 0.0001, fogMode: "exponentialSquared" });
+    expect(scene().settings).toMatchObject({ fogDensity: 0.000015, fogMode: "exponentialSquared" });
 
+    fireEvent.click(screen.getByTestId("property-scene-fog-mode"));
+    const linear = await screen.findByRole("option", { name: "Linear" });
+    fireEvent.pointerDown(linear);
+    fireEvent.click(linear);
+    applyChange();
+    expect(scene().settings.fogMode).toBe("linear");
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Mode" }));
     applyChange();
-    expect(scene().settings).toMatchObject({ fogMode: "linear", fogDensity: 0.0001 });
+    expect(scene().settings).toMatchObject({ fogMode: "exponentialSquared", fogDensity: 0.000015 });
+
+    fireEvent.click(screen.getByTestId("property-scene-fog-mode"));
+    const linearAgain = await screen.findByRole("option", { name: "Linear" });
+    fireEvent.pointerDown(linearAgain);
+    fireEvent.click(linearAgain);
+    applyChange();
     expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25");
     expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350");
     fireEvent.click(screen.getByTestId("property-scene-fog"));
@@ -1720,7 +1732,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.queryByTestId("property-scene-fog-mode")).toBeNull();
     expect(scene().settings).toMatchObject({
       fogEnabled: false, fogMode: "linear", fogStart: 25, fogEnd: 350,
-      fogDensity: 0.0001, fogColor: [0.2, 0.3, 0.4],
+      fogDensity: 0.000015, fogColor: [0.2, 0.3, 0.4],
     });
   });
 

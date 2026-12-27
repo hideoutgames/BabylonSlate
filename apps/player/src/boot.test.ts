@@ -557,6 +557,20 @@ describe("player startup and Stop ownership", () => {
       .toContain("Failed: game script\nError: Infinite loop detected in While Loop\nError stack:\nError: Infinite loop detected in While Loop\n    at loop (script.js:5:6)\n");
   });
 
+  it("counts a repeated diagnostic on one entry, as Play's Session Report does", async () => {
+    const { game, canvas } = await backendFixture();
+    const onDiagnostic = vi.fn();
+    const session = await startPlayerWithEngine({ game, canvas, onDiagnostic });
+    sessions.push(session);
+    const post = (frameId: number, nodeId: string) => TestWorker.instances[0]!.command({ channel: "command", payload: {
+      type: "diagnostic", code: "runtime.nullAccess", message: `Target on ${nodeId} is empty`, assetGuid: "hero", graphId: "g", nodeId, frameId, severity: "error",
+    } });
+    for (let frame = 0; frame < 5; frame++) post(frame, "move");
+    post(5, "turn");
+    expect(onDiagnostic).toHaveBeenCalledTimes(6);
+    expect(session.stop().diagnostics.map(({ nodeId, count }) => [nodeId, count ?? 1])).toEqual([["move", 5], ["turn", 1]]);
+  });
+
   it("reports every worker diagnostic but retains a bounded list that keeps the first and newest", async () => {
     const { game, canvas } = await backendFixture();
     const onDiagnostic = vi.fn();

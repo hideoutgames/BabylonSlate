@@ -11,6 +11,9 @@ import {
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
 
+/** Dim lights need fractions, which the slider's whole steps over 0 to 16 could not reach. */
+const INTENSITY_SLIDER_STEP = 0.05;
+
 /**
  * The Intensity field's limit for Point and Spot lights; the slider still ends at 16, the Directional limit. A lamp
  * lights a surface `d` metres away with Intensity x (1 - (d / Range)^4)^2 / d^2, so matching Intensity 1 at one metre
@@ -55,7 +58,7 @@ export function lightPropertyRows(
       onChange: (next) => update("color", next),
     },
     {
-      ...sliderRow(actorId, component.id, "intensity", "Intensity", asNumber(component.properties.intensity, 1), 0, 16, update),
+      ...sliderRow(actorId, component.id, "intensity", "Intensity", asNumber(component.properties.intensity, 1), 0, 16, update, INTENSITY_SLIDER_STEP),
       ...(lightKind === "directional" ? {} : { fieldMax: MAX_LAMP_INTENSITY }),
     },
     {
@@ -174,7 +177,7 @@ export function light2DPropertyRows(
       value: properties.color,
       onChange: (next) => update("color", next),
     },
-    sliderRow(actorId, component.id, "intensity", "Intensity", properties.intensity, 0, 16, update),
+    sliderRow(actorId, component.id, "intensity", "Intensity", properties.intensity, 0, 16, update, INTENSITY_SLIDER_STEP),
   ];
   if (properties.lightKind === "point") {
     rows.push(
@@ -271,6 +274,7 @@ export function hemisphericFillLightPropertyRows(
       0,
       16,
       update,
+      INTENSITY_SLIDER_STEP,
     ),
     ...genericRows(
       actorId,

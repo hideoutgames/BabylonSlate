@@ -4,6 +4,7 @@
  * selection or a tree drop makes.
  * `content-browser-helpers.ts` re-exports the names its importers use.
  */
+import { foldNameCase, isClassAssetType } from "@haptic/core";
 import type { TreeDropPlacement } from "@haptic/editor-kit";
 import {
   ASSETS_ROOT,
@@ -49,6 +50,8 @@ export function contentBrowserSelectionMoves(options: {
   readOnlyRootPaths?: readonly string[];
   /** Asset and folder paths that already exist, for the Move name check. */
   existingPaths?: ReadonlySet<string>;
+  /** The project's assets, whose shown names and types decide where a moved asset fits. */
+  assets?: readonly NamedAsset[];
 }): { moves: ContentBrowserDropMove[]; error: string | null } {
   const { destinationPath: destination, operation = "move" } = options;
   const rootPaths = options.rootPaths ?? [ASSETS_ROOT];
@@ -90,20 +93,36 @@ export function contentBrowserSelectionMoves(options: {
   if (moves.length === 0) {
     return { moves, error: "The selected items are already in this folder." };
   }
-  const collision = operation === "move" ? moveNameCollision(moves, options.existingPaths) : null;
+  const collision = operation === "move" ? moveNameCollision(moves, options.existingPaths, options.assets) : null;
   return collision ? { moves: [], error: collision } : { moves, error: null };
 }
 
+type NamedAsset = { path: string; placeholder?: boolean; header: { name: string; type: string } };
+
 /**
- * Why these moves would land on an existing file or folder name in their
- * destination, or on a name another of them claims; null when none does.
+ * Why these moves cannot land in their destination; null when all can. A
+ * folder needs a free name. An asset of `assets` needs one no other asset of
+ * its type shows there, itself or among these moves: a file name another type
+ * holds is numbered (`AssetRegistry.movedAssetPath`), except a Class's or Code
+ * asset's, which is its class id.
  */
 export function moveNameCollision(
   moves: readonly ContentBrowserDropMove[],
   existingPaths: ReadonlySet<string> = new Set(),
+  assets: readonly NamedAsset[] = [],
 ): string | null {
   const claimed = new Set<string>();
+  const shownKey = (folder: string, { header }: NamedAsset) => JSON.stringify([folder, header.type, foldNameCase(header.name.trim())]);
+  const byPath = new Map(assets.map((asset) => [asset.path, asset]));
+  const shown = new Set(assets.filter((asset) => !asset.placeholder).map((asset) => shownKey(parentFolderPath(asset.path), asset)));
   for (const move of moves) {
+    const asset = move.kind === "asset" ? byPath.get(move.id) : undefined;
+    if (asset) {
+      const key = shownKey(move.destinationPath, asset);
+      if (shown.has(key)) return `"${asset.header.name}" already exists in ${move.destinationPath}.`;
+      shown.add(key);
+      if (!isClassAssetType(asset.header.type)) continue;
+    }
     const name = move.id.slice(move.id.lastIndexOf("/") + 1);
     const target = joinAssetFolderPath(move.destinationPath, name);
     if (existingPaths.has(target) || claimed.has(target)) {

@@ -10,6 +10,7 @@ export type GraphCommand =
   | "paste"
   | "duplicate"
   | "delete"
+  | "selectAll"
   | "breakLinks"
   | "refreshNodes"
   | "toggleCutLinks"
@@ -27,6 +28,7 @@ export const DEFAULT_GRAPH_KEYBINDS: GraphKeybinds = {
   paste: ["Mod+V"],
   duplicate: ["Mod+D"],
   delete: ["Delete", "Backspace"],
+  selectAll: ["Mod+A"],
   breakLinks: ["Alt+L"],
   refreshNodes: ["Alt+Shift+R"],
   toggleCutLinks: ["Alt+X"],
@@ -47,10 +49,11 @@ export const GraphKeybindsContext = createContext<GraphKeybinds>(DEFAULT_GRAPH_K
 const GRAPH_COMMANDS = Object.keys(DEFAULT_GRAPH_KEYBINDS) as GraphCommand[];
 
 /**
- * Commands that change breakpoints or the view, not the graph, so a read-only canvas (a running
+ * Commands that change breakpoints, the selection or the view, not the graph, so a read-only canvas (a running
  * Simulation) still takes them.
  */
 export const READ_ONLY_GRAPH_COMMANDS: ReadonlySet<GraphCommand> = new Set([
+  "selectAll",
   "toggleBreakpoint",
   "toggleBreakpointEnabled",
   "editBreakpoint",

@@ -185,14 +185,16 @@ export function useGameExport(
       }
       setStage(`Adding the ${target.label} player.`);
       const shell = await loadDesktopShell(options.manifest, target.desktopTarget);
+      const identity = resolvedAppIdentity(projectDocument.settings.appIdentity, projectDocument.metadata.name);
       const input = {
         target: target.desktopTarget,
         ...shell,
         game: result.value.files,
         name: projectDocument.metadata.name,
+        displayName: identity.displayName,
         version: projectDocument.metadata.version,
         gameId: options.projectGuid ?? "game",
-        appId: resolvedAppIdentity(projectDocument.settings.appIdentity, projectDocument.metadata.name).appId,
+        appId: identity.appId,
         ...(result.value.appIcon ? { icon: result.value.appIcon } : {}),
       };
       // Packaging writes hundreds of megabytes, so it runs on a worker and the editor stays responsive.

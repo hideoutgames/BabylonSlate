@@ -62,6 +62,7 @@ export {
   BT_PARENT_HANDLE,
   applyNodePositions,
   behaviourTreeToSerialized,
+  BT_LAYOUT_ATTACHMENT_ROW,
   BT_LAYOUT_NODE_HEIGHT,
   BT_LAYOUT_NODE_WIDTH,
   btEdgeId,

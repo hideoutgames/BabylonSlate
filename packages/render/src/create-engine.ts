@@ -1075,6 +1075,9 @@ function initializeEngine(
           pending.restart?.();
         }
       }
+      // A Simulation behind another editor tab keeps running, so a Scene Layer it creates starts without a drawn frame.
+      if (!viewCanvasHasLayoutBox(canvas))
+        for (const [key, pending] of pendingPresentations) if (pending.owner && !pending.submission) settlePresentation(key, pending);
       if (noLayout) laidOut = false;
       else if (!laidOut) {
         // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
@@ -1085,8 +1088,11 @@ function initializeEngine(
           scheduler.invalidate("camera");
         }
       }
-      if (!noLayout && (engine.getRenderWidth(true) !== size.width || engine.getRenderHeight(true) !== size.height))
+      if (!noLayout && (engine.getRenderWidth(true) !== size.width || engine.getRenderHeight(true) !== size.height)) {
         engine.setSize(size.width, size.height);
+        // Another view of the Engine drew since this one: a camera or Scene Layer made meanwhile was fitted to its size.
+        fitCamerasToOutput();
+      }
       admittedSnapshot = prepareSnapshot();
       snapshotAdmitted = true;
       const loadingFrame = !noLayout && hasLoadingFrame();
@@ -1254,6 +1260,13 @@ function initializeEngine(
   const fitWorldLayerCamera = () =>
     worldLayerCamera?.fit(cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()), sceneCameraLensExtent(scene));
   fitWorldLayerCamera();
+  /** Refits the Scene's cameras and Scene Layers to the backbuffer's size as it is now. */
+  const fitCamerasToOutput = () => {
+    sceneLayerCompositor?.resize(true);
+    refreshAuthoredCameraLenses(scene);
+    fitWorldLayerCamera();
+    syncPixelMatchedCameras();
+  };
   if (options.nearestTextures !== undefined) setNearestTextures(engine, options.nearestTextures);
   if (options.smoothTextures) setSmoothTextures(engine, options.smoothTextures);
   // The Engine's other views (the editor's settings) switch it too: this view redraws with the new sampling.
@@ -2857,6 +2870,9 @@ function initializeEngine(
   };
   const finishPresentation = (key: string, pending: PendingPresentation) => {
     if (!pending.rendered || !pending.copied || pending.submission || pendingPresentations.get(key) !== pending) return;
+    settlePresentation(key, pending);
+  };
+  function settlePresentation(key: string, pending: PendingPresentation) {
     pendingPresentations.delete(key);
     pending.timer.cancel();
     if (pending.owner) {
@@ -2876,7 +2892,7 @@ function initializeEngine(
       endTextureHandover();
     }
     pending.resolve();
-  };
+  }
   function acknowledgeFrameCopy(owners = [...frameOwners], receipt = pendingPerformanceReceipt, copyMs = 0, frameReport = pendingFrameReportReceipt) {
     presentationStats.copied += 1;
     frameReportFeed.complete(frameReport, loadGeneration);

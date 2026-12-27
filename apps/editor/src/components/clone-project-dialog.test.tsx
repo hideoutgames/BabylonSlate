@@ -54,6 +54,10 @@ describe("Clone Project", () => {
   it("refuses a project name that is already listed", async () => {
     render(<CloneProjectDialog open onOpenChange={() => {}} existingNames={["game"]} onClone={vi.fn()} />);
     await chooseGame();
+    // The name taken from the repository is numbered until it is free.
+    const name = screen.getByTestId("clone-name") as HTMLInputElement;
+    expect(name.value).toBe("Game 2");
+    fireEvent.change(name, { target: { value: "Game" } });
     expect(screen.getByTestId("clone-reason").textContent).toBe("A project with this name already exists.");
     expect(screen.getByTestId("clone-submit").hasAttribute("disabled")).toBe(true);
   });

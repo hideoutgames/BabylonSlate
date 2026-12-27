@@ -62,6 +62,7 @@ import {
 } from "./managed-render-resources";
 import { retireOwnedEffect } from "./owned-effect-retirement";
 import { sceneWaterQualityDeviceClamp } from "./render-settings";
+import { registerEngineSharedTextures } from "./engine-shared-textures";
 import { renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import {
@@ -284,11 +285,12 @@ export function buildWaterFftTwiddleData(size: number): Float32Array {
 const twiddleTextures = new WeakMap<AbstractEngine, Map<number, { raw: InternalTexture; wrapper: ThinTexture }>>();
 
 /** Shared per-engine immutable Stockham twiddle lookup texture for FFT `size` (6–32 KiB, disposed with the engine). */
-function waterFftTwiddleTexture(engine: AbstractEngine, size: number): ThinTexture {
+export function waterFftTwiddleTexture(engine: AbstractEngine, size: number): ThinTexture {
   let bySize = twiddleTextures.get(engine);
   if (!bySize) {
     bySize = new Map();
     twiddleTextures.set(engine, bySize);
+    registerEngineSharedTextures(engine, () => [...twiddleTextures.get(engine)?.values() ?? []].map((entry) => entry.wrapper));
     engine.onDisposeObservable.addOnce(() => {
       const cached = twiddleTextures.get(engine);
       if (!cached) return;

@@ -44,6 +44,8 @@ export interface ContentBrowserMoveDialogProps {
   readOnlyRootPaths?: readonly string[];
   /** Existing asset and folder paths, so a Move never lands on a taken name. */
   existingPaths?: ReadonlySet<string>;
+  /** The project's assets, whose shown names and types decide where a moved asset fits. */
+  assets?: Parameters<typeof contentBrowserSelectionMoves>[0]["assets"];
   /** How moving to the chosen destination changes plugin behaviour; shown, never blocking. */
   warnings?: readonly string[];
 }
@@ -68,6 +70,7 @@ export function ContentBrowserMoveDialog({
   rootPaths,
   readOnlyRootPaths,
   existingPaths,
+  assets,
   warnings = [],
 }: ContentBrowserMoveDialogProps) {
   const resolvedItemCount = itemCount ?? folderPaths.length + assetPaths.length;
@@ -81,8 +84,9 @@ export function ContentBrowserMoveDialog({
         rootPaths,
         readOnlyRootPaths,
         existingPaths,
+        assets,
       }).error,
-    [assetPaths, existingPaths, folderPaths, operation, readOnlyRootPaths, rootPaths],
+    [assetPaths, assets, existingPaths, folderPaths, operation, readOnlyRootPaths, rootPaths],
   );
   const destinationProblem = destinationError(destinationPath);
   const title = contentBrowserMoveDialogTitle({

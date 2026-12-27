@@ -76,7 +76,7 @@ export function packageWindowsGame(input: DesktopGamePackageInput): { fileName: 
   const names = desktopGameNames(input.name, input.target);
   return packageDesktopGame(input, (executable) => brandWindowsExecutable(executable, {
     icon: input.icon,
-    name: input.name.trim() || "Game",
+    name: input.displayName.trim() || "Game",
     version: input.version,
     fileName: names.executable,
   }));

@@ -1030,7 +1030,7 @@
     {"id":"editorData.removeEntry","reason":"Editor only: games never run this node."},
     {"id":"editorData.moveEntry","reason":"Editor only: games never run this node."},
     {"id":"editorData.reorderChildren","reason":"Editor only: games never run this node."},
-    {"id":"enum.make","reason":"Configured by node properties (enumGuid, members, value), which a call cannot set."},
+    {"id":"enum.make","reason":"Configured by node properties (enumGuid), which a call cannot set."},
     {"id":"enum.equals","reason":"Configured by node properties (enumGuid), which a call cannot set."},
     {"id":"enum.notEquals","reason":"Configured by node properties (enumGuid), which a call cannot set."},
     {"id":"enum.toString","reason":"Configured by node properties (enumGuid), which a call cannot set."},

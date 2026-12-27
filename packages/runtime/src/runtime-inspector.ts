@@ -160,7 +160,10 @@ export class RuntimeInspector {
       values.set("tickInterval", { key: "tickInterval", name: "Tick Interval", typeId: "float", capability: "live" });
     }
     for (const classId of this.host.world.classRegistry.ancestry(target.classId).reverse()) {
-      for (const variable of engineScriptApiFor(classId)?.variables ?? []) {
+      const api = engineScriptApiFor(classId);
+      // An actor class that forwards its component's variables stores none of them: the component's own page lists them.
+      if (api?.forwardComponentClassId) continue;
+      for (const variable of api?.variables ?? []) {
         const { propertyKey: key, name, typeId, typeClassId, container } = variable;
         let capability: RuntimePropertyCapability = variable.getOnly || FORBIDDEN.has(key) ? "readOnly" : "restart";
         if (capability !== "readOnly" && target instanceof ActorComponent && classId === target.classId) {
@@ -365,6 +368,9 @@ export class RuntimeInspector {
     if (value instanceof Actor || value instanceof ActorComponent) {
       if (value.destroyed || value instanceof ActorComponent && (!value.owner || value.owner.destroyed)) return { $runtime: "unavailable", reason: "Destroyed reference" };
       return { $runtime: "reference", target: this.identity(value), classId: value.classId };
+    }
+    if (value instanceof EngineObject) {
+      return value.destroyed ? { $runtime: "unavailable", reason: "Destroyed reference" } : { $runtime: "object", classId: value.classId };
     }
     if (Array.isArray(value) || value instanceof Map) {
       const length = Array.isArray(value) ? value.length : value.size;

@@ -2,6 +2,8 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { waterFftTwiddleTexture } from "./water-fft";
+import { waterPatternTexture } from "./water-pattern";
 import { engineSharedInternalTextures, whiteTexelView } from "./engine-shared-textures";
 import { shareEnvironmentBrdf, sharedEnvironmentBrdf } from "./shared-environment-brdf";
 import { engineGlyphAtlasTextures, sceneGlyphAtlas } from "./text2d-glyph-atlas";
@@ -73,6 +75,14 @@ describe("Engine-wide shared textures", () => {
     expect(engineGlyphAtlasTextures(engine).map((page) => page.getInternalTexture())).toEqual(
       shared.filter((texture) => engineGlyphAtlasTextures(engine).some((page) => page.getInternalTexture() === texture)));
     for (const scene of [editor, play]) expect(scene.environmentBRDFTexture).toBe(sharedEnvironmentBrdf(engine));
+  });
+
+  it("include water's pattern and wave transform tables, which a Play session may be first to make", () => {
+    const { engine } = engineWithScenes();
+    const pattern = waterPatternTexture(engine).getInternalTexture()!;
+    const twiddles = waterFftTwiddleTexture(engine, 64).getInternalTexture()!;
+    const shared = engineSharedInternalTextures(engine);
+    expect([shared.has(pattern), shared.has(twiddles)]).toEqual([true, true]);
   });
 
   it("survive the disposal of any Scene that drew them, views included, until the Engine goes", () => {

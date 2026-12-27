@@ -174,7 +174,9 @@ export function AudioMixerPanel(_props: IDockviewPanelProps) {
         onOpenChange={(open) => {
           if (!open) setPickTarget(null);
         }}
-        assets={audioPickerAssets(assets, ["AudioChannel"])}
+        // Each channel has one strip, so one that another strip has is not offered.
+        assets={audioPickerAssets(assets.filter((asset) =>
+          !mixer.channels.some((entry, index) => index !== pickTarget && entry.channelGuid === asset.header.guid)), ["AudioChannel"])}
         allowedTypes={["AudioChannel"]}
         title="Pick Audio Channel"
         allowNone={pickTarget !== "new"}

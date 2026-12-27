@@ -30,6 +30,7 @@ const applyGraphChange = vi.hoisted(() =>
   ),
 );
 const applyAssetDocumentChange = vi.hoisted(() => vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>(async () => true));
+const reparentClassDocument = vi.hoisted(() => vi.fn<(id: string, parentId: string) => Promise<string | null>>(async () => null));
 const sceneEditing = vi.hoisted(() => ({
   viewportMode: "3d" as "2d" | "3d",
   /** The layout inputs the Prefab preview publishes once its fonts are registered. */
@@ -45,6 +46,8 @@ const classState = vi.hoisted(() => ({
   heroComponents: null as import("@haptic/core").SerializedComponent[] | null,
   /** The variables Base declares, which Hero inherits when it extends Base. */
   baseMembers: [] as import("@haptic/core").GraphClassMember[],
+  /** Hero's Class Defaults. */
+  heroClassDefaults: undefined as Record<string, unknown> | undefined,
   /** Further assets the registry lists. */
   assets: [] as Array<{ path: string; header: Record<string, unknown> }>,
 }));
@@ -94,6 +97,7 @@ vi.mock("../context/document-context", async () => {
           { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50 } } },
           { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
+        ...(classState.heroClassDefaults ? { classDefaults: classState.heroClassDefaults } : {}),
         ...(classState.heroRootScale || classState.heroActorDefaults
           ? { actorDefaults: { ...classState.heroActorDefaults, ...(classState.heroRootScale ? { rootScale: classState.heroRootScale } : {}) } } : {}),
       },
@@ -148,7 +152,7 @@ vi.mock("../context/document-context", async () => {
     return { list: assets, getByPath: (path: string) => assets().find((asset) => asset.path === path) };
   })(),
   projectDocument,
-  reparentClassDocument: vi.fn(async () => null),
+  reparentClassDocument,
 }));
 });
 
@@ -213,6 +217,8 @@ afterEach(() => {
   classState.heroComponents = null;
   classState.baseMembers = [];
   classState.assets = [];
+  classState.heroClassDefaults = undefined;
+  reparentClassDocument.mockClear();
   applyAssetDocumentChange.mockClear();
 });
 
@@ -597,6 +603,34 @@ describe("Inspector prefab component details", () => {
     expect(within(actorPicker).queryByTestId("search-item-SceneLayerActor")).not.toBeNull();
     expect(within(actorPicker).queryByTestId("search-item-GameInstance")).toBeNull();
     expect(within(actorPicker).queryByTestId("search-item-Hero")).toBeNull();
+  });
+
+  it("asks before a new Parent Class that lacks members the Class uses, and changes one that keeps them at once", async () => {
+    classState.parentClass = "Base";
+    classState.baseMembers = [{ id: "var-armor", kind: "variable", name: "Armor", typeId: "float" }];
+    classState.heroClassDefaults = { "var-armor": 5 };
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    const pick = async (id: string) => {
+      fireEvent.click(screen.getByTestId("inspector-parent-class"));
+      fireEvent.click(within(await screen.findByTestId("inspector-parent-class-picker")).getByTestId(`search-item-${id}`));
+    };
+    await pick("Quiet");
+    const confirm = await screen.findByTestId("inspector-parent-class-confirm");
+    expect(confirm.textContent).toContain("Hero Class uses members of Base that Quiet does not have, in 1 place");
+    expect(reparentClassDocument).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(reparentClassDocument).not.toHaveBeenCalled();
+    await pick("Quiet");
+    fireEvent.click(within(await screen.findByTestId("inspector-parent-class-confirm")).getByRole("button", { name: "Change Parent Class" }));
+    expect(reparentClassDocument).toHaveBeenCalledWith("graph:assets/Hero.class.hasset", "Quiet");
+    cleanup();
+
+    reparentClassDocument.mockClear();
+    classState.heroClassDefaults = undefined;
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    await pick("Quiet");
+    expect(reparentClassDocument).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("inspector-parent-class-confirm")).toBeNull();
   });
 
   it("shows an actor class's Parent Class and Actor Defaults when nothing is selected", () => {

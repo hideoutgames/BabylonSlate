@@ -543,6 +543,67 @@ describe("State Machine canvas", () => {
     expect(singlePlayerOf(next.states[2]!.stateGraph)?.type).toBe("anim.frame.spritePlayer");
   });
 
+  it("gives a copied state its original's graph and events, never the entry, with cached pose names of its own", () => {
+    const machine = twoStates();
+    machine.states[0] = {
+      ...machine.states[0]!,
+      stateGraph: { nodes: [
+        node("save", "anim.pose.saveCachedPose", { name: "Legs" }), node("use", "anim.pose.useCachedPose", { name: "Legs" }),
+        node("other", "anim.pose.useCachedPose", { name: "Arms" }), node("output", "anim.pose.output", {}),
+      ], edges: [] },
+      events: { enter: "Started" },
+    };
+    const serialized = stateMachineToSerialized(machine);
+    serialized.nodes.unshift(node("copy", "anim.state", { title: "Idle", entry: true }));
+    const copies = { machine, ids: new Map([["idle", "copy"]]) };
+    const next = serializedToStateMachine(serialized, machine, "3d", copies);
+    const copy = next.states.find((state) => state.id === "copy")!;
+    expect(copy).toMatchObject({ name: "Idle 2", events: { enter: "Started" } });
+    expect(copy.stateGraph.nodes.map((row) => row.data.name)).toEqual(["Legs 2", "Legs 2", "Arms", undefined]);
+    expect(next.entryStateId).toBe("idle");
+    expect(next.states.find((state) => state.id === "idle")).toMatchObject({ stateGraph: machine.states[0]!.stateGraph });
+    // Cut, then paste: the original is gone, so its cached pose name is free again.
+    const cut = { ...machine, states: [machine.states[1]!], entryStateId: "run" };
+    const pasted = stateMachineToSerialized(cut);
+    pasted.nodes.push(node("copy", "anim.state", { title: "Idle", entry: true }));
+    const after = serializedToStateMachine(pasted, cut, "3d", copies);
+    expect(after.states[1]!.stateGraph).toEqual(machine.states[0]!.stateGraph);
+    expect(after.entryStateId).toBe("run");
+  });
+
+  it("gives copied transitions their originals' rules and settings, both ways of a pair included, and a copied alias its states", () => {
+    const rule = (id: string) => ({ nodes: [node(id, "math.boolean", { value: true })], edges: [] });
+    const sides = { sourceHandle: "right-out", targetHandle: "left-in" };
+    const machine: AnimStateMachine = {
+      ...twoStates(),
+      transitions: [
+        transition("there", "idle", "run", { ...sides, blendSeconds: 0.5, priority: 3, ruleGraph: rule("a") }),
+        transition("back", "run", "idle", { sourceHandle: "left-out", targetHandle: "right-in", blendSeconds: 0.7, priority: 4, ruleGraph: rule("b") }),
+        transition("hit", "any", "run", { ...sides, priority: 1, ruleGraph: rule("c") }),
+      ],
+      aliases: [{ id: "any", name: "Any", position: { x: 0, y: 0 }, anyState: false, stateIds: ["idle", "run"] }],
+    };
+    const paste = (ids: Record<string, string>) => {
+      const canvas = stateMachineToSerialized(machine);
+      const copies = canvas.nodes.filter((row) => ids[row.id]).map((row) => ({ ...row, id: ids[row.id]! }));
+      const wires = canvas.edges.filter((edge) => ids[edge.source] && ids[edge.target])
+        .map((edge) => ({ ...edge, id: `wire-${edge.id}`, source: ids[edge.source]!, target: ids[edge.target]! }));
+      return serializedToStateMachine({ nodes: [...canvas.nodes, ...copies], edges: [...canvas.edges, ...wires] }, machine, "3d",
+        { machine, ids: new Map(Object.entries(ids)) });
+    };
+    const all = paste({ idle: "idle-c", run: "run-c", any: "any-c" });
+    expect(all.transitions.slice(0, 3)).toEqual(machine.transitions);
+    expect(all.transitions.slice(3)).toEqual([
+      { ...machine.transitions[0], id: "wire-there", fromStateId: "idle-c", toStateId: "run-c" },
+      { ...machine.transitions[1], id: "transition-1", fromStateId: "run-c", toStateId: "idle-c" },
+      { ...machine.transitions[2], id: "wire-hit", fromStateId: "any-c", toStateId: "run-c" },
+    ]);
+    expect(all.transitions[3]!.ruleGraph).not.toBe(machine.transitions[0]!.ruleGraph);
+    expect(all.aliases![1]!.stateIds).toEqual(["idle-c", "run-c"]);
+    // A state not copied with the alias stays the original.
+    expect(paste({ any: "any-c", run: "run-c" }).aliases![1]!.stateIds).toEqual(["idle", "run-c"]);
+  });
+
   it("draws a Both Ways pair as one edge, keeps both rows on round-trip, and names the edge either direction lights", () => {
     const doc = machineDoc(twoStates().states, twoStates().transitions);
     const both = setTransitionBidirectional(doc, "idle-to-run", true);

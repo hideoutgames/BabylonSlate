@@ -399,6 +399,19 @@ describe("ViewportToolbar", () => {
     expect(harness.setPreviewGameCamera).not.toHaveBeenCalled();
   });
 
+  it("disables Game Camera, and shows it off, while the Scene has no Default Camera", async () => {
+    harness.scene!.settings.defaultCameraActorId = null;
+    harness.previewGameCamera = true;
+    renderToolbar();
+    const gameCamera = screen.getByTestId("viewport-game-camera-toggle");
+    expect([gameCamera.getAttribute("aria-disabled"), gameCamera.getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+    fireEvent.click(gameCamera);
+    expect(harness.setPreviewGameCamera).not.toHaveBeenCalled();
+    // Camera Speed stays in reach.
+    fireEvent.contextMenu(gameCamera);
+    expect(screen.getByRole("dialog", { name: "Camera Speed" })).toBeTruthy();
+  });
+
   it("toggles Game Camera on a quick tap and opens nothing", () => {
     vi.useFakeTimers();
     renderToolbar();

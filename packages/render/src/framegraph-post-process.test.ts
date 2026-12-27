@@ -512,7 +512,8 @@ it.each(["replace", "update", "dispose", "deadline", "compile-error", "engine-di
       }
       else task.dispose();
       expect(retiring.isDisposed).toBe(false);
-      expect(retiring._refCount).toBe(1);
+      // Babylon gives back the wrapper's reference on a replaced Effect once it compiles, and the retirement one of its own.
+      expect(retiring._refCount).toBe(action === "update" ? 2 : 1);
       await vi.advanceTimersByTimeAsync(32);
       expect(deletedProgramQueries).toBe(0);
       expect(errors).not.toHaveBeenCalled();

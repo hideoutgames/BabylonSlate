@@ -1,6 +1,7 @@
 import {
   ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
 } from "@haptic/core";
+import { transformValueRows } from "./transform-value-rows";
 import { assetRefTypeLabel } from "./asset-ref-picker-types";
 import { danglingEnumValueMessage } from "./enum-member-messages";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
@@ -214,8 +215,12 @@ export function enumValueChoices(
 }
 
 
-/** How an enum value reads in a list: Input Key labels, `<Class> (Custom)` for a custom easing curve, else Title Case. */
+/**
+ * How an enum value reads in a list: a project Enum's member as typed, an Input Key by its label, a custom easing curve
+ * as `<Class> (Custom)`, and an engine Enum's in Title Case.
+ */
 export function enumMemberLabel(enumGuid: string, name: string): string {
+  if (!isEngineEnumGuid(enumGuid)) return name;
   if (enumGuid === "engine:Key") return INPUT_KEYS.find((key) => key.key === name)?.label ?? name;
   return customEasingCurveEnumLabel(enumGuid, name) ?? humanizePropertyLabel(name);
 }
@@ -315,6 +320,10 @@ function flattenStructFieldRows(
       rows.push(inputTypeRow(fieldValue, (next) => onChange({ ...instance, [key]: next }), mapping?.assetEntries, label, mapping?.inputAssetTypes));
       continue;
     }
+    if (type.kind === "transform" && mapping?.transformRows) {
+      rows.push(...transformValueRows({ id: `${labelPrefix}:${field.name}`, label, value: fieldValue, onChange: (next) => onChange({ ...instance, [key]: next }) }));
+      continue;
+    }
     const range = type.kind === "structRef"
       ? builtInStructRow(`${labelPrefix}:${field.name}`, label, type.guid, fieldValue, (next) => onChange({ ...instance, [key]: next }), field.unit, mapping?.enumMembers)
       : undefined;
@@ -411,6 +420,8 @@ export function pinDefaultPropertyRows(
     inputAssetTypes?: readonly string[];
     /** The project's extension asset types, whose titles name an asset pin of one of them. */
     extensionAssetTypes?: readonly ExtensionAssetTypeDescriptor[];
+    /** A Structure's Transform fields get Location, Rotation and Scale rows: a stored value, never a node's pin. */
+    transformRows?: true;
   },
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
@@ -477,7 +488,9 @@ function pushPinDefaultRows(
           label: entry.name,
           value: pinDefaultAsNumber(entry.value),
           defaultValue: pinDefaultAsNumber(typeDefault),
-          onChange: (value) => onPatch({ [key]: value }),
+          // An Int holds a whole number: a typed fraction is cut off, as on the node.
+          ...(entry.type.kind === "int" ? { precision: 0, sensitivity: 1 } : {}),
+          onChange: (value) => onPatch({ [key]: entry.type.kind === "int" ? Math.trunc(value) : value }),
         });
         break;
       case "string": {
@@ -718,7 +731,9 @@ export function variableDefaultPropertyRows(
     onPickAsset: options?.onPickAsset,
     classEntries: options?.classEntries,
     onPickClass: options?.onPickClass,
+    transformRows: true as const,
   };
+  if (type.kind === "transform") return transformValueRows({ id: pinId, label: label === "Default" ? "" : label, value, onChange });
   if (type.kind === "structRef" && type.guid === "engine:InputType") return [inputTypeRow(value, onChange, options?.assetEntries, label)];
   if (type.kind === "structRef" && (rangeKindForStruct(type.guid) || curveKindForStruct(type.guid))) {
     const row = builtInStructRow(pinId, label, type.guid, value, onChange, options?.unit, options?.enumMembers);
@@ -787,7 +802,6 @@ export function enumNodePropertyRows(
   },
 ): PropertyRow[] {
   const guid = typeof data.enumGuid === "string" ? data.enumGuid : "";
-  const selected = options.enums.find((entry) => entry.guid === guid);
   const rows: PropertyRow[] = [
     {
       kind: "enum",
@@ -807,7 +821,7 @@ export function enumNodePropertyRows(
           enumGuid: nextGuid,
           members: next?.members ?? [],
           ...(typeId === "enum.make"
-            ? { value: next?.members[0] ? enumMemberId(next.members[0]) : "" }
+            ? { "default:value": next?.members[0] ? enumMemberId(next.members[0]) : "" }
             : {}),
           ...(typeId === "enum.select"
             ? { "default:index": next?.members[0] ? enumMemberId(next.members[0]) : "" }
@@ -817,22 +831,6 @@ export function enumNodePropertyRows(
       },
     },
   ];
-  if (typeId === "enum.make") {
-    const members = (selected?.members ?? []).map((member) => ({ id: enumMemberId(member), name: member.name }));
-    const current = typeof data.value === "string" ? data.value : members[0]?.id ?? "";
-    const choices = enumValueChoices(guid, members, current, selected?.name);
-    rows.push({
-      kind: "enum",
-      id: "value",
-      label: "Value",
-      value: current,
-      defaultValue: members[0]?.id ?? "",
-      options: choices.options,
-      verbatim: true,
-      ...(choices.missing ? { error: choices.missing } : {}),
-      onChange: (value) => onPatch({ value }),
-    });
-  }
   return rows;
 }
 

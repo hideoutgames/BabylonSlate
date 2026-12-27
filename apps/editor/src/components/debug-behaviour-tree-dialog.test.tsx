@@ -37,6 +37,18 @@ const patrol = {
 };
 
 describe("behaviour tree debugger", () => {
+  it("shows a composite as running while anything under it runs, and by its result otherwise", () => {
+    const composite = (id: string, children: string[]) => ({ ...patrol.nodes[0]!, id, children });
+    const trees = [{
+      ...patrol,
+      lastResults: { ...patrol.lastResults, done: "success" },
+      nodes: [composite("root", ["inner", "done", "later"]), composite("inner", ["move"]), patrol.nodes[1]!, composite("done", []), composite("later", [])],
+    }];
+    const view = render(<DebugBehaviourTreeDialog open onOpenChange={vi.fn()} trees={trees} />);
+    const status = (id: string) => view.getByTestId(`bt-debug-node-${id}`).querySelector('[data-slot="badge"]')!.textContent;
+    expect(["root", "inner", "move", "done", "later"].map(status)).toEqual(["Running", "Running", "Running", "Success", "Idle"]);
+  });
+
   it("shows readonly Tag names for typed blackboard values and collection entries", () => {
     const view = render(
       <TagProvider entries={[
@@ -99,6 +111,28 @@ describe("behaviour tree debugger", () => {
     );
     expect(view.getByText("No Running Behaviour Trees")).toBeTruthy();
     expect(view.queryByText('"Gate"')).toBeNull();
+  });
+
+  it("names nodes as the tree editor does and keys as the Blackboard spells them", () => {
+    const [root, move] = patrol.nodes;
+    const view = render(<DebugBehaviourTreeDialog open onOpenChange={vi.fn()} trees={[{
+      ...patrol,
+      blackboard: { patrol_point: "Gate" },
+      nodes: [
+        { ...root!, classId: "bt.composite.sequence" },
+        {
+          ...move!,
+          classId: "bt.task.moveTo",
+          decorators: [{ id: "limit", classId: "bt.decorator.timeLimit" }],
+          services: [{ id: "set", classId: "bt.service.setBlackboard" }],
+        },
+      ] as typeof patrol.nodes,
+    }]} />);
+    expect(view.getByText("Active: Move to")).toBeTruthy();
+    expect(view.getByText("Sequence")).toBeTruthy();
+    expect(view.getByText("Decorator: Time Limit, Idle")).toBeTruthy();
+    expect(view.getByText("Service: Set Blackboard, Idle")).toBeTruthy();
+    expect(view.getByText("patrol_point")).toBeTruthy();
   });
 
   it("switches between actors running the same tree without mixing blackboards", async () => {

@@ -51,6 +51,13 @@ function setTools(overrides: Record<string, unknown>) {
 afterEach(() => { cleanup(); harness.groups = []; harness.actors = []; harness.applySceneChange.mockClear(); harness.selectActor.mockClear(); harness.frameActor.mockClear(); });
 
 describe("Landscape Settings", () => {
+  it.each([[null, true], [MOSS, false]])("says that paint needs a Landscape Material (material %s: %s)", (materialGuid, needed) => {
+    setTools({ landscapeSelection: "hills/land", landscapeTool: "paint" });
+    harness.actors = [createActor("hills", "Hills", { components: [{ id: "land", classId: "LandscapeComponent", properties: { width: 6400, depth: 6400, subdivisions: 64, materialGuid } }] })];
+    render(<LandscapeSettingsPanel {...panel} />);
+    expect(screen.queryByText("Needs a Landscape Material to show.") !== null).toBe(needed);
+  });
+
   it("resamples the terrain once, for the finished Cells value", () => {
     setTools({ landscapeSelection: "hills/land" });
     harness.actors = [createActor("hills", "Hills", { components: [{ id: "land", classId: "LandscapeComponent", properties: { width: 6400, depth: 6400, subdivisions: 64 } }] })];

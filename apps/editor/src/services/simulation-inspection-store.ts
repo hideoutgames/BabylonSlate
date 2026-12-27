@@ -18,10 +18,12 @@ export type SimulationInspectionState = {
   tickIndex: number;
   identitiesLimited: boolean;
   moreIdentities: boolean;
+  /** Where the properties `selection` shows start: 0 on the first page. */
+  selectionOffset: number;
 };
 const emptyState = (): SimulationInspectionState => ({
   connected: false, rows: [], selected: null, selection: null,
-  identityError: null, selectionError: null, tickIndex: 0, identitiesLimited: false, moreIdentities: false,
+  identityError: null, selectionError: null, tickIndex: 0, identitiesLimited: false, moreIdentities: false, selectionOffset: 0,
 });
 const MAX_IDENTITIES = 4096;
 
@@ -211,6 +213,7 @@ export class SimulationInspectionStore {
         else if (detail.payload?.kind === "selection" && detail.commandRevision >= this.commandRevision) {
           patch.selectionError = null;
           patch.selection = detail.payload;
+          patch.selectionOffset = offset;
         }
       }
       if (Object.keys(patch).length) this.publish(patch);

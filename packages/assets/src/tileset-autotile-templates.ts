@@ -340,7 +340,8 @@ export interface AutotilePreviewCell {
 /**
  * Starting shapes per style, top row first (`#` is the autotile): for Blob an
  * island with a hole, a ragged bottom edge, a vertical strip, a horizontal
- * strip and a single; for 4 Sides horizontal strips of several lengths.
+ * strip and a single; for 4 Sides an island, a column, a strip and a single,
+ * which use each of its 16 pieces once.
  */
 const PREVIEW_SAMPLE: Record<TilesetTerrainStyle, readonly string[]> = {
   blob: [
@@ -354,11 +355,11 @@ const PREVIEW_SAMPLE: Record<TilesetTerrainStyle, readonly string[]> = {
   ],
   sides: [
     "............",
-    "..######....",
     "............",
-    ".......####.",
+    ".###.#..###.",
+    ".###.#......",
+    ".###.#...#..",
     "............",
-    "...##....#..",
     "............",
   ],
 };
