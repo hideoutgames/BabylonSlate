@@ -14,6 +14,7 @@ import { useDocumentActions } from "../context/document-context";
 import { useAnimGraphPreview } from "../context/anim-graph-preview-context";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { useAnimPreviewModel } from "../lib/use-anim-preview-model";
+import { lacksEnum } from "../lib/anim-graph-variables";
 import { variableDefaultPropertyRows, type EnumMemberChoices } from "../lib/graph-inspector";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { useAnimGraphDocument } from "./anim-graph-editor";
@@ -241,7 +242,7 @@ export function AnimGraphPreviewValuesPanel(_props: IDockviewPanelProps) {
   const { enumMembers } = useDataCatalog();
   const session = useAnimGraphPreview();
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const rows = doc.variables.flatMap((variable) =>
+  const rows = doc.variables.filter((variable) => !lacksEnum(variable)).flatMap((variable) =>
     previewValueRow(variable, snapshot.values[variable.name], (value) => session.setValue(variable.name, value), enumMembers));
   return (
     <PanelFrame data-testid="anim-preview-values">

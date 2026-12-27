@@ -5,6 +5,7 @@ import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { countMemberReferences, rewriteTypeMemberValues } from "../lib/member-references";
 import { hydrateSerializedGraphForEditor, validateSerializedGraph } from "./graph-validation";
 import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
+import { animVariableLookup, stampAnimVariableNodes } from "./anim-variable-nodes";
 import { registryReferenceOptions } from "./member-reference-scan";
 
 const registry = createDefaultNodeRegistry();
@@ -71,7 +72,7 @@ describe("Anim Graph Variable nodes of an Enum variable", () => {
   });
 
   it("keeps the member through a loose Target and an unknown project, and drops it when the variable takes another type", () => {
-    const chosen = { enumGuid: "stance", "default:value": "m-2" };
+    const chosen = { variableEnumGuid: "stance", "default:value": "m-2" };
     const loose = setterGraph(chosen);
     loose.edges = loose.edges.filter((edge) => edge.targetHandle !== "target");
     expect(setNode(loose).data).toMatchObject(chosen);
@@ -79,17 +80,31 @@ describe("Anim Graph Variable nodes of an Enum variable", () => {
     const retyped = setNode(setterGraph(chosen), { animGraphs: animGraphs("weapon") });
     expect(retyped.value).toEqual({ kind: "enumRef", guid: "weapon" });
     expect(retyped.data["default:value"]).toBeUndefined();
-    expect(setNode(setterGraph(chosen), { animGraphs: animGraphs(null) }).data).not.toHaveProperty("enumGuid");
+    expect(setNode(setterGraph(chosen), { animGraphs: animGraphs(null) }).data).not.toHaveProperty("variableEnumGuid");
+  });
+
+  it("keeps a member chosen before the node held its Enum, which the Inspector's edits store with it in every graph of the Class", () => {
+    expect(setNode(setterGraph({ "default:value": "m-2" })).data).toMatchObject({ variableEnumGuid: "stance", "default:value": "m-2" });
+    const graph = setterGraph({ "default:value": "m-2" });
+    const { nodes, edges } = setterGraph({ "default:value": "m-1" });
+    const both = { ...graph, functionGraphs: { fn: { nodes, edges } } };
+    const lookup = animVariableLookup({ ...options, animGraphs: animGraphs(), components: graph.components });
+    const stamped = stampAnimVariableNodes(both, lookup);
+    const setData = (slice: Pick<SerializedGraph, "nodes">) => slice.nodes.find((entry) => entry.id === "set")!.data;
+    expect(setData(stamped)).toMatchObject({ variableEnumGuid: "stance", "default:value": "m-2" });
+    expect(setData(stamped.functionGraphs!.fn!)).toMatchObject({ variableEnumGuid: "stance", "default:value": "m-1" });
+    expect(stampAnimVariableNodes(stamped, lookup)).toBe(stamped);
+    expect(stampAnimVariableNodes(both, undefined)).toBe(both);
   });
 
   it("compiles the member's current name, the first member when none is chosen, in a function graph too", () => {
     const source = (graph: SerializedGraph, schemas = enums) =>
       compileGraphDocuments([{ path: "assets/Hero.class.hasset", content: graph, parentClassId: "Actor" }], { enums: schemas, animGraphs: animGraphs() })[0]!.source;
-    expect(source(setterGraph({ "default:value": "m-2", enumGuid: "stance" }))).toContain('"Stance", "Crouched")');
+    expect(source(setterGraph({ "default:value": "m-2", variableEnumGuid: "stance" }))).toContain('"Stance", "Crouched")');
     expect(source(setterGraph())).toContain('"Stance", "Standing")');
     const renamed = { ...enums, stance: { name: "Stance", members: [enums.stance.members[0]!, { id: "m-2", name: "Ducking", value: 1 }] } };
-    expect(source(setterGraph({ "default:value": "m-2", enumGuid: "stance" }), renamed)).toContain('"Stance", "Ducking")');
-    const { nodes, edges, components } = setterGraph({ "default:value": "m-2", enumGuid: "stance" });
+    expect(source(setterGraph({ "default:value": "m-2", variableEnumGuid: "stance" }), renamed)).toContain('"Stance", "Ducking")');
+    const { nodes, edges, components } = setterGraph({ "default:value": "m-2", variableEnumGuid: "stance" });
     const inFunction: SerializedGraph = {
       nodes: [], edges: [], components, members: [{ id: "fn", kind: "function", name: "Crouch", pins: [] }],
       functionGraphs: { fn: {
@@ -119,12 +134,12 @@ describe("Anim Graph Variable nodes of an Enum variable", () => {
     });
     expect(codes(make("stance", "m-2"))).toEqual([]);
     expect(codes(make("weapon", "w-1"))).toEqual([["error", "type.mismatch", "set"]]);
-    expect(codes(setterGraph({ enumGuid: "stance", "default:value": "m-gone" }))).toEqual([["warning", "enum.missing_member", "set"]]);
+    expect(codes(setterGraph({ variableEnumGuid: "stance", "default:value": "m-gone" }))).toEqual([["warning", "enum.missing_member", "set"]]);
   });
 
   it("is found by a delete of its member, which sets it to the replacement", () => {
     const target = { kind: "enumMember", enumGuid: "stance", memberId: "m-2" } as const;
-    const document = { assetGuid: "hero", assetName: "Hero", isThisAsset: false, selfClassId: "Hero", content: setterGraph({ enumGuid: "stance", "default:value": "m-2" }) };
+    const document = { assetGuid: "hero", assetName: "Hero", isThisAsset: false, selfClassId: "Hero", content: setterGraph({ variableEnumGuid: "stance", "default:value": "m-2" }) };
     const scan = registryReferenceOptions([]);
     expect(countMemberReferences([target], [document], scan).total).toBe(1);
     const [rewrite] = rewriteTypeMemberValues({ target, replacement: "m-1" }, [document], scan);

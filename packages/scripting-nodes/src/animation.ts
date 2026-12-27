@@ -59,11 +59,11 @@ export function registerAnimationValidationRules(): void {
 }
 
 /**
- * An Anim Graph Variable node's Value: the Enum of the variable it names, which the editor stamps on it (`enumGuid`)
+ * An Anim Graph Variable node's Value: the Enum of the variable it names, which the editor stamps on it (`variableEnumGuid`)
  * where the Target's graph is known while editing, else any value.
  */
 function animVariableValueType(properties: Record<string, unknown>): PinType {
-  return typeof properties.enumGuid === "string" && properties.enumGuid ? enumRef(properties.enumGuid) : BOXED_WILDCARD;
+  return typeof properties.variableEnumGuid === "string" && properties.variableEnumGuid ? enumRef(properties.variableEnumGuid) : BOXED_WILDCARD;
 }
 
 function factExpr(field: string, fallback: string): string {

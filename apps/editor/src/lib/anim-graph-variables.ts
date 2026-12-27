@@ -49,6 +49,11 @@ export function commitAnimGraphVariables(
   return { ...doc, animationObject, stateMachine, variables };
 }
 
+/** An Enum variable whose Enum is not chosen yet has no members to pick a value from. */
+export function lacksEnum(variable: AnimGraphVariable): boolean {
+  return variable.typeId === "enum" && !variable.typeClassId;
+}
+
 /** A new variable's default: its type's empty value, and an Enum's first member (none until the Enum is chosen). */
 export function animVariableDefault(typeId: AnimVariableTypeId, typeClassId: string | undefined, schemas: Pick<TypeSchemas, "enums">): unknown {
   return typeId === "enum" ? firstEnumMember(typeClassId, schemas.enums) : defaultAnimVariableValue(typeId, typeClassId);

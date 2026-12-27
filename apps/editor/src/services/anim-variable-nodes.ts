@@ -1,6 +1,6 @@
 /**
  * Get and Set Anim Graph Variable of an Enum variable: when the node names the variable and its Target is wired from a
- * component whose Animation Graph is known, its Value is that Enum (`enumGuid` on the node, from which its pins follow).
+ * component whose Animation Graph is known, its Value is that Enum (`variableEnumGuid` on the node, from which its pins follow).
  * Hydrate and materialize refresh it from the graph, so the canvas, validation, Play and export agree. Any other Value
  * stays a Wildcard, checked when the game sets it.
  */
@@ -79,8 +79,8 @@ function namedVariableEnum(
 }
 
 /**
- * Refreshes a Get or Set Anim Graph Variable node's `enumGuid` in place. A value typed for another Enum, or for an Enum
- * where the Value is one no longer, goes with it: it named a member of the Enum the node had.
+ * Refreshes a Get or Set Anim Graph Variable node's `variableEnumGuid` in place. A value chosen for another Enum, or
+ * for an Enum where the Value is one no longer, goes with it: it named a member of the Enum the node had.
  */
 export function applyAnimVariableType(
   typeId: string,
@@ -91,10 +91,42 @@ export function applyAnimVariableType(
 ): void {
   if (!ANIM_VARIABLE_NODE_TYPE_IDS.has(typeId) || !lookup) return;
   const guid = namedVariableEnum(properties, graph, nodeId, lookup);
-  if (guid === undefined || guid === (properties.enumGuid ?? null)) return;
-  if (guid) properties.enumGuid = guid;
-  else delete properties.enumGuid;
-  delete properties[pinDefaultPropertyKey("value")];
+  if (guid === undefined || guid === (properties.variableEnumGuid ?? null)) return;
+  if (properties.variableEnumGuid !== undefined) delete properties[pinDefaultPropertyKey("value")];
+  if (guid) properties.variableEnumGuid = guid;
+  else delete properties.variableEnumGuid;
+}
+
+/**
+ * `graph` with every Anim Graph Variable node of its Event Graph and function graphs typed as `applyAnimVariableType`
+ * does; `graph` itself when none changes. The Inspector edits the stored graph, not the hydrated one, and stores this:
+ * a member chosen on a node must be stored with its Enum, which the delete of a member finds it by.
+ */
+export function stampAnimVariableNodes(graph: SerializedGraph, lookup: AnimVariableLookup | undefined): SerializedGraph {
+  if (!lookup) return graph;
+  const stamp = (slice: Pick<SerializedGraph, "nodes" | "edges">): SerializedGraph["nodes"] => {
+    let changed = false;
+    const nodes = slice.nodes.map((node) => {
+      const typeId = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
+      if (!ANIM_VARIABLE_NODE_TYPE_IDS.has(typeId)) return node;
+      const data = { ...node.data };
+      applyAnimVariableType(typeId, data, slice, node.id, lookup);
+      if (data.variableEnumGuid === node.data.variableEnumGuid) return node;
+      // Pins stored for the canvas were the other type's; hydration builds them again.
+      delete data.__pins;
+      changed = true;
+      return { ...node, data };
+    });
+    return changed ? nodes : slice.nodes;
+  };
+  const nodes = stamp(graph);
+  let functionGraphs = graph.functionGraphs;
+  for (const [id, slice] of Object.entries(graph.functionGraphs ?? {})) {
+    const stamped = stamp(slice);
+    if (stamped !== slice.nodes) functionGraphs = { ...functionGraphs, [id]: { ...slice, nodes: stamped } };
+  }
+  return nodes === graph.nodes && functionGraphs === graph.functionGraphs ? graph
+    : { ...graph, nodes, ...(functionGraphs ? { functionGraphs } : {}) };
 }
 
 /**

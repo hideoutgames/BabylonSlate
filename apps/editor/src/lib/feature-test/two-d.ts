@@ -465,7 +465,7 @@ async function saveTorch(ctx: FeatureTestContext, sprites: SpriteGuids, graphGui
     sprite("prefab-torch-sprite", sprites.robotIdle, "UI", 1),
     comp("prefab-torch-graph", "AnimationGraphComponent", { graphGuid }),
   ];
-  const mode = { "default:name": "Mode", enumGuid: modeGuid };
+  const mode = { "default:name": "Mode", variableEnumGuid: modeGuid };
   const graph = classGraph({
     actorDefaults: { eventTick: "disabled" },
     components,

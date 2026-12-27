@@ -88,6 +88,7 @@ import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
 import {
   animVariableDefault,
+  lacksEnum,
   commitAnimGraphVariables,
   duplicateAnimGraphVariable,
   animGraphVariableNameError,
@@ -425,11 +426,11 @@ function AnimGraphVariablesList() {
                 rows={[...animVariableEnumRows(variable, enumAssets, {
                   onPick: () => setEnumPickVariableId(variable.id),
                   onChange: (guid) => retype(variable.id, "enum", guid),
-                }), ...variableDefaultPropertyRows(variable.typeId, variable.defaultValue, (defaultValue) => {
+                }), ...(lacksEnum(variable) ? [] : variableDefaultPropertyRows(variable.typeId, variable.defaultValue, (defaultValue) => {
                   const current = latestDoc();
                   commit(commitAnimGraphVariables(current, current.variables.map((row) =>
                     row.id === variable.id ? { ...row, defaultValue } : row)));
-                }, { typeClassId: variable.typeClassId, pinId: variable.id, schemas: typeCatalog.schemas, enumMembers: typeCatalog.enumMembers })]}
+                }, { typeClassId: variable.typeClassId, pinId: variable.id, schemas: typeCatalog.schemas, enumMembers: typeCatalog.enumMembers }))]}
                 data-testid={`anim-graph-variable-default-${variable.id}`}
               />
             </div>
@@ -481,9 +482,10 @@ function AnimGraphVariablesList() {
         }}
         assets={enumAssets}
         allowedTypes={["Enum"]}
+        allowNone
         title="Pick Enum Type"
         onPick={(guid) => {
-          if (enumPickVariableId && guid) retype(enumPickVariableId, "enum", guid);
+          if (enumPickVariableId) retype(enumPickVariableId, "enum", guid ?? undefined);
           setEnumPickVariableId(null);
         }}
         data-testid="anim-graph-variable-enum-picker"
