@@ -80,7 +80,7 @@ import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-sa
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
-import { engineFramePhase, playFramePhase } from "./engine-frame-phase";
+import { engineFramePhase, engineFrameRequests, playFramePhase } from "./engine-frame-phase";
 import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
@@ -2682,7 +2682,9 @@ function initializeEngine(
         disposed: engine.isDisposed, contextLost: native._contextWasLost,
         windowIsBackground: engine._windowIsBackground, renderEvenInBackground: engine.renderEvenInBackground,
         skipFrameRender: engine.skipFrameRender, maxFPS: engine.maxFPS ?? null,
-        framePhase: engineFramePhase(engine),
+        framePhase: engineFramePhase(engine), framePacing: options.playMode ? scheduler.activeFramePacing() : "everyFrame",
+        refreshIntervalMs: scheduler.displayRefreshIntervalMs, refreshReplacements: scheduler.refreshReplacements,
+        frameRequests: ((requests) => requests && { ...requests })(engineFrameRequests(engine)),
         sourceSize: source ? [source.width, source.height] as [number, number] : null,
         now: performance.now() } };
   };
@@ -3005,6 +3007,7 @@ function initializeEngine(
         outlineHost.refreshSettings();
         applyRenderingQuality();
         scheduler.setFrameCap(transaction.settings.frameCap);
+        framePhase?.wake();
         if (["width", "height", "customResolution", "blackBars", "upscaling", "nativeResolutionSceneLayers"].some((key) => output[key as keyof RenderProjectSettings] !== appliedOutput[key as keyof RenderProjectSettings])) {
           const wasPixelated = pixelatedUpscaling(playOutput);
           playOutput = output;
@@ -3492,6 +3495,9 @@ function initializeEngine(
   // the project Engine, whose own viewports it holds meanwhile: they are back in the animation frame once it is released.
   const framePhase = options.playMode ? playFramePhase(engine) : null;
   onRollback(() => framePhase?.release());
+  // Under a cap that leaves refreshes out, the next animation frame is asked for just before its slot. A load goes by
+  // Engine frames, so it keeps every one, as does a lost context.
+  framePhase?.pace(() => disposed || contextLost || pendingPresentations.size > 0 || hasPendingOwners() ? 0 : scheduler.nextAnimationFrameAt(gameFrames !== null));
   onRollback(() => engine.stopRenderLoop(renderLoop));
   engine.runRenderLoop(renderLoop);
 
@@ -3524,6 +3530,8 @@ function initializeEngine(
     // The system may drop a hidden page's canvas: the first frame shown again is submitted whatever it repeats.
     repeatedFrames?.release();
     scheduler.setDocumentVisible(!hidden);
+    // A hidden page's timers run late: its one animation frame is asked for now and comes when it is shown.
+    framePhase?.wake();
   };
   if (typeof document !== "undefined") {
     onRollback(() => document.removeEventListener("visibilitychange", onVisibility));
@@ -3535,6 +3543,7 @@ function initializeEngine(
     repeatedFrames?.release();
     if (disposed) return;
     contextLost = true;
+    framePhase?.wake();
     stubWebGlDraws(engine, false);
     timeWebGlCalls(engine, false);
     finalAuthoringDrain?.abort(new Error("The graphics context was lost during final scene capture."));
@@ -4402,6 +4411,10 @@ function initializeEngine(
       }
       if (command.type === "setFsrDebug" && setSceneFsrOutputDebug(scene, command.output)) scheduler.invalidate("asset");
       if (command.type === "setFramePhaseDebug") framePhase?.force(command.phase);
+      if (command.type === "setFramePacingDebug") {
+        scheduler.setFramePacing(command.pacing);
+        framePhase?.wake();
+      }
       if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
         engineGpuProbe(engine).setLoad(command.units);
         scheduler.invalidate("asset");

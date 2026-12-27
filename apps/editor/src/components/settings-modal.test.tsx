@@ -659,7 +659,7 @@ it("disables Project Settings and says why while the project is read-only, and n
   expect(screen.queryByText("Read-only during Simulation Play")).toBeNull();
 });
 
-it("starts Play Frame Cap on Automatic, with what that is on a computer, and stages another choice until Done", async () => {
+it("starts Play Frame Cap on Automatic, with what that is, and stages another choice until Done", async () => {
   showRenderingSections("playPreview");
   render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
   fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
@@ -698,7 +698,7 @@ it("keeps Display Refresh Rate apart from Automatic, and Reset returns Play Fram
   await waitFor(() => expect(mode.textContent).toMatch(/^Automatic/));
 });
 
-it("shows 30 FPS for Automatic where the editor runs on an iPad", () => {
+it("shows the display's refresh rate for Automatic where the editor runs on an iPad too", () => {
   vi.stubGlobal("navigator", Object.create(navigator, {
     userAgent: { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15" }, maxTouchPoints: { value: 5 },
   }));
@@ -706,7 +706,7 @@ it("shows 30 FPS for Automatic where the editor runs on an iPad", () => {
     showRenderingSections("playPreview");
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
-    expect(screen.getByTestId("setting-play-frame-cap").textContent).toContain("Automatic (30 FPS)");
+    expect(screen.getByTestId("setting-play-frame-cap").textContent).toContain("Automatic (Display Refresh Rate)");
   } finally {
     vi.unstubAllGlobals();
   }

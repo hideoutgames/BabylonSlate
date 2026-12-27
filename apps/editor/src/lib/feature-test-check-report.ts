@@ -1,3 +1,4 @@
+import type { FramePacingWindow } from "../services/frame-pacing-window";
 import {
   ADD_ONE_CAP_MS,
   BENCHMARK_FRAME_CAP,
@@ -159,6 +160,17 @@ const WEBGL_CALLS_LEGEND = "WebGL calls: every call on the game view's context t
 
 /** When the Engine drew Play's frames (`RenderDiagnostics.engineLoop.framePhase`), after "frames drawn". */
 const FRAME_PHASE_TEXT = { afterUpdate: "after the browser's update", animationFrame: "in the animation frame" } as const;
+
+/** `timer, 16.67 ms, 0 changes, 30.1/s, late 1.2 ms (0%)`: how Play waited for its frames (`PACING_LEGEND`); `-` unread. */
+export function pacingText(pacing: FramePacingWindow | null | undefined): string {
+  if (!pacing) return "-";
+  const parts = [pacing.pacing === "timer" ? "timer" : "every frame", pacing.refreshMs > 0 ? `${pacing.refreshMs.toFixed(2)} ms` : "unmeasured", `${pacing.replaced} changes`];
+  if (pacing.askedPerSecond !== null) parts.push(`${pacing.askedPerSecond.toFixed(1)}/s`);
+  if (pacing.timerLateMs !== null) parts.push(`late ${pacing.timerLateMs.toFixed(1)} ms (${Math.round((pacing.lateTimerShare ?? 0) * 100)}%)`);
+  return parts.join(", ");
+}
+
+const PACING_LEGEND = "pacing = how Play waited for its frames as the window ended (timer: under a frame cap, for one animation frame each; every frame), the display's refresh interval it paces a cap on, how often that was replaced in the window, the animation frames it asked for per second, and how late its timers came on average (the share over 8 ms late); under timer fps and intervals are of the frames Play drew, else of animation frames";
 
 /** Shares of frames lasting 1, 2, 3 and 4 or more display intervals: `12/70/10/8%`; `-` unsampled. */
 export function intervalsText(stats: FrameStats | null): string {
@@ -532,6 +544,8 @@ function soakLines(soak: FeatureTestSoakResult, frameCap: FeatureTestFrameCap | 
       ? [{ title: "mesh/mat/tex", width: 14, text: (row: FeatureTestSoakRow) => row.sceneObjects ? `${row.sceneObjects.meshes}/${row.sceneObjects.materials}/${row.sceneObjects.textures}` : "-" }] : []),
     ...(rows.some((row) => row.changeJournal)
       ? [{ title: "journal lag (peak)", width: 21, text: (row: FeatureTestSoakRow) => row.changeJournal ? `${row.changeJournal.maxLag} (${row.changeJournal.peakLag})` : "-" }] : []),
+    ...(rows.some((row) => row.pacing)
+      ? [{ title: "pacing", width: 56, text: (row: FeatureTestSoakRow) => pacingText(row.pacing) }] : []),
     { title: "world", width: 0, text: (row) => row.resolution ?? "-" },
   ];
   const line = (texts: string[]) => `    ${texts.map((text, index) => pad(text, columns[index]!.width)).join("")}`.trimEnd();
@@ -542,7 +556,8 @@ function soakLines(soak: FeatureTestSoakResult, frameCap: FeatureTestFrameCap | 
     ...(options.probes === false ? ["  Without its own probes: no GPU-busy fences and no synthetic loads"] : []),
     ...(soak.restart ? [`  Play was stopped and started again at ${clock(soak.restart.atMs)} (${(soak.restart.ms / 1000).toFixed(1)} s), in the same page`] : []),
     ...(soak.ended ? [`  ENDED EARLY: ${soak.ended}; ${rows.length} of ${soakRowCount(options)} rows measured`] : []),
-    "  Legend: at = m:ss into the soak as the row's window ended; mean, p95 = frame time in ms; intervals 1/2/3/4+ = % of the window's animation frames lasting 1, 2, 3, 4 or more 60 Hz display intervals; cpu = median CPU frame cost in ms; gpu busy = median GPU time per frame from fences in ms; gpu synth, cpu synth = a fixed load that draws or computes the same every time, run on each processor after the window, in ms: longer means the device itself slowed down, whatever the scene asked (Safari's clock steps in about 1 ms, so a change of one step says nothing); probes = how long both loads held the row, in ms (outside its window); mesh/mat/tex = what every Scene holds; journal lag = how many render changes the slowest reader had not read as the row ended (the most during it); world = the world's render size @ its scaling level",
+    "  Legend: at = m:ss into the soak as the row's window ended; mean, p95 = frame time in ms; intervals 1/2/3/4+ = % of the window's frames lasting 1, 2, 3, 4 or more 60 Hz display intervals; cpu = median CPU frame cost in ms; gpu busy = median GPU time per frame from fences in ms; gpu synth, cpu synth = a fixed load that draws or computes the same every time, run on each processor after the window, in ms: longer means the device itself slowed down, whatever the scene asked (Safari's clock steps in about 1 ms, so a change of one step says nothing); probes = how long both loads held the row, in ms (outside its window); mesh/mat/tex = what every Scene holds; journal lag = how many render changes the slowest reader had not read as the row ended (the most during it); world = the world's render size @ its scaling level",
+    ...(rows.some((row) => row.pacing) ? [`  (${PACING_LEGEND})`] : []),
     line(columns.map((column) => column.title)),
     ...rows.map((row) => line(columns.map((column) => column.text(row)))),
     ...soakThreadLines(rows),
@@ -568,7 +583,7 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
   const play = scene.play;
   if (play.status === "loaded") {
     const phase = play.snapshot?.rendering?.engineLoop?.framePhase;
-    lines.push(`  Play: loaded in ${s(play.ms)}; frame cap ${frameCapText(play.frameCap)}; ${frames(play.frames)}${play.frames ? `; intervals 1/2/3/4+: ${intervalsText(play.frames)} (of animation frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? `; render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${phase ? `; frames drawn ${FRAME_PHASE_TEXT[phase]}` : ""}${typeof play.ticksPerSecond === "number" ? `; game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}`);
+    lines.push(`  Play: loaded in ${s(play.ms)}; frame cap ${frameCapText(play.frameCap)}; ${frames(play.frames)}${play.frames ? `; intervals 1/2/3/4+: ${intervalsText(play.frames)} (of ${play.pacing?.pacing === "timer" ? "drawn" : "animation"} frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? `; render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${phase ? `; frames drawn ${FRAME_PHASE_TEXT[phase]}` : ""}${typeof play.ticksPerSecond === "number" ? `; game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}${play.pacing ? `; pacing ${pacingText(play.pacing)}` : ""}`);
     if (play.longFrames) lines.push(`  Long frames: ${longFramesText(play.longFrames)}`, `  (${LONG_FRAMES_LEGEND})`);
     const snap = play.snapshot;
     if (snap) {
