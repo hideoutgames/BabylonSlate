@@ -40,7 +40,7 @@ function valueLabel(value: RuntimeInspectorValue, assets: readonly AssetPickerEn
     if (value.$runtime === "unavailable") return String(value.reason ?? "Unavailable");
     if (value.$runtime === "undefined") return "Not Set";
     if (value.$runtime === "reference" || value.$runtime === "object") return `Reference to ${runtimeClassLabel(value.classId, assets)}`;
-    if (value.$runtime === "array" || value.$runtime === "map") return `${value.$runtime === "array" ? "Array" : "Map"} of ${value.length} Items`;
+    if (value.$runtime === "array" || value.$runtime === "map") return `${value.$runtime === "array" ? "Array" : "Map"} of ${value.length} ${value.length === 1 ? "Item" : "Items"}`;
   }
   return typeof value === "string" ? value : JSON.stringify(value);
 }
@@ -80,13 +80,14 @@ function RuntimeTransformFields({ store, target, transform, mode, disabled, reas
   const commits = spatialTransformPropertyRows("simulation-transform", mode, field.draft, next => update(next, true), { rotation });
   for (const [index, row] of rows.entries()) {
     row.disabled = disabled;
+    if (index === 0) row.description = "Pause to place a moving actor without gameplay overwriting the pose.";
     const commit = commits[index];
     if (row.kind === "number" && commit?.kind === "number") row.onCommit = commit.onChange;
     if (row.kind === "vector3" && commit?.kind === "vector3") row.onCommit = commit.onChange;
   }
   return <div {...field.focusProps}>
     <PropertyGrid title="Local Transform" rows={rows} />
-    <p role="status" className="px-2 text-xs text-muted-foreground">{reason ?? field.status ?? "Pause to place a moving actor without gameplay overwriting the pose."}</p>
+    <p role="status" className="px-2 text-xs text-muted-foreground">{reason ?? field.status}</p>
   </div>;
 }
 
