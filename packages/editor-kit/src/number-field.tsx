@@ -114,7 +114,7 @@ export function NumberField({
     const next = clamp(parsed, min, max);
     if (next !== parsed && rejectOutOfRange) {
       setFeedback({
-        message: `Enter a value${min === undefined ? "" : ` of at least ${min}`}${max === undefined ? "" : ` no greater than ${max}`}. Restored the last valid value.`,
+        message: `Enter a value ${[min === undefined ? "" : `of at least ${min}`, max === undefined ? "" : `no greater than ${max}`].filter(Boolean).join(" and ")}. Restored the last valid value.`,
         invalid: true,
       });
       return undefined;
