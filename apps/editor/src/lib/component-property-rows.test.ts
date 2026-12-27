@@ -1090,6 +1090,20 @@ describe("componentPropertyRows", () => {
     });
   });
 
+  it.each([
+    ["2d", { kind: "capsule", radius: 30, halfHeight: 60 }, "capsule", "circle"],
+    ["3d", { kind: "capsule2d", radius: 30, halfHeight: 60 }, "capsule2d", "sphere"],
+  ] as const)("shows a Collider made for the other world in a %s one, and lets its shape be changed", (physicsWorld, shape, kind, next) => {
+    const { rows, update } = rowsFor({ id: "col", classId: "ColliderComponent", properties: { shape } }, { physicsWorld });
+    const row = rows.find((entry) => entry.label === "Shape Kind");
+    if (row?.kind !== "enum") throw new Error("expected Shape Kind");
+    expect(row.value).toBe(kind);
+    expect(row.options.map((option) => option.value)).toEqual(expect.arrayContaining([kind, next]));
+    expect(rows.find((entry) => entry.label === "Radius")).toMatchObject({ value: 30 });
+    row.onChange(next);
+    expect(update).toHaveBeenCalledWith("shape", expect.objectContaining({ kind: next }));
+  });
+
   it("offers Sprite Collision in 2D, flags a missing Sprite, and shows Blocks for every other 2D shape", () => {
     const sprite = (assetGuid: string) => ({ id: "sprite", classId: "SpriteComponent", properties: { assetGuid } });
     const rowsOf = (shape: Record<string, unknown>, siblings: SerializedComponent[]) => {
