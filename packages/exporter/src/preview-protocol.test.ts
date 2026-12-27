@@ -45,6 +45,7 @@ describe("preview pack protocol", () => {
     ["a non-array", { message: "x", severity: "error" }],
     ["an entry without a message", [{ severity: "error" }]],
     ["a non-string code", [{ message: "x", severity: "error", code: 7 }]],
+    ["a non-number count", [{ message: "x", severity: "error", count: "2" }]],
     ["a null entry", [null]],
   ])("rejects a diagnostics message with %s", (_label, diagnostics) => {
     expect(isPreviewDiagnosticsMessage({ type: PREVIEW_DIAGNOSTICS_MESSAGE, diagnostics })).toBe(false);
