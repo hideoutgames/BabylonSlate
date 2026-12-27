@@ -134,6 +134,8 @@ function renderDragGraph(
       view.container.querySelectorAll<SVGPathElement>(
         ".graph-proximity-preview",
       ),
+    /** The ids of the graph's wires as the canvas holds them. */
+    wires: () => store.getState().edges.map((edge) => edge.id),
     /** The ids of the wires drawn dimmed as replaced by the preview. */
     replaced: () =>
       Array.from(view.container.querySelectorAll(".react-flow__edge.graph-proximity-replaced"), (edge) =>
@@ -263,9 +265,11 @@ describe("GraphEditor proximity dragging", () => {
       graph.start();
       for (const x of [150, 120, 150]) graph.move({ x, y: 0 });
       expect(graph.emitted).toEqual([]);
+      expect(graph.wires()).toEqual(["link"]);
       graph.move({ x: 120, y: 0 });
-      expect(graph.emitted).toHaveLength(1);
-      expect(graph.emitted[0]?.edges).toEqual([]);
+      // Shown at once, saved by the release.
+      expect(graph.wires()).toEqual([]);
+      expect(graph.emitted).toEqual([]);
 
       // Still holding the node beside the pin it was just disconnected from.
       graph.move({ x: 130, y: 0 });
@@ -276,9 +280,8 @@ describe("GraphEditor proximity dragging", () => {
       graph.move({ x: 130, y: 0 });
       expect(graph.previews()).toHaveLength(1);
       graph.stop({ x: 130, y: 0 });
-      // The shake and the release are two saved changes.
-      expect(graph.emitted).toHaveLength(2);
-      expect(graph.emitted[1]?.edges).toEqual([
+      expect(graph.emitted).toHaveLength(1);
+      expect(graph.emitted[0]?.edges).toEqual([
         { id: "e:source:value:target:input", source: "source", sourceHandle: "value", target: "target", targetHandle: "input", type: "default" },
       ]);
     });
@@ -289,7 +292,7 @@ describe("GraphEditor proximity dragging", () => {
       const graph = renderDragGraph(document);
       graph.start();
       shake(graph);
-      expect(graph.emitted.at(-1)?.edges).toEqual([]);
+      expect(graph.wires()).toEqual([]);
       // The other input is 10 right of and 6 below the output; the target's is far above.
       graph.move({ x: 150, y: 194 });
       expect(graph.previews()).toHaveLength(1);
@@ -302,12 +305,50 @@ describe("GraphEditor proximity dragging", () => {
       const graph = renderDragGraph(document);
       graph.start();
       shake(graph);
-      expect(graph.emitted.at(-1)?.edges).toEqual([]);
+      expect(graph.wires()).toEqual([]);
       // The host puts the wire back while the node is still held.
-      graph.setGraph({ ...document, nodes: graph.emitted.at(-1)!.nodes });
+      graph.setGraph({ ...document, nodes: document.nodes.map((node) => node.id === "source" ? { ...node, position: { x: 120, y: 0 } } : node) });
+      expect(graph.wires()).toEqual(["link"]);
       shake(graph);
-      expect(graph.emitted.at(-1)?.edges).toEqual([]);
-      expect(graph.emitted).toHaveLength(2);
+      expect(graph.wires()).toEqual([]);
+      graph.release({ x: 0, y: 0 });
+      expect(graph.emitted).toHaveLength(1);
+      expect(graph.emitted[0]?.edges).toEqual([]);
+    });
+
+    it("saves the broken wires and the move as one change, also after Escape ended the suggestions", () => {
+      for (const escape of [false, true]) {
+        const graph = renderDragGraph(shakenGraph());
+        graph.start();
+        shake(graph);
+        if (escape) fireEvent.keyDown(window, { key: "Escape" });
+        graph.release({ x: 0, y: 40 });
+        expect(graph.emitted).toHaveLength(1);
+        expect(graph.emitted[0]?.edges).toEqual([]);
+        expect(graph.emitted[0]?.nodes.find((node) => node.id === "source")?.position).toEqual({ x: 0, y: 40 });
+        graph.unmount();
+      }
+    });
+
+    it("puts the wires back when a second finger cancels the drag or the graph becomes read-only", () => {
+      const pinched = renderDragGraph(shakenGraph());
+      pinched.start();
+      shake(pinched);
+      const canvas = pinched.container.querySelector(".react-flow__pane")!;
+      const held = pinched.container.querySelector('.react-flow__node[data-id="source"]')!;
+      const touches = [{ identifier: 1, clientX: 10, clientY: 10, target: held }, { identifier: 2, clientX: 90, clientY: 10, target: canvas }];
+      fireEvent.touchStart(canvas, { touches, targetTouches: touches, changedTouches: touches });
+      pinched.release({ x: 0, y: 40 });
+      expect(pinched.wires()).toEqual(["link"]);
+      expect(pinched.emitted).toEqual([]);
+      pinched.unmount();
+
+      const locked = renderDragGraph(shakenGraph());
+      locked.start();
+      shake(locked);
+      locked.setProps({ readOnly: true });
+      expect(locked.wires()).toEqual(["link"]);
+      expect(locked.emitted).toEqual([]);
     });
   });
 

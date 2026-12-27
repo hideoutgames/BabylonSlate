@@ -1663,7 +1663,6 @@ function GraphEditorCanvas({
     pinDefaultsDisabledRef.current = pinDefaultsDisabled;
   });
   const shakeTracker = useRef(new NodeShakeTracker());
-  const shakenRef = useRef(false);
   const graphViewport = useMemo(
     () => resolveGraphViewport(defaultZoom),
     [defaultZoom],
@@ -1860,6 +1859,8 @@ function GraphEditorCanvas({
   // The ids of the wires the previewed suggestions replace, drawn dimmed; never saved.
   const [proximityReplaced, setProximityReplaced] = useState<readonly string[]>(NO_PROXIMITY.replaced);
   const proximityInsertionRef = useRef<WireInsertion | null>(null);
+  // The wires as they were before this drag's first shake, whose break the release saves with the move.
+  const edgesBeforeShakeRef = useRef<Edge[] | null>(null);
   // Pin pairs a shake just disconnected: not suggested again until seen out of range during the drag.
   const shakenPairsRef = useRef(new Map<string, OrientedConnection>());
   const [selectPinDisplayNodes] = useState(createPinDisplayNodesSelector);
@@ -2001,6 +2002,8 @@ function GraphEditorCanvas({
       signatureOf,
     });
     if (!next) return;
+    // The document's own wires replace what a shake broke meanwhile.
+    edgesBeforeShakeRef.current = null;
     // Host refreshes can arrive during a drag. Discard the old suggestions,
     // but let the next movement discover pins against the refreshed graph.
     proximityPathsRef.current = [];
@@ -2217,14 +2220,17 @@ function GraphEditorCanvas({
 
   // Writes both sides at once, so a handler running before the next commit
   // sees this edit rather than the last rendered graph.
+  const showGraph = useCallback((nextNodes: CanvasNode[], nextEdges: Edge[]) => {
+    graphStateRef.current = { nodes: nextNodes, edges: nextEdges };
+    setNodes(nextNodes);
+    setEdges(nextEdges);
+  }, []);
   const commitGraph = useCallback(
     (nextNodes: CanvasNode[], nextEdges: Edge[]) => {
-      graphStateRef.current = { nodes: nextNodes, edges: nextEdges };
-      setNodes(nextNodes);
-      setEdges(nextEdges);
+      showGraph(nextNodes, nextEdges);
       emitChange(nextNodes, nextEdges);
     },
-    [emitChange],
+    [emitChange, showGraph],
   );
 
   // A data output and input `pinCompatibility` refuses but the host bridges with a converter node: the oriented
@@ -3090,7 +3096,6 @@ function GraphEditorCanvas({
 
   const cancelProximityConnections = useCallback(() => {
     proximityDragRef.current = false;
-    shakenRef.current = false;
     shakenPairsRef.current.clear();
     showProximity(NO_PROXIMITY);
   }, [showProximity]);
@@ -3133,6 +3138,15 @@ function GraphEditorCanvas({
     };
   }, [cancelProximityConnections]);
 
+  /** Puts back the wires a shake broke in a drag that ends without saving. */
+  const restoreShakenWires = useCallback(() => {
+    const before = edgesBeforeShakeRef.current;
+    if (!before) return;
+    edgesBeforeShakeRef.current = null;
+    graphStateRef.current = { ...graphStateRef.current, edges: before };
+    setEdges(before);
+  }, []);
+
   // Locking the canvas drops proximity suggestions: state while rendering,
   // drag bookkeeping once committed.
   const proximityLocked = readOnly || !nodesDraggable;
@@ -3141,12 +3155,12 @@ function GraphEditorCanvas({
   useEffect(() => {
     if (!proximityLocked) return;
     proximityDragRef.current = false;
-    shakenRef.current = false;
     shakenPairsRef.current.clear();
     proximityPathsRef.current = [];
     proximityReplacedRef.current = NO_PROXIMITY.replaced;
     proximityInsertionRef.current = null;
-  }, [proximityLocked]);
+    restoreShakenWires();
+  }, [proximityLocked, restoreShakenWires]);
 
   const handleNodeDrag: OnNodeDrag<CanvasNode> = useCallback(
     (_event, node, dragged) => {
@@ -3160,7 +3174,6 @@ function GraphEditorCanvas({
       ) {
         // Disconnect as soon as the gesture crosses the threshold. Assistance carries on, but not
         // for the pairs just broken until they have been apart, and the next shake counts afresh.
-        shakenRef.current = true;
         shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, now);
         const ids = new Set(moving.map((entry) => entry.id));
         const nextEdges = graphStateRef.current.edges.filter(
@@ -3176,18 +3189,22 @@ function GraphEditorCanvas({
           const nextNodes = graphStateRef.current.nodes.map((entry) =>
             positions.has(entry.id) ? { ...entry, position: positions.get(entry.id)! } : entry,
           );
-          commitGraph(nextNodes, nextEdges);
+          // Shown now and saved once by the release, so one Undo takes back the whole gesture.
+          edgesBeforeShakeRef.current ??= graphStateRef.current.edges;
+          showGraph(nextNodes, nextEdges);
         }
       }
       showProximity(collectProximityConnections(moving));
     },
-    [collectProximityConnections, commitGraph, interactions.shakeEnabled, nodesDraggable, readOnly, showProximity, storeApi],
+    [collectProximityConnections, interactions.shakeEnabled, nodesDraggable, readOnly, showGraph, showProximity, storeApi],
   );
 
   const handleNodeDragStop: OnNodeDrag<CanvasNode> = useCallback(
     (_event, node, dragged) => {
       const drag = nodeDragRef.current;
       nodeDragRef.current = null;
+      const broke = edgesBeforeShakeRef.current !== null;
+      edgesBeforeShakeRef.current = null;
       if (drag?.cancelled) {
         storeApi.setState({ autoPanOnNodeDrag: drag.autoPan });
         return;
@@ -3196,8 +3213,8 @@ function GraphEditorCanvas({
       const moving = (dragged.length ? dragged : [node]).map((entry) =>
         nodeSnapGrid > 0 ? { ...entry, position: snapPositionToGrid(entry.position, nodeSnapGrid) } : entry,
       );
-      // A shake already saved the broken wires; the release saves where the nodes landed.
-      const shook = shakenRef.current && interactions.shakeEnabled && !readOnly && nodesDraggable;
+      // The release saves the wires a shake broke, also one after which a key press ended the suggestions.
+      const shook = broke && !readOnly;
       const idOf = (connection: OrientedConnection) =>
         createEdgeId(connection.source, connection.sourceHandle, connection.target, connection.targetHandle);
       const previewed = new Set(proximityPathsRef.current.map(({ connection }) => idOf(connection)));
@@ -3393,7 +3410,7 @@ function GraphEditorCanvas({
     };
     dropChosenPin();
     proximityDragRef.current = !readOnly && nodesDraggable;
-    shakenRef.current = false;
+    edgesBeforeShakeRef.current = null;
     shakenPairsRef.current.clear();
     const zoom = storeApi.getState().transform[2];
     shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now());
@@ -5212,7 +5229,8 @@ function GraphEditorCanvas({
         return origin ? { ...node, position: origin, dragging: false } : node;
       }),
     );
-  }, [cancelProximityConnections, endConnectSession, storeApi]);
+    restoreShakenWires();
+  }, [cancelProximityConnections, endConnectSession, restoreShakenWires, storeApi]);
   const endTouchPinch = useCallback(() => {
     touchPinchRef.current = false;
     // XYFlow ends the drag on the release this pinch let through; one it never ends is dropped here.
