@@ -15,6 +15,8 @@ Haptic has two kinds of settings: **Engine Settings** belong to the app on this 
 - In the editor, choose **Settings > Project Settings** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>) or **Settings > Engine Settings** (<kbd>Mod</kbd>+<kbd>,</kbd>).
 - In the Project Browser, open the account menu at the bottom of the sidebar and choose **Engine Settings**.
 
+Each window reopens on the page you left, scrolled to where you were, until you close or reload Haptic. Project Settings remembers this separately for each project.
+
 Use **Search settings** in either window to find a setting by name. Each result shows its page and sub-category, such as **Scalability › Shadows**. Choosing a result opens that page and sub-category at the setting. Part of a setting or page name is enough; a page also appears for a whole related word, such as **Debugger** for `snapshot`.
 
 ## When a setting cannot be saved

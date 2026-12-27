@@ -11,7 +11,7 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
-import { createDefaultWaterDefinition, normalizeRenderingQuality, normalizeShadowSettings, normalizeWaterBody } from "@haptic/core";
+import { createDefaultWaterDefinition, normalizeRenderingQuality, normalizeShadowSettings, normalizeWaterBody, UNITS_PER_METRE as M } from "@haptic/core";
 import { createDefaultMaterialDocument, createWaterMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { acquireAuthoredMaterialVariant, acquireWaterVariant, compileMaterialPlan, waterVariantBase, type CompiledMaterial } from "./material-compiler";
 import { MaterialLibrary } from "./material-library";
@@ -796,18 +796,18 @@ describe("Water variant", () => {
 
 describe("Water ownership", () => {
   /** FT_World's sea and Ocean, drawn with the water starter's water variant. */
-  const sea = (scene: Scene) => {
+  const sea = (scene: Scene, waves?: ReturnType<typeof createDefaultWaterDefinition>) => {
     const material = builtInWaterMaterial(scene);
     const global = createWaterMesh(scene, "global", normalizeWaterBody({}, "global"), undefined, material);
-    global.position.set(0, -6, 0);
-    const ocean = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 40, length: 80 }, "ocean"), undefined, material);
-    ocean.position.set(36, -6, 0);
+    global.position.set(0, -6 * M, 0);
+    const ocean = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 40 * M, length: 80 * M }, "ocean"), waves, material);
+    ocean.position.set(36 * M, -6 * M, 0);
     updateSceneWater(scene);
     updateSceneWater(scene);
     return { global, ocean };
   };
 
-  it("cuts a Global Water and an Ocean along their seam per pixel, a river and its lake per vertex", async () => {
+  it("cuts a Global Water and an Ocean, and a river and its lake, along their seam per pixel, a tilted body per vertex", async () => {
     const scene = host();
     overlook(scene);
     const { global, ocean } = sea(scene);
@@ -816,10 +816,18 @@ describe("Water ownership", () => {
       expect(effect.defines, mesh.name).toMatch(/^#define HAPTIC_WATER_OWNERSHIP$/m);
       expect(effect.fragmentSourceCode, mesh.name).toContain("swOwnership(");
     }
-    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 30, length: 20 }, "lake"), undefined, builtInWaterMaterial(scene));
-    lake.position.set(-60, 0, 0);
-    const river = createWaterMesh(scene, "river", normalizeWaterBody({ width: 6, points: [[-40, 0, 0], [-12, 0, 0]] }, "river"), undefined, builtInWaterMaterial(scene));
-    river.position.set(-60, 0, 0);
+    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 30 * M, length: 20 * M }, "lake"), undefined, builtInWaterMaterial(scene));
+    lake.position.set(-60 * M, 0, 0);
+    const river = createWaterMesh(scene, "river", normalizeWaterBody({ width: 6 * M, points: [[-40 * M, 0, 0], [-12 * M, 0, 0]] }, "river"), undefined, builtInWaterMaterial(scene));
+    river.position.set(-60 * M, 0, 0);
+    updateSceneWater(scene);
+    updateSceneWater(scene);
+    for (const mesh of [lake, river]) {
+      const defines = await definesFor(mesh.material as NodeMaterial, mesh);
+      expect(defines, mesh.name).toMatch(/^#define HAPTIC_WATER_BLEND$/m);
+      expect(defines, mesh.name).toMatch(/^#define HAPTIC_WATER_OWNERSHIP$/m);
+    }
+    lake.rotation.x = 0.01;
     updateSceneWater(scene);
     updateSceneWater(scene);
     for (const mesh of [lake, river]) {
@@ -827,6 +835,24 @@ describe("Water ownership", () => {
       expect(defines, mesh.name).toMatch(/^#define HAPTIC_WATER_BLEND$/m);
       expect(defines, mesh.name).not.toMatch(/^#define HAPTIC_WATER_OWNERSHIP$/m);
     }
+  });
+
+  it("shows the sea's waves running on into an Ocean of other waves, and compiles nothing for the sea", async () => {
+    const scene = host();
+    overlook(scene);
+    const { global, ocean } = sea(scene, { ...createDefaultWaterDefinition(), waveSeed: 7, swellHeight: 0 });
+    const compiled = async (mesh: Mesh) => programFor(mesh.material as NodeMaterial, mesh);
+    expect((await compiled(ocean)).defines).toMatch(/^#define HAPTIC_WATER_HOST_WAVES$/m);
+    expect((await compiled(global)).defines).not.toMatch(/^#define HAPTIC_WATER_HOST_WAVES$/m);
+    // On the seam the Ocean shows the sea's waves alone, as the sea does, and in its middle its own.
+    const waves = ocean.getVerticesData("hapticWaterBlendWaves")!, bank = ocean.getVerticesData("hapticWaterBlend")!;
+    const spread = Array.from({ length: waves.length / 2 }, (_, v) => ({ own: waves[v * 2]!, theirs: waves[v * 2 + 1]!, margin: bank[v * 4 + 2]! }));
+    const outside = spread.filter(({ margin }) => margin < 0), inside = spread.reduce((a, b) => b.margin > a.margin ? b : a);
+    expect(outside.length).toBeGreaterThan(0);
+    for (const { own, theirs } of outside) { expect(own).toBe(0); expect(theirs).toBe(1); }
+    expect(inside.own).toBeCloseTo(1, 6);
+    expect(inside.theirs).toBeCloseTo(0, 6);
+    expect([...global.getVerticesData("hapticWaterBlendWaves")!].every((value, i) => value === (i % 2 ? 0 : 1))).toBe(true);
   });
 
   it("compiles nothing as the camera moves the graded grids and recentres Global Water", async () => {

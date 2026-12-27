@@ -61,3 +61,62 @@ test("a game at rest runs every frame and submits none that repeats the last, wi
   await runConsoleCommand(page, "holdframes on");
   await waitForHold(page);
 });
+
+/**
+ * Over `count` Engine frames: how many ran inside an animation frame callback, how many outside, and the most in one
+ * animation frame. Animation frames are counted by a callback of the test's own in each, not told apart by their
+ * timestamps: while the page's thread is held, Chromium gives two in a row the same one.
+ */
+const framePhases = (page: Page, count: number) => page.evaluate((wanted) => new Promise<{ inside: number; outside: number; most: number }>((resolve) => {
+  type Observable = { add(callback: () => void): unknown; remove(observer: unknown): void };
+  const engine = (globalThis as unknown as { __hapticPlayTest: { measuredScene(): { getEngine(): { onBeginFrameObservable: Observable } } } }).__hapticPlayTest.measuredScene().getEngine();
+  const native = window.requestAnimationFrame;
+  let running = false, live = true, inThisFrame = 0;
+  const result = { inside: 0, outside: 0, most: 0 };
+  const animationFrame = () => {
+    if (!live) return;
+    inThisFrame = 0;
+    native.call(window, animationFrame);
+  };
+  native.call(window, animationFrame);
+  window.requestAnimationFrame = (callback) => native.call(window, (stamp) => {
+    running = true;
+    try { callback(stamp); } finally { running = false; }
+  });
+  // The Engine's next request goes through the wrapper: the frame already queued is left out.
+  let seen = -1;
+  const observer = engine.onBeginFrameObservable.add(() => {
+    if (++seen === 0) return;
+    if (running) result.inside += 1; else result.outside += 1;
+    result.most = Math.max(result.most, ++inThisFrame);
+    if (seen < wanted) return;
+    live = false;
+    engine.onBeginFrameObservable.remove(observer);
+    window.requestAnimationFrame = native;
+    resolve(result);
+  });
+}), count);
+
+test("a playing game draws each frame once after the browser's update, or in the animation frame when told to, with the same picture", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openMinimalTestProject(page);
+  await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page);
+  // Every frame is submitted, so each picture is one the phase drew.
+  await runConsoleCommand(page, "holdframes off");
+  const before = await read(page);
+  expect(await framePhases(page, 20)).toEqual({ inside: 0, outside: 20, most: 1 });
+  // A slow GPU skips most Engine frames (the queue limit), so how many of those 20 drew says nothing: the game goes on.
+  await expect.poll(async () => (await read(page)).drawn).toBeGreaterThan(before.drawn + 5);
+  await expect.poll(async () => (await read(page)).ticks).toBeGreaterThan(before.ticks + 5);
+  const canvas = page.getByTestId("play-canvas");
+  const picture = await canvas.screenshot();
+
+  await runConsoleCommand(page, "framephase animationframe");
+  await expect.poll(async () => (await framePhases(page, 5)).inside).toBe(5);
+  const drawn = (await read(page)).drawn;
+  await expect.poll(async () => (await read(page)).drawn).toBeGreaterThan(drawn + 5);
+  expect((await canvas.screenshot()).equals(picture)).toBe(true);
+  await runConsoleCommand(page, "framephase default");
+  await expect.poll(async () => (await framePhases(page, 5)).outside).toBe(5);
+});

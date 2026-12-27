@@ -107,7 +107,12 @@ export function updateSceneWater(scene: Scene, early = false, settle = false): v
     else surface.contacts?.update(now);
     // Visible water a spectrum displaces asks for it (it is already known to be drawn or in view); the simulations run
     // once below, after every request.
-    if (surface.waves) requestWaterFft(scene, surface.mesh, surface.water, surface.mesh.isVisible && surface.mesh.visibility > 0);
+    // So do the waves a neighbour's water runs on with, wherever that neighbour is.
+    if (surface.waves) {
+      const visible = surface.mesh.isVisible && surface.mesh.visibility > 0;
+      requestWaterFft(scene, surface.mesh, surface.water, visible);
+      if (surface.waves.host) requestWaterFft(scene, surface.mesh, surface.waves.host.water, visible);
+    }
   }
   updateSceneWaterFft(scene, time);
 }
@@ -463,6 +468,8 @@ function setSurfaceGpu(s: Surface, enabled: boolean): void {
   s.gpu = enabled;
   // The Material's Water Waves node reads this swell for the mesh it draws.
   s.waves = enabled ? new WaterVertexWaves(s.water, s.body) : null;
+  const blend = s.blend && sceneBlends.get(s.mesh.getScene());
+  if (s.waves && blend) s.waves.host = blend.members[blend.index.host(s.blend!.self)] ?? null;
   setMeshVertexWaves(s.mesh, s.waves);
   s.placed.fill(NaN);
   refreshSurface(s, sceneWaterTime(s.mesh.getScene()));
@@ -639,7 +646,7 @@ export function createWaterMesh(scene: Scene, name: string, input: WaterBodyProp
     qualityRevision: NaN, density: 1, drawn: true,
     base: empty, worldBase: empty, positions: empty, normals: empty, baseNormals: empty, data: empty, flow: empty, spacing: empty,
     bankGradient: empty, boundedSubMeshes: -1, boundedFirst: null, boundsDirty: false,
-    copyCounted: 0, nodes: null, nodeCopyUse: 0, seenEnabled: null, uid: ++surfaceIds, blend: null, blendData: empty, blendColors: empty, blendRest: empty, blendRevision: 0,
+    copyCounted: 0, nodes: null, nodeCopyUse: 0, seenEnabled: null, uid: ++surfaceIds, blend: null, blendData: empty, blendColors: empty, blendWaves: empty, blendRest: empty, blendRevision: 0,
     blendMatrix: new Float64Array(16).fill(NaN), blendEnabled: false, blendStamp: 0, blendRows: Int32Array.of(1, 0), indexRows: Int32Array.of(1, 0), stage: null, layoutColumns: 0, disabledSince: -1, released: false,
   };
   let entries = surfaces.get(scene);

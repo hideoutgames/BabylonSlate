@@ -79,6 +79,7 @@ import { openFirstDrawStats, programInventory, trackFirstDraws } from "./first-d
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
+import { engineFramePhase, playFramePhase } from "./engine-frame-phase";
 import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
@@ -1036,7 +1037,7 @@ function initializeEngine(
     if (existingGpuProbe(engine)?.holding) return false;
     noteFrameDemand();
     return (worldLoading || runtimeScalability?.canPresent !== false) && !rttPresent?.isPresenting() && ((loadingFrame ?? hasLoadingFrame()) || (hasReadyContent() &&
-      (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now) : scheduler.shouldRender(now))));
+      (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now, performance.now()) : scheduler.shouldRender(now, false, performance.now()))));
   };
   /** Whether this view's canvas had a layout box at its last admission. */
   let laidOut = true;
@@ -2655,7 +2656,7 @@ function initializeEngine(
         disposed: engine.isDisposed, contextLost: native._contextWasLost,
         windowIsBackground: engine._windowIsBackground, renderEvenInBackground: engine.renderEvenInBackground,
         skipFrameRender: engine.skipFrameRender, maxFPS: engine.maxFPS ?? null,
-        customRequester: Boolean(engine.customAnimationFrameRequester),
+        framePhase: engineFramePhase(engine),
         sourceSize: source ? [source.width, source.height] as [number, number] : null,
         now: performance.now() } };
   };
@@ -3371,7 +3372,7 @@ function initializeEngine(
     existingGpuProbe(engine)?.frameDrawn();
     copyOverlayBatchStats(layerBatches.current, layerBatches.last);
     copyLayerFrameStats(sceneLayerCompositor && !layersHidden ? sceneLayerCompositor.frameStats : NO_LAYER_FRAME, layerFrame);
-    scheduler.noteRendered(frameStart, performance.now());
+    scheduler.noteRendered(frameStart, performance.now(), renderStart);
     if (restoredSettling !== null) {
       const { lastFrame } = restoredSettling;
       restoredSettling.lastFrame = frameStart;
@@ -3458,6 +3459,10 @@ function initializeEngine(
     pendingFrameReportReceipt = null;
   });
   onRollback(() => engine.onEndFrameObservable.remove(presentationObserver));
+  // While a game plays on the Engine, its frames run right after the browser's rendering update. The editor's Play shares
+  // the project Engine, whose own viewports it holds meanwhile: they are back in the animation frame once it is released.
+  const framePhase = options.playMode ? playFramePhase(engine) : null;
+  onRollback(() => framePhase?.release());
   onRollback(() => engine.stopRenderLoop(renderLoop));
   engine.runRenderLoop(renderLoop);
 
@@ -3688,6 +3693,7 @@ function initializeEngine(
       releaseStaged();
       releaseMainThreadDecoding?.();
       engine.stopRenderLoop(renderLoop);
+      framePhase?.release();
       // Bounded cleanup reporting (`bounded`) stays separate from confirmed
       // actual native release (`actual`): an uncertain report never proves a
       // shared owner stopped being used.
@@ -4365,6 +4371,11 @@ function initializeEngine(
         }
       }
       if (command.type === "setFsrDebug" && setSceneFsrOutputDebug(scene, command.output)) scheduler.invalidate("asset");
+      if (command.type === "setFramePhaseDebug") framePhase?.force(command.phase);
+      if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
+        engineGpuProbe(engine).setLoad(command.units);
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setGpuProbeDebug") {
         if (command.action === "off") existingGpuProbe(engine)?.off();
         else {

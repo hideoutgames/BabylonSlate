@@ -95,6 +95,12 @@ export type ConsoleCommandHost = {
    * stage-fence frames, time each stage and pass with GPU timer queries, or fence a burst of frames for their period.
    */
   setGpuProbe?(action: "on" | "off" | "serial" | "timers" | "burst"): void;
+  /** `gpuload`: units of a fixed GPU load drawn in every rendered frame; 0 stops it. */
+  setGpuLoad?(units: number): void;
+  /** `framephase`: when Play's Engine runs its frames; null returns to Play's own. */
+  setFramePhase?(phase: "animationFrame" | "afterUpdate" | null): void;
+  /** `framephase`: when Play's Engine runs its frames now. */
+  getFramePhase?(): "animationFrame" | "afterUpdate";
   /** How many rendered frames the Engine may queue on the GPU; "off" lifts the limit (`framesinflight`). */
   setFramesInFlight?(mode: "off" | 2 | 3): void;
   /** Store whether the next project Engine keeps its drawing buffer (applies after an editor reload). */

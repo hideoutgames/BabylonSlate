@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AbstractEngine } from "@babylonjs/core";
+import { playFramePhase } from "./engine-frame-phase";
 import {
   publishGameSceneLoading,
   waitForGameLoadingPaint,
@@ -83,6 +84,24 @@ describe("game host scene loading state", () => {
     await paint;
     expect(resolved).toBe(true);
     expect(endFrame.size).toBe(0);
+  });
+
+  it("acknowledges paint at the animation frame that shows a frame drawn after the browser's update", async () => {
+    vi.stubGlobal("MessageChannel", class { port1 = { onmessage: null, close() {} }; port2 = { postMessage() {} }; });
+    const played = Object.assign(Object.create(engine) as AbstractEngine, {
+      customAnimationFrameRequester: null, _frameHandler: 0, onDisposeObservable: { addOnce() {} },
+    });
+    const lease = playFramePhase(played);
+    let resolved = false;
+    const paint = waitForGameLoadingPaint(played, new AbortController().signal).then(() => { resolved = true; });
+    for (const callback of [...endFrame]) callback();
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+    expect(frames.size).toBe(1);
+    flush(1);
+    await paint;
+    expect(endFrame.size).toBe(0);
+    lease.release();
   });
 
   it("falls back to two animation frames when no end-frame fires", async () => {

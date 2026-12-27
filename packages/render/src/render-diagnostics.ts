@@ -17,6 +17,7 @@ import type { SceneReadinessDirtyReason } from "./scene-readiness-signal";
 import type { FirstDrawStats, ProgramInventory } from "./first-draw-stats";
 import type { GpuBusyStats } from "./gpu-busy-probe";
 import type { FrameBackpressureStats } from "./frame-backpressure";
+import type { FramePhase } from "@haptic/bridge";
 import type { GpuProbeSnapshot } from "./gpu-probe-engine";
 import type { DrawPassCounts } from "./draw-passes";
 import type { OverlayBatchStats, OverlayBatchWork } from "./overlay-draw-batcher";
@@ -247,7 +248,8 @@ export type RenderDiagnostics = {
     renderEvenInBackground: boolean;
     skipFrameRender: boolean;
     maxFPS: number | null;
-    customRequester: boolean;
+    /** When the Engine runs its frames (`engine-frame-phase.ts`): Play's run right after the browser's rendering update. */
+    framePhase: FramePhase;
     sourceSize: [number, number] | null;
     now: number;
   };

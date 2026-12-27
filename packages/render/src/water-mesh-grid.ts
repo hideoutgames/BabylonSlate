@@ -8,7 +8,7 @@ import { Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { UNITS_PER_METRE, waterFootprint, waterRiverCentreline, type WaterBodyProperties } from "@haptic/core";
+import { UNITS_PER_METRE, waterBlendVerticalTolerance, waterFootprint, waterRiverCentreline, type WaterBodyProperties } from "@haptic/core";
 import { sceneWaterQualityDeviceClamp, sceneWaterQualityRevision } from "./render-settings";
 import { sceneBlends } from "./water-mesh-blend-data";
 import { writeRestPositions } from "./water-mesh-rest-data";
@@ -301,34 +301,42 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
   mesh.setVerticesData("hapticWaterFlow", s.flow, true, 3);
   mesh.setVerticesData("hapticWaterBaseNormal", s.baseNormals, true, 3);
   if (s.blend) {
-    s.blendData = new Float32Array(count * 4); s.blendColors = new Float32Array(count * 2); s.blendRest = new Float32Array(count * 6);
+    s.blendData = new Float32Array(count * 4); s.blendColors = new Float32Array(count * 2); s.blendWaves = new Float32Array(count * 2); s.blendRest = new Float32Array(count * 6);
     mesh.setVerticesData("hapticWaterBlend", s.blendData, true, 4);
     mesh.setVerticesData("hapticWaterBlendColors", s.blendColors, true, 2);
+    mesh.setVerticesData("hapticWaterBlendWaves", s.blendWaves, true, 2);
   } else if (mesh.isVerticesDataPresent("hapticWaterBlend")) {
     mesh.removeVerticesData("hapticWaterBlend");
     mesh.removeVerticesData("hapticWaterBlendColors");
+    mesh.removeVerticesData("hapticWaterBlendWaves");
   }
   return REBUILT;
 }
 
 const riverPoint = new Vector3();
 /**
- * Per centreline sample, local units a blending river's rows widen by: the full reach where a finite neighbour's bounds
- * come within the river's half width plus the distance, fading out over one more distance. Null when none widens.
+ * Per centreline sample, local units a blending river's rows widen by: the full reach where a neighbour's bounds come
+ * within the river's half width plus the distance, fading out over one more distance, and where open water lies at a height
+ * it blends at, fading out over the vertical tolerance beyond. Null when none widens.
  */
 function riverWidening(s: Surface, world: Matrix): number[] | null {
   const state = sceneBlends.get(s.mesh.getScene()), blend = s.blend;
   if (!state || !blend?.reach) return null;
   const line = waterRiverCentreline(s.body), distance = state.distance, index = state.index;
-  const bounds = index.neighbours(blend.self).map((j) => index.bodies[j]!.bounds).filter((b) => Number.isFinite(b[0]!));
+  const bounds = index.neighbours(blend.self).map((j) => index.bodies[j]!.bounds), tolerance = waterBlendVerticalTolerance(distance);
   const m = world.m, scale = Math.hypot(m[0]!, m[1]!, m[2]!);
   const reach = blend.reach / Math.max(1e-6, (scale + Math.hypot(m[8]!, m[9]!, m[10]!)) / 2);
   return line.map((p) => {
     Vector3.TransformCoordinatesFromFloatsToRef(p.x, p.y, p.z, world, riverPoint);
-    let gap = Infinity;
-    for (const b of bounds) gap = Math.min(gap, Math.hypot(Math.max(0, b[0]! - riverPoint.x, riverPoint.x - b[1]!), Math.max(0, b[4]! - riverPoint.z, riverPoint.z - b[5]!)));
+    let gap = Infinity, open = 0;
+    for (const b of bounds) {
+      if (Number.isFinite(b[0]!)) continue;
+      const drop = Math.max(0, b[2]! - riverPoint.y, riverPoint.y - b[3]!);
+      open = Math.max(open, Math.min(1, 3 - drop / tolerance));
+    }
+    for (const b of bounds) if (Number.isFinite(b[0]!)) gap = Math.min(gap, Math.hypot(Math.max(0, b[0]! - riverPoint.x, riverPoint.x - b[1]!), Math.max(0, b[4]! - riverPoint.z, riverPoint.z - b[5]!)));
     const half = p.halfWidth * scale, t = Math.max(0, Math.min(1, (half + 2 * distance - gap) / distance));
-    return reach * t * t * (3 - 2 * t);
+    return reach * Math.max(open, t * t * (3 - 2 * t));
   });
 }
 

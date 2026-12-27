@@ -155,6 +155,9 @@ export function webGlCallsText(sample: WebGlCallSample): string {
 /** The legend of a WebGL calls line. */
 const WEBGL_CALLS_LEGEND = "WebGL calls: every call on the game view's context timed on the main thread, ms (calls) per rendered frame: each window of at least 1 s summed and divided by its frames, the median of the windows (Safari's clock steps in about 1 ms, so only sums are read); a call that returns a value waits in WebKit until the GPU process has taken every earlier call; other reads = the other get*, is* and check* calls; uploads = buffer and texture data and storage; other = every other call (binds, state, creates); the end-of-frame present is not a context call and is not counted; the timing's own cost is in the cpu figure";
 
+/** When the Engine drew Play's frames (`RenderDiagnostics.engineLoop.framePhase`), after "frames drawn". */
+const FRAME_PHASE_TEXT = { afterUpdate: "after the browser's update", animationFrame: "in the animation frame" } as const;
+
 /** Shares of frames lasting 1, 2, 3 and 4 or more display intervals: `12/70/10/8%`; `-` unsampled. */
 export function intervalsText(stats: FrameStats | null): string {
   return stats ? `${stats.vsync.map((share) => Math.round(share * 100)).join("/")}%` : "-";
@@ -556,7 +559,8 @@ function sceneLines(scene: FeatureTestCheckSceneResult, report: FeatureTestCheck
   if (editor.error) lines.push("  Editor error:", ...editor.error.map((line) => `    ${line}`));
   const play = scene.play;
   if (play.status === "loaded") {
-    lines.push(`  Play: loaded in ${s(play.ms)}; ${frames(play.frames)}${play.frames ? `; intervals 1/2/3/4+: ${intervalsText(play.frames)} (of animation frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? `; render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${typeof play.ticksPerSecond === "number" ? `; game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}`);
+    const phase = play.snapshot?.rendering?.engineLoop?.framePhase;
+    lines.push(`  Play: loaded in ${s(play.ms)}; ${frames(play.frames)}${play.frames ? `; intervals 1/2/3/4+: ${intervalsText(play.frames)} (of animation frames, each rounded to whole 60 Hz display intervals)` : ""}${play.runtimeFps !== null ? `; render loop ${play.runtimeFps.toFixed(0)} fps (last second)` : ""}${phase ? `; frames drawn ${FRAME_PHASE_TEXT[phase]}` : ""}${typeof play.ticksPerSecond === "number" ? `; game ${play.ticksPerSecond.toFixed(0)} ticks/s` : ""}`);
     if (play.longFrames) lines.push(`  Long frames: ${longFramesText(play.longFrames)}`, `  (${LONG_FRAMES_LEGEND})`);
     const snap = play.snapshot;
     if (snap) {

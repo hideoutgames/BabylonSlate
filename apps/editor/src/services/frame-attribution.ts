@@ -178,10 +178,12 @@ const FRAME_ID_BASE = 0x40000000;
 
 /**
  * Wraps the main thread's callback sources until `stop` (module comment). `isRenderCallback` tells the Engine's render
- * callback among animation frame callbacks; `workers` lists Workers whose `onmessage` was set before (the game worker).
+ * callback among animation frame callbacks; `observeFrameTasks` tells of the Engine's frames that run in a task instead
+ * (Play's), on a message port made before; `workers` lists Workers whose `onmessage` was set before (the game worker).
  */
 export function installFrameAttribution(options: {
   isRenderCallback?: (callback: unknown) => boolean;
+  observeFrameTasks?: (observer: { begin(): void; end(): void }) => () => void;
   workers?: () => Iterable<Worker>;
   now?: () => number;
   target?: typeof globalThis;
@@ -251,6 +253,9 @@ export function installFrameAttribution(options: {
       if (!pending) target.cancelAnimationFrame = nativeCancel;
     });
   }
+
+  if (options.observeFrameTasks)
+    restores.push(options.observeFrameTasks({ begin: () => log.enter(KIND.render, now()), end: () => log.exit(now()) }));
 
   // Timers: the browser calls one shared trampoline with the callback and its kind as arguments.
   type Timer = (handler: unknown, delay?: number, ...args: unknown[]) => number;

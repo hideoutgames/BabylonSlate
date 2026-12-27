@@ -233,6 +233,50 @@ async function captureAmbientOcclusion(
   return { off, on, linear, orthographic, orthographicOff, disabled, grazingOff, grazing, haloOff, halo, facetsOff, facets };
 }
 
+/** How far the far surfaces stand: 1 km in world units, past the largest half float (65504). */
+const FAR_SURFACE = 100_000;
+
+/**
+ * A crate on a wide step before two surfaces a kilometre away, the left drawn by a graph Material and the right by the
+ * engine's unlit one: without effects, then under occlusion beside fog that changes nothing, first at half occlusion's
+ * resolution, then at its own, where the two share their depth reads. `floatBlend` false draws the view depth in half
+ * floats, as a device without EXT_float_blend does. The step darkens the foot of the crate's front, whose sides meet the
+ * far surfaces.
+ */
+async function captureFarOcclusion(
+  camera: FreeCamera,
+  floor: Mesh,
+  graphMaterial: Material,
+  effects: ReturnType<typeof normalizeRenderEffectsSettings>,
+  draw: () => Promise<number[]>,
+) {
+  const scene = camera.getScene();
+  camera.maxZ = 3 * FAR_SURFACE;
+  camera.position.set(0, 150, -600);
+  camera.setTarget(new Vector3(0, 100, 0));
+  floor.setEnabled(false);
+  const step = MeshBuilder.CreateBox("Step", { width: 400, height: 50, depth: 300 }, scene);
+  step.position.y = 25;
+  step.material = floor.material;
+  const surfaces = [-1, 1].map((side) => {
+    const plane = MeshBuilder.CreatePlane(`Far Surface ${side}`, { width: 3 * FAR_SURFACE, height: 3 * FAR_SURFACE }, scene);
+    plane.position.set(side * 1.5 * FAR_SURFACE, 0, FAR_SURFACE);
+    return plane;
+  });
+  surfaces[0]!.material = graphMaterial;
+  setUnlitMaterial(surfaces[1]!, { textured: false, backFaceCulling: true, fog: true, role: "world" }, {
+    texture: null, color: [0.5, 0.5, 0.5], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+  });
+  const off = await draw();
+  effects.ambientOcclusion.enabled = true;
+  // The fog makes occlusion read the geometry pass's depth, not the scene's own.
+  Object.assign(effects.volumetricLighting, { enabled: true, density: 1e-9, intensity: 0, resolutionScale: 0.5 });
+  const occluded = await draw();
+  effects.volumetricLighting.resolutionScale = 1;
+  const sharedReads = await draw();
+  return { off, occluded, sharedReads };
+}
+
 /** The render mode the proof's next draw applies. */
 type ReflectionRender = { mode: RenderMode };
 
@@ -346,10 +390,12 @@ export interface SpatialEffectsProofOptions {
   seedsFromSceneDepth?: boolean;
   /** Draws the scene multisampled, as a world view at the High tier does. */
   multisampled?: boolean;
+  /** False: as on a device whose 32-bit float targets cannot blend, so the geometry pass's view depth is a half float. */
+  floatBlend?: boolean;
 }
 
 export async function runSpatialEffectsProof(
-  kind: "combined" | "fogVolumes" | "ambientOcclusion" | "reflections" | "volumetricShadows",
+  kind: "combined" | "fogVolumes" | "ambientOcclusion" | "reflections" | "volumetricShadows" | "farOcclusion",
   options: SpatialEffectsProofOptions = {},
 ) {
   const canvas = document.createElement("canvas");
@@ -361,6 +407,7 @@ export async function runSpatialEffectsProof(
     stencil: true,
   });
   engine.setSize(96, 72);
+  if (options.floatBlend === false) engine.getCaps().blendFloat = false;
   try {
     const captureScene = async () => {
       const scene = new Scene(engine);
@@ -400,13 +447,22 @@ export async function runSpatialEffectsProof(
         floor.position.z = 800;
       }
       let light: SpotLight | undefined;
-      if (kind === "ambientOcclusion") {
+      if (kind === "ambientOcclusion" || kind === "farOcclusion") {
         black.albedoColor.set(0.7, 0.7, 0.7);
         const crate = MeshBuilder.CreateBox("Occluding Crate", { size: 150 }, scene);
         crate.position.y = 75;
         crate.material = black;
       }
       let mirror: Material | undefined;
+      let farGraph: Material | undefined;
+      if (kind === "farOcclusion") {
+        const document = createDefaultMaterialDocument("Far Surface");
+        document.shadingModel = "unlit";
+        document.nodes.find((node) => node.id === "baseColor")!.properties.value = [0.5, 0.5, 0.5];
+        const compiled = library.acquire(scene, "far", document);
+        if (!compiled.ok || (await compiled.ready).some((d) => d.severity === "error")) throw new Error("Far Surface compilation failed");
+        farGraph = compiled.material;
+      }
       if (kind === "combined" || kind === "reflections") {
         const document = createDefaultMaterialDocument("Authored Mirror");
         document.nodes.find(
@@ -545,6 +601,9 @@ export async function runSpatialEffectsProof(
         if (kind === "ambientOcclusion") {
           return { occlusionCaptures: [await captureAmbientOcclusion(camera, effects, draw)] };
         }
+        if (kind === "farOcclusion") {
+          return { farOcclusionCaptures: [await captureFarOcclusion(camera, floor, farGraph!, effects, draw)] };
+        }
         if (kind === "reflections") {
           return { reflectionCaptures: [await captureReflections(floor, mirror!, render, effects, draw)] };
         }
@@ -619,6 +678,7 @@ export async function runSpatialEffectsProof(
       captures: scenes.flatMap((scene) => scene.captures ?? []),
       fogCaptures: scenes.flatMap((scene) => scene.fogCaptures ?? []),
       occlusionCaptures: scenes.flatMap((scene) => scene.occlusionCaptures ?? []),
+      farOcclusionCaptures: scenes.flatMap((scene) => scene.farOcclusionCaptures ?? []),
       reflectionCaptures: scenes.flatMap((scene) => scene.reflectionCaptures ?? []),
       volumetricShadowCaptures: scenes.flatMap((scene) => scene.volumetricShadowCaptures ?? []),
       reservations: managedRenderReservations(engine),

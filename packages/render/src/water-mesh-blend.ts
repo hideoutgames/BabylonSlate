@@ -15,10 +15,10 @@ import { gridFitsNeighbours } from "./water-mesh-grid";
 import { centredGrid, globalRestRange, restDataRange, uploadGlobalRows, uploadRestData } from "./water-mesh-rest-data";
 import { NO_PARTNERS, type RestBuffers, type Surface, type SurfaceBlend } from "./water-mesh-surface";
 
-type RestArray = "base" | "worldBase" | "normals" | "baseNormals" | "data" | "flow" | "bankGradient" | "blendData" | "blendColors" | "blendRest";
+type RestArray = "base" | "worldBase" | "normals" | "baseNormals" | "data" | "flow" | "bankGradient" | "blendData" | "blendColors" | "blendWaves" | "blendRest";
 /** `RestBuffers`' arrays with their floats per vertex. */
 const REST_ARRAYS: ReadonlyArray<readonly [RestArray, number]> = [
-  ["base", 3], ["worldBase", 3], ["normals", 3], ["baseNormals", 3], ["data", 4], ["flow", 3], ["bankGradient", 2], ["blendData", 4], ["blendColors", 2],
+  ["base", 3], ["worldBase", 3], ["normals", 3], ["baseNormals", 3], ["data", 4], ["flow", 3], ["bankGradient", 2], ["blendData", 4], ["blendColors", 2], ["blendWaves", 2],
   ["blendRest", 6],
 ];
 type StageBuffers = RestBuffers & { metres: Float32Array };
@@ -122,6 +122,8 @@ export function syncSceneBlend(scene: Scene, entries: Set<Surface>): void {
     // Exact per-pixel seams where the participants allow: an index update (bodies added, removed, moved or edited),
     // never the camera, can change whether a surface qualifies.
     if (s.nodes) s.nodes.ownership = self < 0 ? null : blendOwnership(index, self, s.nodes.ownership ?? null);
+    // So does the neighbour whose waves it shows running on into it.
+    if (s.waves) s.waves.host = self < 0 ? null : members[index.host(self)] ?? null;
     if (!neighbours.length) {
       if (s.blend) {
         s.blend = null; s.version++;
@@ -198,7 +200,7 @@ function createStageBuffers(count: number): StageBuffers {
   return {
     base: new Float32Array(count * 3), worldBase: new Float32Array(count * 3), normals: new Float32Array(count * 3),
     baseNormals: new Float32Array(count * 3), data: new Float32Array(count * 4), flow: new Float32Array(count * 3),
-    bankGradient: new Float32Array(count * 2), blendData: new Float32Array(count * 4), blendColors: new Float32Array(count * 2),
+    bankGradient: new Float32Array(count * 2), blendData: new Float32Array(count * 4), blendColors: new Float32Array(count * 2), blendWaves: new Float32Array(count * 2),
     blendRest: new Float32Array(count * 6),
     restMin: new Vector3(), restMax: new Vector3(), metres: new Float32Array(count),
   };

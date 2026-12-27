@@ -66,6 +66,9 @@ export class EngineGpuProbe {
   private readonly headLoad: GpuSyntheticLoad;
   /** The head start's target is held: released as the run ends, so no target outlives it. */
   private headLoaded = false;
+  /** `gpuload`: units of a fixed load every drawn frame carries; 0 for none. */
+  private loadUnits = 0;
+  private readonly frameLoad: GpuSyntheticLoad;
   /** Babylon's frame-wide GPU timer was on as the pass timers started: it is off while they record, back on after. */
   private captureSuspended = false;
   private uninstall: (() => void) | null = null;
@@ -116,6 +119,7 @@ export class EngineGpuProbe {
     const gl = (engine as unknown as { _gl?: WebGL2RenderingContext })._gl;
     // The head start: the synthetic load's program in a load of its own, which the timers draw before each frame.
     this.headLoad = createGpuSyntheticLoad(engine);
+    this.frameLoad = createGpuSyntheticLoad(engine);
     const timerHost = gl && (engine as unknown as { webGLVersion?: number }).webGLVersion === 2
       ? webglPassTimerHost(gl, () => {
         this.headLoaded = true;
@@ -143,6 +147,7 @@ export class EngineGpuProbe {
       this.off();
       this.synthetic.dispose();
       this.headLoad.dispose();
+      this.frameLoad.dispose();
       this.scheduler.dispose();
     });
   }
@@ -199,11 +204,21 @@ export class EngineGpuProbe {
     return this.timers.start(this.timersAvailable);
   }
 
+  /**
+   * `gpuload`: from the next drawn frame on, each carries `units` draws of the fixed load, inside the frame, so the
+   * frame's own fences and pacing count it. Kept through `gpuprobe on` and `off`; 0 ends it and releases its target.
+   */
+  setLoad(units: number): void {
+    this.loadUnits = Math.max(0, Math.floor(units));
+    if (this.loadUnits > 0) this.frameLoad.ready();
+    else this.frameLoad.release();
+  }
+
   /** Whether no view may render now (`SerialFrameProbe.holding`). */
   get holding(): boolean { return this.serialProbe.holding; }
 
   /** Whether a probe reads the frames now, which must then all reach the GPU. */
-  get active(): boolean { return this.uninstall !== null || this.serialProbe.running || this.burstProbe.active || this.timers.running; }
+  get active(): boolean { return this.uninstall !== null || this.serialProbe.running || this.burstProbe.active || this.timers.running || this.loadUnits > 0; }
 
   /** A view is about to render in this Engine frame. */
   frameStarted(): void {
@@ -215,7 +230,12 @@ export class EngineGpuProbe {
   }
 
   /** A view drew its frame whole. */
-  frameDrawn(): void { this.serialProbe.frameDrawn(); }
+  frameDrawn(): void {
+    this.serialProbe.frameDrawn();
+    // The serial probe's frames stay the scene's alone, so their stages read the same with the load on.
+    if (this.loadUnits > 0 && !this.serialProbe.running && this.frameLoad.ready())
+      for (let unit = 0; unit < this.loadUnits; unit += 1) this.frameLoad.draw();
+  }
 
   snapshot(): GpuProbeSnapshot {
     return {

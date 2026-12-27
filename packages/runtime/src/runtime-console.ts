@@ -1,4 +1,4 @@
-import type { CommandMessage, GameSessionMode } from "@haptic/bridge";
+import { PLAY_FRAME_PHASE, type CommandMessage, type FramePhase, type GameSessionMode } from "@haptic/bridge";
 import {
   PLAY_FRAME_CAP_DISPLAY,
   type ScalabilityRequest,
@@ -105,6 +105,8 @@ export class RuntimeConsole {
   private readonly lifetime = new AbortController();
   private readonly demandAssetCatalog: boolean;
   private flushingActors = false;
+  /** `framephase`: the phase asked for this session; null: Play's own. */
+  private framePhase: FramePhase | null = null;
   private readonly host: RuntimeConsoleHost;
 
   constructor(options: RuntimeConsoleOptions, host: RuntimeConsoleHost) {
@@ -233,6 +235,12 @@ export class RuntimeConsole {
       resetRendering: (what) => host.emit({ type: "resetRenderingDebug", what }),
       setGpuBusyProbe: (enabled) => host.emit({ type: "setGpuBusyProbeDebug", enabled: Boolean(enabled) }),
       setGpuProbe: (action) => host.emit({ type: "setGpuProbeDebug", action }),
+      setGpuLoad: (units) => host.emit({ type: "setGpuLoadDebug", units }),
+      setFramePhase: (phase) => {
+        this.framePhase = phase;
+        host.emit({ type: "setFramePhaseDebug", phase });
+      },
+      getFramePhase: () => this.framePhase ?? PLAY_FRAME_PHASE,
       setFramesInFlight: (mode) => host.emit({ type: "setFramesInFlightDebug", mode }),
       setPreserveDrawingBuffer: (enabled) => host.emit({ type: "setPreserveDrawingBufferDebug", enabled: Boolean(enabled) }),
       resetFrameCap: () => host.scalability().resetFrameCap(),

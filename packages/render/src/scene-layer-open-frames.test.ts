@@ -32,7 +32,8 @@ function menuLayer() {
 /**
  * A Play session as its hosts wire it: the real runtime (cooperative loading, with the paint and readiness
  * acknowledgements deferred to the host), the real Play view on a NullEngine, and the load readiness between them.
- * `frame` is one host frame: the game frame, its pose, the view's draw, then the tasks and timers before the next.
+ * `frame` is one host frame as a playing Engine runs it (`engine-frame-phase.ts`): the page's animation frame callbacks
+ * and their tasks, then the game frame, its pose and the view's draw, then the tasks and timers before the next.
  */
 async function playSession(frameMs: number) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
@@ -46,8 +47,10 @@ async function playSession(frameMs: number) {
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 200 }),
     getContext: (kind: string) => kind === "2d" ? { clearRect() {}, drawImage() {} } : null } as unknown as HTMLCanvasElement;
   vi.spyOn(engine, "getRenderingCanvas").mockReturnValue(canvas);
-  vi.stubGlobal("requestAnimationFrame", () => 0);
-  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const animationFrames = new Map<number, () => void>();
+  let lastAnimationFrame = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { animationFrames.set(++lastAnimationFrame, callback); return lastAnimationFrame; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { animationFrames.delete(id); });
   const handle = createEngine(canvas, { sharedEngine: engine, playMode: true });
   const scene = { ...createDefaultScene(), actors: [] };
   let frames = 0;
@@ -95,6 +98,10 @@ async function playSession(frameMs: number) {
   const settle = async () => { for (let round = 0; round < 8; round += 1) await new Promise<void>((resolve) => setImmediate(resolve)); };
   const frame = async () => {
     frames += 1;
+    const callbacks = [...animationFrames.values()];
+    animationFrames.clear();
+    for (const callback of callbacks) callback();
+    await settle();
     runtime.tick();
     if (copyPose()) {
       handle.pushSnapshot(snapshot);

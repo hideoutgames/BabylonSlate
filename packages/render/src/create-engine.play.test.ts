@@ -119,6 +119,7 @@ import { RenderScheduler } from "./render-scheduler";
 import * as gpuBusyProbe from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import * as snapshotApply from "./snapshot-apply";
+import { engineFramePhase } from "./engine-frame-phase";
 import * as frameClock from "./frame-clock";
 import { sceneWaterTime } from "./water-scene-clock";
 import * as presentation from "./presented-frame";
@@ -1065,6 +1066,24 @@ describe("Play createEngine view", () => {
     expect(overlay.anisotropicFilteringLevel).toBe(16);
     handle.setLocalQualityOverrides({ textures: { anisotropy: 4 } });
     expect(overlay.anisotropicFilteringLevel).toBe(16);
+  });
+
+  it("runs a shared Engine's frames after the browser's update while a view plays on it, and only then", async () => {
+    const engine = sharedEngine();
+    const editor = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+    handles.push(editor);
+    const phase = () => engineFramePhase(engine);
+    expect(phase()).toBe("animationFrame");
+    const { handle } = playHandle(engine);
+    expect(phase()).toBe("afterUpdate");
+    expect(handle.renderDiagnostics().engineLoop?.framePhase).toBe("afterUpdate");
+    handle.applyCommand({ type: "setFramePhaseDebug", phase: "animationFrame" });
+    expect(phase()).toBe("animationFrame");
+    handle.applyCommand({ type: "setFramePhaseDebug", phase: null });
+    expect(phase()).toBe("afterUpdate");
+    handle.dispose();
+    expect(phase()).toBe("animationFrame");
+    expect(editor.renderDiagnostics().engineLoop?.framePhase).toBe("animationFrame");
   });
 
   it("reports the lightsdebug switch without reading diagnostics", () => {

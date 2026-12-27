@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SettingsModal } from "./settings-modal";
 import { createDefaultPluginSettings, createExtensionSettings, normalizeExtensionContributions, type ExtensionDescriptor, type PluginDescriptor } from "@haptic/assets";
@@ -6,6 +6,7 @@ import { createEmptyProject, defaultExportPreset, normalizePixelArtSettings, nor
 import { createAppSettingsStore } from "@haptic/vfs";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { renderingUpdatesHeld } from "../lib/rendering-update-holds";
+import { forgetSettingsPlaces } from "../lib/settings-places";
 import { ENGINE_CATEGORIES, PROJECT_CATEGORIES } from "../lib/settings-catalog";
 import { ENGINE_SETTING_FIELDS, PROJECT_SETTING_FIELDS } from "../lib/settings-search";
 import { FakeGitHost, MemorySecrets } from "@haptic/source-control/fake-host";
@@ -47,6 +48,7 @@ const {
   projectGeneral,
   extensionState,
   authoringLock,
+  projectGuid,
 } = vi.hoisted(() => {
   const lastProjectRender = { current: null as import("@haptic/core").RenderProjectSettings | null };
   return {
@@ -75,6 +77,7 @@ const {
     applyPluginOverrides: vi.fn(async () => undefined),
     projectTwoD: { current: null as Partial<import("@haptic/core").TwoDProjectSettings> | null },
     authoringLock: { current: { readOnly: false, reason: null } as { readOnly: boolean; reason: string | null } },
+    projectGuid: { current: "test-project" },
     projectGeneral: { current: null as Partial<import("@haptic/core").ProjectSettings> | null },
     extensionState: {
       entries: [] as import("@haptic/assets").ExtensionDescriptor[],
@@ -131,7 +134,7 @@ vi.mock("../context/document-context", async () => {
       projectTrustKey: (guid: string) => guid, createdHere: () => false, forgetCreatedProject: () => {},
       revokeTrust: () => {}, clearRevocation: () => {},
     } as never,
-    projectGuid: "test-project",
+    projectGuid: projectGuid.current,
     getAuthoringLock: () => authoringLock.current,
     activeDocumentId: "active-scene",
     exportProject,
@@ -224,6 +227,8 @@ function showRenderingSections(...open: string[]) {
 
 afterEach(async () => {
   cleanup();
+  forgetSettingsPlaces();
+  projectGuid.current = "test-project";
   // Collapsed sub-categories are remembered on this device; start each test with all open.
   await createAppSettingsStore().update((settings) => { settings.collapsedSettingsSections = []; });
   receiveActiveAppSettingsUpdate({ collapsedSettingsSections: [] });
@@ -350,6 +355,173 @@ it.each(["project", "engine"] as const)("holds rendering updates only while %s s
   expect(renderingUpdatesHeld()).toBe(true);
   view.rerender(<SettingsModal open={false} onOpenChange={() => {}} scope={scope} />);
   expect(renderingUpdatesHeld()).toBe(false);
+});
+
+describe("reopening where it was left", () => {
+  type Props = Partial<Parameters<typeof SettingsModal>[0]>;
+  const modal = (props: Props) => <SettingsModal open onOpenChange={() => {}} scope="project" {...props} />;
+  const testId = (scope: "engine" | "project") => (scope === "engine" ? "engine-settings-modal" : "settings-modal");
+  const pick = (scope: "engine" | "project", page: string) => fireEvent.click(screen.getByTestId(`${testId(scope)}-category-${page}`));
+  const shownPage = (scope: "engine" | "project") =>
+    screen.getByTestId(`${testId(scope)}-categories`).querySelector('[aria-current="true"]')?.getAttribute("data-testid")?.replace(`${testId(scope)}-category-`, "");
+  const body = (scope: "engine" | "project") => screen.getByTestId(`${testId(scope)}-body`);
+  const pastSettling = () => act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  const scrollTo = async (scope: "engine" | "project", top: number) => {
+    await pastSettling();
+    body(scope).scrollTop = top;
+    fireEvent.scroll(body(scope));
+  };
+
+  /** Gives every scroller the browser's limit, which jsdom has not: `grow` changes the content's height. */
+  function limitScrolling(limit: number) {
+    const resized = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly callback: () => void;
+      constructor(callback: () => void) { this.callback = callback; }
+      observe() { resized.add(this.callback); }
+      unobserve() {}
+      disconnect() { resized.delete(this.callback); }
+    });
+    const tops = new WeakMap<Element, number>();
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+    Object.defineProperty(Element.prototype, "scrollTop", {
+      configurable: true,
+      get(this: Element) { return Math.min(tops.get(this) ?? 0, limit); },
+      set(this: Element, top: number) { tops.set(this, Math.min(top, limit)); },
+    });
+    onTestFinished(() => {
+      Object.defineProperty(Element.prototype, "scrollTop", original);
+      vi.unstubAllGlobals();
+    });
+    return { grow: (next: number) => act(() => { limit = next; for (const callback of [...resized]) callback(); }) };
+  }
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([["engine", "viewport"], ["project", "physics"]] as const)("opens %s settings on the page and offset it was closed at, with an empty search", async (scope, page) => {
+    const view = render(modal({ scope }));
+    pick(scope, page);
+    await scrollTo(scope, 120);
+    // Searching replaces the page, so it is no place to return to.
+    fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value: "font" } });
+    body(scope).scrollTop = 0;
+    fireEvent.scroll(body(scope));
+    view.rerender(modal({ scope, open: false }));
+    await vi.waitFor(() => expect(screen.queryByTestId(testId(scope))).toBeNull());
+    view.rerender(modal({ scope }));
+
+    expect(shownPage(scope)).toBe(page);
+    expect(body(scope).scrollTop).toBe(120);
+    expect((screen.getByRole("textbox", { name: "Search settings" }) as HTMLInputElement).value).toBe("");
+  });
+
+  it("shares Engine Settings' place between the dialogs that open it, also when one is taken away while open", async () => {
+    const homepage = render(modal({ scope: "engine" }));
+    pick("engine", "graph");
+    await scrollTo("engine", 60);
+    homepage.unmount();
+    projectGuid.current = "another-project";
+
+    render(modal({ scope: "engine" }));
+    expect(shownPage("engine")).toBe("graph");
+    expect(body("engine").scrollTop).toBe(60);
+  });
+
+  it("keeps each project's place apart", () => {
+    const view = render(modal({}));
+    pick("project", "physics");
+    view.rerender(modal({ open: false }));
+    projectGuid.current = "another-project";
+    view.rerender(modal({}));
+    expect(shownPage("project")).toBe("general");
+    view.rerender(modal({ open: false }));
+    projectGuid.current = "test-project";
+    view.rerender(modal({}));
+    expect(shownPage("project")).toBe("physics");
+  });
+
+  it("opens a page asked for by name at its top and then remembers that one", async () => {
+    const view = render(modal({}));
+    pick("project", "physics");
+    await scrollTo("project", 120);
+    view.rerender(modal({ open: false }));
+    view.rerender(modal({ initialCategoryId: "physics" }));
+    expect(shownPage("project")).toBe("physics");
+    expect(body("project").scrollTop).toBe(0);
+    view.rerender(modal({ open: false }));
+    view.rerender(modal({ initialCategoryId: "audio" }));
+    expect(shownPage("project")).toBe("audio");
+    view.rerender(modal({ open: false }));
+    view.rerender(modal({}));
+    expect(shownPage("project")).toBe("audio");
+    expect(body("project").scrollTop).toBe(0);
+  });
+
+  it("opens at the first page's top when the remembered page is gone", async () => {
+    extensionState.entries = [discordExtension(true)];
+    const view = render(modal({}));
+    pick("project", "extension:discord");
+    await scrollTo("project", 120);
+    view.unmount();
+    extensionState.entries = [];
+
+    render(modal({}));
+    await pastSettling();
+    expect(shownPage("project")).toBe("general");
+    expect(body("project").scrollTop).toBe(0);
+  });
+
+  it("puts the offset back when late content gives the page its height, and closing before that keeps it", async () => {
+    const content = limitScrolling(500);
+    const view = render(modal({}));
+    pick("project", "physics");
+    await scrollTo("project", 300);
+    view.unmount();
+
+    content.grow(100);
+    const early = render(modal({}));
+    expect(body("project").scrollTop).toBe(100);
+    early.unmount();
+
+    render(modal({}));
+    content.grow(500);
+    expect(body("project").scrollTop).toBe(300);
+    // Once back, the page is the user's: later growth moves nothing.
+    await pastSettling();
+    body("project").scrollTop = 40;
+    content.grow(600);
+    expect(body("project").scrollTop).toBe(40);
+  });
+
+  it.each(["wheel", "pointerDown", "keyDown"] as const)("leaves the offset alone after the user's %s", async (input) => {
+    const content = limitScrolling(500);
+    const view = render(modal({}));
+    pick("project", "physics");
+    await scrollTo("project", 300);
+    view.unmount();
+
+    content.grow(100);
+    render(modal({}));
+    fireEvent[input](body("project"));
+    content.grow(500);
+    expect(body("project").scrollTop).toBe(100);
+  });
+
+  it("lets a search result's own scroll win over the offset", async () => {
+    const content = limitScrolling(500);
+    const view = render(modal({}));
+    pick("project", "general");
+    await scrollTo("project", 300);
+    view.unmount();
+
+    content.grow(100);
+    render(modal({}));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value: "loop count" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Loop Count/ }));
+    content.grow(500);
+    expect(body("project").scrollTop).toBe(100);
+  });
 });
 
 describe("Auto-Save in Engine Settings", () => {

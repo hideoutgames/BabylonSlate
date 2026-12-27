@@ -1,3 +1,4 @@
+import type { FramePhase } from "./frame-signal";
 import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, GpuDebugPart, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 /** Reliable ordered channel message types (never through the snapshot buffer). */
 
@@ -1637,6 +1638,10 @@ export type CommandMessage =
    * fence a burst of frames submitted without waiting for their unquantised period.
    */
   | { type: "setGpuProbeDebug"; action: "on" | "off" | "serial" | "timers" | "burst" }
+  /** Debug: when the playing view's Engine runs its frames; null: as Play does by itself (the `framephase` console command). */
+  | { type: "setFramePhaseDebug"; phase: FramePhase | null }
+  /** Debug: units of a fixed GPU load drawn in every rendered frame, 0 for none (the `gpuload` console command). */
+  | { type: "setGpuLoadDebug"; units: number }
   /** Debug: how many rendered frames the Engine may queue on the GPU (the `framesinflight` console command; default 2). */
   | { type: "setFramesInFlightDebug"; mode: "off" | 2 | 3 }
   /** Debug: store whether the next project Engine keeps its drawing buffer (the `preservebuffer` console command). */

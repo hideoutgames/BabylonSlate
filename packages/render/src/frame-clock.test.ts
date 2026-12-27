@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { frameClockMs, frameEpochMs } from "./frame-clock";
+import { frameClockMs, frameEpochMs, frameWorkMs, runAtFrameTime } from "./frame-clock";
 import { RenderScheduler } from "./render-scheduler";
 
 afterEach(() => {
@@ -25,6 +25,44 @@ describe("frame clock", () => {
     expect(frameClockMs()).toBe(1250);
     vi.unstubAllGlobals();
     expect(frameClockMs()).toBe(1250);
+  });
+
+  it("reads its animation frame's time in a task posted by it, whatever the page's timeline reads there", () => {
+    let now = 1004.5;
+    // WebKit's timeline runs on once the animation frame's callbacks have run.
+    clocks(() => now, () => now);
+    const read: number[] = [];
+    runAtFrameTime(1000, () => read.push(frameClockMs(), frameWorkMs()));
+    expect(read).toEqual([1000, 4.5]);
+    expect(frameClockMs()).toBe(1004.5);
+    // However late the task runs.
+    now = 1200;
+    runAtFrameTime(1000, () => read.push(frameClockMs()));
+    expect(read[2]).toBe(1000);
+    expect(() => runAtFrameTime(1190, () => { throw new Error("frame failed"); })).toThrow("frame failed");
+    expect(frameClockMs()).toBe(1200);
+  });
+
+  it("keeps every frame due when tasks of the page delay some frames' own tasks past the next animation frame's time", () => {
+    // The browser stamps an update with a time already past when the page's thread was held: the second frame's task
+    // runs 130 ms after its time, and the third frame's time is still older than that moment.
+    let now = 0;
+    clocks(() => now, () => now);
+    const scheduler = new RenderScheduler();
+    scheduler.acquireContinuous("play");
+    const due = [[1000, 1002], [1017, 1147], [1130, 1160], [1163, 1165]].map(([time, runsAt]) => {
+      now = runsAt!;
+      let drawn = false, ticked = false;
+      runAtFrameTime(time!, () => {
+        const frame = frameClockMs();
+        ticked = scheduler.shouldRunGameFrame(frame);
+        if (ticked) scheduler.noteGameFrame(frame);
+        drawn = scheduler.shouldRender(frame, false, now);
+        if (drawn) scheduler.noteRendered(frame, now + 1, now);
+      });
+      return [ticked, drawn];
+    });
+    expect(due).toEqual([[true, true], [true, true], [true, true], [true, true]]);
   });
 
   it("keeps a 60 fps cap on a display just over 60 Hz from dropping frames when callbacks start unevenly", () => {

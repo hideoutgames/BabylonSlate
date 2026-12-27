@@ -9,7 +9,7 @@ import { UNITS_PER_METRE, waterFootprint } from "@haptic/core";
 import { L_CX, L_CZ, type RestBuffers, type Surface } from "./water-mesh-surface";
 
 /** Bank distance (10 km) of a vertex with no bank, and the cap of every other. */
-const NO_BANK = 10000 * UNITS_PER_METRE;
+export const NO_BANK = 10000 * UNITS_PER_METRE;
 
 const normalMatrix = new Matrix();
 const point = new Vector3(), baseNormal = new Vector3(), localNormal = new Vector3(), flowVector = new Vector3(), edge = new Vector3();
@@ -107,6 +107,7 @@ export function uploadRestData(s: Surface, blended: boolean): void {
   if (blended) {
     s.mesh.updateVerticesData("hapticWaterBlend", s.blendData);
     s.mesh.updateVerticesData("hapticWaterBlendColors", s.blendColors);
+    s.mesh.updateVerticesData("hapticWaterBlendWaves", s.blendWaves);
   }
   if (s.gpu) {
     // A static rest grid: the vertex shader adds every displacement.
@@ -162,4 +163,5 @@ export function uploadGlobalRows(s: Surface, begin: number, end: number): void {
   uploadVertexRange(s.mesh, "hapticWaterBaseNormal", s.baseNormals, 3, begin, end);
   uploadVertexRange(s.mesh, "hapticWaterBlend", s.blendData, 4, begin, end);
   uploadVertexRange(s.mesh, "hapticWaterBlendColors", s.blendColors, 2, begin, end);
+  uploadVertexRange(s.mesh, "hapticWaterBlendWaves", s.blendWaves, 2, begin, end);
 }

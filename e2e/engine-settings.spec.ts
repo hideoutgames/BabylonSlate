@@ -174,3 +174,33 @@ test("editor viewport applies hardware scaling and the post-processing gate", as
   await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
   await expect.poll(async () => viewportPostProcessPassCount(page), { timeout: 30_000 }).toBe(projectPasses + 1);
 });
+
+test("Engine Settings reopens on the page and at the offset it was left", async ({ page }) => {
+  await openTestProject(page);
+  const dialog = page.getByTestId("engine-settings-modal");
+  const body = page.getByTestId("engine-settings-modal-body");
+  const offset = () => body.evaluate((element) => Math.round(element.scrollTop));
+  const open = async () => {
+    await page.getByTestId("settings-menu").click();
+    await page.getByTestId("engine-settings").click();
+  };
+  await open();
+  await page.getByTestId("engine-settings-modal-category-keybinds").click();
+  await body.hover();
+  await page.mouse.wheel(0, 700);
+  await expect.poll(offset).toBe(700);
+
+  for (const close of [
+    () => page.keyboard.press("Escape"),
+    () => dialog.getByRole("button", { name: "Done" }).click(),
+  ]) {
+    await close();
+    await expect(dialog).toHaveCount(0);
+    await open();
+    await expect(page.getByTestId("engine-settings-modal-category-keybinds")).toHaveAttribute("aria-current", "true");
+    await expect.poll(offset).toBe(700);
+    // Still there once the page has settled.
+    await page.waitForTimeout(500);
+    expect(await offset()).toBe(700);
+  }
+});

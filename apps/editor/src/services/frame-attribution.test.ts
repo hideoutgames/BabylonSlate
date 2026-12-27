@@ -81,6 +81,25 @@ describe("installFrameAttribution", () => {
     attribution.stop();
   });
 
+  it("counts the Engine's frames that run in a task of their own as render, until stopped", () => {
+    const fake = host();
+    let tasks: { begin(): void; end(): void } | null = null;
+    const attribution = installFrameAttribution({
+      target: fake.target, now: fake.now, observeFrameTasks: (observer) => { tasks = observer; return () => { tasks = null; }; },
+    });
+    fake.target.requestAnimationFrame(() => {});
+    fake.runFrame(0);
+    fake.at(2);
+    tasks!.begin();
+    fake.at(52);
+    tasks!.end();
+    fake.target.requestAnimationFrame(() => {});
+    fake.runFrame(70);
+    expect(attribution.read(0, 100)).toMatchObject({ frames: 2, three: {}, four: { render: 1 } });
+    attribution.stop();
+    expect(tasks).toBeNull();
+  });
+
   it("runs, and lets a caller cancel, every queued animation frame callback, and puts the browser's functions back once stopped", () => {
     const fake = host();
     const attribution = installFrameAttribution({ target: fake.target, now: fake.now });

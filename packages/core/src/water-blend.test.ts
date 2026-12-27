@@ -164,6 +164,39 @@ describe("Water blend surface", () => {
     expect(a.heightScale).toBe(1);
   });
 
+  it("shows one body's waves running on into the other's water, alike from both sides of every seam", () => {
+    const sea = { ...calm, waveHeight: 80 }, choppy = { ...calm, waveHeight: 60, waveSeed: 7 }, other = { ...calm, waveHeight: 40, waveSeed: 9 };
+    const index = new WaterBlendIndex();
+    // Two lakes of their own waves in the sea, touching each other as well.
+    index.update([body("global", {}, 0, 0, 0, sea), lake(-10, 20, 0, choppy), lake(10, 20, 0, other)], 800);
+    expect([0, 1, 2].map((i) => index.host(i))).toEqual([-1, 0, 0]);
+    const samples = [0, 1, 2].map(createWaterBlendSample);
+    const at = (x: number, z: number) => samples.map((s, i) => evaluateWaterBlend(index, i, x * M, 0, z * M, s, true) ? { ...s } : null);
+    // In the sea its own, all of them, up to the shore of a lake; in a lake's middle the lake's.
+    const [open] = at(-40, 0), [edgeSea, edgeLake] = at(-20, 0), middle = at(-10, 0)[1]!;
+    expect([open!.shownWaves, open!.hostWaves, edgeSea!.shownWaves]).toEqual([1, 0, 1]);
+    expect(edgeLake!.shownWaves).toBeCloseTo(0, 9);
+    expect(edgeLake!.hostWaves).toBeCloseTo(1, 9);
+    expect([middle.shownWaves, middle.hostWaves].map((v) => Math.abs(v))).toEqual([1, expect.closeTo(0, 9)]);
+    // Halfway in, the two at equal power: no strip of flat water.
+    for (let x = -20; x <= -10; x += 0.25) {
+      const s = at(x, 0)[1]!;
+      expect(s.shownWaves ** 2 + s.hostWaves ** 2, `${x}`).toBeCloseTo(1, 9);
+    }
+    // Around where all three meet, whichever two share a seam show the same: the sea's waves, or none.
+    const shown = (i: number) => ({ sea: i === 0 ? samples[0]!.shownWaves : samples[i]!.hostWaves, own: i === 0 ? 0 : samples[i]!.shownWaves });
+    let seams = 0;
+    for (let z = -6; z <= 6; z += 0.05) for (let x = -3; x <= 3; x += 0.05) {
+      const found = at(x, z), order = [0, 1, 2].filter((i) => found[i]).sort((a, b) => samples[b]!.weight - samples[a]!.weight);
+      if (samples[order[0]!]!.weight - samples[order[1]!]!.weight > 0.01) continue;
+      seams++;
+      const [a, b] = [shown(order[0]!), shown(order[1]!)];
+      expect(Math.abs(a.sea - b.sea), `${x}, ${z}`).toBeLessThan(0.02);
+      expect(Math.max(a.own, b.own), `${x}, ${z}`).toBeLessThan(0.02);
+    }
+    expect(seams).toBeGreaterThan(20);
+  });
+
   it("rounds the corner where a lake meets an ocean's edge into a smooth shoreline, with no cliff where either fades", () => {
     const index = new WaterBlendIndex();
     index.update([body("ocean", { width: 400, length: 300 }, 0, 0, -150), body("lake", { width: 60, length: 54 }, 0, 0, 22)], 8 * M);
