@@ -324,7 +324,8 @@ export function GraphNodeDetails({
     return {
       kind: "custom", id: row.id, label: row.label, value: row.value, defaultValue: row.defaultValue,
       onChange: (value) => row.onChange(String(value ?? "")),
-      render: () => <PinNameEditor request={request} />,
+      // As wide as the other rows, not capped as on the node.
+      render: () => <div className="[--graph-pin-default-max-width:none]"><PinNameEditor request={request} /></div>,
     };
   });
   const isFlowSwitch = isFlowSwitchTypeId(selectedNode.type);
