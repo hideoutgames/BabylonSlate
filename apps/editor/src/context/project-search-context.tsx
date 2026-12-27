@@ -16,6 +16,7 @@ import {
   labelFromPath,
 } from "@haptic/core";
 import { openCodeMethods } from "../lib/code-header";
+import { currentSearchScript } from "../lib/search-catalog";
 import { useDocumentActions, useRegistryState } from "./document-context";
 import { useValidation } from "./validation-context";
 import {
@@ -82,8 +83,8 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       return;
     }
     setSearchStatus("pending");
-    const overlays = latestRef.current
-      .getOpenDocuments()
+    const openDocuments = latestRef.current.getOpenDocuments();
+    const overlays = openDocuments
       .filter((doc) => doc.content && doc.ref.path)
       .map((doc) => ({
         path: doc.ref.path,
@@ -97,6 +98,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
       .rebuild(registry, {
         signal: controller.signal,
         openDocuments: overlays,
+        currentScript: currentSearchScript(registry.list(), openDocuments),
       })
       .then(() => {
         if (generation !== generationRef.current) return;

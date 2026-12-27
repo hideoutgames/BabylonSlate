@@ -1036,7 +1036,7 @@ function validateMemberBindings(
   if (members.length === 0) return out;
 
   const classLabel = (classId: string | undefined) =>
-    classId ? classDisplayLabel(ctx, classId) : "this Class";
+    classId ? classDisplayLabel(ctx, classId) : "This Class";
   // A message names the member and its Class, never the node: its node's title only repeats the member's name, and
   // the diagnostic opens the node. The first sentence is the cause, which callers that quote a diagnostic carry.
   const missing = (node: GraphNode, code: string, noun: string, name: string, bound: string | undefined) =>

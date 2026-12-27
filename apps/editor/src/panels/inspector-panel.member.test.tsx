@@ -732,7 +732,7 @@ describe("Inspector class member details", () => {
     expect(added?.members?.find((member) => member.id === "var-map")).toEqual(
       expect.objectContaining({
         container: "map",
-        defaultValue: [{ key: "", value: 0 }],
+        defaultValue: [{ key: "Key", value: 0 }],
       }),
     );
     cleanup();

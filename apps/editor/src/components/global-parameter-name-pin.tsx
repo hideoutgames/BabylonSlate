@@ -8,7 +8,7 @@ import { globalParameterPinTypes } from "../lib/global-parameter-pin-types";
  * collection's parameters of the node's type. A name the list lacks stays selected and is
  * marked; a collection with no such parameter leaves free text.
  */
-export function GlobalParameterNamePin({ request }: { request: PinDefaultEditorRequest }) {
+export function GlobalParameterNamePin({ request }: { request: Omit<PinDefaultEditorRequest, "preview"> }) {
   const catalog = useGlobalParameterCatalog();
   const types = globalParameterPinTypes(request) ?? [];
   const collection = String(request.nodeData["default:collection"] ?? "");

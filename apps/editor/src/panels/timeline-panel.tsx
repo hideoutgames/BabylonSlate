@@ -852,7 +852,9 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           <EmptyHeader>
             <EmptyMedia variant="icon"><TablerMovieIcon /></EmptyMedia>
             <EmptyTitle>No Tracks</EmptyTitle>
-            <EmptyDescription>Drag an actor here from the Outliner, or use Track to add the selected actors.</EmptyDescription>
+            <EmptyDescription>{proxies
+              ? "Add a proxy in Proxies, then add tracks on its row."
+              : "Drag an actor here from the Outliner, or use Track to add the selected actors."}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : view === "curves" ? (

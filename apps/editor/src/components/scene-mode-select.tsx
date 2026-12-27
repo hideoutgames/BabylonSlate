@@ -16,12 +16,15 @@ const SCENE_MODE_COMMANDS: Record<SceneMode, EditorCommandId> = {
   timeline: "scene.modeTimeline",
 };
 
-/** Scene: Design / Landscape / Foliage / Script / Timeline. Scene Layer: Design / Script / Timeline. */
-export function SceneModeSelect({ kind = "scene", disabled = false }: { kind?: "scene" | "scene-layer"; disabled?: boolean }) {
+/**
+ * Scene: Design / Landscape / Foliage / Script / Timeline. Scene Layer: Design / Script / Timeline. `only` lists the
+ * modes a running session can show: its view, and the script it debugs.
+ */
+export function SceneModeSelect({ kind = "scene", disabled = false, only }: { kind?: "scene" | "scene-layer"; disabled?: boolean; only?: readonly SceneMode[] }) {
   const { setSceneMode } = useDocumentActions();
   const { sceneMode, activeDocumentId } = useActiveDocumentState();
   const bindings = useKeybindings();
-  const modes = sceneModesForKind(kind);
+  const modes = sceneModesForKind(kind).filter((mode) => !only || only.includes(mode));
   const chooseMode = (value: string | null) => {
     if (activeDocumentId && value) setSceneMode(activeDocumentId, normalizeSceneMode(value, kind));
   };

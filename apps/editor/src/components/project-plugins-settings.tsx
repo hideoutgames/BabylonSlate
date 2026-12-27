@@ -56,7 +56,8 @@ function maturityLabels(plugin: PluginDescriptor) {
   ];
 }
 
-export function ProjectPluginsSettings() {
+/** `onDocumentOpened` runs once **Open** has opened a plugin's settings document, so the settings screen can uncover it. */
+export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?: () => void } = {}) {
   const {
     getAuthoringLock,
     updateProjectSettings,
@@ -306,7 +307,7 @@ export function ProjectPluginsSettings() {
                         kind,
                         path: plugin.settingsPath,
                         label: plugin.settings.displayName,
-                      });
+                      }).then(onDocumentOpened);
                     }}
                   >
                     Open

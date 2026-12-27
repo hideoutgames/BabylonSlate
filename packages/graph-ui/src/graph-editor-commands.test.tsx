@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -308,6 +308,18 @@ describe("graph keyboard shortcuts", () => {
       expect(browserKeepsKey(ctrl("D"), target)).toBe(true);
     }
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("selects every node with Select All, and leaves the key to a text field (read-only %s)", async (readOnly) => {
+    const onSelectionChange = vi.fn();
+    const { container } = render(<><input aria-label="Other field" /><GraphEditor initialGraph={wiredGraph()} readOnly={readOnly} onSelectionChange={onSelectionChange} /></>);
+    expect(browserKeepsKey(ctrl("A"))).toBe(true);
+    engage();
+    fireEvent.click(nodeEl(container, "log-a"));
+    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith(["log-a"]));
+    expect(browserKeepsKey(ctrl("A"), screen.getByLabelText("Other field"))).toBe(true);
+    expect(browserKeepsKey(ctrl("A"))).toBe(false);
+    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith(wiredGraph().nodes.map((node) => node.id)));
   });
 
   it("follows the editor's keybinds and the host's opt-outs", () => {

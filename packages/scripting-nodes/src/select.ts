@@ -22,7 +22,7 @@ import {
   enumMemberId,
   objectRef,
 } from "@haptic/scripting";
-import { enumGuidOf, enumMemberPinName, enumMembersOf } from "./enum";
+import { enumGuidOf, enumMemberPin, enumMembersOf } from "./enum";
 
 const SELECT_OPTION_PIN_PREFIX = "option:";
 const SELECT_SEARCH_ALIASES = ["?:", "condition ? a : b", "ternary"] as const;
@@ -125,13 +125,10 @@ export const selectNodes: NodeDefinition[] = [
       return [
         pin("index", "Index", "in", type),
         ...enumMembersOf(properties).map((member) =>
-          pin(
-            selectOptionPinId(enumMemberId(member)),
-            enumMemberPinName(enumGuidOf(properties), member.name),
-            "in",
-            RESOLVING_WILDCARD,
-            "data",
-            true,
+          enumMemberPin(
+            enumGuidOf(properties),
+            member.name,
+            pin(selectOptionPinId(enumMemberId(member)), member.name, "in", RESOLVING_WILDCARD, "data", true),
           ),
         ),
         pin("out", "Out", "out", RESOLVING_WILDCARD),

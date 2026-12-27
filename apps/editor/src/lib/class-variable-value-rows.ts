@@ -6,13 +6,15 @@
  */
 import { createElement } from "react";
 import { walkAncestry, type PropertyRow } from "@haptic/editor-kit";
-import type { GraphClassMember, SerializedGraph } from "@haptic/core";
+import { parseMapDefaultEntries, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { defaultJsValue, hydrateStructInstance, pinTypeDisplayName, pinTypeForVariable, slotValueForDocument, type TypeSchemas } from "@haptic/scripting";
 import { Button } from "@haptic/ui/components/button";
+import { ContainerValueEditor, type ContainerEntryType } from "../components/container-value-editor";
+import { seedVariableEntry } from "../panels/inspector-member-rows";
 import { typedValueRows, type ValueRowEditors } from "./typed-value-rows";
 
 /** A variable a Class has, its own or inherited, nearest Class last. */
-export type LineageVariable = Pick<GraphClassMember, "id" | "name" | "typeId" | "typeClassId" | "container" | "defaultValue"> & {
+export type LineageVariable = Pick<GraphClassMember, "id" | "name" | "typeId" | "typeClassId" | "container" | "keyTypeId" | "keyTypeClassId" | "defaultValue"> & {
   /** The Class that declares it. */
   classId: string;
   /** The default is a Code field's literal, which names Enum members and Structure fields where documents store ids. */
@@ -35,7 +37,8 @@ export function lineageVariables(
     const graph = graphs[id];
     for (const member of graph?.members ?? []) {
       if (member.kind !== "variable" || member.functionId || member.propertyKey) continue;
-      out.set(member.id, { id: member.id, name: member.name, typeId: member.typeId, typeClassId: member.typeClassId, container: member.container, defaultValue: member.defaultValue, classId: id,
+      out.set(member.id, { id: member.id, name: member.name, typeId: member.typeId, typeClassId: member.typeClassId, container: member.container,
+        ...(member.container === "map" ? { keyTypeId: member.keyTypeId, keyTypeClassId: member.keyTypeClassId } : {}), defaultValue: member.defaultValue, classId: id,
         ...(member.id.startsWith("code:") ? { codeDefault: true as const } : {}) });
     }
     for (const [memberId, value] of Object.entries(graph?.classDefaults ?? {})) {
@@ -108,6 +111,12 @@ export function valueTypeMismatchMessage(
   return `${ownerLabel}'s ${variable.name} value ${JSON.stringify(value)} is not ${withArticle(variableTypeLabel(variable, schemas))} any more, so the game uses the variable's default. Set the value again.`;
 }
 
+/** An Array's items or a Map's entries: what an unset or unreadable value holds is none. */
+function containerEntries(container: "array" | "map", value: unknown): unknown[] {
+  if (container === "map") return parseMapDefaultEntries(value);
+  return Array.isArray(value) ? value : [];
+}
+
 /** The message for a stored value whose variable is gone. */
 export function danglingValueMessage(className: string): string {
   return `${className} no longer has the variable this value was for. Remove the value.`;
@@ -119,15 +128,7 @@ function storedValueText(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
 }
 
-/**
- * Rows for `stored` values of `variables`: every variable when `showAll`, else only those with a stored value, then
- * one row per stored value whose id names none of them. `update(memberId, value)` writes a value; `undefined` removes
- * it, so the Class's value applies, and is what a value equal to the variable's default writes (Reset included). A
- * Structure is one row per field, each with its field's own default. A component stamped from a Prefab or inherited
- * from a parent Class holds a copy of that component's values, `inherited`: a variable with one resets to it, writing
- * it back, and a value equal to it is no change to the copy.
- */
-export function classVariableValueRows(input: {
+type ClassVariableValueInput = {
   idPrefix: string;
   ownerLabel: string;
   className: string;
@@ -138,7 +139,56 @@ export function classVariableValueRows(input: {
   showAll: boolean;
   update: (memberId: string, value: unknown) => void;
   editors: ValueRowEditors;
-}): PropertyRow[] {
+};
+
+/**
+ * The row of an Array or Map value, or null when its items or keys have no editor (`typedValueRows`). Its list is whole:
+ * one changed item stores all of them, and a list equal to the inherited one is no value of its own.
+ */
+function containerValueRow(input: ClassVariableValueInput, variable: LineageVariable, container: "array" | "map"): PropertyRow | null {
+  const { editors } = input;
+  const item: ContainerEntryType = { typeId: variable.typeId ?? "float", ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}) };
+  const mapKey: ContainerEntryType = { typeId: variable.keyTypeId ?? "string", ...(variable.keyTypeClassId ? { typeClassId: variable.keyTypeClassId } : {}) };
+  const seed = (type: ContainerEntryType) => seedVariableEntry(type.typeId, type.typeClassId, editors.schemas);
+  const editable = (type: ContainerEntryType) =>
+    typedValueRows(type.typeId, seed(type), () => undefined, editors, { label: "Item", pinId: "item", ...(type.typeClassId ? { typeClassId: type.typeClassId } : {}) }).length > 0;
+  if (!editable(item) || (container === "map" && !editable(mapKey))) return null;
+  const own = input.stored?.[variable.id];
+  const has = input.stored !== undefined && Object.hasOwn(input.stored, variable.id);
+  const fits = !has || valueFitsVariable(variable, own);
+  const copied = input.inherited?.[variable.id];
+  const followed = containerEntries(container, copied !== undefined && valueFitsVariable(variable, copied) ? copied : variable.defaultValue);
+  const ofClass = containerEntries(container, variable.defaultValue);
+  const value = has && fits ? containerEntries(container, own) : ofClass;
+  const write = (next: unknown) => input.update(variable.id,
+    copied !== undefined && sameValue(next, followed) ? copied : sameValue(next, ofClass) ? undefined : next);
+  const id = `${input.idPrefix}-var-${variable.id}`;
+  const testId = `class-variable-value-${variable.name}`;
+  return {
+    kind: "custom", fullWidth: true, id, testId, label: variable.name, value, defaultValue: followed, inherits: true,
+    overridden: has && (copied === undefined || !sameValue(own, copied)),
+    onReset: () => input.update(variable.id, copied),
+    onChange: write,
+    ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, own, editors.schemas) }),
+    render: () => createElement(ContainerValueEditor, {
+      container, item, mapKey, value, onChange: write, seed, enumMembers: editors.enumMembers,
+      "data-testid": `${testId}-entries`,
+      rowsOf: (type, entry, onChange, options) => typedValueRows(type.typeId, entry, onChange, editors, {
+        ...options, ...(type.typeClassId ? { typeClassId: type.typeClassId } : {}),
+      }).map((row, index) => ({ ...row, id: `${id}-${options.pinId}${index ? `-${index}` : ""}` })),
+    }),
+  };
+}
+
+/**
+ * Rows for `stored` values of `variables`: every variable when `showAll`, else only those with a stored value, then
+ * one row per stored value whose id names none of them. `update(memberId, value)` writes a value; `undefined` removes
+ * it, so the Class's value applies, and is what a value equal to the variable's default writes (Reset included). A
+ * Structure is one row per field, each with its field's own default. A component stamped from a Prefab or inherited
+ * from a parent Class holds a copy of that component's values, `inherited`: a variable with one resets to it, writing
+ * it back, and a value equal to it is no change to the copy. An Array or Map is one row, edited item by item.
+ */
+export function classVariableValueRows(input: ClassVariableValueInput): PropertyRow[] {
   const stored = input.stored ?? {};
   const rows: PropertyRow[] = [];
   for (const declared of input.variables) {
@@ -147,6 +197,11 @@ export function classVariableValueRows(input: {
       : declared;
     const has = Object.hasOwn(stored, variable.id);
     if (!has && !input.showAll) continue;
+    if (variable.container === "array" || variable.container === "map") {
+      const row = containerValueRow(input, variable, variable.container);
+      if (row) rows.push(row);
+      continue;
+    }
     const fits = !has || valueFitsVariable(variable, stored[variable.id]);
     const value = has && fits ? stored[variable.id] : variable.defaultValue;
     const rowsOf = (shown: unknown, onChange: (next: unknown) => void) => typedValueRows(variable.typeId ?? "float", shown, onChange, input.editors, {

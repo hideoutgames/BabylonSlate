@@ -2,6 +2,7 @@ import { fitVectorComponents, normalizePaletteColorValue, normalizeTag, normaliz
 import {
   customEasingCurveEnumLabel,
   defaultJsValue,
+  isEngineEnumGuid,
   pinAcceptsLiteralDefault,
   pinDefaultAsBoolean,
   pinDefaultAsNumber,
@@ -150,12 +151,12 @@ function pinConstraintPreview(
     case "objectRef": {
       const classId =
         typeof type.classId === "string" ? type.classId.trim() : "";
-      return { kind: type.kind, text: classId, placeholder: true };
+      return { kind: type.kind, text: names?.[classId] ?? classId, placeholder: true };
     }
     case "classRef": {
       const classId =
         typeof type.classId === "string" ? type.classId.trim() : "";
-      return { kind: type.kind, text: classId };
+      return { kind: type.kind, text: names?.[classId] ?? classId };
     }
     case "assetRef": {
       const assetType =
@@ -191,9 +192,11 @@ export function pinDefaultPreview(
   }
   if (pin.type.kind === "enumRef") {
     const value = pinDefaultAsString(readPinDefaultValue(pin, properties));
+    const guid = String(pin.type.guid);
     return {
       kind: "enumRef",
-      text: customEasingCurveEnumLabel(String(pin.type.guid), value) ?? humanizePropertyLabel(value),
+      // A project Enum's member reads as typed, an engine Enum's in Title Case.
+      text: isEngineEnumGuid(guid) ? customEasingCurveEnumLabel(guid, value) ?? humanizePropertyLabel(value) : value,
     };
   }
   // An Input pin names its Input asset. Unset, it is a None placeholder: shown only where the host draws a

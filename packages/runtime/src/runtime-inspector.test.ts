@@ -63,6 +63,19 @@ describe("runtime Inspector on a Post-Processing Panel", () => {
   });
 });
 
+describe("runtime Inspector on a variable that holds an object", () => {
+  it("shows the class of one that is neither an actor nor a component", async () => {
+    const { runtime, request, actor } = await fixture();
+    try {
+      const world = runtime.getWorld();
+      world.findActor("hero")!.setVariable("target", world.createObject({ classId: "Object" }));
+      const { payload } = await request({ kind: "selection", target: actor });
+      expect(payload?.kind === "selection" && payload.properties.find((property) => property.key === "target")!.value)
+        .toEqual({ $runtime: "object", classId: "Object" });
+    } finally { runtime.stop(); }
+  });
+});
+
 describe("runtime Inspector on a Scene Layer actor", () => {
   it("shows and sets its Visibility in place of Visible, storing nothing at Visible", async () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate",

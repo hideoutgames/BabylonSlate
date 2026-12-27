@@ -108,6 +108,7 @@ export function NamePromptDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             data-testid="name-prompt-confirm"
+            disabled={!draft.trim()}
             onClick={(event) => {
               event.preventDefault();
               submit();

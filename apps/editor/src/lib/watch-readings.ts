@@ -24,12 +24,12 @@ export function watchReadingText(reading: WatchReading): string {
   return reading.kind === "value" ? reading.text : READING_TEXT[reading.kind];
 }
 
-/** What `entry` shows from the graph debugger's followed object. */
-export function readWatch(entry: WatchEntry, debug: GraphDebugStore): WatchReading {
+/** What `entry` shows from the graph debugger's followed object. `classIdOf` names the class of a script's asset path. */
+export function readWatch(entry: WatchEntry, debug: GraphDebugStore, classIdOf: (path: string) => string = classIdForGraphPath): WatchReading {
   const { target, selectedId } = debug.getSnapshot();
   // Stepping into an inherited graph reads its pins from the object that ran it.
   const visited = entry.kind === "pin" && debug.visitedAsset() === entry.assetGuid;
-  if (target?.kind !== "class" || (!visited && target.classId !== classIdForGraphPath(entry.assetGuid))) return { kind: "notDebugged" };
+  if (target?.kind !== "class" || (!visited && target.classId !== classIdOf(entry.assetGuid))) return { kind: "notDebugged" };
   if (selectedId === null) return { kind: "noObject" };
   const text = entry.kind === "pin"
     ? debug.value(entry.assetGuid, entry.graphId, entry.nodeId, entry.pinId, entry.direction)
@@ -41,7 +41,7 @@ export function readWatch(entry: WatchEntry, debug: GraphDebugStore): WatchReadi
  * Each watch's reading, read again when the followed object reports values (at most once a tick) or the
  * debugger's target or object changes. Renders only when a reading changed.
  */
-export function useWatchReadings(entries: readonly WatchEntry[], debug: GraphDebugStore | null): readonly WatchReading[] {
+export function useWatchReadings(entries: readonly WatchEntry[], debug: GraphDebugStore | null, classIdOf?: (path: string) => string): readonly WatchReading[] {
   const cache = useRef<{ key: string; readings: readonly WatchReading[] } | null>(null);
   const subscribe = useCallback((listener: () => void) => {
     if (!debug) return () => {};
@@ -53,10 +53,10 @@ export function useWatchReadings(entries: readonly WatchEntry[], debug: GraphDeb
     };
   }, [debug]);
   const getSnapshot = useCallback(() => {
-    const readings = entries.map((entry): WatchReading => debug ? readWatch(entry, debug) : { kind: "notDebugged" });
+    const readings = entries.map((entry): WatchReading => debug ? readWatch(entry, debug, classIdOf) : { kind: "notDebugged" });
     const key = JSON.stringify(readings);
     if (cache.current?.key !== key) cache.current = { key, readings };
     return cache.current.readings;
-  }, [debug, entries]);
+  }, [classIdOf, debug, entries]);
   return useSyncExternalStore(subscribe, getSnapshot);
 }

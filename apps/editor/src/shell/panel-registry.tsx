@@ -10,6 +10,7 @@ import { SceneOutlinerPanel } from "../panels/scene-outliner-panel";
 import { SceneDetailsPanel } from "../panels/scene-details-panel";
 import { SceneAssetsPanel } from "../panels/scene-assets-panel";
 import { BreakpointsPanel } from "../panels/breakpoints-panel";
+import { WatchesPanel } from "../panels/watches-panel";
 import {
   FoliageGroupsPanel,
   FoliageOutlinerPanel,
@@ -43,6 +44,7 @@ export const scenePanelComponents = {
   ),
   "scene-assets": (props: IDockviewPanelProps) => <SceneAssetsPanel {...props} />,
   breakpoints: () => <BreakpointsPanel />,
+  watches: () => <WatchesPanel />,
   "landscape-outliner": LandscapeOutlinerPanel,
   "landscape-settings": LandscapeSettingsPanel,
   "foliage-groups": FoliageGroupsPanel,
@@ -74,7 +76,6 @@ const assetEditorPanelComponents = {
   diff: lazyPanel(sourceControlPanels, (m) => m.DiffPanel),
   "save-game-fields": lazyPanel(dataPanels, (m) => m.SaveGameFieldsPanel),
   "save-game-definition": lazyPanel(dataPanels, (m) => m.SaveGameDefinitionPanel),
-  watches: lazyPanel(classPanels, (m) => m.WatchesPanel),
   "actor-prefab": lazyPanel(classPanels, (m) => m.ActorPrefabPanel),
   "prefab-viewport": lazyPanel(classPanels, (m) => m.PrefabViewportPanel),
   "type-members": lazyPanel(classPanels, (m) => m.TypeMembersPanel),

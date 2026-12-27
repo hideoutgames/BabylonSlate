@@ -273,7 +273,7 @@ export function GlobalSearchDialog({
         </div>
         <div className="flex shrink-0 items-center justify-between gap-2 border-t bg-panel-header px-4 py-2 text-xs text-muted-foreground">
           <span aria-live="polite">
-            {pending ? "Indexing…" : `${hasQuery ? entries.length : 0} Results`}
+            {pending ? "Indexing…" : hasQuery && entries.length === 1 ? "1 Result" : `${hasQuery ? entries.length : 0} Results`}
           </span>
           {touchUi ? null : (
             <span className="flex items-center gap-3">

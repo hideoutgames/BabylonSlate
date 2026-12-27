@@ -20,8 +20,10 @@ describe("Scene mode layouts", () => {
   });
   it("lays Script mode out like an Object Class, without the viewport or Prefab", () => {
     for (const kind of ["scene", "scene-layer"] as const) {
-      const ids = listDockWindows(kind, { sceneMode: "script" }).map((entry) => entry.id);
-      expect(ids).toEqual(["graph", "my-class", "inspector", "compiler-results"]);
+      const windows = listDockWindows(kind, { sceneMode: "script" });
+      expect(windows.filter((entry) => entry.openByDefault !== false).map((entry) => entry.id)).toEqual(["graph", "my-class", "inspector", "compiler-results"]);
+      // As a Class, from the Windows menu.
+      expect(windows.filter((entry) => entry.openByDefault === false).map((entry) => entry.id)).toEqual(["breakpoints", "watches"]);
     }
   });
   it("lays Timeline mode out with the Outliner and Clips beside the Viewport and the Timeline below it", () => {
