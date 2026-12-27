@@ -1005,6 +1005,18 @@ const PREVIEW_WATER = createDefaultWaterDefinition();
 const colorScratch = new Color3(), linearScratch = new Color3();
 
 /**
+ * Binds one water's linear colours, for every water drawn, so without allocating. w: Opacity with Shallow Color, the
+ * scene's `light` on the water with Deep Color, Color Variation with Foam Color.
+ */
+function bindColors(effect: Effect, names: readonly string[], water: WaterDefinition, light: number, exact: boolean): void {
+  for (let i = 0; i < names.length; i++) {
+    const color = water[COLOR_FIELDS[i]!];
+    colorScratch.set(color[0], color[1], color[2]).toLinearSpaceToRef(linearScratch, exact);
+    effect.setFloat4(names[i]!, linearScratch.r, linearScratch.g, linearScratch.b, i === 0 ? water.opacity : i === 1 ? light : water.colorVariation);
+  }
+}
+
+/**
  * Water Colors: the asset's Shallow, Deep and Foam Color (linear, as built-in water converts them) and its Opacity, so a
  * Custom Material follows the Water asset's Inspector. Where the water mesh blends with neighbours coloured unlike it,
  * the colours mix toward theirs by the same per-vertex shares built-in water uses, so a Custom Material body and its
@@ -1036,17 +1048,9 @@ export class WaterColorsBlock extends WaterNodeBlock {
     const surface = meshWaterNodeSurface(mesh), w = surface?.water ?? PREVIEW_WATER, exact = material.getScene().getEngine().useExactSrgbConversions;
     const scene = material.getScene(), light = sceneWaterBodyLight(scene, w, waterSkyCube(scene) !== null);
     bindWaterPattern(effect, scene);
-    // w: Opacity with Shallow Color, the scene's light on the water with Deep Color, Color Variation with Foam Color.
-    const put = (names: readonly string[], water: WaterDefinition) => {
-      for (const [i, name] of names.entries()) {
-        const [r, g, b] = water[COLOR_FIELDS[i]!];
-        colorScratch.set(r, g, b).toLinearSpaceToRef(linearScratch, exact);
-        effect.setFloat4(name, linearScratch.r, linearScratch.g, linearScratch.b, i === 0 ? water.opacity : i === 1 ? light : water.colorVariation);
-      }
-    };
-    put(COLOR_UNIFORMS, w);
+    bindColors(effect, COLOR_UNIFORMS, w, light, exact);
     // An empty slot repeats the asset's own colours, so a share toward it changes nothing.
-    for (let k = 0; k < WATER_BLEND_COLOR_PARTNERS; k++) put(PARTNER_COLOR_UNIFORMS[k]!, surface?.partners[k] ?? w);
+    for (let k = 0; k < WATER_BLEND_COLOR_PARTNERS; k++) bindColors(effect, PARTNER_COLOR_UNIFORMS[k]!, surface?.partners[k] ?? w, light, exact);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);

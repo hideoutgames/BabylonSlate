@@ -17,10 +17,10 @@ import { acquireAuthoredMaterialVariant, acquireWaterVariant, compileMaterialPla
 import { MaterialLibrary } from "./material-library";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { createWaterMesh, sceneWaterSamplesSceneCopy, setSceneWaterDebug, updateSceneWater, waterMeshReflectsObjects, waterMeshSamplesSceneCopy } from "./water-mesh";
-import { materialSceneCopyUse, meshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock, WaterReflectionBlock } from "./water-node-blocks";
+import { materialSceneCopyUse, meshWaterNodeSurface, setMeshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock, WaterReflectionBlock } from "./water-node-blocks";
 import { createWaterRemovalMesh } from "./water-removal-mesh";
 import type { WaterField } from "./water-field";
-import { placeholderField, waterGridOffset } from "./water-material";
+import { placeholderField, sceneWaterBodyLight, waterGridOffset } from "./water-material";
 import { registerSpatialGeometryPass, unregisterSpatialGeometryPass } from "./spatial-geometry-passes";
 import { builtInWaterMaterial } from "./water-template";
 import { nodeBlockName } from "./test-support/material-node-blocks";
@@ -227,6 +227,34 @@ describe("Water material nodes", () => {
     const linear = new Color3(0.9, 0.5, 0.1).toLinearSpace(scene.getEngine().useExactSrgbConversions);
     const expected = [linear.r, linear.g, linear.b].map((v) => Number(v.toFixed(5)));
     expect(bound.get(read)!.map((value) => value.slice(0, 3).map((v) => Number(v.toFixed(5))))).toEqual(bound.get(read)!.map(() => expected));
+  });
+
+  it("bind every water's colours and its partners' exactly, whatever the colours", async () => {
+    const scene = host();
+    overlook(scene);
+    const result = compile(scene, graph(["waterColors"], [["waterColors", "shallowColor", "baseColor"]]));
+    expect(await result.ready).toEqual([]);
+    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ resolution: 8 }), createDefaultWaterDefinition(), result.material);
+    const effect = await programFor(result.material, lake), bound = new Map<string, number[]>();
+    vi.spyOn(effect, "setFloat4").mockImplementation((name, x, y, z, w) => { bound.set(name, [x, y, z, w]); return effect; });
+    let state = 3;
+    const random = () => { state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff; return state / 0x7fffffff; };
+    const color = (n: number): [number, number, number] => n % 9 === 0 ? [0, 1, 0.04045] : [random(), random(), random()];
+    const water = (n: number) => ({ ...createDefaultWaterDefinition(), shallowColor: color(n), deepColor: color(n + 1), foamColor: color(n + 2), opacity: random(), colorVariation: random() });
+    const exact = scene.getEngine().useExactSrgbConversions;
+    for (let n = 0; n < 2000; n++) {
+      const own = water(n), partners = [0, 1, 2].map((k) => (n + k) % 3 === 0 ? null : water(n + k));
+      setMeshWaterNodeSurface(lake, { water: own, field: null, contacts: null, partners, flat: true });
+      result.material.bindForSubMesh(lake.computeWorldMatrix(true), lake, lake.subMeshes[0]!);
+      const light = sceneWaterBodyLight(scene, own, false);
+      [own, ...partners].forEach((drawn, slot) => {
+        const { shallowColor, deepColor, foamColor, opacity, colorVariation } = drawn ?? own;
+        for (const [name, [r, g, b], w] of [["Shallow", shallowColor, opacity], ["Deep", deepColor, light], ["Foam", foamColor, colorVariation]] as const) {
+          const linear = new Color3(r, g, b).toLinearSpace(exact);
+          expect(bound.get(`hapticWaterNode${name}Color${slot === 0 ? "" : slot - 1}`)).toStrictEqual([linear.r, linear.g, linear.b, w]);
+        }
+      });
+    }
   });
 
   it("light shallow ground with caustics only under a sun that stands out, by the asset's Caustics", async () => {
