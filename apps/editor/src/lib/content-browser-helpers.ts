@@ -424,11 +424,11 @@ export function textureCompressionState(
 export function compressionBadgeLabel(state: TextureCompressionState): string {
   switch (state) {
     case "pending":
-      return "Compress pending";
+      return "Compress Pending";
     case "encoding":
       return "Encoding";
     case "encode_failed":
-      return "Encode failed";
+      return "Encode Failed";
     default:
       return state;
   }
