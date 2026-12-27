@@ -78,6 +78,17 @@ export const WATER_STYLES = {
     waves: { waveHeight: 0.3 * M },
     light: { skyLift: 0.26, skyKeep: 0.8, glint: 1.4, sparkle: 1, scatter: 0.16, streak: 0, haze: 0.5 },
   },
+  tropical: {
+    label: "Tropical",
+    description: "Calm, clear turquoise water with a bright visible bottom.",
+    shading: "realistic",
+    look: {
+      shallowColor: [0.3, 0.95, 0.9], deepColor: [0.02, 0.42, 0.55], depthColorDistance: 12 * M, colorVariation: 0.9,
+      crestFoam: 0.05, foamAmount: 0.7, subsurface: 1.4, caustics: 1, refraction: 0.45,
+    },
+    waves: { waveHeight: 0.2 * M, swellHeight: 0.06 * M },
+    light: { skyLift: 0.3, skyKeep: 0.8, glint: 1.6, sparkle: 0.6, scatter: 0.36, streak: 0, haze: 0.5 },
+  },
   overcast: {
     label: "Overcast",
     description: "Slate blue open sea under a pale sky.",
