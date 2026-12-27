@@ -181,8 +181,9 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       } else if (kind === "2DToggleComponent") {
         place(track, p.width * 0.9, p.height * 0.7);
         if (p.checked) place(fill, p.width * 0.9, p.height * 0.7);
-        // As far from the end of the track however long a slot stretches it.
-        place(thumb, p.height * 0.65, p.height * 0.65, (p.checked ? 1 : -1) * Math.max(0, p.width * 0.45 - p.height * 0.5));
+        // As far from the end of the track however long a slot stretches it, and never wider than a narrow one.
+        const thumbSize = Math.min(p.width, p.height) * 0.65;
+        place(thumb, thumbSize, thumbSize, (p.checked ? 1 : -1) * Math.max(0, p.width * 0.45 - p.height * 0.5));
       } else if (kind === "2DTextInputComponent") {
         const shown = editingText ?? p.text;
         label("label", shown || editingText !== null ? uiControl2DDisplayText(shown, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");

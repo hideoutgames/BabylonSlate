@@ -187,10 +187,10 @@ describe("player startup and Stop ownership", () => {
   });
 
   it.each([
-    ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", 5, "automatic", { frameCap: 30, frameCapAutomatic: true }],
+    ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", 5, "automatic", { frameCap: 0, frameCapAutomatic: true }],
     ["a Mac", "Macintosh; Intel Mac OS X 10_15_7", 0, "automatic", { frameCap: 0, frameCapAutomatic: true }],
     ["an iPad, with Display Refresh Rate chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 0, { frameCap: 0, frameCapAutomatic: false }],
-    ["an iPad, with 60 chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 60, { frameCap: 60, frameCapAutomatic: false }],
+    ["an iPad, with 30 chosen", "Macintosh; Intel Mac OS X 10_15_7", 5, 30, { frameCap: 30, frameCapAutomatic: false }],
   ] as const)("starts the view and the game at Play Frame Cap's rate for %s", async (_device, platform, maxTouchPoints, setting, expected) => {
     const { game, canvas } = await fixture();
     game.manifest.playFrameCap = setting;
@@ -555,6 +555,20 @@ describe("player startup and Stop ownership", () => {
     expect(screen.querySelectorAll("p")[1]?.textContent).toBe("Infinite loop detected in While Loop");
     expect(screen.querySelector('[data-testid="player-error-details"]')?.textContent)
       .toContain("Failed: game script\nError: Infinite loop detected in While Loop\nError stack:\nError: Infinite loop detected in While Loop\n    at loop (script.js:5:6)\n");
+  });
+
+  it("counts a repeated diagnostic on one entry, as Play's Session Report does", async () => {
+    const { game, canvas } = await backendFixture();
+    const onDiagnostic = vi.fn();
+    const session = await startPlayerWithEngine({ game, canvas, onDiagnostic });
+    sessions.push(session);
+    const post = (frameId: number, nodeId: string) => TestWorker.instances[0]!.command({ channel: "command", payload: {
+      type: "diagnostic", code: "runtime.nullAccess", message: `Target on ${nodeId} is empty`, assetGuid: "hero", graphId: "g", nodeId, frameId, severity: "error",
+    } });
+    for (let frame = 0; frame < 5; frame++) post(frame, "move");
+    post(5, "turn");
+    expect(onDiagnostic).toHaveBeenCalledTimes(6);
+    expect(session.stop().diagnostics.map(({ nodeId, count }) => [nodeId, count ?? 1])).toEqual([["move", 5], ["turn", 1]]);
   });
 
   it("reports every worker diagnostic but retains a bounded list that keeps the first and newest", async () => {

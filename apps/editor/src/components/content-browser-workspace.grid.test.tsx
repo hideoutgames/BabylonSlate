@@ -62,6 +62,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     ensureAssetDocument: vi.fn(async (ref: { path: string }) => ref.path),
     applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>().mockResolvedValue(true),
     loadAssetThumbnail,
+    writeAssetThumbnail: vi.fn(async () => {}),
     thumbnailsEnabled: true,
     // Set below: hoisted code runs before the imports it would need.
     thumbnailVersions: null as unknown as ThumbnailVersionStore,
@@ -684,6 +685,47 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     expect((within(row("assets/Characters")).getByRole("textbox") as HTMLInputElement).value).toBe("Characters");
   });
 
+  it("opens the empty grid's menu for a content root's row, for that folder", () => {
+    installPluginRegistry([texture(0)]);
+    render(<ContentBrowserWorkspace />);
+    const tree = within(screen.getByTestId("content-browser-folder-tree"));
+    const menu = () => screen.queryAllByRole("menuitem").map((item) => item.dataset.testid);
+    fireEvent.contextMenu(screen.getByTestId("content-browser-asset-grid"));
+    const gridMenu = menu();
+    tapTreeRow(tree.getByTestId("tree-row-assets/Characters"));
+    fireEvent.contextMenu(tree.getByTestId("tree-row-assets"));
+    expect(menu()).toEqual(gridMenu);
+    expect(tree.getByTestId("tree-row-assets").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("content-item-assets/tex-0.hasset")).toBeTruthy();
+  });
+
+  it("duplicates the folder that is open in the focused tree, and selects every tile with Select All", async () => {
+    installPluginRegistry([texture(0), texture(1)]);
+    const duplicateFolder = vi.fn(async () => "Characters_2");
+    docs.assetRegistry = { ...(docs.assetRegistry as object), duplicateFolder };
+    render(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
+    const press = (target: HTMLElement, key: string) => {
+      target.focus();
+      fireEvent.keyDown(target, { key, code: `Key${key.toUpperCase()}`, ctrlKey: true });
+    };
+    const selected = () => document.querySelectorAll('[data-testid="content-browser-asset-grid"] [data-selected="true"]').length;
+    press(screen.getByTestId("content-browser-search"), "a");
+    expect(selected()).toBe(0);
+    press(screen.getByTestId("content-browser-asset-grid"), "a");
+    expect(selected()).toBe(3);
+
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    tapTreeRow(within(tree).getByTestId("tree-row-assets/Characters"));
+    press(tree, "d");
+    await waitFor(() => expect(duplicateFolder).toHaveBeenCalledWith("project", "Characters", expect.anything()));
+    // The content root itself is never duplicated.
+    duplicateFolder.mockClear();
+    tapTreeRow(within(tree).getByTestId("tree-row-assets"));
+    press(tree, "d");
+    await act(async () => {});
+    expect(duplicateFolder).not.toHaveBeenCalled();
+  });
+
   it("drags an asset, or the selection it is in, from the grid onto a folder of the tree, and stays in the open folder", async () => {
     const { moveAsset } = installPluginRegistry([texture(0), texture(1), texture(2)], {});
     render(<ContentBrowserWorkspace />);
@@ -855,6 +897,25 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByText("Asset already exists: assets/tex-0_1.hasset")).toBeTruthy();
     expect(screen.getByTestId("content-browser-import").hasAttribute("disabled")).toBe(false);
   });
+  it("gives a duplicate its source's thumbnail", async () => {
+    installRegistry([texture(0)]);
+    const png = new Uint8Array([9, 8, 7]);
+    const stored = docs.loadAssetThumbnail.getMockImplementation();
+    docs.loadAssetThumbnail.mockImplementation(async (guid) => guid === texture(0).header.guid ? png : null);
+    docs.assetRegistry = {
+      ...(docs.assetRegistry as object),
+      duplicateAsset: async (guid: string, _root: string, _folder: string, options: { onCopied?: (source: string, copy: string) => void }) => {
+        options.onCopied?.(guid, "copy");
+        return texture(10);
+      },
+    };
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    await waitFor(() => expect(docs.writeAssetThumbnail).toHaveBeenCalledWith("copy", png));
+    docs.loadAssetThumbnail.mockImplementation(stored ?? (async () => new Uint8Array([1, 2, 3])));
+  });
+
   it("asks to save an asset's unsaved edits before Duplicate, and copies only once they are saved", async () => {
     installRegistry([texture(0), texture(1)]);
     const calls: string[] = [];
@@ -1128,6 +1189,15 @@ describe("ContentBrowserWorkspace grid window", () => {
     await waitFor(() => expect(moveFolder).toHaveBeenCalledWith("project", "Characters", "", "Heroes"));
     expect(screen.queryByTestId("content-browser-name-dialog")).toBeNull();
     expect(docs.repathProjectFolder).toHaveBeenCalledWith("assets/Characters", "assets/Heroes");
+  });
+
+  it.each(["Enter", "Escape"])("keeps keyboard focus in the grid when %s ends a tile's rename, so its shortcuts still work", (key) => {
+    installRegistry([texture(0)], []);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.keyDown(screen.getByTestId("content-item-rename-assets/tex-0.hasset"), { key });
+    expect(document.activeElement).toBe(screen.getByTestId("content-browser-asset-grid"));
   });
 
   it("rewrites project settings that name a folder when the folder moves", async () => {

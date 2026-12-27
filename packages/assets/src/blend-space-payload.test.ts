@@ -13,7 +13,7 @@ describe("normalizeBlendSpacePayload", () => {
     expect(createDefaultBlendSpacePayload("rig")).toEqual({
       skeletonGuid: "rig",
       previewModelGuid: null,
-      axes: [{ name: "Speed", min: 0, max: 6, gridDivisions: 6, smoothingSeconds: 0, wrap: false }],
+      axes: [{ name: "Speed", min: 0, max: 500, gridDivisions: 5, smoothingSeconds: 0, wrap: false }],
       samples: [],
       eventMode: "highestWeight",
     });

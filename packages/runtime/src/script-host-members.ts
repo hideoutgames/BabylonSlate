@@ -224,8 +224,33 @@ function unitVolume(value: unknown, fallback: number): number {
 export function createHostMembers(host: HostMembersHost): HostContextMembers {
   const services = host.services;
   const curveObjects = new CurveObjectCache(() => services.curves);
-  // Get Anim Graph Variable names a component's graph does not declare, each reported once.
-  const unknownAnimVariables = new WeakMap<ActorComponent, Set<string>>();
+  /**
+   * A load or unload no graph waits for. One that was cancelled (Play stopped, its actor went, another Scene opened)
+   * ends quietly, as `ScriptHost.reportLatentError` ends one that is waited for.
+   */
+  const reportFailedLoad = (error: unknown) => {
+    if (!(error instanceof Error && error.name === "AbortError")) services.reportError(error);
+  };
+  // What the Anim Graph Variable nodes refused of each component, reported once: a name its graph does not declare, a
+  // value that is no member of the variable's Enum.
+  const reportedAnimVariables = new WeakMap<ActorComponent, Set<string>>();
+  const reportAnimVariable = (component: ActorComponent, key: string, message: (actor: string) => string) => {
+    let reported = reportedAnimVariables.get(component);
+    if (!reported) reportedAnimVariables.set(component, reported = new Set());
+    if (reported.has(key)) return;
+    reported.add(key);
+    const owner = component.owner;
+    const actorName = owner instanceof Actor ? owner.getVariable("name") : undefined;
+    services.log("warning", "Script", message(typeof actorName === "string" && actorName.trim() ? actorName : owner?.classId ?? "an actor"));
+  };
+  /** Whether `node` named a variable the component's Animation Graph does not declare, which it reports. */
+  const undeclaredAnimVariable = (node: string, component: ActorComponent, key: string): boolean => {
+    const declared = services.animGraphs?.variableNames?.(component);
+    if (!declared || declared.names.includes(key)) return false;
+    reportAnimVariable(component, `${node}\0${key}`, (actor) => `${node}: the Animation Graph "${declared.graph}" of ${actor} has no variable "${key}".${
+      declared.names.length > 0 ? ` Use one of: ${declared.names.join(", ")}.` : " It declares no variables."}`);
+    return true;
+  };
   const layoutWarnings = new Set<string>();
   // Vector parameters: one member per width, each reading and writing only the parameter kind of its width.
   const setGlobalVector = (collection: unknown, name: string, value: unknown, width: VectorWidth): void => {
@@ -700,8 +725,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getAssetLoadHandleState: (handle) => services.getAssetLoadHandleState?.(handle) ?? "Failed",
     getAssetLoadHandleProgress: (handle) => clamp01(services.getAssetLoadHandleProgress?.(handle) ?? 0),
     getAssetLoadState: (assetGuid) => assetLoadStateName(services.getAssetLoadState?.(assetGuid)),
-    loadSceneAsync: (target) => { void services.loadScene?.(target, false).catch((error) => services.reportError(error)); },
-    unloadSceneAsync: (target) => { void services.unloadScene?.(target, false).catch((error) => services.reportError(error)); },
+    loadSceneAsync: (target) => { void services.loadScene?.(target, false).catch(reportFailedLoad); },
+    unloadSceneAsync: (target) => { void services.unloadScene?.(target, false).catch(reportFailedLoad); },
     isSceneLoaded: (target) => services.isSceneLoaded?.(target) ?? false,
     getSceneLoadProgress: (target) => clamp01(services.getSceneLoadProgress?.(target) ?? 0),
     getSceneState: (target) => services.getSceneState?.(target) ?? "Unloaded",
@@ -730,6 +755,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     isGamePaused: () => services.isGamePaused?.() ?? false,
     setInputMode: (mode) => services.setInputMode?.(mode),
     getInputMode: () => services.getInputMode?.() ?? INPUT_MODE_LABELS[DEFAULT_INPUT_MODE],
+    setMouseLock: (enabled) => services.setMouseLock?.(enabled === true),
+    isMouseLocked: () => services.isMouseLocked?.() ?? false,
     quitGame: () => services.quitGame?.(),
     getPlatform: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).platform,
     paletteColor: (value) => {
@@ -791,19 +818,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         return undefined;
       }
       const key = String(name ?? "");
-      const declared = services.animGraphs?.variableNames?.(component);
-      if (declared && !declared.names.includes(key)) {
-        let names = unknownAnimVariables.get(component);
-        if (!names) unknownAnimVariables.set(component, names = new Set());
-        if (!names.has(key)) {
-          names.add(key);
-          const owner = component.owner;
-          const actorName = owner instanceof Actor ? owner.getVariable("name") : undefined;
-          const actor = typeof actorName === "string" && actorName.trim() ? actorName : owner?.classId ?? "an actor";
-          services.log("warning", "Script", `Get Anim Graph Variable: the Animation Graph "${declared.graph}" of ${actor} has no variable "${key}".${
-            declared.names.length > 0 ? ` Use one of: ${declared.names.join(", ")}.` : " It declares no variables."}`);
-        }
-      }
+      undeclaredAnimVariable("Get Anim Graph Variable", component, key);
       return component.getVariable(key);
     },
     setAnimGraphVariable: (target, name, value) => {
@@ -812,7 +827,16 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         reportMissingComponent(target, 'Set Anim Graph Variable has no effect on "{name}": it is not an Animation Graph component.');
         return;
       }
-      component.setVariable(String(name ?? ""), value);
+      const key = String(name ?? "");
+      if (undeclaredAnimVariable("Set Anim Graph Variable", component, key)) return;
+      const refused = services.animGraphs?.refusedEnumValue?.(component, key, value);
+      if (refused) {
+        const given = typeof value === "string" ? `"${value}"` : String(value);
+        reportAnimVariable(component, `value\0${key}\0${given}`, (actor) => `Set Anim Graph Variable: ${given} is not a member of the Enum of the variable "${key}" in the Animation Graph "${refused.graph}" of ${actor}, so it keeps its value.${
+          refused.members.length > 0 ? ` Use one of: ${refused.members.join(", ")}.` : " The Enum has no members."}`);
+        return;
+      }
+      component.setVariable(key, value);
     },
     getAnimGraphCurrentState: (target) =>
       services.animGraphs?.getCurrentState(target) ?? null,

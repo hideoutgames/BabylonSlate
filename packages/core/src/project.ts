@@ -250,7 +250,7 @@ export interface ProjectSettings {
   touchMinTargetPx: number;
   /**
    * Play / Preview / exported game frame cap, which also paces game logic: `PLAY_FRAME_CAP_AUTOMATIC` (the default)
-   * leaves it to the device the game runs on (`resolvePlayFrameCap`); `PLAY_FRAME_CAP_DISPLAY` (0) runs at the display's
+   * leaves it to the engine (`resolvePlayFrameCap`: the display's refresh rate); `PLAY_FRAME_CAP_DISPLAY` (0) runs at the display's
    * refresh rate; a cap in fps paces at the largest even division of the measured refresh rate at or below it
    * (`RenderScheduler`). Editor viewports use Engine Settings.
    */

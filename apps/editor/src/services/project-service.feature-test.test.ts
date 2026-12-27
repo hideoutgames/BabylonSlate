@@ -1074,7 +1074,7 @@ describe("FeatureTest starter", () => {
       "anim.frame.slot",
     ]));
     // Vector and Rotator graph variables drive the skeletal controls' targets.
-    expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator"]));
+    expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator", "enum"]));
   });
 
   it("authors the Physics Rate, step budget, frame cap and collection interval Play runs it with", () => {
@@ -1241,6 +1241,8 @@ describe("FeatureTest starter", () => {
       "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
       // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.
       "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
+      // Movement beside a Ragdoll: it rests while the body is limp, then stands up and walks on.
+      "FT_PhysStumbler went limp, stood up and walked on",
       // The overlay camera rig sets and reads back its layer's Z-Order.
       "FT_UICameraRig set its layer's Z-Order and read it back",
       // AI: Set and Get Blackboard Value, Is Path Valid, Find Path to and Get Closest Navigable Point on the baked navmesh.
@@ -1293,6 +1295,7 @@ describe("FeatureTest starter", () => {
       "FT_2D Texture Sprite shows the robot walk3 Texture through Convert to Sprite",
       // A Nav Agent on a NavMesh of the 2D plane: Move to goes round the Sky Island's tiles and ends in Success.
       "FT_2D Nav Scout flew round the Sky Island",
+      "FT_2D Sheet Torch went out and burns again by its graph's Mode",
     ],
   };
   /** Lines only a filled one-shot audio slot prints (the mix probe's sound handle checks). */

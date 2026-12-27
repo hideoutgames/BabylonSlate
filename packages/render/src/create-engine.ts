@@ -80,7 +80,7 @@ import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-sa
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
-import { engineFramePhase, playFramePhase } from "./engine-frame-phase";
+import { engineFramePhase, engineFrameRequests, playFramePhase } from "./engine-frame-phase";
 import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
@@ -305,6 +305,7 @@ import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 
 import type { EditorEngineFeatures } from "./editor-engine-features";
 import { createPlayGameInput } from "./play-game-input";
+import { createPlayMouseLock } from "./play-mouse-lock";
 import { createPlayVisualBindings } from "./play-visual-bindings";
 import { createPlayHandleInspection } from "./play-handle-inspection";
 import type {
@@ -1075,6 +1076,9 @@ function initializeEngine(
           pending.restart?.();
         }
       }
+      // A Simulation behind another editor tab keeps running, so a Scene Layer it creates starts without a drawn frame.
+      if (!viewCanvasHasLayoutBox(canvas))
+        for (const [key, pending] of pendingPresentations) if (pending.owner && !pending.submission) settlePresentation(key, pending);
       if (noLayout) laidOut = false;
       else if (!laidOut) {
         // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
@@ -1178,6 +1182,8 @@ function initializeEngine(
   const binding: SnapshotSceneBinding = createSnapshotSceneBinding();
   let gameInputEnabled = true;
   let simulationEditMode = false;
+  let callerPaused = false;
+  let gameTimePaused = false;
   const acceptsGameInput = () => !disposed && gameInputEnabled && !simulationEditMode && !binding.paused;
   if (options.playMode) streamAdmission = createSceneStreamAdmission(scene, binding);
   onRollback(() => streamAdmission?.clear());
@@ -1517,7 +1523,7 @@ function initializeEngine(
   // Once per slot and clip for this Play session. A model whose clips are still loading is not
   // reported, so it does not use up the warning.
   const warnMissingClip = onceMissingClip((info) =>
-    console.warn(`[render] missing ${info.clipKind} clip "${info.clipName}" on slot ${info.slotId}`));
+    console.warn(`[render] ${commandSources.actorName(info.slotId) ?? `Slot ${info.slotId}`} has no ${info.clipKind} clip${info.clipName ? ` "${info.clipName}"` : ""} to show`));
   const animHostReportingMissing = sceneAnimHostFromBinding(binding, animHostOptions((info) => {
     const clips = binding.slotPoseClips?.get(info.slotId);
     if (info.clipKind === "animation" && (!clips || clips.length === 0)) return;
@@ -1859,6 +1865,13 @@ function initializeEngine(
   onRollback(() => overlayLayouts.dispose());
   const playCursor = options.playMode ? attachPlayCursor(canvas) : null;
   onRollback(() => playCursor?.dispose());
+  /** Let go by a pause, but not by a blocking load or a compile hold, after which play goes on as it was. */
+  const mouseLock = options.playMode ? createPlayMouseLock({
+    canvas,
+    takesInput: () => !disposed && gameInputEnabled && !simulationEditMode && !callerPaused && !gameTimePaused && !playFreeCam?.enabled(),
+    onLocked: () => releaseMouse(),
+  }) : null;
+  onRollback(() => mouseLock?.dispose());
 
   const notifyOverlayResize = () => {
     if (!sceneLayerCompositor) return;
@@ -1924,6 +1937,8 @@ function initializeEngine(
    * the camera that now draws, the next snapshot applies again and a frame is drawn, even while game time is paused.
    */
   const afterPlayFreeCamToggle = (previous: typeof scene.activeCamera) => {
+    // It takes the mouse from the game.
+    mouseLock?.sync();
     appliedSnapshotIdentity = null;
     rebuildIfActiveCameraChanged(previous);
     if (gameTimePaused) scheduler.requestPausedFrame();
@@ -2694,7 +2709,9 @@ function initializeEngine(
         disposed: engine.isDisposed, contextLost: native._contextWasLost,
         windowIsBackground: engine._windowIsBackground, renderEvenInBackground: engine.renderEvenInBackground,
         skipFrameRender: engine.skipFrameRender, maxFPS: engine.maxFPS ?? null,
-        framePhase: engineFramePhase(engine),
+        framePhase: engineFramePhase(engine), framePacing: options.playMode ? scheduler.activeFramePacing() : "everyFrame",
+        refreshIntervalMs: scheduler.displayRefreshIntervalMs, refreshReplacements: scheduler.refreshReplacements,
+        frameRequests: ((requests) => requests && { ...requests })(engineFrameRequests(engine)),
         sourceSize: source ? [source.width, source.height] as [number, number] : null,
         now: performance.now() } };
   };
@@ -2867,6 +2884,9 @@ function initializeEngine(
   };
   const finishPresentation = (key: string, pending: PendingPresentation) => {
     if (!pending.rendered || !pending.copied || pending.submission || pendingPresentations.get(key) !== pending) return;
+    settlePresentation(key, pending);
+  };
+  function settlePresentation(key: string, pending: PendingPresentation) {
     pendingPresentations.delete(key);
     pending.timer.cancel();
     if (pending.owner) {
@@ -2886,7 +2906,7 @@ function initializeEngine(
       endTextureHandover();
     }
     pending.resolve();
-  };
+  }
   function acknowledgeFrameCopy(owners = [...frameOwners], receipt = pendingPerformanceReceipt, copyMs = 0, frameReport = pendingFrameReportReceipt) {
     presentationStats.copied += 1;
     frameReportFeed.complete(frameReport, loadGeneration);
@@ -3017,6 +3037,7 @@ function initializeEngine(
         outlineHost.refreshSettings();
         applyRenderingQuality();
         scheduler.setFrameCap(transaction.settings.frameCap);
+        framePhase?.wake();
         if (["width", "height", "customResolution", "blackBars", "upscaling", "nativeResolutionSceneLayers"].some((key) => output[key as keyof RenderProjectSettings] !== appliedOutput[key as keyof RenderProjectSettings])) {
           const wasPixelated = pixelatedUpscaling(playOutput);
           playOutput = output;
@@ -3506,6 +3527,9 @@ function initializeEngine(
   // the project Engine, whose own viewports it holds meanwhile: they are back in the animation frame once it is released.
   const framePhase = options.playMode ? playFramePhase(engine) : null;
   onRollback(() => framePhase?.release());
+  // Under a cap that leaves refreshes out, the next animation frame is asked for just before its slot. A load goes by
+  // Engine frames, so it keeps every one, as does a lost context.
+  framePhase?.pace(() => disposed || contextLost || pendingPresentations.size > 0 || hasPendingOwners() ? 0 : scheduler.nextAnimationFrameAt(gameFrames !== null));
   onRollback(() => engine.stopRenderLoop(renderLoop));
   engine.runRenderLoop(renderLoop);
 
@@ -3538,6 +3562,8 @@ function initializeEngine(
     // The system may drop a hidden page's canvas: the first frame shown again is submitted whatever it repeats.
     repeatedFrames?.release();
     scheduler.setDocumentVisible(!hidden);
+    // A hidden page's timers run late: its one animation frame is asked for now and comes when it is shown.
+    framePhase?.wake();
   };
   if (typeof document !== "undefined") {
     onRollback(() => document.removeEventListener("visibilitychange", onVisibility));
@@ -3549,6 +3575,7 @@ function initializeEngine(
     repeatedFrames?.release();
     if (disposed) return;
     contextLost = true;
+    framePhase?.wake();
     stubWebGlDraws(engine, false);
     timeWebGlCalls(engine, false);
     finalAuthoringDrain?.abort(new Error("The graphics context was lost during final scene capture."));
@@ -3591,6 +3618,7 @@ function initializeEngine(
   const {
     ownsGamePointer,
     resetJoysticks,
+    releaseMouse,
     setInputMode,
     detach: detachGameInput,
   } = createPlayGameInput({
@@ -3605,6 +3633,7 @@ function initializeEngine(
     joysticks,
     uiControls,
     playCursor,
+    mouseLock,
     dispatchOverlayPointer,
     overlayPointerState,
     onRollback,
@@ -3630,9 +3659,7 @@ function initializeEngine(
     })
     : Promise.resolve();
 
-  let callerPaused = false;
   let sceneStreamingPaused = false;
-  let gameTimePaused = false;
   /** The world view holds its last image for effects still compiling
    * (`SceneRenderCoordinator.holdingForCompiles`). */
   let compileHold = false;
@@ -3647,6 +3674,7 @@ function initializeEngine(
     for (const layer of sceneLayerCompositor?.layers() ?? []) setSceneGameTimePaused(layer.scene, gameTimePaused || held);
     binding.paused = paused;
     if (paused) resetJoysticks();
+    mouseLock?.sync();
     scheduler.setPaused(paused);
     debugOverlay?.setPaused(paused);
     audioService?.setPaused(paused || held);
@@ -3781,6 +3809,7 @@ function initializeEngine(
       // for native release with the Scene.
       debugOverlay?.stop();
       playCursor?.dispose();
+      mouseLock?.dispose();
       detachGameInput();
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       // Document FontFaces are host state; sibling views keep their own faces.
@@ -4068,8 +4097,13 @@ function initializeEngine(
       }
       if (command.type === "setCursorVisible") {
         playCursor?.setVisible(command.visible);
+        mouseLock?.setCursorVisible(command.visible);
       }
-      if (command.type === "setInputMode") setInputMode(command.mode);
+      if (command.type === "setInputMode") {
+        setInputMode(command.mode);
+        mouseLock?.setInputMode(command.mode);
+      }
+      if (command.type === "setMouseLock") mouseLock?.setAllowed(command.allowed, command.ask);
       if (command.type === "sceneLayerFocusTargets") uiControls.focusTargets = command.available;
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
@@ -4418,6 +4452,10 @@ function initializeEngine(
       }
       if (command.type === "setFsrDebug" && setSceneFsrOutputDebug(scene, command.output)) scheduler.invalidate("asset");
       if (command.type === "setFramePhaseDebug") framePhase?.force(command.phase);
+      if (command.type === "setFramePacingDebug") {
+        scheduler.setFramePacing(command.pacing);
+        framePhase?.wake();
+      }
       if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
         engineGpuProbe(engine).setLoad(command.units);
         scheduler.invalidate("asset");
@@ -4540,8 +4578,10 @@ function initializeEngine(
       if (disposed || gameInputEnabled === enabled) return;
       resetJoysticks();
       gameInputEnabled = enabled;
+      mouseLock?.sync();
     },
     ownsGamePointer: (pointerId: number) => !disposed && ownsGamePointer(pointerId),
+    locksMouse: () => mouseLock?.engaged() ?? false,
     publishSceneLayerSize: () => { if (!disposed) notifyOverlayResize(); },
     setSimulationEditMode: (enabled: boolean) => {
       if (disposed || !playFreeCam || simulationEditMode === enabled) return;

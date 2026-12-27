@@ -16,6 +16,6 @@ describe("scene streaming target authoring", () => {
     expect(before[0]?.properties.sceneGuid).toBe("cave");
     const cleared = setSceneStreamingTarget(after, "stream-scene-streaming", null, "Forest");
     expect(cleared[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
-    expect(cleared[1]?.properties.text).toBe("No Scene");
+    expect(cleared[1]?.properties.text).toBe("Unassigned Scene");
   });
 });

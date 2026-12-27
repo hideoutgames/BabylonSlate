@@ -36,5 +36,6 @@ Runs when a chosen Input Axis moves away from zero, stays active or returns to z
 - Each output runs on its own: a [Delay](delay.md) after **Started** never holds back **Held** or **Released**.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
 - **Value** is a Vector2 for a 2D axis, and a number from -1 to 1 for a 1D axis.
+- A **Mouse Axis** control adds [how far the mouse moved](../../input/index.md#mouse-movement) this tick, in pixels times its **Scale** and not clamped. **Held** then runs in each tick the mouse moves. It is a movement, not a rate, so do not multiply it by **Delta Seconds**.
 - To read the value from another event or a function, use [Get Input Axis Value](get-input-axis-value.md).
 - In a [Code](../code.md) class, `Engine.Input.bindAxis` runs handlers at the same moments ([Input in code](../code.md#input-in-code)).

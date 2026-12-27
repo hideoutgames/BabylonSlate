@@ -42,6 +42,7 @@ import { actorMeshName } from "./picking";
 import { authoredComponentActorTransform } from "./authored-transform-matrices";
 import { createRttCanvasBlitter } from "./flip-read-pixels";
 import { ImageProcessingPostProcess } from "@babylonjs/core/PostProcesses/imageProcessingPostProcess";
+import { fitsOrthographicDepth, OrthographicDepthFit } from "./ortho-depth-fit";
 import { sceneRenderingSettings } from "./render-settings";
 import { sceneEffectsImageProcessingConfiguration } from "./scene-effects";
 import { isEditorHelperMesh, markEditorHelperMesh } from "./helper-mesh";
@@ -50,6 +51,7 @@ import { isRenderTargetCaptureCandidate } from "./render-target-capture";
 import { admittedSceneMeshes } from "./scene-stream-admission";
 import type { AudioSelectionLibrary } from "./audio-service";
 import { asNumber } from "./as-number";
+import { configureCutoutSorting } from "./sorting";
 
 /** Lens preview redraws per second unless the editor sets its own rate. */
 export const DEFAULT_CAMERA_PREVIEW_FRAME_RATE = 30;
@@ -388,6 +390,8 @@ export class EditorDebugOverlay {
   private previewAspect = CAMERA_PREVIEW_ASPECT;
   /** Settings of the previewed capture; null for a camera or no lens. */
   private previewCapture: RenderTargetCaptureProperties | null = null;
+  /** The planes of a 2D Scene's camera (`fitPreviewDepth`); null while the preview draws with the lens' own. */
+  private previewDepthFit: OrthographicDepthFit | null = null;
   private lastSync: OverlaySync | null = null;
   private readonly renderTargets: EditorDebugOverlayOptions["renderTargets"];
   private readonly previewFrameRate: EditorDebugOverlayOptions["previewFrameRate"];
@@ -554,6 +558,7 @@ export class EditorDebugOverlay {
     if (this.timer && this.timerIntervalMs !== interval) this.ensureTimer();
     if (this.previewLens) {
       applyAuthoredCameraLens(preview.camera, this.previewLens, this.previewAspect);
+      this.fitPreviewDepth(preview.camera);
     }
     // A preview whose display stage is still compiling waits: drawn without it, a Scene Linear preview shows linear
     // colour (dark and oversaturated).
@@ -618,6 +623,8 @@ export class EditorDebugOverlay {
     this.lensGuide.dispose();
     this.previewDisplay?.postProcess.dispose();
     this.previewDisplay = null;
+    this.previewDepthFit?.dispose();
+    this.previewDepthFit = null;
     this.preview?.rtt.dispose();
     this.preview?.camera.dispose();
     this.preview = null;
@@ -660,6 +667,21 @@ export class EditorDebugOverlay {
     return this.previewDisplay?.postProcess.isReady() ?? true;
   }
 
+  /**
+   * Fits a camera's planes to the Scene's content where Play does (an orthographic camera of a 2D Scene), whatever its
+   * Z-Order. A capture keeps its own Near Clip and Far Clip, as in Play.
+   */
+  private fitPreviewDepth(camera: FreeCamera): void {
+    if (this.previewCapture || !fitsOrthographicDepth(camera)) {
+      this.previewDepthFit?.dispose();
+      this.previewDepthFit = null;
+      return;
+    }
+    this.previewDepthFit ??= new OrthographicDepthFit(this.scene);
+    this.previewDepthFit.update();
+    this.previewDepthFit.apply(camera);
+  }
+
   private previewIntervalMs(): number {
     const rate = this.previewFrameRate?.();
     return 1000 / (typeof rate === "number" && Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_CAMERA_PREVIEW_FRAME_RATE);
@@ -692,6 +714,8 @@ export class EditorDebugOverlay {
     this.previewLens = null;
     this.previewAspect = CAMERA_PREVIEW_ASPECT;
     this.previewCapture = null;
+    this.previewDepthFit?.dispose();
+    this.previewDepthFit = null;
     if (this.preview) this.preview.rtt.renderList = [];
     this.drawnPreviewMeshes.length = 0;
     this.previewRenderCount = 0;
@@ -864,6 +888,8 @@ export class EditorDebugOverlay {
       camera.rotationQuaternion = Quaternion.Identity();
       const rtt = new RenderTargetTexture("debugCameraPreview:", size, scene, false);
       rtt.activeCamera = camera;
+      // Sprites and Tilemap layers draw in the order the view gives them.
+      configureCutoutSorting(rtt);
       // An explicit render list skips the visibility and layer checks of the scene's own cull, which
       // would draw a mesh hidden through `visibility` 0 as a dark shape. Apply them on each draw.
       rtt.getCustomRenderList = (_pass, list, length) => {

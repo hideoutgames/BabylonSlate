@@ -112,12 +112,17 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
       </ToolbarStrip>
       {entries.length ? <div className="min-h-0 flex-1 py-1">
         <TreeView aria-label={landscape ? "Landscape Components" : "Foliage Components"}
-          rowHeight={touchRows ? 44 : undefined}
-          nodes={entries.map(({ actor, component, id }) => ({
-            id, depth: 0, hasChildren: false, expanded: false, muted: actor.locked || !actor.visible, icon: <Icon />,
-            label: `${actor.name}${actor.components.filter((c) => c.classId === classId).length > 1 ? ` (${component.id})` : ""}`,
-            preview: <span className="text-xs text-muted-foreground tabular-nums">{summary(component)}</span>,
-          }))}
+          touchRows={touchRows}
+          nodes={entries.map(({ actor, component, id }) => {
+            // An actor with several of them tells each apart by its id.
+            const detail = actor.components.filter((c) => c.classId === classId).length > 1 ? `(${component.id})` : undefined;
+            return {
+              id, depth: 0, hasChildren: false, expanded: false, muted: actor.locked || !actor.visible, icon: <Icon />,
+              label: detail ? `${actor.name} ${detail}` : actor.name,
+              ...(detail ? { labelParts: [{ text: actor.name }, { text: detail, muted: true }] } : {}),
+              preview: <span className="text-xs text-muted-foreground tabular-nums">{summary(component)}</span>,
+            };
+          })}
           selectedId={selection?.id}
           onSelect={(id) => { const entry = entries.find((e) => e.id === id); if (!entry) return; selectActor(entry.actor.id); if (landscape) setLandscapeSelection(id); }}
           onActivate={(id) => { const entry = entries.find((e) => e.id === id); if (entry) frameActor(entry.actor.id); }}

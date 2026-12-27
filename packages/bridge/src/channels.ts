@@ -1,4 +1,4 @@
-import type { FramePhase } from "./frame-signal";
+import type { FramePacing, FramePhase } from "./frame-signal";
 import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, GpuDebugPart, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 /** Reliable ordered channel message types (never through the snapshot buffer). */
 
@@ -223,6 +223,11 @@ export type ScriptBundleEntry = {
   /** Effective prefab component templates for runtime Spawn Actor. */
   components?: SerializedComponent[];
   /**
+   * In a project with Code, each of those components as a member Code reads on the Class's objects: its Get node's name
+   * in camelCase and its template id.
+   */
+  componentMembers?: Array<{ name: string; componentId: string }>;
+  /**
    * Present for a compiled Code asset: its module exports `__define(Parent)`, which returns the class
    * its source declares, and each declared class field is backed by the object's variable `variable`.
    */
@@ -230,8 +235,13 @@ export type ScriptBundleEntry = {
     fields: Array<{ field: string; variable: string }>;
     /** Its public methods a graph's Call reaches (not engine members), which other Code reaches on its objects too. */
     methods?: string[];
-    /** The engine members its module installs on the engine bases (`this.getActorLocation()`). */
+    /**
+     * The engine members its module installs on the engine bases (`this.getActorLocation()`) and on the engine component
+     * classes, whose references have them (`movement.jump()`).
+     */
     engineMembers?: string[];
+    /** The property names it assigns on objects other than `this`, so a component without one reports the write. */
+    assigned?: string[];
     /** Its Event Dispatcher fields: each field, and the dispatcher (in `dispatchers`) it is, by display name. */
     dispatchers?: Array<{ field: string; name: string }>;
   };
@@ -285,7 +295,14 @@ export type ControlMessage =
    * started during Play preparation compiles it meanwhile. The session's `load` reuses it.
    */
   | { type: "preloadPhysics"; physicsWorld: "3d" | "2d"; havokWasmUrl?: string }
-  | { type: "ragdollPoseCaptured"; slotId: number; requestId: string; bones?: import("@haptic/core").RagdollBonePose[]; error?: string }
+  /**
+   * World-space bones for a `captureRagdollPose`, with the world position its actor was drawn at: frames later than the
+   * request and earlier than this reply, so the runtime moves the bones by how far the actor has gone since.
+   */
+  | {
+      type: "ragdollPoseCaptured"; slotId: number; requestId: string; bones?: import("@haptic/core").RagdollBonePose[];
+      actorPosition?: { x: number; y: number; z: number }; error?: string;
+    }
   | {
       type: "load";
       sessionGeneration?: number;
@@ -1238,6 +1255,12 @@ export type CommandMessage =
    * every session starts in Scene & Layers.
    */
   | { type: "setInputMode"; mode: import("@haptic/core").InputMode; frameId: number }
+  /**
+   * Whether the mouse may lock to the game view: as Set Mouse Lock last said, or else whether an Input Axis reads its
+   * movement. Sent on a change, and with `ask` whenever a script turns it on; false until then. The host locks at a press
+   * while the cursor is hidden, or for `ask` at once where the browser allows it (`play-mouse-lock.ts`).
+   */
+  | { type: "setMouseLock"; allowed: boolean; ask?: boolean; frameId: number }
   /** Whether a Scene Layer shows anything focus can move to, so the host knows whose Tab is. Sent on a change only; false until then. */
   | { type: "sceneLayerFocusTargets"; available: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
@@ -1644,6 +1667,8 @@ export type CommandMessage =
   | { type: "setGpuProbeDebug"; action: "on" | "off" | "serial" | "timers" | "burst" }
   /** Debug: when the playing view's Engine runs its frames; null: as Play does by itself (the `framephase` console command). */
   | { type: "setFramePhaseDebug"; phase: FramePhase | null }
+  /** Debug: how the playing view waits for its next frame under a frame cap; null: as Play does by itself (the `framepacing` console command). */
+  | { type: "setFramePacingDebug"; pacing: FramePacing | null }
   /** Debug: units of a fixed GPU load drawn in every rendered frame, 0 for none (the `gpuload` console command). */
   | { type: "setGpuLoadDebug"; units: number }
   /** Debug: how many rendered frames the Engine may queue on the GPU (the `framesinflight` console command; default 2). */

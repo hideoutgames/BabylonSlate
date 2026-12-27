@@ -180,6 +180,7 @@ it("edits a running object's vectors and colors in place, and shows a list of th
         { key: "glow", name: "Glow", typeId: "color", capability: "live", value: { x: 0, y: 0, z: 1, w: 1 } },
         { key: "color", name: "Color", typeId: "color", capability: "live", value: { x: 1, y: 1, z: 1 } },
         { key: "path", name: "Path", typeId: "vec3", container: "array", capability: "live", value: { $runtime: "array", length: 2 } },
+        { key: "stock", name: "Stock", typeId: "int", container: "map", capability: "live", value: { $runtime: "map", length: 1 } },
       ] });
   });
   store.select(target);
@@ -204,6 +205,9 @@ it("edits a running object's vectors and colors in place, and shows a list of th
   expect([screen.queryByTestId("property-simulation-glow-alpha"), screen.queryByTestId("property-simulation-color-alpha")].map(Boolean)).toEqual([true, false]);
   expect(screen.queryByTestId("property-simulation-path-x")).toBeNull();
   expect(screen.getByDisplayValue("Array of 2 Items")).toBeTruthy();
+  expect(screen.getByDisplayValue("Map of 1 Item")).toBeTruthy();
+  // What pausing changes is the Location label's tooltip, not a line under the rows.
+  expect(screen.getByText(/^Pause to place a moving actor/).closest("[role=status]")).toBeNull();
   view.unmount();
 });
 

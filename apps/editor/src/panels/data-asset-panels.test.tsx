@@ -77,6 +77,15 @@ it("edits owned entries through one tree document and shares live values between
   expect(screen.queryByRole("button", { name: /Undo|Redo/ })).toBeNull();
 });
 
+it("clamps a number typed in a cell to its field's limits, as Values does", async () => {
+  configureEntries([{ ...fields[0]!, min: 0, max: 100 }], [{ id: "sword", name: "Sword", values: { damage: 60 } }]);
+  render(<TreeViewFixture />);
+  const cell = screen.getByRole("textbox", { name: "Sword Damage" });
+  fireEvent.change(cell, { target: { value: "-5" } });
+  fireEvent.blur(cell);
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ damage: 0 }));
+});
+
 it("searches values and sorts visible entries without reordering stored data", () => {
   configureEntries([...fields, { id: "label", name: "Label", typeId: "string" }], [
     { id: "sword", name: "Sword", values: { damage: 50, label: "Training" } },

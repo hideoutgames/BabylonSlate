@@ -98,7 +98,7 @@ export { usePreventDocumentOverscroll } from "./use-prevent-document-overscroll"
 export {
   isCoarsePointerEnvironment,
 } from "./prevent-document-overscroll";
-export { primeSoftKeyboard } from "./soft-keyboard";
+export { isSoftKeyboardField, primeSoftKeyboard } from "./soft-keyboard";
 export {
   ChecklistDialog,
   type ChecklistDialogGroup,
@@ -125,7 +125,7 @@ export {
   type KeyframeTimelineView,
 } from "./keyframe-timeline-model";
 export { ResetButton } from "./reset-button";
-export { PHONE_LAYOUT_QUERY, TOUCH_ROW_HEIGHT, isTouchUi, setTouchTargetScale, setTouchUi, useListRowHeight, useTouchUi } from "./touch-ui";
+export { PHONE_LAYOUT_QUERY, TOUCH_ROW_HEIGHT, isTouchUi, setTouchTargetScale, setTouchUi, useDensityScale, useListRowHeight, useScaledHeight, useTouchUi } from "./touch-ui";
 export {
   CONTEXT_MENU_LONG_PRESS_MS,
   DOUBLE_TAP_MS,
@@ -306,6 +306,7 @@ export {
   isSidewaysDragOut,
   rangeSelectTreeIds,
   type TreeDropPlacement,
+  type TreeLabelPart,
   type TreeRowTone,
   type TreeSelectOptions,
   type TreeViewDropHandle,
@@ -322,6 +323,7 @@ export {
 export {
   WindowedList,
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   PICKER_LIST_MAX_HEIGHT_PX,
   pickerListHeightPx,
   type WindowedListProps,

@@ -1,10 +1,17 @@
 import {
+  diagnostic,
+  listValidationRules,
   pin,
   pinDefaultPropertyKey,
   pinTypeForVariable,
+  readPinDefault,
+  registerValidationRule,
   type CodegenContext,
+  type Diagnostic,
   type GraphPin,
+  type LogicGraph,
   type NodeDefinition,
+  type TypeContext,
   type VariableTypeSpec,
   EXEC,
   classRef,
@@ -316,3 +323,28 @@ export const actorNodes: NodeDefinition[] = [
     }),
   },
 ];
+
+/** Attach to Bone with no Bone Name typed or wired attaches nothing; whether Target has a named bone is known only at run time. */
+function validateAttachBoneNames(graphs: readonly LogicGraph[], ctx: TypeContext): Diagnostic[] {
+  return graphs.flatMap((graph) => graph.nodes.flatMap((node) => {
+    if (node.typeId !== "actor.attachToBone") return [];
+    const name = readPinDefault(node.properties, "boneName");
+    if (typeof name === "string" && name.trim() !== "") return [];
+    if (graph.edges.some((edge) => edge.targetNodeId === node.id && edge.targetPinId === "boneName")) return [];
+    return [diagnostic({
+      severity: "warning",
+      code: "actor.bone_name",
+      message: "Attach to Bone has no Bone Name, so it attaches nothing. Pick a bone or socket of the Target's model.",
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+      pinId: "boneName",
+    })];
+  }));
+}
+
+/** Register the Attach to Bone name check. */
+export function registerActorValidationRules(): void {
+  if (listValidationRules().some((rule) => rule.id === "actor.boneName")) return;
+  registerValidationRule({ id: "actor.boneName", run: validateAttachBoneNames });
+}

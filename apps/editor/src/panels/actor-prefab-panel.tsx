@@ -12,6 +12,7 @@ import {
   useContextMenu,
   walkAncestry,
   type NestedMenuItem,
+  type TreeLabelPart,
   type TreeViewNode,
 } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
@@ -40,12 +41,10 @@ import {
   componentScriptName,
   isRenamedComponent,
   prefabComponentLabelParts,
-  physicsWorldFromOpenDocuments,
   projectAddComponentItems,
   renamedComponentName,
 } from "./add-component-catalog";
 import { useDocumentActions, useRegistryState, useOpenDocument } from "../context/document-context";
-import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   classIdFromClassAsset,
@@ -110,11 +109,17 @@ export function flattenPrefabComponents(
       const { name, detail } = prefabComponentLabelParts(component, assetLabel);
       const number = numbers.get(component.id);
       // Where the number stands in the variable's name: after a given name, or after the asset of an unnamed one.
-      const suffix = (isRenamedComponent(component) ? [number, detail] : [detail, number]).filter(Boolean).join(" ") || undefined;
+      const suffixParts: TreeLabelPart[] = [
+        ...(number ? [{ text: number }] : []),
+        ...(detail ? [{ text: detail, muted: true }] : []),
+      ];
+      if (!isRenamedComponent(component)) suffixParts.reverse();
+      const suffix = suffixParts.map((part) => part.text).join(" ") || undefined;
       const label = suffix ? `${name} ${suffix}` : name;
       if (!needle || label.toLowerCase().includes(needle)) rows.push({
         id: component.id,
         label,
+        ...(detail ? { labelParts: [{ text: name }, ...suffixParts] } : {}),
         renamable: true,
         renameValue: name,
         renameSuffix: suffix,
@@ -193,7 +198,6 @@ function ComponentRowMenu({
  * Actor component tree for Class and Prefab documents. The 3D preview lives in
  * the sibling Prefab viewport tab. Edits write the document's `components`.
  */
-const WORLD_KINDS = ["scene", "scene-layer"] as const;
 
 export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -209,6 +213,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     renameComponent,
     wrapComponents,
     replaceContainer,
+    physicsWorld,
   } = usePrefabEditing();
   const rangeAnchor = useRangeAnchor();
   const { assetRegistry, registryEpoch } = useRegistryState();
@@ -218,7 +223,6 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   const classGraphs = useClassGraphsWithEngineBases();
   const { setFocusDiagnostic } = useValidation();
   // The open world Scene or Scene Layer sets the Add Component physics world.
-  const worldDocuments = useOpenDocumentsOfKinds(WORLD_KINDS);
   const { setSelectedMemberId, setSelectedNodeIds, setActiveFunctionId, canvasDropApi, activeFunctionId } = useGraphEditing();
   const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
   // A drop on the graph asks Get / Validated Get first, as a component variable dragged from the Class panel does.
@@ -567,7 +571,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         </div>
         <div className="min-h-0 flex-1">
           <TreeView
-            rowHeight={touchSizing ? 44 : undefined}
+            touchRows={touchSizing}
             nodes={treeNodes}
             selectedId={selectedId}
             selectedIds={selectedIds}
@@ -635,8 +639,9 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
       <MemberAccessChooser
         open={accessDrop !== null}
         anchor={accessDrop?.anchor ?? null}
-        memberName={accessNames.length > 1 ? `${accessNames.length} Members` : (accessNames[0] ?? "Component")}
+        memberName={accessNames[0] ?? "Component"}
         variableCount={accessNames.length}
+        countLabel="Components"
         showValidatedGet
         showSet={false}
         onOpenChange={(open) => {
@@ -654,7 +659,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         onSelect={addComponent}
         projectItems={projectItems}
         overlay={overlay}
-        physicsWorld={physicsWorldFromOpenDocuments(worldDocuments)}
+        physicsWorld={physicsWorld}
         title={addTitle}
         data-testid="prefab-add-component-catalog"
       />

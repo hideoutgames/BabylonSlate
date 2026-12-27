@@ -1,4 +1,5 @@
-import { FrameDeltaSmoother } from "@haptic/bridge";
+import { FrameDeltaSmoother, PLAY_FRAME_PACING, type FramePacing } from "@haptic/bridge";
+import { RefreshEstimator } from "./refresh-estimator";
 
 export type InvalidationReason =
   | "snapshot"
@@ -25,6 +26,19 @@ const MAX_FRAME_DELTA_MS = 1000;
 /** The most a held frame leaves the main thread free for, so a suspension read as a held frame costs one short pause. */
 const HELD_THREAD_YIELD_MAX_MS = 1000;
 
+/**
+ * Under timer pacing the next animation frame is asked for this part of a refresh interval after the refresh before the
+ * slot (`nextAnimationFrameAt`). The first half is for that refresh, whose animation frames WebKit may run up to about
+ * half an interval late and which would answer the request; the second for the timer, which comes up to some 2 ms late
+ * and has 8.3 ms at 60 Hz and 4.2 at 120.
+ */
+const REQUEST_MARGIN = 0.5;
+/** How early for a refresh, in intervals, an animation frame's time still counts as that refresh's; later ones count for the one before. */
+const EARLY_REFRESH = 0.25;
+/** Refresh times start from a frame this close, in milliseconds, to whole intervals after the last: neither is likely late. */
+const ON_REFRESH_MS = 1.1;
+/** Under timer pacing, how many frames the refresh times are corrected over (`refreshPhase`). */
+const REFRESH_WINDOW = 16;
 /**
  * The frame interval a cap of `capFps` paces at on a display measured at `refreshIntervalMs`: the shortest whole
  * number of refresh intervals at or above the cap's own interval, so frames are evenly spaced and every frame's Delta
@@ -71,13 +85,21 @@ export class RenderScheduler {
   private obstructionLeases = 0;
   private resizing = false;
   private frameCap = Number.POSITIVE_INFINITY;
+  private framePacing: FramePacing = PLAY_FRAME_PACING;
   /**
    * The display's refresh interval, measured from every animation frame a Play view sees (`noteDisplayFrame`) with
    * the same smoother that gives the game its Delta Seconds. Views that never note frames (editor viewports) pace at
    * the cap's own interval.
    */
   private readonly display = new FrameDeltaSmoother();
+  /** The same for a frame cap, however unevenly the animation frames come; `framepacing everyframe` paces by `display`. */
+  private readonly refresh = new RefreshEstimator();
   private lastDisplayFrameAt: number | null = null;
+  /** Under timer pacing, the refresh the last animation frame belongs to (`noteTimedFrame`). */
+  private refreshAt: number | null = null;
+  /** How far after `refreshAt`'s refreshes the last frames came, in parts of an interval from 0 to 1. */
+  private readonly phases = new Float64Array(REFRESH_WINDOW);
+  private lateFrames = 0;
   private lastRenderAt: number | null = null;
   private nextRenderAt: number | null = null;
   /** The game-frame cadence (`shouldRunGameFrame`): its last tick and when the next is due. */
@@ -103,6 +125,8 @@ export class RenderScheduler {
   /** Activity since the last gate check, which timestamps it on the caller's clock. */
   private activityPending = true;
   private lastActivityAt: number | null = null;
+  /** Told of each drawn frame with its animation frame's time: a sampler's that must ask for no animation frames itself. */
+  onDrawn: ((time: number) => void) | null = null;
   private renderedFrames = 0;
   private invalidations = 0;
   private lastSecond = nowMs();
@@ -180,7 +204,7 @@ export class RenderScheduler {
       this.activityPending = true;
       this.lastGameFrameAt = this.nextGameFrameAt = null;
       // A hidden page gets no animation frames: the gap is no refresh interval.
-      this.lastDisplayFrameAt = null;
+      this.lastDisplayFrameAt = this.refreshAt = null;
       this.display.reset();
       this.undrawnMs = 0;
       this.resumedPage = value;
@@ -248,18 +272,107 @@ export class RenderScheduler {
    * interval, which paces a frame cap at an even division of it. Allocates nothing.
    */
   noteDisplayFrame(now: number): void {
-    if (this.lastDisplayFrameAt !== null && now > this.lastDisplayFrameAt) this.display.next(now - this.lastDisplayFrameAt);
+    const last = this.lastDisplayFrameAt;
     this.lastDisplayFrameAt = now;
+    if (last === null || now <= last) return;
+    this.display.next(now - last);
+    const replaced = this.refresh.note(now - last);
+    if (this.activeFramePacing() !== "timer" || replaced) this.refreshAt = null;
+    else this.followRefreshes(now, last);
+  }
+
+  /**
+   * An animation frame under timer pacing. WebKit may stamp one with when it runs, many milliseconds after its refresh:
+   * slots counted from such a time would put the next request past its refresh, so they are counted from the refresh
+   * itself (`refreshAt`), carried on in whole intervals and corrected by every `REFRESH_WINDOW` frames.
+   */
+  private followRefreshes(now: number, last: number): void {
+    const interval = this.refresh.intervalMs;
+    if (this.refreshAt === null) {
+      const gap = now - last, spans = Math.round(gap / interval);
+      if (spans < 1 || Math.abs(gap - spans * interval) > ON_REFRESH_MS) return;
+      this.refreshAt = now;
+      this.lateFrames = 0;
+      return;
+    }
+    const spans = Math.max(1, Math.floor((now - this.refreshAt) / interval + EARLY_REFRESH));
+    const late = now - this.refreshAt - spans * interval;
+    this.refreshAt = Math.min(now, this.refreshAt + spans * interval);
+    if (late < 0) {
+      // The refresh was earlier than thought: so were those the kept phases are counted from.
+      for (let index = 0; index < this.lateFrames; index++) this.phases[index] = (this.phases[index]! - late / interval) % 1;
+    }
+    this.phases[this.lateFrames] = Math.max(0, late / interval) % 1;
+    if (++this.lateFrames < REFRESH_WINDOW) return;
+    this.lateFrames = 0;
+    this.refreshAt += this.refreshPhase() * interval;
+  }
+
+  /**
+   * Where in the interval the refreshes are, from the kept phases, as a part of it from -0.5 to 0.5: frames come from their
+   * refresh to about half an interval after it, never before, so the widest stretch without one ends at the refresh.
+   */
+  private refreshPhase(): number {
+    const phases = this.phases.sort();
+    let widest = phases[0]! + 1 - phases[phases.length - 1]!, at = phases[0]!;
+    for (let index = 1; index < phases.length; index++) {
+      const width = phases[index]! - phases[index - 1]!;
+      if (width > widest) { widest = width; at = phases[index]!; }
+    }
+    return at > 0.5 ? at - 1 : at;
+  }
+
+  /** The refresh interval a cap paces on. */
+  private get pacedRefreshMs(): number {
+    return this.framePacing === "timer" ? this.refresh.intervalMs : this.display.intervalMs;
+  }
+
+  /** The time a frame at `now` counts its slots from: its refresh's under timer pacing, else its own. */
+  private slotTime(now: number): number {
+    // The frame clock gives an animation frame's time back to within rounding.
+    return this.refreshAt !== null && this.lastDisplayFrameAt !== null && Math.abs(now - this.lastDisplayFrameAt) < 0.5 ? this.refreshAt : now;
+  }
+
+  /** Debug (`framepacing`): how the view waits for its next slot; null: Play's own. */
+  setFramePacing(pacing: FramePacing | null): void {
+    this.framePacing = pacing ?? PLAY_FRAME_PACING;
+  }
+
+  /** How a view that notes its animation frames waits for its next slot now: a timer only where a cap leaves refreshes out. */
+  activeFramePacing(): FramePacing {
+    const refresh = this.pacedRefreshMs;
+    return this.framePacing === "timer" && refresh > 0 && Number.isFinite(this.frameCap) && this.frameIntervalMs() > refresh * 1.5
+      ? "timer" : "everyFrame";
+  }
+
+  /**
+   * The time (frame clock) from which the view's Engine should ask for its next animation frame: `REQUEST_MARGIN` past
+   * the refresh before the next slot, so that animation frame is the slot's own and none in between is asked for. Zero
+   * asks at once: without timer pacing, for a hidden page (whose request waits until it is shown) and when nothing is
+   * waited for. The slot is the game frame's while the game `ticks`, or the drawing's if that comes first; a slot
+   * already due (a draw the GPU held back) lies in the past.
+   */
+  nextAnimationFrameAt(ticks: boolean): number {
+    if (!this.documentVisible || this.activeFramePacing() !== "timer") return 0;
+    const tick = ticks ? this.nextGameFrameAt ?? 0 : Number.POSITIVE_INFINITY;
+    const draw = this.wantsDraw(this.loadingOwners) ? this.nextRenderAt ?? 0 : Number.POSITIVE_INFINITY;
+    const slot = Math.min(tick, draw);
+    return Number.isFinite(slot) ? slot - this.pacedRefreshMs * (1 - REQUEST_MARGIN) : 0;
   }
 
   /** The measured display refresh interval in milliseconds; 0 until measured, and for views that note no frames. */
   get displayRefreshIntervalMs(): number {
-    return this.display.intervalMs;
+    return Number.isFinite(this.frameCap) ? this.pacedRefreshMs : this.display.intervalMs;
+  }
+
+  /** How often the interval a cap paces on was replaced by another. */
+  get refreshReplacements(): number {
+    return this.refresh.replaced;
   }
 
   /** The interval frames are paced at: the cap's, on whole refresh intervals once the display is measured; 0 uncapped. */
   frameIntervalMs(): number {
-    return pacedFrameIntervalMs(this.frameCap, this.display.intervalMs);
+    return pacedFrameIntervalMs(this.frameCap, this.pacedRefreshMs);
   }
 
   /**
@@ -277,7 +390,7 @@ export class RenderScheduler {
    * fractional boundaries do not drift.
    */
   private slotTolerance(interval: number): number {
-    const refresh = this.display.intervalMs;
+    const refresh = this.pacedRefreshMs;
     if (refresh > 0 && Number.isFinite(this.frameCap)) return refresh / 2;
     return Math.min(1, interval * 0.05);
   }
@@ -305,16 +418,11 @@ export class RenderScheduler {
       this.lastActivityAt = now;
     }
     if (at < this.heldYieldUntil) return false;
-    if (this.paused && !this.pausedFrameRequested) return false;
-    if (!this.documentVisible || !this.visible || this.resizing) return false;
-    if (!loadingOwners && (this.obstructed || this.obstructionLeases > 0)) return false;
-    const wants =
-      this.alwaysRender || this.continuous > 0 || this.dirty;
-    if (!wants) return false;
+    if (!this.wantsDraw(loadingOwners)) return false;
     if (this.nextRenderAt !== null) {
       // Browser callbacks jitter around refresh boundaries: permit a little early (`slotTolerance`) without letting
       // that tolerance accumulate as drift.
-      if (now + this.slotTolerance(this.frameIntervalMs()) < this.nextRenderAt) return false;
+      if (this.slotTime(now) + this.slotTolerance(this.frameIntervalMs()) < this.nextRenderAt) return false;
     }
     // Half rate keeps the full-rate cadence (`nextRenderAt`) and skips the slot after each frame, so the first activity
     // draws at the next full-rate slot instead of waiting for a half-rate one. A quarter-slot tolerance absorbs callback
@@ -327,6 +435,14 @@ export class RenderScheduler {
     return true;
   }
 
+  /** Whether the view draws at its next slot: it is on screen, runs (or presents a paused frame) and has something to draw. */
+  private wantsDraw(loadingOwners: boolean): boolean {
+    if (this.paused && !this.pausedFrameRequested) return false;
+    if (!this.documentVisible || !this.visible || this.resizing) return false;
+    if (!loadingOwners && (this.obstructed || this.obstructionLeases > 0)) return false;
+    return this.alwaysRender || this.continuous > 0 || this.dirty;
+  }
+
   /**
    * Whether Play's game frame is due at `now` (the frame clock): the game-frame cadence runs at the frame cap (paced
    * on whole refresh intervals, `frameIntervalMs`), or on every animation frame without one, while the page is
@@ -336,12 +452,12 @@ export class RenderScheduler {
   shouldRunGameFrame(now: number = nowMs()): boolean {
     if (!this.documentVisible) return false;
     if (this.nextGameFrameAt === null) return true;
-    return now + this.slotTolerance(this.frameIntervalMs()) >= this.nextGameFrameAt;
+    return this.slotTime(now) + this.slotTolerance(this.frameIntervalMs()) >= this.nextGameFrameAt;
   }
 
   /** A game frame ran at `now`: the next is due one paced interval on, rebased after a long gap as draws are. */
   noteGameFrame(now: number = nowMs()): void {
-    this.nextGameFrameAt = this.nextSlot(this.nextGameFrameAt, now);
+    this.nextGameFrameAt = this.nextSlot(this.nextGameFrameAt, this.slotTime(now));
     this.lastGameFrameAt = now;
   }
 
@@ -354,7 +470,7 @@ export class RenderScheduler {
    */
   private nextSlot(next: number | null, now: number): number {
     const minDelta = this.frameIntervalMs();
-    const refresh = this.display.intervalMs;
+    const refresh = this.pacedRefreshMs;
     // A cap at or above the display rate runs once per refresh, like no cap: every animation frame is due, so a
     // callback that comes early after a late one (a long frame) is not held to a refresh after it.
     if (refresh > 0 && Number.isFinite(this.frameCap)) return minDelta <= refresh ? now : now + minDelta;
@@ -420,6 +536,19 @@ export class RenderScheduler {
     if (this.heldFrames >= 2) this.heldYieldUntil = now + Math.min(held, HELD_THREAD_YIELD_MAX_MS);
   }
 
+  /**
+   * Under timer pacing, draws share the game frames' refreshes. A draw that once came between two game frames (a load's
+   * first, or one the GPU held back) would stay between them, so the view would need an animation frame for each: the
+   * next draw then waits for the game frame after next, once, for it may not come sooner than the cap. Only after a draw
+   * that came on time for its `slot`: while the GPU keeps holding draws back they run as soon as they can.
+   */
+  private joinGameFrames(slot: number, now: number): void {
+    const tick = this.nextGameFrameAt, draw = this.nextRenderAt;
+    if (tick === null || draw === null || this.activeFramePacing() !== "timer") return;
+    const half = this.pacedRefreshMs / 2;
+    if (now - slot < half && tick > now + half && tick < draw - half) this.nextRenderAt = tick + this.frameIntervalMs();
+  }
+
   private forgetHeldThread(): void {
     this.awaitingNextCheck = false;
     this.heldFrames = 0;
@@ -436,8 +565,11 @@ export class RenderScheduler {
     // Raised by this frame's own drawing, not by the user (see the class comment).
     this.activityPending = false;
     if (this.continuous > 0 || this.lastActivityAt === null) this.lastActivityAt = now;
-    this.nextRenderAt = this.nextSlot(this.nextRenderAt, now);
+    const slot = this.nextRenderAt;
+    this.nextRenderAt = this.nextSlot(slot, this.slotTime(now));
+    if (slot !== null) this.joinGameFrames(slot, this.slotTime(now));
     this.lastRenderAt = now;
+    this.onDrawn?.(now);
     this.renderedFrames += 1;
     this.renderedThisSecond += 1;
   }

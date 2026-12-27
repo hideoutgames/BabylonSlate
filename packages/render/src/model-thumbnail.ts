@@ -23,7 +23,8 @@ import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS } from "./stall-deadline";
 import { DriverCompileWatch } from "./driver-compile";
 import { withCaptureEffects } from "./effect-bridge";
-import { flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
+import { lightThumbnailFromSky } from "./thumbnail-sky";
+import { readDrawnTarget, transparentImageRgba } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { nativePreparationForEngine } from "./native-preparation";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
@@ -113,6 +114,7 @@ async function captureAdmittedModelThumbnail(
   try {
     loaded = await loadModelPreviewSource(host, bytes, options.importScale);
     if (!loaded || !wanted()) return thumbnailMiss(wanted());
+    lightThumbnailFromSky(host.scene);
     for (const group of loaded.animationGroups) group.stop();
     if (options.clipName !== undefined) {
       let group: AnimationGroup | null = null;
@@ -168,7 +170,7 @@ async function captureAdmittedModelThumbnail(
     if (!buffer || !wanted()) return thumbnailMiss(wanted());
     const pixels = rgbaBytesFromReadback(buffer, size * size * 4);
     if (!pixels) return thumbnailMiss(wanted());
-    return { outcome: "captured", png: await encodeRgbaPngCompressed(size, size, new Uint8Array(flipReadPixelsRgba(pixels, size, size))) };
+    return { outcome: "captured", png: await encodeRgbaPngCompressed(size, size, transparentImageRgba(pixels, size, size)) };
   } catch (error) {
     // A wait that reached the ceiling rejects without saying why (ranOut tells it
     // by the clock), unlike the frame graph's own preparation bound.

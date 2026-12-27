@@ -270,4 +270,18 @@ describe("cached pose and Transform Bone validation", () => {
     const graph = graphOf([player("idle"), node("bone", ANIM_CONTROL_TRANSFORM_BONE_TYPE)], [wire("idle", "bone", "sourcePose"), wire("bone", ANIM_POSE_OUTPUT_NODE_ID, "pose")]);
     expect(validateAnimGraph(oneState(graph))).toEqual([expect.objectContaining({ code: "anim.missingBone", nodeId: "bone", severity: "warning" })]);
   });
+
+  it("warns on a Layered Blend per Bone whose wired Blend Pose has no branch", () => {
+    const layered = (layers: unknown) => oneState(graphOf(
+      [player("idle"), player("wave"), node("blend", ANIM_POSE_LAYERED_BLEND_TYPE, { count: 3, layers })],
+      [wire("idle", "blend", "basePose"), wire("wave", "blend", "blendPose0"), wire("wave", "blend", "blendPose1"), wire("blend", ANIM_POSE_OUTPUT_NODE_ID, "pose")],
+    ));
+    const spine = { branches: [{ bone: "spine", blendDepth: 0 }] };
+    expect(validateAnimGraph(layered([spine, { branches: [{ bone: "", blendDepth: 0 }] }]))).toEqual([{
+      code: "anim.missingBranch", nodeId: "blend", severity: "warning", location: expect.anything(),
+      message: "Layered Blend per Bone plays Blend Pose 1 on no bone until it has a branch. Add Branch in the Inspector.",
+    }]);
+    // Blend Pose 2 is not wired.
+    expect(validateAnimGraph(layered([spine, spine]))).toEqual([]);
+  });
 });

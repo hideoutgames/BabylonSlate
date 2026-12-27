@@ -13,6 +13,7 @@ import { DocumentWorkspaceProvider } from "../context/document-workspace-context
 import { BehaviourTreeDocumentProvider } from "../context/behaviour-tree-document-context";
 import { BehaviourTreeEditingProvider } from "../context/behaviour-tree-editing-context";
 import { ValidationProvider, useValidation } from "../context/validation-context";
+import { compileOpenGraphs } from "../testing/compile-open-graphs";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
 import { BreakpointStore } from "../services/breakpoint-store";
@@ -74,6 +75,7 @@ const defaultBlackboard = vi.hoisted(() => ({
   keys: [
     { name: "alert", type: { kind: "bool" } },
     { name: "hp", type: { kind: "float" } },
+    { name: "team", type: { kind: "enumRef", guid: "team-1" } },
   ],
 }));
 
@@ -313,17 +315,35 @@ function TreePanels() {
   return (
     <GraphDebugProvider>
       <DebugProbe />
-      <DocumentWorkspaceProvider documentId={DOC_ID}>
-        <BehaviourTreeEditingProvider>
-          <BehaviourTreeGraphPanel {...panelProps} />
-          <BehaviourTreeDetailsPanel {...panelProps} />
-          <BehaviourTreeBlackboardPanel {...panelProps} />
-          <BehaviourTreeCompilerResultsPanel {...panelProps} />
-        </BehaviourTreeEditingProvider>
-      </DocumentWorkspaceProvider>
+      <ValidationProvider scopeKey={DOC_ID}>
+        <ValidationProbe />
+        <DocumentWorkspaceProvider documentId={DOC_ID}>
+          <BehaviourTreeEditingProvider>
+            <BehaviourTreeDocumentProvider>
+              <BehaviourTreeGraphPanel {...panelProps} />
+              <BehaviourTreeDetailsPanel {...panelProps} />
+              <BehaviourTreeBlackboardPanel {...panelProps} />
+              <BehaviourTreeCompilerResultsPanel {...panelProps} />
+            </BehaviourTreeDocumentProvider>
+          </BehaviourTreeEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>
     </GraphDebugProvider>
   );
 }
+
+let validation!: ReturnType<typeof useValidation>;
+function ValidationProbe() {
+  validation = useValidation();
+  return null;
+}
+
+/** Compiles the open tree as the toolbar does. */
+const compileTree = () => {
+  const assets = [{ path: "assets/Patrol.bt.hasset", header: { guid: "tree-1", name: "Patrol", type: "BehaviourTree" } }];
+  return compileOpenGraphs(validation, [{ id: DOC_ID, ref: { kind: "behaviour-tree", path: "assets/Patrol.bt.hasset" }, content: store.getSnapshot() }],
+    { registry: { list: () => assets, getByPath: () => assets[0] } });
+};
 
 function lastCommit(): BehaviourTreeDocument {
   const calls = store.applyAssetDocumentChange.mock.calls.filter(
@@ -465,10 +485,12 @@ describe("BehaviourTreeEditor", () => {
       follow("guard");
 
       act(() => debug.store!.receiveBtState(btState("guard", {
-        btNodeId: "task", blackboard: { hp: 3 }, stack: [{ nodeId: "sequence" }],
+        btNodeId: "task", blackboard: { hp: 3, goal: { x: 1.5, y: 0, z: -20 }, target: { guid: "a1", classId: "Hero" } }, stack: [{ nodeId: "sequence" }],
       })));
       await waitFor(() => expect(task()?.getAttribute("data-bt-state")).toBe("running"));
       expect(screen.getByTestId("bt-blackboard-watch").textContent).toContain("hp: 3");
+      // A vector shows its numbers and an object its class.
+      expect(screen.getByTestId("bt-blackboard-watch").textContent).toMatch(/goal: \{x: 1\.5\d*, y: 0\.?0*, z: -20\.?0*\}target: Hero\(a1\)/);
 
       act(() => debug.store!.receiveBtState(btState("guard", { lastResults: { task: "success" }, blackboard: { hp: 2 } })));
       await waitFor(() => expect(task()?.getAttribute("data-bt-state")).toBe("success"));
@@ -626,6 +648,7 @@ describe("BehaviourTreeEditor", () => {
     expect(alert.textContent).toMatch(/Alert/i);
     expect(alert.textContent).toMatch(/Bool/);
     expect(screen.getByTestId("bt-blackboard-key-hp").textContent).toMatch(/Float/);
+    expect(screen.getByTestId("bt-blackboard-key-team").textContent).toBe("teamEnum");
   });
 
   it("drops the previous closed Blackboard's keys when the relinked one cannot load", async () => {
@@ -643,6 +666,23 @@ describe("BehaviourTreeEditor", () => {
     await waitFor(() => expect(screen.queryByTestId("bt-blackboard-key-target")).toBeNull());
   });
 
+  it("shows a broken node after a compile, clears it once fixed, and holds it back when it breaks again", async () => {
+    const broken = createDefaultBehaviourTree();
+    broken.nodes.find((node) => node.id === "sequence")!.children = [];
+    broken.nodes = broken.nodes.filter((node) => node.id !== "task");
+    renderTree(broken);
+    const shown = () => [screen.queryByTestId("behaviour-tree-diagnostic-bt.composite_empty") !== null, screen.queryByLabelText("1 Error") !== null];
+    expect(shown()).toEqual([false, false]);
+    await compileTree();
+    expect(shown()).toEqual([true, true]);
+    act(() => store.reset(createDefaultBehaviourTree() as unknown as Record<string, unknown>));
+    expect(shown()).toEqual([false, false]);
+    act(() => store.reset(broken as unknown as Record<string, unknown>));
+    expect(shown()).toEqual([false, false]);
+    await compileTree();
+    expect(shown()).toEqual([true, true]);
+  });
+
   it("lists compiler diagnostics and focuses the node when tapped", async () => {
     const doc = createDefaultBehaviourTree();
     const sequence = doc.nodes.find((node) => node.id === "sequence")!;
@@ -650,6 +690,7 @@ describe("BehaviourTreeEditor", () => {
     doc.nodes = doc.nodes.filter((node) => node.id !== "task");
     renderTree(doc);
     expect(screen.getByTestId("behaviour-tree-compiler-results")).toBeTruthy();
+    await compileTree();
     fireEvent.click(
       screen.getByTestId("behaviour-tree-diagnostic-bt.composite_empty"),
     );
@@ -1243,15 +1284,6 @@ describe("BehaviourTreeEditor", () => {
       expect(screen.getByTestId("property-key")).toBeTruthy();
       expect(screen.queryByTestId("property-value")).toBeNull();
     });
-  });
-
-  it("shows a canvas diagnostic on an empty composite", () => {
-    const doc = createDefaultBehaviourTree();
-    const sequence = doc.nodes.find((node) => node.id === "sequence")!;
-    sequence.children = [];
-    doc.nodes = doc.nodes.filter((node) => node.id !== "task");
-    renderTree(doc);
-    expect(screen.getByLabelText("1 Error")).toBeTruthy();
   });
 
   it("shares one validation pass and document across all panels inside BehaviourTreeDocumentProvider", () => {

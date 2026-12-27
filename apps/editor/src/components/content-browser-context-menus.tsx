@@ -1,6 +1,6 @@
 import { isThumbnailableAssetType, normalizeFontPayload } from "@haptic/assets";
 import { isClassAssetType } from "@haptic/core";
-import { useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { FolderPlusIcon, Grid2x2Icon, PlusIcon, UploadIcon } from "lucide-react";
 import {
   documentationMenuItem,
@@ -19,6 +19,7 @@ import {
   isFolderTreeRoot,
 } from "../lib/content-browser-helpers";
 import { codeExternalEditorHost } from "../lib/code-external-editor";
+import { contentBrowserFolderOps } from "../lib/plugin-ui";
 import type { ContentBrowserTreeRow } from "../lib/content-browser-tree";
 import { msdfAtlasWriteBlocker } from "../lib/font-msdf-atlas";
 import { isNewClassParentAllowed } from "../lib/create-project-asset";
@@ -28,6 +29,10 @@ import { useExtensionMenuItems } from "./use-extension-menu-items";
 /** What the asset, folder and empty-grid menus and the selection shortcuts read and act through. */
 export interface ContentBrowserContextMenusDeps extends ContentBrowserTileMenuDeps {
   selectedRootWritable: boolean;
+  /** Opens a folder in the grid. */
+  setSelectedFolderPath: Dispatch<SetStateAction<string>>;
+  /** Whether the folder tree has keyboard focus: its open folder is then what a shortcut acts on without a selection. */
+  folderTreeFocused: () => boolean;
   selectedGuids: Set<string>;
   selectedFolderPaths: Set<string>;
   setSelectedGuids: Dispatch<SetStateAction<Set<string>>>;
@@ -103,6 +108,8 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     setReferenceGuid,
     requestDeleteSnapshot,
     selectedRootWritable,
+    setSelectedFolderPath,
+    folderTreeFocused,
     classParentOf,
     getOpenDocuments,
     selectedGuids,
@@ -219,38 +226,44 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
   // Disabled like the toolbar buttons, so a read-only root offers no action
   // that would then do nothing.
   const creationDisabled = busy || !selectedRootWritable;
-  const emptyGridItems = useMemo(
-    () => [
+  // Called as they are when an entry is chosen: the menu of a tree's root row opens that folder first.
+  const creation = useRef({ onNewFolder, openNewAssetMenu, handleImport });
+  useLayoutEffect(() => {
+    creation.current = { onNewFolder, openNewAssetMenu, handleImport };
+  });
+  const folderCreationItems = useCallback(
+    (disabled: boolean): ContextMenuItem[] => [
       {
         id: "new-folder",
         label: "New Folder",
         shortcut: keybinds.get("edit.newFolder")?.[0],
         icon: <FolderPlusIcon />,
-        disabled: creationDisabled,
-        onSelect: onNewFolder,
+        disabled,
+        onSelect: () => creation.current.onNewFolder(),
       },
       {
         id: "new-asset",
         label: "New Asset",
         shortcut: keybinds.get("browser.newAsset")?.[0],
         icon: <PlusIcon />,
-        disabled: creationDisabled,
-        onSelect: () => openNewAssetMenu(emptyGridMenuPointRef.current),
+        disabled,
+        onSelect: () => creation.current.openNewAssetMenu(emptyGridMenuPointRef.current),
       },
       {
         id: "import",
         label: "Import",
         shortcut: keybinds.get("browser.import")?.[0],
         icon: <UploadIcon />,
-        disabled: creationDisabled,
+        disabled,
         onSelect: () => {
-          void handleImport();
+          void creation.current.handleImport();
         },
       },
       ...emptyExtensionItems,
     ],
-    [creationDisabled, emptyExtensionItems, handleImport, openNewAssetMenu, onNewFolder, keybinds],
+    [emptyExtensionItems, keybinds],
   );
+  const emptyGridItems = useMemo(() => folderCreationItems(creationDisabled), [creationDisabled, folderCreationItems]);
   const {
     menu: emptyGridMenu,
     closeMenu: closeEmptyGridMenu,
@@ -420,17 +433,28 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     [openSelectionMenu],
   );
 
-  /** A tree row's menu is its grid tile's. */
+  /** A tree row's menu is its grid tile's; a content root has no tile, so its row opens it with the empty grid's menu. */
   const openTreeRowMenu = useCallback(
     (row: ContentBrowserTreeRow, clientX: number, clientY: number) => {
+      if (!row.guid && isFolderTreeRoot(row.path, rootPrefixes)) {
+        closeMenu();
+        setSelectedFolderPath(row.path);
+        setSelectedGuids(new Set());
+        setSelectedFolderPaths(new Set());
+        emptyGridMenuPointRef.current = { x: clientX, y: clientY };
+        openEmptyGridMenuAt(clientX, clientY, folderCreationItems(busy || contentBrowserFolderOps(row.path, browserRoots).readOnly));
+        return;
+      }
       openSelectionMenu(clientX, clientY, { ...(row.guid ? { guid: row.guid } : { folderPath: row.path }), treeRowId: row.id });
     },
-    [openSelectionMenu],
+    [browserRoots, busy, closeMenu, folderCreationItems, openEmptyGridMenuAt, openSelectionMenu, rootPrefixes, setSelectedFolderPath, setSelectedFolderPaths, setSelectedGuids],
   );
 
   const runSelectionAction = (actionId: "duplicate" | "rename" | "delete" | "show-references") => {
     const guids = [...selectedGuids];
-    const folders = [...selectedFolderPaths].filter(
+    // A folder a click in the tree only opened is not selected; its row still has the focus and the menu.
+    const chosen = guids.length + selectedFolderPaths.size === 0 && folderTreeFocused() ? [selectedFolderPath] : [...selectedFolderPaths];
+    const folders = chosen.filter(
       (path) => !isFolderTreeRoot(path, rootPrefixes),
     );
     if (guids.length + folders.length === 0) return;

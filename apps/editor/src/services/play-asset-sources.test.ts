@@ -31,6 +31,7 @@ import { acquirePlayAssetSources, acquirePlayStartupSources, createMergedPlaySou
 import type { TrustGateFinding } from "./trust-gate";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
+import { loadCodeTools } from "../lib/code-tools";
 import { DocumentService, type OpenDocument } from "./document-service";
 import { createPlayContentService } from "./play-content-service";
 import type { ProjectService } from "./project-service";
@@ -2173,6 +2174,34 @@ describe("a Code asset no tab has open", () => {
     await storage.remove("assets/Door.ts");
     await acquire();
     expect(storedDoor(0)).toMatchObject({ source: "", sourceMissing: true });
+    loading.dispose();
+  });
+
+  it("needs the assets a graph Class sets in its Code parent's variables, also while the parent's tab is open", async () => {
+    const source = "export default class HeroLogic extends Actor {\n  hitSound: Audio | null = null;\n}\n";
+    const { registry, loading } = await missingAssetFixture([
+      { guid: "logic", name: "HeroLogic", type: "Code", path: "assets/HeroLogic.code.hasset",
+        payload: { codeClassName: "HeroLogic", variables: [{ id: "code:hitSound", name: "Hit Sound", typeId: "asset", typeClassId: "Audio" }] } },
+      { guid: "hero", name: "Hero", type: "Class", path: "assets/Hero.class.hasset", parentClass: "HeroLogic",
+        payload: { nodes: [], edges: [], components: [], classDefaults: { "code:hitSound": "hit", "code:stepSound": "step" } } },
+      { guid: "hit", name: "Hit", type: "Audio", path: "assets/Hit.hasset", payload: {} },
+      { guid: "step", name: "Step", type: "Audio", path: "assets/Step.hasset", payload: {} },
+    ]);
+    const open = (kind: "code" | "graph", path: string, content: unknown): OpenDocument => {
+      const ref = createDocumentRef(kind, path);
+      return { id: documentId(ref), ref, content, dirty: true, layout: null } as OpenDocument;
+    };
+    const hero = open("graph", "assets/Hero.class.hasset", registry.getByGuid("hero")!.header.payload);
+    const needs = (documents: OpenDocument[]) =>
+      playDocumentOverrides(registry, documents).get("hero")!.metadata.requiredDependencies.filter((guid) => guid === "hit" || guid === "step");
+    expect(needs([hero])).toEqual(["hit"]);
+    const logic = (text: string) => open("code", "assets/HeroLogic.code.hasset", { source: text });
+    await loadCodeTools();
+    expect(needs([logic(source), hero])).toEqual(["hit"]);
+    // A variable typed into the open source, not saved yet.
+    expect(needs([logic(source.replace("}\n", "  stepSound: Audio | null = null;\n}\n")), hero])).toEqual(["hit", "step"]);
+    // Source that does not parse leaves the saved header standing.
+    expect(needs([logic("export default class {{"), hero])).toEqual(["hit"]);
     loading.dispose();
   });
 });

@@ -32,6 +32,10 @@ const RESPONSES: readonly { value: CollisionResponse; label: string }[] = [
   { value: "block", label: "Block" },
 ];
 
+/** In a narrow panel the three choices need its whole width, so a layer's name takes a line above them. */
+const NARROW_ROW = "@max-[14rem]/property-grid:grid @max-[14rem]/property-grid:grid-cols-3";
+const NARROW_SECTION = "@max-[14rem]/property-grid:block";
+
 /** `value` with every layer of `layers` (by index) set to `response`. */
 export function setCollisionResponses(
   value: CollisionResponsesValue,
@@ -59,16 +63,16 @@ export function CollisionResponsesField({
     else onChange(setCollisionResponses(value, indices, response));
   };
   return (
-    <table className="w-full border-separate border-spacing-0 text-xs" data-testid={testId} aria-label="Collision Responses">
-      <thead>
-        <tr>
+    <table className={cn("w-full border-separate border-spacing-0 text-xs", NARROW_SECTION)} data-testid={testId} aria-label="Collision Responses">
+      <thead className={NARROW_SECTION}>
+        <tr className={NARROW_ROW}>
           <th scope="col" className="sr-only">Layer</th>
           {RESPONSES.map((response) => (
-            <th key={response.value} scope="col" className="w-14 p-0 text-center font-normal">
+            <th key={response.value} scope="col" className="w-14 p-0 text-center font-normal @max-[14rem]/property-grid:w-auto">
               <button
                 type="button"
                 disabled={disabled}
-                className="rounded px-1 text-muted-foreground hover:text-foreground disabled:pointer-events-none"
+                className="min-h-[calc(1rem*var(--density-scale,1))] rounded px-1 @max-[14rem]/property-grid:px-0 text-muted-foreground hover:text-foreground disabled:pointer-events-none"
                 aria-label={`Set All Layers to ${response.label}`}
                 data-testid={`${testId}-all-${response.value}`}
                 onClick={() => setLayers(layers.map((_, index) => index), response.value)}
@@ -79,13 +83,13 @@ export function CollisionResponsesField({
           ))}
         </tr>
       </thead>
-      <tbody>
+      <tbody className={NARROW_SECTION}>
         {layers.map((layer, index) => {
           const mixed = mixedLayers?.[index] === true;
           const current = mixed ? null : collisionResponseTo(value, (1 << index) >>> 0);
           return (
-            <tr key={layer} role="radiogroup" aria-label={`${layer} Response`} title={mixed ? MIXED_VALUES_LABEL : undefined}>
-              <th scope="row" className="max-w-0 truncate py-0.5 pr-2 text-left font-normal text-foreground">{layer}</th>
+            <tr key={layer} className={NARROW_ROW} role="radiogroup" aria-label={`${layer} Response`} title={mixed ? MIXED_VALUES_LABEL : undefined}>
+              <th scope="row" className="max-w-0 truncate py-0.5 pr-2 text-left font-normal text-foreground @max-[14rem]/property-grid:col-span-full @max-[14rem]/property-grid:max-w-none">{layer}</th>
               {RESPONSES.map((response) => {
                 const checked = current === response.value;
                 return (

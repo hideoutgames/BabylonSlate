@@ -385,7 +385,7 @@ export function ModelColliders({
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
   const model = normalizeModelPayload(payload);
-  const { selectedColliderId, setSelectedColliderId } = useModelColliderSession();
+  const { selectedColliderId, setSelectedColliderId, setShowCollision } = useModelColliderSession();
   const linkedScale = useLinkedScale();
   const selected =
     model.simpleColliders.find((entry) => entry.id === selectedColliderId) ??
@@ -415,6 +415,7 @@ export function ModelColliders({
       simpleColliders: [...model.simpleColliders, created],
     });
     setSelectedColliderId(created.id);
+    setShowCollision(true);
   };
 
   const addItems: NestedMenuItem[] = ADD_COLLIDER_KINDS.map((kind) => ({

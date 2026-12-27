@@ -1412,7 +1412,10 @@ describe("SceneDetailsPanel authoring", () => {
     scene().actors[0]!.components.push(createMeshComponent("component-1", "box"));
     scene().actors[0]!.components[0]!.properties.assetGuid = "mesh-1";
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    fireEvent.doubleClick(screen.getByText("Mesh (Rock)"));
+    const name = screen.getByTitle("Mesh (Rock) (double-click to rename)");
+    expect(name.textContent).toBe("Mesh (Rock)");
+    expect(name.querySelector(".text-muted-foreground")?.textContent).toBe("(Rock)");
+    fireEvent.doubleClick(name);
     const input = screen.getByTestId("component-rename-component-1") as HTMLInputElement;
     expect(input.value).toBe("Mesh");
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, "Mesh".length]);
@@ -1547,7 +1550,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(harness.applySceneChange).toHaveBeenCalledTimes(2);
     const cleared = harness.applySceneChange.mock.calls[1]![1];
     expect(cleared.actors[0]?.components[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
-    expect(cleared.actors[0]?.components[1]?.properties.text).toBe("No Scene");
+    expect(cleared.actors[0]?.components[1]?.properties.text).toBe("Unassigned Scene");
   });
 
   it("shows a Bake NavMesh action on NavMeshComponent details", () => {
@@ -2209,7 +2212,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(several.actors.map((actor) => actor.components.at(-1)!.parentId ?? null)).toEqual([null, null]);
   });
 
-  it("adds a 2D Vertical Box under an actor's root Scroll Box with Content height, so it scrolls", () => {
+  it("adds a 2D Vertical Box under an actor's root Scroll Box sized by its content, so it scrolls", () => {
     harness.documentKind = "scene-layer";
     harness.documentId = "scene-layer:assets/Hud.scenelayer.hasset";
     scene().actors = [createActor("list", "List", {
@@ -2222,7 +2225,7 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(screen.getByTestId("add-component-catalog-item-2DVerticalBoxComponent"));
     const added = (harness.applySceneChange.mock.calls.at(-1)![1] as SerializedScene).actors[0]!.components.at(-1)!;
     expect(added).toMatchObject({ classId: "2DVerticalBoxComponent", parentId: "list-scroll" });
-    expect(added.properties).toMatchObject({ widthMode: "fixed", heightMode: "content" });
+    expect(added.properties).toMatchObject({ widthMode: "content", heightMode: "content" });
   });
 
   it("hosts a 9-slice still-frame overlay for 2D Panel", () => {

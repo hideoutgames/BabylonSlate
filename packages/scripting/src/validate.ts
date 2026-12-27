@@ -1614,7 +1614,8 @@ function reportTypeGuid(
       diagnostic({
         code: unboundCode,
         message: variableName
-          ? `"${variableName}" has no ${label} chosen. Choose one in the Inspector.`
+          ? `"${variableName}" has no ${label} chosen. Choose one ${
+            ctx.animationGraph && kind === "enumRef" ? "under Enum Type in Variables" : "in the Inspector"}.`
           : `No ${label} is chosen here. Choose one in the Inspector.`,
         assetGuid: ctx.assetGuid,
         graphId,

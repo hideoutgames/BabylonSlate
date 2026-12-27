@@ -1,4 +1,4 @@
-import { assetTypeLabel } from "@haptic/core";
+import { assetTypeLabel, formatValue } from "@haptic/core";
 import {
   useCallback,
   useContext,
@@ -13,7 +13,9 @@ import {
 import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
+import { blackboardKeyPickerType } from "../lib/blackboard-key-type";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
+import { useDrawerResults } from "../lib/document-diagnostics";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useResultsDrawer } from "../shell/results-drawer";
 import { primaryDockPanel } from "../shell/window-catalog";
@@ -51,7 +53,7 @@ import {
   SelectableText,
   TypeColorMark,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   assetRowIdentity,
   mergePropertyRows,
   pinPickerColorVar,
@@ -576,8 +578,8 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
                   >
                     <SelectableText>{key.name}</SelectableText>
                     <TypeColorMark
-                      colorVar={pinPickerColorVar(key.type.kind)}
-                      label={pinPickerLabel(key.type.kind)}
+                      colorVar={pinPickerColorVar(blackboardKeyPickerType(key))}
+                      label={pinPickerLabel(blackboardKeyPickerType(key))}
                     />
                   </li>
                 ))}
@@ -604,7 +606,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
             {Object.entries(blackboardWatch).map(([key, value]) => (
               <div key={key}>
                 <SelectableText>
-                  {key}: {String(value)}
+                  {key}: {formatValue(value)}
                 </SelectableText>
               </div>
             ))}
@@ -630,7 +632,8 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
 
 /** Tapping a row focuses its node; a double-tap or **Open** also brings the graph window forward. */
 export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
-  const { diagnostics, doc, treeName } = useBehaviourTreeDocument();
+  const twoLineRowHeight = useTwoLineRowHeight();
+  const { diagnostics, doc, treeName, documentId } = useBehaviourTreeDocument();
   const { focusNode } = useBehaviourTreeEditingActions();
   // The tree, then the node as the canvas titles it; a node the tree no longer has leaves the tree alone.
   const locationOf = (row: (typeof diagnostics)[number]) =>
@@ -638,7 +641,7 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   const detailsOf = (row: (typeof diagnostics)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));
-  useResultsDrawer(props, diagnostics.length === 0);
+  useResultsDrawer(props, diagnostics.length === 0, useDrawerResults(documentId));
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof diagnostics)[number] | null>(null);
   const selected = selectedDiagnostic && diagnostics.some((row) => row.code === selectedDiagnostic.code && row.message === selectedDiagnostic.message && row.nodeId === selectedDiagnostic.nodeId) ? selectedDiagnostic : null;
   const choose = (row: (typeof diagnostics)[number], open: boolean) => {
@@ -660,7 +663,7 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
         <ScrollArea className="min-h-0 flex-1 py-1">
           <WindowedList
             itemCount={diagnostics.length}
-            rowHeight={WINDOWED_LIST_TOUCH_ROW_HEIGHT}
+            rowHeight={twoLineRowHeight}
           >
             {(index) => {
               const row = diagnostics[index]!;

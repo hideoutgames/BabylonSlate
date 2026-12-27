@@ -46,6 +46,37 @@ async function startSession(doc = locomotion()) {
 }
 
 describe("AnimGraphPreviewSession", () => {
+  it("runs a rule on an Enum variable: Preview Values hold the member, whatever its name, and rules compare its current name", async () => {
+    const enums = (crouched: string) => ({ stance: { name: "Stance", members: [{ id: "m-1", name: "Standing", value: 0 }, { id: "m-2", name: crouched, value: 1 }] } });
+    const doc = locomotion();
+    doc.variables = [{ id: "var-Stance", name: "Stance", typeId: "enum", typeClassId: "stance", defaultValue: "m-1" }];
+    const rule = ruleOn("Stance");
+    rule.nodes.at(-1)!.data = { ...rule.nodes.at(-1)!.data, typeId: "enum", typeClassId: "stance" };
+    rule.nodes.push({ id: "equal", type: "enum.equals", position: { x: -100, y: 0 }, data: { enumGuid: "stance", "default:b": "m-2" } });
+    rule.edges = [
+      { id: "1", source: "get", sourceHandle: "value", target: "equal", targetHandle: "a" },
+      { id: "2", source: "equal", sourceHandle: "out", target: "enter-state", targetHandle: "value" },
+    ];
+    doc.stateMachine.transitions[0]!.ruleGraph = rule;
+    const load = async (session: AnimGraphPreviewSession, schemas: ReturnType<typeof enums>) => {
+      session.setDocument(doc, GUID, schemas);
+      await session.loadScripts(compileAnimGraphScripts([{ guid: GUID, path: "assets/Loco.anim3d.hasset", document: doc }], { enums: schemas }));
+    };
+    const session = new AnimGraphPreviewSession();
+    await load(session, enums("Crouched"));
+    expect(session.getSnapshot().values).toEqual({ Stance: "m-1" });
+    session.tick(ANIM_PREVIEW_STEP_SECONDS);
+    expect(session.getSnapshot().state?.stateId).toBe("idle");
+    session.setValue("Stance", "m-2");
+    await load(session, enums("Ducking"));
+    expect(session.getSnapshot().values).toEqual({ Stance: "m-2" });
+    session.tick(ANIM_PREVIEW_STEP_SECONDS);
+    expect(session.getSnapshot().state?.stateId).toBe("run");
+    // A member that is gone starts the value over from the default.
+    session.setDocument(doc, GUID, { stance: { name: "Stance", members: [{ id: "m-1", name: "Standing", value: 0 }] } });
+    expect(session.getSnapshot().values).toEqual({ Stance: "m-1" });
+  });
+
   it("counts what the person changes (the graph, Preview Values, the transport), but not the graph playing on", async () => {
     const session = await startSession();
     const counted = (act: () => void) => { const before = session.changes; act(); return session.changes > before; };

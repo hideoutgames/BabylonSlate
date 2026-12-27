@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { guidForPath } from "./material-graph";
 import {
@@ -241,7 +242,7 @@ test.describe("Particle Graph", () => {
     }
     await closeWindowsMenu(page);
 
-    // The default graph validates with only the missing Material warning.
+    // The default graph validates with only the missing Material warning. The save after New Asset compiled it.
     const results = page.getByTestId("particle-graph-compiler-results");
     await expect(results.getByTestId("particle-graph-diagnostic-particle.missingMaterial")).toBeVisible();
     await expect(results.locator('[data-testid^="particle-graph-diagnostic-"]')).toHaveCount(1);
@@ -280,6 +281,7 @@ test.describe("Particle Graph", () => {
     await details.getByTestId("property-source").click();
     await page.getByRole("option", { name: "Model", exact: true }).click();
     await expect(details.getByTestId("property-modelGuid")).toContainText("No Model");
+    await compileGraph(page);
     await expect(results.getByTestId("particle-graph-diagnostic-particle.meshShapeModel")).toBeVisible();
     const deleteNode = particleGraphEditor(page).getByTestId("graph-delete");
     await expect(deleteNode).toBeEnabled();
@@ -300,6 +302,7 @@ test.describe("Particle Graph", () => {
     // The rebuilt graph still emits, and neither validation nor the build reports anything.
     await expect.poll(changedPixels(previewCanvas), { timeout: 15_000 }).toBeGreaterThan(200);
     await expect(preview.getByTestId("particle-preview-backend")).toHaveText("CPU");
+    await compileGraph(page);
     await expect(results).toContainText("No Issues");
     await expect(results.locator('[data-testid^="particle-graph-diagnostic-"]')).toHaveCount(0);
 

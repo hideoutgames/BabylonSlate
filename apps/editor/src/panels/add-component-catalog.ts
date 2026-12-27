@@ -1,6 +1,6 @@
 import { modelStartsWithCollision } from "@haptic/assets";
-import { movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
-import type { PhysicsWorldKind, SerializedComponent, SerializedScene, ViewportMode } from "@haptic/core";
+import { defaultActorClassForComponent, ENGINE_COMPONENT_DESCRIPTORS, movementColliderCandidates, CODE_ASSET_TYPE, CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CODE_PROPERTY, isClassAssetType } from "@haptic/core";
+import type { PhysicsWorldKind, SerializedComponent, ViewportMode } from "@haptic/core";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
 import { isLockedEngineClassId, isSceneLayerAllowedComponent, isSceneLayerExclusiveComponent } from "@haptic/object-model";
@@ -333,11 +333,17 @@ export function projectAddComponentItems(
 /** Where a class id's words part: before a capital, with `2D` and `3D` words of their own (`Light2DActor`, but `Level2Door`). */
 const CLASS_ID_WORD_END = /\dD(?=[A-Z])|[a-z](?=\dD(?![a-z])|[A-Z])|\d(?=[A-Z])(?!D(?![a-z]))/g;
 
-/** Class label a component shows until it is renamed. */
+const ENGINE_COMPONENT_IDS: ReadonlySet<string> = new Set(ENGINE_COMPONENT_DESCRIPTORS.map((entry) => entry.classId));
+
+/**
+ * Class label a component shows until it is renamed. An engine component that Add Component leaves out reads as its
+ * default Actor does without `Actor` (`NavMesh`), else as its class id does without `Component` (`Landscape`).
+ */
 export function componentTypeLabel(classId: string): string {
   return (
     ADDABLE_COMPONENT_CLASSES.find((entry) => entry.id === classId)?.label ??
-    humanizePropertyLabel(classId.replace(CLASS_ID_WORD_END, "$& "))
+    defaultActorClassForComponent(classId)?.title.replace(/ Actor$/, "") ??
+    humanizePropertyLabel((ENGINE_COMPONENT_IDS.has(classId) ? classId.replace(/Component$/, "") : classId).replace(CLASS_ID_WORD_END, "$& "))
   );
 }
 
@@ -415,26 +421,4 @@ export function componentAssetGuid(
     if (typeof value === "string" && value.trim()) return value;
   }
   return null;
-}
-
-export function physicsWorldFromOpenDocuments(
-  openDocuments: ReadonlyArray<{
-    ref: { kind: string };
-    content: unknown;
-  }>,
-): PhysicsWorldKind {
-  // A world Scene sets the physics world; a Scene Layer (always 2D) decides
-  // only when no Scene is open.
-  const sceneDoc = openDocuments.find(
-    (entry) => entry.ref.kind === "scene" && entry.content,
-  );
-  if (sceneDoc) {
-    const settings = (sceneDoc.content as SerializedScene).settings;
-    return settings?.physicsWorld === "2d" ? "2d" : "3d";
-  }
-  return openDocuments.some(
-    (entry) => entry.ref.kind === "scene-layer" && entry.content,
-  )
-    ? "2d"
-    : "3d";
 }

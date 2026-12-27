@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createActor, createDefaultScene, MAIN_SCENE_FILE, PROJECT_FILE } from "../packages/core/src/index";
@@ -114,6 +115,7 @@ test("a Dialogue made with New Asset takes engine node roles, custom bodies and 
   await expect(sayBody).toContainText("No Speaker");
   await expect(sayBody).toContainText("No Text");
   const results = page.getByTestId("extension-graph-compiler-results-panel");
+  await compileGraph(page);
   await expect(results).toContainText("Text is required.");
 
   const details = page.getByTestId("extension-graph-details-panel");

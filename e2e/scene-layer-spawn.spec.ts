@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   classHeaderMeta, createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE, type SerializedActor,
@@ -257,7 +258,8 @@ test.describe("Spawn Actor in a Scene Layer", () => {
     await expect(page.getByRole("menu")).toContainText("Badge");
     await page.keyboard.press("Escape");
     await page.screenshot({ path: testInfo.outputPath("finish-deferred-spawn.png"), clip: await around(deferred, finish) });
-    await expect(graph.getByRole("button", { name: /^\d+ Errors?$/ })).toHaveCount(0);
+    await compileGraph(page);
     await noDiagnostics(page);
+    await expect(graph.getByRole("button", { name: /^\d+ Errors?$/ })).toHaveCount(0);
   });
 });

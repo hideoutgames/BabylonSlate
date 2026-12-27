@@ -81,11 +81,11 @@ Choose the editor's colors in **Manage Account > Application** in the Project Br
 **Compact Mode** sets how large the editor's controls are on this device.
 
 - **On**: small buttons, menus and list rows for a mouse, trackpad or keyboard.
-- **Off**: the touch layout. On a tablet, buttons, menus and rows are only a little taller, and each takes taps in a larger area around it. On a phone they are larger.
+- **Off**: the touch layout. On a tablet, menus and dialog buttons are a little taller, toolbars, tabs, rows and fields stay as compact as with a mouse, and a control with room around it takes taps in a larger area. To make them all larger, raise **Touch Target Size** under [Accessibility](#accessibility). On a phone they are larger from the start.
 
 It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** in the Project Browser. The editor updates as soon as you switch it.
 
-Compact Mode changes only sizes. Touch gestures, such as holding to open a menu or to drag, work in both modes.
+Compact Mode changes only sizes. Touch gestures, such as holding to open a menu or to drag, work in both modes. With Compact Mode off, a pinch zooms viewports, graphs and previews but never the whole page; to enlarge the editor itself, use **Text Size** under [Accessibility](#accessibility).
 
 ## Accessibility
 
@@ -98,7 +98,7 @@ Compact Mode changes only sizes. Touch gestures, such as holding to open a menu 
 
 **Touch and Input**
 
-- **Touch Target Size** (default 1×): enlarges the buttons, rows and pins you tap in the touch layout (see [Compact Mode](#compact-mode)), from 1× to 2×. Graph pins use it with a mouse too.
+- **Touch Target Size** (default 1×): makes the buttons, tabs, rows, fields, checkboxes and pins you tap in the touch layout (see [Compact Mode](#compact-mode)) up to twice as tall, from 1× to 2×. Text and icons keep their size; for larger text, use **Text Size**. Graph pins use it with a mouse too.
 - **Hold Time** (default 500 ms): how long to hold before a menu opens, from 300 to 1500 ms. The viewport's menu waits twice as long. Holding to drag, such as reordering a tree row or drawing a selection rectangle in a graph, starts at half of it. Tab headers keep the device's own hold to drag.
 - **Double-Tap Time** (default 350 ms): the longest gap between two taps that still counts as a double-tap, from 200 to 1000 ms. Double-clicking with a mouse follows the device's own setting, except in a viewport, where a double-click that opens a generated item's Class uses this time for mouse and touch alike.
 - **Number Snap Strength** (default **Normal**): how long dragging a number field pauses on round values, such as 0.1, 0.25, 1, 10 and 100. **Off**, **Light**, **Normal** or **Strong**.
@@ -162,7 +162,7 @@ What the project decides and what the device decides:
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
 | Gameplay | Physics | **Simulation**: **Physics Rate** (30 to 240 Hz, default 60) and **Max Physics Steps per Frame** (1 to 8, default 4; see [Physics steps and frames](../physics/index.md#physics-steps-and-frames)); collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |
-| Graphics & Audio | Rendering | Render mode, [Pixel Art](../graphics/pixel-art.md), **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Automatic** by default: 30 frames a second on phones and tablets, the display's refresh rate on computers; or **Display Refresh Rate**, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
+| Graphics & Audio | Rendering | Render mode, [Pixel Art](../graphics/pixel-art.md), **Anti-Aliasing Method** and **Occlusion Culling**, the project's shadow settings, environment, post-processing, Scene Layer post-processing, resolution, water and Play preview, with **Play Frame Cap** (**Automatic** by default: the display's refresh rate; or **Display Refresh Rate**, or a cap in **Frames per Second**; see [Frame cap](../graphics/index.md#frame-cap)). Scalability and the device's shadow settings are in [Engine Settings](#scalability). |
 | Graphics & Audio | Textures | Retry failed texture compression |
 | Graphics & Audio | Fonts | Default font and fallbacks |
 | Graphics & Audio | Audio | Audio Mixer, occlusion and reverb |

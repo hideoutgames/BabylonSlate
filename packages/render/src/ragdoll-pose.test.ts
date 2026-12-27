@@ -7,7 +7,7 @@ import { Skeleton } from "@babylonjs/core/Bones/skeleton";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestEngine } from "./test-support/test-engine";
-import { createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
+import { applySnapshotToScene, createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { RagdollPoseController, type RagdollCaptureResult } from "./ragdoll-pose";
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
 import { bindGameplayAnimationGroup } from "./glb-anim";
@@ -28,6 +28,7 @@ function fixture() {
   const root = new Mesh("actor", handle.scene);
   root.rotationQuaternion = Quaternion.Identity();
   binding.meshes.set(1, root);
+  binding.snapshotMeshes = [root];
   const replies: RagdollCaptureResult[] = [];
   const controller = new RagdollPoseController(binding, (reply) => replies.push(reply));
   binding.ragdoll = controller;
@@ -40,6 +41,16 @@ function fixture() {
 }
 
 describe("skeletal ragdoll pose handoff", () => {
+  it("says where the actor was drawn when it captured the bones", () => {
+    const { scene, root, capture } = fixture();
+    root.skeleton = new Skeleton("one", "one", scene);
+    new Bone("hips", root.skeleton, null, Matrix.Translation(0, 1, 0));
+    root.position.set(3, 2, 1);
+    const captured = capture();
+    expect(captured.bones![0]!.position).toEqual({ x: 3, y: 3, z: 1 });
+    expect(captured.actorPosition).toEqual({ x: 3, y: 2, z: 1 });
+  });
+
   it.each([[16, false], [64, false], [64, true]] as const)("applies a %i-bone chain (linked=%s) with linear hierarchy work and stable bind matrices", (count, linked) => {
     const { scene, root, controller, capture } = fixture();
     const skeleton = new Skeleton("chain", "chain", scene);
@@ -265,6 +276,22 @@ describe("skeletal ragdoll pose handoff", () => {
     expect(replies[0]!.bones).toMatchObject([{ name: "Hips", parentName: null, position: { x: 0, y: 2, z: 0 } }]);
     controller.update();
     expect(replies).toHaveLength(1);
+  });
+
+  it("waits for the snapshot that places an actor spawned with its model already loaded", () => {
+    const { scene, root, binding, controller, replies, capture } = fixture();
+    binding.snapshotMeshes = [];
+    const bone = new TransformNode("Hips", scene);
+    bone.parent = root;
+    bone.position.y = 2;
+    capture();
+    expect(replies).toHaveLength(0);
+    applySnapshotToScene(scene, binding, { frameId: 1, tickIndex: 1, actorCount: 1, actors: [{
+      slotId: 1, position: { x: 100, y: 0, z: -50 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 1,
+    }] });
+    controller.update();
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.bones).toMatchObject([{ name: "Hips", position: { x: 100, y: 2, z: -50 } }]);
   });
 
   it("reports failed or missing models and ignores obsolete load results after a new capture", async () => {

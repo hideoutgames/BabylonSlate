@@ -908,6 +908,7 @@ export class AssetRegistry {
     const duplicate = await this.withCreationWrite(() => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
     const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
     await alignCreatedTextures(this.host, [copy!]);
+    options.onCopied?.(guid, copy!.header.guid);
     return copy!;
   }
 

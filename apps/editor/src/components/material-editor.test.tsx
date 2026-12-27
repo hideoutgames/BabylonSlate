@@ -453,6 +453,16 @@ describe("Material details panel", () => {
     expect(committed.nodes.filter((node) => node.type.startsWith("output."))).toEqual([expect.objectContaining({ type: "output.ui" })]);
   });
 
+  it("leaves a Material without Bounds Padding as it was when a typed one is cancelled", () => {
+    render(<MaterialDetailsPanel {...panelProps} />);
+    const before = structuredClone(harness.content);
+    const field = screen.getByTestId("property-boundsPadding");
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(lastCommit().boundsPadding).toBe(7);
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(lastCommit()).toEqual(before);
+  });
+
   it("hides material settings and shows node details when a node is selected", () => {
     harness.selectedNodeId = "output";
     render(<MaterialDetailsPanel {...panelProps} />);
@@ -832,6 +842,16 @@ describe("Material compiler results", () => {
     harness.functions = { "function-1": { ...createDefaultMaterialFunctionDocument("Blend"), inputs: [{ id: "p_1f3a", name: "Picture", type: "texture" }] } };
     render(<MaterialCompilerResultsPanel {...panelProps} />);
     expect(screen.getByTestId("material-diagnostic-material.missingInput").textContent).toMatch(/Rock › Blend › Picture$/);
+  });
+
+  it("names an open function's own unwired output by its name", () => {
+    const fn = createDefaultMaterialFunctionDocument("Blend");
+    fn.outputs[0]!.name = "Mask";
+    fn.edges = [];
+    harness.kind = "material-function";
+    harness.content = fn as unknown as Record<string, unknown>;
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    expect(screen.getByTestId("material-diagnostic-material.function.unboundOutput").textContent).toMatch(/ › Function Outputs › Mask$/);
   });
 
   it("frames the node again and brings the Graph forward when a row is opened", () => {

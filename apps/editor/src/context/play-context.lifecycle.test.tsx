@@ -24,7 +24,7 @@ const host = vi.hoisted(() => {
       getByGuid: (guid: string) => (guid === scene.header.guid ? scene : undefined),
       getByPath: (path: string) => (path === scene.path ? scene : undefined),
     },
-    validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
+    validation: { setDiagnostics: () => {}, revealDiagnostics: () => {}, setFocusDiagnostic: () => {} },
     settings: {
       // Engine Settings' Drop Editor World During Simulation and Play is the only setting these tests change.
       settings: { debuggerDefaults: {}, dropEditorWorldDuringPlay: false },

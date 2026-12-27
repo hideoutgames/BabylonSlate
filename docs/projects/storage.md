@@ -11,7 +11,7 @@ The Project Browser status bar names the default location for your platform.
 | iPad and iPhone | **App Documents** | The app's own folder. It also appears in the Files app as **Haptic** under On My iPad (or On My iPhone), with your projects in its **Projects** folder. |
 | Android | **App Documents** | Private to the app. Other apps cannot see it, and Android's cloud backup does not include it. |
 | Mac, Windows and Linux | **Projects Folder** | A folder inside the app's data folder. |
-| Web | **Browser Storage** | Kept by this browser on this device. Clearing the browser's site data removes it. |
+| Web | **Browser Storage** | Kept by this browser on this device. Clearing the browser's site data removes it. Haptic asks the browser to keep it when you create or open a project, but the browser decides: if it does not agree, it may clear projects when the device runs low on space, and Safari may after a week without a visit. Do not work in a private window: its projects are deleted when it closes, and Chromium-based browsers can lose their files sooner, after some minutes without use. |
 
 Every project in default storage has a card in the Project Browser and reopens from it without asking for a folder. That includes one you haven't opened on this device yet, such as a project folder you copied into **Projects** in the Files app, and one whose first opening failed. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
 
@@ -71,7 +71,7 @@ The editor refuses, on every computer and device, to create, rename, move, dupli
 - A path inside the project longer than 160 characters, such as `assets/Characters/Heroes/…/Hero.class.hasset`. Windows paths are limited to 260 characters in all, and the 100 left over are for where the project folder itself is, such as `C:\Users\you\Documents\Haptic Projects\My Game\`. Choose a shorter name, or a folder nearer the top of the project.
 
 A project that already holds such files, made on another computer or changed outside the editor, still opens, and nothing is renamed. **Compiler Results** lists each one under **Project Files** as a warning (see [Diagnostics](../scripting/diagnostics.md#project-files)), including files that arrive later from outside the editor; rename them to clear the warning.
-- Assets you create, rename, duplicate or import get a safe file name made from the name you type, which is kept separately and shown in the editor: `Player Sprite` is the file `Player_Sprite`, `Café` is `Cafe`, `日本 Level` is `日本_Level`. Folders are named the same way. See [Asset names](../editor/content-browser.md#asset-names).
+- Assets you create, rename, duplicate or import get a safe file name made from the name you type, which is kept separately and shown in the editor: `Player Sprite` is the file `Player_Sprite`, `Café` is `Cafe`, `日本 Level` is `日本_Level`. Folders are named the same way. A new project's folder keeps the project's name as you type it, without what Windows can't hold: `Who?` is the folder `Who`, and `CON` is `CON_`. The project still shows the name you typed. See [Asset names](../editor/content-browser.md#asset-names).
 
 ## Reconnect a folder
 

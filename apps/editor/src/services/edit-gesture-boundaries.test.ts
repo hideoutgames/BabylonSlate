@@ -3,14 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentEditStack, SetNodeDataCommand } from "@haptic/edit";
 import type { SerializedGraph } from "@haptic/core";
-import { CommitTextInput, PropertyGrid } from "@haptic/editor-kit";
+import { CommitTextInput, NumberField, NumericDragField, PropertyGrid } from "@haptic/editor-kit";
 import { dispatchPointerEvent, stubPointerCapture } from "@haptic/editor-kit/test-support/pointer-events";
 import { attachEditGestureBoundaries } from "./edit-gesture-boundaries";
 
 /** One node's data edited through a stack that the window's gesture boundaries end. */
 function openNode<TData extends Record<string, unknown>>(data: TData) {
   const stack = new DocumentEditStack<SerializedGraph>({ maxEntries: 10, maxBytes: 10000 });
-  const detach = attachEditGestureBoundaries(() => stack.endGesture());
+  const detach = attachEditGestureBoundaries(() => stack.endGesture(), () => stack.resumeGesture());
   let graph: SerializedGraph = {
     nodes: [{ id: "n", type: "literal.makeFloat", position: { x: 0, y: 0 }, data }],
     edges: [],
@@ -258,6 +258,63 @@ describe("focus that moves during a press", () => {
     edit(3);
     pointer("pointerup", 1, "pen");
     expect(undoAll()).toEqual([3, 0]);
+  });
+});
+
+describe("a field that corrects what was typed as the edit ends", () => {
+  let history: ReturnType<typeof openNode<{ value: number }>>;
+  const write = (value: number) => history.write({ value });
+  beforeEach(() => { history = openNode({ value: 4 }); });
+  afterEach(() => { cleanup(); history.detach(); });
+  /** Types `keys` one at a time, as a person does, so the values on the way are sent. */
+  const typeKeys = (keys: string) => {
+    const field = screen.getByRole("textbox");
+    act(() => field.focus());
+    for (let end = 1; end <= keys.length; end++) {
+      fireEvent.keyDown(field, { key: keys[end - 1] });
+      fireEvent.change(field, { target: { value: keys.slice(0, end) } });
+    }
+    return field;
+  };
+  function Host({ kind }: { kind: typeof NumericDragField | typeof NumberField }) {
+    const [value, setValue] = useState(4);
+    const props = { value, min: 0, max: 16, onChange: (next: number) => { write(next); setValue(next); } };
+    return kind === NumberField ? createElement(NumberField, props) : createElement(NumericDragField, props);
+  }
+  const undoAll = () => history.undoAll().map((data) => data.value);
+
+  it.each([["NumericDragField", NumericDragField], ["NumberField", NumberField]] as const)(
+    "%s: clamping on Enter, or when a press moves focus away, is part of the typed step", (_name, kind) => {
+      for (const end of ["enter", "press"]) {
+        render(createElement(Host, { kind }));
+        const field = typeKeys("19");
+        if (end === "enter") fireEvent.keyDown(field, { key: "Enter" });
+        else {
+          // Such as a mouse on a panel's own scroll region, which leaves the draft to the focus it moves.
+          window.dispatchEvent(Object.assign(new Event("pointerdown"), { pointerId: 1, pointerType: "mouse", isPrimary: true }));
+          act(() => field.blur());
+          window.dispatchEvent(Object.assign(new Event("pointerup"), { pointerId: 1 }));
+        }
+        expect(undoAll()).toEqual([16, 4]);
+        cleanup();
+      }
+    });
+
+  it("leaves no step when the typed text is refused and the value goes back", () => {
+    render(createElement(Host, { kind: NumericDragField }));
+    fireEvent.keyDown(typeKeys("12x"), { key: "Enter" });
+    expect(undoAll()).toEqual([4]);
+  });
+
+  it("does not join a commit to an earlier step when nothing was sent while typing", () => {
+    function Text() {
+      const [value, setValue] = useState("4");
+      return createElement(CommitTextInput, { value, onCommit: (next: string) => { write(Number(next)); setValue(next); } });
+    }
+    render(createElement(Text));
+    fireEvent.keyDown(typeKeys("5"), { key: "Enter" });
+    fireEvent.keyDown(typeKeys("6"), { key: "Enter" });
+    expect(undoAll()).toEqual([6, 5, 4]);
   });
 });
 

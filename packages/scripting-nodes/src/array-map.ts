@@ -9,7 +9,7 @@ import {
 } from "@haptic/scripting";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
-import { hasValueTypePin, MAKE_CONTAINER_MAX_COUNT, valueIndexOf } from "./map";
+import { hasValueTypePin, hoistPlainValueTest, MAKE_CONTAINER_MAX_COUNT, valueIndexOf } from "./map";
 import { MAKE_ARRAY_ITEM_TYPE, readContainerItemType } from "./container-item-type";
 import { containerMutator, type ContainerMutatorSpec } from "./container-mutator";
 
@@ -23,8 +23,9 @@ type Ctx = Parameters<NodeDefinition["codegen"]>[0];
  * reads are new objects each time, so those items match by value.
  */
 function itemIndexExpr(ctx: Ctx, array: string, item: string): string {
-  return hasValueTypePin(ctx, "item")
-    ? `${valueIndexOf(ctx)}(${array},${item})`
+  if (hasValueTypePin(ctx, "item")) return `${valueIndexOf(ctx)}(${array},${item})`;
+  return hoistPlainValueTest(ctx, "item")
+    ? hoistedCall(ctx, "__arr_find_any", "a, v", "(a == null ? -1 : __plainValue(v) ? __valueIndexOf(a, v) : a.indexOf(v))", [array, item])
     : hoistedCall(ctx, "__arr_find", "a, v", "(a != null ? a.indexOf(v) : -1)", [array, item]);
 }
 
@@ -196,6 +197,8 @@ export const arrayMapNodes: NodeDefinition[] = [
       return {
         out: hasValueTypePin(ctx, "item")
           ? `(${itemIndexExpr(ctx, array, item)} >= 0)`
+          : hoistPlainValueTest(ctx, "item")
+          ? hoistedCall(ctx, "__arr_has_any", "a, v", "(a != null && (__plainValue(v) ? __valueIndexOf(a, v) >= 0 : a.includes(v)))", [array, item])
           : hoistedCall(ctx, "__arr_has", "a, v", "(a != null && a.includes(v))", [array, item]),
       };
     },

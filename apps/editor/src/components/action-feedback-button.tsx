@@ -27,6 +27,7 @@ export function ActionFeedbackButton({
   feedback: controlledFeedback,
   iconOnly = false,
   showSuccessIcon = true,
+  errorStands = true,
   command,
   commandEnabled,
   commandWaits = false,
@@ -41,6 +42,8 @@ export function ActionFeedbackButton({
   feedback?: ActionFeedback;
   iconOnly?: boolean;
   showSuccessIcon?: boolean;
+  /** Whether a failure still holds; once false, the button is plain again and stays so until its next run. */
+  errorStands?: boolean;
   /** Editor command whose chord runs this action and appears in its tooltip. */
   command?: EditorCommandId;
   /**
@@ -66,7 +69,11 @@ export function ActionFeedbackButton({
       if (resetTimer.current !== null) clearTimeout(resetTimer.current);
     };
   }, []);
-  const feedback = controlledFeedback ?? localFeedback;
+  const outlived = localFeedback.status === "error" && !errorStands;
+  useEffect(() => {
+    if (outlived) setLocalFeedback(IDLE);
+  }, [outlived]);
+  const feedback = controlledFeedback ?? (outlived ? IDLE : localFeedback);
   const busy = feedback.status === "pending";
   const message =
     feedback.message ??

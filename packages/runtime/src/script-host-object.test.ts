@@ -176,7 +176,7 @@ describe("ScriptHost Object receivers", () => {
     ]);
   });
 
-  it("warns once per component and name when Get Anim Graph Variable reads a name its Animation Graph does not declare", () => {
+  it("warns once per component and name when Get or Set Anim Graph Variable names a variable its Animation Graph does not declare, which Set leaves alone", () => {
     const actor = new Actor({ classId: "Hero" });
     actor.setVariable("name", "Knight");
     const graph = new ActorComponent({ classId: "AnimationGraphComponent" });
@@ -192,6 +192,38 @@ describe("ScriptHost Object receivers", () => {
     expect(ctx.getAnimGraphVariable(graph, "Sped")).toBeUndefined();
     expect(warnings).toEqual([
       "Get Anim Graph Variable: the Animation Graph \"Locomotion\" of Knight has no variable \"Sped\". Use one of: speed.",
+    ]);
+    ctx.setAnimGraphVariable(graph, "Sped", 5);
+    ctx.setAnimGraphVariable(graph, "Sped", 6);
+    ctx.setAnimGraphVariable(graph, "speed", 7);
+    expect([graph.getVariable("Sped"), graph.getVariable("speed")]).toEqual([undefined, 7]);
+    expect(warnings.slice(1)).toEqual([
+      "Set Anim Graph Variable: the Animation Graph \"Locomotion\" of Knight has no variable \"Sped\". Use one of: speed.",
+    ]);
+  });
+
+  it("keeps an Enum variable's value when Set Anim Graph Variable gives no member of its Enum, and warns once per value", () => {
+    const actor = new Actor({ classId: "Hero" });
+    actor.setVariable("name", "Knight");
+    const graph = new ActorComponent({ classId: "AnimationGraphComponent" });
+    actor.attachComponent(graph);
+    graph.setVariable("Stance", "Standing");
+    const members = ["Standing", "Crouched"];
+    const warnings: string[] = [];
+    const ctx = new ScriptHost(stubServices({
+      log: (level, _category, message) => { if (level === "warning") warnings.push(message); },
+      animGraphs: { refusedEnumValue: (_target: unknown, name: string, value: unknown) =>
+        name === "Stance" && !members.includes(value as string) ? { graph: "Loco", members } : undefined } as never,
+    })).createContext(actor, 0, 0);
+    ctx.setAnimGraphVariable(graph, "Stance", "Crouched");
+    expect(graph.getVariable("Stance")).toBe("Crouched");
+    ctx.setAnimGraphVariable(graph, "Stance", "Prone");
+    ctx.setAnimGraphVariable(graph, "Stance", "Prone");
+    ctx.setAnimGraphVariable(graph, "Stance", 1);
+    expect(graph.getVariable("Stance")).toBe("Crouched");
+    expect(warnings).toEqual([
+      'Set Anim Graph Variable: "Prone" is not a member of the Enum of the variable "Stance" in the Animation Graph "Loco" of Knight, so it keeps its value. Use one of: Standing, Crouched.',
+      'Set Anim Graph Variable: 1 is not a member of the Enum of the variable "Stance" in the Animation Graph "Loco" of Knight, so it keeps its value. Use one of: Standing, Crouched.',
     ]);
   });
 

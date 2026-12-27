@@ -140,7 +140,7 @@ export function DiagnosticResultRow({
         size="touch"
         className={cn(
           "h-full min-h-0 w-full min-w-0 justify-start gap-2 overflow-hidden rounded-none px-2 text-left font-normal",
-          wrapMessage && "h-auto min-h-11 py-1.5",
+          wrapMessage && "h-auto min-h-[calc(2.75rem*var(--density-scale,1))] py-1.5",
           selected && "bg-accent text-accent-foreground hover:bg-accent",
         )}
         onClick={onClick}

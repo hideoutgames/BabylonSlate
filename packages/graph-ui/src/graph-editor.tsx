@@ -64,6 +64,7 @@ import {
   type DocumentationNodeGraph,
   type DocumentationTarget,
   type NestedMenuItem,
+  useDensityScale,
 } from "@haptic/editor-kit";
 import { docsPinLabel } from "./docs-pin-label";
 import {
@@ -1907,14 +1908,15 @@ function GraphEditorCanvas({
     [diagnostics],
   );
 
-  const nodeErrorCounts = useMemo(() => {
-    const counts = new Map<string, number>();
+  const nodeErrors = useMemo(() => {
+    const messages = new Map<string, string[]>();
     for (const entry of errorDiagnostics) {
-      if (entry.nodeId) {
-        counts.set(entry.nodeId, (counts.get(entry.nodeId) ?? 0) + 1);
-      }
+      if (!entry.nodeId) continue;
+      const known = messages.get(entry.nodeId);
+      if (known) known.push(entry.message);
+      else messages.set(entry.nodeId, [entry.message]);
     }
-    return counts;
+    return messages;
   }, [errorDiagnostics]);
   const pinErrorKeys = useMemo(
     () =>
@@ -2102,6 +2104,7 @@ function GraphEditorCanvas({
   // The canvas width and the host's toolbar extras, so a narrow graph moves actions into More.
   // Zero until measured (no ResizeObserver), which collapses nothing.
   const [toolbarRoom, setToolbarRoom] = useState({ width: 0, extra: 0 });
+  const toolbarButtonScale = useDensityScale();
   const toolbarExtraRef = useRef<HTMLDivElement | null>(null);
   const paletteHostRef = useRef<HTMLDivElement | null>(null);
   const hasToolbarExtra = Boolean(toolbarExtra);
@@ -5549,7 +5552,7 @@ function GraphEditorCanvas({
 
   // Seeded with the first render's state, then kept current after each commit (below).
   const [nodeState] = useState(() => new GraphNodeStateStore({
-    pendingPin, nodeErrorCounts, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
+    pendingPin, nodeErrors, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
     pinDisplayTypes, connectedInputs, wiredPins, referencePins,
   }));
   const lastRawPinDisplayTypesRef = useRef(pinDisplayTypes);
@@ -5561,7 +5564,7 @@ function GraphEditorCanvas({
         : stablePinDisplayTypes(current.pinDisplayTypes, pinDisplayTypes);
     lastRawPinDisplayTypesRef.current = pinDisplayTypes;
     nodeState.set({
-      pendingPin, nodeErrorCounts, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
+      pendingPin, nodeErrors, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
       pinDisplayTypes: nextPinDisplayTypes,
       connectedInputs,
       wiredPins,
@@ -5745,6 +5748,7 @@ function GraphEditorCanvas({
     toolbarActions.map((action) => action.id),
     toolbarRoom.width - GRAPH_TOOL_COLUMN_EDGE - GRAPH_ISLAND_INSET,
     toolbarExtra ? toolbarRoom.extra : 0,
+    toolbarButtonScale,
   );
 
   return (

@@ -69,6 +69,8 @@ export class DocumentEditStack<TDoc> {
   private clearedMergeKey: string | undefined;
   /** The Undo step the open gesture coalesced into, checked for a net no-op when the gesture ends. */
   private coalescedEntry: BudgetedEntry<TDoc> | undefined;
+  /** The step `endGesture` closed last, which `resumeGesture` may open again; none when it closed no open gesture. */
+  private endedEntry: BudgetedEntry<TDoc> | undefined;
 
   constructor(options: DocumentEditStackOptions) {
     this.maxEntries = Math.max(1, options.maxEntries);
@@ -247,6 +249,7 @@ export class DocumentEditStack<TDoc> {
   endGesture(): boolean {
     const coalesced = this.coalescedEntry;
     this.coalescedEntry = undefined;
+    this.endedEntry = this.mergeOpen ? this.undoStack[this.undoStack.length - 1] : undefined;
     this.mergeOpen = false;
     this.clearedMergeKey = undefined;
     if (
@@ -259,6 +262,17 @@ export class DocumentEditStack<TDoc> {
     this.undoStack.pop();
     this.undoByteTotal -= coalesced.bytes;
     return true;
+  }
+
+  /**
+   * Opens the gesture `endGesture` closed last again, while its step is still the latest and nothing was edited since:
+   * a field that corrects what was typed as it loses focus is still the edit that Enter or the press just ended.
+   */
+  resumeGesture(): void {
+    const ended = this.endedEntry;
+    this.endedEntry = undefined;
+    if (this.mergeOpen || !ended || this.undoStack[this.undoStack.length - 1] !== ended) return;
+    this.mergeOpen = true;
   }
 
   private pushUndo(entry: BudgetedEntry<TDoc>): void {

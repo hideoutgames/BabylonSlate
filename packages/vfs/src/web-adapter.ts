@@ -12,6 +12,7 @@ import type {
 import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, opfsRevision, type OpfsFileOps, type OpfsFileStat, type OpfsRangeRead } from "./opfs-file-ops";
 import { opfsWorkerSupported, sharedOpfsWorkerOps } from "./opfs-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "./test-mode";
+import { requestPersistentStorage } from "./persistent-storage";
 import { byName, projectRelativePath } from "./project-path";
 
 const META_KEY = "haptic:opfs-meta";
@@ -240,6 +241,7 @@ export class OpfsStorageAdapter implements ProjectStorage {
   }
 
   private async bind(name: string): Promise<ProjectFolderHandle> {
+    if (!this.library) requestPersistentStorage();
     const handle: ProjectFolderHandle = { id: `opfs:${name}`, name, tier: "opfs" };
     return withProjectLifecycle(handle.id, async () => {
       if (this.library) {

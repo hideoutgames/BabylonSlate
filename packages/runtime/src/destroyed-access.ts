@@ -16,6 +16,19 @@ export interface NullAccess {
   location?: { assetGuid: string; graphId: string; nodeId: string };
 }
 
+/** The diagnostic code of a write to an engine object that set nothing: it has no such property, or no Code method runs. */
+export const LOST_WRITE_DIAGNOSTIC_CODE = "runtime.lostWrite";
+
+/** The diagnostic code of `ctx.callComponentFunction` with a name the component has no function of. */
+export const UNKNOWN_COMPONENT_FUNCTION_DIAGNOSTIC_CODE = "runtime.unknownComponentFunction";
+
+/** A call or write in Code that did nothing because the name in it is wrong. */
+export interface CodeMistake {
+  severity: "warning" | "error";
+  code: string;
+  message: string;
+}
+
 /** What a script did to a destroyed object: read or wrote a variable, or called a member. */
 export type DestroyedAccessKind = "access" | "set" | "call";
 
@@ -69,6 +82,12 @@ export function isReleasedObject(target: unknown): boolean {
 export function reportNullAccess(services: Pick<ScriptHostServices, "log" | "reportNullAccess">, access: NullAccess): void {
   if (services.reportNullAccess) services.reportNullAccess(access);
   else services.log("error", "Script", access.message);
+}
+
+/** Hands a Code mistake to the host, which reports it once per line of code with a count; a host without a reporter logs it. */
+export function reportCodeMistake(services: Pick<ScriptHostServices, "log" | "reportCodeMistake">, mistake: CodeMistake): void {
+  if (services.reportCodeMistake) services.reportCodeMistake(mistake);
+  else services.log(mistake.severity, "Script", mistake.message);
 }
 
 /** Hands a destroyed access to the host, which reports it once per node with a count; a host without a reporter logs it. */

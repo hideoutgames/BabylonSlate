@@ -21,7 +21,7 @@ export function watchablePins(data: Record<string, unknown> | undefined, isWired
 
 /**
  * A node menu's **Watch Pin** submenu: each watchable pin, inputs first, checked while watched. Empty when the
- * node has none.
+ * node has none. An input and an output of one name say which is which.
  */
 export function watchPinMenuItems(
   store: WatchStore,
@@ -31,10 +31,11 @@ export function watchPinMenuItems(
   if (pins.length === 0) return [];
   const item = (pin: WatchablePin): NestedMenuItem => {
     const entry = watch(pin);
+    const twin = pins.some((other) => other.direction !== pin.direction && other.name === pin.name);
     return {
       type: "checkbox",
       id: `watch-${pin.direction}-${pin.id}`,
-      label: pin.name,
+      label: twin ? `${pin.name} (${pin.direction === "in" ? "Input" : "Output"})` : pin.name,
       checked: store.has(entry),
       onCheckedChange: (next) => (next ? store.add(entry) : store.remove(entry)),
     };

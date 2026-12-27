@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   applyScalabilityPatch,
   createActor,
@@ -22,7 +22,7 @@ import {
   resolveRenderingQuality,
   resolveRenderSettings,
 } from "@haptic/core";
-import { exportGame, zipFileMap, parseGameManifest, SAFE_ZIP_MTIME } from "./export-game";
+import { exportGame, zipFileMap, parseGameManifest } from "./export-game";
 import { unzipExport } from "./test-support/unzip-export";
 import { GAME_MANIFEST_FILE } from "./constants";
 import { COMPLEX_COLLISION_EXPORT_TYPE } from "./complex-collision";
@@ -404,10 +404,18 @@ describe("exportGame", () => {
     expect(parseGameManifest(new TextDecoder().decode(unzipped[GAME_MANIFEST_FILE])).render).toEqual(result.value.manifest.render);
   });
 
-  it("zips with a DOS-safe local noon mtime", () => {
-    expect(SAFE_ZIP_MTIME.getFullYear()).toBe(1980);
-    expect(SAFE_ZIP_MTIME.getHours()).toBe(12);
-    expect(zipFileMap(new Map([["index.html", new Uint8Array([1])]])).byteLength).toBeGreaterThan(0);
+  it("stamps a ZIP's files with the packaging time, which web hosts tell a changed file by, inside the range of DOS dates", () => {
+    onTestFinished(() => { vi.useRealTimers(); });
+    const stamped = (now: Date) => {
+      vi.useFakeTimers({ now, toFake: ["Date"] });
+      const zip = zipFileMap(new Map([["index.html", new Uint8Array([1])]]));
+      // The first local file header holds the DOS time and date at 10 and 12.
+      const view = new DataView(zip.buffer, zip.byteOffset);
+      const [time, date] = [view.getUint16(10, true), view.getUint16(12, true)];
+      return [1980 + (date >> 9), (date >> 5) & 15, date & 31, time >> 11, (time >> 5) & 63];
+    };
+    expect(stamped(new Date(2031, 4, 6, 7, 8))).toEqual([2031, 5, 6, 7, 8]);
+    expect(stamped(new Date(1970, 0, 1))).toEqual([1980, 1, 1, 12, 0]);
   });
 
   it("defaults to packed delivery with independently addressable runtime assets", async () => {

@@ -196,7 +196,7 @@ export async function copyFolder(
   targetParentRelative: string,
   options: AssetCopyOptions = {},
 ): Promise<string> {
-  const { signal, onProgress } = options;
+  const { signal, onProgress, onCopied } = options;
   signal?.throwIfAborted();
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
@@ -292,6 +292,7 @@ export async function copyFolder(
     const remapped = await remapFolderCopyReferences(host, copies, memberIds);
     // After the remap, so a copied Sprite or Tileset already samples its copied Texture.
     await alignCreatedTextures(host, remapped);
+    for (const { source, copy } of copies) onCopied?.(source.header.guid, copy.header.guid);
   } catch (error) {
     // Canceled or failed, nothing of the copy stays: its references are pointed at its own assets last, so a part of
     // it would still use the originals.

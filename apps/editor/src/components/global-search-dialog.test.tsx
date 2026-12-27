@@ -67,6 +67,16 @@ describe("GlobalSearchDialog", () => {
     error.mockRestore();
   });
 
+  it("gives focus back to what had it when closed", async () => {
+    const page = (open: boolean) => <><button>Sort</button><GlobalSearchDialog open={open} onOpenChange={() => {}} /></>;
+    const { getByRole, getByTestId, rerender } = render(page(false));
+    getByRole("button", { name: "Sort" }).focus();
+    rerender(page(true));
+    await waitFor(() => expect(document.activeElement).toBe(getByTestId("global-search-query")));
+    rerender(page(false));
+    await waitFor(() => expect(document.activeElement).toBe(getByRole("button", { name: "Sort" })));
+  });
+
   it("navigates results from the query and opens the active result with Enter", () => {
     const close = vi.fn();
     const { getByTestId, getAllByRole } = render(

@@ -115,6 +115,7 @@ export function createAnimGraphs(rt: RuntimeComposition): AnimGraphRuntime {
       rt.particleEffects.spawn({ systemGuid: assetGuid, attachTo: actor, ...(bone ? { bone } : {}), autoDestroy: true }, actor);
     },
     applyRootMotion: (actor, motion, dtSeconds) => applyAnimRootMotion(rt, actor, motion, dtSeconds),
+    enumMembers: (guid) => rt.dataCatalog.enumMembers(guid),
     warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
   });
 }
@@ -122,9 +123,11 @@ export function createAnimGraphs(rt: RuntimeComposition): AnimGraphRuntime {
 /**
  * Moves an actor by a tick's root motion: its travel turns with the actor and scales with it into the world. A
  * Movement motor carries it as its horizontal velocity for the next step (so it still collides and falls); any other
- * actor moves there at once. The turn about Y applies to the actor either way.
+ * actor moves there at once. The turn about Y applies to the actor either way. An active ragdoll takes neither.
  */
 function applyAnimRootMotion(rt: RuntimeComposition, actor: Actor, motion: AnimRootMotionDelta, dtSeconds: number): void {
+  // An active ragdoll moves its actor; the clip that still plays under it does not.
+  if (rt.ragdolls.drives(actor)) return;
   const transform = actor.transform;
   const local = { x: motion.x * transform.scale.x, y: 0, z: motion.z * transform.scale.z };
   const world = rotateVector(transform.rotation, local);
@@ -155,6 +158,7 @@ export function createBehaviourTrees(rt: RuntimeComposition): BehaviourTreeRunti
     setSpriteClip: (actor, clip) => rt.setActorSpriteClip(actor, clip),
     actorName: (actor) => debugActorName(actor),
     actorSourceAsset: (actor) => actorSourceAsset(rt, actor),
+    loadingAssets: (actor) => rt.assetPreloads.loading(actor.guid),
     recordDiagnostic: (diagnostic) => recordDiagnostic(rt, diagnostic),
     breakpoints: () => rt.breakpoints,
     frameTrace: (object) => rt.scriptDebug.frameTrace(object),
@@ -505,7 +509,7 @@ export function createMovement(rt: RuntimeComposition): MovementWorldSync {
     eligible: (actor) => rt.admission.canTickActor(actor),
     gravity: (actor) => -rt.physics.gravityFor(actor)[1],
     warn: (component) => rt.emit({ type: "log", severity: "warning", category: "Movement",
-      message: `Movement on ${component.owner?.guid ?? "actor"} could not create its motor. Use one Movement component without Nav Agent, Ragdoll or Water Buoyancy components, and with a Rigid Body only if its Motion Type is Dynamic or Kinematic.`, frameId: rt.frameId }),
+      message: `Movement on ${component.owner?.guid ?? "actor"} could not create its motor. Use one Movement component without Nav Agent or Water Buoyancy components, and with a Rigid Body only if its Motion Type is Dynamic or Kinematic.`, frameId: rt.frameId }),
     event: (component, event, args) => {
       const actor = component.owner;
       if (actor) rt.admission.guard(() => rt.scriptHost.invokeEvent(actor.classId, event, actor, args, component.guid));

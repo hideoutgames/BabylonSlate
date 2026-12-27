@@ -1,6 +1,7 @@
 import {
   pin,
   type NodeDefinition,
+  type PinType,
   EXEC,
   RESOLVING_WILDCARD,
   objectRef,
@@ -10,6 +11,7 @@ import {
 } from "@haptic/scripting";
 import { declaredValueUnit } from "@haptic/core";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
+import { hoistedCall } from "./hoisted-helper";
 import { forwardComponentClassId, forwardedTargetExpr, localVariableIdent } from "./member-pins";
 import { subject } from "./self-pin";
 
@@ -89,7 +91,32 @@ function forwardedOwnerExpr(
   return forwardedTargetExpr(target, forward, String(ctx.node.properties.title ?? name));
 }
 
+/** The fields of each value an engine component may store as an array of numbers, as its Inspector saves it. */
+const STORED_AS_ARRAY: Partial<Record<PinType["kind"], readonly string[]>> = {
+  vec2: ["x", "y"], vec3: ["x", "y", "z"], vec4: ["x", "y", "z", "w"], quat: ["x", "y", "z", "w"], color: ["x", "y", "z", "w"],
+};
+
+/**
+ * An engine property as its pin's value. A component's saved vector or color is an array, a graph's an object with
+ * fields, which Set writes and every other node reads; a color saved without alpha is opaque.
+ */
+function enginePropertyExpr(ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0], read: string): string {
+  if (!ctx.node.properties.propertyKey) return read;
+  const kind = outputPinType(ctx, "value")?.kind;
+  const fields = kind ? STORED_AS_ARRAY[kind] : undefined;
+  if (!fields) return read;
+  const values = fields.map((field, index) => `${field}: v[${index}] ?? ${field === "w" ? 1 : 0}`).join(", ");
+  return hoistedCall(ctx, `__fromArray_${fields.join("")}`, "v", `Array.isArray(v) ? { ${values} } : v`, [read]);
+}
+
 function memberGetExpr(
+  ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0],
+  name: string,
+): string {
+  return enginePropertyExpr(ctx, storedMemberExpr(ctx, name));
+}
+
+function storedMemberExpr(
   ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0],
   name: string,
 ): string {

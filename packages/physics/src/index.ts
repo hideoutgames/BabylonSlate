@@ -37,7 +37,7 @@ export type {
   DebugColliderPrimitive,
   DebugColliderShape,
 } from "./debug-colliders";
-export { SoftwarePhysicsBackend } from "./software-backend";
+export { SoftwarePhysicsBackend, aabbForShape } from "./software-backend";
 export {
   createPhysicsBackend,
   createSoftwarePhysicsBackend,

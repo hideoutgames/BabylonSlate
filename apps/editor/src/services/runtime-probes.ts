@@ -20,6 +20,12 @@ export interface PlayProbe {
     accountedBytes: number;
     rendering: RenderDiagnostics | null;
   };
+  /**
+   * While Play waits for its frames on a timer (a frame cap), tells `onFrame` each frame it draws, with its animation
+   * frame's time, until the result is called; null while it takes every animation frame. A sampler that asked for
+   * animation frames itself would bring back the ones between.
+   */
+  observeTimedFrames?(onFrame: (time: number) => void): (() => void) | null;
   /** The next presented frame as the player sees it, downsampled; null when it cannot be read or Play stopped. */
   samplePresentedImage(): Promise<PresentedImageSample | null>;
   /** The same frame as a JPEG, for a report a person looks at. */

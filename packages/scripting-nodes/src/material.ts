@@ -39,8 +39,13 @@ function setter(
       pin("execOut", "Then", "out", EXEC),
       subject(pin("material", "Target", "in", objectRef("MaterialObject"))),
       { ...pin("name", "Name", "in", STRING), defaultValue: "" },
-      // An empty Texture is a value to set: it clears the parameter.
-      { ...pin("value", "Value", "in", valueType), ...(kind === "Texture" ? { emptyIsValue: true } : {}) },
+      {
+        ...pin("value", "Value", "in", valueType),
+        // An empty Texture is a value to set: it clears the parameter.
+        ...(kind === "Texture" ? { emptyIsValue: true } : {}),
+        // Opaque, like every other Color a node sets: a color picked on the pin keeps the default's alpha.
+        ...(kind === "Color" ? { defaultValue: { x: 1, y: 1, z: 1, w: 1 } } : {}),
+      },
     ],
     codegen: (ctx) => {
       ctx.emit(
