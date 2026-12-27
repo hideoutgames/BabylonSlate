@@ -187,6 +187,9 @@ function useRowMenuItems(
  * Visibility, lock and menu controls of an actor row. The menu's items are
  * built when it opens rather than for every row on every selection change.
  */
+/** Three in a row: with Touch Target Size they grow taller, and stay as wide as they are so the actor's name keeps its room. */
+const rowActionWidth = (touchSizing: boolean) => touchSizing ? "w-[44px] pointer-coarse:w-[44px] min-w-0 pointer-coarse:min-w-0" : "w-[1.75rem] min-w-0";
+
 const ActorRowActions = memo(function ActorRowActions({
   actorId,
   label,
@@ -215,7 +218,7 @@ const ActorRowActions = memo(function ActorRowActions({
         onClick={() => actions.toggleFlag(actorId, "visible")}
         data-testid={`outliner-visibility-${actorId}`}
         aria-pressed={!muted}
-        className={cn("outliner-flag", QUIET_ROW_ACTION)}
+        className={cn("outliner-flag", rowActionWidth(touchSizing), QUIET_ROW_ACTION)}
         data-active={muted}
       >
         {muted ? <EyeOffIcon /> : <EyeIcon />}
@@ -227,7 +230,7 @@ const ActorRowActions = memo(function ActorRowActions({
         onPressedChange={() => actions.toggleFlag(actorId, "locked")}
         data-testid={`outliner-lock-${actorId}`}
         pressed={locked}
-        className={cn("outliner-flag px-0", QUIET_ROW_ACTION)}
+        className={cn("outliner-flag px-0", rowActionWidth(touchSizing), QUIET_ROW_ACTION)}
         data-active={locked}
       >
         {locked ? <LockIcon /> : <UnlockIcon />}
@@ -242,7 +245,7 @@ const ActorRowActions = memo(function ActorRowActions({
             variant="ghost"
             size={actionSize}
             aria-label={`Actor menu for ${label}`}
-            className={QUIET_ROW_ACTION}
+            className={cn(rowActionWidth(touchSizing), QUIET_ROW_ACTION)}
             data-testid={`outliner-menu-${actorId}`}
           >
             <MoreHorizontalIcon />
@@ -1052,6 +1055,16 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     searchRef.current?.focus();
     searchRef.current?.select();
   }, outlinerKeys);
+  // The rows as listed: what a search or a collapsed parent hides stays unselected.
+  useKeybindCommand("edit.selectAll", () => {
+    const actorIds = nodes.flatMap((node) => {
+      const target = outlinerRowTarget(node.id);
+      return target?.kind === "actor" ? [target.id] : [];
+    });
+    if (actorIds.length === 0) return;
+    setSelectedFolderIds([]);
+    setSelectedActorIds(actorIds);
+  }, outlinerKeys);
   useKeybindCommand("edit.newFolder", addFolder, outlinerKeys);
   useKeybindCommand("scene.placeActor", openPlaceActors, outlinerKeys);
   useKeybindCommand(
@@ -1178,7 +1191,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const tree = useMemo(
     () => (
       <TreeView
-        rowHeight={touchSizing ? 44 : undefined}
+        touchRows={touchSizing}
         nodes={treeNodes}
         selectedId={selectedRowId}
         selectedIds={selectedRowIds}

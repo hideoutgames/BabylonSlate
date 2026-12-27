@@ -64,6 +64,7 @@ import {
   type DocumentationNodeGraph,
   type DocumentationTarget,
   type NestedMenuItem,
+  useDensityScale,
 } from "@haptic/editor-kit";
 import { docsPinLabel } from "./docs-pin-label";
 import {
@@ -2103,6 +2104,7 @@ function GraphEditorCanvas({
   // The canvas width and the host's toolbar extras, so a narrow graph moves actions into More.
   // Zero until measured (no ResizeObserver), which collapses nothing.
   const [toolbarRoom, setToolbarRoom] = useState({ width: 0, extra: 0 });
+  const toolbarButtonScale = useDensityScale();
   const toolbarExtraRef = useRef<HTMLDivElement | null>(null);
   const paletteHostRef = useRef<HTMLDivElement | null>(null);
   const hasToolbarExtra = Boolean(toolbarExtra);
@@ -5746,6 +5748,7 @@ function GraphEditorCanvas({
     toolbarActions.map((action) => action.id),
     toolbarRoom.width - GRAPH_TOOL_COLUMN_EDGE - GRAPH_ISLAND_INSET,
     toolbarExtra ? toolbarRoom.extra : 0,
+    toolbarButtonScale,
   );
 
   return (

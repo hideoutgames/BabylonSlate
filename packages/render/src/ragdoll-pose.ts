@@ -315,7 +315,8 @@ export class RagdollPoseController {
           session.hasUnlinkedBones = hasUnlinkedBones;
           session.externalRoots = externalRoots;
           session.externalParentMatrices = new Float64Array(externalRoots.length * 16);
-          this.reply({ type: "ragdollPoseCaptured", slotId, requestId: session.request.requestId, bones });
+          this.reply({ type: "ragdollPoseCaptured", slotId, requestId: session.request.requestId, bones,
+            actorPosition: { x: root.position.x, y: root.position.y, z: root.position.z } });
         }
         // An in-process reply may synchronously disable or destroy this actor.
         if (this.sessions.get(slotId) !== session) continue;

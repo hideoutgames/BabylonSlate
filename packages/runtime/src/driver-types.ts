@@ -265,6 +265,8 @@ export interface RuntimeDriver {
   sharedSnapshotBuffers(): import("@haptic/bridge").SharedSnapshotBuffers | null;
   /** Update the main-thread visibility bitset for `whenVisible` Animation Graph actors. */
   setAnimVisibility(visible: Uint32Array, maxSlotId: number): void;
+  /** The render slot commands about this actor name, such as `captureRagdollPose`; undefined without one. */
+  actorSlot(actor: Actor): number | undefined;
   /** The renderer's Inside Frustum report (`insideFrustum` control); the runtime owns `inside` from now on. */
   applyInsideFrustum(inside: Uint32Array, serial: number): void;
   readonly snapshotCapacity: number;

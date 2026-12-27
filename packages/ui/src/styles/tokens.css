@@ -185,10 +185,11 @@
     --chrome-tab-active: color-mix(in srgb, var(--foreground) 13%, var(--background));
     --panel-radius: 10px;
     --chrome-tab-accent: var(--brand-red);
-    --chrome-row: 28px;
+    /* A row of the chrome, and by `--density-scale` every 24, 28 and 32px control (`globals.css`). */
+    --chrome-row: calc(28px * var(--density-scale, 1));
     /* Press area in the touch layout, and how tall its controls show: near the desktop's on a tablet, the whole
      * press area on a phone (`globals.css`). */
-    --touch-target: 44px;
+    --touch-target: calc(44px * var(--touch-scale, 1));
     --touch-control: calc(var(--touch-target) * 8 / 11);
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
@@ -339,10 +340,11 @@
     --chrome-tab-active: color-mix(in srgb, var(--foreground) 13%, var(--background));
     --panel-radius: 10px;
     --chrome-tab-accent: var(--brand-red);
-    --chrome-row: 28px;
+    /* A row of the chrome, and by `--density-scale` every 24, 28 and 32px control (`globals.css`). */
+    --chrome-row: calc(28px * var(--density-scale, 1));
     /* Press area in the touch layout, and how tall its controls show: near the desktop's on a tablet, the whole
      * press area on a phone (`globals.css`). */
-    --touch-target: 44px;
+    --touch-target: calc(44px * var(--touch-scale, 1));
     --touch-control: calc(var(--touch-target) * 8 / 11);
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);

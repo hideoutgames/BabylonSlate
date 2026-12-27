@@ -20,7 +20,7 @@ import {
   PropertyGrid,
   SelectableText,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   assetRowIdentity,
   humanizePropertyLabel,
   selectedPickerIdentity,
@@ -1622,6 +1622,7 @@ function materialDiagnosticLocation(
 }
 
 export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
+  const twoLineRowHeight = useTwoLineRowHeight();
   const { documentId } = useDocumentWorkspace();
   const editing = useMaterialEditing();
   const doc = useOpenDocument(documentId);
@@ -1661,7 +1662,7 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
         <ScrollArea className="min-h-0 flex-1 py-1">
           <WindowedList
             itemCount={rows.length}
-            rowHeight={WINDOWED_LIST_TOUCH_ROW_HEIGHT}
+            rowHeight={twoLineRowHeight}
           >
             {(index) => {
               const row = rows[index]!;

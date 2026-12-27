@@ -28,6 +28,7 @@ import {
   pinPickerLabel,
   resolveActorTypeVisual,
   useContextMenu,
+  useScaledHeight,
   useTouchUi,
   walkAncestry,
   type ChecklistDialogGroup,
@@ -196,6 +197,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   const session = useEditorSessionState();
   const keybinds = useKeybindings();
   const touch = useTouchUi();
+  const rowHeight = useScaledHeight(touch ? 44 : 24);
   const sceneEditing = useOptionalSceneEditing();
   const selectedActorIds = sceneEditing?.selectedActorIds ?? [];
   const { assetRegistry } = useRegistryState();
@@ -807,7 +809,6 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   };
 
   const frameRateItems = TIMELINE_FRAME_RATES.map((rate) => ({ value: String(rate), label: `${rate} fps` }));
-  const rowHeight = touch ? 44 : 24;
   const setTime = (next: number) => playhead.set(Math.min(clip.length, Math.max(0, next)));
 
   return <PanelFrame>
@@ -945,7 +946,7 @@ function TimelineCurves({ clip, rows, rowId, setRowId, snap, commitClip, touch }
     <div className="w-[264px] shrink-0 border-r">
       {tracks.length ? <TreeView
         aria-label="Curve Tracks"
-        rowHeight={touch ? 44 : undefined}
+        touchRows={touch}
         nodes={tracks.map((row) => ({
           id: row.id,
           label: `${groups.get(row.objectId) ?? "Actor"} › ${row.label}`,
