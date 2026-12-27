@@ -28,7 +28,6 @@ import {
   flipTransitionDirection,
   decorateTransitionRuleGraph,
   persistTransitionRuleGraph,
-  validateAnimGraph,
   animCachedPoseNames,
   animAliasStates,
   type AnimClipCatalogEntry,
@@ -73,10 +72,8 @@ import {
   type PaletteNode,
 } from "@haptic/graph-ui";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type BreakpointLocation } from "@haptic/bridge";
-import { parseDocumentId, type SerializedGraph } from "@haptic/core";
-import type { Diagnostic } from "@haptic/scripting";
+import { type SerializedGraph } from "@haptic/core";
 import {
-  useActiveDocumentState,
   useDocumentActions,
   useRegistryState,
 } from "../context/document-context";
@@ -87,10 +84,8 @@ import { useGraphEditing } from "../context/graph-editing-context";
 import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
 import {
-  animScriptRows,
   animVariableDefault,
   lacksEnum,
-  withoutVariableDefaults,
   commitAnimGraphVariables,
   duplicateAnimGraphVariable,
   animGraphVariableNameError,
@@ -101,7 +96,6 @@ import {
   animGraphDiagnosticsId,
   animRuleGraphDiagnosticsId,
   animStateGraphDiagnosticsId,
-  isAnimStateGraphDiagnosticsId,
 } from "../lib/anim-graph-diagnostics";
 import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { animGraphPlaysAsset, animSyncGroupRow } from "../lib/anim-pose-inspector";
@@ -123,7 +117,6 @@ import {
   scriptPaletteInjectorKey,
   scriptPaletteNodes,
   scriptReroutePaletteNode,
-  validateSerializedGraph,
   classHierarchyFromParentOf,
   scriptClassesRelated,
   scriptPinCompatibility,
@@ -604,23 +597,6 @@ function useAnimScriptCanvas(doc: AnimGraphDocument) {
   return { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated, pinCompatibility };
 }
 
-/** The graph's Variables as the validator reads a script's members. */
-function animValidationMembers(members: ReturnType<typeof animGraphMembersFromVariables>) {
-  return members.map((member) => ({
-    id: member.id,
-    name: member.name,
-    kind: "variable" as const,
-    classId: "AnimGraph",
-    typeId: member.typeId ?? "bool",
-    typeClassId: member.typeClassId,
-  }));
-}
-
-/** A rule's or a state graph's own problems: the graph's variables are `validateAnimGraph`'s to check, once. */
-function validateAnimScript(...[graph, options]: [SerializedGraph, Parameters<typeof validateSerializedGraph>[1]]): Diagnostic[] {
-  return animScriptRows(validateSerializedGraph(withoutVariableDefaults(graph), options));
-}
-
 /**
  * The State Machine (Graph): states, aliases and transitions. Double-tap a state, or **Open State Graph** in the
  * Inspector, to open its graph in its own tab beside this one; a transition's rule still opens here, with **Back to
@@ -628,7 +604,7 @@ function validateAnimScript(...[graph, options]: [SerializedGraph, Parameters<ty
  */
 export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   const claimCanvas = useAnimCanvas("stateMachine", props.api);
-  const { doc, latestDoc, commit, documentId, catalog, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
+  const { doc, latestDoc, commit, documentId, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
   // While a Simulation debugs this graph, the State Machine shows the states the followed instance samples and its
   // transitions; otherwise, while the Preview window runs, the ones the Preview plays.
   const simulationTrace = useAnimStateMachineRunTrace(graphGuid, true);
@@ -650,7 +626,6 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     closeTransitionRule,
   } = useAnimGraphEditing();
   const { setSelectedNodeIds } = useGraphEditing();
-  const { activeDocumentId } = useActiveDocumentState();
   const { typeCatalog, dataAssets, pinTypeNames, members: ruleMembers, defaultZoom, hierarchy, classesRelated, pinCompatibility } = useAnimScriptCanvas(doc);
   const ruleSurface = openTransitionId ? `rule:${openTransitionId}` : "machine";
   const ruleClipboard = useEditorSessionState().graphClipboard("anim-rule");
@@ -658,7 +633,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     documentId,
     ruleSurface,
   );
-  const { setDiagnostics, diagnostics, focusDiagnostic } = useValidation();
+  const { diagnostics, focusDiagnostic } = useValidation();
   // Copy takes the machine as it is with the cards, so states cut or changed before Paste paste as they were copied.
   const copiedMachineRef = useRef<AnimStateMachine | null>(null);
   const [machineClipboard] = useState<GraphClipboard>(() => {
@@ -748,18 +723,19 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
   }, [focusTransitionId, setSelectedTransitionId]);
   const [rulePaletteOpen, setRulePaletteOpen] = useState(false);
   const rulePaletteCacheRef = useRef(new ScriptPaletteCache());
-  // This canvas's own rows; the Animation Object panel and the state tabs show their scripts'.
+  // The rows of the graph this canvas shows, the State Machine or the open rule: two rules can hold equal node ids.
+  const shownGraphId = openTransitionId ? animRuleGraphDiagnosticsId(documentId, openTransitionId) : animGraphDiagnosticsId(documentId);
   const graphDiagnostics = useMemo(
     () =>
       diagnostics
-        .filter((row) => row.graphId.startsWith(`${documentId}:`) && !isAnimStateGraphDiagnosticsId(documentId, row.graphId))
+        .filter((row) => row.graphId === shownGraphId)
         .map((row) => ({
           nodeId: row.nodeId,
           pinId: row.pinId,
           severity: row.severity,
           message: row.message,
         })),
-    [diagnostics, documentId],
+    [diagnostics, shownGraphId],
   );
   const openTransition = openTransitionId
     ? machine.transitions.find((transition) => transition.id === openTransitionId) ?? null
@@ -802,21 +778,22 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     const reverse = row && findReverseTransition(machineTransitions, row.fromStateId, row.toStateId);
     return reverse && drawn.has(reverse.id) ? reverse.id : undefined;
   }, [machineTransitions, initialGraph.edges, selectedTransitionId]);
-  // The open rule as stored, which its checks read: hydration drops a wire whose ends no longer fit from the canvas,
-  // but the game still compiles it.
-  const storedRule = useMemo(() => {
+  const ruleGraph = useMemo(() => {
     if (!openTransition) return null;
     const oneWay = !findReverseTransition(
       machineTransitions,
       openTransition.fromStateId,
       openTransition.toStateId,
     );
-    return { ...decorateTransitionRuleGraph(openTransition.ruleGraph, oneWay), members: ruleMembers };
-  }, [machineTransitions, openTransition, ruleMembers]);
-  const ruleGraph = useMemo(
-    () => storedRule && hydrateSerializedGraphForEditor(storedRule, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
-    [storedRule, typeCatalog.schemas, dataAssets],
-  );
+    return hydrateSerializedGraphForEditor(
+      {
+        ...decorateTransitionRuleGraph(openTransition.ruleGraph, oneWay),
+        members: ruleMembers,
+      },
+      defaultNodeRegistry(),
+      { ...typeCatalog.schemas, dataAssets },
+    );
+  }, [machineTransitions, openTransition, ruleMembers, typeCatalog.schemas, dataAssets]);
   const rulePaletteInput = {
     parentClass: "Object",
     animationGraphHost: "rule" as const,
@@ -838,49 +815,6 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key covers the input
     [rulePaletteKey, rulePaletteOpen],
   );
-
-  useEffect(() => {
-    if (activeDocumentId !== documentId) return;
-    const animRows: Diagnostic[] = validateAnimGraph(doc, catalog, { dimension, enums: typeCatalog.schemas.enums }).map((row) => ({
-      severity: row.severity,
-      code: row.code,
-      message: row.message,
-      assetGuid: documentId,
-      graphId: animGraphDiagnosticsId(documentId),
-      nodeId: row.nodeId,
-    }));
-    const ruleRows =
-      openTransition && storedRule
-        ? validateAnimScript(storedRule, {
-            ...typeCatalog.schemas,
-            dataAssets,
-            assetGuid: documentId,
-            graphId: animRuleGraphDiagnosticsId(documentId, openTransition.id),
-            members: animValidationMembers(ruleMembers),
-          })
-        : [];
-    // This canvas's rows (the graph and its open rule) and this asset's Play and Compile rows. The Animation Object
-    // panel publishes its script's rows under the document's own graph id, and each state tab its graph's; both stay.
-    const path = parseDocumentId(documentId)?.path;
-    setDiagnostics([...animRows, ...ruleRows], {
-      replaces: (d) =>
-        !isAnimStateGraphDiagnosticsId(documentId, d.graphId) &&
-        (d.graphId.startsWith(`${documentId}:`) ||
-          ((d.assetGuid === documentId || d.assetGuid === path) && d.graphId !== documentId)),
-    });
-  }, [
-    activeDocumentId,
-    doc,
-    documentId,
-    catalog,
-    dimension,
-    openTransition,
-    storedRule,
-    ruleMembers,
-    typeCatalog.schemas,
-    dataAssets,
-    setDiagnostics,
-  ]);
 
   // The open rule's canvas edits, and its pin actions' whole next graphs: one change each.
   const commitRuleGraph = useCallback((next: SerializedGraph) => {
@@ -944,6 +878,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setRulePaletteOpen}
             diagnostics={graphDiagnostics}
+            focusedNodeId={focusDiagnostic?.graphId === shownGraphId ? focusDiagnostic.nodeId : undefined}
             defaultZoom={defaultZoom}
             sessionViewport={sessionViewport}
             onSessionViewportChange={onSessionViewportChange}
@@ -1059,11 +994,10 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const { doc, latestDoc, commit, documentId, dimension, machine } = useAnimGraphDocument();
   const state = machine.states.find((row) => row.id === stateId);
   const { setSelectedNodeIds } = useGraphEditing();
-  const { activeDocumentId } = useActiveDocumentState();
   const { typeCatalog, dataAssets, pinTypeNames, members, defaultZoom, hierarchy, classesRelated, pinCompatibility } = useAnimScriptCanvas(doc);
   const clipboard = useEditorSessionState().graphClipboard(`anim-pose-${dimension}`);
   const { sessionViewport, onSessionViewportChange } = useGraphSessionViewport(documentId, `state:${stateId}`);
-  const { setDiagnostics, diagnostics } = useValidation();
+  const { diagnostics, focusDiagnostic } = useValidation();
   const [shown, setShown] = useState(() => api.isVisible);
   useEffect(() => {
     if (shown) return;
@@ -1116,24 +1050,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key covers the input
     [posePaletteKey, posePaletteOpen],
   );
-  // This tab publishes its graph's rows under its own id and takes them away when it closes.
   const diagnosticsId = animStateGraphDiagnosticsId(documentId, stateId);
-  useEffect(() => {
-    if (activeDocumentId !== documentId || !stateGraph) return;
-    // As stored, like an open rule's.
-    const rows = validateAnimScript({ ...stateGraph, members }, {
-      ...typeCatalog.schemas,
-      dataAssets,
-      assetGuid: documentId,
-      graphId: diagnosticsId,
-      members: animValidationMembers(members),
-    });
-    setDiagnostics(rows, { replaces: (d) => d.graphId === diagnosticsId });
-  }, [activeDocumentId, dataAssets, diagnosticsId, documentId, members, setDiagnostics, stateGraph, typeCatalog.schemas]);
-  useEffect(
-    () => () => setDiagnostics([], { replaces: (d) => d.graphId === diagnosticsId }),
-    [diagnosticsId, setDiagnostics],
-  );
   // Its own rows, and the graph's checks of this state's nodes (a clip on another Skeleton, say).
   const graphDiagnostics = useMemo(
     () =>
@@ -1177,6 +1094,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             pinTypeNames={pinTypeNames}
             onPaletteOpenChange={setPosePaletteOpen}
             diagnostics={graphDiagnostics}
+            focusedNodeId={focusDiagnostic?.graphId === diagnosticsId ? focusDiagnostic.nodeId : undefined}
             defaultZoom={defaultZoom}
             sessionViewport={sessionViewport}
             onSessionViewportChange={onSessionViewportChange}

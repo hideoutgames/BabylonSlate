@@ -17,9 +17,10 @@ export type Diagnostic = {
   componentId?: string;
   /**
    * What made the row, when it is not the validation of its graph: the checks of its document's content (`content`), or
-   * Play or a compile itself (`play`), which the graph's live validation cannot tell to be fixed.
+   * Play or a compile itself (`play`), which the graph's live validation cannot tell to be fixed, or the build of its
+   * editor's own preview (`preview`: a Material's shader, a Particle Graph's systems), which no other check finds.
    */
-  source?: "content" | "play";
+  source?: "content" | "play" | "preview";
   /** The Class's own declaration (a variable, function or Event Dispatcher) the problem is in, when no node holds it. */
   memberId?: string;
 };

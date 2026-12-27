@@ -776,7 +776,7 @@ While the extension is enabled, **New Asset** lists the graph's asset type. A ne
 | --- | --- |
 | **Graph** | The nodes and wires. |
 | **Inspector** | The fields of the selected node under its title, or **No Properties**. With no node or several selected, the asset's own fields. |
-| **Compiler Results** | The graph's errors and warnings, also shown as badges on their nodes. Selecting a row selects and frames its node; double-clicking it brings the Graph forward. **No Issues** when the graph compiles. |
+| **Compiler Results** | The graph's errors and warnings once it is [compiled](../scripting/index.md#compile-and-play), also shown as badges on their nodes. Selecting a row selects and frames its node; double-clicking it brings the Graph forward. **No Issues** when the graph compiles. |
 
 - The Graph works like Haptic's other graphs: **Add Node**, copy and paste, duplicate, delete, Break Links, **Format** and the node menu, with your [menu](#menus) entries for `graph.node`. The node menu's `context` is `{ asset, graphId: null, node: { id, type } }`.
 - **Add Node** leaves out an entry node type once the graph holds one. A pasted second one is an error in **Compiler Results**.
