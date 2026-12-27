@@ -21,5 +21,5 @@ export const PIXEL_MATCHED_SIZE_HINT =
 export function pixelMatchedSizeStatus(requestedHeight: number, lens: PixelMatchedCameraLens): string {
   const frame = pixelMatchedDesignFrame(requestedHeight, lens);
   const scale = frame.scale >= 1 ? `${frame.scale}` : `1/${Math.round(1 / frame.scale)}`;
-  return `Pixel-matched: ${scale} design pixels per texel, ${Number(frame.height.toFixed(3))} units tall.`;
+  return `Pixel-matched: ${scale} design ${frame.scale === 1 ? "pixel" : "pixels"} per texel, ${Number(frame.height.toFixed(3))} units tall.`;
 }
