@@ -9,7 +9,7 @@ import type { PlayGameThread } from "./play-session-types";
 import type { PlayProbe } from "./runtime-probes";
 
 /**
- * The Feature Test Check's Soak: one scene played for minutes at one quality tier and the project's frame cap, a row at
+ * The Feature Test Check's Soak: one scene played for minutes at one quality tier and the session's frame cap, a row at
  * a time, so a report shows when the device heats up and what that costs. It measures only: nothing here reacts to heat.
  */
 export interface FeatureTestSoakOptions {
