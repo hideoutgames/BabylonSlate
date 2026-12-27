@@ -50,6 +50,7 @@
 | `physics.channel` | A trace names a collision channel that does not exist, so it treats it as All. Choose one of the listed channels. |
 | `physics.radius` | A shape trace's **Radius** is not above 0. Give it a positive Radius. |
 | `sceneLayer.unknown_option` | A Scene Layer node holds an option it does not know, so it changes nothing. Choose one of the listed options. |
+| `actor.bone_name` | **Attach to Bone** has no **Bone Name**, so it attaches nothing. Pick a bone or socket. |
 | `anim.variable_name` | **Get** or **Set Anim Graph Variable** has no **Name**. Type the name of a variable of the Animation Graph. |
 | `bt.blackboard_value_key` | **Get** or **Set Blackboard Value** has no **Key**. Type the name of a key of the tree's Blackboard. |
 | `material.pinDomain` | A Material pin holds a Material of the wrong domain. Choose a Material with the domain it names. |
@@ -290,6 +291,7 @@
 | `anim.notAdditive` | An Animation that is not additive feeds **Apply Additive**'s **Additive** input. Use an additive Animation. |
 | `anim.spriteMissing` | A 2D Animation Graph is on an actor whose Sprite component has no Sprite, so it shows nothing in the game. Choose a Sprite. |
 | `anim.missingBone` | A node names no bone, so it changes nothing. Choose a bone. |
+| `anim.missingBranch` | A **Blend Pose** of **Layered Blend per Bone** has no branch, so it plays on no bone. Use **Add Branch** and pick a bone. |
 
 ## Extension graphs
 

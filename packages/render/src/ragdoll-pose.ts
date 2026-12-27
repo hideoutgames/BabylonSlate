@@ -264,6 +264,9 @@ export class RagdollPoseController {
           continue;
         }
       }
+      // A visual stands at the origin until a snapshot places it, which an actor spawned with its Model already loaded
+      // can still wait for: a pose captured now would drop the ragdoll there.
+      if (!session.targets && !this.binding.snapshotMeshes.includes(root)) continue;
       try {
         if (!session.targets) {
           const bones: RagdollBonePose[] = [];

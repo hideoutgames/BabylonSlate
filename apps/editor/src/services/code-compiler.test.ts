@@ -556,7 +556,7 @@ describe("the Feature Test's Code showcase", () => {
       for (let index = 0; index < 60; index++) runtime.tick();
       // The component's Set Text on its owner's label runs the Text Changed it hears (a component event in Code).
       expect(logs()).toEqual([
-        "FT_CodeSpin turns Host at 120", "FT_CodeSpin heard Text3DComponent say 120 degrees per second", "FT_CodeSpinner began at 90 degrees per second",
+        "FT_CodeSpin turns Host at 120", "FT_CodeSpin heard Label say 120 degrees per second", "FT_CodeSpinner began at 90 degrees per second",
         // Its looping timer, a method passed as the event, cleared by its handle after the third.
         "FT_CodeSpinner blink 1", "FT_CodeSpinner blink 2", "FT_CodeSpinner blink 3", "FT_CodeSpinner stopped blinking: cleared",
       ]);
