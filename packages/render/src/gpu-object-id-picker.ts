@@ -1,6 +1,7 @@
 // Its FrameGraph work needs Babylon's engine extensions on any Engine, including one a caller made without createEngine.
 import "./babylon-registrations";
 import { ownSceneFrameGraph, releaseSceneFrameGraph } from "./scene-frame-graphs";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { Plane } from "@babylonjs/core/Maths/math.plane";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -20,6 +21,7 @@ import { pickCandidates } from "./gpu-pick-candidates";
 import { PickPassMaterials } from "./gpu-pick-materials";
 import { isRevealPending } from "./reveal-pending";
 import { onSceneReadinessDirty, pinFloatingOrigin } from "./scene-readiness-signal";
+import type { Rehearsal } from "./selection-warm-up";
 
 /** Mesh hit by a GPU pick; `null` is background, `undefined` means use CPU picking. */
 type GpuPickResult = AbstractMesh | null | undefined;
@@ -248,9 +250,22 @@ class PickPass {
     }
   }
 
-  /** Record the tasks and allocate the 1×1 targets. */
-  async build(): Promise<void> {
-    await this.graph?.buildAsync(false);
+  private building: Promise<void> | undefined;
+  /** Whether `build` has finished. */
+  built = false;
+
+  /** Record the tasks and allocate the 1×1 targets, once. */
+  build(): Promise<void> {
+    return this.building ??= Promise.resolve(this.graph?.buildAsync(false)).then(() => { this.built = true; });
+  }
+
+  /** Whether a mesh among `meshes`, all of them ready, draws with a program `isNew` says nothing has drawn with. */
+  drawsNew(meshes: readonly AbstractMesh[], isNew: (effect: Effect) => boolean): boolean {
+    const passId = this.geometry?.objectRenderer.renderPassId;
+    return passId !== undefined && numberedMeshes(meshes).some((mesh) => mesh.subMeshes?.some((subMesh) => {
+      const effect = subMesh._getDrawWrapper(passId)?.effect;
+      return !!effect && isNew(effect);
+    }));
   }
 
   /**
@@ -443,6 +458,8 @@ class ScenePicker {
   private pass: PickPass | undefined;
   private readonly latch: PickLatch;
   private tail: Promise<unknown> = Promise.resolve();
+  /** Taps made and not answered yet. */
+  private taps = 0;
   private disposed = false;
 
   constructor(scene: Scene) {
@@ -459,9 +476,47 @@ class ScenePicker {
    */
   pick(x: number, y: number, eligible: PickEligibility): Promise<GpuPickResult> {
     const tap = this.snapshot(x, y, eligible);
-    const result = this.tail.then(() => "camera" in tap ? this.run(tap) : tap.answer);
+    this.taps += 1;
+    const result = this.tail.then(() => "camera" in tap ? this.run(tap) : tap.answer).finally(() => { this.taps -= 1; });
     this.tail = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * Has `mesh` draw in the pass before a tap asks for it, one step at a time (`Rehearsal`): the pass is built, the
+   * mesh's program compiles and, where `isNew` says nothing has drawn with it, draws once. A tap's own work goes first.
+   */
+  rehearse(mesh: AbstractMesh, isNew: (effect: Effect) => boolean): Rehearsal {
+    const { scene } = this;
+    if (this.disposed || scene.isDisposed) return "ready";
+    if (this.taps > 0) return "waiting";
+    const tap = this.snapshot(0, 0, pickable);
+    // A view the pass cannot pick in: its taps take the CPU ray.
+    if (!("camera" in tap)) return "ready";
+    let pass = this.pass;
+    try {
+      pass ??= this.pass = new PickPass(scene, tap.camera, [mesh]);
+      if (!pass.built) {
+        const building = pass;
+        void pass.build().catch(() => { if (this.pass === building) this.discard(); });
+        return "waiting";
+      }
+      if (!pass.isReady(tap, [mesh])) return "waiting";
+      if (!pass.drawsNew([mesh], isNew)) return "ready";
+      pass.render(tap, [mesh], new Map(numberedMeshes([mesh]).map((drawn, index) => [drawn, index + 1])));
+      return "drew";
+    } catch (error) {
+      warnFallback("rehearsal", `${nameMeshes([mesh])} could not be drawn ahead of a tap: ${error instanceof Error ? error.message : String(error)}`);
+      this.discard();
+      return "ready";
+    } finally {
+      pass?.clearObjects();
+    }
+  }
+
+  /** Lets the pass go, with every program it holds; the next tap or rehearsal builds another. */
+  release(): void {
+    if (this.taps === 0) this.discard();
   }
 
   /** Release the pass while the scene and engine are still alive (Babylon notifies before disposing meshes). */
@@ -536,8 +591,8 @@ class ScenePicker {
       if (candidates.length === 0) return null;
 
       pass = this.pass;
-      if (!pass) {
-        pass = this.pass = new PickPass(scene, tap.camera, candidates);
+      pass ??= this.pass = new PickPass(scene, tap.camera, candidates);
+      if (!pass.built) {
         await pass.build();
         if (this.disposed) return undefined;
       }
@@ -611,7 +666,21 @@ const pickers = new WeakMap<Scene, ScenePicker>();
  */
 export async function gpuPickMesh(scene: Scene, x: number, y: number, eligible: PickEligibility = pickable): Promise<GpuPickResult> {
   if (scene.isDisposed) return undefined;
+  return pickerOf(scene).pick(x, y, eligible);
+}
+
+function pickerOf(scene: Scene): ScenePicker {
   let picker = pickers.get(scene);
   if (!picker) pickers.set(scene, picker = new ScenePicker(scene));
-  return picker.pick(x, y, eligible);
+  return picker;
+}
+
+/** One step of having `mesh` draw in `scene`'s pick pass before a tap asks for it (`SelectionWarmUp`). */
+export function rehearsePick(scene: Scene, mesh: AbstractMesh, isNew: (effect: Effect) => boolean): Rehearsal {
+  return scene.isDisposed ? "ready" : pickerOf(scene).rehearse(mesh, isNew);
+}
+
+/** Lets `scene`'s pick pass go with the programs it holds, unless a tap is using it. */
+export function releasePick(scene: Scene): void {
+  pickers.get(scene)?.release();
 }

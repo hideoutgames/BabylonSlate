@@ -86,6 +86,7 @@ import { mapCanvasPointer } from "./pick-coords";
 import { meshNamesInCanvasRect } from "./two-d";
 import { overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
+import { SelectionWarmUp } from "./selection-warm-up";
 import { configureOverlayRenderingGroups, RENDERING_GROUP } from "./sorting";
 
 import type { CreateEngineOptions, EditorTools } from "./create-engine-types";
@@ -143,6 +144,8 @@ export function createEditorViewportTools({
   disposeInput: () => void;
   /** The selected actors, kept so a scene reload or mesh rebuild reselects them. */
   selectedActorIds: () => string[];
+  /** What a selection draws for the first time, prepared while the viewport is left alone. */
+  selectionWarmUp: Pick<SelectionWarmUp, "step" | "release" | "contextRestored" | "diagnostics" | "dispose">;
 } {
   let lastSelectedActorIds: string[] = [];
   let lastSelectedComponentIds: readonly string[] = [];
@@ -619,6 +622,13 @@ export function createEditorViewportTools({
     },
   });
   onRollback(() => gestures.dispose());
+  const warmUp = new SelectionWarmUp({
+    scene,
+    outlines: outlineHost.view,
+    outlined: () => outlineHost.view.plansGroup("selection") ? outlineHost.outlinableMeshes((id) => !outlinedByBounds(id)) : new Set(),
+    rehearseGizmos: () => gizmos.rehearse(),
+  });
+  onRollback(() => warmUp.dispose());
   const flyKeys =
     typeof window === "undefined"
       ? null
@@ -887,5 +897,13 @@ export function createEditorViewportTools({
     debugOverlay: debugOverlayInstance,
     disposeInput,
     selectedActorIds: () => lastSelectedActorIds,
+    selectionWarmUp: {
+      // A press is about to pick, orbit or drag: its own work goes first.
+      step: () => { if (scheduler.isUntouched() && !gestures.pressed()) warmUp.step(); },
+      release: () => warmUp.release(),
+      contextRestored: () => warmUp.contextRestored(),
+      diagnostics: () => warmUp.diagnostics(),
+      dispose: () => warmUp.dispose(),
+    },
   };
 }

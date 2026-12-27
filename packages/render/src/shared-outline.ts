@@ -223,11 +223,14 @@ export class SharedOutlineOwner {
     // A source admitted by a mask draw (an occluder's, or a LOD level's) is not
     // a requested target. Releasing it here would register it again on the next
     // draw and dirty its attributes, so a membership change would churn them.
-    // It stays while any outline is active; every other source follows the targets.
-    const retainLate = [...this.views].some((view) => view.active);
+    // It stays while any outline is active; every other source follows the targets, but none goes while a view keeps
+    // a group: an editor's selection comes and goes, and each source it dropped and took back would have the whole
+    // Scene probed.
+    const views = [...this.views], retainAll = views.some((view) => view.keepsGroups), retainLate = retainAll || views.some((view) => view.active);
     const kept = new Set(requiredSources);
     for (const [source, record] of this.sources) {
       if (requiredSources.has(source)) continue;
+      if (retainAll) this.lateSources.add(source);
       if (retainLate && this.lateSources.has(source)) kept.add(source);
       else this.releaseSource(source, record);
     }
@@ -244,7 +247,7 @@ export class SharedOutlineOwner {
         instance.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE] = this.identityFor(instance);
     }
   }
-  /** Admit a late instance source/LOD only when its actual mask draw needs it. */
+  /** Admit a late instance source/LOD only when its actual mask draw needs it, or ahead of it (`SelectionWarmUp`). */
   prepareRenderSource(source: Mesh): void {
     if (source.hasThinInstances || this.sources.has(source)) return;
     const master = source._masterMesh;
@@ -500,6 +503,21 @@ export class SharedOutlineView {
     this.kept = new Set(groups);
     this.revision++;
     if (!this.planned) this.releaseStyles();
+    if (groups.length === 0) this.owner.reconcile();
+  }
+  get keepsGroups(): boolean { return this.kept.size > 0; }
+  /** The composition's passes are to draw once in the view's next frame with nothing outlined (`rehearsePasses`). */
+  private rehearsal = false;
+  /**
+   * Has the view's outline task draw its composition's passes once although nothing is outlined, every group reading
+   * inactive so that nothing shows: their programs' first draws, which would otherwise hold the first selection's frame.
+   */
+  rehearsePasses(): void { this.rehearsal = !this.isDisposed; }
+  /** Whether a rehearsal was asked for, once: the caller draws it. */
+  takeRehearsal(): boolean {
+    const asked = this.rehearsal;
+    this.rehearsal = false;
+    return asked;
   }
   /** Whether a graph of this view holds `group`'s targets: something of it is outlined, or the view keeps it. */
   plansGroup(group: SharedOutlineGroup): boolean { return this.planned && (this.kept.has(group) || this.groupActive(group)); }

@@ -263,6 +263,14 @@ export class SceneOutlineHost {
     if (revision !== this.view.revision) this.invalidate();
   }
 
+  /** The meshes of every actor `silhouette` accepts: what a selection of them would outline. */
+  outlinableMeshes(silhouette: (actorId: string) => boolean): Set<AbstractMesh> {
+    this.flush();
+    const meshes = new Set<AbstractMesh>();
+    for (const [actorId, actor] of this.actors) if (silhouette(actorId)) for (const mesh of actor.meshes) meshes.add(mesh);
+    return meshes;
+  }
+
   /** Scalar comparison only on unchanged frames; no membership scan/upload. */
   refreshSettings(): void {
     if (this.disposed) return;

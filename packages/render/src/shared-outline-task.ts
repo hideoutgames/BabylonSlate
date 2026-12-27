@@ -147,6 +147,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   private strictDepth: FrameGraphTextureHandle | undefined;
   /** Whether this frame's masks can hold a stroke (`sync`); false keeps every group's stroke unread. */
   private strokesDrawn = false;
+  /** Whether this frame draws the composition's passes for their first draws alone (`SharedOutlineView.rehearsePasses`). */
+  private rehearsing = false;
   private lease: ManagedRenderLease | undefined;
   private width = 0;
   private height = 0;
@@ -366,7 +368,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     pass.addDependencies(this.strokeInputs);
     pass.setInitializeFunc((context) => this.setStrokeSampling(context));
     pass.setExecuteFunc((context) => {
-      if (!this.view.active) return;
+      if (!this.view.active && !this.rehearsing) return;
       const compose = this.compose!;
       context.applyFullScreenEffect(compose.drawWrapper, () => {
         // FrameGraph binds the DrawWrapper directly, so EffectWrapper's
@@ -425,13 +427,15 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       record.renderer.prune(active);
     }
     const drawn = this.view.active && strokes;
+    if (cull) this.rehearsing = !drawn && this.masks.length > 0 && this.tile.isReady() && (this.compose?.isReady() ?? true) && this.view.takeRehearsal();
     this.strokesDrawn = strokes;
     for (const record of this.masks) {
       const disabled = !drawn || !this.view.groupActive(record.group);
       if (record.drawPass) record.drawPass.disabled = disabled;
     }
-    if (this.tilePass) this.tilePass.disabled = !drawn;
-    if (this.composePass) this.composePass.disabled = !drawn;
+    // A rehearsal binds every group inactive (`strokesShow`), so its composition blends nothing onto the image.
+    if (this.tilePass) this.tilePass.disabled = !drawn && !this.rehearsing;
+    if (this.composePass) this.composePass.disabled = !drawn && !this.rehearsing;
   }
   override isReady(): boolean { return this.probe(false); }
   /**

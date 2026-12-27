@@ -88,6 +88,11 @@ export interface GizmoHost {
    */
   attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], attach?: { tool?: GizmoTool; overlayGestures?: OverlayBoxGestures }) => void;
   attachedMesh: () => AbstractMesh | null;
+  /**
+   * Has the handles of every tool draw once in the view's next frame that finds their programs ready and nothing
+   * attached, at no size: a selection then shows them at once. No effect on the 2D box, which draws in the first frame.
+   */
+  rehearse: () => void;
   /** True while a gizmo handle drag is in progress. */
   isDragging: () => boolean;
   /** Local axis an X, Y or Z scale handle is dragging (set before `onDragStart`); null otherwise. */
@@ -757,6 +762,31 @@ export function createGizmoHost(
 
   applyAttachment();
 
+  /** `rehearse` was asked for and no frame has drawn it yet. */
+  let rehearsalDue = false;
+  /** Shows every handle at no size for one draw, once their programs are ready; returns how to end it. */
+  const beginRehearsal = (camera: Camera): (() => void) | null => {
+    if (!rehearsalDue || attached) return null;
+    const engine = scene.getEngine(), pass = engine.currentRenderPassId;
+    const roots = axisHandles.map((axis) => axis._rootMesh);
+    const drawn = roots.flatMap((root) => root.getChildMeshes()).filter((mesh) => mesh.visibility > 0 && mesh.isVisible && mesh.getTotalVertices() > 0);
+    engine.currentRenderPassId = camera.renderPassId;
+    let ready = true;
+    // Every one is asked, so each missing program starts compiling.
+    try { for (const mesh of drawn) ready = mesh.isReady(true) && ready; }
+    finally { engine.currentRenderPassId = pass; }
+    if (!ready) return null;
+    rehearsalDue = false;
+    const shown = roots.map((root) => ({ root, enabled: root.isEnabled(false), scaling: root.scaling.clone() }));
+    const always = drawn.map((mesh) => mesh.alwaysSelectAsActiveMesh);
+    for (const root of roots) { root.setEnabled(true); root.scaling.setAll(0); }
+    for (const mesh of drawn) mesh.alwaysSelectAsActiveMesh = true;
+    return () => {
+      for (const { root, enabled, scaling } of shown) { root.setEnabled(enabled); root.scaling.copyFrom(scaling); }
+      drawn.forEach((mesh, index) => { mesh.alwaysSelectAsActiveMesh = always[index]!; });
+    };
+  };
+
   const detachOverlay = options.registerOverlay?.((camera) => {
     layer.setRenderCamera(camera);
     const engine = scene.getEngine();
@@ -768,10 +798,12 @@ export function createGizmoHost(
     const width = engine.getRenderWidth();
     const height = engine.getRenderHeight();
     const renderPass = engine.currentRenderPassId;
+    const endRehearsal = beginRehearsal(camera);
     try {
       // Uses the selected camera's output target; preserves world color.
       layer.render();
     } finally {
+      endRehearsal?.();
       // Babylon temporarily borrows the camera but does not restore its Scene
       // if a utility draw throws. Never strand the shared Engine/view owner.
       camera._scene = cameraScene;
@@ -836,6 +868,7 @@ export function createGizmoHost(
       applyAttachment();
     },
     attachedMesh: () => attached,
+    rehearse: () => { rehearsalDue = manipulator === "trs"; },
     isDragging: () => dragging || overlayBox?.isDragging() === true,
     scaleDragAxis: () => activeScaleAxis,
     hitTest: (canvasX, canvasY, canvasSize) => {

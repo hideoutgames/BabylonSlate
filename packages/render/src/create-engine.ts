@@ -2422,8 +2422,9 @@ function initializeEngine(
   let debugOverlay: EditorDebugOverlay | null = null;
   let disposeInput: (() => void) | null = null;
   let selectedActorIds: () => string[] = () => [];
+  let selectionWarmUp: ReturnType<EditorEngineFeatures["createViewportTools"]>["selectionWarmUp"] | null = null;
   if (options.editor && editorSync && editorFeatures) {
-    ({ editor, debugOverlay, disposeInput, selectedActorIds } = editorFeatures.createViewportTools({
+    ({ editor, debugOverlay, disposeInput, selectedActorIds, selectionWarmUp } = editorFeatures.createViewportTools({
       canvas,
       scene,
       options,
@@ -2685,6 +2686,7 @@ function initializeEngine(
         registeredViewRequestedEnabled: registeredView ? registeredViewIsEnabled(registeredView) : null,
         rttPresenting: rttPresent?.isPresenting() ?? false, contextLost },
       worldLoad: worldLoading ? worldLoadDiagnostics() : null,
+      selectionWarmUp: selectionWarmUp?.diagnostics() ?? null,
       textureMemory: estimateTextureMemory(engine),
       decals: sceneDecalStats(scene),
       engineLoop: { frameId: engine.frameId, activeLoops: engine.activeRenderLoops.length,
@@ -3490,6 +3492,7 @@ function initializeEngine(
       pressureSampled = true;
       lastPresentedAt = presentedAt;
       if (!registeredView) syncLockedViewSize();
+      if (!worldLoading) selectionWarmUp?.step();
     }
     previousFramePresented = framePresented;
     framePresented = false;
@@ -3573,6 +3576,7 @@ function initializeEngine(
     });
     // Every view prepares its graph again by itself (`SceneRenderCoordinator`); the layers forget what they drew too.
     sceneLayerCompositor?.invalidate();
+    selectionWarmUp?.contextRestored();
     syncCompileHold(false);
     // Babylon rebuilds retained textures/material effects before notifying.
     // Releasing the shared cache here destroys those newly restored resources
@@ -3767,6 +3771,7 @@ function initializeEngine(
       releasedHandle = released;
       playFreeCamInput?.dispose();
       disposeInput?.();
+      selectionWarmUp?.dispose();
       editor?.gizmos.dispose();
       editor?.grid.dispose();
       editor?.selection.dispose();
@@ -4565,7 +4570,9 @@ function initializeEngine(
     },
     releaseViewResources: () => {
       // The shadow maps go with the graph that draws them; the atlas is parked for Play's Scene to take.
-      if (!disposed && worldRenderer.releaseResources()) findSceneShadowController(scene)?.releaseMaps();
+      if (disposed) return;
+      selectionWarmUp?.release();
+      if (worldRenderer.releaseResources()) findSceneShadowController(scene)?.releaseMaps();
     },
     liveObjectCounts: () => ({
       meshes: liveMeshCount(scene),
