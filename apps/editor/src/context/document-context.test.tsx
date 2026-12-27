@@ -694,6 +694,20 @@ describe("DocumentProvider actions and route", () => {
     ]);
   });
 
+  it("queues a new Material's thumbnail with its first save, though its tab was never edited", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const material = await act(() => createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Material", name: "Fresh" }));
+    act(() => actions.noteAssetsCreated());
+    const jobs = vi.fn();
+    const unsubscribe = subscribeModelThumbnailJobs(jobs);
+    try {
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      await waitFor(() => expect(jobs.mock.calls.flat(1).flat().length).toBeGreaterThan(0));
+    } finally { unsubscribe(); }
+    expect((jobs.mock.calls.flat(1).flat() as Array<{ guid: string }>).map(({ guid }) => guid)).toEqual([material.header.guid]);
+  });
+
   it("retitles an open Material's tab and payload name when its asset is renamed, and Undo keeps the new name", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
