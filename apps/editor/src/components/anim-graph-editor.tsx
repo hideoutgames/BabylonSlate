@@ -977,7 +977,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
               machineCopyRef.current = undefined;
               const updated = formattedSides ? withFormattedSides(canvas, formattedSides) : canvas;
               const kept = keepSelection.filter((id) =>
-                updated.states.some((row) => row.id === id),
+                [...updated.states, ...(updated.aliases ?? [])].some((row) => row.id === id),
               );
               if (kept.length !== keepSelection.length) setSelectedIds(kept);
               commit(patchStateMachine(current, () => updated));
