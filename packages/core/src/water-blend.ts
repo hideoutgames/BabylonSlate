@@ -2,7 +2,7 @@ import { UNITS_PER_METRE } from "./world-units";
 import type { Transform, Vec3 } from "./math-rng";
 import { inverseQuat, quatRotateVector, quatRotateVectorInto, type QuatObject } from "./euler";
 import {
-  createWaterRestBase, createWaterWaveOutput, emptyWaterSample, invertWaterWaves, sampleWaterSurface, waterBankDistance, waterBankFadeLength, waterBankGain,
+  clearWaterSample, createWaterRestBase, createWaterWaveOutput, emptyWaterSample, invertWaterWaves, sampleWaterSurface, waterBankDistance, waterBankFadeLength, waterBankGain,
   waterEulerianGradient, waterMovesSideways, waterRestBase, waterRiverCentreline,
   type WaterBodyProperties, type WaterDefinition, type WaterKind, type WaterSample, type WaterWaveGain,
 } from "./water";
@@ -665,7 +665,7 @@ const restSlope = new Float64Array(4);
  * offset, and height, slope and velocity follow the blended rest height, current and wave scales (slopes of the blended
  * rest height and swell scale by central differences). With `owned`, only the body with the largest share answers
  * (`margin` ≥ 0), so the world finds exactly one surface at a seam; a query filtered to one water actor passes false.
- * `edgeDistance` is the union shoreline distance.
+ * `edgeDistance` is the union shoreline distance. Writes `out` and returns it, as `sampleWaterSurface` does.
  *
  * The blend changes over metres while the inversion moves the rest point by at most the horizontal wave envelope, so
  * the kernel is not evaluated per inversion step. The first rest point comes from the gain at the query point held
@@ -678,12 +678,12 @@ const restSlope = new Float64Array(4);
  * took about fifteen, and agrees with that to better than 0.02 mm in height.
  */
 export function sampleWaterBlend(
-  index: WaterBlendIndex, self: number, position: Vec3, time: number, owned = true,
+  index: WaterBlendIndex, self: number, position: Vec3, time: number, owned = true, out: WaterSample = emptyWaterSample(),
 ): WaterSample {
   const me = index.bodies[self]!;
   const list = index.neighbours(self);
   if (!list.length || !me.ray || !(Number.isFinite(time) && Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z)) || !me.body.enabled) {
-    return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me);
+    return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me, out);
   }
   const spectrum = waterSpectrum(me.definition), scale = me.referenceScale;
   const reach = waterBlendReach(index.distance) + waterHorizontalEnvelopeOf(spectrum, scale) + BLEND_DERIVATIVE_STEP;
@@ -692,7 +692,7 @@ export function sampleWaterBlend(
     const b = index.bodies[j]!.bounds;
     if (position.x >= b[0]! - reach && position.x <= b[1]! + reach && position.z >= b[4]! - reach && position.z <= b[5]! + reach) { near = true; break; }
   }
-  if (!near) return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me);
+  if (!near) return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me, out);
   const gerstner = waterMovesSideways(spectrum, scale), wave = waveScratch;
   const stencil = blendStencil, s = blendSample, y = position.y;
   let found: boolean;
@@ -708,7 +708,7 @@ export function sampleWaterBlend(
         stencil.gainGradient(gradientOut);
         planarGain.plane(stencil.gain[0]!, centreX, centreZ, gradientOut[0]!, gradientOut[1]!);
       } else if (stencil.declined) {
-        return emptyWaterSample();
+        return clearWaterSample(out);
       } else {
         planarGain.constant(0);
       }
@@ -723,7 +723,7 @@ export function sampleWaterBlend(
     invertWaterWaves(spectrum, position.x, position.z, time, wave, scale);
     found = stencil.evaluate(index, self, position.x, y, position.z, s);
   }
-  if (!found || s.union < 0 || (owned && s.margin < 0)) return emptyWaterSample();
+  if (!found || s.union < 0 || (owned && s.margin < 0)) return clearWaterSample(out);
   // Rest-space slopes of the blended rest height and swell scale (central differences into `restSlope`: x, z pairs).
   stencil.slope(0, restSlope, 0);
   stencil.slope(1, restSlope, 2);
@@ -733,7 +733,8 @@ export function sampleWaterBlend(
   let ex = gx, ez = gz;
   if (gerstner) { waterEulerianGradient(wave, gx, gz, slopeScratch); ex = slopeScratch[0]!; ez = slopeScratch[1]!; }
   const surface = s.restHeight + s.heightScale * height;
-  const velocity = { x: s.flowX, y: s.flowY, z: s.flowZ };
+  const velocity = out.velocity;
+  velocity.x = s.flowX; velocity.y = s.flowY; velocity.z = s.flowZ;
   if (gerstner) {
     velocity.x += wave[9]!; velocity.z += wave[10]!;
     velocity.y += s.heightScale * wave[8]! - (ex * wave[9]! + ez * wave[10]!);
@@ -741,9 +742,7 @@ export function sampleWaterBlend(
     velocity.y += s.heightScale * wave[8]!;
   }
   const magnitude = Math.hypot(ex, 1, ez);
-  return {
-    found: true, height: surface, depth: surface - position.y,
-    normal: { x: -ex / magnitude, y: 1 / magnitude, z: -ez / magnitude },
-    velocity, edgeDistance: s.union,
-  };
+  out.found = true; out.height = surface; out.depth = surface - position.y; out.edgeDistance = s.union;
+  out.normal.x = -ex / magnitude; out.normal.y = 1 / magnitude; out.normal.z = -ez / magnitude;
+  return out;
 }

@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { UNITS_PER_METRE } from "./world-units";
 import type { Transform, Vec3 } from "./math-rng";
 import { inverseQuat, quatRotateVector, quatRotateVectorInto, type QuatObject } from "./euler";
+import { sampleWaterBlend, WaterBlendIndex } from "./water-blend";
 import {
-  createWaterFootprint, createWaterRestBase, normalizeWaterBody, waterBankDistance, waterFootprint, waterRestBase, waterRiverCentreline, waterSurfaceFrame,
+  createWaterFootprint, createWaterRestBase, emptyWaterSample, normalizeWaterBody, normalizeWaterDefinition, sampleWaterSurface, waterBankDistance, waterFootprint, waterRestBase, waterRiverCentreline, waterSurfaceFrame,
   type WaterBodyProperties, type WaterFootprint, type WaterKind,
 } from "./water";
 
@@ -169,5 +170,29 @@ describe("Water functions that write into a kept output", () => {
     }
     expect(missed).toBeGreaterThan(50);
     expect(tilted).toBeGreaterThan(1000);
+  });
+  it("samples the surface and its blends into a kept sample as into a new one, found or not", () => {
+    const random = seeded(4), kept = emptyWaterSample();
+    let found = 0, missed = 0;
+    for (let world = 0; world < 40; world++) {
+      const definitions = [0, 1].map((k) => normalizeWaterDefinition({ waveHeight: random(0, 1) * M, waveLength: random(5, 30) * M, steepness: world % 4 === 0 ? 0 : random(0, 1), waveSeed: k }));
+      const bodies = KINDS.slice(world % 2).map((kind, i) => ({
+        body: randomBody(kind, random), definition: definitions[i % 2]!,
+        transform: { position: { x: random(-15, 15) * M, y: random(-0.3, 0.3) * M, z: random(-15, 15) * M }, rotation: { x: 0, y: random(-1, 1), z: world % 3 === 0 ? 0.03 : 0, w: 1 }, scale: { x: random(0.5, 2), y: 1, z: random(0.5, 2) } },
+      }));
+      const index = new WaterBlendIndex();
+      index.update(bodies, 8 * M);
+      for (let n = 0; n < 60; n++) for (let i = 0; i < bodies.length; i++) {
+        const { definition, body, transform } = bodies[i]!, time = n % 31 === 0 ? NaN : random(0, 50);
+        const position = { x: random(-30, 30) * M, y: random(-1, 1) * M, z: random(-30, 30) * M };
+        const alone = sampleWaterSurface(definition, body, position, time, transform), blended = sampleWaterBlend(index, i, position, time, n % 2 === 0);
+        expect(sampleWaterSurface(definition, body, position, time, transform, undefined, kept)).toBe(kept);
+        expect(kept).toStrictEqual(alone);
+        expect(sampleWaterBlend(index, i, position, time, n % 2 === 0, kept)).toBe(kept);
+        expect(kept).toStrictEqual(blended);
+        if (blended.found) found++; else missed++;
+      }
+    }
+    expect(Math.min(found, missed)).toBeGreaterThan(1000);
   });
 });

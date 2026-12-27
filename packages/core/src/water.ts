@@ -230,6 +230,14 @@ export const emptyWaterSample = (): WaterSample => ({
   normal: { x: 0, y: 1, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, edgeDistance: 0,
 });
 
+/** `sample` as `emptyWaterSample` gives one. */
+export function clearWaterSample<T extends WaterSample>(sample: T): T {
+  const { normal, velocity } = sample;
+  sample.found = false; sample.height = 0; sample.depth = 0; sample.edgeDistance = 0;
+  normal.x = 0; normal.y = 1; normal.z = 0; velocity.x = 0; velocity.y = 0; velocity.z = 0;
+  return sample;
+}
+
 /** Newton steps after the Picard start when a query inverts world X/Z to its rest point. Fixed, so every host agrees. */
 const WATER_WAVE_NEWTON_STEPS = 4;
 /** Inversion stops once the displaced rest point lands within this distance (1 µm) of the queried X/Z. */
@@ -582,18 +590,19 @@ export function waterSurfaceFrame(transform: Transform): WaterSurfaceFrame {
  * covers exactly the rest footprint: a point outside it returns at once, without inverting the waves.
  * Velocity is the current plus, in X/Z, the wave's horizontal orbital (particle) velocity, and in Y the Eulerian rate
  * of surface height at this fixed X/Z. Steepness 0 reproduces the vertical-only results exactly.
+ * The answer is written into `out` and returned: what floats samples many times a step, so buoyancy passes ones it keeps.
  */
 export function sampleWaterSurface(
   water: WaterDefinition, body: WaterBodyProperties, position: Vec3, time: number,
-  transform: Transform = identityTransform(), frame?: WaterSurfaceFrame,
+  transform: Transform = identityTransform(), frame?: WaterSurfaceFrame, out: WaterSample = emptyWaterSample(),
 ): WaterSample {
-  if (!body.enabled || ![time, position.x, position.y, position.z].every(Number.isFinite)) return emptyWaterSample();
+  if (!body.enabled || !(Number.isFinite(time) && Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z))) return clearWaterSample(out);
   const { inverse, ray } = frame ?? waterSurfaceFrame(transform);
-  if (!ray) return emptyWaterSample();
+  if (!ray) return clearWaterSample(out);
   const { x: sx, y: sy, z: sz } = transform.scale;
   const spectrum = waterSpectrum(water), scale = body.waveScale, wave = surfaceScratch, gerstner = waterMovesSideways(spectrum, scale);
   let hit = waterRestBase(body, transform, inverse, ray, position.x, position.y, position.z, surfaceBase);
-  if (!hit?.footprint.inside) return emptyWaterSample();
+  if (!hit?.footprint.inside) return clearWaterSample(out);
   if (gerstner) {
     const horizontal = waterHorizontalEnvelopeOf(spectrum, scale);
     const fadeLength = body.kind === "global" ? 0 : waterBankFadeLengthOf(spectrum, scale);
@@ -607,19 +616,15 @@ export function sampleWaterSurface(
     invertWaterWaves(spectrum, position.x, position.z, time, wave, scale, gain);
     bankGain.body = null;
     hit = waterRestBase(body, transform, inverse, ray, wave[11]!, position.y, wave[12]!, surfaceBase);
-    if (!hit?.footprint.inside) return emptyWaterSample();
+    if (!hit?.footprint.inside) return clearWaterSample(out);
   } else {
     invertWaterWaves(spectrum, position.x, position.z, time, wave, scale);
   }
   const footprint = hit.footprint;
   let distance = hit.distance;
   const normal = quatRotateVectorInto(transform.rotation, -footprint.slopeX / sx, 1 / sy, -footprint.slopeZ / sz, surfaceNormal);
-  if (Math.abs(normal.y) < 1e-6) return emptyWaterSample();
-  const velocity = quatRotateVector(transform.rotation, {
-    x: footprint.flowX * body.flowSpeed * sx,
-    y: footprint.flowY * body.flowSpeed * sy,
-    z: footprint.flowZ * body.flowSpeed * sz,
-  });
+  if (Math.abs(normal.y) < 1e-6) return clearWaterSample(out);
+  const velocity = quatRotateVectorInto(transform.rotation, footprint.flowX * body.flowSpeed * sx, footprint.flowY * body.flowSpeed * sy, footprint.flowZ * body.flowSpeed * sz, out.velocity);
   const flowLength = Math.hypot(velocity.x, velocity.z);
   if (flowLength > 1e-6) {
     const speed = Math.abs(body.flowSpeed) / flowLength;
@@ -642,9 +647,7 @@ export function sampleWaterSurface(
   normal.y = 1;
   const magnitude = Math.hypot(normal.x, 1, normal.z);
   distance += wave[0]!;
-  return {
-    found: true, height: position.y + distance, depth: distance,
-    normal: { x: normal.x / magnitude, y: normal.y / magnitude, z: normal.z / magnitude },
-    velocity, edgeDistance,
-  };
+  out.found = true; out.height = position.y + distance; out.depth = distance; out.edgeDistance = edgeDistance;
+  out.normal.x = normal.x / magnitude; out.normal.y = normal.y / magnitude; out.normal.z = normal.z / magnitude;
+  return out;
 }
