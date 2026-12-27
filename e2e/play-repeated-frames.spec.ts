@@ -62,16 +62,24 @@ test("a game at rest runs every frame and submits none that repeats the last, wi
   await waitForHold(page);
 });
 
-/** Over `count` Engine frames: how many ran inside an animation frame callback, how many outside, and the most in one animation frame. */
+/**
+ * Over `count` Engine frames: how many ran inside an animation frame callback, how many outside, and the most in one
+ * animation frame. Animation frames are counted by a callback of the test's own in each, not told apart by their
+ * timestamps: while the page's thread is held, Chromium gives two in a row the same one.
+ */
 const framePhases = (page: Page, count: number) => page.evaluate((wanted) => new Promise<{ inside: number; outside: number; most: number }>((resolve) => {
   type Observable = { add(callback: () => void): unknown; remove(observer: unknown): void };
   const engine = (globalThis as unknown as { __hapticPlayTest: { measuredScene(): { getEngine(): { onBeginFrameObservable: Observable } } } }).__hapticPlayTest.measuredScene().getEngine();
   const native = window.requestAnimationFrame;
-  let running = false, time = -1, inThisFrame = 0;
+  let running = false, live = true, inThisFrame = 0;
   const result = { inside: 0, outside: 0, most: 0 };
+  const animationFrame = () => {
+    if (!live) return;
+    inThisFrame = 0;
+    native.call(window, animationFrame);
+  };
+  native.call(window, animationFrame);
   window.requestAnimationFrame = (callback) => native.call(window, (stamp) => {
-    if (stamp !== time) inThisFrame = 0;
-    time = stamp;
     running = true;
     try { callback(stamp); } finally { running = false; }
   });
@@ -82,6 +90,7 @@ const framePhases = (page: Page, count: number) => page.evaluate((wanted) => new
     if (running) result.inside += 1; else result.outside += 1;
     result.most = Math.max(result.most, ++inThisFrame);
     if (seen < wanted) return;
+    live = false;
     engine.onBeginFrameObservable.remove(observer);
     window.requestAnimationFrame = native;
     resolve(result);
@@ -97,9 +106,9 @@ test("a playing game draws each frame once after the browser's update, or in the
   await runConsoleCommand(page, "holdframes off");
   const before = await read(page);
   expect(await framePhases(page, 20)).toEqual({ inside: 0, outside: 20, most: 1 });
-  const after = await read(page);
-  expect(after.drawn).toBeGreaterThan(before.drawn + 5);
-  expect(after.ticks).toBeGreaterThan(before.ticks + 5);
+  // A slow GPU skips most Engine frames (the queue limit), so how many of those 20 drew says nothing: the game goes on.
+  await expect.poll(async () => (await read(page)).drawn).toBeGreaterThan(before.drawn + 5);
+  await expect.poll(async () => (await read(page)).ticks).toBeGreaterThan(before.ticks + 5);
   const canvas = page.getByTestId("play-canvas");
   const picture = await canvas.screenshot();
 

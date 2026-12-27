@@ -189,6 +189,20 @@ describe("render scheduler", () => {
     expect(scheduler.shouldRender(60_000)).toBe(true);
   });
 
+  it("reads how long the thread was held from the moment of the check, not from a frame's own older time", () => {
+    const scheduler = new RenderScheduler();
+    scheduler.acquireContinuous("play");
+    // Play's frames run in a task after their animation frame, and the browser waits for the GPU in between: each
+    // frame's own time comes 7 ms after the last one's work, the task that draws it 3 s later.
+    scheduler.noteRendered(0, 10, 5);
+    expect(scheduler.shouldRender(17, false, 3017)).toBe(true);
+    scheduler.noteRendered(17, 3027, 3017);
+    expect([scheduler.shouldRender(3034, false, 6034), scheduler.shouldRender(7040, false, 7040)]).toEqual([false, true]);
+    // A ready owner under a load leaves the thread free for as long as its work took, not for the wait before it.
+    scheduler.noteRendered(7040, 7560, 7540);
+    expect([scheduler.shouldRenderReadyOwners(7570, 7570), scheduler.shouldRenderReadyOwners(7581, 7581)]).toEqual([false, true]);
+  });
+
   it("does not catch up when a cap change lands on a fractional deadline", () => {
     const scheduler = new RenderScheduler();
     scheduler.acquireContinuous("play");

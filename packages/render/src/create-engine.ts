@@ -1037,7 +1037,7 @@ function initializeEngine(
     if (existingGpuProbe(engine)?.holding) return false;
     noteFrameDemand();
     return (worldLoading || runtimeScalability?.canPresent !== false) && !rttPresent?.isPresenting() && ((loadingFrame ?? hasLoadingFrame()) || (hasReadyContent() &&
-      (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now) : scheduler.shouldRender(now))));
+      (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now, performance.now()) : scheduler.shouldRender(now, false, performance.now()))));
   };
   /** Whether this view's canvas had a layout box at its last admission. */
   let laidOut = true;
@@ -3372,7 +3372,7 @@ function initializeEngine(
     existingGpuProbe(engine)?.frameDrawn();
     copyOverlayBatchStats(layerBatches.current, layerBatches.last);
     copyLayerFrameStats(sceneLayerCompositor && !layersHidden ? sceneLayerCompositor.frameStats : NO_LAYER_FRAME, layerFrame);
-    scheduler.noteRendered(frameStart, performance.now());
+    scheduler.noteRendered(frameStart, performance.now(), renderStart);
     if (restoredSettling !== null) {
       const { lastFrame } = restoredSettling;
       restoredSettling.lastFrame = frameStart;

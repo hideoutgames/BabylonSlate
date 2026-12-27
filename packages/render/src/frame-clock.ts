@@ -9,8 +9,9 @@ let taskFrameTime: number | null = null;
 
 /**
  * Runs `callback`, given `time`, as part of the animation frame stamped with it, from a task posted by it (`engine-frame-phase.ts`): the
- * readings below give that frame's time in it. A page's own timeline cannot be asked there, as WebKit moves it on once
- * the animation frame's callbacks have run.
+ * readings below give that frame's time in it, however late the page's other tasks let it run: a late frame that read
+ * the time it runs at would put the next one, whose own time is older, before it, and that frame would not be due. A
+ * page's own timeline cannot be asked there, as WebKit moves it on once the animation frame's callbacks have run.
  */
 export function runAtFrameTime(time: number, callback: FrameRequestCallback): void {
   const previous = taskFrameTime;
@@ -35,7 +36,8 @@ export function frameClockMs(): number {
  * without a document or outside a frame. A clock on another timeline subtracts it to read the frame's own time.
  */
 export function frameWorkMs(now: number = performance.now()): number {
-  const time = taskFrameTime ?? (typeof document !== "undefined" ? document.timeline?.currentTime : undefined);
+  if (taskFrameTime !== null) return Math.max(0, now - taskFrameTime);
+  const time = typeof document !== "undefined" ? document.timeline?.currentTime : undefined;
   return typeof time === "number" && time <= now && now - time < FRAME_TIME_STALE_MS ? now - time : 0;
 }
 

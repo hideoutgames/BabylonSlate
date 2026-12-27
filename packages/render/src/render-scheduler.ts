@@ -287,20 +287,24 @@ export class RenderScheduler {
    * the main thread free for as long as it took, so a slow frame (a large world on a slow GPU or software GL) cannot
    * starve the load's own work of the thread; a frame that fits its cadence is not held back.
    */
-  shouldRenderReadyOwners(now: number = nowMs()): boolean {
-    this.readHeldThread(now);
-    if (this.lastFrameEndedAt !== null && now < this.lastFrameEndedAt + this.lastFrameMs) return false;
-    return this.shouldRender(now, true);
+  shouldRenderReadyOwners(now: number = nowMs(), at: number = now): boolean {
+    this.readHeldThread(at);
+    if (this.lastFrameEndedAt !== null && at < this.lastFrameEndedAt + this.lastFrameMs) return false;
+    return this.shouldRender(now, true, at);
   }
 
-  shouldRender(now: number = nowMs(), loadingOwners = false): boolean {
-    this.readHeldThread(now);
+  /**
+   * `now` is the frame's own time (`frameClockMs`), which its cadence follows; `at` the moment of the check, which says
+   * how long the thread was held: a frame that runs in a task after its animation frame can come long after its time.
+   */
+  shouldRender(now: number = nowMs(), loadingOwners = false, at: number = now): boolean {
+    this.readHeldThread(at);
     this.loadingOwners = loadingOwners;
     if (this.activityPending) {
       this.activityPending = false;
       this.lastActivityAt = now;
     }
-    if (now < this.heldYieldUntil) return false;
+    if (at < this.heldYieldUntil) return false;
     if (this.paused && !this.pausedFrameRequested) return false;
     if (!this.documentVisible || !this.visible || this.resizing) return false;
     if (!loadingOwners && (this.obstructed || this.obstructionLeases > 0)) return false;
@@ -413,10 +417,10 @@ export class RenderScheduler {
     this.heldFrames = 0;
   }
 
-  /** `now` is when the frame began (its cadence slot); `endedAt` when its work finished. */
-  noteRendered(now: number = nowMs(), endedAt: number = now): void {
+  /** `now` is the frame's own time (its cadence slot); its work ran from `startedAt` to `endedAt`. */
+  noteRendered(now: number = nowMs(), endedAt: number = now, startedAt: number = now): void {
     this.lastFrameEndedAt = endedAt;
-    this.lastFrameMs = Math.max(0, endedAt - now);
+    this.lastFrameMs = Math.max(0, endedAt - startedAt);
     this.awaitingNextCheck = true;
     this.rollStats();
     this.dirty = false;
