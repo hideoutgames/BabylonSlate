@@ -532,14 +532,15 @@ class ScenePortals {
     Matrix.FromValuesToRef(sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, -(left + right) / 2 * sx, -(bottom + top) / 2 * sy, 0, 1, this.crop);
     this.viewProjection.multiplyToRef(this.crop, this.cropped);
     Frustum.GetPlanesToRef(this.cropped, this.planes);
-    const { normal, center } = view.surface.target!.binding;
+    // The far portal's own surface is only ever seen from behind here, where it shows nothing.
+    const { mesh: far, binding: { normal, center } } = view.surface.target!;
     const near = this.planes[0]!;
     near.normal.copyFrom(normal);
     near.d = -Vector3.Dot(normal, center);
     const meshes = renderer.objects.meshes;
     let count = 0;
     for (const mesh of this.candidates) {
-      if (!this.emitters.has(mesh) && !drawsInsidePlanes(mesh, this.planes)) continue;
+      if (mesh === far || (!this.emitters.has(mesh) && !drawsInsidePlanes(mesh, this.planes))) continue;
       meshes[count++] = mesh;
       // Babylon keeps a camera's level of detail for the frame; this one looks from somewhere else in each view.
       (mesh as unknown as { _internalAbstractMeshDataInfo: { _currentLOD: Map<Camera, unknown> } })._internalAbstractMeshDataInfo._currentLOD.delete(renderer.camera);
