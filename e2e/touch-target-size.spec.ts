@@ -36,12 +36,20 @@ const heights = (page: Page) => page.evaluate((families) => Object.fromEntries(O
   return [name, element ? Math.round(element.getBoundingClientRect().height * 10) / 10 : null];
 })), FAMILIES);
 
-/** Taps just inside an element's top and bottom edges, each followed by `check`. */
+/**
+ * Taps just inside an element's top and bottom edges, each followed by `check`; the very edge is the element's too.
+ * (Chromium moves a tap to a neighbour it prefers within a few pixels, so the taps keep 4px off it.)
+ */
 async function tapEdges(page: Page, selector: string, check: () => Promise<void>, reset: () => Promise<void>): Promise<void> {
   for (const edge of ["top", "bottom"] as const) {
     await reset();
-    const box = (await page.locator(selector).first().boundingBox())!;
-    await page.touchscreen.tap(box.x + Math.min(40, box.width / 2), edge === "top" ? box.y + 3 : box.y + box.height - 3);
+    const target = page.locator(selector).first();
+    const box = (await target.boundingBox())!;
+    const x = box.x + Math.min(40, box.width / 2);
+    const inward = edge === "top" ? 1 : -1;
+    const y = edge === "top" ? box.y : box.y + box.height;
+    expect(await target.evaluate((element, [atX, atY]) => element.contains(document.elementFromPoint(atX!, atY!)), [x, y + inward]), `${selector} ${edge} edge`).toBe(true);
+    await page.touchscreen.tap(x, y + inward * 4);
     await check();
   }
 }
