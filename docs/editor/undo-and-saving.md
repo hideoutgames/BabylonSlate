@@ -63,7 +63,7 @@ Auto-save is an Engine Setting: it applies to every project you open on this dev
 
 If an auto-save fails or pauses, the status bar shows **Auto-Save Failed — Use Save All**. Choose **Save All** to save your changes yourself and see what could not be written. A new asset that auto-save could not write stays unsaved, and the next auto-save tries it again. Auto-save skips a file someone else has locked with source control, without asking; **Save All** tells you about it ([Source Control](../projects/source-control.md#working-with-locks)).
 
-**Compile on Save** (on by default, in **Project Settings > General**) compiles your scripts each time you save, with **Save All** or auto-save, and shows the problems of every open graph: scripts, Animation Graphs, Behaviour Trees, Materials, Particle Graphs and the graphs of extensions. With it off, saving shows no new problems; choose **Compile** or **Play** to see them ([Compile and play](../scripting/index.md#compile-and-play)).
+**Compile on Save** (on by default, in **Project Settings > General**) compiles your scripts each time you save, with **Save All** or auto-save, and shows the problems of every open graph: scripts, Animation Graphs, Behaviour Trees, Materials, Particle Graphs and the graphs of extensions. A save never builds a Material's or Particle Graph's Preview; it shows what the last build found if nothing changed since. With it off, saving shows no new problems; choose **Compile** or **Play** to see them ([Compile and play](../scripting/index.md#compile-and-play)).
 
 Auto-save pauses while the **Unsaved Documents** prompt is open, so **Discard** drops what the prompt lists. It starts a new interval when you choose **Cancel**.
 

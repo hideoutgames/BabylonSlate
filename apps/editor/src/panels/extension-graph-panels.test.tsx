@@ -118,6 +118,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("finds the same rows in a compile as in the editor's live check", async () => {
+  harness.content = { autoplay: true, graph: { ...graph, nodes: [...graph.nodes, { id: "lost", type: "gone", position: { x: 0, y: 300 }, fields: {}, inputs: {} }] } };
+  const tree = (editor: boolean) => (
+    <ValidationProvider scopeKey={DOC_ID}>
+      <ValidationProbe />
+      {editor ? <ExtensionGraphEditingProvider documentId={DOC_ID}>{null}</ExtensionGraphEditingProvider> : null}
+    </ValidationProvider>
+  );
+  const view = render(tree(false));
+  await compile();
+  const compiled = validation.diagnosticsOf(DOC_ID);
+  expect(compiled.length).toBeGreaterThan(0);
+  view.rerender(tree(true));
+  expect(validation.diagnosticsOf(DOC_ID)).toEqual(compiled);
+  expect(validation.compileCheckOf(DOC_ID)?.unseen).toBe(false);
+});
+
 describe("Extension graph Inspector", () => {
   it("edits the selected node's field as one undo entry per node field, keeping the asset's own fields", () => {
     renderPanels("details");

@@ -211,7 +211,8 @@ export function ValidationProvider({
         : replaces
           ? [...target.diagnostics.filter((entry) => !replaces(entry)), ...next]
           : next;
-      const found = live ? [...target.pending.filter((entry) => !live(entry)), ...next] : target.pending;
+      // A check without preview rows means no build has seen this content: what an older one found is not held back.
+      const found = live ? [...target.pending.filter((entry) => !live(entry) && entry.source !== "preview"), ...next] : target.pending;
       const pending = sameDiagnostics(target.pending, found) ? target.pending : found;
       let slots: Map<string, ScopeSlot> | null = null;
       const listChanged = !sameDiagnostics(target.diagnostics, merged);
@@ -240,7 +241,8 @@ export function ValidationProvider({
       for (const { documentId, path, content, rows } of checks) {
         const target = slots.get(documentId) ?? { generation: {}, ...EMPTY_LIST };
         const owns = (row: Diagnostic) => ownsGraphRow(row, documentId, path);
-        // Only the editor's preview finds its build problems, so they come from what its live check held back.
+        // Only the editor's preview finds its build problems, so they come from what its live check held back: those of
+        // the latest build of this content, if there is one.
         const found = [...rows, ...target.pending.filter((row) => row.source === "preview")];
         const kept = settledRows(target.diagnostics, found, owns);
         const added = unlistedRows(found, kept);

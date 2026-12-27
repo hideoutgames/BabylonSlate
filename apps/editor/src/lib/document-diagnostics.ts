@@ -69,7 +69,7 @@ export function useAssetGraphDiagnostics({ documentId, kind, path, rows, preview
   path: string | undefined;
   /** Null while what the check reads (a Blackboard, Material Functions) still loads. */
   rows: readonly AssetGraphRow[] | null;
-  /** The problems the editor's preview found building the graph; null until it has built, which leaves the last ones. */
+  /** The problems the editor's preview found building the graph as it is now; null until it has, which keeps the ones shown. */
   previewRows?: readonly AssetGraphRow[] | null;
   /** False for a document without a graph (a Material Instance), whose problems show as they are found. */
   live?: boolean;

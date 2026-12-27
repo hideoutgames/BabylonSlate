@@ -353,7 +353,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.compile.buildFailed` | The Material failed to build. Fix the node the message names, or reopen the Material. |
 | `material.compile.failed` | The shader failed to compile. Fix what the message names, usually in a Custom GLSL node. |
 | `material.compile.glsl` | A Custom GLSL node's code does not compile; the message gives the driver's error and, when it can, the line in the node's **Function Body**. Fix the code there. |
-| `material.compile.stalled` | The shader took too long to compile. Simplify the Material, or reopen it. |
+| `material.compile.stalled` | The shader, or a Particle Graph's Preview, took too long to build. Simplify the Material or Particle Graph, or reopen it. |
 | `material.compile.cancelled` | A build was cancelled because the Material changed or closed. Nothing to do. |
 
 ## Particle Graphs

@@ -68,7 +68,7 @@ import { createEditorPreviewPresenter } from "../lib/editor-preview-presenter";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { textureUploadSignature } from "../lib/texture-upload-signature";
 import { watchBlockingEditorOverlay } from "../lib/viewport-render-gate";
-import { waitUntil } from "../lib/wait-until";
+import { STALL_ROW_WAIT_MS, waitUntil } from "../lib/wait-until";
 import { useOptionalValidation } from "./validation-context";
 import { useAssetGraphDiagnostics, type ShownGraphRow } from "../lib/document-diagnostics";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
@@ -79,6 +79,11 @@ import { useRenderSettings } from "../lib/device-render-settings";
 
 /** How long Compile waits for the preview to build; a later result waits for the next compile. */
 const PREVIEW_BUILD_WAIT_MS = 10_000;
+/** The row for a build that outlasts the wait; the build's end, or an edit, clears it. */
+const PREVIEW_STALLED: MaterialDiagnostic = {
+  severity: "error", code: "material.compile.stalled",
+  message: "The Material's shader took too long to compile. Simplify the Material, or reopen it.",
+};
 const NO_DIAGNOSTICS: readonly MaterialDiagnostic[] = [];
 const FUNCTION_KINDS = ["material-function"] as const;
 
@@ -832,9 +837,17 @@ export function MaterialEditingProvider({
     () => materialDocumentDiagnostics({ material: sourceDocument, materialFunction: normalizedFunctionDocument, instance }, { functions, textureExists, globalParameters }),
     [functions, globalParameters, instance, normalizedFunctionDocument, sourceDocument, textureExists],
   );
+  /** The preview has built the Material as it is now, so what the build reported holds. */
+  const previewBuilt = previewState.status === "ready" || previewState.status === "error";
+  /** The generation whose build Compile stopped waiting for. */
+  const [stalledGeneration, setStalledGeneration] = useState<number | null>(null);
+  const stalled = stalledGeneration === previewState.generation;
   // A build of a graph the checks refuse reports the same problems again.
-  const previewRows = useMemo(() => buildDiagnostics?.filter((row) => !validationDiagnostics.some((found) =>
-    found.code === row.code && found.nodeId === row.nodeId && found.message === row.message)) ?? null, [buildDiagnostics, validationDiagnostics]);
+  const previewRows = useMemo(() => {
+    if (!previewBuilt) return stalled ? [PREVIEW_STALLED] : null;
+    return buildDiagnostics?.filter((row) => !validationDiagnostics.some((found) =>
+      found.code === row.code && found.nodeId === row.nodeId && found.message === row.message)) ?? null;
+  }, [buildDiagnostics, previewBuilt, stalled, validationDiagnostics]);
   const diagnostics = useAssetGraphDiagnostics({
     documentId, kind: isFunctionDocument ? "material-function" : isInstanceDocument ? "material-instance" : "material", path: doc?.ref.path,
     // A function still being read would count as missing.
@@ -857,7 +870,10 @@ export function MaterialEditingProvider({
           manualRenderPendingRef.current = true;
           dispatch({ type: "render" });
         }
-        await waitUntil(() => ["clean", "ready", "error"].includes(previewBuildRef.current.state.status), PREVIEW_BUILD_WAIT_MS);
+        if (!await waitUntil(() => ["clean", "ready", "error"].includes(previewBuildRef.current.state.status), PREVIEW_BUILD_WAIT_MS)) {
+          setStalledGeneration(previewBuildRef.current.state.generation);
+          await waitUntil(() => previewBuildRef.current.errors > 0, STALL_ROW_WAIT_MS);
+        }
       }
       return previewBuildRef.current.errors;
     });

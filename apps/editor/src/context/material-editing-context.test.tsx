@@ -79,6 +79,8 @@ const harness = vi.hoisted(() => ({
   createPresenter: vi.fn(),
   setRenderSettings: vi.fn(),
   attachGestures: vi.fn(),
+  /** The build's end; null ends it at once. */
+  ready: null as Promise<never[]> | null,
   acquireResult: {
     ok: true,
     material: {},
@@ -209,7 +211,7 @@ vi.mock("@haptic/render", async (importOriginal) => {
         harness.acquireCalls += 1;
         harness.acquiredDocuments.push(document);
         return harness.acquireResult.ok
-          ? { ...harness.acquireResult, ready: Promise.resolve([]) }
+          ? { ...harness.acquireResult, ready: harness.ready ?? Promise.resolve([]) }
           : harness.acquireResult;
       }
       dispose() {}
@@ -308,6 +310,7 @@ describe("MaterialEditingProvider preview isolation", () => {
     harness.createPresenter.mockReset().mockReturnValue(harness.presenter);
     harness.attachGestures.mockReset().mockReturnValue(harness.gestures);
     harness.acquireResult = { ok: true, material: {}, hash: "hash" };
+    harness.ready = null;
     harness.host.camera.attachControl.mockReset();
     harness.presenter.present.mockReset();
     harness.presenter.setFrozen.mockReset();
@@ -361,6 +364,22 @@ describe("MaterialEditingProvider preview isolation", () => {
     act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows: [] }]));
     expect(validation.diagnosticsOf(id).map((row) => [row.code, row.nodeId, row.source])).toEqual([["material.compile.glsl", "output", "preview"]]);
   });
+
+  it("says that the shader took too long when the build outlasts Compile's wait, until the build ends", async () => {
+    const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
+    let finish!: (rows: never[]) => void;
+    harness.ready = new Promise((resolve) => { finish = resolve; });
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    render(<ValidationProvider scopeKey={id}>{materialTree(true, <><AttachCanvas /><Probe /><PreviewStateProbe /></>)}</ValidationProvider>);
+    let errors: number | null = null;
+    void validation.buildPreview(id).then((count) => { errors = count; });
+    await waitFor(() => expect(errors).toBe(1), { timeout: 13_000 });
+    act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows: [] }]));
+    expect(validation.diagnosticsOf(id).map((row) => [row.code, row.source])).toEqual([["material.compile.stalled", "preview"]]);
+    await act(async () => { finish([]); });
+    await waitFor(() => expect(validation.diagnosticsOf(id)).toEqual([]));
+  }, 20_000);
 
   it("counts a missing Material Function's error, but none while its functions still load", async () => {
     harness.content!.nodes.push({ id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "wave" } });

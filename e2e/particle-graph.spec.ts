@@ -242,9 +242,8 @@ test.describe("Particle Graph", () => {
     }
     await closeWindowsMenu(page);
 
-    // The default graph validates with only the missing Material warning.
+    // The default graph validates with only the missing Material warning. The save after New Asset compiled it.
     const results = page.getByTestId("particle-graph-compiler-results");
-    await compileGraph(page);
     await expect(results.getByTestId("particle-graph-diagnostic-particle.missingMaterial")).toBeVisible();
     await expect(results.locator('[data-testid^="particle-graph-diagnostic-"]')).toHaveCount(1);
     const preview = page.getByTestId("particle-graph-preview");

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { particleLibraryEmitterKey } from "@haptic/assets";
 import {
   createDefaultParticleGraphDocument,
@@ -224,7 +224,27 @@ describe("ParticleGraphEditingProvider", () => {
     expect(shown()).toHaveLength(1);
     act(() => editing.reportBuildDiagnostics(previewBuildKey(), []));
     expect(shown()).toEqual([]);
+
+    // A save after an edit the Preview has not built shows nothing of the build before it.
+    const failed = [{ code: "particle.compile.buildFailed" as const, message: "Create Particle failed", nodeId: "create" }];
+    act(() => editing.reportBuildDiagnostics(previewBuildKey(), failed));
+    view.update(withLifetime(doc, 5));
+    compile();
+    expect(shown()).toEqual([]);
   });
+
+  it("says that the build took too long when it outlasts Compile's wait, until it ends", async () => {
+    const view = mount(embers());
+    act(() => editing.reportBuildDiagnostics(previewBuildKey(), []));
+    view.update(withLifetime(embers(), 4));
+    let errors: number | null = null;
+    void validation.buildPreview(DOC_ID).then((count) => { errors = count; });
+    await waitFor(() => expect(errors).toBe(1), { timeout: 6_000 });
+    act(() => validation.revealDiagnostics([{ documentId: DOC_ID, path: "assets/Embers.particlegraph.hasset", content: {}, rows: [] }]));
+    expect(validation.diagnosticsOf(DOC_ID).map((row) => row.code)).toEqual(["material.compile.stalled"]);
+    act(() => editing.reportBuildDiagnostics(previewBuildKey(), []));
+    expect(validation.diagnosticsOf(DOC_ID)).toEqual([]);
+  }, 12_000);
 
   it("validates the Material against the project's Materials", async () => {
     const codes = () => validation.diagnosticsOf(DOC_ID).map((row) => row.code);

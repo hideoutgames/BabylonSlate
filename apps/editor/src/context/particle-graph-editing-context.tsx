@@ -1,5 +1,6 @@
 import { useAssetGraphDiagnostics, type ShownGraphRow } from "../lib/document-diagnostics";
-import { waitUntil } from "../lib/wait-until";
+import type { AssetGraphRow } from "../lib/asset-graph-rows";
+import { STALL_ROW_WAIT_MS, waitUntil } from "../lib/wait-until";
 import { useOptionalValidation } from "./validation-context";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
 import { useNodeFocus } from "../lib/use-node-focus";
@@ -92,6 +93,11 @@ export function useParticleGraphEditing(): ParticleGraphEditingValue {
 
 /** How long Compile waits for the Preview; what it finds later waits for the next compile. */
 const PREVIEW_BUILD_WAIT_MS = 3_000;
+/** The row for a build that outlasts the wait; the build's end, or an edit, clears it. */
+const PREVIEW_STALLED: AssetGraphRow = {
+  severity: "error", code: "material.compile.stalled",
+  message: "The Preview took too long to build this Particle Graph. Simplify the Particle Graph or its Material, or reopen it.",
+};
 
 /** Validation already explains these, so the build report does not repeat them. */
 function buildRows(
@@ -211,14 +217,14 @@ export function ParticleGraphEditingProvider({
     },
     [],
   );
-  const buildDiagnostics = useMemo(
-    () =>
-      report && report.key === previewKey
-        ? buildRows(report.diagnostics, found)
-        // Not built yet: what the last build found stays as it is.
-        : null,
-    [found, previewKey, report],
-  );
+  /** The build Compile stopped waiting for. */
+  const [stalledKey, setStalledKey] = useState<string | null>(null);
+  const buildDiagnostics = useMemo<readonly AssetGraphRow[] | null>(() => {
+    // While the graph has errors the Preview keeps its last valid build, which says nothing of the graph as it is now.
+    if (!valid || !report) return null;
+    if (report.key === previewKey) return buildRows(report.diagnostics, found);
+    return stalledKey === previewKey ? [PREVIEW_STALLED] : null;
+  }, [found, previewKey, report, stalledKey, valid]);
 
   const { selectedNodeIds, selectedNodeId, setSelectedNodeIds, setSelectedNodeId } = useNodeSelection();
   const { focusedNodeId, focusRequest, requestFocus } = useNodeFocus();
@@ -229,14 +235,18 @@ export function ParticleGraphEditingProvider({
   const diagnostics = useAssetGraphDiagnostics({ documentId, kind: "particle-graph", path: documentPath, rows: found, previewRows: buildDiagnostics, focusNode });
 
   // Compile waits for a Preview that is still building the graph as it is now: only that build finds some problems.
-  const previewBuildRef = useRef({ building: false, errors: 0 });
+  const previewBuildRef = useRef<{ building: boolean; key: string | null; errors: number }>({ building: false, key: null, errors: 0 });
   previewBuildRef.current = {
     building: valid && report !== null && report.key !== previewKey,
+    key: previewKey,
     errors: buildDiagnostics?.length ?? 0,
   };
   const registerPreviewBuild = useOptionalValidation()?.registerPreviewBuild;
   useEffect(() => registerPreviewBuild?.(documentId, async () => {
-    await waitUntil(() => !previewBuildRef.current.building, PREVIEW_BUILD_WAIT_MS);
+    if (!await waitUntil(() => !previewBuildRef.current.building, PREVIEW_BUILD_WAIT_MS)) {
+      setStalledKey(previewBuildRef.current.key);
+      await waitUntil(() => previewBuildRef.current.errors > 0, STALL_ROW_WAIT_MS);
+    }
     return previewBuildRef.current.errors;
   }), [documentId, registerPreviewBuild]);
 

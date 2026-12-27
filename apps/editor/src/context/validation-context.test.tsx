@@ -253,6 +253,26 @@ describe("ValidationProvider", () => {
       expect(current.compileCheckOf(HERO)?.unseen).toBe(true);
     });
 
+    it("leave out what a build of older content found, which a build of the new one has not confirmed", () => {
+      render(view(HERO));
+      const shader = problem("glsl", { code: "material.compile.glsl", source: "preview" });
+      const edited = () => act(() => current.setDiagnostics([], {
+        replaces: (row) => row.graphId === HERO && row.source !== "preview", settles: true, live: true,
+      }));
+      // Held back: a save after the next edit does not show it.
+      live([shader]);
+      edited();
+      compile([]);
+      expect(listed()).toEqual([]);
+      // Shown: the edit alone keeps it, and the next compile without a build of the edit drops it.
+      live([shader]);
+      compile([]);
+      edited();
+      expect(listed()).toEqual(["glsl needs a wire"]);
+      compile([]);
+      expect(listed()).toEqual([]);
+    });
+
     it("arrive for the drawer when a compile adds some, or was asked for and finds some still there", () => {
       render(view(HERO));
       const arrivals = () => current.problemArrivalsOf(HERO);
