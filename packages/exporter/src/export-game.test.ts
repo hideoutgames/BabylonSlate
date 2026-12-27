@@ -350,7 +350,7 @@ describe("exportGame", () => {
         height: 720,
         blackBars: true,
         upscaling: "pixelated",
-        water: { blendDistance: 24 },
+        water: { blendDistance: 24, style: "brightDay", styleWaves: true },
       },
       scripts: [],
       assets: [
