@@ -7,7 +7,7 @@ import type {
 } from "@haptic/bridge";
 import { sameDebugObserveTarget } from "@haptic/bridge";
 import { formatValue } from "@haptic/core";
-import { EngineObject, type Actor, type World } from "@haptic/object-model";
+import { EngineObject, Scene, SceneLayer, embeddedScriptParentOf, type Actor, type World } from "@haptic/object-model";
 import { animGraphGuidOf, behaviourTreeGuidOf, evaluatedBehaviourTreeComponent } from "./component-assets";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import { componentOwners } from "./world-component-index";
@@ -513,21 +513,27 @@ export class BreakpointFrameRecorder {
   }
 }
 
-/** An object's name as the Debug Instance list shows it: its `name` variable, else its class. */
+/** An object's name as the Debug Instance list shows it: its `name` variable, a Scene's or layer's asset name, else its class. */
 export function debugInstanceLabel(object: EngineObject): string {
+  if (object instanceof Scene) return String(object.variables.get("sceneName") || object.classId);
+  if (object instanceof SceneLayer) return object.assetName || object.classId;
   const name = object.variables.get("name");
   return typeof name === "string" && name.length > 0 ? name : object.classId;
 }
+
+/** Where the live objects are: the World, and the Scenes streamed into it, which it does not hold. */
+type InstanceSource = Pick<ScriptDebugObserverHost, "world" | "streamedScenes">;
 
 type InstanceVisitor = (object: EngineObject, kind: DebugInstance["kind"], owner?: Actor) => boolean | void;
 
 /**
  * The live objects `target` debugs, in world order, until `found` returns true or `limit` objects were
- * visited. A class target lists objects of exactly that class: Game Instance, subsystems, then each actor
- * followed by its components. A Behaviour Tree or Animation Graph target lists the components that run the
+ * visited. A class target lists objects of exactly that class: Game Instance, subsystems, the Scene, streamed
+ * Scenes and Scene Layers, then each actor followed by its components. A Behaviour Tree or Animation Graph target lists the components that run the
  * asset, the tree a component evaluates being its actor's first live Behaviour Tree component.
  */
-function collectInstances(world: World, target: DebugObserveTarget, limit: number, found: InstanceVisitor): void {
+function collectInstances(source: InstanceSource, target: DebugObserveTarget, limit: number, found: InstanceVisitor): void {
+  const world = source.world();
   let count = 0;
   const visit = (object: EngineObject, kind: DebugInstance["kind"], owner?: Actor): boolean => {
     count += 1;
@@ -556,6 +562,13 @@ function collectInstances(world: World, target: DebugObserveTarget, limit: numbe
   if (world.gameInstance && visitClass(world.gameInstance, "gameInstance")) return;
   for (const subsystem of world.getGameSubsystems()) if (visitClass(subsystem, "subsystem")) return;
   for (const subsystem of world.getSceneSubsystems()) if (visitClass(subsystem, "subsystem")) return;
+  if (embeddedScriptParentOf(classId)) {
+    // A Scene or Scene Layer script runs on the Scene or layer itself, never on an actor.
+    if (world.currentScene && visitClass(world.currentScene, "scene")) return;
+    for (const scene of source.streamedScenes()) if (visitClass(scene, "scene")) return;
+    for (const layer of world.getSceneLayers()) if (visitClass(layer, "sceneLayer")) return;
+    return;
+  }
   for (const actor of world.getActors()) {
     if (visitClass(actor, "actor")) return;
     for (const component of actor.components) if (visitClass(component, "component", actor)) return;
@@ -563,9 +576,9 @@ function collectInstances(world: World, target: DebugObserveTarget, limit: numbe
 }
 
 /** The first live instances of `target`, in world order. */
-function debugInstancesOf(world: World, target: DebugObserveTarget, limit = DEBUG_ROSTER_LIMIT): DebugInstance[] {
+function debugInstancesOf(source: InstanceSource, target: DebugObserveTarget, limit = DEBUG_ROSTER_LIMIT): DebugInstance[] {
   const instances: DebugInstance[] = [];
-  collectInstances(world, target, limit, (object, kind, owner) => {
+  collectInstances(source, target, limit, (object, kind, owner) => {
     // A Behaviour Tree or Animation Graph component has no name worth showing: it is the actor's.
     const byClass = target.kind === "class";
     instances.push({
@@ -578,9 +591,9 @@ function debugInstancesOf(world: World, target: DebugObserveTarget, limit = DEBU
   return instances;
 }
 
-function findInstance(world: World, target: DebugObserveTarget, id: string): EngineObject | null {
+function findInstance(source: InstanceSource, target: DebugObserveTarget, id: string): EngineObject | null {
   let match: EngineObject | null = null;
-  collectInstances(world, target, Number.MAX_SAFE_INTEGER, (object) => {
+  collectInstances(source, target, Number.MAX_SAFE_INTEGER, (object) => {
     if (object.guid !== id) return false;
     match = object;
     return true;
@@ -588,12 +601,12 @@ function findInstance(world: World, target: DebugObserveTarget, id: string): Eng
   return match;
 }
 
-/** Whether the live components of a Behaviour Tree or Animation Graph target are the roster last sent, in order. */
-function sameComponentRoster(world: World, target: DebugObserveTarget, sent: ReadonlyMap<string, DebugInstance>): boolean {
+/** Whether the live components, Scenes or Scene Layers of `target` are the roster last sent, in order. */
+function sameWalkedRoster(source: InstanceSource, target: DebugObserveTarget, sent: ReadonlyMap<string, DebugInstance>): boolean {
   const expected = sent.values();
   let same = true;
   let count = 0;
-  collectInstances(world, target, DEBUG_ROSTER_LIMIT, (object, _kind, owner) => {
+  collectInstances(source, target, DEBUG_ROSTER_LIMIT, (object, _kind, owner) => {
     const before = expected.next();
     if (before.done || before.value.id !== object.guid || before.value.label !== debugInstanceLabel(owner ?? object)) {
       same = false;
@@ -606,6 +619,8 @@ function sameComponentRoster(world: World, target: DebugObserveTarget, sent: Rea
 
 export interface ScriptDebugObserverHost {
   world(): World;
+  /** The live Scenes that Scene Streaming actors loaded. */
+  streamedScenes(): Iterable<Scene>;
   emit(command: CommandMessage): void;
   /** Routes `ctx.debugTrace` to `trace` for runs on `object`; null removes it. */
   setDebugTrace(object: EngineObject | null, trace: ScriptDebugTrace | null): void;
@@ -671,7 +686,7 @@ export class ScriptDebugObserver {
     this.publishRoster();
     if (instanceId === null) this.follow(null);
     else if (changed || this.followed?.guid !== instanceId || this.followed.destroyed) {
-      this.follow(findInstance(this.host.world(), target, instanceId));
+      this.follow(findInstance(this.host, target, instanceId));
       this.publishStopFrame();
       this.publishVariables(this.host.world().clock.tickIndex);
     }
@@ -753,19 +768,19 @@ export class ScriptDebugObserver {
     if (!target) return;
     const world = this.host.world();
     const previous = this.sent;
-    if (target.kind === "class") {
+    if (target.kind === "class" && !embeddedScriptParentOf(target.classId)) {
       // A class never changes, so the world's structure and actor names (the labels) decide whether its roster changed.
       const subsystems = world.getGameSubsystems().length + world.getSceneSubsystems().length;
       const basis = this.basis;
       if (basis && basis.revision === world.identityRevision && basis.gameInstance === world.gameInstance &&
         basis.subsystems === subsystems) return;
       this.basis = { revision: world.identityRevision, gameInstance: world.gameInstance, subsystems };
-    } else if (previous && sameComponentRoster(world, target, previous)) {
+    } else if (previous && sameWalkedRoster(this.host, target, previous)) {
       // The asset a component runs is a variable a script can set, so a component target is walked each tick
-      // (only the actors owning such a component), allocating nothing while the roster holds.
+      // (only the actors owning such a component), as are the few Scenes and layers, allocating nothing while the roster holds.
       return;
     }
-    const current = debugInstancesOf(world, target);
+    const current = debugInstancesOf(this.host, target);
     const next = new Map(current.map((instance) => [instance.id, instance]));
     this.sent = next;
     if (!previous) {

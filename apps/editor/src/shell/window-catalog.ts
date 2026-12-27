@@ -280,7 +280,7 @@ const BREAKPOINTS_WINDOW: DockWindowDefinition = {
   },
 };
 
-/** Lists the project's pin and variable watches with the followed object's values; Class documents only. */
+/** Lists the project's pin and variable watches with the followed object's values; Class documents and Scene and Scene Layer Script mode. */
 const WATCHES_WINDOW: DockWindowDefinition = {
   id: "watches",
   component: "watches",
@@ -400,6 +400,8 @@ const SCENE_SCRIPT_WINDOWS: DockWindowDefinition[] = [
       initialHeight: 160,
     },
   },
+  BREAKPOINTS_WINDOW,
+  WATCHES_WINDOW,
 ];
 
 /**

@@ -615,6 +615,7 @@ function ClassMembersView({
   canvasDropApi,
   onOpenInherited,
   sceneActors,
+  scriptName,
 }: {
   graph: SerializedGraph | null;
   onGraphChange: (next: SerializedGraph) => void;
@@ -628,8 +629,10 @@ function ClassMembersView({
   membersOptions?: MembersForGraphOptions;
   activeFunctionId?: string | null;
   classId?: string;
-  /** The Class asset path: with it, a variable's menu adds or removes a watch. */
+  /** The path of the script's asset: with it, a variable's menu adds or removes a watch. */
   classPath?: string;
+  /** The Scene or Scene Layer a script is named by, in a watch; a Class goes by its class id. */
+  scriptName?: string;
   canvasDropApi?: GraphDropPoint | null;
   onOpenInherited?: (member: MyClassMember) => void;
   /** A Scene or Scene Layer Script's placed actors (`sceneActorRows`), from the live document. */
@@ -1292,7 +1295,7 @@ function ClassMembersView({
   /** **Add Watch** / **Remove Watch** for a variable of the Class's objects (not a function's local or a component's). */
   const watchItem = (member: MyClassMember | undefined): ContextMenuItem[] => {
     if (!watchStore || !classPath || member?.kind !== "variable" || member.functionId || member.componentId || member.sceneActor) return [];
-    const entry = { kind: "variable" as const, assetGuid: classPath, name: member.name, label: { className: classId ?? classPath } };
+    const entry = { kind: "variable" as const, assetGuid: classPath, name: member.name, label: { className: scriptName ?? classId ?? classPath } };
     return watchStore.has(entry)
       ? [{ id: "remove-watch", label: "Remove Watch", onSelect: () => watchStore.remove(entry) }]
       : [{ id: "add-watch", label: "Add Watch", onSelect: () => watchStore.add(entry) }];
@@ -1737,6 +1740,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
         activeFunctionId={activeFunctionId}
         classId={className ?? undefined}
         classPath={docPath}
+        scriptName={embedded?.className}
         canvasDropApi={canvasDropApi}
         interfaceAssets={pickerInterfaceAssets}
         objectClasses={objectClasses}

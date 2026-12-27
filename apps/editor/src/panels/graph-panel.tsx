@@ -104,7 +104,7 @@ import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
 import { mathExpressionMenuItems } from "../lib/math-expression-menu";
 import { nodeStateToggle, stateNodes, toggleNodeEnabledState, type NodeStateToggle } from "../lib/graph-node-states";
 import { classIdForGraphPath, functionGraphExportName } from "../services/script-compiler";
-import { logicGraphHostClass } from "../lib/embedded-script";
+import { embeddedScriptHost, logicGraphHostClass } from "../lib/embedded-script";
 import { ownedActorsOfScene, ownedGetDiagnostics, ownedTimelineClipDispatcherSymbols, ownedTimelineClipsOfScene, refreshOwnedGetNodes } from "../lib/owned-actor-gets";
 import { refreshTimelineClipNodes, timelineGraphDiagnostics, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
 import { useAnimObjectGraphRunTrace, useClassGraphRunTrace } from "../context/graph-debug-context";
@@ -191,6 +191,9 @@ export function GraphPanel(
   }, [assetRegistry, registryEpoch, docPath]);
   // A Scene or Scene Layer edits its embedded script as `Scene:<guid>` / `SceneLayer:<guid>`.
   const { classId, parentClass } = logicGraphHostClass(doc?.ref.kind, doc?.ref.path, indexed, classIdForGraphPath);
+  const embeddedScript = embeddedScriptHost(doc?.ref.kind, indexed);
+  /** The asset a Scene or Scene Layer script is named by; a Class goes by its class id. */
+  const scriptName = embeddedScript?.className;
   const {
     parentOf,
     otherClassGraphs,
@@ -247,7 +250,9 @@ export function GraphPanel(
         name: graphContent?.members?.find((member) => member.id === activeFunctionId)?.name,
       })
     : "event-graph";
-  const classRunTrace = useClassGraphRunTrace(doc?.ref.kind === "graph" ? doc.ref.path : undefined, classId, runGraphId);
+  // What a Simulation debugs by asset path: a Class graph, or a Scene's or Scene Layer's script.
+  const debugAsset = doc?.ref.kind === "graph" || embeddedScript ? doc?.ref.path : undefined;
+  const classRunTrace = useClassGraphRunTrace(debugAsset, classId, runGraphId);
   // An Animation Graph's Animation Object graph is compiled like a Class graph, under its own id.
   const animObjectRunTrace = useAnimObjectGraphRunTrace(
     isAnimGraphDocumentKind(doc?.ref.kind) ? doc.ref.path : undefined,
@@ -378,12 +383,13 @@ export function GraphPanel(
 
   const assetGuid = doc?.ref.path ?? documentId;
 
-  // Breakpoints use the compiler's terms: the Class path and the graph's run id.
+  // Breakpoints use the compiler's terms: the path of the script's asset (a Class, Scene or Scene Layer) and the
+  // graph's run id.
   const breakpointStore = useBreakpointStore();
-  const breakpointAsset = breakpointStore && doc?.ref.kind === "graph" ? doc.ref.path : undefined;
+  const breakpointAsset = breakpointStore ? debugAsset : undefined;
   // Pin watches use the same terms.
   const watchStore = useWatchStore();
-  const watchAsset = watchStore && doc?.ref.kind === "graph" ? doc.ref.path : undefined;
+  const watchAsset = watchStore ? debugAsset : undefined;
   const graphName = activeFunctionId
     ? graphContent?.members?.find((member) => member.id === activeFunctionId)?.name ?? activeFunctionId
     : "Event Graph";
@@ -392,11 +398,11 @@ export function GraphPanel(
   const breakpointLabel = useCallback((nodeId: string) => {
     const node = latestGraph.current.nodes.find((candidate) => candidate.id === nodeId);
     return {
-      className: classId ?? breakpointAsset ?? "",
+      className: scriptName ?? classId ?? breakpointAsset ?? "",
       graphName,
       nodeTitle: node ? canvasNodeTitle(node.data, node.type) : nodeId,
     };
-  }, [breakpointAsset, classId, graphName]);
+  }, [breakpointAsset, classId, graphName, scriptName]);
   const { edit: editBreakpoint, dialog: breakpointSettingsDialog } = useBreakpointSettingsEditor(breakpointStore);
   // Edit Breakpoint… offers the node's condition pins as the graph has them now.
   const breakpoints = useMemo(() => {
@@ -934,7 +940,7 @@ export function GraphPanel(
   const pinWatch = useCallback(
     (nodeId: string, pin: WatchablePin): PinWatch => ({
       kind: "pin", assetGuid: watchAsset ?? "", graphId: runGraphId, nodeId, pinId: pin.id, direction: pin.direction,
-      label: { ...breakpointLabel(nodeId), className: classId ?? watchAsset ?? "", pinName: pin.name },
+      label: { ...breakpointLabel(nodeId), pinName: pin.name },
     }),
     [breakpointLabel, classId, runGraphId, watchAsset],
   );

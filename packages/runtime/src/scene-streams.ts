@@ -130,6 +130,11 @@ export class SceneStreams implements RuntimeSubsystem {
     return this.actorStream.has(actor);
   }
 
+  /** The streamed Scenes, in the order their streaming actors loaded them. */
+  *liveScenes(): Iterable<Scene> {
+    for (const stream of this.streams.values()) if (!stream.scene.destroyed) yield stream.scene;
+  }
+
   /** The Scene asset of the streamed Scene this actor belongs to. */
   actorSceneAsset(actor: Actor): string | undefined {
     return this.actorStream.get(actor)?.assetGuid;

@@ -32,6 +32,18 @@ describe("readWatch", () => {
     expect(readWatch(pinWatch, debug)).toEqual({ kind: "value", text: "40" });
   });
 
+  it("reads a Scene Script's watch while the script's own class is debugged", () => {
+    const debug = new GraphDebugStore();
+    const LEVEL: DebugObserveTarget = { kind: "class", classId: "Scene:level" };
+    const wave: WatchEntry = { kind: "variable", assetGuid: "assets/Level.scene.hasset", name: "wave", label: { className: "Level" } };
+    const classIdOf = (path: string) => path === "assets/Level.scene.hasset" ? "Scene:level" : path;
+    debug.setTarget(LEVEL);
+    debug.receiveRoster({ target: LEVEL, reset: true, added: [{ id: "s1", kind: "scene", label: "Level" }], removed: [] });
+    debug.receiveVariables({ target: LEVEL, instanceId: "s1", tickIndex: 1, values: [["wave", "3"]] });
+    expect(readWatch(wave, debug, classIdOf)).toEqual({ kind: "value", text: "3" });
+    expect(readWatch(goldWatch, debug, classIdOf)).toEqual({ kind: "notDebugged" });
+  });
+
   it("reads a parent Class's pins from the followed object while stepping has opened that Class", () => {
     const debug = new GraphDebugStore();
     const CHILD: DebugObserveTarget = { kind: "class", classId: "Child" };

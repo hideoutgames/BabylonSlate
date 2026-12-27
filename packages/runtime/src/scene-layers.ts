@@ -526,6 +526,7 @@ export class SceneLayers implements RuntimeSubsystem {
       classId,
       hooks: document ? this.host.embeddedScriptHooks() : {},
       assetGuid: guid,
+      assetName: document?.name,
       zOrder: Math.trunc(Number(zOrder) || 0),
       ownerSceneGuid,
       // A hosted layer's canvas is its component's Draw Size; an asset keeps its Root.
