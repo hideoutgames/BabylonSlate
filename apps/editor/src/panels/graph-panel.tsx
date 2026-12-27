@@ -74,6 +74,8 @@ import {
   functionLibraryShowsEventGraphEmpty,
   superNodeAvailability,
   variableGetConversion,
+  EVENT_COLUMN_X,
+  nextEventRowY,
 } from "../lib/class-members";
 import { createEventCandidates, createEventPickData } from "../lib/create-event-members";
 import { CreateEventMemberPicker } from "../components/create-event-member-picker";
@@ -820,7 +822,7 @@ export function GraphPanel(
                   {
                     id: eventNodeId,
                     type: "flow.event.custom",
-                    position: { x: 80, y: 80 + graphContent.nodes.length * 80 },
+                    position: { x: EVENT_COLUMN_X, y: nextEventRowY(graphContent) },
                     data: dispatcherEventNodeData({ pins: rows }, name),
                   },
                 ],

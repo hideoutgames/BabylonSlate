@@ -28,6 +28,12 @@ function emptyGraph(): SerializedGraph {
 }
 
 describe("addClassMember", () => {
+  it("adds a custom event on a row of its own below every node, however far down the graph reaches", () => {
+    const graph = { nodes: [{ id: "far", type: "debug.log", position: { x: 80, y: 900 }, data: {} }], edges: [] };
+    const next = addClassMember(graph, "event", "Add Score", () => "id");
+    expect(next.nodes.at(-1)!.position.y).toBeGreaterThan(900 + 40);
+  });
+
   it("ignores a blank name", () => {
     const graph = emptyGraph();
     expect(addClassMember(graph, "function", "  ")).toBe(graph);
