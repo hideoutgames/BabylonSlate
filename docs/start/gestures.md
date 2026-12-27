@@ -11,6 +11,7 @@ Haptic is built for touch first: buttons, taps and gestures cover the editor, an
 | Hold a window's tab, then drag | Move the window to another dock position. |
 | Hold a document tab, then drag sideways | Reorder document tabs. |
 | Swipe the tab strip | Scroll through open documents. |
+| Pinch | Zoom what is under your fingers: a viewport, graph, preview or curve plot. It never zooms the editor itself; enlarge that with **Text Size** in **Engine Settings > Accessibility**. |
 
 Text fields keep the system's own selection, copy and paste menus. Tapping or dragging anything outside a field finishes the value you are typing in it, so it stays with the actor, tile or key you typed it for. Scrolling a window with a finger does not.
 
