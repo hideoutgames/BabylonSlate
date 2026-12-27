@@ -180,7 +180,7 @@ export class RuntimeInspector {
       values.set(variable.name, { key: variable.name, name: variable.name, typeId: variable.type,
         ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}), ...(variable.container ? { container: variable.container } : {}),
         ...(variable.keyTypeId ? { keyTypeId: variable.keyTypeId } : {}), capability,
-        ...(capability === "readOnly" ? { reason: "No validated live authoring codec is available for this type." } : {}) });
+        ...(capability === "readOnly" ? { reason: "A value of this type cannot be changed while the game runs." } : {}) });
     }
     if (target instanceof ActorComponent) {
       const material = target.getVariable("materialObject");
@@ -353,7 +353,7 @@ export class RuntimeInspector {
       if (isRecord(value) && axes.every(axis => typeof value[axis] === "number" && Number.isFinite(value[axis]))) return Object.fromEntries(axes.map(axis => [axis, value[axis]]));
       throw new Error(`A finite ${type} value is required.`);
     }
-    throw new Error("No validated live authoring codec is available for this type.");
+    throw new Error("A value of this type cannot be changed while the game runs.");
   }
   private encode(value: unknown, budget: Budget, depth: number, expand: boolean): RuntimeInspectorValue {
     if (--budget.nodes < 0 || budget.remaining < 256 || depth > 6) { budget.truncated = true; return { $runtime: "unavailable", reason: "Value budget reached" }; }
