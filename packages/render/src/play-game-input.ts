@@ -198,7 +198,8 @@ export function createPlayGameInput({
     if (dragScrolls && scrollTargetAt(x, y, (scroll) => overlayScrollFit(scroll, 0, 0))?.fit) scrollDrag = { pointerId: event.pointerId, startX: x, startY: y, x, y, target: null };
   };
   const onPointerMove = (event: PointerEvent) => {
-    if (mouseIsLocked(event)) return;
+    // Asked for too: the browser may move the cursor before it says that the lock began.
+    if (isMouse(event) && mouseLock?.engaged()) return;
     if (!acceptsGameInput() || ((event.pointerType === "touch" || event.buttons > 0) && !activeGamePointers.has(event.pointerId))) return;
     const { x, y } = overlayPointerCanvasCoords(event);
     if (!layersTakeInput || heldAcrossModes.has(event.pointerId)) { playCursor?.notePointer(event.pointerType ?? "mouse", x, y); return; }

@@ -93,6 +93,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
   const dispatched: string[] = [];
   let accepting = true;
   let locked = false;
+  let asked = false;
   const pressLock = vi.fn();
   const dispatchOverlayPointer = (phase: OverlayPointerPhase, x: number, _y: number, pointerId?: number) => {
     dispatched.push(phase);
@@ -122,7 +123,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
     joysticks: joysticks as unknown as Joystick2DInput,
     uiControls: uiControls as unknown as UIControls2DInput,
     playCursor: null,
-    mouseLock: { locked: () => locked, engaged: () => locked, press: pressLock, setAllowed() {}, setCursorVisible() {}, setInputMode() {}, sync() {}, dispose() {} },
+    mouseLock: { locked: () => locked, engaged: () => asked || locked, press: pressLock, setAllowed() {}, setCursorVisible() {}, setInputMode() {}, sync() {}, dispose() {} },
     dispatchOverlayPointer,
     overlayPointerState,
     onRollback: () => {},
@@ -135,6 +136,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
     pressLock,
     lockMouse: () => { locked = true; input.releaseMouse(); },
     unlockMouse: () => { locked = false; },
+    askForLock: () => { asked = true; },
   };
 }
 
@@ -449,6 +451,13 @@ describe("createPlayGameInput", () => {
     pointer("pointerdown", 1, 80, 50, "mouse");
     pointer("pointerup", 1, 80, 50, "mouse");
     expect(names(overlayEvents)).toContain("button:onClick");
+  });
+
+  it("does not follow the mouse where the browser moves it while the lock is asked for", () => {
+    const { canvas, dispatched, askForLock } = fixture({ boxes: [] });
+    askForLock();
+    canvas.emit("pointermove", { pointerId: 1, clientX: 80, clientY: 50, pointerType: "mouse", buttons: 0 });
+    expect(dispatched).toEqual([]);
   });
 
   it("ends a button's hover when the game takes the lock back with the mouse over it", () => {

@@ -810,6 +810,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Touch Began](event-on-touch-began.md) | Runs when a finger, a pen or the left mouse button touches the game view. |
 | [Event On Touch Ended](event-on-touch-ended.md) | Runs when a touch lifts from the game view or is cancelled. |
 | [Event On Touch Moved](event-on-touch-moved.md) | Runs when a touch moves across the game view. |
+| [Is Mouse Locked](is-mouse-locked.md) | Returns whether the mouse is locked to the game view now. |
 | [Project Cursor to Scene](project-cursor-to-scene.md) | Casts a ray from the active camera through the cursor and returns what it hits. |
 | [Project Touch to Scene](project-touch-to-scene.md) | Casts a ray from the active camera through a touch and returns what it hits. |
 | [Remove Input Action Binding](remove-input-action-binding.md) | Removes every binding of a key from an Input Action. |
@@ -820,6 +821,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Input Action Binding](set-input-action-binding.md) | Changes the key of an existing Input Action binding. |
 | [Set Input Axis Binding](set-input-axis-binding.md) | Changes the key of an existing Input Axis binding. |
 | [Set Input Mode](set-input-mode.md) | Chooses whether the game, its Scene Layers or both receive pointer, key, touch and gamepad input. |
+| [Set Mouse Lock](set-mouse-lock.md) | Chooses whether the mouse may lock to the game view while the cursor is hidden. |
 | [Show Cursor](show-cursor.md) | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [Vibrate Device](vibrate-device.md) | Vibrates the phone or tablet for a set time. |
 

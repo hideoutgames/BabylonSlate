@@ -894,6 +894,22 @@ describe("mouse movement", () => {
     expect(drain()).toEqual([{ kind: "mouseLock", tick: 0, locked: false }, expect.objectContaining({ kind: "pointer", x: 200, y: 90 })]);
   });
 
+  it("ignores where the browser moves the mouse between asking for the lock and getting it", () => {
+    let asked = false;
+    const { mouse, setLocked, drain } = fixture({ locksMouse: () => asked });
+    mouse("pointermove", 40, 30);
+    drain();
+    asked = true;
+    // Chromium reports the page's corner here, still unlocked.
+    mouse("pointermove", -100, -50, { movementX: -140, movementY: -80 });
+    setLocked(true);
+    mouse("pointermove", -100, -50, { movementX: 0, movementY: 0 });
+    mouse("pointermove", -100, -50, { movementX: 6, movementY: 0 });
+    const events = drain();
+    expect(events.flatMap((event) => event.kind === "mouseMove" ? [[event.dx, event.dy]] : [])).toEqual([[6, 0]]);
+    expect(events.flatMap((event) => event.kind === "pointer" ? [[event.x, event.y]] : [])).toEqual([[40, 30], [40, 30], [40, 30]]);
+  });
+
   it("keeps the press that locked the mouse when the browser takes its capture away", () => {
     let locking = true;
     const { mouse, drain } = fixture({ locksMouse: () => locking });

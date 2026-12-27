@@ -155,8 +155,8 @@ export function attachInputCapture(
     ownsPointer?: (pointerId: number) => boolean;
     /**
      * True while the host has the mouse locked to the canvas or has asked
-     * the browser for it: the browser ends the pointer's capture as it locks,
-     * and the canvas keeps hearing it.
+     * the browser for it: the browser may move the cursor and end the
+     * pointer's capture as it locks, and the canvas keeps hearing it.
      */
     locksMouse?: () => boolean;
     /**
@@ -211,7 +211,8 @@ export function attachInputCapture(
   /**
    * How far the mouse moved since its last event, right and up positive; null for no movement and for fingers and pens.
    * Locked, the browser says; else it is the change of the page position, so every browser counts the same CSS pixels
-   * and a mouse coming back into the view does not jump.
+   * and a mouse coming back into the view does not jump. Between the request for a lock and its answer the browser may
+   * already have moved the cursor (Chromium reports it at the page's corner), so nothing counts until then.
    */
   const mouseMovement = (event: PointerEvent): { dx: number; dy: number } | null => {
     if (pointerKind(event.pointerType) !== "mouse") return null;
@@ -219,7 +220,9 @@ export function attachInputCapture(
     let dy = 0;
     if (mouseLocked()) {
       dx = event.movementX || 0;
-      dy = -(event.movementY || 0);
+      dy = 0 - (event.movementY || 0);
+      mouseAt = null;
+    } else if (options.locksMouse?.()) {
       mouseAt = null;
     } else {
       if (mouseAt) {
@@ -391,7 +394,8 @@ export function attachInputCapture(
         try { canvas.setPointerCapture?.(id); } catch { /* The pointer may already be up (InvalidPointerId). */ }
       }
       if (movement) push({ kind: "mouseMove", tick, ...movement });
-      const locked = mouseLocked() && pointerKind(event.pointerType) === "mouse";
+      // Locked, or about to be: the mouse stays where it was on the view.
+      const stays = pointerKind(event.pointerType) === "mouse" && (mouseLocked() || options.locksMouse?.() === true);
       const bit = BUTTON_BITS[event.button] ?? 0;
       const mask = pointerMasks.get(id) ?? 0;
       let reported: typeof phase = phase;
@@ -410,8 +414,8 @@ export function attachInputCapture(
         tick,
         pointerId: id,
         phase: reported,
-        x: locked ? mousePosition.x : event.offsetX,
-        y: locked ? mousePosition.y : event.offsetY,
+        x: stays ? mousePosition.x : event.offsetX,
+        y: stays ? mousePosition.y : event.offsetY,
         button: event.button,
         pointerType: pointerKind(event.pointerType),
         ...(typeof event.pressure === "number" && Number.isFinite(event.pressure) ? { pressure: event.pressure } : {}),
