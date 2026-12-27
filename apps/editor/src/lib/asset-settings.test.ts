@@ -225,7 +225,7 @@ describe("asset settings payloads", () => {
     ["structure", "Hit/Me:now", null],
     // Interface methods are handler keys; implementing functions export under jsIdent(name).
     ["interface", "Use", 'A method named "Use" already exists.'],
-    ["interface", "Hit/Me", 'A method named "Hit/Me" already exists.'],
+    ["interface", "Hit/Me", '"Hit/Me" and "Hit_Me" are both Hit_Me in scripts. Use a different name.'],
     ["interface", "Hit:Me:now", null],
     ["interface", "", "Enter a method name."],
   ] as const)("names a %s member %j → %j", (kind, name, expected) => {

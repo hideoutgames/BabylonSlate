@@ -107,6 +107,9 @@ const parents: Record<string, string> = { Boss: "Hero", Ninja: "Hero", Hero: "Ac
 const parentOf = (id: string) => parents[id] ?? null;
 const documents = [hero, enemy, boss, ninja];
 
+/** Make Enum's data, with the Value pin the scan reads its member through. */
+const makeEnum = (enumGuid: string, value: string) => ({ enumGuid, "default:value": value, __pins: [{ id: "value", direction: "in", type: { kind: "enumRef", guid: enumGuid } }] });
+
 describe("countMemberReferences for Class members", () => {
   it.each<[string, MemberReferenceTarget, Array<[string, number]>]>([
     [
@@ -236,8 +239,8 @@ describe("countMemberReferences for other kinds", () => {
   const enumUser = doc("Enum User", {
     members: [{ id: "v", kind: "variable", name: "Tint", typeId: "enum", typeClassId: "e1", defaultValue: "Blue" }],
     nodes: [
-      node("make-red", "enum.make", { enumGuid: "e1", value: "Red" }),
-      node("make-red-other", "enum.make", { enumGuid: "e2", value: "Red" }),
+      node("make-red", "enum.make", makeEnum("e1", "Red")),
+      node("make-red-other", "enum.make", makeEnum("e2", "Red")),
       node("switch", "enum.switch", { enumGuid: "e1" }),
       node("pin-default", "flow.custom", {
         __pins: [{ id: "tint", direction: "in", type: { kind: "enumRef", guid: "e1" } }],
@@ -518,8 +521,8 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
   it("rewrites Make Enum, pin defaults, placed actors, Data Tree entries and Structure field defaults, and leaves the input as it was", () => {
     const content = {
       nodes: [
-        node("make", "enum.make", { enumGuid: "mode", value: "B" }),
-        node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
+        node("make", "enum.make", makeEnum("mode", "B")),
+        node("make-other", "enum.make", makeEnum("other", "B")),
         node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "B" } } }),
       ],
       edges: [],
@@ -537,8 +540,8 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
       next: {
         ...before,
         nodes: [
-          node("make", "enum.make", { enumGuid: "mode", value: "C" }),
-          node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
+          node("make", "enum.make", makeEnum("mode", "C")),
+          node("make-other", "enum.make", makeEnum("other", "B")),
           node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "C" } } }),
         ],
         actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { "v-loadouts": [{ Mode: "C" }] } }],

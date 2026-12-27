@@ -95,6 +95,7 @@ function ClassMemberRows({
   enumMembers,
   classId,
   spawnable = false,
+  functionLibrary = false,
   delegateSignatures = [],
   onChange,
 }: {
@@ -115,6 +116,8 @@ function ClassMemberRows({
   classId?: string;
   /** Whether Spawn Actor or Create Object can make this Class, so its variables offer Expose on Spawn. */
   spawnable?: boolean;
+  /** A Function Library's functions are called by the library's name: no child replaces one, so there is no Overridable. */
+  functionLibrary?: boolean;
   /** Event Dispatchers a Delegate type can take its signature from. */
   delegateSignatures?: readonly DelegateSignatureEntry[];
   onChange: (next: SerializedGraph) => void;
@@ -570,14 +573,14 @@ function ClassMemberRows({
             ...(lockSignature
               ? []
               : [
-                  {
+                  ...(functionLibrary ? [] : [{
                     id: "overridable",
                     kind: "boolean" as const,
                     label: "Overridable",
                     value: member.overridable === true,
                     onChange: (overridable: boolean) =>
                       commit({ overridable: overridable ? true : undefined }),
-                  },
+                  }]),
                   ...(member.overrides ? [] : [{
                     id: "pure",
                     kind: "boolean" as const,

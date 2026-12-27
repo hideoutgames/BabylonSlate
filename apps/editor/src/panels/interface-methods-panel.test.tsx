@@ -161,7 +161,7 @@ describe("ScriptInterface methods and preview", () => {
     it.each([
       ["Hit_Me", 'A method named "Hit_Me" already exists.'],
       // Implementing functions export under the name with other characters as `_`, so this collides too.
-      ["Hit/Me", 'A method named "Hit/Me" already exists.'],
+      ["Hit/Me", '"Hit/Me" and "Hit_Me" are both Hit_Me in scripts. Use a different name.'],
       ["", "Enter a method name."],
     ])("refuses the method name %j with its reason", (name, reason) => {
       renderSelected();

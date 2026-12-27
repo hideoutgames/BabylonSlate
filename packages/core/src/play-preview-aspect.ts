@@ -1,4 +1,6 @@
-import { MAX_RENDER_SIZE } from "./project";
+/** The most pixels Render Size takes on a side, and the most Play and Scene Layers lay out. */
+export const MAX_RENDER_SIZE = 8192;
+
 export function fitContainedRect(
   containerWidth: number,
   containerHeight: number,

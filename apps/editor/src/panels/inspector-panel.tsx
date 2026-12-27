@@ -535,6 +535,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           // Spawn Actor spawns Actors (Scene Layer Actors too) and Create Object plain Objects; never a Game Instance,
           // a subsystem or a Scene's or Scene Layer's script.
           spawnable={spawnsOrCreates(graphHost.parentClass, parentOf)}
+          functionLibrary={walkAncestry(graphHost.parentClass ?? "Actor", parentOf).some((id) => id === "FunctionLibrary" || id === "EditorFunctionLibrary")}
           delegateSignatures={delegateSignatures}
           onChange={persistGraph}
         />

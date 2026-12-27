@@ -1,6 +1,7 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
 import { normalizeColorPalettes, type ColorPalette } from "./color-palettes";
 import { normalizePlayFrameCap, type PlayFrameCap } from "./play-frame-cap";
+import { MAX_RENDER_SIZE } from "./play-preview-aspect";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, UNITS_PER_METRE } from "./world-units";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
@@ -191,8 +192,6 @@ export interface AntiAliasingProjectSettings {
 
 export type RenderUpscaling = "smooth" | "pixelated";
 
-/** The most pixels Render Size takes on a side, and the most Play and Scene Layers lay out. */
-export const MAX_RENDER_SIZE = 8192;
 export const DEFAULT_RENDER_WIDTH = 1920;
 export const DEFAULT_RENDER_HEIGHT = 1080;
 

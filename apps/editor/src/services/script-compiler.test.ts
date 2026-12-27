@@ -157,7 +157,7 @@ describe("script compiler service", () => {
         { id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} },
         { id: "switch", type: "enum.switch", position: { x: 200, y: 0 }, data: { enumGuid: "enum-team", "default:value": "m-blue" } },
         { id: "blue-log", type: "debug.log", position: { x: 400, y: 0 }, data: { "default:message": "blue case" } },
-        { id: "make", type: "enum.make", position: { x: 200, y: 200 }, data: { enumGuid: "enum-team", value: "m-blue" } },
+        { id: "make", type: "enum.make", position: { x: 200, y: 200 }, data: { enumGuid: "enum-team", "default:value": "m-blue" } },
         { id: "to-string", type: "enum.toString", position: { x: 400, y: 200 }, data: { enumGuid: "enum-team" } },
         { id: "made-log", type: "debug.log", position: { x: 600, y: 200 }, data: {} },
       ],

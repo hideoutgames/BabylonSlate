@@ -181,17 +181,17 @@ function enumPaletteNodes(
     const defaultData: Record<string, unknown> = {
       enumGuid: entry.guid,
       members: entry.members,
-      value: entry.members[0] ? enumMemberId(entry.members[0]) : "",
     };
+    const makeData = { ...defaultData, "default:value": entry.members[0] ? enumMemberId(entry.members[0]) : "" };
     rows.push({
       id: `enum.make:${entry.guid}`,
       nodeType: "enum.make",
       title: `Make ${entry.name}`,
       category: makeDef.category,
-      pins: makeDef.pins(defaultData),
+      pins: makeDef.pins(makeData),
       pure: makeDef.pure,
       latent: makeDef.latent,
-      defaultData: { ...defaultData, title: `Make ${entry.name}` },
+      defaultData: { ...makeData, title: `Make ${entry.name}` },
     });
     rows.push({
       id: `enum.equals:${entry.guid}`,

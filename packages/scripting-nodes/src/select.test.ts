@@ -26,7 +26,7 @@ import {
   selectNodes,
   selectOptionPinId,
 } from "./select";
-import { enumMembersOf, enumValueOf } from "./enum";
+import { enumMembersOf } from "./enum";
 
 function node(
   registry: NodeRegistry,
@@ -167,8 +167,7 @@ describe("select nodes", () => {
     expect(diags.filter((d) => d.code === "pin.missing_input")).toEqual([]);
   });
 
-  it("binds enum Select default index to the first member", () => {
-    expect(enumValueOf({ ...team, value: undefined })).toBe("None");
+  it("gives an enum Select an Index input typed by its members", () => {
     expect(enumMembersOf(team).map((member) => member.name)).toEqual([
       "None",
       "Red",
