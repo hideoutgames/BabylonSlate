@@ -106,7 +106,7 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
  * Where a rename of `asset` to `newName` puts it: the trimmed name (its display name) and the path of its
  * safe stem (`newAssetPath`; its own path stays free to it, so a name with the file's stem in any case
  * keeps the file or changes only its case). Refuses a name `contentEntryNameError` refuses and a name
- * another asset of its kind in the folder shows.
+ * another asset of its type in the folder shows.
  */
 export function renameTarget(host: RegistryHost, asset: IndexedAsset, newName: string, classIdTaken?: (classId: string) => boolean): { name: string; path: string } {
   const error = contentEntryNameError(newName);
@@ -117,7 +117,7 @@ export function renameTarget(host: RegistryHost, asset: IndexedAsset, newName: s
   const folder = parentPath(asset.path);
   const suffix = assetFileSuffix(asset.path.slice(folder.length + 1));
   const relativeFolder = folder === root.pathPrefix ? "" : folder.slice(root.pathPrefix.length + 1);
-  if (host.isAssetNameTaken(root.id, relativeFolder, name, suffix, asset.header.guid)) {
+  if (host.isAssetNameTaken(root.id, relativeFolder, name, asset.header.type, asset.header.guid)) {
     throw new Error(`An asset named "${name}" already exists in this folder.`);
   }
   const relative = host.newAssetPath(root.id, relativeFolder, name, suffix, { except: asset.path, classAsset: isClassAssetType(asset.header.type), classIdTaken });

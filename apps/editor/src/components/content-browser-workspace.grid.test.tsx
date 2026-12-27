@@ -154,6 +154,12 @@ function texture(index: number): IndexedAsset {
   };
 }
 
+/** A move whose file name is free keeps it (`AssetRegistry.movedAssetPath`). */
+const keptAssetPath = (assets: readonly IndexedAsset[]) => (guid: string, _rootId: string, folder: string) => {
+  const file = assets.find((asset) => asset.header.guid === guid)!.path.split("/").at(-1)!;
+  return folder ? `${folder}/${file}` : file;
+};
+
 function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
   const root = projectContentRoot();
   docs.assetRegistry = {
@@ -186,6 +192,7 @@ function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
     folderMoveError: () => null,
     folderDeleteError: () => null,
     newAssetPath: (_rootId: string, folder: string, name: string, suffix: string) => (folder ? `${folder}/${name}${suffix}` : `${name}${suffix}`),
+    movedAssetPath: keptAssetPath(assets),
   };
 }
 
@@ -599,6 +606,7 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
         outbound: references[guid] ?? [],
         inbound: Object.keys(references).filter((referrer) => references[referrer]!.includes(guid)),
       }),
+      movedAssetPath: keptAssetPath(assets),
       moveAsset,
       moveFolder,
     };
