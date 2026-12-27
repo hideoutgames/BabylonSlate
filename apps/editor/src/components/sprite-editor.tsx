@@ -290,6 +290,7 @@ export function SpriteEditor({
       kind: "number",
       label: "Pixels per Unit",
       value: sprite.pixelsPerUnit,
+      min: 0.01,
       onChange: (value) => edit({ ...sprite, pixelsPerUnit: value }, "pixelsPerUnit"),
     },
     {
