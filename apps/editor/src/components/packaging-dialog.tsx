@@ -219,7 +219,7 @@ export function PackagingDialog({
                         : target.desktopTarget === "macos-arm64"
                         ? macGameNames(appIdentity?.displayName ?? projectName).archive
                         : target.desktopTarget
-                          ? desktopGameNames(appIdentity?.displayName ?? projectName, target.desktopTarget).archive.replace(/\.zip$/, target.id === "linux" && linuxFormat === "deb" ? ".deb" : ".zip")
+                          ? desktopGameNames(projectName, target.desktopTarget).archive.replace(/\.zip$/, target.id === "linux" && linuxFormat === "deb" ? ".deb" : ".zip")
                           : gameArchiveName(projectName)}
                     </dd>
                   </div>

@@ -14,8 +14,10 @@ export interface DesktopGamePackageInput {
   host: Uint8Array;
   /** The exported web game (`ExportArtifact.files`), served from `resources/game/`. */
   game: ReadonlyMap<string, Uint8Array>;
-  /** Project Settings Display Name (`resolvedAppIdentity`): the folder, window and executable name. */
+  /** Project name: the folder, executable and saved file name. */
   name: string;
+  /** Project Settings Display Name (`resolvedAppIdentity`): what the window, the app menu and the file details call the game. */
+  displayName: string;
   version: string;
   /** Stable per project; names the game's own storage folder, so saves survive renames. */
   gameId: string;
@@ -44,9 +46,9 @@ const WINDOWS_RESERVED = '<>:"/\\|?*';
 /** Electron's sample app, which the game host replaces. */
 const DEFAULT_APP = "resources/default_app.asar";
 
-/** Names for a game's package: Windows keeps the name as typed; Linux runs a lowercase-dashed command. */
-export function desktopGameNames(displayName: string, target: DesktopGameTarget): DesktopGameNames {
-  const name = displayName.trim() || "Game";
+/** File names for a project's package: Windows keeps the name as typed; Linux runs a lowercase-dashed command. */
+export function desktopGameNames(projectName: string, target: DesktopGameTarget): DesktopGameNames {
+  const name = projectName.trim() || "Game";
   // Characters Windows refuses in file names, and the trailing dots and spaces it drops.
   const folder = [...name].filter((character) => character.charCodeAt(0) >= 32 && !WINDOWS_RESERVED.includes(character)).join("")
     .replace(/[. ]+$/, "").trim() || "Game";
@@ -85,7 +87,7 @@ export function isSampleApp(name: string): boolean {
  * `resources/game`.
  */
 export function gameAppFiles(
-  input: Pick<DesktopGamePackageInput, "host" | "game" | "name" | "version" | "gameId">,
+  input: Pick<DesktopGamePackageInput, "host" | "game" | "displayName" | "version" | "gameId">,
   names: Pick<DesktopGameNames, "executable"> & {
     /** Linux: the installed `.desktop` file, which Electron names as the window's application ID. */
     desktopName?: string;
@@ -95,7 +97,7 @@ export function gameAppFiles(
   const files: [string, Uint8Array][] = [
     ["resources/app/package.json", encoder.encode(`${JSON.stringify({
       name: names.executable.replace(/\.exe$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "game",
-      productName: input.name.trim() || "Game",
+      productName: input.displayName.trim() || "Game",
       version: input.version,
       main: "main.cjs",
       hapticGameId: input.gameId,

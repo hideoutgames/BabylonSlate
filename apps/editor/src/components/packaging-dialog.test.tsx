@@ -302,19 +302,28 @@ it("packages a Windows game from the build's player and saves it named after the
   expect(zipExportedGame).not.toHaveBeenCalled();
 });
 
-it("names a desktop game after its Display Name", async () => {
+it("names a desktop game's files after the project and its window after the Display Name", async () => {
   shells.manifest = SHELLS;
   project.displayName = "Harbour: Deluxe";
   shells.loadDesktopShell.mockResolvedValue({ runtime: zipSync({ electron: strToU8("binary"), "chrome-sandbox": strToU8("sandbox") }), host: strToU8("host();") });
   exportGameArtifact.mockResolvedValue(ok({ warnings: [], files: new Map([["index.html", strToU8("<html>")]]) }));
+  let saved: Blob | null = null;
   const downloads = captureDownloads();
+  vi.spyOn(URL, "createObjectURL").mockImplementation((value) => { saved = value as Blob; return "blob:game"; });
   await renderDialog();
   fireEvent.click(screen.getByTestId("packaging-target-linux"));
   fireEvent.click(screen.getByTestId("packaging-linux-zip"));
-  expect(screen.getByTestId("packaging-output").textContent).toBe("Harbour_Deluxe-Linux.zip");
+  expect(screen.getByTestId("packaging-output").textContent).toBe("Harbour_Run-Linux.zip");
   await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
   expect(await screen.findByText("Linux game downloaded. Check your downloads.")).toBeTruthy();
-  expect(downloads).toEqual(["Harbour_Deluxe-Linux.zip"]);
+  expect(downloads).toEqual(["Harbour_Run-Linux.zip"]);
+  const bytes = await new Promise<ArrayBuffer>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.readAsArrayBuffer(saved!);
+  });
+  const files = unzipSync(new Uint8Array(bytes));
+  expect(JSON.parse(new TextDecoder().decode(files["Harbour Run/resources/app/package.json"]!)).productName).toBe("Harbour: Deluxe");
 });
 
 it("reports a damaged player instead of saving a package", async () => {
