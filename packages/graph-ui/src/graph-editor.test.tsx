@@ -3639,7 +3639,8 @@ describe("GraphEditor", () => {
         />
       </PinDefaultsPreference>,
     );
-    await waitFor(() => expect(preview()?.textContent).toBe("Run Fast"));
+    // A project Enum's member reads as typed.
+    await waitFor(() => expect(preview()?.textContent).toBe("runFast"));
     expect(onChange).not.toHaveBeenCalled();
   });
 
