@@ -397,6 +397,22 @@ describe("Play createEngine view", () => {
     release();
   });
 
+  it("plays the first Scene's Particle System in the next Scene that holds it too, once the host emptied its first preparation", async () => {
+    const library = () => ({ systems: new Map([["sparkle", { ...createDefaultParticleSystemPayload(), emitterGuids: [] }]]), emitters: new Map() });
+    const first = library();
+    const diagnostics: string[] = [];
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: sharedEngine(), playMode: true, particleLibrary: first, onParticleDiagnostic: ({ code }) => diagnostics.push(code),
+    });
+    handles.push(handle);
+    // Change Scene: the next Scene's sources arrive, then the first Scene's go and the host empties what it prepared.
+    await handle.acquireSceneSources({ particleLibrary: library() });
+    handle.releaseInitialSources();
+    first.systems.clear();
+    handle.applyCommand({ type: "assignParticle", slotId: 1, actorGuid: "hit-fx", componentId: "particle", particleSystemGuid: "sparkle" });
+    expect(diagnostics).toEqual([]);
+  });
+
   it("installs nothing when a released source scope's keys stay held, and only the keys a released winner held", async () => {
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
     handles.push(handle);

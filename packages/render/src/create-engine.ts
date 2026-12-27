@@ -69,7 +69,7 @@ import { countFraction, latentPreparationProgress } from "./scene-resource-progr
 import { prepareSceneStream } from "./scene-stream-preparation";
 import { captureMeshSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
 import { SceneSourceRegistry, type SceneSourceChange } from "./scene-source-registry";
-import { releaseInitialSourceOptions } from "./initial-source-options";
+import { ownInitialSourceOptions, releaseInitialSourceOptions } from "./initial-source-options";
 import { acquireGlbContainer, releaseUnownedGlbSources } from "./glb-anim";
 import { warmSpawnables } from "./spawnable-warm";
 import { bridgeEngineEffects, holdCompiledEffects, keepPlayEffects, releaseBridgedEffects } from "./effect-bridge";
@@ -473,6 +473,7 @@ function initializeEngine(
 ): EngineHandle {
   // This view owns its retained source references independently of the caller.
   options = { ...options };
+  ownInitialSourceOptions(options);
   // Decoder statics are page-global. Overlay Play borrows the editor Engine,
   // so the page's last Play view returns later editor decodes to workers.
   // Retain before the Play configuration so any construction failure restores it.

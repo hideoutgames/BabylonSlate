@@ -1103,8 +1103,8 @@ describe("player startup and Stop ownership", () => {
     (await load(["near"], request()))();
     expect(acquireAssets).toHaveBeenCalledTimes(1);
   });
-  it("brings a Custom falloff's Float Curve into the audio library the renderer holds when an Audio load refreshes content", async () => {
-    const { game, canvas } = await fixture(false, undefined, "attenuated");
+  it("brings a Custom falloff's Float Curve to the renderer with the Audio that uses it", async () => {
+    const { game, canvas, handle } = await fixture(false, undefined, "attenuated");
     sessions.push(startPlayer({ game, canvas }));
     const worker = TestWorker.instances[0]!;
     await vi.waitFor(() => expect(publishedState(worker, "jump")).toBe("unloaded"));
@@ -1112,8 +1112,8 @@ describe("player startup and Stop ownership", () => {
     // Outside the startup closure: nothing of it is loaded before the Audio is.
     expect(options.audioLibrary?.attenuations.has("near")).toBe(false);
     const release = await options.prepareAudioAsset!("jump", { consumer: "test", signal: new AbortController().signal });
-    // The renderer's audio service reads this library object; the refresh fills it in place.
-    expect(options.audioLibrary?.attenuations.get("near")).toMatchObject({ falloff: "custom", customCurve: FADE_CURVE });
+    const [sources] = handle.acquireSceneSources.mock.calls.at(-1) as unknown as [rendering.SceneSourceAssets];
+    expect(sources.audioLibrary?.attenuations.get("near")).toMatchObject({ falloff: "custom", customCurve: FADE_CURVE });
     release();
   });
   it.each(["gameplay", "preload", "background"] as const)("schedules a %s priority asset load that way in the loader and the renderer", async priority => {

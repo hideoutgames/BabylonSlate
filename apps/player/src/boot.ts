@@ -897,8 +897,8 @@ function initializePlayer(
   const refreshSourceContent = () => {
     if (!loadedSourcesChanged() && publishedScripts) return sourcePublication;
     const next = packedContentFromGame(game);
-    // Services retain these library objects. Mutate their maps and install the
-    // complete surviving union so releasing one instance cannot break another.
+    // The player reads `content` for the whole session: its maps take the complete
+    // surviving union, so releasing one instance cannot break another.
     for (const key of Object.keys(content) as Array<keyof PackedGameContent>) {
       const current = content[key];
       const replacement = next[key];
