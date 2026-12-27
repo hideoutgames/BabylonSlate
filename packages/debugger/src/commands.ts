@@ -60,6 +60,7 @@ export const DEBUG_COMMAND_NAMES = [
   "gpuprobe",
   "gpuload",
   "framephase",
+  "framepacing",
   "framesinflight",
   "preservebuffer",
   "pause",
@@ -413,6 +414,19 @@ export function builtinCommands(): RegisteredCommand[] {
         if (args.phase !== undefined)
           host.setFramePhase(args.phase === "default" ? null : args.phase === "afterupdate" ? "afterUpdate" : "animationFrame");
         return ok(`framephase ${host.getFramePhase().toLowerCase()}`);
+      },
+    },
+    {
+      name: "framepacing",
+      tier: "debug",
+      category: "engine",
+      description: "How Play waits for its next frame when the frame cap is half the display's refresh rate or less: on a timer, asking the browser for one animation frame just before it (timer, the default), or by asking for every animation frame and sitting out those in between (everyframe); default returns to Play's own, and without a value it says which one is on",
+      parameters: [{ name: "pacing", type: "enum", enumValues: ["timer", "everyframe", "default"], optional: true }],
+      run(args, host) {
+        if (!host.setFramePacing || !host.getFramePacing) return fail("framepacing is unavailable here");
+        if (args.pacing !== undefined)
+          host.setFramePacing(args.pacing === "default" ? null : args.pacing === "timer" ? "timer" : "everyFrame");
+        return ok(`framepacing ${host.getFramePacing().toLowerCase()}`);
       },
     },
     {

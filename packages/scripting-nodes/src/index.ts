@@ -13,7 +13,7 @@ import { selectNodes } from "./select";
 import { arrayMapNodes } from "./array-map";
 import { arrayByFieldNodes } from "./array-by-field";
 import { mapNodes } from "./map";
-import { actorNodes } from "./actor";
+import { actorNodes, registerActorValidationRules } from "./actor";
 import { objectNodes } from "./objects";
 import { componentNodes } from "./component";
 import { transformNodes } from "./transform";
@@ -233,6 +233,7 @@ export function createDefaultNodeRegistry(): NodeRegistry {
   registerNumericOperatorValidationRules();
   registerMathExpressionValidationRules();
   registerSceneLayerValidationRules();
+  registerActorValidationRules();
   registerAnimationValidationRules();
   registerBehaviourTreeValidationRules();
   const registry = new NodeRegistry();

@@ -28,6 +28,37 @@ export function modelSimpleColliderCounter(
   };
 }
 
+/** The name of a 2D Animation Graph by asset GUID; undefined for a 3D one, a missing asset and every other kind. */
+export function spriteGraphNamer(registry: Pick<AssetRegistry, "getByGuid"> | null | undefined): (assetGuid: string) => string | undefined {
+  return (assetGuid) => {
+    const asset = registry?.getByGuid(assetGuid);
+    return asset && !asset.placeholder && asset.header.type === "AnimationGraph2D" ? asset.header.name : undefined;
+  };
+}
+
+/** A 2D Animation Graph draws in place of its actor's Sprite, so one beside a Sprite component with no Sprite draws nothing. */
+function spriteGraphDiagnostics(
+  actors: readonly (PhysicsActorLike & { name?: string })[],
+  { assetGuid, graphId, spriteGraphName }: { assetGuid: string; graphId: string; spriteGraphName: (assetGuid: string) => string | undefined },
+): Diagnostic[] {
+  return actors.flatMap((actor) => {
+    const sprites = actor.components.filter((component) => component.classId === "SpriteComponent");
+    if (sprites.length === 0 || sprites.some((component) => component.properties?.assetGuid)) return [];
+    const graph = actor.components.map((component) => component.classId === "AnimationGraphComponent" && typeof component.properties?.graphGuid === "string"
+      ? spriteGraphName(component.properties.graphGuid) : undefined).find((name) => name !== undefined);
+    if (graph === undefined) return [];
+    return [diagnostic({
+      severity: "warning",
+      code: "anim.spriteMissing",
+      message: `Animation Graph "${graph}" shows nothing on ${actor.name ?? "this Class"}: its Sprite component has no Sprite. Choose one; the graph's Sprite Animations then draw in its place.`,
+      assetGuid,
+      graphId,
+      actorId: actor.id,
+      componentId: sprites[0]!.id,
+    })];
+  });
+}
+
 /**
  * Pairing warnings for a Class's prefab: its whole lineage's components (`merged`) decide them, so an inherited Rigid
  * Body counts, and only those about a component of its own (`own`) are its rows; an ancestor reports the rest.
@@ -43,15 +74,17 @@ export function classPhysicsDiagnostics(
 }
 
 /**
- * Pairing warnings for `actors` as Compiler Results rows. Pass `physicsWorld` for a Scene; a Class
+ * Warnings about components of `actors` that need each other, as Compiler Results rows: physics, and with
+ * `spriteGraphName` a 2D Animation Graph with no Sprite to draw on. Pass `physicsWorld` for a Scene; a Class
  * prefab can be placed in either world, so it omits it and the 2D Mesh collision check is skipped.
  */
 export function physicsPairingDiagnostics(
-  actors: readonly PhysicsActorLike[],
-  options: { assetGuid: string; graphId: string } & PhysicsDiagnosticsContext,
+  actors: readonly (PhysicsActorLike & { name?: string })[],
+  options: { assetGuid: string; graphId: string; spriteGraphName?: (assetGuid: string) => string | undefined } & PhysicsDiagnosticsContext,
 ): Diagnostic[] {
-  const { assetGuid, graphId, ...context } = options;
-  return physicsActorsDiagnostics(actors, context).map((warning) =>
+  const { assetGuid, graphId, spriteGraphName, ...context } = options;
+  const sprites = spriteGraphName ? spriteGraphDiagnostics(actors, { assetGuid, graphId, spriteGraphName }) : [];
+  return [...physicsActorsDiagnostics(actors, context).map((warning) =>
     diagnostic({
       severity: warning.severity,
       code: warning.code,
@@ -61,5 +94,5 @@ export function physicsPairingDiagnostics(
       actorId: warning.actorId,
       componentId: warning.componentId,
     }),
-  );
+  ), ...sprites];
 }

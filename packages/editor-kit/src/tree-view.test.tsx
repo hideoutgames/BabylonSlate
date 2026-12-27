@@ -1028,6 +1028,39 @@ describe("TreeView", () => {
     expect(onRenameDone).toHaveBeenCalledWith("mesh", "MyCustomNamedComponent");
   });
 
+  it("draws only the muted parts of a label muted, as one text and one name", () => {
+    const row = { depth: 0, hasChildren: false, expanded: false };
+    render(<TreeView selectedId="arm" nodes={[
+      { ...row, id: "arm", label: "Arm 2 (Mesh) (arm-2)", tone: "warning", labelParts: [{ text: "Arm 2" }, { text: "(Mesh)", muted: true }, { text: "(arm-2)", muted: true }] },
+      { ...row, id: "plain", label: "Wall (Mesh)" },
+    ]} />);
+    const arm = screen.getByRole("treeitem", { name: "Arm 2 (Mesh) (arm-2)", selected: true });
+    expect(arm.textContent).toBe("Arm 2 (Mesh) (arm-2)");
+    expect([...arm.querySelectorAll(".text-muted-foreground")].map((part) => part.textContent)).toEqual(["(Mesh)", "(arm-2)"]);
+    const plain = screen.getByRole("treeitem", { name: "Wall (Mesh)" });
+    expect(screen.getByText("Wall (Mesh)").childElementCount).toBe(0);
+    expect(plain.querySelector(".text-muted-foreground")).toBeNull();
+  });
+
+  it("renames a label in parts by its name, from a double-click on any part", () => {
+    const onRenameRequest = vi.fn();
+    const onRenameDone = vi.fn();
+    const rows = [{ id: "wall", label: "Wall (Mesh)", labelParts: [{ text: "Wall" }, { text: "(Mesh)", muted: true }], depth: 0, hasChildren: false, expanded: false, renamable: true, renameValue: "Wall", renameSuffix: "(Mesh)" }];
+    const { rerender } = render(<TreeView nodes={rows} onRenameRequest={onRenameRequest} />);
+    for (let tap = 0; tap < 2; tap++) {
+      dispatchPointerEvent(screen.getByText("(Mesh)"), "pointerdown", { clientX: 10, clientY: 10 });
+      dispatchPointerEvent(screen.getByText("(Mesh)"), "pointerup", { clientX: 10, clientY: 10 });
+    }
+    expect(onRenameRequest).toHaveBeenCalledWith("wall");
+    rerender(<TreeView nodes={rows} renamingId="wall" onRenameDone={onRenameDone} />);
+    const input = screen.getByRole("textbox", { name: "Rename Wall (Mesh)" }) as HTMLInputElement;
+    expect(input.value).toBe("Wall");
+    expect(screen.getAllByText("(Mesh)")).toHaveLength(1);
+    fireEvent.change(input, { target: { value: "Gate" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRenameDone).toHaveBeenCalledWith("wall", "Gate");
+  });
+
   it("renders an empty label with no nodes", () => {
     render(<TreeView nodes={[]} emptyLabel="No actors" data-testid="tree" />);
     expect(screen.getByText("No actors")).toBeTruthy();

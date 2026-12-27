@@ -107,6 +107,13 @@ describe("packaged renderer boundary", () => {
     expect(allowsEditorPermission("clipboard-read", "app://babylonslate/index.html", true)).toBe(false);
     expect(allowsEditorPermission("media", "app://babylonslate/index.html", true)).toBe(false);
   });
+  it("lets the editor's Play and the Preview player lock the mouse, and nothing else", () => {
+    expect(allowsEditorPermission("pointerLock", "app://babylonslate/index.html", true)).toBe(true);
+    expect(allowsEditorPermission("pointerLock", "app://preview/player/index.html", false)).toBe(true);
+    expect(allowsEditorPermission("pointerLock", "app://babylonslate/index.html", false)).toBe(false);
+    expect(allowsEditorPermission("pointerLock", "https://js.stripe.com/v3/", false)).toBe(false);
+    expect(allowsEditorPermission("pointerLock", "app://preview/player/index.html", true)).toBe(false);
+  });
   it("lets a subframe host Web Billing checkout only on HTTPS billing hosts and their subdomains", () => {
     for (const url of [
       "https://stripe.com/", "https://js.stripe.com/v3/", "https://checkout.stripe.com/c/pay/cs_test_1#fragment",

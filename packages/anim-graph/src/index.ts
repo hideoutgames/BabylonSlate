@@ -43,6 +43,7 @@ export {
   type AnimGraphInputs,
   type AnimGraphLocation,
   type AnimGraphVariable,
+  type AnimEnumSchema,
   type AnimMachineEvalState,
   type AnimPlayerClock,
   type AnimPoseData,

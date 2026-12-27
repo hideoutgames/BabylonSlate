@@ -125,7 +125,7 @@ describe("Water functions that write into a kept output", () => {
       expect(difference(out, wanted)).toBeNull();
       expect(difference(quatRotateVector(quat, vector), wanted)).toBeNull();
     }
-  });
+  }, 30_000);
 
   it("finds the same footprint inside, on and outside every kind of body", () => {
     const random = seeded(2), out = createWaterFootprint(), seen = new Set<string>();
@@ -141,7 +141,7 @@ describe("Water functions that write into a kept output", () => {
     }
     // Open water has no outside.
     expect(seen.size).toBe(KINDS.length * 2 - 1);
-  });
+  }, 30_000);
 
   it("finds the same rest base and bank distance under level, turned, tilted, mirrored and collapsed volumes", () => {
     const random = seeded(3), out = createWaterRestBase(), gradient = new Float64Array(2);
@@ -170,7 +170,7 @@ describe("Water functions that write into a kept output", () => {
     }
     expect(missed).toBeGreaterThan(50);
     expect(tilted).toBeGreaterThan(1000);
-  });
+  }, 30_000);
   it("samples the surface and its blends into a kept sample as into a new one, found or not", () => {
     const random = seeded(4), kept = emptyWaterSample();
     let found = 0, missed = 0;

@@ -1908,14 +1908,15 @@ function GraphEditorCanvas({
     [diagnostics],
   );
 
-  const nodeErrorCounts = useMemo(() => {
-    const counts = new Map<string, number>();
+  const nodeErrors = useMemo(() => {
+    const messages = new Map<string, string[]>();
     for (const entry of errorDiagnostics) {
-      if (entry.nodeId) {
-        counts.set(entry.nodeId, (counts.get(entry.nodeId) ?? 0) + 1);
-      }
+      if (!entry.nodeId) continue;
+      const known = messages.get(entry.nodeId);
+      if (known) known.push(entry.message);
+      else messages.set(entry.nodeId, [entry.message]);
     }
-    return counts;
+    return messages;
   }, [errorDiagnostics]);
   const pinErrorKeys = useMemo(
     () =>
@@ -5551,7 +5552,7 @@ function GraphEditorCanvas({
 
   // Seeded with the first render's state, then kept current after each commit (below).
   const [nodeState] = useState(() => new GraphNodeStateStore({
-    pendingPin, nodeErrorCounts, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
+    pendingPin, nodeErrors, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
     pinDisplayTypes, connectedInputs, wiredPins, referencePins,
   }));
   const lastRawPinDisplayTypesRef = useRef(pinDisplayTypes);
@@ -5563,7 +5564,7 @@ function GraphEditorCanvas({
         : stablePinDisplayTypes(current.pinDisplayTypes, pinDisplayTypes);
     lastRawPinDisplayTypesRef.current = pinDisplayTypes;
     nodeState.set({
-      pendingPin, nodeErrorCounts, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
+      pendingPin, nodeErrors, pinErrorKeys, renamingNodeId, renamingNodeValue, previewedNode,
       pinDisplayTypes: nextPinDisplayTypes,
       connectedInputs,
       wiredPins,

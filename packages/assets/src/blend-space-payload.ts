@@ -1,3 +1,5 @@
+import { DEFAULT_MOVEMENT_PROPERTIES } from "@haptic/core";
+
 /** One axis of a Blend Space: what drives it, its range and how it moves. */
 export interface BlendSpaceAxisPayload {
   name: string;
@@ -52,10 +54,10 @@ function trimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** The first axis of a new Blend Space: Speed in m/s. */
+/** The axes of a new Blend Space: Speed up to a new Movement's Max Speed, in the world units per second its speed reads in, then Direction in degrees. */
 export function defaultBlendSpaceAxis(index: 0 | 1): BlendSpaceAxisPayload {
   return index === 0
-    ? { name: "Speed", min: 0, max: 6, gridDivisions: 6, smoothingSeconds: 0, wrap: false }
+    ? { name: "Speed", min: 0, max: DEFAULT_MOVEMENT_PROPERTIES.maxSpeed, gridDivisions: 5, smoothingSeconds: 0, wrap: false }
     : { name: "Direction", min: -180, max: 180, gridDivisions: 8, smoothingSeconds: 0, wrap: true };
 }
 

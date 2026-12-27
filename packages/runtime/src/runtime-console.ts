@@ -1,4 +1,4 @@
-import { PLAY_FRAME_PHASE, type CommandMessage, type FramePhase, type GameSessionMode } from "@haptic/bridge";
+import { PLAY_FRAME_PACING, PLAY_FRAME_PHASE, type CommandMessage, type FramePacing, type FramePhase, type GameSessionMode } from "@haptic/bridge";
 import {
   PLAY_FRAME_CAP_DISPLAY,
   type ScalabilityRequest,
@@ -107,6 +107,8 @@ export class RuntimeConsole {
   private flushingActors = false;
   /** `framephase`: the phase asked for this session; null: Play's own. */
   private framePhase: FramePhase | null = null;
+  /** `framepacing`: the pacing asked for this session; null: Play's own. */
+  private framePacing: FramePacing | null = null;
   private readonly host: RuntimeConsoleHost;
 
   constructor(options: RuntimeConsoleOptions, host: RuntimeConsoleHost) {
@@ -242,6 +244,11 @@ export class RuntimeConsole {
         host.emit({ type: "setFramePhaseDebug", phase });
       },
       getFramePhase: () => this.framePhase ?? PLAY_FRAME_PHASE,
+      setFramePacing: (pacing) => {
+        this.framePacing = pacing;
+        host.emit({ type: "setFramePacingDebug", pacing });
+      },
+      getFramePacing: () => this.framePacing ?? PLAY_FRAME_PACING,
       setFramesInFlight: (mode) => host.emit({ type: "setFramesInFlightDebug", mode }),
       setPreserveDrawingBuffer: (enabled) => host.emit({ type: "setPreserveDrawingBufferDebug", enabled: Boolean(enabled) }),
       resetFrameCap: () => host.scalability().resetFrameCap(),

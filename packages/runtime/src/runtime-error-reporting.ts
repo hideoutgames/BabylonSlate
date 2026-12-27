@@ -98,7 +98,8 @@ export function recordDiagnostic(rt: RuntimeComposition, diagnostic: RuntimeDiag
   const source = diagnosticSourceKey(diagnostic);
   if (rt.pausedErrorSources.has(source)) return;
   rt.pausedErrorSources.add(source);
-  rt.waits.holdScripts();
+  // The event under way runs to its end first, as one a breakpoint stops in does. What an earlier pause holds stays held.
+  if (!rt.paused) rt.waits.admitScripts();
   rt.pause();
   const { code, message, assetGuid, graphId, nodeId, btNodeId, bodyLine, bodyColumn } = diagnostic;
   rt.emit({ type: "sessionPaused", paused: true, cause: {

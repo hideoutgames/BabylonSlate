@@ -1448,6 +1448,9 @@ function ClassMembersView({
           : [];
       })
     : [];
+  const droppedDispatchers = dispatcherDrop
+    ? members.filter((member) => member.kind === "dispatcher" && dispatcherDrop.memberIds.includes(rowIdOf(member)))
+    : [];
 
   return (
     <>
@@ -1552,16 +1555,8 @@ function ClassMembersView({
       <DispatcherActionChooser
         open={dispatcherDrop !== null}
         anchor={dispatcherDrop?.anchor ?? null}
-        dispatcherName={
-          dispatcherDrop && dispatcherDrop.memberIds.length > 1
-            ? `${dispatcherDrop.memberIds.length} Members`
-            : (members.find((member) => dispatcherDrop?.memberIds.includes(rowIdOf(member)) && member.kind === "dispatcher")?.name ?? "Event Dispatcher")
-        }
-        dispatcherCount={
-          dispatcherDrop
-            ? members.filter((member) => member.kind === "dispatcher" && dispatcherDrop.memberIds.includes(rowIdOf(member))).length
-            : 1
-        }
+        dispatcherName={droppedDispatchers[0]?.name ?? "Event Dispatcher"}
+        dispatcherCount={droppedDispatchers.length}
         inEventGraph={!activeFunctionId}
         onOpenChange={(open) => {
           if (!open) setDispatcherDrop(null);
@@ -1571,11 +1566,7 @@ function ClassMembersView({
       <MemberAccessChooser
         open={accessDrop !== null}
         anchor={accessDrop?.anchor ?? null}
-        memberName={
-          accessDrop && accessDrop.memberIds.length > 1
-            ? `${accessDrop.memberIds.length} Members`
-            : (accessVariables[0]?.name ?? "Variable")
-        }
+        memberName={accessVariables[0]?.name ?? "Variable"}
         variableCount={accessVariables.length}
         showValidatedGet={accessVariables.some((variable) =>
           isObjectInstanceVariableType(variable.typeId, variable.container),

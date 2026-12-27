@@ -5,7 +5,6 @@ import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
-import { useTextureExists } from "../lib/material-diagnostics";
 import { MaterialCustomGlsl, renderMaterialNodeBody } from "./material-custom-glsl";
 import { patchMaterialNodeProperties, type MaterialGraphDocument } from "../lib/material-node-properties";
 import { GlobalParameterNodePicker } from "./global-parameter-node-picker";
@@ -42,6 +41,7 @@ import { GraphEditor, type GraphPasteElements, type GraphPasteResult, type Palet
 import { copiesFromElsewhere, unavailableNodesNotice } from "../lib/graph-paste-elsewhere";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { useMaterialPinMenu } from "../lib/material-pin-menu";
+import { useDrawerResults } from "../lib/document-diagnostics";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useResultsDrawer } from "../shell/results-drawer";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
@@ -95,8 +95,6 @@ import {
   setMaterialDomain,
   parseMaterialDomain,
   materialBlendModesFor,
-  validateMaterialDocument,
-  validateMaterialFunctionDocument,
   type MaterialBlendMode,
   type MaterialDocument,
   type MaterialFunctionDocument,
@@ -574,25 +572,8 @@ export function MaterialGraphPanel(_props: IDockviewPanelProps) {
   const conversionMenu = useMaterialConversionMenu(document, commit);
   const { sessionViewport, onSessionViewportChange } =
     useGraphSessionViewport(documentId);
-  const textureExists = useTextureExists();
   const globalParameters = useGlobalParameterCatalog();
-
-  const diagnostics = useMemo(
-    () =>
-      [
-        ...validateMaterialDocument(document, {
-          functions,
-          textureExists,
-          warnPostProcessCost: true,
-          globalParameters,
-        }),
-      ].map((row) => ({
-        nodeId: row.nodeId,
-        severity: row.severity,
-        message: row.message,
-      })),
-    [document, functions, textureExists, globalParameters],
-  );
+  const diagnostics = editing.diagnostics;
 
   const initialGraph = useMemo(
     () =>
@@ -678,19 +659,7 @@ export function MaterialFunctionGraphPanel(_props: IDockviewPanelProps) {
     useGraphSessionViewport(documentId);
   const globalParameters = useGlobalParameterCatalog();
 
-  const diagnostics = useMemo(
-    () =>
-      validateMaterialFunctionDocument(document, {
-        functions: editing.functions,
-        globalParameters,
-      }).map((row) => ({
-        nodeId: row.nodeId,
-        severity: row.severity,
-        message: row.message,
-      })),
-    [document, editing.functions, globalParameters],
-  );
-
+  const diagnostics = editing.diagnostics;
   const initialGraph = useMemo(
     () =>
       hydrateMaterialGraphForEditor(materialGraphToSerialized(document), {
@@ -1632,14 +1601,16 @@ function materialDiagnosticLocation(
   row: { nodeId?: string; pinId?: string },
   assetName: string | undefined,
   nodes: ReadonlyArray<{ id: string; type: string; properties: Record<string, unknown> }>,
-  context: Parameters<typeof materialNodeTitle>[1] = {},
+  context: Parameters<typeof materialNodeTitle>[1] & { functionInterface?: Pick<MaterialFunctionDocument, "inputs" | "outputs"> } = {},
 ): string | undefined {
   const node = row.nodeId ? nodes.find((entry) => entry.id === row.nodeId) : undefined;
   if (!node) return diagnosticLocation(assetName);
   const definition = materialNodeDefinition(node.type);
   // A call's pins are its function's.
   const guid = node.properties.functionGuid;
-  const called = node.type === "function.call" && typeof guid === "string" ? context.functions?.[guid] : undefined;
+  const called = node.type === "function.call" && typeof guid === "string" ? context.functions?.[guid]
+    // Function Inputs and Function Outputs list the open function's own pins.
+    : node.type === "function.input" || node.type === "function.output" ? context.functionInterface : undefined;
   const { inputs, outputs } = called ?? { inputs: definition?.inputs ?? [], outputs: definition?.outputs ?? [] };
   const pin = row.pinId
     ? [...inputs, ...outputs].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
@@ -1660,14 +1631,16 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   const revealGraph = useRevealResultWindow(props, primaryDockPanel(isFunction ? "material-function" : isInstance ? "material-instance" : "material"));
   const globalParameters = useGlobalParameterCatalog();
   const rows = editing.diagnostics;
-  useResultsDrawer(props, rows.length === 0);
-  const graphNodes = useMemo(() => {
-    if (isInstance) return [];
+  useResultsDrawer(props, rows.length === 0, useDrawerResults(documentId));
+  const { nodes: graphNodes, functionInterface } = useMemo(() => {
+    if (isInstance) return { nodes: [] };
     const payload = (doc?.content ?? {}) as Record<string, unknown>;
-    return (isFunction ? normalizeMaterialFunctionDocument(payload) : normalizeMaterialDocument(payload)).nodes;
+    if (!isFunction) return { nodes: normalizeMaterialDocument(payload).nodes };
+    const fn = normalizeMaterialFunctionDocument(payload);
+    return { nodes: fn.nodes, functionInterface: fn };
   }, [doc?.content, isFunction, isInstance]);
   const locationOf = (row: (typeof rows)[number]) =>
-    materialDiagnosticLocation(row, doc?.ref.label, graphNodes, { functions: editing.functions, globalParameters });
+    materialDiagnosticLocation(row, doc?.ref.label, graphNodes, { functions: editing.functions, globalParameters, functionInterface });
   const detailsOf = (row: (typeof rows)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof rows)[number] | null>(null);

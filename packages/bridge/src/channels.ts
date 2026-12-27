@@ -1,4 +1,4 @@
-import type { FramePhase } from "./frame-signal";
+import type { FramePacing, FramePhase } from "./frame-signal";
 import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, GpuDebugPart, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 /** Reliable ordered channel message types (never through the snapshot buffer). */
 
@@ -1238,6 +1238,12 @@ export type CommandMessage =
    * every session starts in Scene & Layers.
    */
   | { type: "setInputMode"; mode: import("@haptic/core").InputMode; frameId: number }
+  /**
+   * Whether the mouse may lock to the game view: as Set Mouse Lock last said, or else whether an Input Axis reads its
+   * movement. Sent on a change, and with `ask` whenever a script turns it on; false until then. The host locks at a press
+   * while the cursor is hidden, or for `ask` at once where the browser allows it (`play-mouse-lock.ts`).
+   */
+  | { type: "setMouseLock"; allowed: boolean; ask?: boolean; frameId: number }
   /** Whether a Scene Layer shows anything focus can move to, so the host knows whose Tab is. Sent on a change only; false until then. */
   | { type: "sceneLayerFocusTargets"; available: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
@@ -1644,6 +1650,8 @@ export type CommandMessage =
   | { type: "setGpuProbeDebug"; action: "on" | "off" | "serial" | "timers" | "burst" }
   /** Debug: when the playing view's Engine runs its frames; null: as Play does by itself (the `framephase` console command). */
   | { type: "setFramePhaseDebug"; phase: FramePhase | null }
+  /** Debug: how the playing view waits for its next frame under a frame cap; null: as Play does by itself (the `framepacing` console command). */
+  | { type: "setFramePacingDebug"; pacing: FramePacing | null }
   /** Debug: units of a fixed GPU load drawn in every rendered frame, 0 for none (the `gpuload` console command). */
   | { type: "setGpuLoadDebug"; units: number }
   /** Debug: how many rendered frames the Engine may queue on the GPU (the `framesinflight` console command; default 2). */

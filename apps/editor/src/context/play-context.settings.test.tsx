@@ -9,7 +9,7 @@ const host = vi.hoisted(() => ({
   noProject: {
     onSessionDiagnostic: () => () => {},
   } as Record<string, unknown>,
-  validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
+  validation: { setDiagnostics: () => {}, revealDiagnostics: () => {}, setFocusDiagnostic: () => {} },
 }));
 
 vi.mock("./document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => host.noProject));

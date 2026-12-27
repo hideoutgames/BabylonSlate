@@ -77,7 +77,6 @@ import {
   withParticleSpawnPreset,
   type ParticleAngleUnit,
   type ParticleGradientStop,
-  type ParticleGraphDiagnostic,
   type ParticleGraphDocument,
   type ParticleGraphNode,
   type ParticleNumericType,
@@ -103,6 +102,7 @@ import {
 } from "../lib/play-particles";
 import { MessageDetails } from "../components/message-details";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
+import { useDrawerResults, type ShownGraphRow } from "../lib/document-diagnostics";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useResultsDrawer } from "../shell/results-drawer";
@@ -1181,7 +1181,7 @@ export function ParticleGraphPreview({
 }
 
 /** Where a Particle Graph diagnostic points: the graph, the node as its header names it and the pin. */
-function particleDiagnosticLocation(row: ParticleGraphDiagnostic, document: ParticleGraphDocument): string | undefined {
+function particleDiagnosticLocation(row: ShownGraphRow, document: ParticleGraphDocument): string | undefined {
   const node = row.nodeId ? document.nodes.find((entry) => entry.id === row.nodeId) : undefined;
   if (!node) return diagnosticLocation(document.name);
   const definition = particleNodeDefinitionFor(node);
@@ -1191,11 +1191,11 @@ function particleDiagnosticLocation(row: ParticleGraphDiagnostic, document: Part
   return diagnosticLocation(document.name, definition?.title ?? humanizePropertyLabel(node.type), pin);
 }
 
-function diagnosticDetails(row: ParticleGraphDiagnostic, document: ParticleGraphDocument): string {
+function diagnosticDetails(row: ShownGraphRow, document: ParticleGraphDocument): string {
   return diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: particleDiagnosticLocation(row, document) });
 }
 
-function sameDiagnostic(a: ParticleGraphDiagnostic, b: ParticleGraphDiagnostic): boolean {
+function sameDiagnostic(a: ShownGraphRow, b: ShownGraphRow): boolean {
   return (
     a.code === b.code &&
     a.message === b.message &&
@@ -1215,15 +1215,15 @@ function ParticleGraphCompilerResults({
   onReveal,
 }: {
   document: ParticleGraphDocument;
-  rows: readonly ParticleGraphDiagnostic[];
+  rows: readonly ShownGraphRow[];
   onFocusNode: (nodeId: string) => void;
   onReveal: (open: boolean) => void;
 }) {
   const twoLineRowHeight = useTwoLineRowHeight();
-  const [selectedRow, setSelectedRow] = useState<ParticleGraphDiagnostic | null>(null);
+  const [selectedRow, setSelectedRow] = useState<ShownGraphRow | null>(null);
   const selected =
     selectedRow && rows.some((row) => sameDiagnostic(row, selectedRow)) ? selectedRow : null;
-  const choose = (row: ParticleGraphDiagnostic, open: boolean) => {
+  const choose = (row: ShownGraphRow, open: boolean) => {
     setSelectedRow(row);
     if (row.nodeId) onFocusNode(row.nodeId);
     onReveal(open);
@@ -1359,13 +1359,13 @@ function ParticleGraphCanvas() {
   // Pin ids stay on the rows so the canvas rings the offending pin.
   const diagnostics = useMemo<GraphDiagnostic[]>(
     () =>
-      [...editing.diagnostics, ...editing.buildDiagnostics].map((row) => ({
+      editing.diagnostics.map((row) => ({
         nodeId: row.nodeId,
         pinId: row.pinId,
         severity: row.severity,
         message: row.message,
       })),
-    [editing.buildDiagnostics, editing.diagnostics],
+    [editing.diagnostics],
   );
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="particle-graph-editor">
@@ -1460,11 +1460,8 @@ export function ParticleGraphDetailsPanel(_props: IDockviewPanelProps) {
 export function ParticleGraphCompilerResultsPanel(props: IDockviewPanelProps) {
   const editing = useParticleGraphEditing();
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("particle-graph"));
-  const rows = useMemo(
-    () => [...editing.diagnostics, ...editing.buildDiagnostics],
-    [editing.buildDiagnostics, editing.diagnostics],
-  );
-  useResultsDrawer(props, rows.length === 0);
+  const rows = editing.diagnostics;
+  useResultsDrawer(props, rows.length === 0, useDrawerResults(editing.documentId));
   return (
     <PanelFrame className="flex-1" data-testid="particle-graph-compiler-results">
       <ParticleGraphCompilerResults

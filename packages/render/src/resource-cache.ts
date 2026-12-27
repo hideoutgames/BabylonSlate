@@ -10,6 +10,7 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { InternalTextureSource, type InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { assetByteFingerprint as contentKey } from "./asset-byte-fingerprint";
+import { isKtx2Source } from "./ktx2-image";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { smoothTexture, trackMaterialTexture } from "./nearest-textures";
 import {
@@ -86,8 +87,39 @@ function createEngineCubeTextureFromImages(
   files: string[],
   noMipmap = false,
   completion?: CubeCompletion,
+  decode?: () => Promise<DecodedFaces>,
 ): CubeTexture {
-  return trackedCubeTexture(files.join(""), engine, { files, noMipmap }, completion);
+  return decode ? decodedCubeTexture(engine, noMipmap, decode, completion)
+    : trackedCubeTexture(files.join(""), engine, { files, noMipmap }, completion);
+}
+
+/** A cube's six picture URLs once decoded for the browser; `release` frees those made for it. */
+export type DecodedFaces = { files: string[]; release: () => void };
+
+/** A cube that loads its pictures when `decode` has them. It keeps them while it lives: a restored context reads them again. */
+function decodedCubeTexture(
+  engine: AbstractEngine,
+  noMipmap: boolean,
+  decode: () => Promise<DecodedFaces>,
+  completion?: CubeCompletion,
+): CubeTexture {
+  const { upload, onLoad, onError } = cubeUpload(completion);
+  const texture = new CubeTexture("", engine, { noMipmap });
+  cubeUploads.set(texture, upload);
+  let retire: (() => void) | undefined;
+  let disposed = false;
+  texture.onDisposeObservable.addOnce(() => {
+    disposed = true;
+    if (!retire) return;
+    // An upload still reading them settles first.
+    if (upload.settled) retire(); else upload.waiting.push(retire);
+  });
+  void decode().then((faces) => {
+    if (disposed) { faces.release(); return; }
+    retire = faces.release;
+    texture.updateURL(faces.files.join(""), null, onLoad, false, onError, null, false, faces.files);
+  }).catch((error: unknown) => onError(error instanceof Error ? error.message : String(error)));
+  return texture;
 }
 
 type CubeCompletion = { onLoad: () => void; onError: (message?: string) => void };
@@ -95,22 +127,28 @@ type CubeCompletion = { onLoad: () => void; onError: (message?: string) => void 
 /** A cube's native upload: settled once it finished or failed; `waiting` runs on settling, true when it finished. */
 const cubeUploads = new WeakMap<CubeTexture, { settled: boolean; waiting: Array<(loaded: boolean) => void> }>();
 
+/** A cube upload's record and the callbacks that settle it. */
+function cubeUpload(completion?: CubeCompletion) {
+  const upload = { settled: false, waiting: [] as Array<(loaded: boolean) => void> };
+  const settle = (loaded: boolean) => {
+    upload.settled = true;
+    for (const release of upload.waiting.splice(0)) release(loaded);
+  };
+  return {
+    upload,
+    onLoad: () => { settle(true); completion?.onLoad(); },
+    onError: (message?: string) => { settle(false); completion?.onError(message); },
+  };
+}
+
 function trackedCubeTexture(
   url: string,
   engine: AbstractEngine,
   options: ICubeTextureCreationOptions,
   completion?: CubeCompletion,
 ): CubeTexture {
-  const upload = { settled: false, waiting: [] as Array<(loaded: boolean) => void> };
-  const settle = (loaded: boolean) => {
-    upload.settled = true;
-    for (const release of upload.waiting.splice(0)) release(loaded);
-  };
-  const texture = new CubeTexture(url, engine, {
-    ...options,
-    onLoad: () => { settle(true); completion?.onLoad(); },
-    onError: (message?: string) => { settle(false); completion?.onError(message); },
-  });
+  const { upload, onLoad, onError } = cubeUpload(completion);
+  const texture = new CubeTexture(url, engine, { ...options, onLoad, onError });
   cubeUploads.set(texture, upload);
   return texture;
 }
@@ -194,11 +232,7 @@ function ktx2LoaderHints(bytes: Uint8Array | Blob): {
   mimeType?: string;
   forcedExtension?: string;
 } {
-  const isKtx2 =
-    bytes instanceof Blob
-      ? bytes.type === "image/ktx2"
-      : isKtx2Bytes(bytes);
-  if (!isKtx2) return {};
+  if (!isKtx2Source(bytes)) return {};
   return { mimeType: "image/ktx2", forcedExtension: ".ktx2" };
 }
 
@@ -422,8 +456,9 @@ export class ResourceCache {
     return this.lease(this.prepareBlobUrl(assetGuid, bytes));
   }
 
-  acquireCubeTextureFromImages(assetGuid: string, scene: Scene, files: string[], noMipmap = false): ResourceLease<CubeTexture> {
-    return this.lease(this.prepareCubeTextureFromImages(assetGuid, scene, files, noMipmap));
+  /** `files` name the cube; `decode` gives the pictures to load instead, for files the browser cannot decode. */
+  acquireCubeTextureFromImages(assetGuid: string, scene: Scene, files: string[], noMipmap = false, decode?: () => Promise<DecodedFaces>): ResourceLease<CubeTexture> {
+    return this.lease(this.prepareCubeTextureFromImages(assetGuid, scene, files, noMipmap, decode));
   }
 
   /** Independent preparation ownership of an already leased resource. */
@@ -916,6 +951,7 @@ export class ResourceCache {
     scene: Scene,
     files: string[],
     noMipmap = false,
+    decode?: () => Promise<DecodedFaces>,
   ): CubeTexture {
     const key = ["cube6", noMipmap ? "1" : "0", ...files].join(":");
     const variantKey = `${assetGuid}\0${key}`;
@@ -935,7 +971,7 @@ export class ResourceCache {
     const preparation = this.preparing(entry);
     let texture: CubeTexture | undefined;
     try {
-      texture = createEngineCubeTextureFromImages(scene.getEngine(), files, noMipmap, preparation);
+      texture = createEngineCubeTextureFromImages(scene.getEngine(), files, noMipmap, preparation, decode);
       this.textureKeys.set(texture, variantKey);
       entry.textures.set(key, texture);
       const measured = this.trackTextureBytes(entry, key, texture, undefined, !noMipmap);

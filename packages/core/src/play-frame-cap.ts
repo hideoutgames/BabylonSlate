@@ -1,11 +1,7 @@
-import { isMobileGpuDevice, type UserAgentFacts } from "./game-environment";
-
-/** Play Frame Cap value that leaves the cap to the device the game runs on (`resolvePlayFrameCap`). */
+/** Play Frame Cap value that leaves the cap to the engine (`resolvePlayFrameCap`). */
 export const PLAY_FRAME_CAP_AUTOMATIC = "automatic";
 /** Play Frame Cap value that follows the display: logic and rendering run once per display refresh. */
 export const PLAY_FRAME_CAP_DISPLAY = 0;
-/** What Automatic runs at on a phone or tablet, in frames per second: at the display's 60 they overheat within minutes. */
-export const HANDHELD_PLAY_FRAME_CAP = 30;
 
 /** The project's Play Frame Cap: `PLAY_FRAME_CAP_AUTOMATIC`, `PLAY_FRAME_CAP_DISPLAY` (0) or a cap above 0 in fps. */
 export type PlayFrameCap = typeof PLAY_FRAME_CAP_AUTOMATIC | number;
@@ -15,7 +11,7 @@ export const DEFAULT_PLAY_FRAME_CAP: PlayFrameCap = PLAY_FRAME_CAP_AUTOMATIC;
 export interface SessionFrameCap {
   /** Frames per second; 0 follows the display's refresh rate. */
   frameCap: number;
-  /** The project left the cap to the device. */
+  /** The project left the cap to the engine. */
   frameCapAutomatic: boolean;
 }
 
@@ -30,12 +26,12 @@ export function normalizePlayFrameCap(value: unknown): PlayFrameCap {
 }
 
 /**
- * The frame cap `setting` starts a session with on this device: Automatic is `HANDHELD_PLAY_FRAME_CAP` on a phone or
- * tablet (`isMobileGpuDevice`) and the display's refresh rate elsewhere; an explicit value is itself everywhere. Ask it
- * on the page: a worker's navigator has no touch points, which tell an iPad from a Mac.
+ * The frame cap `setting` starts a session with: Automatic is the display's refresh rate on every device, phones and
+ * tablets included (some slow themselves down under a low cap's light load until they no longer reach it); an explicit
+ * value is itself.
  */
-export function resolvePlayFrameCap(setting: unknown, nav: Partial<UserAgentFacts> | undefined = globalThis.navigator): SessionFrameCap {
+export function resolvePlayFrameCap(setting: unknown): SessionFrameCap {
   const cap = normalizePlayFrameCap(setting);
   if (cap !== PLAY_FRAME_CAP_AUTOMATIC) return { frameCap: cap, frameCapAutomatic: false };
-  return { frameCap: isMobileGpuDevice(nav) ? HANDHELD_PLAY_FRAME_CAP : PLAY_FRAME_CAP_DISPLAY, frameCapAutomatic: true };
+  return { frameCap: PLAY_FRAME_CAP_DISPLAY, frameCapAutomatic: true };
 }

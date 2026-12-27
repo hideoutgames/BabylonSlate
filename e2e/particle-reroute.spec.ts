@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -30,6 +31,7 @@ test("a double-click on a Particle Graph wire splits it with a Reroute knot and 
   const results = page.getByTestId("particle-graph-compiler-results");
   await expect(graph.locator('.react-flow__node[data-id="output"]')).toBeVisible({ timeout: 15_000 });
   // The default graph has only the missing Material warning.
+  await compileGraph(page);
   await expect(results.locator('[data-testid^="particle-graph-diagnostic-"]')).toHaveCount(1);
   const edges = graph.locator(".react-flow__edge");
   await expect(edges).toHaveCount(8);
@@ -51,6 +53,7 @@ test("a double-click on a Particle Graph wire splits it with a Reroute knot and 
   await expect(graph.locator(`.react-flow__edge[data-id*="multiply:out:${knotId}:in"]`)).toHaveCount(1);
   await expect(graph.locator(`.react-flow__edge[data-id*="${knotId}:out:updateColor:color"]`)).toHaveCount(1);
   // It builds exactly as before: still only the missing Material warning.
+  await compileGraph(page);
   await expect(results.getByTestId("particle-graph-diagnostic-particle.missingMaterial")).toBeVisible();
   await expect(results.locator('[data-testid^="particle-graph-diagnostic-"]')).toHaveCount(1);
   await shot(page, "particle-knot", testInfo);

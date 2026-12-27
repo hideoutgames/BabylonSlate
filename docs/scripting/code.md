@@ -276,7 +276,7 @@ To use an asset in code, choose **Copy Asset Reference** on it in the **Content 
 
 ```ts
 override async beginPlay() {
-  const click = Engine.Assets.loadAsset<Audio>("assets/Sounds/Click.audio.hasset#3f2a…");
+  const click = Engine.Assets.loadAsset<Audio>("assets/Sounds/Click.hasset#3f2a…");
   Engine.Audio.playSound(click);
 
   const enemy = Engine.Assets.loadAsset<Class>("assets/Enemy.class.hasset#91c4…");
@@ -318,14 +318,14 @@ Code reacts to [Input Actions and Input Axes](../input/index.md) by binding them
 
 ```ts
 override beginPlay() {
-  Engine.Input.bindAction("assets/Jump.input.hasset#4b1e…", {
+  Engine.Input.bindAction("assets/Jump.inputaction.hasset#4b1e…", {
     started: () => this.log("jump"),
     released: (input) => this.log("landed after", input.lastHeldSeconds),
   });
 }
 
 override tick(deltaSeconds: number) {
-  const move = Engine.Input.getAxisValue<HapticVector2>("assets/Move.input.hasset#77aa…");
+  const move = Engine.Input.getAxisValue<HapticVector2>("assets/Move.inputaxis.hasset#77aa…");
   this.log("move", move.value.x, move.value.y);
   if (Engine.Input.isKeyDown("Space")) this.log("boost");
 }

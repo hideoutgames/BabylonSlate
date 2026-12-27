@@ -21,10 +21,12 @@ import {
   type DockWindowApi,
 } from "../shell/dock-window-ops";
 import { isGraphContentPanelId } from "../shell/function-graph-panels";
+import { clearMinimisedResults, forgetMinimisedResults, moveMinimisedResults, openDrawer, type DrawerDock, type DrawerGroup } from "../shell/results-drawer";
 import type { DockGrid } from "../shell/dock-grid-placement";
 import {
   isDockviewDocumentKind,
   listDockWindows,
+  resultsDockPanel,
   type DockWindowOptions,
 } from "../shell/window-catalog";
 import {
@@ -188,6 +190,7 @@ export function useDocumentDockLayouts({
     preFocusLayoutsRef.current.clear();
     focusedLayoutsRef.current.clear();
     setFocusedLayoutIds(new Set());
+    clearMinimisedResults();
   }, [disposeDockSubscriptions]);
 
   /** A repathed document's Focus state follows it to `newId`. */
@@ -199,6 +202,7 @@ export function useDocumentDockLayouts({
       dockviewApisRef.current.delete(key);
     }
     disposeDockSubscriptions(oldId);
+    moveMinimisedResults(oldId, newId);
     const pairs = dockviewApiKeyPairs(oldId, newId);
     for (const [from, to] of pairs) {
       moveKeyedEntry(preFocusLayoutsRef.current, from, to);
@@ -368,6 +372,11 @@ export function useDocumentDockLayouts({
         result.placement,
       );
     }
+    if (result.open) {
+      if (resultsDockPanel(doc.ref.kind) === panelId) forgetMinimisedResults(activeDocumentId);
+      const group = api.getPanel(panelId)?.group;
+      if (group) openDrawer(api as unknown as DrawerDock, group as unknown as DrawerGroup);
+    }
     bumpDockWindows();
   }, [activeDockApi, bumpDockWindows, documentService, projectService]);
 
@@ -376,8 +385,13 @@ export function useDocumentDockLayouts({
     const api = activeDockApi();
     if (!api) return;
     const panel = api.getPanel(panelId);
-    if (panel) panel.api.setActive();
-    else toggleDockWindow(panelId);
+    if (!panel) {
+      toggleDockWindow(panelId);
+      return;
+    }
+    panel.api.setActive();
+    // Every caller shows a window the user asked for: a minimised Compiler Results in its group opens too.
+    openDrawer(api as unknown as DrawerDock, panel.group as unknown as DrawerGroup);
   }, [activeDockApi, toggleDockWindow]);
 
   const resetDockLayout = useCallback(() => {

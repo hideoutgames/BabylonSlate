@@ -7,7 +7,7 @@ import type { GizmoTool, RuntimeTransformTools } from "@haptic/render";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { useGraphDebugStore } from "../context/graph-debug-context";
 import { usePublishSimulationControls } from "../context/simulation-controls-context";
-import { escapeStopsPlay } from "../lib/play-escape";
+import { escapeStopsPlay, escapeUnlocksMouse } from "../lib/play-escape";
 import { attachDoubleTapStop } from "../lib/play-double-tap";
 import { useAppSettings } from "../context/app-settings-context";
 import { scaleGizmoLinked, scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
@@ -842,7 +842,7 @@ function PlayOverlayView({
   // UI leave Escape to it (`input-capture.ts`, `hostOwnsEscape`), so the game never reads it here.
   useEffect(() => {
     const stopOnEscape = (event: KeyboardEvent) => {
-      if (!escapeStopsPlay(event)) return;
+      if (!escapeStopsPlay(event)) { escapeUnlocksMouse(event); return; }
       event.preventDefault();
       finishSessionRef.current();
     };
@@ -1735,6 +1735,12 @@ function PlayOverlayView({
         accountedBytes: session?.accountedBytes() ?? 0,
         rendering: session?.handle.renderDiagnostics() ?? null,
       };
+    },
+    observeTimedFrames: (onFrame) => {
+      const scheduler = sessionRef.current?.handle.scheduler;
+      if (scheduler?.activeFramePacing() !== "timer") return null;
+      scheduler.onDrawn = onFrame;
+      return () => { if (scheduler.onDrawn === onFrame) scheduler.onDrawn = null; };
     },
     problemLogs: () => logFeed.getSnapshot()
       .filter((entry) => entry.severity === "error" || entry.severity === "warning" || entry.severity === "warn")
