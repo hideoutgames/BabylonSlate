@@ -405,6 +405,24 @@ describe("type asset member table", () => {
     ]);
   });
 
+  it("picks a Class field's default, and names a TagContainer field's type", () => {
+    harness.kind = "structure";
+    harness.content = { kind: "structure", guid: "s1", name: "Kit", fields: [
+      { id: "spawn", name: "Spawn", typeId: "class", typeClassId: "Actor" },
+      { id: "tags", name: "Labels", typeId: "struct", typeClassId: "engine:TagContainer" },
+    ] };
+    render(<TypeAssetEditingProvider>
+      <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+      <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+    </TypeAssetEditingProvider>);
+    expect(screen.getByTestId("tree-row-member:1").textContent).toContain("TagContainer");
+    selectRow("member:0");
+    fireEvent.click(screen.getByTestId("property-default"));
+    fireEvent.click(screen.getByTestId("search-item-LightActor"));
+    const saved = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, { fields: Array<{ defaultValue?: unknown }> }];
+    expect(saved[1].fields[0]!.defaultValue).toBe("LightActor");
+  });
+
   it.each([
     {
       kind: "enum" as const,
