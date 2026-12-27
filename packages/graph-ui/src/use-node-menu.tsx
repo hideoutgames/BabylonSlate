@@ -49,7 +49,9 @@ export function useNodeMenu(nodeId: string) {
   const bind = {
     ...menu.bind,
     onPointerDown: (event: PointerEvent) => {
-      targetRef.current = event.target;
+      // The open menu is a portaled child: a press on one of its items must not become what the menu is for, or a
+      // checkbox pick that keeps it open would turn a pin's menu into the node's.
+      if (event.currentTarget.contains(event.target as Node)) targetRef.current = event.target;
       menu.bind.onPointerDown(event);
     },
     onContextMenu: (event: MouseEvent) => {
