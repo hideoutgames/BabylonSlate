@@ -207,11 +207,15 @@ export function SpriteAnimationPreview({
     useSpriteAnimationSelection(animation.frames.length);
   const frame = resolved.frames[selectedFrameIndex];
   const view = views[selectedFrameIndex];
-  const textureKey = [...new Set(views.map((entry) => entry.textureGuid).filter(Boolean))].join("|");
+  const sheetGuid = animation.source === "sheet" ? animation.sheet.textureGuid : "";
+  const textureKey = [...new Set([sheetGuid, ...views.map((entry) => entry.textureGuid)].filter(Boolean))].join("|");
   const textureGuids = useMemo(() => (textureKey ? textureKey.split("|") : []), [textureKey]);
   const previewFor = useTexturePreviews(textureGuids);
-  const preview = previewFor(view?.textureGuid);
-  const { url } = preview;
+  const sheetPreview = previewFor(sheetGuid);
+  /** The frame's cell is past the sheet's last one: the Inspector says so and the frame stays blank. */
+  const offSheet = Boolean(sheetGuid && sheetAtlas && !view?.rect);
+  const preview = offSheet ? sheetPreview : previewFor(view?.textureGuid);
+  const url = offSheet ? null : preview.url;
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(true);
   const [clock] = useState(() => new PlaybackClock());
@@ -296,7 +300,13 @@ export function SpriteAnimationPreview({
     () => spriteAnimationSheetGrid(animation.sheet, sheetAtlas ?? { width: 0, height: 0 }),
     [animation.sheet, sheetAtlas],
   );
-  const frameCells = useMemo(() => animation.frames.map((entry) => entry.cell ?? 1), [animation.frames]);
+  const selectedCell = frame?.cell ?? 1;
+  const selectedCells = useMemo(() => (offSheet ? [] : [selectedCell]), [offSheet, selectedCell]);
+  /** The other frames' cells carry a dot; the selected frame's has the ring. */
+  const frameMarks = useMemo(
+    () => new Map(animation.frames.flatMap((entry): [number, "dot"][] => (entry.cell ?? 1) === selectedCell ? [] : [[entry.cell ?? 1, "dot"]])),
+    [animation.frames, selectedCell],
+  );
 
   const frameCount = animation.frames.length;
   return (
@@ -357,13 +367,14 @@ export function SpriteAnimationPreview({
       {showSheet ? (
         <AtlasTileGrid
           tileset={sheetGrid}
-          imageUrl={url}
-          selectedId={frameCells[selectedFrameIndex] ?? 1}
-          selectedIds={frameCells}
+          imageUrl={sheetPreview.url}
+          selectedId={selectedCell}
+          selectedIds={selectedCells}
+          cellMarks={frameMarks}
           panZoom
           tool="select"
-          emptyLabel={preview.status === "empty" ? "No Texture" : preview.status === "missing" ? "Missing Texture" : preview.status === "failed" ? "Texture Preview Failed" : "Loading Texture…"}
-          emptyDescription={preview.status === "empty" ? "Pick the sheet's Texture in the Inspector." : undefined}
+          emptyLabel={sheetPreview.status === "empty" ? "No Texture" : sheetPreview.status === "missing" ? "Missing Texture" : sheetPreview.status === "failed" ? "Texture Preview Failed" : "Loading Texture…"}
+          emptyDescription={sheetPreview.status === "empty" ? "Pick the sheet's Texture in the Inspector." : undefined}
           data-testid="sprite-animation-sheet"
           onSelect={(cell) => {
             if (!onChange) return;
@@ -385,7 +396,7 @@ export function SpriteAnimationPreview({
             className="relative aspect-square w-[min(100cqw,100cqh)] overflow-hidden rounded-md ring-1 ring-border"
             style={{ backgroundImage: CHECKERBOARD, backgroundSize: "16px 16px" }}
           >
-            {!url && !playing ? (
+            {!url && !playing && !(offSheet && sheetPreview.url) ? (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-background/90">
                 <TexturePreviewStatus preview={preview} />
               </div>
@@ -735,6 +746,7 @@ export function SpriteAnimationDetails({
           min: 1,
           ...(cellCount > 0 ? { max: cellCount } : {}),
           precision: 0,
+          error: cellCount > 0 && (frame?.cell ?? 1) > cellCount ? `Cell ${frame?.cell} is not on this sheet.` : undefined,
           status: cellCount > 0 ? undefined : "Set the sheet's Texture to see its cells.",
           onChange: (value) => {
             const cell = Math.max(1, Math.round(value));
@@ -881,7 +893,7 @@ export function SpriteAnimationDetails({
         <span data-testid="sprite-animation-selected-frame">Frame {selectedFrameIndex + 1}</span>
       </PropertySectionTitle>
       <PropertyGrid rows={frameRows} />
-      <FieldSet className="gap-1 px-2 py-2" data-testid="sprite-animation-collision-section">
+      <FieldSet className="gap-1 p-2" data-testid="sprite-animation-collision-section">
         <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
         <Collision2DShapeList
           shapes={collision}

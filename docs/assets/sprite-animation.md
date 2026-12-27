@@ -42,7 +42,7 @@ A frame whose **Image** is a [Sprite](sprite.md) uses that Sprite's Texture, piv
 2. Set **Cell Width** and **Cell Height** to the size of one frame on the sheet, and **Margin** and **Spacing** if the sheet has them. The **Sheet** header shows how many cells the Texture holds.
 3. Choose each frame's **Cell**, or choose **Use All Cells** to make every cell a frame, in order.
 
-Cells are numbered from 1, row by row from the top-left of the image. In the **Preview**, choose **Sheet** to see the whole Texture with its grid: tap a cell to show it in the selected frame, or drag across cells to make them the frames, in reading order. Choose **Frame** to go back to the frame view.
+Cells are numbered from 1, row by row from the top-left of the image. In the **Preview**, choose **Sheet** to see the whole Texture with its grid, where a ring marks the selected frame's cell and a dot the other frames': tap a cell to show it in the selected frame, or drag across cells to make them the frames, in reading order. Choose **Frame** to go back to the frame view.
 
 Switching **Source** back to **Frames** keeps each frame's Texture or Sprite, and switching to **Sheet** again keeps the sheet settings.
 
@@ -57,7 +57,7 @@ Switching **Source** back to **Frames** keeps each frame's Texture or Sprite, an
 | Margin | Sheet mode: border around the sheet, in pixels. |
 | Spacing | Sheet mode: gap between cells, in pixels. |
 | Image | Frames mode: the selected frame's Texture or Sprite. |
-| Cell | Sheet mode: the selected frame's cell. |
+| Cell | Sheet mode: the selected frame's cell. The setting says so when the sheet has no such cell, and the **Preview** shows that frame blank. |
 | Frame Duration (selected frame) | How long the selected frame shows. It follows the animation's **Frame Duration**, slightly greyed, until you change it; **Reset** makes it follow again. |
 | Pivot | The point of the frame that sits at the actor's position, as fractions of the frame. 0.5, 0.5 is the centre. From the Sprite for a Sprite frame. |
 | Collision | The frame's collision shapes, below the frame's rows. From the Sprite for a Sprite frame. |
