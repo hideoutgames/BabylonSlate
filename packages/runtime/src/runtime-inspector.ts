@@ -366,6 +366,9 @@ export class RuntimeInspector {
       if (value.destroyed || value instanceof ActorComponent && (!value.owner || value.owner.destroyed)) return { $runtime: "unavailable", reason: "Destroyed reference" };
       return { $runtime: "reference", target: this.identity(value), classId: value.classId };
     }
+    if (value instanceof EngineObject) {
+      return value.destroyed ? { $runtime: "unavailable", reason: "Destroyed reference" } : { $runtime: "object", classId: value.classId };
+    }
     if (Array.isArray(value) || value instanceof Map) {
       const length = Array.isArray(value) ? value.length : value.size;
       if (!expand || length > 64) { budget.truncated ||= length > 0; return { $runtime: value instanceof Map ? "map" : "array", length }; }

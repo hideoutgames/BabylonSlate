@@ -25,11 +25,18 @@ import { OVERLAY_VISIBILITY_OPTIONS } from "../lib/overlay-visibility-rows";
 const MATERIAL_ASSET_TYPES = ["Material", "MaterialInstance"];
 const TEXTURE_ASSET_TYPES = ["Texture"];
 
-function valueLabel(value: RuntimeInspectorValue): string {
+/** A live object's class: its class id, or the name of the asset whose own class it is (`SceneLayer:<guid>`). */
+function runtimeClassLabel(classId: unknown, assets: readonly AssetPickerEntry[]): string {
+  const id = String(classId ?? "Object");
+  const [kind, guid] = id.split(":");
+  return guid ? assets.find(asset => asset.guid === guid)?.name ?? assetTypeLabel(kind!) : id;
+}
+
+function valueLabel(value: RuntimeInspectorValue, assets: readonly AssetPickerEntry[]): string {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (value.$runtime === "unavailable") return String(value.reason ?? "Unavailable");
     if (value.$runtime === "undefined") return "Not Set";
-    if (value.$runtime === "reference") return `Reference to ${String(value.classId ?? "Object")}`;
+    if (value.$runtime === "reference" || value.$runtime === "object") return `Reference to ${runtimeClassLabel(value.classId, assets)}`;
     if (value.$runtime === "array" || value.$runtime === "map") return `${value.$runtime === "array" ? "Array" : "Map"} of ${value.length} Items`;
   }
   return typeof value === "string" ? value : JSON.stringify(value);
@@ -163,7 +170,7 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
       const count = typeof vector.w === "number" ? 4 : typeof vector.z === "number" ? 3 : 2;
       const encode = (next: [number, number, number] | [number, number, number, number]) => Object.fromEntries(["x", "y", "z", "w"].slice(0, count).map((key, index) => [key, next[index]!])) as RuntimeInspectorValue;
       row = { ...base, kind: "vector3", value: count === 4 ? [vector.x, vector.y, Number(vector.z), Number(vector.w)] : [vector.x, vector.y, Number(vector.z ?? 0)], axes: ["X", "Y", "Z", "W"].slice(0, count), onChange: next => send(encode(next), false), onCommit: next => send(encode(next)) };
-    } else row = { ...base, kind: "text", disabled: false, readOnly: true, value: valueLabel(raw), onChange: () => {} };
+    } else row = { ...base, kind: "text", disabled: false, readOnly: true, value: valueLabel(raw, assets), onChange: () => {} };
   }
   const controlWritable = writable && !(row.kind === "text" && row.readOnly);
   const capabilityLabel = !controlWritable ? descriptor.capability === "restart" ? "Restart Required"
