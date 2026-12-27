@@ -21,7 +21,7 @@ class FakeTarget {
     this.listeners.get(type)?.delete(listener);
   }
   emit(type: string, event: Record<string, unknown> = {}): void {
-    for (const listener of [...this.listeners.get(type) ?? []]) listener({ preventDefault() {}, ...event });
+    for (const listener of [...this.listeners.get(type) ?? []]) listener({ type, preventDefault() {}, ...event });
   }
   listenerCount(): number {
     let count = 0;
@@ -388,6 +388,38 @@ describe("createPlayGameInput", () => {
     expect(names(overlayEvents)).toEqual(["jump:onPressStart", "button:onMouseEnter", "button:onPressStart", "button:onPressEnd"]);
     overlayEvents.length = 0;
     canvas.emit("lostpointercapture", { pointerId: 1 });
+    expect(names(overlayEvents)).toEqual(["jump:onPressEnd"]);
+  });
+
+  it.each<[string, (target: ReturnType<typeof fixture>) => void]>([
+    ["a new first finger lands", ({ view }) => view.emit("pointerdown", { pointerId: 2, pointerType: "touch", isPrimary: true })],
+    ["the finger moves with nothing pressed", ({ view }) => view.emit("pointermove", { pointerId: 1, pointerType: "touch", buttons: 0 })],
+    ["its lift lands beside the canvas", ({ view, document }) => view.emit("pointerup", { pointerId: 1, pointerType: "touch", target: document })],
+    ["its capture ends with the canvas out of the page", ({ view, document }) => view.emit("lostpointercapture", { pointerId: 1, target: document })],
+    ["the last finger leaves the page", ({ view, canvas }) => view.emit("touchend", { target: canvas, touches: [] })],
+  ])("lets go of a stick whose release never reached the canvas when %s", (_case, end) => {
+    const target = fixture(), { canvas, view, joysticks, input, pointer } = target;
+    const before = view.listenerCount();
+    pointer("pointerdown", 1, 10);
+    // Another finger, a mouse and what the canvas itself hears end nothing.
+    view.emit("pointerdown", { pointerId: 3, pointerType: "touch", isPrimary: false });
+    view.emit("pointerdown", { pointerId: 4, pointerType: "mouse", isPrimary: true });
+    view.emit("touchend", { target: canvas, touches: [{}] });
+    view.emit("pointerup", { pointerId: 1, pointerType: "touch", target: canvas });
+    expect(input.ownsGamePointer(1)).toBe(true);
+    end(target);
+    expect(joysticks.release.mock.calls).toEqual([[1]]);
+    expect(input.ownsGamePointer(1)).toBe(false);
+    expect(view.listenerCount()).toBe(before);
+    pointer("pointerdown", 5, 10);
+    expect(input.ownsGamePointer(5)).toBe(true);
+  });
+
+  it("cancels a 2D Button press whose release was lost, with no Click", () => {
+    const { overlayEvents, pointer, view } = fixture();
+    pointer("pointerdown", 1, 55);
+    overlayEvents.length = 0;
+    view.emit("pointerdown", { pointerId: 2, pointerType: "touch", isPrimary: true });
     expect(names(overlayEvents)).toEqual(["jump:onPressEnd"]);
   });
 

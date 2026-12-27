@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { watchPointerRelease } from "@haptic/core";
 import { DOCK_WINDOW_MINIMUM_HEIGHT } from "./dock-grid-placement";
 import { usePhoneLayout } from "./use-platform-layout";
 
@@ -8,34 +9,20 @@ const DRAWER_HEIGHT = 160;
 /** How long results must stand before they open the drawer, or be gone before it collapses, so an error that comes and goes in one edit moves nothing. */
 export const DRAWER_OPEN_DELAY_MS = 300;
 
-/** The pointers (mouse, touch, pen) that are down: each one's kind by its ID. */
-const pointersDown = new Map<number, string>();
+/** Every pointer (mouse, touch, pen) that is down, with what stops watching for its release. */
+const pointersDown = new Map<number, () => void>();
 const pointerWaiters = new Set<() => void>();
-const releasePointer = (id?: number) => {
-  if (id === undefined) pointersDown.clear();
-  else pointersDown.delete(id);
+const releasePointer = (id: number) => {
+  pointersDown.get(id)?.();
+  pointersDown.delete(id);
   if (pointersDown.size > 0) return;
   for (const waiter of [...pointerWaiters]) waiter();
 };
 if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", (event) => {
-    // A release can be lost (a native menu, a system gesture). The first pointer of a kind is the only one of it.
-    if (event.isPrimary) {
-      for (const [id, kind] of pointersDown) if (kind === event.pointerType) pointersDown.delete(id);
-    }
-    pointersDown.set(event.pointerId, event.pointerType);
+    pointersDown.get(event.pointerId)?.();
+    pointersDown.set(event.pointerId, watchPointerRelease(event, () => releasePointer(event.pointerId)));
   }, true);
-  window.addEventListener("pointerup", (event) => releasePointer(event.pointerId), true);
-  window.addEventListener("pointercancel", (event) => releasePointer(event.pointerId), true);
-  // A pointer that moves with nothing pressed is up, whatever became of its release.
-  window.addEventListener("pointermove", (event) => {
-    if (event.buttons === 0 && pointersDown.has(event.pointerId)) releasePointer(event.pointerId);
-  }, true);
-  // A release outside the window or the page never arrives here.
-  window.addEventListener("blur", () => releasePointer());
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) releasePointer();
-  });
 }
 
 /**

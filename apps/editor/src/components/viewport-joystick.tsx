@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { watchPointerRelease } from "@haptic/core";
 import { DEFAULT_FLY_SPEED, flyStepSeconds } from "@haptic/render";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDisableJoystickIn2D, useViewportJoystickEnabled } from "../context/app-settings-context";
@@ -57,7 +58,8 @@ export function ViewportJoystick({
   speedRef.current = speed;
   const frameRef = useRef(0);
   const lastTimeRef = useRef<number | null>(null);
-  const pointerIdRef = useRef<number | null>(null);
+  /** The pointer that owns the stick until it is released, lost or taken; every other one is ignored meanwhile. */
+  const ownerRef = useRef<{ pointerId: number; stopWatching: () => void } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
   const stopLoop = useCallback(() => {
@@ -80,7 +82,8 @@ export function ViewportJoystick({
   }, []);
 
   const release = useCallback(() => {
-    pointerIdRef.current = null;
+    ownerRef.current?.stopWatching();
+    ownerRef.current = null;
     valueRef.current = { x: 0, y: 0 };
     setKnob({ x: 0, y: 0 });
     stopLoop();
@@ -91,9 +94,10 @@ export function ViewportJoystick({
     event.preventDefault();
     event.stopPropagation();
     const base = baseRef.current;
-    if (!base) return;
-    pointerIdRef.current = event.pointerId;
-    base.setPointerCapture(event.pointerId);
+    if (!base || ownerRef.current) return;
+    // A pointer that cannot be captured is already up.
+    try { base.setPointerCapture(event.pointerId); } catch { return; }
+    ownerRef.current = { pointerId: event.pointerId, stopWatching: watchPointerRelease(event, release) };
     const rect = base.getBoundingClientRect();
     const originX = rect.left + rect.width / 2;
     const originY = rect.top + rect.height / 2;
@@ -112,7 +116,7 @@ export function ViewportJoystick({
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerIdRef.current !== event.pointerId) return;
+    if (ownerRef.current?.pointerId !== event.pointerId) return;
     const base = baseRef.current;
     if (!base) return;
     const rect = base.getBoundingClientRect();
@@ -125,11 +129,6 @@ export function ViewportJoystick({
     );
     valueRef.current = value;
     setKnob({ x: value.x, y: value.y });
-  };
-
-  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerIdRef.current !== event.pointerId) return;
-    release();
   };
 
   useEffect(() => () => release(), [release]);
@@ -146,8 +145,6 @@ export function ViewportJoystick({
       data-testid="viewport-joystick"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
     >
       <div
         className="viewport-joystick-knob pointer-events-none absolute size-10 rounded-full"
