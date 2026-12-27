@@ -3,6 +3,7 @@ import { areaEmissionPreparation, areaEmissionPreparationsRevision, subscribeAre
 import type { IDockviewPanelProps } from "dockview-react";
 import { BoxIcon, ImageIcon, Maximize2Icon, ScanIcon } from "lucide-react";
 import {
+  LabelHint,
   PanelFrame,
   PropertyGrid,
   PropertySectionTitle,
@@ -586,13 +587,19 @@ export function TextureDetails({
   return (
     <div className="flex flex-col" data-testid="texture-details">
       <PropertyGrid title="Import" rows={importRows} />
-      <PropertySectionTitle aside={compressionBadge(compression)}>Compression</PropertySectionTitle>
-      <div className="flex flex-col gap-2 px-2 py-2">
-        <p className="text-xs text-muted-foreground">
-          {compressed
-            ? `Encoded to GPU formats in the background after import or when settings change. ${usage === "particle" ? "Particle Textures always encode at a size rounded up to a multiple of 4." : "Compressed Textures encode at a size rounded up to a multiple of 4, except Textures used by a Tileset, Sprite or Sprite Animation, which keep their size."}`
-            : `${usageLabel(usage)} Textures stay uncompressed to keep exact pixels.`}
-        </p>
+      <PropertySectionTitle aside={compressionBadge(compression)}>
+        <LabelHint
+          underline={false}
+          hint={!compressed
+            ? `${usageLabel(usage)} Textures stay uncompressed to keep exact pixels.`
+            : usage === "particle"
+              ? "Encodes in the background at a size rounded up to a multiple of 4."
+              : "Encodes in the background at a size rounded up to a multiple of 4, except for a Tileset, Sprite or Sprite Animation."}
+        >
+          <span>Compression</span>
+        </LabelHint>
+      </PropertySectionTitle>
+      <div className="flex flex-col gap-2 px-2 py-2 empty:hidden">
         {encodeError ? (
           <Alert variant="destructive" data-testid="texture-encode-error">
             <AlertTitle>Encoding Failed</AlertTitle>
@@ -627,12 +634,11 @@ export function TextureDetails({
               </Badge>
             }
           >
-            Area Light Emission
+            <LabelHint hint="Assigning this Texture to a Rectangular Area Light prepares it automatically." underline={false}>
+              <span>Area Light Emission</span>
+            </LabelHint>
           </PropertySectionTitle>
           <div className="flex flex-col gap-2 px-2 py-2">
-            <p className="text-xs text-muted-foreground">
-              Prepare this Texture for rectangular lights. Assigning it to a Rectangular Area Light prepares it automatically. The original image stays available for materials. Prepared data is saved with the asset and included in game exports.
-            </p>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="outline" disabled={emissionProgress !== null || encodeBlocked} onClick={() => void prepareEmission()}>
                 {emissionReady ? "Check Emission Data" : "Prepare Emission"}
