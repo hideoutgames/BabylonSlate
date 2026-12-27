@@ -340,7 +340,7 @@ export default class Pulse extends Actor {
     try {
       runtime.spawnScriptedActor({ classId: "Early" });
       runtime.tick();
-      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Early: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …).");
+      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Early: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …). Most often an async method was started without await, or a setTimeout or promise callback ran after the method returned: await or return the async call, and use Engine.Timers for later work.");
     } finally {
       runtime.stop();
       delete (globalThis as { __codeError?: string }).__codeError;
@@ -529,7 +529,7 @@ export default class Leaky extends Actor {
       runtime.spawnScriptedActor({ classId: "Leaky" });
       runtime.tick();
       await settle();
-      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Leaky: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …).");
+      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Leaky: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …). Most often an async method was started without await, or a setTimeout or promise callback ran after the method returned: await or return the async call, and use Engine.Timers for later work.");
     } finally {
       runtime.stop();
       delete (globalThis as { __codeError?: string }).__codeError;
