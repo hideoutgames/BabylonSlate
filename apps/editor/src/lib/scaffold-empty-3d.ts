@@ -331,8 +331,12 @@ const FLOOR_SIZE = [100 * UNITS_PER_METRE, 0.2 * UNITS_PER_METRE, 100 * UNITS_PE
  * kilometre of cells.
  */
 const HORIZON_SCALE = 10;
-/** The ground around the floor lies this far under it, so the two never share a surface. */
-const HORIZON_DROP = 0.01 * UNITS_PER_METRE;
+/**
+ * The ground around the floor lies this far under it, inside the floor's thickness. Software renderers (SwiftShader)
+ * interpolate depth across its kilometre-wide triangles with an error of several centimetres: a smaller gap lets it
+ * draw over the whole floor, black in the floor's own shadow.
+ */
+const HORIZON_DROP = 0.1 * UNITS_PER_METRE;
 
 /** Where Basic 3D's camera stands and looks (metres): near the Mannequin at eye height, a little to its shaded side. */
 const STARTER_CAMERA = { position: [2.1, 1.9, -5.4], target: [0.15, 1.45, 0] } as const;

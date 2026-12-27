@@ -1234,9 +1234,11 @@ describe("content-browser-helpers", () => {
   });
 
   it("names engine bases as the editor shows them and finds one by that name or its class name", () => {
-    for (const search of ["Scene Layer Actor S", "scenelayeractors"]) {
+    for (const search of ["Scene Layer Actor S", "scenelayeractors", "switcher layer"]) {
       expect(buildParentClassTreeRows([], { search }).map((row) => row.label)).toEqual(["Object", "Actor", "Scene Layer Actor", "Scene Layer Actor Switcher"]);
     }
+    // Every typed word, in any order.
+    expect(buildParentClassTreeRows([], { search: "panel mask 2d" }).at(-1)?.label).toBe("2D Mask Panel Actor");
     expect(buildParentClassTreeRows([], { search: "2DPostProcessingPanelActor" }).at(-1)?.label).toBe("2D Post-Processing Panel Actor");
     // A project class keeps the name its author gave it.
     const rows = buildParentClassTreeRows([{ path: "assets/BigDoor.class.hasset", header: { type: "Class", name: "BigDoor", parentClass: "Actor" } }]);

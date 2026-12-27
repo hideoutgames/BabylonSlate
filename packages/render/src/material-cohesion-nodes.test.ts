@@ -6,6 +6,7 @@ import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlo
 import { NormalizeBlock } from "@babylonjs/core/Materials/Node/Blocks/normalizeBlock";
 import { TriPlanarBlock } from "@babylonjs/core/Materials/Node/Blocks/triPlanarBlock";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument, type MaterialDomain } from "@haptic/shader-graph";
 import { GameTimeInputBlock } from "./game-time-input-block";
@@ -244,6 +245,26 @@ describe("Material vector, color and shading nodes", () => {
     expect(block.source.connectedPoint!.ownerBlock).toBeInstanceOf(ImageSourceBlock);
     expect(block.texture).toBe(result.texture);
     expect(block.convertToLinearSpace).toBe(true);
+  });
+
+  it("places Triplanar's picture by the texture's own scale and offset, which turn a Render Target Capture's upright", async () => {
+    const doc = surface();
+    node(doc, "image", "param.texture", { name: "Image", textureGuid: "image" });
+    node(doc, "triplanar", "texture.triplanar");
+    wire(doc, "image", "out", "triplanar", "texture");
+    wire(doc, "triplanar", "rgb", "output", "emissive");
+    const result = await compile(doc, { texture: true });
+    const block = result.material.getBlockByName(nodeBlockName(doc, "triplanar")) as TriPlanarBlock;
+    const texture = result.texture as Texture;
+    texture.vScale = -1;
+    texture.vOffset = 1;
+    const setFloat4 = vi.fn();
+    block.bind({ setFloat4, setTexture: vi.fn() } as unknown as Effect);
+    // Offset, then scale; every projection is scaled, then offset, before it is sampled.
+    expect(setFloat4.mock.calls.map((call) => call.slice(1))).toContainEqual([0, 1, 1, -1]);
+    for (const axis of ["x", "y", "z"]) {
+      expect(result.material.compiledShaders).toMatch(new RegExp(`(uv${axis}\\w*) = \\1 \\* uvScale;[\\s\\S]*\\1 = \\1 \\+ offset;[\\s\\S]*texture2D\\(\\w+, ?\\1\\)`));
+    }
   });
 
   it("needs a Texture on Triplanar", () => {

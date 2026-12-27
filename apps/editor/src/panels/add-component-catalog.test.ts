@@ -23,6 +23,10 @@ describe("Add Component catalog", () => {
     expect(["2DTextActor", "Light2DActor", "Text3D", "Level2Door", "SceneLayerActor"].map(componentTypeLabel)).toEqual(["2D Text Actor", "Light 2D Actor", "Text 3D", "Level2 Door", "Scene Layer Actor"]);
   });
 
+  it("names an engine component it does not list as its default Actor does, never by its class id", () => {
+    expect(["NavMeshComponent", "NavMeshBlockerComponent", "LandscapeComponent"].map(componentTypeLabel)).toEqual(["NavMesh", "NavMesh Blocker", "Landscape"]);
+  });
+
   it("lists RigidBody and Collider alongside render components", () => {
     const ids = ADDABLE_COMPONENT_CLASSES.map((entry) => entry.id);
     expect(ids).toContain("SpriteComponent");

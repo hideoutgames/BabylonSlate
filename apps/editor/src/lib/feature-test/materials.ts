@@ -494,23 +494,27 @@ function blankFunction(
 // ---------------------------------------------------------------------------
 // Material Functions (domain-neutral bodies, no parameter nodes)
 
-/** Color × Tint × Brightness: tints the sampled albedo of the surface Material. */
+/** Picture at UV × Tint × Brightness: samples the Texture the surface Material passes in, and tints it. */
 function tintFunction(name: string): MaterialFunctionDocument {
   const fn = blankFunction(
     name,
-    "Multiplies a color by a tint and a scalar brightness.",
+    "Samples a Texture and multiplies it by a tint and a scalar brightness.",
     [
-      { id: "in_color", name: "Color", type: "vec3", defaultValue: [1, 1, 1] },
+      { id: "in_picture", name: "Picture", type: "texture" },
+      { id: "in_uv", name: "UV", type: "vec2", defaultValue: [0, 0] },
       { id: "in_tint", name: "Tint", type: "vec3", defaultValue: [1, 1, 1] },
       { id: "in_brightness", name: "Brightness", type: "float", defaultValue: [1] },
     ],
     [{ id: "out_color", name: "Result", type: "vec3" }],
-    3,
+    4,
   );
-  node(fn, "tinted", "math.multiply", 1, 0);
-  const gainPin = splat(fn, "gain", "inputs", "in_brightness", 1, 1, 3);
-  node(fn, "scaled", "math.multiply", 2, 0);
-  wire(fn, "inputs", "in_color", "tinted", "a");
+  node(fn, "sample", "texture.sample", 1, 0);
+  node(fn, "tinted", "math.multiply", 2, 0);
+  const gainPin = splat(fn, "gain", "inputs", "in_brightness", 2, 1, 3);
+  node(fn, "scaled", "math.multiply", 3, 0);
+  wire(fn, "inputs", "in_picture", "sample", "texture");
+  wire(fn, "inputs", "in_uv", "sample", "uv");
+  wire(fn, "sample", "rgb", "tinted", "a");
   wire(fn, "inputs", "in_tint", "tinted", "b");
   wire(fn, "tinted", "out", "scaled", "a");
   wire(fn, "gain", gainPin, "scaled", "b");
@@ -560,7 +564,7 @@ function pulseFunction(name: string): MaterialFunctionDocument {
  */
 const SURFACE_SWATCH = { tiling: [0.05, 0.22], offset: [5 / 16 + 0.006, 0.25 + 0.015] } as const;
 
-/** Lit PBR: a colormap swatch → Tint function → Base Color, parameters, pulsing emissive function. */
+/** Lit PBR: the Albedo Texture and a colormap swatch's UV → Tint function, which samples it → Base Color, parameters, pulsing emissive function. */
 function surfaceMaterial(name: string, albedoGuid: string, tintGuid: string, pulseGuid: string): MaterialDocument {
   const doc = blankMaterial(name, "surface", { preview: { mesh: "sphere", customMeshGuid: null } });
   node(doc, "albedo", "param.texture", 0, 0, { name: "Albedo", textureGuid: albedoGuid });
@@ -571,14 +575,12 @@ function surfaceMaterial(name: string, albedoGuid: string, tintGuid: string, pul
   node(doc, "metallic", "param.float", 0, 5, { name: "Metallic", value: [0] });
   node(doc, "glow", "param.color", 0, 6, { name: "Emissive Color", value: [0.3, 0.1, 0.02, 1] });
   node(doc, "tiling", "texture.transformUv", 1, 1, { "default:tiling": [...SURFACE_SWATCH.tiling], "default:offset": [...SURFACE_SWATCH.offset] });
-  node(doc, "sample", "texture.sample", 2, 0);
   node(doc, "tint", "function.call", 3, 1, { functionGuid: tintGuid });
   node(doc, "pulse", "function.call", 3, 6, { functionGuid: pulseGuid, "default:in_speed": [1.5] });
   node(doc, "output", "output.surface", 4, 2);
-  wire(doc, "albedo", "out", "sample", "texture");
+  wire(doc, "albedo", "out", "tint", "in_picture");
   wire(doc, "uv", "uv", "tiling", "uv");
-  wire(doc, "tiling", "out", "sample", "uv");
-  wire(doc, "sample", "rgb", "tint", "in_color");
+  wire(doc, "tiling", "out", "tint", "in_uv");
   wire(doc, "tintColor", "rgb", "tint", "in_tint");
   wire(doc, "brightness", "out", "tint", "in_brightness");
   wire(doc, "tint", "out_color", "output", "baseColor");

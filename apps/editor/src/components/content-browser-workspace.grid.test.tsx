@@ -660,6 +660,30 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     if (release) send(tile, "pointerup", clientX!, clientY!);
   }
 
+  it("opens a tree row's tile menu, keeps a group on a row in it, and renames on the row", () => {
+    installPluginRegistry([texture(0), texture(1), texture(2)]);
+    render(<ContentBrowserWorkspace />);
+    const tree = within(screen.getByTestId("content-browser-folder-tree"));
+    const row = (path: string) => tree.getByTestId(`tree-row-${path}`);
+    const menu = () => screen.queryAllByRole("menuitem").map((item) => item.dataset.testid);
+    const selected = () => tree.getAllByRole("treeitem").filter((item) => item.getAttribute("aria-selected") === "true").map((item) => item.dataset.testid);
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    const tileMenu = menu();
+    fireEvent.contextMenu(row("assets/tex-0.hasset"));
+    expect(menu()).toEqual(tileMenu);
+
+    fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"), { ctrlKey: true });
+    expect(selected()).toHaveLength(2);
+    fireEvent.contextMenu(row("assets/tex-1.hasset"));
+    expect(selected()).toHaveLength(2);
+    fireEvent.contextMenu(row("assets/tex-2.hasset"));
+    expect(selected()).toEqual(["tree-row-assets/tex-2.hasset"]);
+
+    fireEvent.contextMenu(row("assets/Characters"));
+    fireEvent.click(screen.getByTestId("context-menu-item-rename"));
+    expect((within(row("assets/Characters")).getByRole("textbox") as HTMLInputElement).value).toBe("Characters");
+  });
+
   it("drags an asset, or the selection it is in, from the grid onto a folder of the tree, and stays in the open folder", async () => {
     const { moveAsset } = installPluginRegistry([texture(0), texture(1), texture(2)], {});
     render(<ContentBrowserWorkspace />);

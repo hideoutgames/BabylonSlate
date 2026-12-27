@@ -220,7 +220,7 @@ export class SceneLayers implements RuntimeSubsystem {
         await new Promise<void>((resolve, reject) => {
           const endDeadline = this.host.loadingDeadline(() => {
             this.readinessWaiters.delete(layerId);
-            reject(new Error(`SceneLayer ${assetGuid} did not become ready before the loading deadline`));
+            reject(new Error(`${preload?.assetLabel ?? `Scene Layer ${assetGuid}`} did not become ready before the loading deadline`));
           });
           this.readinessWaiters.set(layerId, {
             resolve: () => { endDeadline(); resolve(); },

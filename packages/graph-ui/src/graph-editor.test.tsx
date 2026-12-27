@@ -6950,7 +6950,7 @@ describe("GraphEditor", () => {
     }
   });
 
-  it("does not open a transition when the animation badge is clicked or double-clicked", async () => {
+  it("opens a transition when the animation badge is double-clicked, not when it is clicked", async () => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {
       const onEdgeDoubleClick = vi.fn();
@@ -6975,8 +6975,9 @@ describe("GraphEditor", () => {
         return found!;
       });
       fireEvent.click(badge);
-      fireEvent.doubleClick(badge);
       expect(onEdgeDoubleClick).not.toHaveBeenCalled();
+      fireEvent.doubleClick(badge);
+      expect(onEdgeDoubleClick).toHaveBeenCalledExactlyOnceWith("e:log-a:execOut:log-b:execIn", expect.anything());
       expect(badge.getAttribute("aria-label")).toBe("Select Transition");
     } finally {
       restoreLayout();
