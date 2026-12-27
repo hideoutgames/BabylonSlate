@@ -52,6 +52,7 @@ export type PlaceActorKind =
   | { type: "fog-volume" }
   | { type: "decal" }
   | { type: "mirror" }
+  | { type: "portal" }
   | { type: "reflection-probe" }
   | { type: "text3d" }
   | { type: "cable" }
@@ -146,6 +147,7 @@ export const ENGINE_PLACE_ACTORS: PlaceActorItem[] = [
   engineItem("decal", "Decal", "Environment", { type: "decal" }, "Projects a Decal Material onto the surfaces inside its box", ["sticker", "splatter"]),
   engineItem("reflection-probe", "Reflection Probe", "Environment", { type: "reflection-probe" }, "Lets surfaces inside its box reflect their real surroundings", ["cubemap"]),
   engineItem("mirror", "Mirror", "Environment", { type: "mirror" }, "A flat surface that reflects the scene", ["reflection"]),
+  engineItem("portal", "Portal", "Environment", { type: "portal" }, "An opening that shows, and leads to, another Portal", ["teleport", "door", "gateway"]),
   engineItem("render-target-capture", "Render Target Capture", "Environment", { type: "render-target-capture" }, "Renders the scene into a Render Target, for monitors and minimaps", ["scene capture", "camera", "security"]),
   engineItem("cable", "Cable", "Environment", { type: "cable" }, "A rope or wire that hangs between two points", ["rope", "wire", "chain"]),
   engineItem("sprite", "Sprite", "2D", { type: "sprite" }, "Draws a 2D image from a Sprite asset", ["image", "picture"]),
@@ -219,7 +221,7 @@ let layerEngineItems: PlaceActorItem[] | null = null;
 
 /**
  * Engine items that work whole in a Scene Layer: placing one there strips the components a layer denies
- * (`applyOverlayPlace`), so an item that would lose any (lights, cameras, water, a Mirror, Scene Streaming) would
+ * (`applyOverlayPlace`), so an item that would lose any (lights, cameras, water, a Mirror, a Portal, Scene Streaming) would
  * leave a broken or empty actor and is not offered.
  */
 function engineItemsForLayers(): PlaceActorItem[] {
@@ -427,6 +429,9 @@ export function visualForPlaceActor(item: PlaceActorItem): TypeVisual {
   if (kind.type === "mirror") {
     return resolveTypeVisual({ classId: "MirrorComponent", family: "class" });
   }
+  if (kind.type === "portal") {
+    return resolveTypeVisual({ classId: "PortalComponent", family: "class" });
+  }
   if (kind.type === "reflection-probe") {
     return resolveTypeVisual({ classId: "ReflectionProbeComponent", family: "class" });
   }
@@ -610,6 +615,16 @@ export function spawnPlacedActor(
         id: `${id}-mirror`,
         classId: "MirrorComponent",
         properties: defaultPropertiesFor("MirrorComponent"),
+      }],
+    }));
+  }
+  if (kind.type === "portal") {
+    return finish(createActor(id, "Portal", {
+      transform,
+      components: [{
+        id: `${id}-portal`,
+        classId: "PortalComponent",
+        properties: defaultPropertiesFor("PortalComponent"),
       }],
     }));
   }

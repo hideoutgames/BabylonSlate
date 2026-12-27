@@ -4,7 +4,7 @@ import { defaultComponentAuthoringProperties } from "./component-authoring";
 
 describe("defaultComponentAuthoringProperties", () => {
   // A script variable whose property the component never authors reads nothing and sets nothing it uses.
-  it.each(["AreaRectLightComponent", "MirrorComponent", "ReflectionProbeComponent"])(
+  it.each(["AreaRectLightComponent", "MirrorComponent", "PortalComponent", "ReflectionProbeComponent"])(
     "authors every property %s's script variables name",
     (classId) => {
       const authored = Object.keys(defaultComponentAuthoringProperties(classId));

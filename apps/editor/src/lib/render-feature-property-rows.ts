@@ -3,6 +3,10 @@ import {
   parseDecalProperties,
   parseFogVolumeProperties,
   parseMirrorProperties,
+  parsePortalProperties,
+  PORTAL_MAX_RECURSION,
+  portalLinkOf,
+  portalLinkValue,
   parseOutlineProperties,
   parseReflectionProbeProperties,
   parseSkyboxProperties,
@@ -25,6 +29,7 @@ import {
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
+import { portalLinkFromId, portalLinkId, portalLinkLabel } from "./portal-links";
 
 const SKYBOX_FACE_LABELS: Record<SkyboxFaceKey, string> = {
   px: "Positive X",
@@ -211,6 +216,59 @@ export function mirrorPropertyRows(
       onChange: (next) => update("tint", next) },
     { ...assetRow(actorId, component, "materialGuid", "Material", ["Material", "MaterialInstance"], update, context, "Choose Mirror Material", "Built-In Surface", "surface"),
       description: "Use a Mirror Reflection node to read the reflection." },
+  ];
+}
+
+export function portalPropertyRows(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
+): PropertyRow[] {
+  const properties = parsePortalProperties(component.properties);
+  const defaults = parsePortalProperties({});
+  const link = portalLinkOf(properties.linkTo);
+  const itself = link?.actorId === actorId && link.componentId === component.id;
+  return [
+    { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled",
+      value: properties.enabled, defaultValue: defaults.enabled,
+      description: "The opening faces local -Z, as a Plane mesh does. Off hides it, and nothing goes through.",
+      onChange: (next) => update("enabled", next) },
+    { kind: "asset", id: rowId(actorId, component.id, "linkTo"), label: "Link to",
+      value: link && portalLinkId(link), defaultValue: null,
+      displayLabel: link ? itself ? "Self" : portalLinkLabel(link, context) ?? "Missing Portal" : undefined,
+      displayType: link ? "Portal" : undefined,
+      visual: { classId: "PortalComponent", family: "class" },
+      disabled: !context.onPickActor,
+      description: context.onPickActor
+        ? "The Portal this one shows and leads to. That one's own Link to says where it leads. Self turns back out of the same opening."
+        : "Choose the Portal in the scene's Inspector after placing this Class in a scene.",
+      onPick: () => context.onPickActor?.(component.id),
+      onChange: (next) => update("linkTo", portalLinkValue(portalLinkFromId(next))) },
+    { kind: "boolean", id: rowId(actorId, component.id, "teleportEnabled"), label: "Teleport Enabled",
+      value: properties.teleportEnabled, defaultValue: defaults.teleportEnabled,
+      description: "Off, the Portal still shows its view and nothing goes through.",
+      onChange: (next) => update("teleportEnabled", next) },
+    ...(["width", "height"] as const).map((key): PropertyRow => ({
+      kind: "number", id: rowId(actorId, component.id, key), label: key === "width" ? "Width" : "Height",
+      value: properties[key], defaultValue: defaults[key], min: 1, sensitivity: 5,
+      description: "Actor and component scale also apply. What goes through keeps its size.",
+      onChange: (next) => update(key, Math.max(1, next)),
+    })),
+    { ...assetRow(actorId, component, "materialGuid", "Material", ["Material", "MaterialInstance"], update, context, "Choose Portal Material", "Whole Opening", "portal"),
+      description: "A Portal Material cuts the opening's shape with its Mask." },
+    { kind: "number", id: rowId(actorId, component.id, "maxRecursion"), label: "Max Recursion",
+      value: properties.maxRecursion, defaultValue: defaults.maxRecursion, min: 0, max: PORTAL_MAX_RECURSION, sensitivity: 1, precision: 0,
+      description: "How many Portals deep the view through this one is drawn. Deeper ones show their last image.",
+      onChange: (next) => update("maxRecursion", Math.min(PORTAL_MAX_RECURSION, Math.max(0, Math.round(next)))) },
+    { kind: "number", id: rowId(actorId, component.id, "maxViewDistance"), label: "Max View Distance",
+      value: properties.maxViewDistance, defaultValue: defaults.maxViewDistance, min: 0, sensitivity: 5,
+      description: "Farther viewers see its last image. 0 is any distance.",
+      onChange: (next) => update("maxViewDistance", Math.max(0, next)) },
+    { kind: "slider", id: rowId(actorId, component.id, "resolutionScale"), label: "Resolution Scale",
+      value: properties.resolutionScale, defaultValue: defaults.resolutionScale, min: 0.1, max: 1, step: 0.05,
+      description: "The view's resolution as a fraction of the viewer's. Below 1 it is softer than what is around it.",
+      onChange: (next) => update("resolutionScale", Math.min(1, Math.max(0.1, next))) },
   ];
 }
 
