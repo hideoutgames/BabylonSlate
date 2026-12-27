@@ -24,6 +24,7 @@ import { AnimEventFlashes } from "./anim-event-flashes";
 import { useFiredEventFlashes } from "../lib/anim-event-flashes";
 import { IconActionButton } from "./icon-action-button";
 import { PlaybackSpeedSelect } from "./playback-controls";
+import { PreviewStack } from "./preview-stack";
 
 /** Waits this long after an edit before compiling the graph's rules again. */
 const RECOMPILE_DELAY_MS = 300;
@@ -147,33 +148,34 @@ function Preview3D({ api }: { api: IDockviewPanelProps["api"] }) {
   const flashes = useFiredEventFlashes(session.subscribe, firedEvents);
   const active = usePreviewLoopActive(api);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PreviewTransport
-        extra={
-          <AnimPreviewModelControls
-            preview={preview}
-            onModelChange={(previewModelGuid) => commit({ ...doc, previewModelGuid })}
-            showBones={showBones}
-            onShowBonesChange={setShowBones}
-            testIdPrefix="anim-preview"
-          />
-        }
-      />
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <AnimPreview3DView
-          preview={preview}
-          showBones={showBones}
-          getState={getState}
-          subscribe={session.subscribe}
-          changes={() => session.changes}
-          emptyText={doc.skeletonGuid ? "No Model is on the graph's Skeleton." : "Set the graph's Skeleton to preview it."}
-          active={active}
-          data-testid="anim-preview-3d"
+    <PreviewStack
+      toolbar={
+        <PreviewTransport
+          extra={
+            <AnimPreviewModelControls
+              preview={preview}
+              onModelChange={(previewModelGuid) => commit({ ...doc, previewModelGuid })}
+              showBones={showBones}
+              onShowBonesChange={setShowBones}
+              testIdPrefix="anim-preview"
+            />
+          }
         />
-        <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
-      </div>
+      }
+    >
+      <AnimPreview3DView
+        preview={preview}
+        showBones={showBones}
+        getState={getState}
+        subscribe={session.subscribe}
+        changes={() => session.changes}
+        emptyText={doc.skeletonGuid ? "No Model is on the graph's Skeleton." : "Set the graph's Skeleton to preview it."}
+        active={active}
+        data-testid="anim-preview-3d"
+      />
+      <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
       <PreviewClock api={api} />
-    </div>
+    </PreviewStack>
   );
 }
 
@@ -185,14 +187,11 @@ function Preview2D({ api }: { api: IDockviewPanelProps["api"] }) {
   const firedEvents = useCallback(() => session.getSnapshot().state?.events, [session]);
   const flashes = useFiredEventFlashes(session.subscribe, firedEvents);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PreviewTransport />
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <AnimSpriteFrameView state={snapshot.state} spriteAnimationGuids={spriteAnimationGuids} data-testid="anim-preview-2d" />
-        <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
-      </div>
+    <PreviewStack toolbar={<PreviewTransport />}>
+      <AnimSpriteFrameView state={snapshot.state} spriteAnimationGuids={spriteAnimationGuids} data-testid="anim-preview-2d" />
+      <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
       <PreviewClock api={api} />
-    </div>
+    </PreviewStack>
   );
 }
 
