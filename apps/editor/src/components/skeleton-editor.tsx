@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyPlusIcon, CrosshairIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
@@ -14,6 +14,7 @@ import {
   isGltfModelBytes,
 } from "@haptic/render";
 import {
+  memberNameError,
   duplicateSkeletonSocket,
   nextSkeletonSocketName,
   normalizeSkeletonPayload,
@@ -210,7 +211,8 @@ function socketPropertyRows(
   actions: {
     disabled: boolean;
     rename: (name: string) => void;
-    nameError: (name: string) => string | undefined;
+    nameError: string | null;
+    clearNameError: () => void;
     patch: (change: Partial<SkeletonSocket>, field?: string) => void;
   },
 ): PropertyRow[] {
@@ -224,8 +226,10 @@ function socketPropertyRows(
       label: "Name",
       value: socket.name,
       disabled: actions.disabled,
-      error: actions.nameError(socket.name),
-      onChange: actions.rename,
+      ...(actions.nameError ? { error: actions.nameError } : {}),
+      // Attachments look sockets up by name: the name applies when the edit ends, and only if it is free.
+      onChange: actions.clearNameError,
+      onCommit: actions.rename,
     },
     {
       id: "socket-bone",
@@ -353,11 +357,16 @@ function SkeletonEditor({
       skeleton.sockets.map((socket) => (socket.name === name ? { ...socket, ...change } : socket)),
       field ? `skeleton:socket:${name}:${field}` : undefined,
     );
-  const nameTaken = (name: string, except: string) =>
-    name !== except && (skeleton.bones.some((bone) => bone.name === name) || skeleton.sockets.some((socket) => socket.name === name));
+  const [nameError, setNameError] = useState<string | null>(null);
+  // A refused name belongs to the socket it was typed for.
+  useEffect(() => setNameError(null), [editing?.selectedSocket]);
+  /** Why a socket cannot take this name, or null. */
+  const socketNameError = (name: string, except: string) =>
+    memberNameError(name, skeleton.sockets.filter((socket) => socket.name !== except).map((socket) => socket.name), { noun: "socket" }) ??
+    memberNameError(name, skeleton.bones.map((bone) => bone.name), { noun: "bone" });
   const renameSocket = (from: string, to: string) => {
     const name = to.trim();
-    if (!name || nameTaken(name, from)) return;
+    if (name === from || socketNameError(name, from)) return;
     writeSockets(skeleton.sockets.map((socket) => (socket.name === from ? { ...socket, name } : socket)));
     editing?.setSelectedSocket(name);
   };
@@ -376,8 +385,12 @@ function SkeletonEditor({
     : [];
   const socketRows: PropertyRow[] = selectedSocket ? socketPropertyRows(skeleton, selectedSocket, {
     disabled: !onChange,
-    rename: (name) => renameSocket(selectedSocket.name, name),
-    nameError: (name) => (nameTaken(name.trim(), selectedSocket.name) ? "A bone or socket already has this name." : undefined),
+    rename: (name) => {
+      setNameError(socketNameError(name, selectedSocket.name));
+      renameSocket(selectedSocket.name, name);
+    },
+    nameError,
+    clearNameError: () => setNameError(null),
     patch: (change, field) => patchSocket(selectedSocket.name, change, field),
   }) : [];
   const socketsByBone = useMemo(() => {
@@ -438,11 +451,13 @@ function SkeletonEditor({
           onRenameRequest={(id) => {
             if (id.startsWith(SOCKET_ID_PREFIX)) setRenaming(id);
           }}
+          validateRename={(id, name) =>
+            id.startsWith(SOCKET_ID_PREFIX) ? socketNameError(name, id.slice(SOCKET_ID_PREFIX.length)) : null}
           onRenameDone={(id, name) => {
             setRenaming(null);
             if (name !== null && id.startsWith(SOCKET_ID_PREFIX)) renameSocket(id.slice(SOCKET_ID_PREFIX.length), name);
           }}
-          emptyLabel="No bones"
+          emptyLabel="No Bones"
           data-testid="skeleton-bone-tree"
         />
       </div>
@@ -467,7 +482,7 @@ function SkeletonEditor({
       {selectedSocket ? (
         <div className="border-t border-border" data-testid="skeleton-socket-details">
           <PropertyGrid rows={socketRows} />
-          <div className="flex gap-2 px-2 py-1.5">
+          <div className="flex flex-wrap gap-2 px-2 py-1.5">
             <Button
               type="button"
               variant="outline"
