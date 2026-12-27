@@ -779,7 +779,7 @@ export function SpriteAnimationDetails({
     defaultValue: animation.frameDurationMs,
     inherits: true,
     overridden: ownDuration,
-    onReset: () => patchFrame({}, undefined, ["durationMsOverride"]),
+    onReset: () => patchFrame({ durationMs: animation.frameDurationMs }, "durationMs", ["durationMsOverride"]),
     min: 1,
     onChange: (durationMs) =>
       patchFrame({ durationMsOverride: true, durationMs: Math.max(1, durationMs) }, "durationMs"),

@@ -81,7 +81,8 @@ export function materialInstanceParameterRows(
       testId: `material-instance-parameter-${name}`,
       inherits: true,
       overridden: own?.kind === inherited.kind,
-      onReset: () => set(null),
+      // Escape in a row that followed its parent resets it: the same key keeps that in the step its typing made.
+      onReset: () => set(null, `material-instance:${name}`),
     };
     if (inherited.kind === "float") {
       return {

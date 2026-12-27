@@ -735,6 +735,33 @@ describe("PropertyGrid", () => {
     expect(screen.queryByRole("button", { name: /^Reset / })).toBeNull();
   });
 
+  it("keeps the value of the next object shown when its enum row has other options than the one just chosen in", async () => {
+    // A Behaviour Tree's Inspector: a composite, then a task whose Class changes, then the composite again.
+    const composites = ["Selector", "Sequence"], tasks = ["Succeed", "Wait"];
+    const onChange = vi.fn();
+    const grid = (value: string, names: string[]) => <PropertyGrid rows={[{
+      kind: "enum", id: "class", label: "Class", value, options: names.map((name) => ({ value: name, label: name })), onChange,
+    }]} />;
+    const { rerender } = render(grid("Selector", composites));
+    rerender(grid("Succeed", tasks));
+    fireEvent.click(screen.getByTestId("property-class"));
+    const option = await screen.findByRole("option", { name: "Wait" });
+    dispatchPointerEvent(option, "pointerdown", { pointerType: "mouse" });
+    fireEvent.click(option);
+    expect(onChange.mock.calls).toEqual([["Wait"]]);
+    rerender(grid("Wait", tasks));
+    rerender(grid("Sequence", composites));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(onChange.mock.calls).toEqual([["Wait"]]);
+    // Typing on the closed field still chooses.
+    const trigger = screen.getByTestId("property-class");
+    act(() => trigger.focus());
+    fireEvent.keyDown(trigger, { key: "s" });
+    fireEvent.keyDown(trigger, { key: "e" });
+    fireEvent.keyDown(trigger, { key: "l" });
+    expect(onChange.mock.lastCall).toEqual(["Selector"]);
+  });
+
   it.each(["explicit", "inherited"])("keeps %s read-only live values current while blocking edits, picks, and resets", (policy) => {
     const onChange = vi.fn();
     const onCommit = vi.fn();

@@ -3,7 +3,32 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "#lib/utils"
 import { ChevronDownIcon, CheckIcon } from "lucide-react"
 
-const Select = SelectPrimitive.Root
+/** Whether a key pressed on a closed trigger is choosing the item whose name it starts. */
+function typedOnTrigger(): boolean {
+  const event = window.event
+  return event?.type === "keydown" && event.target instanceof Element && event.target.closest('[data-slot="select-trigger"]') !== null
+}
+
+/**
+ * Base UI also reports a change nobody made: when the items of a Select that has been open are replaced, such as by
+ * showing another object's choices in the same place, it falls back to the first value the Select ever had (or none)
+ * and calls `onValueChange`, which would write that value to the object now shown. Only a person's choice gets through.
+ */
+function Select<Value, Multiple extends boolean | undefined = false>({ onValueChange, ...props }: SelectPrimitive.Root.Props<Value, Multiple>) {
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      onValueChange={(value, details) => {
+        // The other changes without a reason are a browser's autofill, a native event, and typing on the closed trigger.
+        if (details.reason === "none" && !details.event.isTrusted && !typedOnTrigger()) {
+          details.cancel()
+          return
+        }
+        onValueChange?.(value, details)
+      }}
+    />
+  )
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (
