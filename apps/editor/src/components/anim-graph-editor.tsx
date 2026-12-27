@@ -89,6 +89,7 @@ import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-conte
 import {
   animVariableDefault,
   lacksEnum,
+  withoutVariableDefaults,
   commitAnimGraphVariables,
   duplicateAnimGraphVariable,
   animGraphVariableNameError,
@@ -614,6 +615,11 @@ function animValidationMembers(members: ReturnType<typeof animGraphMembersFromVa
   }));
 }
 
+/** A rule's or a state graph's own problems: the graph's variables are `validateAnimGraph`'s to check, once. */
+function validateAnimScript(...[graph, options]: [SerializedGraph, Parameters<typeof validateSerializedGraph>[1]]): Diagnostic[] {
+  return validateSerializedGraph(withoutVariableDefaults(graph), options).filter((row) => !row.memberId);
+}
+
 /**
  * The State Machine (Graph): states, aliases and transitions. Double-tap a state, or **Open State Graph** in the
  * Inspector, to open its graph in its own tab beside this one; a transition's rule still opens here, with **Back to
@@ -795,22 +801,21 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     const reverse = row && findReverseTransition(machineTransitions, row.fromStateId, row.toStateId);
     return reverse && drawn.has(reverse.id) ? reverse.id : undefined;
   }, [machineTransitions, initialGraph.edges, selectedTransitionId]);
-  const ruleGraph = useMemo(() => {
+  // The open rule as stored, which its checks read: hydration drops a wire whose ends no longer fit from the canvas,
+  // but the game still compiles it.
+  const storedRule = useMemo(() => {
     if (!openTransition) return null;
     const oneWay = !findReverseTransition(
       machineTransitions,
       openTransition.fromStateId,
       openTransition.toStateId,
     );
-    return hydrateSerializedGraphForEditor(
-      {
-        ...decorateTransitionRuleGraph(openTransition.ruleGraph, oneWay),
-        members: ruleMembers,
-      },
-      defaultNodeRegistry(),
-      { ...typeCatalog.schemas, dataAssets },
-    );
-  }, [machineTransitions, openTransition, ruleMembers, typeCatalog.schemas, dataAssets]);
+    return { ...decorateTransitionRuleGraph(openTransition.ruleGraph, oneWay), members: ruleMembers };
+  }, [machineTransitions, openTransition, ruleMembers]);
+  const ruleGraph = useMemo(
+    () => storedRule && hydrateSerializedGraphForEditor(storedRule, defaultNodeRegistry(), { ...typeCatalog.schemas, dataAssets }),
+    [storedRule, typeCatalog.schemas, dataAssets],
+  );
   const rulePaletteInput = {
     parentClass: "Object",
     animationGraphHost: "rule" as const,
@@ -844,8 +849,8 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       nodeId: row.nodeId,
     }));
     const ruleRows =
-      openTransition && ruleGraph
-        ? validateSerializedGraph(ruleGraph, {
+      openTransition && storedRule
+        ? validateAnimScript(storedRule, {
             ...typeCatalog.schemas,
             dataAssets,
             assetGuid: documentId,
@@ -869,7 +874,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     catalog,
     dimension,
     openTransition,
-    ruleGraph,
+    storedRule,
     ruleMembers,
     typeCatalog.schemas,
     dataAssets,
@@ -1113,8 +1118,9 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   // This tab publishes its graph's rows under its own id and takes them away when it closes.
   const diagnosticsId = animStateGraphDiagnosticsId(documentId, stateId);
   useEffect(() => {
-    if (activeDocumentId !== documentId || !poseGraph) return;
-    const rows = validateSerializedGraph(poseGraph, {
+    if (activeDocumentId !== documentId || !stateGraph) return;
+    // As stored, like an open rule's.
+    const rows = validateAnimScript({ ...stateGraph, members }, {
       ...typeCatalog.schemas,
       dataAssets,
       assetGuid: documentId,
@@ -1122,7 +1128,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
       members: animValidationMembers(members),
     });
     setDiagnostics(rows, { replaces: (d) => d.graphId === diagnosticsId });
-  }, [activeDocumentId, dataAssets, diagnosticsId, documentId, members, poseGraph, setDiagnostics, typeCatalog.schemas]);
+  }, [activeDocumentId, dataAssets, diagnosticsId, documentId, members, setDiagnostics, stateGraph, typeCatalog.schemas]);
   useEffect(
     () => () => setDiagnostics([], { replaces: (d) => d.graphId === diagnosticsId }),
     [diagnosticsId, setDiagnostics],

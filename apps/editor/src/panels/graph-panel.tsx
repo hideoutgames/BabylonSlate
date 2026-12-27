@@ -51,6 +51,7 @@ import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { applyDataGraphAssetPicks } from "../lib/data-graph";
 import { placedEventNode, prepareClassGraphPaste } from "../lib/graph-paste";
 import { acceptsFunctionPinDrop, addFunctionPinFromDrop } from "../lib/function-pin-drop";
+import { withoutVariableDefaults } from "../lib/anim-graph-variables";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
 import { useMakeContainerRetype } from "../components/use-make-container-retype";
 import {
@@ -524,7 +525,11 @@ export function GraphPanel(
   }, [canvasApi, focused, setCanvasDropApi]);
 
   // Without saved content the default graph is validated; with it, the position-free content.
-  const validationGraph = positionFreeContent ?? graph;
+  const validationGraph = useMemo(() => {
+    const checked = positionFreeContent ?? graph;
+    // An Animation Graph's variables are checked with its State Machine.
+    return isAnimGraphDocumentKind(docKind) ? withoutVariableDefaults(checked) : checked;
+  }, [docKind, graph, positionFreeContent]);
   const colorPalettes = useColorPalettes()?.palettes;
   const transformScriptBody = useTypeScriptStripper(validationGraph);
   // Edit-time validation is debounced so typing in a node does not re-run the

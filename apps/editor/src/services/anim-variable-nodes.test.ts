@@ -172,3 +172,19 @@ describe("an Animation Graph's own Enum values", () => {
     expect((rewrite!.content as typeof content).variables[0]!.defaultValue).toBe("m-1");
   });
 });
+
+describe("a rule comparing two Enum variables of different Enums", () => {
+  it("is an error in the stored rule", () => {
+    const get = (id: string, guid: string) => node(id, "variables.get", { variableId: id, variableName: id, typeId: "enum", typeClassId: guid, implicitSelf: true });
+    const rule = {
+      nodes: [get("Stance", "stance"), get("Weapon", "weapon"), node("equal", "enum.equals", { enumGuid: "stance" }), node("enter-state", "anim.rule.enterState")],
+      edges: [wire("equal", "out", "enter-state", "value"), wire("Stance", "value", "equal", "a"), wire("Weapon", "value", "equal", "b")],
+      members: [{ id: "Stance", kind: "variable", name: "Stance", typeId: "enum", typeClassId: "stance" }, { id: "Weapon", kind: "variable", name: "Weapon", typeId: "enum", typeClassId: "weapon" }],
+    } as unknown as SerializedGraph;
+    const codes = (graph: SerializedGraph) => validateSerializedGraph(graph, { assetGuid: "loco", graphId: "rule", enums, structs: {} })
+      .map((row) => [row.severity, row.code, row.nodeId]);
+    expect(codes(rule)).toEqual([["error", "type.mismatch", "equal"]]);
+    // The canvas drops the wire it cannot draw, so the stored rule is the one to check.
+    expect(codes(hydrateSerializedGraphForEditor(rule, registry, { enums, structs: {} }))).toEqual([]);
+  });
+});

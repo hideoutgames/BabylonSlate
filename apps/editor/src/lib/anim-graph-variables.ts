@@ -59,6 +59,14 @@ export function animVariableDefault(typeId: AnimVariableTypeId, typeClassId: str
   return typeId === "enum" ? firstEnumMember(typeClassId, schemas.enums) : defaultAnimVariableValue(typeId, typeClassId);
 }
 
+/**
+ * A graph script (the Animation Object, a rule or a state graph) for its checks: its variables without their defaults,
+ * which `validateAnimGraph` checks once for the whole graph.
+ */
+export function withoutVariableDefaults(graph: SerializedGraph): SerializedGraph {
+  return { ...graph, members: graph.members?.map(({ defaultValue: _defaultValue, ...member }) => { void _defaultValue; return member; }) };
+}
+
 /** `var-<n>` with the smallest n no variable of the graph uses. */
 export function uniqueAnimGraphVariableId(doc: AnimGraphDocument): string {
   const ids = new Set(doc.variables.map((variable) => variable.id));

@@ -19,7 +19,7 @@ import { AnimGraphEditingProvider } from "../context/anim-graph-editing-context"
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
 import { TagProvider } from "@haptic/editor-kit";
-import { ValidationProvider } from "../context/validation-context";
+import { useValidation, ValidationProvider } from "../context/validation-context";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
 import { BreakpointStore } from "../services/breakpoint-store";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID } from "@haptic/bridge";
@@ -293,6 +293,7 @@ function renderAnimGraph(
   kind: "anim-graph-3d" | "anim-graph-2d" = "anim-graph-3d",
   containerApi?: IDockviewPanelProps["containerApi"],
   wrapper?: RenderOptions["wrapper"],
+  extra?: ReactNode,
 ) {
   store.view.kind = kind;
   store.reset(payload as unknown as Record<string, unknown>);
@@ -303,6 +304,7 @@ function renderAnimGraph(
         <AnimGraphEditingProvider>
           <PrefabEditingProvider>
             <GraphEditingProvider>
+              {extra}
               <AnimGraphVariablesPanel {...props} />
               <AnimGraphGraphPanel {...props} />
               <AnimGraphDetailsPanel {...props} />
@@ -543,6 +545,37 @@ describe("AnimGraphEditor", () => {
     fireEvent.pointerDown(crouched);
     fireEvent.click(crouched);
     expect(lastCommit().variables[0]).toMatchObject({ typeClassId: "stance", defaultValue: "m-2" });
+  });
+
+  it("lists a variable's gone member once and an open rule's comparison of two Enums, whose wire the canvas drops", async () => {
+    const doc = locoGraph();
+    doc.variables = [
+      { id: "stance", name: "Stance", typeId: "enum", typeClassId: "stance", defaultValue: "m-gone" },
+      { id: "ease", name: "Ease", typeId: "enum", typeClassId: "engine:EasingCurve", defaultValue: "Linear" },
+    ];
+    const at = { x: 0, y: 0 };
+    const rule = machineOf(doc).transitions[0]!.ruleGraph;
+    const enter = rule.nodes.find((node) => node.type === "anim.rule.enterState")!.id;
+    rule.nodes.push(
+      { id: "get-stance", type: "variables.get", position: at, data: { variableId: "stance", variableName: "Stance", typeId: "enum", typeClassId: "stance" } },
+      { id: "get-ease", type: "variables.get", position: at, data: { variableId: "ease", variableName: "Ease", typeId: "enum", typeClassId: "engine:EasingCurve" } },
+      { id: "equal", type: "enum.equals", position: at, data: { enumGuid: "stance" } },
+    );
+    rule.edges.push(
+      { id: "1", source: "get-stance", sourceHandle: "value", target: "equal", targetHandle: "a" },
+      { id: "2", source: "get-ease", sourceHandle: "value", target: "equal", targetHandle: "b" },
+      { id: "3", source: "equal", sourceHandle: "out", target: enter, targetHandle: "value" },
+    );
+    let codes: string[] = [];
+    const Probe = () => {
+      codes = useValidation().diagnostics.map((row) => row.code);
+      return null;
+    };
+    renderAnimGraph(doc, "anim-graph-3d", undefined, undefined, <Probe />);
+    fireEvent.click(screen.getByTestId("anim-graph-state-idle"));
+    fireEvent.click(screen.getByTestId("anim-graph-open-rule-idle-to-run"));
+    await waitFor(() => expect(codes).toContain("type.mismatch"));
+    expect(codes.filter((code) => code === "enum.missing_member")).toHaveLength(1);
   });
 
   it("stores TagContainer selection on an Animation Graph variable", () => {
