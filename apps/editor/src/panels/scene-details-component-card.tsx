@@ -51,7 +51,7 @@ import { renamedComponentName, type prefabComponentLabelParts } from "./add-comp
 
 /** The actor with one component's `text` property set. */
 /** Component card name; double-click or double-tap starts an inline rename. */
-function ComponentCardName({ title, onRename }: { title: string; onRename: () => void }) {
+function ComponentCardName({ title, nameParts, onRename }: Pick<SceneComponentDetail, "title" | "nameParts"> & { onRename: () => void }) {
   const onTap = useDoubleTap(onRename);
   return (
     <span
@@ -64,7 +64,8 @@ function ComponentCardName({ title, onRename }: { title: string; onRename: () =>
       }}
       onPointerUp={onTap}
     >
-      {title}
+      {nameParts.name}
+      {nameParts.detail ? <> <span className="text-muted-foreground">{nameParts.detail}</span></> : null}
     </span>
   );
 }
@@ -268,7 +269,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
               })}
               data-testid={`component-type-icon-${component.id}`}
             />
-            <ComponentCardName title={title} onRename={startRename} />
+            <ComponentCardName title={title} nameParts={nameParts} onRename={startRename} />
           </Button>
         )}
         <div className="flex shrink-0 items-center text-muted-foreground">

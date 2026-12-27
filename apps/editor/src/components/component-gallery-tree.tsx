@@ -80,7 +80,9 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
   },
   {
     id: "stone-arch",
-    label: "Stone Arch",
+    // A type after a name, muted, as the Outliner's and Components' rows.
+    label: "Stone Arch (Mesh)",
+    labelParts: [{ text: "Stone Arch" }, { text: "(Mesh)", muted: true }],
     depth: 2,
     hasChildren: false,
     expanded: false,

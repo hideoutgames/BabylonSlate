@@ -12,6 +12,7 @@ import {
   useContextMenu,
   walkAncestry,
   type NestedMenuItem,
+  type TreeLabelPart,
   type TreeViewNode,
 } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
@@ -110,11 +111,17 @@ export function flattenPrefabComponents(
       const { name, detail } = prefabComponentLabelParts(component, assetLabel);
       const number = numbers.get(component.id);
       // Where the number stands in the variable's name: after a given name, or after the asset of an unnamed one.
-      const suffix = (isRenamedComponent(component) ? [number, detail] : [detail, number]).filter(Boolean).join(" ") || undefined;
+      const suffixParts: TreeLabelPart[] = [
+        ...(number ? [{ text: number }] : []),
+        ...(detail ? [{ text: detail, muted: true }] : []),
+      ];
+      if (!isRenamedComponent(component)) suffixParts.reverse();
+      const suffix = suffixParts.map((part) => part.text).join(" ") || undefined;
       const label = suffix ? `${name} ${suffix}` : name;
       if (!needle || label.toLowerCase().includes(needle)) rows.push({
         id: component.id,
         label,
+        ...(detail ? { labelParts: [{ text: name }, ...suffixParts] } : {}),
         renamable: true,
         renameValue: name,
         renameSuffix: suffix,

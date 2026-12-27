@@ -1412,7 +1412,10 @@ describe("SceneDetailsPanel authoring", () => {
     scene().actors[0]!.components.push(createMeshComponent("component-1", "box"));
     scene().actors[0]!.components[0]!.properties.assetGuid = "mesh-1";
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    fireEvent.doubleClick(screen.getByText("Mesh (Rock)"));
+    const name = screen.getByTitle("Mesh (Rock) (double-click to rename)");
+    expect(name.textContent).toBe("Mesh (Rock)");
+    expect(name.querySelector(".text-muted-foreground")?.textContent).toBe("(Rock)");
+    fireEvent.doubleClick(name);
     const input = screen.getByTestId("component-rename-component-1") as HTMLInputElement;
     expect(input.value).toBe("Mesh");
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, "Mesh".length]);
