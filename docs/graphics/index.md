@@ -123,7 +123,7 @@ The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Setting
 
 ## Viewport Mode
 
-The viewport's **View** menu chooses how the editor draws the scene: **PBR** (or **CEL**), **Unlit** or **Wireframe**. The **View** button shows the current choice. This only changes how the editor draws the scene. Play and exported games always use the project's Render Mode.
+The viewport's **View** menu chooses how the editor draws the scene: **PBR** (or **CEL**), **Unlit** or **Wireframe**. **Wireframe** draws each Material's color without lighting, so the wires show in a scene with no lights. The **View** button shows the current choice. This only changes how the editor draws the scene. Play and exported games always use the project's Render Mode.
 
 In a project or scene that draws [Pixel Art](pixel-art.md), the same menu has **Show Pixel Art**: clear it to edit at the screen's resolution.
 
