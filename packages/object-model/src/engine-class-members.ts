@@ -4,7 +4,7 @@
  * (`codeBaseMembersFor`: New Asset's template, validation, completion, the compiled entry points and the runtime's
  * base classes) all read it.
  */
-import { ENGINE_DEFAULT_ACTOR_CLASS_IDS } from "@haptic/core";
+import { ENGINE_COMPONENT_CLASS_IDS, ENGINE_DEFAULT_ACTOR_CLASS_IDS } from "@haptic/core";
 import { ClassRegistry } from "./class-registry";
 import { isCreatableObjectChain, receivesEngineTick } from "./creatable-objects";
 import {
@@ -78,6 +78,28 @@ export function codeBaseIsReferencedObject(base: string): boolean {
 export function codeMemberBasesOf(classIds: readonly string[]): string[] {
   return ENGINE_CODE_BASE_CLASSES.filter((base) => !OBJECTLESS_BASES.has(base) && engineClassAncestry(base).some((id) => classIds.includes(id)));
 }
+
+/**
+ * The engine component classes as Code reaches their objects: on a reference (`Engine.Component.getComponent(…)`) only,
+ * since no Code class extends one. Their members are installed on a shared base of that class id, as a Code base's are.
+ */
+export function codeReferenceBasesOf(classIds: readonly string[]): string[] {
+  return ENGINE_COMPONENT_CLASS_IDS.filter((id) => classIds.includes(id));
+}
+
+/**
+ * An engine component class's name in Code: its id, except that a leading `2D`, with which no JavaScript name starts,
+ * goes before `Component`, where engine classes such as `RichText2DLetter` and `Light2DActor` have it
+ * (`2DSliderComponent` is `Slider2DComponent`).
+ */
+export function codeComponentClassName(classId: string): string {
+  return classId.replace(/^2D(\w+)Component$/, (_, name: string) => `${name}2DComponent`);
+}
+
+/** Every engine component class Code names, by that name (`codeComponentClassName`): Actor Component and each engine component. */
+export const CODE_COMPONENT_CLASSES: ReadonlyMap<string, string> = new Map(
+  ["ActorComponent", ...ENGINE_COMPONENT_CLASS_IDS].map((id) => [codeComponentClassName(id), id]),
+);
 
 const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };
 

@@ -81,6 +81,19 @@ export function assetGuidFromSourceUrl(url: string): string | null {
   return match ? match[1]! : null;
 }
 
+/**
+ * The stack here, deep enough to reach the code an object member runs for: Code's accessor, its resolver, the compiled
+ * node function and its report take V8's ten frames before the authored line.
+ */
+export function deepStack(): string {
+  const errors = Error as unknown as { stackTraceLimit?: number };
+  const limit = errors.stackTraceLimit;
+  if (limit !== undefined && limit < 40) errors.stackTraceLimit = 40;
+  const stack = new Error().stack ?? "";
+  if (limit !== undefined) errors.stackTraceLimit = limit;
+  return stack;
+}
+
 export function mapStackToAnchor(
   stack: string,
   tables: ReadonlyMap<string, readonly AnchorEntry[]>,

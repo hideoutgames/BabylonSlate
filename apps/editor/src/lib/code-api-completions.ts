@@ -1,8 +1,9 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import type { NodeApiFunction } from "@haptic/scripting";
+import { CODE_COMPONENT_CLASSES } from "@haptic/object-model";
 import { docsNodeKey } from "@haptic/build-config/docs-index-format";
-import { codeApiMembersOf } from "./code-api-members";
+import { codeApiMembersOf, codeComponentMembersOf, type CodeApiMember } from "./code-api-members";
 import { loadDocumentationIndex } from "./documentation-index";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 
@@ -115,20 +116,35 @@ export function codeApiCompletions(context: CompletionContext): CompletionResult
 
 const memberCompletions = new Map<string, Completion[]>();
 
+/** An engine member as completion lists it. */
+function memberCompletion(member: CodeApiMember): Completion {
+  // What a call writes: the function's parameters, less the object it binds.
+  const params = member.fn ? member.fn.params.filter((_, index) => index !== member.fn!.selfParam?.index) : member.signature?.params ?? [];
+  return {
+    label: member.name,
+    type: member.kind === "method" ? "method" : "property",
+    detail: member.readOnly ? `${member.detail} (read-only)` : member.detail,
+    info: member.fn ? codeFunctionInfo(member.fn) : member.description,
+    // The caret goes inside the parentheses when the member takes arguments.
+    ...(member.kind === "method" ? { apply: applyCall({ name: member.name, params }) } : {}),
+  };
+}
+
 /** The engine members of base `base` as `this.` lists them: after the class's own and the base API (lower boost). */
 function engineMemberCompletions(base: string): Completion[] {
   let list = memberCompletions.get(base);
+  if (!list) memberCompletions.set(base, list = codeApiMembersOf(base).map((member) => ({ ...memberCompletion(member), boost: -1 })));
+  return list;
+}
+
+const componentCompletions = new Map<string, Completion[]>();
+
+/** What a reference to a component of engine class `classId` has: its own variables and functions first, then every component's. */
+export function codeComponentCompletions(classId: string): Completion[] {
+  let list = componentCompletions.get(classId);
   if (!list) {
-    list = codeApiMembersOf(base).map((member): Completion => ({
-      label: member.name,
-      type: member.kind === "method" ? "method" : "property",
-      detail: member.kind === "method" && member.async ? member.detail.replace(/=> (.*)$/, "=> Promise<$1>") : member.detail,
-      info: member.fn ? codeFunctionInfo(member.fn) : member.description,
-      boost: -1,
-      // The caret goes inside the parentheses when the member takes arguments: the function's, less the object it binds.
-      ...(member.kind === "method" && member.fn ? { apply: applyCall({ name: member.name, params: member.fn.params.filter((_, index) => index !== member.fn!.selfParam?.index) }) } : {}),
-    }));
-    memberCompletions.set(base, list);
+    list = codeComponentMembersOf(classId).map((member) => ({ ...memberCompletion(member), boost: member.bases.includes(classId) ? 1 : 0 }));
+    componentCompletions.set(classId, list);
   }
   return list;
 }
@@ -147,14 +163,18 @@ export function withEngineMembers(result: CompletionResult, base: string | undef
 const NOT_EXPRESSION = ["String", "TemplateString", "LineComment", "BlockComment", "TypeAnnotation", "TypeArgList",
   "TypeParamList", "TypeAliasDeclaration", "InterfaceDeclaration", "ImportDeclaration", "ExportDeclaration", "ClassBody", "Block"];
 
-/** `Engine` and `Math` where a value is read. Offered at once: they are just names, the API behind them builds later. */
+/**
+ * `Engine`, `Math` and the engine component classes where a value is read. Offered at once: they are just names, the API
+ * behind them builds later.
+ */
 const GLOBALS: readonly Completion[] = [
   { label: "Engine", type: "namespace", detail: "Engine functions" },
   { label: "Math", type: "namespace", detail: "Math functions" },
+  ...[...CODE_COMPONENT_CLASSES.keys()].map((label): Completion => ({ label, type: "class", detail: "Component class", boost: -1 })),
 ];
 
 /**
- * `Engine` and `Math` while a name is typed where an expression goes in a Code tab; null after a `.`, in a string,
+ * `Engine`, `Math` and the component classes while a name is typed where an expression goes in a Code tab; null after a `.`, in a string,
  * comment, type or import, and at member position in a class body, where override completion offers the parents' members.
  */
 export function codeGlobalCompletions(context: CompletionContext): CompletionResult | null {

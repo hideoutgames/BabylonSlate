@@ -1,15 +1,16 @@
 /**
- * The engine members a Code class gets on `this` from its engine base (`this.getActorLocation()`): every node function
- * whose Self parameter works on the base or one of its engine ancestors (the node's `targetClasses`, else the pin's
- * class: `selfParam.classIds`), with that parameter bound to the object, and the
- * engine class catalog's variables (accessor properties) and functions (methods) of the base and its ancestors, each
- * compiled as the graph's Get, Set and Call nodes are. One name everywhere: a node function's name under `Engine.*`,
- * and the catalog's display names in the same camelCase. They are installed on the engine bases' shared prototypes
- * (`nodeApiModule`), never on a Code class, so a name used in any Code class reaches the objects of every class of
- * that base.
+ * The engine members a Code class gets on `this` from its engine base (`this.getActorLocation()`), and those a reference
+ * to an engine component has (`movement.jump()`): every node function whose Self parameter works on the base or one of
+ * its engine ancestors (the node's `targetClasses`, else the pin's class: `selfParam.classIds`), with that parameter
+ * bound to the object, and the engine class catalog's variables (accessor properties) and functions (methods) of the
+ * base and its ancestors, each compiled as the graph's Get, Set and Call nodes are. One name everywhere: a node
+ * function's name under `Engine.*`, and the catalog's display names in the same camelCase. They are installed on the
+ * engine classes' shared prototypes (`nodeApiModule`), never on a Code class, so a name used in any Code class reaches
+ * the objects of every class of that base. Component classes' equal members (`enabled`, `opacity`) are one member, so a
+ * module that names one carries its code once.
  */
-import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, type EngineScriptPin } from "@haptic/object-model";
-import { camelCaseName, nodeApiCompiler, nodeApiParamsWithout, type NodeApiCompiledMember, type NodeApiFunction } from "@haptic/scripting";
+import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, codeReferenceBasesOf, type EngineScriptPin } from "@haptic/object-model";
+import { camelCaseName, nodeApiCompiler, nodeApiParamsWithout, type NodeApiCompiledMember, type NodeApiFunction, type NodeApiParam } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi, codeNodeApiSignature } from "./code-api";
 import { CODE_API_MEMBER_COLLISIONS } from "./code-api-member-collisions";
@@ -20,11 +21,19 @@ export interface CodeApiMember {
   name: string;
   /** The engine classes it acts on (the node function's `selfParam.classIds`, or the catalog's class). */
   ownerClasses: readonly string[];
-  /** The engine bases a Code class can extend whose objects have it (`codeMemberBasesOf(ownerClasses)`; the manifest's `memberOf`). */
+  /**
+   * The engine classes whose objects have it: the bases a Code class can extend (`codeMemberBasesOf(ownerClasses)`; the
+   * manifest's `memberOf`), then the engine components, reached on a reference only (`codeReferenceBasesOf`).
+   */
   bases: readonly string[];
   kind: "method" | "property";
   /** `(location: Vector3) => void` for a method, the type for a property. */
   detail: string;
+  /** A property's type and a catalog function's parameters and result, as the node API writes signatures. */
+  type?: string;
+  signature?: { params: readonly NodeApiParam[]; returns: string };
+  /** Its name in graphs: the catalog variable's or function's, else the node's title. */
+  title: string;
   description: string;
   async: boolean;
   /** A property with no setter. */
@@ -51,6 +60,8 @@ function pinRow(pin: EngineScriptPin) {
   };
 }
 
+const basesOf = (classIds: readonly string[]) => [...codeMemberBasesOf(classIds), ...codeReferenceBasesOf(classIds)];
+
 let members: { all: CodeApiMember[]; collisions: Map<string, string> } | null = null;
 
 /**
@@ -62,9 +73,16 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
   const all: CodeApiMember[] = [];
   const collisions = new Map<string, string>();
   const taken = new Map<string, Set<string>>();
+  const baseNames = new Map<string, ReadonlySet<string>>();
+  // A reference has no base API of its own, only what every component's has.
+  const namesOfBase = (base: string) => {
+    let names = baseNames.get(base);
+    if (!names) baseNames.set(base, names = codeReferenceBasesOf([base]).length > 0 ? new Set() : codeBaseApiNames(base));
+    return names;
+  };
   const add = (member: CodeApiMember) => {
     const bases = member.bases.filter((base) => {
-      if (codeBaseApiNames(base).has(member.name)) {
+      if (namesOfBase(base).has(member.name)) {
         collisions.set(member.name, `the base API of ${base}`);
         return false;
       }
@@ -82,51 +100,65 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
   for (const fn of codeNodeApi().functions) {
     if (!fn.selfParam) continue;
     add({
-      name: fn.name, ownerClasses: fn.selfParam.classIds, bases: codeMemberBasesOf(fn.selfParam.classIds), kind: "method",
+      name: fn.name, title: fn.title, ownerClasses: fn.selfParam.classIds, bases: basesOf(fn.selfParam.classIds), kind: "method",
       detail: codeNodeApiSignature({ ...fn, params: nodeApiParamsWithout(fn.params, fn.selfParam.index) }),
       description: fn.description || fn.title, async: fn.async, fn,
     });
   }
   const compile = nodeApiCompiler(createDefaultNodeRegistry());
+  // Each distinct catalog member of the components, with the classes that share it, in catalog order.
+  const shared = new Map<string, { classIds: string[]; add: (classIds: readonly string[]) => void }>();
   for (const api of ENGINE_CLASS_SCRIPT_APIS) {
-    const ownerClasses = [api.classId];
-    const bases = codeMemberBasesOf(ownerClasses);
-    if (bases.length === 0) continue;
+    if (basesOf([api.classId]).length === 0) continue;
+    const component = codeReferenceBasesOf([api.classId]).length > 0;
+    const each = (member: object, addFor: (classIds: readonly string[]) => void) => {
+      if (!component) return addFor([api.classId]);
+      const key = JSON.stringify(member);
+      const same = shared.get(key);
+      if (same) same.classIds.push(api.classId);
+      else shared.set(key, { classIds: [api.classId], add: addFor });
+    };
+    // A default actor's wrapper reads, writes and calls its component.
+    const forward = api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {};
     for (const variable of api.variables ?? []) {
-      const properties = {
-        variableName: variable.name, typeId: variable.typeId, classId: api.classId, implicitSelf: false, scope: "member",
-        propertyKey: variable.propertyKey,
-        ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
-        ...(variable.container ? { container: variable.container } : {}),
-        ...(variable.getOnly ? { getOnly: true } : {}),
-        // A default actor's wrapper reads and writes its component.
-        ...(api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {}),
-      };
-      const label = `${api.classId}.${variable.name}`;
-      add({
-        name: camelCaseName(variable.name), ownerClasses, bases, kind: "property",
-        detail: variable.container ? `${variable.typeId} ${variable.container}` : variable.typeId,
-        description: `${api.classId}'s ${variable.name}${variable.getOnly ? " (read-only)" : ""}.`, async: false,
-        ...(variable.getOnly ? { readOnly: true } : {}),
-        get: compile("variables.get", properties, label),
-        ...(variable.getOnly ? {} : { set: compile("variables.set", properties, label) }),
+      const { name, typeId, typeClassId, container, propertyKey, getOnly } = variable;
+      each({ name, typeId, typeClassId, container, propertyKey, getOnly }, (classIds) => {
+        const properties = {
+          variableName: variable.name, typeId: variable.typeId, classId: classIds[0]!, implicitSelf: false, scope: "member",
+          propertyKey: variable.propertyKey,
+          ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
+          ...(variable.container ? { container: variable.container } : {}),
+          ...(variable.getOnly ? { getOnly: true } : {}),
+          ...forward,
+        };
+        const label = `${classIds[0]!}.${variable.name}`;
+        const get = compile("variables.get", properties, label);
+        add({
+          name: camelCaseName(variable.name), title: variable.name, ownerClasses: classIds, bases: basesOf(classIds), kind: "property",
+          detail: get.signature.returns, type: get.signature.returns,
+          description: `${classIds.length === 1 ? `${classIds[0]!}'s ` : ""}${variable.name}${variable.getOnly ? " (read-only)" : ""}.`, async: false,
+          ...(variable.getOnly ? { readOnly: true } : {}),
+          get,
+          ...(variable.getOnly ? {} : { set: compile("variables.set", properties, label) }),
+        });
       });
     }
     for (const fn of api.functions ?? []) {
-      const properties = {
-        functionName: fn.name, classId: api.classId, runtime: fn.runtime, implicitSelf: false, pins: fn.pins.map(pinRow),
-        ...(api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {}),
-      };
-      const call = compile("functions.call", properties, `${api.classId}.${fn.name}`);
-      const inputs = fn.pins.filter((pin) => pin.direction === "in" && pin.typeId !== "exec");
-      const outputs = fn.pins.filter((pin) => pin.direction === "out" && pin.typeId !== "exec");
-      add({
-        name: camelCaseName(fn.name), ownerClasses, bases, kind: "method",
-        detail: `(${inputs.map((pin) => `${camelCaseName(pin.name)}: ${pin.typeId}`).join(", ")}) => ${outputs.length === 0 ? "void" : outputs.length === 1 ? outputs[0]!.typeId : `{ ${outputs.map((pin) => camelCaseName(pin.name)).join(", ")} }`}`,
-        description: fn.description ?? fn.name, async: call.async, call,
+      each({ name: fn.name, runtime: fn.runtime, pins: fn.pins }, (classIds) => {
+        const properties = {
+          functionName: fn.name, classId: classIds[0]!, runtime: fn.runtime, implicitSelf: false, pins: fn.pins.map(pinRow), ...forward,
+        };
+        const call = compile("functions.call", properties, `${classIds[0]!}.${fn.name}`);
+        add({
+          name: camelCaseName(fn.name), title: fn.name, ownerClasses: classIds, bases: basesOf(classIds), kind: "method",
+          detail: codeNodeApiSignature({ ...call.signature, params: [...call.signature.params], async: call.async }),
+          signature: call.signature,
+          description: fn.description ?? fn.name, async: call.async, call,
+        });
       });
     }
   }
+  for (const entry of shared.values()) entry.add(entry.classIds);
   members = { all, collisions };
   return members;
 }
@@ -134,6 +166,16 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
 /** The members a Code class of engine base `base` has, in API order. */
 export function codeApiMembersOf(base: string): readonly CodeApiMember[] {
   return codeApiMembers().all.filter((member) => member.bases.includes(base));
+}
+
+/**
+ * The members a reference to a component of engine class `classId` has: its own, then those of every component
+ * (`setVisibility`), in API order.
+ */
+export function codeComponentMembersOf(classId: string): readonly CodeApiMember[] {
+  const own = classId === "ActorComponent" ? [] : codeApiMembersOf(classId);
+  const names = new Set(own.map((member) => member.name));
+  return [...own, ...codeApiMembersOf("ActorComponent").filter((member) => !names.has(member.name))];
 }
 
 /** Collisions the committed table does not list, or lists but no longer happen: both are decisions to make. */

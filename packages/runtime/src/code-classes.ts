@@ -1,6 +1,6 @@
 import type { InfiniteLoopCounter } from "@haptic/debugger";
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { Actor, ActorComponent, codeBaseMembersFor, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseMembersFor, codeReferenceBasesOf, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject } from "@haptic/object-model";
 import { camelCaseName } from "@haptic/scripting";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
@@ -123,6 +123,14 @@ function codeInstance(instance: Record<string, unknown>, className: string, grap
 
 /** What the base constructor binds while the table makes an instance: its engine object, or none. */
 type Constructing = { self: EngineObject | null; className: string };
+
+/** An engine member of one object: a method bound to it, or a property's accessors, run on `receiver`. */
+interface EngineMemberAccess {
+  receiver: { self: EngineObject };
+  method?: (...args: unknown[]) => unknown;
+  get?: () => unknown;
+  set?: (value: unknown) => void;
+}
 
 /**
  * The Code classes of one `ScriptHost`: each Code asset's `__define` by class id, the classes built
@@ -253,6 +261,7 @@ export class CodeClassTable {
       });
     }
     this.entries = entries;
+    this.codeClassByClass.clear();
     this.engineMemberNames = new Set(list.flatMap(({ script }) => script.code?.engineMembers ?? []));
     if (removed) {
       for (const classId of removed) {
@@ -412,42 +421,62 @@ export class CodeClassTable {
   /** The engine members the loaded modules install on the bases. */
   private engineMemberNames = new Set<string>();
 
-  /** Per object, what its engine members run on: an object whose `self` is it, and the methods bound to it. */
-  private engineReceivers = new WeakMap<EngineObject, { receiver: { self: EngineObject }; methods: Map<string, unknown> }>();
+  /** `codeClassOf` per class id; every Code Component has its own answer, so it is not here. */
+  private codeClassByClass = new Map<string, string | null>();
+
+  /** Per object, its engine members found so far, each read, written and called with an object whose `self` is it. */
+  private engineReceivers = new WeakMap<EngineObject, { receiver: { self: EngineObject }; members: Map<string, EngineMemberAccess> }>();
 
   /**
-   * Engine member `name` of `target` (`getActorLocation`), as a Code class of its kind has it on `this`: a method bound
-   * to `target`, or a property's value; `NOT_A_MEMBER` when no loaded Code module installed it on a base `target` is.
+   * Engine member `name` of `target` (`getActorLocation`, a Movement's `jump`), as a Code class of its kind has it on
+   * `this`: a method bound to `target`, or a property's value; `NOT_A_MEMBER` when no loaded Code module installed it on
+   * a base `target` is.
    */
   engineMember(target: EngineObject, name: string): unknown {
     const found = this.engineMemberOf(target, name);
     if (!found) return NOT_A_MEMBER;
-    const { descriptor, bound } = found;
-    if (descriptor.get) return descriptor.get.call(bound.receiver);
-    if (typeof descriptor.value !== "function") return descriptor.value;
-    let method = bound.methods.get(name);
-    if (!method) bound.methods.set(name, method = (descriptor.value as (...args: unknown[]) => unknown).bind(bound.receiver));
-    return method;
+    return found.get ? found.get.call(found.receiver) : found.method;
   }
 
   /** Writes engine property `name` of `target`; false when `target` has no such engine member. */
   setEngineMember(target: EngineObject, name: string, value: unknown): boolean {
     const found = this.engineMemberOf(target, name);
     if (!found) return false;
-    if (found.descriptor.set) found.descriptor.set.call(found.bound.receiver, value);
+    if (found.set) found.set.call(found.receiver, value);
     else throw new TypeError(`${name} is a method of ${target.classId}; it cannot be assigned.`);
     return true;
   }
 
-  private engineMemberOf(target: EngineObject, name: string) {
+  /** `target`'s engine member `name` when an earlier access found it: nothing of its Code or graph class has the name. */
+  knownEngineMember(target: EngineObject, name: string): EngineMemberAccess | undefined {
+    return this.engineReceivers.get(target)?.members.get(name);
+  }
+
+  private engineMemberOf(target: EngineObject, name: string): EngineMemberAccess | null {
     // Only what a module installs: the bases also hold the engine's overridable members (`beginPlay`), never reachable.
     if (!this.engineMemberNames.has(name)) return null;
+    let bound = this.engineReceivers.get(target);
+    const known = bound?.members.get(name);
+    if (known) return known;
     for (const classId of this.host.ancestry(this.codeClassOf(target) ?? target.classId)) {
-      const descriptor = this.bases.get(classId) && Object.getOwnPropertyDescriptor(this.bases.get(classId)!.prototype, name);
+      const base = this.bases.get(classId);
+      const descriptor = base && Object.getOwnPropertyDescriptor(base.prototype, name);
       if (!descriptor) continue;
-      let bound = this.engineReceivers.get(target);
-      if (!bound) this.engineReceivers.set(target, bound = { receiver: { self: target }, methods: new Map() });
-      return { descriptor, bound };
+      if (!bound) this.engineReceivers.set(target, bound = { receiver: { self: target }, members: new Map() });
+      const { receiver } = bound;
+      const call = descriptor.value as (...args: unknown[]) => unknown;
+      const access: EngineMemberAccess = descriptor.get
+        ? { receiver, get: descriptor.get, set: descriptor.set }
+        : {
+            receiver,
+            // On a destroyed object the node reports the call; its empty result is no answer, so the call returns nothing.
+            method: (...args: unknown[]) => {
+              const result = call.apply(receiver, args);
+              return target.stateReleased ? undefined : result;
+            },
+          };
+      bound.members.set(name, access);
+      return access;
     }
     return null;
   }
@@ -598,10 +627,11 @@ export class CodeClassTable {
       const bound = self.getVariable(CODE_COMPONENT_CLASS_PROPERTY);
       return typeof bound === "string" && this.entries.has(bound) ? bound : null;
     }
-    for (const classId of this.host.ancestry(self.classId)) {
-      if (this.entries.has(classId)) return classId;
-    }
-    return null;
+    const known = this.codeClassByClass.get(self.classId);
+    if (known !== undefined) return known;
+    const nearest = this.host.ancestry(self.classId).find((classId) => this.entries.has(classId)) ?? null;
+    this.codeClassByClass.set(self.classId, nearest);
+    return nearest;
   }
 
   private instanceFor(self: EngineObject): CodeInstance | null {
@@ -735,6 +765,11 @@ export class CodeClassTable {
     if (base) return base;
     const Root = this.root();
     base = { [engineClassId]: class extends Root {} }[engineClassId] as unknown as CodeClass;
+    // An engine component's holds the members Code reaches on a reference; no Code class extends it, so nothing more.
+    if (codeReferenceBasesOf([engineClassId]).length > 0) {
+      this.bases.set(engineClassId, base);
+      return base;
+    }
     const members = codeBaseMembersFor(engineClassId).members;
     // A base that ticks has `tickEnabled` (on) and `tickInterval` (seconds; 0: every frame), read by `tick` each frame.
     if (members.some((member) => member.eventType === CODE_TICK_EVENT_TYPE)) defineTickProperties(base.prototype);
