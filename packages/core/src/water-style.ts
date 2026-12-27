@@ -106,6 +106,17 @@ export const WATER_STYLES = {
     waves: { waveHeight: 0.95 * M, waveLength: 20 * M, swellHeight: 0.4 * M, swellLength: 55 * M, waveSpread: 0.4, steepness: 0.7 },
     light: { skyLift: 0.05, skyKeep: 0.5, glint: 1, sparkle: 0, scatter: 0.15, streak: 0.68, haze: 1.2 },
   },
+  murky: {
+    label: "Murky",
+    description: "Still green-brown water that hides its bottom, for rivers and swamps.",
+    shading: "realistic",
+    look: {
+      shallowColor: [0.32, 0.46, 0.3], deepColor: [0.15, 0.21, 0.13], depthColorDistance: 2.4 * M, colorVariation: 0.8,
+      crestFoam: 0.02, foamAmount: 0.4, subsurface: 0.4, caustics: 0.1, refraction: 0.25,
+    },
+    waves: { waveHeight: 0.14 * M, swellHeight: 0 },
+    light: { skyLift: 0.15, skyKeep: 0.8, glint: 1.2, sparkle: 0, scatter: 0.3, streak: 0, haze: 0.8 },
+  },
 } as const satisfies Record<string, WaterStyleDefinition>;
 
 /** The project's Water Style: how every water body looks. A Scene may set its own. */
