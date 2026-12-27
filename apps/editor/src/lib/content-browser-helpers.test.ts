@@ -1229,6 +1229,16 @@ describe("content-browser-helpers", () => {
     ).toEqual(["Object", "GameSubsystem", "SceneSubsystem"]);
   });
 
+  it("names engine bases as the editor shows them and finds one by that name or its class name", () => {
+    for (const search of ["Scene Layer Actor S", "scenelayeractors"]) {
+      expect(buildParentClassTreeRows([], { search }).map((row) => row.label)).toEqual(["Object", "Actor", "Scene Layer Actor", "Scene Layer Actor Switcher"]);
+    }
+    expect(buildParentClassTreeRows([], { search: "2DPostProcessingPanelActor" }).at(-1)?.label).toBe("2D Post-Processing Panel Actor");
+    // A project class keeps the name its author gave it.
+    const rows = buildParentClassTreeRows([{ path: "assets/BigDoor.class.hasset", header: { type: "Class", name: "BigDoor", parentClass: "Actor" } }]);
+    expect(rows.find((row) => row.id === "BigDoor")?.label).toBe("BigDoor");
+  });
+
   it.each(["GameSubsystem", "Subsystem", "SceneSubsystem", "Actor"])(
     "refuses a new Class named after the engine class %s",
     (name) => {
