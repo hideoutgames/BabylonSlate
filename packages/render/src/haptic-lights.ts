@@ -144,64 +144,66 @@ function copyArrayIfChanged(src: Float32Array, dst: Float32Array, length: number
   return changed;
 }
 
+// The making is apart, since a function with callbacks over its scene allocates their shared scope at every call.
 function sceneLights(scene: Scene): SceneLights {
-  let lights = scenes.get(scene);
-  if (!lights) {
-    // Not dynamic: a static uniform buffer, which a view drawing with its own sun map writes again between draws.
-    const buffer = new UniformBuffer(scene.getEngine(), undefined, false, "HapticLights");
-    buffer.addUniform("hapticCounts", 4);
-    buffer.addUniform("hapticFillDirection", 4);
-    buffer.addUniform("hapticFillSky", 4);
-    buffer.addUniform("hapticFillGround", 4);
-    buffer.addUniform("hapticDirectional", 4, HAPTIC_LIGHT_MAXIMUM.directional * 2);
-    buffer.addUniform("hapticPoint", 4, HAPTIC_LIGHT_MAXIMUM.point * 3);
-    buffer.addUniform("hapticSpot", 4, HAPTIC_LIGHT_MAXIMUM.spot * 4);
-    buffer.addUniform("hapticRect", 4, HAPTIC_LIGHT_MAXIMUM.rect * 4);
-    buffer.addUniform("hapticShadowViews", 4, HAPTIC_SHADOW_VIEWS * HAPTIC_SHADOW_VIEW_VEC4S);
-    buffer.addUniform("hapticSunShadow", 4, 4);
-    buffer.create();
-    // Rect area lights read Babylon's LTC tables, always bound, so a rect light arriving compiles nothing.
-    const releaseLookup = retainAreaLightLookup(scene);
-    lights = {
-      buffer, rects: [], layers: [], limits: [], shadowed: [], sun: null, sunWritten: null,
-      shadowViews: new Float32Array(HAPTIC_SHADOW_VIEWS * HAPTIC_SHADOW_VIEW_VEC4S * 4), sunShadow: new Float32Array(16),
-      clusterLights: [], clusterRevision: 0, clusterSlots: new Map(), clusterLastCamera: null,
-      clusterBuilds: 0, clusterChecks: 0, clusterMismatches: 0, anyContactHardening: false,
-      uboInitialized: false,
-      prevCountsFill: new Float32Array(16),
-      prevDirectional: new Float32Array(HAPTIC_LIGHT_MAXIMUM.directional * 8),
-      prevPoint: new Float32Array(HAPTIC_LIGHT_MAXIMUM.point * 12),
-      prevSpot: new Float32Array(HAPTIC_LIGHT_MAXIMUM.spot * 16),
-      prevRect: new Float32Array(HAPTIC_LIGHT_MAXIMUM.rect * 16),
-      prevShadowViews: new Float32Array(HAPTIC_SHADOW_VIEWS * HAPTIC_SHADOW_VIEW_VEC4S * 4),
-      prevSunShadow: new Float32Array(16),
-    };
-    scenes.set(scene, lights);
-    // A map draws after the block's write, with the views it is then sampled by.
-    const state = lights;
-    watchShadowDraws(scene, () => {
-      if (writeShadowViews(scene, state)) state.buffer.update();
-    });
-    // A view with its own sun map (a High or Full Quality capture's, a reflection's) draws with it, a reflection without
-    // one with none, and the scene view with its own after.
-    const cameraChanged = scene.onActiveCameraChanged.add(() => {
-      if (!state.sun || sunShadowMap(scene, state.sun) === state.sunWritten) return;
-      if (writeShadowViews(scene, state)) state.buffer.update();
-    });
-    const engine = scene.getEngine();
-    const restored = engine.onContextRestoredObservable.add(() => {
-      state.uboInitialized = false;
-      for (const slot of state.clusterSlots.values()) slot.buffer = engine.createUniformBuffer(slot.words, "HapticClusters");
-    });
-    scene.onDisposeObservable.addOnce(() => {
-      scene.onActiveCameraChanged.remove(cameraChanged);
-      engine.onContextRestoredObservable.remove(restored);
-      buffer.dispose();
-      for (const slot of state.clusterSlots.values()) releaseClusterSlot(engine, slot);
-      state.clusterSlots.clear();
-      releaseLookup();
-    });
-  }
+  return scenes.get(scene) ?? createSceneLights(scene);
+}
+
+function createSceneLights(scene: Scene): SceneLights {
+  // Not dynamic: a static uniform buffer, which a view drawing with its own sun map writes again between draws.
+  const buffer = new UniformBuffer(scene.getEngine(), undefined, false, "HapticLights");
+  buffer.addUniform("hapticCounts", 4);
+  buffer.addUniform("hapticFillDirection", 4);
+  buffer.addUniform("hapticFillSky", 4);
+  buffer.addUniform("hapticFillGround", 4);
+  buffer.addUniform("hapticDirectional", 4, HAPTIC_LIGHT_MAXIMUM.directional * 2);
+  buffer.addUniform("hapticPoint", 4, HAPTIC_LIGHT_MAXIMUM.point * 3);
+  buffer.addUniform("hapticSpot", 4, HAPTIC_LIGHT_MAXIMUM.spot * 4);
+  buffer.addUniform("hapticRect", 4, HAPTIC_LIGHT_MAXIMUM.rect * 4);
+  buffer.addUniform("hapticShadowViews", 4, HAPTIC_SHADOW_VIEWS * HAPTIC_SHADOW_VIEW_VEC4S);
+  buffer.addUniform("hapticSunShadow", 4, 4);
+  buffer.create();
+  // Rect area lights read Babylon's LTC tables, always bound, so a rect light arriving compiles nothing.
+  const releaseLookup = retainAreaLightLookup(scene);
+  const lights: SceneLights = {
+    buffer, rects: [], layers: [], limits: [], shadowed: [], sun: null, sunWritten: null,
+    shadowViews: new Float32Array(HAPTIC_SHADOW_VIEWS * HAPTIC_SHADOW_VIEW_VEC4S * 4), sunShadow: new Float32Array(16),
+    clusterLights: [], clusterRevision: 0, clusterSlots: new Map(), clusterLastCamera: null,
+    clusterBuilds: 0, clusterChecks: 0, clusterMismatches: 0, anyContactHardening: false,
+    uboInitialized: false,
+    prevCountsFill: new Float32Array(16),
+    prevDirectional: new Float32Array(HAPTIC_LIGHT_MAXIMUM.directional * 8),
+    prevPoint: new Float32Array(HAPTIC_LIGHT_MAXIMUM.point * 12),
+    prevSpot: new Float32Array(HAPTIC_LIGHT_MAXIMUM.spot * 16),
+    prevRect: new Float32Array(HAPTIC_LIGHT_MAXIMUM.rect * 16),
+    prevShadowViews: new Float32Array(HAPTIC_SHADOW_VIEWS * HAPTIC_SHADOW_VIEW_VEC4S * 4),
+    prevSunShadow: new Float32Array(16),
+  };
+  scenes.set(scene, lights);
+  // A map draws after the block's write, with the views it is then sampled by.
+  const state = lights;
+  watchShadowDraws(scene, () => {
+    if (writeShadowViews(scene, state)) state.buffer.update();
+  });
+  // A view with its own sun map (a High or Full Quality capture's, a reflection's) draws with it, a reflection without
+  // one with none, and the scene view with its own after.
+  const cameraChanged = scene.onActiveCameraChanged.add(() => {
+    if (!state.sun || sunShadowMap(scene, state.sun) === state.sunWritten) return;
+    if (writeShadowViews(scene, state)) state.buffer.update();
+  });
+  const engine = scene.getEngine();
+  const restored = engine.onContextRestoredObservable.add(() => {
+    state.uboInitialized = false;
+    for (const slot of state.clusterSlots.values()) slot.buffer = engine.createUniformBuffer(slot.words, "HapticClusters");
+  });
+  scene.onDisposeObservable.addOnce(() => {
+    scene.onActiveCameraChanged.remove(cameraChanged);
+    engine.onContextRestoredObservable.remove(restored);
+    buffer.dispose();
+    for (const slot of state.clusterSlots.values()) releaseClusterSlot(engine, slot);
+    state.clusterSlots.clear();
+    releaseLookup();
+  });
   return lights;
 }
 
