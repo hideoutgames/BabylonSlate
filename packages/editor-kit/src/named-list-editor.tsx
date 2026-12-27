@@ -36,6 +36,8 @@ export interface NamedListEditorProps {
 
 const ROW_CONTROL =
   "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
+/** A name field as tall as the buttons beside it (an Input is 32px on its own). */
+const ROW_FIELD = `${ROW_CONTROL} h-[var(--chrome-row,28px)]`;
 
 function moveItem(values: readonly string[], index: number, delta: number): string[] {
   const nextIndex = index + delta;
@@ -118,7 +120,7 @@ export function NamedListEditor({
               <CommitTextInput
                 id={`${rootId}-${index}-value`}
                 aria-label={`${itemLabel} ${index + 1}`}
-                className={ROW_CONTROL}
+                className={ROW_FIELD}
                 value={value}
                 onCommit={(text) => {
                   // An empty name is ignored: only the trash button removes a row.
@@ -170,7 +172,7 @@ export function NamedListEditor({
           <Input
             id={`${rootId}-add-value`}
             aria-label={addLabel}
-            className={`${ROW_CONTROL} min-w-0 flex-1`}
+            className={`${ROW_FIELD} min-w-0 flex-1`}
             value={draft}
             placeholder={addPlaceholder}
             aria-invalid={error !== undefined}
