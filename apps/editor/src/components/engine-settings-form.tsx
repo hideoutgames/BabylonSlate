@@ -416,7 +416,6 @@ export function EngineSettingsForm({
               max={AUTO_SAVE_INTERVAL_MINUTES.max}
               integer
               unit="min"
-              rejectOutOfRange
               disabled={!settings.autoSave}
               className="min-h-[var(--chrome-row,28px)]"
               value={settings.autoSaveIntervalMinutes}

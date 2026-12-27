@@ -34,8 +34,6 @@ export interface NumberFieldProps extends Omit<
   finishRef?: Ref<() => number | undefined>;
   min?: number;
   max?: number;
-  /** Reject a typed value outside the range instead of adjusting it on blur. */
-  rejectOutOfRange?: boolean;
   /** Whole numbers only: drafts and expressions round to the nearest integer. */
   integer?: boolean;
   /** Sends `onChange` once, on Enter, blur or Save All, instead of for every valid draft; see `NumericDragField`. */
@@ -60,14 +58,14 @@ function inRange(value: number, min?: number, max?: number): boolean {
 /**
  * Numeric text field that keeps an empty draft while typing.
  * Commits live when the draft is a finite in-range number or expression;
- * Enter / blur restores the last value or clamps an out-of-range draft.
+ * Enter / blur clamps an out-of-range draft, and puts back the value from
+ * before the edit when the draft is not a number.
  */
 export function NumberField({
   value,
   onChange,
   min,
   max,
-  rejectOutOfRange = false,
   integer = false,
   commitOnEnd = false,
   unit,
@@ -88,6 +86,12 @@ export function NumberField({
   const feedbackId = useId();
   const baselineRef = useRef(value);
   const cancelledRef = useRef(false);
+  /** The last typed value already sent through `onChange` in this edit. */
+  const liveRef = useRef<number | undefined>(undefined);
+  /** Takes back what this edit sent. */
+  const restore = () => {
+    if (liveRef.current !== undefined && liveRef.current !== baselineRef.current) onChange(baselineRef.current);
+  };
   const parseExact = (input: string) => {
     const raw = stripNumberUnit(input, unit);
     return parseNumberInput(raw) ?? evaluateNumericExpression(raw, baselineRef.current);
@@ -103,22 +107,19 @@ export function NumberField({
     const parsed = parseDraft(draft ?? withNumberUnit(String(value), unit));
     setDraft(null);
     if (parsed === undefined) {
-      if (draft !== null)
+      if (draft !== null) {
+        restore();
         setFeedback({
           message:
-            "Enter a number or expression. Restored the last valid value.",
+            "Enter a number or expression. Restored the previous value.",
           invalid: true,
         });
+      }
+      liveRef.current = undefined;
       return undefined;
     }
+    liveRef.current = undefined;
     const next = clamp(parsed, min, max);
-    if (next !== parsed && rejectOutOfRange) {
-      setFeedback({
-        message: `Enter a value ${[min === undefined ? "" : `of at least ${min}`, max === undefined ? "" : `no greater than ${max}`].filter(Boolean).join(" and ")}. Restored the last valid value.`,
-        invalid: true,
-      });
-      return undefined;
-    }
     if (next !== parsed)
       setFeedback({
         message: `Adjusted to ${next} to stay within the allowed range.`,
@@ -161,13 +162,17 @@ export function NumberField({
         value={draft ?? withNumberUnit(String(value), unit)}
         onChange={(event) => {
           const raw = event.target.value;
-          if (draft === null) baselineRef.current = value;
+          if (draft === null) {
+            baselineRef.current = value;
+            liveRef.current = undefined;
+          }
           setDraft(raw);
           setFeedback(null);
           const parsed = parseDraft(raw);
           if (parsed === undefined || commitOnEnd) return;
           if (!inRange(parsed, min, max)) return;
           onChange(parsed);
+          liveRef.current = parsed;
         }}
         onBlur={(event) => {
           if (cancelledRef.current) cancelledRef.current = false;
@@ -186,7 +191,8 @@ export function NumberField({
             event.preventDefault();
             event.stopPropagation();
             cancelledRef.current = true;
-            if (draft !== null && !commitOnEnd) onChange(baselineRef.current);
+            if (draft !== null) restore();
+            liveRef.current = undefined;
             setDraft(null);
             setFeedback(null);
             event.currentTarget.blur();

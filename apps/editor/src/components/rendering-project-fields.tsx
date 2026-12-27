@@ -102,7 +102,6 @@ export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pi
           <NumberField
             id="setting-play-frame-cap-fps"
             min={1}
-            rejectOutOfRange
             className="min-h-[var(--chrome-row,28px)]"
             data-testid="setting-play-frame-cap-fps"
             value={cap}
