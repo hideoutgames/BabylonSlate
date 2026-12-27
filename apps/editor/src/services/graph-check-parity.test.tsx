@@ -16,6 +16,7 @@ import { DocumentWorkspaceProvider } from "../context/document-workspace-context
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { MaterialEditingProvider } from "../context/material-editing-context";
+import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
 import { ValidationProvider, useValidation } from "../context/validation-context";
 import { createProjectAsset } from "../lib/create-project-asset";
@@ -53,7 +54,7 @@ vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
   waitForSceneLoadingPaint: async () => {},
 }));
 vi.mock("../context/play-context", () => ({
-  usePlay: () => ({ focusedNodeId: null, clearFocusedNode: () => {} }),
+  usePlay: () => ({ focusedNodeId: null, clearFocusedNode: () => {}, ensureSharedEngine: () => null }),
   usePlayFocusedNodeId: () => null,
   usePlaySimulationDocumentId: () => null,
 }));
@@ -99,7 +100,7 @@ function animGraph(dimension: "3d" | "2d") {
 
 function behaviourTree() {
   const tree = createDefaultBehaviourTree();
-  tree.nodes.push({ id: "lost", type: "no.such.node", position: { x: 0, y: 200 }, data: {} } as never);
+  tree.nodes.find((node) => node.id === "sequence")!.children = ["gone"];
   return tree;
 }
 
@@ -127,6 +128,10 @@ const animEditor = (id: string) => (
   </>
 );
 
+const materialEditor = (id: string) => (
+  <MaterialRenderControlProvider><MaterialEditingProvider documentId={id}>{null}</MaterialEditingProvider></MaterialRenderControlProvider>
+);
+
 const KINDS: { type: Parameters<typeof createProjectAsset>[0]["type"]; kind: DocumentRef["kind"]; broken: (content: Record<string, unknown>) => unknown; editor: (id: string) => ReactNode }[] = [
   { type: "Class", kind: "graph", broken: (content) => ({ ...content, ...SCRIPT }), editor: graphPanel },
   { type: "Scene", kind: "scene", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
@@ -141,8 +146,8 @@ const KINDS: { type: Parameters<typeof createProjectAsset>[0]["type"]; kind: Doc
       </BehaviourTreeEditingProvider></DocumentWorkspaceProvider>
     ),
   },
-  { type: "Material", kind: "material", broken: material, editor: (id) => <MaterialEditingProvider documentId={id}>{null}</MaterialEditingProvider> },
-  { type: "MaterialFunction", kind: "material-function", broken: materialFunction, editor: (id) => <MaterialEditingProvider documentId={id}>{null}</MaterialEditingProvider> },
+  { type: "Material", kind: "material", broken: material, editor: materialEditor },
+  { type: "MaterialFunction", kind: "material-function", broken: materialFunction, editor: materialEditor },
   {
     type: "ParticleGraph", kind: "particle-graph",
     broken: () => ({ ...createDefaultParticleGraphDocument("Embers"), materialGuid: "missing" }),
@@ -179,6 +184,9 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
   await act(() => kind === "graph" ? actions.applyGraphChange(id, content as never)
     : kind === "scene" || kind === "scene-layer" ? actions.applySceneChange(id, content as never)
       : actions.applyAssetDocumentChange(id, content as never));
+
+  // A Scene's and Scene Layer's script is edited, and so checked live, in Script mode.
+  if (kind === "scene" || kind === "scene-layer") await act(async () => { await actions.setSceneMode(id, "script"); });
 
   const [check] = await act(() => actions.checkOpenGraphs([id]));
   expect(check!.rows.length).toBeGreaterThan(0);

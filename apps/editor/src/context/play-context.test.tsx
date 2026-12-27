@@ -648,13 +648,18 @@ it("starts Play over an error in an open Class the played Scene does not use, an
   const { loading } = await brokenGameInstanceProject();
   host.documents = { ...host.documents, collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: [] }) };
   let controls!: ReturnType<typeof usePlay>;
-  function Controls() { controls = usePlay(); return null; }
+  function Controls() {
+    controls = usePlay();
+    const { lines } = useOutputLog();
+    return <output data-testid="logs">{lines.join("\n")}</output>;
+  }
   render(<PlayProvider><Controls /></PlayProvider>);
 
   await act(async () => { await controls.requestPlay(); });
 
+  // Nothing blocked the launch: it went on to the Engine, which jsdom has none of.
+  await waitFor(() => expect(screen.getByTestId("logs").textContent).toBe("Play failed: could not create Engine."));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(controls.playing).toBe(true);
   expect(host.validation.revealDiagnostics).toHaveBeenCalledExactlyOnceWith(GRAPH_CHECKS);
   // Its own document's list has it, not the list of what Play compiled.
   expect(host.validation.setDiagnostics.mock.calls.flat(2)).not.toContainEqual(expect.objectContaining({ code: "type.mismatch" }));
