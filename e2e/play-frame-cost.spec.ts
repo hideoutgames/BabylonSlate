@@ -202,7 +202,7 @@ test.describe("What a frame of Play costs its threads", () => {
         windows[on ? "on" : "off"].push(await engineFrameMs(page, 240));
       }
       for (const part of SAVINGS) await command(page, `gpudebug ${part} on`);
-      const median = (values: number[]) => values.toSorted((a, b) => a - b)[values.length >> 1]!;
+      const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1]!;
       record(label, { toggle: { ...windows, medianOn: median(windows.on), medianOff: median(windows.off) } });
     });
 
