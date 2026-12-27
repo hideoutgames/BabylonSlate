@@ -667,8 +667,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   }, [layerPreviews, engineEpoch]);
 
   useEffect(() => {
-    setFrameActorHandler((actorId) => {
-      engineRef.current?.editor?.frameActor(actorId);
+    setFrameActorHandler((actorIds) => {
+      engineRef.current?.editor?.frameActors(actorIds);
     });
     return () => setFrameActorHandler(null);
   }, [setFrameActorHandler]);

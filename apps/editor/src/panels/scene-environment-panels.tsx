@@ -146,7 +146,7 @@ export function LandscapeSettingsPanel(_props: IDockviewPanelProps) {
   const tool = tools.landscapeTool;
   const brushRows = landscapeBrushRows(brush, tools.setLandscapeBrush);
   if (tool === "flatten") brushRows.push({ id: "height", label: "Flatten Height", ...WORLD_LENGTH_ROW, kind: "number", value: brush.height, onChange: (height) => tools.setLandscapeBrush({ ...brush, height }) });
-  if (tool === "paint") brushRows.push({ id: "layer", label: "Paint Layer", kind: "enum", value: String(brush.layer), options: [0, 1, 2, 3].map((i) => ({ value: String(i), label: `Layer ${i + 1}` })), onChange: (layer) => tools.setLandscapeBrush({ ...brush, layer: Number(layer) }) });
+  if (tool === "paint") brushRows.push({ id: "layer", label: "Paint Layer", kind: "enum", value: String(brush.layer), options: [0, 1, 2, 3].map((i) => ({ value: String(i), label: `Layer ${i + 1}` })), status: selected && data && !data.materialGuid ? "Needs a Landscape Material to show." : undefined, onChange: (layer) => tools.setLandscapeBrush({ ...brush, layer: Number(layer) }) });
   const domains = materialDomainsFromAssets(assetRegistry?.list() ?? [], materialDocuments);
   const materials = (assetRegistry?.list() ?? []).filter((entry) => isMaterialAssetType(entry.header.type)).filter((entry) => domains[entry.header.guid] === "landscape").map((entry) => ({ guid: entry.header.guid, name: entry.header.name, path: entry.path, type: entry.header.type }));
   return <PanelFrame className="scene-environment-panel"><div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="landscape-settings">

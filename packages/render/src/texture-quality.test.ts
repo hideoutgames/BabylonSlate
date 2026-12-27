@@ -261,6 +261,38 @@ it("binds the scene anisotropy variant through a compiled graph's image source",
   } finally { compiled.dispose(); lease.release(); cache.dispose(); scene.dispose(); engine.dispose(); }
 });
 
+it.each(["texture.sample", "texture.sampleLod"])("turns V over in a compiled %s for a texture whose first row is its image's bottom, and only for one", async (type) => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
+  const cache = new ResourceCache();
+  const lease = cache.acquireTexture("albedo", engine, installAssetBytes(new Uint8Array([1, 2, 3])));
+  const source = lease.resource as Texture;
+  const doc = createDefaultMaterialDocument();
+  doc.nodes.push({ id: "sample", type, position: { x: 0, y: 0 }, properties: { textureGuid: "albedo" } });
+  doc.edges = [{ id: "sample-color", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" }];
+  const lowered = lowerMaterialDocument(doc, { functions: {} });
+  if (!lowered.ok) throw new Error("Material did not lower");
+  const defines: boolean[] = [];
+  for (const turned of [false, true]) {
+    // As a Render Target Capture's texture places itself.
+    source.vScale = turned ? -1 : 1;
+    source.vOffset = turned ? 1 : 0;
+    const compiled = compileMaterialPlan(lowered.plan, { scene, name: `sampled ${turned}`, resolveTexture: () => source });
+    if (!compiled.ok) throw new Error("Material did not compile");
+    const mesh = MeshBuilder.CreateBox("box", {}, scene);
+    mesh.material = compiled.material;
+    await compiled.material.forceCompilationAsync(mesh);
+    expect(compiled.material.compiledShaders).toMatch(/\w+\(\w+,\s*hapticTextureUv\w*\(/);
+    expect(compiled.material.isReadyForSubMesh(mesh, mesh.subMeshes[0]!)).toBe(true);
+    defines.push(/#define TEXTURE_TURNED_OVER/.test(mesh.subMeshes[0]!.effect!.defines));
+    mesh.dispose();
+    compiled.dispose();
+  }
+  expect(defines).toEqual([false, true]);
+  lease.release(); cache.dispose(); scene.dispose(); engine.dispose();
+});
+
 it("keeps sampling the source without retrying every frame when a variant cannot be acquired", () => {
   const engine = new NullEngine();
   engine.getCaps().maxAnisotropy = 8;

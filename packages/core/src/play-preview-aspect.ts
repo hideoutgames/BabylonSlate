@@ -1,3 +1,4 @@
+import { MAX_RENDER_SIZE } from "./project";
 export function fitContainedRect(
   containerWidth: number,
   containerHeight: number,
@@ -229,5 +230,5 @@ export function nativeSceneLayerScale(
 
 export function clampRenderResolution(value: number): number {
   if (!Number.isFinite(value) || value < 1) return 1;
-  return Math.min(Math.round(value), 8192);
+  return Math.min(Math.round(value), MAX_RENDER_SIZE);
 }

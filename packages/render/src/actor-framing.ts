@@ -46,13 +46,22 @@ export function authoredActorFramingBounds(
 }
 
 /** The box an actor is framed by: `bounds` when it has an authored extent, else its drawn parts' world AABB. */
-function framingBox(root: AbstractMesh, bounds?: FramingBounds | null): FramingBounds {
+export function actorFramingBox(root: AbstractMesh, bounds?: FramingBounds | null): FramingBounds {
   return bounds ?? visualHierarchyBoundingVectors(root);
+}
+
+/** The box around all of `boxes`, for framing several actors at once; null when there are none. */
+export function combinedFramingBounds(boxes: readonly FramingBounds[]): FramingBounds | null {
+  const [first, ...rest] = boxes;
+  return first ? rest.reduce<FramingBounds>((all, box) => ({
+    min: Vector3.Minimize(all.min, box.min),
+    max: Vector3.Maximize(all.max, box.max),
+  }), first) : null;
 }
 
 /** World-space center of drawn parts (not only the actor origin), or of `bounds` (`authoredActorFramingBounds`). */
 export function actorFramingTarget(root: AbstractMesh, bounds?: FramingBounds | null): Vector3 {
-  const { min, max } = framingBox(root, bounds);
+  const { min, max } = actorFramingBox(root, bounds);
   return min.add(max).scale(0.5);
 }
 
@@ -64,7 +73,7 @@ export function actorFramingRadius(
   root: AbstractMesh,
   options?: { minZ?: number; defaultRadius?: number; bounds?: FramingBounds | null },
 ): number {
-  const { min, max } = framingBox(root, options?.bounds);
+  const { min, max } = actorFramingBox(root, options?.bounds);
   const diagonal = Vector3.Distance(min, max);
   const minZ = options?.minZ ?? EDITOR_CAMERA_NEAR_CLIP;
   const defaultRadius = options?.defaultRadius ?? ACTOR_FRAMING_MIN_RADIUS;

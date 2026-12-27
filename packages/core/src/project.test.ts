@@ -50,6 +50,7 @@ describe("project schema", () => {
     expect(normalized.cel?.shadowBands).toBe(5);
     expect(normalizeRenderProjectSettings(null)).toEqual(normalizeProjectSettings(undefined).render);
     expect(normalizeRenderProjectSettings({ width: 0.25, height: 1.9 })).toMatchObject({ width: 1, height: 2 });
+    expect(normalizeRenderProjectSettings({ width: 1e9, height: 8193 })).toMatchObject({ width: 8192, height: 8192 });
   });
   it("creates an empty project with expected paths", () => {
     const project = createEmptyProject("Demo");

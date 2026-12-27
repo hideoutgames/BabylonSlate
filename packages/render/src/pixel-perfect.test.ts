@@ -1,3 +1,4 @@
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { describe, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
@@ -7,7 +8,7 @@ import {
   pixelZoomDetent,
   snapToPixelGrid,
 } from "./pixel-perfect";
-import { createEditorCamera } from "./editor-camera";
+import { createEditorCamera, FRAMED_AREA_MARGIN } from "./editor-camera";
 
 describe("pixelPerfectOrthoHalfHeight", () => {
   it("frames the canvas so one texture pixel covers the given whole number of canvas pixels", () => {
@@ -105,6 +106,26 @@ describe("editor camera pixel-perfect framing", () => {
     camera.zoom(0.9);
     expect(camera.pixelsPerTexel()).toBeCloseTo(0.459, 9);
     dispose();
+  });
+
+  it("zooms to fit a framed box with a margin, whichever side limits it, with and without pixel-perfect framing", () => {
+    for (const pixelRatio of [1, 2, null]) {
+      const { camera, dispose } = pixelCamera(pixelRatio ?? 1);
+      if (pixelRatio === null) camera.setPixelPerfect(null);
+      camera.updateOrthoBounds(2);
+      const center = new Vector3(40, -30, 0);
+      // Tall: its height fills the view. Wide: at an aspect of 2 a width of 80 needs a height of 40.
+      for (const [width, height, shown] of [[10, 33, 33], [80, 33, 40]] as const) {
+        camera.frameArea(center, width, height);
+        expect(camera.camera.target.asArray()).toEqual([40, -30, 0]);
+        // Pixel-perfect framing may settle on a whole level within its 6% band.
+        expect(Math.abs(camera.orthoHalfHeight() * 2 / (shown * FRAMED_AREA_MARGIN) - 1)).toBeLessThan(0.065);
+      }
+      const zoomed = camera.orthoHalfHeight();
+      camera.frameArea(Vector3.Zero(), 0, 0);
+      expect(camera.orthoHalfHeight()).toBe(zoomed);
+      dispose();
+    }
   });
 
   it("shows one texel per CSS pixel at zoom 1: whole on a 2x screen, the continuous scale on a 1.25x one", () => {

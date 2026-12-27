@@ -8,7 +8,7 @@ import type { Scene } from "@babylonjs/core/scene";
 
 /**
  * Textures an Engine keeps for every Scene on it, for as long as it lives: one copy instead of one per Scene (the
- * environment BRDF table, glyph pages, GPU particle random data, one-texel placeholders). A Play session that created
+ * environment BRDF table, glyph pages, GPU particle random data, water's pattern and wave transform tables, one-texel placeholders). A Play session that created
  * one first leaves it to the Engine, so Play's leak report does not count them (`engineSharedInternalTextures`).
  */
 const sources = new WeakMap<AbstractEngine, Set<() => Iterable<SharedTexture | null | undefined>>>();

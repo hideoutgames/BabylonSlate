@@ -191,6 +191,8 @@ export interface AntiAliasingProjectSettings {
 
 export type RenderUpscaling = "smooth" | "pixelated";
 
+/** The most pixels Render Size takes on a side, and the most Play and Scene Layers lay out. */
+export const MAX_RENDER_SIZE = 8192;
 export const DEFAULT_RENDER_WIDTH = 1920;
 export const DEFAULT_RENDER_HEIGHT = 1080;
 
@@ -901,8 +903,8 @@ export function normalizeRenderProjectSettings(input: unknown): RenderProjectSet
     effects: normalizeRenderEffectsSettings(value?.effects),
     water: normalizeWaterProjectSettings(value?.water),
     customResolution: value?.customResolution === true,
-    width: normalizePositiveInt(value?.width, DEFAULT_RENDER_WIDTH),
-    height: normalizePositiveInt(value?.height, DEFAULT_RENDER_HEIGHT),
+    width: Math.min(normalizePositiveInt(value?.width, DEFAULT_RENDER_WIDTH), MAX_RENDER_SIZE),
+    height: Math.min(normalizePositiveInt(value?.height, DEFAULT_RENDER_HEIGHT), MAX_RENDER_SIZE),
     blackBars: value?.blackBars === true,
     upscaling: value?.upscaling === "pixelated" ? "pixelated" : "smooth",
     nativeResolutionSceneLayers: value?.nativeResolutionSceneLayers === true,
