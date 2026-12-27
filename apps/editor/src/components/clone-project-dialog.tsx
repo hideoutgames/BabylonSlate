@@ -34,6 +34,7 @@ import {
   useHostAccount,
   type ApiHost,
 } from "../lib/source-control-host-accounts";
+import { createProjectNameIssue, freeProjectName } from "../lib/create-project";
 import { HostAccountState } from "./source-control-host-account";
 
 type CloneHost = ApiHost | "url";
@@ -62,7 +63,7 @@ export default function CloneProjectDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Project names already listed: a clone needs a folder of its own. */
+  /** The folder names and the shown names of the listed projects. */
   existingNames: readonly string[];
   /** Rejects with a `cancelled` `SyncError` once `signal` aborts (the folder is gone by then). */
   onClone: (request: CloneProjectRequest, transfer: TransferMonitor, signal: AbortSignal) => Promise<void>;
@@ -122,8 +123,9 @@ export default function CloneProjectDialog({
 
   const repositoryPath = host === "url" ? typedLocation?.path ?? "" : selected?.name ?? "";
   useEffect(() => {
-    if (!nameEdited) setName(projectNameFor(repositoryPath));
-  }, [nameEdited, repositoryPath]);
+    // Not while it clones: the clone's own folder may join the list.
+    if (!nameEdited && !cloning) setName(freeProjectName(projectNameFor(repositoryPath), existingNames));
+  }, [cloning, existingNames, nameEdited, repositoryPath]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -132,7 +134,7 @@ export default function CloneProjectDialog({
 
   const repositoryUrl = host === "url" ? (typedLocation ? typedAddress.url : "") : selected?.repositoryUrl ?? "";
   const trimmedName = name.trim();
-  const nameTaken = existingNames.some((existing) => existing.toLowerCase() === trimmedName.toLowerCase());
+  const nameTaken = createProjectNameIssue(trimmedName, existingNames) === "Name already exists.";
   const prompt = origin ? signInPromptFor(origin) : null;
   const reason = !credential
     ? !prompt

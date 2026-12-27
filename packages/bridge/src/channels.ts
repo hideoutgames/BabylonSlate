@@ -1181,7 +1181,7 @@ export type CommandMessage =
       stack?: string;
       frameId: number;
       severity: "error" | "warning";
-      /** Its message already went out as a `log` command, so a console that prints both prints it once. */
+      /** Its message reached the log as a `log` command, now or the first time it happened: hosts print it no more. */
       logged?: true;
     }
   | {

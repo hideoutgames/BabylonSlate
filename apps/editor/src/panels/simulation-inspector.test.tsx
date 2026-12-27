@@ -76,26 +76,26 @@ it("names the class of a referenced object, and the asset a Scene Layer comes fr
   }
 });
 
-it("offers the way back to the first property page only from a later page", async () => {
+it("offers the first property page only after leaving it", async () => {
   vi.useFakeTimers();
   const store = new SimulationInspectionStore();
   store.attach(async action => {
     if (action.kind === "identities") return reply({ kind: "identities", unchanged: true, rows: [] });
-    const later = "offset" in action && Boolean(action.offset);
+    const second = action.kind === "selection" && action.offset === 1;
     return reply({ kind: "selection", target, classId: "Actor", transform: identitySerializedTransform(), transformCapability: "live",
-      properties: [{ key: later ? "b" : "a", name: later ? "Later" : "Earlier", typeId: "string", capability: "live", value: "" }],
-      ...(later ? {} : { nextOffset: 1 }) });
+      properties: [{ key: second ? "b" : "a", name: second ? "Beta" : "Alpha", typeId: "string", capability: "live", value: "" }], ...(second ? {} : { nextOffset: 1 }) });
   });
   store.select(target);
   const view = render(<DocumentWorkspaceProvider documentId="scene"><SimulationInspector store={store} panel={{} as IDockviewPanelProps} /></DocumentWorkspaceProvider>);
-  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(screen.queryByRole("button", { name: "First Property Page" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Next Property Page" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(screen.getByText("Later")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "First Property Page" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(screen.getByText("Earlier")).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.queryByText("First Property Page")).toBeNull();
+  fireEvent.click(screen.getByText("Next Property Page"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(screen.queryByText("Next Property Page")).toBeNull();
+  fireEvent.click(screen.getByText("First Property Page"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(screen.queryByText("First Property Page")).toBeNull();
+  expect(screen.getByText("Next Property Page")).toBeTruthy();
   view.unmount();
 });
 

@@ -14,7 +14,7 @@ import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import "@babylonjs/core/Shaders/ShadersInclude/imageProcessingDeclaration";
 import "@babylonjs/core/Shaders/ShadersInclude/imageProcessingFunctions";
 import "@babylonjs/core/Shaders/postprocess.vertex";
-import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
+import { retireReplacedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { gpuDebugOff } from "./render-settings";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
@@ -237,10 +237,9 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
       samplers.push(...SHARED_OUTLINE_STROKE_SAMPLERS);
     }
     if (defines === this.compiledDefines) return;
-    const previous = this.effect;
     this.compiledDefines = defines;
-    this.updateEffect(defines, uniforms, samplers);
-    if (previous && previous !== this.effect) this.retirements.push(retireOwnedEffect(previous, () => previous.dispose()));
+    const retirement = retireReplacedEffect(() => this.effect, () => this.updateEffect(defines, uniforms, samplers));
+    if (retirement) this.retirements.push(retirement);
   }
 
   override bind(noDefaultBindings = false): void {

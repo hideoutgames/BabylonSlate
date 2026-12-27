@@ -32,6 +32,7 @@ Under the settings, the **Options** list holds the choices. Type a name and tap 
 
 - Scene Layers only.
 - Tapping the control opens the list below it. Tapping a row selects it and closes the list.
+- Each option takes one line. Text too long for the control ends with an ellipsis (…), in the list and in the closed control.
 - With focus, <kbd>Space</kbd> or <kbd>Enter</kbd> opens and closes the list. The up and down arrow keys change the selection, and <kbd>Home</kbd> and <kbd>End</kbd> pick the first and last option. <kbd>Escape</kbd> closes the list.
 - Change the choice from a graph with **Set Selected Index**.
 - [Event On Selection Changed](../scripting/class/event-on-selection-changed.md) gives you the index and the text of the chosen option.

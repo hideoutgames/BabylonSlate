@@ -533,7 +533,7 @@ function layerGradeLayer(refs: LayerRefs): SerializedSceneLayer {
 }
 
 /**
- * Title bar (stretched across the top of the layer), Title (Text Material, anchored top-center), Rich Text, material
+ * Title bar (stretched across the top of the layer), Title (Text Material, anchored top-center), Rich Text (anchored as the title is), material
  * 9-slice Panel and the Safe Area.
  */
 function addHeader(refs: LayerRefs, add: AddActor): void {
@@ -556,7 +556,7 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       materialUv: "text",
     })),
   ], { position: [0, 495], folderId, canvas: anchors([0.5, 0]) }));
-  add(classInstance(refs.richText.label, "ft-ui-rich-text", "Rich Text", { position: [0, 453], folderId }));
+  add(classInstance(refs.richText.label, "ft-ui-rich-text", "Rich Text", { position: [0, 453], folderId, canvas: anchors([0.5, 0]) }));
   // Root Safe Area over the whole canvas: its label lands top-left inside the insets.
   add(layerActor("ft-ui-safe-area", "Safe Area", [
     ui("ft-ui-safe-area-box", "2DSafeAreaComponent", {

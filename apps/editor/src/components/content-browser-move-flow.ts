@@ -359,14 +359,10 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
         } else if (move.guid) {
           const before = assetRegistry.getByGuid(move.guid);
           if (!before) return;
-          const fileName = before.path.slice(before.path.lastIndexOf("/") + 1);
-          const relative = destRelative
-            ? `${destRelative}/${fileName}`
-            : fileName;
           const moved = await assetRegistry.moveAsset(
             move.guid,
             dest.rootId,
-            relative,
+            assetRegistry.movedAssetPath(move.guid, dest.rootId, destRelative),
           );
           onMoved?.(move);
           // What left the open folder leaves the selection too.
@@ -426,13 +422,14 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       rootPaths: rootPrefixes,
       readOnlyRootPaths: readOnlyRootPrefixes,
       existingPaths: existingContentPaths,
+      assets: allAssets,
     });
     return {
       error: plan.error,
       moves: plan.moves.map((move) =>
         move.kind === "asset" ? { ...move, guid: guidByPath.get(move.id) } : move),
     };
-  }, [assetRegistry, existingContentPaths, readOnlyRootPrefixes, rootPrefixes]);
+  }, [allAssets, assetRegistry, existingContentPaths, readOnlyRootPrefixes, rootPrefixes]);
 
   /** The source's root, plus for a Move every writable root it may go to. */
   const moveFolderTrees = useMemo(() => {
@@ -585,7 +582,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     (moves: ContentBrowserDropMove[]) => {
       if (moves.length === 0) return;
       // Refuse before moving anything, so a taken name cannot stop the drop halfway.
-      const collision = moveNameCollision(moves, existingContentPaths);
+      const collision = moveNameCollision(moves, existingContentPaths, allAssets);
       if (collision) {
         setOperationError(collision);
         return;
@@ -618,6 +615,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       })();
     },
     [
+      allAssets,
       applyRegistryMoves,
       crossRootMoveWarnings,
       existingContentPaths,
@@ -672,6 +670,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     rootPaths: rootPrefixes,
     readOnlyRootPaths: readOnlyRootPrefixes,
     existingPaths: existingContentPaths,
+    assets: allAssets,
     warnings: moveWarnings,
   };
   const copyProgressDialogProps: ContentBrowserCopyProgressDialogProps = {

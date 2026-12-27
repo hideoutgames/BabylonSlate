@@ -133,6 +133,33 @@ describe("createAudioPreviewSession", () => {
     session.dispose();
   });
 
+  it("applies Volume, Pitch and Loop to the voice that plays, and to one still being made as it starts", async () => {
+    const backend = new FakeAudioPlaybackBackend();
+    let time = 0;
+    const session = createAudioPreviewSession({ backend, readChunk: async () => new Uint8Array([1]), random: () => 0, now: () => time });
+    const audio = { ...createDefaultAudioPayload(), loop: true };
+    await session.prefetch(audio);
+    const { voiceId } = session.play(audio);
+    session.update({ ...audio, volume: 0.25 }, 1);
+    expect(backend.gains.size).toBe(0);
+    await Promise.resolve();
+    expect(backend.gains.get(voiceId!)).toBe(0.25);
+    time += 1500;
+    session.update({ ...audio, volume: 0.25, pitch: 2 }, 1);
+    expect(backend.playbackRates.get(voiceId!)).toBe(2);
+    time += 500;
+    expect(session.playedSeconds()).toBeCloseTo(2.5);
+    // Loop off ends with the pass that plays, so the playhead reads that pass.
+    session.update({ ...audio, volume: 0.25, pitch: 2, loop: false }, 1);
+    expect(backend.loops.get(voiceId!)).toBe(false);
+    expect(session.playedSeconds()).toBeCloseTo(0.5);
+    expect(backend.stopped).toEqual([]);
+    // Randomize Pitch keeps the voice's pitch while it is in the range.
+    session.update({ ...audio, pitchRandom: true, pitchMin: 0.5, pitchMax: 1.5 }, 1);
+    expect(backend.playbackRates.get(voiceId!)).toBe(1.5);
+    session.dispose();
+  });
+
   it("notifies onEnded when the Fake backend finishes a non-looping voice", async () => {
     const backend = new FakeAudioPlaybackBackend();
     let ended = 0;

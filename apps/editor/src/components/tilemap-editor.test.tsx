@@ -1755,6 +1755,22 @@ describe("Tilemap Select tool", () => {
     expect(undoDepth()).toBe(1);
   });
 
+  it("nudges what Select All and Paste pressed on the toolbar's focused Select button leave selected or floating", async () => {
+    const map = { ...twoLayerMap(), width: 6, height: 6 };
+    const { latest } = await openSelect(map);
+    const press = (init: { key: string; code?: string; ctrlKey?: boolean }) => act(() => { fireEvent.keyDown(document.activeElement!, { code: init.key, ...init }); });
+    act(() => screen.getByTestId("tilemap-tool-select").focus());
+    press({ key: "a", code: "KeyA", ctrlKey: true });
+    press({ key: "ArrowUp" });
+    expect([getTile(latest(), "layer-1", 0, 1), getTile(latest(), "layer-1", 1, 1)]).toEqual([1, 2]);
+    press({ key: "c", code: "KeyC", ctrlKey: true });
+    act(() => screen.getByTestId("tilemap-tool-select").focus());
+    press({ key: "v", code: "KeyV", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Cancel Paste" })).toBeTruthy();
+    press({ key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Cancel Paste" })).toBeNull();
+  });
+
   it("selects all, copies, cuts, pastes and deletes with the keys and the toolbar, and places a paste where it is dragged", async () => {
     const map = { ...twoLayerMap(), width: 6, height: 6 };
     const { canvas, drag, key, latest, onChange } = await openSelect(map);

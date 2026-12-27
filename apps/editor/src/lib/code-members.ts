@@ -26,12 +26,13 @@ export function codeBaseTicks(members: readonly Pick<CodeBaseMember, "eventType"
   return members.some((member) => member.eventType === "flow.event.tick");
 }
 
-/** An engine class's name as the editor shows it: `GameInstance` → `Game Instance`, `BTTask` → `BT Task`. */
+/** An engine class's name as the editor shows it: `GameInstance` → `Game Instance`, `BTTask` → `BT Task`, `Post-Processing` hyphenated. */
 export function engineClassDisplayName(classId: string): string {
   return classId
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    .replace(/([A-Za-z])(\d)/g, "$1 $2");
+    .replace(/([A-Za-z])(\d)/g, "$1 $2")
+    .replace("Post Process", "Post-Process");
 }
 
 /** `(alpha: number): number`, the signature completion shows for a member. */

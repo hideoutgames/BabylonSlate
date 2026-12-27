@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  bestSearchItem,
   filterSearchItems,
   groupSearchItems,
   SearchDialog,
@@ -63,6 +64,17 @@ describe("filterSearchItems", () => {
     expect(filterSearchItems(items, "alp").map((item) => item.id)).toEqual([
       "a",
     ]);
+  });
+
+  it("matches every typed word in any order, and picks a label that holds them all", () => {
+    const clips = [
+      { id: "sound", label: "Sound Clip", description: "Plays on a timeline in 3D" },
+      { id: "clip", label: "3D Timeline Clip" },
+      { id: "other", label: "Timeline" },
+    ];
+    const found = filterSearchItems(clips, "timeline clip 3d");
+    expect(found.map((item) => item.id)).toEqual(["sound", "clip"]);
+    expect(bestSearchItem(found, "timeline clip 3d")?.id).toBe("clip");
   });
 
   it("keeps pinned items for any query, before the matches", () => {

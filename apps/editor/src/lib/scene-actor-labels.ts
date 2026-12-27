@@ -55,9 +55,9 @@ function editorGivenName(candidate: string, actor: Pick<SerializedActor, "compon
   });
 }
 
-/** `name` without what Place and Duplicate append to keep names apart: ` 2`, ` Copy`, ` Copy 3`. */
+/** `name` without what Place and Duplicate append to keep names apart: ` 2`, ` Copy`, ` Copy 3`, ` 2 Copy`. */
 function baseActorName(name: string): string {
-  return name.trim().replace(/ \d+$/, "").replace(/ Copy$/, "");
+  return name.trim().replace(/ Copy( \d+)?$/, "").replace(/ \d+$/, "");
 }
 
 /**

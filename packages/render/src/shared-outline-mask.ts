@@ -37,6 +37,7 @@ import { acquireAuthoredOutlineVariant, type AuthoredOutlineVariant } from "./ma
 import { isBuiltInMirrorMaterial } from "./mirror-surface-state";
 import { bindMeshLatticeDeformer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { LATTICE_SAMPLER, LATTICE_UNIFORMS } from "./lattice-deformer-shader";
+import { drawsViewportWires } from "./viewport-shading-mode";
 
 /** Built-in Materials whose coverage the mask reproduces from their textures; a compiled Surface Material has a variant. */
 const BUILT_IN_COVERAGE = new Set(["StandardMaterial", "PBRMaterial", "PBRMetallicRoughnessMaterial", "PBRSpecularGlossinessMaterial", "BackgroundMaterial"]);
@@ -368,7 +369,9 @@ export class SharedOutlineMaskRenderer {
       original.cullBackFaces, undefined, original.zOffsetUnits + bias * SCENE_DEPTH_BIAS.units);
     const program = this.programs.get(subMesh)!, wrapper = program.wrapper!, effect = wrapper.effect!;
     engine.enableEffect(wrapper);
-    if (!hardware) mesh._bind(subMesh, effect, original.fillMode);
+    // The Wireframe viewport mode outlines the shape, not each wire.
+    const fillMode = drawsViewportWires(original) ? Material.TriangleFillMode : original.fillMode;
+    if (!hardware) mesh._bind(subMesh, effect, fillMode);
     if (program.variant) program.variant.compiled.material.bindForSubMesh(effective.getWorldMatrix(), mesh, subMesh);
     else {
       bindMeshLatticeDeformer(effect, effective);
@@ -399,7 +402,7 @@ export class SharedOutlineMaskRenderer {
     effect.setFloat2("tableSize", this.view.tableWidth, this.view.tableHeight);
     effect.setTexture("styleSampler", this.view.styleTexture(this.group));
     this.currentEffect = effect;
-    try { mesh._processRendering(effective, subMesh, effect, original.fillMode, batch, hardware, this.setInstanceWorld); }
+    try { mesh._processRendering(effective, subMesh, effect, fillMode, batch, hardware, this.setInstanceWorld); }
     finally { this.view.owner.finishDraw(mesh); }
   }
   private drawList(list: SmartArray<SubMesh>): void {

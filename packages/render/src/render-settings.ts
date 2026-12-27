@@ -225,90 +225,93 @@ export function applyMaterialTextureAnisotropy(texture: BaseTexture, level: numb
   texture.anisotropicFilteringLevel = level;
 }
 
+// Asked hundreds of times a frame: what makes the state is apart, since a function with callbacks over its scene
+// allocates their shared scope at every call.
 export function sceneRenderingSettings(scene: Scene): SceneRendering {
-  let state = scenes.get(scene);
-  if (!state) {
-    const effects = normalizeRenderEffectsSettings(undefined);
-    const quality = resolveRenderingQuality();
-    state = {
-      mode: "pbr",
-      qualityOverrides: {},
-      runtimeOverrides: {},
-      localQualityOverrides: {},
-      lightsDebug: false,
-      textureLodBias: 0,
-      textureAnisotropy: 4,
-      autoLod: quality.geometry.autoLod,
-      lodDistanceScale: quality.geometry.lodDistanceScale,
-      occlusionCulling: true,
-      mirrorReflections: quality.geometry.mirrorReflections,
-      water: waterQualityValues(quality.water),
-      waterRevision: ++waterRevisions,
-      waterDevice: null,
-      waterStyling: resolveWaterStyling(undefined),
-      waterOverrides: {},
-      resolvedQuality: null,
-      followers: new Set(),
-      fullQuality: false,
-      localLightBudget: resolveLocalLightBudget(quality.lighting),
-      cel: normalizeCelShadingSettings(undefined),
-      project: {},
-      overrides: {},
-      shadows: quality.shadows,
-      shadowOverrides: {},
-      environmentLighting: normalizeEnvironmentLightingSettings(undefined),
-      environmentOverrides: {},
-      effectsOverrides: {},
-      effects,
-      effectsEnabled: true,
-      fogVolumesPresent: false,
-      reflectiveMaterials: false,
-      comparisons: NO_COMPARISONS,
-      spatialEffects: true,
-      worldPostEffects: true,
-      effectAllowances: {
-        ambientOcclusion: quality.postprocessing.ambientOcclusion,
-        reflections: quality.postprocessing.reflections,
-        volumetricLighting: quality.postprocessing.volumetricLighting,
-      },
-      effectDetail: {
-        ambientOcclusionDetail: quality.postprocessing.ambientOcclusionDetail,
-        volumetricDetail: quality.postprocessing.volumetricDetail,
-      },
-      antiAliasing: resolveAntiAliasingMode(DEFAULT_ANTI_ALIASING_METHOD, quality.postprocessing.antiAliasingQuality),
-      pixelArt: normalizePixelArtSettings(undefined),
-      pixelArtOverrides: {},
-      pixelArtShown: true,
-      pixelArtSamples: quality.resolution.pixelArtSamples,
-      pixelArtResolve: "final",
-      pixelArtGrid: null,
-      pixelArtTextureLodBias: 0,
-      pixelArtCamera: null,
-      colorGrading: undefined as unknown as ColorGradingSource,
-      colorGradingTexture: null,
-      effectsKey: sceneEffectsKey(effects, "pbr", true),
-      effectsPlan: planSceneEffects(effects, "pbr", true),
-      plainEffectsPlan: planSceneEffects(effects, "pbr", true),
-      fsrOutputAtView: true,
-      lightingDefines: "pbr|false|false",
-      screenShadowsSupported: null,
-      maxSamples: 1,
-      listeners: new Set(),
-    };
-    scenes.set(scene, state);
-    const owned = state;
-    owned.colorGrading = new ColorGradingSource(scene, (texture) => {
-      owned.colorGradingTexture = texture;
-      replanSceneEffects(owned);
-    });
-    scene.onDisposeObservable.addOnce(() => {
-      owned.colorGrading.dispose();
-      owned.listeners.clear();
-      for (const follower of owned.followers) settingsOwners.delete(follower);
-      owned.followers.clear();
-      scenes.delete(scene);
-    });
-  }
+  return scenes.get(scene) ?? createSceneRendering(scene);
+}
+
+function createSceneRendering(scene: Scene): SceneRendering {
+  const effects = normalizeRenderEffectsSettings(undefined);
+  const quality = resolveRenderingQuality();
+  const state: SceneRendering = {
+    mode: "pbr",
+    qualityOverrides: {},
+    runtimeOverrides: {},
+    localQualityOverrides: {},
+    lightsDebug: false,
+    textureLodBias: 0,
+    textureAnisotropy: 4,
+    autoLod: quality.geometry.autoLod,
+    lodDistanceScale: quality.geometry.lodDistanceScale,
+    occlusionCulling: true,
+    mirrorReflections: quality.geometry.mirrorReflections,
+    water: waterQualityValues(quality.water),
+    waterRevision: ++waterRevisions,
+    waterDevice: null,
+    waterStyling: resolveWaterStyling(undefined),
+    waterOverrides: {},
+    resolvedQuality: null,
+    followers: new Set(),
+    fullQuality: false,
+    localLightBudget: resolveLocalLightBudget(quality.lighting),
+    cel: normalizeCelShadingSettings(undefined),
+    project: {},
+    overrides: {},
+    shadows: quality.shadows,
+    shadowOverrides: {},
+    environmentLighting: normalizeEnvironmentLightingSettings(undefined),
+    environmentOverrides: {},
+    effectsOverrides: {},
+    effects,
+    effectsEnabled: true,
+    fogVolumesPresent: false,
+    reflectiveMaterials: false,
+    comparisons: NO_COMPARISONS,
+    spatialEffects: true,
+    worldPostEffects: true,
+    effectAllowances: {
+      ambientOcclusion: quality.postprocessing.ambientOcclusion,
+      reflections: quality.postprocessing.reflections,
+      volumetricLighting: quality.postprocessing.volumetricLighting,
+    },
+    effectDetail: {
+      ambientOcclusionDetail: quality.postprocessing.ambientOcclusionDetail,
+      volumetricDetail: quality.postprocessing.volumetricDetail,
+    },
+    antiAliasing: resolveAntiAliasingMode(DEFAULT_ANTI_ALIASING_METHOD, quality.postprocessing.antiAliasingQuality),
+    pixelArt: normalizePixelArtSettings(undefined),
+    pixelArtOverrides: {},
+    pixelArtShown: true,
+    pixelArtSamples: quality.resolution.pixelArtSamples,
+    pixelArtResolve: "final",
+    pixelArtGrid: null,
+    pixelArtTextureLodBias: 0,
+    pixelArtCamera: null,
+    colorGrading: undefined as unknown as ColorGradingSource,
+    colorGradingTexture: null,
+    effectsKey: sceneEffectsKey(effects, "pbr", true),
+    effectsPlan: planSceneEffects(effects, "pbr", true),
+    plainEffectsPlan: planSceneEffects(effects, "pbr", true),
+    fsrOutputAtView: true,
+    lightingDefines: "pbr|false|false",
+    screenShadowsSupported: null,
+    maxSamples: 1,
+    listeners: new Set(),
+  };
+  scenes.set(scene, state);
+  const owned = state;
+  owned.colorGrading = new ColorGradingSource(scene, (texture) => {
+    owned.colorGradingTexture = texture;
+    replanSceneEffects(owned);
+  });
+  scene.onDisposeObservable.addOnce(() => {
+    owned.colorGrading.dispose();
+    owned.listeners.clear();
+    for (const follower of owned.followers) settingsOwners.delete(follower);
+    owned.followers.clear();
+    scenes.delete(scene);
+  });
   return state;
 }
 

@@ -2746,6 +2746,28 @@ describe("Play createEngine view", () => {
     expect(aspectAtDraw).toBeCloseTo(2);
   });
 
+  it("fits Play's camera and Scene Layers to its own aspect when another view sized the Engine as they were made", async () => {
+    const engine = sharedEngine();
+    // The headless Engine draws at one size whatever it is set to.
+    const drawn = { width: 400, height: 200 };
+    vi.spyOn(engine, "getRenderWidth").mockImplementation(() => drawn.width);
+    vi.spyOn(engine, "getRenderHeight").mockImplementation(() => drawn.height);
+    vi.spyOn(engine, "setSize").mockImplementation((width, height) => { Object.assign(drawn, { width, height }); return true; });
+    const canvas = Object.assign(new FakeCanvas(), { clientWidth: 400, clientHeight: 200 }) as unknown as HTMLCanvasElement;
+    const play = createEngine(canvas, { sharedEngine: engine, playMode: true });
+    handles.push(play);
+    await play.prewarmSceneMaterials();
+    play.resize();
+    // The editor viewport's last frame, before Play's first.
+    engine.setSize(120, 100);
+    play.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "camera", meshAssetGuid: null, camera: { projectionMode: "orthographic", orthographicSize: 5 } });
+    play.applyCommand({ type: "possessCamera", slotId: 1 });
+    play.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(400, 200) });
+    engine.onBeginFrameObservable.notifyObservers(engine);
+    const aspect = (camera: Camera) => (camera.orthoRight! - camera.orthoLeft!) / (camera.orthoTop! - camera.orthoBottom!);
+    expect({ camera: aspect(play.scene.activeCamera!), layer: aspect(play.sceneLayerScenes()[0]!.scene.activeCamera!) }).toEqual({ camera: 2, layer: 2 });
+  });
+
   // Software GL can take longer than the shader stall budget to produce a heavy scene's first valid frame.
   it("holds a first frame's budget while its view is hidden, and gives it a full one once shown", async () => {
     const engine = sharedEngine();

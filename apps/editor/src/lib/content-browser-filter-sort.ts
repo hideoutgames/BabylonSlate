@@ -3,19 +3,17 @@
  * `content-browser-helpers.ts` re-exports the names its importers use.
  */
 import type { FolderNode, IndexedAsset } from "@haptic/assets";
-import { assetTypeLabel } from "@haptic/core";
+import { assetTypeLabel, holdsSearchWords, searchWords } from "@haptic/core";
 
 type AssetSearchHaystack = {
   sourceName: string;
   sourcePath: string;
   sourceType: string;
-  name: string;
-  path: string;
-  type: string;
+  text: string;
 };
 
 /**
- * Lowercased search fields per indexed asset, built on the first non-empty
+ * Lowercased search text per indexed asset, built on the first non-empty
  * search. The registry replaces an asset object when its name, path, or type
  * changes; the source strings still guard against an in-place edit.
  */
@@ -36,22 +34,11 @@ function assetSearchHaystack(asset: IndexedAsset): AssetSearchHaystack {
     sourceName: name,
     sourcePath: asset.path,
     sourceType: type,
-    name: name.toLowerCase(),
-    path: asset.path.toLowerCase(),
     // The header type and the name the editor shows for it, so "scene layer" finds a SceneLayer.
-    type: `${type} ${assetTypeLabel(type)}`.toLowerCase(),
+    text: `${name} ${asset.path} ${type} ${assetTypeLabel(type)}`.toLowerCase(),
   };
   assetSearchHaystacks.set(asset, haystack);
   return haystack;
-}
-
-function assetMatchesNeedle(asset: IndexedAsset, needle: string): boolean {
-  const haystack = assetSearchHaystack(asset);
-  return (
-    haystack.name.includes(needle) ||
-    haystack.path.includes(needle) ||
-    haystack.type.includes(needle)
-  );
 }
 
 /**
@@ -67,7 +54,7 @@ export function filterAssets(
   },
 ): IndexedAsset[] {
   const types = options.typeFilters ?? [];
-  const needle = options.search.trim().toLowerCase();
+  const words = searchWords(options.search);
   return assets.filter((asset) => {
     if (options.folderGuids && !options.folderGuids.has(asset.header.guid)) {
       return false;
@@ -75,7 +62,7 @@ export function filterAssets(
     if (types.length > 0 && !types.includes(asset.header.type)) {
       return false;
     }
-    return !needle || assetMatchesNeedle(asset, needle);
+    return words.length === 0 || holdsSearchWords(assetSearchHaystack(asset).text, words);
   });
 }
 

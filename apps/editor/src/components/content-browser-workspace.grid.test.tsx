@@ -154,6 +154,12 @@ function texture(index: number): IndexedAsset {
   };
 }
 
+/** A move whose file name is free keeps it (`AssetRegistry.movedAssetPath`). */
+const keptAssetPath = (assets: readonly IndexedAsset[]) => (guid: string, _rootId: string, folder: string) => {
+  const file = assets.find((asset) => asset.header.guid === guid)!.path.split("/").at(-1)!;
+  return folder ? `${folder}/${file}` : file;
+};
+
 function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
   const root = projectContentRoot();
   docs.assetRegistry = {
@@ -186,6 +192,7 @@ function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
     folderMoveError: () => null,
     folderDeleteError: () => null,
     newAssetPath: (_rootId: string, folder: string, name: string, suffix: string) => (folder ? `${folder}/${name}${suffix}` : `${name}${suffix}`),
+    movedAssetPath: keptAssetPath(assets),
   };
 }
 
@@ -350,6 +357,19 @@ describe("Assign Skeleton", () => {
     expect(await assign("shared-rig")).toEqual(["assets/rogue.hasset"]);
     expect(await assign("other-rig")).toEqual(["assets/rogue.hasset", "assets/other-rig.hasset"]);
     expect(docs.applyAssetDocumentChange).toHaveBeenLastCalledWith("assets/other-rig.hasset", expect.objectContaining({ bones: ARM.map((entry) => expect.objectContaining({ name: entry.name })) }));
+  });
+
+  it("says that no other Skeleton matches when the project has some and none do", async () => {
+    docs.thumbnailsEnabled = false;
+    installRegistry([
+      entry("rogue-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: ARM }),
+      entry("raptor-rig", "Skeleton", { modelGuid: "", kind: "skin", bones: [bone("tail", null)] }),
+      entry("rogue", "Model", { materialSlots: [], skeletonGuid: "rogue-rig" }),
+    ]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/rogue.hasset"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Assign Skeleton…" }));
+    expect((await screen.findByTestId("content-browser-assign-skeleton-picker")).textContent).toContain("No Other Skeleton Has Matching Bones");
   });
 
   it("retargets an Animation from its open document and the Skeleton's, saved or not", async () => {
@@ -599,6 +619,7 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
         outbound: references[guid] ?? [],
         inbound: Object.keys(references).filter((referrer) => references[referrer]!.includes(guid)),
       }),
+      movedAssetPath: keptAssetPath(assets),
       moveAsset,
       moveFolder,
     };

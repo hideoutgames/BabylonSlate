@@ -71,21 +71,21 @@ import { collectFolderGuids, flattenContentBrowserTree, listChildFolders } from 
 import { materialHeaderMeta } from "./material-asset-filters";
 import { engineParentOf, resolveTypeVisual } from "@haptic/editor-kit";
 
-const shown = (path: string, name: string) => ({ path, header: { name } });
+const shown = (path: string, name: string, type: string) => ({ path, header: { name, type } });
 
-it("refuses a Rename to a name another asset of the same kind in the folder shows, in any case", () => {
+it("refuses a Rename to a name another asset of the same type in the folder shows, in any case", () => {
   const assets = [
-    shown("assets/Hero.class.hasset", "Hero"),
-    shown("assets/Hero_Unicode.class.hasset", "Hero 🤖 Ünïcødé"),
-    shown("assets/Villain.material.hasset", "Villain"),
+    shown("assets/Hero.class.hasset", "Hero", "Class"),
+    shown("assets/Hero_Unicode.class.hasset", "Hero 🤖 Ünïcødé", "Class"),
+    shown("assets/Villain.material.hasset", "Villain", "Material"),
   ];
-  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "hero 🤖 ünïcødé")).toBe(true);
+  expect(isRenameNameTaken(assets, assets[0]!, "hero 🤖 ünïcødé")).toBe(true);
   // Its own name, in another case, is free to it.
-  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "HERO")).toBe(false);
-  // Another kind's name and a file stem nobody shows are free.
-  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "Villain")).toBe(false);
-  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "Hero_Unicode")).toBe(false);
-  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "Hero/Villain")).toBe(false);
+  expect(isRenameNameTaken(assets, assets[0]!, "HERO")).toBe(false);
+  // Another type's name and a file stem nobody shows are free.
+  expect(isRenameNameTaken(assets, assets[0]!, "Villain")).toBe(false);
+  expect(isRenameNameTaken(assets, assets[0]!, "Hero_Unicode")).toBe(false);
+  expect(isRenameNameTaken(assets, assets[0]!, "Hero/Villain")).toBe(false);
 });
 
 it("admits material sampler textures without admitting environment cubes", () => {
@@ -184,6 +184,10 @@ describe("content-browser-helpers", () => {
       asset({ guid: "a", name: "Hero", type: "Texture", path: "assets/a.hasset" }),
       asset({ guid: "b", name: "Main", type: "Scene", path: "assets/main.scene.hasset" }),
     ];
+
+    // Words match in any order, across the name, path and type.
+    const found = (search: string) => filterAssets(items, { folderGuids: null, typeFilters: null, search }).map(({ header }) => header.guid);
+    expect([found("texture hero"), found("scene main"), found("scene hero")]).toEqual([["a"], ["b"], []]);
 
     expect(
       filterAssets(items, {
@@ -911,12 +915,12 @@ describe("content-browser-helpers", () => {
     ]);
   });
 
-  it("detects a New Asset name another asset of the type's kind in the folder shows, in any case", () => {
+  it("detects a New Asset name another asset of the type in the folder shows, in any case", () => {
     const assets = [
-      shown("assets/main.scene.hasset", "main"),
-      shown("assets/Hero_Ship.class.hasset", "Hero Ship"),
-      shown("assets/classes/hero.class.hasset", "hero"),
-      shown("assets/Cafe.hasset", "Café"),
+      shown("assets/main.scene.hasset", "main", "Scene"),
+      shown("assets/Hero_Ship.class.hasset", "Hero Ship", "Class"),
+      shown("assets/classes/hero.class.hasset", "hero", "Class"),
+      shown("assets/Cafe.hasset", "Café", "Structure"),
     ];
     expect(isNewAssetNameTaken(assets, "assets", "Scene", "Main")).toBe(true);
     expect(isNewAssetNameTaken(assets, "assets", "Class", "hero ship")).toBe(true);
@@ -925,9 +929,9 @@ describe("content-browser-helpers", () => {
     expect(isNewAssetNameTaken(assets, "assets", "Class", "crate")).toBe(false);
     expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "HERO")).toBe(true);
     expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "main")).toBe(false);
-    // Plain-suffix kinds share one suffix: an Enum named like a Structure is taken.
-    expect(isNewAssetNameTaken(assets, "assets", "Enum", "café")).toBe(true);
-    expect(isNewAssetNameTaken(assets, "assets", "Enum", "Cafe")).toBe(false);
+    // Types whose files share the plain suffix still have names of their own: an Enum may be named like a Structure.
+    expect(isNewAssetNameTaken(assets, "assets", "Structure", "café")).toBe(true);
+    expect(isNewAssetNameTaken(assets, "assets", "Enum", "café")).toBe(false);
   });
 
   it("detects a folder name that already exists under the parent", () => {
@@ -1229,6 +1233,18 @@ describe("content-browser-helpers", () => {
     ).toEqual(["Object", "GameSubsystem", "SceneSubsystem"]);
   });
 
+  it("names engine bases as the editor shows them and finds one by that name or its class name", () => {
+    for (const search of ["Scene Layer Actor S", "scenelayeractors"]) {
+      expect(buildParentClassTreeRows([], { search }).map((row) => row.label)).toEqual(["Object", "Actor", "Scene Layer Actor", "Scene Layer Actor Switcher"]);
+    }
+    // Every typed word, in any order.
+    expect(buildParentClassTreeRows([], { search: "panel mask 2d" }).at(-1)?.label).toBe("2D Mask Panel Actor");
+    expect(buildParentClassTreeRows([], { search: "2DPostProcessingPanelActor" }).at(-1)?.label).toBe("2D Post-Processing Panel Actor");
+    // A project class keeps the name its author gave it.
+    const rows = buildParentClassTreeRows([{ path: "assets/BigDoor.class.hasset", header: { type: "Class", name: "BigDoor", parentClass: "Actor" } }]);
+    expect(rows.find((row) => row.id === "BigDoor")?.label).toBe("BigDoor");
+  });
+
   it.each(["GameSubsystem", "Subsystem", "SceneSubsystem", "Actor"])(
     "refuses a new Class named after the engine class %s",
     (name) => {
@@ -1377,7 +1393,7 @@ describe("content-browser-helpers", () => {
     );
     expect(newAssetFileName("Scene", "")).toBe("");
     expect(newAssetFileName("Scene", "   ")).toBe("");
-    expect(isNewAssetNameTaken([shown("assets/NewAsset.scene.hasset", "NewAsset")], "assets", "Scene", "")).toBe(
+    expect(isNewAssetNameTaken([shown("assets/NewAsset.scene.hasset", "NewAsset", "Scene")], "assets", "Scene", "")).toBe(
       false,
     );
     const tileset = buildNewAssetResult({
@@ -2069,6 +2085,23 @@ describe("content-browser-helpers", () => {
       existingPaths: new Set(["assets/fx/textures"]),
     }).error).toBe('"textures" already exists in assets/fx.');
     expect(contentBrowserSelectionMoves({ destinationPath: "assets/fx", operation: "copy", ...selection }).error).toBeNull();
+  });
+
+  it("refuses a move beside an asset of the same name and type, and lets another type share the name", () => {
+    const move = (type: string, more: Array<ReturnType<typeof shown>> = []) => {
+      const suffix = type === "Class" ? ".class.hasset" : ".hasset";
+      return contentBrowserSelectionMoves({
+        destinationPath: "assets/fx", folderPaths: [], assetPaths: [`assets/a/Rock${suffix}`, ...more.map(({ path }) => path)],
+        existingPaths: new Set(["assets/fx/Rock.hasset", "assets/fx/Rock.class.hasset"]),
+        assets: [shown(`assets/a/Rock${suffix}`, "Rock", type), shown("assets/fx/Rock.hasset", "rock", "Structure"), ...more],
+      }).error;
+    };
+    expect(move("Structure")).toBe('"Rock" already exists in assets/fx.');
+    expect(move("Enum")).toBeNull();
+    expect(move("Enum", [shown("assets/b/Rock.hasset", "Rock", "Enum")])).toBe('"Rock" already exists in assets/fx.');
+    expect(move("Enum", [shown("assets/b/Rock.hasset", "Rock", "Model")])).toBeNull();
+    // A Class's file name is its class id, so it is never numbered.
+    expect(move("Class")).toBe('"Rock.class.hasset" already exists in assets/fx.');
   });
 
   it("drops selected assets that already live under a selected folder", () => {

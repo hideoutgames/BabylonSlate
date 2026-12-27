@@ -192,6 +192,22 @@ describe("attachViewportGestures", () => {
     vi.useRealTimers();
   });
 
+  it("pans in 2D when the drag began at once but a busy page handled it after the hold", () => {
+    vi.useFakeTimers();
+    const marquees: unknown[] = [];
+    const { controller } = attach("2d", { onMarquee: (rect) => marquees.push(rect) });
+    const targetBefore = controller.camera.target.clone();
+
+    canvas.emit("pointerdown", { ...pointer(1, 100, 100), timeStamp: 1000 });
+    vi.advanceTimersByTime(250);
+    canvas.emit("pointermove", { ...pointer(1, 60, 140), timeStamp: 1016 });
+    canvas.emit("pointerup", { ...pointer(1, 60, 140), timeStamp: 1032 });
+
+    expect(marquees).toHaveLength(0);
+    expect(controller.camera.target.equals(targetBefore)).toBe(false);
+    vi.useRealTimers();
+  });
+
   it("does not arm a 2D hold marquee for the finger left after a pinch", () => {
     vi.useFakeTimers();
     const marquees: unknown[] = [];

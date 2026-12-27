@@ -665,6 +665,16 @@ export function MaterialEditingProvider({
     invalidatePreview();
   }, [compileKey, invalidatePreview, previewSceneEpoch]);
 
+  // Starting, moving or stopping a node preview asks for one compile, as Render does, however expensive the graph.
+  // It runs after the edit above, so what it queues is the new target.
+  const requestedPreviewNodeRef = useRef(previewNode);
+  useEffect(() => {
+    if (requestedPreviewNodeRef.current === previewNode) return;
+    requestedPreviewNodeRef.current = previewNode;
+    manualRenderPendingRef.current = true;
+    dispatch({ type: "render" });
+  }, [previewNode]);
+
   useEffect(() => {
     hostRef.current?.applyParticleMaterial?.(null);
     hostRef.current?.applyPostProcess(null);

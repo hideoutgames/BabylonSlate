@@ -39,7 +39,8 @@ export async function collectAreaEmissions(options: {
   for (const [index, { guid, asset }] of entries.entries()) {
     const outcome = decoded[index];
     if (!outcome) {
-      if (required.has(guid)) options.onDiagnostic(`Texture ${asset?.header.name ?? guid} needs Prepare Emission before it can illuminate a rectangular light.`);
+      // The viewport prepares a Texture it finds without data by itself (`AreaEmissionPreparer`), and the Inspector shows how that goes.
+      if (!asset && required.has(guid)) options.onDiagnostic(`Emission Texture ${guid} is missing, so its rectangular light stays off.`);
     } else if (outcome.ok) result.set(guid, outcome.pixels);
     else options.onDiagnostic(`Area emission ${asset!.header.name}: ${String(outcome.error)}`);
   }

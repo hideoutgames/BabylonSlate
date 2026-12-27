@@ -158,7 +158,7 @@ async function packageSmokeGame({ name, appId, run, quits }, folder) {
     })
     : await packageDesktopGameInBackground({
       kind: platform === "windows" ? "windows-zip" : "linux-zip",
-      input: { target, ...shell, game: files, name, version: VERSION, gameId: run, appId, icon: appIcon },
+      input: { target, ...shell, game: files, name, displayName: name, version: VERSION, gameId: run, appId, icon: appIcon },
     });
   assert.equal(packaged.fileName, archive);
   if (platform === "macos") assert.equal(packaged.notarized, false);

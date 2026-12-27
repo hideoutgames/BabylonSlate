@@ -166,6 +166,7 @@ describe("TilesetEditor", () => {
         ]),
       }),
     );
+    expect(screen.queryByText(/not in this Tileset/)).toBeNull();
     // Collision is a shape list: add a Light Only polygon to the selected tile.
     expect(screen.getByTestId("tileset-collision-shapes-empty").textContent).toBe("No Collision");
     fireEvent.click(screen.getByTestId("tileset-collision-shapes-add"));
@@ -316,6 +317,27 @@ describe("TilesetPreview", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     const tiles = onChange.mock.lastCall![0].tiles as Array<{ collision: Array<{ kind: string; x: number }> }>;
     expect(tiles.map((tile) => tile.collision.map(({ kind, x }) => [kind, x]))).toEqual([[["box", 0.5]], [["box", 0.5]]]);
+  });
+
+  it("shows no tile where the Tileset has no Texture, and the tile's flat colour until its Texture loads", () => {
+    const view = render(<TilesetHarness initial={twoTilePayload()} onChange={() => {}} />);
+    expect(screen.getByTestId("tileset-selected-swatch").childElementCount).toBe(0);
+    expect(screen.getByTestId("tileset-collision-swatch").childElementCount).toBe(0);
+    view.unmount();
+    render(<TilesetHarness initial={twoTilePayload({ textureGuid: "sheet" })} onChange={() => {}} />);
+    expect(screen.getByTestId("tileset-selected-swatch").childElementCount).toBe(1);
+  });
+
+  it("keeps Animation Frames that name tiles the sheet does not have, and says which", () => {
+    render(<TilesetHarness initial={twoTilePayload()} onChange={() => {}} />);
+    const animate = (value: string) => fireEvent.change(screen.getByTestId("property-animation"), { target: { value } });
+    animate("2, 3");
+    expect(screen.getByText("Tile 3 is not in this Tileset.")).toBeTruthy();
+    animate("2, 3, 99, 3");
+    expect((screen.getByTestId("property-animation") as HTMLInputElement).value).toBe("2, 3, 99, 3");
+    expect(screen.getByText("Tiles 3, 99 are not in this Tileset.")).toBeTruthy();
+    animate("1, 2");
+    expect(screen.queryByText(/not in this Tileset/)).toBeNull();
   });
 
   it("selects either tile of a 32×16 sheet and moves the focus cell to it", () => {

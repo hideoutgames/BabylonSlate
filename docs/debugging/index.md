@@ -13,7 +13,7 @@ While the game runs, a small toolbar at the top right of the game view has these
 | **Stats** | Shows or hides [Stats](#stats). They start hidden each time you play; the `showfps` [console](console.md) command does the same as the button. |
 | **Debug Tools** | Opens the [debug tools](#the-debug-tools): the console, the Inspector and the Profiler. |
 | A red button with a time | Shows while the [Profiler](profiler.md) records. It stops the recording or the trace and opens the result. |
-| **Stop** | Ends Play and returns to the editor, which loads its open Scenes again: Play releases them while it runs to leave the device's graphics memory to the game. |
+| **Stop** | Ends Play and returns to the editor at once: its open Scenes stay in memory, paused, while the game runs. With **Drop Editor World During Simulation and Play** on in **Engine Settings > Viewport**, Play frees them to leave the device's graphics memory to the game, and Stop loads them again. |
 
 ### Hide the toolbar
 

@@ -71,7 +71,7 @@ export function ParentClassPicker({
             emptyLabel="No parent classes match the search."
             nodes={rows.filter((row) => search || !walkAncestry(row.id, parentOf).slice(1).some((id) => collapsed.has(id))).map((row) => ({
               id: row.id,
-              label: row.id,
+              label: row.label,
               depth: row.depth,
               hasChildren: rows.some((child) => child.parentClassId === row.id),
               expanded: Boolean(search) || !collapsed.has(row.id),

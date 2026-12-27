@@ -8,7 +8,7 @@ import {
   LoaderCircleIcon,
   XIcon,
 } from "lucide-react";
-import { PIXEL_ART_DESIGN_SIZES, type ProjectAppearance } from "@haptic/core";
+import { MAX_RENDER_SIZE, PIXEL_ART_DESIGN_SIZES, type ProjectAppearance } from "@haptic/core";
 import { LabelHint, NumberField } from "@haptic/editor-kit";
 import type { HostPlatform, NewProjectHosting } from "@haptic/vfs";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
@@ -672,6 +672,7 @@ export function HomepageCreateDialog({
                             disabled={busy}
                             id="create-project-width"
                             min={1}
+                            max={MAX_RENDER_SIZE}
                             step={1}
                             value={width}
                             onChange={onWidthChange}
@@ -683,6 +684,7 @@ export function HomepageCreateDialog({
                             disabled={busy}
                             id="create-project-height"
                             min={1}
+                            max={MAX_RENDER_SIZE}
                             step={1}
                             value={height}
                             onChange={onHeightChange}

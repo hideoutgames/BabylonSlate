@@ -2,6 +2,7 @@ import {
   ANTI_ALIASING_METHODS,
   DEFAULT_ANTI_ALIASING_METHOD,
   isAntiAliasingMethod,
+  MAX_RENDER_SIZE,
   normalizeRenderEffectsSettings,
   pixelatedUpscaling,
   PLAY_FRAME_CAP_AUTOMATIC,
@@ -102,7 +103,6 @@ export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pi
           <NumberField
             id="setting-play-frame-cap-fps"
             min={1}
-            rejectOutOfRange
             className="min-h-[var(--chrome-row,28px)]"
             data-testid="setting-play-frame-cap-fps"
             value={cap}
@@ -242,6 +242,7 @@ export function ResolutionFields(context: RenderingProjectContext) {
           <NumberField
             id="setting-render-width"
             min={1}
+            max={MAX_RENDER_SIZE}
             step={1}
             disabled={!render.customResolution}
             className="min-h-[var(--chrome-row,28px)]"
@@ -254,6 +255,7 @@ export function ResolutionFields(context: RenderingProjectContext) {
           <NumberField
             id="setting-render-height"
             min={1}
+            max={MAX_RENDER_SIZE}
             step={1}
             disabled={!render.customResolution}
             className="min-h-[var(--chrome-row,28px)]"

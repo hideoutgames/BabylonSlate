@@ -16,6 +16,7 @@ describe("pixel-matched camera rows", () => {
   it("says what the size resolves to, in whole design pixels per texel", () => {
     const lens = { design: { width: 640, height: 360 }, pixelsPerUnit: 100 };
     expect(pixelMatchedSizeStatus(2, lens)).toBe("Pixel-matched: 2 design pixels per texel, 1.8 units tall.");
+    expect(pixelMatchedSizeStatus(3.6, lens)).toBe("Pixel-matched: 1 design pixel per texel, 3.6 units tall.");
     expect(pixelMatchedSizeStatus(10, lens)).toBe("Pixel-matched: 1/3 design pixels per texel, 10.8 units tall.");
   });
 

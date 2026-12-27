@@ -43,7 +43,7 @@ import {
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { PlacedBodies } from "./placed-bodies";
 import { loadHavokModule } from "./havok-loader";
-import { multiplyQuat, rotateQuatVec } from "./collider-bake";
+import { rotateQuatVec } from "./collider-bake";
 import { copyConstraintDesc } from "./constraint-validation";
 import { createHavokAxisLock, createHavokConstraint, disposeHavokConstraint } from "./havok-constraints";
 import {
@@ -63,16 +63,15 @@ import { HavokCharacters } from "./havok-characters";
 import {
   checked,
   checkedValue,
-  conjugateQuat,
   NULL_SHAPE_ID,
   readBodyBufferTransform,
   fromHavokLength,
   fromHavokPoint,
+  HAVOK_METRES_PER_UNIT,
   toHavokLength,
   toHavokPoint,
   toHavokQuat,
   toHavokVec3,
-  vec3Cross,
   ZERO_HAVOK_VEC3,
 } from "./havok-wasm-memory";
 
@@ -644,34 +643,39 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     );
     const mass = rawMass ?? record.desc.mass;
     if (mass <= 0) return null;
-    const rotation = record.pose.rotation;
-    const centerOffset = rotateQuatVec(rotation, fromHavokPoint(com));
-    const center: Vec3 = {
-      x: record.pose.position.x + centerOffset.x,
-      y: record.pose.position.y + centerOffset.y,
-      z: record.pose.position.z + centerOffset.z,
+    // Worked out in plain numbers, by the arithmetic of `rotateQuatVec`, `multiplyQuat` and `vec3Cross`: buoyancy asks for
+    // every wetted support of every floating body each step, and only the answer is allocated.
+    const { x: qx, y: qy, z: qz, w: qw } = record.pose.rotation, { position } = record.pose;
+    const ox = com[0] / HAVOK_METRES_PER_UNIT, oy = com[1] / HAVOK_METRES_PER_UNIT, oz = com[2] / HAVOK_METRES_PER_UNIT;
+    let tx = 2 * (qy * oz - qz * oy), ty = 2 * (qz * ox - qx * oz), tz = 2 * (qx * oy - qy * ox);
+    const centerOfMass: Vec3 = {
+      x: position.x + (ox + qw * tx + (qy * tz - qz * ty)),
+      y: position.y + (oy + qw * ty + (qz * tx - qx * tz)),
+      z: position.z + (oz + qw * tz + (qx * ty - qy * tx)),
     };
-    const orientation = multiplyQuat(rotation, {
-      x: inertiaOri[0],
-      y: inertiaOri[1],
-      z: inertiaOri[2],
-      w: inertiaOri[3],
-    });
-    const arm: Vec3 = { x: point.x - center.x, y: point.y - center.y, z: point.z - center.z };
-    const worldTorque = vec3Cross(arm, impulse);
-    const localTorque = rotateQuatVec(conjugateQuat(orientation), worldTorque);
+    // The principal axes in the world.
+    const ix = inertiaOri[0], iy = inertiaOri[1], iz = inertiaOri[2], iw = inertiaOri[3];
+    const ax = qw * ix + qx * iw + qy * iz - qz * iy, ay = qw * iy - qx * iz + qy * iw + qz * ix;
+    const az = qw * iz + qx * iy - qy * ix + qz * iw, aw = qw * iw - qx * ix - qy * iy - qz * iz;
+    const armX = point.x - centerOfMass.x, armY = point.y - centerOfMass.y, armZ = point.z - centerOfMass.z;
+    const torqueX = armY * impulse.z - armZ * impulse.y, torqueY = armZ * impulse.x - armX * impulse.z, torqueZ = armX * impulse.y - armY * impulse.x;
+    // Into those axes, by the inverse rotation.
+    const cx = -ax, cy = -ay, cz = -az;
+    tx = 2 * (cy * torqueZ - cz * torqueY); ty = 2 * (cz * torqueX - cx * torqueZ); tz = 2 * (cx * torqueY - cy * torqueX);
+    const localX = torqueX + aw * tx + (cy * tz - cz * ty), localY = torqueY + aw * ty + (cz * tx - cx * tz), localZ = torqueZ + aw * tz + (cx * ty - cy * tx);
     // Havok reports principal inertia per unit mass, in square metres; zero means a locked axis.
-    const unitInertia = (value: number) => fromHavokLength(fromHavokLength(value));
-    const scaledLocal: Vec3 = {
-      x: inertia[0] > 0 ? localTorque.x / (mass * unitInertia(inertia[0])) : 0,
-      y: inertia[1] > 0 ? localTorque.y / (mass * unitInertia(inertia[1])) : 0,
-      z: inertia[2] > 0 ? localTorque.z / (mass * unitInertia(inertia[2])) : 0,
-    };
-    const angular = rotateQuatVec(orientation, scaledLocal);
+    const spinX = inertia[0] > 0 ? localX / (mass * (inertia[0] / HAVOK_METRES_PER_UNIT / HAVOK_METRES_PER_UNIT)) : 0;
+    const spinY = inertia[1] > 0 ? localY / (mass * (inertia[1] / HAVOK_METRES_PER_UNIT / HAVOK_METRES_PER_UNIT)) : 0;
+    const spinZ = inertia[2] > 0 ? localZ / (mass * (inertia[2] / HAVOK_METRES_PER_UNIT / HAVOK_METRES_PER_UNIT)) : 0;
+    tx = 2 * (ay * spinZ - az * spinY); ty = 2 * (az * spinX - ax * spinZ); tz = 2 * (ax * spinY - ay * spinX);
     return {
       linear: { x: impulse.x / mass, y: impulse.y / mass, z: impulse.z / mass },
-      angular,
-      centerOfMass: center,
+      angular: {
+        x: spinX + aw * tx + (ay * tz - az * ty),
+        y: spinY + aw * ty + (az * tx - ax * tz),
+        z: spinZ + aw * tz + (ax * ty - ay * tx),
+      },
+      centerOfMass,
     };
   }
 

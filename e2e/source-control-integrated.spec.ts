@@ -145,7 +145,10 @@ test.describe("Source Control in Integrated mode", () => {
     await page.getByTestId("clone-project").click();
     const clone = page.getByTestId("clone-project-dialog");
     await clone.getByTestId("clone-repository-test-user/testproject").click();
-    // The repository's name is taken by the project it came from.
+    // The repository's name is taken by the project it came from: Clone suggests a free one and refuses the taken one.
+    await expect(clone.getByTestId("clone-name")).toHaveValue("Testproject 2");
+    await expect(clone.getByTestId("clone-reason")).toHaveCount(0);
+    await clone.getByTestId("clone-name").fill("testproject");
     await expect(clone.getByTestId("clone-reason")).toHaveText("A project with this name already exists.");
     await clone.getByTestId("clone-name").fill("Cloned Copy");
     await clone.getByTestId("clone-submit").click();

@@ -223,6 +223,34 @@ describe("SpriteAnimation editor", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ frames: [expect.objectContaining({ cell: 3 })] }));
   });
 
+  it("rings the selected frame's cell on the sheet, dots the others and shows a cell the sheet lacks blank", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sheet");
+    const frame = createDefaultSpriteAnimationPayload().frames[0]!;
+    // A 4 x 2 grid has 8 cells.
+    const payload = (cells: number[]) => ({
+      ...createDefaultSpriteAnimationPayload(),
+      source: "sheet",
+      sheet: { textureGuid: "tex-sheet", cellWidth: 16, cellHeight: 16, margin: 0, spacing: 0 },
+      frames: cells.map((cell) => ({ ...frame, cell })),
+    }) as unknown as Record<string, unknown>;
+    const view = render(<SpriteAnimationPreview payload={payload([6, 2, 9])} onChange={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId("sprite-animation-image-box").querySelector("img")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("sprite-animation-view-sheet"));
+    expect(screen.getByTestId("sprite-animation-sheet-cell-6").getAttribute("data-selected")).toBe("true");
+    expect(screen.getByTestId("sprite-animation-sheet-canvas").getAttribute("data-dot-tiles")).toBe("2,9");
+
+    view.rerender(<SpriteAnimationPreview payload={payload([9])} onChange={() => {}} />);
+    expect(screen.getByTestId("sprite-animation-sheet").querySelector("[data-selected=true]")).toBeNull();
+    fireEvent.click(screen.getByTestId("sprite-animation-view-frame"));
+    expect(screen.getByTestId("sprite-animation-image-box").querySelector("img")).toBeNull();
+    expect(screen.getByTestId("sprite-animation-frame-0").querySelector("img")).toBeNull();
+    expect(screen.queryByText(/No Texture/)).toBeNull();
+    view.rerender(<SpriteAnimationDetails payload={payload([9])} onChange={() => {}} />);
+    expect(screen.getByText("Cell 9 is not on this sheet.")).toBeTruthy();
+    view.rerender(<SpriteAnimationDetails payload={payload([8])} onChange={() => {}} />);
+    expect(screen.queryByText(/is not on this sheet/)).toBeNull();
+  });
+
   it("loads every frame Texture before playing and never reloads one while it plays", async () => {
     const listAssets = vi.spyOn(assetRegistry, "list");
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:animation-texture-${Math.random()}`);

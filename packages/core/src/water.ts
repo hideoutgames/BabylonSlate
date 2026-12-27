@@ -1,7 +1,7 @@
 import type { Transform, Vec3 } from "./math-rng";
 import { UNITS_PER_METRE } from "./world-units";
 import { identityTransform } from "./math-rng";
-import { inverseQuat, quatRotateVector, type QuatObject } from "./euler";
+import { inverseQuat, quatRotateVector, quatRotateVectorInto, type QuatObject } from "./euler";
 import { sampleSplinePath, SPLINE_SUBDIVISIONS } from "./spline-component";
 import { evaluateWaterSpectrum, waterSpectrum, type WaterSpectrum } from "./water-spectrum";
 import { waterHorizontalEnvelopeOf, waterWaveEnvelopeOf } from "./water-envelope";
@@ -230,6 +230,14 @@ export const emptyWaterSample = (): WaterSample => ({
   normal: { x: 0, y: 1, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, edgeDistance: 0,
 });
 
+/** `sample` as `emptyWaterSample` gives one. */
+export function clearWaterSample<T extends WaterSample>(sample: T): T {
+  const { normal, velocity } = sample;
+  sample.found = false; sample.height = 0; sample.depth = 0; sample.edgeDistance = 0;
+  normal.x = 0; normal.y = 1; normal.z = 0; velocity.x = 0; velocity.y = 0; velocity.z = 0;
+  return sample;
+}
+
 /** Newton steps after the Picard start when a query inverts world X/Z to its rest point. Fixed, so every host agrees. */
 const WATER_WAVE_NEWTON_STEPS = 4;
 /** Inversion stops once the displaced rest point lands within this distance (1 µm) of the queried X/Z. */
@@ -382,24 +390,54 @@ export function sampleWaterWaves(water: WaterDefinition, x: number, z: number, t
   return { height: o[0]!, normal: { x: -sx / n, y: 1 / n, z: -sz / n }, velocity, orbital: { x: o[9]!, z: o[10]! }, restX: o[11]!, restZ: o[12]! };
 }
 
-/** Local footprint, bank distance and sloped river elevation. */
-export function waterFootprint(body: WaterBodyProperties, x: number, z: number) {
-  const plane = { height: 0, slopeX: 0, slopeZ: 0, flowY: 0, flowX: Math.cos(body.flowDirection * Math.PI / 180), flowZ: Math.sin(body.flowDirection * Math.PI / 180) };
-  if (body.kind === "global") return { ...plane, inside: true, edge: Infinity, edgeX: 0, edgeZ: 0 };
-  if (body.kind === "ocean") {
-    const ex = body.width / 2 - Math.abs(x), ez = body.length / 2 - Math.abs(z);
-    return { ...plane, inside: ex >= -1e-6 && ez >= -1e-6, edge: Math.min(ex, ez), edgeX: ex < ez ? Math.sign(x) : 0, edgeZ: ex < ez ? 0 : Math.sign(z) };
-  }
+/** Where a local point lies in a body's footprint (`waterFootprint`). */
+export interface WaterFootprint {
+  inside: boolean;
+  /** Local height of the rest surface. */
+  height: number;
+  /** Local distance to the bank, negative outside, and the direction in which it shrinks. */
+  edge: number;
+  edgeX: number;
+  edgeZ: number;
+  /** Direction of the current. */
+  flowX: number;
+  flowY: number;
+  flowZ: number;
+  slopeX: number;
+  slopeZ: number;
+}
+
+export const createWaterFootprint = (): WaterFootprint => ({
+  inside: false, height: 0, edge: 0, edgeX: 0, edgeZ: 0, flowX: 0, flowY: 0, flowZ: 0, slopeX: 0, slopeZ: 0,
+});
+
+/**
+ * Local footprint, bank distance and sloped river elevation, written into `out` and returned. Meshes, contacts and
+ * queries ask thousands of times a frame, so they pass one they keep.
+ */
+export function waterFootprint(body: WaterBodyProperties, x: number, z: number, out: WaterFootprint = createWaterFootprint()): WaterFootprint {
   if (body.kind !== "river") {
-    const radius = Math.hypot(x / (body.width / 2), z / (body.length / 2));
-    const gx = x / (body.width * body.width / 4), gz = z / (body.length * body.length / 4), gradient = Math.hypot(gx, gz);
-    return { ...plane, inside: radius <= 1 + 1e-7, edge: gradient > 1e-6 ? (1 - radius) * radius / gradient : Math.min(body.width, body.length) / 2, edgeX: gradient > 1e-6 ? gx / gradient : 1, edgeZ: gradient > 1e-6 ? gz / gradient : 0 };
+    out.height = 0; out.slopeX = 0; out.slopeZ = 0; out.flowY = 0;
+    out.flowX = Math.cos(body.flowDirection * Math.PI / 180); out.flowZ = Math.sin(body.flowDirection * Math.PI / 180);
+    if (body.kind === "global") {
+      out.inside = true; out.edge = Infinity; out.edgeX = 0; out.edgeZ = 0;
+    } else if (body.kind === "ocean") {
+      const ex = body.width / 2 - Math.abs(x), ez = body.length / 2 - Math.abs(z);
+      out.inside = ex >= -1e-6 && ez >= -1e-6; out.edge = Math.min(ex, ez);
+      out.edgeX = ex < ez ? Math.sign(x) : 0; out.edgeZ = ex < ez ? 0 : Math.sign(z);
+    } else {
+      const radius = Math.hypot(x / (body.width / 2), z / (body.length / 2));
+      const gx = x / (body.width * body.width / 4), gz = z / (body.length * body.length / 4), gradient = Math.hypot(gx, gz);
+      out.inside = radius <= 1 + 1e-7; out.edge = gradient > 1e-6 ? (1 - radius) * radius / gradient : Math.min(body.width, body.length) / 2;
+      out.edgeX = gradient > 1e-6 ? gx / gradient : 1; out.edgeZ = gradient > 1e-6 ? gz / gradient : 0;
+    }
+    return out;
   }
-  const line = waterRiverCentreline(body);
+  const { line, lengths } = riverLine(body);
   let edge = -Infinity, height = 0, flowX = 0, flowZ = 1, slopeX = 0, slopeZ = 0, flowY = 0, edgeX = 1, edgeZ = 0;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1]!, b = line[i]!;
-    const vx = b.x - a.x, vz = b.z - a.z, length = Math.hypot(vx, vz);
+    const vx = b.x - a.x, vz = b.z - a.z, length = lengths[i]!;
     if (length < 1e-6) continue;
     const t = clamp(((x - a.x) * vx + (z - a.z) * vz) / (length * length), 0, 1);
     const distance = Math.hypot(x - a.x - t * vx, z - a.z - t * vz);
@@ -414,64 +452,83 @@ export function waterFootprint(body: WaterBodyProperties, x: number, z: number) 
       slopeX = slope * flowX; slopeZ = slope * flowZ;
     }
   }
-  return { inside: edge >= -1e-7, height, edge, edgeX, edgeZ, flowX, flowY, flowZ, slopeX, slopeZ };
+  out.inside = edge >= -1e-7; out.height = height; out.edge = edge; out.edgeX = edgeX; out.edgeZ = edgeZ;
+  out.flowX = flowX; out.flowY = flowY; out.flowZ = flowZ; out.slopeX = slopeX; out.slopeZ = slopeZ;
+  return out;
 }
 
 export interface WaterRiverSample { x: number; y: number; z: number; halfWidth: number }
 
 /** Sub-segments per control segment of a curved river. */
 export const WATER_RIVER_SUBDIVISIONS = SPLINE_SUBDIVISIONS;
-const riverLines = new WeakMap<WaterBodyProperties, { points: unknown; scales: unknown; width: number; curvature: number; line: WaterRiverSample[] }>();
+const riverLines = new WeakMap<WaterBodyProperties, { points: unknown; scales: unknown; width: number; curvature: number; line: WaterRiverSample[]; lengths: Float64Array }>();
 
 /**
  * Sampled river centreline shared by rendering, queries and editor handles.
  * Elevation and width interpolate linearly between control points so water never overshoots uphill.
  */
-export function waterRiverCentreline(body: WaterBodyProperties): WaterRiverSample[] {
+export const waterRiverCentreline = (body: WaterBodyProperties): WaterRiverSample[] => riverLine(body).line;
+
+/** The centreline and, per sample after the first, its horizontal distance from the one before (each footprint reads them all). */
+function riverLine(body: WaterBodyProperties): { line: WaterRiverSample[]; lengths: Float64Array } {
   const cached = riverLines.get(body);
-  if (cached && cached.points === body.points && cached.scales === body.widthScales && cached.width === body.width && cached.curvature === body.curvature) return cached.line;
+  if (cached && cached.points === body.points && cached.scales === body.widthScales && cached.width === body.width && cached.curvature === body.curvature) return cached;
   const half = (i: number) => body.width * (body.widthScales?.[i] ?? 1) / 2;
   const line: WaterRiverSample[] = sampleSplinePath({ points: body.points, curvature: body.curvature, closed: false }, { linearElevation: true })
     .map(({ position: [x, y, z], segmentIndex, fraction }) => ({
       x, y, z, halfWidth: fraction === 1 ? half(segmentIndex + 1) : half(segmentIndex) + (half(segmentIndex + 1) - half(segmentIndex)) * fraction,
     }));
-  riverLines.set(body, { points: body.points, scales: body.widthScales, width: body.width, curvature: body.curvature, line });
-  return line;
+  const lengths = new Float64Array(line.length);
+  for (let i = 1; i < line.length; i++) lengths[i] = Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.z - line[i - 1]!.z);
+  const entry = { points: body.points, scales: body.widthScales, width: body.width, curvature: body.curvature, line, lengths };
+  riverLines.set(body, entry);
+  return entry;
 }
 
-export type WaterFootprint = ReturnType<typeof waterFootprint>;
+/** What `waterRestBase` writes: world units up to the rest base and the footprint there. */
+export interface WaterRestBase { distance: number; readonly footprint: WaterFootprint }
+
+export const createWaterRestBase = (): WaterRestBase => ({ distance: 0, footprint: createWaterFootprint() });
+
+const restLocal: Vec3 = { x: 0, y: 0, z: 0 };
 
 /**
  * The volume's rest base under world (x, z) along world vertical, starting from height y: Newton iteration preserves
  * actor/component pitch, roll and signed scales. `inverse` is the inverse of the volume's rotation and `ray` world up in
  * scaled local coordinates. `distance` is world units from y up to the base (its world rest height is y + distance).
  * Null when the base is vertical there or the iteration fails. Points outside the footprint still find the base's
- * plane (rivers: their nearest reach), with a negative `footprint.edge`.
+ * plane (rivers: their nearest reach), with a negative `footprint.edge`. The answer is `out`, whose values mean nothing
+ * after null: queries ask many times a step, so they pass one they keep.
  */
 export function waterRestBase(
   body: WaterBodyProperties, transform: Transform, inverse: QuatObject, ray: Vec3, x: number, y: number, z: number,
-): { distance: number; footprint: WaterFootprint } | null {
+  out: WaterRestBase = createWaterRestBase(),
+): WaterRestBase | null {
   const { x: sx, y: sy, z: sz } = transform.scale;
-  const local = quatRotateVector(inverse, { x: x - transform.position.x, y: y - transform.position.y, z: z - transform.position.z });
-  const origin = { x: local.x / sx, y: local.y / sy, z: local.z / sz };
+  const local = quatRotateVectorInto(inverse, x - transform.position.x, y - transform.position.y, z - transform.position.z, restLocal);
+  const originX = local.x / sx, originY = local.y / sy, originZ = local.z / sz, footprint = out.footprint;
   // A level volume's base lies straight below: one footprint, solved exactly.
   if (Math.abs(ray.x) < 1e-12 && Math.abs(ray.z) < 1e-12) {
-    const footprint = waterFootprint(body, origin.x, origin.z), distance = (footprint.height - origin.y) / ray.y;
-    return Number.isFinite(distance) ? { distance, footprint } : null;
+    waterFootprint(body, originX, originZ, footprint);
+    out.distance = (footprint.height - originY) / ray.y;
+    return Number.isFinite(out.distance) ? out : null;
   }
-  let distance = -origin.y / ray.y;
+  let distance = -originY / ray.y;
   for (let i = 0; i < 12; i++) {
-    const footprint = waterFootprint(body, origin.x + ray.x * distance, origin.z + ray.z * distance);
-    const residual = origin.y + ray.y * distance - footprint.height;
+    waterFootprint(body, originX + ray.x * distance, originZ + ray.z * distance, footprint);
+    const residual = originY + ray.y * distance - footprint.height;
     if (Math.abs(residual) < 1e-5 * M) break;
     const derivative = ray.y - footprint.slopeX * ray.x - footprint.slopeZ * ray.z;
     if (Math.abs(derivative) < 1e-6) return null;
     distance -= residual / derivative;
   }
-  const footprint = waterFootprint(body, origin.x + ray.x * distance, origin.z + ray.z * distance);
-  if (!Number.isFinite(distance) || Math.abs(origin.y + ray.y * distance - footprint.height) > 0.001 * M) return null;
-  return { distance, footprint };
+  waterFootprint(body, originX + ray.x * distance, originZ + ray.z * distance, footprint);
+  if (!Number.isFinite(distance) || Math.abs(originY + ray.y * distance - footprint.height) > 0.001 * M) return null;
+  out.distance = distance;
+  return out;
 }
+
+const bankOutward: Vec3 = { x: 0, y: 0, z: 0 };
 
 /**
  * World-unit bank distance of a local footprint (as the mesh and `edgeDistance` measure it; negative outside) and, in
@@ -479,7 +536,7 @@ export function waterRestBase(
  */
 export function waterBankDistance(footprint: WaterFootprint, transform: Transform, gradient: Float64Array): number {
   const { x: sx, z: sz } = transform.scale;
-  const outward = quatRotateVector(transform.rotation, { x: footprint.edgeX / sx, y: 0, z: footprint.edgeZ / sz });
+  const outward = quatRotateVectorInto(transform.rotation, footprint.edgeX / sx, 0, footprint.edgeZ / sz, bankOutward);
   const length = Math.hypot(outward.x, outward.y, outward.z) || 1;
   gradient[0] = -outward.x / length; gradient[1] = -outward.z / length;
   return footprint.edge / length;
@@ -495,8 +552,9 @@ class BankGain implements WaterWaveGain {
   fadeLength = 0;
   private readonly gradient = new Float64Array(2);
   private readonly gain = new Float64Array(2);
+  private readonly base = createWaterRestBase();
   sample(x0: number, z0: number, out: Float64Array): void {
-    const hit = this.body ? waterRestBase(this.body, this.transform, this.inverse, this.ray, x0, this.y, z0) : null;
+    const hit = this.body ? waterRestBase(this.body, this.transform, this.inverse, this.ray, x0, this.y, z0, this.base) : null;
     // Off the base there is no horizontal motion (the fade is zero at and beyond every bank).
     if (!hit) { out[0] = 0; out[1] = 0; out[2] = 0; return; }
     waterBankGain(waterBankDistance(hit.footprint, this.transform, this.gradient), this.fadeLength, this.gain);
@@ -506,6 +564,7 @@ class BankGain implements WaterWaveGain {
 
 const surfaceScratch = createWaterWaveOutput(), bankScratch = new Float64Array(2);
 const slopeScratch = new Float64Array(2), bankGain = new BankGain();
+const surfaceBase = createWaterRestBase(), surfaceNormal: Vec3 = { x: 0, y: 0, z: 0 };
 
 /**
  * What `sampleWaterSurface` derives from a body's pose alone: the inverse of its rotation and world up in scaled local
@@ -531,18 +590,19 @@ export function waterSurfaceFrame(transform: Transform): WaterSurfaceFrame {
  * covers exactly the rest footprint: a point outside it returns at once, without inverting the waves.
  * Velocity is the current plus, in X/Z, the wave's horizontal orbital (particle) velocity, and in Y the Eulerian rate
  * of surface height at this fixed X/Z. Steepness 0 reproduces the vertical-only results exactly.
+ * The answer is written into `out` and returned: what floats samples many times a step, so buoyancy passes ones it keeps.
  */
 export function sampleWaterSurface(
   water: WaterDefinition, body: WaterBodyProperties, position: Vec3, time: number,
-  transform: Transform = identityTransform(), frame?: WaterSurfaceFrame,
+  transform: Transform = identityTransform(), frame?: WaterSurfaceFrame, out: WaterSample = emptyWaterSample(),
 ): WaterSample {
-  if (!body.enabled || ![time, position.x, position.y, position.z].every(Number.isFinite)) return emptyWaterSample();
+  if (!body.enabled || !(Number.isFinite(time) && Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z))) return clearWaterSample(out);
   const { inverse, ray } = frame ?? waterSurfaceFrame(transform);
-  if (!ray) return emptyWaterSample();
+  if (!ray) return clearWaterSample(out);
   const { x: sx, y: sy, z: sz } = transform.scale;
   const spectrum = waterSpectrum(water), scale = body.waveScale, wave = surfaceScratch, gerstner = waterMovesSideways(spectrum, scale);
-  let hit = waterRestBase(body, transform, inverse, ray, position.x, position.y, position.z);
-  if (!hit?.footprint.inside) return emptyWaterSample();
+  let hit = waterRestBase(body, transform, inverse, ray, position.x, position.y, position.z, surfaceBase);
+  if (!hit?.footprint.inside) return clearWaterSample(out);
   if (gerstner) {
     const horizontal = waterHorizontalEnvelopeOf(spectrum, scale);
     const fadeLength = body.kind === "global" ? 0 : waterBankFadeLengthOf(spectrum, scale);
@@ -555,24 +615,16 @@ export function sampleWaterSurface(
     }
     invertWaterWaves(spectrum, position.x, position.z, time, wave, scale, gain);
     bankGain.body = null;
-    hit = waterRestBase(body, transform, inverse, ray, wave[11]!, position.y, wave[12]!);
-    if (!hit?.footprint.inside) return emptyWaterSample();
+    hit = waterRestBase(body, transform, inverse, ray, wave[11]!, position.y, wave[12]!, surfaceBase);
+    if (!hit?.footprint.inside) return clearWaterSample(out);
   } else {
     invertWaterWaves(spectrum, position.x, position.z, time, wave, scale);
   }
   const footprint = hit.footprint;
   let distance = hit.distance;
-  const normal = quatRotateVector(transform.rotation, {
-    x: -footprint.slopeX / sx,
-    y: 1 / sy,
-    z: -footprint.slopeZ / sz,
-  });
-  if (Math.abs(normal.y) < 1e-6) return emptyWaterSample();
-  const velocity = quatRotateVector(transform.rotation, {
-    x: footprint.flowX * body.flowSpeed * sx,
-    y: footprint.flowY * body.flowSpeed * sy,
-    z: footprint.flowZ * body.flowSpeed * sz,
-  });
+  const normal = quatRotateVectorInto(transform.rotation, -footprint.slopeX / sx, 1 / sy, -footprint.slopeZ / sz, surfaceNormal);
+  if (Math.abs(normal.y) < 1e-6) return clearWaterSample(out);
+  const velocity = quatRotateVectorInto(transform.rotation, footprint.flowX * body.flowSpeed * sx, footprint.flowY * body.flowSpeed * sy, footprint.flowZ * body.flowSpeed * sz, out.velocity);
   const flowLength = Math.hypot(velocity.x, velocity.z);
   if (flowLength > 1e-6) {
     const speed = Math.abs(body.flowSpeed) / flowLength;
@@ -595,9 +647,7 @@ export function sampleWaterSurface(
   normal.y = 1;
   const magnitude = Math.hypot(normal.x, 1, normal.z);
   distance += wave[0]!;
-  return {
-    found: true, height: position.y + distance, depth: distance,
-    normal: { x: normal.x / magnitude, y: normal.y / magnitude, z: normal.z / magnitude },
-    velocity, edgeDistance,
-  };
+  out.found = true; out.height = position.y + distance; out.depth = distance; out.edgeDistance = edgeDistance;
+  out.normal.x = normal.x / magnitude; out.normal.y = normal.y / magnitude; out.normal.z = normal.z / magnitude;
+  return out;
 }

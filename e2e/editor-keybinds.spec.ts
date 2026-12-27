@@ -47,7 +47,7 @@ test("viewport shortcuts match menu hints and closing preserves the dirty docume
   await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
   await page.getByTestId("place-actors-item-shape-box").click();
   await expect(page.getByTestId("place-actors-catalog")).toHaveCount(0);
-  await expect(page.getByTestId("scene-outliner-panel").getByRole("treeitem", { name: "box", exact: true })).toBeVisible();
+  await expect(page.getByTestId("scene-outliner-panel").getByRole("treeitem", { name: "Box", exact: true })).toBeVisible();
 });
 
 test("Undo and Redo with nothing left never reach the browser's own text history", async ({ page }) => {

@@ -6,7 +6,7 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  createWaterBlendSample, evaluateWaterBlend, MAX_WATER_BLEND_DISTANCE, sameWaterColors, UNITS_PER_METRE, WATER_BLEND_COLOR_PARTNERS, waterBlendReach, waterFootprint,
+  createWaterBlendSample, createWaterFootprint, evaluateWaterBlend, MAX_WATER_BLEND_DISTANCE, sameWaterColors, UNITS_PER_METRE, WATER_BLEND_COLOR_PARTNERS, waterBlendReach, waterFootprint,
   type WaterBlendIndex,
 } from "@haptic/core";
 import { globalRestRange, NO_BANK, uploadGlobalRows } from "./water-mesh-rest-data";
@@ -99,6 +99,8 @@ export function beginBlend(inputs: BlendInputs, b: RestBuffers, ranged: boolean)
   else { b.restMin.setAll(Infinity); b.restMax.setAll(-Infinity); }
 }
 
+const ownFootprint = createWaterFootprint();
+
 /** The kernel over vertices [first, end) of `b`, which may be called again for further ranges of one write. */
 export function blendRange(inputs: BlendInputs, s: Surface, b: RestBuffers, first: number, end: number): void {
   const base = b.base, data = b.blendData, colors = b.blendColors, waves = b.blendWaves, rest = b.blendRest, sample = blendSample, slots = inputs.slots, lift = inputs.lift;
@@ -110,7 +112,7 @@ export function blendRange(inputs: BlendInputs, s: Surface, b: RestBuffers, firs
     const i = v * 3, d = v * 4, c = v * 2, r = v * 6;
     colors[c] = 0; colors[c + 1] = 0; waves[c] = 1; waves[c + 1] = 0;
     // The own rest height first (a recentred Global grid keeps the previous lift; its own plane is at 0).
-    base[i + 1] = open ? 0 : waterFootprint(s.body, base[i]!, base[i + 2]!).height;
+    base[i + 1] = open ? 0 : waterFootprint(s.body, base[i]!, base[i + 2]!, ownFootprint).height;
     Vector3.TransformCoordinatesFromFloatsToRef(base[i]!, base[i + 1]!, base[i + 2]!, world, blendPoint);
     if (!inBlendReach(near, reach, blendPoint.x, blendPoint.z)) {
       // NaN marks the body's own rest data for `placeRestData`.

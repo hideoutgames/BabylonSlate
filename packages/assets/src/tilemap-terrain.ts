@@ -326,9 +326,8 @@ export function paintTilemapTerrain(
  * painting does (`resolveTerrainCell`): every written terrain cell and every
  * terrain tile in the 8-neighbourhood of a written cell takes the variant its
  * neighbours' terrains ask for; cells keep their terrain. `keep` names written
- * cells whose neighbours all moved with them, so their surroundings did not
- * change and they keep their tile (a hand-placed variant inside a moved block
- * stays). Returns `map` itself when no variant changes, at once when none of
+ * cells whose surroundings did not change with the edit, so they keep their
+ * tile (a hand-placed variant in a moved block stays). Returns `map` itself when no variant changes, at once when none of
  * the map's loaded Tilesets has terrains.
  */
 export function resolveTilemapTerrainAround(

@@ -40,13 +40,18 @@ function stubPlayer(): Map<string, Uint8Array> {
 }
 
 describe("exportGame", () => {
-  it("titles the page with the project and ships the App Icon as its favicon only when one is set", async () => {
+  it("titles the page with the Display Name, else the project, and ships the App Icon as its favicon only when one is set", async () => {
     const playerFiles = new Map([["index.html", new TextEncoder().encode("<html><head><title>Game</title></head><body></body></html>")]]);
     const options = { platform: "web" as const, bundleDebugger: false, startupSceneGuid: "scene-1", scripts: [], assets: [], playerFiles,
       renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), project: { name: "Orbit Workshop", version: "1.0.0", buildNumber: 1 } };
     const plain = await exportGame(options);
     if (!plain.ok) throw new Error(plain.error);
     expect(new TextDecoder().decode(plain.value.files.get("index.html"))).toBe("<html><head><title>Orbit Workshop</title></head><body></body></html>");
+    const named = await exportGame({ ...options, displayName: "Orbit" });
+    if (!named.ok) throw new Error(named.error);
+    expect(new TextDecoder().decode(named.value.files.get("index.html"))).toContain("<title>Orbit</title>");
+    // Get Project Name still reads the project's own name.
+    expect(JSON.parse(new TextDecoder().decode(named.value.files.get("game.json"))).project.name).toBe("Orbit Workshop");
     expect(plain.value.files.has("icon.png")).toBe(false);
     expect(plain.value.appIcon).toBeUndefined();
 

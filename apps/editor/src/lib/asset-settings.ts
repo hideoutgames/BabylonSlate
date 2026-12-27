@@ -252,7 +252,8 @@ export function patchTextureUsage(
 }
 
 /**
- * Usage edit. Entering or leaving Particle changes the chunk id (only
+ * Usage edit. A Texture whose previous Usage stays uncompressed may have no
+ * encode, and entering or leaving Particle changes the chunk id (only
  * Particle keys its block alignment), so a compressible result re-encodes
  * with the new Usage. The size changes only for an atlas, which Particle
  * still aligns.
@@ -269,7 +270,7 @@ export function applyTextureUsageChange(
     payload: patchTextureUsage(payload, usage),
     shouldRequeue:
       shouldCompressTexture(usage) &&
-      (previous === "particle") !== (usage === "particle"),
+      (!shouldCompressTexture(previous) || (previous === "particle") !== (usage === "particle")),
   };
 }
 
@@ -332,7 +333,8 @@ export function applyTextureCompressionQualityChange(
   payload: Record<string, unknown>;
   shouldRequeue: boolean;
 } {
-  const quality = Number.isFinite(value) ? value : DEFAULT_TEXTURE_ENCODE_SETTINGS.quality;
+  // The encoder reads whole efforts.
+  const quality = Number.isFinite(value) ? Math.round(value) : DEFAULT_TEXTURE_ENCODE_SETTINGS.quality;
   const usage = String(payload.usage ?? "albedo");
   return {
     payload: { ...payload, compressionQuality: quality },

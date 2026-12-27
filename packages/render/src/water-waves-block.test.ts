@@ -97,6 +97,17 @@ describe("Water Waves node", () => {
     expect(source).toMatch(/uniform highp sampler2DArray hapticWaterFftSampler;/);
   });
 
+  it("hands the vertex stage's Offset to a graph that also reads it per pixel", async () => {
+    const doc = wavesDocument();
+    doc.edges = doc.edges.map((edge) => edge.targetPinId === "emissive" ? { ...edge, sourcePinId: "offset" } : edge);
+    const result = compile(host(), doc);
+    expect(await result.ready).toEqual([]);
+    const [vertex = "", fragment = ""] = result.material.compiledShaders.split("// Fragment shader");
+    const offset = /vec3 (\w+) = vHapticWaterOffset;/.exec(fragment)?.[1];
+    expect(offset).toBeDefined();
+    expect(vertex).toContain(`vHapticWaterOffset = ${offset};`);
+  });
+
   it("displaces the rest point by the spectrum at Wave Scale, λ and the bank fade, with the surface's normal", () => {
     const water = { ...createDefaultWaterDefinition(), steepness: 0.4 }, spectrum = waterSpectrum(water), size = 16;
     const layout = waterSpectrumLayout(spectrum, size, 1), layers = waterFftSynthesize(waterSpectrumInitial(spectrum, layout), layout, waterFftCycle(3.7, layout.timeScale));

@@ -1,8 +1,8 @@
 import { UNITS_PER_METRE } from "./world-units";
 import type { Transform, Vec3 } from "./math-rng";
-import { inverseQuat, quatRotateVector, type QuatObject } from "./euler";
+import { inverseQuat, quatRotateVector, quatRotateVectorInto, type QuatObject } from "./euler";
 import {
-  createWaterWaveOutput, emptyWaterSample, invertWaterWaves, sampleWaterSurface, waterBankDistance, waterBankFadeLength, waterBankGain,
+  clearWaterSample, createWaterRestBase, createWaterWaveOutput, emptyWaterSample, invertWaterWaves, sampleWaterSurface, waterBankDistance, waterBankFadeLength, waterBankGain,
   waterEulerianGradient, waterMovesSideways, waterRestBase, waterRiverCentreline,
   type WaterBodyProperties, type WaterDefinition, type WaterKind, type WaterSample, type WaterWaveGain,
 } from "./water";
@@ -373,15 +373,19 @@ export const createWaterBlendSample = (): WaterBlendSample => ({
   partner: -1, participants: 0, flowX: 0, flowY: 0, flowZ: 0, depth: 0, others: 0,
 });
 
+const flowVector: Vec3 = { x: 0, y: 0, z: 0 };
+
 /** World current of a body at a footprint, as `sampleWaterSurface` reports it. */
 function bodyFlow(p: PreparedWaterBlendBody, flowX: number, flowY: number, flowZ: number, out: Float64Array): void {
   const { scale, rotation } = p.transform, speed = p.body.flowSpeed;
-  const v = quatRotateVector(rotation, { x: flowX * speed * scale.x, y: flowY * speed * scale.y, z: flowZ * speed * scale.z });
+  const v = quatRotateVectorInto(rotation, flowX * speed * scale.x, flowY * speed * scale.y, flowZ * speed * scale.z, flowVector);
   const length = Math.hypot(v.x, v.z), k = length > 1e-6 ? Math.abs(speed) / length : 1;
   out[0] = v.x * k; out[1] = v.y * k; out[2] = v.z * k;
 }
 
 const flowScratch = new Float64Array(3), gradientScratch = new Float64Array(2);
+/** `evaluateWaterBlend`'s rest bases: the evaluating body's own and the neighbour's being added. */
+const ownBase = createWaterRestBase(), otherBase = createWaterRestBase();
 
 /** Records one participant of `evaluateWaterBlend` in the index's scratch; returns the new count. */
 function addParticipant(
@@ -420,7 +424,7 @@ function addParticipant(
  *   one side's run on over the seam and the other's take over inside its own water, at equal power.
  * Writes `out` and returns `out.found`. Past this body's reach it has no water and is not found, unless `outside` asks
  * for the blended surface there anyway (a rendered grid's outer vertices, which interpolate toward it): the body is then
- * found with no share, so another owns the point. Allocation-free apart from the shared rest-base helpers.
+ * found with no share, so another owns the point. Allocation-free.
  */
 export function evaluateWaterBlend(
   index: WaterBlendIndex, self: number, x: number, y: number, z: number, out: WaterBlendSample, outside = false,
@@ -428,7 +432,7 @@ export function evaluateWaterBlend(
   const bodies = index.bodies, me = bodies[self]!, distance = index.distance;
   out.found = false;
   if (!me.ray) return false;
-  const hit = waterRestBase(me.body, me.transform, me.inverse, me.ray, x, y, z);
+  const hit = waterRestBase(me.body, me.transform, me.inverse, me.ray, x, y, z, ownBase);
   if (!hit) return false;
   const p = index.scratch, reach = waterBlendReach(distance), tolerance = waterBlendVerticalTolerance(distance);
   const ownEdge = me.body.kind === "global" ? Infinity : waterBankDistance(hit.footprint, me.transform, gradientScratch);
@@ -443,7 +447,7 @@ export function evaluateWaterBlend(
   for (let n = 0; n < list.length; n++) {
     const j = list[n]!, other = bodies[j]!, b = other.bounds;
     if (x < b[0]! - reach || x > b[1]! + reach || z < b[4]! - reach || z > b[5]! + reach || !other.ray) continue;
-    const base = waterRestBase(other.body, other.transform, other.inverse, other.ray, x, y, z);
+    const base = waterRestBase(other.body, other.transform, other.inverse, other.ray, x, y, z, otherBase);
     if (!base) continue;
     const edge = other.body.kind === "global" ? Infinity : waterBankDistance(base.footprint, other.transform, gradientScratch);
     if (edge <= -reach) continue;
@@ -661,7 +665,7 @@ const restSlope = new Float64Array(4);
  * offset, and height, slope and velocity follow the blended rest height, current and wave scales (slopes of the blended
  * rest height and swell scale by central differences). With `owned`, only the body with the largest share answers
  * (`margin` ≥ 0), so the world finds exactly one surface at a seam; a query filtered to one water actor passes false.
- * `edgeDistance` is the union shoreline distance.
+ * `edgeDistance` is the union shoreline distance. Writes `out` and returns it, as `sampleWaterSurface` does.
  *
  * The blend changes over metres while the inversion moves the rest point by at most the horizontal wave envelope, so
  * the kernel is not evaluated per inversion step. The first rest point comes from the gain at the query point held
@@ -674,12 +678,12 @@ const restSlope = new Float64Array(4);
  * took about fifteen, and agrees with that to better than 0.02 mm in height.
  */
 export function sampleWaterBlend(
-  index: WaterBlendIndex, self: number, position: Vec3, time: number, owned = true,
+  index: WaterBlendIndex, self: number, position: Vec3, time: number, owned = true, out: WaterSample = emptyWaterSample(),
 ): WaterSample {
   const me = index.bodies[self]!;
   const list = index.neighbours(self);
   if (!list.length || !me.ray || !(Number.isFinite(time) && Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z)) || !me.body.enabled) {
-    return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me);
+    return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me, out);
   }
   const spectrum = waterSpectrum(me.definition), scale = me.referenceScale;
   const reach = waterBlendReach(index.distance) + waterHorizontalEnvelopeOf(spectrum, scale) + BLEND_DERIVATIVE_STEP;
@@ -688,7 +692,7 @@ export function sampleWaterBlend(
     const b = index.bodies[j]!.bounds;
     if (position.x >= b[0]! - reach && position.x <= b[1]! + reach && position.z >= b[4]! - reach && position.z <= b[5]! + reach) { near = true; break; }
   }
-  if (!near) return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me);
+  if (!near) return sampleWaterSurface(me.definition, me.body, position, time, me.transform, me, out);
   const gerstner = waterMovesSideways(spectrum, scale), wave = waveScratch;
   const stencil = blendStencil, s = blendSample, y = position.y;
   let found: boolean;
@@ -704,7 +708,7 @@ export function sampleWaterBlend(
         stencil.gainGradient(gradientOut);
         planarGain.plane(stencil.gain[0]!, centreX, centreZ, gradientOut[0]!, gradientOut[1]!);
       } else if (stencil.declined) {
-        return emptyWaterSample();
+        return clearWaterSample(out);
       } else {
         planarGain.constant(0);
       }
@@ -719,7 +723,7 @@ export function sampleWaterBlend(
     invertWaterWaves(spectrum, position.x, position.z, time, wave, scale);
     found = stencil.evaluate(index, self, position.x, y, position.z, s);
   }
-  if (!found || s.union < 0 || (owned && s.margin < 0)) return emptyWaterSample();
+  if (!found || s.union < 0 || (owned && s.margin < 0)) return clearWaterSample(out);
   // Rest-space slopes of the blended rest height and swell scale (central differences into `restSlope`: x, z pairs).
   stencil.slope(0, restSlope, 0);
   stencil.slope(1, restSlope, 2);
@@ -729,7 +733,8 @@ export function sampleWaterBlend(
   let ex = gx, ez = gz;
   if (gerstner) { waterEulerianGradient(wave, gx, gz, slopeScratch); ex = slopeScratch[0]!; ez = slopeScratch[1]!; }
   const surface = s.restHeight + s.heightScale * height;
-  const velocity = { x: s.flowX, y: s.flowY, z: s.flowZ };
+  const velocity = out.velocity;
+  velocity.x = s.flowX; velocity.y = s.flowY; velocity.z = s.flowZ;
   if (gerstner) {
     velocity.x += wave[9]!; velocity.z += wave[10]!;
     velocity.y += s.heightScale * wave[8]! - (ex * wave[9]! + ez * wave[10]!);
@@ -737,9 +742,7 @@ export function sampleWaterBlend(
     velocity.y += s.heightScale * wave[8]!;
   }
   const magnitude = Math.hypot(ex, 1, ez);
-  return {
-    found: true, height: surface, depth: surface - position.y,
-    normal: { x: -ex / magnitude, y: 1 / magnitude, z: -ez / magnitude },
-    velocity, edgeDistance: s.union,
-  };
+  out.found = true; out.height = surface; out.depth = surface - position.y; out.edgeDistance = s.union;
+  out.normal.x = -ex / magnitude; out.normal.y = 1 / magnitude; out.normal.z = -ez / magnitude;
+  return out;
 }

@@ -417,7 +417,8 @@ export function SkyboxCreatorDetailsPanel(_props: IDockviewPanelProps) {
 
 /** The net in artboard units: four by three square cells. */
 const NET_ARTBOARD = { width: SKYBOX_CREATOR_NET_COLS * 100, height: SKYBOX_CREATOR_NET_ROWS * 100 };
-const NET_INSET = 12;
+/** Leaves room for the rotate handle, which sits above a source fitted to the net. */
+const NET_INSET = 32;
 
 /** The fitted scale, so the zoom readout says 100% when the net fits. */
 function fitNetScale(surface: { width: number; height: number }): number {

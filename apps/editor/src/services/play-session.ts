@@ -651,6 +651,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   };
   const receiveDiagnostic = (command: Extract<CommandMessage, { type: "diagnostic" }>) => {
     const diagnostic = diagnosticFromCommand(command);
+    // A script's error log, failed assert, warning or null access reached both logs as its `log` command. Its repeats
+    // only count in its Session Report entry.
     if (!command.logged) options.onLog?.(command.message, command.severity ?? "error");
     if (diagnostic) workerDiagnostics.push(diagnostic);
   };

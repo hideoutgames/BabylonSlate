@@ -369,7 +369,8 @@ function robotAnimation(
     frames: frames.map((frame) => {
       const holdMs = holds[frame];
       const timing = { durationMs: holdMs ?? frameDurationMs, ...(holdMs !== undefined ? { durationMsOverride: true } : {}) };
-      const spriteKey = (Object.keys(ROBOT_SPRITES) as RobotSpriteKey[]).find((key) => ROBOT_SPRITES[key].frame === frame);
+      // The Fall Sprite blocks Light Only, so the Walking Robot's body would drop through the ground on that frame.
+      const spriteKey = (Object.keys(ROBOT_SPRITES) as RobotSpriteKey[]).find((key) => key !== "robotFall" && ROBOT_SPRITES[key].frame === frame);
       if (spriteKey) {
         return { textureGuid: "", spriteGuid: sprites[spriteKey], ...timing, pivot: { ...CENTER_PIVOT }, collision: robotCollision(frame) };
       }

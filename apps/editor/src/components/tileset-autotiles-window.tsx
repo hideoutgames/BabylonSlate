@@ -129,7 +129,8 @@ const PICKED = "bg-(--graph-state-selected)/15 shadow-[inset_0_0_0_2px_var(--gra
 
 /**
  * One atlas cell over a checkerboard, scaled to whatever size `className`
- * gives it. Without an image it is the flat colour the tile paints with.
+ * gives it. Until the image loads it is the flat colour the tile paints with; a
+ * Tileset without a Texture has no tile to show.
  */
 export function TileSwatch({
   tileset,
@@ -148,7 +149,7 @@ export function TileSwatch({
   // Percent sizes keep the cell framed at any swatch size.
   const percent = (offset: number, cell: number, atlas: number) =>
     atlas > cell ? `${(offset / (atlas - cell)) * 100}%` : "0%";
-  const placeholder = !imageUrl && rect ? tilePlaceholderHsl(tileId) : null;
+  const placeholder = !imageUrl && rect && tileset.textureGuid ? tilePlaceholderHsl(tileId) : null;
   return (
     <span
       aria-hidden

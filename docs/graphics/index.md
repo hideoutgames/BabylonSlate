@@ -74,7 +74,7 @@ With **Occlusion Culling** on (**Project Settings > Rendering > Pipeline**, on b
 | Setting | Description |
 | --- | --- |
 | **Custom Resolution** | Sets a design size for Play and exported games. On for new projects. A Scene Layer's Fullscreen canvas is this size ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)). |
-| **Render Size** | The design width and height. Default 1920 × 1080. |
+| **Render Size** | The design width and height, 1 to 8192 pixels each. Default 1920 × 1080. |
 | **Black Bars** | Adds bars to keep the design size. Off fills the window without stretching. On a screen smaller than the design size, with **Smooth** upscaling, the world draws only as many pixels as the screen shows it at, times **Resolution Scale**, so a phone does not pay for a 1920 × 1080 picture. What you see stays the same: the framing, positions and sizes in design pixels, and Scene Layers, which still draw at the design size. |
 | **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window and draws no more of it than the window shows. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game, unless **Native Resolution Scene Layers** is on. While [Pixel Art](pixel-art.md) draws with **Black Bars** on, its picture is fitted with hard pixels whichever is chosen. |
 | **Native Resolution Scene Layers** | Shown with Custom Resolution; it takes effect only with **Pixelated** upscaling. Off by default. When on, the world still draws at the design size and enlarges by the same whole multiple, pixel for pixel as before, but [Scene Layers](../scenes/scene-layers.md) draw at the screen's full resolution, so menus, shapes and text stay sharp instead of enlarging into blocks. See [Sharp Scene Layers over pixel art](#sharp-scene-layers-over-pixel-art). |
@@ -123,7 +123,7 @@ The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Setting
 
 ## Viewport Mode
 
-The viewport's **View** menu chooses how the editor draws the scene: **PBR** (or **CEL**), **Unlit** or **Wireframe**. The **View** button shows the current choice. This only changes how the editor draws the scene. Play and exported games always use the project's Render Mode.
+The viewport's **View** menu chooses how the editor draws the scene: **PBR** (or **CEL**), **Unlit** or **Wireframe**. **Wireframe** draws each Material's color without lighting, so the wires show in a scene with no lights. The **View** button shows the current choice. This only changes how the editor draws the scene. Play and exported games always use the project's Render Mode.
 
 In a project or scene that draws [Pixel Art](pixel-art.md), the same menu has **Show Pixel Art**: clear it to edit at the screen's resolution.
 

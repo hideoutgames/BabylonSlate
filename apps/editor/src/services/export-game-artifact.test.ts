@@ -343,7 +343,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
   ];
   /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`. */
-  async function exportArena(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = []) {
+  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = []) {
     const project = createEmptyProject("Left Out");
     project.settings.startupSceneGuid = "scene";
     project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
@@ -360,12 +360,21 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       loadDocumentWithChunks: async () => ({ document, header: assets[0]!.header, chunks: new Map() }),
       readAssetChunk: async () => null,
     } as unknown as ProjectService;
-    const result = await exportProjectGameArtifact(projectService, project, {
+    return exportProjectGameArtifact(projectService, project, {
       platform: "web", scalability: defaultScalabilitySettings(),
-      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html><title>Game</title></html>")], ["player.js", new TextEncoder().encode("")]]),
     });
+  }
+  async function exportArena(...args: Parameters<typeof arenaArtifact>) {
+    const result = await arenaArtifact(...args);
     return result.ok ? result.value.warnings : result.error;
   }
+
+  it.each([["Arena Deluxe", "Arena Deluxe"], ["", "Left Out"]])("titles the page of a game whose Display Name is \"%s\" %s", async (displayName, title) => {
+    const result = await arenaArtifact({}, (settings) => { settings.appIdentity.displayName = displayName; });
+    if (!result.ok) throw new Error(String(result.error));
+    expect(new TextDecoder().decode(result.value.files.get("index.html"))).toBe(`<html><title>${title}</title></html>`);
+  });
 
   it.each<[string, Partial<IndexedAsset["header"]>, (settings: ProjectSettings) => void, string]>([
     ["the Game Instance", {}, (settings) => { settings.gameInstanceClass = "ToolsGame"; },

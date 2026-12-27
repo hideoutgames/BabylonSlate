@@ -16,6 +16,7 @@ import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { isTwoDViewCamera } from "./ortho-depth-fit";
 import { skyFogGlow } from "./sky-fog";
+import { bindUniformValues, uniformValues } from "./uniform-values";
 
 /** The scene's fog (mode, start, end, density), for Babylon's fog factor (`emitSceneFogFactor`). */
 const SCENE_FOG_UNIFORM = "sceneFogInfo";
@@ -32,23 +33,25 @@ const viewSun = new Vector3();
  * everything it shows. Allocation-free.
  */
 export function bindSceneFog(effect: Effect, scene: Scene): void {
-  if (scene.activeCamera && isTwoDViewCamera(scene.activeCamera)) effect.setFloat4(SCENE_FOG_UNIFORM, 0, 0, 0, 0);
-  else effect.setFloat4(SCENE_FOG_UNIFORM, scene.fogMode, scene.fogStart, scene.fogEnd, scene.fogDensity);
+  const v = uniformValues;
+  if (scene.activeCamera && isTwoDViewCamera(scene.activeCamera)) { v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(effect, SCENE_FOG_UNIFORM); }
+  else { v[0] = scene.fogMode; v[1] = scene.fogStart; v[2] = scene.fogEnd; v[3] = scene.fogDensity; bindUniformValues(effect, SCENE_FOG_UNIFORM); }
 }
 
 /** Binds what `sceneFogTint` reads: the scene's fog colour, linear as the shader's `toLinearSpace` makes it, and the sky's glow. Allocation-free. */
 export function bindSceneFogColor(effect: Effect, scene: Scene): void {
+  const v = uniformValues;
   scene.fogColor.toLinearSpaceToRef(linearFog, scene.getEngine().useExactSrgbConversions);
-  effect.setFloat4(SCENE_FOG_COLOR_UNIFORM, linearFog.r, linearFog.g, linearFog.b, 0);
+  v[0] = linearFog.r; v[1] = linearFog.g; v[2] = linearFog.b; v[3] = 0; bindUniformValues(effect, SCENE_FOG_COLOR_UNIFORM);
   const sky = skyFogGlow(scene);
   if (!sky) {
-    effect.setFloat4(SCENE_FOG_GLOW_UNIFORM, 0, 0, 0, 0);
-    effect.setFloat4(SCENE_FOG_SUN_UNIFORM, 0, 0, 0, 0);
+    v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(effect, SCENE_FOG_GLOW_UNIFORM);
+    v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(effect, SCENE_FOG_SUN_UNIFORM);
     return;
   }
   Vector3.TransformNormalToRef(sky.toSun, scene.getViewMatrix(), viewSun);
-  effect.setFloat4(SCENE_FOG_GLOW_UNIFORM, sky.glow.r, sky.glow.g, sky.glow.b, 0);
-  effect.setFloat4(SCENE_FOG_SUN_UNIFORM, viewSun.x, viewSun.y, viewSun.z, 0);
+  v[0] = sky.glow.r; v[1] = sky.glow.g; v[2] = sky.glow.b; v[3] = 0; bindUniformValues(effect, SCENE_FOG_GLOW_UNIFORM);
+  v[0] = viewSun.x; v[1] = viewSun.y; v[2] = viewSun.z; v[3] = 0; bindUniformValues(effect, SCENE_FOG_SUN_UNIFORM);
 }
 
 /** The glow's share at the cosine to the sun: a wide lobe and a narrow one, close to haze's own phase. The shader has the same. */

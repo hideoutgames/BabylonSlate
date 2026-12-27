@@ -1,6 +1,7 @@
 import { parseDeformerProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
+import { componentScriptNames } from "./component-graph-members";
 import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 /** Bounded control cage editing through the shared Scene/Class PropertyGrid. */
@@ -8,10 +9,12 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
   update: (property: string, value: unknown) => void, context: ComponentPropertyContext): PropertyRow[] {
   const properties = parseDeformerProperties(component.properties), defaults = parseDeformerProperties({});
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
-  const meshes = (context.actorComponents?.(actorId) ?? []).filter((candidate) => candidate.classId === "MeshComponent");
+  const components = context.actorComponents?.(actorId) ?? [];
+  const names = componentScriptNames(components, context.assetLabel);
+  const meshes = components.filter((candidate) => candidate.classId === "MeshComponent");
   const target = meshes.find((mesh) => mesh.id === properties.targetMeshComponentId)
     ?? meshes.find((mesh) => mesh.sourceId === properties.targetMeshComponentId);
-  const options = [{ value: "", label: "None" }, ...meshes.map((mesh) => ({ value: mesh.id, label: `Mesh (${mesh.id})` }))];
+  const options = [{ value: "", label: "None" }, ...meshes.map((mesh) => ({ value: mesh.id, label: names.get(mesh.id)! }))];
   if (properties.targetMeshComponentId && !target) options.push({ value: properties.targetMeshComponentId, label: "Missing Mesh" });
   return [
     { kind: "boolean", id: id("enabled"), label: "Enabled", value: properties.enabled, defaultValue: false,

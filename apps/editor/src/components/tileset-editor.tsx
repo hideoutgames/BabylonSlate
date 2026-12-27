@@ -35,6 +35,7 @@ import {
   ensureTilesetTiles,
   tilesetTerrainById,
   tilesetTileRect,
+  tilesetAtlasTileCount,
   DEFAULT_TILE_ANIMATION_FRAME_DURATION_MS,
   normalizeTilesetPayload,
   fullCollision2DBlocks,
@@ -443,6 +444,7 @@ export function TilesetEditor({
       onChange: (value) => commit({ ...tileset, spacing: value }, "spacing"),
     },
   ];
+  const missingFrames = [...new Set((selected?.animation ?? []).filter((id) => id > tilesetAtlasTileCount(tileset)))];
   const tileRows: PropertyRow[] = [
     {
       id: "flags",
@@ -457,6 +459,9 @@ export function TilesetEditor({
       kind: "text",
       label: "Animation Frames",
       value: (selected?.animation ?? []).join(", "),
+      error: missingFrames.length === 0 ? undefined
+        : missingFrames.length === 1 ? `Tile ${missingFrames[0]} is not in this Tileset.`
+          : `Tiles ${missingFrames.join(", ")} are not in this Tileset.`,
       onChange: (value) =>
         patchTile({
           animation: value
@@ -547,7 +552,7 @@ export function TilesetEditor({
           </Badge>
         ) : null}
       </div>
-      <FieldSet className="gap-1 px-3 py-2" data-testid="tileset-collision-section">
+      <FieldSet className="gap-1 p-2" data-testid="tileset-collision-section">
         <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
         {/* The tile drawn large with its shapes, edited as the Sprite Preview edits a Sprite's. */}
         <div

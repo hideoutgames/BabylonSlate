@@ -1,6 +1,6 @@
 import {
-  createDefaultWaterDefinition, DEFAULT_WATER_BLEND_DISTANCE, emptyWaterSample, normalizeWaterBlendDistance, normalizeWaterBody,
-  normalizeWaterBuoyancy, normalizeWaterDefinition, normalizeWaterRemoval, resolveWaterStyling, sameWaterStyling, styledWaterDefinition, parseLandscapeProperties, quatRotateVector,
+  clearWaterSample, createDefaultWaterDefinition, DEFAULT_WATER_BLEND_DISTANCE, emptyWaterSample, normalizeWaterBlendDistance, normalizeWaterBody,
+  normalizeWaterBuoyancy, normalizeWaterDefinition, normalizeWaterRemoval, resolveWaterStyling, sameWaterStyling, styledWaterDefinition, parseLandscapeProperties, quatRotateVectorInto,
   sampleWaterBlend, sampleWaterSurface, WaterBlendIndex, waterBankFadeLength, waterBankGain, waterCutAt, waterKindForClass, waterSpectrum,
   waterSpectrumDrift, UNITS_PER_METRE,
   waterSurfaceFrame, WaterStyleEase,
@@ -22,6 +22,21 @@ type WaterBody = { actorId: string; definition: WaterDefinition; body: WaterBody
 const WATER_DRAG_WETNESS_SECONDS = 8;
 const M = UNITS_PER_METRE;
 export type WaterWorldSample = WaterSample & { actorId: string | null; density: number; waterDepth: number };
+const createWaterWorldSample = (): WaterWorldSample => ({ ...emptyWaterSample(), actorId: null, density: 0, waterDepth: 0 });
+type ImpulseResponse = { linear: Vec3; angular: Vec3 };
+/**
+ * One corner of a buoyancy box while `WaterWorld.applyBuoyancy` runs, kept and written again for every floating actor and
+ * step. `own` answers for a backend without inertia queries.
+ */
+type BuoyancySupport = {
+  index: number; point: Vec3; r: Vec3; sample: WaterWorldSample; water: WaterBody | null; submerged: number;
+  drag: number; stiffness: number; maximumLift: number; response: ImpulseResponse; own: ImpulseResponse;
+};
+const vec = (): Vec3 => ({ x: 0, y: 0, z: 0 });
+function createBuoyancySupport(): BuoyancySupport {
+  const own = { linear: vec(), angular: vec() };
+  return { index: 0, point: vec(), r: vec(), sample: createWaterWorldSample(), water: null, submerged: 0, drag: 0, stiffness: 0, maximumLift: 0, response: own, own };
+}
 type Normalized<T> = { kind: string; values: unknown[]; value: T };
 
 /**
@@ -103,20 +118,23 @@ class WaterState {
   /** The body that produced the last `sample` result (null when nothing was found). */
   sampled: WaterBody | null = null;
   private readonly surfacePoint: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly candidate = emptyWaterSample();
 
   /**
    * The highest surface over `position`. Blending bodies answer with the blended surface, and only the body owning the
    * point does, so a seam has one surface; a query filtered to one water actor reads that actor's blended surface.
+   * The answer is `result`, written whole.
    */
-  sample(position: Vec3, actorId: string | null): WaterWorldSample {
-    let result: WaterWorldSample = { ...emptyWaterSample(), actorId: null, density: 0, waterDepth: 0 };
+  sample(position: Vec3, actorId: string | null, result: WaterWorldSample = createWaterWorldSample()): WaterWorldSample {
+    clearWaterSample(result);
+    result.actorId = null; result.density = 0; result.waterDepth = 0;
     this.sampled = null;
     for (let index = 0; index < this.bodies.length; index++) {
       const water = this.bodies[index]!;
       if (actorId && water.actorId !== actorId) continue;
       const sample = this.blend.neighbours(index).length
-        ? sampleWaterBlend(this.blend, index, position, this.time, !actorId)
-        : sampleWaterSurface(water.definition, water.body, position, this.time, water.transform, water.frame ??= waterSurfaceFrame(water.transform));
+        ? sampleWaterBlend(this.blend, index, position, this.time, !actorId, this.candidate)
+        : sampleWaterSurface(water.definition, water.body, position, this.time, water.transform, water.frame ??= waterSurfaceFrame(water.transform), this.candidate);
       // Removal volumes and terrain above the surface take the water away, for queries and buoyancy alike.
       if (sample.found) {
         const surface = this.surfacePoint;
@@ -124,7 +142,11 @@ class WaterState {
         if (waterCutAt(this.cutters, surface)) continue;
       }
       if (sample.found && (!result.found || sample.height > result.height)) {
-        result = { ...sample, actorId: water.actorId, density: water.definition.density, waterDepth: water.body.depth * Math.abs(water.transform.scale.y) };
+        const { normal, velocity } = sample;
+        result.found = true; result.height = sample.height; result.depth = sample.depth; result.edgeDistance = sample.edgeDistance;
+        result.normal.x = normal.x; result.normal.y = normal.y; result.normal.z = normal.z;
+        result.velocity.x = velocity.x; result.velocity.y = velocity.y; result.velocity.z = velocity.z;
+        result.actorId = water.actorId; result.density = water.definition.density; result.waterDepth = water.body.depth * Math.abs(water.transform.scale.y);
         this.sampled = water;
       }
     }
@@ -164,6 +186,7 @@ function reactsToClass(classId: string): boolean {
 const NO_ACTORS: readonly Actor[] = [];
 /** A buoyancy box's support corners on each horizontal axis, as fractions of its width and length. */
 const SUPPORT_CORNERS = [-0.5, 0.5] as const;
+const UPWARD: Vec3 = { x: 0, y: 1, z: 0 };
 
 /** Where a component is in the world, attached as its actor's colliders are (`componentActorTransform`). */
 function componentWorldTransform(component: ActorComponent, world: Transform): Transform {
@@ -187,6 +210,7 @@ export class WaterWorld {
   private readonly freeLinear = new Float64Array(4);
   private readonly freeAngular = new Float64Array(4);
   private readonly impulses = new Float64Array(4);
+  private readonly supports = [createBuoyancySupport(), createBuoyancySupport(), createBuoyancySupport(), createBuoyancySupport()];
   /**
    * The physics step's evaluation: water sources, cutters and buoyant actors
    * (with ancestors) at the step clock. Buoyancy reads it during the step.
@@ -469,11 +493,9 @@ export class WaterWorld {
     const transform = componentWorldTransform(component, { ...actorTransform, ...pose });
     const height = props.height * Math.abs(transform.scale.y);
     if (height < 1e-6) return;
-    const supports: Array<{
-      point: Vec3; r: Vec3; sample: WaterWorldSample; drag: number; stiffness: number; maximumLift: number;
-      response: { linear: Vec3; angular: Vec3 };
-    }> = [];
-    const wetted: Array<{ point: Vec3; sample: WaterWorldSample; water: WaterBody; submerged: number; index: number }> = [];
+    // The wetted supports are the first `count`, in corner order; the slot after them takes the corner being sampled.
+    const { supports } = this;
+    let count = 0;
     let wetness = this.wetness.get(component);
     const fresh = !wetness;
     wetness ??= new Float64Array(4);
@@ -481,27 +503,30 @@ export class WaterWorld {
     let index = -1;
     for (const x of SUPPORT_CORNERS) for (const z of SUPPORT_CORNERS) {
       index++;
-      const offset = quatRotateVector(transform.rotation, {
-        x: (props.offset[0] + x * props.width) * transform.scale.x,
-        y: props.offset[1] * transform.scale.y,
-        z: (props.offset[2] + z * props.length) * transform.scale.z,
-      });
-      const point = { x: transform.position.x + offset.x, y: transform.position.y + offset.y, z: transform.position.z + offset.z };
-      const sample = this.stepState.sample(point, props.waterActorId);
+      const support = supports[count]!, { point } = support;
+      quatRotateVectorInto(
+        transform.rotation, (props.offset[0] + x * props.width) * transform.scale.x, props.offset[1] * transform.scale.y,
+        (props.offset[2] + z * props.length) * transform.scale.z, point,
+      );
+      point.x = transform.position.x + point.x; point.y = transform.position.y + point.y; point.z = transform.position.z + point.z;
+      const sample = this.stepState.sample(point, props.waterActorId, support.sample);
       const found = sample.found && this.stepState.sampled !== null && sample.depth <= sample.waterDepth + height / 2;
       const submerged = found ? Math.max(0, Math.min(sample.waterDepth, sample.depth + height / 2) - Math.max(0, sample.depth - height / 2)) / height : 0;
       // Horizontal drag follows each support's recent peak submersion, which rises at once and settles over a few
       // wave periods: the instantaneous value would correlate with the orbital velocity and push hulls along the waves.
       const previous = wetness[index]!;
       wetness[index] = fresh ? submerged : Math.max(submerged, previous + (submerged - previous) * Math.min(1, dt / WATER_DRAG_WETNESS_SECONDS));
-      if (submerged > 0) wetted.push({ point, sample, water: this.stepState.sampled!, submerged, index });
+      if (submerged > 0) { support.water = this.stepState.sampled!; support.submerged = submerged; support.index = index; count++; }
     }
     // The hull relaxes toward the water's horizontal velocity at this rate (1/s): each wetted support pulls with
     // min(1, drag·dt)·wetness / 4 of the body's momentum per step. The waves' mean drift at that coupling
     // (`waterSpectrumDrift`) is added back, so hulls with any drag rock in place and only the current carries them; it
     // fades with the horizontal offset toward a finite body's banks.
-    const coupling = wetted.reduce((sum, entry) => sum + wetness[entry.index]!, 0) * Math.min(1, props.drag * dt) / (4 * dt);
-    for (const { point, sample, water, submerged, index } of wetted) {
+    let wet = 0;
+    for (let i = 0; i < count; i++) wet += wetness[supports[i]!.index]!;
+    const coupling = wet * Math.min(1, props.drag * dt) / (4 * dt);
+    for (let i = 0; i < count; i++) {
+      const support = supports[i]!, { point, sample, submerged, index, r, own } = support, water = support.water!;
       const drift = waterSpectrumDrift(waterSpectrum(water.definition), water.body.waveScale, coupling, this.drift);
       let fade = 1;
       if (water.body.kind !== "global") {
@@ -510,18 +535,18 @@ export class WaterWorld {
       }
       sample.velocity.x += drift.x * fade; sample.velocity.z += drift.z * fade;
       const volume = props.volume > 0 ? props.volume * Math.abs(transform.scale.x * transform.scale.y * transform.scale.z) : 2 * mass / sample.density;
-      const response = backend.getBodyImpulseResponse?.(bodyId, { x: 0, y: 1, z: 0 }, point);
+      const response = backend.getBodyImpulseResponse?.(bodyId, UPWARD, point);
       const center = response?.centerOfMass ?? pose.position;
-      const r = { x: point.x - center.x, y: point.y - center.y, z: point.z - center.z };
+      r.x = point.x - center.x; r.y = point.y - center.y; r.z = point.z - center.z;
       const a = velocity.angular, v = velocity.linear;
       const drag = mass * Math.min(1, props.drag * dt) * submerged / 4;
       const spin = props.angularDrag;
       const lift = sample.density * volume * Math.max(0, gravity) / 4;
-      supports.push({ point, r, sample, drag, stiffness: lift / height,
-        maximumLift: lift * Math.min(1, sample.waterDepth / height, (sample.waterDepth - sample.depth + height / 2) / height) * dt,
-        // Custom backends without inertia queries retain unit-inertia behavior (the mass at a metre).
-        response: response ?? { linear: { x: 0, y: 1 / mass, z: 0 }, angular: { x: -r.z / (mass * M * M), y: 0, z: r.x / (mass * M * M) } },
-      });
+      support.drag = drag; support.stiffness = lift / height;
+      support.maximumLift = lift * Math.min(1, sample.waterDepth / height, (sample.waterDepth - sample.depth + height / 2) / height) * dt;
+      // Custom backends without inertia queries retain unit-inertia behavior (the mass at a metre).
+      own.linear.y = 1 / mass; own.angular.x = -r.z / (mass * M * M); own.angular.z = r.x / (mass * M * M);
+      support.response = response ?? own;
       const sideways = mass * Math.min(1, props.drag * dt) * wetness[index]! / 4;
       backend.addImpulseAtPoint(bodyId, {
         x: (sample.velocity.x - v.x - spin * (a.y * r.z - a.z * r.y)) * sideways,
@@ -529,12 +554,11 @@ export class WaterWorld {
         z: (sample.velocity.z - v.z - spin * (a.x * r.y - a.y * r.x)) * sideways,
       }, point);
     }
-    if (!supports.length) return;
+    if (!count) return;
     const afterDrag = backend.getBodyVelocity(bodyId)!;
     // All four springs share the same body's translation and rotation. Solve them
     // together using collider inertia; independent springs can flip a light hull.
     // Row i, column j: support j's response seen at support i, at [i * 4 + j].
-    const count = supports.length;
     const { solveLinear, solveAngular, freeLinear, freeAngular, impulses } = this;
     for (let i = 0; i < count; i++) {
       const { r, sample } = supports[i]!;
