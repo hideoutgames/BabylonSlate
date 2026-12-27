@@ -945,6 +945,28 @@ describe("material compiler", () => {
     expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "material.compile.buildFailed" })]));
     expect(result.buildState).toBe("failed");
   });
+
+  // The break: a page's first build waits for Babylon's shader code and finishes in a callback, so a block that threw
+  // there left `ready` pending for good, and whatever waited for it (a loading Scene, a proof) with it.
+  it("fails a deferred build whose block throws, rather than never becoming ready", async () => {
+    const codeIsReady = vi.spyOn(HapticLightingBlock.prototype, "codeIsReady", "get").mockReturnValue(false);
+    const build = vi.spyOn(HapticLightingBlock.prototype as unknown as { _buildBlock(): unknown }, "_buildBlock").mockImplementation(() => { throw new Error("the block broke"); });
+    try {
+      const result = compileMaterialPlan(planFor(createDefaultMaterialDocument()), { scene: host(), name: "throwing" });
+      if (!result.ok) throw new Error("The build did not wait.");
+      disposers.push(result.dispose);
+      expect(result.buildState).toBe("pending");
+      codeIsReady.mockRestore();
+      const block = result.material.attachedBlocks.find((entry) => entry instanceof HapticLightingBlock)!;
+      block.onCodeIsReadyObservable.notifyObservers(block);
+      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.buildFailed", message: expect.stringContaining("the block broke") })]);
+      expect(result.buildState).toBe("failed");
+    } finally {
+      codeIsReady.mockRestore();
+      build.mockRestore();
+    }
+  });
+
   it("builds a Normal Map's frame around a unit normal, whatever the mesh's scale", () => {
     // Without tangents Babylon's block keeps the normal it is given as its frame's third axis: one whose length
     // followed the mesh's scale made the map weaker or stronger with it.

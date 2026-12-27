@@ -1101,6 +1101,24 @@ export function compileMaterialPlan(
       options.onTextureError?.(diagnostic);
     }
   });
+  // Babylon's first build of a page waits for its blocks' shader code and finishes in a callback, where nothing hears a
+  // block that throws: the build would stay in progress and `ready` pending for good. It fails as any other build does.
+  let building = false;
+  const build = () => {
+    building = true;
+    try { material.build(); } finally { building = false; }
+  };
+  const deferred = material as unknown as { _finishBuildProcess(...args: unknown[]): void; _buildIsInProgress: boolean };
+  const finishBuild = deferred._finishBuildProcess;
+  deferred._finishBuildProcess = function (...args) {
+    try {
+      finishBuild.apply(this, args);
+    } catch (error) {
+      if (building) throw error;
+      this._buildIsInProgress = false;
+      material.onBuildErrorObservable.notifyObservers(error instanceof Error ? error.message : String(error));
+    }
+  };
   const buildObserver = material.onBuildObservable.add(() => {
     configureSurface(material);
     if (ownRebuilds > 0) {
@@ -1266,7 +1284,7 @@ export function compileMaterialPlan(
       const release = retainEnvironmentSample(scene, material);
       material.onDisposeObservable.addOnce(release);
     }
-    material.build();
+    build();
   } catch (error) {
     buildError =
       error instanceof Error ? error.message : "Material failed to build";
@@ -1311,7 +1329,7 @@ export function compileMaterialPlan(
     rebuiltFrom.push(nodeMaterialBuilt(material) ? material.compiledShaders : null);
     ownRebuilds++;
     try {
-      material.build();
+      build();
       configureSurface(material);
       markCompiledMaterialDirty(material);
     } catch (error) {
