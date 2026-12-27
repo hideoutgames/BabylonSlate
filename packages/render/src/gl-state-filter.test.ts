@@ -66,7 +66,12 @@ class RecordingContext {
     if (next && !this.arrays.has(next)) this.arrays.set(next, { element: null, attributes: [] });
     this.bound = next;
   }
-  deleteVertexArray(deleted: object | null) { if (deleted && deleted === this.bound) this.bound = null; }
+  /** A deleted array holds nothing any more. WebGL refuses to bind it again; here the same object bound again is a new array. */
+  deleteVertexArray(deleted: object | null) {
+    if (!deleted) return;
+    this.arrays.delete(deleted);
+    if (deleted === this.bound) this.bound = null;
+  }
   enableVertexAttribArray(index: number) { this.note("enableVertexAttribArray", index); this.attribute(index).on = true; }
   disableVertexAttribArray(index: number) { this.note("disableVertexAttribArray", index); this.attribute(index).on = false; }
   vertexAttribPointer(index: number, ...layout: unknown[]) {
@@ -104,7 +109,7 @@ function filtered() {
 }
 
 describe("the WebGL state filter", () => {
-  it("reads the same at every draw, upload, copy and query as the calls made one by one, whatever their order", () => {
+  it("reads the same at every draw, upload, copy and query as the calls made one by one, whatever their order", async () => {
     // The same objects for both contexts, so their names agree.
     const buffers = [null, {}, {}, {}], arrays = [null, {}, {}];
     const buffer = fc.constantFrom(...buffers), index = fc.integer({ min: 0, max: 2 }), few = fc.constantFrom(0, 1, 2);
@@ -129,7 +134,8 @@ describe("the WebGL state filter", () => {
       { weight: 5, arbitrary: fc.tuple(fc.constantFrom("drawArrays", "drawElements", "drawElementsInstanced", "drawRangeElements", "getParameter", "beginTransformFeedback")) },
       { weight: 1, arbitrary: fc.tuple(fc.constantFrom("reset", "off", "on")) },
     );
-    fc.assert(fc.property(fc.array(call, { minLength: 5, maxLength: 120 }), (sequence) => {
+    // Awaited: a property that fails rejects, and a rejection nobody waits for is not this test's failure.
+    await fc.assert(fc.property(fc.array(call, { minLength: 5, maxLength: 120 }), (sequence) => {
       const plain = new RecordingContext(), { context, filter, calls } = filtered();
       for (const both of [plain, context]) for (const object of [...buffers, ...arrays]) both.name(object);
       for (const [name, ...args] of sequence as Array<[string, ...unknown[]]>) {
@@ -192,6 +198,35 @@ describe("the WebGL state filter", () => {
     calls.bindBuffer!(ARRAY, block);
     calls.bufferData!(ARRAY, 8);
     expect(upload()).toBe(1);
+  });
+
+  it("makes the default vertex array's waiting binding on its return, through a reset or a switch off while another is bound", () => {
+    for (const forget of ["reset", "off"] as const) {
+      const { context, filter, calls } = filtered();
+      const indices = {};
+      calls.bindVertexArray!(null);
+      calls.bindBuffer!(ELEMENT, indices);
+      calls.bindVertexArray!({});
+      if (forget === "reset") (filter as unknown as { reset(keep: boolean): void }).reset(true);
+      else filter.setEnabled(false);
+      calls.bindVertexArray!(null);
+      context.made.length = 0;
+      calls.drawElements!(4, 6, 5123, 0);
+      expect(context.made).toEqual([`bindBuffer ${ELEMENT} ${context.name(indices)}`]);
+    }
+  });
+
+  it("drops the binding that waited for a deleted vertex array, after a reset too", () => {
+    const { context, filter, calls } = filtered();
+    const deleted = {};
+    calls.bindVertexArray!(deleted);
+    (filter as unknown as { reset(keep: boolean): void }).reset(true);
+    calls.bindBuffer!(ELEMENT, {});
+    calls.deleteVertexArray!(deleted);
+    context.made.length = 0;
+    // The default vertex array is bound again, and nothing was bound to it.
+    calls.drawElements!(4, 6, 5123, 0);
+    expect(context.made).toEqual([]);
   });
 
   it("takes nothing for granted in a restored context", () => {
