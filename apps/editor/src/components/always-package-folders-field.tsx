@@ -17,7 +17,11 @@ export function AlwaysPackageFoldersField({ folders, onChange }: AlwaysPackageFo
   const { assetRegistry, registryEpoch } = useRegistryState();
   const [picking, setPicking] = useState(false);
   const folderTrees = useMemo(
-    () => (assetRegistry ? assetRegistry.listRoots().map((root) => assetRegistry.folderTree(root.id)) : []),
+    () => (assetRegistry ? assetRegistry.listRoots().map((root) => {
+      const tree = assetRegistry.folderTree(root.id);
+      // On disk every root's folder is `assets`; its label tells a plugin's or Engine Content's from another's.
+      return { ...tree, name: root.label ?? tree.name };
+    }) : []),
     // The registry mutates in place; its epoch says when to read it again.
     [assetRegistry, registryEpoch],
   );
