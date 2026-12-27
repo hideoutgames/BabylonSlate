@@ -1,4 +1,4 @@
-import type { ProjectAppearance } from "@haptic/core";
+import { foldNameCase, safeProjectFolderName, type ProjectAppearance } from "@haptic/core";
 import type { NewRepositoryRequest, PublishOutcome } from "../services/source-control-publish";
 import type { NewProjectExecuteScriptReview } from "./engine-plugin-library";
 
@@ -50,8 +50,8 @@ export function freeProjectName(name: string, existingNames: readonly string[]):
   return free;
 }
 
-/** Folder name written to storage; empty when the display name is blank. */
-export function normalizeProjectFolderName(displayName: string): string {
+/** The name a new project keeps; its folder takes the safe one made from it (`safeProjectFolderName`). Empty when blank. */
+export function normalizeProjectName(displayName: string): string {
   return displayName.trim();
 }
 
@@ -63,12 +63,10 @@ export function createProjectNameIssue(
   /** The folder names and the shown names of the projects in the list. */
   existingNames: readonly string[],
 ): CreateProjectNameIssue | null {
-  const folder = normalizeProjectFolderName(displayName);
-  if (!folder) return "Name required.";
-  const wanted = folder.toLowerCase();
-  const taken = existingNames.some(
-    (name) => normalizeProjectFolderName(name).toLowerCase() === wanted,
-  );
+  // Names that give the same folder are the same: `Who` and `Who?`.
+  const wanted = foldNameCase(safeProjectFolderName(displayName));
+  if (!wanted) return "Name required.";
+  const taken = existingNames.some((name) => foldNameCase(safeProjectFolderName(name)) === wanted);
   return taken ? "Name already exists." : null;
 }
 
