@@ -51,7 +51,7 @@ The Kenney sounds are CC0; `License.txt` and `Source.txt` beside them record lic
 | --- | --- | --- |
 | Main | `assets/main.scene.hasset` | Every 3D feature except the open world, in fixed zones at moderate cost; startup scene and default perf workload |
 | FT_Stress | `assets/FeatureTest/Scenes/FT_Stress.scene.hasset` | Heavy, scalable load: physics pile, particle stress, animated crowd, dense foliage |
-| FT_World | `assets/FeatureTest/Scenes/FT_World.scene.hasset` | Landscape, Foliage (with Cull Distance, Fade Range, Shadow Distance and per-cell LODs), every water body kind, buoyancy, Cables and Splines |
+| FT_World | `assets/FeatureTest/Scenes/FT_World.scene.hasset` | Landscape, Foliage (with Cull Distance, Fade Range, Shadow Distance and per-cell LODs), every water body kind (the Ocean takes the project's Water Style, waves included; `ft_water_<style>` sets each style through Set Water Style), buoyancy, Cables and Splines |
 | FT_Lights | `assets/FeatureTest/Scenes/FT_Lights.scene.hasset` | Many unshadowed point lights: the many-lights workload |
 | FT_Occlusion | `assets/FeatureTest/Scenes/FT_Occlusion.scene.hasset` | The occlusion culling yardstick: a street-level city block and a building of rooms with doorways |
 | FT_2D | `assets/FeatureTest/Scenes/FT_2D.scene.hasset` | Sprites, Sprite Animation (Sprite frames and a sheet), Tilemaps, 2D physics, 2D navigation |

@@ -110,8 +110,9 @@ const LAKE_MONITOR_SIZE = 7;
 const WATER_LOOKS: Record<WaterKey, Partial<WaterDefinition>> = {
   // Ray-marched reflections over the whole horizon are the costliest pixels on software GL; the Ocean keeps them.
   sea: { objectReflections: false },
-  // Near the Global Sea's own wind sea, so the Ocean's rectangle does not stand out of the sea around it.
-  ocean: { waveSeed: 7, waveHeight: m(0.4), waveLength: m(13), swellHeight: 0 },
+  // The Global Sea's waves in another arrangement: both leave them at their defaults, so both follow the Water Style, and
+  // the Ocean's rectangle does not stand out of the sea around it.
+  ocean: { waveSeed: 7 },
   // Over its sunlit sand, where the lines show best.
   lake: { caustics: 0.8 },
   // The Lake's waves at the River's own Wave Scale: equal spectra share one FFT simulation, a third would cost as much
@@ -130,6 +131,8 @@ const LAND_CENTER = [-16, 0] as const;
 
 // Landscape-local terrain features (metres).
 const SEABED = -10;
+/** The seabed falls away to here over the landscape's last metres, so the sea's colour deepens before the terrain ends. */
+const DROP_OFF = { width: 3.5, depth: 14 };
 const LAND_HEIGHT = 2;
 const MOUNTAIN = { x: -20, z: 16, height: 9, radius: 9 };
 const HILL = { x: -20, z: -22, height: 4.5, radius: 7 };
@@ -197,7 +200,7 @@ const STRESS_FOLIAGE_SPACING = 0.42;
  */
 export async function buildFeatureTestWorld(ctx: FeatureTestContext): Promise<void> {
   // The River draws with the Realistic starter water Material: every water node on a Custom Material.
-  const riverMaterial = await ctx.createAsset("Material", FEATURE_TEST_WORLD_FOLDER, FEATURE_TEST_WORLD_RIVER_MATERIAL, { build: { waterMaterial: true } });
+  const riverMaterial = await ctx.createAsset("Material", FEATURE_TEST_WORLD_FOLDER, FEATURE_TEST_WORLD_RIVER_MATERIAL, { build: { waterMaterial: "realistic" } });
   for (const key of Object.keys(FEATURE_TEST_WORLD_WATER) as WaterKey[]) {
     const patch = WATER_LOOKS[key];
     const custom = key === "river" ? riverMaterial.guid : null;
@@ -764,7 +767,8 @@ function baseHeight(x: number, z: number): number {
     smooth(0, 9, half - z),
     smooth(0, 9, z + half),
   );
-  return SEABED + (height - SEABED) * landMask;
+  const drop = DROP_OFF.depth * (1 - smooth(0, DROP_OFF.width, Math.min(half - x, x + half, half - z, z + half)));
+  return SEABED + (height - SEABED) * landMask - drop;
 }
 
 function bump(x: number, z: number, feature: { x: number; z: number; height: number; radius: number }): number {
