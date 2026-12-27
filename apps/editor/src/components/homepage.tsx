@@ -356,14 +356,13 @@ export function Homepage({
     if (next === "remote" && remoteNeedsAppStorage(hostPlatform)) setPickFolder(false);
   };
   const createName = name.trim() || suggestedName;
+  // A renamed project keeps its folder, so the names the list shows are taken as well as the folders'.
+  const takenNames = projects.flatMap((project) => [project.name, project.label]);
   const nameIssue = editTarget
     ? name.trim()
       ? null
       : "Name Required"
-    : createProjectNameIssue(
-        createName,
-        projects.map((project) => project.name),
-      );
+    : createProjectNameIssue(createName, takenNames);
   const deleting = !!removeTarget && removeDeletesProject(removeTarget.tier);
   const visibleProjects = useMemo(
     () =>
@@ -489,7 +488,7 @@ export function Homepage({
     if (busyRef.current) return;
     setEditTarget(null);
     setName("");
-    setSuggestedName(randomProjectName(projects.map((project) => project.name)));
+    setSuggestedName(randomProjectName(takenNames));
     setAppearance(DEFAULT_PROJECT_APPEARANCE);
     setTemplateId(id);
     setChooseTemplate(choose);

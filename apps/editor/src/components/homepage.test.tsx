@@ -654,6 +654,18 @@ describe("Haptic project browser", () => {
     );
   });
 
+  it("flags the name a renamed project shows as well as its folder's", () => {
+    renderHomepage({ projects: [{ ...listedProject("Orbit", "opfs"), label: "Voyage" }] });
+    createDialog();
+    const name = screen.getByTestId("create-project-name");
+    for (const taken of ["voyage", "Orbit"]) {
+      fireEvent.change(name, { target: { value: taken } });
+      expect(screen.getByTestId("create-project-name-issue").textContent).toBe("Name already exists.");
+    }
+    fireEvent.change(name, { target: { value: "Voyage 2" } });
+    expect(screen.queryByTestId("create-project-name-issue")).toBeNull();
+  });
+
   it("flags a duplicate name while typing and clears it for a free name", () => {
     renderHomepage({ projects: [listedProject("Orbit", "opfs")] });
     createDialog();

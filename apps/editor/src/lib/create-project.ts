@@ -56,12 +56,13 @@ export type CreateProjectNameIssue = "Name required." | "Name already exists.";
 /** Validation copy for the Create Project name field. */
 export function createProjectNameIssue(
   displayName: string,
-  existingFolderNames: readonly string[],
+  /** The folder names and the shown names of the projects in the list. */
+  existingNames: readonly string[],
 ): CreateProjectNameIssue | null {
   const folder = normalizeProjectFolderName(displayName);
   if (!folder) return "Name required.";
   const wanted = folder.toLowerCase();
-  const taken = existingFolderNames.some(
+  const taken = existingNames.some(
     (name) => normalizeProjectFolderName(name).toLowerCase() === wanted,
   );
   return taken ? "Name already exists." : null;
