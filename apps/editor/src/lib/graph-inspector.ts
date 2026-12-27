@@ -214,8 +214,12 @@ export function enumValueChoices(
 }
 
 
-/** How an enum value reads in a list: Input Key labels, `<Class> (Custom)` for a custom easing curve, else Title Case. */
+/**
+ * How an enum value reads in a list: a project Enum's member as typed, an Input Key by its label, a custom easing curve
+ * as `<Class> (Custom)`, and an engine Enum's in Title Case.
+ */
 export function enumMemberLabel(enumGuid: string, name: string): string {
+  if (!isEngineEnumGuid(enumGuid)) return name;
   if (enumGuid === "engine:Key") return INPUT_KEYS.find((key) => key.key === name)?.label ?? name;
   return customEasingCurveEnumLabel(enumGuid, name) ?? humanizePropertyLabel(name);
 }

@@ -216,11 +216,11 @@ describe("pinDefaultPreview", () => {
       defaultValue: "walk",
     };
     expect(pinDefaultPreview(enumPin, { "default:mode-id": "runFast", "default:mode": "Idle" }, false, { e1: "Movement Mode" }))
-      .toEqual({ kind: "enumRef", text: "Run Fast" });
+      .toEqual({ kind: "enumRef", text: "runFast" });
     expect(pinDefaultPreview(enumPin, { "default:mode": "Idle" }, false))
-      .toEqual({ kind: "enumRef", text: "Walk" });
+      .toEqual({ kind: "enumRef", text: "walk" });
     expect(pinDefaultPreview(enumPin, {}, false))
-      .toEqual({ kind: "enumRef", text: "Walk" });
+      .toEqual({ kind: "enumRef", text: "walk" });
     expect(pinDefaultPreview(enumPin, { "default:mode-id": "" }, false))
       .toEqual({ kind: "enumRef", text: "" });
     expect(pinDefaultPreview({ ...enumPin, defaultValue: undefined }, {}, false, { e1: "Movement Mode" }))

@@ -72,7 +72,7 @@ describe("enum nodes", () => {
     };
     const idlePins = registry.get("enum.switch")!.pins(idleTeam);
     expect(idlePins.find((pin) => pin.id === enumSwitchCasePinId("idle"))?.name).toBe(
-      "Idle",
+      "idle",
     );
   });
 
@@ -166,7 +166,19 @@ describe("enum nodes", () => {
     expect(compiled.source).toContain('"other"');
   });
 
-  it("compares Switch cases against the member name, not the Title Case pin label", () => {
+  it("names Switch and Select pins as a project Enum's members are typed, and an engine Enum's in Title Case", () => {
+    const registry = createDefaultNodeRegistry();
+    const labels = (typeId: string, enumGuid: string, names: string[]) =>
+      registry.get(typeId)!.pins({ enumGuid, members: names.map((name, value) => ({ id: `m${value}`, name, value })) })
+        .filter((pin) => names.some((_, value) => pin.id.endsWith(`m${value}`)) || pin.literalLabel)
+        .map((pin) => [pin.name, pin.literalLabel === true]);
+    for (const typeId of ["enum.switch", "enum.select"]) {
+      expect(labels(typeId, "enum-weapon", ["Sword_1", "maxHP"])).toEqual([["Sword_1", true], ["maxHP", true]]);
+      expect(labels(typeId, "engine:InputMode", ["gameOnly"])).toEqual([["Game Only", false]]);
+    }
+  });
+
+  it("compares Switch cases against the member name", () => {
     const registry = createDefaultNodeRegistry();
     const idle = {
       enumGuid: "enum-idle",

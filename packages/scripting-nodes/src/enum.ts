@@ -3,6 +3,7 @@ import {
   pin,
   clampEnumValue,
   type EnumMember,
+  type GraphPin,
   type NodeDefinition,
   BOOL,
   EXEC,
@@ -114,9 +115,14 @@ export function titleCaseEnumMember(name: string): string {
     .join(" "));
 }
 
-/** A member's pin name on Switch and Select: `<Class> (Custom)` for a custom easing curve, else `titleCaseEnumMember`. */
-export function enumMemberPinName(enumGuid: string, name: string): string {
-  return customEasingCurveEnumLabel(enumGuid, name) ?? titleCaseEnumMember(name);
+/**
+ * A member's pin on Switch and Select: a project Enum's by the name as typed, an engine Enum's in Title Case
+ * (`<Class> (Custom)` for a custom easing curve).
+ */
+export function enumMemberPin(enumGuid: string, name: string, memberPin: GraphPin): GraphPin {
+  return isEngineEnumGuid(enumGuid)
+    ? { ...memberPin, name: customEasingCurveEnumLabel(enumGuid, name) ?? titleCaseEnumMember(name) }
+    : { ...memberPin, name, literalLabel: true };
 }
 
 export const enumNodes: NodeDefinition[] = [
@@ -259,12 +265,7 @@ export const enumNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("value", "value", "in", typedEnum(properties)),
       ...enumMembersOf(properties).map((member) =>
-        pin(
-          enumSwitchCasePinId(enumMemberId(member)),
-          enumMemberPinName(enumGuidOf(properties), member.name),
-          "out",
-          EXEC,
-        ),
+        enumMemberPin(enumGuidOf(properties), member.name, pin(enumSwitchCasePinId(enumMemberId(member)), member.name, "out", EXEC)),
       ),
       pin("default", "Default", "out", EXEC),
     ],
