@@ -86,6 +86,12 @@ import {
   uniqueAnimGraphVariableId,
   uniqueAnimGraphVariableName,
 } from "../lib/anim-graph-variables";
+import {
+  animGraphDiagnosticsId,
+  animRuleGraphDiagnosticsId,
+  animStateGraphDiagnosticsId,
+  isAnimStateGraphDiagnosticsId,
+} from "../lib/anim-graph-diagnostics";
 import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { animGraphPlaysAsset, animSyncGroupRow } from "../lib/anim-pose-inspector";
 import { GraphPanel } from "../panels/graph-panel";
@@ -556,15 +562,6 @@ function animValidationMembers(members: ReturnType<typeof animGraphMembersFromVa
   }));
 }
 
-/** The graph id a state graph's validation rows go under; the State Machine's own publishing leaves them. */
-function animStateGraphDiagnosticsId(documentId: string, stateId: string): string {
-  return `${documentId}:pose-state:${stateId}`;
-}
-
-function isAnimStateGraphDiagnosticsId(documentId: string, graphId: string): boolean {
-  return graphId.startsWith(`${documentId}:pose-`);
-}
-
 /**
  * The State Machine (Graph): states, aliases and transitions. Double-tap a state, or **Open State Graph** in the
  * Inspector, to open its graph in its own tab beside this one; a transition's rule still opens here, with **Back to
@@ -759,7 +756,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
       code: row.code,
       message: row.message,
       assetGuid: documentId,
-      graphId: `${documentId}:anim`,
+      graphId: animGraphDiagnosticsId(documentId),
       nodeId: row.nodeId,
     }));
     const ruleRows =
@@ -768,7 +765,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             ...typeCatalog.schemas,
             dataAssets,
             assetGuid: documentId,
-            graphId: `${documentId}:${openTransition.id}`,
+            graphId: animRuleGraphDiagnosticsId(documentId, openTransition.id),
             members: animValidationMembers(ruleMembers),
           })
         : [];
@@ -1047,7 +1044,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
   const graphDiagnostics = useMemo(
     () =>
       diagnostics
-        .filter((row) => row.graphId === diagnosticsId || row.graphId === `${documentId}:anim`)
+        .filter((row) => row.graphId === diagnosticsId || row.graphId === animGraphDiagnosticsId(documentId))
         .map((row) => ({ nodeId: row.nodeId, pinId: row.pinId, severity: row.severity, message: row.message })),
     [diagnostics, diagnosticsId, documentId],
   );
