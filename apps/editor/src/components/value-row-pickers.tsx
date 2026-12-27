@@ -1,9 +1,9 @@
-import { AssetPicker, ClassPicker } from "@haptic/editor-kit";
+import { AssetPicker, ClassPicker, SceneActorPicker } from "@haptic/editor-kit";
 import { variableAssetPickerAllowedTypes } from "../lib/graph-inspector";
 import type { ValueRowEditors } from "../lib/typed-value-rows";
 import type { ValuePicks } from "../lib/use-value-row-editors";
 
-/** The Asset and Class pickers that typed value rows (`typedValueRows`) open. */
+/** The Asset, Class and actor pickers that typed value rows (`typedValueRows`) open. */
 export function ValueRowPickers({ editors, picks }: { editors: ValueRowEditors; picks: ValuePicks }) {
   const { pick, close } = picks;
   const constraint = pick?.constraint ?? "";
@@ -38,6 +38,15 @@ export function ValueRowPickers({ editors, picks }: { editors: ValueRowEditors; 
         onPick={onPick}
         data-testid="value-class-picker"
       />
+      {editors.sceneActors ? (
+        <SceneActorPicker
+          open={pick?.kind === "actor"}
+          onOpenChange={onOpenChange}
+          actors={pick?.kind === "actor" ? editors.sceneActors(constraint || undefined) ?? [] : []}
+          onPick={onPick}
+          data-testid="value-actor-picker"
+        />
+      ) : null}
     </>
   );
 }
