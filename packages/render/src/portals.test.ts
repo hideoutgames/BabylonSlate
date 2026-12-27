@@ -11,6 +11,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
 import { parsePortalProperties, portalFrame, portalLocalPoint, type PortalProperties } from "@haptic/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { installPlayViewCulling, settlePlayViewCulling } from "./play-view-culling";
 import { writeViewOpening } from "./portal-openings";
 import { portalEyes, portalSurfaceBinding, portalViewDrawer, SCENE_VIEWER } from "./portal-surface-state";
 import {
@@ -177,6 +178,14 @@ describe("what a portal does not draw", () => {
     expect(frame().stats).toMatchObject({ views: 0, held: 1 });
   });
 
+  it("prepares for a portal that leads nowhere yet, so linking it in sight shows at once", () => {
+    const { portal, frame, scene } = host();
+    portal("a", null, [0, 0, 0]);
+    drawn.ready = false;
+    frame();
+    expect(portalViewsPreparing(scene)).toBe(true);
+  });
+
   it("frees its pictures once no surface shows them", () => {
     const { portal, frame } = host();
     const a = portal("a", "b", [0, 0, 0]);
@@ -215,7 +224,7 @@ describe("where an opening is", () => {
     mesh.parent = parent;
     mesh.rotationQuaternion = Quaternion.RotationYawPitchRoll(-0.4, 0.3, 0.9);
     for (const scale of [[1, 1, 1], [2, 0.5, 1], [-1, 1, 1], [1, -1.5, 1], [1, 1, -1], [-1, -1, -1]] as const) {
-      mesh.scaling.set(...scale);
+      mesh.scaling.fromArray(scale);
       const { frame } = scenePortalOpenings(scene)!.openings[0]!;
       const turn = parent.rotationQuaternion.multiply(mesh.rotationQuaternion), at = mesh.getAbsolutePosition();
       const expected = portalFrame({ position: { x: at.x, y: at.y, z: at.z }, rotation: { x: turn.x, y: turn.y, z: turn.z, w: turn.w }, scale: { x: scale[0], y: scale[1], z: scale[2] } }, 200, 300);
@@ -268,20 +277,48 @@ describe("a portal's surface", () => {
     portal("a", "b", [0, 0, 0]);
     portal("b", null, [5000, 0, 0]);
     const cap = () => scene.getMeshByName("a:cap");
-    const depths = () => {
-      const positions = cap()!.getVerticesData("position")!;
-      return Array.from({ length: positions.length / 3 }, (_, index) => positions[index * 3 + 2]!);
+    const corners = () => {
+      const positions = cap()!.getVerticesData("position")!, view = camera.getViewMatrix();
+      return Array.from({ length: positions.length / 3 }, (_, index) => Vector3.TransformNormal(Vector3.FromArray(positions, index * 3), view));
     };
+    const depths = () => corners().map(({ z }) => z);
     frame();
     expect(cap()).toBeNull();
     // Near, but every part of the opening is past the near plane (10): folded away.
     camera.position.z = -200;
     frame();
     expect(depths().every((depth) => depth === 0)).toBe(true);
-    // Its middle is 4 away.
+    // Its middle is 4 away. Play's cull, which trusts bounds, takes it whatever they are.
     camera.position.z = -4;
+    const release = installPlayViewCulling(scene);
+    settlePlayViewCulling(scene);
     frame();
-    expect(depths().every((depth) => Math.abs(depth - 10.01) < 1e-3)).toBe(true);
+    expect(cap()!.alwaysSelectAsActiveMesh).toBe(true);
+    release();
+    expect(depths().every((depth) => Math.abs(depth - 10.1) < 1e-3)).toBe(true);
+    // Looking along the opening, part of which is beside the eye: still about the size of the near plane, or its corners
+    // are so far out that rounding puts them before that plane, where nothing is drawn.
+    for (const [pitch, yaw] of [[1, 0], [0, 1.2], [-0.7, -0.9]] as const) {
+      camera.rotation.set(pitch, yaw, 0);
+      frame();
+      expect(depths().every((depth) => Math.abs(depth - 10.1) < 1e-3), `${pitch} ${yaw}`).toBe(true);
+      const halfHeight = Math.tan(camera.fov / 2) * 10.1;
+      for (const { x, y } of corners()) {
+        expect(Math.abs(y)).toBeLessThan(halfHeight * 1.06);
+        expect(Math.abs(x)).toBeLessThan(halfHeight * 1.06 * 800 / 600);
+      }
+    }
+    camera.rotation.setAll(0);
+    // Its front toward the eye, as the surface's, whatever turns the opening's own axes.
+    const facing = ([a, b, c]: Vector3[]) => Math.sign(Vector3.Dot(Vector3.Cross(b!.subtract(a!), c!.subtract(a!)), a!));
+    const surface = scene.getMeshByName("a") as Mesh, positions = surface.getVerticesData("position")!, indices = surface.getIndices()!;
+    const front = facing([0, 1, 2].map((at) => Vector3.FromArray(positions, indices[at]! * 3).add(new Vector3(0, 0, 4))));
+    for (const [x, y] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+      surface.scaling.set(x, y, 1);
+      frame();
+      expect(facing(corners()), `${x} ${y}`).toBe(front);
+    }
+    surface.scaling.setAll(1);
     camera.position.z = -900;
     frame();
     expect(cap()!.isEnabled()).toBe(false);

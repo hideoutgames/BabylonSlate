@@ -101,7 +101,7 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { parseEasingCurve, setCustomEasingCurves, qualitySettingsFingerprint, qualityValuesKey, resolveRenderingQuality, splitShadowOverrides, type ShadowOverrides } from "@haptic/core";
 import { captureView, ViewBlend } from "./view-blend";
-import { portalViewsPreparing } from "./portals";
+import { portalViewsPreparing, sceneHasPortals } from "./portals";
 import { PlayPortals } from "./play-portals";
 import { CameraShakeView } from "./camera-shake-view";
 import { DrawnCameraViewReporter } from "./drawn-camera-view";
@@ -2818,13 +2818,14 @@ function initializeEngine(
     }
     scope.assert();
     // Play draws its starting state without view culling in the world presentation's loading frames, before the
-    // first presented one, when the Scene holds a light, Play may spawn one, the spawn warm-up staged meshes, or a
-    // particle component is to play (its systems draw their programs there, before gameplay starts them).
+    // first presented one, when the Scene holds a light, Play may spawn one, the spawn warm-up staged meshes, a
+    // particle component is to play (its systems draw their programs there, before gameplay starts them), or the Scene
+    // has Portals (their views prepare from the first frame drawn: without it, that one is presented with them black).
     if (!owner && options.playMode) {
       endStartingDraw();
       // The systems a spawn may play draw their programs in it too, and are retired once it is done.
       particleService?.prepareSpawnableSystems();
-      const draws = releaseStagedSpawnables !== null || spawnableLights.size > 0 ||
+      const draws = releaseStagedSpawnables !== null || spawnableLights.size > 0 || sceneHasPortals(scene) ||
         scene.lights.some((light) => light.name.startsWith(AUTHORED_LIGHT_PREFIX)) ||
         (particleService?.holdsPlayingComponents() ?? false);
       // High and Full Quality captures prepare their views in the starting state, so their variants share its Effects; manual

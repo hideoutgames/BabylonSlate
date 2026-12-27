@@ -51,6 +51,7 @@ import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, t
 import type { MaterialPlumbing } from "./material-block-registry";
 import { isMaterialFallback } from "./material-fallback";
 import { setPixelArtTextureFilter } from "./nearest-textures";
+import { drawWhateverTheView } from "./play-view-culling";
 import { notePassListed } from "./pass-list-signal";
 import { drawsInsidePlanes, obliqueNearPlane, type ObliqueScratch, type TargetArea } from "./planar-mirror";
 import {
@@ -373,7 +374,7 @@ class ScenePortals {
     try {
       this.place();
       const eye = eyeOf(camera);
-      this.updateCaps(viewer, camera, eye);
+      this.updateCaps(viewer, camera, eye, projection);
       const views = this.plan(viewer, camera, eye, projection, width, height);
       const type = this.scene.imageProcessingConfiguration.applyByPostProcess ? Constants.TEXTURETYPE_HALF_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE;
       if (!views.length) {
@@ -577,8 +578,9 @@ class ScenePortals {
    * come into sight then shows at once. Nothing is drawn.
    */
   private prepareAhead(camera: Camera, projection: Matrix, eye: Eye, width: number, height: number, type: number): void {
-    // One frame prepares one: scenes mostly draw every portal at one scale.
-    const scales = new Set(this.surfaces.filter((surface) => surface.target).map((surface) => pictureScale(surface.properties)));
+    // One frame prepares one: scenes mostly draw every portal at one scale. Also for one that leads nowhere yet, or is
+    // disabled: a script may link or enable it in sight.
+    const scales = new Set(this.surfaces.map((surface) => pictureScale(surface.properties)));
     const key = `${width}x${height}:${type}`;
     const renderer = [...scales].map((scale) => this.rendererFor(SCENE_VIEWER, scale, { width, height, type })).find(({ preparedFor }) => preparedFor !== key);
     if (!renderer) return;
@@ -658,7 +660,7 @@ class ScenePortals {
    * on that plane covers exactly the cut part of the opening, showing the same picture. Only the scene's own view gets
    * one; what it covers lies behind the opening, so it may hide everything there.
    */
-  private updateCaps(viewer: object, camera: Camera, eye: Eye): void {
+  private updateCaps(viewer: object, camera: Camera, eye: Eye, projection: Matrix): void {
     if (viewer !== SCENE_VIEWER) return;
     const near = camera.minZ > 0 ? camera.minZ : 0.1;
     for (const surface of this.surfaces) {
@@ -673,7 +675,7 @@ class ScenePortals {
       const cap = surface.cap ??= createCap(surface.mesh, binding);
       if (cap.material !== mesh.material) cap.material = mesh.material;
       cap.layerMask = mesh.layerMask;
-      writeCap(cap, binding, eye, near);
+      writeCap(cap, binding, eye, near, projection);
       cap.setEnabled(true);
     }
   }
@@ -875,8 +877,10 @@ function areaOf(rect: Rect, width: number, height: number, out: TargetArea): voi
   out.height = Math.min(height, Math.ceil((rect[3] + 1) / 2 * height) + AREA_MARGIN) - out.y;
 }
 
-/** Corners a cap has room for: a rectangle cut by two parallel planes has at most six. */
-const CAP_VERTICES = 6;
+/** Corners a cap has room for: each of the six planes that cut its rectangle adds one at most. */
+const CAP_VERTICES = 10;
+/** How far past the sides of the view a cap reaches, as a share of it. */
+const CAP_SIDES = 1.05;
 
 function createCap(surface: Mesh, binding: PortalSurfaceBinding): Mesh {
   const scene = surface.getScene();
@@ -889,8 +893,8 @@ function createCap(surface: Mesh, binding: PortalSurfaceBinding): Mesh {
   data.applyToMesh(cap, true);
   cap.isPickable = false;
   cap.receiveShadows = false;
-  // Its corners follow the eye; it only has any while the opening is cut.
-  cap.alwaysSelectAsActiveMesh = true;
+  // Its corners follow the eye, not its bounds; Play's cull clears any other mark.
+  drawWhateverTheView(cap);
   cap.renderingGroupId = surface.renderingGroupId;
   // It belongs to the one eye it is laid out for: no capture, reflection, probe or pick may take it for part of the world.
   cap.metadata = { playHelperVisual: true };
@@ -903,17 +907,24 @@ function createCap(surface: Mesh, binding: PortalSurfaceBinding): Mesh {
  * Lays `cap` over the part of the opening that lies nearer than the viewer's near plane, each point moved along its
  * view ray onto that plane: the same pixels, drawn. Without such a part it is folded into a point, which draws nothing.
  */
-function writeCap(cap: Mesh, binding: PortalSurfaceBinding, eye: Eye, near: number): void {
-  const { center: c, halfWidth: u, halfHeight: v } = binding;
+function writeCap(cap: Mesh, binding: PortalSurfaceBinding, eye: Eye, near: number, { m }: Matrix): void {
+  const { center: c, halfWidth: u, halfHeight: v, normal: n } = binding;
   const corner = (across: number, up: number): ClipPoint => {
     const p = { x: c.x + u.x * across + v.x * up - eye.x, y: c.y + u.y * across + v.y * up - eye.y, z: c.z + u.z * across + v.z * up - eye.z };
     return [dot(p, eye.right), dot(p, eye.up), dot(p, eye.forward), 0, 0];
   };
-  const onPlane = near * 1.001;
-  // Clockwise as the front of a Plane mesh, so the same faces are culled.
-  let polygon = [corner(-1, -1), corner(-1, 1), corner(1, 1), corner(1, -1)];
+  const onPlane = near * 1.01;
+  // Counterclockwise for the eye, as a mesh's front is, whichever way a negative scale turns the opening's own axes.
+  const mirrored = (u.y * v.z - u.z * v.y) * n.x + (u.z * v.x - u.x * v.z) * n.y + (u.x * v.y - u.y * v.x) * n.z > 0 ? -1 : 1;
+  let polygon = [corner(-mirrored, -1), corner(mirrored, -1), corner(mirrored, 1), corner(-mirrored, 1)];
   polygon = clipPolygon(polygon, (point) => point[2] - near * 1e-3);
   polygon = clipPolygon(polygon, (point) => near * CAP_OVERLAP - point[2]);
+  // Only what the view can show: moved onto the plane, a point beside the eye would land so far out that its depth
+  // rounds to the wrong side of the near plane, and the whole cap is gone.
+  for (const side of [-1, 1]) {
+    polygon = clipPolygon(polygon, ([x, , z]) => z * CAP_SIDES + side * (x * m[0]! + z * m[8]!));
+    polygon = clipPolygon(polygon, ([, y, z]) => z * CAP_SIDES + side * (y * m[5]! + z * m[9]!));
+  }
   const positions = cap.getVerticesData(VertexBuffer.PositionKind)! as number[];
   const covers = polygon.length >= 3;
   for (let index = 0; index < CAP_VERTICES; index++) {
@@ -1023,6 +1034,11 @@ export function portalDiagnostics(scene: Scene): PortalDiagnostics | null {
 export function scenePortalOpenings(scene: Scene): { openings: PortalOpening[]; keys: string[] } | null {
   const owner = owners.get(scene);
   return owner?.surfaces.length ? owner.openings() : null;
+}
+
+/** Whether the scene has a portal, whose view a loading screen has to prepare. */
+export function sceneHasPortals(scene: Scene): boolean {
+  return !!owners.get(scene)?.surfaces.length;
 }
 
 /** Whether a portal's view is preparing its graph and variants (Play's starting state waits for it). */

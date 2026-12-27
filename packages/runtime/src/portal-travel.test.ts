@@ -383,12 +383,14 @@ describe("what scripts switch", () => {
 });
 
 describe("what the renderer hears", () => {
-  it("gets where each portal leads, again when a script links one anew", async () => {
+  it("gets where each portal leads before the first tick, and again when a script links one anew", async () => {
     await play(chain(), { scripts: [] }, ({ run, commands, actor }) => {
-      run(2, "one");
       const links = () => commands.filter((command) => command.type === "portalLinks").map((command) => command.links);
       const [one, two, three] = ["one/opening", "two/opening", "three/opening"];
+      // The renderer prepares what they show behind the loading screen.
       expect(links()).toEqual([[[one, two], [two, three], [three, two]]]);
+      run(2, "one");
+      expect(links()).toHaveLength(1);
       const opening = (id: string) => actor(id).components.find((component) => component.classId === "PortalComponent")!;
       opening("one").setVariable("linkTo", opening("three"));
       opening("two").setVariable("linkTo", null);

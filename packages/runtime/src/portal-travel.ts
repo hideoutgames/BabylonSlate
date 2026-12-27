@@ -98,6 +98,11 @@ export class PortalTravel implements RuntimeSubsystem {
     if (this.watching) this.jumped.add(actor);
   }
 
+  /** Where a loaded Scene's portals lead, before its first tick: the renderer shows them from its first frame. */
+  announce(): void {
+    this.sendLinks(livePortals(this.host.world, () => true));
+  }
+
   step(dt: number, frameId: number): void {
     const portals = this.portals = livePortals(this.host.world, this.host.eligible);
     this.watching = portals.length > 0;
