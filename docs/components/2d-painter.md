@@ -23,6 +23,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Pai
 | Line Cap | Butt, Round or Square. Default Butt. |
 | Line Join | Miter, Round or Bevel. Default Miter. |
 | Fill Rule | Nonzero or Even Odd. Decides which areas count as inside a path. Default Nonzero. |
+| Opacity | Fades the drawing, from 0 (invisible) to 1 (default) ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Hit Test | Ignore (default), Block or Pass Through. Uses the drawing area. |
 
 ## Scripting
