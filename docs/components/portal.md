@@ -82,6 +82,7 @@ A character walks into a Portal on a solid wall, so you need no hole behind it. 
 
 - Each view costs about one more render of what the opening shows. Nothing is drawn for a Portal that the camera can't see: one that is out of view, seen from behind, too far, only a few pixels large, or hidden behind [occluders](../graphics/index.md#occlusion-culling).
 - A viewer draws at most eight views a frame, the largest first. The others show their last image.
+- A scene with a Portal in it prepares its view while it loads, so linking or enabling one later shows at once. In a scene that gets its first Portal from **Spawn Actor**, that Portal is black until its view is ready.
 - [Render Target Captures](render-target-capture.md) draw views of their own, and only for the Portals they see.
 - **Portals** in the [Rendering stats](../debugging/index.md#rendering) counts the views drawn, and why the others were not.
 

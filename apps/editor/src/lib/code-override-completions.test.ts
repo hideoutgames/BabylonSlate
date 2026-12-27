@@ -21,10 +21,10 @@ async function complete(text: string, parents: CodeParentMembers, explicit = fal
 }
 
 const ACTOR: CodeParentMembers = { members: codeBaseMembersFor("Actor").members, ancestors: [] };
-/** An Actor's save migration, then its component event methods in the engine catalog's order: offered after its lifecycle. */
+/** An Actor's passage through a Portal and save migration, then its component event methods in the engine catalog's order: offered after its lifecycle. */
 const COMPONENT_EVENTS = [
-  "saveMigration", "uiValueChanged", "focusEnter", "focusLeave", "focusActivate", "uiRangeChanged", "uiCheckedChanged", "uiTextChanged", "uiTextSubmitted",
-  "uiSelectionChanged", "textChanged", "letterShown", "appearFinished", "disappearFinished", "audioFinished", "particlesFinished", "hit",
+  "portalTraveled", "saveMigration", "uiValueChanged", "focusEnter", "focusLeave", "focusActivate", "uiRangeChanged", "uiCheckedChanged", "uiTextChanged", "uiTextSubmitted",
+  "uiSelectionChanged", "textChanged", "letterShown", "appearFinished", "disappearFinished", "portalActorTraveled", "audioFinished", "particlesFinished", "hit",
   "beginOverlap", "endOverlap", "movementStarted", "movementStopped", "movementJumped", "movementLeftGround", "movementLanded", "mouseEnter",
   "mouseLeave", "click", "pressStart", "pressEnd",
 ];
@@ -44,7 +44,7 @@ describe("override completion", () => {
       ["physicsTick", "(deltaSeconds: number)"],
       ["destroyed", "()"],
     ]);
-    // Then the save migration and every component event, the sending component last.
+    // Then the passage, the save migration and every component event, the sending component last.
     expect(options.slice(4).map(([label]) => label)).toEqual(COMPONENT_EVENTS);
     expect(options).toContainEqual(["saveMigration", "(fromVersion: number)"]);
     expect(options).toContainEqual(["beginOverlap", "(instigator: Actor, component: ActorComponent)"]);

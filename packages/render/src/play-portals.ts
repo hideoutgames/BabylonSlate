@@ -129,14 +129,14 @@ export class PlayPortals {
     camera.getViewMatrix(true);
   }
 
-  /** Runs `use` with the camera where the game has it. */
-  withGameCamera(use: () => void): void {
+  /** Runs `task` with the camera where the game has it. */
+  withGameCamera(task: () => void): void {
     const saved = this.saved;
-    if (!saved) { use(); return; }
+    if (!saved) { task(); return; }
     const { camera } = saved, position = camera.position.clone(), rotation = camera.rotationQuaternion;
     this.restoreCamera();
     try {
-      use();
+      task();
     } finally {
       this.saved = saved;
       camera.position.copyFrom(position);

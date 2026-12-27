@@ -64,7 +64,7 @@ type Session = {
   run(ticks: number, id: string, done?: (actor: Actor) => boolean): Vec3[];
 };
 
-async function play(actors: SerializedActor[], options: { scripts?: CompiledScript[]; gravity?: Triple; input?: Vec3 } = {}, use: (session: Session) => void | Promise<void>): Promise<void> {
+async function play(actors: SerializedActor[], options: { scripts?: CompiledScript[]; gravity?: Triple; input?: Vec3 } = {}, check: (session: Session) => void | Promise<void>): Promise<void> {
   const travel = { heard: [] as Session["heard"], input: options.input };
   (globalThis as { __travel?: unknown }).__travel = travel;
   const commands: CommandMessage[] = [];
@@ -78,7 +78,7 @@ async function play(actors: SerializedActor[], options: { scripts?: CompiledScri
   runtime.start();
   const actor = (id: string) => runtime.getWorld().findActor(id)!;
   try {
-    await use({
+    await check({
       runtime, commands, heard: travel.heard, actor,
       run: (ticks, id, done) => {
         const track: Vec3[] = [];
