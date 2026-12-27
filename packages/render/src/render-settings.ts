@@ -388,7 +388,7 @@ function replanSceneEffects(state: SceneRendering): void {
     // Pixel Art's pixels are hard: nothing smooths them.
     fxaa: worldView(state) && state.antiAliasing === "fxaa" && !drawsPixelArt(state),
     pixelArt: drawsPixelArt(state)
-      ? { height: state.pixelArt.height, samples: state.pixelArtSamples, resolve: state.pixelArtResolve }
+      ? { height: state.pixelArt.height, samples: state.pixelArtSamples, resolve: state.pixelArtResolve, style: state.pixelArt.style }
       : undefined,
   };
   // The scene targets' sample count is baked into the prepared graph.

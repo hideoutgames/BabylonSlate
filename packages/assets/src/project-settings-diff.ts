@@ -154,6 +154,7 @@ const LOCK_ON_EDIT = { ask: "Ask", always: "Always", never: "Never" };
 const RENDER_MODES = { pbr: "PBR", cel: "CEL" };
 const ANTI_ALIASING_METHODS = { msaa: "MSAA", fxaa: "FXAA", off: "Off" };
 const SHADOW_FILTERS = { pcf: "PCF", pcss: "Contact Hardening (PCSS)" };
+const PIXEL_ART_STYLES = { screen: "Fixed to Screen", world: "Fixed to World" };
 const UPSCALING = { smooth: "Smooth", pixelated: "Pixelated" };
 const LIGHT_MIXING = { strongest: "Strongest Light", additive: "Additive", blend: "Blend" };
 const COLOR_PIPELINES = { displaySpace: "Display Space", sceneLinear: "Scene Linear" };
@@ -701,6 +702,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   rendering("cel.lightColorInfluence", "Light Color Influence", number),
   // Pixel Art
   rendering("pixelArt.enabled", "Pixel Art", onOff),
+  rendering("pixelArt.style", "Pixel Style", choice(PIXEL_ART_STYLES)),
   rendering("pixelArt.height", "Picture Height", number),
   rendering("pixelArt.outlinesEnabled", "Pixel Art Outlines", onOff),
   rendering("pixelArt.outlineColor", "Pixel Art Outline Color"),

@@ -712,6 +712,15 @@ async function saveScalabilityCommands(ctx: FeatureTestContext): Promise<void> {
       name: "FT_RenderPixelArtOffCommand", command: "ft_pixelart_off", node: "scalability.setPixelArtEnabled",
       data: { "default:enabled": false }, report: "Requested the world without Pixel Art",
     },
+    // Its Pixel Style: pixels that stay with what they show while the camera moves, and the grid fixed to the screen again.
+    {
+      name: "FT_RenderPixelArtWorldCommand", command: "ft_pixelart_world", node: "scalability.setPixelArtStyle",
+      data: { "default:style": "world" }, report: "Requested Pixel Art fixed to the world",
+    },
+    {
+      name: "FT_RenderPixelArtScreenCommand", command: "ft_pixelart_screen", node: "scalability.setPixelArtStyle",
+      data: { "default:style": "screen" }, report: "Requested Pixel Art fixed to the screen",
+    },
     // Pixel Art's own outlines, a game pixel wide in the node's dark default, around every object of the world.
     {
       name: "FT_RenderPixelArtOutlinesCommand", command: "ft_pixelart_outlines", node: "scalability.setPixelArtOutlines",

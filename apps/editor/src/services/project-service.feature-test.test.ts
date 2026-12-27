@@ -1103,6 +1103,8 @@ describe("FeatureTest starter", () => {
       ft_occlusion: { node: "scalability.setOcclusionCulling", "default:enabled": true },
       ft_pixelart: { node: "scalability.setPixelArtEnabled", "default:enabled": true },
       ft_pixelart_off: { node: "scalability.setPixelArtEnabled", "default:enabled": false },
+      ft_pixelart_world: { node: "scalability.setPixelArtStyle", "default:style": "world" },
+      ft_pixelart_screen: { node: "scalability.setPixelArtStyle", "default:style": "screen" },
       ft_pixelart_outlines: { node: "scalability.setPixelArtOutlines", "default:enabled": true, "default:width": 1 },
       ft_pixelart_outlines_off: { node: "scalability.setPixelArtOutlines", "default:enabled": false, "default:width": 1 },
     });

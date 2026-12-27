@@ -83,7 +83,7 @@ async function textures(): Promise<Map<string, Uint8Array>> {
 export type PixelArtProofMotion = "pan" | "dolly" | "orbit";
 export type PixelArtProofLook = PixelArtResolveMode | "off";
 
-interface Stage {
+export interface Stage {
   engine: AbstractEngine;
   scene: Scene;
   camera: FreeCamera;
@@ -101,11 +101,11 @@ interface Stage {
   dispose(): Promise<void>;
 }
 
-const NEAR = { position: new Vector3(0, 170, -600), target: new Vector3(0, 100, 600) };
+export const NEAR = { position: new Vector3(0, 170, -600), target: new Vector3(0, 100, 600) };
 /** High over the ground, looking to the horizon: the fence and the wall are a few game pixels tall. */
 const FAR = { position: new Vector3(120, 420, -3200), target: new Vector3(0, 60, 900) };
 
-async function stage(width: number, height: number, filter: "nearest" | "linear", options: {
+export async function stage(width: number, height: number, filter: "nearest" | "linear", options: {
   thin?: boolean;
   /** The sun casts shadows, one cascade of 1024 over 80 m. */
   shadows?: boolean;
@@ -765,7 +765,7 @@ export async function runPixelArtPicture(request: {
  * before the wall (`fadedOut`), begins beyond it (`fadeBeyond`) and cuts it in two (`fadeAcross`), which reads each
  * line's distance from the camera out of the depth buffer: through either lens, with the depth buffer reversed or not.
  */
-export async function runPixelArtOutlineEdges(request: { orthographic?: boolean; reverseDepth?: boolean } = {}) {
+export async function runPixelArtOutlineEdges(request: { orthographic?: boolean; reverseDepth?: boolean; style?: PixelArtSettings["style"] } = {}) {
   const width = 640, height = 360, rows = 90;
   const held = await stage(width, height, "nearest");
   try {
@@ -804,7 +804,7 @@ export async function runPixelArtOutlineEdges(request: { orthographic?: boolean;
     };
     const picture = async (fade?: { start: number; end: number }) => {
       held.look("final", { samples: 4, height: rows, pixelArt: {
-        outlinesEnabled: true, outlineColor: [1, 0, 1], outlineWidth: 1, outlineSurfaceTint: 0,
+        style: request.style ?? "screen", outlinesEnabled: true, outlineColor: [1, 0, 1], outlineWidth: 1, outlineSurfaceTint: 0,
         ...(fade ? { outlineDistanceFadeEnabled: true, outlineFadeStart: fade.start, outlineFadeEnd: fade.end } : {}),
       } });
       for (let frame = 0; frame < 4; frame++) await held.frame();
@@ -1035,8 +1035,8 @@ export async function runPixelArtOtherViews() {
     const glass = createMirrorSurfaceMesh(held.scene, "glass", parseMirrorProperties({ width: 500, height: 300 }));
     glass.position.set(-250, 170, 250);
     const dense = held.scene.getMeshByName("dense")!;
-    const read = async (look: PixelArtProofLook, samples: number) => {
-      held.look(look, { samples, height: rows });
+    const read = async (look: PixelArtProofLook, samples: number, style: PixelArtSettings["style"] = "screen") => {
+      held.look(look, { samples, height: rows, pixelArt: { style } });
       const deadline = performance.now() + 60_000;
       for (let settled = 0; settled < 8;) {
         redrawMirrorReflections();
@@ -1066,6 +1066,7 @@ export async function runPixelArtOtherViews() {
     const off = await read("off", 4);
     const on = await read("final", 4);
     const two = await read("final", 2);
+    const fixed = await read("final", 4, "world");
     // What a capture shows of the strip that reads mip levels in the picture, and of the far ground: not one color.
     const distinct = new Set<number>();
     for (let at = 0; at < off.captures[1]!.length; at += 4) distinct.add(off.captures[1]![at]! * 65536 + off.captures[1]![at + 1]! * 256 + off.captures[1]![at + 2]!);
@@ -1075,6 +1076,10 @@ export async function runPixelArtOtherViews() {
       capturesAtTwoSamples: qualities.map((quality, index) => ({ quality, ...readbackDifference(off.captures[index]!, two.captures[index]!) })),
       mirror: { size: off.mirrorSize, sizeOn: on.mirrorSize, read: off.mirror.length, ...readbackDifference(off.mirror, on.mirror) },
       mirrorAtTwoSamples: { size: two.mirrorSize },
+      fixedToWorld: {
+        tasks: fixed.tasks, captures: qualities.map((quality, index) => ({ quality, ...readbackDifference(off.captures[index]!, fixed.captures[index]!) })),
+        mirror: readbackDifference(off.mirror, fixed.mirror),
+      },
       world: readbackDifference(off.world, on.world),
       levels: { off: off.level, on: on.level, two: two.level },
       glError: gl.getError(),
@@ -1329,3 +1334,5 @@ export async function stopPixelArtFilm(): Promise<void> {
   film = null;
   for (const view of running?.views ?? []) await view.held.dispose();
 }
+
+export * from "./pixel-art-world-proof";

@@ -230,6 +230,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
     ]],
     ["pixelArt", "Pixel Art", [
       ["Pixel Art", "project-pixel-art-enabled", "Pixelated Retro Low Resolution"],
+      ["Pixel Style", "project-pixel-art-style", "Pixel Art Fixed to Screen Fixed to World Stable Edges"],
       ["Picture Height", "project-pixel-art-height", "Pixel Art Resolution Size"],
       ["Outlines", "project-pixel-art-outlinesEnabled", "Pixel Art"],
       ["Outline Color", "project-pixel-art-outlineColor", "Pixel Art"],

@@ -251,6 +251,10 @@ test("a Scene's captures and Mirror show what they show without Pixel Art: the s
   expect(result.mirror).toMatchObject({ values: 0, largest: 0 });
   expect(result.mirror.read).toBeGreaterThan(10_000);
   expect(result.mirrorAtTwoSamples.size.width).toBeLessThan(result.mirror.size.width);
+  // Fixed to the world the picture has more passes, and the other views are as they were.
+  expect(result.fixedToWorld.tasks.length).toBeGreaterThan(result.tasks.on.length);
+  for (const capture of result.fixedToWorld.captures) expect(capture).toMatchObject({ values: 0, largest: 0 });
+  expect(result.fixedToWorld.mirror).toMatchObject({ values: 0, largest: 0 });
 });
 
 test("shadows reach the picture's cut-off column and row", async ({ page }, testInfo) => {

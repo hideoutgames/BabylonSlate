@@ -4,8 +4,17 @@ import {
   resolvePixelArtSettings,
   type PixelArtOverrides,
   type PixelArtSettings,
+  type PixelArtStyle,
 } from "@haptic/core";
 import { ColorField, LabelHint, NumberField, type PropertyRow } from "@haptic/editor-kit";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@haptic/ui/components/select";
 import { Switch } from "@haptic/ui/components/switch";
 import {
   FieldDescription,
@@ -23,8 +32,11 @@ const PIXEL_ART_DEFAULTS = normalizePixelArtSettings(undefined);
 const switchKeys = ["enabled", "outlinesEnabled", "outlineDistanceFadeEnabled"] as const;
 const isSwitch = (key: keyof PixelArtSettings): key is (typeof switchKeys)[number] => (switchKeys as readonly string[]).includes(key);
 
+const styleLabels: Readonly<Record<PixelArtStyle, string>> = { screen: "Fixed to Screen", world: "Fixed to World" };
+
 function pixelArtControl(key: keyof PixelArtSettings): SettingControl {
   if (isSwitch(key)) return { kind: "toggle" };
+  if (key === "style") return { kind: "select", options: styleLabels };
   if (key === "outlineColor") return { kind: "color" };
   return {
     kind: "number",
@@ -45,6 +57,11 @@ const fields: {
     key: "enabled",
     label: "Pixel Art",
     hint: "Draws the world as few, large, hard pixels. Scene Layers stay at the screen's resolution.",
+  },
+  {
+    key: "style",
+    label: "Pixel Style",
+    hint: "Fixed to World keeps an object's pixels while the camera moves, so its edges hold still.",
   },
   {
     key: "height",
@@ -95,7 +112,7 @@ const fields: {
 function idle(key: keyof PixelArtSettings, settings: PixelArtSettings): boolean {
   if (key === "enabled") return false;
   if (!settings.enabled) return true;
-  if (key === "height" || key === "outlinesEnabled") return false;
+  if (key === "style" || key === "height" || key === "outlinesEnabled") return false;
   if (!settings.outlinesEnabled) return true;
   return (key === "outlineFadeStart" || key === "outlineFadeEnd") && !settings.outlineDistanceFadeEnabled;
 }
@@ -136,6 +153,17 @@ export function PixelArtFields({ project, onChange, hideTitle = false }: Props) 
                   disabled={disabled}
                   onCheckedChange={(next) => patch(key, next)}
                 />
+              ) : control.kind === "select" ? (
+                <Select value={project.style} disabled={disabled} onValueChange={(next) => { if (next === "screen" || next === "world") patch(key, next); }}>
+                  <SelectTrigger id={id} data-testid={id} aria-describedby={describedBy}>
+                    <SelectValue>{styleLabels[project.style]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {Object.entries(styleLabels).map(([option, name]) => <SelectItem key={option} value={option}>{name}</SelectItem>)}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               ) : control.kind === "color" ? (
                 <ColorField
                   id={id}

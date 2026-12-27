@@ -31,7 +31,7 @@ function worldView(width?: number, height?: number) {
 
 describe("Pixel Art in the effects plan", () => {
   const effects = normalizeRenderEffectsSettings({ upscaling: { enabled: true, renderScale: 0.5 } });
-  const pixelArt: SceneEffectsPixelArtPlan = { height: 240, samples: 3, resolve: "final" };
+  const pixelArt: SceneEffectsPixelArtPlan = { height: 240, samples: 3, resolve: "final", style: "screen" };
 
   it("makes a plan by itself, and leaves FSR out of it: the picture's size is its own", () => {
     expect(planSceneEffects(normalizeRenderEffectsSettings(undefined), "pbr", true)).toBeNull();
@@ -58,17 +58,17 @@ describe("Pixel Art in the effects plan", () => {
     expect(planWithoutScreenEffects(planSceneEffects(normalizeRenderEffectsSettings(undefined), "pbr", true, { pixelArt }))).toBeNull();
   });
 
-  it("rebuilds the chain for another height, sample count or way of choosing, and for nothing else", () => {
+  it("rebuilds the chain for another height, sample count, style or way of choosing, and for nothing else", () => {
     const key = (art?: SceneEffectsPixelArtPlan) => sceneEffectsKey(effects, "pbr", true, { pixelArt: art });
-    const keys = [key(), key(pixelArt), key({ ...pixelArt, height: 180 }), key({ ...pixelArt, samples: 4 }), key({ ...pixelArt, resolve: "average" })];
-    expect(new Set(keys).size).toBe(5);
+    const keys = [key(), key(pixelArt), key({ ...pixelArt, height: 180 }), key({ ...pixelArt, samples: 4 }), key({ ...pixelArt, resolve: "average" }), key({ ...pixelArt, style: "world" })];
+    expect(new Set(keys).size).toBe(6);
     expect(key({ ...pixelArt })).toBe(key(pixelArt));
     expect(sceneEffectsKey(effects, "pbr", false, { pixelArt })).not.toBe(sceneEffectsKey(effects, "pbr", false));
   });
 });
 
 describe("a Scene's Pixel Art", () => {
-  const project = { pixelArt: { enabled: true, height: 180, outlinesEnabled: true, outlineColor: [1, 0, 0] as [number, number, number],
+  const project = { pixelArt: { enabled: true, style: "world" as const, height: 180, outlinesEnabled: true, outlineColor: [1, 0, 0] as [number, number, number],
     outlineWidth: 2, outlineSurfaceTint: 0, outlineDistanceFadeEnabled: false, outlineFadeStart: 5000, outlineFadeEnd: 10000 } };
 
   it("draws in a world view only: a preview's or a thumbnail's Scene with the same settings draws as without", () => {
@@ -79,14 +79,14 @@ describe("a Scene's Pixel Art", () => {
     const world = worldView();
     updateSceneRenderingSettings(world, project);
     expect(scenePixelArt(world)).toMatchObject({ enabled: true, height: 180 });
-    expect(sceneRenderingSettings(world).effectsPlan?.pixelArt).toEqual({ height: 180, samples: 3, resolve: "final" });
+    expect(sceneRenderingSettings(world).effectsPlan?.pixelArt).toEqual({ height: 180, samples: 3, resolve: "final", style: "world" });
   });
 
   it("takes a Scene's fields over the project's, and the device's sample count", () => {
     const world = worldView();
     updateSceneRenderingSettings(world, { ...project, quality: normalizeRenderingQuality(qualityPresetPatch("low")) }, undefined, undefined, undefined, undefined, { height: 120 });
     expect(scenePixelArt(world)).toMatchObject({ height: 120, outlineWidth: 2 });
-    expect(sceneRenderingSettings(world).effectsPlan?.pixelArt).toEqual({ height: 120, samples: 2, resolve: "final" });
+    expect(sceneRenderingSettings(world).effectsPlan?.pixelArt).toEqual({ height: 120, samples: 2, resolve: "final", style: "world" });
     updateSceneRenderingSettings(world, undefined, undefined, undefined, undefined, undefined, { enabled: false });
     expect(scenePixelArt(world)).toBeNull();
     // Low draws MSAA's FXAA again, and no Pixel Art.

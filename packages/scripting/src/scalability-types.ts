@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, normalizeCelShadingSettings, normalizePixelArtSettings, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, normalizeCelShadingSettings, normalizePixelArtSettings, PIXEL_ART_STYLES, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
 import type { EngineEnum, EngineStructDefinition, EngineStructField } from "./engine-types";
 
 const enumeration = (name: string, members: string[]): EngineEnum => ({
@@ -14,6 +14,7 @@ export const SCALABILITY_ENUMS: EngineEnum[] = [
   enumeration("ScreenShadowsQuality", [...SCREEN_SHADOWS_QUALITIES]),
   enumeration("AntiAliasingMethod", [...ANTI_ALIASING_METHODS]),
   enumeration("AntiAliasingQuality", [...ANTI_ALIASING_QUALITIES]),
+  enumeration("PixelArtStyle", [...PIXEL_ART_STYLES]),
   enumeration("CelLightMixing", ["strongest", "additive", "blend"]),
   enumeration("ToneMapping", ["none", "standard", "aces", "neutral"]),
   enumeration("ColorPipeline", ["displaySpace", "sceneLinear"]),
@@ -67,7 +68,7 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
     number("specularStrength", 0.2), number("specularSize", 0.2), number("lightColorInfluence", 1), choice("lightMixing", "CelLightMixing", "strongest"),
     bool("outlinesEnabled", true), field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", cel.outlineWidth),
     bool("outlineDistanceFadeEnabled", false), number("outlineFadeStart", cel.outlineFadeStart), number("outlineFadeEnd", cel.outlineFadeEnd)]),
-  define("PixelArt", [bool("enabled", pixelArt.enabled), number("height", pixelArt.height), bool("outlinesEnabled", pixelArt.outlinesEnabled),
+  define("PixelArt", [bool("enabled", pixelArt.enabled), choice("style", "PixelArtStyle", pixelArt.style), number("height", pixelArt.height), bool("outlinesEnabled", pixelArt.outlinesEnabled),
     field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", pixelArt.outlineWidth),
     number("outlineSurfaceTint", pixelArt.outlineSurfaceTint), bool("outlineDistanceFadeEnabled", pixelArt.outlineDistanceFadeEnabled),
     number("outlineFadeStart", pixelArt.outlineFadeStart), number("outlineFadeEnd", pixelArt.outlineFadeEnd)]),
