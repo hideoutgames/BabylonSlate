@@ -208,6 +208,12 @@ const KINDS: { type: AssetType; kind: DocumentRef["kind"]; broken: (content: Rec
   { type: "Material", kind: "material", broken: material, editor: materialEditor },
   { type: "MaterialFunction", kind: "material-function", broken: materialFunction, editor: materialEditor },
   {
+    // A new emitter: nothing chose its Material yet.
+    type: "ParticleGraph", kind: "particle-graph", finds: ["particle.missingMaterial"],
+    broken: () => createDefaultParticleGraphDocument("Embers"),
+    editor: (id) => <ParticleGraphEditingProvider documentId={id}>{null}</ParticleGraphEditingProvider>,
+  },
+  {
     type: "ParticleGraph", kind: "particle-graph",
     broken: () => ({ ...createDefaultParticleGraphDocument("Embers"), materialGuid: "missing" }),
     editor: (id) => <ParticleGraphEditingProvider documentId={id}>{null}</ParticleGraphEditingProvider>,

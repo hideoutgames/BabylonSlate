@@ -550,8 +550,8 @@ function validateSettings(
     diagnostics.push({
       code: "particle.missingMaterial",
       message: guid
-        ? "The Material chosen for the emitter is no longer in this project, so it will not render. Choose another particle Material on Emitter Output."
-        : "The emitter has no Material, so it will not render. Choose a particle Material on Emitter Output.",
+        ? "This emitter shows nothing: its Material is no longer in this project. Choose another particle Material on Emitter Output."
+        : "This emitter shows nothing: it has no Material. Choose a particle Material on Emitter Output.",
       severity: "warning",
     });
   } else if (domain !== undefined && domain !== "particle") {
