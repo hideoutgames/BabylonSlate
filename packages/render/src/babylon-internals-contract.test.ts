@@ -415,6 +415,10 @@ const INVENTORY: Record<string, Row[]> = {
     method("WebGLPipelineContext", "_cacheMatrix", 2), method("WebGLPipelineContext", "setArray4", 2),
     field("WebGLPipelineContext", "_valueCache", "object"), referenced("WebGLPipelineContext", "_uniforms"),
   ],
+  "kept-vertex-arrays.ts": [
+    method("Geometry", "_disposeVertexArrayObjects"), method("Geometry", "updateVerticesData"), method("Geometry", "updateVerticesDataDirectly"),
+    field("Geometry", "_vertexBuffers", "object"), field("Geometry", "_indexBuffer", "object"),
+  ],
   "landscape-mesh.ts": [field("SubMesh", "_id", "number")],
   "lattice-deformer-binding.ts": [field("AbstractMesh", "_masterMesh", "null")],
   "lattice-deformer-block.ts": [method("NodeMaterialBlock", "_deserialize", 4)],
