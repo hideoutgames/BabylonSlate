@@ -425,11 +425,11 @@ export function waterFootprint(body: WaterBodyProperties, x: number, z: number, 
     }
     return out;
   }
-  const line = waterRiverCentreline(body);
+  const { line, lengths } = riverLine(body);
   let edge = -Infinity, height = 0, flowX = 0, flowZ = 1, slopeX = 0, slopeZ = 0, flowY = 0, edgeX = 1, edgeZ = 0;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1]!, b = line[i]!;
-    const vx = b.x - a.x, vz = b.z - a.z, length = Math.hypot(vx, vz);
+    const vx = b.x - a.x, vz = b.z - a.z, length = lengths[i]!;
     if (length < 1e-6) continue;
     const t = clamp(((x - a.x) * vx + (z - a.z) * vz) / (length * length), 0, 1);
     const distance = Math.hypot(x - a.x - t * vx, z - a.z - t * vz);
@@ -453,22 +453,28 @@ export interface WaterRiverSample { x: number; y: number; z: number; halfWidth: 
 
 /** Sub-segments per control segment of a curved river. */
 export const WATER_RIVER_SUBDIVISIONS = SPLINE_SUBDIVISIONS;
-const riverLines = new WeakMap<WaterBodyProperties, { points: unknown; scales: unknown; width: number; curvature: number; line: WaterRiverSample[] }>();
+const riverLines = new WeakMap<WaterBodyProperties, { points: unknown; scales: unknown; width: number; curvature: number; line: WaterRiverSample[]; lengths: Float64Array }>();
 
 /**
  * Sampled river centreline shared by rendering, queries and editor handles.
  * Elevation and width interpolate linearly between control points so water never overshoots uphill.
  */
-export function waterRiverCentreline(body: WaterBodyProperties): WaterRiverSample[] {
+export const waterRiverCentreline = (body: WaterBodyProperties): WaterRiverSample[] => riverLine(body).line;
+
+/** The centreline and, per sample after the first, its horizontal distance from the one before (each footprint reads them all). */
+function riverLine(body: WaterBodyProperties): { line: WaterRiverSample[]; lengths: Float64Array } {
   const cached = riverLines.get(body);
-  if (cached && cached.points === body.points && cached.scales === body.widthScales && cached.width === body.width && cached.curvature === body.curvature) return cached.line;
+  if (cached && cached.points === body.points && cached.scales === body.widthScales && cached.width === body.width && cached.curvature === body.curvature) return cached;
   const half = (i: number) => body.width * (body.widthScales?.[i] ?? 1) / 2;
   const line: WaterRiverSample[] = sampleSplinePath({ points: body.points, curvature: body.curvature, closed: false }, { linearElevation: true })
     .map(({ position: [x, y, z], segmentIndex, fraction }) => ({
       x, y, z, halfWidth: fraction === 1 ? half(segmentIndex + 1) : half(segmentIndex) + (half(segmentIndex + 1) - half(segmentIndex)) * fraction,
     }));
-  riverLines.set(body, { points: body.points, scales: body.widthScales, width: body.width, curvature: body.curvature, line });
-  return line;
+  const lengths = new Float64Array(line.length);
+  for (let i = 1; i < line.length; i++) lengths[i] = Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.z - line[i - 1]!.z);
+  const entry = { points: body.points, scales: body.widthScales, width: body.width, curvature: body.curvature, line, lengths };
+  riverLines.set(body, entry);
+  return entry;
 }
 
 /** What `waterRestBase` writes: world units up to the rest base and the footprint there. */
