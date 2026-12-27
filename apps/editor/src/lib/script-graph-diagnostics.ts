@@ -152,6 +152,7 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
     hierarchy: catalogs.hierarchy,
     classId,
     members: check.members,
+    animationGraph: animationObject,
     knownClassIds: check.knownClassIds,
     implementedInterfaces: collectImplementedInterfaceContexts({
       graph: content ?? undefined,
