@@ -16,7 +16,7 @@ import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, InheritanceReset, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
-  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow, type Vector3Value,
+  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow,
 } from "@haptic/editor-kit";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Button } from "@haptic/ui/components/button";
@@ -46,8 +46,7 @@ import { nextMapKey, useMapKeyEdits } from "../lib/map-default-keys";
 import { engineTypesLast } from "../lib/logic-graph-document";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
-import { WORLD_LENGTH_ROW } from "../lib/component-property-row-helpers";
-import { rotationField } from "../lib/rotation-angles";
+import { transformValueRows } from "../lib/transform-value-rows";
 import { jsonEqual } from "../lib/component-overrides";
 import { withoutOverride } from "../lib/override-row";
 
@@ -161,12 +160,6 @@ function fieldNameError(definition: SaveGameDefinition, name: string, id?: strin
   return memberNameError(name, definition.fields.filter((field) => field.id !== id).map((field) => field.name), { noun: "field" });
 }
 
-type TransformValue = {
-  position: { x: number; y: number; z: number };
-  rotation: { x: number; y: number; z: number; w: number };
-  scale: { x: number; y: number; z: number };
-};
-
 type PinnedDefault = { overridden: true; onReset: () => void };
 
 function DefaultValueEditor({ field, value, followed, pinned, onChange, label = "Default Value", decorateRows = (rows) => [...rows] }: {
@@ -198,21 +191,10 @@ function DefaultValueEditor({ field, value, followed, pinned, onChange, label = 
       row = { ...base, kind: "vector3", value: [vector.x, vector.y, vector.z], defaultValue: from && [from.x, from.y, from.z], onChange: ([x, y, z]) => onChange({ x, y, z }) }; break;
     }
     case "transform": {
-      const transform = value as TransformValue, from = followed as TransformValue | undefined;
-      const rotation = rotationField(id);
-      const { x, y, z, w } = transform.rotation;
-      const change = (part: Partial<TransformValue>) => onChange({ ...transform, ...part });
-      const turn = ([pitch, yaw, roll]: Vector3Value) => {
-        const next = rotation.rotation([pitch, yaw, roll]);
-        change({ rotation: { x: next[0], y: next[1], z: next[2], w: next[3] } });
-      };
+      const rows = transformValueRows({ id, label: "", value, defaultValue: followed, onChange });
       return <FieldSet className="gap-1">
         <FieldLegend variant="label">{label}</FieldLegend>
-        <PropertyGrid rows={[
-          { id: `${id}-location`, kind: "vector3", label: "Location", ...WORLD_LENGTH_ROW, ...follows, value: [transform.position.x, transform.position.y, transform.position.z], defaultValue: from && [from.position.x, from.position.y, from.position.z], onChange: ([x, y, z]) => change({ position: { x, y, z } }) },
-          { id: `${id}-rotation`, kind: "vector3", label: "Rotation", unit: "deg", axes: ["Pitch", "Yaw", "Roll"], ...follows, value: rotation.angles([x, y, z, w]), defaultValue: from && rotationField(`${id}-followed`).angles([from.rotation.x, from.rotation.y, from.rotation.z, from.rotation.w]), onChange: turn },
-          { id: `${id}-scale`, kind: "vector3", label: "Scale", ...follows, value: [transform.scale.x, transform.scale.y, transform.scale.z], defaultValue: from && [from.scale.x, from.scale.y, from.scale.z], onChange: ([x, y, z]) => change({ scale: { x, y, z } }) },
-        ]} />
+        <PropertyGrid rows={decorateRows(rows.map((entry) => ({ ...entry, ...follows }) as PropertyRow))} />
       </FieldSet>;
     }
     case "asset": {

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { transformSummary } from "../lib/transform-value-rows";
 import { enumMemberLabel, type EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
@@ -86,6 +87,7 @@ function previewValue(field: StructField, value: unknown, { enums, palettes, ass
   if (value === undefined || value === null) return "—";
   if (field.container !== "array" && field.container !== "map") {
     if (field.typeId === "enum") return value === "" ? "—" : enumCellLabel(field, value, enums) ?? "Missing Member";
+    if (field.typeId === "transform") return transformSummary(value);
     const color = colorCellText(field, value, palettes);
     if (color) return color;
     // Two decimals, as ranges and the Inspector's fields.
