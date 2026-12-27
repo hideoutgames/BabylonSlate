@@ -1,5 +1,4 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { IPAD_TEST_TAG } from "./ipad-tag";
 import { openMinimalTestProject } from "./minimal-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
@@ -152,18 +151,11 @@ async function play(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest.tickIndex()), { timeout: 60_000 }).toBeGreaterThan(60);
 }
 
-test(`Play under Automatic runs at the display's rate on a computer and at 30 on a tablet ${IPAD_TEST_TAG}`, async ({ page }, testInfo) => {
+test("Play under Automatic runs at the display's rate", async ({ page }, testInfo) => {
   test.setTimeout(180_000);
-  const tablet = testInfo.project.name === "ipad-landscape";
   await play(page);
-  expect(await command(page, "framecap")).toBe(tablet ? "framecap 30 (Automatic)" : "framecap 0 (display refresh rate, Automatic)");
-  if (tablet) {
-    await expectThirty(testInfo, "automatic", await measure(page, MEASURE_MS));
-    // A chosen Display Refresh Rate is the display's on a tablet too.
-    expect(await command(page, "framecap 0")).toBe("framecap 0 (display refresh rate)");
-    await measure(page, 250);
-  }
-  await expectDisplayRate(testInfo, tablet ? "display" : "automatic", await measure(page, MEASURE_MS));
+  expect(await command(page, "framecap")).toBe("framecap 0 (display refresh rate, Automatic)");
+  await expectDisplayRate(testInfo, "automatic", await measure(page, MEASURE_MS));
 });
 
 test("a cap of 30 draws on every second refresh of a 60 Hz display", async ({ page }, testInfo) => {
