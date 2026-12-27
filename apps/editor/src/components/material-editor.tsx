@@ -1680,7 +1680,7 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
       {rows.length === 0 ? (
         <Empty>
           <EmptyTitle>No Issues</EmptyTitle>
-          <EmptyDescription>This material compiles cleanly.</EmptyDescription>
+          <EmptyDescription>{`This ${isFunction ? "Material Function" : isInstance ? "Material Instance" : "Material"} compiles cleanly.`}</EmptyDescription>
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1 py-1">
