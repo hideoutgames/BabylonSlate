@@ -187,17 +187,30 @@ const sourceGeometry = (mesh: AbstractMesh): Geometry | null => (mesh instanceof
 /** Position revision of a watched geometry, or NaN when its updates cannot be counted (never equal, so never cached). */
 const positionRevision = (geometry: Geometry | null) => geometry ? geometryRevision(geometry)?.positions ?? NaN : NaN;
 
+let localPositions = new Float64Array(0);
+/**
+ * A geometry's positions as one kind of array, shared and valid until the next call: meshes keep theirs as number arrays
+ * or Float32Arrays, and a loop that reads both kinds allocates every number it reads.
+ */
+function positionsOf(positions: ArrayLike<number>): Float64Array {
+  if (localPositions.length < positions.length) localPositions = new Float64Array(positions.length);
+  localPositions.set(positions);
+  return localPositions;
+}
+
 const localBounds = new WeakMap<object, { min: Vector3; max: Vector3; revision: number }>();
 /** Local bounds of a geometry's vertices, cached until its positions are rewritten, e.g. by a simulated cable. */
 function geometryBounds(positions: ArrayLike<number>, revision: number): { min: Vector3; max: Vector3 } {
   let bounds = localBounds.get(positions as object);
   if (!bounds || bounds.revision !== revision) {
-    const min = new Vector3(Infinity, Infinity, Infinity), max = new Vector3(-Infinity, -Infinity, -Infinity);
+    const at = positionsOf(positions);
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (let i = 0; i + 2 < positions.length; i += 3) {
-      min.minimizeInPlaceFromFloats(positions[i]!, positions[i + 1]!, positions[i + 2]!);
-      max.maximizeInPlaceFromFloats(positions[i]!, positions[i + 1]!, positions[i + 2]!);
+      const x = at[i]!, y = at[i + 1]!, z = at[i + 2]!;
+      if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
     }
-    bounds = { min, max, revision };
+    bounds = { min: new Vector3(minX, minY, minZ), max: new Vector3(maxX, maxY, maxZ), revision };
     localBounds.set(positions as object, bounds);
   }
   return bounds;
@@ -1001,11 +1014,11 @@ export class WaterContactField {
     const { heights: grid, nx, nz, sx, sz } = restGrid, restX = placed.min.x, restZ = placed.min.z;
     if (sliceWorld.length < positions.length) { sliceWorld = new Float64Array(positions.length); sliceKnown = new Uint32Array(Math.ceil(positions.length / 3)); }
     if (++sliceStamp > 0xffffffff) { sliceKnown.fill(0); sliceStamp = 1; }
-    const world = sliceWorld, known = sliceKnown, stamp = sliceStamp, m = matrix.m;
+    const vertices = positionsOf(positions), world = sliceWorld, known = sliceKnown, stamp = sliceStamp, m = matrix.m;
     // A trailing partial vertex reads as the origin, as in a fresh array.
     world.fill(0, positions.length - positions.length % 3, positions.length);
     for (let i = 0; i + 2 < positions.length; i += 3) {
-      const x = positions[i]!, y = positions[i + 1]!, z = positions[i + 2]!;
+      const x = vertices[i]!, y = vertices[i + 1]!, z = vertices[i + 2]!;
       const ry = x * m[1]! + y * m[5]! + z * m[9]! + m[13]!;
       const rw = 1 / (x * m[3]! + y * m[7]! + z * m[11]! + m[15]!);
       if (level) {
@@ -1026,7 +1039,7 @@ export class WaterContactField {
     const place = (p: number) => {
       if (known[p / 3] === stamp) return;
       known[p / 3] = stamp;
-      const x = positions[p]!, y = positions[p + 1]!, z = positions[p + 2]!, rw = world[p]!;
+      const x = vertices[p]!, y = vertices[p + 1]!, z = vertices[p + 2]!, rw = world[p]!;
       world[p] = (x * m[0]! + y * m[4]! + z * m[8]! + m[12]!) * rw;
       world[p + 2] = (x * m[2]! + y * m[6]! + z * m[10]! + m[14]!) * rw;
     };
