@@ -421,7 +421,7 @@ describe("vectors, Structures and containers the engine keeps", () => {
     this.log(JSON.stringify(read));
     read[0].x = 7;
     this.log(JSON.stringify(Engine.Animation.getAnimGraphVariable(anim, "Points")));`, '[{"x":1,"y":0,"z":0}]'],
-    ["an engine property", `const decal: any = Engine.Actor.getActorOfClass("DecalActor");
+    ["an engine property", `const decal: any = Engine.Actor.getActorOfClass(DecalActor);
     const size = { x: 1, y: 2, z: 3 };
     decal.size = size;
     size.x = 5;
@@ -608,7 +608,8 @@ function paritySource(): string {
     const fn = api.get(entry.id);
     expect(fn, `${entry.id} is a node function`).toBeDefined();
     const args = entry.args.map((arg) => arg === SELF ? "this.self" : arg && typeof arg === "object" && "ref" in arg
-      ? `r${(arg as Ref).ref}` : arg === undefined ? "undefined" : JSON.stringify(arg));
+      // A class is its name, here the Parent's, which is its JavaScript class.
+      ? `r${(arg as Ref).ref}` : arg === undefined ? "undefined" : fn!.params.some((param) => param.type.startsWith("Class")) && arg === "Actor" ? arg : JSON.stringify(arg));
     const call = `Engine.${fn!.namespace}.${fn!.name}(${args.join(", ")})`;
     return `    const r${index} = ${fn!.async ? "await " : ""}${call}; globalThis.__parity.push(r${index});`;
   });

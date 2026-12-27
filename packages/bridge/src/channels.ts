@@ -223,6 +223,11 @@ export type ScriptBundleEntry = {
   /** Effective prefab component templates for runtime Spawn Actor. */
   components?: SerializedComponent[];
   /**
+   * In a project with Code, each of those components as a member Code reads on the Class's objects: its Get node's name
+   * in camelCase and its template id.
+   */
+  componentMembers?: Array<{ name: string; componentId: string }>;
+  /**
    * Present for a compiled Code asset: its module exports `__define(Parent)`, which returns the class
    * its source declares, and each declared class field is backed by the object's variable `variable`.
    */
@@ -230,8 +235,13 @@ export type ScriptBundleEntry = {
     fields: Array<{ field: string; variable: string }>;
     /** Its public methods a graph's Call reaches (not engine members), which other Code reaches on its objects too. */
     methods?: string[];
-    /** The engine members its module installs on the engine bases (`this.getActorLocation()`). */
+    /**
+     * The engine members its module installs on the engine bases (`this.getActorLocation()`) and on the engine component
+     * classes, whose references have them (`movement.jump()`).
+     */
     engineMembers?: string[];
+    /** The property names it assigns on objects other than `this`, so a component without one reports the write. */
+    assigned?: string[];
     /** Its Event Dispatcher fields: each field, and the dispatcher (in `dispatchers`) it is, by display name. */
     dispatchers?: Array<{ field: string; name: string }>;
   };

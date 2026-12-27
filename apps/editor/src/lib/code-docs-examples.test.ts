@@ -386,6 +386,18 @@ const REGISTRY: Record<string, Entry> = {
     project: (text) => ({ code: [MINION, doc("Spawner", "Actor", text)], graphs: [GRAPH_DOOR] }),
     ranBy: "code-other-objects.test.ts",
   },
+  "scripting/code.md › Components in code › 1": {
+    project: (text) => ({ code: [doc("Hero", "Actor", text)] }),
+    ranBy: "code-component-members.test.ts",
+  },
+  "scripting/code.md › Components in code › 2": {
+    project: (text) => ({ code: [doc("Volume", "SceneLayerActor", text)] }),
+    ranBy: "code-component-members.test.ts",
+  },
+  "scripting/code.md › Components by name › 1": {
+    project: (text) => ({ code: [doc("MenuCode", "SceneLayerActor", text)] }),
+    ranBy: "code-component-members.test.ts",
+  },
   "scripting/code.md › Interfaces › 1": {
     project: (text) => ({ code: [doc("Door", "Actor", text)], assets: [INTERACTABLE] }),
     ranBy: "code-interfaces.test.ts",

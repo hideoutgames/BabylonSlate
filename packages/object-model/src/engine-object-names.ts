@@ -68,6 +68,14 @@ export function sampleEngineObjects(): EngineObject[] {
   ];
 }
 
+/** `object`'s own property names and those on its prototype chain below `Object.prototype`. */
+function memberNamesOf(object: object, into: Set<string>): Set<string> {
+  for (let level: object | null = object; level && level !== Object.prototype; level = Object.getPrototypeOf(level) as object | null) {
+    for (const name of Object.getOwnPropertyNames(level)) into.add(name);
+  }
+  return into;
+}
+
 let reserved: ReadonlySet<string> | null = null;
 
 /** Every name `isEngineObjectMemberName` reserves, computed once from the classes. */
@@ -77,12 +85,7 @@ export function engineObjectMemberNames(): ReadonlySet<string> {
   for (let prototype: object | null = Object.prototype; prototype; prototype = null) {
     for (const name of Object.getOwnPropertyNames(prototype)) names.add(name);
   }
-  for (const object of sampleEngineObjects()) {
-    for (const name of Object.getOwnPropertyNames(object)) names.add(name);
-    for (let prototype = Object.getPrototypeOf(object) as object | null; prototype && prototype !== Object.prototype; prototype = Object.getPrototypeOf(prototype) as object | null) {
-      for (const name of Object.getOwnPropertyNames(prototype)) names.add(name);
-    }
-  }
+  for (const object of sampleEngineObjects()) memberNamesOf(object, names);
   reserved = names;
   return names;
 }
@@ -93,4 +96,24 @@ export function engineObjectMemberNames(): ReadonlySet<string> {
  */
 export function isEngineObjectMemberName(name: string): boolean {
   return engineObjectMemberNames().has(name);
+}
+
+let componentNames: ReadonlySet<string> | null = null;
+
+/** Whether `name` is a member every component already has as a JavaScript object (`owner`, `transform`), or duck-typed. */
+export function isComponentMemberName(name: string): boolean {
+  componentNames ??= memberNamesOf(new ActorComponent({ classId: "ActorComponent" }), new Set([
+    // No component is probed for a `length`, which water components have.
+    ...Object.getOwnPropertyNames(Object.prototype), ...DUCK_TYPED_NAMES.filter((entry) => entry !== "length"),
+  ]));
+  return componentNames.has(name);
+}
+
+/**
+ * Whether `name` is reserved on some engine object (`isEngineObjectMemberName`) but free on a component: another
+ * class's own member (a Curve Object's `kind`, a Scene Layer's `zOrder`), or `length`. A component's reference can
+ * answer to it (a Light's `kind`, a Water Lake's `length`), and no other object's does.
+ */
+export function isComponentOnlyMemberName(name: string): boolean {
+  return isEngineObjectMemberName(name) && !isComponentMemberName(name);
 }

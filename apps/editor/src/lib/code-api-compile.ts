@@ -587,7 +587,7 @@ export function applyCodeApi(
   const module = nodeApiModule(api, used, JS_MATH_MEMBERS, {
     ...(options.stripDevelopmentOnly ? { stripDevelopmentOnly: true } : {}),
     ...(tags ? { projectTagSources: tags } : {}),
-    ...(members.length > 0 ? { members: members.map(({ name, bases, fn, get, set, call }) => ({ name, bases, fn, get, set, call })) } : {}),
+    ...(members.length > 0 ? { members: members.map(({ name, bases, type, fn, get, set, call }) => ({ name, bases, type, fn, get, set, call })) } : {}),
   });
   if (!module) return withoutApi();
   const edits: CodeSourceEdit[] = [...guards, ...loads.edits];
