@@ -20,6 +20,7 @@ import {
   applyAuthoredLightProperties, builtInWaterMaterial, compileMaterialPlan, configureEditorRenderingGroups, createWaterMesh, setSceneRenderSettings, setSceneWaterTime, updateSceneWater,
 } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
+import { allowSceneScreenShadows } from "@haptic/render/render-settings";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, type MaterialBlendMode } from "@haptic/shader-graph";
 
 export type DepthFadeSurface = {
@@ -33,6 +34,8 @@ export type DepthFadeSurface = {
 export type DepthFadeOptions = DepthFadeSurface & {
   quality: QualityLevel;
   water?: boolean;
+  /** The surface is one instance of a mesh that does not show itself, as an instance pool draws it. */
+  pooled?: boolean;
   /** Ambient occlusion, reflections and fog as the quality level allows them. */
   effects?: boolean;
 };
@@ -58,6 +61,8 @@ export async function runDepthFadeProof(options: DepthFadeOptions) {
     camera.minZ = 10;
     camera.maxZ = 10_000;
     scene.activeCamera = camera;
+    // A world view's own depth is multisampled at Medium and above, and takes Screen-Space Shadows.
+    allowSceneScreenShadows(scene, () => options.effects === true);
     setSceneRenderSettings(scene, {
       mode: "pbr",
       quality: RENDER_QUALITY_PROFILES[options.quality],
@@ -126,7 +131,12 @@ export async function runDepthFadeProof(options: DepthFadeOptions) {
     put(MeshBuilder.CreateGround("bed", { width: 2400, height: 2400 }, scene), await compile("bed", [0.5, 0.45, 0.35]), 0, -200, 0);
     put(MeshBuilder.CreateBox("box", { size: 100 }, scene), await compile("box", [0.8, 0.1, 0.1]), 0, 0, 0);
     put(MeshBuilder.CreateSphere("sphere", { diameter: 60 }, scene), await compile("sphere", [0, 0, 1]), 130, 90, -120);
-    put(MeshBuilder.CreateGround("surface", { width: 700, height: 500 }, scene), await compile("surface", [1, 1, 1], options), 0, 0, 0);
+    const surface = MeshBuilder.CreateGround("surface", { width: 700, height: 500 }, scene);
+    put(surface, await compile("surface", [1, 1, 1], options), 0, 0, 0);
+    if (options.pooled) {
+      surface.isVisible = false;
+      surface.createInstance("pooled");
+    }
     if (options.water) {
       const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 500, length: 900, depth: 200 }, "lake"), createDefaultWaterDefinition(), await builtInWaterMaterial(scene));
       lake.position.set(700, -20, 100);

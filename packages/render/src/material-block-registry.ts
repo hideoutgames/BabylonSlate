@@ -1569,10 +1569,11 @@ ADAPTERS["input.depthFade"] = ({ name, plumbing }) => {
   return { blocks: surfaceDepth(block, plumbing), inputs: { distance: block.distance }, outputs: { fade: block.fade } };
 };
 
-ADAPTERS["input.sceneDepth"] = ({ name, plumbing }) => {
+ADAPTERS["input.sceneDepth"] = ({ name, operation, plumbing }) => {
   if (plumbing.worldPosition) {
     const block = new SurfaceSceneDepthBlock(name);
-    return { blocks: surfaceDepth(block, plumbing), inputs: { uv: block.uv }, outputs: { depth: block.depth, distance: block.distance } };
+    // Unconnected, it reads behind this pixel, never at the mesh UV the compiler gives a blank UV input.
+    return { blocks: surfaceDepth(block, plumbing), inputs: operation.inputs.uv ? { uv: block.uv } : {}, outputs: { depth: block.depth, distance: block.distance } };
   }
   let sample: NodeMaterialBlock & { uv: NodeMaterialConnectionPoint };
   let depth: NodeMaterialConnectionPoint;

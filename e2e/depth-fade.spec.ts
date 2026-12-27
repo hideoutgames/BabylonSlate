@@ -23,7 +23,7 @@ async function draw(page: Page, options: DepthFadeOptions): Promise<Picture> {
   const out = process.env.HAPTIC_DEPTH_FADE_OUT;
   if (out) {
     mkdirSync(out, { recursive: true });
-    const name = [options.quality, options.blendMode, options.shows, ...options.water ? ["water"] : [], ...options.effects ? ["effects"] : []].join("-");
+    const name = [options.quality, options.blendMode, options.shows, ...options.water ? ["water"] : [], ...options.effects ? ["effects"] : [], ...options.pooled ? ["pooled"] : []].join("-");
     writeFileSync(join(out, `${name}.png`), Buffer.from(picture.png.slice(picture.png.indexOf(",") + 1), "base64"));
   }
   expect(errors).toEqual([]);
@@ -89,6 +89,15 @@ test("Scene Depth less Pixel Depth gives Depth Fade's picture, and Scene Depth's
   const depth = await draw(page, { quality: "medium", blendMode: "opaque", shows: "sceneDepth" });
   const point = onSurface(depth, 0, -170);
   expect(linear(point.rgb[0]!)).toBeCloseTo((point.depth * 550 / 350 - 10) / 9990, 2);
+});
+
+test("a pooled Opaque surface draws as one of its own does", async ({ page }) => {
+  test.setTimeout(120_000);
+  const own = await draw(page, { quality: "medium", blendMode: "opaque", shows: "fade" });
+  const pooled = await draw(page, { quality: "medium", blendMode: "opaque", shows: "fade", pooled: true });
+  let different = 0;
+  for (let index = 0; index < own.pixels.length; index += 1) if (Math.abs(own.pixels[index]! - pooled.pixels[index]!) > 2) different += 1;
+  expect(different).toBe(0);
 });
 
 test("a Masked surface is cut by its fade and keeps the rest", async ({ page }) => {

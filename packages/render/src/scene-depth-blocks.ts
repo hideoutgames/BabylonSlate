@@ -105,7 +105,8 @@ export class SurfaceSceneDepthBlock extends SceneDepthReaderBlock {
     super(name);
     this.registerInput("uv", Types.Vector2, true);
     this.registerOutput("depth", Types.Float);
-    this.registerOutput("distance", Types.Float);
+    // Not "distance": the output's name is its shader variable's, which would hide GLSL's own function.
+    this.registerOutput("viewDistance", Types.Float);
   }
   get uv(): NodeMaterialConnectionPoint { return this._inputs[3]!; }
   get depth(): NodeMaterialConnectionPoint { return this._outputs[0]!; }
@@ -131,7 +132,8 @@ export class PixelDepthBlock extends SceneDepthReaderBlock {
   constructor(name: string) {
     super(name);
     this.registerOutput("depth", Types.Float);
-    this.registerOutput("distance", Types.Float);
+    // Not "distance": the output's name is its shader variable's, which would hide GLSL's own function.
+    this.registerOutput("viewDistance", Types.Float);
   }
   get depth(): NodeMaterialConnectionPoint { return this._outputs[0]!; }
   get distance(): NodeMaterialConnectionPoint { return this._outputs[1]!; }

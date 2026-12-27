@@ -150,6 +150,7 @@ export interface LateSurfacesOptions {
   height: number;
 }
 
+type ActiveMesh = { _internalAbstractMeshDataInfo: { _isActiveIntermediate: boolean } };
 type QueueGroup = { _opaqueSubMeshes: SmartArray<SubMesh>; _alphaTestSubMeshes: SmartArray<SubMesh> };
 
 /**
@@ -310,7 +311,11 @@ function drawsSolidReader(mesh: AbstractMesh): boolean {
   return material.subMaterials.some((part) => part && readers.has(part) && !part.needAlphaBlendingForMesh(mesh));
 }
 
-/** Leaves in `task`'s opaque and alpha-tested queues only the parts that read the scene's depth, or only the others. */
+/**
+ * Leaves in `task`'s opaque and alpha-tested queues only the parts that read the scene's depth, or only the others. Babylon
+ * queues an instanced source once until it draws, which ends its active flag: a part taken out ends it here, or the next
+ * pass would never queue it.
+ */
 function keepParts(task: ManagedShadowObjectRendererTask, reading: boolean): void {
   const manager = (task.objectRenderer as unknown as { _renderingManager: RenderingManager })._renderingManager;
   for (const group of (manager as unknown as { _renderingGroups: (QueueGroup | undefined)[] })._renderingGroups) {
@@ -326,6 +331,7 @@ function keep(queue: SmartArray<SubMesh>, reading: boolean): void {
   for (let index = 0; index < queue.length; index += 1) {
     const part = data[index]!, material = part.getMaterial();
     if ((material !== null && readers.has(material)) === reading) data[kept++] = part;
+    else (part.getRenderingMesh() as unknown as ActiveMesh)._internalAbstractMeshDataInfo._isActiveIntermediate = false;
   }
   queue.length = kept;
 }

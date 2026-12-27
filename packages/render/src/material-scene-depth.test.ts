@@ -82,13 +82,35 @@ const objectsOf = (graph: ForwardSceneFrameGraph) =>
   (graph as unknown as { graph: FrameGraph }).graph.tasks.find((task) => task.name === "Forward objects") as FrameGraphObjectRendererTask;
 
 describe("the scene's depth in Surface Materials", () => {
-  it("compiles nothing of it into a Material without the nodes, nor late drawing for one in a Scene Layer", () => {
+  it("compiles nothing of it into a Material without the nodes, nor late drawing for one in a Scene Layer", async () => {
     const { scene } = host();
-    const plain = material(scene, "plain", false);
+    const plain = material(scene, "plain", false), reader = material(host().scene, "reader", true);
+    await Promise.all([plain.ready, reader.ready]);
+    // The names a Material with a node does compile.
+    expect(reader.material.compiledShaders).toMatch(/HAPTIC_SCENE_DEPTH[^]*hapticSceneZ[^]*hapticSceneBehind/);
+    expect(plain.material.compiledShaders).toContain("void main");
     expect(plain.material.compiledShaders).not.toMatch(/scene_?depth|hapticScene(Z|Behind)/i);
     expect(sceneHasDepthMaterials(scene)).toBe(false);
     material(scene, "layer", true, "opaque", true);
     expect(sceneHasDepthMaterials(scene)).toBe(false);
+  });
+
+  it("reads Scene Depth behind the pixel while its UV is unconnected, and at the UV once it is", async () => {
+    const { scene } = host();
+    const shader = async (connected: boolean) => {
+      const doc = createDefaultMaterialDocument("depth");
+      doc.nodes.push({ id: "depth", type: "input.sceneDepth", position: { x: 0, y: 0 }, properties: {} }, { id: "uv", type: "input.screenUv", position: { x: 0, y: 0 }, properties: {} });
+      doc.edges.push({ id: "out", sourceNodeId: "depth", sourcePinId: "depth", targetNodeId: "output", targetPinId: "roughness" });
+      if (connected) doc.edges.push({ id: "in", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "depth", targetPinId: "uv" });
+      const lowered = lowerMaterialDocument(doc);
+      if (!lowered.ok) throw new Error("did not lower");
+      const compiled = compileMaterialPlan(lowered.plan, { scene, name: "depth" });
+      if (!compiled.ok) throw new Error("did not compile");
+      await compiled.ready;
+      return compiled.material.compiledShaders.split("void main").at(-1)!;
+    };
+    expect(await shader(false)).toMatch(/= hapticSceneBehind\(/);
+    expect(await shader(true)).toMatch(/min\(hapticSceneZ\(ivec2\(/);
   });
 
   it("keeps an Opaque Material opaque, so it casts and receives shadows as one, and plans the view for it only while it lives", async () => {
@@ -143,6 +165,34 @@ describe("the scene's depth in Surface Materials", () => {
     expect(graph.lateSurfacesDiagnostics()).toMatchObject({ visible: false, copies: 1 });
     graph.dispose();
     expect(sceneDepthForPass(scene, renderPassId)).toBeNull();
+  });
+
+  it.each([false, true])("draws a pooled mesh's instances late too, with lean preparation %s", async (leanPreparation) => {
+    const { scene, camera } = host();
+    const plain = MeshBuilder.CreateBox("plain", {}, scene);
+    plain.material = material(scene, "plain", false).material;
+    const source = MeshBuilder.CreateBox("source", {}, scene);
+    source.material = material(scene, "reader", true).material;
+    // As a pool's drawn source: only its instances show.
+    source.isVisible = false;
+    source.createInstance("one").position.x = -2;
+    source.createInstance("two").position.x = 2;
+    const graph = new ForwardSceneFrameGraph(scene, { leanPreparation });
+    await graph.prepare(camera);
+    const drawn: string[] = [];
+    // NullEngine cannot draw instances: what Babylon would draw of the source, and the active flag a draw ends.
+    vi.spyOn(source, "render").mockImplementation(() => {
+      const { visibleInstances, renderSelf } = source._getInstancesRenderList(0), id = scene.getEngine().currentRenderPassId;
+      drawn.push(`${scene.objectRenderers.find((renderer) => renderer.renderPassId === id)?.name}: ${visibleInstances[0]?.length ?? 0}${renderSelf[0] ? " and itself" : ""}`);
+      (source as unknown as { _internalAbstractMeshDataInfo: { _isActiveIntermediate: boolean } })._internalAbstractMeshDataInfo._isActiveIntermediate = false;
+      return source;
+    });
+    for (let frame = 0; frame < 3; frame += 1) {
+      drawn.length = 0;
+      expect(graph.render(camera)).toMatchObject({ drewOutput: true });
+      expect(drawn, `frame ${frame}`).toEqual(["Forward transparent: 2"]);
+    }
+    graph.dispose();
   });
 
   it("reads a multisampled view's resolved depth instead of a copy, resolving it only in frames that show such a Material", async () => {
