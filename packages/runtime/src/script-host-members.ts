@@ -737,6 +737,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     isGamePaused: () => services.isGamePaused?.() ?? false,
     setInputMode: (mode) => services.setInputMode?.(mode),
     getInputMode: () => services.getInputMode?.() ?? INPUT_MODE_LABELS[DEFAULT_INPUT_MODE],
+    setMouseLock: (enabled) => services.setMouseLock?.(enabled === true),
+    isMouseLocked: () => services.isMouseLocked?.() ?? false,
     quitGame: () => services.quitGame?.(),
     getPlatform: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).platform,
     paletteColor: (value) => {

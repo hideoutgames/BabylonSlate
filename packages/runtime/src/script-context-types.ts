@@ -655,6 +655,13 @@ export interface ScriptContext {
   setInputMode(mode: unknown): void;
   /** Get Input Mode: the last Set Input Mode's enum value, even before the next step applies it. */
   getInputMode(): string;
+  /**
+   * Set Mouse Lock: whether a press may lock the mouse to the game view while the cursor is hidden and an Input Axis
+   * reads its movement. On when the session starts; a Scene change keeps it.
+   */
+  setMouseLock(enabled: unknown): void;
+  /** Is Mouse Locked: whether the mouse is locked to the game view now, as of this tick's input. */
+  isMouseLocked(): boolean;
   getPlatform(): DevicePlatform;
   /** Get Palette Color: the swatch's color, opaque white when the value is unset or its swatch was deleted. */
   paletteColor(value: unknown): ScriptColor;
@@ -1110,7 +1117,7 @@ export type HostContextKey =
   | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
   | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getFramesPerSecond" | "formatTime" | "addDaysToDate" | "daysBetweenDates" | "getLocalTimeNow"
-  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "setInputMode" | "getInputMode" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
+  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "setInputMode" | "getInputMode" | "setMouseLock" | "isMouseLocked" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
   | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
   | "getBlackboardValue" | "hasBlackboardKey" | "setBlackboardValue"

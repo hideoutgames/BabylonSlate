@@ -104,6 +104,28 @@ describe("input asset editor", () => {
     expect(screen.queryByText("Value When Held")).toBeNull();
   });
 
+  it("offers Mouse Axis on an Input Axis alone, with Scale and Sensitivity but no Dead Zone", () => {
+    const action = render(<Editor />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Control" }));
+    expect(screen.getByTestId("search-item-gamepadAxis")).toBeTruthy();
+    expect(screen.queryByTestId("search-item-mouseAxis")).toBeNull();
+    action.unmount();
+
+    documentKind.value = "input-axis";
+    documentExtra.valueType = "2d";
+    documentExtra.bindings = [{ id: "mouse", device: "mouseAxis", code: "y", component: "y" }];
+    render(<Editor />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Control" }));
+    fireEvent.click(screen.getByTestId("search-item-mouseAxis"));
+    expect(apply).toHaveBeenLastCalledWith("jump", expect.objectContaining({
+      bindings: expect.arrayContaining([expect.objectContaining({ device: "mouseAxis", code: "", scale: 1 })]),
+    }));
+    expect(screen.getByTestId("input-control-mouse").textContent).toContain("Mouse Y");
+    fireEvent.click(screen.getByRole("group", { name: "Control 3" }));
+    for (const label of ["Direction", "Scale", "Sensitivity", "Invert"]) expect(screen.getByText(label)).toBeTruthy();
+    for (const label of ["Dead Zone", "Value When Held"]) expect(screen.queryByText(label)).toBeNull();
+  });
+
   it.each(["input-action", "input-axis"])(
     "selects %s controls from the whole row or keyboard without trapping child controls",
     (kind) => {

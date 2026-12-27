@@ -23,7 +23,7 @@ import {
   createScalabilityHostBindings,
 } from "./runtime-host-render";
 import { createTimingHostBindings } from "./runtime-host-timing";
-import { flushPainters, flushTextAppear, timelineOwners } from "./runtime-tick-phases";
+import { flushPainters, flushTextAppear, syncMouseLock, timelineOwners } from "./runtime-tick-phases";
 import { createSceneLayerOverlayHostBindings } from "./scene-layer-overlay";
 import { createSceneLayerHostBindings } from "./scene-layers";
 import { createCameraHostBindings } from "./runtime-host-camera";
@@ -287,6 +287,11 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     isGamePaused: () => rt.gamePaused,
     setInputMode: (mode) => rt.inputMode.request(mode),
     getInputMode: () => rt.inputMode.label(),
+    setMouseLock: (enabled) => {
+      rt.mouseLockEnabled = enabled;
+      syncMouseLock(rt);
+    },
+    isMouseLocked: () => rt.resolvedInput.mouseLocked,
     // As the `quit` console command, but after the current step returns, so no script runs on a stopped session.
     quitGame: () => queueMicrotask(() => {
       if (rt.stopped) return;

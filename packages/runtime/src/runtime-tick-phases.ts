@@ -78,6 +78,7 @@ function resolveTickInput(rt: RuntimeComposition, simDt: number, realDt: number)
   rt.resolvedInput = rt.resolver.resolve(pending, simDt, realDt);
   // The Scene's side hears the same events through the input mode's gate.
   rt.inputMode.resolve(pending, simDt, realDt);
+  syncMouseLock(rt);
   rt.connectionBox.current = rt.resolvedInput.gamepadConnections;
   for (const connection of rt.resolvedInput.gamepadConnections) {
     rt.emit({
@@ -98,6 +99,18 @@ export function requestDeviceMotion(rt: RuntimeComposition): void {
   if (rt.deviceMotionRequested) return;
   rt.deviceMotionRequested = true;
   rt.emit({ type: "requestDeviceMotion", frameId: rt.frameId });
+}
+
+/**
+ * Tells the host, on a change, whether the game wants the mouse locked to its view: an Input Axis reads the mouse's
+ * movement (as rebound now) and Set Mouse Lock has not turned it off. The host decides the rest (cursor, input mode,
+ * pauses) and when the browser lets it lock.
+ */
+export function syncMouseLock(rt: RuntimeComposition): void {
+  const allowed = rt.mouseLockEnabled && rt.resolver.usesMouseAxis;
+  if (allowed === rt.mouseLockAllowed) return;
+  rt.mouseLockAllowed = allowed;
+  rt.emit({ type: "setMouseLock", allowed, frameId: rt.frameId });
 }
 
 /** Tick phase 2. An infinite-loop abort ends the phase early. */
