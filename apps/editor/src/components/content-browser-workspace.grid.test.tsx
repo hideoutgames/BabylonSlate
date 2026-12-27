@@ -699,7 +699,7 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     expect(screen.getByTestId("content-item-assets/tex-0.hasset")).toBeTruthy();
   });
 
-  it("duplicates the folder that is open in the focused tree", async () => {
+  it("duplicates the folder that is open in the focused tree, and selects every tile with Select All", async () => {
     installPluginRegistry([texture(0), texture(1)]);
     const duplicateFolder = vi.fn(async () => "Characters_2");
     docs.assetRegistry = { ...(docs.assetRegistry as object), duplicateFolder };
@@ -708,6 +708,12 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
       target.focus();
       fireEvent.keyDown(target, { key, code: `Key${key.toUpperCase()}`, ctrlKey: true });
     };
+    const selected = () => document.querySelectorAll('[data-testid="content-browser-asset-grid"] [data-selected="true"]').length;
+    press(screen.getByTestId("content-browser-search"), "a");
+    expect(selected()).toBe(0);
+    press(screen.getByTestId("content-browser-asset-grid"), "a");
+    expect(selected()).toBe(3);
+
     const tree = screen.getByTestId("content-browser-folder-tree");
     tapTreeRow(within(tree).getByTestId("tree-row-assets/Characters"));
     press(tree, "d");

@@ -947,6 +947,10 @@ function ContentBrowserWorkspaceBody({
   useKeybindCommand("edit.rename", () => runSelectionAction("rename"), selectionKeys);
   useKeybindCommand("edit.delete", () => runSelectionAction("delete"), selectionKeys);
   useKeybindCommand("browser.references", () => runSelectionAction("show-references"), selectionKeys);
+  useKeybindCommand("edit.selectAll", () => {
+    setSelectedGuids(new Set(orderedTileHits.flatMap((hit) => hit.kind === "asset" ? [hit.guid] : [])));
+    setSelectedFolderPaths(new Set(orderedTileHits.flatMap((hit) => hit.kind === "folder" ? [hit.path] : [])));
+  }, selectionKeys);
   useKeybindCommand("edit.find", () => {
     searchRef.current?.focus();
     searchRef.current?.select();

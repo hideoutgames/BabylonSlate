@@ -1052,6 +1052,16 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     searchRef.current?.focus();
     searchRef.current?.select();
   }, outlinerKeys);
+  // The rows as listed: what a search or a collapsed parent hides stays unselected.
+  useKeybindCommand("edit.selectAll", () => {
+    const actorIds = nodes.flatMap((node) => {
+      const target = outlinerRowTarget(node.id);
+      return target?.kind === "actor" ? [target.id] : [];
+    });
+    if (actorIds.length === 0) return;
+    setSelectedFolderIds([]);
+    setSelectedActorIds(actorIds);
+  }, outlinerKeys);
   useKeybindCommand("edit.newFolder", addFolder, outlinerKeys);
   useKeybindCommand("scene.placeActor", openPlaceActors, outlinerKeys);
   useKeybindCommand(
