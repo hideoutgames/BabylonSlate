@@ -99,7 +99,7 @@ it("creates a Scene Streaming subclass with an authorable target and attached na
   expect(result.parentClass).toBe("SceneStreamingActor");
   expect(result.payload?.components).toEqual([
     expect.objectContaining({ id: "prefab-scene-streaming", classId: "SceneStreamingComponent", properties: { sceneGuid: "", sceneName: "" } }),
-    expect.objectContaining({ classId: "Text3DComponent", parentId: "prefab-scene-streaming", properties: expect.objectContaining({ text: "No Scene", editorOnly: true }) }),
+    expect.objectContaining({ classId: "Text3DComponent", parentId: "prefab-scene-streaming", properties: expect.objectContaining({ text: "Unassigned Scene", editorOnly: true }) }),
   ]);
 });
 

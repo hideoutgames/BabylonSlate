@@ -65,7 +65,7 @@ it("places an unassigned streaming actor with an explicit empty-scene marker", (
   const entry = ENGINE_PLACE_ACTORS.find((item) => item.kind.type === "scene-streaming")!;
   const actor = spawnPlacedActor(createDefaultScene(), entry, "stream", ORIGIN);
   expect(actor.components[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
-  expect(actor.components[1]?.properties.text).toBe("No Scene");
+  expect(actor.components[1]?.properties.text).toBe("Unassigned Scene");
 });
 
 it("places a typed capture actor with an optional actor filter and no main-camera component", () => {
