@@ -181,6 +181,7 @@ const asset = (path: string, type: string, guid: string): HeaderAsset => ({ path
 const CLICK = asset("assets/Sounds/Click.hasset", "Audio", "click");
 const JUMP = asset("assets/Jump.inputaction.hasset", "InputAction", "jump");
 const MOVE = asset("assets/Move.inputaxis.hasset", "InputAxis", "move");
+const LOOK = asset("assets/Look.inputaxis.hasset", "InputAxis", "look");
 const SCORED: GlobalEventCatalogEntry = { guid: "scored", name: "Scored", fields: [{ id: "f-points", name: "Points", typeId: "float" }] };
 const SCORED_ASSET = asset("assets/Scored.globalevent.hasset", "GlobalEvent", "scored");
 const ENEMY_CLASS: GraphDoc = { name: "Enemy", parent: "Actor", graph: { nodes: [], edges: [], members: [] } };
@@ -189,6 +190,13 @@ const ENEMY_CLASS: GraphDoc = { name: "Enemy", parent: "Actor", graph: { nodes: 
  * How every code block of the docs runs. Keys are `page › heading › number`; see the file comment.
  */
 const REGISTRY: Record<string, Entry> = {
+  "input/mouse-look.md › The same in Code › 1": {
+    project: (text) => ({
+      code: [doc("MouseLook", "ActorComponent", text.replace("assets/Look.inputaxis.hasset#8c02…", "assets/Look.inputaxis.hasset#look"))],
+      assets: [LOOK],
+    }),
+    ranBy: "code-input.test.ts",
+  },
   "scripting/code.md › Write a class › 1": {
     project: (text) => ({ code: [doc("Door", "Actor", text), YAW_PROBE] }),
     run: async ({ bundles }) => {
