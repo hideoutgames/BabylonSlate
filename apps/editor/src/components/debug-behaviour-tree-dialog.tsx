@@ -55,6 +55,17 @@ export function DebugBehaviourTreeDialog({
     return ids;
   }, [open, tree]);
   const treeNodes = tree?.nodes;
+  // The evaluator stores a composite's result only when it ends: until then it runs while anything under it does.
+  const running = useMemo(() => {
+    const ids = new Set<string>();
+    if (!open || !tree || tree.status !== "running") return ids;
+    const parents = new Map(tree.nodes.flatMap((node) => node.children.map((child) => [child, node.id] as const)));
+    for (const node of tree.nodes) {
+      if (tree.lastResults[node.id] !== "running" && node.id !== tree.btNodeId) continue;
+      for (let id: string | undefined = node.id; id && !ids.has(id); id = parents.get(id)) ids.add(id);
+    }
+    return ids;
+  }, [open, tree]);
   const names = useMemo(() => {
     const map = new Map<string, string>();
     if (!open || !treeNodes) return map;
@@ -132,7 +143,7 @@ export function DebugBehaviourTreeDialog({
                         <SelectableText>{names.get(node.id)}</SelectableText>
                         <Badge variant="outline">
                           {humanizePropertyLabel(
-                            tree.lastResults[node.id] ?? "idle",
+                            running.has(node.id) ? "running" : tree.lastResults[node.id] ?? "idle",
                           )}
                         </Badge>
                       </div>

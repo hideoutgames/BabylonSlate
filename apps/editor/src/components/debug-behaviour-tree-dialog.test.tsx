@@ -37,6 +37,18 @@ const patrol = {
 };
 
 describe("behaviour tree debugger", () => {
+  it("shows a composite as running while anything under it runs, and by its result otherwise", () => {
+    const composite = (id: string, children: string[]) => ({ ...patrol.nodes[0]!, id, children });
+    const trees = [{
+      ...patrol,
+      lastResults: { ...patrol.lastResults, done: "success" },
+      nodes: [composite("root", ["inner", "done", "later"]), composite("inner", ["move"]), patrol.nodes[1]!, composite("done", []), composite("later", [])],
+    }];
+    const view = render(<DebugBehaviourTreeDialog open onOpenChange={vi.fn()} trees={trees} />);
+    const status = (id: string) => view.getByTestId(`bt-debug-node-${id}`).querySelector('[data-slot="badge"]')!.textContent;
+    expect(["root", "inner", "move", "done", "later"].map(status)).toEqual(["Running", "Running", "Running", "Success", "Idle"]);
+  });
+
   it("shows readonly Tag names for typed blackboard values and collection entries", () => {
     const view = render(
       <TagProvider entries={[
