@@ -98,6 +98,9 @@ function frameBudget(scene: Scene): { frame: number; spent: number; ran: number 
 const REST_GRID = 17;
 /** Rest-height sample spacing (1 m). */
 const REST_SPACING = UNITS_PER_METRE;
+const restSamples = (extent: number) => Math.max(2, Math.min(REST_GRID, Math.ceil(extent / REST_SPACING) + 1));
+/** The rest heights beneath the placement being sliced (`WaterContactField.sampleRestGrid`): samples a side and their spacing. */
+const restGrid = { heights: new Float64Array(REST_GRID * REST_GRID), nx: 2, nz: 2, sx: 1, sz: 1 };
 /** Cross-section endpoints pair when they round to the same tenth of a millimetre: keys per world unit. */
 const ENDPOINT_KEYS_PER_UNIT = 1e4 / UNITS_PER_METRE;
 
@@ -146,14 +149,19 @@ type Piece = {
   stale: boolean;
   /** The `surfaceEpoch` it was last sliced in (or found in): an older one waits for the last full cut to reach it. */
   epoch: number;
-  /** XZ bounds of the triangles inside the wave envelope; null when none reach it. */
+  /** XZ bounds of the triangles inside the wave envelope; null when none reach it. One of `rects`. */
   bounds: Rect | null;
-  /** Per layer: x0, z0, x1, z1 cross-section segments at that layer's height. */
+  /** Slices write their bounds into these in turn, so the bounds before the last slice stay as they were for `rebuild`. */
+  rects: readonly [Rect, Rect];
+  /** Per layer: x0, z0, x1, z1 cross-section segments at that layer's height (views of `contourStores`). */
   contours: Float64Array[];
   /** Per layer: the cross-section closes, so its interior is known. */
   closed: boolean[];
-  /** Triangles within the envelope: world x, height above the local rest height, world z for three corners. */
+  /** Triangles within the envelope: world x, height above the local rest height, world z for three corners (a view of `triangleStore`). */
   triangles: Float64Array;
+  /** The arrays its slices are written into again and again: a floating object is sliced many times a second. */
+  contourStores: Float64Array[];
+  triangleStore: Float64Array;
 };
 
 /**
@@ -195,14 +203,15 @@ function geometryBounds(positions: ArrayLike<number>, revision: number): { min: 
   return bounds;
 }
 
-const corner = new Vector3();
+const corner = new Vector3(), placedBox = { min: new Vector3(), max: new Vector3() };
+/** World bounds of a local box under `matrix`: the same object every call. */
 function worldBox(min: Vector3, max: Vector3, matrix: Matrix): { min: Vector3; max: Vector3 } {
-  const outMin = new Vector3(Infinity, Infinity, Infinity), outMax = new Vector3(-Infinity, -Infinity, -Infinity);
+  const outMin = placedBox.min.setAll(Infinity), outMax = placedBox.max.setAll(-Infinity);
   for (let i = 0; i < 8; i++) {
     Vector3.TransformCoordinatesFromFloatsToRef(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, matrix, corner);
     outMin.minimizeInPlace(corner); outMax.maximizeInPlace(corner);
   }
-  return { min: outMin, max: outMax };
+  return placedBox;
 }
 
 const sameMatrix = (a: Float64Array, b: ArrayLike<number>) => {
@@ -276,9 +285,62 @@ function room(list: Values, more: number): Float64Array {
 let sliceWorld = new Float64Array(0), sliceKnown = new Uint32Array(0), sliceStamp = 0;
 const sliceTriangles = values(), sliceSection = values();
 const sliceLayers: Values[] = WATER_CONTACT_LAYER_OFFSETS.map(values);
+const sliceSections: Values[] = [], sliceHeights = new Float64Array(LAYERS);
+/** The height `slice` cuts an edge at (here rather than an argument, which would allocate a number per edge). */
+const sliceCut = new Float64Array(1);
 const sliceMatrix = new Matrix();
-/** The triangles of a placement that reaches no envelope (never written). */
+/** The triangles of a placement that reaches no envelope, and an empty cross-section (never written). */
 const NO_VALUES = new Float64Array(0);
+
+/**
+ * `store` with `list`'s values at its start, or a new array where it is too small, or so large that every job sent to the
+ * worker (which copies a view's whole array) would mostly copy what nothing reads. A first store fits exactly: most
+ * placements never move and are sliced once.
+ */
+function storeValues(store: Float64Array, list: Values): Float64Array {
+  const { length } = list;
+  if (length === 0) return store;
+  const kept = store.length >= length && store.length <= length * 4 ? store : new Float64Array(store.length === 0 ? length : length + (length >> 2));
+  for (let i = 0; i < length; i++) kept[i] = list.values[i]!;
+  return kept;
+}
+/** The first `length` values of `store`: `view` itself where it is that already. */
+const viewOf = (view: Float64Array | undefined, store: Float64Array, length: number): Float64Array =>
+  length === 0 ? NO_VALUES : view && view.buffer === store.buffer && view.length === length ? view : store.subarray(0, length);
+
+/** `closes`' open-addressed table of rounded endpoints: a slot is in use when its stamp is the current one. */
+let endpointX = new Float64Array(64), endpointZ = new Float64Array(64), endpointOdd = new Uint8Array(64), endpointStamps = new Uint32Array(64), endpointStamp = 0;
+const sameKey = (a: number, b: number) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+/**
+ * Whether a cross-section closes: every endpoint pairs with another. Ring seams (cos/sin of 0 and 2*pi) differ by rounding,
+ * so endpoints match to a tenth of a millimetre.
+ */
+export function closes(segments: ArrayLike<number>, length: number): boolean {
+  if (length === 0) return false;
+  if (endpointStamps.length < length) {
+    const size = 2 ** Math.ceil(Math.log2(length));
+    endpointX = new Float64Array(size); endpointZ = new Float64Array(size); endpointOdd = new Uint8Array(size); endpointStamps = new Uint32Array(size); endpointStamp = 0;
+  }
+  if (++endpointStamp > 0xffffffff) { endpointStamps.fill(0); endpointStamp = 1; }
+  // Two values per endpoint, so the table is at most half full.
+  const mask = endpointStamps.length - 1, stamp = endpointStamp;
+  let open = 0;
+  for (let i = 0; i < length; i += 2) {
+    const x = Math.round(segments[i]! * ENDPOINT_KEYS_PER_UNIT), z = Math.round(segments[i + 1]! * ENDPOINT_KEYS_PER_UNIT);
+    let hash = Math.imul(x | 0, 0x9e3779b1) ^ Math.imul(z | 0, 0x85ebca6b);
+    hash ^= hash >>> 15;
+    let slot = hash & mask;
+    while (endpointStamps[slot] === stamp && !(sameKey(endpointX[slot]!, x) && sameKey(endpointZ[slot]!, z))) slot = (slot + 1) & mask;
+    if (endpointStamps[slot] !== stamp) { endpointStamps[slot] = stamp; endpointX[slot] = x; endpointZ[slot] = z; endpointOdd[slot] = 0; }
+    endpointOdd[slot]! ^= 1;
+    open += endpointOdd[slot] ? 1 : -1;
+  }
+  return open === 0;
+}
+
+/** `levelsIn`'s sample points across a box, in order: -1 its low side, 0 its middle, 1 its high side. */
+const LEVEL_X = [0, -1, 1, -1, 1, 0, 0, -1, 1] as const, LEVEL_Z = [0, -1, -1, 1, 1, -1, 1, 0, 0] as const;
+const emptyRect = (): Rect => ({ minX: 0, minZ: 0, maxX: 0, maxZ: 0 });
 
 function sceneContactMeshes(scene: Scene, now: number, fresh: boolean): readonly AbstractMesh[] {
   let entry = contactMeshes.get(scene);
@@ -291,9 +353,6 @@ function sceneContactMeshes(scene: Scene, now: number, fresh: boolean): readonly
   }
   return entry.meshes;
 }
-
-const union = (a: Rect | null, b: Rect | null): Rect | null => !a ? b : !b ? a
-  : { minX: Math.min(a.minX, b.minX), minZ: Math.min(a.minZ, b.minZ), maxX: Math.max(a.maxX, b.maxX), maxZ: Math.max(a.maxZ, b.maxZ) };
 
 /** How `WaterContactField.step` runs: a frame's update, a forced rebuild, or a settle. */
 const FRAME = 0, FORCE = 1, SETTLE = 2;
@@ -374,6 +433,7 @@ export class WaterContactField {
   private released = false;
   private readonly surfaceState = new Float64Array(19).fill(NaN);
   private readonly scratch = new Matrix();
+  private readonly levels = new Float64Array(2);
 
   private readonly scene: Scene;
   private readonly surface: WaterFieldSurface;
@@ -776,7 +836,8 @@ export class WaterContactField {
       if (!piece) {
         const geometry = sourceGeometry(mesh);
         if (geometry) watchGeometry(geometry);
-        this.pieces.set(key, { mesh, instance, matrix: new Float64Array(matrix), geometry, revision: NaN, stale: true, epoch: this.surfaceEpoch, bounds: null, contours: [], closed: [], triangles: new Float64Array() });
+        this.pieces.set(key, { mesh, instance, matrix: new Float64Array(matrix), geometry, revision: NaN, stale: true, epoch: this.surfaceEpoch, bounds: null, rects: [emptyRect(), emptyRect()],
+          contours: [], closed: [], triangles: NO_VALUES, contourStores: Array.from({ length: LAYERS }, () => NO_VALUES), triangleStore: NO_VALUES });
       } else if (piece.mesh !== mesh || (instance >= 0 ? !sameMatrix(piece.matrix, matrix) : movedBeyond(piece.matrix, matrix, localReach(mesh), this.moveTolerance()))) {
         piece.mesh = mesh; piece.matrix.set(matrix); piece.stale = true;
       } else if (this.geometryChanged(piece)) piece.stale = true;
@@ -889,18 +950,22 @@ export class WaterContactField {
 
   /**
    * Lowest and highest rest height beneath a box, from its centre, corners and edges (e.g. a pier centred on
-   * land); level bodies stop at the first sample inside the footprint. Null when the box misses the body.
+   * land); level bodies stop at the first sample inside the footprint. Null when the box misses the body; the same
+   * array every call otherwise.
    */
-  private levelsIn(min: Vector3, max: Vector3): [number, number] | null {
+  private levelsIn(min: Vector3, max: Vector3): Readonly<Float64Array> | null {
     const cx = (min.x + max.x) / 2, cz = (min.z + max.z) / 2, varies = this.surface.restVaries === true;
     let low = Infinity, high = -Infinity;
-    for (const [x, z] of [[cx, cz], [min.x, min.z], [max.x, min.z], [min.x, max.z], [max.x, max.z], [cx, min.z], [cx, max.z], [min.x, cz], [max.x, cz]] as const) {
-      const level = this.surface.surfaceY(x, z);
+    for (let i = 0; i < LEVEL_X.length; i++) {
+      const atX = LEVEL_X[i]!, atZ = LEVEL_Z[i]!;
+      const level = this.surface.surfaceY(atX < 0 ? min.x : atX > 0 ? max.x : cx, atZ < 0 ? min.z : atZ > 0 ? max.z : cz);
       if (level === null) continue;
       low = Math.min(low, level); high = Math.max(high, level);
       if (!varies) break;
     }
-    return low <= high ? [low, high] : null;
+    if (!(low <= high)) return null;
+    this.levels[0] = low; this.levels[1] = high;
+    return this.levels;
   }
 
   /**
@@ -909,7 +974,10 @@ export class WaterContactField {
    * thin piece's mid-height) get their X/Z, by the same arithmetic as `Vector3.TransformCoordinatesFromFloatsToRef`.
    */
   private slice(piece: Piece): void {
-    piece.stale = false; piece.epoch = this.surfaceEpoch; piece.bounds = null; piece.contours = []; piece.closed = []; piece.triangles = NO_VALUES;
+    piece.stale = false; piece.epoch = this.surfaceEpoch;
+    const before = piece.bounds;
+    // Nothing reads the arrays of a placement without bounds.
+    piece.bounds = null; piece.closed.length = 0;
     const mesh = piece.mesh;
     if (mesh.isDisposed()) return;
     const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh as Mesh;
@@ -926,25 +994,32 @@ export class WaterContactField {
     const levels = this.levelsIn(placed.min, placed.max);
     if (levels === null) return;
     const amplitude = this.amplitude, low = -amplitude, high = amplitude;
-    const heights = WATER_CONTACT_LAYER_OFFSETS.map((offset) => offset * amplitude);
-    const level = !this.surface.restVaries || !this.surface.restY;
-    const rest = this.restHeights(placed.min, placed.max, levels[0]);
+    const heights = sliceHeights;
+    for (let k = 0; k < LAYERS; k++) heights[k] = WATER_CONTACT_LAYER_OFFSETS[k]! * amplitude;
+    const base = levels[0]!, restY = this.surface.restVaries ? this.surface.restY : undefined, level = !restY;
+    if (restY) this.sampleRestGrid(placed.min, placed.max, restY);
+    const { heights: grid, nx, nz, sx, sz } = restGrid, restX = placed.min.x, restZ = placed.min.z;
     if (sliceWorld.length < positions.length) { sliceWorld = new Float64Array(positions.length); sliceKnown = new Uint32Array(Math.ceil(positions.length / 3)); }
     if (++sliceStamp > 0xffffffff) { sliceKnown.fill(0); sliceStamp = 1; }
-    const world = sliceWorld.subarray(0, positions.length), known = sliceKnown, stamp = sliceStamp, m = matrix.m;
+    const world = sliceWorld, known = sliceKnown, stamp = sliceStamp, m = matrix.m;
     // A trailing partial vertex reads as the origin, as in a fresh array.
-    world.fill(0, positions.length - positions.length % 3);
+    world.fill(0, positions.length - positions.length % 3, positions.length);
     for (let i = 0; i + 2 < positions.length; i += 3) {
       const x = positions[i]!, y = positions[i + 1]!, z = positions[i + 2]!;
       const ry = x * m[1]! + y * m[5]! + z * m[9]! + m[13]!;
       const rw = 1 / (x * m[3]! + y * m[7]! + z * m[11]! + m[15]!);
       if (level) {
         // X/Z wait for `place`; meanwhile the X slot keeps the vertex's w.
-        world[i] = rw; world[i + 1] = ry * rw - levels[0];
+        world[i] = rw; world[i + 1] = ry * rw - base;
         continue;
       }
       const px = (x * m[0]! + y * m[4]! + z * m[8]! + m[12]!) * rw, pz = (x * m[2]! + y * m[6]! + z * m[10]! + m[14]!) * rw;
-      world[i] = px; world[i + 1] = ry * rw - rest(px, pz); world[i + 2] = pz;
+      // The rest height there, bilinear in the grid (in place: a call per vertex would allocate its numbers).
+      const u = Math.max(0, Math.min(nx - 1, (px - restX) / sx)), v = Math.max(0, Math.min(nz - 1, (pz - restZ) / sz));
+      const gi = Math.min(nx - 2, Math.floor(u)), gj = Math.min(nz - 2, Math.floor(v)), fu = u - gi, fv = v - gj;
+      const ga = grid[gj * nx + gi]! + (grid[gj * nx + gi + 1]! - grid[gj * nx + gi]!) * fu;
+      const gb = grid[(gj + 1) * nx + gi]! + (grid[(gj + 1) * nx + gi + 1]! - grid[(gj + 1) * nx + gi]!) * fu;
+      world[i] = px; world[i + 1] = ry * rw - (ga + (gb - ga) * fv); world[i + 2] = pz;
       known[i / 3] = stamp;
     }
     /** World X/Z of the vertex at `p` (its index × 3), once. */
@@ -961,10 +1036,10 @@ export class WaterContactField {
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity, reached = false;
     // Canonical edge order makes a shared edge's crossing bitwise identical from both faces, so
     // closed cross-sections pair every endpoint exactly and their interior can be filled.
-    const cross = (p: number, q: number, y: number, out: Values) => {
+    const cross = (p: number, q: number, out: Values) => {
       const before = world[p + 1]! < world[q + 1]! || (world[p + 1] === world[q + 1] && (world[p]! < world[q]! || (world[p] === world[q] && world[p + 2]! <= world[q + 2]!)));
       const a = before ? p : q, b = before ? q : p;
-      const t = (y - world[a + 1]!) / (world[b + 1]! - world[a + 1]!);
+      const t = (sliceCut[0]! - world[a + 1]!) / (world[b + 1]! - world[a + 1]!);
       const into = room(out, 2);
       into[out.length++] = world[a]! + (world[b]! - world[a]!) * t;
       into[out.length++] = world[a + 2]! + (world[b + 2]! - world[a + 2]!) * t;
@@ -988,16 +1063,18 @@ export class WaterContactField {
         const sa = ya <= y, sb = yb <= y, sc = yc <= y;
         if (sa === sb && sb === sc) continue;
         const out = layers[k]!;
-        if (sa !== sb) cross(a, b, y, out);
-        if (sb !== sc) cross(b, c, y, out);
-        if (sc !== sa) cross(c, a, y, out);
+        sliceCut[0] = y;
+        if (sa !== sb) cross(a, b, out);
+        if (sb !== sc) cross(b, c, out);
+        if (sc !== sa) cross(c, a, out);
       }
     }
     // Thin objects (a raft, a plank, a float riding the waves) can lie between two layers without crossing either, so
     // the shader's blend of the layers around the water's height never reached the hull and they showed no waterline.
     // A piece thinner than the layer spacing is also cut at its own mid-height, and that section stands in for every
     // layer within one spacing of it that it does not cross.
-    const sections: Values[] = layers.slice();
+    const sections = sliceSections;
+    for (let k = 0; k < LAYERS; k++) sections[k] = layers[k]!;
     let bottom = Infinity, top = -Infinity;
     for (let i = 1; i < triangles.length; i += 3) { bottom = Math.min(bottom, triangles.values[i]!); top = Math.max(top, triangles.values[i]!); }
     const spacing = amplitude * 2 / (LAYERS - 1);
@@ -1008,54 +1085,44 @@ export class WaterContactField {
         if (layers[k]!.length > 0 || Math.abs(heights[k]! - middle) >= spacing) continue;
         if (!cut) {
           cut = true;
+          sliceCut[0] = middle;
           for (let t = 0; t + 2 < indices.length; t += 3) {
             const a = indices[t]! * 3, b = indices[t + 1]! * 3, c = indices[t + 2]! * 3;
             const sa = world[a + 1]! <= middle, sb = world[b + 1]! <= middle, sc = world[c + 1]! <= middle;
             if (sa === sb && sb === sc) continue;
             place(a); place(b); place(c);
-            if (sa !== sb) cross(a, b, middle, sliceSection);
-            if (sb !== sc) cross(b, c, middle, sliceSection);
-            if (sc !== sa) cross(c, a, middle, sliceSection);
+            if (sa !== sb) cross(a, b, sliceSection);
+            if (sb !== sc) cross(b, c, sliceSection);
+            if (sc !== sa) cross(c, a, sliceSection);
           }
         }
         sections[k] = sliceSection;
       }
     }
-    piece.bounds = reached ? { minX, minZ, maxX, maxZ } : null;
-    piece.triangles = triangles.values.slice(0, triangles.length);
-    piece.contours = sections.map((list) => list.values.slice(0, list.length));
-    // A closed cross-section pairs every endpoint. Ring seams (cos/sin of 0 and 2*pi) differ by
-    // rounding, so endpoints match to a tenth of a millimetre.
-    piece.closed = piece.contours.map((segments) => {
-      const open = new Set<string>();
-      for (let i = 0; i < segments.length; i += 2) {
-        const key = Math.round(segments[i]! * ENDPOINT_KEYS_PER_UNIT) + "," + Math.round(segments[i + 1]! * ENDPOINT_KEYS_PER_UNIT);
-        if (open.has(key)) open.delete(key); else open.add(key);
-      }
-      return segments.length > 0 && open.size === 0;
-    });
+    if (reached) {
+      const bounds = piece.rects[before === piece.rects[0] ? 1 : 0];
+      bounds.minX = minX; bounds.minZ = minZ; bounds.maxX = maxX; bounds.maxZ = maxZ;
+      piece.bounds = bounds;
+    }
+    piece.triangleStore = storeValues(piece.triangleStore, triangles);
+    piece.triangles = viewOf(piece.triangles, piece.triangleStore, triangles.length);
+    for (let k = 0; k < LAYERS; k++) {
+      const section = sections[k]!, store = piece.contourStores[k] = storeValues(piece.contourStores[k]!, section);
+      piece.contours[k] = viewOf(piece.contours[k], store, section.length);
+      piece.closed[k] = closes(section.values, section.length);
+    }
   }
 
   /**
-   * Rest height under a world X/Z within a box. Level bodies use one height; sloped ones (rivers, tilted volumes)
-   * interpolate a grid of rest samples, so a long object is cut at its own waterline along its whole length.
+   * Samples the rest heights of a sloped body (a river, a tilted volume) over a box into `restGrid`, which `slice`
+   * interpolates, so a long object is cut at its own waterline along its whole length.
    */
-  private restHeights(min: Vector3, max: Vector3, level: number): (x: number, z: number) => number {
-    const restY = this.surface.restY;
-    if (!this.surface.restVaries || !restY) return () => level;
+  private sampleRestGrid(min: Vector3, max: Vector3, restY: (x: number, z: number) => number): void {
     // About a sample per metre: rest heights vary smoothly, so small objects need only their corners.
-    const count = (extent: number) => Math.max(2, Math.min(REST_GRID, Math.ceil(extent / REST_SPACING) + 1));
-    const nx = count(max.x - min.x), nz = count(max.z - min.z);
+    const nx = restSamples(max.x - min.x), nz = restSamples(max.z - min.z);
     const sx = Math.max(1e-6, max.x - min.x) / (nx - 1), sz = Math.max(1e-6, max.z - min.z) / (nz - 1);
-    const grid = new Float64Array(nx * nz);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) grid[j * nx + i] = restY(min.x + i * sx, min.z + j * sz);
-    return (x, z) => {
-      const u = Math.max(0, Math.min(nx - 1, (x - min.x) / sx)), v = Math.max(0, Math.min(nz - 1, (z - min.z) / sz));
-      const i = Math.min(nx - 2, Math.floor(u)), j = Math.min(nz - 2, Math.floor(v)), fu = u - i, fv = v - j;
-      const a = grid[j * nx + i]! + (grid[j * nx + i + 1]! - grid[j * nx + i]!) * fu;
-      const b = grid[(j + 1) * nx + i]! + (grid[(j + 1) * nx + i + 1]! - grid[(j + 1) * nx + i]!) * fu;
-      return a + (b - a) * fv;
-    };
+    restGrid.nx = nx; restGrid.nz = nz; restGrid.sx = sx; restGrid.sz = sz;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) restGrid.heights[j * nx + i] = restY(min.x + i * sx, min.z + j * sz);
   }
 
   /**
@@ -1086,16 +1153,20 @@ export class WaterContactField {
       if (before) this.dirty.push(before);
       if (piece.bounds) this.dirty.push(piece.bounds);
     }
-    let reach: Rect | null = null;
-    for (const piece of this.pieces.values()) reach = union(reach, piece.bounds);
-    if (!reach) {
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity, reached = false;
+    for (const { bounds } of this.pieces.values()) {
+      if (!bounds) continue;
+      reached = true;
+      minX = Math.min(minX, bounds.minX); minZ = Math.min(minZ, bounds.minZ); maxX = Math.max(maxX, bounds.maxX); maxZ = Math.max(maxZ, bounds.maxZ);
+    }
+    if (!reached) {
       const had = this.texture !== null;
       this.release(); this.dirty = [];
       return had;
     }
     const target = Math.max(MIN_CELL, Math.min(MAX_TARGET_CELL, this.range / 24));
     const margin = this.range + 2 * target;
-    const needed = { minX: reach.minX - margin, minZ: reach.minZ - margin, maxX: reach.maxX + margin, maxZ: reach.maxZ + margin };
+    const needed = { minX: minX - margin, minZ: minZ - margin, maxX: maxX + margin, maxZ: maxZ + margin };
     // Widely spread objects coarsen the cells in doublings, so small moves keep the allocation. Snapping to 16-cell
     // blocks adds under 32 cells per side, so the cap leaves room for it.
     const spread = Math.max(needed.maxX - needed.minX, needed.maxZ - needed.minZ) / ((this.maxCells - 32) * target);
