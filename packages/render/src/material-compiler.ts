@@ -1,6 +1,7 @@
 import { CoverageClipBlock, registerAlphaToCoverage } from "./alpha-to-coverage";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBlock";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
 import { FragmentOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/fragmentOutputBlock";
 import { ImageProcessingBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/imageProcessingBlock";
@@ -2279,7 +2280,13 @@ function attachPortalView(
   if (wired("offset")) outputPoint("offset", `${MATERIAL_BLOCK_PREFIX}_offset`, false)?.connectTo(view.offset);
   if (wired("emissive")) outputPoint("emissive", `${MATERIAL_BLOCK_PREFIX}_emissive`, true)?.connectTo(view.emissive);
   view.color.connectTo(fragment.rgb);
-  if (blendsOverScene(plan.blendMode)) outputPoint("mask", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(fragment.a);
+  if (blendsOverScene(plan.blendMode)) {
+    // A mask often runs past 0 and 1 (a distance, a sum), which a float target would blend by as it is.
+    const coverage = new ClampBlock(`${MATERIAL_BLOCK_PREFIX}_portalMask`);
+    created.push(coverage);
+    outputPoint("mask", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(coverage.value);
+    coverage.output.connectTo(fragment.a);
+  }
   return fragment;
 }
 
