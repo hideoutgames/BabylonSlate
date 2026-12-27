@@ -30,6 +30,7 @@ import {
   type PinListRow,
   type PropertyRow,
 } from "@haptic/editor-kit";
+import { memberNameError } from "@haptic/assets";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
@@ -1531,6 +1532,11 @@ const MATERIAL_FUNCTION_PIN_TYPES = [
   "vec4",
 ] as const;
 
+/** Inputs and outputs are separate lists, so a name is unique within its own. */
+function validatePinName(name: string, others: readonly PinListRow[]): string | null {
+  return memberNameError(name, others.map((row) => row.name), { noun: "pin" });
+}
+
 function toPinRows(pins: readonly MaterialFunctionPin[]): PinListRow[] {
   return pins.map((pin) => ({ id: pin.id, name: pin.name, type: pin.type }));
 }
@@ -1579,6 +1585,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           onChange={(rows) =>
             commit({ ...document, inputs: fromPinRows(rows, "in", document.inputs) })
           }
+          validateName={validatePinName}
           itemLabel="Input"
           testIdPrefix="material-function-input"
           data-testid="material-function-inputs"
@@ -1599,6 +1606,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           onChange={(rows) =>
             commit({ ...document, outputs: fromPinRows(rows, "out", document.outputs) })
           }
+          validateName={validatePinName}
           itemLabel="Output"
           testIdPrefix="material-function-output"
           data-testid="material-function-outputs"

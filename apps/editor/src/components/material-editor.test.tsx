@@ -902,6 +902,25 @@ describe("Material function interface", () => {
     expect(screen.getByTestId("material-function-inputs")).toBeTruthy();
     expect(screen.getByTestId("material-function-outputs")).toBeTruthy();
   });
+
+  it("refuses an input or output name another one in its list has", () => {
+    harness.kind = "material-function";
+    harness.content = {
+      ...createDefaultMaterialFunctionDocument("Tint"),
+      inputs: [{ id: "a", name: "Color", type: "vec3" }, { id: "b", name: "Amount", type: "float" }],
+      outputs: [{ id: "c", name: "Result", type: "vec3" }, { id: "d", name: "Mask", type: "float" }],
+    } as unknown as Record<string, unknown>;
+    render(<MaterialFunctionInterfacePanel {...panelProps} />);
+    for (const [from, to] of [["Amount", "Color"], ["Mask", "Result"]] as const) {
+      fireEvent.doubleClick(screen.getByText(from));
+      const field = screen.getByDisplayValue(from);
+      fireEvent.change(field, { target: { value: to } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText(`A pin named "${to}" already exists.`)).toBeTruthy();
+      expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByDisplayValue(to), { key: "Escape" });
+    }
+  });
 });
 
 describe("Material graph panel", () => {
