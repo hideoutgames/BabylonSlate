@@ -31,6 +31,7 @@ import { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { WebGLHardwareTexture } from "@babylonjs/core/Engines/WebGL/webGLHardwareTexture";
+import { WebGLPipelineContext } from "@babylonjs/core/Engines/WebGL/webGLPipelineContext";
 import { WebGLRenderTargetWrapper } from "@babylonjs/core/Engines/WebGL/webGLRenderTargetWrapper";
 import { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
@@ -222,6 +223,7 @@ const OWNERS = {
   WebAudioStreamingSound: { cls: _WebAudioStreamingSound },
   WebGL2ParticleSystem: { cls: WebGL2ParticleSystem },
   WebGLHardwareTexture: { cls: WebGLHardwareTexture },
+  WebGLPipelineContext: { cls: WebGLPipelineContext, make: () => new WebGLPipelineContext() },
   WebGLRenderTargetWrapper: { cls: WebGLRenderTargetWrapper },
 } satisfies Record<string, OwnerSpec>;
 type OwnerName = keyof typeof OWNERS;
@@ -408,6 +410,10 @@ const INVENTORY: Record<string, Row[]> = {
       ["_instanceUploads", ".kept(", ".uploaded("]),
     patched("Mesh", "_processInstancedBuffers", "user instance attributes upload only when `_instanceUploads` does not keep them",
       ["_instanceUploads", "attributesKept"]),
+  ],
+  "kept-uniform-values.ts": [
+    method("WebGLPipelineContext", "_cacheMatrix", 2), method("WebGLPipelineContext", "setArray4", 2),
+    field("WebGLPipelineContext", "_valueCache", "object"), referenced("WebGLPipelineContext", "_uniforms"),
   ],
   "landscape-mesh.ts": [field("SubMesh", "_id", "number")],
   "lattice-deformer-binding.ts": [field("AbstractMesh", "_masterMesh", "null")],

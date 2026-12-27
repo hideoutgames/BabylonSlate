@@ -160,12 +160,12 @@ test("each gpudebug switch draws the longer way while off, and the same picture 
     expect([part, tasks.off.includes(COMPOSE)]).toEqual([part, part === "mergedcompose"]);
     // Bloom's target, then the Display Color pass's own.
     expect([part, types.off]).toEqual([part, part === "packedbloom" ? [HALF_FLOAT, types.before[1]] : part === "bytedisplay" ? [types.before[0], HALF_FLOAT] : types.before]);
-    if (["reflectiongate", "mirrorscissor", "targetdepth", "glstate", "sharedlevels"].includes(part)) expect({ part, ...off }).toEqual({ part, pixels: 0, largest: 0, mean: 0 });
+    if (["reflectiongate", "mirrorscissor", "targetdepth", "glstate", "uniformvalues", "sharedlevels"].includes(part)) expect({ part, ...off }).toEqual({ part, pixels: 0, largest: 0, mean: 0 });
     // Water leaves the depth occlusion and fog read; bloom's source loses the fog: neither is the same picture.
     if (part === "blendeddepth" || part === "foggedbloom") expect([part, off.pixels > 0]).toEqual([part, true]);
     else expect([part, off.mean < 0.5]).toEqual([part, true]);
   }
-  expect(switches.map(({ part }) => part)).toHaveLength(12);
+  expect(switches.map(({ part }) => part)).toHaveLength(13);
   expect(glErrors).toEqual([]);
   expect(errors).toEqual([]);
 });
