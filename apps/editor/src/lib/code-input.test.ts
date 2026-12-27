@@ -587,7 +587,7 @@ describe("input references when Code compiles", () => {
 describe("the Classes in Code page's Input section", () => {
   it("compiles and runs its example", async () => {
     const example = docsCodeBlock("scripting/code.md › Input in code › 1")
-      .replaceAll("assets/Jump.input.hasset#4b1e…", JUMP).replaceAll("assets/Move.input.hasset#77aa…", MOVE);
+      .replaceAll("assets/Jump.inputaction.hasset#4b1e…", JUMP).replaceAll("assets/Move.inputaxis.hasset#77aa…", MOVE);
     const bundles = await codeBundles([{ name: "Runner", source: `export default class Runner extends Actor {\n${example}\n}\n` }]);
     const logs = await play(bundles, "Runner", [[key("Space", "down"), key("KeyD", "down")], [], [key("Space", "up")]]);
     expect(logs).toEqual(["jump", "move 1 0", "boost", "move 1 0", "boost", "landed after 0.25", "move 1 0"]);
