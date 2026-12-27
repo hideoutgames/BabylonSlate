@@ -1905,7 +1905,7 @@ async function saveTouchProbe(ctx: FeatureTestContext, types: ScriptingTypes, fo
 /**
  * Mouse look: a third-person camera on a Spring Arm, turned each Event Tick by how far the mouse moved (Mouse X and
  * Mouse Y), with the body turning along. `possess "Look Probe"` shows its view. The starter keeps the mouse free for the
- * HUD and the Touch Probe (Set Mouse Lock off on Begin Play); M lets the next press on the view lock it, and frees it.
+ * HUD and the Touch Probe (Set Mouse Lock off on Begin Play); M asks for the lock, and frees it again.
  */
 async function saveLookProbe(ctx: FeatureTestContext, types: ScriptingTypes, font: string, materialGuid: string | null): Promise<PlacedClass> {
   const binding = (name: string, asset: string) => ({ Input: { Name: name, Asset: asset } });

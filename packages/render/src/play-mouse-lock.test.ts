@@ -132,6 +132,29 @@ describe("createPlayMouseLock", () => {
     expect([request.mock.calls.length, lock.locked()]).toEqual([4, true]);
   });
 
+  it("locks without a press for a script that asks, once the game wants it, and at the next press where the browser refuses", async () => {
+    const { lock, request, grant, refuse, press, escape } = fixture({ allowed: false });
+    lock.setAllowed(true, true);
+    expect(request).toHaveBeenCalledTimes(1);
+    await grant();
+    expect(lock.locked()).toBe(true);
+    escape();
+
+    // Asked for with the cursor still showing: it waits for Hide Cursor.
+    lock.setCursorVisible(true);
+    lock.setAllowed(true, true);
+    expect(request).toHaveBeenCalledTimes(1);
+    lock.setCursorVisible(false);
+    expect(request).toHaveBeenCalledTimes(2);
+    await refuse();
+    expect(lock.locked()).toBe(false);
+    await press();
+    expect([request.mock.calls.length, lock.locked()]).toEqual([3, true]);
+    // Asking for a lock that stands asks the browser nothing.
+    lock.setAllowed(true, true);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
   it.each([
     ["the cursor showed", (f: ReturnType<typeof fixture>) => f.lock.setCursorVisible(true)],
     ["the page lost focus", (f: ReturnType<typeof fixture>) => f.view.emit("blur")],

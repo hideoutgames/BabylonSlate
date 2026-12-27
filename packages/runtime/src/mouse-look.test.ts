@@ -62,8 +62,8 @@ async function play(code = "x", device = "mouseAxis") {
     call: (name: string) => runtime.invokeScriptEvent("Player", name, player),
     turn: () => player.getVariable("Turn"),
     locked: () => player.getVariable("Locked"),
-    /** What the host was told, in order. */
-    allowed: () => commands.flatMap((command) => command.type === "setMouseLock" ? [command.allowed] : []),
+    /** What the host was told, in order: `ask` for a script's request. */
+    allowed: () => commands.flatMap((command) => command.type === "setMouseLock" ? [command.ask ? "ask" : command.allowed] : []),
   };
 }
 
@@ -128,11 +128,29 @@ describe("mouse look", () => {
       runtime.tick();
       call("LockOn");
       runtime.tick();
-      expect(allowed()).toEqual([true, false, true]);
+      expect(allowed()).toEqual([true, false, "ask"]);
+      // Asking again asks the host again: the player may have let the mouse go since.
+      call("LockOn");
+      expect(allowed()).toEqual([true, false, "ask", "ask"]);
+    } finally { runtime.stop(); }
+  });
+
+  it("follows the bindings until a script chooses, then the script's choice", async () => {
+    const { runtime, call, allowed } = await play();
+    try {
+      runtime.tick();
       const [binding] = runtime.inputBindings.getInputBindings!(LOOK);
       runtime.inputBindings.setInputAxisBinding!(binding!, "Gamepad1Axis2");
       runtime.tick();
-      expect(allowed()).toEqual([true, false, true, false]);
+      expect(allowed()).toEqual([true, false]);
+      // A script may ask for the lock without a Mouse Axis control.
+      call("LockOn");
+      runtime.tick();
+      expect(allowed()).toEqual([true, false, "ask"]);
+      call("LockOff");
+      runtime.inputBindings.setInputAxisBinding!(binding!, "MouseX");
+      runtime.tick();
+      expect(allowed()).toEqual([true, false, "ask", false]);
     } finally { runtime.stop(); }
   });
 

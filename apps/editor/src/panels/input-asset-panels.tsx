@@ -417,7 +417,7 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
       kind: "number",
       label: digital ? "Value When Held" : "Scale",
       description: binding.device === "mouseAxis"
-        ? "Multiplies the pixels the mouse moved this tick. A movement, not a rate: do not multiply it by Delta Seconds."
+        ? "Multiplies the pixels the mouse moved this tick: a movement, so do not multiply it by Delta Seconds. It adds unclamped, so a full stick and 40 pixels read 41."
         : "A negative value moves in the opposite direction.",
       value: digital ? (binding.digitalValue ?? 1) : (binding.scale ?? 1),
       onChange: (value) =>

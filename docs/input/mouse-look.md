@@ -2,13 +2,13 @@
 
 Turn a third-person camera with the mouse.
 
-The camera hangs on a [Spring Arm](../components/spring-arm.md) around the player. A 2D Input Axis reads [how far the mouse moved](index.md#mouse-movement), and the graph turns the arm by it. Because the game reads a **Mouse Axis** and the cursor is hidden, the first press on the game view [locks the mouse](index.md#mouse-lock), so the player can keep turning without reaching the edge of the screen.
+The camera hangs on a [Spring Arm](../components/spring-arm.md) around the player. A 2D Input Axis reads [how far the mouse moved](index.md#mouse-movement), and the graph turns the arm by it. Because the game reads a **Mouse Axis** and the cursor is hidden, the first press on the game view [locks the mouse](index.md#mouse-lock), so the player can keep turning without reaching the edge of the screen. To lock it earlier, call [Set Mouse Lock](../scripting/class/set-mouse-lock.md) when the player presses your **Start** button.
 
 ## The Input Axis
 
 1. In the **Content Browser**, choose **New Asset > Input > Input Axis** and name it **Look**.
 2. Set **Value** to **2D X and Y**, then choose **Add Preset > Mouse**. It adds **Mouse X** on the X direction and **Mouse Y** on the Y direction.
-3. Set the **Scale** of both controls to 0.2: a fifth of a degree for each pixel the mouse moves.
+3. Set the **Scale** of both controls to 0.2: a fifth of a degree for each pixel the mouse moves. For players who want the vertical direction the other way, make the Scale of **Mouse Y** negative or turn on **Invert**.
 
 ## The camera
 

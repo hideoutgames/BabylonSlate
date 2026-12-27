@@ -815,6 +815,14 @@ describe("InputResolver mouse movement", () => {
     expect(both.axes2D.Look!.x).toBeCloseTo(100 * 2 + Math.SQRT1_2);
     expect(both.axes2D.Look!.y).toBeCloseTo(Math.SQRT1_2);
     expect(both.inputs.look!.value).toEqual(both.axes2D.Look);
+    // The same with a stick, whose full push stays a full push however far the mouse went.
+    const stick = looking([
+      { device: "gamepadAxis", code: "0:2", component: "x", deadZone: 0.15, scale: 3 }, { device: "gamepadAxis", code: "0:3", component: "y", deadZone: 0.15 },
+      { device: "mouseAxis", code: "x", component: "x" }, { device: "mouseAxis", code: "y", component: "y" },
+    ]);
+    const pushed: RawInputEvent = { kind: "gamepad", tick: 0, gamepadIndex: 0, buttons: [], axes: [0, 0, 1, 0] };
+    expect(stick.resolve([pushed, move(40, -7)]).axes2D.Look).toEqual({ x: 41, y: -7 });
+    expect(stick.resolve([]).axes2D.Look).toEqual({ x: 1, y: 0 });
     const oneD = looking([{ device: "mouseAxis", code: "x" }, { device: "key", code: "KeyD", digitalValue: 3 }], "1d");
     expect(oneD.resolve([key(0, "KeyD", "down"), move(-40)]).axes.Look).toBe(-39);
   });

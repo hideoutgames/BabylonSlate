@@ -824,7 +824,9 @@ describe("mouse movement", () => {
     const original = document.exitPointerLock;
     document.exitPointerLock = () => setLocked(false);
     cleanup.push(() => { Reflect.deleteProperty(document, "pointerLockElement"); document.exitPointerLock = original; });
-    const setLocked = (on: boolean) => { locked = on ? canvas : null; document.dispatchEvent(new Event("pointerlockchange")); };
+    /** The lock stands a moment before the page hears of it. */
+    const setElement = (on: boolean) => { locked = on ? canvas : null; };
+    const setLocked = (on: boolean) => { setElement(on); document.dispatchEvent(new Event("pointerlockchange")); };
     const handle = attachInputCapture(canvas, options);
     cleanup.push(() => handle.dispose());
     /** The canvas sits 100 px from the page's left edge and 50 from its top. */
@@ -833,7 +835,7 @@ describe("mouse movement", () => {
       { pointerId: 1, pointerType: "mouse", button: type === "pointermove" ? -1 : 0, buttons: 0, clientX: 100 + x, clientY: 50 + y, offsetX: x, offsetY: y, movementX: 999, movementY: 999, ...more }));
     const drain = () => handle.ring.drain();
     const moved = () => drain().flatMap((event) => event.kind === "mouseMove" ? [[event.dx, event.dy]] : []);
-    return { canvas, handle, mouse, setLocked, drain, moved };
+    return { canvas, handle, mouse, setElement, setLocked, drain, moved };
   }
 
   it("is the change of the mouse's place on the page, up positive, without a jump when it comes back into the view", () => {
@@ -896,14 +898,15 @@ describe("mouse movement", () => {
 
   it("ignores where the browser moves the mouse between asking for the lock and getting it", () => {
     let asked = false;
-    const { mouse, setLocked, drain } = fixture({ locksMouse: () => asked });
+    const { mouse, setElement, setLocked, drain } = fixture({ locksMouse: () => asked });
     mouse("pointermove", 40, 30);
     drain();
     asked = true;
-    // Chromium reports the page's corner here, still unlocked.
+    // Chromium reports the page's corner around here, as a place before the lock stands or as a movement just after.
+    mouse("pointermove", -100, -50, { movementX: -140, movementY: -80 });
+    setElement(true);
     mouse("pointermove", -100, -50, { movementX: -140, movementY: -80 });
     setLocked(true);
-    mouse("pointermove", -100, -50, { movementX: 0, movementY: 0 });
     mouse("pointermove", -100, -50, { movementX: 6, movementY: 0 });
     const events = drain();
     expect(events.flatMap((event) => event.kind === "mouseMove" ? [[event.dx, event.dy]] : [])).toEqual([[6, 0]]);

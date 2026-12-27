@@ -4,14 +4,14 @@ node: input.setMouseLock
 
 # Set Mouse Lock
 
-Chooses whether the mouse may lock to the game view while the cursor is hidden.
+Locks the mouse to the game view while the cursor is hidden, or keeps it free.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Enabled | Bool | On, as at the start of Play, a press on the view may lock the mouse. Off lets a locked mouse go and keeps it free. |
+| Enabled | Bool | On asks for the lock: at once where the browser allows it, or else at the next press on the view. Off lets a locked mouse go and keeps it free. |
 
 ## Outputs
 
@@ -21,8 +21,10 @@ Chooses whether the mouse may lock to the game view while the cursor is hidden.
 
 ## Notes
 
-- Use it for a game that hides the cursor but wants the mouse free, such as one that draws its own cursor. A game that shows the cursor needs no node: a visible cursor is never locked.
-- On does not lock by itself. The mouse locks at a press on the game view, only while the cursor is hidden and only in a game whose Input Axes have a **Mouse Axis** control ([Mouse lock](../../input/index.md#mouse-lock)).
-- **Mouse X** and **Mouse Y** keep reporting the mouse's movement over the view while the lock is off.
-- The choice lasts for the whole Play session: [**Change Scene**](change-scene.md) keeps it. Every Play session starts with the lock on.
-- [**Is Mouse Locked**](is-mouse-locked.md) reads whether the mouse is locked now.
+- A game whose Input Axes have a **Mouse Axis** control needs no node: the mouse [locks](../../input/index.md#mouse-lock) at the first press on the view. Use this one to lock without waiting for that press, in a game without such a control, or to keep the mouse free in one that hides the cursor, for example because it draws its own.
+- Browsers lock the mouse only as an answer to the player. Turned on just after a press or a key, such as from a **Start** button's **On Click**, it locks at once; otherwise the next press on the view locks it. After <kbd>Esc</kbd> the player has to press again.
+- The mouse stays free while the cursor shows, while the [input mode](set-input-mode.md) is **Layers Only** and while Play is paused, and locks when they end. Call [**Hide Cursor**](hide-cursor.md) too if the cursor shows.
+- [**Set Game Paused**](set-game-paused.md) does not let the mouse go. A pause menu that needs it calls [**Show Cursor**](show-cursor.md).
+- **Mouse X** and **Mouse Y** keep reporting the mouse's movement over the view while it is not locked.
+- The choice lasts for the whole Play session: [**Change Scene**](change-scene.md) keeps it.
+- [**Is Mouse Locked**](is-mouse-locked.md) reads whether the mouse is locked now. Phones and tablets do not lock it.

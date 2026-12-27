@@ -102,15 +102,15 @@ export function requestDeviceMotion(rt: RuntimeComposition): void {
 }
 
 /**
- * Tells the host, on a change, whether the game wants the mouse locked to its view: an Input Axis reads the mouse's
- * movement (as rebound now) and Set Mouse Lock has not turned it off. The host decides the rest (cursor, input mode,
- * pauses) and when the browser lets it lock.
+ * Tells the host, on a change, whether the game wants the mouse locked to its view: as Set Mouse Lock last said, or else
+ * whether an Input Axis reads the mouse's movement (as rebound now). `ask` (Set Mouse Lock turned on) has it lock without
+ * waiting for a press where the browser lets it. The host decides the rest: the cursor, the input mode and pauses.
  */
-export function syncMouseLock(rt: RuntimeComposition): void {
-  const allowed = rt.mouseLockEnabled && rt.resolver.usesMouseAxis;
-  if (allowed === rt.mouseLockAllowed) return;
+export function syncMouseLock(rt: RuntimeComposition, ask = false): void {
+  const allowed = rt.mouseLockChoice ?? rt.resolver.usesMouseAxis;
+  if (allowed === rt.mouseLockAllowed && !ask) return;
   rt.mouseLockAllowed = allowed;
-  rt.emit({ type: "setMouseLock", allowed, frameId: rt.frameId });
+  rt.emit({ type: "setMouseLock", allowed, ...(ask ? { ask } : {}), frameId: rt.frameId });
 }
 
 /** Tick phase 2. An infinite-loop abort ends the phase early. */

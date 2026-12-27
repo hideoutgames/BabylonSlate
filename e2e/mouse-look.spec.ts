@@ -14,7 +14,11 @@ import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS }, viewport: { width: 1280, height: 800 } });
 
-type PlayHost = { __hapticPlayTest: { tickIndex(): number; problemLogs(): Array<{ severity: string; message: string }> } };
+type PlayHost = { __hapticPlayTest: {
+  tickIndex(): number;
+  problemLogs(): Array<{ severity: string; message: string }>;
+  executeConsoleCommand(line: string): Promise<{ success: boolean; output: string }>;
+} };
 
 const LOOK = { Name: "Mouse Look", Asset: "20000000-0000-4000-8000-000000000001" };
 const REPORT = { Name: "Report", Asset: "20000000-0000-4000-8000-000000000002" };
@@ -121,6 +125,19 @@ async function look(page: Page): Promise<{ turn: number; locked: boolean }> {
 const canvasLocked = (page: Page) => page.evaluate(() =>
   document.pointerLockElement !== null && document.pointerLockElement === document.querySelector("[data-testid=play-canvas]"));
 
+/**
+ * Moves the locked mouse `pixels` to the right in twenty events, as the browser reports a locked one. They are sent in the
+ * page: a headless browser has no cursor to hold, so it takes back every movement of a driven mouse while it is locked.
+ */
+const moveLocked = (page: Page, pixels: number) => page.getByTestId("play-canvas").evaluate(async (canvas, pixels) => {
+  for (let step = 0; step < 20; step++) {
+    canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", button: -1, movementX: pixels / 20 }));
+    await new Promise((resolve) => setTimeout(resolve, 7));
+  }
+}, pixels);
+
+const command = (page: Page, line: string) => page.evaluate((line) => (window as unknown as PlayHost).__hapticPlayTest.executeConsoleCommand(line), line);
+
 test("the view turns with the mouse: over the view before a press, past its edge once locked, until Escape and Stop", async ({ page }) => {
   test.setTimeout(240_000);
   await openMinimalTestProject(page, await mouseLookProject());
@@ -139,13 +156,20 @@ test("the view turns with the mouse: over the view before a press, past its edge
   await expect.poll(async () => (await look(page)).turn - start.turn).toBeCloseTo(25, 3);
   expect(await canvasLocked(page)).toBe(false);
 
-  // A press locks. From here movement keeps coming, however far the mouse goes.
+  // A press locks, without turning the view. From here movement keeps coming, however far the mouse goes.
   await page.mouse.click(middle.x + 100, middle.y);
   await expect.poll(() => canvasLocked(page)).toBe(true);
   const locked = await look(page);
   expect(locked).toEqual({ turn: expect.closeTo(start.turn + 25, 3), locked: true });
-  await page.mouse.move(middle.x + 100 + 4000, middle.y, { steps: 20 });
+  await moveLocked(page, 4000);
   await expect.poll(async () => (await look(page)).turn - locked.turn).toBeCloseTo(1000, 2);
+  // The same travel turns as far at any frame rate.
+  for (const fps of [30, 60]) {
+    expect((await command(page, `framecap ${fps}`)).success).toBe(true);
+    const from = (await look(page)).turn;
+    await moveLocked(page, 720);
+    await expect.poll(async () => (await look(page)).turn - from, { message: `at ${fps} frames a second` }).toBeCloseTo(180, 2);
+  }
 
   // Show Cursor lets go; Hide Cursor takes the lock back.
   await page.keyboard.press("KeyC");
@@ -159,6 +183,15 @@ test("the view turns with the mouse: over the view before a press, past its edge
   expect((await look(page)).locked).toBe(false);
   await page.mouse.click(middle.x, middle.y);
   await expect.poll(() => canvasLocked(page)).toBe(true);
+
+  // A pause lets go, as a breakpoint does, so the editor is in reach; after it a press locks again.
+  expect((await command(page, "pause")).success).toBe(true);
+  await expect.poll(() => canvasLocked(page)).toBe(false);
+  expect((await command(page, "resume")).success).toBe(true);
+  await expect.poll(async () => {
+    await page.mouse.click(middle.x, middle.y);
+    return canvasLocked(page);
+  }).toBe(true);
 
   // Stop leaves nothing locked.
   await page.evaluate(() => (document.querySelector("[data-testid=play-overlay-close]") as HTMLElement).click());

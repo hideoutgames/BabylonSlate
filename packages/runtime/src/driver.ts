@@ -285,8 +285,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Bindings read tilt or shake, so the first tick asks the host for motion input. */
   readonly bindingsUseDeviceMotion: boolean;
   deviceMotionRequested = false;
-  /** Set Mouse Lock: whether the game lets the mouse lock to the view at all. */
-  mouseLockEnabled = true;
+  /** The last Set Mouse Lock; null before the first, when an Input Axis that reads the mouse decides. */
+  mouseLockChoice: boolean | null = null;
   /** What the host was last told (`setMouseLock`). */
   mouseLockAllowed = false;
   /** Mutable box so TickContext can read connections without aliasing `this`. */

@@ -288,8 +288,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     setInputMode: (mode) => rt.inputMode.request(mode),
     getInputMode: () => rt.inputMode.label(),
     setMouseLock: (enabled) => {
-      rt.mouseLockEnabled = enabled;
-      syncMouseLock(rt);
+      rt.mouseLockChoice = enabled;
+      syncMouseLock(rt, enabled);
     },
     isMouseLocked: () => rt.resolvedInput.mouseLocked,
     // As the `quit` console command, but after the current step returns, so no script runs on a stopped session.

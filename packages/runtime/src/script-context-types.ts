@@ -656,8 +656,9 @@ export interface ScriptContext {
   /** Get Input Mode: the last Set Input Mode's enum value, even before the next step applies it. */
   getInputMode(): string;
   /**
-   * Set Mouse Lock: whether a press may lock the mouse to the game view while the cursor is hidden and an Input Axis
-   * reads its movement. On when the session starts; a Scene change keeps it.
+   * Set Mouse Lock: on asks for the mouse to be locked to the game view while the cursor is hidden, at once where the
+   * browser allows it and else at the next press; off keeps it free. Before the first call the mouse locks at a press
+   * when an Input Axis reads its movement. A Scene change keeps the choice.
    */
   setMouseLock(enabled: unknown): void;
   /** Is Mouse Locked: whether the mouse is locked to the game view now, as of this tick's input. */

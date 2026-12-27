@@ -211,16 +211,19 @@ export function attachInputCapture(
   /**
    * How far the mouse moved since its last event, right and up positive; null for no movement and for fingers and pens.
    * Locked, the browser says; else it is the change of the page position, so every browser counts the same CSS pixels
-   * and a mouse coming back into the view does not jump. Between the request for a lock and its answer the browser may
-   * already have moved the cursor (Chromium reports it at the page's corner), so nothing counts until then.
+   * and a mouse coming back into the view does not jump. Chromium moves the cursor to the page's corner as it
+   * locks and reports that as a movement, before or after the lock stands but always before `pointerlockchange`, so
+   * nothing counts from the request until that event.
    */
   const mouseMovement = (event: PointerEvent): { dx: number; dy: number } | null => {
     if (pointerKind(event.pointerType) !== "mouse") return null;
     let dx = 0;
     let dy = 0;
     if (mouseLocked()) {
-      dx = event.movementX || 0;
-      dy = 0 - (event.movementY || 0);
+      if (lockReported) {
+        dx = event.movementX || 0;
+        dy = 0 - (event.movementY || 0);
+      }
       mouseAt = null;
     } else if (options.locksMouse?.()) {
       mouseAt = null;
