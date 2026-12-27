@@ -14,8 +14,10 @@ export function sessionEntriesFromPreviewDiagnostics(
     nodeId: entry.nodeId,
     btNodeId: entry.btNodeId,
     bodyLine: entry.bodyLine,
+    bodyColumn: entry.bodyColumn,
+    stack: entry.stack,
     frameId: 0,
-    count: 1,
+    count: entry.count ?? 1,
     firstFrameId: 0,
     lastFrameId: 0,
   }));

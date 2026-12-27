@@ -33,6 +33,14 @@ describe("sessionEntriesFromPreviewDiagnostics", () => {
       { message: "boom", severity: "error" },
     ]);
     expect(entries[0]?.code).toBe("preview");
+    expect(entries[0]?.count).toBe(1);
+  });
+
+  it("keeps the count, stack and column the player posts", () => {
+    const [entry] = sessionEntriesFromPreviewDiagnostics([
+      { message: "boom", severity: "error", bodyLine: 2, bodyColumn: 4, stack: "Error: boom", count: 37 },
+    ]);
+    expect(entry).toMatchObject({ bodyLine: 2, bodyColumn: 4, stack: "Error: boom", count: 37 });
   });
 });
 
