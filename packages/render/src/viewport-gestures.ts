@@ -126,7 +126,6 @@ export function attachViewportGestures(
   let tapAdditive = false;
   let marqueeArmed = false;
   let dragSelectGesture = false;
-  let marqueeTimer: ReturnType<typeof setTimeout> | null = null;
   let releaseLease: (() => void) | null = null;
   /**
    * The finger whose down went to `onPointer`. Its up is always forwarded,
@@ -147,13 +146,6 @@ export function attachViewportGestures(
   const dropLease = () => {
     releaseLease?.();
     releaseLease = null;
-  };
-
-  const clearMarqueeTimer = () => {
-    if (marqueeTimer !== null) {
-      clearTimeout(marqueeTimer);
-      marqueeTimer = null;
-    }
   };
 
   const clearMarqueeOverlay = () => {
@@ -234,7 +226,6 @@ export function attachViewportGestures(
     tapAdditive = false;
     marqueeArmed = false;
     dragSelectGesture = false;
-    clearMarqueeTimer();
     clearMarqueeOverlay();
     dropLease();
   };
@@ -266,12 +257,6 @@ export function attachViewportGestures(
         if (options.onPointer) forwarded = { id: event.pointerId, point };
         options.onPointer?.("down", point.x, point.y, event.pointerId);
       }
-      clearMarqueeTimer();
-      if (!dragSelectGesture && controller.mode === "2d" && !skipLook) {
-        marqueeTimer = setTimeout(() => {
-          marqueeArmed = true;
-        }, MARQUEE_ARM_MS);
-      }
     } else {
       const samples = [...pointers.values()];
       recapturePinch(samples);
@@ -279,8 +264,7 @@ export function attachViewportGestures(
       // A held tap-through press never reaches the gizmo once it is a pinch.
       heldDown = null;
       // A second finger makes this a pinch/pan: drop Drag Select and any armed
-      // or pending 2D hold marquee so the remaining finger cannot draw one.
-      clearMarqueeTimer();
+      // 2D hold marquee so the remaining finger cannot draw one.
       if (dragSelectGesture || marqueeArmed) clearMarqueeOverlay();
       dragSelectGesture = false;
       marqueeArmed = false;
@@ -295,13 +279,14 @@ export function attachViewportGestures(
 
     if (samples.length === 1) {
       const point = samples[0]!;
-      if (
-        downPoint &&
-        Math.hypot(point.x - downPoint.x, point.y - downPoint.y) >
-          TAP_TOLERANCE_PX
-      ) {
-        // On a busy page the hold's timer can fire before a drag that began at once is handled: that one pans.
-        if (!moved && !dragSelectGesture && event.timeStamp - downAt < MARQUEE_ARM_MS) marqueeArmed = false;
+      const pressed = downPoint;
+      const pastTolerance = (at: PointerSample) => pressed !== null && Math.hypot(at.x - pressed.x, at.y - pressed.y) > TAP_TOLERANCE_PX;
+      if (pastTolerance(point)) {
+        if (!moved && controller.mode === "2d" && !skipLook) {
+          // By the events' own times, not a timer: a busy page handles the press and the moves late, and merges moves.
+          const first = event.getCoalescedEvents?.().find((merged) => pastTolerance(toCanvas(merged))) ?? event;
+          marqueeArmed = first.timeStamp - downAt >= MARQUEE_ARM_MS;
+        }
         moved = true;
       }
       if (heldDown?.id === event.pointerId) {
@@ -344,7 +329,6 @@ export function attachViewportGestures(
         if (dx !== 0 || dy !== 0) {
           acquireLease();
           panFromPointerDelta(dx, dy);
-          clearMarqueeTimer();
         }
       }
       lastPoint = point;
@@ -411,12 +395,10 @@ export function attachViewportGestures(
         marqueeArmed = false;
         dragSelectGesture = false;
         tapAdditive = false;
-        clearMarqueeTimer();
         clearMarqueeOverlay();
       }
       return;
     }
-    clearMarqueeTimer();
     const wasDragSelect = dragSelectGesture;
     if (!cancelled && !moved && !skipTap) {
       // When the person released, not when a busy page got round to the event.
@@ -522,7 +504,6 @@ export function attachViewportGestures(
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("touchstart", onTouch);
       canvas.removeEventListener("touchmove", onTouch);
-      clearMarqueeTimer();
       dropLease();
       pointers.clear();
       forwarded = null;
