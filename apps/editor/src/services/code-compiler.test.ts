@@ -5,7 +5,7 @@ import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import {
   FEATURE_TEST_CODE_HOST_PINGED, FEATURE_TEST_CODE_SOURCES, featureTestCodeCommandGraph, featureTestCodeKnockerGraph, featureTestCodeHopTree, featureTestCodeHostGraph,
-  featureTestCodeReachSource,
+  featureTestCodeDialPanelGraph, featureTestCodePartsRigGraph, featureTestCodeReachSource,
 } from "../lib/feature-test/code";
 import { FEATURE_TEST_DESCRIBE, featureTestDataObjectGraph, featureTestMathLibraryGraph, featureTestScoreSubsystemGraph } from "../lib/feature-test/scripting";
 import { codeHeaderMeta } from "../lib/code-compile";
@@ -584,9 +584,12 @@ describe("the Feature Test's Code commands", () => {
       { name: "FT_CodeLib", parent: "FunctionLibrary", source: FEATURE_TEST_CODE_SOURCES.FT_CodeLib },
       { name: "FT_CodeReach", parent: "Actor", source: featureTestCodeReachSource(scored) },
       { name: "FT_CodeKnock", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeKnock },
+      { name: "FT_CodeDial", parent: "SceneLayerActor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeDial },
+      { name: "FT_CodeParts", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeParts },
     ];
     const parents = new Map<string, string>([...docs.map((doc) => [doc.name, doc.parent] as const), ["FT_ScriptMathLib", "FunctionLibrary"], ["FT_CodeHost", "Actor"],
-      ["FT_ScriptDataObject", "Object"], ["FT_GameScoreSubsystem", "GameSubsystem"], ["FT_CodeKnocker", "FT_CodeKnock"]]);
+      ["FT_ScriptDataObject", "Object"], ["FT_GameScoreSubsystem", "GameSubsystem"], ["FT_CodeKnocker", "FT_CodeKnock"],
+      ["FT_CodeDialPanel", "FT_CodeDial"], ["FT_CodePartsRig", "FT_CodeParts"]]);
     // The starter's Script Interface and graph Function Library, as their saved headers list them.
     const code = compileCodeDocumentsWith(await loadCodeTools(), documents(docs), {
       parentOf: (id) => parents.get(id) ?? null,
@@ -595,6 +598,7 @@ describe("the Feature Test's Code commands", () => {
         ...docs.map((doc) => ({ path: `assets/${doc.name}.code.hasset`, header: { type: "Code", name: doc.name, parentClass: doc.parent, payload: { codeClassName: doc.name } } })),
         { path: "assets/FT_ScriptMathLib.class.hasset", header: { type: "Class", name: "FT_ScriptMathLib", parentClass: "FunctionLibrary", payload: { functions: [{ id: "wave", name: "Wave", pins: [] }] } } },
         { path: "assets/FT_CodeHost.class.hasset", header: { type: "Class", name: "FT_CodeHost", parentClass: "Actor", payload: { dispatchers: [FEATURE_TEST_CODE_HOST_PINGED] } } },
+        { path: "assets/FT_CodeDialPanel.class.hasset", header: { type: "Class", name: "FT_CodeDialPanel", parentClass: "FT_CodeDial", payload: {} } },
         { path: "assets/FT_ScriptDescribable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "FT_ScriptDescribable", guid: "describable", payload: { methods: [{ name: FEATURE_TEST_DESCRIBE.method, pins: FEATURE_TEST_DESCRIBE.pins }] } } },
         { path: "assets/FT_ScriptDataObject.class.hasset", header: { type: "Class", name: "FT_ScriptDataObject", parentClass: "Object", payload: classHeaderMeta(featureTestDataObjectGraph()) } },
         { path: "assets/FT_GameScoreSubsystem.class.hasset", header: { type: "Class", name: "FT_GameScoreSubsystem", parentClass: "GameSubsystem", payload: classHeaderMeta(featureTestScoreSubsystemGraph()) } },
@@ -612,6 +616,8 @@ describe("the Feature Test's Code commands", () => {
       { path: "assets/FT_ScriptDataObject.class.hasset", content: featureTestDataObjectGraph(), parentClassId: "Object" },
       { path: "assets/FT_GameScoreSubsystem.class.hasset", content: featureTestScoreSubsystemGraph(), parentClassId: "GameSubsystem" },
       { path: "assets/FT_CodeKnocker.class.hasset", content: featureTestCodeKnockerGraph(), parentClassId: "FT_CodeKnock" },
+      { path: "assets/FT_CodeDialPanel.class.hasset", content: featureTestCodeDialPanelGraph(), parentClassId: "FT_CodeDial" },
+      { path: "assets/FT_CodePartsRig.class.hasset", content: featureTestCodePartsRigGraph("FT_CodeDialPanel"), parentClassId: "FT_CodeParts" },
     ], { codeClasses: codeGraphCompileClasses(code.bundles) });
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
@@ -642,7 +648,7 @@ describe("the Feature Test's Code commands", () => {
       expect(logs().filter((line) => line.startsWith("FT_CodeAlarm"))).toEqual(["FT_CodeAlarm rang 3", "FT_CodeAlarm heard FT_CodeHost pinged 2"]);
       // 2 × sin(0.5), rounded to hundredths, from the graph library's Pure Wave.
       expect(logs()).toContain("FT_CodeWave reads Wave 0.96");
-      for (let index = 0; index < 20; index++) { runtime.tick(); await settle(); }
+      for (let index = 0; index < 40; index++) { runtime.tick(); await settle(); }
       // What the Reach reaches from Code, in its order; its quarter-second Delay ends last.
       expect(logs().filter((line) => line.startsWith("FT_CodeReach"))).toEqual([
         "FT_CodeReach sees FT_CodeSpinner at 180 hidden false",
@@ -658,6 +664,8 @@ describe("the Feature Test's Code commands", () => {
       ]);
       // The Code's own this.knock(2) on the graph child runs its override, which runs the Code version first; title() is sealed.
       expect(logs().filter((line) => line.startsWith("FT_CodeKnock"))).toEqual(["FT_CodeKnock answers knock x2 (graph override) as FT_CodeKnock"]);
+      // Its Movement, Text 3D and Layer Component by name, then the Slider and 2D Text of the panel the Layer Component shows.
+      expect(logs().filter((line) => line.startsWith("FT_CodeParts"))).toEqual(["FT_CodeParts says Speed 200 and Level 75"]);
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally {
       runtime.stop();
