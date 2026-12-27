@@ -40,6 +40,7 @@ import {
 import { unitPatchForType, valueUnitRow } from "../lib/value-unit-row";
 import { defaultValueForMember, keepsTypeClassId } from "@haptic/scripting";
 import { patchClassMember } from "../lib/class-members";
+import { nextMapKey, useMapKeyEdits } from "../lib/map-default-keys";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import type { typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 import {
@@ -124,6 +125,8 @@ function ClassMemberRows({
     /** The asset type or base class picked from. */
     type: string;
   } | null>(null);
+  const mapEntries = member.container === "map" ? parseMapDefaultEntries(member.defaultValue) : [];
+  const mapKeys = useMapKeyEdits(mapEntries);
   const [pinRowIds, setPinRowIds] = useState<CommittedPinRowIds | null>(null);
   const extensionAssetTypes = useExtensionAssetTypes();
   const commit = (patch: Partial<GraphClassMember>) => {
@@ -253,10 +256,11 @@ function ClassMemberRows({
         const entries: unknown[] = container === "array" ? asArrayDefaults(member.defaultValue) : parseMapDefaultEntries(member.defaultValue);
         if (!(index in entries)) return;
         const entry = entries[index] as { key: unknown; value: unknown };
-        rows = entryRows(field, index, container === "array" ? entry : entry[field], (value) => {
+        const write = (value: unknown) => {
           entries[index] = container === "array" ? value : { ...entry, [field]: value };
           commit({ defaultValue: entries });
-        });
+        };
+        rows = entryRows(field, index, container === "array" ? entry : entry[field], field === "key" ? mapKeys.change(index, write) : write);
       }
       const row = rows.find((candidate) => candidate.id === defaultPick.rowId);
       if (row?.kind === "asset") row.onChange(picked);
@@ -435,13 +439,14 @@ function ClassMemberRows({
         ) : null}
         {container === "map" ? (
           <EntryListEditor
-            items={parseMapDefaultEntries(member.defaultValue)}
+            items={mapEntries}
             onChange={(defaultValue) => commit({ defaultValue })}
             onCreate={() => ({
-              key: seedVariableEntry(
-                member.keyTypeId ?? "string",
-                member.keyTypeClassId,
-                schemas,
+              key: nextMapKey(
+                { typeId: member.keyTypeId ?? "string", typeClassId: member.keyTypeClassId },
+                mapEntries,
+                enumMembers,
+                seedVariableEntry(member.keyTypeId ?? "string", member.keyTypeClassId, schemas),
               ),
               value: seedVariableEntry(typeId, member.typeClassId, schemas),
             })}
@@ -453,7 +458,7 @@ function ClassMemberRows({
                 <PropertyGrid
                   orientation="horizontal"
                   density="compact"
-                  rows={entryRows("key", index, item.key, (key) => changeItem({ ...item, key }))}
+                  rows={mapKeys.rows(index, entryRows("key", index, item.key, mapKeys.change(index, (key) => changeItem({ ...item, key }))))}
                 />
                 <PropertyGrid
                   orientation="horizontal"

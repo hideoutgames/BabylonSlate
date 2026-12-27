@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@haptic/ui/comp
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useEditorSessionState, useSwitcherPreviewEntries } from "../context/editor-session-state-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { nextMapKey, useMapKeyEdits } from "../lib/map-default-keys";
 import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { jsonEqual } from "../lib/component-overrides";
 import { withoutOverride } from "../lib/override-row";
@@ -193,13 +194,25 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
       const raw = valueOf(member), items = Array.isArray(raw) ? raw : [];
       return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} inheritance={listInheritance(member)} items={items} onChange={write(member)} onCreate={() => member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : ""} addLabel="Add Default Item" renderItem={({ item, index: itemIndex, onChange: update }) => <PropertyGrid density="compact" rows={scalarRows(member, item, update, `-${itemIndex}`)} />} />;
     })}
-    {members.filter(member => member.container === "map").map(member => {
-      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} inheritance={listInheritance(member)} items={parseMapDefaultEntries(valueOf(member))} onChange={write(member)} onCreate={() => ({ key: "", value: member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : "" })} addLabel="Add Default Entry" renderItem={({ item, index: entryIndex, onChange: update }) => <PropertyGrid density="compact" rows={[
-        ...scalarRows({ ...member, name: "Key", typeId: member.keyTypeId ?? "string", typeClassId: member.keyTypeClassId }, item.key, value => update({ ...item, key: value }), `-${entryIndex}-key`),
-        ...scalarRows({ ...member, name: "Value" }, item.value, value => update({ ...item, value }), `-${entryIndex}-value`),
-      ]} />} />;
-    })}
+    {members.filter(member => member.container === "map").map(member =>
+      <SwitcherMapDefault key={member.id} member={member} entries={parseMapDefaultEntries(valueOf(member))} inheritance={listInheritance(member)} enumMembers={enumMembers} onChange={write(member)} rowsOf={scalarRows} />)}
     <AssetPicker open={pick?.kind === "asset"} onOpenChange={value => { if (!value) setPick(null); }} assets={assets} allowedTypes={pick?.constraint && pick.constraint !== "Asset" ? [pick.constraint] : undefined} allowNone onPick={value => { pick?.change(value); setPick(null); }} />
     <ClassPicker open={pick?.kind === "class"} onOpenChange={value => { if (!value) setPick(null); }} classes={classes.filter(entry => !pick?.constraint || entry.ancestry?.includes(pick.constraint) || entry.id === pick.constraint)} allowNone onPick={value => { pick?.change(value); setPick(null); }} />
   </DisclosureSection>;
+}
+
+/** A Map variable's Default entries: a key another entry has is refused (`useMapKeyEdits`). */
+function SwitcherMapDefault({ member, entries, inheritance, enumMembers, onChange, rowsOf }: {
+  member: GraphClassMember; entries: ReturnType<typeof parseMapDefaultEntries>; inheritance: { overridden: boolean; onReset: () => void }; enumMembers: EnumMemberChoices;
+  onChange: (value: unknown) => void; rowsOf: (member: GraphClassMember, value: unknown, change: (value: unknown) => void, suffix?: string) => PropertyRow[];
+}) {
+  const keys = useMapKeyEdits(entries);
+  const seed = (typeId: string | undefined) => typeId === "bool" ? false : typeId === "int" || typeId === "float" ? 0 : "";
+  const keyMember = { ...member, name: "Key", typeId: member.keyTypeId ?? "string", typeClassId: member.keyTypeClassId };
+  return <EntryListEditor title={humanizePropertyLabel(member.name)} inheritance={inheritance} items={entries} onChange={onChange} addLabel="Add Default Entry"
+    onCreate={() => ({ key: nextMapKey(keyMember, entries, enumMembers, seed(keyMember.typeId)), value: seed(member.typeId) })}
+    renderItem={({ item, index, onChange: update }) => <PropertyGrid density="compact" rows={[
+      ...keys.rows(index, rowsOf(keyMember, item.key, keys.change(index, key => update({ ...item, key })), `-${index}-key`)),
+      ...rowsOf({ ...member, name: "Value" }, item.value, value => update({ ...item, value }), `-${index}-value`),
+    ]} />} />;
 }
