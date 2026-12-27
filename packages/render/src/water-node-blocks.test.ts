@@ -6,6 +6,7 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { WebGLPipelineContext } from "@babylonjs/core/Engines/WebGL/webGLPipelineContext";
 import { Scene } from "@babylonjs/core/scene";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -17,10 +18,10 @@ import { acquireAuthoredMaterialVariant, acquireWaterVariant, compileMaterialPla
 import { MaterialLibrary } from "./material-library";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { createWaterMesh, sceneWaterSamplesSceneCopy, setSceneWaterDebug, updateSceneWater, waterMeshReflectsObjects, waterMeshSamplesSceneCopy } from "./water-mesh";
-import { materialSceneCopyUse, meshWaterNodeSurface, setMeshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock, WaterReflectionBlock } from "./water-node-blocks";
+import { bindSurface, materialSceneCopyUse, meshWaterNodeSurface, setMeshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock, WaterReflectionBlock } from "./water-node-blocks";
 import { createWaterRemovalMesh } from "./water-removal-mesh";
 import type { WaterField } from "./water-field";
-import { placeholderField, sceneWaterBodyLight, waterGridOffset } from "./water-material";
+import { contactRange, placeholderField, sceneWaterBodyLight, waterGridOffset } from "./water-material";
 import { registerSpatialGeometryPass, unregisterSpatialGeometryPass } from "./spatial-geometry-passes";
 import { builtInWaterMaterial } from "./water-template";
 import { nodeBlockName } from "./test-support/material-node-blocks";
@@ -255,6 +256,56 @@ describe("Water material nodes", () => {
         }
       });
     }
+  });
+
+  it("leave a program holding the surface values it held when every block bound every one, and write WebGL no more often", () => {
+    const scene = host(), mesh = MeshBuilder.CreateGround("water", {}, scene);
+    // The real cache of a WebGL program, over a WebGL that takes what it is given.
+    const program = () => {
+      const writes: [string, ...number[]][] = [], pipeline = new WebGLPipelineContext();
+      pipeline.engine = { setFloat4: (name: string, ...values: number[]) => { writes.push([name, ...values]); return true; } } as never;
+      (pipeline as unknown as { _uniforms: object })._uniforms = new Proxy({}, { get: (_, name) => name });
+      const effect = { getPipelineContext: () => pipeline, setFloat4: (name: string, x: number, y: number, z: number, w: number) => pipeline.setFloat4(name, x, y, z, w), setTexture: () => {} };
+      return { effect: effect as unknown as Effect, writes, pipeline };
+    };
+    const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    type Surface = NonNullable<ReturnType<typeof meshWaterNodeSurface>>;
+    const everyValue = (effect: Effect, { water: w, field, contacts }: Surface, ortho: number) => {
+      effect.setFloat4("hapticWaterNodeOrigin", 0, 0, 0, 0);
+      effect.setFloat4("hapticWaterNodeLook", w.refraction, w.roughness, w.reflectionStrength, ortho);
+      effect.setFloat4("hapticWaterNodeFoamTerms", w.foamWidth, w.contactFoamWidth, smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85) * smooth(0, 0.05 * M, w.contactFoamWidth), w.depthColorDistance);
+      if (field) {
+        effect.setFloat4("hapticWaterFieldBounds", field.bounds[0]!, field.bounds[1]!, field.bounds[2]!, field.bounds[3]!);
+        effect.setFloat4("hapticWaterFieldInfo", 1, field.fineDepthMin, field.depthRange[0]!, field.depthRange[1]!);
+        effect.setFloat4("hapticWaterFieldStep", field.texelSize[0]!, field.texelSize[1]!, field.fineDepthSpan, w.waveHeight > 0 ? 1 : 0);
+      } else {
+        effect.setFloat4("hapticWaterFieldBounds", 0, 0, 1, 1); effect.setFloat4("hapticWaterFieldInfo", 0, 0, 0, 1); effect.setFloat4("hapticWaterFieldStep", 1, 1, 1, 0);
+      }
+      if (contacts) {
+        effect.setFloat4("hapticWaterContactBounds", contacts.bounds[0]!, contacts.bounds[1]!, contacts.bounds[2]!, contacts.bounds[3]!);
+        effect.setFloat4("hapticWaterContactInfo", 1, contacts.range, contacts.amplitude, 0);
+      } else { effect.setFloat4("hapticWaterContactBounds", 0, 0, 1, 1); effect.setFloat4("hapticWaterContactInfo", 0, contactRange(w), 1, 0); }
+    };
+    let state = 13;
+    const random = () => { state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff; return state / 0x7fffffff * 40 - 20; };
+    const surfaces = Array.from({ length: 12 }, (_, n): Surface => ({
+      water: { ...createDefaultWaterDefinition(), refraction: n % 3 ? random() : 0, roughness: random(), foamAmount: n / 12, contactFoamWidth: Math.abs(random()), foamWidth: random(), waveHeight: n % 4 ? 1 : 0 },
+      field: n % 3 === 0 ? null : { texture: {}, bounds: [random(), random(), random(), random()], fineDepthMin: random(), fineDepthSpan: random(), depthRange: [random(), random()], texelSize: [random(), -0] },
+      contacts: n % 5 === 0 ? null : { texture: {}, bounds: [random(), 0, random(), random()], range: random(), amplitude: n === 7 ? NaN : random() },
+      partners: [], flat: true,
+    } as unknown as Surface));
+    const kept = program(), reference = program();
+    for (let draw = 0; draw < 3000; draw++) {
+      const surface = surfaces[Math.floor((random() + 20) / 40.001 * (draw % 2 ? 2 : surfaces.length))]!;
+      setMeshWaterNodeSurface(mesh, surface);
+      // A stubbed draw path empties the cache behind the program (`webgl-draw-stub.ts`), and another writer drops an entry.
+      if (draw % 97 === 0) for (const { pipeline } of [kept, reference]) (pipeline as unknown as { _valueCache: object })._valueCache = {};
+      if (draw % 89 === 0) for (const { pipeline } of [kept, reference]) (pipeline as unknown as { _valueCache: Record<string, unknown> })._valueCache.hapticWaterNodeLook = null;
+      const from = kept.writes.length;
+      for (let block = 0; block < 5; block++) { bindSurface(kept.effect, scene, mesh); everyValue(reference.effect, surface, 0); }
+      expect(kept.writes.slice(from)).toStrictEqual(reference.writes.slice(from));
+    }
+    expect(kept.writes.length).toBeGreaterThan(3000);
   });
 
   it("light shallow ground with caustics only under a sun that stands out, by the asset's Caustics", async () => {

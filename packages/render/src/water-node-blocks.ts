@@ -324,36 +324,48 @@ function contactStrength(w: WaterDefinition): number {
   return smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85) * smooth(0, 0.05 * UNITS_PER_METRE, w.contactFoamWidth);
 }
 
+/** The value `bindValues` binds: arguments would allocate each number, and five water blocks bind the same ones per draw. */
+const boundValues = new Float64Array(4);
+/**
+ * Binds `boundValues` as `name`, unless the program holds them: the very test Babylon's own `setFloat4` makes before it
+ * calls WebGL, on the same cache, so what the program holds is the same. An engine without that cache binds every time.
+ */
+function bindValues(effect: Effect, name: string): void {
+  const v = boundValues, held = (effect.getPipelineContext() as { _valueCache?: Record<string, ArrayLike<number> | null | undefined> } | null)?._valueCache?.[name];
+  if (held && held.length === 4 && held[0] === v[0] && held[1] === v[1] && held[2] === v[2] && held[3] === v[3]) return;
+  effect.setFloat4(name, v[0]!, v[1]!, v[2]!, v[3]!);
+}
+
 /** Origin, look and foam terms and the terrain and contact fields of `mesh` (neutral placeholders off a water mesh). */
 export function bindSurface(effect: Effect, scene: Scene, mesh: AbstractMesh | undefined): void {
-  const surface = meshWaterNodeSurface(mesh), w = surface?.water;
+  const surface = meshWaterNodeSurface(mesh), w = surface?.water, v = boundValues;
   const origin = scene.floatingOriginMode ? scene.floatingOriginOffset : Vector3.ZeroReadOnly;
-  effect.setFloat4(ORIGIN_UNIFORM, origin.x, origin.y, origin.z, 0);
+  v[0] = origin.x; v[1] = origin.y; v[2] = origin.z; v[3] = 0; bindValues(effect, ORIGIN_UNIFORM);
   const ortho = scene.activeCamera?.mode === Camera.ORTHOGRAPHIC_CAMERA ? 1 : 0;
-  effect.setFloat4(LOOK_UNIFORM, w?.refraction ?? 0, w?.roughness ?? 0.1, w?.reflectionStrength ?? 1, ortho);
-  effect.setFloat4(FOAM_UNIFORM, w?.foamWidth ?? 0, w?.contactFoamWidth ?? 0, w ? contactStrength(w) : 0, w?.depthColorDistance ?? 4 * UNITS_PER_METRE);
+  v[0] = w?.refraction ?? 0; v[1] = w?.roughness ?? 0.1; v[2] = w?.reflectionStrength ?? 1; v[3] = ortho; bindValues(effect, LOOK_UNIFORM);
+  v[0] = w?.foamWidth ?? 0; v[1] = w?.contactFoamWidth ?? 0; v[2] = w ? contactStrength(w) : 0; v[3] = w?.depthColorDistance ?? 4 * UNITS_PER_METRE; bindValues(effect, FOAM_UNIFORM);
   const field = surface?.field?.texture ? surface.field : null;
   effect.setTexture(FIELD_SAMPLER, field?.texture ?? placeholderField(scene));
   if (field) {
     const bounds = field.bounds, depth = field.depthRange, texel = field.texelSize;
-    effect.setFloat4("hapticWaterFieldBounds", bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!);
-    effect.setFloat4("hapticWaterFieldInfo", 1, field.fineDepthMin, depth[0]!, depth[1]!);
+    v[0] = bounds[0]!; v[1] = bounds[1]!; v[2] = bounds[2]!; v[3] = bounds[3]!; bindValues(effect, "hapticWaterFieldBounds");
+    v[0] = 1; v[1] = field.fineDepthMin; v[2] = depth[0]!; v[3] = depth[1]!; bindValues(effect, "hapticWaterFieldInfo");
     // w: the asset has waves, which move the shoreline (`shorelineSource`).
-    effect.setFloat4("hapticWaterFieldStep", texel[0], texel[1], field.fineDepthSpan, (w?.waveHeight ?? 0) > 0 ? 1 : 0);
+    v[0] = texel[0]; v[1] = texel[1]; v[2] = field.fineDepthSpan; v[3] = (w?.waveHeight ?? 0) > 0 ? 1 : 0; bindValues(effect, "hapticWaterFieldStep");
   } else {
-    effect.setFloat4("hapticWaterFieldBounds", 0, 0, 1, 1);
-    effect.setFloat4("hapticWaterFieldInfo", 0, 0, 0, 1);
-    effect.setFloat4("hapticWaterFieldStep", 1, 1, 1, 0);
+    v[0] = 0; v[1] = 0; v[2] = 1; v[3] = 1; bindValues(effect, "hapticWaterFieldBounds");
+    v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 1; bindValues(effect, "hapticWaterFieldInfo");
+    v[0] = 1; v[1] = 1; v[2] = 1; v[3] = 0; bindValues(effect, "hapticWaterFieldStep");
   }
   const contacts = surface?.contacts?.texture ? surface.contacts : null;
   effect.setTexture(CONTACT_SAMPLER, contacts?.texture ?? placeholderField(scene));
   if (contacts) {
     const bounds = contacts.bounds;
-    effect.setFloat4("hapticWaterContactBounds", bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!);
-    effect.setFloat4("hapticWaterContactInfo", 1, contacts.range, contacts.amplitude, 0);
+    v[0] = bounds[0]!; v[1] = bounds[1]!; v[2] = bounds[2]!; v[3] = bounds[3]!; bindValues(effect, "hapticWaterContactBounds");
+    v[0] = 1; v[1] = contacts.range; v[2] = contacts.amplitude; v[3] = 0; bindValues(effect, "hapticWaterContactInfo");
   } else {
-    effect.setFloat4("hapticWaterContactBounds", 0, 0, 1, 1);
-    effect.setFloat4("hapticWaterContactInfo", 0, w ? contactRange(w) : 8, 1, 0);
+    v[0] = 0; v[1] = 0; v[2] = 1; v[3] = 1; bindValues(effect, "hapticWaterContactBounds");
+    v[0] = 0; v[1] = w ? contactRange(w) : 8; v[2] = 1; v[3] = 0; bindValues(effect, "hapticWaterContactInfo");
   }
 }
 
