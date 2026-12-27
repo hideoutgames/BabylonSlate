@@ -825,7 +825,10 @@ export function MaterialEditingProvider({
     () => materialDocumentDiagnostics({ material: sourceDocument, materialFunction: normalizedFunctionDocument, instance }, { functions, textureExists, globalParameters }),
     [functions, globalParameters, instance, normalizedFunctionDocument, sourceDocument, textureExists],
   );
-  const diagnostics = useMemo(() => [...validationDiagnostics, ...compileDiagnostics], [compileDiagnostics, validationDiagnostics]);
+  // A compile that stops at an invalid graph reports what the validation already lists.
+  const diagnostics = useMemo(() => [...validationDiagnostics, ...compileDiagnostics.filter((compiled) => !validationDiagnostics.some((listed) =>
+    listed.code === compiled.code && listed.message === compiled.message && listed.nodeId === compiled.nodeId && listed.pinId === compiled.pinId))],
+  [compileDiagnostics, validationDiagnostics]);
   useAssetGraphDiagnostics({
     documentId, kind: isFunctionDocument ? "material-function" : isInstanceDocument ? "material-instance" : "material", path: doc?.ref.path,
     // A function still being read would count as missing.
