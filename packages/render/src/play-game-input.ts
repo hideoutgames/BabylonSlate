@@ -29,9 +29,6 @@ export interface PlayGameInputContext {
   onRollback: (cleanup: () => void) => void;
 }
 
-/** The ends of a pointer that the canvas listens to itself. */
-const OWN_ENDS: ReadonlySet<string> = new Set(["pointerup", "pointercancel", "lostpointercapture"]);
-
 /**
  * Play's canvas input for SceneLayer UI: pointers, touch, wheel and drag
  * scrolling, on-screen joysticks and UI controls, and control keys. Attaches
@@ -159,10 +156,8 @@ export function createPlayGameInput({
   const onPointerDown = (event: PointerEvent) => {
     if (!acceptsGameInput()) return;
     endGamePointer(event.pointerId);
-    activeGamePointers.set(event.pointerId, !view ? () => {} : watchPointerRelease(event, (end) => {
-      // The canvas's own listeners below end what reaches it: a lift is a click there, not a cancel.
-      if (end.target !== canvas || !OWN_ENDS.has(end.type)) onPointerLost(event);
-    }));
+    // The canvas's own listeners below end what reaches it: a lift is a click there, not a cancel.
+    activeGamePointers.set(event.pointerId, view ? watchPointerRelease(event, () => onPointerLost(event), canvas) : () => {});
     event.preventDefault();
     // Focusing the canvas ends a text edit. A press inside the field being edited only moves its caret, so with an edit
     // open the canvas waits until the controls know where the press landed.

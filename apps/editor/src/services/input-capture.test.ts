@@ -274,6 +274,27 @@ describe.each([
     expect(resolver.resolve(handle.ring.drain()).actions.Fire.pressed).toBe(true);
   });
 
+  it.each<[string, () => Event]>([
+    ["a new first finger lands", () => Object.assign(new Event("pointerdown"), { pointerId: 5, pointerType: "touch", isPrimary: true })],
+    ["it moves with nothing pressed", () => Object.assign(new Event("pointermove"), { pointerId: 4, pointerType: "touch", buttons: 0 })],
+    ["no finger is left on the page", () => Object.assign(new Event("touchend"), { touches: [] })],
+  ])("leaves no ghost finger when a release never arrives and %s", (_case, end) => {
+    const { canvas, handle } = fixture();
+    const resolver = new InputResolver({ actions: [], axes: [] });
+    canvas.dispatchEvent(Object.assign(new Event("pointerdown"), { pointerId: 4, offsetX: 1, offsetY: 2, button: 0, pointerType: "touch", isPrimary: true }));
+    expect(resolver.resolve(handle.ring.drain()).touches).toHaveLength(1);
+    window.dispatchEvent(end());
+    expect(resolver.resolve(handle.ring.drain()).touchEvents).toEqual([expect.objectContaining({ Phase: "Cancelled" })]);
+    expect(resolver.resolve(handle.ring.drain()).touches).toEqual([]);
+    // The next touch is the only finger, and lifts as usual.
+    const next = (type: string) => canvas.dispatchEvent(Object.assign(
+      new Event(type, { bubbles: true }), { pointerId: 6, offsetX: 1, offsetY: 2, button: 0, pointerType: "touch", isPrimary: true }));
+    next("pointerdown");
+    expect(resolver.resolve(handle.ring.drain()).touches).toHaveLength(1);
+    next("pointerup");
+    expect(resolver.resolve(handle.ring.drain()).touchEvents).toEqual([expect.objectContaining({ Phase: "Ended" })]);
+  });
+
   it("takes pointer capture only for a pointer the game reads, and survives a capture that throws", () => {
     const canvas = document.createElement("canvas");
     document.body.append(canvas);
@@ -707,6 +728,15 @@ describe("pointers engine UI owns", () => {
     ]);
     pointer("pointerdown", 1);
     expect(handle.ring.drain()).toEqual([expect.objectContaining({ pointerId: 1, phase: "down", pointerType: "touch" })]);
+  });
+
+  it("gives the game a mouse's next press when the release that ended its hold on engine UI never arrived", () => {
+    const { owned, handle, pointer } = fixture();
+    owned.add(1);
+    pointer("pointerdown", 1, { pointerType: "mouse" });
+    owned.delete(1);
+    pointer("pointerdown", 1, { pointerType: "mouse" });
+    expect(handle.ring.drain()).toEqual([expect.objectContaining({ pointerId: 1, phase: "down", pointerType: "mouse" })]);
   });
 
   it("cancels a pointer for the game once engine UI takes it over, and ignores it until it lifts", () => {

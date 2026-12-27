@@ -5,6 +5,7 @@ import {
   type RawInputEvent,
 } from "./ring-buffer";
 import { HeldUntilReleased } from "@haptic/core";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import { PAD_AXIS_FRESH, PAD_REST } from "./input-side-gate";
 
 /** `PointerEvent.buttons` bit for each `PointerEvent.button` (middle and right swap). */
@@ -172,6 +173,8 @@ export function attachInputCapture(
   let disposed = false;
   const blockedKeys = new HeldUntilReleased<string>();
   const pointers = new Map<number, Extract<RawInputEvent, { kind: "pointer" }>>();
+  /** What stops watching each tracked pointer for a release that never reaches the canvas. */
+  const pointerWatches = new Map<number, () => void>();
   /** Buttons already reported down for each tracked pointer, as a `buttons` mask. */
   const pointerMasks = new Map<number, number>();
   const blockedPointers = new HeldUntilReleased<number>();
@@ -197,6 +200,8 @@ export function attachInputCapture(
   };
 
   const forgetPointer = (pointerId: number) => {
+    pointerWatches.get(pointerId)?.();
+    pointerWatches.delete(pointerId);
     pointers.delete(pointerId);
     pointerMasks.delete(pointerId);
   };
@@ -215,10 +220,10 @@ export function attachInputCapture(
       blockedPointers.add(id);
       push({ ...pointer, tick, phase: "cancel" });
     }
-    const captured = [...pointers.keys()];
-    pointers.clear();
-    pointerMasks.clear();
-    for (const id of captured) releasePointer(id);
+    for (const id of [...pointers.keys()]) {
+      forgetPointer(id);
+      releasePointer(id);
+    }
     for (const [controlId, value] of touchAxes) {
       if (value !== 0) blockedTouchAxes.add(controlId);
       push({ kind: "touchAxis", tick, controlId, value: 0 });
@@ -324,6 +329,8 @@ export function attachInputCapture(
       }
       if (options.skipPointerAndKeyboard?.()) return;
       const id = event.pointerId;
+      // A press is always a new one: engine UI that owned this pointer before never heard its release.
+      if (phase === "down") uiPointers.delete(id);
       // The engine's listener has already released UI ownership on up, so the
       // verdict taken earlier decides, not a fresh query.
       if (uiPointers.has(id)) {
@@ -374,6 +381,14 @@ export function attachInputCapture(
         });
       }
       if (phase === "down" || (phase === "move" && pointers.has(id))) pointers.set(id, raw);
+      if (phase === "down" && !pointerWatches.has(id)) {
+        pointerWatches.set(id, watchPointerRelease(event, (end) => {
+          // The page's own boundaries below let go of everything at once, and keep what is still held away from the game.
+          if (end.type === "blur" || end.type === "visibilitychange") return;
+          if (end.type === "lostpointercapture") onLostPointerCapture(event);
+          else onPointerEnd(event);
+        }, canvas));
+      }
       if (phase === "up" || phase === "cancel") forgetPointer(id);
       push(raw);
     };
@@ -680,8 +695,7 @@ export function attachInputCapture(
       window.removeEventListener("keyup", keyUp);
       heldKeys.clear();
       blockedKeys.clear();
-      pointers.clear();
-      pointerMasks.clear();
+      for (const id of [...pointers.keys()]) forgetPointer(id);
       blockedPointers.clear();
       uiPointers.clear();
       touchAxes.clear();
