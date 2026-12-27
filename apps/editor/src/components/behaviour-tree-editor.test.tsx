@@ -74,6 +74,7 @@ const defaultBlackboard = vi.hoisted(() => ({
   keys: [
     { name: "alert", type: { kind: "bool" } },
     { name: "hp", type: { kind: "float" } },
+    { name: "team", type: { kind: "enumRef", guid: "team-1" } },
   ],
 }));
 
@@ -626,6 +627,7 @@ describe("BehaviourTreeEditor", () => {
     expect(alert.textContent).toMatch(/Alert/i);
     expect(alert.textContent).toMatch(/Bool/);
     expect(screen.getByTestId("bt-blackboard-key-hp").textContent).toMatch(/Float/);
+    expect(screen.getByTestId("bt-blackboard-key-team").textContent).toBe("teamEnum");
   });
 
   it("drops the previous closed Blackboard's keys when the relinked one cannot load", async () => {
