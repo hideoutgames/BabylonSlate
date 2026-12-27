@@ -828,11 +828,12 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
   };
   return (
     <div
-      className="flex min-w-0 flex-nowrap gap-1"
+      // On a phone, whose axis letters are whole press areas, axes wrap once their numbers would no longer show.
+      className="flex min-w-0 flex-nowrap gap-1 max-md:pointer-coarse:flex-wrap"
       data-testid={`property-vector3-${row.id}`}
     >
       {axes.map((axis, index) => (
-        <div key={axis} className="min-w-0 flex-1">
+        <div key={axis} className="min-w-0 flex-1 max-md:pointer-coarse:basis-[calc(var(--touch-control)+2.75rem)]">
           <NumericDragField
             label={axis}
             aria-label={`${name} ${axis}`}
