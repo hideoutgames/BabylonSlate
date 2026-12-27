@@ -515,6 +515,21 @@ describe("SpriteAnimation editor", () => {
     expect(row().hasAttribute("data-inherited")).toBe(true);
   });
 
+  it("puts a typed Frame Duration taken back with Escape on the key of its typing, leaving the frame as it was", () => {
+    let payload = createDefaultSpriteAnimationPayload();
+    const before = structuredClone(payload.frames[0]);
+    const onChange = vi.fn((next: Record<string, unknown>) => { payload = next as unknown as typeof payload; });
+    const details = () => <SpriteAnimationDetails payload={payload as unknown as Record<string, unknown>} onChange={onChange} />;
+    const { rerender } = render(details());
+    const field = () => screen.getByTestId<HTMLInputElement>("property-frame-own-duration");
+    fireEvent.change(field(), { target: { value: "120" } });
+    rerender(details());
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(payload.frames[0]).toEqual(before);
+    const keys = (onChange.mock.calls as unknown[][]).map((call) => call[1]);
+    expect(keys).toEqual([expect.any(String), keys[0]]);
+  });
+
   it("does not rewrite an overridden frame duration when the global duration changes", () => {
     const payload = createDefaultSpriteAnimationPayload();
     payload.frameDurationMs = 40;

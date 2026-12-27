@@ -156,6 +156,9 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
   const child = binding.meshes.get(slotId);
   const target = binding.meshes.get(attachment.targetSlotId);
   if (!child || !target || child.isDisposed() || target.isDisposed()) return;
+  // An actor spawned and attached in Begin Play has its visual before the first snapshot that holds its transform.
+  const targetRotation = target.rotationQuaternion, childRotation = child.rotationQuaternion;
+  if (!targetRotation || !childRotation) return;
   let source = attachment.resolved;
   if (attachment.root !== target || !source ||
     ("node" in source ? source.node.isDisposed() : source.mesh.isDisposed() || source.mesh.skeleton !== source.bone.getSkeleton())) {
@@ -193,12 +196,12 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
   // Snapshot TRS is already parent-composed. Undo the runtime's TRS composition
   // before applying the bone, including nonuniform scale without introducing shear.
   if (!target.scaling.x || !target.scaling.y || !target.scaling.z) return;
-  target.rotationQuaternion!.conjugateToRef(attachment.inverseRotation);
+  targetRotation.conjugateToRef(attachment.inverseRotation);
   child.position.subtractToRef(target.position, attachment.position);
   attachment.position.applyRotationQuaternionInPlace(attachment.inverseRotation);
   attachment.position.divideInPlace(target.scaling);
   child.scaling.divideToRef(target.scaling, attachment.scale);
-  attachment.inverseRotation.multiplyToRef(child.rotationQuaternion!, attachment.rotation);
+  attachment.inverseRotation.multiplyToRef(childRotation, attachment.rotation);
   Matrix.ComposeToRef(attachment.scale, attachment.rotation, attachment.position, attachment.local);
   attachment.local.multiplyToRef(attachment.boneWorld, attachment.world);
   // Avoid Babylon parenting: disposing a character must not dispose another actor.

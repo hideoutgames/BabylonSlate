@@ -670,6 +670,19 @@ describe("AnimGraphEditor", () => {
     expect(machineOf(lastCommit()).aliases).toEqual([{ id: "struck", name: "Struck", position: { x: 0, y: 400 }, anyState: false, stateIds: ["idle", "run"] }]);
   });
 
+  it("keeps a selected State Alias in the Inspector when the canvas changes", async () => {
+    const doc = locoGraph();
+    machineOf(doc).aliases = [{ id: "struck", name: "Struck", position: { x: 0, y: 400 }, anyState: true, stateIds: [] }];
+    const { container } = renderAnimGraph(doc);
+    await waitFor(() => expect(screen.getByTestId("anim-alias-node-struck")).toBeTruthy());
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="struck"]')!);
+    await waitFor(() => expect(screen.getByTestId("anim-graph-alias")).toBeTruthy());
+    const before = store.applyAssetDocumentChange.mock.calls.length;
+    fireEvent.click(screen.getByTestId("graph-format"));
+    await waitFor(() => expect(store.applyAssetDocumentChange.mock.calls.length).toBe(before + 1));
+    expect(screen.getByTestId("anim-graph-alias")).toBeTruthy();
+  });
+
   it("formats the State Machine in layers from the entry state in one change", async () => {
     const doc = locoGraph();
     const machine = machineOf(doc);

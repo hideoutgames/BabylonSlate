@@ -259,6 +259,21 @@ describe("render bone attachment", () => {
     expect(child.getAbsolutePosition().x).toBeCloseTo(11);
   });
 
+  it("waits for the first snapshot of an actor spawned and attached before one held it", () => {
+    const { scene, binding, child, target, childSlot, targetSlot, attach, apply } = fixture();
+    const hand = new TransformNode("Hand", scene);
+    hand.parent = target;
+    hand.position.set(1, 2, 0);
+    attach("Hand");
+    // The snapshot from before the spawn: the spawned actor's visual has no transform of its own yet.
+    snapshot.applySnapshotToScene(scene, binding, { actors: [targetSlot], actorCount: 1, frameId: 0, tickIndex: 0 });
+    expect(child.rotationQuaternion).toBeNull();
+    targetSlot.position.x = 10;
+    childSlot.position.x = 10;
+    apply();
+    expect(child.getAbsolutePosition().asArray()).toEqual([11, 2, 0]);
+  });
+
   it("keeps an attached actor's size and centimetre offsets whatever units its target's Model is in", async () => {
     // The break: a Model's Import Scale (100 by default) and its file's node scales reached the attached actor, so a prop
     // in a hand drew a hundred times its size, far from the hand once offset.

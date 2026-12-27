@@ -842,6 +842,7 @@ function ContentBrowserWorkspaceBody({
     emptyGridBind,
     openTileMenu,
     openFolderMenu,
+    openTreeRowMenu,
     runSelectionAction,
   } = useContentBrowserContextMenus({
     menuTargetGuidsRef,
@@ -868,6 +869,7 @@ function ContentBrowserWorkspaceBody({
     folderAssetCount,
     runCopySteps,
     startRename,
+    startTreeRename: setTreeRenamingId,
     setRetargetPickerOpen,
     setAssignSkeletonPickerOpen,
     openMoveForSnapshot,
@@ -1028,6 +1030,7 @@ function ContentBrowserWorkspaceBody({
       onOpenAsset={(asset) => {
         void openOrFocusDocument(asset);
       }}
+      onRowMenu={openTreeRowMenu}
     />
   );
 

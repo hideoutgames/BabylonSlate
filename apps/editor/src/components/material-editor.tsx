@@ -1013,7 +1013,9 @@ function MaterialDocumentDetails() {
       onChange: (value) => commit({ ...document, defaultNormals: value === "flat" ? "flat" : "model" }),
     },
   ];
-  if ((document.domain === "surface" || document.domain === "landscape")) rows.push({ id: "boundsPadding", kind: "number", label: "Bounds Padding (Local)", value: document.boundsPadding ?? 0, min: 0, onChange: (boundsPadding) => commit({ ...document, boundsPadding }, "material:boundsPadding") });
+  if ((document.domain === "surface" || document.domain === "landscape")) rows.push({ id: "boundsPadding", kind: "number", label: "Bounds Padding (Local)", value: document.boundsPadding ?? 0, min: 0, 
+    // None is stored as none (`normalizeMaterialDocument`), so a value taken back leaves the document as it was.
+    onChange: (boundsPadding) => commit({ ...document, boundsPadding: boundsPadding || undefined }, "material:boundsPadding") });
   if ((document.domain !== "surface" && document.domain !== "landscape")) {
     // Particle emitters own blending (their Render module) and a post-process pass replaces the image, so neither has
     // Blend Mode. A decal draws a box's far faces over the surfaces in it, and its normal is the surface's: no Two

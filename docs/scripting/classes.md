@@ -11,7 +11,7 @@ A Class defines a kind of object: its parent class, variables, functions, events
 
 ## Parent classes
 
-The **Parent Class** list shows engine classes by their display names, such as **Scene Layer Actor**. The search also finds them by their class names, such as `SceneLayerActor`.
+The **Parent Class** list shows engine classes by their display names, such as **Scene Layer Actor**. The search finds them by every word you type, in any order, and also by their class names, such as `SceneLayerActor`.
 
 | Parent Class | Use it for |
 | --- | --- |

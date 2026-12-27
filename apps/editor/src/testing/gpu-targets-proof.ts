@@ -38,6 +38,7 @@ import {
   applyAuthoredLightProperties, bindParticleMaterial, builtInWaterMaterial, compileMaterialPlan, configureEditorRenderingGroups, createBabylonParticleSystem,
   createWaterMesh, redrawMirrorReflections, RenderTargetCaptures, setSceneWaterTime, SharedOutlineOwner, updateSceneWater,
 } from "@haptic/render";
+import { saveGlCalls, setGlCallSaving } from "@haptic/render/gl-call-savings";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { setOutlineContribution } from "@haptic/render/shared-outline-contributions";
 import { allowSceneScreenShadows, setSceneGpuDebug } from "@haptic/render/render-settings";
@@ -231,6 +232,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
   canvas.height = HEIGHT;
   document.getElementById("root")!.append(canvas);
   const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  saveGlCalls(engine);
   engine.setSize(WIDTH, HEIGHT);
   const scene = new Scene(engine);
   const disposers: (() => unknown)[] = [];
@@ -467,8 +469,10 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       for (const part of GPU_DEBUG_PARTS) {
         const before = await steady(), beforeTasks = view.taskNames(), beforeTypes = targets();
         setSceneGpuDebug(scene, part, false);
+        setGlCallSaving(engine, part, false);
         const off = await steady(), offTasks = view.taskNames(), offTypes = targets();
         setSceneGpuDebug(scene, part, true);
+        setGlCallSaving(engine, part, true);
         const back = await steady();
         switches.push({
           part, off: difference(before, off), back: difference(before, back), backBox: differenceBox(before, back), tasks: { before: beforeTasks, off: offTasks, back: view.taskNames() },

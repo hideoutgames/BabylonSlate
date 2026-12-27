@@ -19,6 +19,7 @@ import {
   isFolderTreeRoot,
 } from "../lib/content-browser-helpers";
 import { codeExternalEditorHost } from "../lib/code-external-editor";
+import type { ContentBrowserTreeRow } from "../lib/content-browser-tree";
 import { msdfAtlasWriteBlocker } from "../lib/font-msdf-atlas";
 import { isNewClassParentAllowed } from "../lib/create-project-asset";
 import { contentBrowserTileMenuItems, type ContentBrowserTileMenuDeps } from "./content-browser-tile-menu";
@@ -36,6 +37,8 @@ export interface ContentBrowserContextMenusDeps extends ContentBrowserTileMenuDe
   onNewFolder: () => void;
   handleImport: () => Promise<void>;
   /** The **Source Control** submenu for a selection of assets, built as the menu opens; null while it is Off. */
+  /** Opens the inline name editor on a folder tree row. */
+  startTreeRename: (rowId: string) => void;
   sourceControlMenu: (guids: readonly string[]) => ContextMenuItem | null;
   /** Select mode is on: the tile menu offers no **Select**. */
   selecting: boolean;
@@ -92,7 +95,8 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     setOperationError,
     folderAssetCount,
     runCopySteps,
-    startRename,
+    startRename: startGridRename,
+    startTreeRename,
     setRetargetPickerOpen,
     setAssignSkeletonPickerOpen,
     openMoveForSnapshot,
@@ -113,6 +117,12 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     enterSelectMode,
     selecting,
   } = deps;
+  /** The tree row the menu opened from, whose Rename edits the name there; null for a grid tile's menu. */
+  const menuTreeRowRef = useRef<string | null>(null);
+  const startRename = useCallback((target: Parameters<typeof startGridRename>[0]) => {
+    if (menuTreeRowRef.current !== null) startTreeRename(menuTreeRowRef.current);
+    else startGridRename(target);
+  }, [startGridRename, startTreeRename]);
   const tileContextItems = useMemo(
     () => contentBrowserTileMenuItems({
       menuTargetGuidsRef,
@@ -310,7 +320,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     (
       clientX: number,
       clientY: number,
-      extra: { guid?: string; folderPath?: string },
+      extra: { guid?: string; folderPath?: string; treeRowId?: string },
     ) => {
       if (extra.folderPath && isFolderTreeRoot(extra.folderPath, rootPrefixes)) {
         return;
@@ -334,6 +344,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       }
       menuTargetGuidsRef.current = guids;
       menuTargetFoldersRef.current = folders;
+      menuTreeRowRef.current = extra.treeRowId ?? null;
       const actionIds = selectionActionIds(guids, folders);
       const items: ContextMenuItem[] = [];
       for (const item of tileContextItems) {
@@ -409,6 +420,14 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     [openSelectionMenu],
   );
 
+  /** A tree row's menu is its grid tile's. */
+  const openTreeRowMenu = useCallback(
+    (row: ContentBrowserTreeRow, clientX: number, clientY: number) => {
+      openSelectionMenu(clientX, clientY, { ...(row.guid ? { guid: row.guid } : { folderPath: row.path }), treeRowId: row.id });
+    },
+    [openSelectionMenu],
+  );
+
   const runSelectionAction = (actionId: "duplicate" | "rename" | "delete" | "show-references") => {
     const guids = [...selectedGuids];
     const folders = [...selectedFolderPaths].filter(
@@ -418,6 +437,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     if (!selectionActionIds(guids, folders).has(actionId)) return;
     menuTargetGuidsRef.current = guids;
     menuTargetFoldersRef.current = folders;
+    menuTreeRowRef.current = null;
     tileContextItems.find((item) => item.id === actionId)?.onSelect();
   };
 
@@ -429,6 +449,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     emptyGridBind,
     openTileMenu,
     openFolderMenu,
+    openTreeRowMenu,
     runSelectionAction,
   };
 }

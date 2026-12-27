@@ -128,14 +128,14 @@ function useSaveGameDocument() {
     if (stored.dataDefinitionId) followed = resolveSaveGameDefinition({ ...stored, defaults: undefined }, schemas);
   } catch (cause) { invalid = cause instanceof Error ? cause.message : String(cause); }
   const definition = resolved?.definition ?? null;
-  const commit = async (next: SaveGameDefinition) => {
+  const commit = async (next: SaveGameDefinition, mergeKey?: string) => {
     try {
       validateSaveGameDefinition(next);
       if (stored && !shouldApplyAssetDocumentChange({ ...stored }, { ...next })) {
         setError(null);
         return true;
       }
-      const applied = await applyAssetDocumentChange(documentId, { ...next });
+      const applied = await applyAssetDocumentChange(documentId, { ...next }, ...(mergeKey ? [mergeKey] : []));
       if (!applied) throw new Error("The Save Game could not be updated. Try again.");
       setError(null);
       return true;
@@ -391,10 +391,10 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
     if (!linked) return patch({ defaultValue });
     const defaults = { ...stored.defaults, [selectedField.id]: defaultValue };
     if (jsonEqual(defaultValue, followedDefault)) delete defaults[selectedField.id];
-    void commit({ ...stored, defaults });
+    void commit({ ...stored, defaults }, `save-game:default:${selectedField.id}`);
   };
   const resetDefault = () => {
-    if (stored && selectedField) void commit({ ...stored, defaults: withoutOverride(stored.defaults ?? {}, selectedField.id) });
+    if (stored && selectedField) void commit({ ...stored, defaults: withoutOverride(stored.defaults ?? {}, selectedField.id) }, `save-game:default:${selectedField.id}`);
   };
   const link = (target: string) => void commit({ ...stored!, fields: [], dataDefinitionId: target, defaults: undefined }).then((applied) => { if (applied) select(null); });
   // Turning the link off keeps the current fields, IDs and defaults as the Save Game's own, so saves still load.

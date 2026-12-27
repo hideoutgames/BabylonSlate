@@ -76,6 +76,7 @@ import { bridgeEngineEffects, holdCompiledEffects, keepPlayEffects, releaseBridg
 import { countEffectCompiles } from "./effect-requests";
 import { installPlayViewCulling } from "./play-view-culling";
 import { openFirstDrawStats, programInventory, trackFirstDraws } from "./first-draw-stats";
+import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-savings";
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
@@ -452,7 +453,9 @@ function projectEngineOptions(largeWorldRendering: boolean): EngineOptions {
 
 /** A new project Engine built with `projectEngineOptions`. */
 function newProjectEngine(canvas: HTMLCanvasElement, largeWorldRendering: boolean): Engine {
-  return new Engine(canvas, false, projectEngineOptions(largeWorldRendering));
+  const engine = new Engine(canvas, false, projectEngineOptions(largeWorldRendering));
+  saveGlCalls(engine);
+  return engine;
 }
 
 /** Frames with no layer still presenting share this set instead of building one. */
@@ -3723,6 +3726,7 @@ function initializeEngine(
       engine.onEndFrameObservable.remove(presentationObserver);
       engine.onBeginFrameObservable.remove(gameFrameStart);
       engine.onEndFrameObservable.remove(gameFrameEnd);
+      if (options.playMode) restoreGlCallSavings(engine);
       gameFrames = null;
       releaseNearestTextures();
       releaseViewInput?.();
@@ -4449,7 +4453,10 @@ function initializeEngine(
         syncWorldSpriteBatching();
         scheduler.invalidate("asset");
       }
-      if (command.type === "setGpuDebug" && setSceneGpuDebug(scene, command.part, command.enabled)) scheduler.invalidate("asset");
+      if (command.type === "setGpuDebug" && setSceneGpuDebug(scene, command.part, command.enabled)) {
+        setGlCallSaving(engine, command.part, command.enabled);
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setShadowDebug" && findSceneShadowController(scene)?.setDebug(command.part, command.enabled)) scheduler.invalidate("asset");
       if (command.type === "tilemapAnimationTime") {
         binding.tilemapAnimationTimeMs = command.elapsedMs;
