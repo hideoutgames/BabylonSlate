@@ -187,6 +187,16 @@ describe("statsHudModel", () => {
     ]);
   });
 
+  it("says how many Portal views were drawn, and why the others were not", () => {
+    const rendering = { cpuMs: 1, gpuMs: null, gpuStatus: "unsupported", width: 8, height: 8, shadowDrawCalls: 0, readbackMs: null, autoLod: { meshes: 0, reduced: 0 }, qualityLimits: [] };
+    const reads = (portals: NonNullable<Parameters<typeof statsHudModel>[0]["rendering"]>["portals"]) =>
+      statsHudModel({ fps: 60, scriptMs: 0, physicsMs: 0, rendering: { ...rendering, portals } }, ["draws"]).rows[0]!.metrics
+        .filter((metric) => metric.id === "portals").flatMap((metric) => [`${metric.label} ${metric.text}`, ...(metric.parts ?? []).map((part) => `${part.label} ${part.text}`)]);
+    expect(reads({ portals: 5, views: 2, nested: 1, held: 0, culled: { closed: 1, behind: 1, outside: 0, occluded: 1 } }))
+      .toEqual(["Portals 5", "Views Drawn 2", "Through Others 1", "Unlinked 1", "Facing Away 1", "Hidden 1"]);
+    expect(reads(null)).toEqual([]);
+  });
+
   it("says when occlusion culling is idle, backing off while its runs cull nothing, and how often it runs", () => {
     const rendering = {
       cpuMs: 1, gpuMs: null, gpuStatus: "unsupported", width: 8, height: 8, shadowDrawCalls: 0,

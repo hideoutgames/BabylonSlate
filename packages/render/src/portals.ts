@@ -52,7 +52,7 @@ import { setPixelArtTextureFilter } from "./nearest-textures";
 import { notePassListed } from "./pass-list-signal";
 import { drawsInsidePlanes, obliqueNearPlane, type ObliqueScratch, type TargetArea } from "./planar-mirror";
 import {
-  bindPortalSurface, createPortalSurfaceBinding, portalFallbackTexture, registerPortalViewDrawer, SCENE_VIEWER, withPortalViewer,
+  bindPortalSurface, createPortalSurfaceBinding, portalFallbackTexture, registerPortalEyes, registerPortalViewDrawer, SCENE_VIEWER, withPortalViewer,
   type PortalPicture, type PortalSurfaceBinding,
 } from "./portal-surface-state";
 import { registerViewOpenings } from "./portal-openings";
@@ -117,7 +117,7 @@ type Surface = {
   frame: PortalFrame | null;
   target: Surface | null;
   cap: Mesh | null;
-  /** The pooled picture behind `binding.last`, and the depth it was drawn at this frame (Infinity before). */
+  /** The pooled picture behind `binding.last`, and how it ranked this frame (its depth first; Infinity before). */
   lastPicture: Picture | null;
   lastDepth: number;
 };
@@ -184,9 +184,6 @@ type Renderer = {
   preparedFor: string;
 };
 
-/** What decides whether an opening is hidden from the scene's own view (`ViewOcclusion`), when that view culls so. */
-export type PortalOcclusion = (corners: readonly Vector3[]) => boolean;
-
 const owners = new WeakMap<Scene, ScenePortals>();
 /** Where Play's portals lead, by key, as the game worker says; a scene without has them from its surfaces. */
 const playLinks = new WeakMap<Scene, ReadonlyMap<string, string | null>>();
@@ -219,7 +216,8 @@ class ScenePortals {
   private drawing = false;
   /** Pictures viewers of this render show, given back as the next one starts. */
   private readonly shown: Picture[] = [];
-  occlusion: PortalOcclusion | null = null;
+  /** Surfaces the scene's own view found wholly behind occluders this frame. */
+  private occluded: ReadonlySet<AbstractMesh> | null = null;
   readonly counts = { views: 0, nested: 0, held: 0, draws: 0, meshes: 0, culled: emptyCulls() };
   private last = { views: 0, nested: 0, held: 0, meshes: 0, culled: emptyCulls() };
 
@@ -227,9 +225,13 @@ class ScenePortals {
     this.scene = scene;
     portalFallbackTexture(scene);
     this.releases.push(
-      registerSceneAuxiliaryViews(scene, ({ camera, width, height }) => this.drawFor(SCENE_VIEWER, camera, width, height), "portals"),
+      registerSceneAuxiliaryViews(scene, ({ camera, width, height, occluded }) => {
+        this.occluded = occluded ?? null;
+        this.drawFor(SCENE_VIEWER, camera, width, height);
+      }, "portals"),
       registerViewOpenings(scene, () => this.drawn()),
-      registerPortalViewDrawer(scene, (viewer, camera, width, height) => this.drawFor(viewer, camera, width, height)),
+      registerPortalEyes(scene, (eye) => this.eyesFrom(eye)),
+      registerPortalViewDrawer(scene, (viewer, camera, width, height, projection) => this.drawFor(viewer, camera, width, height, projection)),
     );
     const before = scene.onBeforeRenderObservable.add(() => this.beginRender());
     const after = scene.onAfterRenderObservable.add(() => this.endRender());
@@ -296,6 +298,21 @@ class ScenePortals {
     return this.surfaces.filter((surface) => surface.frame && surface.mesh.isVisible).map((surface) => surface.binding);
   }
 
+  /** Where an eye looks from through each open portal it faces, in sight or not, so nothing changes as one comes into it. */
+  private eyesFrom(eye: Vector3): { x: number; y: number; z: number }[] {
+    this.place();
+    const eyes = [];
+    for (const { frame, target, binding, properties } of this.surfaces) {
+      if (!frame || !target) continue;
+      const dx = eye.x - binding.center.x, dy = eye.y - binding.center.y, dz = eye.z - binding.center.z;
+      if (!(dx * binding.normal.x + dy * binding.normal.y + dz * binding.normal.z > 0)) continue;
+      const reach = properties.maxViewDistance;
+      if (reach > 0 && openingDistance(dx, dy, dz, binding.halfWidth, binding.halfHeight, frame) > reach) continue;
+      eyes.push(mapPortalPoint(portalMap(frame, target.frame!), eye));
+    }
+    return eyes;
+  }
+
   private beginRender(): void {
     this.render++;
     for (const picture of this.shown.splice(0)) this.release(picture);
@@ -346,14 +363,13 @@ class ScenePortals {
   }
 
   /** Draws the views of the portals `camera` sees; their surfaces show them to `viewer` until the next render. */
-  private drawFor(viewer: object, camera: Camera, width: number, height: number): void {
+  private drawFor(viewer: object, camera: Camera, width: number, height: number, projection: Matrix = camera.getProjectionMatrix()): void {
     if (this.drawing || !this.surfaces.length || camera.mode !== Camera.PERSPECTIVE_CAMERA || !(width >= 1 && height >= 1)) return;
     const engine = this.scene.getEngine();
     enterDrawPass(engine, "portals", true);
     this.drawing = true;
     try {
       this.place();
-      const projection = camera.getProjectionMatrix();
       const eye = eyeOf(camera);
       this.updateCaps(viewer, camera, eye);
       const views = this.plan(viewer, camera, eye, projection, width, height);
@@ -433,7 +449,7 @@ class ScenePortals {
       if (!rect) { this.counts.culled.outside++; continue; }
       const area = (rect[2] - rect[0]) * width / 2 * (rect[3] - rect[1]) * height / 2;
       if (area < MIN_AREA) { this.counts.culled.small++; continue; }
-      if (!through && viewer === SCENE_VIEWER && this.occlusion?.(this.corners)) { this.counts.culled.occluded++; continue; }
+      if (!through && viewer === SCENE_VIEWER && this.occluded?.has(surface.mesh)) { this.counts.culled.occluded++; continue; }
       found.push({ surface, rect, area });
     }
     return found;
@@ -474,7 +490,9 @@ class ScenePortals {
       ], viewProjection: picture.viewProjection, origin: picture.origin,
     };
     surface.binding.pictures.set(viewer, shown);
-    if (view.depth < surface.lastDepth) this.keepLast(surface, { picture, shown }, view.depth);
+    // The scene's own view before a capture's, and the least deep before the rest.
+    const rank = view.depth + (drawing.viewer === SCENE_VIEWER ? 0 : PORTAL_VIEWS_PER_VIEWER);
+    if (rank < surface.lastDepth) this.keepLast(surface, { picture, shown }, rank);
     this.counts.views++;
     this.counts.draws++;
     if (view.depth) this.counts.nested++;
@@ -1000,10 +1018,4 @@ export function scenePortalOpenings(scene: Scene): { openings: PortalOpening[]; 
 /** Whether a portal's view is preparing its graph and variants (Play's starting state waits for it). */
 export function portalViewsPreparing(scene: Scene): boolean {
   return owners.get(scene)?.preparing() === true;
-}
-
-/** The scene view's occlusion test for openings; null while it does not cull by occlusion. */
-export function setPortalOcclusion(scene: Scene, occlusion: PortalOcclusion | null): void {
-  const owner = owners.get(scene);
-  if (owner) owner.occlusion = occlusion;
 }

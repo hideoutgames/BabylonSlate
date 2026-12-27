@@ -164,6 +164,35 @@ describe("walking through Portals", () => {
       });
   });
 
+  it("walks into a portal on a solid wall and out of one, stopped only beside it", async () => {
+    const solid = (id: string, position: Triple, x: number): SerializedActor => createActor(id, id, { transform: at(position), components: [
+      part(`${id}-body`, "RigidBodyComponent", { motionType: "static" }),
+      part(`${id}-collider`, "ColliderComponent", { shape: { kind: "box", halfExtents: { x, y: 2 * M, z: 0.5 * M } } }),
+    ] });
+    // Each portal hangs flush on a wall a metre thick; the second leads nowhere.
+    const scene = [
+      floor("a", 0), floor("b", 20 * M), solid("wall-a", [0, 2 * M, 0.5 * M], 6 * M), solid("wall-b", [20 * M, 2 * M, 0.5 * M], 6 * M),
+      portal("one", [0, 1.5 * M, 0], "two"), portal("two", [20 * M, 1.5 * M, 0], null),
+    ];
+    await play([...scene, walker([0, STAND, -3 * M])], {}, ({ run, heard }) => {
+      const track = run(80, "walker", () => heard.length > 0), out = run(40, "walker");
+      expect(heard).toHaveLength(1);
+      // At a walking pace up to the opening and away from the other, without a jump out of the wall.
+      expect(track.at(-2)!.z - track.at(-3)!.z).toBeCloseTo(500 / 60, 1);
+      for (let index = 1; index < out.length; index++) expect(out[index - 1]!.z - out[index]!.z).toBeCloseTo(500 / 60, 1);
+      expect(out.at(-1)!.y).toBeCloseTo(track.at(-2)!.y, 1);
+    });
+    await play([...scene, walker([2 * M, STAND, -3 * M])], {}, ({ run, heard }) => {
+      expect(run(80, "walker").at(-1)!.z).toBeLessThan(-0.35 * M);
+      expect(heard).toEqual([]);
+    });
+    // One nothing goes into stays a wall.
+    await play([...scene, walker([20 * M, STAND, -3 * M])], {}, ({ run, heard }) => {
+      expect(run(80, "walker").at(-1)!.z).toBeLessThan(-0.35 * M);
+      expect(heard).toEqual([]);
+    });
+  });
+
   it("does not go through from behind, beside, or a portal that is closed, a window or leads nowhere", async () => {
     const closed: [string, SerializedActor[]][] = [
       ["from behind", [portal("one", [0, 1.5 * M, 0], "two", [0, 180, 0])]],
@@ -178,6 +207,28 @@ describe("walking through Portals", () => {
         expect(heard, name).toEqual([]);
       });
     }
+  });
+});
+
+describe("a Spring Arm behind a walker", () => {
+  it("probes through the portal its camera looks through, up to what stands on the other side", async () => {
+    const block = createActor("block", "block", { transform: at([0, 1.5 * M, -3 * M]), components: [
+      part("block-body", "RigidBodyComponent", { motionType: "static" }),
+      part("block-collider", "ColliderComponent", { shape: { kind: "box", halfExtents: { x: M, y: M, z: 0.5 * M } } }),
+    ] });
+    const wall = createActor("wall", "wall", { transform: at([20 * M, 2 * M, 0.5 * M]), components: [
+      part("wall-body", "RigidBodyComponent", { motionType: "static" }),
+      part("wall-collider", "ColliderComponent", { shape: { kind: "box", halfExtents: { x: 6 * M, y: 2 * M, z: 0.5 * M } } }),
+    ] });
+    const arm = part("arm", "SpringArmComponent", { armLength: 4 * M, cameraProbe: true, probeSize: 0.15 * M, probeReturnSpeed: 0 });
+    await play([...chain(), wall, block, walker([0.2 * M, STAND, -0.5 * M], [0, 0, 0], [arm])], {}, ({ run, heard, commands, actor }) => {
+      run(60, "walker", () => heard.length > 0);
+      run(6, "walker");
+      const length = commands.filter((command) => command.type === "springArmProbe").at(-1)!.arms[0]!.length!;
+      // Out of 2, the camera is behind it: before 1 again, on the way back to the block whose near face is at z = -2.5 m.
+      const past = -actor("walker").transform.position.z;
+      expect(length).toBeCloseTo(past + 2.5 * M - 0.15 * M, 0);
+    });
   });
 });
 

@@ -101,6 +101,7 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { parseEasingCurve, setCustomEasingCurves, qualitySettingsFingerprint, qualityValuesKey, resolveRenderingQuality, splitShadowOverrides, type ShadowOverrides } from "@haptic/core";
 import { captureView, ViewBlend } from "./view-blend";
+import { portalViewsPreparing } from "./portals";
 import { PlayPortals } from "./play-portals";
 import { CameraShakeView } from "./camera-shake-view";
 import { DrawnCameraViewReporter } from "./drawn-camera-view";
@@ -2831,7 +2832,8 @@ function initializeEngine(
       // only draws inside the view's frame, so waiting for it without drawing would never end), as they do for a
       // spawnable system that became ready after the first.
       const draw = createStartingStateDraw(scene,
-        () => !renderTargetCaptures.preparing() && !(particleService?.spawnableSystemsPending() ?? false),
+        // So does the view through the scene's Portals: the first to come into sight then shows at once.
+        () => !renderTargetCaptures.preparing() && !portalViewsPreparing(scene) && !(particleService?.spawnableSystemsPending() ?? false),
         { draws, onDrawn: releaseStaged, drawAgain: () =>
           renderTargetCaptures.rehearsalPending() || (particleService?.spawnableSystemsUndrawn() ?? false) });
       startingDraw = draw;

@@ -530,6 +530,7 @@ export function createCables(rt: RuntimeComposition): CableWorldSync {
 export function createSpringArmProbes(rt: RuntimeComposition): SpringArmProbeSync {
   return new SpringArmProbeSync({
     world: rt.world,
+    portalPath: (start, end, actor) => rt.portalTravel.legsTo(start, end, actor),
     physics: () => rt.physics.main,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
@@ -553,6 +554,7 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
       physics.setActorLinearVelocity(actor.guid, linear);
       physics.setActorAngularVelocity(actor.guid, angular);
     },
+    open: (openings) => rt.physics.main.getBackend().setCharacterOpenings?.(openings),
     heldElsewhere: (actor) => rt.ragdolls.isActive(actor),
     middle: (actor) => rt.physics.forActor(actor)?.actorMiddle(actor) ?? { x: 0, y: 0, z: 0 },
     steer: (actor, map, yaw) => {

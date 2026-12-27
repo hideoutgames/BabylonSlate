@@ -26,6 +26,7 @@ export type {
   LineTraceOptions,
   OverlapResult,
   CharacterControllerDesc,
+  CharacterOpening,
   CharacterMovementResult,
   PhysicsContactEvent,
   PhysicsBackendOptions,

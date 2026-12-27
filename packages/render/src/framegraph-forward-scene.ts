@@ -2145,7 +2145,11 @@ export class ForwardSceneFrameGraph {
         for (const receiver of this.decalSplit?.shadowReceivers ?? []) this.shadows.addReceiver(receiver);
         // The scene view draws its auxiliary views here: after Babylon's
         // evaluation and its own shadow maps, before its own objects.
-        if (!this.auxiliary) this.shadows.onAfterTaskExecute.add(() => drawSceneAuxiliaryViews(scene, { camera: this.objects!.camera, ...renderSize }));
+        if (!this.auxiliary) {
+          this.shadows.onAfterTaskExecute.add(() => drawSceneAuxiliaryViews(scene, "captures", { camera: this.objects!.camera, ...renderSize }));
+          this.cull.onAfterTaskExecute.add(() =>
+            drawSceneAuxiliaryViews(scene, "portals", { camera: this.objects!.camera, ...renderSize, occluded: this.occludedMeshes() }));
+        }
         this.graph.addTask(this.shadows);
         if (this.water?.splitsClear) {
           // The own-pair split switches the output clear, a task of its own then: decide before it runs.

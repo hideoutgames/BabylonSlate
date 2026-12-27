@@ -95,8 +95,10 @@ export function withPortalViewer<T>(scene: Scene, viewer: object, draw: () => T)
   }
 }
 
-/** Draws the views of the portals `camera` sees, before it draws at `width` × `height` as `viewer`. */
-export type PortalViewDrawer = (viewer: object, camera: import("@babylonjs/core/Cameras/camera").Camera, width: number, height: number) => void;
+/** Draws the views of the portals `camera` sees, before it draws at `width` × `height` as `viewer`, through `projection` if not its own. */
+export type PortalViewDrawer = (
+  viewer: object, camera: import("@babylonjs/core/Cameras/camera").Camera, width: number, height: number, projection?: Matrix,
+) => void;
 const drawers = new WeakMap<Scene, PortalViewDrawer>();
 
 /** The scene's portal owner draws for other views too (Render Target Captures). Returns the release. */
@@ -109,3 +111,18 @@ export function registerPortalViewDrawer(scene: Scene, draw: PortalViewDrawer): 
 export function portalViewDrawer(scene: Scene): PortalViewDrawer | undefined {
   return drawers.get(scene);
 }
+
+type PortalEyes = (eye: Vector3) => readonly { x: number; y: number; z: number }[];
+const eyeSources = new WeakMap<Scene, PortalEyes>();
+
+/** The scene's portal owner answers where an eye looks from through each portal it may see. Returns the release. */
+export function registerPortalEyes(scene: Scene, eyes: PortalEyes): () => void {
+  eyeSources.set(scene, eyes);
+  return () => { if (eyeSources.get(scene) === eyes) eyeSources.delete(scene); };
+}
+
+/** Where `eye` looks from through the scene's portals: what lies near one of them is near what it sees. */
+export function portalEyes(scene: Scene, eye: Vector3): readonly { x: number; y: number; z: number }[] {
+  return eyeSources.get(scene)?.(eye) ?? NO_EYES;
+}
+const NO_EYES: readonly { x: number; y: number; z: number }[] = [];

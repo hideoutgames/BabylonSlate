@@ -1,10 +1,11 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
-  mapPortalPoint, mapPortalRotation, mapPortalVector, multiplyQuats, normalizeQuat, PORTAL_CLASS_ID, portalEntry, portalLocalPoint, portalMap,
-  quatRotateVector,
+  mapPortalPoint, mapPortalRotation, mapPortalVector, multiplyQuats, normalizeQuat, PORTAL_CLASS_ID, portalEntry, portalLocalPoint, portalMap, portalPath,
+  quatRotateVector, UNITS_PER_METRE,
   type PortalMap, type Quat, type Vec3,
 } from "@haptic/core";
 import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
+import type { CharacterOpening } from "@haptic/physics";
 import { actorParentGuid } from "./actor-world-transform";
 import { livePortals, nearOpening, PORTAL_NEAR, type LivePortal } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -13,6 +14,8 @@ import type { RuntimeSubsystem } from "./runtime-subsystems";
 const MAX_PASSAGES = 4;
 /** Backing out this soon after arriving (1 cm) is the solver settling, not a step back: it undoes the passage. */
 const ARRIVAL_SLOP = 1;
+/** How far from an opening something that came out of it may still reach back into it (2 m). */
+const LEAVING_REACH = 2 * UNITS_PER_METRE;
 /** Tilts below this (radians, about a tenth of a degree) count as upright. */
 const UPRIGHT = 2e-3;
 /** How fast an actor with Movement rights itself: a share of what is left each second, and at least this many radians. */
@@ -26,6 +29,8 @@ interface PortalTravelHost {
   slot(actor: Actor): number | undefined;
   /** Moves the actor, its step history and its body by `map`; the body's velocity too when `turnsVelocity`. */
   carry(actor: Actor, map: PortalMap, turnsVelocity: boolean): void;
+  /** What characters may walk into from now on (`PhysicsBackend.setCharacterOpenings`). */
+  open(openings: readonly CharacterOpening[]): void;
   /** Whether something else moves the actor by poses of its own (a ragdoll's bones). */
   heldElsewhere(actor: Actor): boolean;
   /** The middle of the actor's collision in its own axes: what goes through first counts, whatever its origin is. */
@@ -43,6 +48,8 @@ type Traveler = {
   at: Vec3;
   /** The portal it last came out of, and whether it is still within `ARRIVAL_SLOP` of it. */
   arrival: { into: ActorComponent; out: ActorComponent; map: PortalMap; settling: boolean } | null;
+  /** For each portal it came out of, the one it went into last to do so. */
+  trail: Map<ActorComponent, ActorComponent>;
   /** What is left to turn until it stands upright, about a world axis. */
   righting: { axis: Vec3; angle: number } | null;
 };
@@ -68,7 +75,10 @@ export class PortalTravel implements RuntimeSubsystem {
   private readonly jumped = new Set<Actor>();
   /** Portals as the last frame saw them, by component: a moving one is crossed by a path relative to it. */
   private last = new Map<ActorComponent, LivePortal["frame"]>();
+  /** This frame's portals. */
+  private portals: LivePortal[] = [];
   private watching = false;
+  private opened = false;
   private sentLinks = "[]";
   private sentTravelers = "[null,[]]";
   private readonly unsubscribe: () => void;
@@ -89,10 +99,12 @@ export class PortalTravel implements RuntimeSubsystem {
   }
 
   step(dt: number, frameId: number): void {
-    const portals = livePortals(this.host.world, this.host.eligible);
+    const portals = this.portals = livePortals(this.host.world, this.host.eligible);
     this.watching = portals.length > 0;
     this.sendLinks(portals);
     if (!portals.length) {
+      if (this.opened) this.host.open([]);
+      this.opened = false;
       if (this.travelers.size) this.travelers.clear();
       this.moved.clear();
       this.jumped.clear();
@@ -102,7 +114,7 @@ export class PortalTravel implements RuntimeSubsystem {
     }
     for (const actor of this.moved) if (!this.travelers.has(actor) && this.follows(actor)) {
       // What it did before anyone followed it is no path.
-      this.travelers.set(actor, { at: this.middleOf(actor), arrival: null, righting: null });
+      this.travelers.set(actor, { at: this.middleOf(actor), arrival: null, trail: new Map(), righting: null });
     }
     const portalMoved = portals.some(({ component, frame }) => !sameFrame(this.last.get(component), frame));
     for (const [actor, traveler] of this.travelers) {
@@ -115,10 +127,62 @@ export class PortalTravel implements RuntimeSubsystem {
       if (traveler.righting) this.right(actor, traveler, dt);
       if (portalMoved || this.moved.has(actor)) this.follow(actor, traveler, portals, frameId);
     }
+    this.open(portals);
     this.moved.clear();
     this.jumped.clear();
     this.last = new Map(portals.map(({ component, frame }) => [component, frame]));
     this.sendTravelers(portals, frameId);
+  }
+
+  /**
+   * The straight parts of the way from `start` to a camera at `end` behind it, through the portals it leads through as
+   * the renderer has it (`PlayPortals`): by the portal the actor came from, where it came out of one.
+   */
+  legsTo(start: Vec3, end: Vec3, actor: Actor): { start: Vec3; end: Vec3 }[] | null {
+    if (!this.portals.length) return null;
+    const root = this.rootOf(actor), arrivals = this.travelers.get(root)?.trail;
+    const back = { x: start.x - end.x, y: start.y - end.y, z: start.z - end.z };
+    const path = portalPath(start, end, back, this.portals, (into) => {
+      const from = arrivals?.get(this.portals[into]!.component);
+      return from ? this.portals.findIndex(({ component }) => component === from) : -1;
+    });
+    if (!path) return null;
+    const legs: { start: Vec3; end: Vec3 }[] = [];
+    let from = start, to = end;
+    path.passages.forEach(({ into, out }, index) => {
+      const share = path.lengths[index]! / Math.max(1e-9, Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z));
+      const crossing = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share, z: from.z + (to.z - from.z) * share };
+      legs.push({ start: from, end: crossing });
+      const map = portalMap(this.portals[into]!.frame, this.portals[out]!.frame);
+      from = mapPortalPoint(map, crossing);
+      to = mapPortalPoint(map, to);
+    });
+    legs.push({ start: from, end: to });
+    return legs;
+  }
+
+  private rootOf(actor: Actor): Actor {
+    let root = actor;
+    for (let guid = actorParentGuid(root); guid; guid = actorParentGuid(root)) {
+      const parent = this.host.world.findActor(guid);
+      if (!parent || parent === actor) break;
+      root = parent;
+    }
+    return root;
+  }
+
+  /** Portals on solid walls: who may go through one walks into it, and who came out of one walks out of it. */
+  private open(portals: readonly LivePortal[]): void {
+    const openings: CharacterOpening[] = [];
+    for (const { component, frame, link, properties } of portals) {
+      if (link >= 0 && properties.teleportEnabled) { openings.push(frame); continue; }
+      const only = new Set<string>();
+      for (const [actor, { arrival, at }] of this.travelers)
+        if (arrival?.out === component && -portalLocalPoint(frame, at).z < LEAVING_REACH) only.add(actor.guid);
+      if (only.size) openings.push({ ...frame, only });
+    }
+    this.opened = true;
+    this.host.open(openings);
   }
 
   retireActor(actor: Actor): void {
@@ -132,6 +196,7 @@ export class PortalTravel implements RuntimeSubsystem {
     this.moved.clear();
     this.jumped.clear();
     this.last.clear();
+    this.portals = [];
   }
 
   dispose(): void {
@@ -164,6 +229,7 @@ export class PortalTravel implements RuntimeSubsystem {
       const map = portalMap(portal.frame, exit.frame);
       const crossing = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share, z: from.z + (to.z - from.z) * share };
       this.pass(actor, traveler, portal, exit, map, frameId);
+      traveler.trail.set(exit.component, portal.component);
       traveler.arrival = back ? null : { into: portal.component, out: exit.component, map, settling: true };
       from = mapPortalPoint(map, crossing);
       to = this.middleOf(actor);
@@ -256,12 +322,7 @@ export class PortalTravel implements RuntimeSubsystem {
     const travelers: SentTravelers = [];
     let view: number | null = null;
     if (portals.length) {
-      let viewer = this.host.viewActor();
-      for (let parent = viewer; parent;) {
-        viewer = parent;
-        const guid = actorParentGuid(parent);
-        parent = guid ? this.host.world.findActor(guid) ?? null : null;
-      }
+      const camera = this.host.viewActor(), viewer = camera && this.rootOf(camera);
       for (const actor of new Set([...(viewer ? [viewer] : []), ...this.travelers.keys()])) {
         const slotId = this.host.slot(actor);
         if (slotId === undefined) continue;
