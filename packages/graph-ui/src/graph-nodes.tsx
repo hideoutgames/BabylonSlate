@@ -571,7 +571,6 @@ function NodeErrorButton({ nodeId, errors, leading }: { nodeId: string; errors: 
       <TooltipTrigger
         type="button"
         closeOnClick={false}
-        data-node-errors=""
         className={cn(
           "group/node-error absolute bottom-full z-10 flex h-11 items-end pb-1.5 outline-none",
           leading ? "left-0" : "right-0",

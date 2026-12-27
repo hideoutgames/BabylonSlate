@@ -62,16 +62,15 @@
  * A node clips what it paints a little outside its box: the breakpoint tab, error count, preview tag, rings and pin
  * hit areas all fit in the margin. The browser hit-tests the page on every pointer move (and XYFlow's dragged wire
  * adds an `elementFromPoint` per move); a clipped node the point is not near is rejected without visiting its
- * content, about a twentieth of the cost on a 400-node graph. WebKit lacks `overflow-clip-margin`, so it keeps
- * unclipped nodes rather than lose that content.
+ * content, about a twentieth of the cost on a 400-node graph. It is a `clip-path`, not `overflow: clip` with an
+ * `overflow-clip-margin`: Chromium ignores that margin when it hit-tests an element with a transform, which every
+ * node has, so what is painted in the margin could not be pressed. WebKit keeps unclipped nodes, as measured only
+ * in Chromium.
  */
 @supports (overflow-clip-margin: 1px) {
-  /* Animation Graph state and alias nodes are left unclipped: a transition dropped on one no longer connected
-   * with the clip on, and their graphs are small. A node with errors is too: the margin is painted but takes no
-   * pointer, and its badge, which is hovered and pressed, lies there. */
-  .graph-editor-canvas .react-flow__node:not([class*="react-flow__node-anim."], :has([data-node-errors])) {
-    overflow: clip;
-    overflow-clip-margin: 64px;
+  /* Animation Graph state and alias nodes are left unclipped: their graphs are small. */
+  .graph-editor-canvas .react-flow__node:not([class*="react-flow__node-anim."]) {
+    clip-path: inset(-64px);
   }
 }
 

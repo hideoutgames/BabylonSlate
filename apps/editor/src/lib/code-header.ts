@@ -167,17 +167,27 @@ export function codeHeaderOfOpenDocument(
 }
 
 /**
- * An open Code document's methods as its saved header would list them, unsaved edits included. Nothing until the Code
- * tools load (an open Code tab loads them) or while the source does not parse, when the saved header stands.
+ * An open Code document's header payload as a save would write it, unsaved edits included. Null until the Code tools
+ * load (an open Code tab loads them) or while the source does not parse, when the saved header stands.
  */
+export function openCodeHeaderMeta(
+  content: unknown,
+  assets: ReadonlyArray<ClassAssetRef>,
+  classId: string,
+): CodeHeader["meta"] | null {
+  const tools = loadedCodeTools();
+  if (!tools) return null;
+  const { meta } = codeHeaderOfOpenDocument(tools, content, assets, classId);
+  return meta.codeClassName ? meta : null;
+}
+
+/** An open Code document's methods as `openCodeHeaderMeta` lists them. */
 export function openCodeMethods(
   content: unknown,
   assets: ReadonlyArray<ClassAssetRef>,
   path: string,
 ): Pick<CodeHeaderMeta, "codeMethods"> | null {
-  const tools = loadedCodeTools();
   const asset = assets.find((entry) => entry.path === path);
-  if (!tools || !asset) return null;
-  const { meta } = codeHeaderOfOpenDocument(tools, content, assets, classIdFromClassAsset(asset));
-  return meta.codeClassName ? { codeMethods: meta.codeMethods } : null;
+  const meta = asset ? openCodeHeaderMeta(content, assets, classIdFromClassAsset(asset)) : null;
+  return meta && { codeMethods: meta.codeMethods };
 }
