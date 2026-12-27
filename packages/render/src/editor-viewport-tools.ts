@@ -691,6 +691,8 @@ export function createEditorViewportTools({
       if (visible === showOutlines) return;
       showOutlines = visible;
       syncSelectionTargets();
+      // What a selection draws changed for every mesh: it is prepared anew once the view is idle.
+      warmUp.release();
       gizmos.setOverlayFrameVisible(visible);
       syncGuideFrames();
       syncSelectionOutlines(true);
