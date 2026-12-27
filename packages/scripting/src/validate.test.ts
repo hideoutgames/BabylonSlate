@@ -1840,6 +1840,31 @@ describe("validateGraphs", () => {
     ]);
   });
 
+  it("points a node of an Animation Graph's Enum variable to the Variables window, and a node's own Enum to the Inspector", () => {
+    const position = { x: 0, y: 0 };
+    const log = (id: string) => ({ id, typeId: "debug.log", position, properties: {},
+      pins: [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), pin("message", "message", "in", STRING)] });
+    const graph: LogicGraph = {
+      id: "event", kind: "event",
+      nodes: [
+        { id: "hit", typeId: "flow.event.beginPlay", position, pins: [pin("execOut", "then", "out", EXEC)], properties: {} },
+        { id: "get", typeId: "variables.get", position, pins: [pin("value", "Stance", "out", enumRef(""))], properties: { variableName: "Stance", typeId: "enum" } },
+        { id: "make", typeId: "enum.make", position, pins: [pin("out", "out", "out", enumRef(""))], properties: {} },
+        log("logGet"), log("logMake"),
+      ],
+      edges: [
+        execThen("hit", "logGet"), execThen("logGet", "logMake"),
+        { id: "d1", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "logGet", targetPinId: "message" },
+        { id: "d2", sourceNodeId: "make", sourcePinId: "out", targetNodeId: "logMake", targetPinId: "message" },
+      ],
+    };
+    const messages = (animationGraph: boolean) => validateGraphs([graph], { assetGuid: "a", animationGraph })
+      .filter((row) => row.code === "type.unbound_enum").map((row) => row.message);
+    const make = "No Enum is chosen here. Choose one in the Inspector.";
+    expect(messages(true)).toEqual(['"Stance" has no Enum chosen. Choose one under Enum Type in Variables.', make]);
+    expect(messages(false)).toEqual(['"Stance" has no Enum chosen. Choose one in the Inspector.', make]);
+  });
+
   it("reports each parameter without a type, at its pin, and a type the node's setting names once, at the pin that has it", () => {
     const enumPin = (id: string, guid: string) => ({ id, name: id, kind: "data" as const, direction: "out" as const, type: { kind: "enumRef" as const, guid } });
     const node = (id: string, typeId: string, properties: Record<string, unknown>, pins: LogicGraph["nodes"][number]["pins"]) =>
