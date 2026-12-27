@@ -675,6 +675,23 @@ describe("BehaviourTreeEditor", () => {
     );
   });
 
+  it("chooses a decorator's Observed Keys from the Blackboard, and marks one it no longer has until it is unticked", () => {
+    const doc = treeWithWait();
+    doc.nodes.find((node) => node.id === "task")!.decorators = [
+      { id: "gate", classId: "bt.decorator.loop", abortMode: "none", observedKeys: ["gone"], properties: {} },
+    ];
+    renderTree(doc);
+    fireEvent.click(screen.getByTestId("bt-decorator-gate"));
+    const row = (key: string) => within(screen.getByTestId(`property-row-observed-${key}`)).getByRole("checkbox");
+    const observed = () => lastCommit().nodes.find((node) => node.id === "task")!.decorators[0]!.observedKeys;
+    expect(screen.getByTestId("bt-observed-keys").textContent).toContain("gone (Not in Blackboard)");
+    fireEvent.click(row("hp"));
+    expect(observed()).toEqual(["gone", "hp"]);
+    fireEvent.click(row("gone"));
+    expect(observed()).toEqual(["hp"]);
+    expect(screen.queryByTestId("property-row-observed-gone")).toBeNull();
+  });
+
   it("edits Wait duration in Details", () => {
     renderTree(treeWithWait());
     fireEvent.click(screen.getByTestId("bt-node-task"));

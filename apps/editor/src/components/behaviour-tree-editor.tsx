@@ -46,7 +46,6 @@ import {
   AssetPicker,
   CatalogDialog,
   CatalogItemButton,
-  NamedListEditor,
   PanelFrame,
   PropertyGrid,
   SelectableText,
@@ -500,6 +499,21 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
       {breakpointSettingsDialog}
     </PanelFrame>
   );
+}
+
+/** A checkbox per Blackboard key; an observed key the Blackboard lacks stays listed, marked, until it is unticked. */
+function observedKeyRows(observed: readonly string[], keys: readonly string[], onChange: (observed: string[]) => void): PropertyRow[] {
+  const known = new Set(keys);
+  return [...keys, ...new Set(observed.filter((key) => !known.has(key)))].map((key) => ({
+    id: `observed-${key}`,
+    kind: "boolean" as const,
+    // Nodes look keys up by name, so a key reads as it is spelled.
+    label: known.has(key) ? key : `${key} (Not in Blackboard)`,
+    verbatimLabel: true,
+    value: observed.includes(key),
+    ...(known.has(key) ? {} : { error: "The Blackboard has no key of this name." }),
+    onChange: (on: boolean) => onChange(on ? [...observed, key] : observed.filter((name) => name !== key)),
+  }));
 }
 
 /** The Blackboard values of the Simulation's followed instance of the tree, or null before it reports. */
@@ -1163,21 +1177,24 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
           <PropertyGrid title={multi ? `${selectedNodes.length} Nodes` : undefined} rows={rows} />
         </NodeDocumentation>
         {selected && attachment && "observedKeys" in attachment ? (
-          <NamedListEditor
-            title="Observed Keys"
-            values={attachment.observedKeys}
-            addLabel="Add Key"
-            data-testid="bt-observed-keys"
-            onChange={(observedKeys) =>
-              commit(
-                patchNode(doc, selected.id, {
-                  decorators: selected.decorators.map((row) =>
-                    row.id === attachment.id ? { ...row, observedKeys } : row,
-                  ),
-                }),
-              )
-            }
-          />
+          <div data-testid="bt-observed-keys">
+            <PropertyGrid
+              title="Observed Keys"
+              rows={observedKeyRows(attachment.observedKeys, blackboardKeys, (observedKeys) =>
+                commit(
+                  patchNode(doc, selected.id, {
+                    decorators: selected.decorators.map((row) =>
+                      row.id === attachment.id ? { ...row, observedKeys } : row,
+                    ),
+                  }),
+                ))}
+            />
+            {blackboardKeys.length === 0 ? (
+              <p className="px-2 text-xs text-muted-foreground">
+                {doc.blackboardGuid ? "The Blackboard has no keys to observe." : "Link a Blackboard to choose its keys."}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {selected ? (
           <div className="flex flex-col gap-1">
