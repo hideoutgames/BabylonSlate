@@ -17,6 +17,10 @@ export const GPU_DEBUG_EFFECTS = {
   blendeddepth: "the multisampled depth is not resolved again after water and other blended surfaces, so occlusion and fog read a depth without them",
   mirrorscissor: "Mirror passes shade their whole target, instead of the part their surface shows",
   targetdepth: "Mirror, planar water and Fast capture passes keep their depth, instead of discarding it",
+  /** These three save calls to WebGL, for every view of the Engine: the picture stays the same to the bit. */
+  glstate: "every state change reaches WebGL, also one that sets what it already holds",
+  uniformvalues: "matrices and vector arrays are sent to a program that already holds them",
+  vertexarrays: "a mesh whose vertices are written has its vertex arrays made again",
   sharedlevels: "pooled primitives and light meshes draw at full detail, and foliage changes level by distance",
 } as const;
 

@@ -5,7 +5,6 @@ import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
-import { useTextureExists } from "../lib/material-diagnostics";
 import { MaterialCustomGlsl, renderMaterialNodeBody } from "./material-custom-glsl";
 import { patchMaterialNodeProperties, type MaterialGraphDocument } from "../lib/material-node-properties";
 import { GlobalParameterNodePicker } from "./global-parameter-node-picker";
@@ -42,6 +41,7 @@ import { GraphEditor, type GraphPasteElements, type GraphPasteResult, type Palet
 import { copiesFromElsewhere, unavailableNodesNotice } from "../lib/graph-paste-elsewhere";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { useMaterialPinMenu } from "../lib/material-pin-menu";
+import { useDrawerResults } from "../lib/document-diagnostics";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useResultsDrawer } from "../shell/results-drawer";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
@@ -95,8 +95,6 @@ import {
   setMaterialDomain,
   parseMaterialDomain,
   materialBlendModesFor,
-  validateMaterialDocument,
-  validateMaterialFunctionDocument,
   type MaterialBlendMode,
   type MaterialDocument,
   type MaterialFunctionDocument,
@@ -574,25 +572,8 @@ export function MaterialGraphPanel(_props: IDockviewPanelProps) {
   const conversionMenu = useMaterialConversionMenu(document, commit);
   const { sessionViewport, onSessionViewportChange } =
     useGraphSessionViewport(documentId);
-  const textureExists = useTextureExists();
   const globalParameters = useGlobalParameterCatalog();
-
-  const diagnostics = useMemo(
-    () =>
-      [
-        ...validateMaterialDocument(document, {
-          functions,
-          textureExists,
-          warnPostProcessCost: true,
-          globalParameters,
-        }),
-      ].map((row) => ({
-        nodeId: row.nodeId,
-        severity: row.severity,
-        message: row.message,
-      })),
-    [document, functions, textureExists, globalParameters],
-  );
+  const diagnostics = editing.diagnostics;
 
   const initialGraph = useMemo(
     () =>
@@ -678,19 +659,7 @@ export function MaterialFunctionGraphPanel(_props: IDockviewPanelProps) {
     useGraphSessionViewport(documentId);
   const globalParameters = useGlobalParameterCatalog();
 
-  const diagnostics = useMemo(
-    () =>
-      validateMaterialFunctionDocument(document, {
-        functions: editing.functions,
-        globalParameters,
-      }).map((row) => ({
-        nodeId: row.nodeId,
-        severity: row.severity,
-        message: row.message,
-      })),
-    [document, editing.functions, globalParameters],
-  );
-
+  const diagnostics = editing.diagnostics;
   const initialGraph = useMemo(
     () =>
       hydrateMaterialGraphForEditor(materialGraphToSerialized(document), {
@@ -1657,7 +1626,7 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   const revealGraph = useRevealResultWindow(props, primaryDockPanel(isFunction ? "material-function" : isInstance ? "material-instance" : "material"));
   const globalParameters = useGlobalParameterCatalog();
   const rows = editing.diagnostics;
-  useResultsDrawer(props, rows.length === 0);
+  useResultsDrawer(props, rows.length === 0, useDrawerResults(documentId));
   const graphNodes = useMemo(() => {
     if (isInstance) return [];
     const payload = (doc?.content ?? {}) as Record<string, unknown>;

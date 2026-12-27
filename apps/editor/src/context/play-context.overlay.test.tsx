@@ -19,7 +19,7 @@ const host = vi.hoisted(() => {
       getByGuid: (guid: string) => (guid === scene.header.guid ? scene : undefined),
       getByPath: (path: string) => (path === scene.path ? scene : undefined),
     },
-    validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
+    validation: { setDiagnostics: () => {}, revealDiagnostics: () => {}, setFocusDiagnostic: () => {} },
     settings: {
       settings: { debuggerDefaults: {} },
       updateDebuggerDefaults: async () => {},

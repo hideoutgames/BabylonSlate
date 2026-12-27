@@ -1253,15 +1253,23 @@ export function compileMaterialPlan(
   const waterBlocks = created.filter((block): block is WaterNodeBlock => block instanceof WaterNodeBlock);
   const bindFrozenDraws = (material: NodeMaterial, record: MaterialRecord | null) => {
     if (perMeshBlocks.length === 0 && lightingBlocks.length === 0 && waterBlocks.length === 0 && !record) return;
+    // `bindForSubMesh` asks `_mustRebind` once for each draw, binds every block if it says so, then notifies the observer
+    // below: a draw it bound in full holds this mesh's values already.
+    let boundInFull = false;
+    if (perMeshBlocks.length > 0 || waterBlocks.length > 0) {
+      const draws = material as unknown as { _mustRebind(scene: Scene, effect: Effect, subMesh: SubMesh, visibility?: number): boolean };
+      const mustRebind = draws._mustRebind;
+      draws._mustRebind = (scene, effect, subMesh, visibility) => (boundInFull = mustRebind.call(material, scene, effect, subMesh, visibility));
+    }
     material.onBindObservable.add((mesh) => {
       // A pool member Babylon draws on its own (`_actAsRegularMesh`, its handedness apart from its source's) binds as
       // itself: an instance carries no bones, morphs or per-mesh text, so it rebinds as a rigid mesh does.
       if (!(mesh instanceof Mesh || mesh instanceof InstancedMesh) || !material.isFrozen) return;
       const effect = material.getEffect();
       if (effect) {
-        for (const block of perMeshBlocks) block.bind(effect, material, mesh as Mesh);
+        if (!boundInFull) for (const block of perMeshBlocks) block.bind(effect, material, mesh as Mesh);
         for (const block of lightingBlocks) block.bindReceiver(effect, mesh as Mesh);
-        if (waterBlocks.length > 0) {
+        if (!boundInFull && waterBlocks.length > 0) {
           // Water Reflection reads the drawn sub-mesh's defines, which every sub-mesh this program draws shares.
           // A loop: a callback over `effect` would allocate its scope for every draw this observer sees.
           let drawn: SubMesh | undefined;

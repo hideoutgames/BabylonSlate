@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { MAIN_CLASS_FILE, type SerializedGraph } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
@@ -156,6 +157,7 @@ test("Sort Array by Field and Find Array Item by Field pick a Structure field th
   expect(await stored()).not.toHaveProperty("fields");
   expect(await stored()).not.toHaveProperty("structGuid");
   // With a field picked, neither node has an error left.
+  await compileGraph(page);
   const errorBadge = (node: Locator) => node.getByRole("button", { name: /^\d+ Errors?$/ });
   for (const node of [find, sort]) await expect(errorBadge(node)).toHaveCount(0, { timeout: 15_000 });
   await shot(graph, "field-nodes-picked", outputPath);
@@ -196,6 +198,7 @@ test("Sort Array by Field and Find Array Item by Field pick a Structure field th
   await openAssetFromBrowser(page, MAIN_CLASS_FILE);
   await expect(findPicker).toHaveText("Missing Field");
   await expect(sortPicker).toHaveText("Missing Field");
+  await compileGraph(page);
   for (const node of [find, sort]) await expect(errorBadge(node)).toHaveText("1 Error", { timeout: 15_000 });
   await shot(find, "field-picker-missing", outputPath);
   const workspace = page.getByTestId("document-workspace-graph");

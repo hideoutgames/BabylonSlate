@@ -48,7 +48,6 @@ import {
   isTransientDocumentKind,
   SOURCE_CONTROL_ID,
   type DocumentRef,
-  type SerializedGraph,
 } from "@haptic/core";
 import { ChromeDocumentIcon, TransientDocumentIcon } from "./chrome-document-icon";
 import {
@@ -95,7 +94,6 @@ import { DocumentSwitcher } from "./document-switcher";
 import { DocumentTitle, documentTooltip, useDocumentLock } from "./document-title";
 import {
   useActiveDocumentState,
-  useCompileState,
   useDocumentActions,
   useIntegratedSyncState,
   useOpenDocumentTabs,
@@ -112,13 +110,13 @@ import { useGraphDebugStore } from "../context/graph-debug-context";
 import { DebugStepToolbarControls, DebugStepToolbarReserve, PlayBreakToolbarControls, SimulationToolbarControls } from "./simulation-toolbar-controls";
 import { GraphDebugInstanceSelect } from "./graph-debug-instance-select";
 import { documentGraphDebugTarget } from "../lib/graph-debug-target";
+import { isDockviewDocumentKind, resultsDockPanel } from "../shell/window-catalog";
 import { useValidation } from "../context/validation-context";
+import { ownsGraphRow } from "../lib/graph-diagnostics-scope";
+import { useGraphNeedsCompile } from "../lib/graph-needs-compile";
+import { PROJECT_FILES_GRAPH_ID } from "../lib/project-path-diagnostics";
+import { isGraphDocumentKind, isScriptGraphDocumentKind } from "../services/open-graph-checks";
 import type { OpenDocument } from "../services/document-service";
-import { classPhysicsDiagnostics, modelSimpleColliderCounter, spriteGraphNamer } from "../lib/physics-pairing-diagnostics";
-import { mergePrefabComponents } from "../lib/prefab-preview";
-import { prefabAncestors } from "../lib/prefab-component-views";
-import { classParentLookup } from "../lib/content-browser-helpers";
-import { classIdForGraphPath } from "../services/script-compiler";
 import { SettingsModal } from "./settings-modal";
 import { PackagingDialog } from "./packaging-dialog";
 import { useProvideProjectSettingsOpener } from "./project-settings-opener";
@@ -363,8 +361,8 @@ export function EditorChromeBar({
     redoActiveDocument,
     toggleLayoutFocus,
     collectPlayPreviewScripts,
+    checkOpenGraphs,
     activateDockPanel,
-    isDockWindowOpen,
     getOpenDocuments,
     listRecentTraces,
     openTraceDocument,
@@ -384,7 +382,7 @@ export function EditorChromeBar({
   } = useActiveDocumentState();
   const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
   const unsaved = dirtyDocuments.length > 0 || unsavedAssets.length > 0 || projectDirty;
-  const { graphsNeedCompile } = useCompileState();
+  const graphNeedsCompile = useGraphNeedsCompile(activeDocumentId);
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { control: materialRenderControl } = useMaterialRenderControl();
   const diagnosticResults = useDiagnosticResultsStore();
@@ -430,7 +428,7 @@ export function EditorChromeBar({
       assetGuid: position.assetGuid, graphId: position.graphId, nodeId: position.nodeId,
     });
   }, [openSessionSource]);
-  const { errorCount, setDiagnostics } = useValidation();
+  const { errorCount: listedErrors, diagnostics, setDiagnostics, revealDiagnostics, buildPreview } = useValidation();
   const openErrors = useOpenErrors();
   const [settingsScope, setSettingsScope] = useState<
     "project" | "engine" | null
@@ -658,44 +656,35 @@ export function EditorChromeBar({
       />
     </DropdownMenu>
   );
+  const activeGraphKind = activeKind && isGraphDocumentKind(activeKind) &&
+    ((activeKind !== "scene" && activeKind !== "scene-layer") || activeSceneMode === "script") ? activeKind : undefined;
+  // An asset graph's Compiler Results lists its own problems only, not those Play reported here for other assets.
+  const errorCount = !activeGraphKind || isScriptGraphDocumentKind(activeGraphKind)
+    ? listedErrors
+    : diagnostics.filter((row) => row.severity === "error" && ownsGraphRow(row, activeDocumentId!, activeRef?.path ?? "")).length;
+  const canCompile = Boolean(projectName) && graphNeedsCompile;
+  /** Checks the focused document's graphs and shows what it finds; Compiler Results opens itself for a new problem. */
   const compileFocusedGraph = async () => {
-    // A closed Compiler Results stays closed: the error indicator opens it.
-    if (isDockWindowOpen("compiler-results")) activateDockPanel("compiler-results");
-    // The project compiles, but Compiler Results shows only this class, as live
-    // validation does. Play validates the classes it needs when it starts.
-    const focused = getOpenDocuments().find(
-      (doc) => doc.id === activeDocumentId && doc.ref.kind === "graph",
-    );
-    const result = await collectPlayPreviewScripts();
-    const openDocuments = getOpenDocuments();
-    const modelSimpleColliderCount = modelSimpleColliderCounter(
-      assetRegistry,
-      openDocuments.filter((doc) => doc.ref.kind === "model"),
-    );
-    const assets = assetRegistry?.list() ?? [];
-    const diagnostics = [
-      ...result.diagnostics.filter(
-        (entry) => entry.assetGuid === focused?.ref.path,
-      ),
-      ...(focused?.content
-        ? classPhysicsDiagnostics(
-            (focused.content as SerializedGraph).components,
-            mergePrefabComponents(
-              prefabAncestors(classIdForGraphPath(focused.ref.path), classParentLookup(assets), assets, openDocuments),
-              (focused.content as SerializedGraph).components ?? [],
-            ),
-            { assetGuid: focused.ref.path, graphId: focused.id, modelSimpleColliderCount, spriteGraphName: spriteGraphNamer(assetRegistry) },
-          )
-        : []),
-    ];
-    setDiagnostics(diagnostics);
-    const errors = diagnostics.filter(
-      (entry) => entry.severity === "error",
-    );
-    if (errors.length)
-      throw new Error(
-        `${errors.length} Error(s). See Compiler Results.`,
-      );
+    const focused = getOpenDocuments().find((doc) => doc.id === activeDocumentId);
+    if (!focused || !isGraphDocumentKind(focused.ref.kind)) return;
+    const { id, ref: { kind, path } } = focused;
+    // The project's scripts compile, but Compiler Results shows only this document, as its live check does. Play
+    // checks the assets it needs when it starts.
+    const scripts = isScriptGraphDocumentKind(kind) ? await collectPlayPreviewScripts() : null;
+    const buildErrors = await buildPreview(id);
+    const checks = await checkOpenGraphs([id]);
+    // What only the compile finds (a node it could not generate code for); the check has the graphs' own problems.
+    const compiled = scripts?.diagnostics.filter((entry) => entry.source === "play" && entry.assetGuid === path) ?? [];
+    setDiagnostics(compiled, {
+      replaces: (entry) => entry.source !== "content" && entry.graphId !== PROJECT_FILES_GRAPH_ID && !ownsGraphRow(entry, id, path),
+    });
+    revealDiagnostics(checks, { asked: true });
+    const errors = [...compiled, ...checks.flatMap((entry) => entry.rows)].filter((entry) => entry.severity === "error").length + buildErrors;
+    if (errors > 0) throw new Error(`${errors} Error(s). See Compiler Results.`);
+  };
+  const openCompilerResults = () => {
+    const panel = activeKind && isDockviewDocumentKind(activeKind) ? resultsDockPanel(activeKind) : undefined;
+    if (panel) activateDockPanel(panel);
   };
   // The phone's More Tools sheet already holds the utilities; the desktop toolbar collapses them
   // into More Actions, lowest tier first, when it is too narrow.
@@ -714,12 +703,12 @@ export function EditorChromeBar({
     );
   const utilityTools = (
     <>
-      {phone && activeKind === "graph" ? (
+      {phone && activeGraphKind ? (
         <CompilationErrorIndicator
           errorCount={errorCount}
           onOpenResults={() => {
             setToolsOpen(false);
-            activateDockPanel("compiler-results");
+            openCompilerResults();
           }}
         />
       ) : null}
@@ -1020,7 +1009,7 @@ export function EditorChromeBar({
               <SourceControlDiffPickers />
             </ToolbarOverflowItem>
           ) : null}
-          {activeKind === "graph" ? (
+          {activeGraphKind ? (
             <>
               <ToolbarOverflowItem
                 id="compile"
@@ -1030,7 +1019,7 @@ export function EditorChromeBar({
                   label: "Compile",
                   icon: <HammerIcon />,
                   shortcut: compileChord,
-                  disabled: !projectName || !graphsNeedCompile,
+                  disabled: !canCompile,
                   // The toolbar button reports a failure on itself; here Compiler Results has it.
                   onSelect: () => { void compileFocusedGraph().catch(() => undefined); },
                 }]}
@@ -1042,7 +1031,7 @@ export function EditorChromeBar({
                 data-testid="compile-graph"
                 className="chrome-action-button"
                 label="Compile"
-                disabled={!projectName || !graphsNeedCompile}
+                disabled={!canCompile}
                 onAction={compileFocusedGraph}
               >
                 <span className="chrome-optional-label">Compile</span>
@@ -1056,12 +1045,12 @@ export function EditorChromeBar({
                     id: "compilation-error",
                     label: "Compilation Error",
                     icon: <CircleAlertIcon />,
-                    onSelect: () => activateDockPanel("compiler-results"),
+                    onSelect: openCompilerResults,
                   }] : []}
                 >
                   <CompilationErrorIndicator
                     errorCount={errorCount}
-                    onOpenResults={() => activateDockPanel("compiler-results")}
+                    onOpenResults={openCompilerResults}
                   />
                 </ToolbarOverflowItem>
               ) : null}

@@ -1,9 +1,12 @@
+const NODE_KEYS: ReadonlySet<string> = new Set(["nodes"]);
+
 /**
  * Whether two values are equal once every node's `position` is ignored: a node
  * is any element of an array held under a `nodes` key (a graph's, or each of
- * its function graphs'). Shared sub-objects compare by identity first.
+ * its function graphs'). `nodeKeys` names further arrays of nodes, such as a
+ * State Machine's states. Shared sub-objects compare by identity first.
  */
-export function equalIgnoringNodePositions(left: unknown, right: unknown, isNode = false): boolean {
+export function equalIgnoringNodePositions(left: unknown, right: unknown, isNode = false, nodeKeys = NODE_KEYS): boolean {
   if (left === right) return true;
   if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
   if (Array.isArray(left) !== Array.isArray(right)) return false;
@@ -11,7 +14,7 @@ export function equalIgnoringNodePositions(left: unknown, right: unknown, isNode
     const other = right as unknown[];
     if (left.length !== other.length) return false;
     for (let index = 0; index < left.length; index++) {
-      if (!equalIgnoringNodePositions(left[index], other[index], isNode)) return false;
+      if (!equalIgnoringNodePositions(left[index], other[index], isNode, nodeKeys)) return false;
     }
     return true;
   }
@@ -22,7 +25,7 @@ export function equalIgnoringNodePositions(left: unknown, right: unknown, isNode
   if (keys.length !== otherKeys.length) return false;
   for (const key of keys) {
     if (!(key in b)) return false;
-    if (!equalIgnoringNodePositions(a[key], b[key], !isNode && key === "nodes")) return false;
+    if (!equalIgnoringNodePositions(a[key], b[key], !isNode && nodeKeys.has(key), nodeKeys)) return false;
   }
   return true;
 }

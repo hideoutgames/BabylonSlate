@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   createActor,
@@ -72,6 +73,7 @@ test("H10: one Undo restores a deleted graph node and its edge", async ({
   await page.getByTestId("undo-document").click();
   await expect(node).toBeVisible();
   await expect(edge).toHaveCount(1);
+  await compileGraph(page);
   await expect(page.getByTestId("compilation-error")).toHaveCount(0);
 
   await page.getByTestId("redo-document").click();

@@ -1,4 +1,3 @@
-import type { SerializedComponent } from "@haptic/core";
 import {
   act,
   cleanup,
@@ -43,7 +42,16 @@ const state = vi.hoisted(() => ({
   canPlay: false,
   sceneViewportLoading: false,
   compileDiagnostics: [] as Diagnostic[],
+  /** The open scripts compile to something else than when they were last compiled. */
+  scriptsStale: true,
+  sceneMode: "design" as "design" | "script",
+  /** The active document's list in Compiler Results, and what the last compile knows of the document. */
+  listed: [] as Diagnostic[],
+  compileCheck: null as { content: unknown; unseen: boolean } | null,
   setDiagnostics: vi.fn(),
+  revealDiagnostics: vi.fn(),
+  buildPreview: vi.fn(async () => 0),
+  checkOpenGraphs: vi.fn(async (): Promise<unknown[]> => []),
   requestPlay: vi.fn(),
   requestSimulate: vi.fn(),
   simulationUnavailableReason: null as string | null,
@@ -53,7 +61,6 @@ const state = vi.hoisted(() => ({
   closeDocument: vi.fn(),
   openTransientDocument: vi.fn((ref: { kind: string; path: string }) => `${ref.kind}:${ref.path}`),
   activateDockPanel: vi.fn(),
-  compilerResultsOpen: true,
   /** iOS or Android; false is what jsdom (the web) answers. */
   mobile: false,
   /** Locks by path for the source control state, when a test provides one. */
@@ -73,13 +80,14 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   projectDirty: false,
   assetRegistry: state.registry,
   registryEpoch: state.registry?.generation ?? 0,
-  graphsNeedCompile: true,
+  graphsNeedCompile: state.scriptsStale,
   collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: state.compileDiagnostics }),
+  checkOpenGraphs: state.checkOpenGraphs,
+  sceneMode: state.sceneMode,
   setActiveDocument: state.setActiveDocument,
   closeDocument: state.closeDocument,
   openTransientDocument: state.openTransientDocument,
   activateDockPanel: state.activateDockPanel,
-  isDockWindowOpen: () => state.compilerResultsOpen,
 })));
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({
@@ -94,7 +102,10 @@ vi.mock("../context/play-context", () => ({
   usePlayDiagnosticsActions: () => ({ appendLog: vi.fn() }),
 }));
 vi.mock("../context/validation-context", () => ({
-  useValidation: () => ({ errorCount: state.errorCount, openErrors: state.openErrors, setDiagnostics: state.setDiagnostics }),
+  useValidation: () => ({
+    errorCount: state.errorCount, openErrors: state.openErrors, diagnostics: state.listed, setDiagnostics: state.setDiagnostics,
+    revealDiagnostics: state.revealDiagnostics, buildPreview: state.buildPreview, compileCheckOf: () => state.compileCheck,
+  }),
 }));
 vi.mock("../shell/use-platform-layout", () => ({
   usePhoneLayout: () => state.phone,
@@ -164,7 +175,14 @@ afterEach(() => {
   state.canPlay = false;
   state.sceneViewportLoading = false;
   state.compileDiagnostics = [];
+  state.scriptsStale = true;
+  state.sceneMode = "design";
+  state.listed = [];
+  state.compileCheck = null;
   state.setDiagnostics.mockClear();
+  state.revealDiagnostics.mockClear();
+  state.buildPreview.mockReset().mockResolvedValue(0);
+  state.checkOpenGraphs.mockReset().mockResolvedValue([]);
   state.requestPlay.mockClear();
   state.requestSimulate.mockClear();
   state.simulationUnavailableReason = null;
@@ -173,7 +191,6 @@ afterEach(() => {
   state.setActiveDocument.mockClear();
   state.closeDocument.mockClear();
   state.activateDockPanel.mockClear();
-  state.compilerResultsOpen = true;
   state.mobile = false;
   state.locks = null;
   receiveActiveAppSettingsUpdate({ debugMode: false });
@@ -548,73 +565,104 @@ describe("chrome Compile", () => {
     nodeId: "n1",
   });
 
-  it("shows the focused class's diagnostics only, not other classes' errors", async () => {
-    state.activeId = "hero";
-    state.documents = [
-      openDocument(CONTENT_BROWSER_ID, CONTENT_BROWSER_REF),
-      openDocument("hero", createDocumentRef("graph", "assets/Hero.class.hasset")),
-      openDocument("villain", createDocumentRef("graph", "assets/Villain.class.hasset")),
-    ];
+  const compileButton = () => screen.queryByTestId<HTMLButtonElement>("compile-graph");
+  const open = (kind: Parameters<typeof createDocumentRef>[0], content: unknown = { nodes: [], edges: [] }) => {
+    const document = { ...openDocument("focused", createDocumentRef(kind, "assets/Focused.hasset")), content: content as OpenDocument["content"] };
+    state.activeId = "focused";
+    state.documents = [document, openDocument("villain", createDocumentRef("graph", "assets/Villain.class.hasset"))];
+    return document;
+  };
+
+  it("shows the focused Class's problems, with what only its compile finds, and no other Class's", async () => {
+    open("graph");
+    const generated: Diagnostic = { ...issue("assets/Focused.hasset", "could not be compiled"), code: "compile.codegen_failed", source: "play" };
     // Compile covers the project, so it returns every class's validation.
-    state.compileDiagnostics = [
-      issue("assets/Villain.class.hasset", "villain problem"),
-      issue("assets/Hero.class.hasset", "hero problem"),
-    ];
+    state.compileDiagnostics = [issue("assets/Villain.class.hasset", "villain problem"), generated];
+    const check = { documentId: "focused", path: "assets/Focused.hasset", content: {}, rows: [issue("assets/Focused.hasset", "focused problem")] };
+    state.checkOpenGraphs.mockResolvedValue([check]);
     render(<Chrome />);
 
-    fireEvent.click(screen.getByTestId("compile-graph"));
+    fireEvent.click(compileButton()!);
 
-    await waitFor(() => expect(state.setDiagnostics).toHaveBeenCalledOnce());
-    expect(state.setDiagnostics.mock.calls[0]![0]).toEqual([issue("assets/Hero.class.hasset", "hero problem")]);
+    await waitFor(() => expect(state.revealDiagnostics).toHaveBeenCalledExactlyOnceWith([check], { asked: true }));
+    expect(state.checkOpenGraphs).toHaveBeenCalledExactlyOnceWith(["focused"]);
+    expect(state.setDiagnostics.mock.calls.map(([rows]) => rows)).toEqual([[generated]]);
+    // Rows of another asset, from Play, make way; a Scene's content rows and the Project Files stay.
+    const { replaces } = state.setDiagnostics.mock.calls[0]![1] as { replaces: (row: Diagnostic) => boolean };
+    const other = issue("assets/Villain.class.hasset", "from Play");
+    expect([other, { ...other, source: "content" as const }, { ...other, graphId: "project-files" }].map(replaces)).toEqual([true, false, false]);
+    await waitFor(() => expect(compileButton()!.getAttribute("data-action-state")).toBe("error"));
+    // The window opens itself for what is new; Compile brings nothing forward.
+    expect(state.activateDockPanel).not.toHaveBeenCalled();
   });
 
-  it("brings Compiler Results forward, and leaves it closed when it is closed", async () => {
-    state.activeId = "hero";
-    state.documents = [openDocument("hero", createDocumentRef("graph", "assets/Hero.class.hasset"))];
-    render(<Chrome />);
-    for (const open of [false, true]) {
-      state.compilerResultsOpen = open;
-      state.setDiagnostics.mockClear();
-      fireEvent.click(screen.getByTestId("compile-graph"));
-      await waitFor(() => expect(state.setDiagnostics).toHaveBeenCalledOnce());
-      expect(state.activateDockPanel.mock.calls).toEqual(open ? [["compiler-results"]] : []);
-    }
-  });
-
-  it("reports no errors for a clean focused class while another class has some", async () => {
-    state.activeId = "hero";
-    state.documents = [
-      openDocument(CONTENT_BROWSER_ID, CONTENT_BROWSER_REF),
-      openDocument("hero", createDocumentRef("graph", "assets/Hero.class.hasset")),
-    ];
-    state.compileDiagnostics = [issue("assets/Villain.class.hasset", "villain problem")];
-    render(<Chrome />);
-
-    fireEvent.click(screen.getByTestId("compile-graph"));
-
-    await waitFor(() => expect(state.setDiagnostics).toHaveBeenCalledOnce());
-    expect(state.setDiagnostics).toHaveBeenCalledWith([]);
-  });
-
-  it("counts a parent Class's Rigid Body for the focused class's own Collider", async () => {
-    const compile = async (parentComponents: SerializedComponent[]) => {
-      const classAsset = (name: string, parentClass: string) => ({ path: `assets/${name}.class.hasset`, header: { guid: name, type: "Class", name, parentClass } });
-      const assets = [classAsset("Base", "Actor"), classAsset("Hero", "Base")];
-      const find = (test: (asset: (typeof assets)[number]) => boolean) => assets.find(test);
-      state.registry = { generation: 1, list: () => assets, getByPath: (path: string) => find((asset) => asset.path === path), getByGuid: (guid: string) => find((asset) => asset.header.guid === guid) } as never;
-      const graph = (name: string, components: SerializedComponent[]): OpenDocument =>
-        ({ ...openDocument(name, createDocumentRef("graph", `assets/${name}.class.hasset`)), content: { nodes: [], edges: [], components } });
-      state.activeId = "Hero";
-      state.documents = [graph("Base", parentComponents), graph("Hero", [{ id: "shape", classId: "ColliderComponent", properties: {} }])];
-      state.setDiagnostics.mockClear();
+  it.each(["material", "material-function", "particle-graph", "extension-graph", "behaviour-tree"] as const)(
+    "checks a focused %s without compiling scripts, after its preview has built", async (kind) => {
+      open(kind);
+      const order: string[] = [];
+      state.buildPreview.mockImplementation(async () => { order.push("build"); return 0; });
+      state.checkOpenGraphs.mockImplementation(async () => { order.push("check"); return []; });
+      state.compileDiagnostics = [{ ...issue("assets/Focused.hasset", "a script's"), source: "play" }];
       render(<Chrome />);
-      fireEvent.click(screen.getByTestId("compile-graph"));
-      await waitFor(() => expect(state.setDiagnostics).toHaveBeenCalledOnce());
+      fireEvent.click(compileButton()!);
+      await waitFor(() => expect(state.revealDiagnostics).toHaveBeenCalledOnce());
+      expect(order).toEqual(["build", "check"]);
+      expect(state.setDiagnostics.mock.calls[0]![0]).toEqual([]);
+    });
+
+  it("is offered in every graph editor, a Scene's only in Script mode, and in no other document", () => {
+    const offered = (kind: Parameters<typeof createDocumentRef>[0]) => {
+      open(kind);
+      render(<Chrome />);
+      const shown = compileButton() !== null;
       cleanup();
-      return (state.setDiagnostics.mock.calls[0]![0] as Diagnostic[]).map((row) => row.componentId);
+      return shown;
     };
-    expect(await compile([])).toEqual(["shape"]);
-    expect(await compile([{ id: "body", classId: "RigidBodyComponent", properties: {} }])).toEqual([]);
+    for (const kind of ["graph", "anim-graph-3d", "anim-graph-2d", "behaviour-tree", "material", "material-function", "particle-graph", "extension-graph"] as const) {
+      expect([kind, offered(kind)]).toEqual([kind, true]);
+    }
+    for (const kind of ["scene", "scene-layer", "material-instance", "code", "texture"] as const) expect([kind, offered(kind)]).toEqual([kind, false]);
+    state.sceneMode = "script";
+    for (const kind of ["scene", "scene-layer"] as const) expect([kind, offered(kind)]).toEqual([kind, true]);
+  });
+
+  it("is enabled until a compile has seen the document's edits, and by a problem found since", () => {
+    const enabled = () => {
+      render(<Chrome />);
+      const on = !compileButton()!.disabled;
+      cleanup();
+      return on;
+    };
+    const graph = (x: number, value: number) => ({ nodes: [{ id: "a", type: "const.float", position: { x, y: 0 }, properties: { value } }], edges: [] });
+    open("material", graph(0, 1));
+    expect(enabled()).toBe(true);
+    state.compileCheck = { content: graph(0, 1), unseen: false };
+    expect(enabled()).toBe(false);
+    // Moving a node changes nothing to compile; another document's stale scripts are no reason either.
+    state.scriptsStale = true;
+    open("material", graph(400, 1));
+    expect(enabled()).toBe(false);
+    open("graph", graph(400, 1));
+    expect(enabled()).toBe(true);
+    state.scriptsStale = false;
+    open("material", graph(0, 2));
+    expect(enabled()).toBe(true);
+    open("material", graph(0, 1));
+    state.compileCheck = { content: graph(0, 1), unseen: true };
+    expect(enabled()).toBe(true);
+  });
+
+  it("marks an asset graph only for its own errors, not for those Play listed there for other assets", () => {
+    open("material");
+    state.errorCount = 1;
+    state.listed = [issue("assets/Villain.class.hasset", "from Play")];
+    render(<Chrome />);
+    expect(screen.queryByTestId("compilation-error")).toBeNull();
+    cleanup();
+    state.listed = [issue("assets/Focused.hasset", "own")];
+    render(<Chrome />);
+    fireEvent.click(screen.getByTestId("compilation-error"));
+    expect(state.activateDockPanel).toHaveBeenCalledExactlyOnceWith("material-compiler-results");
   });
 });
 
