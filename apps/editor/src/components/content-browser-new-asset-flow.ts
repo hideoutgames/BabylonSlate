@@ -15,10 +15,10 @@ import {
 import { isClassAssetType, type WaterShading } from "@haptic/core";
 import type { useDocumentActions } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
+import { followedScene, readAuthoringDimension } from "../lib/authoring-dimension";
 import {
   ASSETS_ROOT,
   isNewAssetNameTaken,
-  openScenePhysicsWorld,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
@@ -68,6 +68,8 @@ export interface ContentBrowserNewAssetFlowDeps extends Pick<
   revealCreatedAsset: (asset: IndexedAsset) => void;
   /** The project's new-scene camera framing (`projectSceneCameraFraming`): a Pixel Art Optimized project's. */
   sceneCameraFraming: import("@haptic/core").SceneCameraFraming | null;
+  /** The project's Startup Scene, whose 2D or 3D a new Scene or Class takes while no Scene is open. */
+  startupSceneGuid?: string | null;
   /** The project's Pixels per Unit, which a new Sprite takes. */
   pixelsPerUnit?: number;
   /** What the project's Water Style draws water with, which the Water starter of a Material does too. */
@@ -103,6 +105,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     openOrFocusDocument,
     revealCreatedAsset,
     sceneCameraFraming,
+    startupSceneGuid,
     pixelsPerUnit,
     waterShading,
   } = deps;
@@ -210,6 +213,10 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
           name: `${name} Timeline`,
         })).header.guid;
       }
+      const documents = getOpenDocuments();
+      const activeDocument = documents.find((doc) => doc.id === activeDocumentId);
+      const dimension = type === "Scene" || type === "Class"
+        ? await readAuthoringDimension(followedScene(documents, activeDocumentId, startupSceneGuid, assetRegistry), assetRegistry) : undefined;
       // New assets stay unsaved, in memory, until Save All.
       const created = await createProjectAsset({
         registry: assetRegistry,
@@ -231,7 +238,9 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
                 classIdForPath: classIdForGraphPath,
               })
             : undefined,
-        physicsWorld: type === "Class" ? openScenePhysicsWorld(getOpenDocuments(), activeDocumentId) : undefined,
+        // A Class made from a Scene Layer's tab starts its component for that layer, which is always 2D.
+        physicsWorld: type !== "Class" ? undefined : activeDocument?.ref.kind === "scene-layer" ? "2d" : dimension?.physicsWorld,
+        sceneDimension: type === "Scene" ? dimension : undefined,
         timelineAsset,
         skeletonGuid: type === "AnimationGraph3D" || type === "BlendSpace" ? newSkeleton : undefined,
         sceneCameraFraming: type === "Scene" ? sceneCameraFraming : undefined,
@@ -260,6 +269,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     assetRegistry,
     browserRoots,
     referenceAssets,
+    startupSceneGuid,
     sceneCameraFraming,
     pixelsPerUnit,
     waterShading,

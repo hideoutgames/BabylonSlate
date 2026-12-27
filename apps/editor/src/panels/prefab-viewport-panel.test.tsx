@@ -144,6 +144,7 @@ const {
       loadSourceBytes: import("../lib/play-audio").PlayAudioSourceLoader;
     }>>(),
     prefabState: {
+      physicsWorld: "3d" as "2d" | "3d",
       selectedIds: [] as string[],
       components: [
         {
@@ -219,6 +220,7 @@ vi.mock("../context/graph-editing-context", () => ({
 
 vi.mock("../context/prefab-editing-context", () => ({
   usePrefabEditing: () => ({
+    physicsWorld: prefabState.physicsWorld,
     components: prefabState.components,
     selectedId: prefabState.selectedIds.at(-1) ?? null,
     selectedIds: prefabState.selectedIds,
@@ -352,6 +354,7 @@ describe("PrefabViewportPanel engine", () => {
     collectPlayAudio.mockReset();
     prefabState.components = [createMeshComponent("prefab-mesh", "box")];
     prefabState.selectedIds = [];
+    prefabState.physicsWorld = "3d";
     handle.editor.syncSelectionDebug.mockClear();
     viewportState.mode = "3d";
     viewportState.tool = "translate";
@@ -621,6 +624,7 @@ describe("PrefabViewportPanel engine", () => {
   });
 
   it("requests the overlay transform box for SceneLayerActor prefabs", () => {
+    prefabState.physicsWorld = "2d";
     prefabDocs.openDocuments = [
       {
         id: "graph:assets/Hero.class.hasset",
@@ -659,20 +663,10 @@ describe("PrefabViewportPanel engine", () => {
     { physicsWorld: "2d", cameraMode: "3d" },
     { physicsWorld: "3d", cameraMode: "2d" },
   ] as const)(
-    "uses the open scene's $physicsWorld physics in a $cameraMode Prefab camera",
+    "uses the Class's $physicsWorld physics in a $cameraMode Prefab camera",
     ({ physicsWorld, cameraMode }) => {
       viewportState.mode = cameraMode;
-      prefabDocs.openDocuments = [
-        {
-          id: "scene:assets/World.scene.hasset",
-          ref: {
-            kind: "scene",
-            path: "assets/World.scene.hasset",
-            label: "World",
-          },
-          content: { settings: { physicsWorld } },
-        },
-      ];
+      prefabState.physicsWorld = physicsWorld;
       render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
       expect(handle.loadScene).toHaveBeenLastCalledWith(
         expect.objectContaining({

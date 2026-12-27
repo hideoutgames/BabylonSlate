@@ -62,7 +62,6 @@ import { classDocumentShowsPrefab, classIdFromClassAsset } from "../lib/content-
 import { engineClassDisplayName } from "../lib/code-members";
 import { useRetainedValue } from "../lib/use-retained-value";
 import { reparentParentOptions } from "../lib/reparent-class-options";
-import { physicsWorldFromOpenDocuments } from "./add-component-catalog";
 import {
   applyLogicGraphCommit,
   collectScriptInterfacesForPalette,
@@ -100,7 +99,6 @@ import { useInspectorCatalogs } from "./use-inspector-catalogs";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { graphLocationKey, inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 
-const WORLD_KINDS = ["scene", "scene-layer"] as const;
 const INTERFACE_KINDS = ["script-interface"] as const;
 
 const NO_CLASSES: ClassPickerEntry[] = [];
@@ -147,7 +145,6 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const { projectDocument } = useProjectState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   // The open world Scene or Scene Layer sets the physics world.
-  const worldDocuments = useOpenDocumentsOfKinds(WORLD_KINDS);
   const { focusDiagnostic } = useValidation();
   const focusedNodeId = usePlayFocusedNodeId();
   const { activeFunctionId } = useGraphEditing();
@@ -165,6 +162,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     updateComponentTransform,
     setComponentCategory,
     batchComponentEdits,
+    physicsWorld,
   } = usePrefabEditing();
   const viewportMode = useOptionalSceneEditing()?.viewportMode ?? "3d";
   const [parentClassPickOpen, setParentClassPickOpen] = useState(false);
@@ -401,7 +399,6 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const collisionLayers =
     projectDocument?.settings.physics?.collisionLayers ??
     DEFAULT_COLLISION_LAYERS;
-  const physicsWorld = physicsWorldFromOpenDocuments(worldDocuments);
 
   const selectedPrefabComponents = prefabComponents.filter(
     (component) => component.id !== PREFAB_ROOT_ID && prefabSelectedIds.includes(component.id),

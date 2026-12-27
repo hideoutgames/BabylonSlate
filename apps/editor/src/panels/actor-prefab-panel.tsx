@@ -40,12 +40,10 @@ import {
   componentScriptName,
   isRenamedComponent,
   prefabComponentLabelParts,
-  physicsWorldFromOpenDocuments,
   projectAddComponentItems,
   renamedComponentName,
 } from "./add-component-catalog";
 import { useDocumentActions, useRegistryState, useOpenDocument } from "../context/document-context";
-import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   classIdFromClassAsset,
@@ -193,7 +191,6 @@ function ComponentRowMenu({
  * Actor component tree for Class and Prefab documents. The 3D preview lives in
  * the sibling Prefab viewport tab. Edits write the document's `components`.
  */
-const WORLD_KINDS = ["scene", "scene-layer"] as const;
 
 export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -209,6 +206,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     renameComponent,
     wrapComponents,
     replaceContainer,
+    physicsWorld,
   } = usePrefabEditing();
   const rangeAnchor = useRangeAnchor();
   const { assetRegistry, registryEpoch } = useRegistryState();
@@ -218,7 +216,6 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   const classGraphs = useClassGraphsWithEngineBases();
   const { setFocusDiagnostic } = useValidation();
   // The open world Scene or Scene Layer sets the Add Component physics world.
-  const worldDocuments = useOpenDocumentsOfKinds(WORLD_KINDS);
   const { setSelectedMemberId, setSelectedNodeIds, setActiveFunctionId, canvasDropApi, activeFunctionId } = useGraphEditing();
   const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
   // A drop on the graph asks Get / Validated Get first, as a component variable dragged from the Class panel does.
@@ -654,7 +651,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         onSelect={addComponent}
         projectItems={projectItems}
         overlay={overlay}
-        physicsWorld={physicsWorldFromOpenDocuments(worldDocuments)}
+        physicsWorld={physicsWorld}
         title={addTitle}
         data-testid="prefab-add-component-catalog"
       />

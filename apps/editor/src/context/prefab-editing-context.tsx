@@ -1,4 +1,4 @@
-import { isClassAssetType } from "@haptic/core";
+import { isClassAssetType, type PhysicsWorldKind } from "@haptic/core";
 import {
   createContext,
   useCallback,
@@ -51,7 +51,6 @@ import {
 } from "../lib/prefab-component-views";
 import {
   defaultPropertiesFor,
-  physicsWorldFromOpenDocuments,
   type AddComponentSelection,
 } from "../panels/add-component-catalog";
 import { fittedColliderTransform } from "../lib/fitted-collider";
@@ -59,12 +58,15 @@ import { classParentLookup } from "../lib/content-browser-helpers";
 import { componentPropertiesUnder, componentSlotUnder } from "../lib/add-into-container";
 import { replaceComponentContainer, wrapComponents as wrapComponentViews } from "../lib/wrap-and-replace";
 import { duplicatePrefabComponents } from "../lib/duplicate-prefab-components";
+import { useAuthoringDimension } from "../lib/use-authoring-dimension";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { classIdForGraphPath } from "../services/script-compiler";
 
 const CLASS_KINDS = ["graph"] as const;
 
 interface PrefabEditingContextValue {
+  /** The Physics World its colliders are made for: 2D in a SceneLayerActor Class, else the project's (`useAuthoringDimension`). */
+  physicsWorld: PhysicsWorldKind;
   components: PrefabComponentView[];
   /**
    * Each inherited row as the parents give it, by id: what a Class's override of that row departs from, so the
@@ -193,7 +195,7 @@ export function PrefabEditingProvider({
   initialSelectedIds?: readonly string[];
 }) {
   const { documentId } = useDocumentWorkspace();
-  const { getOpenDocuments, applyGraphChange, applyAssetDocumentChange } =
+  const { applyGraphChange, applyAssetDocumentChange } =
     useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const classDocuments = useOpenDocumentsOfKinds(CLASS_KINDS);
@@ -307,6 +309,9 @@ export function PrefabEditingProvider({
     [classId, parentOf],
   );
 
+  const dimension = useAuthoringDimension();
+  const physicsWorld: PhysicsWorldKind = overlayClass ? "2d" : dimension?.physicsWorld ?? "3d";
+
   const components = useMemo(() => {
     if (prefab) return mergePrefabComponents(NO_ANCESTORS, prefab.components);
     // A Class that never authored components adds none of its own, as Play spawns none.
@@ -381,8 +386,7 @@ export function PrefabEditingProvider({
           properties: componentPropertiesUnder(selection.classId, {
             ...defaultPropertiesFor(
               selection.classId,
-              // Read when the component is added, not on every edit.
-              physicsWorldFromOpenDocuments(getOpenDocuments()),
+              physicsWorld,
               viewportMode,
               components,
               selectedComponent?.id,
@@ -398,7 +402,7 @@ export function PrefabEditingProvider({
       upsertLocalFromViews(next);
       setSelectedIds([id]);
     },
-    [components, getOpenDocuments, selectedId, upsertLocalFromViews, viewportMode],
+    [components, physicsWorld, selectedId, upsertLocalFromViews, viewportMode],
   );
 
   const removeComponents = useCallback((componentIds: readonly string[]) => {
@@ -708,6 +712,7 @@ export function PrefabEditingProvider({
 
   const value = useMemo(
     () => ({
+      physicsWorld,
       components,
       inheritedComponents,
       selectedId,
@@ -742,6 +747,7 @@ export function PrefabEditingProvider({
       inheritedRootScale,
       previewRootScale,
       setRootScale,
+      physicsWorld,
       addComponent,
       applyPivotTransform,
       components,

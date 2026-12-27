@@ -1048,6 +1048,26 @@ describe("PrefabEditingContext Root Scale", () => {
     expect(applyGraphChange.mock.calls[0]![1].components?.[0]?.transform).toEqual({ position: [2, 0, 1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
   });
 
+  it("makes a Class's colliders for the Startup Scene's Physics World while no Scene is open, and a SceneLayerActor's in 2D", async () => {
+    const scene = { path: "assets/start.scene.hasset", header: { type: "Scene", name: "Start", guid: "start" } };
+    const inProject = (parentClass: string, physicsWorld: string) => {
+      documentOverrides.value = {
+        openDocuments: [hero({ components: [] })],
+        projectDocument: { settings: { startupSceneGuid: "start" } },
+        assetRegistry: { ...registry(parentClass), getByGuid: () => scene, getByPath: () => undefined,
+          readAssetDocument: async () => ({ payload: { viewportMode: physicsWorld, settings: { physicsWorld } } }) },
+      };
+      return mount();
+    };
+    const actor = inProject("Actor", "2d");
+    await act(async () => {});
+    expect(actor().physicsWorld).toBe("2d");
+    act(() => actor().addComponent({ classId: "ColliderComponent" }));
+    expect(applyGraphChange.mock.calls[0]![1].components?.[0]?.properties.shape).toMatchObject({ kind: "box2d" });
+    cleanup();
+    expect(inProject("SceneLayerActor", "3d")().physicsWorld).toBe("2d");
+  });
+
   it("gives a Scene Layer Actor Class's Prefab Root no Scale", () => {
     documentOverrides.value = { openDocuments: [hero({ components: [], actorDefaults: { rootScale: [2, 2, 2] } })], assetRegistry: registry("SceneLayerActor") };
     const value = mount();
