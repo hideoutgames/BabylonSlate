@@ -22,7 +22,8 @@ export function isAnimStateGraphDiagnosticsId(documentId: string, graphId: strin
 /** What an Animation Graph's rows under `graphId` are about: `State Machine`, a state's name or `Idle to Run`; null when nothing is. */
 export function animGraphDiagnosticsName(documentId: string, content: unknown, graphId: string): string | null {
   if (graphId === animGraphDiagnosticsId(documentId)) return "State Machine";
-  const machine = parseAnimGraphDocument(content).stateMachine;
+  const machine = parseAnimGraphDocument(content)?.stateMachine;
+  if (!machine) return null;
   const state = machine.states.find((entry) => animStateGraphDiagnosticsId(documentId, entry.id) === graphId);
   if (state) return state.name;
   const transition = machine.transitions.find((entry) => animRuleGraphDiagnosticsId(documentId, entry.id) === graphId);
