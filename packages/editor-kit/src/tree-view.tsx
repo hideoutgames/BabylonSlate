@@ -265,9 +265,11 @@ export function TreeView({
   const pendingRevealId = useRef<string | null>(null);
   useEffect(() => {
     if (previousSelectedId.current !== selectedId) {
+      const previous = previousSelectedId.current;
       previousSelectedId.current = selectedId;
       pendingRevealId.current = selectedId ?? null;
-      setActiveId(selectedId ?? null);
+      // A selection that ends leaves the keyboard on its row.
+      setActiveId((current) => selectedId ?? current ?? previous ?? null);
     }
     const index = pendingRevealId.current == null ? undefined : indexById.get(pendingRevealId.current);
     if (index === undefined) return;
@@ -296,6 +298,33 @@ export function TreeView({
   }, [renamingId, indexById, rowHeight]);
   const activeKey = activeId ?? selectedId;
   const activeRowIndex = activeKey == null ? undefined : indexById.get(activeKey);
+  // An active row that goes (deleted, filtered out) hands the keyboard to the row that takes its place: the next one
+  // that stays, else the one before, never the first row of the tree.
+  const rowsBefore = useRef({ nodes, key: activeKey });
+  useLayoutEffect(() => {
+    const before = rowsBefore.current;
+    rowsBefore.current = { nodes, key: activeKey };
+    if (before.nodes === nodes || before.key == null || indexById.has(before.key)) return;
+    const gone = before.nodes.findIndex((node) => node.id === before.key);
+    if (gone < 0) return;
+    const stays = (node: TreeViewNode) => indexById.has(node.id);
+    let { depth } = before.nodes[gone]!;
+    // Under a folder that collapsed, that folder.
+    for (let index = gone - 1; index >= 0 && depth > 0; index -= 1) {
+      const row = before.nodes[index]!;
+      if (row.depth >= depth) continue;
+      depth = row.depth;
+      const now = nodes[indexById.get(row.id) ?? -1];
+      if (!now) continue;
+      if (now.hasChildren && !now.expanded) {
+        setActiveId(now.id);
+        return;
+      }
+      break;
+    }
+    const heir = before.nodes.slice(gone + 1).find(stays) ?? before.nodes.slice(0, gone).reverse().find(stays);
+    if (heir) setActiveId(heir.id);
+  }, [nodes, indexById, activeKey]);
   const activeIndex = activeRowIndex ?? 0;
   const activeNode = nodes[activeIndex];
   const rowId = (id: string) => `${treeId}-${encodeURIComponent(id)}`;

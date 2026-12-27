@@ -125,6 +125,26 @@ describe("TreeView", () => {
     } finally { height.mockRestore(); }
   });
 
+  it("hands the keyboard to the row that takes a deleted one's place, never to the first", () => {
+    const rows = ["a", "b", "c", "d"].map((id): TreeViewNode => ({ id, label: id, depth: 0, hasChildren: false, expanded: false }));
+    const without = (...ids: string[]) => rows.filter((row) => !ids.includes(row.id));
+    const active = () => document.getElementById(screen.getByRole("tree").getAttribute("aria-activedescendant")!)?.dataset.testid;
+    const view = render(<TreeView nodes={rows} selectedId="b" onSelect={vi.fn()} />);
+    // The rows and the selection can change in either order.
+    view.rerender(<TreeView nodes={without("b")} selectedId="b" onSelect={vi.fn()} />);
+    view.rerender(<TreeView nodes={without("b")} selectedId={null} onSelect={vi.fn()} />);
+    expect(active()).toBe("tree-row-c");
+    view.rerender(<TreeView nodes={without("b")} selectedId="d" onSelect={vi.fn()} />);
+    view.rerender(<TreeView nodes={without("b", "d")} selectedId={null} onSelect={vi.fn()} />);
+    expect(active()).toBe("tree-row-c");
+  });
+
+  it("hands the keyboard to a folder that collapses over the active row", () => {
+    const view = render(<TreeView nodes={nodes} selectedId="child" onSelect={vi.fn()} />);
+    view.rerender(<TreeView nodes={[{ ...nodes[0]!, expanded: false }, nodes[2]!]} selectedId="child" onSelect={vi.fn()} />);
+    expect(screen.getByRole("tree").getAttribute("aria-activedescendant")).toBe(screen.getByTestId("tree-row-root").id);
+  });
+
   describe("a focused tree whose rows are rebuilt", () => {
     const VIEW_HEIGHT = 4 * TREE_ROW_HEIGHT;
     const list = (from: number, to: number): TreeViewNode[] => Array.from({ length: to - from }, (_, offset) => (
