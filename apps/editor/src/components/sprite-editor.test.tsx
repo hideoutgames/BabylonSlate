@@ -101,6 +101,15 @@ describe("SpriteEditor", () => {
     expect(next).not.toHaveProperty("clips");
   });
 
+  it.each(["0", "-5"])("never writes a Pixels per Unit of %s, which a Sprite cannot be drawn at", (typed) => {
+    const onChange = vi.fn();
+    render(<SpriteEditor payload={createDefaultSpritePayload() as unknown as Record<string, unknown>} onChange={onChange} />);
+    const input = screen.getByTestId("property-ppu");
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    for (const [next] of onChange.mock.calls) expect(next.pixelsPerUnit).toBeGreaterThan(0);
+  });
+
   it("adds, re-blocks and deletes collision shapes", async () => {
     let payload = { ...createDefaultSpritePayload(), textureGuid: "tex-1" } as unknown as Record<string, unknown>;
     const onChange = vi.fn((next: Record<string, unknown>) => { payload = next; });

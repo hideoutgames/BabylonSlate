@@ -18,7 +18,8 @@ import { acquireAuthoredMaterialVariant, acquireWaterVariant, compileMaterialPla
 import { MaterialLibrary } from "./material-library";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { createWaterMesh, sceneWaterSamplesSceneCopy, setSceneWaterDebug, updateSceneWater, waterMeshReflectsObjects, waterMeshSamplesSceneCopy } from "./water-mesh";
-import { bindSurface, materialSceneCopyUse, meshWaterNodeSurface, setMeshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock, WaterReflectionBlock } from "./water-node-blocks";
+import { bindSurface, materialSceneCopyUse, meshWaterNodeSurface, setMeshWaterNodeSurface, WaterCoverageBlock, WaterCutBlock, WaterNodeBlock, WaterReflectionBlock } from "./water-node-blocks";
+import { WaterWavesBlock } from "./water-waves-block";
 import { createWaterRemovalMesh } from "./water-removal-mesh";
 import type { WaterField } from "./water-field";
 import { contactRange, placeholderField, sceneWaterBodyLight, waterGridOffset } from "./water-material";
@@ -504,6 +505,36 @@ describe("Water material nodes", () => {
       expect(reflections.mock.calls.length).toBeGreaterThan(0);
       for (const call of reflections.mock.calls) expect([call[2], call[3]]).toEqual([mesh, mesh.subMeshes[0]]);
     }
+  });
+
+  it("bind once for each draw of a frozen Material, whether or not Babylon binds the draw's blocks itself", async () => {
+    // The break: a draw after another Material's gets every block from Babylon, and the frozen Material's own binding repeats them.
+    const scene = host(), result = compile(scene, allNodes());
+    overlook(scene);
+    expect(await result.ready).toEqual([]);
+    const body = (name: string) => createWaterMesh(scene, name, normalizeWaterBody({ resolution: 8 }), createDefaultWaterDefinition(), result.material);
+    const lake = body("lake"), pond = body("pond");
+    updateSceneWater(scene);
+    const effect = await programFor(result.material, lake);
+    expect(await programFor(result.material, pond)).toBe(effect);
+    result.material.freeze();
+    const blocks = result.material.attachedBlocks.filter((block) => block instanceof WaterNodeBlock || block instanceof WaterWavesBlock);
+    expect(blocks).toHaveLength(5);
+    const binds = blocks.map((block) => vi.spyOn(block, "bind"));
+    const draw = (mesh: Mesh) => {
+      for (const bind of binds) bind.mockClear();
+      result.material.bindForSubMesh(mesh.computeWorldMatrix(true), mesh, mesh.subMeshes[0]!);
+      return binds.map((bind) => bind.mock.calls.map((call) => call[2]?.name));
+    };
+    const once = (name: string) => blocks.map(() => [name]);
+    // A mesh's first draw with an Effect always binds in full.
+    draw(lake); draw(pond);
+    scene.resetCachedMaterial();
+    expect(draw(lake), "after another Material").toEqual(once("lake"));
+    expect(draw(pond), "after the same Material and Effect").toEqual(once("pond"));
+    expect(draw(lake), "after the same Material and Effect again").toEqual(once("lake"));
+    scene.resetCachedMaterial();
+    expect(draw(pond), "after another Material again").toEqual(once("pond"));
   });
 
   it("ask for the view's scene copy as built-in water does, only from alpha-blended water", () => {

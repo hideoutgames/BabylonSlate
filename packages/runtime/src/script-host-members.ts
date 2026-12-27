@@ -224,6 +224,13 @@ function unitVolume(value: unknown, fallback: number): number {
 export function createHostMembers(host: HostMembersHost): HostContextMembers {
   const services = host.services;
   const curveObjects = new CurveObjectCache(() => services.curves);
+  /**
+   * A load or unload no graph waits for. One that was cancelled (Play stopped, its actor went, another Scene opened)
+   * ends quietly, as `ScriptHost.reportLatentError` ends one that is waited for.
+   */
+  const reportFailedLoad = (error: unknown) => {
+    if (!(error instanceof Error && error.name === "AbortError")) services.reportError(error);
+  };
   // Get Anim Graph Variable names a component's graph does not declare, each reported once.
   const unknownAnimVariables = new WeakMap<ActorComponent, Set<string>>();
   const layoutWarnings = new Set<string>();
@@ -700,8 +707,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getAssetLoadHandleState: (handle) => services.getAssetLoadHandleState?.(handle) ?? "Failed",
     getAssetLoadHandleProgress: (handle) => clamp01(services.getAssetLoadHandleProgress?.(handle) ?? 0),
     getAssetLoadState: (assetGuid) => assetLoadStateName(services.getAssetLoadState?.(assetGuid)),
-    loadSceneAsync: (target) => { void services.loadScene?.(target, false).catch((error) => services.reportError(error)); },
-    unloadSceneAsync: (target) => { void services.unloadScene?.(target, false).catch((error) => services.reportError(error)); },
+    loadSceneAsync: (target) => { void services.loadScene?.(target, false).catch(reportFailedLoad); },
+    unloadSceneAsync: (target) => { void services.unloadScene?.(target, false).catch(reportFailedLoad); },
     isSceneLoaded: (target) => services.isSceneLoaded?.(target) ?? false,
     getSceneLoadProgress: (target) => clamp01(services.getSceneLoadProgress?.(target) ?? 0),
     getSceneState: (target) => services.getSceneState?.(target) ?? "Unloaded",

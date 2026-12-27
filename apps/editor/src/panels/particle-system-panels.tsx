@@ -46,8 +46,8 @@ function useSystemDocument() {
   const { documentId } = useDocumentWorkspace();
   const { applyAssetDocumentChange } = useDocumentActions();
   const doc = useOpenDocument(documentId);
-  const onChange = (next: Record<string, unknown>) => {
-    void applyAssetDocumentChange(documentId, next);
+  const onChange = (next: Record<string, unknown>, mergeKey?: string) => {
+    void applyAssetDocumentChange(documentId, next, mergeKey);
   };
   return { payload: asRecord(doc?.content), onChange };
 }
@@ -231,7 +231,7 @@ export function ParticleSystemEditor({
   onChange,
 }: {
   payload: Record<string, unknown>;
-  onChange: (next: Record<string, unknown>) => void;
+  onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
   const system = normalizeParticleSystemPayload(payload);
   const [pick, setPick] = useState<number | "new" | null>(null);
@@ -245,8 +245,8 @@ export function ParticleSystemEditor({
       type: asset.header.type,
       path: asset.path,
     }));
-  const commit = (next: ParticleSystemPayload) => {
-    onChange(normalizeParticleSystemPayload(next) as unknown as Record<string, unknown>);
+  const commit = (next: ParticleSystemPayload, mergeKey?: string) => {
+    onChange(normalizeParticleSystemPayload(next) as unknown as Record<string, unknown>, mergeKey);
   };
   const setGuids = (emitterGuids: string[]) => commit({ ...system, emitterGuids });
   const { emitters } = useSystemEmitters(system);
@@ -256,7 +256,8 @@ export function ParticleSystemEditor({
     const parameterDefaults = { ...(system.parameterDefaults ?? {}) };
     if (value) parameterDefaults[name] = value;
     else delete parameterDefaults[name];
-    commit({ ...system, parameterDefaults });
+    // The first value adds a default and later ones change it: one key keeps a typed or scrubbed value one Undo step.
+    commit({ ...system, parameterDefaults }, `particle-system:parameter:${name}`);
   };
   const parameterRows: PropertyRow[] = [
     ...parameters.map((parameter) => {

@@ -453,6 +453,16 @@ describe("Material details panel", () => {
     expect(committed.nodes.filter((node) => node.type.startsWith("output."))).toEqual([expect.objectContaining({ type: "output.ui" })]);
   });
 
+  it("leaves a Material without Bounds Padding as it was when a typed one is cancelled", () => {
+    render(<MaterialDetailsPanel {...panelProps} />);
+    const before = structuredClone(harness.content);
+    const field = screen.getByTestId("property-boundsPadding");
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(lastCommit().boundsPadding).toBe(7);
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(lastCommit()).toEqual(before);
+  });
+
   it("hides material settings and shows node details when a node is selected", () => {
     harness.selectedNodeId = "output";
     render(<MaterialDetailsPanel {...panelProps} />);

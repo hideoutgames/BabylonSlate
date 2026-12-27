@@ -342,6 +342,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     const id = documentService.getState().activeDocumentId;
     // A gesture that ended where it began dropped its Undo step: refresh Undo.
     if (id && editSessionRef.current.getStack(id).endGesture()) bump();
+  }, () => {
+    const id = documentService.getState().activeDocumentId;
+    if (id) editSessionRef.current.getStack(id).resumeGesture();
   }), [bump, documentService]);
   // History kept from a closed tab resumes only on the content it was built
   // on; a reopen that loads anything else (external or source control

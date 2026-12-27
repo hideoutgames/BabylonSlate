@@ -78,6 +78,7 @@
     "./framegraph-forward-scene": "./src/framegraph-forward-scene.ts",
     "./fog-volumes": "./src/fog-volumes.ts",
     "./render-settings": "./src/render-settings.ts",
+    "./gl-call-savings": "./src/gl-call-savings.ts",
     "./audio-playback-backend": "./src/audio-playback-backend.ts",
     "./default-typeface": "./src/default-typeface.ts",
     "./png-encode": "./src/png-encode.ts",
