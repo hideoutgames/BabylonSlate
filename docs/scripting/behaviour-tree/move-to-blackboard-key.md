@@ -11,7 +11,7 @@ Moves the actor to the position stored in a Blackboard key.
 | Setting | Default | Description |
 | --- | --- | --- |
 | Blackboard Key |  | The key that holds the target. The list shows only **Vector2**, **Vector3** and **Object** keys. |
-| Accept Radius | 50 | How close to the target, in world units (centimetres), the actor must get to count as arrived. The default is 50. |
+| Accept Radius | 50 | How close to the target, in world units (centimetres), the actor must get to count as arrived. The default is 50. It brakes from there, and [comes to rest nearer](move-to.md#notes). |
 
 ## Notes
 
