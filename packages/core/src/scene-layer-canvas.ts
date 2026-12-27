@@ -1,4 +1,4 @@
-import { MAX_RENDER_SIZE } from "./project";
+import { MAX_RENDER_SIZE } from "./play-preview-aspect";
 import type { OverlayLayoutCanvas } from "./overlay-canvas-slot";
 
 /**
