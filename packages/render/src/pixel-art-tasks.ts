@@ -9,6 +9,7 @@ import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/ren
 import { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
 import { EffectWrapper } from "@babylonjs/core/Materials/effectRenderer";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
+import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { PixelArtGrid } from "@haptic/core";
@@ -116,8 +117,17 @@ export class PixelArtTargets {
     }
   }
 
+  /** Every target of the view, whichever it draws. */
+  private wrappers(): RenderTargetWrapper[] {
+    return [this.picture, this.memory, this.outlined, this.world?.anchors, this.world?.lastAnchors, this.world?.objects].filter((wrapper) => wrapper !== undefined);
+  }
+
+  textures(): InternalTexture[] {
+    return this.wrappers().map((wrapper) => wrapper.texture!);
+  }
+
   dispose(): void {
-    for (const wrapper of [this.picture, this.memory, this.outlined, this.world?.anchors, this.world?.lastAnchors, this.world?.objects]) wrapper?.dispose();
+    for (const wrapper of this.wrappers()) wrapper.dispose();
     void releaseManagedRenderLeaseAfterDisposal(this.engine, this.lease);
   }
 }
