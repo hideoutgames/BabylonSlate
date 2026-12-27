@@ -8,7 +8,26 @@ Water bodies draw animated water surfaces with waves, foam, reflections and refr
 2. Open it to tune colors, waves, foam and reflections in **Preview** and the **Inspector**.
 3. Drag the asset from **Place Actors** into a 3D scene to create a lake, or add a water component and pick the asset in its **Water** field.
 
-Water components without an asset use the Realistic defaults.
+Water components without an asset draw the project's [Water Style](#water-style).
+
+## Water Style
+
+**Water Style** sets the look of all water at once. Choose it in **Project Settings > Rendering > Water**, or for one scene in the Scene's **Inspector** under **Water**.
+
+| Style | Looks like |
+| --- | --- |
+| **Bright Day** | Clear, deep blue water under a clean sky. New projects start with it. |
+| **Sunny** | Warm blue-green water with a glittering sun path. |
+| **Tropical** | Calm, clear turquoise water with a bright visible bottom. |
+| **Overcast** | Slate blue open sea under a pale sky. |
+| **Storm** | Dark, steep seas streaked with foam. |
+| **Murky** | Still green-brown water that hides its bottom, for rivers and swamps. |
+
+- A style fills in every setting a [Water](../assets/water.md) asset leaves at its default: colors, clarity, foam, roughness and, unless you turn it off, the waves. A value you change on the asset wins over the style's. In the Water asset's **Inspector**, a row says what the style gives it.
+- **Waves From Style** also takes wave height, length and shape from the style. Floating objects and queries follow those waves. Turn it off to change only the look.
+- A Water asset with a **Custom Material** keeps that Material's shading. It still takes the style's colors and waves.
+- A style changes the water, not the weather. For **Storm**, also darken the sky, lower the Directional Light's intensity and add fog; under a clear blue sky the water looks out of place.
+- In Play, [Set Water Style](../scripting/class/set-water-style.md) changes the style. The water keeps drawing its last look until the new one is ready, and new waves then rise over about two seconds.
 
 ## Water bodies
 
@@ -94,13 +113,15 @@ Water takes no **Ambient Occlusion** or **Real-Time Reflections** from [Post-Pro
 
 Set a Water asset's **Custom Material** to a Surface Material to replace the built-in shading. Waves and buoyancy still work. As with built-in water, [Water Removal Volumes](../components/water-removal-volume.md) and land above the water remove it, and where bodies merge (see [Water Blend Distance](#water-blend-distance)) each draws only its own water. A Translucent Material on water also becomes more opaque where its light is brighter than the display can show, such as sun glints and foam, as built-in water does, so that light shows instead of fading to a dim white.
 
-To edit the built-in look, choose **Edit as Material** in the Water asset's Inspector. It creates a Material that closely matches the built-in water, built from the water nodes, sets it as the **Custom Material** and opens it. You can also start one with **New Asset > Rendering > Material** and the **Water** starter, or **Create New** in the **Custom Material** picker.
+To edit the built-in look, choose **Edit as Material** in the Water asset's Inspector. It creates a Material that closely matches the water the project's [Water Style](#water-style) draws, built from the water nodes, sets it as the **Custom Material** and opens it. You can also start one with **New Asset > Rendering > Material** and the **Water** starter, or **Create New** in the **Custom Material** picker.
 
-The water Material moves with the asset's waves and takes its colors on every kind of water body, so the Water asset's settings still apply. It is Translucent, two-sided (so it shows from below the surface too) and built from every water node:
+The water Material moves with the asset's waves and takes its colors on every kind of water body, so the Water asset's settings still apply. It is Translucent, two-sided (so it shows from below the surface too) and built from these parts:
 
 - Deep Color, with the sunlight through the crests (Water Waves **Subsurface**) in Shallow Color, lit by the scene (Water Colors **Scene Light**).
 - In shallow water, what lies below, by the water's [Transmittance](../scripting/material/water-depth-fade.md): clear in the shallows, tinted toward the deep water's color with depth.
+- The light the shallows scatter, which hides the ground below them in styles with cloudy shallows (Water Depth Fade **Shallow Scatter**).
 - Reflections, mixed in by their Fresnel: glossy close by and rougher in the distance (Water Reflection **Roughness**), as built-in water's are.
+- Sparkles in the sun's path, in styles that have them (Water Reflection **Sparkle**).
 - Foam in Foam Color, lit by the scene.
 - Edges that fade out at shores and open-water borders (Water Depth Fade **Edge Fade**).
 
@@ -134,4 +155,5 @@ The mesh is an ordinary surface: it has no waves, currents or buoyancy, and scri
 ## From scripts
 
 - [Sample Water Surface](../scripting/class/sample-water-surface.md) returns the water height and velocity at a world position.
+- [Set Water Style](../scripting/class/set-water-style.md) changes the [Water Style](#water-style) for the session.
 - [Set Water Quality](../scripting/class/set-water-quality.md) changes water quality for the session.

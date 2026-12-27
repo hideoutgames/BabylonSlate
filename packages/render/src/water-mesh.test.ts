@@ -78,11 +78,11 @@ function gpuPath(mesh: Mesh): void {
   updateSceneWater(mesh.getScene());
 }
 const setQuality = (scene: Scene, level: QualityLevel, blendDistance?: number) =>
-  updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality(qualityPresetPatch(level)), ...(blendDistance === undefined ? {} : { water: { blendDistance } }) });
+  updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality(qualityPresetPatch(level)), ...(blendDistance === undefined ? {} : { water: { blendDistance, style: "overcast", styleWaves: true } }) });
 /** Tests of one body's own layout place several bodies in one scene: they keep blending off (the other project settings, Water quality included, stay as they are). */
 const noBlending = (scene: Scene) => {
   const { project } = sceneRenderingSettings(scene);
-  updateSceneRenderingSettings(scene, { ...project, water: { ...project.water, blendDistance: 0 * M } });
+  updateSceneRenderingSettings(scene, { ...project, water: { style: "overcast", styleWaves: true, ...project.water, blendDistance: 0 * M } });
 };
 
 /**
@@ -1048,7 +1048,7 @@ describe("Water rendering", () => {
       // Both lakes reach into the 8 m overlap, and the seam region is covered.
       expect(seam).toBeGreaterThan(4);
       expect(owned).toBeGreaterThan(0);
-      updateSceneRenderingSettings(scene, { water: { blendDistance: 0 * M } }); updateSceneWater(scene);
+      updateSceneRenderingSettings(scene, { water: { blendDistance: 0 * M, style: "overcast", styleWaves: true } }); updateSceneWater(scene);
       expect([a, b].map((mesh) => mesh.isVerticesDataPresent("hapticWaterBlend"))).toEqual([false, false]);
     } finally { scene.dispose(); engine.dispose(); }
   });

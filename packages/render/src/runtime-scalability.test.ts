@@ -138,13 +138,15 @@ describe("view runtime scalability queue", () => {
     f.controller.presented();
     expect(f.acknowledgements.at(-1)).toMatchObject({ revision: 1, status: "failed" });
   });
-  it("applies a request that changes nothing drawn without retaining, preparing or holding, acknowledged at the next presented frame", async () => {
+  it("applies a request the view needs nothing prepared for without retaining, preparing or holding, acknowledged at the next presented frame", async () => {
     const f = fixture();
     f.controller.presented();
     // Reflection Shadows are already off at the default level: only its label changes. Then the frame cap alone.
     for (const [request, effective] of [
       [() => f.session.executeQuality("shadows", "reflections", "off"), { render: { shadows: { reflections: false, preset: "custom" } } }],
       [() => f.session.request({ kind: "patch", frameCap: 30 }), { frameCap: 30 }],
+      // Another Water Style: the water draws on as it is until the next style is ready, and the frame that shows it confirms.
+      [() => f.session.request({ kind: "patch", render: { water: { style: "storm" } } }), { render: { water: { style: "storm" } } }],
     ] as const) {
       const revision = f.applied.length + 1;
       request();
@@ -166,7 +168,7 @@ describe("view runtime scalability queue", () => {
     expect(f.work).toHaveLength(2);
     expect(f.controller.canPresent).toBe(false);
     f.work[1]!.resolve(); await flush(); f.controller.presented();
-    expect(f.acknowledgements.at(-1)).toMatchObject({ revision: 4, effective: { render: { effects: { exposure: 1 } } } });
+    expect(f.acknowledgements.at(-1)).toMatchObject({ revision: 5, effective: { render: { effects: { exposure: 1 } } } });
     expect([f.retainResources.mock.calls.length, f.released.mock.calls.length]).toEqual([1, 1]);
   });
 });

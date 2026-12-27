@@ -1028,6 +1028,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Texture Quality](set-texture-quality.md) | Sets texture detail bias, anisotropic filtering and the texture memory budget. |
 | [Set Vignette Color](set-vignette-color.md) | Sets the vignette tint color for the current session. |
 | [Set Water Quality](set-water-quality.md) | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
+| [Set Water Style](set-water-style.md) | Changes the look of all water for the current session. |
 
 ## Material
 

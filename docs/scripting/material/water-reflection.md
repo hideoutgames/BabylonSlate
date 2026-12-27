@@ -21,6 +21,7 @@ Returns what the water mirrors at this point, and how strongly it reflects.
 | Fresnel | Float | How much the water reflects: about 0.02 looking straight down, rising toward grazing angles, less the rougher the water. The same amount built-in water uses. |
 | Normal | Vector3 | The normal that lights the water along its reflection, as built-in water's does: halfway between the view and the reflected ray. The normal it reflects around is flattened toward straight up where distant water meets the horizon through haze and fog. Connect it to **Normal** on [**Material Output**](material-output.md) so the lighting, such as the sun's highlight, matches the reflection. |
 | Roughness | Float | The roughness the reflection is blurred by, as built-in water's: Roughness close by, rougher with distance and where the waves change within a pixel, and smooth again where the distant water mirrors the horizon. Connect it to **Roughness** on [**Material Output**](material-output.md) so distant sun glints break up into a soft sheen instead of flickering. |
+| Sparkle | Float | Bright points where the waves catch the sun, in a path under it. The [Water Style](../../graphics/water.md#water-style) sets their strength; 0 where it has none. |
 
 ## Notes
 

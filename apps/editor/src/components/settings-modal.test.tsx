@@ -1061,7 +1061,7 @@ describe("SettingsModal project authoring", () => {
     fireEvent.blur(field);
     expect(lastProjectRender.current).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(lastProjectRender.current?.water).toEqual({ blendDistance: 0 });
+    expect(lastProjectRender.current?.water).toEqual({ blendDistance: 0, style: "brightDay", styleWaves: true });
   });
   it("stages post processing settings until Done", () => {
     showRenderingSections("postProcessing");

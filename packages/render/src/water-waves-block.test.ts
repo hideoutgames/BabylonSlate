@@ -182,7 +182,7 @@ describe("Water Waves node", () => {
     const scene = host();
     scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
     new FreeCamera("camera", new Vector3(4000, 600, -2500), scene);
-    updateSceneRenderingSettings(scene, { water: { blendDistance: 0 } });
+    updateSceneRenderingSettings(scene, { water: { blendDistance: 0, style: "overcast", styleWaves: true } });
     setSceneWaterTime(scene, 2);
     const result = compile(scene, wavesDocument());
     expect(await result.ready).toEqual([]);

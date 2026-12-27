@@ -384,7 +384,7 @@ describe("exportGame", () => {
       upscaling: "pixelated",
       nativeResolutionSceneLayers: false,
       effects: DEFAULT_RENDER_EFFECTS,
-      water: { blendDistance: 24 },
+      water: { blendDistance: 24, style: "brightDay", styleWaves: true },
     });
     expect(result.value.manifest.bundleDebugger).toBe(false);
     expect(result.value.fileCount).toBeLessThan(800);

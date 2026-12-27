@@ -23,6 +23,7 @@ if (typeof window !== "undefined") {
 /** Water Details over a real undo stack, as `applyAssetDocumentChange` drives it. */
 const harness = vi.hoisted(() => ({
   content: {} as Record<string, unknown>,
+  water: {} as Record<string, unknown>,
   apply: (next: Record<string, unknown>, mergeKey?: string): void => {
     void next;
     void mergeKey;
@@ -36,6 +37,7 @@ vi.mock("../context/document-workspace-context", () => ({
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: [{ id: "water:assets/Lake.water.hasset", ref: { kind: "water", path: "assets/Lake.water.hasset", label: "Lake" }, content: harness.content }],
   assetRegistry: { list: () => [] },
+  projectDocument: { settings: { render: { water: harness.water } } } as never,
   applyAssetDocumentChange: async (
     _id: string,
     next: Record<string, unknown>,
@@ -113,12 +115,31 @@ describe("WaterDetailsPanel", () => {
     expect(history.read().objectReflections).toBe(!createDefaultWaterDefinition().objectReflections);
   });
 
+  it("says what a value left at its default draws under the project's Water Style", () => {
+    harness.water = { style: "storm" };
+    renderWithHistory({ ...createDefaultWaterDefinition(), roughness: 0.5 });
+    const row = (key: string) => screen.getByTestId(`property-row-water-${key}`).textContent;
+    expect(row("crestFoam")).toContain("Storm: ");
+    // A typed value wins over the style's, which the row then leaves out.
+    expect(row("roughness")).not.toContain("Storm");
+    harness.water = {};
+  });
+
+  it.each([["brightDay", "realistic"]])("edits %s water as a Material of its shading", async (style, shading) => {
+    harness.water = { style };
+    const createAsset = vi.fn(async () => "sea-material");
+    renderWithHistory(createDefaultWaterDefinition(), { canCreate: () => true, typeLabel: (type) => type, createAsset });
+    fireEvent.click(screen.getByTestId("water-edit-as-material"));
+    await waitFor(() => expect(createAsset).toHaveBeenCalledWith(expect.objectContaining({ waterMaterial: shading })));
+    harness.water = {};
+  });
+
   it("makes built-in water an editable Custom Material and opens it", async () => {
     const createAsset = vi.fn(async () => "sea-material"), openAsset = vi.fn();
     const history = renderWithHistory(createDefaultWaterDefinition(), { canCreate: (type) => type === "Material", typeLabel: (type) => type, createAsset }, openAsset);
     fireEvent.click(screen.getByTestId("water-edit-as-material"));
     await waitFor(() => expect(history.read().materialGuid).toBe("sea-material"));
-    expect(createAsset).toHaveBeenCalledWith(expect.objectContaining({ type: "Material", name: "Lake Material", waterMaterial: true }));
+    expect(createAsset).toHaveBeenCalledWith(expect.objectContaining({ type: "Material", name: "Lake Material", waterMaterial: "realistic" }));
     expect(openAsset).toHaveBeenCalledWith("sea-material");
     // A Water with a Custom Material edits that Material instead.
     expect(screen.queryByTestId("water-edit-as-material")).toBeNull();

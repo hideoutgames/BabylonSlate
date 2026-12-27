@@ -8,7 +8,7 @@ The look and waves shared by oceans, lakes, rivers and puddles. The same waves d
 
 ## Create
 
-In the **Content Browser**, choose **New Asset > Rendering > Water**. Water draws a simulated ocean of many wave trains, with foam that gathers on breaking crests and fades slowly. For a look of your own, such as stylized water, set a **Custom Material** (see [Custom water Materials](../graphics/water.md#custom-water-materials)).
+In the **Content Browser**, choose **New Asset > Rendering > Water**. Water draws a simulated ocean of many wave trains, with foam that gathers on breaking crests and fades slowly. The project's [Water Style](../graphics/water.md#water-style) sets the look of every value you leave at its default. For a look of your own, set a **Custom Material** (see [Custom water Materials](../graphics/water.md#custom-water-materials)).
 
 ## Editor
 
@@ -19,6 +19,8 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 - **Refraction**, **Caustics** and **Object Reflections** show in scene viewports and Play, not in Preview.
 
 ## Settings
+
+A setting left at its default takes its value from the [Water Style](../graphics/water.md#water-style); the row then shows that value. The defaults below are what a style that sets nothing draws.
 
 | Setting | Description |
 | --- | --- |
@@ -35,11 +37,11 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 | Foam Amount, Foam Width, Crest Foam, Surface Foam, Contact Foam Width | Shoreline, whitecap, open-water and contact foam. Foam Width and Contact Foam Width are how far a soft line of foam reaches from a shore (default 80 cm) and from objects in the water (default 40 cm). Surface Foam is thin foam left where waves broke (default 0, none). Crest Foam sets how much of the sea whitecaps cover, the same on any sea: 0.2 is a fresh breeze with scattered whitecaps and 1 a storm. Their foam trails each breaking crest for about one wave, and bodies with a lower Wave Scale foam less. Foam patterns drift slowly downwind along Wave Direction, faster on longer and faster waves. |
 | Subsurface | Sunlight glowing through the crests of the waves. |
 | Density | Kilograms per cubic metre, about 1000 for fresh water. Sets how much a floating object can carry. |
-| Custom Material | An optional Surface Material that replaces the built-in shading. Waves and buoyancy still work. **Edit as Material** creates one from the built-in look and opens it; see [Custom water Materials](../graphics/water.md#custom-water-materials). |
+| Custom Material | An optional Surface Material that replaces the built-in shading. Waves and buoyancy still work. **Edit as Material** creates one from the look the Water Style draws and opens it; see [Custom water Materials](../graphics/water.md#custom-water-materials). |
 
 ## Use it
 
-Place the asset from **Place Actors** to create a lake that uses it, or set **Water** on a water component such as [Water Ocean](../components/water-ocean.md). Water components with no asset use the default water.
+Place the asset from **Place Actors** to create a lake that uses it, or set **Water** on a water component such as [Water Ocean](../components/water-ocean.md). Water components with no asset use the default water in the project's Water Style.
 
 ## Related
 

@@ -58,6 +58,25 @@ describe("Water world caching", () => {
     expect([-30 * M, 0].map((z) => water.query([lake], 0, { x: 0, y: -M, z }).found)).toEqual([true, false]);
   });
 
+  it("carries queries from one Water Style's waves to the next through flat water, and leaves an asset's own waves alone", () => {
+    const sea = new Actor({ guid: "sea", classId: "Actor" }), own = new Actor({ guid: "own", classId: "Actor" });
+    sea.attachComponent(new ActorComponent({ classId: "GlobalWaterVolumeComponent", variables: { assetGuid: "default" } }));
+    own.attachComponent(new ActorComponent({ classId: "GlobalWaterVolumeComponent", variables: { assetGuid: "own" } }));
+    const water = new WaterWorld(), asset = createDefaultWaterDefinition();
+    water.setBlendDistance(0);
+    water.setContent({ default: asset, own: { ...asset, waveHeight: 5, waveLength: 9 * M, swellHeight: 20, swellLength: 50 * M } });
+    /** The largest height the water reaches over a few places at one time. */
+    const reach = (time: number, id: string) => Math.max(...Array.from({ length: 24 }, (_, i) => Math.abs(water.query([sea, own], time, { x: i * 7 * M, y: 0, z: i * 3 * M }, id).height)));
+    const calm = reach(10, "sea"), kept = reach(10, "own");
+    water.setStyling({ style: "storm", styleWaves: true }, 10);
+    expect(reach(10, "sea")).toBeCloseTo(calm, 6);
+    expect(reach(11.2, "sea")).toBeCloseTo(0, 6);
+    expect(reach(13, "sea")).toBeGreaterThan(calm * 1.5);
+    water.setStyling({ style: "brightDay", styleWaves: true });
+    expect(reach(10, "sea")).toBeCloseTo(calm, 6);
+    expect(reach(10, "own")).toBeCloseTo(kept, 6);
+  });
+
   it("samples the pose of the last evaluation until the next one picks up a rotated water", () => {
     const lake = new Actor({ guid: "lake", classId: "Actor" });
     lake.attachComponent(new ActorComponent({ classId: "WaterLakeComponent", variables: { assetGuid: "water", width: 10 * M, length: 2 * M } }));

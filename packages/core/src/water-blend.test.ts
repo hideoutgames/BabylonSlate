@@ -38,8 +38,8 @@ describe("Water Blend Distance setting", () => {
     expect(normalizeWaterBlendDistance(0)).toBe(0);
     expect(normalizeWaterBlendDistance(-3)).toBe(0);
     expect(normalizeWaterBlendDistance(1e6)).toBe(6400);
-    expect(normalizeRenderProjectSettings({}).water).toEqual({ blendDistance: 800 });
-    expect(normalizeRenderProjectSettings({ water: { blendDistance: 2.5 } }).water).toEqual({ blendDistance: 2.5 });
+    expect(normalizeRenderProjectSettings({}).water).toEqual({ blendDistance: 800, style: "brightDay", styleWaves: true });
+    expect(normalizeRenderProjectSettings({ water: { blendDistance: 2.5 } }).water).toEqual({ blendDistance: 2.5, style: "brightDay", styleWaves: true });
   });
 });
 
