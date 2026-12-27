@@ -322,8 +322,10 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
           {layoutRows.length ? <PropertyGrid title="Layout" rows={layoutRows} data-testid={`layout-grid-${component.id}`} /> : null}
           <ComponentSectionRows title={ownTitle} rows={rows} data-testid={`own-grid-${component.id}`} inserts={showExtras ? [
             ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
-              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => setProperty("options", options)}
-                inheritance={inheritance("options", (properties) => parseUIControl2DProperties(component.classId, properties).options)} />
+              <div key="options" className="px-1">
+                <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => setProperty("options", options)}
+                  inheritance={inheritance("options", (properties) => parseUIControl2DProperties(component.classId, properties).options)} />
+              </div>
             ) }] : []),
             ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
               <ProjectRichTextAppearModesField

@@ -168,7 +168,7 @@ export async function packageMacGame(options: {
     if (request.icon) await writeFile(join(resources, "electron.icns"), request.icon);
     const command = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "game";
     const files = gameAppFiles(
-      { host: options.host, game: new Map(request.game), name: request.name, version: request.version, gameId: request.gameId },
+      { host: options.host, game: new Map(request.game), displayName: request.name, version: request.version, gameId: request.gameId },
       { executable: command },
     );
     // The list is relative to a Windows or Linux game's folder; on macOS `Contents/Resources` is its `resources`.

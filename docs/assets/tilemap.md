@@ -51,7 +51,7 @@ Moved and pasted tiles replace the tiles where they land. Empty cells inside the
 
 **Paste** puts the copied tiles where you opened the menu, under the mouse pointer for <kbd>Mod</kbd>+<kbd>V</kbd>, or else in the middle of the view, floating over the map. Drag them into place, then tap, press <kbd>Enter</kbd> or choose **Place** to write them; <kbd>Esc</kbd> or **Cancel Paste** drops them. Picking another tool places them first. A paste you have not placed is dropped when **Paint** closes, for example when you close the Tilemap; the copied tiles stay available to paste again. A copy of one layer pastes into the paint layer; a copy made with **All Layers** pastes into the same layers, except those that are hidden. Copied tiles stay available while the editor is open, so you can paste them into another Tilemap too; tiles of a Tileset that map does not use are left out.
 
-Autotile tiles around the cells you move, cut, paste or delete update as they do when you paint, so edges stay correct. A moved tile whose neighbours all moved with it keeps its piece, including one you placed by hand.
+Autotile tiles around the cells you move, cut, paste or delete update as they do when you paint, so edges stay correct. A moved tile keeps its piece, including one you placed by hand, when each of its neighbours moved with it or is an empty cell both before and after the move.
 
 On a map with a size, tiles moved or pasted past its edge are cut off: while you drag, those cells show tinted red and the corner of **Paint** says how many tiles will be cut off, counting only the layers they land on (not hidden ones with **All Layers**). An unbounded map has no edge.
 

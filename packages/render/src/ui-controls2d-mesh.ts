@@ -5,7 +5,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
+import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -103,16 +103,17 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     let selectionEnd = 0;
     let menu: Mesh[] = [];
     let menuKey = "";
-    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, singleLine = false) => {
+    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap") => {
       const p = visual.properties;
-      const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, singleLine]);
+      const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, fit]);
       let entry = labels.get(id);
       if (entry?.key !== key) {
         entry?.mesh.dispose();
         // Font Size, the control's size and a 2D Text's Size and Wrap are all layer units (design pixels).
         const next = createText2DMesh(scene, `${name}:${id}`, {
           text, renderer: "bitmap", size: p.fontSize, color: Color3.FromHexString(p.textColor).asArray(),
-          alignment: "center", verticalAlignment: "center", wrapWidth: singleLine ? 0 : width, wrapHeight: height, hitTest: "ignore",
+          alignment: "center", verticalAlignment: "center", wrapWidth: fit === "shrink" ? 0 : width, wrapHeight: height, hitTest: "ignore",
+          ...(fit === "ellipsis" ? { overflowPolicy: "ellipsis", [TEXT2D_LINE_WRAP_KEY]: 0 } : {}),
         }, assets, { parent: mesh });
         for (const child of [next, ...next.getChildMeshes()]) {
           child.isPickable = false;
@@ -124,7 +125,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       }
       entry.mesh.position.set(x, y, -0.02);
       const measured = text2DMeshLayout(entry.mesh);
-      entry.mesh.scaling.setAll(singleLine && measured && measured.width > width ? width / measured.width : 1);
+      entry.mesh.scaling.setAll(fit === "shrink" && measured && measured.width > width ? width / measured.width : 1);
       entry.mesh.setEnabled(true);
       applyOverlayVisualStyle(entry.mesh, p);
     };
@@ -184,13 +185,13 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         place(thumb, p.height * 0.65, p.height * 0.65, (p.checked ? 1 : -1) * Math.max(0, p.width * 0.45 - p.height * 0.5));
       } else if (kind === "2DTextInputComponent") {
         const shown = editingText ?? p.text;
-        label("label", shown || editingText !== null ? uiControl2DDisplayText(shown, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, true);
+        label("label", shown || editingText !== null ? uiControl2DDisplayText(shown, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");
       } else if (kind === "2DNumericInputComponent") {
-        label("label", editingText ?? String(p.value), p.width * 0.78, p.height * 0.9, -p.width * 0.1, 0, true);
+        label("label", editingText ?? String(p.value), p.width * 0.78, p.height * 0.9, -p.width * 0.1, 0, "shrink");
         label("increment", "+", p.width * 0.2, p.height * 0.45, p.width * 0.4, p.height * 0.25);
         label("decrement", "−", p.width * 0.2, p.height * 0.45, p.width * 0.4, -p.height * 0.25);
       } else if (kind === "2DDropdownComponent") {
-        label("label", p.options[p.selectedIndex] ?? p.placeholder, p.width * 0.85, p.height * 0.9, -p.width * 0.05);
+        label("label", p.options[p.selectedIndex] ?? p.placeholder, p.width * 0.85, p.height * 0.9, -p.width * 0.05, 0, "ellipsis");
         if (p.indicatorMaterialGuid || p.indicatorTextureGuid) {
           const size = Math.min(p.width * 0.14, p.height * 0.7);
           place(indicator, size, size, p.width * 0.42);
@@ -231,7 +232,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
             row.metadata = { ...mesh.metadata, uiControl2DOption: true };
             applyOverlayVisualStyle(row, p);
             menu.push(row);
-            label(`option-label:${index}`, option, p.width * 0.94, p.height * 0.9, 0, -(index + 1) * p.height);
+            label(`option-label:${index}`, option, p.width * 0.94, p.height * 0.9, 0, -(index + 1) * p.height, "ellipsis");
             const text = labels.get(`option-label:${index}`)!.mesh;
             text.position.z = -0.05;
             for (const child of text.getChildMeshes()) child.alphaIndex = 31;

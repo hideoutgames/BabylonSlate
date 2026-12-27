@@ -4,7 +4,7 @@ import { createDefaultLayoutForKind } from "./default-layout";
 import { listDockWindows } from "./window-catalog";
 
 describe("createDefaultLayoutForKind", () => {
-  it("sizes Sprite Animation Details to 75% of the DockView host", () => {
+  it("opens Sprite Animation with its Inspector as narrow as the other 2D editors', leaving the width to the Preview", () => {
     const panels = new Map<
       string,
       { id: string; api: { setActive: ReturnType<typeof vi.fn> } }
@@ -24,7 +24,7 @@ describe("createDefaultLayoutForKind", () => {
     expect(
       added.find((entry) => entry.id === "sprite-animation-details")
         ?.initialWidth,
-    ).toBe(600);
+    ).toBe(300);
   });
 
   it("gives the Integrated Source Control tab's stacked windows, Items and Diff a quarter, a quarter and half of the width", async () => {

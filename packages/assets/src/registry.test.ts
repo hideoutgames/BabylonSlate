@@ -438,6 +438,19 @@ describe("AssetRegistry", () => {
       expect(storage.pendingPaths()).toEqual([`assets/Moved/${copy.path.split("/").at(-1)}`]);
     });
 
+    it("tells a reader that lost a race with a delete, of the asset or its folder, from one whose asset stays", async () => {
+      const registry = new AssetRegistry(await createStorage());
+      await registry.mountRoot(projectContentRoot());
+      const [rock, stone, moss] = [
+        await registry.createAsset("project", "Rock.hasset", material("rock")),
+        await registry.createAsset("project", "Group/Stone.hasset", material("stone")),
+        await registry.createAsset("project", "Moss.hasset", material("moss")),
+      ];
+      const deletes = [registry.deleteAsset("rock"), registry.deleteFolder("project", "Group")];
+      expect(await Promise.all([rock, stone, moss].map((asset) => registry.isDeletedAfterWrites(asset)))).toEqual([true, true, false]);
+      await Promise.all(deletes);
+    });
+
     it("refuses a pending creation where the storage holds no pending writes", async () => {
       const storage = await createStorage();
       const registry = new AssetRegistry(storage);

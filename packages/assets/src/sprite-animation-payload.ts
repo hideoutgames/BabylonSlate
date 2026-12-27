@@ -58,7 +58,7 @@ export interface SpriteAnimationFrame {
   /** Pixel size of what the frame shows, when known. */
   width?: number;
   height?: number;
-  /** Set by loaders for a sheet cell: the cell's UVs (`TileUv`, V = 0 at the image's top); absent shows the whole Texture. */
+  /** Set by loaders for a sheet cell: the cell's UVs (`TileUv`, V = 0 at the image's top); absent shows the whole Texture, or nothing in a sheet. */
   uv?: TileUv;
   /** Animation Events that fire as the frame starts; absent when there are none. */
   events?: SpriteAnimationFrameEventPayload[];
@@ -249,7 +249,8 @@ export interface SpriteAnimationSources {
  * Every frame as the renderer and physics read it: its Texture, pixel size,
  * pivot, collision and, for a sheet cell, UVs. A Sprite frame takes the
  * Sprite's Texture, size, pivot and collision; a cell takes the sheet's
- * Texture and the cell's size. Frames whose source is missing keep what they
+ * Texture and the cell's size (no UVs for a cell the sheet lacks, which the
+ * renderer draws as nothing). Frames whose source is missing keep what they
  * have and show nothing.
  */
 export function resolveSpriteAnimation(

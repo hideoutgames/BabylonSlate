@@ -10,7 +10,7 @@ A scrolling grid of identical items that creates only the items in view.
 
 Select an actor in a Scene Layer, then choose **Add Component > Clip and Repeat > 2D Virtualized Grid**. You can also place a ready-made actor from **Place Actors > Clip and Repeat > 2D Virtualized Grid**.
 
-Make a Class whose parent is **SceneLayerActor** for one item, then pick it as the **Item Class**. Without an Item Class, the grid lays out its own child actors in the same cells and draws only the ones in view.
+Make a Class whose parent is **Scene Layer Actor** for one item, then pick it as the **Item Class**. Without an Item Class, the grid lays out its own child actors in the same cells and draws only the ones in view.
 
 ## Settings
 
@@ -22,7 +22,7 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 | Content Padding | Space between the window edge and the items, in pixels. |
 | Scroll Axis | Vertical. A grid scrolls only up and down. |
 | Scroll X, Scroll Y | Current scroll offset, in pixels. Limited to the scrollable range. |
-| Item Class | The **SceneLayerActor** Class to create for each item. None by default. |
+| Item Class | The **Scene Layer Actor** Class to create for each item. None by default. |
 | Item Count | How many items the grid holds. Default 0. |
 | Item Width, Item Height | Size of every cell in pixels. Default 100. |
 | Overscan | Extra rows kept beyond the top and bottom so items are ready before they scroll in. Default 1, up to 64. |

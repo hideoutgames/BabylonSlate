@@ -12,7 +12,7 @@ describe("resolveDockInitialWidth", () => {
     expect(
       resolveDockInitialWidth(
         {
-          referencePanelId: "sprite-animation-preview",
+          referencePanelId: "diff-actors",
           direction: "right",
           initialWidthRatio: 0.75,
         },
@@ -38,7 +38,7 @@ describe("resolveDockInitialWidth", () => {
     expect(
       resolveDockInitialWidth(
         {
-          referencePanelId: "sprite-animation-preview",
+          referencePanelId: "diff-actors",
           direction: "right",
           initialWidthRatio: 0.75,
         },

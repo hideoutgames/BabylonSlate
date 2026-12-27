@@ -41,7 +41,7 @@ export function GridPanelFillFields({ properties, onChange, inheritance, "data-t
     );
   };
   return (
-    <div className="flex flex-col gap-2 p-2" data-testid={testId}>
+    <div className="flex flex-col gap-2 px-1 py-2" data-testid={testId}>
       {list("columnFill", "Column Fill", "Column")}
       {list("rowFill", "Row Fill", "Row")}
     </div>

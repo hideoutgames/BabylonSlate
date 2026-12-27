@@ -50,6 +50,7 @@
   --vp-home-hero-name-color: var(--vp-c-text-1);
   --vp-sidebar-bg-color: var(--vp-c-bg);
   --vp-local-search-highlight-bg: var(--vp-c-brand-soft);
+  --vp-local-search-highlight-text: var(--vp-c-text-1);
 }
 
 .dark {

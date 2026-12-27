@@ -425,7 +425,7 @@ export async function exportGame(
   }
   const page = files.get("index.html");
   files.set("index.html", encoder.encode(brandPlayerIndexHtml(page ? decoder.decode(page) : defaultPlayerIndexHtml(), {
-    title: options.project?.name ?? "", icon: options.appIcon !== undefined,
+    title: options.displayName ?? options.project?.name ?? "", icon: options.appIcon !== undefined,
   })));
   if (options.appIcon) files.set(APP_ICON_FILE, appIconPng(options.appIcon, APP_ICON_FILE_SIZE));
 

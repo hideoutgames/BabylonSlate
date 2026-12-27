@@ -10,6 +10,7 @@ import {
   mapWithConcurrency,
   nearestTextureFiltering,
   packagedScalability,
+  resolvedAppIdentity,
   resolveRenderSettings,
   type BuildPlatform,
   type ExtensionGameLibrary,
@@ -337,6 +338,9 @@ export async function exportProjectGameArtifact(
     startupSceneGuid,
     project: exportDocument
       ? { ...exportDocument.metadata, buildNumber: exportDocument.settings.appIdentity.buildNumber }
+      : undefined,
+    displayName: exportDocument
+      ? resolvedAppIdentity(exportDocument.settings.appIdentity, exportDocument.metadata.name).displayName
       : undefined,
     projectId: projectService.guid ?? undefined,
     saveGameSettings: exportDocument?.settings.saveGame,

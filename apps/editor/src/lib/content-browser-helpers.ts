@@ -29,6 +29,7 @@ import {
   classIdFromClassAsset,
   classParentLookup,
 } from "./class-asset-lookup";
+import { engineClassDisplayName } from "./code-members";
 import { joinAssetFolderPath } from "./content-browser-tree";
 import { extensionAssetTypeVisual, findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 import { isMaterialAssetType } from "./material-asset-filters";
@@ -129,6 +130,8 @@ const TEXTURE_COMPRESSION_STATES: TextureCompressionState[] = [
 
 type ParentClassTreeRow = {
   id: string;
+  /** An engine base by its display name, a project class by its id; the search matches both. */
+  label: string;
   parentClassId: string | null;
   depth: number;
   group: "Engine" | "Project";
@@ -205,6 +208,7 @@ export function buildParentClassTreeRows(
       : "Project";
     rows.push({
       id,
+      label: group === "Engine" ? engineClassDisplayName(id) : id,
       parentClassId: parentOf(id),
       depth,
       group,
@@ -225,7 +229,7 @@ export function buildParentClassTreeRows(
   const query = options?.search?.trim().toLowerCase() ?? "";
   if (!query) return rows;
   const matched = new Set(
-    rows.filter((row) => row.id.toLowerCase().includes(query)).map((row) => row.id),
+    rows.filter((row) => row.id.toLowerCase().includes(query) || row.label.toLowerCase().includes(query)).map((row) => row.id),
   );
   // Keep ancestors of matches so the tree context stays readable.
   for (const id of [...matched]) {

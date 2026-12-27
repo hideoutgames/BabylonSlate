@@ -147,6 +147,8 @@ export type CollectExportGameParams = {
   projectId?: string;
   saveGameSettings?: import("@haptic/core").SaveGameProjectSettings;
   project?: { name: string; version: string; buildNumber: number };
+  /** Project Settings Display Name, resolved: the page's title. */
+  displayName?: string;
   startupSceneGuid: string | null;
   gameInstanceClass?: string | null;
   audioMixerGuid?: string | null;
@@ -911,6 +913,7 @@ export async function collectAndExportGame(
     includePreviewDiagnostics: params.previewBuild === true,
     saveGame,
     project: params.project,
+    displayName: params.displayName,
     bundleDebugger,
     startupSceneGuid: startup,
     gameInstanceClass: params.gameInstanceClass,

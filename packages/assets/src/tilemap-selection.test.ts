@@ -268,6 +268,19 @@ describe("selection edits on autotiles", () => {
     ]);
   });
 
+  it("keeps hand-placed pieces on a moved selection's border while only empty cells surround them, and re-picks them where a tile does", () => {
+    const map = paint({ ...start(), layers: twoLayerMap(16, 6).layers }, "a", [".111......1", "..........."], 0, 2);
+    const row = (moved: TilemapPayload, y: number) => legend(draw(moved, "a", { width: 11, bottom: y, top: y }))[0];
+    expect(row(map, 2)).toBe(".ddd......d");
+    const whole = { minX: 0, minY: 0, maxX: 10, maxY: 5 };
+    expect(row(moveTilemapCells(map, whole, "a", { x: 0, y: 1 }, TILESETS), 3)).toBe(".ddd......d");
+    // Beside the single at 10, 2 the last piece joins it; the piece whose neighbours are the same stays.
+    const beside = moveTilemapCells(map, { minX: 1, minY: 2, maxX: 3, maxY: 2 }, "a", { x: 6, y: 0 }, TILESETS);
+    expect(row(beside, 2)).toBe(".......ddmr");
+    // Past the map's edge counts as the same autotile, so a row moved onto it re-picks.
+    expect(row(moveTilemapCells(map, whole, "a", { x: 0, y: -2 }, TILESETS), 0)).not.toBe(".ddd......d");
+  });
+
   it("re-picks the pieces around deleted cells and around a pasted block", () => {
     const map = start();
     const block = { minX: 1, minY: 1, maxX: 3, maxY: 3 };

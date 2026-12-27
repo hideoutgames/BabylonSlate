@@ -916,7 +916,7 @@ const SPRITE_ANIMATION_WINDOWS: DockWindowDefinition[] = [
     defaultPosition: {
       referencePanelId: "sprite-animation-preview",
       direction: "right",
-      initialWidthRatio: 0.75,
+      initialWidth: 300,
     },
   },
 ];

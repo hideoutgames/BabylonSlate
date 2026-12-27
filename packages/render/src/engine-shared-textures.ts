@@ -11,10 +11,12 @@ import type { Scene } from "@babylonjs/core/scene";
  * environment BRDF table, glyph pages, GPU particle random data, one-texel placeholders). A Play session that created
  * one first leaves it to the Engine, so Play's leak report does not count them (`engineSharedInternalTextures`).
  */
-const sources = new WeakMap<AbstractEngine, Set<() => Iterable<BaseTexture | null | undefined>>>();
+const sources = new WeakMap<AbstractEngine, Set<() => Iterable<SharedTexture | null | undefined>>>();
+
+type SharedTexture = Pick<BaseTexture, "getInternalTexture">;
 
 /** Name the textures `list` returns as the Engine's own. */
-export function registerEngineSharedTextures(engine: AbstractEngine, list: () => Iterable<BaseTexture | null | undefined>): void {
+export function registerEngineSharedTextures(engine: AbstractEngine, list: () => Iterable<SharedTexture | null | undefined>): void {
   let set = sources.get(engine);
   if (!set) sources.set(engine, set = new Set());
   set.add(list);

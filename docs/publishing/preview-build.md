@@ -53,6 +53,8 @@ Preview Build packs textures uncompressed, while Packaging uses compressed textu
 
 The game runs in a frame that cannot leave the preview, open dialogs or submit forms, and its saves are kept with the other preview saves. In the desktop app the game also runs at its own address, apart from the editor: it cannot reach the editor, your projects or the app's settings, and cannot open windows or links. As in an exported desktop game, it can connect to HTTPS and secure WebSocket servers but cannot load scripts or pages from the network.
 
+On the web, iPad, iPhone and Android the game shares the editor's address, so it does not have this separation: its scripts could reach the editor and your projects.
+
 ## Related
 
 - [Publishing](index.md)

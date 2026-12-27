@@ -15,6 +15,7 @@ import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { backgroundBlurSigma, OVERLAY_SURFACE_SIZE, parseBackgroundBlurProperties } from "@haptic/core";
 import { createEngineDrawingState, restoreEngineDrawingState, saveEngineDrawingState } from "./engine-drawing-state";
+import { registerEngineSharedTextures } from "./engine-shared-textures";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { noteRenderChange } from "./render-change-journal";
@@ -335,6 +336,11 @@ class BlurTargets {
     return { target, texture, width, height, lease };
   }
 
+  /** Every texture the set holds now. */
+  textures(): ThinTexture[] {
+    return [...this.levels, ...this.temps, this.resolve].flatMap((held) => (held ? [held.texture] : []));
+  }
+
   private free(held: BlurTarget): void {
     held.target.dispose();
     void releaseManagedRenderLeaseAfterDisposal(this.engine, held.lease);
@@ -355,11 +361,18 @@ class BlurTargets {
 }
 
 const enginesTargets = new WeakMap<AbstractEngine, BlurTargets>();
+/** Engines whose storage is named as shared by their Scenes (`registerEngineSharedTextures`). */
+const sharedStorage = new WeakSet<AbstractEngine>();
 
 function acquireTargets(engine: AbstractEngine): BlurTargets {
   let targets = enginesTargets.get(engine);
   if (!targets) {
     targets = new BlurTargets(engine);
+    if (!sharedStorage.has(engine)) {
+      // Play may be the first to draw or grow the set that an open Scene Layer tab's blurs hold after it.
+      sharedStorage.add(engine);
+      registerEngineSharedTextures(engine, () => enginesTargets.get(engine)?.textures() ?? []);
+    }
     enginesTargets.set(engine, targets);
     const owned = targets;
     engine.onDisposeObservable.addOnce(() => { owned.dispose(); enginesTargets.delete(engine); });
