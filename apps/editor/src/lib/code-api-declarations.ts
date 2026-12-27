@@ -238,7 +238,10 @@ export function engineApiDeclarations(
     "/** What Engine.Assets.loadAsset gives for an asset of one type, as asset and class pins take it. */",
     "interface HapticAssetOf<Type extends string> { readonly __hapticAsset: Type }",
     // `Class<Actor>` limits a field to one kind of class in the Inspector.
-    ...[...types].sort().map((type) => `type ${type}${type === "Class" ? "<_Of = any>" : ""} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
+    // `Scene` and `SceneLayer` also name the objects in the game, whose members merge into the interface.
+    ...[...types].sort().map((type) => codeReferenceBasesOf([type]).length > 0
+      ? `interface ${type} extends HapticAssetOf<${JSON.stringify(type)}> {}`
+      : `type ${type}${type === "Class" ? "<_Of = any>" : ""} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
     `type HapticAnyAsset = ${[...types].sort().filter((type) => type !== "Class").join(" | ")};`,
     "/** What a function that takes a class accepts: a class by its name, or the value of a class pin. */",
     "type HapticClassValue = Class | (abstract new (...args: any) => any);",
@@ -307,6 +310,30 @@ export function engineMemberMethod(member: Pick<EngineMemberDeclaration, "kind" 
   };
 }
 
+/** One engine member's declaration, as a member of an interface or class. */
+export function engineMemberLines(member: EngineMemberDeclaration, assetTypes: readonly string[]): string[] {
+  const types = new Set([...assetTypes, "Class"]);
+  if (member.fn?.declaration && member.fn.selfParam) {
+    // A declaration written as text keeps its object parameter: the member's is written apart, else untyped.
+    const fn = member.fn;
+    return [CODE_API_CLASS_MEMBER_GENERICS[`${fn.namespace}.${fn.name}`] ?? `${fn.name}(...args: any[]): any;`];
+  }
+  if (member.fn) {
+    const fn = member.fn;
+    const params = fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params;
+    return signatures({ ...fn, params }, types);
+  }
+  if (member.kind === "property") {
+    const type = translate(member.type!, types), set = translate(member.type!, types, true);
+    // A class variable takes a class by its name, and gives the class pin's value.
+    return !member.readOnly && set !== type
+      ? [`get ${member.name}(): ${type};`, `set ${member.name}(value: ${set});`]
+      : [`${member.readOnly ? "readonly " : ""}${member.name}: ${type};`];
+  }
+  const method = engineMemberMethod(member, types)!;
+  return [`${member.name}(${method.params.join(", ")}): ${method.returns};`];
+}
+
 /**
  * One interface per engine base, `<Base>EngineMembers`, declaring the engine members its Code classes have on `this`
  * (`this.getActorLocation()`), and per engine class only references have, by its name in Code, that reference's: the class
@@ -316,30 +343,10 @@ export function engineMemberDeclarations(
   byBase: ReadonlyMap<string, readonly EngineMemberDeclaration[]>,
   assetTypes: readonly string[],
 ): string {
-  const types = new Set([...assetTypes, "Class"]);
   const lines: string[] = [];
   for (const [base, members] of byBase) {
     lines.push(`/** What ${codeReferenceBasesOf([CODE_ENGINE_CLASSES.get(base) ?? base]).length > 0 ? `a reference to a ${base} has` : `a Code class of ${base} has on \`this\``} from the engine. */`, `interface ${base}EngineMembers {`);
-    for (const member of members) {
-      if (member.fn?.declaration && member.fn.selfParam) {
-        // A declaration written as text keeps its object parameter: the member's is written apart, else untyped.
-        const fn = member.fn;
-        lines.push(`  ${CODE_API_CLASS_MEMBER_GENERICS[`${fn.namespace}.${fn.name}`] ?? `${fn.name}(...args: any[]): any;`}`);
-      } else if (member.fn) {
-        const fn = member.fn;
-        const params = fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params;
-        lines.push(...signatures({ ...fn, params }, types).map((line) => `  ${line}`));
-      } else if (member.kind === "property") {
-        const type = translate(member.type!, types), set = translate(member.type!, types, true);
-        // A class variable takes a class by its name, and gives the class pin's value.
-        if (!member.readOnly && set !== type) lines.push(`  get ${member.name}(): ${type};`, `  set ${member.name}(value: ${set});`);
-        else lines.push(`  ${member.readOnly ? "readonly " : ""}${member.name}: ${type};`);
-      } else {
-        const method = engineMemberMethod(member, types)!;
-        lines.push(`  ${member.name}(${method.params.join(", ")}): ${method.returns};`);
-      }
-    }
-    lines.push("}");
+    lines.push(...members.flatMap((member) => engineMemberLines(member, assetTypes)).map((line) => `  ${line}`), "}");
   }
   return `${lines.join("\n")}\n`;
 }

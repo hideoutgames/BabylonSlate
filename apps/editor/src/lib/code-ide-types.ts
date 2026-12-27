@@ -61,6 +61,8 @@ export interface CodeIdeEngineApi {
   declarations: string;
   /** The bases with a `<Base>EngineMembers` interface, which their class declarations merge. */
   memberBases: readonly string[];
+  /** Per class only references have: the lines its class declares itself, for functions that share an inherited one's name. */
+  redeclared?: ReadonlyMap<string, readonly string[]>;
   /** Type names the declarations declare (the asset types), which the loose engine types leave to them. */
   typeNames: readonly string[];
 }
@@ -245,7 +247,9 @@ function referenceClassDeclarations(input: CodeIdeTypesInput): string[] {
     const members = merged.has(name) ? [`interface ${name} extends ${name}EngineMembers {}`] : [];
     if (!CODE_ENGINE_CLASSES.has(name)) return members.length > 0 ? members : [`type ${name} = any;`];
     const parent = engineClassAncestry(classId).slice(1).find((id) => bases.has(id));
-    return [`declare class ${name}${parent && !LIBRARY_GLOBALS.has(parent) ? ` extends ${parent}` : ""} {}`, ...members];
+    const head = `declare class ${name}${parent && !LIBRARY_GLOBALS.has(parent) ? ` extends ${parent}` : ""}`;
+    const own = input.engineApi?.redeclared?.get(name);
+    return [...(own ? [`${head} {`, ...indent(own), "}"] : [`${head} {}`]), ...members];
   });
 }
 

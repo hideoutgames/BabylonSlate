@@ -726,6 +726,16 @@ describe("components in haptic.d.ts and completion", () => {
     ]);
     // haptic.d.ts itself has no error either, which skipLibCheck keeps an editor from showing.
     expect(typeCheck("export default class User extends Actor {}", true)).toEqual([]);
+    // One name for the asset and the object in the game, and for a 2D Painter's own function and its actor's.
+    expect(typeCheck(`export default class User extends Actor {
+  level: Scene | null = null;
+  override beginPlay() {
+    Engine.Scene.changeScene(this.level);
+    const down: { x: number; y: number; z: number } = (Engine.GameInstance.getSceneReference() as Scene).gravity;
+    const drawn: boolean = Engine.Actor.getActorOfClass(Painter2DActor).moveTo({ x: 1, y: 2 });
+    void down; void drawn;
+  }
+}`)).toEqual([]);
   }, 60_000);
 
   it("list a reference's members with their types, and only what is known", async () => {

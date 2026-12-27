@@ -7,9 +7,9 @@
  */
 import { docsNodeKey, type DocsIndex } from "@haptic/build-config/docs-index-format";
 import { ASSET_TYPES } from "@haptic/core";
-import { codeEngineClassName, codeReferenceClasses, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import { codeEngineClassName, codeReferenceClasses, ENGINE_CODE_BASE_CLASSES, engineClassAncestry } from "@haptic/object-model";
 import { codeNodeApi, codeNodeApiMath, scheduleCodeNodeApiBuild } from "./code-api";
-import { engineApiDeclarations, engineMemberDeclarations, type EngineMemberDeclaration } from "./code-api-declarations";
+import { engineApiDeclarations, engineMemberDeclarations, engineMemberLines, type EngineMemberDeclaration } from "./code-api-declarations";
 import { codeApiMembersOf } from "./code-api-members";
 import type { CodeIdeEngineApi } from "./code-ide-types";
 import { loadDocumentationIndex } from "./documentation-index";
@@ -23,16 +23,28 @@ let built: { api: CodeIdeEngineApi; index: DocsIndex | null } | null = null;
 export function codeIdeEngineApiNow(index: DocsIndex | null = null): CodeIdeEngineApi {
   if (built && built.index === index) return built.api;
   const byBase = new Map<string, EngineMemberDeclaration[]>();
+  const redeclared = new Map<string, readonly string[]>();
   // Each base, and each engine class only references have, by its name in Code; a component's class extends ActorComponent.
   const declared = new Map([...ENGINE_CODE_BASE_CLASSES, ...codeReferenceClasses()].map((id) => [codeEngineClassName(id), id]));
   for (const [name, classId] of declared) {
-    const members = codeApiMembersOf(classId);
+    // A member its parent's class declares is inherited: a generic one declared again is another type to TypeScript.
+    // `Object` is JavaScript's own, which passes nothing on.
+    const inherited = engineClassAncestry(classId).filter((id) => id !== classId && id !== "Object").flatMap((id) => codeApiMembersOf(id));
+    const members = codeApiMembersOf(classId).filter((member) => !inherited.includes(member));
+    // Its own function of an inherited name (a 2D Painter's Move to, an Actor's Move To) comes first; TypeScript takes
+    // the class for its parent only when it has the parent's form as well.
+    const both = members.flatMap((member) => {
+      const parents = inherited.find((other) => other.name === member.name);
+      return parents ? [...engineMemberLines(member, ASSET_TYPES), ...engineMemberLines(parents, ASSET_TYPES)] : [];
+    });
+    if (both.length > 0) redeclared.set(name, both);
     if (members.length > 0) byBase.set(name, [...members]);
   }
   const docs = index ? (fn: { id: string }) => index.nodes[docsNodeKey("script", fn.id)] : undefined;
   const api = {
     declarations: engineApiDeclarations(codeNodeApi(), codeNodeApiMath(), ASSET_TYPES, docs) + engineMemberDeclarations(byBase, ASSET_TYPES),
     memberBases: [...byBase.keys()],
+    redeclared,
     typeNames: [...new Set([...ASSET_TYPES, "Class", "TimerHandle"])],
   };
   built = { api, index };
