@@ -217,6 +217,8 @@ export type ExportGameOptions = {
   globalFallback?: string;
   saveGame?: import("@haptic/core").SaveGameConfiguration;
   project?: { name: string; version: string; buildNumber: number };
+  /** Project Settings Display Name (`resolvedAppIdentity`): the page's title. Missing uses the project's name. */
+  displayName?: string;
   inputAssets?: import("@haptic/core").InputAssetDefinition[];
   focusNavigation?: import("@haptic/core").FocusNavigationSettings;
   /** Project Scene Layer post-processing passes; their assets load at startup. */

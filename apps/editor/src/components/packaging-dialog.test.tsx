@@ -15,7 +15,7 @@ const { exportGameArtifact, zipExportedGame, appendLog, project, shells } = vi.h
   exportGameArtifact: vi.fn(),
   appendLog: vi.fn(),
   zipExportedGame: vi.fn(),
-  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, pixelated: false, pixelArt: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"] },
+  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, displayName: "", pixelated: false, pixelArt: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"] },
   shells: { manifest: null as GameShellManifest | null, loadDesktopShell: vi.fn() },
 }));
 
@@ -54,6 +54,7 @@ vi.mock("../context/document-context", async () => {
     const projectDocument = createEmptyProject("Harbour Run");
     projectDocument.settings.startupSceneGuid = project.startupSceneGuid;
     projectDocument.settings.appIdentity.iconTextureGuid = project.iconTextureGuid;
+    projectDocument.settings.appIdentity.displayName = project.displayName;
     projectDocument.settings.alwaysPackageFolders = ["assets/Audio", "assets/Localization"];
     projectDocument.settings.exportScalability = project.exportScalability;
     if (project.pixelated) projectDocument.settings.render = { ...projectDocument.settings.render, customResolution: true, upscaling: "pixelated" };
@@ -76,6 +77,7 @@ afterEach(() => {
   appendLog.mockReset();
   project.startupSceneGuid = "scene-main";
   project.iconTextureGuid = null;
+  project.displayName = "";
   project.pixelated = false;
   project.pixelArt = false;
   project.exportScalability = null;
@@ -298,6 +300,21 @@ it("packages a Windows game from the build's player and saves it named after the
   expect(JSON.parse(new TextDecoder().decode(files["Harbour Run/resources/app/package.json"]!)).hapticGameId).toBe("harbour-guid");
   expect(screen.getByText("Windows game downloaded. Check your downloads.")).toBeTruthy();
   expect(zipExportedGame).not.toHaveBeenCalled();
+});
+
+it("names a desktop game after its Display Name", async () => {
+  shells.manifest = SHELLS;
+  project.displayName = "Harbour: Deluxe";
+  shells.loadDesktopShell.mockResolvedValue({ runtime: zipSync({ electron: strToU8("binary"), "chrome-sandbox": strToU8("sandbox") }), host: strToU8("host();") });
+  exportGameArtifact.mockResolvedValue(ok({ warnings: [], files: new Map([["index.html", strToU8("<html>")]]) }));
+  const downloads = captureDownloads();
+  await renderDialog();
+  fireEvent.click(screen.getByTestId("packaging-target-linux"));
+  fireEvent.click(screen.getByTestId("packaging-linux-zip"));
+  expect(screen.getByTestId("packaging-output").textContent).toBe("Harbour_Deluxe-Linux.zip");
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  expect(await screen.findByText("Linux game downloaded. Check your downloads.")).toBeTruthy();
+  expect(downloads).toEqual(["Harbour_Deluxe-Linux.zip"]);
 });
 
 it("reports a damaged player instead of saving a package", async () => {

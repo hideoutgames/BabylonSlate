@@ -15,9 +15,9 @@
 2. In the platform list, select a platform under **Available**. Platforms under **Unavailable** can't be packaged with this copy of Haptic.
 3. Check the summary: the output file, **Startup Scene**, **Scalability From** and **Overall Quality** (the [quality the game starts with](#quality-in-the-packaged-game) and whether it comes from this device or the project), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
 4. Choose **Package**.
-5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and packages end in `-Web`, `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
+5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. A web game's file is named after the project, the others after **App Identity > Display Name** (the project name when it is empty), with underscores for spaces, and packages end in `-Web`, `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
 
-The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the project name. For desktop ZIPs, see [Desktop games](#desktop-games).
+The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the **Display Name** from **App Identity**, or the project name when it is empty. For desktop ZIPs, see [Desktop games](#desktop-games).
 
 If packaging fails, the reason appears in the **Packaging** window. A part of the player that does not download fails the packaging and is named there, so check your connection and package again. An error in something the game includes, such as a graph that does not compile, a [Behaviour Tree](../assets/behaviour-tree.md) with a node that has no children or a Timeline Clip error, stops packaging and a [Preview Build](preview-build.md), as it stops Play. The message names the asset.
 
@@ -67,11 +67,11 @@ Whether or not there is an App Icon, the Windows `.exe` shows the game's name an
 
 ## Desktop games
 
-Windows and Linux games are the same web game in a desktop player built on Electron, so they look and play as they do in Play. A ZIP holds one folder named after the project:
+Windows and Linux games are the same web game in a desktop player built on Electron, so they look and play as they do in Play. A ZIP holds one folder named after the game's **Display Name**:
 
 | Platform | Start the game with | Notes |
 | --- | --- | --- |
-| Windows (64-bit) | `<Project Name>.exe` | Unsigned, so Windows SmartScreen may warn on first launch: choose **More info**, then **Run anyway**. |
+| Windows (64-bit) | `<Display Name>.exe` | Unsigned, so Windows SmartScreen may warn on first launch: choose **More info**, then **Run anyway**. |
 | Linux (64-bit) | the lowercase command, such as `space-game` | Unzip with a tool that keeps file permissions, such as `unzip`. Prefer the Debian package for Ubuntu. |
 
 - Keep the whole folder together; the game reads its files from the `resources` folder beside the program.
@@ -192,7 +192,7 @@ These settings are in **Project Settings > Export**, under **Game Packaging**, *
 | File Count Warn | Warning threshold for the number of files in the export. Default 800. Packaging and Preview Build report a warning above it. |
 | File Count Fail | File count above which the export fails. Default 1000. |
 | App ID | Identifies a native app to the operating system and app stores, such as `com.studio.game`: two or more parts of letters and digits, each starting with a letter. Keep it once you publish. |
-| Display Name | The name under the app's icon. The project name when empty. |
+| Display Name | The game's name: under the app's icon, in the browser tab and on the desktop game's window, folder and program. The project name when empty. |
 | Project Version | The version players see, such as `1.2.3`. iOS needs up to three numbers. Graphs read it with **Get Project Version**. |
 | App Icon | The Texture every package uses as its icon. See [App icon](#app-icon). |
 | Build Number | Raise it for every upload to an app store. Locked while **Auto Increment Build Number** is on. Graphs read it with **Get Build Number**. |
