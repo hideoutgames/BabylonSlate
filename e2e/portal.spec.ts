@@ -29,7 +29,7 @@ type Hosts = {
   };
 };
 
-const COLORS = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], Grey: [0.35, 0.35, 0.35], White: [0.9, 0.9, 0.9] } as const;
+const COLORS = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], Grey: [0.35, 0.35, 0.35], White: [0.9, 0.9, 0.9], Magenta: [1, 0, 1] } as const;
 type ColorName = keyof typeof COLORS;
 const materialGuid = (color: ColorName) => `00000000-0000-4000-8000-00000000005${Object.keys(COLORS).indexOf(color)}`;
 
@@ -86,6 +86,21 @@ async function blocks(canvas: Locator): Promise<number[]> {
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(node, 0, 0, 48, 32);
     return [...ctx.getImageData(0, 0, 48, 32).data];
+  });
+}
+
+/** How many of the canvas's own pixels are magenta. */
+async function magentaPixels(canvas: Locator): Promise<number> {
+  return canvas.evaluate((node: HTMLCanvasElement) => {
+    const copy = document.createElement("canvas");
+    copy.width = node.width;
+    copy.height = node.height;
+    const ctx = copy.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(node, 0, 0);
+    const { data } = ctx.getImageData(0, 0, node.width, node.height);
+    let count = 0;
+    for (let at = 0; at < data.length; at += 4) if (data[at]! > 150 && data[at + 1]! < 90 && data[at + 2]! > 150) count++;
+    return count;
   });
 }
 
@@ -172,7 +187,7 @@ test("a camera that falls through a floor Portal comes out of a wall without a v
     // A dynamic body carries the camera: nothing about it knows of portals.
     camera.transform = placed([20, 260, 10]);
     camera.components = [
-      ...camera.components.map((component) => ({ ...component, transform: placed([0, 0, 0], [80, 0, 0]) })),
+      ...camera.components.map((component) => ({ ...component, transform: placed([0, 0, 0], [65, 0, 0]) })),
       { id: "body", classId: "RigidBodyComponent", parentId: null, transform: identitySerializedTransform(), properties: { motionType: "dynamic", mass: 1 } },
       { id: "shape", classId: "ColliderComponent", parentId: null, transform: identitySerializedTransform(), properties: { shape: { kind: "sphere", radius: 20 } } },
     ];
@@ -180,12 +195,14 @@ test("a camera that falls through a floor Portal comes out of a wall without a v
       camera,
       portal("floor", "Floor Portal", [0, 0, 0], [90, 0, 0], "wall"),
       portal("wall", "Wall Portal", [5000, 200, 0], [0, 0, 0], "floor"),
+      // Close behind the opening, as the wall a portal hangs on is: it never shows, also where the near plane cuts.
+      cube("behind", "Behind", [0, -12, 0], [250, 20, 250], "Magenta"),
       cube("ground-l", "Ground Left", [-650, -10, 0], [1000, 20, 1000], "Grey"),
       cube("ground-r", "Ground Right", [650, -10, 0], [1000, 20, 1000], "Grey"),
-      cube("far", "Far Wall", [5000, 200, -2600], [2400, 1600, 20], "White"),
-      cube("red", "Red Block", [4800, 60, -1400], [160, 240, 160], "Red"),
-      cube("blue", "Blue Block", [5180, 330, -1700], [200, 160, 160], "Blue"),
-      cube("green", "Green Block", [5060, 120, -900], [60, 60, 60], "Green"),
+      cube("far", "Far Wall", [5000, 1300, -2600], [6000, 5000, 20], "White"),
+      cube("red", "Red Block", [4700, 700, -1400], [160, 240, 160], "Red"),
+      cube("blue", "Blue Block", [5320, 1150, -1700], [200, 160, 160], "Blue"),
+      cube("green", "Green Block", [5060, 560, -900], [60, 60, 60], "Green"),
     ];
   }));
   await openMainScene(page);
@@ -209,9 +226,9 @@ test("a camera that falls through a floor Portal comes out of a wall without a v
       scene.onAfterRenderObservable.remove(observer);
       return scene.activeCamera!.globalPosition.x;
     });
-    return { x, picture: await blocks(canvas) };
+    return { x, picture: await blocks(canvas), behind: await magentaPixels(canvas) };
   };
-  const differences: number[] = [];
+  const differences: number[] = [], behind: number[] = [];
   let last = await step(), crossed = -1;
   for (let tick = 0; tick < 90 && (crossed < 0 || tick < crossed + 6); tick++) {
     const next = await step();
@@ -220,6 +237,7 @@ test("a camera that falls through a floor Portal comes out of a wall without a v
       await canvas.screenshot({ path: test.info().outputPath("through.png") });
     }
     differences.push(next.picture.reduce((sum, value, index) => sum + Math.abs(value - last.picture[index]!), 0) / next.picture.length);
+    behind.push(next.behind);
     last = next;
   }
   expect(crossed, "the camera went through").toBeGreaterThan(0);
@@ -228,6 +246,7 @@ test("a camera that falls through a floor Portal comes out of a wall without a v
   const around = differences.slice(crossed - 5, crossed + 6);
   expect(around).toHaveLength(11);
   expect(Math.max(...around), differences.map((value) => value.toFixed(2)).join(" ")).toBeLessThan(1.5);
+  expect(behind, "what stands behind the opening").toEqual(behind.map(() => 0));
   const [r, g, b] = [0, 1, 2].map((channel) => last.picture.filter((value, index) => index % 4 === channel && value > 200).length);
   expect(Math.min(r!, g!, b!), "the far wall is in the picture").toBeGreaterThan(100);
   expect(errors).toEqual([]);

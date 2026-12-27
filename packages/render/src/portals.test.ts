@@ -273,7 +273,7 @@ describe("a portal's surface", () => {
   });
 
   it("covers the part of its opening that the eye's near plane cuts, on that plane, and only then", () => {
-    const { portal, frame, scene, camera } = host([0, 0, -500]);
+    const { portal, frame, scene, camera, engine } = host([0, 0, -500]);
     portal("a", "b", [0, 0, 0]);
     portal("b", null, [5000, 0, 0]);
     const cap = () => scene.getMeshByName("a:cap");
@@ -295,6 +295,12 @@ describe("a portal's surface", () => {
     frame();
     expect(cap()!.alwaysSelectAsActiveMesh).toBe(true);
     release();
+    // Ahead of the wall the opening hangs on, which may be nearer than the cap; and nothing after it is.
+    const drawn = cap() as Mesh;
+    drawn.onBeforeDrawObservable.notifyObservers(drawn);
+    expect(engine.getZOffsetUnits()).toBeLessThan(-1e6);
+    drawn.onAfterRenderObservable.notifyObservers(drawn);
+    expect(engine.getZOffsetUnits()).toBeCloseTo(0);
     expect(depths().every((depth) => Math.abs(depth - 10.1) < 1e-3)).toBe(true);
     // Looking along the opening, part of which is beside the eye: still about the size of the near plane, or its corners
     // are so far out that rounding puts them before that plane, where nothing is drawn.

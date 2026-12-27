@@ -879,6 +879,8 @@ function areaOf(rect: Rect, width: number, height: number, out: TargetArea): voi
 
 /** Corners a cap has room for: each of the six planes that cut its rectangle adds one at most. */
 const CAP_VERTICES = 10;
+/** Depth units that move a cap to the near end of any depth buffer's range, where the range ends it. */
+const CAP_DEPTH_UNITS = 1e9;
 /** How far past the sides of the view a cap reaches, as a share of it. */
 const CAP_SIDES = 1.05;
 
@@ -900,6 +902,11 @@ function createCap(surface: Mesh, binding: PortalSurfaceBinding): Mesh {
   cap.metadata = { playHelperVisual: true };
   bindPortalSurface(cap, binding);
   cap.onBeforeBindObservable.add(() => scene.resetCachedMaterial());
+  // Where it covers, all that shows is behind the opening, though the wall it hangs on may be nearer than this plane:
+  // it wins every depth test.
+  const engine = scene.getEngine();
+  cap.onBeforeDrawObservable.add(() => engine.setZOffsetUnits(-CAP_DEPTH_UNITS));
+  cap.onAfterRenderObservable.add(() => engine.setZOffsetUnits(0));
   return cap;
 }
 
