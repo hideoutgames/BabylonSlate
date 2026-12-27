@@ -300,9 +300,9 @@ export function RenderQualityFields({
             commitOnEnd={commitOnEnd}
             id="quality-textures-budget"
             min={1}
-            value={effective.textures.byteBudget / 1024 ** 2}
+            value={Math.round(effective.textures.byteBudget / 1024 ** 2)}
             onChange={(mib) =>
-              edit("textures", { byteBudget: mib * 1024 ** 2 })
+              edit("textures", { byteBudget: Math.round(mib) * 1024 ** 2 })
             }
           />
         </SettingsField>
