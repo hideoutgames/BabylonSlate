@@ -384,6 +384,30 @@ describe("containers passed to node functions", () => {
       runtime.stop();
     }
   });
+
+  it("find vectors by their values, as their nodes do, and objects by which they are", async () => {
+    const { bundles, diagnostics } = await compile("Finder", `export default class Finder extends Actor {
+  override beginPlay() {
+    const at = () => ({ x: 1, y: 2, z: 3 });
+    const points = [{ x: 0, y: 0, z: 0 }, at()];
+    const names = new Map([[at(), "here"]]);
+    this.log(Engine.Array.hasArrayItem(points, at()), Engine.Array.findArrayItem(points, at()), Engine.Array.hasArrayItem(points, { x: 1, y: 2, z: 4 }));
+    this.log(Engine.Map.getMapValue(names, at()).out ?? Engine.Map.getMapValue(names, at()).value, Engine.Map.hasMapKey(names, at()));
+    const twin = Engine.Object.createObject("Object");
+    const owners = [Engine.Object.createObject("Object"), this.self, twin];
+    this.log(Engine.Array.findArrayItem(owners, this.self), Engine.Array.findArrayItem(owners, twin), Engine.Array.hasArrayItem(owners, null));
+    this.log(Engine.Array.findArrayItem([3, 1, 2], 2), Engine.Array.hasArrayItem(["a"], "b"), Engine.Array.findArrayItem(undefined, at()));
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Finder" });
+      expect(logs()).toEqual(["true 1 false", "here true", "1 2 false", "2 false -1"]);
+    } finally {
+      runtime.stop();
+    }
+  });
 });
 
 describe("vectors, Structures and containers the engine keeps", () => {
