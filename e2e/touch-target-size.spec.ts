@@ -1,6 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { IPAD_TEST_TAG } from "./ipad-tag";
-import { closeSettings, enableTouchLayout, openMainScene, openTestProject } from "./open-test-project";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { createDefaultSpritePayload } from "../packages/assets/src/sprite-payload";
+import { createDefaultTilemapPayload } from "../packages/assets/src/tilemap-payload";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultAnimGraph } from "../packages/anim-graph/src/graph";
+import { createDefaultSceneLayer } from "../packages/core/src/scene-layer";
+import { createDefaultTimelineClipAsset, timelineClipAssetSummaries } from "../packages/core/src/timeline-clip-assets";
+import { openMinimalTestProject } from "./minimal-project";
+import { closeSettings, enableTouchLayout, openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
 
 /** Sets Engine Settings > Accessibility > Touch Target Size, a slider in steps, with its keys. */
 async function setTouchTargetSize(page: Page, scale: number): Promise<void> {
@@ -54,6 +62,60 @@ async function tapEdges(page: Page, selector: string, check: () => Promise<void>
   }
 }
 
+/** Editors whose rows, fields or toolbars once lay over each other or ran out of their window, by what shows them open. */
+const EDITORS = [
+  { path: "assets/Memory.blackboard.hasset", ready: '[data-testid="blackboard-key-type-2"]', within: ['[data-testid="blackboard-keys-panel"]'] },
+  { path: "assets/Swing.timelineclip3d.hasset", ready: '[data-testid="scene-timeline-keys"] input', within: ['[data-testid="scene-timeline-keys"]'] },
+  { path: "assets/Hero.sprite.hasset", ready: '[data-testid="sprite-collision-shapes-row-0-delete"]', within: ['[data-testid="sprite-editor"]'] },
+  { path: "assets/Panel.scenelayer.hasset", ready: '[data-testid="property-scene-layer-canvas-root-topRight"]', within: ['[data-testid="property-scene-layer-canvas-root"]'] },
+  { path: "assets/Walk.anim3d.hasset", ready: '[data-testid="anim-preview-transport"]', within: ['[data-testid="anim-preview-transport"]', ":has(> [data-testid='anim-preview-transport'])"] },
+] as const;
+
+async function editorProjectFiles(): Promise<Map<string, Uint8Array>> {
+  const files = await minimalProjectFiles();
+  const add = async (path: string, type: string, payload: object, headerMeta?: Record<string, unknown>) => {
+    const name = path.split("/").at(-1)!.split(".")[0]!;
+    files.set(path, await encodeAssetDocument(
+      { guid: `${name}-guid`, type, name, version: 1, payload: payload as Record<string, unknown> }, headerMeta ? { headerMeta } : undefined));
+  };
+  await add("assets/Memory.blackboard.hasset", "Blackboard", {
+    name: "Memory", keys: ["home", "patrol", "alert"].map((name) => ({ name, type: { kind: "vec3" }, defaultValue: { x: 0, y: 0, z: 0 } })),
+  });
+  await add("assets/Story.timeline.hasset", "Timeline", { description: "" });
+  const clip = {
+    ...createDefaultTimelineClipAsset("Story-guid"),
+    proxies: [{ id: "door", name: "Door", represents: "actor", classId: "Actor", tracks: [
+      { id: "loc", target: { kind: "transform", property: "location" }, valueType: "vec3",
+        keys: [{ id: "a", Time: 0, Value: { x: 0, y: 0, z: 0 }, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }] },
+    ] }],
+  };
+  await add("assets/Swing.timelineclip3d.hasset", "TimelineClip3D", clip, timelineClipAssetSummaries(clip as never, ""));
+  await add("assets/Hero.sprite.hasset", "Sprite", createDefaultSpritePayload());
+  await add("assets/Panel.scenelayer.hasset", "SceneLayer", { ...createDefaultSceneLayer(), name: "Panel" });
+  await add("assets/Walk.anim3d.hasset", "AnimationGraph3D", createDefaultAnimGraph("Walk"));
+  await add("assets/Ground.tilemap.hasset", "Tilemap", createDefaultTilemapPayload());
+  return files;
+}
+
+/** Pairs of controls in `selector` that lie over each other, and controls past its sides. */
+const faults = (page: Page, selector: string) => page.evaluate((selector) => {
+  const root = [...document.querySelectorAll(selector)].find((element) => element.checkVisibility())!;
+  const bounds = root.getBoundingClientRect();
+  const controls = [...root.querySelectorAll('button, input:not([type="range"]), [role="combobox"], [role="treeitem"]')]
+    .filter((element) => element.checkVisibility())
+    .map((element) => ({ element, name: element.getAttribute("data-testid") ?? element.getAttribute("aria-label") ?? element.textContent, box: element.getBoundingClientRect() }));
+  const found = controls.filter(({ box }) => box.right > bounds.right + 1 || box.left < bounds.left - 1).map(({ name }) => `${name} past the side`);
+  for (const [index, a] of controls.entries()) {
+    for (const b of controls.slice(index + 1)) {
+      if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
+      const width = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+      const height = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+      if (width > 2 && height > 2) found.push(`${a.name} over ${b.name}`);
+    }
+  }
+  return found;
+}, selector);
+
 test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
   test.use({ hasTouch: true });
 
@@ -105,6 +167,45 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
       expect(input!.y + input!.height).toBeLessThanOrEqual(row!.y + row!.height + 0.5);
       expect(row!.y + row!.height).toBeLessThanOrEqual(tree!.y + tree!.height + 0.5);
       await page.keyboard.press("Escape");
+    }
+  });
+
+  test("leaves no editor's controls over each other or past their window at 2x", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await enableTouchLayout(page);
+    await openMinimalTestProject(page, await editorProjectFiles());
+    // The Tilemap toolbar's tile swatch shares its row with the name beside it, and stays square.
+    await setTouchTargetSize(page, 1.5);
+    await openAssetFromBrowser(page, "assets/Ground.tilemap.hasset");
+    const swatch = page.getByTestId("tilemap-selected-tile");
+    await expect.poll(async () => { const box = await swatch.boundingBox(); return box && [Math.round(box.width), Math.round(box.height)]; }).toEqual([48, 48]);
+
+    await setTouchTargetSize(page, 2);
+    for (const { path, ready, within } of EDITORS) {
+      await openAssetFromBrowser(page, path);
+      await expect(page.locator(ready).first(), path).toBeVisible({ timeout: 30_000 });
+      for (const selector of within) await expect.poll(() => faults(page, selector), { message: `${path} ${selector}` }).toEqual([]);
+      await page.locator('[data-testid="document-tab"][data-active="true"]').getByTestId("document-tab-close").tap();
+    }
+  });
+
+  test("wraps the New Project dialog's choices and enlarges the Homepage's sections at 2x", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await enableTouchLayout(page);
+    await openTestProject(page);
+    await setTouchTargetSize(page, 2);
+    await page.goto("/?test=1");
+    const section = page.locator(".homepage-navigation button").first();
+    await expect.poll(async () => (await section.boundingBox())?.height).toBe(60);
+    await page.getByTestId("create-project").tap();
+    const icons = page.locator(".homepage-composer-icon-grid > *");
+    await expect(icons.first()).toBeVisible();
+    const grid = (await page.locator(".homepage-composer-icon-grid").boundingBox())!;
+    for (const icon of await icons.all()) {
+      const box = (await icon.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(grid.x + grid.width + 0.5);
     }
   });
 });
