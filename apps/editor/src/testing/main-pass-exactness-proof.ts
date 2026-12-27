@@ -154,7 +154,7 @@ const REFERENCE_GLSL: readonly (readonly [string, string])[] = [
  * The light block's main code as before the savings, from the current: the screen shadows read for every pixel before
  * the direct lights, where the sun now reads them only where its cascades leave it lighter than their darkness.
  */
-function referenceMain(code: string): string {
+export function referenceMain(code: string): string {
   const pattern = /hapticScreenEye = (.+);\nhapticScreenSlope = (vec2\(.+\));/g;
   if ((code.match(pattern) ?? []).length !== 1) throw new Error("The reference main code no longer matches once.");
   return code.replace(pattern, (_, eye: string, slope: string) => `hapticScreenLit = hapticScreenShadowLit(hapticP, ${eye}, ${slope});`);
@@ -174,7 +174,7 @@ const REFERENCE_SCREEN_GLSL: readonly (readonly [string, string])[] = [
   ["min(sunShadow, hapticSunScreenShadow(P, sunShadow))", "min(sunShadow, hapticSunScreenShadow())"],
 ];
 
-function referenceFunctions(code: string): string {
+export function referenceFunctions(code: string): string {
   for (const [current, before] of [...REFERENCE_GLSL, ...REFERENCE_SCREEN_GLSL]) {
     if (code.split(current).length !== 2) throw new Error(`The reference pair no longer matches once: ${JSON.stringify(current.slice(0, 80))}`);
     code = code.replace(current, () => before);

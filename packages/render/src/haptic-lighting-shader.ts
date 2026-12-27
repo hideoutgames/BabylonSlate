@@ -420,10 +420,10 @@ void hapticReadSurface(vec3 N, vec3 dPdx, vec3 dPdy) {
 void hapticShadowFrom(vec3 toLight, inout vec3 P, inout vec3 dPdx, inout vec3 dPdy) {
   if (hapticVertexBend < 1e-7) return;
   float facing = dot(hapticFaceN, toLight) * inversesqrt(max(dot(hapticFaceN, hapticFaceN), 1e-20));
-  if (facing >= ${SMOOTH_SURFACE_TURN.toFixed(1)}) return;
+  if (facing >= ${SMOOTH_SURFACE_TURN.toFixed(2)}) return;
   float square = dot(hapticVertexN, hapticVertexN);
   vec3 direction = hapticVertexN * inversesqrt(square);
-  P += direction * (min((1.0 - square) / (2.0 * hapticVertexBend), ${SMOOTH_SURFACE_REACH.toFixed(1)}) * (1.0 - smoothstep(0.0, ${SMOOTH_SURFACE_TURN.toFixed(1)}, facing)));
+  P += direction * (min((1.0 - square) / (2.0 * hapticVertexBend), ${SMOOTH_SURFACE_REACH.toFixed(1)}) * (1.0 - smoothstep(0.0, ${SMOOTH_SURFACE_TURN.toFixed(2)}, facing)));
   if (facing >= 0.1) return;
   vec3 plane = normalize(mix(direction, normalize(hapticFaceN), smoothstep(0.0, 0.1, facing)));
   float rise = max(dot(plane, toLight), 0.05);
@@ -698,9 +698,8 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   vec3 toSun = vec3(0.0);
   for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
     if (d >= int(hapticCounts.x)) break;
-    if (hapticDirectional[d * 2 + 1].w <= 0.5) continue;
-    toSun = -normalize(hapticDirectional[d * 2].xyz);
-    sunFacing = dot(N, toSun) > 0.0;
+    if (hapticDirectional[d * 2 + 1].w > 0.5) sunFacing = dot(N, hapticDirectional[d * 2].xyz) < 0.0;
+    if (hapticDirectional[d * 2 + 1].w > 0.5) toSun = -normalize(hapticDirectional[d * 2].xyz);
   }
   uvec2 clusterMask = hapticClusterMask(P);
 #ifdef HAPTIC_DEBUG_NO_LOCAL_LIGHTS
@@ -761,7 +760,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
     vec3 viewDx = dPdx;
     vec3 viewDy = dPdy;
 #ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
-    if (view >= 0.0) hapticShadowFrom(slot == 0 ? toSun : L, from, viewDx, viewDy);
+    if (view >= 0.0) hapticShadowFrom(slot == 0 ? toSun : normalize(offset), from, viewDx, viewDy);
     // The moved position may lie in another face of a point light's cube.
     if (view >= 0.0 && slot > 0 && !spot) view = hapticPointShadowView(hapticPoint[i * 3 + 2], from - position.xyz);
 #endif

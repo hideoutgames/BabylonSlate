@@ -24,6 +24,7 @@ export { hasOwnerNotifiedGeometry } from "../geometry-revision";
 export { GEOMETRY_PASS_WITHOUT_COLOR } from "../geometry-surface-output-block";
 export { GlSignatureRecorder, installGlSignature } from "../gpu-frame-probe";
 export { HapticLightingBlock, setHapticLightLoopProof } from "../haptic-lighting-block";
+export { HAPTIC_LIGHTING_FUNCTIONS_GLSL, hapticLightingGlsl } from "../haptic-lighting-shader";
 export { setHapticLightCulling } from "../haptic-lights";
 export { instanceParameterOf, prepareInstanceParameters, setMeshInstanceParameters } from "../instance-parameters";
 export { createFoliageMesh, foliagePreparation } from "../foliage-mesh";
