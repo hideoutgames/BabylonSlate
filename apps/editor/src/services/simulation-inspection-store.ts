@@ -117,6 +117,8 @@ export class SimulationInspectionStore {
   };
 
   firstProperties = (): void => { this.selectionOffset = 0; this.schedule(0); };
+  /** Index of the first property on the page shown: 0 on the first page. */
+  get propertyOffset(): number { return this.selectionOffset; }
 
   async request(action: RuntimeInspectionAction, options?: RuntimeInspectionWriteOptions): Promise<RuntimeInspectorResult> {
     const transport = this.transport;
