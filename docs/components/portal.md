@@ -89,7 +89,7 @@ A character walks into a Portal on a solid wall, so you need no hole behind it. 
 ## Notes
 
 - World scenes only, with perspective cameras.
-- Light and sound don't go through a Portal. A turned Portal therefore shows its actors lit from the other place's side.
+- Light and sound don't go through a Portal. The sun shines the same way everywhere, so an actor that comes out facing another way is lit on another side.
 - An actor collides only on the side its middle is on.
 - Ragdolls don't go through while they simulate, nor do line traces and cursor projection.
 - Seen from the side or from behind, an actor halfway through a free-standing Portal sticks out of its back. Hang the Portal on a wall or give it a frame.
