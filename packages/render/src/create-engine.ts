@@ -1072,6 +1072,9 @@ function initializeEngine(
           pending.restart?.();
         }
       }
+      // A Simulation behind another editor tab keeps running, so a Scene Layer it creates starts without a drawn frame.
+      if (!viewCanvasHasLayoutBox(canvas))
+        for (const [key, pending] of pendingPresentations) if (pending.owner && !pending.submission) settlePresentation(key, pending);
       if (noLayout) laidOut = false;
       else if (!laidOut) {
         // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
@@ -2862,6 +2865,9 @@ function initializeEngine(
   };
   const finishPresentation = (key: string, pending: PendingPresentation) => {
     if (!pending.rendered || !pending.copied || pending.submission || pendingPresentations.get(key) !== pending) return;
+    settlePresentation(key, pending);
+  };
+  function settlePresentation(key: string, pending: PendingPresentation) {
     pendingPresentations.delete(key);
     pending.timer.cancel();
     if (pending.owner) {
@@ -2881,7 +2887,7 @@ function initializeEngine(
       endTextureHandover();
     }
     pending.resolve();
-  };
+  }
   function acknowledgeFrameCopy(owners = [...frameOwners], receipt = pendingPerformanceReceipt, copyMs = 0, frameReport = pendingFrameReportReceipt) {
     presentationStats.copied += 1;
     frameReportFeed.complete(frameReport, loadGeneration);
