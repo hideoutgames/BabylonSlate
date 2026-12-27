@@ -118,6 +118,7 @@ export function attachViewportGestures(
   } | null = null;
   let lastPoint: PointerSample | null = null;
   let downPoint: PointerSample | null = null;
+  let downAt = 0;
   let moved = false;
   let skipLook = false;
   /** Gizmo hit at pointer-down; not set when Drag Select is armed (gizmo does not win). */
@@ -245,6 +246,7 @@ export function attachViewportGestures(
     try { canvas.setPointerCapture?.(event.pointerId); } catch { /* The pointer may already be up (InvalidPointerId). */ }
     if (pointers.size === 1) {
       downPoint = point;
+      downAt = event.timeStamp;
       lastPoint = point;
       moved = false;
       tapAdditive =
@@ -298,6 +300,8 @@ export function attachViewportGestures(
         Math.hypot(point.x - downPoint.x, point.y - downPoint.y) >
           TAP_TOLERANCE_PX
       ) {
+        // On a busy page the hold's timer can fire before a drag that began at once is handled: that one pans.
+        if (!moved && !dragSelectGesture && event.timeStamp - downAt < MARQUEE_ARM_MS) marqueeArmed = false;
         moved = true;
       }
       if (heldDown?.id === event.pointerId) {

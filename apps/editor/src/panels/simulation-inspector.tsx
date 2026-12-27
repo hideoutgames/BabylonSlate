@@ -22,6 +22,7 @@ import {
 } from "../lib/material-asset-filters";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
+import { inspectNodeName } from "../lib/play-inspect-tree";
 import { OVERLAY_VISIBILITY_OPTIONS } from "../lib/overlay-visibility-rows";
 
 const MATERIAL_ASSET_TYPES = ["Material", "MaterialInstance"];
@@ -231,7 +232,7 @@ export function SimulationInspector({ store, panel, scrollView }: {
   );
   return <PanelFrame data-testid="simulation-inspector" scrollMemory={scrollView?.(`runtime:${identity ?? ""}`)}>
     <div className="p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Properties" /></div>
-    <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${selectedRow.name || selectedRow.classId}, tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
+    <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${inspectNodeName({ label: selectedRow.name || selectedRow.classId, classId: selectedRow.classId })}, tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
     {state.selectionError ? <p role="status" className="p-2 text-xs text-destructive">{state.selectionError}</p> : null}
     {selection ? <EditorReadOnlyContext.Provider value={false}><div key={identity} className="space-y-2 pb-2">
       {!search ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.simulationInspector}>
