@@ -3,9 +3,10 @@ import {
   getHostMemoryStats,
   type HostMemoryStats,
 } from "@haptic/vfs/device-memory";
-import { audioStats, installDirectViewReadSync, particleStats } from "@haptic/render";
+import { audioStats, installDirectViewReadSync, particleStats, setHostedFileVersion } from "@haptic/render";
 import { loadGameFromFiles, loadGameFromHttp } from "./artifact";
 import { withNames } from "./asset-names";
+import { pageBuildId, pageIsOutdated } from "./build-id";
 import { createDecoderPrefetch } from "./decoder-prefetch";
 import { preloadPlayerWorkerPhysics, prewarmPlayerWorker, type PlayerWorkerHost } from "./worker-host";
 import { startPlayerWithEngine } from "./player-engine";
@@ -41,6 +42,10 @@ import {
 // Test builds: pixel probes read `#game`, which the Engine canvas covers; a read first writes the shown image into it.
 // Installed before any Engine exists, in this page's realm (a Preview Build host's own shim cannot reach it).
 if (import.meta.env.VITE_TEST_MODE === "true") installDirectViewReadSync();
+
+/** The web package this page is from; the files whose name never changes are asked for by it. */
+const pageBuild = pageBuildId(import.meta.url);
+setHostedFileVersion(pageBuild);
 
 const previewHostOrigin = hostOrigin(window.location);
 // The query string and frame nesting are fixed for the page's lifetime.
@@ -108,6 +113,11 @@ function startLaunch() {
     loading: {
       prefetchDecoders: createDecoderPrefetch(document.baseURI),
       onManifest: (manifest: GameManifest) => {
+        if (pageIsOutdated(pageBuild, manifest.buildId)) {
+          startupAbort.abort();
+          window.location.reload();
+          return;
+        }
         bootManifest = manifest;
         preloadPlayerWorkerPhysics(worker, manifest.physicsWorld);
       },

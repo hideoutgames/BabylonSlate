@@ -41,6 +41,7 @@ import {
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
+import { pageFileUrl } from "./build-id";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
@@ -582,7 +583,7 @@ function initializePlayer(
     environment: { ...browserDeviceFacts(navigator), inEditor: false, developmentBuild: manifest.bundleDebugger },
     // Each run draws different random numbers until a graph sets the global seed.
     seed: newSessionSeed(),
-    thirdPartyNoticesUrl: new URL("legal/THIRD-PARTY-NOTICES.txt", document.baseURI).href,
+    thirdPartyNoticesUrl: pageFileUrl("legal/THIRD-PARTY-NOTICES.txt"),
     saveGame: manifest.saveGame,
     type: "load" as const,
     sceneAssetGuid: startup,

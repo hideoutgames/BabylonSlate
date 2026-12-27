@@ -59,7 +59,7 @@ describe("exportGame", () => {
     const iconic = await exportGame({ ...options, appIcon });
     if (!iconic.ok) throw new Error(iconic.error);
     expect(new TextDecoder().decode(iconic.value.files.get("index.html")))
-      .toBe("<html><head><title>Orbit Workshop</title>  <link rel=\"icon\" type=\"image/png\" href=\"./icon.png\" />\n</head><body></body></html>");
+      .toBe(`<html><head><title>Orbit Workshop</title>  <link rel="icon" type="image/png" href="./icon.png?v=${iconic.value.manifest.buildId}" />\n</head><body></body></html>`);
     expect(iconic.value.files.get("icon.png")).toBe(appIcon.get(256));
     // Native packages read every size from the artifact.
     expect(iconic.value.appIcon).toBe(appIcon);
@@ -1066,6 +1066,44 @@ describe("exportGame", () => {
     expect(result.value.files.has("styles/unlinked.css")).toBe(true);
   });
 
+  describe("the build a web page asks for its files by", () => {
+    const page = `<!doctype html><html><head><title>Game</title><script src="./coi-serviceworker.js"></script>
+<script type="module" crossorigin src="./player.js"></script><link rel="help" href="./missing.html"></head><body></body></html>`;
+    const packaged = async (overrides: Partial<Parameters<typeof exportGame>[0]> = {}, player = "one") => {
+      const result = await exportGame({
+        startupSceneGuid: "scene-1", bundleDebugger: false, platform: "web", scripts: [],
+        assets: [{ guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: new TextEncoder().encode(JSON.stringify(createDefaultScene())) }],
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+        playerFiles: new Map([["index.html", page], ["player.js", player], ["coi-serviceworker.js", ""]].map(([path, text]) => [path!, new TextEncoder().encode(text)])),
+        ...overrides,
+      });
+      if (!result.ok) throw new Error(result.error);
+      return { files: result.value.files, manifest: result.value.manifest, html: new TextDecoder().decode(result.value.files.get("index.html")) };
+    };
+
+    it("is the same for the same content and changes with the player or the game", async () => {
+      const first = await packaged(), again = await packaged();
+      expect(first.manifest.buildId).toMatch(/^[0-9a-f]{12}$/);
+      expect([...again.files]).toEqual([...first.files]);
+      const ids = [first, await packaged({}, "two"), await packaged({ project: { name: "Other", version: "1", buildNumber: 1 } })].map(({ manifest }) => manifest.buildId);
+      expect(new Set(ids).size).toBe(3);
+    });
+
+    it("names the page's own files by it, and leaves the service worker and unknown links alone", async () => {
+      const { html, manifest, files } = await packaged({ appIcon: undefined });
+      expect(html).toContain(`src="./player.js?v=${manifest.buildId}"`);
+      expect(html).toContain('src="./coi-serviceworker.js"');
+      expect(html).toContain('href="./missing.html"');
+      expect(parseGameManifest(new TextDecoder().decode(files.get("game.json"))).buildId).toBe(manifest.buildId);
+    });
+
+    it.each([{ platform: "windows" as const }, { platform: "ios" as const }, { includePreviewDiagnostics: true, bundleDebugger: true }])("is absent from a package no browser keeps files of: %j", async (overrides) => {
+      const { html, manifest } = await packaged(overrides);
+      expect(manifest.buildId).toBeUndefined();
+      expect(html).toContain('src="./player.js"');
+    });
+  });
+
   it("inlines CSS into index.html and keeps wasm as a real file", async () => {
     const result = await exportGame({
       platform: "web",
@@ -1153,7 +1191,8 @@ describe("exportGame", () => {
     if (!result.ok) throw new Error(result.error);
     const current = JSON.parse(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE))) as Record<string, unknown>;
     expect(parseGameManifest(JSON.stringify(current)).bundleDebugger).toBe(bundleDebugger);
-    for (const field of Object.keys(current)) {
+    // Only a web package has a build id: a Preview Build's manifest and the native ones go without.
+    for (const field of Object.keys(current).filter((name) => name !== "buildId")) {
       const outdated = { ...current };
       delete outdated[field];
       expect(() => parseGameManifest(JSON.stringify(outdated)), field).toThrow(/rebuild this game with the current exporter/);

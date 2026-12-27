@@ -1,4 +1,5 @@
 import { GLTF_MESH_DECODER_RELATIVE_FILES, KTX2_TRANSCODER_RELATIVE_FILES, isKtx2Bytes } from "@haptic/assets";
+import { pageFileUrl } from "./build-id";
 
 /** KTX2 `supercompressionScheme` (header offset 44): BasisLZ is ETC1S; UASTC is stored plain or with Zstd. */
 const KTX2_SUPERCOMPRESSION_OFFSET = 44;
@@ -59,7 +60,7 @@ export function createDecoderPrefetch(baseUrl: string, fetchImpl: typeof fetch =
     for (const path of paths) {
       if (requested.has(path)) continue;
       requested.add(path);
-      void fetchImpl(new URL(path, baseUrl).href)
+      void fetchImpl(pageFileUrl(path, baseUrl))
         .then((response) => (response.ok ? response.arrayBuffer() : undefined))
         .catch(() => undefined);
     }
