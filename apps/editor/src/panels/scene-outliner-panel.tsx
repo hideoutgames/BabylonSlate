@@ -934,7 +934,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         icon: <FocusIcon />,
         shortcut: keybinds.get("viewport.frameSelection")?.[0],
         testId: `outliner-frame-${actorId}`,
-        onSelect: () => frameActor(actorId),
+        onSelect: () => frameActor(...(selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId])),
       },
       ...(timelineClip ? [{
         id: "add-to-timeline-clip",

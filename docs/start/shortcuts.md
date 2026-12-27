@@ -62,7 +62,7 @@ While the game runs in the editor, these keys also work. They cannot be rebound:
 | Rotate Tool | <kbd>2</kbd> |
 | Scale Tool | <kbd>3</kbd> |
 | Cycle Transform Tool | <kbd>Space</kbd> |
-| Frame Selection | <kbd>F</kbd> |
+| Frame Selection (every selected actor together) | <kbd>F</kbd> |
 | Toggle Snap Grid | <kbd>G</kbd> |
 | Toggle Grid | <kbd>Shift</kbd>+<kbd>G</kbd> |
 | Toggle Collisions | <kbd>Alt</kbd>+<kbd>C</kbd> |

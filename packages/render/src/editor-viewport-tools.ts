@@ -69,7 +69,7 @@ import { waterKindForClass, DEFORMER_COMPONENT_CLASS_ID, deformerTargetMesh, par
 import {
   isEditorModelPlaceholder,
 } from "./glb-anim";
-import { actorFramingRadius, actorFramingTarget, authoredActorFramingBounds, type FramingBounds } from "./actor-framing";
+import { actorFramingBox, actorFramingRadius, actorFramingTarget, authoredActorFramingBounds, combinedFramingBounds, type FramingBounds } from "./actor-framing";
 import { navMeshDebugSurfaceBounds } from "./nav-debug-overlay";
 import { visualHierarchyBoundingVectors } from "./visual-meshes";
 import {
@@ -750,15 +750,20 @@ export function createEditorViewportTools({
     setPreviewCanvas: (canvas) => {
       debugOverlayInstance.setPreviewCanvas(canvas);
     },
-    frameActor: (actorId: string) => {
-      const mesh = editorSync.meshForActor(actorId);
-      if (!mesh || isSkyboxMesh(mesh)) return;
-      // An actor whose volume draws no mesh (a NavMesh) frames the volume it covers, not its icon.
+    frameActors: (actorIds) => {
       const sceneData = editorSync.serializedScene();
-      const bounds = authoredActorFramingBounds(sceneData?.actors.find((actor) => actor.id === actorId), {
-        bakedSurface: () => navMeshDebugSurfaceBounds(scene),
-        navigationGeometry: () => staticGeometryBounds(sceneData?.actors ?? []),
+      const meshes = actorIds.flatMap((actorId) => {
+        const mesh = editorSync.meshForActor(actorId);
+        return mesh && !isSkyboxMesh(mesh) ? [{ actorId, mesh }] : [];
       });
+      const mesh = meshes[0]?.mesh;
+      if (!mesh) return;
+      const bounds = combinedFramingBounds(meshes.map(({ actorId, mesh }) =>
+        // An actor whose volume draws no mesh (a NavMesh) frames the volume it covers, not its icon.
+        actorFramingBox(mesh, authoredActorFramingBounds(sceneData?.actors.find((actor) => actor.id === actorId), {
+          bakedSurface: () => navMeshDebugSurfaceBounds(scene),
+          navigationGeometry: () => staticGeometryBounds(sceneData?.actors ?? []),
+        }))));
       const center = actorFramingTarget(mesh, bounds);
       if (cameraController.mode === "3d") {
         cameraController.frame(

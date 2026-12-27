@@ -103,7 +103,8 @@ export interface SceneEditingContextValue {
   /** Session-only actor shading overlay (PBR / Unlit / Wireframe). */
   viewportShadingMode: ViewportShadingMode;
   setViewportShadingMode: (mode: ViewportShadingMode) => void;
-  frameActor: (actorId: string) => void;
+  /** Frame the box around all the given actors in the viewport. */
+  frameActor: (...actorIds: string[]) => void;
   setFrameActorHandler: (handler: ((actorId: string) => void) | null) => void;
   /** Scene viewport hit-test and screen-to-world for Outliner drop / Place Actors. */
   viewportDropApi: ViewportDropApi;
@@ -242,7 +243,7 @@ export function SceneEditingProvider({
   const [viewportShadingMode, setViewportShadingMode] =
     useState<ViewportShadingMode>(initialViewportShadingMode);
   const [overlayLayoutOptions, setOverlayLayoutOptions] = useState<OverlayLayoutOptions | null>(initialOverlayLayoutOptions);
-  const frameActorHandlerRef = useRef<((actorId: string) => void) | null>(
+  const frameActorHandlerRef = useRef<((actorIds: readonly string[]) => void) | null>(
     null,
   );
   const viewportDropApiRef = useRef<ViewportDropApi | null>(null);
@@ -288,14 +289,14 @@ export function SceneEditingProvider({
   );
 
   const setFrameActorHandler = useCallback(
-    (handler: ((actorId: string) => void) | null) => {
+    (handler: ((actorIds: readonly string[]) => void) | null) => {
       frameActorHandlerRef.current = handler;
     },
     [],
   );
 
-  const frameActor = useCallback((actorId: string) => {
-    frameActorHandlerRef.current?.(actorId);
+  const frameActor = useCallback((...actorIds: string[]) => {
+    frameActorHandlerRef.current?.(actorIds);
   }, []);
 
   const setViewportDropApi = useCallback((api: ViewportDropApi | null) => {

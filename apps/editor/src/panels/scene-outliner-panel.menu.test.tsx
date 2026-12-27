@@ -599,6 +599,19 @@ describe("SceneOutlinerPanel menus", () => {
     expect(frameActor).toHaveBeenCalledWith("actor-1");
   });
 
+  it("frames every selected actor from a selected row's menu", () => {
+    harness.scene = createDefaultScene();
+    harness.scene.actors = ["actor-1", "actor-2", "actor-3"].map((id) => createActor(id, id));
+    render(<SceneEditingProvider><SceneOutlinerPanel {...({} as IDockviewPanelProps)} /></SceneEditingProvider>);
+    for (const id of ["actor-1", "actor-2"]) {
+      fireEvent.click(screen.getByTestId(`outliner-menu-${id}`));
+      fireEvent.click(screen.getByTestId(`outliner-select-${id}`));
+    }
+    fireEvent.click(screen.getByTestId("outliner-menu-actor-2"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Frame Selection" }));
+    expect(frameActor).toHaveBeenCalledWith("actor-1", "actor-2");
+  });
+
   it("switches a Scene Layer actor's eye between Visible and Collapsed, and shows a Hidden one hidden", () => {
     harness.scene = { ...createDefaultScene("2d"), overlayEditor: true };
     harness.scene.actors = [createActor("card", "Card"), { ...createActor("ghost", "Ghost"), visibility: "hidden" }];
