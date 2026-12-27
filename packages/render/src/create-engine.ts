@@ -158,8 +158,6 @@ import {
   AUTHORED_LIGHT_PREFIX,
   applySceneEnvironment as applySerializedSceneEnvironment,
   cameraRenderAspect,
-  sceneCameraAspect,
-  setSceneCameraAspect,
   refreshAuthoredCameraLenses,
   sceneCameraLensExtent,
   setSceneCameraLensExtent,
@@ -1086,7 +1084,6 @@ function initializeEngine(
       }
       if (!noLayout && (engine.getRenderWidth(true) !== size.width || engine.getRenderHeight(true) !== size.height))
         engine.setSize(size.width, size.height);
-      if (!noLayout) fitViewAspect();
       admittedSnapshot = prepareSnapshot();
       snapshotAdmitted = true;
       const loadingFrame = !noLayout && hasLoadingFrame();
@@ -1252,18 +1249,8 @@ function initializeEngine(
   };
   if (worldLayerCamera) scene.activeCamera = worldLayerCamera.camera;
   const fitWorldLayerCamera = () =>
-    worldLayerCamera?.fit(sceneCameraAspect(scene), sceneCameraLensExtent(scene));
+    worldLayerCamera?.fit(cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()), sceneCameraLensExtent(scene));
   fitWorldLayerCamera();
-  let fittedAspect = 0;
-  /** Frames the Scene's cameras for this view's own size: another view may have sized the shared Engine when they were made. */
-  const fitViewAspect = () => {
-    if (!registeredView) return;
-    const aspect = cameraRenderAspect(engine.getRenderWidth(true), engine.getRenderHeight(true));
-    if (fittedAspect === aspect) return;
-    fittedAspect = aspect;
-    setSceneCameraAspect(scene, aspect);
-    fitWorldLayerCamera();
-  };
   if (options.nearestTextures !== undefined) setNearestTextures(engine, options.nearestTextures);
   if (options.smoothTextures) setSmoothTextures(engine, options.smoothTextures);
   // The Engine's other views (the editor's settings) switch it too: this view redraws with the new sampling.
@@ -2501,7 +2488,6 @@ function initializeEngine(
       editor?.camera.updateOrthoBounds(width / height);
     }
     sceneLayerCompositor?.resize();
-    fitViewAspect();
     setSceneCameraLensExtent(scene, 1);
     refreshAuthoredCameraLenses(scene);
     fitWorldLayerCamera();
@@ -2544,7 +2530,6 @@ function initializeEngine(
       engine.setSize(nextWidth, nextHeight);
       // The compositor frames layers in design pixels of the locked size just set (`sceneLayerOutput`).
       sceneLayerCompositor?.resize(true);
-      fitViewAspect();
       // A pixelated framebuffer extended past the design size shows more world in its extra rows, not a larger one.
       setSceneCameraLensExtent(scene, playOutput ? pixelatedLensExtent(playOutput, lockedViewSize) : 1);
       refreshAuthoredCameraLenses(scene);
