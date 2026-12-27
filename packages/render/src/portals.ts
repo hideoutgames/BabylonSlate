@@ -381,8 +381,8 @@ class ScenePortals {
         return;
       }
       const into: Drawing = { viewer, camera, projection, width, height, type };
-      // A capture's image and every view through a portal show nearest textures as without Pixel Art.
-      setPixelArtTextureFilter(engine, false);
+      // What shows through a portal is part of the picture it is seen in, Pixel Art's textures too; a capture's has none.
+      if (viewer !== SCENE_VIEWER) setPixelArtTextureFilter(engine, false);
       for (const view of views) {
         this.drawView(view, viewer, eye, into, into);
         if (view.picture) this.shown.push(view.picture);

@@ -1581,8 +1581,9 @@ export class ForwardSceneFrameGraph {
     if (skipped) return skipped;
     // A view that draws no Pixel Art picture (another world view of the Engine, a preview, a capture's own view, a
     // Scene Layer with Materials of its own) samples nearest textures as without the mode. A Scene Layer of 2D
-    // content samples none of them, and leaves the picture's filter where the world's next frame needs it.
-    if (!(this.pixelArt && this.effectsGraph?.pixelArtWorldEnd) && (!sceneDrawsAsLayer(this.scene) || sceneSamplesMaterialTextures(this.scene)))
+    // content samples none of them, and leaves the picture's filter where the world's next frame needs it. What shows
+    // through a Portal is drawn as the view that shows it.
+    if (!this.auxiliary?.seamless && !(this.pixelArt && this.effectsGraph?.pixelArtWorldEnd) && (!sceneDrawsAsLayer(this.scene) || sceneSamplesMaterialTextures(this.scene)))
       setPixelArtTextureFilter(engine, false);
 
     const graph = this.graph!;
