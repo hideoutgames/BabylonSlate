@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { watchPointerRelease } from "@haptic/core";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import { DEFAULT_FLY_SPEED, flyStepSeconds } from "@haptic/render";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDisableJoystickIn2D, useViewportJoystickEnabled } from "../context/app-settings-context";

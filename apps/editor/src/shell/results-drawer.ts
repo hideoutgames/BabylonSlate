@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { watchPointerRelease } from "@haptic/core";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import { DOCK_WINDOW_MINIMUM_HEIGHT } from "./dock-grid-placement";
 import { usePhoneLayout } from "./use-platform-layout";
 

@@ -1,5 +1,6 @@
 import type { Scene } from "@babylonjs/core/scene";
-import { HeldUntilReleased, inputModeReachesLayers, sceneLayerCanvasToLayer, watchPointerRelease, type InputMode, type OverlayLayoutEntry } from "@haptic/core";
+import { HeldUntilReleased, inputModeReachesLayers, sceneLayerCanvasToLayer, type InputMode, type OverlayLayoutEntry } from "@haptic/core";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import type { CreateEngineOptions } from "./create-engine-types";
 import type { Joystick2DInput } from "./joystick2d-input";
 import { overlayScrollFit, type OverlayLayoutRenderer, type OverlayScroll } from "./overlay-layout-render";
