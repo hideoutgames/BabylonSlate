@@ -1269,7 +1269,8 @@ export class DecalSplitGraph {
   private apply(visible: boolean): void {
     if (this.visible === visible) return;
     this.visible = visible;
-    if (this.decalTask) this.decalTask.disabled = !visible;
+    // `splitFrame` alone enables the decals: a split that only a Material reading the scene's depth asked for draws none.
+    if (this.decalTask && !visible) this.decalTask.disabled = true;
     this.transparent.disabled = !visible;
     this.objects.renderTransparentMeshes = !visible;
     this.objects.renderParticles = !visible;
