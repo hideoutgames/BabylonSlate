@@ -421,6 +421,7 @@ function AnimGraphVariablesList() {
                 </IconActionButton>
               </div>
               <PropertyGrid
+                density="compact"
                 rows={variableDefaultPropertyRows(variable.typeId, variable.defaultValue, (defaultValue) => {
                   const current = latestDoc();
                   commit(commitAnimGraphVariables(current, current.variables.map((row) =>
