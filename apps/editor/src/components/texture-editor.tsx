@@ -277,7 +277,7 @@ export const TexturePreview = memo(function TexturePreview({
           <TexturePreviewEmpty
             icon={<BoxIcon />}
             title="Environment Cube"
-            description="Cube faces are not previewed here. Assign this Texture in Scene Defaults to see it."
+            description="Cube faces are not previewed here. To see it, pick it as a scene's Environment Texture."
           />
         ) : status === "missing" ? (
           <TexturePreviewEmpty
@@ -511,9 +511,10 @@ export function TextureDetails({
 
   const usage = typeof payload.usage === "string" ? payload.usage : "albedo";
   // A running encode is known only to memory; the earlier failure it replaces is stale.
-  const compression = shownCompressionState(payload.compressionState, guid !== undefined && encodingTextures.has(guid)) ?? "none";
-  const encodeError = compression !== "encoding" && typeof payload.encodeError === "string" ? payload.encodeError : "";
   const compressed = shouldCompressTexture(usage);
+  // An encode kept from another Usage is not what this one draws.
+  const compression = (compressed && shownCompressionState(payload.compressionState, guid !== undefined && encodingTextures.has(guid))) || "none";
+  const encodeError = compression !== "encoding" && typeof payload.encodeError === "string" ? payload.encodeError : "";
   const importRows: PropertyRow[] = [
     {
       id: "usage",
@@ -556,6 +557,9 @@ export function TextureDetails({
       kind: "number",
       label: "Compression Quality",
       value: typeof payload.compressionQuality === "number" ? payload.compressionQuality : DEFAULT_TEXTURE_ENCODE_SETTINGS.quality,
+      min: 0,
+      max: 3,
+      precision: 0,
       onChange: (value) => {
         const { payload: next, shouldRequeue } = applyTextureCompressionQualityChange(payload, value);
         onChange(next, "texture:compressionQuality");
