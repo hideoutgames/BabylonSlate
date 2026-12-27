@@ -109,7 +109,8 @@ export class WaterWavesBlock extends NodeMaterialBlock {
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     state.sharedData.blocksWithDefines.push(this);
-    state.sharedData.forcedBindableBlocks.push(this);
+    // Built once for each stage; one bind sets both stages' values.
+    if (!state.sharedData.forcedBindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
     if (state.target === NodeMaterialBlockTargets.Fragment) this.buildFragment(state);
     else this.buildVertex(state);
     return this;
