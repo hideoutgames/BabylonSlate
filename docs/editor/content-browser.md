@@ -42,7 +42,7 @@ On a phone, **Open**, **Select All** and **Delete (N)** sit below the grid.
 
 ## Asset menu
 
-Hold or right-click an asset to open its menu. Items depend on the selection:
+Hold or right-click an asset or folder, in the grid or the folder tree, to open its menu. Items depend on the selection:
 
 | Item | Description |
 | --- | --- |

@@ -53,6 +53,8 @@ interface ContentBrowserFolderNavigationProps {
   onRenameDone: (id: string, name: string | null) => void;
   /** Opens an asset row's asset (double-click outside its name, or Enter), as its grid tile does. */
   onOpenAsset: (asset: IndexedAsset) => void;
+  /** Opens a row's menu, the one its grid tile has; a content root has none. */
+  onRowMenu: (row: ContentBrowserTreeRow, clientX: number, clientY: number) => void;
   /** Lets asset tiles dragged out of the grid drop onto the rows. */
   dropHandle: NonNullable<TreeViewProps["dropHandle"]>;
 }
@@ -85,6 +87,7 @@ export function ContentBrowserFolderNavigation({
   onRenameRequest,
   onRenameDone,
   onOpenAsset,
+  onRowMenu,
   dropHandle,
 }: ContentBrowserFolderNavigationProps) {
   const treeNodes = useMemo(
@@ -178,6 +181,10 @@ export function ContentBrowserFolderNavigation({
             const row = browserRows.find((candidate) => candidate.id === id);
             const asset = row?.guid ? assetsByGuid.get(row.guid) : undefined;
             if (asset) onOpenAsset(asset);
+          }}
+          onContextMenu={(id, clientX, clientY) => {
+            const row = browserRows.find((candidate) => candidate.id === id);
+            if (row) onRowMenu(row, clientX, clientY);
           }}
           emptyLabel="No Folders"
           data-testid="content-browser-folder-tree"
