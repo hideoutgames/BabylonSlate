@@ -17,6 +17,7 @@ import {
   patchStateGraph,
   patchStateMachine,
   patchTransition,
+  isPoseOutputType,
   primaryPosePlayer,
   ANIM_POSE_BLEND_SPACE_PLAYER_TYPE,
   serializedToStateMachine,
@@ -215,7 +216,10 @@ function stateClipLabel(
       const guid = typeof primary.data.assetGuid === "string" ? primary.data.assetGuid : "";
       return guid ? catalogByGuid.get(guid)?.name ?? "Missing Blend Space" : "No Blend Space";
     }
-    return primary ? "State Graph" : "No Clip";
+    if (primary) return "State Graph";
+    // A cached pose, a Slot over one or a Rest Pose reaches the output without a player of this graph's own.
+    const outputs = new Set(state.stateGraph.nodes.filter((node) => isPoseOutputType(node.type)).map((node) => node.id));
+    return state.stateGraph.edges.some((edge) => outputs.has(edge.target)) ? "State Graph" : "No Clip";
   }
   const assetGuid = typeof player.data.assetGuid === "string" ? player.data.assetGuid : "";
   if (!assetGuid) return "No Clip";

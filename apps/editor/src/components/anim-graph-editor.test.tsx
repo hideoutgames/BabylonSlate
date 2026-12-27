@@ -501,6 +501,18 @@ describe("AnimGraphEditor", () => {
           ],
         },
       },
+      {
+        id: "cached",
+        name: "Cached",
+        position: { x: 1100, y: 80 },
+        stateGraph: {
+          nodes: [
+            { id: "use", type: "anim.pose.useCachedPose", position: { x: 0, y: 0 }, data: { name: "Locomotion" } },
+            { id: "output", type: "anim.pose.output", position: { x: 0, y: 0 }, data: { __protected: true } },
+          ],
+          edges: [{ id: "1", source: "use", sourceHandle: "pose", target: "output", targetHandle: "pose" }],
+        },
+      },
     );
     renderAnimGraph(doc);
     await waitFor(() => {
@@ -513,6 +525,8 @@ describe("AnimGraphEditor", () => {
     );
     // A state whose graph is more than one player shows that it plays a State Graph.
     expect(screen.getByTestId("anim-state-node-clip-mixed").textContent).toBe("State Graph");
+    // So does one that plays a pose cached in another state.
+    expect(screen.getByTestId("anim-state-node-clip-cached").textContent).toBe("State Graph");
     // A state that plays a Blend Space names it.
     expect(screen.getByTestId("anim-state-node-clip-moving").textContent).toBe("BS_Locomotion");
   });
