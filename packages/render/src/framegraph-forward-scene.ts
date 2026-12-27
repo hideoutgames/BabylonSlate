@@ -96,6 +96,7 @@ import {
 } from "./managed-render-resources";
 import { managedRenderTextureResource, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
+import { drawOnlySeamlessArea, planForSeamlessView, SeamlessOutputTask, type SeamlessView } from "./seamless-view";
 import { sceneSamplesMaterialTextures, setPixelArtTextureFilter } from "./nearest-textures";
 import { enterDrawPass, leaveDrawPass, observeTaskDrawPass, type DrawPass } from "./draw-passes";
 import { worldDebugOff } from "./world-debug";
@@ -136,7 +137,12 @@ type ForwardSceneFrameGraphOptions = {
    * LUT and the tone curve, exposure, contrast and white balance to the view that
    * shows the image (`planWithoutScreenEffects`); the owner attaches no authored stack.
    */
-  auxiliary?: { objects: FrameGraphObjectList; screenEffects?: boolean };
+  auxiliary?: {
+    objects: FrameGraphObjectList;
+    screenEffects?: boolean;
+    /** It stands in for part of the view that shows it (`seamless-view.ts`): a Portal's view. */
+    seamless?: SeamlessView;
+  };
   /**
    * A world view (the editor's, Play's, the player's): its camera's list leaves out meshes hidden behind occluders
    * while the scene culls by occlusion (`view-occlusion.ts`). Never with `auxiliary`.
@@ -1873,7 +1879,7 @@ export class ForwardSceneFrameGraph {
         this.outputColor = output.color;
         this.outputDepth = output.depth;
         const textures = this.graph.textureManager;
-        const color = output.color
+        const color = output.color && !this.auxiliary?.seamless
           ? textures.importTexture("Forward output color", output.color)
           : backbufferColorTextureHandle;
         const depth = output.depth
@@ -1900,11 +1906,12 @@ export class ForwardSceneFrameGraph {
         // averaged, depth by sample, never blended), so every later reader samples resolved, single-sample textures. In
         // a frame that water or decals split, the colour resolves after the last of its passes, and before that only for
         // the water's scene copy (`resolveMSAAColors`): another reader between them must ask for its own.
-        // Auxiliary views (captures, previews) stay single-sample.
+        // Auxiliary views (captures, previews) stay single-sample, but a seamless one takes the showing view's samples.
         const shortfalls: RenderTargetShortfall[] = [];
         const sceneColorType = effectsPlan ? effectsPlan.sceneLinear ? Constants.TEXTURETYPE_HALF_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE : this.ownColorType();
         const sceneBytes = (count: number) => ownSceneBytes(renderSize.width, renderSize.height, sceneColorType, count);
-        let samples = this.auxiliary ? 1 : sceneMultisampleCount(scene);
+        const seamless = this.auxiliary?.seamless;
+        let samples = this.auxiliary && !seamless ? 1 : sceneMultisampleCount(scene);
         const free = availableManagedRenderBytes(scene.getEngine());
         if (samples > 1 && sceneBytes(samples) > free) {
           shortfalls.push({ features: ["multisampling"], bytes: sceneBytes(samples), free });
@@ -1993,7 +2000,7 @@ export class ForwardSceneFrameGraph {
             // FXAA or FSR follows and the stage before them can draw into it (`SceneEffectsGraph.outputWriter`).
             outlines: this.preparedOutlineView && (!grid || gameOutlines) ? outlineTask : undefined,
             // Ending at the view's size, the chain never writes the larger output: the output copy below fills it.
-            outputTarget: chainAtView ? undefined : color,
+            outputTarget: chainAtView || seamless ? undefined : color,
             pixelArt: grid ? { grid } : undefined,
           });
           if (this.effectsGraph.shortfall) shortfalls.push(this.effectsGraph.shortfall);
@@ -2138,7 +2145,7 @@ export class ForwardSceneFrameGraph {
         for (const receiver of this.decalSplit?.shadowReceivers ?? []) this.shadows.addReceiver(receiver);
         // The scene view draws its auxiliary views here: after Babylon's
         // evaluation and its own shadow maps, before its own objects.
-        if (!this.auxiliary) this.shadows.onAfterTaskExecute.add(() => drawSceneAuxiliaryViews(scene));
+        if (!this.auxiliary) this.shadows.onAfterTaskExecute.add(() => drawSceneAuxiliaryViews(scene, { camera: this.objects!.camera, ...renderSize }));
         this.graph.addTask(this.shadows);
         if (this.water?.splitsClear) {
           // The own-pair split switches the output clear, a task of its own then: decide before it runs.
@@ -2194,7 +2201,11 @@ export class ForwardSceneFrameGraph {
           if (outlineOnOutput) this.graph.addTask(this.outlineTask!);
         } else if (chainOutput && !this.effectsGraph?.rendersToOutput) {
           // A chain whose last stage drew the output needs no copy.
-          if (output.color) {
+          if (seamless) {
+            const store = new SeamlessOutputTask("Seamless output", this.graph, seamless);
+            store.sourceTexture = chainOutput;
+            this.outputCopy = store;
+          } else if (output.color) {
             const copy = new FrameGraphCopyToTextureTask(this.ownScene ? this.ownScene.samples > 1 ? "Multisample output" : "Capture output" : "Scene post-process output", this.graph);
             copy.sourceTexture = chainOutput;
             copy.targetTexture = color;
@@ -2230,6 +2241,11 @@ export class ForwardSceneFrameGraph {
             if (overscan) endProjectionOverscan(this.objects!.camera);
             setScenePixelArtDrawing(scene, false);
           });
+        }
+        if (seamless) {
+          for (const task of [this.objects, this.water?.transparent, this.decalSplit?.transparent]) if (task) drawOnlySeamlessArea(task, seamless, scene.getEngine());
+          this.shadows.onBeforeTaskExecute.add(() => seamless.fitsShadows(true));
+          this.shadows.onAfterTaskExecute.add(() => seamless.fitsShadows(false));
         }
         this.plannedShortfalls = shortfalls;
         // A Scene Layer draws from its retained draw list when the objects pass alone reads the cull. The list is the
@@ -2457,6 +2473,7 @@ export class ForwardSceneFrameGraph {
     // Only the world's own view draws Pixel Art: a capture, a mirror or a preview of the Scene draws as without it.
     const settings = sceneRenderingSettings(this.scene);
     const plan = this.auxiliary ? settings.plainEffectsPlan : settings.effectsPlan;
+    if (this.auxiliary?.seamless) return planForSeamlessView(plan);
     return this.auxiliary?.screenEffects === false ? planWithoutScreenEffects(plan) : plan;
   }
 
@@ -2519,7 +2536,8 @@ export class ForwardSceneFrameGraph {
   /** Whether the prepared graph was built for this exact output size, scale and attachments. */
   private outputMatches(output: ReturnType<ForwardSceneFrameGraph["output"]>): boolean {
     return this.preparedWidth === output.width && this.preparedHeight === output.height && this.preparedScale === output.scale &&
-      this.outputColor === output.color && this.outputDepth === output.depth;
+      // A seamless view stores each picture in the target its owner names, which its graph never imports.
+      (this.auxiliary?.seamless !== undefined || (this.outputColor === output.color && this.outputDepth === output.depth));
   }
 
   /**

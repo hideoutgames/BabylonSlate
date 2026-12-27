@@ -1,0 +1,322 @@
+import type { CommandMessage } from "@haptic/bridge";
+import {
+  mapPortalPoint, mapPortalRotation, mapPortalVector, multiplyQuats, normalizeQuat, PORTAL_CLASS_ID, portalEntry, portalLocalPoint, portalMap,
+  quatRotateVector,
+  type PortalMap, type Quat, type Vec3,
+} from "@haptic/core";
+import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
+import { actorParentGuid } from "./actor-world-transform";
+import { livePortals, nearOpening, PORTAL_NEAR, type LivePortal } from "./portal-links";
+import type { RuntimeSubsystem } from "./runtime-subsystems";
+
+/** Portals one actor goes through in one frame at most: a fall between two that face each other goes on for ever. */
+const MAX_PASSAGES = 4;
+/** Backing out this soon after arriving (1 cm) is the solver settling, not a step back: it undoes the passage. */
+const ARRIVAL_SLOP = 1;
+/** Tilts below this (radians, about a tenth of a degree) count as upright. */
+const UPRIGHT = 2e-3;
+/** How fast an actor with Movement rights itself: a share of what is left each second, and at least this many radians. */
+const RIGHTING_RATE = 9;
+const RIGHTING_SPEED = Math.PI / 2;
+
+interface PortalTravelHost {
+  world: World;
+  eligible(actor: Actor): boolean;
+  /** The render slot this actor's commands target. */
+  slot(actor: Actor): number | undefined;
+  /** Moves the actor, its step history and its body by `map`; the body's velocity too when `turnsVelocity`. */
+  carry(actor: Actor, map: PortalMap, turnsVelocity: boolean): void;
+  /** Whether something else moves the actor by poses of its own (a ragdoll's bones). */
+  heldElsewhere(actor: Actor): boolean;
+  /** The middle of the actor's collision in its own axes: what goes through first counts, whatever its origin is. */
+  middle(actor: Actor): Vec3;
+  /** Turns what steers the actor (Movement's velocity and input, its Nav Agent) by the passage. */
+  steer(actor: Actor, map: PortalMap, yaw: number): void;
+  /** The actor whose camera the game looks through. */
+  viewActor(): Actor | null;
+  traveled(actor: Actor, into: ActorComponent, out: ActorComponent, yaw: number): void;
+  emit(command: CommandMessage): void;
+}
+
+type Traveler = {
+  /** Where its middle was as the last frame showed it. */
+  at: Vec3;
+  /** The portal it last came out of, and whether it is still within `ARRIVAL_SLOP` of it. */
+  arrival: { into: ActorComponent; out: ActorComponent; map: PortalMap; settling: boolean } | null;
+  /** What is left to turn until it stands upright, about a world axis. */
+  righting: { axis: Vec3; angle: number } | null;
+};
+
+type SentTravelers = Extract<CommandMessage, { type: "portalTravelers" }>["travelers"];
+
+/**
+ * Actors going through Portals in Play. Once per frame, after physics shows its poses, every actor without a parent
+ * that moved is followed from where its middle was to where it is, relative to portals that move too: where that path
+ * enters an opening from its front, the actor continues out of the portal it links to. Whatever moved it (Movement,
+ * a Rigid Body, a Nav Agent, a script, a tween) goes on: its pose, step history, velocity and steering turn with it in
+ * the same frame, and what is attached to it follows. Teleport puts an actor elsewhere, so it is no path.
+ *
+ * An actor with Movement stands upright: out of a portal that turned it over, it rights itself about its middle.
+ *
+ * The renderer hears where each portal leads (`portalLinks`), which actors are close enough to an opening to reach
+ * through it (`portalTravelers`), and every passage (`portalTravel`).
+ */
+export class PortalTravel implements RuntimeSubsystem {
+  private readonly host: PortalTravelHost;
+  private readonly travelers = new Map<Actor, Traveler>();
+  private readonly moved = new Set<Actor>();
+  private readonly jumped = new Set<Actor>();
+  /** Portals as the last frame saw them, by component: a moving one is crossed by a path relative to it. */
+  private last = new Map<ActorComponent, LivePortal["frame"]>();
+  private watching = false;
+  private sentLinks = "[]";
+  private sentTravelers = "[null,[]]";
+  private readonly unsubscribe: () => void;
+  private readonly observer: WorldChangeObserver = {
+    onActorTransformChanged: (actor) => { if (this.watching) this.moved.add(actor); },
+    onActorDestroyed: (actor) => this.retireActor(actor),
+    onActorParentChanged: (actor) => { this.travelers.delete(actor); },
+  };
+
+  constructor(host: PortalTravelHost) {
+    this.host = host;
+    this.unsubscribe = host.world.addChangeObserver(this.observer);
+  }
+
+  /** A script put the actor somewhere (Teleport): the way there leads through no portal. */
+  placed(actor: Actor): void {
+    if (this.watching) this.jumped.add(actor);
+  }
+
+  step(dt: number, frameId: number): void {
+    const portals = livePortals(this.host.world, this.host.eligible);
+    this.watching = portals.length > 0;
+    this.sendLinks(portals);
+    if (!portals.length) {
+      if (this.travelers.size) this.travelers.clear();
+      this.moved.clear();
+      this.jumped.clear();
+      this.last.clear();
+      this.sendTravelers([], frameId);
+      return;
+    }
+    for (const actor of this.moved) if (!this.travelers.has(actor) && this.follows(actor)) {
+      // What it did before anyone followed it is no path.
+      this.travelers.set(actor, { at: this.middleOf(actor), arrival: null, righting: null });
+    }
+    const portalMoved = portals.some(({ component, frame }) => !sameFrame(this.last.get(component), frame));
+    for (const [actor, traveler] of this.travelers) {
+      if (!this.follows(actor)) { this.travelers.delete(actor); continue; }
+      if (this.jumped.has(actor)) {
+        traveler.at = this.middleOf(actor);
+        traveler.arrival = traveler.righting = null;
+        continue;
+      }
+      if (traveler.righting) this.right(actor, traveler, dt);
+      if (portalMoved || this.moved.has(actor)) this.follow(actor, traveler, portals, frameId);
+    }
+    this.moved.clear();
+    this.jumped.clear();
+    this.last = new Map(portals.map(({ component, frame }) => [component, frame]));
+    this.sendTravelers(portals, frameId);
+  }
+
+  retireActor(actor: Actor): void {
+    this.travelers.delete(actor);
+    this.moved.delete(actor);
+    this.jumped.delete(actor);
+  }
+
+  resetForSceneLoad(): void {
+    this.travelers.clear();
+    this.moved.clear();
+    this.jumped.clear();
+    this.last.clear();
+  }
+
+  dispose(): void {
+    this.unsubscribe();
+    this.resetForSceneLoad();
+  }
+
+  /** Whether an actor goes through portals by itself: what is attached goes with its parent, and a portal never enters one. */
+  private follows(actor: Actor): boolean {
+    return !actor.destroyed && !actor.sceneLayerId && !actorParentGuid(actor) && this.host.eligible(actor) && !this.host.heldElsewhere(actor) &&
+      !actor.components.some((component) => component.classId === PORTAL_CLASS_ID && !component.destroyed);
+  }
+
+  private middleOf(actor: Actor): Vec3 {
+    const { position, rotation } = actor.transform, middle = this.host.middle(actor);
+    const turned = quatRotateVector(rotation, middle);
+    return { x: position.x + turned.x, y: position.y + turned.y, z: position.z + turned.z };
+  }
+
+  private follow(actor: Actor, traveler: Traveler, portals: readonly LivePortal[], frameId: number): void {
+    let from = traveler.at, to = this.middleOf(actor);
+    for (let passage = 0; passage < MAX_PASSAGES; passage++) {
+      const entered = this.entered(portals, from, to, passage > 0);
+      if (!entered) break;
+      const { portal, share } = entered;
+      const back = traveler.arrival?.settling && traveler.arrival.out === portal.component
+        ? portals.find(({ component }) => component === traveler.arrival!.into) : undefined;
+      const exit = back ?? portals[portal.link];
+      if (!exit) break;
+      const map = portalMap(portal.frame, exit.frame);
+      const crossing = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share, z: from.z + (to.z - from.z) * share };
+      this.pass(actor, traveler, portal, exit, map, frameId);
+      traveler.arrival = back ? null : { into: portal.component, out: exit.component, map, settling: true };
+      from = mapPortalPoint(map, crossing);
+      to = this.middleOf(actor);
+      // A script that hears of the passage may have put it elsewhere.
+      if (this.jumped.has(actor) || actor.destroyed) break;
+    }
+    traveler.at = this.middleOf(actor);
+    const arrival = traveler.arrival;
+    if (!arrival?.settling) return;
+    const out = portals.find(({ component }) => component === arrival.out);
+    if (!out || -portalLocalPoint(out.frame, traveler.at).z > ARRIVAL_SLOP) arrival.settling = false;
+  }
+
+  /** The first portal the path goes into, and how far along it. Later passages of a frame see portals as they stand. */
+  private entered(portals: readonly LivePortal[], from: Vec3, to: Vec3, still: boolean): { portal: LivePortal; share: number } | null {
+    let found: { portal: LivePortal; share: number } | null = null;
+    for (const portal of portals) {
+      if (portal.link < 0 || !portal.properties.teleportEnabled) continue;
+      const before = still ? portal.frame : this.last.get(portal.component) ?? portal.frame;
+      const share = portalEntry(portal.frame, portalLocalPoint(before, from), portalLocalPoint(portal.frame, to));
+      if (share !== null && (!found || share < found.share)) found = { portal, share };
+    }
+    return found;
+  }
+
+  private pass(actor: Actor, traveler: Traveler, into: LivePortal, out: LivePortal, map: PortalMap, frameId: number): void {
+    const before = actor.transform.rotation;
+    const upright = actor.components.some((component) => component.classId === "MovementComponent" && !component.destroyed);
+    const after = mapPortalRotation(map, before);
+    const heading = headingOf(after);
+    const yaw = wrapDegrees((heading - headingOf(before)) * 180 / Math.PI);
+    this.host.carry(actor, map, true);
+    this.host.steer(actor, map, yaw);
+    traveler.righting = upright ? rightingFrom(after, heading) : null;
+    const slotId = this.host.slot(actor);
+    if (slotId !== undefined) {
+      this.host.emit({
+        type: "portalTravel", frameId, slotId, slots: this.slotsOf(actor), into: into.key, out: out.key,
+        rotation: [map.rotation.x, map.rotation.y, map.rotation.z, map.rotation.w], translation: [map.translation.x, map.translation.y, map.translation.z],
+      });
+    }
+    this.host.traveled(actor, into.component, out.component, yaw);
+  }
+
+  /** Turns an actor a little further upright about its middle. */
+  private right(actor: Actor, traveler: Traveler, dt: number): void {
+    const righting = traveler.righting!;
+    const step = Math.min(righting.angle, righting.angle * (1 - Math.exp(-RIGHTING_RATE * dt)) + RIGHTING_SPEED * dt);
+    righting.angle -= step;
+    const turn = axisAngle(righting.axis, step);
+    this.turnAbout(actor, turn);
+    if (righting.angle > UPRIGHT) return;
+    // A script that turned it meanwhile may have left it a little off.
+    const up = quatRotateVector(actor.transform.rotation, { x: 0, y: 1, z: 0 });
+    const tilt = Math.acos(Math.min(1, Math.max(-1, up.y))), across = Math.hypot(up.x, up.z);
+    if (tilt > 1e-6 && across > 1e-9) this.turnAbout(actor, axisAngle({ x: -up.z / across, y: 0, z: up.x / across }, tilt));
+    traveler.righting = null;
+  }
+
+  private turnAbout(actor: Actor, rotation: Quat): void {
+    const middle = this.middleOf(actor), carried = quatRotateVector(rotation, middle);
+    this.host.carry(actor, { rotation, translation: { x: middle.x - carried.x, y: middle.y - carried.y, z: middle.z - carried.z } }, false);
+  }
+
+  /** The actor's own render slot, then those of everything attached to it. */
+  private slotsOf(actor: Actor): number[] {
+    const slots: number[] = [];
+    const seen = new Set<Actor>();
+    const visit = (next: Actor): void => {
+      if (seen.has(next) || next.destroyed) return;
+      seen.add(next);
+      const slot = this.host.slot(next);
+      if (slot !== undefined) slots.push(slot);
+      for (const child of this.host.world.getChildren(next.guid) ?? []) visit(child);
+    };
+    visit(actor);
+    return slots;
+  }
+
+  private sendLinks(portals: readonly LivePortal[]): void {
+    const links = portals.map(({ key, link }): [string, string | null] => [key, portals[link]?.key ?? null]);
+    const sent = JSON.stringify(links);
+    if (sent === this.sentLinks) return;
+    this.sentLinks = sent;
+    this.host.emit({ type: "portalLinks", links });
+  }
+
+  /** Tells the renderer of the actors near an opening, and always of the one the game's camera belongs to. */
+  private sendTravelers(portals: readonly LivePortal[], frameId: number): void {
+    const travelers: SentTravelers = [];
+    let view: number | null = null;
+    if (portals.length) {
+      let viewer = this.host.viewActor();
+      for (let parent = viewer; parent;) {
+        viewer = parent;
+        const guid = actorParentGuid(parent);
+        parent = guid ? this.host.world.findActor(guid) ?? null : null;
+      }
+      for (const actor of new Set([...(viewer ? [viewer] : []), ...this.travelers.keys()])) {
+        const slotId = this.host.slot(actor);
+        if (slotId === undefined) continue;
+        const at = this.middleOf(actor);
+        const near = this.follows(actor) && portals.some(({ frame, link }) => link >= 0 && nearOpening(frame, at, PORTAL_NEAR));
+        if (actor === viewer) view = slotId;
+        else if (!near) continue;
+        const { x, y, z } = this.host.middle(actor);
+        travelers.push({ slotId, middle: [x, y, z], slots: near ? this.slotsOf(actor) : [slotId], near });
+      }
+    }
+    const sent = JSON.stringify([view, travelers]);
+    if (sent === this.sentTravelers) return;
+    this.sentTravelers = sent;
+    this.host.emit({ type: "portalTravelers", frameId, view, travelers });
+  }
+}
+
+function sameFrame(a: LivePortal["frame"] | undefined, b: LivePortal["frame"]): boolean {
+  if (!a) return true;
+  const p = a.position, q = b.position, r = a.rotation, s = b.rotation;
+  return p.x === q.x && p.y === q.y && p.z === q.z && r.x === s.x && r.y === s.y && r.z === s.z && r.w === s.w;
+}
+
+/**
+ * The way an actor faces over the ground (radians about world Y), tipped over or not: its forward, or where that points
+ * up or down, the way its top leans.
+ */
+function headingOf(rotation: Quat): number {
+  const forward = quatRotateVector(rotation, { x: 0, y: 0, z: 1 });
+  if (Math.hypot(forward.x, forward.z) > 0.5) return Math.atan2(forward.x, forward.z);
+  const up = quatRotateVector(rotation, { x: 0, y: 1, z: 0 }), sign = forward.y > 0 ? -1 : 1;
+  return Math.atan2(up.x * sign, up.z * sign);
+}
+
+function rightingFrom(rotation: Quat, heading: number): Traveler["righting"] {
+  const upright: Quat = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) };
+  const turn = normalizeQuat(multiplyQuats(upright, { x: -rotation.x, y: -rotation.y, z: -rotation.z, w: rotation.w }));
+  const sign = turn.w < 0 ? -1 : 1, across = Math.hypot(turn.x, turn.y, turn.z);
+  const angle = 2 * Math.atan2(across, Math.abs(turn.w));
+  return angle <= UPRIGHT ? null : { axis: { x: turn.x * sign / across, y: turn.y * sign / across, z: turn.z * sign / across }, angle };
+}
+
+function axisAngle(axis: Vec3, angle: number): Quat {
+  const sin = Math.sin(angle / 2);
+  return { x: axis.x * sin, y: axis.y * sin, z: axis.z * sin, w: Math.cos(angle / 2) };
+}
+
+function wrapDegrees(degrees: number): number {
+  const wrapped = ((degrees + 180) % 360 + 360) % 360 - 180;
+  // A straight way through turns nothing: rounding must not turn a heading a little each time.
+  return Math.abs(wrapped) < 1e-6 ? 0 : wrapped;
+}
+
+/** The velocity a body carries through: both parts turn with it. */
+export function carriedVelocity(map: PortalMap, velocity: { linear: Vec3; angular: Vec3 }): { linear: Vec3; angular: Vec3 } {
+  return { linear: mapPortalVector(map, velocity.linear), angular: mapPortalVector(map, velocity.angular) };
+}

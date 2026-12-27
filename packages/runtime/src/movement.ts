@@ -1,4 +1,4 @@
-import { UNITS_PER_METRE, type MovementProperties } from "@haptic/core";
+import { mapPortalVector, UNITS_PER_METRE, type MovementProperties, type PortalMap } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { Vec3 } from "@haptic/physics";
 import { actorChainWorldTransform, rotateVector } from "./actor-world-transform";
@@ -193,6 +193,26 @@ export class MovementWorldSync {
       state.rootMotion = null; state.frameRootMotion = null;
       state.jumpRequested = false; state.jumpRemaining = 0;
       state.climb = 0; state.lift = 0; state.sinceGround = Infinity;
+      this.publish(component, state);
+    }
+  }
+
+  /**
+   * The actor went through a Portal: what moves it turns with it. Its velocity takes the whole turn, so a fall into a
+   * floor becomes a leap out of a wall; its input, which steers over the ground, turns by `yaw` degrees, as Input Yaw does.
+   */
+  carry(actor: Actor, map: PortalMap, yaw: number): void {
+    const turn = yaw * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
+    const steer = (v: { x: number; z: number }): void => { [v.x, v.z] = [v.x * cos + v.z * sin, v.z * cos - v.x * sin]; };
+    for (const component of actor.components) {
+      if (component.classId !== "MovementComponent" || component.destroyed) continue;
+      const props = this.settings.get(component);
+      if (props.inputSpace === "world" && yaw !== 0) component.setVariable("inputYaw", (props.inputYaw + yaw) % 360);
+      const state = this.states.get(component);
+      if (!state) continue;
+      state.velocity = mapPortalVector(map, state.velocity);
+      // The next latch replaces what this frame's steps steered by.
+      for (const v of [state.input, state.addedInput, state.frameInput, state.rootMotion, state.frameRootMotion]) if (v) steer(v);
       this.publish(component, state);
     }
   }

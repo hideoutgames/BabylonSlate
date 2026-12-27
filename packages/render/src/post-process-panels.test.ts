@@ -74,7 +74,7 @@ function layer() {
   };
   const frame = (enabled = true) => {
     panels.beforeRender(camera, 200, 100, enabled);
-    drawSceneAuxiliaryViews(scene);
+    drawSceneAuxiliaryViews(scene, { camera, width: 200, height: 100 });
   };
   return { engine, scene, camera, panels, actor, views, draws, frame, failDraws: () => { drawsSucceed = false; }, warmViewsFor: (frames: number) => { warmup = frames; } };
 }

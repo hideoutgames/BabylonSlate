@@ -33,6 +33,7 @@ import type { LogRingBuffer } from "./log-ring";
 import type { MovementWorldSync } from "./movement";
 import type { OwnerAdmission } from "./owner-admission";
 import type { Painter2DRuntime } from "./painter2d-runtime";
+import type { PortalTravel } from "./portal-travel";
 import type { RagdollWorldSync } from "./ragdoll-sync";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { RenderCommandEmitter } from "./render-command-emitter";
@@ -218,6 +219,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly movement: MovementWorldSync;
   readonly cables: CableWorldSync;
   readonly springArmProbes: SpringArmProbeSync;
+  readonly portalTravel: PortalTravel;
   readonly ragdolls: RagdollWorldSync;
   readonly uiControls: UIControls2DRuntime;
   readonly overlay: SceneLayerOverlay;
@@ -277,6 +279,7 @@ export function registerRuntimeSubsystems(rt: RuntimeComposition): void {
   rt.subsystems.register(rt.ragdolls);
   rt.subsystems.register(rt.cables);
   rt.subsystems.register(rt.springArmProbes);
+  rt.subsystems.register(rt.portalTravel);
   rt.subsystems.register(rt.dynamicMeshes);
   rt.subsystems.register(rt.movement);
   rt.subsystems.register(rt.physicsInterpolation);

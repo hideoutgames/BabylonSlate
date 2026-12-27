@@ -270,6 +270,11 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     }
   }
 
+  /** Whether bones pose this actor now, in the world: it cannot be carried elsewhere by its own pose. */
+  isActive(actor: Actor): boolean {
+    return this.active.length > 0 && this.states.get(actor)?.phase === "active";
+  }
+
   /** A discontinuity on the actor: its bones show their latest step from now on, and the next step snaps the root. */
   private snapActor(actor: Actor): void {
     const bones = this.states.get(actor)?.bones;

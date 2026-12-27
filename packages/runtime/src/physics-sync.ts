@@ -30,6 +30,7 @@ import {
   physicsWorldTransforms,
 } from "./physics-preparation";
 import { PhysicsConstraintSync, type UnjoinedConstraint } from "./physics-constraint-sync";
+import { componentActorTransform } from "./component-actor-transform";
 import { actorParentGuid, copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import {
@@ -1746,6 +1747,20 @@ export class PhysicsWorldSync {
       this.backend.setBodyTargetTransform(bodyId, target);
       this.recordKinematicTargetWritten(actor.guid, target);
     }
+  }
+
+  /** The middle of the actor's collision in its own axes (its origin without any): Movement's capsule, else its Colliders. */
+  actorMiddle(actor: Actor): Vec3 {
+    const drive = this.classifier.movementDrive(actor);
+    if (drive && !drive.dynamic) return this.colliders.movementCapsule(actor, drive.component, actor.transform.scale).center;
+    let count = 0, x = 0, y = 0, z = 0;
+    for (const component of actor.components) {
+      if (component.classId !== "ColliderComponent" || component.destroyed || component.getVariable("isTrigger") === true) continue;
+      const { position } = componentActorTransform(component);
+      count++; x += position.x; y += position.y; z += position.z;
+    }
+    const { scale } = actor.transform;
+    return count ? { x: x / count * scale.x, y: y / count * scale.y, z: z / count * scale.z } : { x: 0, y: 0, z: 0 };
   }
 
   /** The motion type of the actor's own body here (Static for a body made of colliders alone); null without one. */

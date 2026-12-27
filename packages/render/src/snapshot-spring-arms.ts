@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { parseSpringArmProperties } from "@haptic/core";
+import { mapPortalPoint, mapPortalRotation, parseSpringArmProperties, type PortalMap } from "@haptic/core";
 import { updateAuthoredCameraTransform } from "./scene-illumination";
 import {
   attachmentParentFor,
@@ -114,6 +114,19 @@ export function updatePlaySpringArms(binding: SnapshotSceneBinding, nowMs: numbe
     if (!camera || !anchor || hasActorIllumination(root)) continue;
     anchor.computeWorldMatrix(true).decompose(scratchAnchorScale, scratchAnchorRotation, scratchAnchorPosition);
     updateAuthoredCameraTransform(camera, scratchAnchorPosition, scratchAnchorRotation);
+  }
+}
+
+/** The slot's actor went through a Portal: its arms go on trailing from where they were, on the far side. */
+export function carrySpringArmLag(binding: SnapshotSceneBinding, slotId: number, map: PortalMap): void {
+  const state = springArmStates.get(binding);
+  if (!state) return;
+  for (const key of slotKeysOf(state.store, slotId)) {
+    const { position: [x, y, z], rotation: [qx, qy, qz, qw] } = state.store.get(key)!;
+    const position = mapPortalPoint(map, { x, y, z }), rotation = mapPortalRotation(map, { x: qx, y: qy, z: qz, w: qw });
+    state.store.set(key, {
+      position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
+    });
   }
 }
 

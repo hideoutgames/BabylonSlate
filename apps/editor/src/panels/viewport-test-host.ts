@@ -8,6 +8,7 @@ import {
   beginGizmoMultiSelectDrag,
   captureShadowDiagnostics,
   mirrorDiagnostics,
+  portalDiagnostics,
   selectionGizmoRoots,
   setDirectViewPresentationEnabled,
   setPlanarFootprintCulling,
@@ -70,6 +71,7 @@ export type ViewportTestHost = {
     text2dRenderers: () => Array<{ name: string; renderer: string; fontStack: string; width: number }>;
     shadowDiagnostics: () => ReturnType<typeof captureShadowDiagnostics> | null;
     mirrorDiagnostics: () => ReturnType<typeof mirrorDiagnostics> | null;
+    portalDiagnostics: () => ReturnType<typeof portalDiagnostics> | null;
     /** Whether Mirror passes cull to their surface's footprint (on by default): a proof compares both. */
     setMirrorFootprintCulling: (enabled: boolean) => void;
     mannequinShadowProbe: (modelOnly?: boolean) => Promise<unknown>;
@@ -275,6 +277,10 @@ export function installViewportTestHost({
     shadowDiagnostics: () => {
       const handle = engineRef.current;
       return handle ? captureShadowDiagnostics(handle.scene, { host: "editor", meshes: handle.scene.meshes }) : null;
+    },
+    portalDiagnostics: () => {
+      const handle = engineRef.current;
+      return handle ? portalDiagnostics(handle.scene) : null;
     },
     mirrorDiagnostics: () => {
       const handle = engineRef.current;

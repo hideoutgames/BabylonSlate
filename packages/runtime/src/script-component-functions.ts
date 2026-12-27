@@ -1,12 +1,19 @@
-import { DEFORMER_MAX_COORDINATE, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties } from "@haptic/core";
+import { DEFORMER_MAX_COORDINATE, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties, PORTAL_CLASS_ID } from "@haptic/core";
 import { Actor, LayerCamera, type ActorComponent, type EngineObject } from "@haptic/object-model";
 import { particleParameterArg, particleParameterResult } from "./particle-parameter-bindings";
 import { copyPlainData } from "./plain-data";
+import { isLivePortal } from "./portal-links";
 import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { splineComponentFunction } from "./spline-script";
 import { isText2DAppearOperation } from "./text2d-appear-runtime";
 import { componentVoiceId } from "./runtime-voices";
+
+/** What each of a Portal's switches writes: the property, and its value. */
+const PORTAL_SWITCHES: Readonly<Record<string, readonly [string, boolean]>> = {
+  enablePortal: ["enabled", true], disablePortal: ["enabled", false],
+  enablePortalTeleport: ["teleportEnabled", true], disablePortalTeleport: ["teleportEnabled", false],
+};
 
 /** What native component functions read from their `ScriptHost`. */
 export interface ComponentFunctionHost {
@@ -126,6 +133,15 @@ export function callNativeComponentFunction(
   // Property writes apply while the owner loads, like Set Variable; its
   // events wait for admission. A destroyed component takes no write.
   if (component.destroyed) return {};
+  if (component.classId === PORTAL_CLASS_ID) {
+    const write = PORTAL_SWITCHES[name];
+    if (write) host.writeComponentVariable(component, write[0], write[1]);
+    if (name !== "linkPortal") return {};
+    const target = args.linkTo ?? null;
+    if (target !== null && !isLivePortal(target)) return { success: false };
+    host.writeComponentVariable(component, "linkTo", target);
+    return { success: true };
+  }
   if (name === "setText") {
     host.writeComponentVariable(component, "text", String(args.text ?? ""));
     return {};

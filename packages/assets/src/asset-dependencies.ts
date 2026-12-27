@@ -197,6 +197,7 @@ const COMPONENT_ASSET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   DynamicRuntimeMeshComponent: ["materialGuid"],
   CableComponent: ["materialGuid"],
   MirrorComponent: ["materialGuid"],
+  PortalComponent: ["materialGuid"],
   DecalComponent: ["materialGuid"],
   SpriteComponent: ["assetGuid", "materialGuid"],
   TilemapComponent: ["assetGuid", "materialGuid"],

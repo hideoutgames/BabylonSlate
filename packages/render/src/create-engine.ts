@@ -101,6 +101,7 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { parseEasingCurve, setCustomEasingCurves, qualitySettingsFingerprint, qualityValuesKey, resolveRenderingQuality, splitShadowOverrides, type ShadowOverrides } from "@haptic/core";
 import { captureView, ViewBlend } from "./view-blend";
+import { PlayPortals } from "./play-portals";
 import { CameraShakeView } from "./camera-shake-view";
 import { DrawnCameraViewReporter } from "./drawn-camera-view";
 import { isEnvironmentLightingReady } from "./environment-lighting";
@@ -1928,6 +1929,8 @@ function initializeEngine(
     const camera = scene.frameGraph?.findMainCamera() ?? scene.activeCamera;
     return camera && camera.name !== PLAY_FREE_CAM_NAME ? camera : null;
   }) : null;
+  // Portals move the drawn camera last, past its shake, and first among the observers that ask what it sees.
+  const playPortals = options.playMode ? new PlayPortals(scene, binding, snapshots, () => worldShake?.apply()) : null;
   // Every orthographic 2D view (the editor's 2D camera, the Layer Camera, a 2D Scene's orthographic camera actor) draws
   // with its near and far planes fitted to the Scene's content, so no Z-Order is clipped. Added after the shake's, so
   // the fit holds the view as this draw shakes it, and before the drawn view's report, which carries the fitted planes.
@@ -1939,7 +1942,9 @@ function initializeEngine(
     const camera = scene.frameGraph?.findMainCamera() ?? scene.activeCamera;
     // The Layer Camera's view is the game's own; the free camera takes no game input.
     if (slotId === null || !camera || camera.name === PLAY_FREE_CAM_NAME) return;
-    drawnViews.update(camera, slotId);
+    const update = () => drawnViews.update(camera, slotId);
+    if (playPortals) playPortals.withGameCamera(update);
+    else update();
   }) : null;
   // Inside Frustum: after each world render, the watched components against the camera the game draws through (the
   // game's own while the free camera looks, which takes no game input).
@@ -2911,7 +2916,8 @@ function initializeEngine(
     // Actors that moved between the last two poses are posed at the time this frame shows, between them; a paused
     // session's frames show the newest pose, and so does a frame the game-frame driver paired with its logic frame.
     const presented = binding.paused ? null : snapshots.present(frameEpochMs(), gameFrames?.paired() === true);
-    if (!binding.paused) presentLayerCamera();
+    if (binding.paused) snapshots.settleCarries();
+    else presentLayerCamera();
     if (
       appliedSnapshotIdentity &&
       appliedSnapshotIdentity.frameId === sampled.frameId &&
@@ -3675,6 +3681,7 @@ function initializeEngine(
       if (handedOverTextures) endClaimedTextureHandover = null;
       else endTextureHandover();
       resetJoysticks();
+      playPortals?.dispose();
       worldShake?.dispose();
       releaseDepthFit();
       scene.onBeforeRenderObservable.remove(drawnViewObserver);
@@ -4456,6 +4463,7 @@ function initializeEngine(
         applyCableFrame(scene, command.data, command.frameId);
         scheduler.invalidate("snapshot");
       }
+      if (playPortals?.apply(command)) scheduler.invalidate("snapshot");
       if (command.type === "springArmProbe") {
         applySpringArmProbes(binding, command.arms);
         scheduler.invalidate("snapshot");

@@ -26,6 +26,7 @@ export {
 export { forceClusterRebuilds, verifyLightClusterSlots } from "./haptic-lights";
 export { verifyCaptureActorLists } from "./render-target-capture-state";
 export { setPlanarFootprintCulling } from "./planar-mirror";
+export { portalDiagnostics, type PortalDiagnostics } from "./portals";
 export * from "./canvas-drawing-buffer";
 export * from "./draw-calls";
 export { DRAW_PASSES, type DrawPass, type DrawPassCounts } from "./draw-passes";

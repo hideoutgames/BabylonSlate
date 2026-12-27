@@ -13,6 +13,7 @@ import { cullSceneByWhatShows } from "./cull-accuracy";
 import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 import { whenPresentationFenceClear } from "./presented-frame";
 import { flushDynamicRuntimeMeshes } from "./dynamic-runtime-mesh";
+import type { SeamlessView } from "./seamless-view";
 import { flushSceneLatticeDeformers } from "./lattice-deformer";
 import { retainWaterPlanarReflections } from "./water-planar-reflection";
 import { sceneOutputScale } from "./scene-output-scale";
@@ -72,7 +73,7 @@ export type SceneRenderCoordinatorOptions = {
    * `objects` (see ForwardSceneFrameGraphOptions). Its camera is never the
    * scene's active camera.
    */
-  auxiliary?: { camera: Camera; objects: FrameGraphObjectList; screenEffects?: boolean };
+  auxiliary?: { camera: Camera; objects: FrameGraphObjectList; screenEffects?: boolean; seamless?: SeamlessView };
   /**
    * A view that draws every frame and presents only rendered frames (the world
    * view, never a preview, a thumbnail or an auxiliary view) reports
@@ -117,6 +118,8 @@ export class SceneRenderCoordinator {
   private readonly stopContextWatch: () => void;
   private readonly auxiliaryCamera: Camera | undefined;
   private readonly compileHolds: boolean;
+  /** Its picture is part of a world view's, which draws previous Effects while a changed variant compiles: so does it. */
+  private readonly seamless: boolean;
   /** Counts `supersedeRequestedPreparation`: a preparation the view asked for itself ends when it has changed. */
   private requestsSuperseded = 0;
   /** The pending preparation the view asked for itself, if it is the one running. */
@@ -132,9 +135,10 @@ export class SceneRenderCoordinator {
     this.scene = scene;
     cullSceneByWhatShows(scene);
     this.auxiliaryCamera = options.auxiliary?.camera;
+    this.seamless = options.auxiliary?.seamless !== undefined;
     this.compileHolds = options.compileHolds === true;
     this.graph = new ForwardSceneFrameGraph(scene, options.auxiliary
-      ? { auxiliary: { objects: options.auxiliary.objects, screenEffects: options.auxiliary.screenEffects } }
+      ? { auxiliary: { objects: options.auxiliary.objects, screenEffects: options.auxiliary.screenEffects, seamless: options.auxiliary.seamless } }
       : { occlusion: options.occlusion === true, seedsFromSceneDepth: options.seedsFromSceneDepth === true, scopedStrictProbes: options.scopedStrictProbes === true,
         leanPreparation: options.leanPreparation === true });
     this.detachReadinessDirty = onSceneReadinessDirty(scene, (reason, scope) =>
@@ -530,7 +534,7 @@ export class SceneRenderCoordinator {
 
   /** Whether the view's steady frames draw a Material's previous Effect while its changed variant compiles. */
   private toleratesVariantSwaps(): boolean {
-    return this.compileHolds && !this.auxiliaryCamera && sceneBindsPreviousEffects(this.scene);
+    return (this.seamless || (this.compileHolds && !this.auxiliaryCamera)) && sceneBindsPreviousEffects(this.scene);
   }
 
   /** The view's camera: an auxiliary view's own, otherwise the scene's active camera. */

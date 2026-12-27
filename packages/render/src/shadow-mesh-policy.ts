@@ -9,6 +9,7 @@ import { isEditorHelperMesh } from "./helper-mesh";
 import { isSkyboxMesh } from "./skybox";
 import { hasBoundedLatticeDeformer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { isMirrorSurfaceMesh } from "./mirror-surface-state";
+import { isPortalSurfaceMesh } from "./portal-surface-state";
 import { followsPose } from "./pose-bounds";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 export type ShadowParticipation = {
@@ -52,12 +53,12 @@ export function participatesInShadows(mesh: AbstractMesh): boolean {
 /**
  * Water surfaces receive shadows but never cast them: they are alpha-blended and displaced in the vertex shader, so
  * they would draw nothing useful into a map, yet as casters their dynamic geometry would force every local shadow map
- * to refresh each frame and split large grids into extra draws. Mirror surfaces never cast either. This holds even
+ * to refresh each frame and split large grids into extra draws. Mirror and Portal surfaces never cast either. This holds even
  * when authored participation casts.
  */
 export function neverCastsShadows(mesh: AbstractMesh): boolean {
-  // Mirror surfaces are flat reflections: as casters they would only add a depth variant to compile.
-  return isWaterSurfaceMesh(mesh) || isMirrorSurfaceMesh(mesh);
+  // Mirror and Portal surfaces are flat pictures: as casters they would only add a depth variant to compile.
+  return isWaterSurfaceMesh(mesh) || isMirrorSurfaceMesh(mesh) || isPortalSurfaceMesh(mesh);
 }
 
 /**

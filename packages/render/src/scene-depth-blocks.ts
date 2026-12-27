@@ -22,6 +22,8 @@ export const SCENE_DEPTH_DEFINE = "HAPTIC_SCENE_DEPTH";
 const SAMPLER = "hapticSceneDepthSampler";
 /** The projection's z terms (row 2 and 3, columns 2 and 3), which turn a raw depth back into a view depth. */
 const PROJECTION_UNIFORM = "hapticSceneDepthProjection";
+/** What a raw depth holds besides the distance, along NDC x and y: an oblique near plane's (a Portal's view), else 0. */
+const SLOPE_UNIFORM = "hapticSceneDepthSlope";
 /** Raw depth to NDC z: (scale, offset). */
 const RANGE_UNIFORM = "hapticSceneDepthRange";
 
@@ -35,6 +37,7 @@ const HELPERS = `
 float hapticSceneZ(ivec2 pixel) {
   ivec2 size = textureSize(${SAMPLER}, 0);
   float ndc = texelFetch(${SAMPLER}, clamp(pixel, ivec2(0), size - ivec2(1)), 0).r * ${RANGE_UNIFORM}.x + ${RANGE_UNIFORM}.y;
+  ndc -= dot(${SLOPE_UNIFORM}, (vec2(pixel) + 0.5) / vec2(size) * 2.0 - 1.0);
   vec4 p = ${PROJECTION_UNIFORM};
   float w = ndc * p.y - p.x;
   return abs((p.z - ndc * p.w) / (abs(w) > 1e-12 ? w : 1e-12));
@@ -77,6 +80,7 @@ abstract class SceneDepthReaderBlock extends NodeMaterialBlock {
     state.sharedData.bindableBlocks.push(this);
     state._emitUniformFromString(PROJECTION_UNIFORM, Types.Vector4, SCENE_DEPTH_DEFINE);
     state._emitUniformFromString(RANGE_UNIFORM, Types.Vector2, SCENE_DEPTH_DEFINE);
+    state._emitUniformFromString(SLOPE_UNIFORM, Types.Vector2, SCENE_DEPTH_DEFINE);
     if (!state.samplers.includes(SAMPLER)) {
       state.samplers.push(SAMPLER);
       state._samplerDeclaration += `#ifdef ${SCENE_DEPTH_DEFINE}\nuniform highp sampler2D ${SAMPLER};\n#endif\n`;
@@ -94,6 +98,8 @@ abstract class SceneDepthReaderBlock extends NodeMaterialBlock {
     effect.setTexture(SAMPLER, depth.texture);
     const m = scene.getProjectionMatrix().m;
     effect.setFloat4(PROJECTION_UNIFORM, m[10]!, m[11]!, m[14]!, m[15]!);
+    // Perspective alone: an oblique near plane tilts the depth by the view's x and y, which NDC holds over the distance.
+    effect.setFloat2(SLOPE_UNIFORM, m[11] ? m[2]! / (m[0] || 1) : 0, m[11] ? m[6]! / (m[5] || 1) : 0);
     if (engine.isNDCHalfZRange) effect.setFloat2(RANGE_UNIFORM, 1, 0);
     else effect.setFloat2(RANGE_UNIFORM, 2, -1);
   }

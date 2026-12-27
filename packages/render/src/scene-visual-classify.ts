@@ -4,7 +4,7 @@
  */
 import {
   componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayElementActor, isOverlayLayoutClass,
-  MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, OVERLAY_LAYOUT_CLASSES, overlayButtonHasMaterial, overlayButtons, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
+  MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, OVERLAY_LAYOUT_CLASSES, overlayButtonHasMaterial, overlayButtons, PORTAL_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
   UNITS_PER_METRE, waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
 } from "@haptic/core";
@@ -24,6 +24,7 @@ export const VISUAL_COMPONENT_CLASS_IDS = new Set([
   "DynamicRuntimeMeshComponent",
   "CableComponent",
   MIRROR_CLASS_ID,
+  PORTAL_CLASS_ID,
   "SplineComponent",
   "GlobalWaterVolumeComponent", "WaterOceanComponent", "WaterLakeComponent", "WaterRiverComponent", "WaterPuddleComponent",
   "LandscapeComponent",
@@ -283,7 +284,7 @@ export function needsOriginRoot(
     actor.components.some(c => isOverlayLayoutClass(c.classId) || c.classId === POST_PROCESSING_PANEL_CLASS_ID) ||
     helperBillboardIconOf(actor) !== null ||
     visuals.length > 1 ||
-    visuals.some((component) => component.classId === "CableComponent" || component.classId === MIRROR_CLASS_ID) ||
+    visuals.some((component) => component.classId === "CableComponent" || component.classId === MIRROR_CLASS_ID || component.classId === PORTAL_CLASS_ID) ||
     visuals.some((component) => component.classId === "DynamicRuntimeMeshComponent") ||
     visuals.some((component) => waterKindForClass(component.classId) !== null || component.classId === "WaterRemovalVolumeComponent" || component.classId === "SplineComponent") ||
     visuals.some((component) => component.classId === "FogVolumeComponent" || component.classId === "DecalComponent" || component.classId === "ReflectionProbeComponent") ||

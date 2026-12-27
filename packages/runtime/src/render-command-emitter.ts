@@ -1,3 +1,4 @@
+import { playPortalOf } from "./portal-links";
 import type { CommandMessage, PlayLightProperties } from "@haptic/bridge";
 import {
   componentCastsShadows,
@@ -24,6 +25,7 @@ import {
   parseJoystick2DProperties,
   parseLandscapeProperties,
   parseMirrorProperties,
+  PORTAL_CLASS_ID,
   parseOverlayPanelProperties,
   parseOverlayVisualStyle,
   parseSceneLayerHitTest,
@@ -813,6 +815,7 @@ function isPlayRenderable(
     component.classId === "FoliageComponent" ||
     component.classId === "CableComponent" ||
     component.classId === "MirrorComponent" ||
+    component.classId === PORTAL_CLASS_ID ||
     component.classId === "DynamicRuntimeMeshComponent" ||
     component.classId === "MeshComponent" ||
     component.classId === "SpriteComponent" ||
@@ -910,6 +913,7 @@ function playMeshKindOf(component: ActorComponent): string | null {
   if (component.classId === LAYER_COMPONENT_CLASS_ID) return "layercomponent";
   if (component.classId === "CableComponent") return "cable";
   if (component.classId === "MirrorComponent") return "mirror";
+  if (component.classId === PORTAL_CLASS_ID) return "portal";
   if (component.classId === "DynamicRuntimeMeshComponent") return "dynamicRuntimeMesh";
   if (waterKindForClass(component.classId)) return "water";
   if (component.classId === "WaterRemovalVolumeComponent") return "waterRemoval";
@@ -982,7 +986,7 @@ function playPartsNeeded(components: readonly ActorComponent[]): boolean {
     components.some((component) => isOverlayLayoutClass(component.classId) || component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" || component.classId === "CameraComponent") ||
     components.some((component) => component.classId === "2DJoystickComponent") ||
     components.some((component) => component.classId === "2DPainterComponent" || component.classId === BACKGROUND_BLUR_CLASS_ID) ||
-    components.some((component) => component.classId === "CableComponent" || component.classId === "MirrorComponent") ||
+    components.some((component) => component.classId === "CableComponent" || component.classId === "MirrorComponent" || component.classId === PORTAL_CLASS_ID) ||
     components.some((component) => component.classId === "DynamicRuntimeMeshComponent") ||
     components.some((component) => waterKindForClass(component.classId) !== null || component.classId === "WaterRemovalVolumeComponent") ||
     components.length > 1 ||
@@ -1123,6 +1127,7 @@ function playMeshPartOf(
     ...(component.classId === "WaterRemovalVolumeComponent" ? { waterRemoval: normalizeWaterRemoval(Object.fromEntries(component.variables)) } : {}),
     // A Mirror surface never casts shadows.
     ...(component.classId === "MirrorComponent" ? { mirror: parseMirrorProperties(Object.fromEntries(component.variables)), castShadows: false } : {}),
+    ...(component.classId === PORTAL_CLASS_ID ? { portal: playPortalOf(component), castShadows: false, receiveShadows: false } : {}),
     ...(component.classId === "Text3DComponent"
       ? {
           text3d: text3dAssignPayload(component),
