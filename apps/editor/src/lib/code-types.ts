@@ -68,6 +68,12 @@ function only<T>(list: readonly T[] | undefined): T | undefined {
 function singleType(text: string, names: CodeTypeNames | undefined): CodeValueType | null {
   const value = VALUE_TYPES[text];
   if (value) return { typeId: value };
+  // A class of one kind (`Class<Actor>`), as signatures write it: a class reference limited to that class.
+  const limited = generic(text);
+  if (limited?.name === "Class" && limited.args.length === 1) {
+    const base = singleType(limited.args[0]!, names);
+    return { typeId: "class", ...(base?.typeId === "object" && base.typeClassId ? { typeClassId: base.typeClassId } : {}) };
+  }
   if (!/^[A-Za-z_$][\w$]*$/.test(text)) return null;
   // `Class` is a class reference (a Class or Code asset); the other asset types are references to one asset.
   if (text === "Class") return { typeId: "class" };

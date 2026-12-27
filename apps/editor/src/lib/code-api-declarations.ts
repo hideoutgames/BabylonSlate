@@ -237,7 +237,8 @@ export function engineApiDeclarations(
     "interface HapticPaletteColor { paletteId: string; swatchId: string }",
     "/** What Engine.Assets.loadAsset gives for an asset of one type, as asset and class pins take it. */",
     "interface HapticAssetOf<Type extends string> { readonly __hapticAsset: Type }",
-    ...[...types].sort().map((type) => `type ${type} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
+    // `Class<Actor>` limits a field to one kind of class in the Inspector.
+    ...[...types].sort().map((type) => `type ${type}${type === "Class" ? "<_Of = any>" : ""} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
     `type HapticAnyAsset = ${[...types].sort().filter((type) => type !== "Class").join(" | ")};`,
     "/** What a function that takes a class accepts: a class by its name, or the value of a class pin. */",
     "type HapticClassValue = Class | (abstract new (...args: any) => any);",
