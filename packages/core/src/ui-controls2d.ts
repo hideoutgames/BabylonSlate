@@ -74,10 +74,17 @@ export function uiControl2DFraction(value: number, properties: Pick<UIControl2DP
     / (properties.max / scale - properties.min / scale)));
 }
 
-/** Pointer coordinates are centered on the control, with positive Y pointing up. */
+/** A Slider's or Range Slider's thumb: its length along the track, and how far its center travels, inside the track at both ends. */
+export function uiControl2DThumb({ orientation, width, height }: Pick<UIControl2DProperties, "orientation" | "width" | "height">): { size: number; travel: number } {
+  const [length, cross] = orientation === "vertical" ? [height, width] : [width, height];
+  const size = Math.min(cross * 0.8, length * 0.1);
+  return { size, travel: length - size };
+}
+
+/** The value whose thumb center is at the pointer: centered on the control, with positive Y pointing up. */
 export function uiControl2DValueAt(x: number, y: number, properties: UIControl2DProperties): number {
-  const fraction = Math.max(0, Math.min(1, properties.orientation === "vertical"
-    ? finite(y, 0) / properties.height + 0.5 : finite(x, 0) / properties.width + 0.5));
+  const along = finite(properties.orientation === "vertical" ? y : x, 0);
+  const fraction = Math.max(0, Math.min(1, along / uiControl2DThumb(properties).travel + 0.5));
   return clampUIControl2DValue(properties.min * (1 - fraction) + properties.max * fraction, properties);
 }
 
