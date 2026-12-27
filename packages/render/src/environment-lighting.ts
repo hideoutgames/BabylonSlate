@@ -32,13 +32,13 @@ function controller(scene: Scene): EnvironmentLighting {
 
 /**
  * The source lease and texture view belong to this Scene, not its materials.
- * `skybox` lights the scene from its visible Skybox's cube instead of `guid`.
+ * `skybox` lights the scene from its visible Skybox's cube instead of `guid`, or from the one of `skyScene`.
  */
 export function applyEnvironmentLighting(
   scene: Scene,
   guid: string | null,
   assets?: MeshAssetContext,
-  options: { skybox?: boolean } = {},
+  options: { skybox?: boolean; skyScene?: Scene } = {},
 ): void {
   const skybox = options.skybox === true;
   controller(scene).configure(
@@ -46,6 +46,7 @@ export function applyEnvironmentLighting(
     !skybox && guid ? assets?.textureBytes?.get(guid) : undefined,
     assets?.resourceCache,
     skybox,
+    options.skyScene,
   );
 }
 
@@ -131,9 +132,11 @@ class EnvironmentLighting {
   private readonly skyMatrixInputs = [NaN, NaN, NaN, NaN, NaN];
   private readonly skyMatrix = new Matrix();
   private readonly scene: Scene;
+  /** Whose Skybox lights the Scene: its own, or one several Scenes share (`thumbnail-sky.ts`). */
+  private skyScene: Scene;
 
   constructor(scene: Scene) {
-    this.scene = scene;
+    this.scene = this.skyScene = scene;
     // Removal notifies synchronously; Babylon defers the add notification, so
     // adds are caught by the mesh count instead.
     scene.onMeshRemovedObservable.add(() => { this.skyboxesStale = true; });
@@ -165,14 +168,17 @@ class EnvironmentLighting {
     bytes: Uint8Array | Blob | undefined,
     cache: TextureResources | undefined,
     skybox = false,
+    skyScene = this.scene,
   ): void {
-    const changed = this.guid !== guid || this.bytes !== bytes || this.cache !== cache || this.skybox !== skybox;
+    const changed = this.guid !== guid || this.bytes !== bytes || this.cache !== cache || this.skybox !== skybox || this.skyScene !== skyScene;
     this.requestChanged ||= changed;
     if (changed) this.preparationError = null;
     this.guid = guid;
     this.bytes = bytes;
     this.cache = cache;
     this.skybox = skybox;
+    this.skyboxesStale ||= this.skyScene !== skyScene;
+    this.skyScene = skyScene;
     this.sync();
   }
 
@@ -448,7 +454,7 @@ class EnvironmentLighting {
 
   /** Scanned only after the mesh list changed: this runs every frame. */
   private visibleSky(): AbstractMesh | undefined {
-    const meshes = this.scene.meshes;
+    const meshes = this.skyScene.meshes;
     if (this.skyboxesStale || meshes.length !== this.scannedMeshes) {
       this.skyboxes = meshes.filter(isSkyboxMesh);
       this.skyboxesStale = false;
