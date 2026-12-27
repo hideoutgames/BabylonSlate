@@ -34,11 +34,11 @@ async function compile(docs: readonly CodeDoc[]) {
   });
 }
 
-async function session(scripts: ScriptBundleEntry[], actors: SerializedActor[] = []): Promise<{ runtime: RuntimeDriver; logs: () => string[]; commands: CommandMessage[] }> {
+async function session(scripts: ScriptBundleEntry[], actors: SerializedActor[] = [], gameInstanceClass?: string): Promise<{ runtime: RuntimeDriver; logs: () => string[]; commands: CommandMessage[] }> {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
     seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
-    playSceneGuid: "code-scene", playScene: { ...createDefaultScene(), actors },
+    playSceneGuid: "code-scene", playScene: { ...createDefaultScene(), actors }, ...(gameInstanceClass ? { gameInstanceClass } : {}),
   });
   await runtime.loadScripts(scripts);
   await runtime.realizePlayWorld();
@@ -295,6 +295,35 @@ export default class Pulse extends Actor {
     } finally {
       runtime.stop();
     }
+  });
+
+  it("ticks an actor and the Game Instance while the game is paused when their code sets tickOnPause, and warns where it does nothing", async () => {
+    const ticking = (name: string, base: string, set: string) => ({ name, parent: base, source: `export default class ${name} extends ${base} {
+  constructor() { super(); ${set} }
+  override tick(deltaSeconds: number) { this.log("${name}", this.tickOnPause); }
+}` });
+    const { bundles, diagnostics } = await compile([
+      ticking("Match", "GameInstance", "this.tickOnPause = true;"),
+      ticking("Clock", "Actor", "this.tickOnPause = true;"),
+      ticking("Still", "Actor", ""),
+    ]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles, [], "Match");
+    try {
+      runtime.spawnScriptedActor({ classId: "Clock" });
+      runtime.spawnScriptedActor({ classId: "Still" });
+      runtime.tick();
+      expect(logs()).toEqual(["Match true", "Clock true", "Still false"]);
+      runtime.setGamePaused(true);
+      runtime.tick();
+      expect(logs().slice(3)).toEqual(["Match true", "Clock true"]);
+    } finally {
+      runtime.stop();
+    }
+    const component = await compile([{ name: "Part", parent: "ActorComponent", source: "export default class Part extends ActorComponent {\n  constructor() { super(); this.tickOnPause = true; }\n}" }]);
+    expect(component.diagnostics.map((entry) => [entry.severity, entry.code, entry.message])).toEqual([
+      ["warning", "code.tick_setting", "Line 2: tickOnPause does nothing here: only actors and the Game Instance have Tick on Pause."],
+    ]);
   });
 
   it("refuses this.ctx in the constructor, where no call runs", async () => {

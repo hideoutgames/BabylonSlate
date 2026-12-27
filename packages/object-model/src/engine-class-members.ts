@@ -119,6 +119,11 @@ export const CODE_COMPONENT_CLASSES = byCodeName(["ActorComponent", ...ENGINE_CO
  */
 export const CODE_ENGINE_CLASSES = byCodeName([...ENGINE_BASE_CLASSES.filter((id) => id !== "Object"), ...ENGINE_COMPONENT_CLASS_IDS]);
 
+/** Whether a Code class of engine base `base` has `tickOnPause`: an actor or the Game Instance, which Tick on Pause is a setting of. */
+export function codeBaseTicksOnPause(base: string): boolean {
+  return engineClassAncestry(base).some((id) => id === "Actor" || id === "GameInstance");
+}
+
 const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };
 
 /**

@@ -7,7 +7,7 @@
  */
 import { classGraphComponentFromHeaderRow, classHeaderComponentRow, codeSourcePathFor, ENGINE_VERSION, type SerializedComponent } from "@haptic/core";
 import { engineClassIds, engineParentOf } from "@haptic/editor-kit";
-import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, codeEngineClassName, codeReferenceClasses, engineClassAncestry, engineScriptApiFor } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, codeBaseTicksOnPause, codeEngineClassName, codeReferenceClasses, engineClassAncestry, engineScriptApiFor } from "@haptic/object-model";
 import { camelCaseName, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
@@ -24,6 +24,8 @@ export interface CodeIdeBase {
   parent: string | null;
   /** Whether its classes tick, and so have `tickEnabled` and `tickInterval`. */
   ticks?: boolean;
+  /** Whether its classes have `tickOnPause`: actors and the Game Instance. */
+  ticksOnPause?: boolean;
 }
 
 /** One overridable member of an engine base, as the shared member table (`codeBaseMembersFor`) lists it. */
@@ -277,6 +279,11 @@ const TICK_MEMBERS: readonly string[] = [
   "tickInterval: number;",
 ];
 
+const TICK_ON_PAUSE_MEMBER: readonly string[] = [
+  "/** Whether it ticks while the game is paused, as Tick on Pause in a graph Class's defaults; off unless set. */",
+  "tickOnPause: boolean;",
+];
+
 /**
  * What a Debug Command declares its console command with (`static override debugCommand = { … }`), read from the
  * source by the compile; every key is optional, as on the Event On Command Run node.
@@ -309,6 +316,7 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
   const body = [
     ...(heritage ? [] : ["constructor();", ...COMMON_BASE_MEMBERS]),
     ...(base.ticks && !parent?.ticks ? TICK_MEMBERS : []),
+    ...(base.ticksOnPause && !parent?.ticksOnPause ? TICK_ON_PAUSE_MEMBER : []),
     ...(base.id === "DebugCommand" ? DEBUG_COMMAND_STATIC : []),
     ...lines,
     ...engineDispatcherLines(base),
@@ -551,7 +559,7 @@ export function codeIdeBases(): CodeIdeBase[] {
   return bases.map((id) => {
     let parent = engineParentOf(id) ?? null;
     while (parent && !bases.includes(parent)) parent = engineParentOf(parent) ?? null;
-    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members) };
+    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members), ticksOnPause: codeBaseTicksOnPause(id) };
   });
 }
 

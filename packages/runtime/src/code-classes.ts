@@ -1,6 +1,6 @@
 import type { InfiniteLoopCounter } from "@haptic/debugger";
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { Actor, ActorComponent, codeBaseMembersFor, codeReferenceBasesOf, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseMembersFor, codeBaseTicksOnPause, codeReferenceBasesOf, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject, type GameInstance } from "@haptic/object-model";
 import { camelCaseName } from "@haptic/scripting";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
@@ -53,6 +53,16 @@ function defineTickProperties(prototype: object): void {
     configurable: true,
     get(this: object) { return settings(this).interval; },
     set(this: object, value: unknown) { settings(this).interval = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0; },
+  });
+}
+
+/** `tickOnPause`: the object's own Tick on Pause, which a graph Class sets in its Class Defaults. */
+function defineTickOnPause(prototype: object): void {
+  type Instance = { self: Actor | GameInstance };
+  Object.defineProperty(prototype, "tickOnPause", {
+    configurable: true,
+    get(this: Instance) { return this.self.tickOnPause; },
+    set(this: Instance, value: unknown) { this.self.tickOnPause = value === true; },
   });
 }
 
@@ -791,6 +801,7 @@ export class CodeClassTable {
     const members = codeBaseMembersFor(engineClassId).members;
     // A base that ticks has `tickEnabled` (on) and `tickInterval` (seconds; 0: every frame), read by `tick` each frame.
     if (members.some((member) => member.eventType === CODE_TICK_EVENT_TYPE)) defineTickProperties(base.prototype);
+    if (codeBaseTicksOnPause(engineClassId)) defineTickOnPause(base.prototype);
     for (const member of members) {
       const fallback = member.fallback;
       const method = fallback === undefined

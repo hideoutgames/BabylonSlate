@@ -48,7 +48,7 @@ export interface CodeApiMember {
 /** The names every Code class's base API already has, which an engine member never replaces. */
 export function codeBaseApiNames(base: string): ReadonlySet<string> {
   return new Set([
-    ...CODE_RESERVED_MEMBERS, "tickEnabled", "tickInterval", "constructor",
+    ...CODE_RESERVED_MEMBERS, "constructor",
     ...codeBaseMembersFor(base).members.map((member) => member.name),
   ]);
 }
