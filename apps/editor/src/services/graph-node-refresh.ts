@@ -134,6 +134,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
   if (isDataGraphNode(typeId)) return true;
   if (typeId.startsWith("tween.")) return true;
   if (typeId === "debug.executeScript") return true;
+  // A console command's output pins are its parameters.
+  if (typeId === "flow.event.commandRun") return true;
   if (isInputEvent(typeId)) return true;
   if (typeId === "input.getAxisValue") return true;
   if (SELF_ACTOR_NODE_IDS.has(typeId)) return true;
