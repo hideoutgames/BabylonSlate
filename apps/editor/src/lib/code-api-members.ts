@@ -1,15 +1,15 @@
 /**
  * The engine members a Code class gets on `this` from its engine base (`this.getActorLocation()`), and those a reference
- * to an engine component has (`movement.jump()`): every node function whose Self parameter works on the base or one of
+ * to another engine object, such as a component, has (`movement.jump()`): every node function whose Self parameter works on the base or one of
  * its engine ancestors (the node's `targetClasses`, else the pin's class: `selfParam.classIds`), with that parameter
  * bound to the object, and the engine class catalog's variables (accessor properties) and functions (methods) of the
  * base and its ancestors, each compiled as the graph's Get, Set and Call nodes are. One name everywhere: a node
  * function's name under `Engine.*`, and the catalog's display names in the same camelCase. They are installed on the
  * engine classes' shared prototypes (`nodeApiModule`), never on a Code class, so a name used in any Code class reaches
- * the objects of every class of that base. Component classes' equal members (`enabled`, `opacity`) are one member, so a
+ * the objects of every class of that base. The equal members of component classes (`enabled`, `opacity`) are one member, so a
  * module that names one carries its code once.
  */
-import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, codeReferenceBasesOf, type EngineScriptPin } from "@haptic/object-model";
+import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, codeReferenceBasesOf, engineClassAncestry, type EngineScriptPin } from "@haptic/object-model";
 import { camelCaseName, nodeApiCompiler, nodeApiParamsWithout, type NodeApiCompiledMember, type NodeApiFunction, type NodeApiParam } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi, codeNodeApiSignature } from "./code-api";
@@ -23,7 +23,8 @@ export interface CodeApiMember {
   ownerClasses: readonly string[];
   /**
    * The engine classes whose objects have it: the bases a Code class can extend (`codeMemberBasesOf(ownerClasses)`; the
-   * manifest's `memberOf`), then the engine components, reached on a reference only (`codeReferenceBasesOf`).
+   * manifest's `memberOf`), then those reached on a reference only (`codeReferenceBasesOf`): the engine
+   * components, the 2D default actors, a Layer Camera, …
    */
   bases: readonly string[];
   kind: "method" | "property";
@@ -106,14 +107,14 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
     });
   }
   const compile = nodeApiCompiler(createDefaultNodeRegistry());
-  // Each distinct catalog member of the components, with the classes that share it, in catalog order.
+  // Each distinct catalog member of the classes only references have, with the classes that share it, in catalog order.
   const shared = new Map<string, { classIds: string[]; add: (classIds: readonly string[]) => void }>();
   for (const api of ENGINE_CLASS_SCRIPT_APIS) {
     if (basesOf([api.classId]).length === 0) continue;
-    const component = codeReferenceBasesOf([api.classId]).length > 0;
+    const referenceOnly = codeReferenceBasesOf([api.classId]).length > 0;
     const each = (member: object, addFor: (classIds: readonly string[]) => void) => {
-      if (!component) return addFor([api.classId]);
-      const key = JSON.stringify(member);
+      if (!referenceOnly) return addFor([api.classId]);
+      const key = JSON.stringify([member, api.forwardComponentClassId]);
       const same = shared.get(key);
       if (same) same.classIds.push(api.classId);
       else shared.set(key, { classIds: [api.classId], add: addFor });
@@ -169,13 +170,15 @@ export function codeApiMembersOf(base: string): readonly CodeApiMember[] {
 }
 
 /**
- * The members a reference to a component of engine class `classId` has: its own, then those of every component
- * (`setVisibility`), in API order.
+ * The members a reference to an object of engine class `classId` has: its own, then its engine parents' (every
+ * component's `setVisibility`), nearest first and in API order.
  */
-export function codeComponentMembersOf(classId: string): readonly CodeApiMember[] {
-  const own = classId === "ActorComponent" ? [] : codeApiMembersOf(classId);
-  const names = new Set(own.map((member) => member.name));
-  return [...own, ...codeApiMembersOf("ActorComponent").filter((member) => !names.has(member.name))];
+export function codeObjectMembersOf(classId: string): readonly CodeApiMember[] {
+  const byName = new Map<string, CodeApiMember>();
+  for (const id of engineClassAncestry(classId)) {
+    for (const member of codeApiMembersOf(id)) if (!byName.has(member.name)) byName.set(member.name, member);
+  }
+  return [...byName.values()];
 }
 
 /** Collisions the committed table does not list, or lists but no longer happen: both are decisions to make. */

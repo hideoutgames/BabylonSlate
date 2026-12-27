@@ -6,7 +6,7 @@
  * drifts; nothing reads it at runtime.
  */
 import { INPUT_KEYS } from "@haptic/core";
-import { CODE_COMPONENT_CLASSES } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES, codeReferenceBasesOf } from "@haptic/object-model";
 import { nodeApiParamsWithout, pinFieldName, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 import { CODE_API_CLASS_MEMBER_GENERICS } from "./code-api-class-generics";
 
@@ -308,7 +308,7 @@ export function engineMemberMethod(member: Pick<EngineMemberDeclaration, "kind" 
 
 /**
  * One interface per engine base, `<Base>EngineMembers`, declaring the engine members its Code classes have on `this`
- * (`this.getActorLocation()`), and per engine component by its name in Code, those a reference to one has: the class
+ * (`this.getActorLocation()`), and per engine class only references have, by its name in Code, that reference's: the class
  * declarations merge it (`interface Actor extends ActorEngineMembers {}`).
  */
 export function engineMemberDeclarations(
@@ -318,7 +318,7 @@ export function engineMemberDeclarations(
   const types = new Set([...assetTypes, "Class"]);
   const lines: string[] = [];
   for (const [base, members] of byBase) {
-    lines.push(`/** What ${CODE_COMPONENT_CLASSES.has(base) && base !== "ActorComponent" ? `a reference to a ${base} has` : `a Code class of ${base} has on \`this\``} from the engine. */`, `interface ${base}EngineMembers {`);
+    lines.push(`/** What ${codeReferenceBasesOf([CODE_ENGINE_CLASSES.get(base) ?? base]).length > 0 ? `a reference to a ${base} has` : `a Code class of ${base} has on \`this\``} from the engine. */`, `interface ${base}EngineMembers {`);
     for (const member of members) {
       if (member.fn?.declaration && member.fn.selfParam) {
         // A declaration written as text keeps its object parameter: the member's is written apart, else untyped.

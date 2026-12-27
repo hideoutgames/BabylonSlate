@@ -152,7 +152,7 @@ describe("haptic.d.ts", () => {
       "  getLayer(slot: SceneLayer): Texture[];",
       "}",
       "",
-      "// Engine components",
+      "// Engine components and objects",
       "",
       "// Engine types",
       "type SceneLayer = any;",
@@ -191,7 +191,7 @@ describe("haptic.d.ts", () => {
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
-      "Value types", "Event Dispatchers", "Script context", "Engine base classes", "Engine components", "Engine types", "Engine API", "Project Code classes",
+      "Value types", "Event Dispatchers", "Script context", "Engine base classes", "Engine components and objects", "Engine types", "Engine API", "Project Code classes",
       "Project graph Classes", "Project Script Interfaces", "Project Enums and Structures",
     ]);
   });

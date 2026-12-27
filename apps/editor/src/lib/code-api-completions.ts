@@ -1,9 +1,9 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import type { NodeApiFunction } from "@haptic/scripting";
-import { CODE_COMPONENT_CLASSES } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES } from "@haptic/object-model";
 import { docsNodeKey } from "@haptic/build-config/docs-index-format";
-import { codeApiMembersOf, codeComponentMembersOf, type CodeApiMember } from "./code-api-members";
+import { codeApiMembersOf, codeObjectMembersOf, type CodeApiMember } from "./code-api-members";
 import { loadDocumentationIndex } from "./documentation-index";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 
@@ -137,14 +137,14 @@ function engineMemberCompletions(base: string): Completion[] {
   return list;
 }
 
-const componentCompletions = new Map<string, Completion[]>();
+const objectCompletions = new Map<string, Completion[]>();
 
-/** What a reference to a component of engine class `classId` has: its own variables and functions first, then every component's. */
-export function codeComponentCompletions(classId: string): Completion[] {
-  let list = componentCompletions.get(classId);
+/** What a reference to an object of engine class `classId` has: its own variables and functions first, then its parents'. */
+export function codeObjectCompletions(classId: string): Completion[] {
+  let list = objectCompletions.get(classId);
   if (!list) {
-    list = codeComponentMembersOf(classId).map((member) => ({ ...memberCompletion(member), boost: member.bases.includes(classId) ? 1 : 0 }));
-    componentCompletions.set(classId, list);
+    list = codeObjectMembersOf(classId).map((member) => ({ ...memberCompletion(member), boost: member.ownerClasses.includes(classId) ? 1 : 0 }));
+    objectCompletions.set(classId, list);
   }
   return list;
 }
@@ -164,17 +164,17 @@ const NOT_EXPRESSION = ["String", "TemplateString", "LineComment", "BlockComment
   "TypeParamList", "TypeAliasDeclaration", "InterfaceDeclaration", "ImportDeclaration", "ExportDeclaration", "ClassBody", "Block"];
 
 /**
- * `Engine`, `Math` and the engine component classes where a value is read. Offered at once: they are just names, the API
+ * `Engine`, `Math` and the engine classes where a value is read. Offered at once: they are just names, the API
  * behind them builds later.
  */
 const GLOBALS: readonly Completion[] = [
   { label: "Engine", type: "namespace", detail: "Engine functions" },
   { label: "Math", type: "namespace", detail: "Math functions" },
-  ...[...CODE_COMPONENT_CLASSES.keys()].map((label): Completion => ({ label, type: "class", detail: "Component class", boost: -1 })),
+  ...[...CODE_ENGINE_CLASSES.keys()].map((label): Completion => ({ label, type: "class", detail: "Engine class", boost: -1 })),
 ];
 
 /**
- * `Engine`, `Math` and the component classes while a name is typed where an expression goes in a Code tab; null after a `.`, in a string,
+ * `Engine`, `Math` and the engine classes while a name is typed where an expression goes in a Code tab; null after a `.`, in a string,
  * comment, type or import, and at member position in a class body, where override completion offers the parents' members.
  */
 export function codeGlobalCompletions(context: CompletionContext): CompletionResult | null {

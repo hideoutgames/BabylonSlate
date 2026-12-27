@@ -8,12 +8,12 @@ import type { ScriptBundleEntry } from "@haptic/bridge";
 import { codeSourceFileName, documentId, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
-import { codeComponentClassName, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import { codeEngineClassName, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
 import { applyCodeClassValues, codeClassValues } from "../lib/code-class-values";
 import { codeApiMembersOf } from "../lib/code-api-members";
-import { codeComponentUse } from "../lib/code-component-refs";
+import { codeComponentUse } from "../lib/code-object-refs";
 import {
   CODE_SOURCE_NODE_ID,
   compileCodeAsset,
@@ -110,7 +110,7 @@ function moduleSyntaxProblem(entry: ScriptBundleEntry, parse: CodeTools["parse"]
 export function codeParentError(parentClassId: string, options: CodeCompileOptions): string | null {
   if (options.codeClassIds.has(parentClassId) || ENGINE_CODE_BASE_CLASSES.includes(parentClassId)) return null;
   if (engineParentOf(parentClassId) !== undefined) {
-    return `A Code class cannot extend ${codeComponentClassName(parentClassId)}; choose an engine base a Class can extend, or another Code asset.`;
+    return `A Code class cannot extend ${codeEngineClassName(parentClassId)}; choose an engine base a Class can extend, or another Code asset.`;
   }
   // A Parent that is no class of the project was deleted (or never existed): choose another.
   if (options.parentOf(parentClassId) == null) return `Unknown parent ${parentClassId}.`;

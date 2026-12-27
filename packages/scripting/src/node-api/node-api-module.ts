@@ -86,12 +86,19 @@ export function isNodeApiEventType(type: string): boolean {
   return type === "Event" || type.startsWith("Event<");
 }
 
+/** Whether a signature type is a class (`Class<Actor>`) or an array of them, which code may pass by a JavaScript class. */
+function isClassType(type: string | undefined): boolean {
+  return /^Class\b/.test(type ?? "");
+}
+
 /**
  * The value a function passes on for its `index`th parameter `name`: a function passed for an Event becomes the
- * runtime's delegate for it (`CodeApiScope.delegate`), owned by the object of the call in progress.
+ * runtime's delegate for it (`CodeApiScope.delegate`), owned by the object of the call in progress, and a class its id
+ * (`CodeApiScope.classValue`).
  */
 function passedArgument(fn: NodeApiFunction, index: number, name: string): string {
   const param = fn.params[index];
+  if (isClassType(param?.type)) return `scope.classValue(${name})`;
   return param && isNodeApiEventType(param.type) ? `scope.delegate(${name}, ${JSON.stringify(`Engine.${fn.namespace}.${fn.name}`)})` : name;
 }
 
@@ -214,7 +221,7 @@ function memberLines(members: readonly NodeApiMemberUse[], constant: ReadonlyMap
       const read = invoke(own(get), get.usesContext, ["this.self"], false);
       const getter = `get: function () { return ${fields ? `__hapticFields(${read}, ${JSON.stringify(fields)})` : read}; }`;
       const setter = member.set
-        ? `set: function (value) { ${invoke(own(member.set), member.set.usesContext, ["this.self", "value"], false)}; }`
+        ? `set: function (value) { ${invoke(own(member.set), member.set.usesContext, ["this.self", isClassType(member.type) ? "scope.classValue(value)" : "value"], false)}; }`
         : `set: function () { throw new TypeError(${JSON.stringify(`${member.name} is read-only.`)}); }`;
       descriptor = `{ ${getter}, ${setter} }`;
     }

@@ -1,35 +1,36 @@
 /**
- * What a Code source says of its references to engine components: which component class an expression holds, as far as
- * the source alone tells, and the members it names on them. Read from the stripped code's syntax tree, with the
- * annotations the strip removed read back from the authored lines. An expression holds a component when it is
- * - a call that takes a component class by name and gives components of it (`Engine.Component.getComponent(actor,
+ * What a Code source says of its references to engine objects: which engine class an expression holds an object of, as
+ * far as the source alone tells, and the members it names on components. Read from the stripped code's syntax tree, with
+ * the annotations the strip removed read back from the authored lines. An expression holds an object of a class when it is
+ * - a call that takes an engine class by name and gives objects of it (`Engine.Component.getComponent(actor,
  *   MovementComponent)`, `this.addComponent(…)`, `Engine.Casting.castToObject(…)`), awaited or not;
- * - a variable, parameter or field of this class annotated with one, or holding such a call's result;
+ * - a variable, parameter or field of this class annotated with one (a `declare` field too), or holding such a call's
+ *   result;
  * - an element of an array of them (`all[0]`, `for (const text of all)`).
  * Anything else is unknown, and nothing is said of it: the runtime then reports what a wrong name did
- * (`runtime.lostWrite`). Completion after a reference (`codeComponentClassAt`) and the Code tab's problems
- * (`codeComponentProblems`) read the same inference.
+ * (`runtime.lostWrite`). Completion after a reference (`codeEngineClassAt`) and the Code tab's problems
+ * (`codeComponentUse`) read the same inference.
  */
 import { humanizePropertyLabel } from "@haptic/core";
 import {
-  CODE_COMPONENT_CLASSES, codeComponentClassName, ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor, isComponentMemberName,
+  CODE_COMPONENT_CLASSES, CODE_ENGINE_CLASSES, codeEngineClassName, ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor, isComponentMemberName,
 } from "@haptic/object-model";
 import type { NodeApiFunction } from "@haptic/scripting";
 import { codeNodeApi } from "./code-api";
 import { CODE_API_CLASS_GENERICS } from "./code-api-class-generics";
 import { isNode, patternNames, type AstNode, type CodeApiParse } from "./code-api-compile";
-import { codeComponentMembersOf } from "./code-api-members";
+import { codeObjectMembersOf } from "./code-api-members";
 import type { CodeSourceDiagnostic } from "./code-source";
 import { codeAnnotationValueType } from "./code-types";
 
-/** A reference to a component of engine class `classId`, or an array of them. */
-interface ComponentType {
+/** A reference to an object of engine class `classId`, or an array of them. */
+interface EngineObjectType {
   classId: string;
   array: boolean;
 }
 
 /** A name's binding in one scope: what it holds, or null when the source does not say. */
-type Binding = { type: ComponentType | null; annotated: boolean; init: AstNode | null; iterated: boolean; resolving: boolean };
+type Binding = { type: EngineObjectType | null; annotated: boolean; init: AstNode | null; iterated: boolean; resolving: boolean };
 type Scope = { names: Map<string, Binding>; parent: Scope | null };
 
 const isFunction = (node: AstNode) => node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
@@ -73,11 +74,11 @@ function engineCall(call: AstNode): { fn: NodeApiFunction; args: Array<AstNode |
   return { fn, args: bound };
 }
 
-/** The component class an annotation names (`MovementComponent | null`, `Text2DComponent[]`), or null. */
-function annotationType(annotation: string): ComponentType | null {
+/** The engine class an annotation names (`MovementComponent | null`, `Text2DComponent[]`), or null. */
+function annotationType(annotation: string): EngineObjectType | null {
   const type = codeAnnotationValueType(annotation);
   if (type.typeId !== "object" || !type.typeClassId || type.container === "map") return null;
-  return CODE_COMPONENT_CLASSES.has(codeComponentClassName(type.typeClassId)) ? { classId: type.typeClassId, array: type.container === "array" } : null;
+  return codeObjectMembersOf(type.typeClassId).length > 0 ? { classId: type.typeClassId, array: type.container === "array" } : null;
 }
 
 /** The annotation written after `name` on an authored line, for its `nth` declaration there: the text up to its end. */
@@ -94,13 +95,13 @@ function annotationAfter(line: string, name: string, nth: number): string | null
   return line.slice(pattern.lastIndex, end).trim() || null;
 }
 
-interface ComponentSource {
+interface ObjectSource {
   /** Calls `each` for every node with the reader of what an expression holds where it is. */
-  visit(each: (node: AstNode, parent: AstNode | null, key: string, typeOf: (node: unknown) => ComponentType | null) => void): void;
+  visit(each: (node: AstNode, parent: AstNode | null, key: string, typeOf: (node: unknown) => EngineObjectType | null) => void): void;
 }
 
 /** The inference over one source: `stripped` parsed as `program`, `authored` the source before the strip. */
-function componentSource(program: AstNode, authored: string): ComponentSource {
+function objectSource(program: AstNode, authored: string): ObjectSource {
   const lines = authored.split("\n");
   const declaredAt = new Map<string, number>();
   const annotationOf = (identifier: AstNode): string | null => {
@@ -166,6 +167,10 @@ function componentSource(program: AstNode, authored: string): ComponentSource {
       else if (isNode(child)) run(child, key);
     }
   };
+  // A component its graph child classes have (`declare readonly play: Button2DComponent;`), which the strip removes.
+  for (const match of authored.matchAll(/^[ \t]*(?:(?:public|protected)\s+)?declare\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*:\s*([^;=\n]+)/gm)) {
+    fields.set(match[1]!, { type: annotationType(match[2]!.trim()), annotated: true, init: null, iterated: false, resolving: false });
+  }
   const root: Scope = { names: new Map(), parent: null };
   declare(program, root);
   const bindingOf = (node: unknown, scope: Scope): Binding | null => {
@@ -184,7 +189,7 @@ function componentSource(program: AstNode, authored: string): ComponentSource {
     each(node, (child) => assignments(child, inner));
   };
   assignments(program, root);
-  const bindingType = (binding: Binding, scope: Scope): ComponentType | null => {
+  const bindingType = (binding: Binding, scope: Scope): EngineObjectType | null => {
     if (binding.annotated) return binding.type;
     if (!binding.init || binding.resolving || reassigned.has(binding)) return null;
     binding.resolving = true;
@@ -192,7 +197,7 @@ function componentSource(program: AstNode, authored: string): ComponentSource {
     binding.resolving = false;
     return !binding.iterated ? held : held?.array ? { classId: held.classId, array: false } : null;
   };
-  const typeOf = (node: unknown, scope: Scope): ComponentType | null => {
+  const typeOf = (node: unknown, scope: Scope): EngineObjectType | null => {
     if (!isNode(node)) return null;
     switch (node.type) {
       case "ChainExpression": return typeOf(node.expression, scope);
@@ -207,7 +212,7 @@ function componentSource(program: AstNode, authored: string): ComponentSource {
         if (!call || !(`${call.fn.namespace}.${call.fn.name}` in CODE_API_CLASS_GENERICS)) return null;
         // The class whose objects it gives is its one class parameter.
         const name = nameOf(call.args[classParameters(call.fn)[0]!]);
-        const classId = name && !lookup(scope, name) ? CODE_COMPONENT_CLASSES.get(name) : undefined;
+        const classId = name && !lookup(scope, name) ? CODE_ENGINE_CLASSES.get(name) : undefined;
         return classId ? { classId, array: call.fn.returns.endsWith("[]") } : null;
       }
       case "MemberExpression":
@@ -237,12 +242,12 @@ function componentTitle(classId: string): string {
 }
 
 /**
- * The members of a component of class `classId` by name; null for one whose members the source cannot tell: an Actor
- * Component (any component), and a Code Component, whose Code class's members its reference has too.
+ * The members of a component of class `classId` by name; null for an object whose members the source cannot tell: one of
+ * a class projects extend (an Actor, an Actor Component), and a Code Component, which has its Code class's members too.
  */
 function knownMembers(classId: string) {
-  if (classId === "ActorComponent" || classId === "CodeComponent") return null;
-  return new Map(codeComponentMembersOf(classId).map((member) => [member.name, member]));
+  if (classId === "CodeComponent" || classId === "ActorComponent" || !CODE_COMPONENT_CLASSES.has(codeEngineClassName(classId))) return null;
+  return new Map(codeObjectMembersOf(classId).map((member) => [member.name, member]));
 }
 
 /** What a compile adds to a class's entry and reports of its use of components. */
@@ -273,7 +278,7 @@ export function codeComponentUse(
     diagnostics.push({ code, message, line: at.loc.start.line, column: at.loc.start.column + 1, length, ...(severity ? { severity } : {}) });
   };
   const program = parse(stripped) as AstNode;
-  componentSource(program, authored).visit((node, parent, key, typeOf) => {
+  objectSource(program, authored).visit((node, parent, key, typeOf) => {
     if (node.type === "CallExpression") {
       classTextProblem(node, className, report);
       componentFunctionProblem(node, typeOf, report);
@@ -315,8 +320,8 @@ function classTextProblem(node: AstNode, className: (classId: string) => string 
   for (const index of classParameters(call.fn)) {
     const text = literalText(call.args[index]);
     if (text === null) continue;
-    const name = codeComponentClassName(text);
-    const value = CODE_COMPONENT_CLASSES.has(name) ? name : className(text);
+    const name = codeEngineClassName(text);
+    const value = CODE_ENGINE_CLASSES.has(name) ? name : className(text);
     // Text that names no value in Code (a class whose name is no identifier) is how such a class is passed.
     if (value) report("code.class_text", `${call.fn.name} takes a class, not its name as text: write ${value} without quotes.`, call.args[index]!);
   }
@@ -325,14 +330,14 @@ function classTextProblem(node: AstNode, className: (classId: string) => string 
 let functionRuntimes: ReadonlySet<string> | null = null;
 
 /** `ctx.callComponentFunction(component, "name")` with a literal name its component, or no engine class, has. */
-function componentFunctionProblem(node: AstNode, typeOf: (node: unknown) => ComponentType | null, report: Report): void {
+function componentFunctionProblem(node: AstNode, typeOf: (node: unknown) => EngineObjectType | null, report: Report): void {
   const callee = node.callee;
   if (!isNode(callee) || callee.type !== "MemberExpression" || nameOf(callee.property) !== "callComponentFunction") return;
   const [target, nameArgument] = node.arguments as AstNode[];
   const name = literalText(nameArgument);
   if (name === null) return;
   const held = typeOf(target);
-  if (held && !held.array && held.classId !== "ActorComponent") {
+  if (held && !held.array && knownMembers(held.classId)) {
     if (engineScriptApiFor(held.classId)?.functions?.some((fn) => fn.runtime === name)) return;
     report("code.component_function", `${componentTitle(held.classId)} has no function "${name}". Call its functions on the component itself.`, nameArgument!, "warning");
     return;
@@ -345,10 +350,10 @@ function componentFunctionProblem(node: AstNode, typeOf: (node: unknown) => Comp
 const CARET = "__hapticCaret";
 
 /**
- * The engine component class of the reference before the `.` at `dot`, whose member the caret at `to` is typing; null when
+ * The engine class of the reference before the `.` at `dot`, whose member the caret at `to` is typing; null when
  * the source does not say, or does not parse. `strip` and `parse` are the Code tools'.
  */
-export function codeComponentClassAt(source: string, dot: number, to: number, strip: (source: string) => string, parse: CodeApiParse): string | null {
+export function codeEngineClassAt(source: string, dot: number, to: number, strip: (source: string) => string, parse: CodeApiParse): string | null {
   const authored = `${source.slice(0, dot + 1)}${CARET}${source.slice(to)}`;
   let program: AstNode;
   try {
@@ -357,7 +362,7 @@ export function codeComponentClassAt(source: string, dot: number, to: number, st
     return null;
   }
   let classId: string | null = null;
-  componentSource(program, authored).visit((node, _parent, _key, typeOf) => {
+  objectSource(program, authored).visit((node, _parent, _key, typeOf) => {
     if (node.type !== "MemberExpression" || nameOf(node.property) !== CARET) return;
     const held = typeOf(node.object);
     classId = held && !held.array ? held.classId : null;

@@ -1,10 +1,10 @@
 /**
  * A project class's, Script Interface's or Function Library's name as a value in Code. Each name a Code module reads
  * but never declares, and that names exactly one of them (a Code class by the name its source declares, a graph Class
- * by its class id, an Interface by its asset name as an identifier), or an engine component class, is bound at the start of the module's `__define`:
+ * by its class id, an Interface by its asset name as an identifier), or an engine class, is bound at the start of the module's `__define`:
  * - a class to the value a class pin holds for it, its class id, as `Engine.Assets.loadAsset<Class>` returns it
  *   (`Engine.Actor.spawnActor(Minion)`);
- * - an engine component class, by its name in Code (`MovementComponent`, `Slider2DComponent`), to its class id too
+ * - an engine class, by its name in Code (`MovementComponent`, `Slider2DComponent`, `LightActor`), to its class id too
  *   (`Engine.Component.getComponent(actor, MovementComponent)`);
  * - a Function Library (graph or Code; a library is never spawned) to the library: an object whose members are its
  *   functions in camelCase (`MathLib.double(2)`), which the runtime's scope builds (`CodeApiScope.library`);
@@ -15,7 +15,7 @@
  * JavaScript class, so `instanceof` on it is a warning.
  */
 import { isCodeIdentifier } from "@haptic/core";
-import { CODE_COMPONENT_CLASSES } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES } from "@haptic/object-model";
 import type { CodeCompileResult } from "./code-compile";
 import { CODE_API_SCOPE, type CodeApiParse } from "./code-api-compile";
 import { CODE_EVENT_DISPATCHER, type CodeSourceDiagnostic } from "./code-source";
@@ -112,7 +112,7 @@ function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; 
 /**
  * The values a project offers Code: each Code class by its declared name, each graph Class by its class id (a Function
  * Library among them is its library, `libraryOf`), and each Interface by its name; a name two of them share left out.
- * With them the engine component classes, whose names no project class or Interface takes from Code.
+ * With them the engine classes (`CODE_ENGINE_CLASSES`), whose names no project class or Interface takes from Code.
  */
 export function codeClassValues(
   codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string }>>,
@@ -143,7 +143,7 @@ export function codeClassValues(
   for (const iface of extras.interfaces ?? []) add(codeInterfaceIdentifier(iface.name), { kind: "interface", iface });
   return new Map([
     ...[...found].flatMap(([name, values]) => values.length === 1 && isCodeIdentifier(name) ? [[name, values[0]!] as const] : []),
-    ...[...CODE_COMPONENT_CLASSES].map(([name, classId]) => [name, { kind: "class", classId }] as const),
+    ...[...CODE_ENGINE_CLASSES].map(([name, classId]) => [name, { kind: "class", classId }] as const),
   ]);
 }
 

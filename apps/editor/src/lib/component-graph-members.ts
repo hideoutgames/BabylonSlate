@@ -133,16 +133,24 @@ export function componentGraphMembersForClass(options: {
 }
 
 /**
- * An actor's components as members Code reads on it: the names its graphs' Get nodes show, in camelCase, each with its
- * component. Two labels may read the same in camelCase, and one may be no identifier: the first has the name, and such
- * a component none.
+ * A component's name in Code from the one its graphs' Get node shows (`componentScriptNames`): camelCase, a leading `2D`
+ * or `3D` after the words, as the engine classes have it (`Foot Steps` is `footSteps`, `2D Button 2` is `button2D2`).
+ */
+export function codeComponentMemberName(label: string): string {
+  const dimension = /^([23]D)\s+(\D.*?)\s*(\d*)$/.exec(label.trim());
+  return dimension ? `${camelCaseName(dimension[2]!)}${dimension[1]}${dimension[3]}` : camelCaseName(label);
+}
+
+/**
+ * An actor's components as members Code reads on it (`codeComponentMemberName`), each with its component. Two labels may
+ * give one name, and one may give no identifier: the first has the name, and such a component none.
  */
 export function codeComponentMembers<T extends { id: string; classId: string; name?: string; properties?: Record<string, unknown> }>(
   components: readonly T[],
 ): Array<{ name: string; component: T }> {
   const labels = componentScriptNames(components), taken = new Set<string>();
   return components.flatMap((component) => {
-    const name = camelCaseName(labels.get(component.id)!);
+    const name = codeComponentMemberName(labels.get(component.id)!);
     if (!isCodeIdentifier(name) || taken.has(name)) return [];
     taken.add(name);
     return [{ name, component }];

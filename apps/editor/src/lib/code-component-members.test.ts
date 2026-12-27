@@ -12,14 +12,14 @@ import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer, ENGINE_COMPONENT_CLASS_IDS, type SerializedComponent, type SerializedGraph } from "@haptic/core";
-import { ActorComponent, CODE_COMPONENT_CLASSES, ENGINE_CLASS_SCRIPT_APIS, EngineObject } from "@haptic/object-model";
+import { ActorComponent, CODE_COMPONENT_CLASSES, CODE_ENGINE_CLASSES, ENGINE_CLASS_SCRIPT_APIS, EngineObject } from "@haptic/object-model";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { camelCaseName } from "@haptic/scripting";
 import { codeGraphCompileClasses, compileCodeDocumentsWith } from "../services/code-compiler";
 import { classHeaderContextForSave } from "../services/class-header-latency";
 import { headerMetaForSave } from "../services/project-document-meta";
 import { compileGraphDocuments } from "../services/script-compiler";
-import { codeApiMembers, codeComponentMembersOf } from "./code-api-members";
+import { codeApiMembers, codeObjectMembersOf } from "./code-api-members";
 import { codeCompletionSource, scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
@@ -81,7 +81,7 @@ async function ticks(runtime: RuntimeDriver, count: number) {
 
 const component = (id: string, classId: string, properties: Record<string, unknown> = {}): SerializedComponent => ({ id, classId, properties });
 
-describe("engine component classes in Code", () => {
+describe("engine classes in Code", () => {
   it("are named by their class id, a leading 2D before Component", () => {
     const names = new Map([...CODE_COMPONENT_CLASSES].map(([name, classId]) => [classId, name]));
     expect(names.get("MovementComponent")).toBe("MovementComponent");
@@ -115,6 +115,40 @@ describe("engine component classes in Code", () => {
     }
   });
 
+  it("are values for actors too, the class's own Parent and own class included, and a default actor's reference has its component's members", async () => {
+    const { bundles, problems } = await compileBody(`    const lamp: any = await Engine.Actor.spawnActor(LightActor);
+    const found = Engine.Casting.castToObject(lamp, LightActor);
+    this.log(found === lamp, Engine.Casting.castToObject(lamp, Text3DActor), Engine.Casting.castToObject(lamp, Actor) === lamp, this.castMade());`, "Actor", `made: Class | null = null;
+  castMade() { return Engine.Casting.castToObject(this.self, User) === this.self; }`);
+    expect(problems).toEqual([]);
+    const label = await compileBody(`    const title = Engine.Actor.getActorOfClass(Text2DActor);
+    title.text = "Hi";
+    this.log(title.text, title.isActorHiddenInGame(), Engine.Component.getComponent(title, Text2DComponent).text);`);
+    expect(label.problems).toEqual([]);
+    const world = await play(bundles, []);
+    const scene = createDefaultScene();
+    scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
+    const logs: string[] = [];
+    const layered = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playSceneGuid: "scene", playScene: { ...scene, actors: [createActor("user", "User", { classId: "User" })] },
+      onCommand: (command) => { if (command.type === "log") logs.push(command.message); },
+      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("title", "Title", { classId: "2DTextActor", components: [component("text", "2DTextComponent")] })] } },
+    });
+    try {
+      await ticks(world.runtime, 4);
+      expect(world.reports()).toEqual([]);
+      expect(world.logs()).toEqual(["true null true true"]);
+      await layered.loadScripts(label.bundles.map((script) => ({ ...script, assetGuid: "user" })));
+      await layered.realizePlayWorld();
+      layered.start();
+      await ticks(layered, 2);
+      expect(logs).toEqual(["Hi false Hi"]);
+    } finally {
+      world.runtime.stop();
+      layered.stop();
+    }
+  });
+
   it("name an engine class: no project class takes one, and none can be extended", async () => {
     const taken = await compileCode([{ name: "Slider", parent: "Actor", source: "export default class Slider2DComponent extends Actor {\n}" }]);
     expect(taken.diagnostics.map((entry) => entry.message)).toEqual(["Line 1: Slider2DComponent is an engine class; give the class another name."]);
@@ -128,10 +162,12 @@ describe("engine component classes in Code", () => {
     const { problems, bundles } = await compileBody(`    Engine.Component.getComponent(this.self, "2DSliderComponent");
     this.hasComponent("User");
     this.ctx.getComponent(this.self, "MovementComponent");
-    Engine.Actor.getActorOfClass("LightActor");`);
+    Engine.Actor.getActorOfClass("2DTextActor");
+    Engine.Actor.getActorOfClass("Front-Door");`);
     expect(problems).toEqual([
       ["error", "code.class_text", 4, "Line 4: getComponent takes a class, not its name as text: write Slider2DComponent without quotes."],
       ["error", "code.class_text", 5, "Line 5: hasComponent takes a class, not its name as text: write User without quotes."],
+      ["error", "code.class_text", 7, "Line 7: getActorOfClass takes a class, not its name as text: write Text2DActor without quotes."],
     ]);
     expect(bundles).toEqual([]);
   });
@@ -142,7 +178,7 @@ describe("a component reference's members", () => {
     expect([...codeApiMembers().collisions]).toEqual([]);
     for (const classId of ENGINE_COMPONENT_CLASS_IDS) {
       const api = ENGINE_CLASS_SCRIPT_APIS.find((entry) => entry.classId === classId);
-      const members = new Map(codeComponentMembersOf(classId).map((member) => [member.name, member]));
+      const members = new Map(codeObjectMembersOf(classId).map((member) => [member.name, member]));
       for (const variable of api?.variables ?? []) {
         expect(members.get(camelCaseName(variable.name)), `${classId}.${variable.name}`).toMatchObject({ kind: "property", title: variable.name, ...(variable.getOnly ? { readOnly: true } : {}) });
         expect(members.get(camelCaseName(variable.name))!.set === undefined).toBe(variable.getOnly === true);
@@ -153,7 +189,7 @@ describe("a component reference's members", () => {
       // Every component's own too.
       expect(members.has("setVisibility")).toBe(true);
     }
-    expect(codeComponentMembersOf("LightComponent").map((member) => member.name)).toContain("setLightIntensity");
+    expect(codeObjectMembersOf("LightComponent").map((member) => member.name)).toContain("setLightIntensity");
   });
 
   it("move a character as the graph nodes do: a jump, input and a limit, read-only state and one output", async () => {
@@ -218,6 +254,32 @@ describe("a component reference's members", () => {
     }
   });
 
+  it.each([
+    ["Slider2DComponent", "setValue(7)", "value", "7", { min: 0, max: 10 }],
+    ["NumericInput2DComponent", "setValue(7)", "value", "7", { min: 0, max: 10 }],
+    ["ProgressBar2DComponent", "setValue(7)", "value", "7", { min: 0, max: 10 }],
+    ["Dropdown2DComponent", "setSelectedIndex(1)", "selectedIndex", "1", { options: ["Low", "High"] }],
+    ["Toggle2DComponent", "setChecked(true)", "checked", "true", {}],
+    ["Checkbox2DComponent", "setChecked(true)", "checked", "true", {}],
+    ["TextInput2DComponent", 'setText("Ann")', "text", "Ann", {}],
+    ["Text2DComponent", 'setText("Ann")', "text", "Ann", {}],
+    ["RichText2DComponent", 'setText("Ann")', "text", "Ann", {}],
+    ["Button2DComponent", "setFocus()", "focused", "true", {}],
+  ])("have the control functions a menu uses: %s.%s, then %s", async (name, call, variable, value, properties) => {
+    const { bundles, problems } = await compileBody(`    const control = this.getComponent(${name});
+    control.${call};
+    this.log(control.${variable});`, "SceneLayerActor");
+    expect(problems).toEqual([]);
+    const { runtime, logs, reports } = await play(bundles, [component("control", CODE_ENGINE_CLASSES.get(name)!, properties)], "layer");
+    try {
+      await ticks(runtime, 2);
+      expect(reports()).toEqual([]);
+      expect(logs()).toEqual([value]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("give several outputs as an object, and a Promise for one that waits", async () => {
     const { bundles, problems } = await compileBody(`    const sparks = this.getComponent(ParticleComponent);
     this.log(JSON.stringify(sparks.getFloatParameter("None")), sparks.isPlaying());
@@ -266,6 +328,66 @@ describe("a component reference's members", () => {
     expect(source.match(/ctx\.setVariableOn\(\w+, "enabled"/g)).toHaveLength(1);
     expect(source).toContain('"MovementComponent"');
     expect(source).not.toContain("jumpMovement");
+  });
+});
+
+describe("the other engine objects a graph has members of", () => {
+  it("a Scene Layer and its Layer Camera, the Scene Camera Manager and a Scene have them on a reference", async () => {
+    const { bundles, problems } = await compileBody(`    const layer: SceneLayer = Engine.SceneLayer.getOwningSceneLayer(this.self), camera: LayerCamera = layer.layerCamera;
+    camera.cameraZoom = 2;
+    camera.cameraLocation = { x: 3, y: 4 };
+    camera.addCameraOffset({ x: 1, y: 1 });
+    this.log(camera === this.layerCamera, camera.cameraZoom, JSON.stringify(camera.cameraLocation));
+    const manager: SceneCameraManager = Engine.Camera.getSceneCameraManager();
+    this.log(manager.cameraActor);
+    try { manager.cameraActor = null; } catch (error) { this.log(String(error)); }
+    const scene: Scene = Engine.GameInstance.getSceneReference();
+    scene.gravity = { x: 0, y: -5, z: 0 };
+    this.log(typeof scene.sceneName, JSON.stringify(scene.gravity));`, "SceneLayerActor");
+    expect(problems).toEqual([]);
+    const { runtime, logs, reports } = await play(bundles, [], "layer");
+    try {
+      await ticks(runtime, 2);
+      expect(reports()).toEqual([]);
+      expect(logs()).toEqual(['true 2 {"x":4,"y":5}', "Actor(actor-camera)", "TypeError: cameraActor is read-only.", 'string {"x":0,"y":-5,"z":0}']);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+describe("a Rich Text 2D letter", () => {
+  it("has its variables on the reference a Letter Effect gets, as the graph's Get and Set nodes give them", async () => {
+    const { bundles, diagnostics } = await compileCode([{ name: "Tilt", parent: "RichText2DLetterEffect", source: `export default class Tilt extends RichText2DLetterEffect {
+  override updateLetters(letters: RichText2DLetter[], deltaSeconds: number, strength: number) {
+    for (const letter of letters) {
+      letter.offset = { x: letter.index, y: letter.character === "B" ? 5 : 0 };
+      letter.rotation = strength;
+      letter.opacity = 0.5;
+    }
+  }
+}` }]);
+    expect(diagnostics).toEqual([]);
+    const commands: CommandMessage[] = [];
+    const scene = createDefaultScene();
+    scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command), playSceneGuid: "scene", playScene: scene,
+      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("label", "Label", { classId: "SceneLayerActor", components: [component("rich", "2DRichTextComponent", { text: "A[fx=Tilt strength=3]BC[/fx]" })] })] } } });
+    try {
+      await runtime.loadScripts(bundles.map((script) => ({ ...script, assetGuid: "tilt" })));
+      await runtime.realizePlayWorld();
+      runtime.start();
+      await ticks(runtime, 2);
+      const poses = commands.filter((command) => command.type === "setText2DLetterPoses").at(-1)?.poses ?? [];
+      // Per letter: offset, scale, rotation, opacity, tint. A is outside the effect.
+      expect(Array.from(poses)).toEqual([
+        0, 0, 1, 1, 0, 1, 1, 1, 1,
+        1, 5, 1, 1, 3, 0.5, 1, 1, 1,
+        2, 0, 1, 1, 3, 0.5, 1, 1, 1,
+      ]);
+    } finally {
+      runtime.stop();
+    }
   });
 });
 
@@ -347,10 +469,13 @@ describe("a name a component does not have", () => {
   });
 });
 
-/** A graph Class with a Movement and a renamed Audio component. */
+/** A graph Class with a Movement, a renamed Audio component and two 2D Buttons of no name. */
 const HERO: SerializedGraph = {
   nodes: [], edges: [], members: [{ id: "v", kind: "variable", name: "Health", typeId: "float", defaultValue: 3 }],
-  components: [component("move", "MovementComponent"), { ...component("steps", "AudioComponent", { volume: 0.5 }), name: "Foot Steps" }],
+  components: [
+    component("move", "MovementComponent"), { ...component("steps", "AudioComponent", { volume: 0.5 }), name: "Foot Steps" },
+    component("a", "2DButtonComponent"), component("b", "2DButtonComponent"),
+  ],
 };
 
 describe("a graph Class's components", () => {
@@ -365,7 +490,10 @@ describe("a graph Class's components", () => {
 }` }], ["Hero"]);
     expect(code.diagnostics).toEqual([]);
     const [hero] = compileGraphDocuments([{ path: "assets/Hero.class.hasset", content: HERO, parentClassId: "Actor" }], { codeClasses: codeGraphCompileClasses(code.bundles) });
-    expect(hero!.componentMembers).toEqual([{ name: "movement", componentId: "move" }, { name: "footSteps", componentId: "steps" }]);
+    expect(hero!.componentMembers).toEqual([
+      { name: "movement", componentId: "move" }, { name: "footSteps", componentId: "steps" },
+      { name: "button2D", componentId: "a" }, { name: "button2D2", componentId: "b" },
+    ]);
     // A project without Code carries none.
     expect(compileGraphDocuments([{ path: "assets/Hero.class.hasset", content: HERO, parentClassId: "Actor" }])[0]!.componentMembers).toBeUndefined();
     const { runtime, logs, reports } = await play([hero!, ...code.bundles], []);
@@ -375,6 +503,44 @@ describe("a graph Class's components", () => {
       expect(logs()).toEqual(["true 60 0.5 3", "TypeError: movement is a component of Hero; it cannot be assigned."]);
     } finally {
       runtime.stop();
+    }
+  });
+});
+
+describe("a graph Class's components in its Code parent", () => {
+  it("are read-only members of this, by the same names, its own members first; an object of another class has none", async () => {
+    const code = await compileCode([{ name: "Panel", parent: "SceneLayerActor", source: `export default class Panel extends SceneLayerActor {
+  declare readonly play: Button2DComponent;
+  steps = 4;
+  override beginPlay() {
+    if (this.play === undefined) return this.log("no play");
+    this.log(this.play.setFocus(), this.play === this.self.play, this.steps, this.level.value);
+    this.level.setValue(8);
+    this.log(this.level.value);
+    try { this.play = null; } catch (error) { this.log(String(error)); }
+  }
+}` }], ["Menu"]);
+    expect(code.diagnostics).toEqual([]);
+    // Menu adds the components; Submenu inherits them.
+    const named = (id: string, classId: string, name: string, properties = {}) => ({ ...component(id, classId, properties), name });
+    const menu: SerializedGraph = { nodes: [], edges: [], components: [named("p", "2DButtonComponent", "Play"), named("q", "2DSliderComponent", "Level", { min: 0, max: 10, value: 2 }), named("s", "AudioComponent", "Steps")] };
+    const graphs = compileGraphDocuments([
+      { path: "assets/Menu.class.hasset", content: menu, parentClassId: "Panel" },
+      { path: "assets/Submenu.class.hasset", content: { nodes: [], edges: [], components: [] }, parentClassId: "Menu" },
+    ], { codeClasses: codeGraphCompileClasses(code.bundles) });
+    for (const [classId, expected] of [
+      ["Menu", ["true true 4 2", "8", "TypeError: play is a component of Menu; it cannot be assigned."]],
+      ["Submenu", ["true true 4 2", "8", "TypeError: play is a component of Submenu; it cannot be assigned."]],
+      ["Panel", ["no play"]],
+    ] as const) {
+      const { runtime, logs, reports } = await play([...graphs, ...code.bundles], classId === "Panel" ? [] : menu.components!, "layer", classId);
+      try {
+        await ticks(runtime, 2);
+        expect(reports()).toEqual([]);
+        expect(logs()).toEqual(expected);
+      } finally {
+        runtime.stop();
+      }
     }
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CompletionContext } from "@codemirror/autocomplete";
 import { javascript } from "@codemirror/lang-javascript";
 import { EditorState } from "@codemirror/state";
-import { CODE_COMPONENT_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
 import { codeNodeApi, codeNodeApiReady } from "./code-api";
 import { codeCompletionSource } from "./code-completions";
 import { codeConstructorInsertion, codeDebugCommandInsertion, codeOverrideInsertion, type CodeParentMembers } from "./code-override-completions";
@@ -146,8 +146,8 @@ describe("override completion", () => {
     ti|
   }
 }`, ACTOR);
-    // Only the names an expression reads there (Engine, Math and the component classes), never the parents' members.
-    const names = ["Engine", "Math", ...CODE_COMPONENT_CLASSES.keys()];
+    // Only the names an expression reads there (Engine, Math and the engine classes), never the parents' members.
+    const names = ["Engine", "Math", ...CODE_ENGINE_CLASSES.keys()];
     expect(inBody.result?.options.map((option) => option.label)).toEqual(names);
     const outside = await complete(`ti|
 export default class Made extends Actor {

@@ -289,6 +289,7 @@ export class ScriptHost {
       reportError: (error, owner) => this.reportLatentError(error, owner),
       library: (classId) => this.libraryValue(classId),
       graphOverrides: (classId, codeClassId) => this.graphOverridesOfCode(classId, codeClassId),
+      componentMembers: (classId) => this.scriptLineage(classId).flat().find(({ script }) => script.componentMembers)?.script.componentMembers ?? [],
       loopCounter: services.loopGuard,
       checkInfiniteLoop: services.checkInfiniteLoop,
     });

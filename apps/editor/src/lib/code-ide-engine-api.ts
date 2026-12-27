@@ -7,7 +7,7 @@
  */
 import { docsNodeKey, type DocsIndex } from "@haptic/build-config/docs-index-format";
 import { ASSET_TYPES } from "@haptic/core";
-import { CODE_COMPONENT_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import { codeEngineClassName, codeReferenceClasses, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { codeNodeApi, codeNodeApiMath, scheduleCodeNodeApiBuild } from "./code-api";
 import { engineApiDeclarations, engineMemberDeclarations, type EngineMemberDeclaration } from "./code-api-declarations";
 import { codeApiMembersOf } from "./code-api-members";
@@ -23,8 +23,8 @@ let built: { api: CodeIdeEngineApi; index: DocsIndex | null } | null = null;
 export function codeIdeEngineApiNow(index: DocsIndex | null = null): CodeIdeEngineApi {
   if (built && built.index === index) return built.api;
   const byBase = new Map<string, EngineMemberDeclaration[]>();
-  // Each base by its id, and each engine component by its name in Code (its own members: the class extends ActorComponent).
-  const declared = new Map([...ENGINE_CODE_BASE_CLASSES.map((id) => [id, id] as const), ...CODE_COMPONENT_CLASSES]);
+  // Each base, and each engine class only references have, by its name in Code; a component's class extends ActorComponent.
+  const declared = new Map([...ENGINE_CODE_BASE_CLASSES, ...codeReferenceClasses()].map((id) => [codeEngineClassName(id), id]));
   for (const [name, classId] of declared) {
     const members = codeApiMembersOf(classId);
     if (members.length > 0) byBase.set(name, [...members]);

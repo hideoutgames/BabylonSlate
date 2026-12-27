@@ -93,6 +93,8 @@ export interface CodeClassHost {
    * Function on it, with the method's arguments in order and its Return Value as the result.
    */
   graphOverrides?(classId: string, codeClassId: string): ReadonlyMap<string, (self: EngineObject, args: readonly unknown[]) => unknown>;
+  /** The components a graph Class has, inherited ones included, as Code reads them (`ScriptBundleEntry.componentMembers`). */
+  componentMembers?(classId: string): ReadonlyArray<{ name: string; componentId: string }>;
   /** The loop guard Code loops count on (`CodeApiScope.loop`): the host's counter and check, as graphs' `ctx.loopGuard`. */
   loopCounter?: InfiniteLoopCounter;
   checkInfiniteLoop?(): void;
@@ -148,7 +150,8 @@ export class CodeClassTable {
   private classes = new Map<string, CodeClass>();
   /**
    * Per graph Class whose nearest Code class is not its own: that Code class extended with one method per method its
-   * graph Classes override, running the graph's override (`graphOverrides`), or null when they override none.
+   * graph Classes override, running the graph's override (`graphOverrides`), and its components (`componentMembers`), or
+   * null when it has neither.
    */
   private graphChildClasses = new Map<string, { Class: CodeClass; codeClass: CodeClass; names: ReadonlySet<string> } | null>();
   private instances = new WeakMap<EngineObject, CodeInstance>();
@@ -159,6 +162,8 @@ export class CodeClassTable {
   private detached = new Map<EngineObject, Map<string, CodeInstance>>();
   private statics = new Map<string, CodeInstance>();
   private readonly bases = new Map<string, CodeClass>();
+  /** The class id of each class Code names: a base it extends, or a class built from its source. */
+  private readonly classIds = new WeakMap<object, string>();
   /** Every script of the loaded union (Code and graph) per class id, in load order: what `replace` compares the next one with. */
   private loaded = new Map<string, LoadedScript[]>();
   /** The scripts of the classes removed since the last reload: a class that comes back changed is a reload. */
@@ -192,6 +197,7 @@ export class CodeClassTable {
       stack: this.stack,
       running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
       engineBase: (classId) => this.engineBase(classId),
+      classIdOf: (value) => this.classIds.get(value),
       constructing: () => this.constructing !== null,
       library: (classId) => this.host.library?.(classId),
       // A handler bound by a call runs on that call's instance, as a call of its own.
@@ -714,13 +720,15 @@ export class CodeClassTable {
   /**
    * The class an object of graph Class `classId` runs, whose nearest Code class is `codeClassId`: that Code class
    * extended with each method its graph Classes override (`graphOverrides`), so the Code's own `this.<method>()` and
-   * other code's calls run the graph's override, as a JavaScript child's would; null when they override none.
+   * other code's calls run the graph's override, as a JavaScript child's would, and with each component the Class has
+   * whose name is no member of the Code class (`this.movement`); null when it has neither.
    */
   private graphChildClass(classId: string, codeClassId: string): { Class: CodeClass; codeClass: CodeClass; names: ReadonlySet<string> } | null {
     if (this.graphChildClasses.has(classId)) return this.graphChildClasses.get(classId)!;
-    const overrides = this.host.graphOverrides?.(classId, codeClassId);
+    const overrides = this.host.graphOverrides?.(classId, codeClassId) ?? new Map<string, never>();
+    const components = this.host.componentMembers?.(classId) ?? [];
     let built: { Class: CodeClass; codeClass: CodeClass; names: ReadonlySet<string> } | null = null;
-    if (overrides && overrides.size > 0) {
+    if (overrides.size > 0 || components.length > 0) {
       const codeClass = this.build(codeClassId, new Set());
       const Class = { [classId]: class extends codeClass {} }[classId] as unknown as CodeClass;
       for (const [name, run] of overrides) {
@@ -729,6 +737,14 @@ export class CodeClassTable {
         };
         Object.defineProperty(method, "name", { value: name });
         Object.defineProperty(Class.prototype, name, { value: method, writable: true, configurable: true });
+      }
+      for (const { name, componentId } of components) {
+        if (name in Class.prototype) continue;
+        Object.defineProperty(Class.prototype, name, {
+          configurable: true,
+          get(this: { self: EngineObject | null; ctx: ScriptContext }) { return this.ctx.getComponentById(this.self, componentId); },
+          set() { throw new TypeError(`${name} is a component of ${classId}; it cannot be assigned.`); },
+        });
       }
       built = { Class, codeClass, names: new Set(overrides.keys()) };
     }
@@ -751,6 +767,7 @@ export class CodeClassTable {
       throw new Error(`${entry.className}: its default export is not a class that extends ${entry.parentClassId}.`);
     }
     this.classes.set(classId, Class as CodeClass);
+    this.classIds.set(Class, classId);
     return Class as CodeClass;
   }
 
@@ -765,6 +782,7 @@ export class CodeClassTable {
     if (base) return base;
     const Root = this.root();
     base = { [engineClassId]: class extends Root {} }[engineClassId] as unknown as CodeClass;
+    this.classIds.set(base, engineClassId);
     // An engine component's holds the members Code reaches on a reference; no Code class extends it, so nothing more.
     if (codeReferenceBasesOf([engineClassId]).length > 0) {
       this.bases.set(engineClassId, base);

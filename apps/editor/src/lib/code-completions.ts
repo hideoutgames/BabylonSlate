@@ -4,8 +4,8 @@ import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { codeAncestorStub, codeBaseTicks, codeMemberSignature } from "./code-members";
 import type { CodeAncestor, CodeParentMembers } from "./code-override-completions";
 import type { CodeSourceAnalysis } from "./code-source";
-import { applyCall, codeApiCompletions, codeComponentCompletions, codeGlobalCompletions, withEngineMembers } from "./code-api-completions";
-import { codeComponentClassAt } from "./code-component-refs";
+import { applyCall, codeApiCompletions, codeObjectCompletions, codeGlobalCompletions, withEngineMembers } from "./code-api-completions";
+import { codeEngineClassAt } from "./code-object-refs";
 import { loadCodeTools } from "./code-tools";
 
 /** What every Code class has from its base class (`CodeClassTable`'s root class). */
@@ -69,10 +69,10 @@ function ancestorCompletions(ancestor: CodeAncestor): Completion[] {
 
 /**
  * After the `.` of any other expression (`movement.`, `this.slider?.`, `Engine.Component.getComponent(…).`), the members
- * of the engine component it holds as far as the source tells (`codeComponentClassAt`); null where the caret follows no
+ * of the engine object it holds as far as the source tells (`codeEngineClassAt`); null where the caret follows no
  * `.`, and resolves to null where the source does not say, so the default completions apply.
  */
-function componentCompletions(context: CompletionContext): Promise<CompletionResult | null> | null {
+function objectCompletions(context: CompletionContext): Promise<CompletionResult | null> | null {
   const before = context.state.sliceDoc(Math.max(0, context.pos - 200), context.pos);
   const match = /[\w$)\]!]\s*\??\.\s*([\w$]*)$/.exec(before);
   // `super.` lists the parents' methods, and a number's decimal point (`1.5`) is no member access.
@@ -82,15 +82,15 @@ function componentCompletions(context: CompletionContext): Promise<CompletionRes
   return loadCodeTools().then((tools) => {
     if (context.aborted) return null;
     const source = context.state.doc.toString();
-    const classId = codeComponentClassAt(source, dot, context.pos, (text) => tools.analyze(text, "Object").stripped, (code) => tools.parse(code));
-    return classId === null ? null : { from, options: codeComponentCompletions(classId), validFor: /^[\w$]*$/ };
+    const classId = codeEngineClassAt(source, dot, context.pos, (text) => tools.analyze(text, "Object").stripped, (code) => tools.parse(code));
+    return classId === null ? null : { from, options: codeObjectCompletions(classId), validFor: /^[\w$]*$/ };
   });
 }
 
 /**
  * A Code tab's completions: after `this.ctx.` the script context's members, after `this.` the class's own
  * fields and methods, its Code ancestors' (nearest first), the base class's API and its engine base's engine
- * members; after another reference the members of the component it holds (`componentCompletions`); at member position the parents' members it can
+ * members; after another reference the members of the engine object it holds (`objectCompletions`); at member position the parents' members it can
  * override, and after `super.` the parents' methods (`codeOverrideCompletions`); `Engine` and `Math` where a name is
  * typed in an expression (`codeGlobalCompletions`); null elsewhere, so the
  * editor's default completions (the document's own declarations) apply. Authored code never runs to find them.
@@ -115,8 +115,8 @@ export function codeCompletionSource(
     }
     const ownMember = context.matchBefore(/this\.[\w$]*$/);
     if (!ownMember) {
-      const component = componentCompletions(context);
-      if (component) return component;
+      const members = objectCompletions(context);
+      if (members) return members;
       // `Engine` and `Math` where an expression goes; elsewhere (member position) the parents' members.
       const globals = codeGlobalCompletions(context);
       if (globals || !parents) return globals;
