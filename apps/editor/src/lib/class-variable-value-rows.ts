@@ -165,7 +165,7 @@ function containerValueRow(input: ClassVariableValueInput, variable: LineageVari
   const id = `${input.idPrefix}-var-${variable.id}`;
   const testId = `class-variable-value-${variable.name}`;
   return {
-    kind: "custom", id, testId, label: variable.name, value, defaultValue: followed, inherits: true,
+    kind: "custom", fullWidth: true, id, testId, label: variable.name, value, defaultValue: followed, inherits: true,
     overridden: has && (copied === undefined || !sameValue(own, copied)),
     onReset: () => input.update(variable.id, copied),
     onChange: write,

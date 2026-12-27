@@ -61,7 +61,9 @@ export function typedValueRows(
     };
     return [{
       kind: "asset", id: options.pinId ?? "default", label: options.label ?? "Default", value: actorId,
-      ...(actorId ? { displayLabel: actor?.actorName ?? "Unknown Actor", displayType: actor?.classId } : {}),
+      placeholder: "None",
+      ...(actorId ? { displayLabel: actor?.actorName ?? "Missing Actor", displayType: actor?.classId } : {}),
+      ...(actor ? { visual: { classId: actor.classId, family: "class" as const } } : {}),
       onPick: () => editors.onPick({ kind: "actor", constraint: options.typeClassId ?? "", write }),
       onChange: write,
     }];

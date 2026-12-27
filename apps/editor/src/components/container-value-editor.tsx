@@ -46,6 +46,7 @@ export function ContainerValueEditor({ container, item: itemType, mapKey, value,
         data-testid={testId}
         renderItem={({ item, index, onChange: changeItem }) => (
           <PropertyGrid
+            orientation="horizontal"
             density="compact"
             rows={[
               ...keys.rows(index, rowsOf(mapKey, item.key, keys.change(index, (key) => changeItem({ ...item, key })), { label: "Key", pinId: `key-${index}` })),
@@ -73,7 +74,7 @@ export function ContainerValueEditor({ container, item: itemType, mapKey, value,
         if (rows.every((row) => row.label === name)) return <PropertyGrid hideLabels orientation="horizontal" density="compact" rows={rows} />;
         return (
           <div role="group" aria-label={name}>
-            <PropertyGrid density="compact" rows={rows.map((row) => ({ ...row, label: row.label.replace(`${name} `, "") }))} />
+            <PropertyGrid orientation="horizontal" density="compact" rows={rows.map((row) => ({ ...row, label: row.label.replace(`${name} `, "") }))} />
           </div>
         );
       }}

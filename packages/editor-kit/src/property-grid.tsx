@@ -449,6 +449,8 @@ export type PropertyRow =
       kind: "custom";
       value: unknown;
       defaultValue?: unknown;
+      /** The control takes the row's whole width, under the label, as a vector does: a list. */
+      fullWidth?: boolean;
       /** Reset only; the rendered control writes its own changes. */
       onChange?: (value: unknown) => void;
       render: (control: { id: string; name: string; disabled: boolean }) => ReactNode;
@@ -1549,6 +1551,7 @@ export function PropertyGrid({
               data-invalid={row.error ? true : undefined}
               data-inherited={(row.inherits && !hasOwnValue(row)) || undefined}
               data-kind={row.kind}
+              data-full-width={(row.kind === "custom" && row.fullWidth) || undefined}
               className={
                 compact
                   ? "gap-0.5 px-0 py-0"
