@@ -6,6 +6,8 @@ import {
   type ExtensionDescriptor, type ExtensionGraphDocument,
 } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
+import { ValidationProvider, useValidation } from "../context/validation-context";
+import { compileOpenGraphs } from "../testing/compile-open-graphs";
 import type { ExtensionNodeBodyProps } from "../lib/editor-extension-host";
 import { ExtensionGraphEditingProvider, useExtensionGraphEditing } from "../context/extension-graph-editing-context";
 import {
@@ -50,6 +52,7 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
+  activeDocumentId: "extension-graph:assets/Intro.hasset",
   openDocuments: [{ id: "extension-graph:assets/Intro.hasset", ref: { kind: "extension-graph", path: "assets/Intro.hasset", label: "Intro" }, content: harness.content }],
   applyAssetDocumentChange: harness.applyAssetDocumentChange,
   assetRegistry: { getByPath: () => ({ header: { guid: "intro-guid", name: "Intro", type: "extension.dialogue.conversation.graph" } }) } as never,
@@ -71,15 +74,32 @@ function SelectNode({ nodeId }: { nodeId: string }) {
 }
 
 function renderPanels(...panels: Array<"canvas" | "details" | "results">) {
-  return render(
+  const tree = () => (
+    <ValidationProvider scopeKey={DOC_ID}>
+    <ValidationProbe />
     <ExtensionGraphEditingProvider documentId={DOC_ID}>
       <SelectNode nodeId="n2" />
       {panels.includes("canvas") ? <ExtensionGraphCanvasPanel {...panel} /> : null}
       {panels.includes("details") ? <ExtensionGraphDetailsPanel {...panel} /> : null}
       {panels.includes("results") ? <ExtensionGraphCompilerResultsPanel {...panel} /> : null}
-    </ExtensionGraphEditingProvider>,
+    </ExtensionGraphEditingProvider>
+    </ValidationProvider>
   );
+  const view = render(tree());
+  return { ...view, refresh: () => view.rerender(tree()) };
 }
+
+let validation!: ReturnType<typeof useValidation>;
+function ValidationProbe() {
+  validation = useValidation();
+  return null;
+}
+
+/** Compiles the open graph as the toolbar does. */
+const compile = () => compileOpenGraphs(validation, [{ id: DOC_ID, ref: { kind: "extension-graph", path: "assets/Intro.hasset" }, content: harness.content }], {
+  registry: { list: () => [], getByPath: () => ({ header: { guid: "intro-guid", name: "Intro", type: "extension.dialogue.conversation.graph" } }) },
+  extensions: { getSnapshot: () => harness.snapshot },
+});
 
 const lastCall = () => harness.applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, unknown>, string | undefined];
 
@@ -156,9 +176,26 @@ describe("Extension graph canvas", () => {
 });
 
 describe("Extension graph Compiler Results", () => {
-  it("lists the graph's problems and focuses a row's node in the Inspector", () => {
+  it("shows a broken node after a compile, clears it once fixed, and holds it back when it breaks again", async () => {
+    const broken = { autoplay: true, graph: { ...graph, edges: [{ id: "e1", sourceNodeId: "n1", sourcePinId: "gone", targetNodeId: "n2", targetPinId: "execIn" }] } };
+    harness.content = broken;
+    const { container, refresh } = renderPanels("canvas", "results");
+    const shown = () => [screen.queryAllByTestId(/^extension-graph-diagnostic-/).length > 0, container.querySelector('button[aria-label$="Error"], [data-error="true"]') !== null];
+    expect(shown()).toEqual([false, false]);
+    await compile();
+    expect(shown()).toEqual([true, true]);
+    harness.content = { autoplay: true, graph };
+    refresh();
+    expect(shown()).toEqual([false, false]);
+    harness.content = { ...broken };
+    refresh();
+    expect(shown()).toEqual([false, false]);
+  });
+
+  it("lists the graph's problems and focuses a row's node in the Inspector", async () => {
     harness.content = { autoplay: true, graph: { ...graph, edges: [] } };
     renderPanels("details", "results");
+    await compile();
 
     // The location names the asset and the node as its header does, never the node's id.
     expect(screen.getByTestId("extension-graph-diagnostic-graph.unreachable").textContent).toMatch(/graph\.unreachable Intro › Ada$/);

@@ -39,6 +39,7 @@ import { tileThumbnailJobs } from "../lib/tile-asset-thumbnails";
 import { savedThumbnailJobs } from "../lib/thumbnail-jobs";
 import type { DocumentService } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
+import type { OpenGraphChecks } from "../services/open-graph-checks";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
 import type {
@@ -59,6 +60,7 @@ export interface ProjectSaveDeps {
   captureAllLayouts: () => void;
   captureMtimeSnapshot: () => Promise<void>;
   playContent: PlayContentService;
+  graphChecks: Pick<OpenGraphChecks, "show">;
   setLastCompiledSignature: (signature: string | null) => void;
   /** Someone else's lock refuses a document's write; it stays unsaved. */
   sourceControlRef: RefObject<SourceControlService>;
@@ -107,6 +109,7 @@ export function useProjectSave({
   captureAllLayouts,
   captureMtimeSnapshot,
   playContent,
+  graphChecks,
   setLastCompiledSignature,
   sourceControlRef,
   bump,
@@ -287,6 +290,8 @@ export function useProjectSave({
         progress.phase("compile");
         if (document.settings.compileOnSave) {
           setLastCompiledSignature(await playContent.compileOpenGraphs(document.settings.tags));
+          // Their problems show now, on the nodes and in Compiler Results.
+          await graphChecks.show();
         }
         // Each open viewport's editor camera is remembered with the layout, never in the asset.
         documentService.captureEditorCameras((path) => projectService.guidForPath(path));
@@ -409,6 +414,7 @@ export function useProjectSave({
     ensureDerived,
     journalBuffer,
     playContent,
+    graphChecks,
     projectService,
     projectDocumentRef,
     projectSaveState,

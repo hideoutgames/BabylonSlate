@@ -148,8 +148,8 @@ function fnv1a64(value: string): string {
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
-/** Class graphs, Animation Graphs and the typed asset catalogs their compilation reads. */
-export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
+/** Every document kind `graphSignatureOf` reads: Classes, Animation Graphs, Code, and the asset catalogs they compile against. */
+export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "code", "global-event", "save-game", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
 
 /** How a Play compile differs from the default editor compile. */
 export type PlayScriptCompileOptions = {

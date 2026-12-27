@@ -23,6 +23,7 @@ import {
   MaterialRenderControlProvider,
   useMaterialRenderControl,
 } from "./material-render-control-context";
+import type { Diagnostic } from "@haptic/scripting";
 import { ValidationProvider, useValidation } from "./validation-context";
 
 function sampledRock() {
@@ -347,25 +348,47 @@ describe("MaterialEditingProvider preview isolation", () => {
     await waitFor(() => expect(harness.libraryOptions?.functions?.()).toMatchObject({ wave: { name: "Saved Wave" } }));
   });
 
+  it("holds back what the preview's build finds until a compile, which builds a stale preview first", async () => {
+    const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
+    harness.acquireResult = { ok: false, diagnostics: [{ code: "material.compile.glsl", severity: "error", message: "undeclared identifier", nodeId: "output" }] } as never;
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    render(<ValidationProvider scopeKey={id}>{materialTree(true, <><AttachCanvas /><Probe /></>)}</ValidationProvider>);
+    let errors: number | null = null;
+    void validation.buildPreview(id).then((count) => { errors = count; });
+    await waitFor(() => expect(errors).toBe(1));
+    expect(validation.diagnosticsOf(id)).toEqual([]);
+    act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows: [] }]));
+    expect(validation.diagnosticsOf(id).map((row) => [row.code, row.nodeId, row.source])).toEqual([["material.compile.glsl", "output", "preview"]]);
+  });
+
   it("counts a missing Material Function's error, but none while its functions still load", async () => {
     harness.content!.nodes.push({ id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "wave" } });
     const wave = { path: "assets/Wave.material-function.hasset", header: { guid: "wave", type: "MaterialFunction", payload: {} } };
     harness.functionAssets = [wave];
     harness.readAssetChunk.mockImplementation(async (_path, chunkId) => chunkId === "document" ? new TextEncoder().encode(JSON.stringify({ name: "Saved Wave", nodes: [], edges: [], inputs: [], outputs: [] })) : null);
     const missing: boolean[] = [];
+    let validation!: ReturnType<typeof useValidation>;
+    const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
+    const lost: Diagnostic = { severity: "error", code: "material.function.missing", message: "Gone", assetGuid: path, graphId: id, nodeId: "call" };
     function Counted() {
-      const { openErrors } = useValidation();
-      missing.push(openErrors.some(({ diagnostic }) => diagnostic.code === "material.function.missing"));
+      validation = useValidation();
+      missing.push(validation.openErrors.some(({ diagnostic }) => diagnostic.code === "material.function.missing"));
       return null;
     }
     const tree = () => <ValidationProvider scopeKey="material:assets/Rock.material.hasset">{materialTree(true, <><AttachCanvas /><Counted /></>)}</ValidationProvider>;
     const view = render(tree());
-    await waitFor(() => expect(harness.libraryOptions?.functions?.()).toMatchObject({ wave: { name: "Saved Wave" } }));
-    expect(missing).not.toContain(true);
+    // An earlier compile showed it: it stays while the check cannot tell, and goes once the function has loaded.
+    act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows: [lost] }]));
+    expect(missing.at(-1)).toBe(true);
+    await waitFor(() => expect(missing.at(-1)).toBe(false));
+    expect(harness.libraryOptions?.functions?.()).toMatchObject({ wave: { name: "Saved Wave" } });
+    // Deleted, it is missing again, which waits for a compile.
     harness.functionAssets = [];
     harness.registryEpoch += 1;
     view.rerender(tree());
-    await waitFor(() => expect(missing.at(-1)).toBe(true));
+    await waitFor(() => expect(validation.compileCheckOf(id)?.unseen).toBe(true));
+    expect(missing.at(-1)).toBe(false);
   });
 
   it("does not reload saved Material Functions when the registry epoch advances without function changes", async () => {

@@ -31,7 +31,7 @@ const host = vi.hoisted(() => {
     diagnostics,
     noProject,
     documents: noProject,
-    validation: { setDiagnostics: vi.fn(), setFocusDiagnostic: vi.fn() },
+    validation: { setDiagnostics: vi.fn(), revealDiagnostics: vi.fn(), setFocusDiagnostic: vi.fn() },
     settings: {
       settings: { debuggerDefaults: { pauseOnPlay: false } },
       updateDebuggerDefaults: vi.fn(async () => {}),
@@ -505,6 +505,7 @@ async function missingImageProject() {
   const setActiveDocument = vi.fn();
   host.documents = {
     ...host.noProject, openDocuments, activeDocumentId: scene.id, assetRegistry: registry, projectDocument,
+    checkOpenGraphs: async () => GRAPH_CHECKS,
     createAssetLoadScope: (owner: string, options?: { keep?: boolean }) => loading.createScope(owner, options),
     openDocument, setActiveDocument,
     lockAuthoringWrites: () => ({ ready: Promise.resolve(true), release() {} }),
@@ -513,6 +514,8 @@ async function missingImageProject() {
   return { scene, openDocument, setActiveDocument, loading };
 }
 
+/** What Play's compile finds on the open graphs. */
+const GRAPH_CHECKS = [{ documentId: "graph:assets/Hero.class.hasset", path: "assets/Hero.class.hasset", content: {}, rows: [] }];
 const MISSING_IMAGE_MESSAGE = "2D Rich Text on \"Dialogue\" in Scene Layer \"HUD\" uses an asset that does not exist: MISSING_ID (Text).";
 
 it("stops Play on a missing required asset with a navigable problem: Compiler Results, the Output Log and a dialog without Play Anyway", async () => {
@@ -534,6 +537,9 @@ it("stops Play on a missing required asset with a navigable problem: Compiler Re
     graphId: "scene-layer:assets/HUD.hasset", actorId: "dialogue", componentId: "rich",
   };
   expect(host.validation.setDiagnostics).toHaveBeenLastCalledWith([expect.objectContaining(problem)]);
+  // The open graphs' own problems follow, after the list above took the place of the launching document's.
+  await waitFor(() => expect(host.validation.revealDiagnostics).toHaveBeenCalledExactlyOnceWith(GRAPH_CHECKS));
+  expect(host.validation.revealDiagnostics.mock.invocationCallOrder[0]).toBeGreaterThan(host.validation.setDiagnostics.mock.invocationCallOrder.at(-1)!);
   const dialog = screen.getByRole("alertdialog", { name: "Play Could Not Start" });
   expect(within(dialog).queryByRole("button", { name: "Play Anyway" })).toBeNull();
   expect(screen.queryByTestId("play-failed-dialog")).toBeNull();

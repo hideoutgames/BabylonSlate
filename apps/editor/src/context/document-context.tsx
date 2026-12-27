@@ -46,6 +46,7 @@ import {
   type LayoutActivity,
 } from "../services/document-service";
 import { DocumentEditingService } from "../services/document-editing-service";
+import { createOpenGraphChecks } from "../services/open-graph-checks";
 import { createPlayContentService, GRAPH_SIGNATURE_KINDS } from "../services/play-content-service";
 import { attachEditGestureBoundaries } from "../services/edit-gesture-boundaries";
 import { ProjectService } from "../services/project-service";
@@ -147,6 +148,7 @@ export {
   useIntegratedSync,
   useIntegratedSyncState,
   useOpenDocument,
+  useOpenDocumentValue,
   useOpenDocumentTabs,
   useProjectState,
   useRegistryState,
@@ -311,6 +313,13 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     collectPlayAudio,
     collectPlayMaterialLibrary,
   } = playContent;
+
+  // What every compile (Compile, Compile on Save, Play, an export) shows on the open documents' graphs.
+  const graphChecks = useMemo(
+    () => createOpenGraphChecks({ documents: documentService, project: projectService, projectDocument: () => projectDocumentRef.current }),
+    [documentService, projectService],
+  );
+  const { check: checkOpenGraphs, subscribe: subscribeGraphChecks } = graphChecks;
 
   const bump = useCallback(() => setContextTick((v) => v + 1), []);
   const lockAuthoring = useCallback((reason: string) => documentService.lockAuthoring(reason), [documentService]);
@@ -624,6 +633,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     captureAllLayouts,
     captureMtimeSnapshot: afterEditorSave,
     playContent,
+    graphChecks,
     setLastCompiledSignature,
     sourceControlRef,
     bump,
@@ -786,6 +796,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   // Effects after the recovery replay, before the test hooks.
   const { actions: projectAssetActions } = useProjectAssetActions({
     projectService,
+    graphChecks,
     documentService,
     sourceControlRef,
     projectDocumentRef,
@@ -1126,6 +1137,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       toggleLayoutFocus,
       collectPlayPreviewScripts,
       checkPlayContent,
+      checkOpenGraphs,
+      subscribeGraphChecks,
       collectEditorUtilityScripts,
       collectPlaySpritePayloads,
       collectPlayWaterContent,
@@ -1202,6 +1215,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       toggleLayoutFocus,
       collectPlayPreviewScripts,
       checkPlayContent,
+      checkOpenGraphs,
+      subscribeGraphChecks,
       collectEditorUtilityScripts,
       collectPlaySpritePayloads,
       collectPlayWaterContent,
@@ -1238,8 +1253,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     GRAPH_SIGNATURE_KINDS,
   );
   // Open-graph compile fingerprint (node positions omitted), recomputed only
-  // when Class graph or Input Action / Axis documents change or the registry
-  // epoch advances.
+  // when a document it reads changes or the registry epoch advances.
   const currentGraphSignature = useMemo(() => {
     void graphSignatureRevision;
     void registryEpoch;

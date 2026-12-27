@@ -19,7 +19,8 @@ import { AnimGraphEditingProvider } from "../context/anim-graph-editing-context"
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
 import { TagProvider } from "@haptic/editor-kit";
-import { ValidationProvider } from "../context/validation-context";
+import { useValidation, ValidationProvider } from "../context/validation-context";
+import { compileOpenGraphs } from "../testing/compile-open-graphs";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
 import { BreakpointStore } from "../services/breakpoint-store";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID } from "@haptic/bridge";
@@ -364,6 +365,56 @@ function locoGraph(): AnimGraphDocument {
   });
   return doc;
 }
+
+describe("an Animation Graph's problems", () => {
+  /** A state graph and a rule, each with a node of a type nothing has, under one id. */
+  function brokenGraph(): AnimGraphDocument {
+    const doc = locoGraph();
+    const lost = { id: "lost", type: "no.such.node", position: { x: 0, y: 200 }, data: {} };
+    machineOf(doc).states.find((state) => state.id === "run")!.stateGraph.nodes.push(lost);
+    machineOf(doc).transitions[0]!.ruleGraph!.nodes.push({ ...lost });
+    return doc;
+  }
+
+  it("show in the state graph and the lists after a compile, go once fixed, and wait when they come back", async () => {
+    store.view.kind = "anim-graph-3d";
+    store.reset(brokenGraph() as unknown as Record<string, unknown>);
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    const tabProps = { api: fakeTabApi({ isActive: true }), params: { stateId: "run" } } as unknown as IDockviewPanelProps<{ stateId: string }>;
+    const { container } = render(
+      <ValidationProvider scopeKey={DOC_ID}>
+        <Probe />
+        <DocumentWorkspaceProvider documentId={DOC_ID}>
+          <AnimGraphEditingProvider><AnimGraphDocumentProvider><PrefabEditingProvider><GraphEditingProvider>
+            <AnimStateGraphPanel {...tabProps} />
+          </GraphEditingProvider></PrefabEditingProvider></AnimGraphDocumentProvider></AnimGraphEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>,
+    );
+    const badges = () => container.querySelectorAll('.react-flow__node[data-id="lost"] button[aria-label="1 Error"]').length;
+    const graphs = () => validation.diagnosticsOf(DOC_ID).filter((row) => row.code === "node.unknown_type").map((row) => row.graphId);
+    const found = [`${DOC_ID}:idle-to-run`, `${DOC_ID}:pose-state:run`];
+    const asset = { path: "assets/Loco.anim3d.hasset", header: { guid: "loco-graph", name: "Loco", type: "AnimationGraph3D" } };
+    const compile = () => compileOpenGraphs(validation, [{ id: DOC_ID, ref: { kind: "anim-graph-3d", path: asset.path }, content: store.getSnapshot() }], {
+      registry: { list: () => [asset], getByPath: () => asset, getByGuid: () => undefined, listRoots: () => [], folderTree: () => ({ path: "", children: [] }), generation: 1 },
+    });
+    await waitFor(() => expect(validation.compileCheckOf(DOC_ID)).toBeNull());
+    await waitFor(() => expect(container.querySelector('.react-flow__node[data-id="lost"]')).not.toBeNull());
+    expect(graphs()).toEqual([]);
+    expect(badges()).toBe(0);
+    await compile();
+    expect(graphs()).toEqual(found);
+    await waitFor(() => expect(badges()).toBe(1));
+    // The rule has no tab of its own: its row goes with a fix all the same.
+    act(() => store.reset(locoGraph() as unknown as Record<string, unknown>));
+    await waitFor(() => expect(graphs()).toEqual([]));
+    act(() => store.reset(brokenGraph() as unknown as Record<string, unknown>));
+    await waitFor(() => expect(validation.compileCheckOf(DOC_ID)?.unseen).toBe(true));
+    expect(graphs()).toEqual([]);
+    expect(badges()).toBe(0);
+  });
+});
 
 describe("AnimGraphEditor", () => {
   it("hydrates side handles on state nodes", async () => {
