@@ -162,6 +162,8 @@ A Material's thumbnail and an actor Class's are drawn again when you save them, 
 
 An actor Class's thumbnail shows its components. A Class whose parent, at any depth, is **Scene Layer Actor** is drawn flat and straight on, as the 2D view shows it, and so is any other Class that draws only 2D elements, such as Sprites, Tilemaps and 2D components. Every other Class is drawn from an angle.
 
+A copy made with **Duplicate** or **Copy to Folder…** starts with the thumbnail of what it was copied from, until its own is drawn.
+
 A new project, whether from a starter, a template or an imported project, draws a thumbnail for every asset that has one when it first opens. They appear one by one while you work.
 
 Asset pickers show the same thumbnail: in the closed picker in place of the type icon, and on each row of the **Pick Asset** list. An asset without a thumbnail, or a type that has none, keeps its icon.

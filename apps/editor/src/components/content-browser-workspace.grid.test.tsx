@@ -62,6 +62,7 @@ const { docs, loadAssetThumbnail, layout } = vi.hoisted(() => {
     ensureAssetDocument: vi.fn(async (ref: { path: string }) => ref.path),
     applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>().mockResolvedValue(true),
     loadAssetThumbnail,
+    writeAssetThumbnail: vi.fn(async () => {}),
     thumbnailsEnabled: true,
     // Set below: hoisted code runs before the imports it would need.
     thumbnailVersions: null as unknown as ThumbnailVersionStore,
@@ -855,6 +856,25 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByText("Asset already exists: assets/tex-0_1.hasset")).toBeTruthy();
     expect(screen.getByTestId("content-browser-import").hasAttribute("disabled")).toBe(false);
   });
+  it("gives a duplicate its source's thumbnail", async () => {
+    installRegistry([texture(0)]);
+    const png = new Uint8Array([9, 8, 7]);
+    const stored = docs.loadAssetThumbnail.getMockImplementation();
+    docs.loadAssetThumbnail.mockImplementation(async (guid) => guid === texture(0).header.guid ? png : null);
+    docs.assetRegistry = {
+      ...(docs.assetRegistry as object),
+      duplicateAsset: async (guid: string, _root: string, _folder: string, options: { onCopied?: (source: string, copy: string) => void }) => {
+        options.onCopied?.(guid, "copy");
+        return texture(10);
+      },
+    };
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-item-assets/tex-0.hasset"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    await waitFor(() => expect(docs.writeAssetThumbnail).toHaveBeenCalledWith("copy", png));
+    docs.loadAssetThumbnail.mockImplementation(stored ?? (async () => new Uint8Array([1, 2, 3])));
+  });
+
   it("asks to save an asset's unsaved edits before Duplicate, and copies only once they are saved", async () => {
     installRegistry([texture(0), texture(1)]);
     const calls: string[] = [];
