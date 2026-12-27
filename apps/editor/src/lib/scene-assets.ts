@@ -3,7 +3,7 @@
  * items it lists, how search, filters and sort narrow them, how a pick
  * changes the multi-selection and where several dropped items land.
  */
-import { isClassAssetType } from "@haptic/core";
+import { holdsSearchWords, isClassAssetType, searchWords } from "@haptic/core";
 import {
   rangeSelectTreeIds,
   walkAncestry,
@@ -229,15 +229,15 @@ export function filterSceneAssets(
   filter: SceneAssetFilter,
 ): SceneAssetItem[] {
   const needle = filter.search.trim().toLowerCase();
+  const words = searchWords(needle);
   return items.filter((entry) => {
     if (!filter.showPluginContent && entry.pluginName !== null) return false;
     if (!filter.shownKinds.includes(entry.kind)) return false;
     if (filter.folder && entry.folder !== filter.folder) return false;
     if (!needle) return true;
-    return folderPathMatches(entry.folder, needle) || [entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, entry.pluginName ?? "", entry.group ?? "", ...entry.keywords]
+    return folderPathMatches(entry.folder, needle) || holdsSearchWords([entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, entry.pluginName ?? "", entry.group ?? "", ...entry.keywords]
       .join(" ")
-      .toLowerCase()
-      .includes(needle);
+      .toLowerCase(), words);
   });
 }
 

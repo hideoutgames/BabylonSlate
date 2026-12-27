@@ -185,6 +185,10 @@ describe("content-browser-helpers", () => {
       asset({ guid: "b", name: "Main", type: "Scene", path: "assets/main.scene.hasset" }),
     ];
 
+    // Words match in any order, across the name, path and type.
+    const found = (search: string) => filterAssets(items, { folderGuids: null, typeFilters: null, search }).map(({ header }) => header.guid);
+    expect([found("texture hero"), found("scene main"), found("scene hero")]).toEqual([["a"], ["b"], []]);
+
     expect(
       filterAssets(items, {
         folderGuids: new Set(["a"]),

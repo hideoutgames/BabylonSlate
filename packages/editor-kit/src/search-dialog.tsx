@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import {
   useEffect,
   useId,
@@ -133,14 +134,14 @@ export function filterSearchItems(
 ): SearchDialogItem[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return items.some((item) => item.searchOnly) ? items.filter((item) => !item.searchOnly) : items;
-  const words = needle.split(/\s+/);
+  const words = searchWords(query);
   const matches: SearchDialogItem[] = [];
   const pinned: SearchDialogItem[] = [];
   for (const item of items) {
     if (item.pinned) pinned.push(item);
     else {
       const text = `${item.label} ${item.description ?? ""} ${item.searchOnly ? "" : item.group ?? ""} ${item.keywords ?? ""}`.toLowerCase();
-      if (words.every((word) => text.includes(word))) matches.push(item);
+      if (holdsSearchWords(text, words)) matches.push(item);
     }
   }
   return [...pinned, ...matches];
@@ -159,7 +160,7 @@ export function bestSearchItem(items: readonly SearchDialogItem[], query: string
   return labelled((label) => label === needle)
     ?? labelled((label) => label.startsWith(needle))
     ?? labelled((label) => label.includes(needle))
-    ?? labelled((label) => needle.split(/\s+/).every((word) => label.includes(word)))
+    ?? labelled((label) => holdsSearchWords(label, searchWords(query)))
     ?? results[0];
 }
 

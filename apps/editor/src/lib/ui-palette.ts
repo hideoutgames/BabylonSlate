@@ -4,6 +4,7 @@
  * hidden search keywords. Common is a curated shortcut group: its members also belong to a home group (2D Button
  * to Input), or have none but Common. A page listing every group shows each element once, in its first group.
  */
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { MAX_RECENTLY_USED_ENTRIES } from "@haptic/vfs";
 
 export type UIGroupId = "common" | "layout" | "input" | "formControls" | "clipAndRepeat" | "helpers";
@@ -152,11 +153,11 @@ export function uiSearchRank(
   const bare = title.replace(/^2d /, "");
   if (title.startsWith(query) || bare.startsWith(query)) return 0;
   const titleWords = title.split(/\s+/);
-  const words = query.split(/\s+/);
+  const words = searchWords(query);
   if (words.every((word) => titleWords.some((candidate) => candidate.startsWith(word)))) return 1;
-  if (words.every((word) => title.includes(word))) return 2;
+  if (holdsSearchWords(title, words)) return 2;
   const rest = [entry.description ?? "", ...(entry.keywords ?? []), ...extra].join(" ").toLowerCase();
-  return words.every((word) => title.includes(word) || rest.includes(word)) ? 3 : null;
+  return holdsSearchWords(`${title} ${rest}`, words) ? 3 : null;
 }
 
 export const RECENTLY_USED_LABEL = "Recently Used";
