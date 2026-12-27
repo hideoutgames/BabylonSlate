@@ -799,7 +799,7 @@ export type CommandMessage =
    * children attach, or null when its probe is off (back to Arm Length).
    */
   | { type: "springArmProbe"; frameId: number; arms: Array<{ slotId: number; componentId: string; length: number | null }> }
-  /** Where each live Portal leads, by the keys their `assignMesh` parts name; a missing one is closed. Sent when it changes. */
+  /** Where every Portal leads, open or closed, by the keys their `assignMesh` parts name. Sent when it changes. */
   | { type: "portalLinks"; links: Array<[key: string, link: string | null]> }
   /**
    * The actors that may reach through an opening (`near`), and always the one the game's camera belongs to (`view`): its

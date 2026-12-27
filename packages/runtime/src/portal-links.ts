@@ -38,6 +38,16 @@ export type LivePortal = PortalOpening & {
   properties: PortalProperties;
 };
 
+/** Where each portal of the world leads, open or closed, by their keys. */
+export function portalLinks(world: World): [key: string, link: string | null][] {
+  return componentOwners(world, PORTAL_CLASS_ID).flatMap((owner) => owner.destroyed || owner.sceneLayerId ? [] :
+    owner.components.filter((component) => component.classId === PORTAL_CLASS_ID && !component.destroyed)
+      .map((component): [string, string | null] => {
+        const target = portalLinkedTo(component);
+        return [portalKey(component), target && portalKey(target)];
+      }));
+}
+
 /** The world's enabled portals where they are now, in world order. */
 export function livePortals(world: World, eligible: (actor: Actor) => boolean): LivePortal[] {
   const owners = componentOwners(world, PORTAL_CLASS_ID);

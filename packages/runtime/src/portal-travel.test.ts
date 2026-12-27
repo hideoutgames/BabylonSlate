@@ -359,7 +359,12 @@ describe("what scripts switch", () => {
       call(session, "one", "disablePortal");
       run(2, "walker");
       expect(drawn().enabled).toBe(false);
-      expect(leads()).toBeUndefined();
+      // Where it leads is known while it is closed, and changes there: it opens on that, not on nothing or the old one.
+      expect(leads()).toEqual(["one/opening", "two/opening"]);
+      call(session, "one", "linkPortal", { linkTo: openingOf(actor("three")) });
+      run(1, "walker");
+      expect(leads()).toEqual(["one/opening", "three/opening"]);
+      call(session, "one", "linkPortal", { linkTo: openingOf(actor("two")) });
       call(session, "one", "enablePortal");
       call(session, "one", "enablePortalTeleport");
       run(2, "walker");

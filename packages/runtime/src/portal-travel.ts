@@ -7,7 +7,7 @@ import {
 import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import type { CharacterOpening } from "@haptic/physics";
 import { actorParentGuid } from "./actor-world-transform";
-import { livePortals, nearOpening, PORTAL_NEAR, type LivePortal } from "./portal-links";
+import { livePortals, nearOpening, PORTAL_NEAR, portalLinks, type LivePortal } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ProbeLeg } from "./spring-arm-probe";
 
@@ -99,15 +99,20 @@ export class PortalTravel implements RuntimeSubsystem {
     if (this.watching) this.jumped.add(actor);
   }
 
-  /** Where a loaded Scene's portals lead, before its first tick: the renderer shows them from its first frame. */
+  /**
+   * Tells the renderer where every portal leads, when that changed: with a loaded Scene, and with each frame it
+   * publishes. Closed ones too, so one that opens shows what it leads to at once, whenever a script linked it.
+   */
   announce(): void {
-    this.sendLinks(livePortals(this.host.world, () => true));
+    const links = portalLinks(this.host.world), sent = JSON.stringify(links);
+    if (sent === this.sentLinks) return;
+    this.sentLinks = sent;
+    this.host.emit({ type: "portalLinks", links });
   }
 
   step(dt: number, frameId: number): void {
     const portals = this.portals = livePortals(this.host.world, this.host.eligible);
     this.watching = portals.length > 0;
-    this.sendLinks(portals);
     if (!portals.length) {
       if (this.opened) this.host.open([]);
       this.opened = false;
@@ -333,14 +338,6 @@ export class PortalTravel implements RuntimeSubsystem {
     };
     visit(actor);
     return slots;
-  }
-
-  private sendLinks(portals: readonly LivePortal[]): void {
-    const links = portals.map(({ key, link }): [string, string | null] => [key, portals[link]?.key ?? null]);
-    const sent = JSON.stringify(links);
-    if (sent === this.sentLinks) return;
-    this.sentLinks = sent;
-    this.host.emit({ type: "portalLinks", links });
   }
 
   /** Tells the renderer of the actors near an opening, and always of the one the game's camera belongs to. */
