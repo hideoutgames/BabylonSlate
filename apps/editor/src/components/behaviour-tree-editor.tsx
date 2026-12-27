@@ -717,6 +717,7 @@ function AttachmentCatalogDialog({
       onCategoryChange={() => undefined}
       search={catalogSearch.search}
       onSearchChange={catalogSearch.setSearch}
+      focusSearch
       data-testid="bt-attachment-catalog"
     >
       <div className="flex flex-col gap-2">

@@ -42,6 +42,27 @@ describe("CatalogDialog", () => {
     <CatalogMenu {...props} title="Pick" items={[]} onSelect={() => {}} searchLabel="Search" searchPlaceholder="Search" treeLabel="Rows" data-testid="list" />
   );
 
+  it.each([[true, "INPUT"], [false, "DIV"]])("focuses its search when a click opens a list to add from (%s)", async (focusSearch, tag) => {
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Add</button>
+          <CatalogDialog open={open} onOpenChange={setOpen} focusSearch={focusSearch} title="Pick" categories={[{ id: "all", label: "All" }]}
+            activeCategoryId="all" onCategoryChange={() => {}} search="" onSearchChange={() => {}} data-testid="list">
+            <p>Rows</p>
+          </CatalogDialog>
+        </>
+      );
+    }
+    render(<Host />);
+    const button = screen.getByRole("button", { name: "Add" });
+    fireEvent.pointerDown(button, { pointerType: "mouse" });
+    fireEvent.click(button, { detail: 1 });
+    await waitFor(() => expect(screen.getByTestId("list").contains(document.activeElement)).toBe(true));
+    expect(document.activeElement!.tagName).toBe(tag);
+  });
+
   it.each([
     ["dialog", "nothing else", dialog], ["dialog", "a field", dialog], ["dialog", "documentation", dialog],
     ["menu", "nothing else", menu], ["menu", "a field", menu], ["menu", "documentation", menu],
