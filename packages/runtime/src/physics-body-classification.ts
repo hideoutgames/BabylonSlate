@@ -71,7 +71,6 @@ export class PhysicsBodyClassifier {
           movementExcluded = true;
           break;
         case "NavAgentComponent":
-        case "RagdollComponent":
           movementExcluded = true;
           break;
         case "MovementComponent":
@@ -139,8 +138,9 @@ export class PhysicsBodyClassifier {
 
   /**
    * How Movement moves the actor, as `classify` resolves it; undefined when
-   * there is no Movement or another motion owner (Nav Agent, Ragdoll, Water
-   * Buoyancy, a second Movement or a static Rigid Body) stops it.
+   * there is no Movement or another motion owner (Nav Agent, Water Buoyancy,
+   * a second Movement or a static Rigid Body) stops it. A Ragdoll beside it
+   * takes the actor over only while it simulates (`suppressActorBody`).
    */
   movementDrive(actor: Actor): MovementDrive | undefined {
     let movement: ActorComponent | undefined;
@@ -153,7 +153,6 @@ export class PhysicsBodyClassifier {
           break;
         case "WaterBuoyancyComponent":
         case "NavAgentComponent":
-        case "RagdollComponent":
           return undefined;
         case "MovementComponent":
           if (movement) return undefined;

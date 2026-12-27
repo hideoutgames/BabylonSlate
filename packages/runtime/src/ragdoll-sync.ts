@@ -39,6 +39,8 @@ interface RagdollState {
   pendingImpulse: Vec3;
   offset: Vec3;
   rotation: Transform["rotation"];
+  /** The actor's local position as physics or its display last wrote it. */
+  at: Vec3;
   /** While active: the bone poses of the previous and the latest step, and the shown blend. */
   bones: BoneHistory | null;
 }
@@ -80,7 +82,15 @@ export class RagdollWorldSync implements RuntimeSubsystem {
   private unsubscribe: (() => void) | null = null;
   private readonly rootPosition = { x: 0, y: 0, z: 0 };
   private readonly observer: WorldChangeObserver = {
-    onActorTransformChanged: (actor, source) => { if (source === "script" && this.active.length > 0) this.snapActor(actor); },
+    onActorTransformChanged: (actor, source) => {
+      if (this.active.length === 0) return;
+      if (source === "script") {
+        if (!this.onlyTurned(actor)) this.snapActor(actor);
+        return;
+      }
+      const at = this.states.get(actor)?.at;
+      if (at) copyPosition(actor.transform.position, at);
+    },
     onActorParentChanged: (actor) => { if (this.active.length > 0) this.snapActor(actor); },
     onActorLayerChanged: (actor) => { if (this.active.length > 0) this.snapActor(actor); },
   };
@@ -108,7 +118,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
       }
       if (component) candidates.set(actor, { component, count });
     }
-    for (const actor of this.states.keys()) if (!candidates.has(actor)) this.retireActor(actor);
+    for (const [actor, state] of this.states) if (!candidates.has(actor)) this.letGo(state);
     // Only ragdoll owners are scanned, with enabled state read live, and unrelated actor
     // transforms stay untouched. Disabled ragdolls need no hierarchy preparation.
     if (!candidates.size) return;
@@ -127,13 +137,13 @@ export class RagdollWorldSync implements RuntimeSubsystem {
         // and the renderer reports every capture failure itself.
         continue;
       }
-      this.retireActor(actor);
+      if (old) this.letGo(old);
       const state: RagdollState = {
         actor, component, descriptor, slotId,
         requestId: `ragdoll:${++this.sequence}:${actor.guid}:${component.guid}`,
         properties: null, phase: "pending", physics: null,
         pendingImpulse: { x: 0, y: 0, z: 0 },
-        offset: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, bones: null,
+        offset: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, at: { x: 0, y: 0, z: 0 }, bones: null,
       };
       this.states.set(actor, state);
       component.setVariable("status", "pending");
@@ -186,6 +196,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
       const transform = composeActorWorldTransforms(this.findActor, [state.actor]).get(state.actor.guid)!;
       state.offset = { x: transform.position.x - root.position.x, y: transform.position.y - root.position.y, z: transform.position.z - root.position.z };
       state.rotation = { ...transform.rotation };
+      copyPosition(state.actor.transform.position, state.at);
       this.host.physics().suppressActorBody(state.actor, true);
       const shown = new Float64Array(physics.boneCount * BONE);
       physics.readPoseInto(shown, true);
@@ -270,6 +281,25 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     }
   }
 
+  /** An active ragdoll's actor stands where physics last put it: a script that wrote its transform moved nothing. */
+  private onlyTurned(actor: Actor): boolean {
+    const state = this.states.get(actor);
+    if (state?.phase !== "active") return false;
+    const { x, y, z } = actor.transform.position;
+    return Object.is(x, state.at.x) && Object.is(y, state.at.y) && Object.is(z, state.at.z);
+  }
+
+  /**
+   * A script wrote the actor's transform. A new place ends the ragdoll, which starts again there while it is enabled.
+   * A turn leaves the limp body as it lies, as a character does whose script faces it to its input every tick: the
+   * actor takes the facing, and stands up with it.
+   */
+  scriptMoved(actor: Actor): void {
+    if (!this.onlyTurned(actor)) { this.retireActor(actor); return; }
+    const world = composeActorWorldTransforms(this.findActor, [actor]).get(actor.guid);
+    if (world) this.states.get(actor)!.rotation = { ...world.rotation };
+  }
+
   /** A discontinuity on the actor: its bones show their latest step from now on, and the next step snaps the root. */
   private snapActor(actor: Actor): void {
     const bones = this.states.get(actor)?.bones;
@@ -334,6 +364,19 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     return true;
   }
 
+  /** Whether the actor's bones simulate now, so nothing else moves it. */
+  drives(actor: Actor): boolean {
+    return this.states.get(actor)?.phase === "active";
+  }
+
+  /** The ragdoll ends where it lies: an actor with Movement stands up there (`PhysicsWorldSync.standActor`). */
+  private letGo(state: RagdollState): void {
+    const body = rootBone(state.bones);
+    this.retireActor(state.actor);
+    if (body) this.host.physics().standActor(state.actor, this.host.world, body);
+  }
+
+  /** The ragdoll ends and leaves the actor's pose alone: a script placed the actor, or the actor goes. */
   retireActor(actor: Actor): void {
     const state = this.states.get(actor);
     if (!state) return;
@@ -363,6 +406,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
   }
 
   private fail(state: RagdollState, error: unknown): void {
+    const body = rootBone(state.bones);
     state.physics?.dispose();
     state.physics = null;
     this.deactivate(state);
@@ -370,9 +414,21 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     state.phase = "failed";
     state.component.setVariable("status", "failed");
     this.host.physics().suppressActorBody(state.actor, false);
+    if (body) this.host.physics().standActor(state.actor, this.host.world, body);
     this.host.emit({ type: "clearRagdollPose", slotId: state.slotId, requestId: state.requestId });
     this.host.error(new Error(`${componentLabel(state.component)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
   }
+}
+
+function copyPosition(from: Readonly<Vec3>, to: Vec3): void {
+  to.x = from.x; to.y = from.y; to.z = from.z;
+}
+
+/** The root bone's world position at the latest step; null while no bones simulate. */
+function rootBone(bones: BoneHistory | null): Vec3 | null {
+  if (!bones) return null;
+  const at = bones.rootIndex * BONE;
+  return { x: bones.curr[at]!, y: bones.curr[at + 1]!, z: bones.curr[at + 2]! };
 }
 
 function sourceDescriptor(actor: Actor, component: ActorComponent, scale: Vec3): unknown[] {
