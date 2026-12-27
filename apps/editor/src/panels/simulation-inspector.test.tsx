@@ -80,18 +80,24 @@ it("shows a component's choices, assets and empty values as its authoring Inspec
   vi.useFakeTimers();
   documents.value = { ...documents.value, assetRegistry: { list: () => [{ path: "assets/Crate.hasset", header: { guid: "crate", name: "Crate", type: "Model" } }] } };
   const component = { ...target, componentGuid: "mesh", componentToken: 2 };
+  const unset = Object.assign(Object.create(null) as object, { $runtime: "undefined" as const });
   const store = new SimulationInspectionStore();
   store.attach(async action => action.kind === "identities" ? reply({ kind: "identities", unchanged: true, rows: [] })
     : reply({ kind: "selection", target: component, classId: "MeshComponent", transform: identitySerializedTransform(), transformCapability: "live", properties: [
-      { key: "collisionMode", name: "Collision Mode", typeId: "string", capability: "restart", value: "none" },
+      { key: "collisionMode", name: "Collision Mode", typeId: "string", capability: "restart", value: "simple" },
       { key: "assetGuid", name: "Mesh", typeId: "asset", capability: "restart", value: "crate" },
+      // Settings the actor left alone, as the bridge brings them: objects without a prototype, which cannot be printed.
+      { key: "occluder", name: "Occluder", typeId: "string", capability: "restart", value: unset },
+      { key: "castShadows", name: "Cast Shadows", typeId: "bool", capability: "live", value: unset },
+      { key: "insideFrustum", name: "Inside Frustum", typeId: "bool", capability: "readOnly", value: unset },
       { key: "materialObject", name: "Material Object", typeId: "object", capability: "readOnly", value: null },
     ] }));
   store.select(component);
   const view = render(<DocumentWorkspaceProvider documentId="scene"><SimulationInspector store={store} panel={{} as IDockviewPanelProps} /></DocumentWorkspaceProvider>);
   try {
     await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-    expect(screen.getByRole("combobox").textContent).toContain("No Collision");
+    expect(screen.getAllByRole("combobox").map(box => box.textContent)).toEqual([expect.stringContaining("Use Simple Collision"), expect.stringContaining("Auto")]);
+    expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByDisplayValue("Crate")).toBeTruthy();
     expect(screen.getByDisplayValue("None")).toBeTruthy();
   } finally {
