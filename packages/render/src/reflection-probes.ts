@@ -29,6 +29,7 @@ import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, t
 import { markMeshEnvironmentChanged, noteMeshEnvironmentDrawn, setMeshEnvironmentResolver } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { withDrawPass } from "./draw-passes";
+import { borrowSunMaps } from "./shadow-caster-reach";
 import { setPixelArtTextureFilter } from "./nearest-textures";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 import { isMirrorSurfaceMesh } from "./mirror-surface-state";
@@ -218,6 +219,8 @@ export class ReflectionProbes {
     }
     for (const probe of previous.values()) this.retire(probe);
     if (next.length) this.probes.set(actorId, next); else this.probes.delete(actorId);
+    // Its cube draws the Scene from the probe with the scene view's sun maps, which then keep every caster.
+    borrowSunMaps(this.scene, this, this.probes.size > 0);
     this.markDirty();
     this.republish();
   }
@@ -226,6 +229,7 @@ export class ReflectionProbes {
     const probes = this.probes.get(actorId);
     if (!probes) return;
     this.probes.delete(actorId);
+    borrowSunMaps(this.scene, this, this.probes.size > 0);
     for (const probe of probes) this.retire(probe);
     this.republish();
   }

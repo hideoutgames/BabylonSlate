@@ -15,6 +15,7 @@ import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { FrameGraphDisplayColorTask } from "./display-color-task";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { FrameGraphPixelArtOutlineTask, FrameGraphPixelArtPresentTask, FrameGraphPixelArtResolveTask, PixelArtTargets } from "./pixel-art-tasks";
+import { FrameGraphPixelArtAnchorTask, FrameGraphPixelArtSlideTask } from "./pixel-art-world-tasks";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_STROKE_SAMPLERS } from "./shared-outline-stroke";
 import { gpuDebugOff } from "./render-settings";
@@ -115,7 +116,7 @@ export class SceneEffectsGraph {
   readonly shortfall: RenderTargetShortfall | undefined;
   private displayColor: FrameGraphDisplayColorTask | undefined;
   /** The Pixel Art stages that read the view's camera each frame (`setCamera`). */
-  private readonly pixelArtStages: Array<FrameGraphPixelArtResolveTask | FrameGraphPixelArtOutlineTask> = [];
+  private readonly pixelArtStages: Array<FrameGraphPixelArtResolveTask | FrameGraphPixelArtOutlineTask | FrameGraphPixelArtAnchorTask> = [];
   private readonly pixelArtFailure = new EffectCompileFailure();
   /** The view's own Pixel Art targets, reserved before a stage is built. */
   private pixelArtTargets: PixelArtTargets | undefined;
@@ -143,7 +144,9 @@ export class SceneEffectsGraph {
       // Pixel Art's own targets first: they are small, and without them the view cannot draw as Pixel Art at all, while
       // a spatial effect that finds no room after them is one effect less.
       const asked = plan.pixelArt && options.pixelArt ? { ...plan.pixelArt, grid: options.pixelArt.grid } : undefined;
-      const reserved = asked ? PixelArtTargets.reserve(graph.engine, asked.grid, asked.resolve === "final", options.outlines !== undefined) : undefined;
+      const reserved = asked ? PixelArtTargets.reserve(graph.engine, asked.grid, asked.resolve === "final", options.outlines !== undefined,
+        // Anchors are 32-bit float targets: a device that cannot draw them shows the picture fixed to the screen.
+        asked.style === "world" && asked.resolve === "final" && graph.engine.getCaps().textureFloatRender) : undefined;
       if (reserved instanceof PixelArtTargets) this.pixelArtTargets = reserved;
       else if (reserved) this.pixelArtShortfall = { features: ["pixelArt"], ...reserved };
       const pixelArt = this.pixelArtTargets ? asked : undefined;
@@ -292,10 +295,19 @@ export class SceneEffectsGraph {
           this.tasks.push(masks);
           this.externalTasks.add(masks);
         }
+        let anchors: FrameGraphPixelArtAnchorTask | undefined;
+        if (targets.world) {
+          anchors = new FrameGraphPixelArtAnchorTask("Scene Effects Pixel Art Anchors", graph, pixelArt.grid, this.pixelArtFailure, targets);
+          anchors.depthTexture = depth;
+          anchors.camera = camera;
+          this.tasks.push(anchors);
+          this.pixelArtStages.push(anchors);
+        }
         const resolve = new FrameGraphPixelArtResolveTask("Scene Effects Pixel Art Resolve", graph, pixelArt.grid, this.pixelArtFailure, targets, pixelArt.resolve);
         resolve.sourceTexture = source;
         resolve.depthTexture = depth;
         resolve.camera = camera;
+        resolve.anchorTexture = anchors?.outputTexture;
         this.tasks.push(resolve);
         this.pixelArtStages.push(resolve);
         let picture = resolve.outputTexture;
@@ -304,11 +316,14 @@ export class SceneEffectsGraph {
           lines.sourceTexture = picture;
           lines.depthTexture = depth;
           lines.camera = camera;
+          lines.anchorTexture = anchors?.outputTexture;
           this.tasks.push(lines);
           this.pixelArtStages.push(lines);
           picture = lines.outputTexture;
         }
-        const present = new FrameGraphPixelArtPresentTask("Scene Effects Pixel Art Present", graph, pixelArt.grid, this.pixelArtFailure);
+        const present = anchors ? new FrameGraphPixelArtSlideTask("Scene Effects Pixel Art Present", graph, pixelArt.grid, this.pixelArtFailure, this.outlines !== undefined)
+          : new FrameGraphPixelArtPresentTask("Scene Effects Pixel Art Present", graph, pixelArt.grid, this.pixelArtFailure);
+        if (anchors && present instanceof FrameGraphPixelArtSlideTask) present.anchorTexture = anchors.outputTexture;
         present.sourceTexture = picture;
         // The enlargement writes the view's output itself; without one to write, a target of the output's size that the
         // caller's copy reads.

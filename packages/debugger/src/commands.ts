@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_METHODS, GPU_DEBUG_EFFECTS, GPU_DEBUG_PARTS, POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, type GpuDebugPart, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, GPU_DEBUG_EFFECTS, GPU_DEBUG_PARTS, POST_PROCESSING_DETAIL_FIELDS, POST_PROCESSING_EFFECT_FIELDS, QUALITY_GROUPS, QUALITY_LEVELS, SHADOW_DEBUG_PARTS, WATER_DEBUG_PARTS, WATER_QUALITY_FIELDS, WATER_STYLE_IDS, type GpuDebugPart, type QualityGroup, type ShadowDebugPart, type WaterDebugPart, WORLD_DEBUG_PARTS, type WorldDebugPart } from "@haptic/core";
 import { fail, ok } from "./parser";
 import type {
   CommandParameter,
@@ -44,6 +44,7 @@ export const DEBUG_COMMAND_NAMES = [
   "postprocessing",
   "rendertargets",
   "waterdebug",
+  "waterstyle",
   "worlddebug",
   "gpudebug",
   "shadowdebug",
@@ -263,6 +264,14 @@ export function builtinCommands(): RegisteredCommand[] {
         host.setWaterDebug(part, enabled);
         return ok(`waterdebug ${part} ${enabled ? "on" : "off"}`);
       },
+    },
+    {
+      name: "waterstyle",
+      tier: "debug",
+      category: "engine",
+      description: "Show the water with another Water Style for this session, or reset to the Scene's and the project's",
+      parameters: [{ name: "style", type: "enum", optional: true, enumValues: [...WATER_STYLE_IDS, "reset"] }],
+      run: (args, host) => host.waterStyle?.(args.style as string | undefined) ?? fail("waterstyle is unavailable here"),
     },
     {
       name: "worlddebug",

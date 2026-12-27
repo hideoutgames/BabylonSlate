@@ -1,3 +1,4 @@
+import { isWaterStyle, normalizeWaterStyle, type WaterStyle, type WaterStyling } from "./water-style";
 import { UNITS_PER_METRE } from "./world-units";
 
 /**
@@ -11,6 +12,20 @@ export const MAX_WATER_BLEND_DISTANCE = 64 * UNITS_PER_METRE;
 export interface WaterProjectSettings {
   /** Water Blend Distance: world units within which water bodies blend into one surface, for rendering and queries alike. */
   blendDistance: number;
+  /** Water Style: how water without a Custom Material looks (`WATER_STYLES`). */
+  style: WaterStyle;
+  /** Waves From Style: the style sets the waves of Water assets that leave them at their defaults; off, only the look. */
+  styleWaves: boolean;
+}
+
+/** A Scene's Water settings over the project's; an absent field inherits. */
+export type WaterOverrides = Partial<WaterStyling>;
+
+export function normalizeWaterOverrides(value: unknown): WaterOverrides {
+  const { style, styleWaves }: Partial<Record<keyof WaterStyling, unknown>> = value && typeof value === "object" ? value : {};
+  return {
+    ...(isWaterStyle(style) ? { style } : {}), ...(typeof styleWaves === "boolean" ? { styleWaves } : {}),
+  };
 }
 
 export function normalizeWaterBlendDistance(value: unknown): number {
@@ -21,7 +36,9 @@ export function normalizeWaterBlendDistance(value: unknown): number {
 
 export function normalizeWaterProjectSettings(value: unknown): WaterProjectSettings {
   const v = value && typeof value === "object" && !Array.isArray(value) ? value as Partial<WaterProjectSettings> : undefined;
-  return { blendDistance: normalizeWaterBlendDistance(v?.blendDistance) };
+  return {
+    blendDistance: normalizeWaterBlendDistance(v?.blendDistance), style: normalizeWaterStyle(v?.style), styleWaves: v?.styleWaves !== false,
+  };
 }
 
 /**
@@ -32,3 +49,9 @@ export function normalizeWaterProjectSettings(value: unknown): WaterProjectSetti
  */
 export const WATER_DEBUG_PARTS = ["water", "prepass", "lighting", "shadows", "waves", "foam"] as const;
 export type WaterDebugPart = (typeof WATER_DEBUG_PARTS)[number];
+
+/** The styling in effect: the project's Water settings, then each of `overrides` (the Scene's, the session's) over them. */
+export function resolveWaterStyling(project: unknown, ...overrides: unknown[]): WaterStyling {
+  const { style, styleWaves } = normalizeWaterProjectSettings(Object.assign({}, project, ...overrides.map(normalizeWaterOverrides)));
+  return { style, styleWaves };
+}

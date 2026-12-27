@@ -482,7 +482,7 @@ function writeViews(scene: Scene, state: SceneLights, shadow: AtlasShadowGenerat
     views[base + 20] = shadow.getDarkness();
     views[base + 21] = filter;
     views[base + 22] = Number(cascaded);
-    views[base + 23] = Number(cascaded && shadow.autoBias);
+    views[base + 23] = Number(shadow.autoBias);
     if (cascaded) {
       const correction = shadow.cascadeCorrections[index]!;
       views[base + 24] = correction.x;

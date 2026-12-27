@@ -155,7 +155,7 @@ if (${WATER_HOST_VARYING}.y > 0.004) {
   vec2 swhCalmer = vec2(0.0);
   float swhVariance = U.${HOST_FFT_UNIFORMS[0]}.w;
   float swhFoamSum = 0.0;${cascades}
-  float swhScale = U.${HOST_FFT_UNIFORMS[0]}.x * ${WATER_HOST_VARYING}.y;
+  float swhScale = (U.${HOST_FFT_UNIFORMS[0]}.x + U.hapticWaterGridOffset.w) * ${WATER_HOST_VARYING}.y;
   swnSlope += swhSlope * swhScale;
   swnCalmer += swhCalmer * swhScale;
   swnSpread += swhVariance * swhScale * swhScale;
@@ -202,7 +202,7 @@ vec2 swnSlope = vec2(0.0);
 vec2 swnCalmer = vec2(0.0);
 float swnVariance = swnSp.w;
 float swnFoamSum = 0.0;${cascades}
-float swnScale = swnSp.x * swnShares.y;
+float swnScale = (swnSp.x + U.hapticWaterGridOffset.w) * swnShares.y;
 swnSlope *= swnScale;
 swnCalmer *= swnScale;
 swnSpread = swnVariance * swnScale * swnScale;

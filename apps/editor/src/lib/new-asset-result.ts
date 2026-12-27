@@ -102,8 +102,8 @@ export function buildNewAssetResult(options: {
   parentGraphs?: Record<string, import("@haptic/core").SerializedGraph>;
   /** New Material domain; pickers pass `particle` / `postProcess` / `landscape`. */
   materialDomain?: MaterialDomain;
-  /** A new Surface Material starts as the starter Water Material (built-in water's look, wired from the water nodes). */
-  waterMaterial?: boolean;
+  /** A new Surface Material starts as what built-in water of this shading draws, wired from the water nodes. */
+  waterMaterial?: import("@haptic/core").WaterShading;
   /** A new Float, Vector or Color Curve starts as this curve instead of the default rise. */
   curve?: unknown;
   defaultDefinitionGuid?: string | null;
@@ -308,7 +308,7 @@ export function buildNewAssetResult(options: {
   }
 
   if (type === "Material") {
-    const water = options.waterMaterial === true && (options.materialDomain ?? "surface") === "surface";
+    const water = (options.materialDomain ?? "surface") === "surface" ? options.waterMaterial : undefined;
     const payload = (water ? createWaterMaterialDocument(name) : createDefaultMaterialDocument(
       name,
       options.materialDomain,

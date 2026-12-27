@@ -460,6 +460,7 @@ const INVENTORY: Record<string, Row[]> = {
   "logical-scene-texture-block.ts": [field("CurrentScreenBlock", "_samplerName", "string")],
   "material-compiler.ts": [
     statics("NodeMaterial", "_BuildIdGenerator", "number"), field("NodeMaterial", "_buildIsInProgress", "boolean"),
+    method("NodeMaterial", "_finishBuildProcess"),
     field("NodeMaterial", "_buildWasSuccessful", "boolean"),
   ],
   "material-graph-copy.ts": [

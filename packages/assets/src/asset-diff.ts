@@ -1,3 +1,4 @@
+import { textureSmoothFiltering } from "./texture-lod";
 import { DOCUMENT_CHUNK_ID } from "./document-chunk";
 import type { GraphDiff } from "./asset-diff-graph";
 import { diffGraphDocuments, isGraphDocument } from "./asset-diff-graph-families";
@@ -322,6 +323,7 @@ async function textureDiff(baseSide: Side, compareSide: Side): Promise<TextureDi
     valueRow("usage", "Usage", text("usage")(before), text("usage")(after), String),
     valueRow("compression", "Compression", before ? compressionLabel(before) : undefined, after ? compressionLabel(after) : undefined, String),
     valueRow("downsample", "Downsample", text("downsample")(before), text("downsample")(after), String),
+    valueRow("smoothFiltering", "Smooth Filtering", before && textureSmoothFiltering(before), after && textureSmoothFiltering(after), (value) => (value ? "On" : "Off")),
   ];
   const raster = async (side: Side, entry: ChunkEntry | undefined): Promise<TextureRaster | null> => {
     const bytes = entry ? await side.version.chunk(entry.id, side.source) : null;

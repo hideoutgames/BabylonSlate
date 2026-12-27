@@ -8,6 +8,8 @@ import { UNITS_PER_METRE } from "./world-units";
  */
 export interface PixelArtSettings {
   enabled: boolean;
+  /** What the grid of game pixels is fixed to (`PIXEL_ART_STYLES`). */
+  style: PixelArtStyle;
   /**
    * How many game pixels tall the picture is. A game pixel is a whole number of output pixels (`pixelArtGrid`), so the
    * picture is this tall only where the output's height divides by it.
@@ -25,11 +27,19 @@ export interface PixelArtSettings {
   outlineFadeEnd: number;
 }
 
+/**
+ * What a game pixel stays with: `screen`, a fixed grid the world moves behind, or `world`, grids that move with what they
+ * show, so that a thing keeps its pixels while the camera moves.
+ */
+export const PIXEL_ART_STYLES = ["screen", "world"] as const;
+export type PixelArtStyle = (typeof PIXEL_ART_STYLES)[number];
+
 /** Missing scene keys inherit independently, including after project edits. */
 export type PixelArtOverrides = Partial<PixelArtSettings>;
 
 const DEFAULT_PIXEL_ART_SETTINGS: Readonly<PixelArtSettings> = {
   enabled: false,
+  style: "screen",
   height: 240,
   outlinesEnabled: false,
   outlineColor: [...DEFAULT_OUTLINE_PROPERTIES.color],
@@ -59,6 +69,7 @@ export function normalizePixelArtOverrides(value: unknown): PixelArtOverrides {
   const result: PixelArtOverrides = {};
   for (const key of ["enabled", "outlinesEnabled", "outlineDistanceFadeEnabled"] as const)
     if (typeof source[key] === "boolean") result[key] = source[key];
+  if (PIXEL_ART_STYLES.includes(source.style as PixelArtStyle)) result.style = source.style as PixelArtStyle;
   const outlineColor = normalizeOutlineColor(source.outlineColor);
   if (outlineColor) result.outlineColor = outlineColor;
   for (const key of Object.keys(PIXEL_ART_LIMITS) as (keyof typeof PIXEL_ART_LIMITS)[]) {

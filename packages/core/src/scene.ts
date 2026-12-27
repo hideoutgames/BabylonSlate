@@ -4,6 +4,7 @@ import { normalizeRenderTransform, type RenderTransform2D } from "./render-trans
 import { storedOverlayVisibility, type OverlayVisibility } from "./overlay-visibility";
 import { normalizeCelShadingOverrides } from "./cel-shading";
 import { normalizePixelArtOverrides } from "./pixel-art";
+import { normalizeWaterOverrides } from "./water-settings";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
 import { normalizeFoliageGroups, normalizeSerializedFoliageProperties, type FoliageGroup } from "./foliage";
 import { normalizeMaterialInstanceOverrides, normalizeMaterialParameterOverrides, type MaterialInstanceOverrides, type MaterialParameterValue } from "./material-parameter-value";
@@ -234,6 +235,8 @@ export interface SceneSettings {
   celShading?: import("./cel-shading").CelShadingOverrides;
   /** Absent Pixel Art fields inherit from Project Settings. */
   pixelArt?: import("./pixel-art").PixelArtOverrides;
+  /** Water settings this Scene sets (Water Style); absent ones inherit from Project Settings. */
+  water?: import("./water-settings").WaterOverrides;
   /** Post-Processing (`render.effects`) fields this Scene sets; absent ones inherit from Project Settings. */
   effectsOverrides?: RenderEffectsOverrides;
   /** Clear colour as [r, g, b] in 0..1. */
@@ -382,6 +385,7 @@ export function createDefaultSceneSettings(
   return {
     celShading: {},
     pixelArt: {},
+    water: {},
     shadowOverrides: {},
     effectsOverrides: {},
     environmentColor: [0.06, 0.07, 0.09],
@@ -834,6 +838,7 @@ export function normalizeSceneSettings(
   return {
     celShading: normalizeCelShadingOverrides(source.celShading),
     pixelArt: normalizePixelArtOverrides(source.pixelArt),
+    water: normalizeWaterOverrides(source.water),
     shadowOverrides: normalizeShadowOverrides(source.shadowOverrides),
     effectsOverrides: normalizeRenderEffectsOverrides(source.effectsOverrides),
     environmentColor: asNumberTuple3(

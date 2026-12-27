@@ -35,6 +35,8 @@ export type ConsoleCommandHost = {
   quality(group?: QualityGroup, choice?: string, value?: string): CommandResult;
   /** `antialiasing method`: the session's Anti-Aliasing Method over the project's (`msaa`, `fxaa`, `off` or `reset`); bare, a query. */
   antiAliasingMethod(method?: string): CommandResult;
+  /** `waterstyle`: the session's Water Style over the Scene's and the project's, or `reset`; bare, a query. */
+  waterStyle?(style?: string): CommandResult;
   setFrameCap(fps: number): void;
   /** `framecap reset`: drop the session's frame cap, back to the one the session started with. */
   resetFrameCap?(): void;

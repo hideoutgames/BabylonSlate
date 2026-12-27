@@ -81,6 +81,13 @@ test("a Scene's Pixel Art shows in the Scene viewport, in Play and in a Preview 
   expect(shown.pixel).toBeGreaterThan(1);
   // The view's own gizmos, drawn over the picture at the canvas's resolution, are the only blocks of more than one color.
   expect(shown.mixed).toBeLessThanOrEqual(shown.blocks * 0.02);
+  // Fixed to the world, the viewport shows the same outlines on squares of its own pixels that lie where the objects do.
+  await setPreviewScene(page, { ...scene, settings: { ...scene.settings, pixelArt: { ...scene.settings.pixelArt, style: "world" } } });
+  await expect.poll(async () => (await picture(viewport, 96)).mixed, { timeout: 60_000 }).toBeGreaterThan(shown.blocks * 0.02);
+  await expect.poll(async () => (await picture(viewport, 96)).magenta, { timeout: 60_000 }).toBeGreaterThan(20);
+  await viewport.screenshot({ path: testInfo.outputPath("viewport-pixel-art-world.png") });
+  await setPreviewScene(page, scene);
+  await expect.poll(async () => (await picture(viewport, 96)).mixed, { timeout: 60_000 }).toBeLessThanOrEqual(shown.blocks * 0.02);
   // The View menu shows the same Scene at the screen's resolution, to edit by: shaded and slanting edges cross blocks,
   // and the mode's outlines are gone with it.
   await page.getByTestId("viewport-view").click();
@@ -120,8 +127,8 @@ const HUD_GUID = "00000000-0000-4000-8000-000000000091";
 
 /**
  * A project whose design size is 1280 x 720 with Black Bars and Upscaling Smooth, without Pixel Art but with its
- * Picture Height at 240 (three output pixels a game pixel, which 1280 is no multiple of), and two console commands,
- * each a Class Graph that sets Pixel Art Enabled, as a game's own settings menu does. Over the world a Scene Layer
+ * Picture Height at 240 (three output pixels a game pixel, which 1280 is no multiple of), and console commands,
+ * each a Class Graph that sets Pixel Art Enabled or its style, as a game's own settings menu does. Over the world a Scene Layer
  * shows a white square tilted 30 degrees, 120 design pixels wide, left of the world's shapes.
  */
 async function switchingProject() {
@@ -133,20 +140,21 @@ async function switchingProject() {
     pixelArt: normalizePixelArtSettings({ enabled: false, height: 240 }),
   };
   files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
-  const command = (commandName: string, enabled: boolean): SerializedGraph => ({
+  const command = (commandName: string, type: string, value: Record<string, unknown>): SerializedGraph => ({
     nodes: [
       { id: "run", type: "flow.event.commandRun", data: { commandName }, position: { x: 0, y: 0 } },
-      { id: "set", type: "scalability.setPixelArtEnabled", data: { "default:enabled": enabled }, position: { x: 300, y: 0 } },
+      { id: "set", type, data: value, position: { x: 300, y: 0 } },
     ],
     edges: [{ id: "run-set", source: "run", sourceHandle: "execOut", target: "set", targetHandle: "execIn" }],
   });
   const classes: Array<[string, string, SerializedGraph]> = [
-    ["PixelArtOn", "DebugCommand", command("px_on", true)],
-    ["PixelArtOff", "DebugCommand", command("px_off", false)],
-    // An Actor of the Scene that refers to both, so Play loads them.
+    ["PixelArtOn", "DebugCommand", command("px_on", "scalability.setPixelArtEnabled", { "default:enabled": true })],
+    ["PixelArtOff", "DebugCommand", command("px_off", "scalability.setPixelArtEnabled", { "default:enabled": false })],
+    ["PixelArtWorld", "DebugCommand", command("px_world", "scalability.setPixelArtStyle", { "default:style": "world" })],
+    // An Actor of the Scene that refers to them, so Play loads them.
     ["PixelSwitch", "Actor", {
       nodes: [{ id: "begin", type: "flow.event.beginPlay", data: {}, position: { x: 0, y: 0 } }], edges: [], components: [],
-      members: ["PixelArtOn", "PixelArtOff"].map((name) => ({ id: name, kind: "variable", name, typeId: "class", typeClassId: "DebugCommand", defaultValue: name })),
+      members: ["PixelArtOn", "PixelArtOff", "PixelArtWorld"].map((name) => ({ id: name, kind: "variable", name, typeId: "class", typeClassId: "DebugCommand", defaultValue: name })),
     } as SerializedGraph],
   ];
   for (const [index, [name, parentClass, graph]] of classes.entries()) {
@@ -272,10 +280,19 @@ test("a script turns Pixel Art on and off in the middle of Play: a Scene Layer o
   const after = await repeats(page);
   expect(after.drawn).toBeGreaterThan(before.drawn + 5);
   expect(after.repeated - before.repeated).toBe(after.drawn - before.drawn);
+  // Fixed to the world: the canvas, its fit and the Scene Layer stay, the squares lie where the objects do, between the
+  // blocks of the screen's grid, and a game at rest holds its frames as before.
+  await runConsoleCommand(page, "px_world");
+  await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeGreaterThan(plain.blocks * 0.02);
+  await play.screenshot({ path: testInfo.outputPath("play-fixed-to-world.png") });
+  expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "pixelated" });
+  expect(await layerSquare(play, 3)).toEqual(square);
+  await expect.poll(async () => (await repeats(page)).holding, { timeout: 120_000, intervals: [250] }).toBe(true);
+  expect(await submitted(page, 1500)).toBe(0);
   // And off again: the world's own size, fitted as the project says.
   await runConsoleCommand(page, "px_off");
+  await expect.poll(fitting, { timeout: 60_000 }).toEqual({ width: 1280, height: 720, fit: "auto" });
   await expect.poll(async () => (await picture(play, 240)).mixed, { timeout: 60_000 }).toBeGreaterThan(200);
-  expect(await fitting()).toEqual({ width: 1280, height: 720, fit: "auto" });
   expect(await layerSquare(play, 3)).toEqual(square);
   expect(errors).toEqual([]);
 });

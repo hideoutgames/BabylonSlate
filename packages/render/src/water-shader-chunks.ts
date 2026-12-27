@@ -391,11 +391,12 @@ float ${out} = clamp(0.02 * ${out}Ab.x + ${out}Ab.y, 0.0, 1.0);`;
 
 /**
  * How much of the sky a reflected ray keeps, declared as `out`: a ray leaving below the horizon (`rayY`, its unlifted
- * height) would meet other water, which reflects less than the sky above it. Seen from below (`viewY` < 0) it keeps all.
+ * height) would meet other water, which reflects less than the sky above it: `least` of it. Seen from below (`viewY` < 0)
+ * it keeps all.
  */
-export function reflectionKeepSource(rayY: string, viewY: string, out: string): string {
+export function reflectionKeepSource(rayY: string, viewY: string, least: string, out: string): string {
   return `
-float ${out} = mix(1.0, 0.55, smoothstep(0.0, -0.2, ${rayY}) * step(0.0, ${viewY}));`;
+float ${out} = mix(1.0, ${least}, smoothstep(0.0, -0.2, ${rayY}) * step(0.0, ${viewY}));`;
 }
 
 /**

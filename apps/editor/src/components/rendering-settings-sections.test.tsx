@@ -78,6 +78,9 @@ function labels(node: ReactNode): string[] {
 
 const overridable = RENDERING_SETTINGS_SECTIONS.filter((section) => section.scene).map((section) => [section.title, section] as const);
 
+/** What a Scene cannot override: bodies merge in the worker's water queries too, which know the project's distance alone. */
+const PROJECT_ONLY: readonly string[] = ["Water Blend Distance"];
+
 /**
  * Where a section's values are owned: Project Settings; for Shadows, this device's Engine Settings → Scalability and
  * then the project's shadow defaults, in the order a Scene shows them.
@@ -88,7 +91,7 @@ function owner(section: RenderingSettingsSection): ReactNode {
 }
 
 it("lets a Scene override the Project Settings sections that carry scene overrides", () => {
-  expect(overridable.map(([title]) => title)).toEqual(["Shadows", "Environment Lighting", "Post-Processing", "CEL Shading", "Pixel Art"]);
+  expect(overridable.map(([title]) => title)).toEqual(["Shadows", "Environment Lighting", "Post-Processing", "CEL Shading", "Pixel Art", "Water"]);
   expect(RENDERING_SETTINGS_SECTIONS.filter((section) => !section.project).map((section) => section.id)).toEqual([]);
 });
 
@@ -153,9 +156,9 @@ it("picks Neutral tone mapping with a Scene's Scene Linear, whose rows are disab
 });
 
 it.each(overridable)("shows every %s field of its owner as a Scene override, in the same order", (_title, section) => {
-  const project = labels(owner(section));
+  const project = labels(owner(section)).filter((label) => !PROJECT_ONLY.includes(label));
   const scene = labels(section.scene!.render(sceneContext));
-  expect(project.length).toBeGreaterThan(3);
+  expect(project.length).toBeGreaterThan(1);
   // A Scene's own rows (Environment Source) may sit among them.
   expect(scene.filter((label) => project.includes(label))).toEqual(project);
 });
@@ -163,6 +166,7 @@ it.each(overridable)("shows every %s field of its owner as a Scene override, in 
 it.each(overridable)("finds every %s field from the Scene Inspector's property filter", (_title, section) => {
   const searchable = humanizePropertyLabel(`${section.title} ${section.scene!.searchText}`).toLowerCase();
   // As the Inspector filters: the typed label and the searched text are both humanized.
-  const missing = labels(owner(section)).filter((label) => !searchable.includes(humanizePropertyLabel(label).toLowerCase()));
+  const missing = labels(owner(section))
+    .filter((label) => !PROJECT_ONLY.includes(label) && !searchable.includes(humanizePropertyLabel(label).toLowerCase()));
   expect(missing).toEqual([]);
 });

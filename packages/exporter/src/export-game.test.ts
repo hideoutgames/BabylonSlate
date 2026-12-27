@@ -350,7 +350,7 @@ describe("exportGame", () => {
         height: 720,
         blackBars: true,
         upscaling: "pixelated",
-        water: { blendDistance: 24 },
+        water: { blendDistance: 24, style: "brightDay", styleWaves: true },
       },
       scripts: [],
       assets: [
@@ -384,7 +384,7 @@ describe("exportGame", () => {
       upscaling: "pixelated",
       nativeResolutionSceneLayers: false,
       effects: DEFAULT_RENDER_EFFECTS,
-      water: { blendDistance: 24 },
+      water: { blendDistance: 24, style: "brightDay", styleWaves: true },
     });
     expect(result.value.manifest.bundleDebugger).toBe(false);
     expect(result.value.fileCount).toBeLessThan(800);
@@ -1101,6 +1101,8 @@ describe("exportGame", () => {
       sortingLayers: ["Default", "Custom", "Props"],
       pixelPerfect: true,
       nearestTextures: true,
+      // The first is a Texture this game does not pack.
+      smoothTextures: ["elsewhere", "font-1"],
       touchMinTargetPx: 48,
       scripts: [],
       assets: [
@@ -1126,6 +1128,7 @@ describe("exportGame", () => {
     expect(parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!)).sortingLayers).toEqual(["Default", "Custom", "Props"]);
     expect(result.value.manifest.pixelPerfect).toBe(true);
     expect(parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!)).nearestTextures).toBe(true);
+    expect(parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!)).smoothTextures).toEqual(["font-1"]);
     expect(result.value.manifest.touchMinTargetPx).toBe(48);
     expect(
       result.value.manifest.assets.find((entry) => entry.guid === "font-1")?.name,

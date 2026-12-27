@@ -57,3 +57,15 @@ export function resolveTextureTargetEdge(options: {
   const floor = Math.min(source, TEXTURE_LOD_FLOOR);
   return Math.min(source, Math.max(reduced, floor));
 }
+
+/** Whether a Texture's Smooth Filtering is on: Materials then blend its texels, whatever they or the project ask for. */
+export function textureSmoothFiltering(payload: Record<string, unknown>): boolean {
+  return payload.smoothFiltering === true;
+}
+
+/** The guids of the Textures among `assets` with Smooth Filtering on. */
+export function smoothTextureGuids(assets: Iterable<{ header: { guid: string; type: string; payload: Record<string, unknown> } }>): Set<string> {
+  const smooth = new Set<string>();
+  for (const { header } of assets) if (header.type === "Texture" && textureSmoothFiltering(header.payload)) smooth.add(header.guid);
+  return smooth;
+}

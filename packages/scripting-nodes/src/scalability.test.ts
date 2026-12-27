@@ -44,6 +44,8 @@ describe("scalability nodes", () => {
     ["scalability.setOcclusionCulling", { "default:enabled": false }, { kind: "patch", render: { occlusionCulling: false } }],
     ["scalability.setPixelArtEnabled", {}, { kind: "patch", render: { pixelArt: { enabled: true } } }],
     ["scalability.setPixelArtEnabled", { "default:enabled": false }, { kind: "patch", render: { pixelArt: { enabled: false } } }],
+    ["scalability.setPixelArtStyle", {}, { kind: "patch", render: { pixelArt: { style: "world" } } }],
+    ["scalability.setPixelArtStyle", { "default:style": "screen" }, { kind: "patch", render: { pixelArt: { style: "screen" } } }],
     ["scalability.setPixelArtOutlines", { "default:enabled": false, "default:width": 2 },
       { kind: "patch", render: { pixelArt: { outlinesEnabled: false, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 2 } } }],
   ] as const)("%s requests its setting where the session keeps it", (typeId, properties, expected) => {

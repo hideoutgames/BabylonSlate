@@ -305,6 +305,35 @@ describe("Water field", () => {
     } finally { field?.dispose(); scene.dispose(); engine.dispose(); }
   });
 
+  it("encodes its depths again for higher and for calmer waves without sampling the terrain, as a fresh fill does", () => {
+    const engine = new NullEngine(), scene = new Scene(engine);
+    try {
+      const surface = MeshBuilder.CreateGround("surface", { width: 20 * M, height: 20 * M }, scene);
+      createLandscapeMesh(scene, "beach", { width: 30 * M, depth: 30 * M, subdivisions: 8, heights: Float32Array.from({ length: 81 }, (_, i) => ((i % 9) - 6) * M) });
+      let samples = 0;
+      const body = { mesh: surface, unbounded: false, amplitude: 0.4 * M, contactRange: M, surfaceY: () => { samples++; return 0; } };
+      const field = new WaterField(scene, body);
+      field.update();
+      const calm = [...(field as unknown as FieldView).data], range = [...field.depthRange, field.fineDepthMin, field.fineDepthSpan];
+      expect(samples).toBeGreaterThan(0);
+      samples = 0;
+      // Calmer waves share the encoding: nothing at all is written.
+      body.amplitude = 0.2 * M;
+      expect(field.update()).toBe(false);
+      body.amplitude = 9 * M;
+      expect(field.update()).toBe(true);
+      const fresh = new WaterField(scene, { ...body, surfaceY: () => 0 });
+      fresh.update();
+      expect([...(field as unknown as FieldView).data]).toEqual([...(fresh as unknown as FieldView).data]);
+      expect([...field.depthRange]).toEqual([...fresh.depthRange]);
+      body.amplitude = 0.4 * M;
+      field.update();
+      expect([...(field as unknown as FieldView).data]).toEqual(calm);
+      expect([...field.depthRange, field.fineDepthMin, field.fineDepthSpan]).toEqual(range);
+      expect(samples).toBe(0);
+    } finally { engine.dispose(); }
+  });
+
   it("follows landscapes added, moved, hidden and removed after the water, and refills nothing on unchanged frames", () => {
     const engine = new NullEngine(), scene = new Scene(engine);
     new FreeCamera("camera", new Vector3(0, 30 * M, -30 * M), scene).setTarget(Vector3.Zero());

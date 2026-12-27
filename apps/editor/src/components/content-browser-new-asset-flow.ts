@@ -12,7 +12,7 @@ import {
   type FolderNode,
   type IndexedAsset,
 } from "@haptic/assets";
-import { isClassAssetType } from "@haptic/core";
+import { isClassAssetType, type WaterShading } from "@haptic/core";
 import type { useDocumentActions } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
 import {
@@ -70,6 +70,8 @@ export interface ContentBrowserNewAssetFlowDeps extends Pick<
   sceneCameraFraming: import("@haptic/core").SceneCameraFraming | null;
   /** The project's Pixels per Unit, which a new Sprite takes. */
   pixelsPerUnit?: number;
+  /** What the project's Water Style draws water with, which the Water starter of a Material does too. */
+  waterShading: WaterShading;
 }
 
 /** New Asset: the type menu, the New Asset dialog and the asset it creates. */
@@ -102,6 +104,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     revealCreatedAsset,
     sceneCameraFraming,
     pixelsPerUnit,
+    waterShading,
   } = deps;
   const [newAssetMenuOpen, setNewAssetMenuOpen] = useState(false);
   const [newAssetMenuAnchor, setNewAssetMenuAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -216,7 +219,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
         type,
         name,
         parentClass: isClassAssetType(type) ? newAssetParent : null,
-        waterMaterial: type === "Material" && newWaterStarter ? true : undefined,
+        waterMaterial: type === "Material" && newWaterStarter ? waterShading : undefined,
         defaultDefinitionGuid: newDataDefinition,
         typeSchemas: type === "DataDefinition" || type === "DataTree" ? typeSchemasFromGraphAssets(newDataTypes) : undefined,
         classParentOf: classParentLookup(referenceAssets),
@@ -259,6 +262,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     referenceAssets,
     sceneCameraFraming,
     pixelsPerUnit,
+    waterShading,
     newAssetFolder,
     newAssetName,
     newAssetTakenError,

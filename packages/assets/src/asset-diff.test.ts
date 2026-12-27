@@ -456,7 +456,7 @@ describe("asset diffs", () => {
     const raster = new Uint8Array(70 * 1024).fill(7);
     const chunk: ChunkInput = { id: "source", kind: "source", mime: "image/png", data: raster };
     const base = await asset("Texture", { payload: { width: 1024, height: 1024, usage: "albedo", compressionState: "compressed", compressionQuality: 2 }, chunks: [chunk] });
-    const compare = await asset("Texture", { payload: { width: 2048, height: 2048, usage: "albedo", compressionState: "compressed", compressionQuality: 2 }, chunks: [chunk] });
+    const compare = await asset("Texture", { payload: { width: 2048, height: 2048, usage: "albedo", compressionState: "compressed", compressionQuality: 2, smoothFiltering: true }, chunks: [chunk] });
     const baseSource = source(base, "t@base");
     const compareSource = source(compare, null);
     const result = await diffAssetVersions("assets/Rock.texture.hasset", baseSource, compareSource, new AssetVersionCache());
@@ -464,11 +464,12 @@ describe("asset diffs", () => {
     const digest = (await sha256Hex(raster)).slice(0, 7);
     expect(view.rows.map((row) => [row.label, row.base, row.compare, row.changed])).toEqual([
       ["Size", "1024 × 1024", "2048 × 2048", true],
-      ["File Size", expect.stringMatching(/KB$/), expect.stringMatching(/KB$/), false],
+      ["File Size", expect.stringMatching(/KB$/), expect.stringMatching(/KB$/), true],
       ["Source", `PNG, 70 KB, ${digest}`, `PNG, 70 KB, ${digest}`, false],
       ["Usage", "albedo", "albedo", false],
       ["Compression", "Compressed, Quality 2", "Compressed, Quality 2", false],
       ["Downsample", "None", "None", false],
+      ["Smooth Filtering", "Off", "On", true],
     ]);
     expect(view.base?.bytes).toEqual(raster);
     expect(view.compare).toBe(view.base);

@@ -168,7 +168,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
   // Holiday Pack GLBs reference Textures/colormap.png; embed it so materials keep their albedo.
   const sidecars = { "Textures/colormap.png": colormap, "colormap.png": colormap };
   for (const stem of FEATURE_TEST_HOLIDAY_MODELS) {
-    const source = await host.loadBytes(holidayModelPath(stem));
+    const source = withLinearTextures(await host.loadBytes(holidayModelPath(stem)));
     const glb = stem === "cabin-fence"
       ? withCollisionCopies(source, (name) => ({ name: `${name} Collision`, extras: { collision: "convex" } }))
       : source;
@@ -177,6 +177,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
       sidecars,
     });
     assets.models[stem] = single(created, "Model").header.guid;
+    await changeTextures(ctx, created, { downsample: 8 });
     if (stem === "cabin-door-rotate") {
       // A rigid node animation (no Skeleton): the door swings open and closed.
       for (const animation of created.filter((asset) => asset.header.type === "Animation")) {
@@ -186,10 +187,13 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
   }
 
   const present = withCollisionCopies(await host.loadBytes(holidayModelPath("present-a-cube")), (name) => ({ name: `UBX_${name}` }));
-  assets.collisionPresent = single(await ctx.importFile(MODELS, "FT_CollisionPresent.glb", present, {
+  const presentAssets = await ctx.importFile(MODELS, "FT_CollisionPresent.glb", present, {
     modelImportScale: host.modelImportScale,
     sidecars,
-  }), "Model").header.guid;
+  });
+  assets.collisionPresent = single(presentAssets, "Model").header.guid;
+  // As the pack made it, asking for hard texels, which its Texture's Smooth Filtering overrules.
+  await changeTextures(ctx, presentAssets, { smoothFiltering: true });
 
   await importKayKit(ctx);
   await importVelociraptor(ctx, await velociraptorGlb);
@@ -218,6 +222,27 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     pixelSize: ark.pixelSize,
   });
   assets.fonts.arkPixel = arkFont.header.guid;
+}
+
+/**
+ * A Holiday Pack GLB with its texture filtered between texels, stored as a compressed Albedo Texture. The pack asks for
+ * the nearest texel, so each row of its colour ramps shows as a line around a tree seen close. The rows also alternate
+ * between two shades, which an eighth of the size evens out.
+ */
+function withLinearTextures(glb: Uint8Array): Uint8Array {
+  const split = splitGlbJsonBin(glb);
+  if (!split) throw new Error("FeatureTest Holiday Pack source is not a GLB.");
+  // glTF's LINEAR and LINEAR_MIPMAP_LINEAR.
+  split.json.samplers = ((split.json.samplers ?? []) as object[]).map((sampler) => ({ ...sampler, magFilter: 9729, minFilter: 9987 }));
+  return encodeGlbJsonBin(split.json, split.bin);
+}
+
+/** Saves the Textures among `created` with `settings` changed. */
+async function changeTextures(
+  ctx: FeatureTestContext, created: Awaited<ReturnType<FeatureTestContext["importFile"]>>, settings: Record<string, unknown>,
+): Promise<void> {
+  for (const texture of created.filter((asset) => asset.header.type === "Texture"))
+    await ctx.saveDocument("texture", MODELS, texture.path.slice(texture.path.lastIndexOf("/") + 1), { ...texture.header.payload, ...settings });
 }
 
 /**

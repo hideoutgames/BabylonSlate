@@ -907,6 +907,8 @@ export class AtlasShadowGenerator extends ShadowGenerator implements AtlasShadow
    * its width in the world when admission gave the tiles less (`shadowKernelScale`); 0 is the tiles' own.
    */
   filterReferenceSize = 0;
+  /** Automatic bias (`ShadowSettings.autoBias`): receivers compare against their own plane, as the sun's cascades' do. */
+  autoBias = false;
   private drawn = false;
   /** Which faces the next render draws, and where. Set as Babylon's constructor initialises the map. */
   declare private redraws: TileRedraws;
@@ -1117,6 +1119,12 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
 
   get drawnViews(): readonly Matrix[] {
     return this.views;
+  }
+
+  /** Per cascade as last split: its far end in view depth and its length there, before it has drawn too. */
+  get cascadeSplits(): { ends: readonly number[]; lengths: readonly number[] } {
+    const csm = this as unknown as { _viewSpaceFrustumsZ: number[]; _frustumLengths: number[] };
+    return { ends: csm._viewSpaceFrustumsZ, lengths: csm._frustumLengths };
   }
 
   /** Per cascade, its far end in view depth from the camera it was last drawn for (Babylon's `viewFrustumZ`). */

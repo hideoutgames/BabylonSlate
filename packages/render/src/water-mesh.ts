@@ -9,25 +9,31 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   createDefaultWaterDefinition, UNITS_PER_METRE, createWaterBlendSample, createWaterWaveOutput, evaluateWaterBlend, evaluateWaterVertex,
-  normalizeWaterBody, normalizeWaterDefinition, waterBankFadeLength, waterEulerianGradient, waterFootprint,
-  waterHorizontalEnvelope, waterSpectrum, waterWaveEnvelope, type WaterBodyProperties, type WaterDefinition, type WaterDebugPart,
+  normalizeWaterBody, normalizeWaterDefinition, sameWaterStyling, waterBankFadeLength, waterEulerianGradient, waterFootprint,
+  styledWaterDefinition, waterHorizontalEnvelope, waterSpectrum, WaterStyleEase, waterWaveEnvelope, type WaterBodyProperties, type WaterDefinition,
+  type WaterDebugPart, type WaterStyling,
 } from "@haptic/core";
 import { inActiveView } from "./active-view";
 import { updateDynamicMaterialBounds } from "./material-bounds";
 import { acquireWaterVariant, waterVariantBase, type AuthoredMaterialVariant } from "./material-compiler";
-import { bumpSceneWaterRevision, sceneWaterQualityDeviceClamp } from "./render-settings";
+import { bumpSceneWaterRevision, sceneWaterQualityDeviceClamp, sceneWaterStyling } from "./render-settings";
 import { waterDebugOff, writeSceneWaterDebug } from "./water-debug";
 import { WATER_ALPHA_INDEX } from "./sorting";
 import { requestWaterFft, updateSceneWaterFft } from "./water-fft";
-import { contactRange, setMeshVertexWaves, setWaterGridOffsetSource, waterGridOffset, WaterVertexWaves } from "./water-material";
+import { contactRange, setMeshVertexWaves, setWaterGridOffsetSource, waterGridOffset, WaterVertexWaves, waterWaveGain } from "./water-material";
 import { WaterContactField } from "./water-contact-field";
 import { WaterField, type WaterFieldSurface } from "./water-field";
 import { materialSceneCopyUse, setMeshWaterNodeSurface } from "./water-node-blocks";
 import { materialHasWaterWaves } from "./water-waves-block";
+import { builtInWaterMaterial, isBuiltInWaterMaterial } from "./water-template";
 import { advanceBlendRebuild, markBlendDirty, syncSceneBlend } from "./water-mesh-blend";
 import { blendNormals, globalReachRows, liveBlendInputs, placeBlend, placeGlobalBlend, sceneBlends } from "./water-mesh-blend-data";
 import { REBUILT, RECENTRED, syncGlobalIndices, syncQuality, updateLayout } from "./water-mesh-grid";
 import { centredGrid, placeOceanRestData, restDataRange, uploadRestData } from "./water-mesh-rest-data";
+import { noteDrawn } from "./reveal-pending";
+import { sceneBindsPreviousEffects } from "./variant-swaps";
+import { WaterStylePreparation } from "./water-style-preparation";
+import { waterStyleEases } from "./water-style-state";
 import { isWaterSurfaceMesh, L_CX, L_CZ, LAYOUT_STATE, markWaterSurfaceMesh, NO_PARTNERS, type Surface } from "./water-mesh-surface";
 import { advanceSceneWaterClock, deleteSceneWaterClock, sceneWaterTime } from "./water-scene-clock";
 export { WATER_BLEND_REFRESH_MS } from "./water-mesh-blend";
@@ -63,6 +69,7 @@ export function updateSceneWater(scene: Scene, early = false, settle = false): v
   const time = advanceSceneWaterClock(scene, early);
   const entries = surfaces.get(scene);
   if (!entries) return;
+  syncSceneWaterStyle(scene, entries, time, early, early && settle);
   syncSceneBlend(scene, entries);
   const now = performance.now();
   const blendState = sceneBlends.get(scene);
@@ -117,9 +124,88 @@ export function updateSceneWater(scene: Scene, early = false, settle = false): v
   updateSceneWaterFft(scene, time);
 }
 
-/** Whether a surface was created, or enabled or disabled (itself or through an ancestor), since the water update last ran. */
+/** Per Scene, the Water Style its view gets ready, or drew first in the last update. */
+const preparations = new WeakMap<Scene, WaterStylePreparation>();
+
+/** Scenes whose waves changed inside a drawing frame: their surfaces take them ahead of the next one's readiness probes. */
+const wavesDue = new WeakSet<Scene>();
+
+/** Whether `scene`'s water still draws another Water Style than its settings ask for. */
+export function sceneWaterStylePending(scene: Scene): boolean {
+  const ease = waterStyleEases.get(scene);
+  return ease !== undefined && !sameWaterStyling(ease.styling, sceneWaterStyling(scene));
+}
+
+/**
+ * Moves every surface to the scene's Water Style when it changed (`restyle`). A world view first gets the style ready while
+ * it draws the last one (`WaterStylePreparation`) and moves in an `early` run, whose readiness probes then find the new
+ * Material's variants compiled; a load, a preview or a thumbnail moves at once. From there the waves follow
+ * `WaterStyleEase`, as physics has them.
+ */
+function syncSceneWaterStyle(scene: Scene, entries: ReadonlySet<Surface>, time: number, early: boolean, load: boolean): void {
+  const ease = waterStyleEases.get(scene), styling = sceneWaterStyling(scene);
+  if (!ease) return;
+  const pending = !sameWaterStyling(ease.styling, styling);
+  let next = preparations.get(scene);
+  if (next && (!pending || load || !sameWaterStyling(next.styling, styling))) {
+    next.release();
+    preparations.delete(scene);
+    next = undefined;
+    for (const surface of entries) surface.nextCopyUse = 0;
+  }
+  if (pending && (load || !sceneBindsPreviousEffects(scene))) restyle(scene, entries, ease, styling);
+  else if (pending && early) {
+    if (!next) preparations.set(scene, next = new WaterStylePreparation(scene, styling));
+    const drawn = [...entries].filter(({ mesh }) => mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0);
+    const builtIn = drawn.filter(drawsBuiltInWater).map(({ mesh }) => mesh);
+    const copied = copyFlags(next.sceneCopyUse);
+    for (const surface of entries) surface.nextCopyUse = drawsBuiltInWater(surface) ? copied : 0;
+    if (next.advance(builtIn, drawn.map(({ asset }) => styledWaterDefinition(asset, styling)))) {
+      restyle(scene, entries, ease, styling, time);
+      // Never hidden for a variant (`hideUntilReady`): what the preparation could not foresee holds the frame instead.
+      for (const mesh of builtIn) noteDrawn(mesh);
+    }
+  }
+  // The sea is flat as its waves change, so a frame more or less before the surfaces take them does not show.
+  if (ease.advance(time)) wavesDue.add(scene);
+  if (wavesDue.has(scene) && (early || !sceneBindsPreviousEffects(scene))) {
+    wavesDue.delete(scene);
+    for (const surface of entries) applyDefinition(surface);
+  }
+}
+
+function forgetStyle(scene: Scene): void {
+  preparations.get(scene)?.release();
+  preparations.delete(scene);
+  wavesDue.delete(scene);
+  waterStyleEases.delete(scene);
+}
+
+const drawsBuiltInWater = ({ mesh }: Surface): boolean => mesh.material !== null && isBuiltInWaterMaterial(waterVariantBase(mesh.material));
+
+/**
+ * Draws every surface under `styling`, whose waves come in from water time `at`, or at once: its definition is styled again
+ * from its asset, as an asset edit is applied, and built-in water takes the Material the style's shading draws.
+ */
+function restyle(scene: Scene, entries: ReadonlySet<Surface>, ease: WaterStyleEase, styling: WaterStyling, at?: number): void {
+  ease.switchTo(styling, at);
+  for (const surface of entries) {
+    surface.nextCopyUse = 0;
+    if (drawsBuiltInWater(surface)) {
+      const material = builtInWaterMaterial(scene);
+      if (waterVariantBase(surface.mesh.material!) !== material) { surface.mesh.material = material; syncCustomMaterial(surface); }
+    }
+    applyDefinition(surface);
+  }
+}
+
+/**
+ * Whether a surface was created, or enabled or disabled (itself or through an ancestor), since the water update last ran,
+ * or the Water Style asks for an early run.
+ */
 function waterUnsettled(scene: Scene): boolean {
   const entries = surfaces.get(scene);
+  if (sceneWaterStylePending(scene) || wavesDue.has(scene)) return true;
   if (entries) for (const surface of entries) if (surface.seenEnabled !== surface.mesh.isEnabled()) return true;
   return false;
 }
@@ -131,8 +217,8 @@ function waterUnsettled(scene: Scene): boolean {
  * then changes compiles another variant. Copy intent is counted when the surface is created and re-synced only when its
  * enablement changes (or, for an edited asset, by `updateWaterMeshDefinition`). Idempotent with the before-render
  * update. Without `force` it does nothing unless a surface was created or its enablement changed since the last update
- * (an editor edit or drop, a Play spawn, a published scene stream), and new contacts come in within the frame budget;
- * a load forces it, which also builds every enabled surface's contacts before it returns.
+ * (an editor edit or drop, a Play spawn, a published scene stream) or the Water Style is changing, and new contacts come in
+ * within the frame budget; a load forces it, which also builds every enabled surface's contacts before it returns.
  */
 export function settleSceneWater(scene: Scene, force = false): void {
   if (force || waterUnsettled(scene)) updateSceneWater(scene, true, force);
@@ -268,7 +354,7 @@ function animateSurface(s: Surface, time: number): void {
   Vector3.TransformNormalFromFloatsToRef(0, 1, 0, inverse, up);
   Vector3.TransformNormalFromFloatsToRef(1, 0, 0, inverse, across);
   Vector3.TransformNormalFromFloatsToRef(0, 0, 1, inverse, along);
-  const spectrum = waterSpectrum(s.water), scale = s.body.waveScale, o = waveOut, blend = s.blend ? s.blendData : null;
+  const spectrum = waterSpectrum(s.water), scale = s.body.waveScale * waterWaveGain(s.mesh.getScene()), o = waveOut, blend = s.blend ? s.blendData : null;
   // Finite bodies fade the horizontal offset to zero at their banks, exactly as queries do (`waterBankGain`).
   const fadeLength = s.body.kind === "global" ? 0 : waterBankFadeLength(s.water, scale);
   for (let i = 0; i < s.base.length; i += 3) {
@@ -345,10 +431,11 @@ export function waterMeshReflectsObjects(mesh: AbstractMesh): boolean {
 }
 /**
  * A surface's scene-copy use: its Material's water nodes (Water Scene Color and Water Depth Fade refract; Water
- * Reflection marches with the asset's Object Reflections).
+ * Reflection marches with the asset's Object Reflections), and the next Water Style's while the view gets that ready: its
+ * graph is planned with the copy the new Material's variants read.
  */
 function copyUse(s: Surface): number {
-  return s.nodeCopyUse & (COPY_REFRACTS | (s.water.objectReflections ? COPY_REFLECTS : 0));
+  return (s.nodeCopyUse | s.nextCopyUse) & (COPY_REFRACTS | (s.water.objectReflections ? COPY_REFLECTS : 0));
 }
 
 /**
@@ -372,13 +459,6 @@ function countCopyIntent(scene: Scene, use: number, delta: 1 | -1): void {
   if (use & COPY_REFLECTS) intents.reflecting = Math.max(0, intents.reflecting + delta);
 }
 
-/** The graph Materials that draw built-in water (`builtInWaterMaterial`). */
-const builtInMaterials = new WeakSet<Material>();
-/** Marks `material` as the graph Material that draws built-in water (`isBuiltInWaterMesh`). */
-export function markBuiltInWaterMaterial(material: Material): void {
-  builtInMaterials.add(material);
-}
-
 /**
  * Whether `mesh` is built-in water: it draws the water starter's graph Material (`builtInWaterMaterial`), not a Custom
  * Material. Its drawn variant depends on the render pass that draws it (the
@@ -388,7 +468,7 @@ export function markBuiltInWaterMaterial(material: Material): void {
 export function isBuiltInWaterMesh(mesh: AbstractMesh): boolean {
   if (!isWaterSurfaceMesh(mesh)) return false;
   const surface = surfaceByMesh.get(mesh);
-  return surface !== undefined && mesh.material !== null && builtInMaterials.has(waterVariantBase(mesh.material));
+  return surface !== undefined && mesh.material !== null && isBuiltInWaterMaterial(waterVariantBase(mesh.material));
 }
 
 /**
@@ -399,7 +479,7 @@ export function isBuiltInWaterMesh(mesh: AbstractMesh): boolean {
 export function waterMeshSamplesSceneCopy(mesh: AbstractMesh, refraction: boolean, screenSpace: boolean): boolean {
   if (!isWaterSurfaceMesh(mesh)) return false;
   const surface = surfaceByMesh.get(mesh);
-  if (!surface || !surface.nodeCopyUse || !mesh.material?.needAlphaBlendingForMesh(mesh)) return false;
+  if (!surface || !(surface.nodeCopyUse | surface.nextCopyUse) || !mesh.material?.needAlphaBlendingForMesh(mesh)) return false;
   const use = copyUse(surface);
   return (refraction && (use & COPY_REFRACTS) !== 0) || (screenSpace && (use & COPY_REFLECTS) !== 0);
 }
@@ -522,12 +602,11 @@ export function rebindWaterMeshMaterial(mesh: AbstractMesh, material: Material):
   return true;
 }
 
-/** A Custom Material's scene-copy use follows its graph. */
+/** A water Material's scene-copy use follows its graph. */
 function syncNodeSurface(s: Surface): void {
-  if (!s.nodes) return;
-  const use = materialSceneCopyUse(s.material);
-  s.nodeCopyUse = (use.refraction ? COPY_REFRACTS : 0) | (use.reflection ? COPY_REFLECTS : 0);
+  if (s.nodes) s.nodeCopyUse = copyFlags(materialSceneCopyUse(s.material));
 }
+const copyFlags = (use: ReturnType<typeof materialSceneCopyUse>): number => (use.refraction ? COPY_REFRACTS : 0) | (use.reflection ? COPY_REFLECTS : 0);
 
 /**
  * Builds the surface's terrain and contact fields. Every surface has them: its Material's water nodes and its water
@@ -575,10 +654,18 @@ function attachFields(surface: Surface): void {
 export function updateWaterMeshDefinition(mesh: Mesh, input: unknown): boolean {
   const surface = surfaceByMesh.get(mesh);
   if (!surface) return false;
-  const water = surface.water, next = normalizeWaterDefinition(input);
-  if (next.materialGuid !== water.materialGuid) return false;
-  const scene = mesh.getScene(), range = contactRange(water);
-  Object.assign(water, next);
+  const next = normalizeWaterDefinition(input);
+  if (next.materialGuid !== surface.asset.materialGuid) return false;
+  surface.asset = next;
+  applyDefinition(surface);
+  return true;
+}
+
+/** Draws a surface with its asset under the scene's Water Style (`surface.asset`, `WaterStyleEase`), in place. */
+function applyDefinition(surface: Surface): void {
+  const water = surface.water, scene = surface.mesh.getScene();
+  const { styling, waves } = waterStyleEases.get(scene)!;
+  Object.assign(water, styledWaterDefinition(surface.asset, styling, waves));
   // The copy intent counts this surface by its asset's Refraction and Object Reflections.
   syncCopyIntent(scene, surface);
   surface.boundsDirty = true;
@@ -586,11 +673,9 @@ export function updateWaterMeshDefinition(mesh: Mesh, input: unknown): boolean {
   // A paused clock repeats the cached time, which would otherwise skip the CPU resample.
   surface.time = null;
   refreshSurface(surface, sceneWaterTime(scene));
-  // The terrain field's change key omits the contact range its margin uses; the contact field notices range and
-  // wave-envelope changes itself.
-  surface.field?.update(contactRange(water) !== range);
+  // Both fields notice what changed for them: the terrain field the waves' reach, the contact field its range too.
+  surface.field?.update();
   surface.contacts?.update(performance.now());
-  return true;
 }
 
 /**
@@ -623,7 +708,10 @@ function intersectGridOffset(
  * starter's (`builtInWaterMaterial`) for built-in water, or a Custom Material.
  */
 export function createWaterMesh(scene: Scene, name: string, input: WaterBodyProperties, definition: WaterDefinition | undefined, material: Material): Mesh {
-  const body = normalizeWaterBody(input, input.kind), water = normalizeWaterDefinition(definition ?? createDefaultWaterDefinition());
+  const body = normalizeWaterBody(input, input.kind), asset = normalizeWaterDefinition(definition ?? createDefaultWaterDefinition());
+  let ease = waterStyleEases.get(scene);
+  if (!ease) waterStyleEases.set(scene, ease = new WaterStyleEase(sceneWaterStyling(scene)));
+  const water = styledWaterDefinition(asset, ease.styling, ease.waves);
   const mesh = new Mesh(name, scene);
   mesh.setEnabled(body.enabled);
   markWaterSurfaceMesh(mesh);
@@ -639,21 +727,21 @@ export function createWaterMesh(scene: Scene, name: string, input: WaterBodyProp
   setMeshVertexWaves(mesh, waves);
   const empty = new Float32Array();
   const surface: Surface = {
-    mesh, water, body, field: null, contacts: null, world: Matrix.Identity(), inverse: Matrix.Identity(), gpu: waves !== null,
+    mesh, water, asset, body, field: null, contacts: null, world: Matrix.Identity(), inverse: Matrix.Identity(), gpu: waves !== null,
     waves, material: null, variant: null,
     layoutState: new Float64Array(LAYOUT_STATE).fill(NaN), gridX: new Float64Array(), gridZ: new Float64Array(),
     restMin: new Vector3(), restMax: new Vector3(), shift: new Float64Array(2), gridOffset, placed: new Float64Array(16).fill(NaN), time: null, version: 0,
     qualityRevision: NaN, density: 1, drawn: true,
     base: empty, worldBase: empty, positions: empty, normals: empty, baseNormals: empty, data: empty, flow: empty, spacing: empty,
     bankGradient: empty, boundedSubMeshes: -1, boundedFirst: null, boundsDirty: false,
-    copyCounted: 0, nodes: null, nodeCopyUse: 0, seenEnabled: null, uid: ++surfaceIds, blend: null, blendData: empty, blendColors: empty, blendWaves: empty, blendRest: empty, blendRevision: 0,
+    copyCounted: 0, nodes: null, nodeCopyUse: 0, nextCopyUse: 0, seenEnabled: null, uid: ++surfaceIds, blend: null, blendData: empty, blendColors: empty, blendWaves: empty, blendRest: empty, blendRevision: 0,
     blendMatrix: new Float64Array(16).fill(NaN), blendEnabled: false, blendStamp: 0, blendRows: Int32Array.of(1, 0), indexRows: Int32Array.of(1, 0), stage: null, layoutColumns: 0, disabledSince: -1, released: false,
   };
   let entries = surfaces.get(scene);
   if (!entries) {
     entries = new Set(); surfaces.set(scene, entries);
     const observer = scene.onBeforeRenderObservable.add(() => updateSceneWater(scene));
-    scene.onDisposeObservable.addOnce(() => { scene.onBeforeRenderObservable.remove(observer); surfaces.delete(scene); deleteSceneWaterClock(scene); });
+    scene.onDisposeObservable.addOnce(() => { scene.onBeforeRenderObservable.remove(observer); forgetStyle(scene); surfaces.delete(scene); deleteSceneWaterClock(scene); });
   }
   // The mesh draws the Material's water variant, never the base (`holdWaterVariant`).
   holdWaterVariant(surface, material);
@@ -665,6 +753,8 @@ export function createWaterMesh(scene: Scene, name: string, input: WaterBodyProp
   markBlendDirty(surface);
   mesh.onDisposeObservable.addOnce(() => {
     entries.delete(surface);
+    // The next water drawn here starts from the settings.
+    if (!entries.size) forgetStyle(scene);
     markBlendDirty(surface);
     countCopyIntent(scene, surface.copyCounted, -1);
     surface.copyCounted = 0;

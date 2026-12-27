@@ -22,6 +22,7 @@ import { shadowDebugOff } from "./shadow-debug";
 import { boundsWithinShadowRange, casterWithinShadowRange, castsNoShadowDepth, deformsWithinBounds, hasDeformingShadowBounds } from "./shadow-mesh-policy";
 import { cascadeTexelScale, castsIntoCascade } from "./shadow-caster-size";
 import type { ShadowCasterList } from "./shadow-caster-list";
+import { cascadeReach, type CascadeReach } from "./shadow-caster-reach";
 import type { RetainedShadowCasters } from "./shadow-retained-casters";
 import {
   casterNormalBias,
@@ -132,11 +133,11 @@ function atlasShadowGenerator(
 }
 
 /**
- * Sets the sun's split for the camera it is drawn for (`cascadeSplit`): a log split from CASCADE_LOG_ANCHOR at Medium
- * and above, Babylon's near-uniform mix at Low, for orthographic cameras and where cascade 0 would miss the eye.
+ * Sets the sun's split for the camera it is drawn for (`cascadeSplit`): a log split from CASCADE_LOG_ANCHOR,
+ * Babylon's near-uniform mix for orthographic cameras and where cascade 0 would miss the eye.
  * Babylon's setters only mark the breaks dirty when a value changes.
  */
-function applyCascadeSplit(generator: CascadedShadowGenerator, settings: ShadowSettings): void {
+function applyCascadeSplit(generator: CascadedShadowGenerator): void {
   const camera = generator.camera ?? generator.getLight().getScene().activeCamera;
   if (!camera) return;
   // The projection Babylon slices: its frustum corners come from the camera's transformation matrix.
@@ -149,7 +150,7 @@ function applyCascadeSplit(generator: CascadedShadowGenerator, settings: ShadowS
   const start = near > 0 ? near : Math.min(UNITS_PER_METRE, far / 2);
   const split = cascadeSplit({
     fov, aspect: Math.abs(m[5]! / m[0]!), near: start, far, distance: generator.shadowMaxZ, cascades: generator.numCascades,
-    tile: generator.mapSize, anchor: settings.profile === "low" ? null : CASCADE_LOG_ANCHOR,
+    tile: generator.mapSize, anchor: CASCADE_LOG_ANCHOR,
   });
   generator.lambda = split.lambda;
   generator.setMinMaxDistance(start === near ? split.minDistance : (start + split.minDistance * (far - start) - near) / (far - near), 1);
@@ -224,7 +225,7 @@ export function createShadowGenerator(
   if (generator instanceof CascadedShadowGenerator)
     map?.onBeforeBindObservable.add(
       () => {
-        applyCascadeSplit(generator, slot.entry.settings!);
+        applyCascadeSplit(generator);
         generator.splitFrustum();
       },
       -1,
@@ -380,6 +381,8 @@ export function createShadowGenerator(
       const minTexels = layer > 0 && generator instanceof AtlasCascadedShadowGenerator ? generator.farCasterMinTexels : 0;
       const size = minTexels ? shadowTileSize(generator, layer) : 0;
       const scale = minTexels ? cascadeTexelScale(transform.m) : 0;
+      // A caster whose shadow cannot show where the view reads this cascade.
+      const reach = !asked && generator instanceof AtlasCascadedShadowGenerator ? cascadeReach(generator, context.scene) : null;
       let kept = 0;
       // A retained caster is drawn from the shared buffer (the observer below): Babylon's list leaves it out.
       const retained = context.retained?.begin(generator, activePlanes) ? context.retained : null;
@@ -392,7 +395,8 @@ export function createShadowGenerator(
         const still = rigid !== null && rigid[index] === 1;
         const posed = !still && deformsWithinBounds(mesh);
         // A moved one's numbers, read by the frame's caster walk, leave its bounding info's update due.
-        const bounds = numbers && still && (position || minTexels) ? worldBounds(mesh) : null;
+        const bounds = numbers && still && (position || minTexels || reach) ? worldBounds(mesh) : null;
+        if (reach && (still || posed || !hasDeformingShadowBounds(mesh)) && !reachesInBox(reach, layer, mesh, bounds)) continue;
         if (!(hides && isRevealPending(mesh)) &&
           (!position || (bounds ? boundsWithinShadowRange(bounds, position, range!) : casterWithinShadowRange(mesh, position, range!))) &&
           (!posed || !boxOutside(mesh.getBoundingInfo().boundingBox, activePlanes)) &&
@@ -424,6 +428,13 @@ export function createShadowGenerator(
     return !box || !boxOutside(box, activePlanes);
   };
   return generator;
+}
+
+/** Whether the shadow of `mesh`, whose bounds hold what it draws, can show where `cascade` is read (`CascadeReach.reaches`). */
+function reachesInBox(reach: CascadeReach, cascade: number, mesh: AbstractMesh, bounds: Float64Array | null): boolean {
+  if (bounds) return reach.reaches(cascade, bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!, bounds[4]!, bounds[5]!);
+  const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+  return reach.reaches(cascade, min.x, min.y, min.z, max.x, max.y, max.z);
 }
 
 /**
@@ -486,7 +497,10 @@ export function applyShadowSettings(
   generator.bias = settings.depthBias;
   generator.normalBias = settings.normalBias;
   generator.frustumEdgeFalloff = 0;
-  if (generator instanceof AtlasShadowGenerator) generator.filterReferenceSize = settings.localMapSize;
+  if (generator instanceof AtlasShadowGenerator) {
+    generator.filterReferenceSize = settings.localMapSize;
+    generator.autoBias = settings.autoBias;
+  }
   if (generator instanceof AtlasCascadedShadowGenerator) {
     generator.fadeFraction = settings.fadeFraction;
     generator.autoBias = settings.autoBias;

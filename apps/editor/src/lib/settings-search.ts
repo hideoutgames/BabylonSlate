@@ -230,6 +230,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
     ]],
     ["pixelArt", "Pixel Art", [
       ["Pixel Art", "project-pixel-art-enabled", "Pixelated Retro Low Resolution"],
+      ["Pixel Style", "project-pixel-art-style", "Pixel Art Fixed to Screen Fixed to World Stable Edges"],
       ["Picture Height", "project-pixel-art-height", "Pixel Art Resolution Size"],
       ["Outlines", "project-pixel-art-outlinesEnabled", "Pixel Art"],
       ["Outline Color", "project-pixel-art-outlineColor", "Pixel Art"],
@@ -247,6 +248,8 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Native Resolution Scene Layers", "setting-render-native-layers", "Sharp UI Text"],
     ]],
     ["water", "Water", [
+      ["Water Style", "setting-water-style", "Sunny Tropical Storm Overcast Ocean Sea Look"],
+      ["Waves From Style", "setting-water-style-waves", "Water Buoyancy Physics"],
       ["Water Blend Distance", "setting-water-blend-distance", "River Lake Ocean Merge"],
     ]],
     ["playPreview", "Play Preview", [

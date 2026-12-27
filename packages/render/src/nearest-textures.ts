@@ -33,6 +33,10 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
  * imported with, and without any samples as before, as none can be generated for it. Sprites, tiles and 2D images are
  * not tracked and stay as they are.
  *
+ * Smooth Filtering (`setSmoothTextures`, a Texture asset's own setting) wins over all of this: a Material samples such a
+ * Texture blended, with mip levels, whatever its Texture Sample's Filter or the switch says, so it takes no Pixel Art
+ * filter and no levels either. A Masked Material holds its blended alpha against the cutoff, as it does any smooth Texture's.
+ *
  * Giving a texture its levels reads its texels back, so it is rationed: `LEVEL_TEXELS_A_FRAME` texels of textures a
  * frame. A game that turns the mode on in the middle of Play takes its levels over the next frames instead of in one
  * long one; a texture still waiting samples as it did, without levels.
@@ -82,13 +86,17 @@ interface EngineNearestTextures {
   cutoutsMoved: boolean;
   /** Whether the filter switch under way changed a texture (`switchTexture`). */
   switched: boolean;
+  /** The Texture assets with Smooth Filtering on (`setSmoothTextures`); empty in most projects. */
+  smooth: ReadonlySet<string>;
+  /** The asset each tracked texture draws. */
+  readonly assets: WeakMap<Texture, string>;
   /** Each tracked, loaded texture and the sampling mode it loaded with. */
   readonly textures: Map<Texture, number>;
   /** The mode each tracked GPU texture loaded with: another sampling of its image, tracked later, finds it changed. */
   readonly loadedWith: WeakMap<InternalTexture, number>;
   /** What to tell once a texture was given mip levels: its owner counts its bytes again. */
   readonly levelled: WeakMap<Texture, () => void>;
-  readonly listeners: Set<() => void>;
+  readonly listeners: Set<(assets: boolean) => void>;
   rebindQueued: boolean;
   /** Textures whose levels wait for a later frame's ration, and whether the Engine's frames are followed to give them. */
   readonly waiting: Set<Texture>;
@@ -106,7 +114,7 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   let state = engines.get(engine);
   if (!state) {
     const created: EngineNearestTextures = {
-      enabled: false, pixelArt: new Set(), holds: "plain", cutouts: new Map(), cutoutInternals: new FrameSet(), cutoutsMoved: false, switched: false,
+      enabled: false, pixelArt: new Set(), holds: "plain", cutouts: new Map(), cutoutInternals: new FrameSet(), cutoutsMoved: false, switched: false, smooth: new Set(), assets: new WeakMap(),
       textures: new Map(), loadedWith: new WeakMap(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false, waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
       stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0, filterSwitches: 0 },
     };
@@ -149,11 +157,16 @@ function applyAll(engine: AbstractEngine, state: EngineNearestTextures): void {
   for (const [texture, own] of state.textures) apply(engine, texture, own, state);
 }
 
+/** Whether Nearest Texture Filtering has `texture` sample nearest: not one its asset keeps smooth. */
+function switchedNearest(state: EngineNearestTextures, texture: Texture): boolean {
+  return state.enabled && !(state.smooth.size > 0 && state.smooth.has(state.assets.get(texture) ?? ""));
+}
+
 /** Gives `texture` the sampling the Engine's switches ask for; whether that changed its filter. */
 function apply(engine: AbstractEngine, texture: Texture, own: number, state: EngineNearestTextures): boolean {
   const internal = texture.getInternalTexture();
   if (!internal) return false;
-  let mode = state.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own;
+  let mode = switchedNearest(state, texture) ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own;
   if (state.pixelArt.size && mode === Constants.TEXTURE_NEAREST_SAMPLINGMODE) {
     // Loaded without mip levels: given here, before the filter that reads them is set. Babylon's own sampling update
     // generates them only for the modes that blend two levels, and a filter that asks for levels a texture lacks
@@ -252,7 +265,27 @@ export function setNearestTextures(engine: AbstractEngine, enabled: boolean): vo
   state.enabled = enabled;
   applyAll(engine, state);
   queueRebind(engine, state);
-  for (const listener of [...state.listeners]) listener();
+  for (const listener of [...state.listeners]) listener(false);
+}
+
+/**
+ * The Texture assets every Material on the Engine samples smoothly, whatever else asks for hard texels (Smooth
+ * Filtering). Live: the setting is part of a Material's texture identity, so one that sampled such a Texture nearest
+ * is built again with its smooth sampling as its view asks for its Materials (`observeNearestTextures`).
+ */
+export function setSmoothTextures(engine: AbstractEngine, assets: ReadonlySet<string>): void {
+  const known = engines.get(engine)?.smooth;
+  if (known ? known.size === assets.size && [...assets].every((guid) => known.has(guid)) : !assets.size) return;
+  const state = stateFor(engine);
+  state.smooth = new Set(assets);
+  applyAll(engine, state);
+  queueRebind(engine, state);
+  for (const listener of [...state.listeners]) listener(true);
+}
+
+/** Whether Materials on `engine` sample the Texture `guid` smoothly whatever they ask for (`setSmoothTextures`). */
+export function smoothTexture(engine: AbstractEngine, guid: string): boolean {
+  return engines.get(engine)?.smooth.has(guid) === true;
 }
 
 /**
@@ -290,7 +323,7 @@ export function setPixelArtTextureFilter(engine: AbstractEngine, picture: boolea
 
 /** One texture of a filter switch, for `Map.forEach` with the state as `this`: neither a closure nor an entry is made. */
 function switchTexture(this: EngineNearestTextures, own: number, texture: Texture): void {
-  if ((this.enabled ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own) !== Constants.TEXTURE_NEAREST_SAMPLINGMODE) return;
+  if ((switchedNearest(this, texture) ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : own) !== Constants.TEXTURE_NEAREST_SAMPLINGMODE) return;
   const internal = texture.getInternalTexture();
   if (!internal?.useMipMaps) return;
   const mode = levelFilter(this, internal);
@@ -359,8 +392,11 @@ export function nearestTexturesEnabled(engine: AbstractEngine): boolean {
   return engines.get(engine)?.enabled === true;
 }
 
-/** Calls `listener` whenever the Engine's Nearest Texture Filtering switches; returns its removal. */
-export function observeNearestTextures(engine: AbstractEngine, listener: () => void): () => void {
+/**
+ * Calls `listener` whenever the Engine's Nearest Texture Filtering switches, and with `assets` when the smooth Textures
+ * changed (`setSmoothTextures`), after which a view asks for its Materials again; returns its removal.
+ */
+export function observeNearestTextures(engine: AbstractEngine, listener: (assets: boolean) => void): () => void {
   const state = stateFor(engine);
   state.listeners.add(listener);
   return () => { state.listeners.delete(listener); };
@@ -380,11 +416,13 @@ export function resampleMaterialTexture(engine: AbstractEngine, texture: Texture
 /**
  * Puts a texture a Material samples under the Engine's Nearest Texture Filtering, once it has loaded (the upload
  * sets the mode it was created with). Idempotent: the cache hands one texture to many leases. `levelled` is told once
- * the texture was given mip levels it loaded without (`setPixelArtTextures`), for its owner to count them.
+ * the texture was given mip levels it loaded without (`setPixelArtTextures`), for its owner to count them. `asset`: the
+ * Texture asset it draws, for Smooth Filtering.
  */
-export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void): void {
+export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void, asset?: string): void {
   const state = stateFor(engine);
   if (state.textures.has(texture)) return;
+  if (asset !== undefined) state.assets.set(texture, asset);
   const track = () => {
     const internal = texture.getInternalTexture();
     if (state.textures.has(texture) || !internal) return;

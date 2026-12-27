@@ -84,6 +84,9 @@ function poissonGlsl(name: string, disc: readonly number[]): string {
   return `const vec2 ${name}[${points.length}] = vec2[${points.length}](${points.join(", ")});\n`;
 }
 
+/** Defined ahead of the shadow functions where the GPU reads the atlas faster without gradients (`isTileBasedGpu`). */
+export const SHADOW_PLAIN_READ = "HAPTIC_SHADOW_PLAIN_READ";
+
 /**
  * The light block's shadows, read from its views (\`hapticShadowViews\`) and the atlas: a view's (\`hapticShadow\`), a
  * point light's (\`hapticPointShadow\`) and the sun's cascades (\`hapticSunShadowFactor\`). \`surface\`: a mesh's, filtered
@@ -96,20 +99,33 @@ export function hapticShadowGlsl(surface: boolean): string {
 // quality (0 low: Castaño's four weighted bilinear compare taps over 3 × 3 texels; 1 medium: his nine over 5 × 5; 2 high:
 // his sixteen over 7 × 7; a view with coarser texels than its reference takes his smaller kernel nearest that width in
 // the world, so the softness holds across cascades and tiles),
-// each tap kept a texel inside the view's tile so a neighbouring tile never bleeds in. A sun cascade
-// with automatic bias compares each tap against the receiver's plane, from the position's change across the pixel
+// each tap kept a texel inside the view's tile so a neighbouring tile never bleeds in. With automatic bias each tap
+// compares against the receiver's plane, from the position's change across the pixel
 // (\`dPdx\`, \`dPdy\`, taken where control flow is uniform). ESSL 3.00 has no \`textureLod\` for an array compare sampler:
-// zero gradients ask for level 0 explicitly, as \`textureLod\` did. An implicit level (\`texture\`) would leave it to
-// derivatives, which the light loop's divergent branches leave undefined.
+// zero gradients ask for level 0 explicitly. A tile-based GPU (\`SHADOW_PLAIN_READ\`: Apple's, a phone's) reads plainly, which
+// costs it less (a whole frame of a lit floor drew 8% faster at Low): the light loop's divergent branches leave the
+// level's derivatives undefined, but the atlas has one level, which every level clamps to. Direct3D, which such a GPU never
+// runs, would flatten the branches round a read that asks for derivatives.
+float hapticAtlasTap(vec2 uv, float layer, float depth) {
+#ifdef ${SHADOW_PLAIN_READ}
+  return texture(hapticShadowAtlas, vec4(uv, layer, depth));
+#else
+  return textureGrad(hapticShadowAtlas, vec4(uv, layer, depth), vec2(0.0), vec2(0.0));
+#endif
+}
 float hapticShadowTap(vec4 tile, float layer, vec2 texel, float depth) {
-  return textureGrad(hapticShadowAtlas, vec4(clamp(tile.xy + texel * tile.w, tile.xy + tile.w, tile.xy + tile.z - tile.w), layer, depth), vec2(0.0), vec2(0.0));
+  return hapticAtlasTap(clamp(tile.xy + texel * tile.w, tile.xy + tile.w, tile.xy + tile.z - tile.w), layer, depth);
 }
 
-${surface ? `// The receiver plane's depth change per texel of a \`size\`-texel tile of the orthographic \`view\`, or none where a
-// singular or grazing projection cannot tell it.
-vec2 hapticReceiverGradient(mat4 view, vec3 dPdx, vec3 dPdy, float size) {
-  vec3 dx = (view * vec4(dPdx, 0.0)).xyz * 0.5;
-  vec3 dy = (view * vec4(dPdy, 0.0)).xyz * 0.5;
+${surface ? `// The receiver plane's depth change per texel of a \`size\`-texel tile of \`view\`, or none where a singular or grazing
+// projection cannot tell it. A plane in the world is one in the view's NDC as well, under a perspective projection (a
+// point or spot light's, \`ndc\` and \`w\` the position's there) as under a cascade's parallel one, so one change per texel
+// holds across the whole filter.
+vec2 hapticReceiverGradient(mat4 view, vec3 ndc, float w, vec3 dPdx, vec3 dPdy, float size) {
+  vec4 clipDx = view * vec4(dPdx, 0.0);
+  vec4 clipDy = view * vec4(dPdy, 0.0);
+  vec3 dx = (clipDx.xyz - ndc * clipDx.w) * (0.5 / w);
+  vec3 dy = (clipDy.xyz - ndc * clipDy.w) * (0.5 / w);
   float scale = max(max(abs(dx.x), abs(dx.y)), max(abs(dy.x), abs(dy.y)));
   if (scale <= 1e-20 || scale >= 1e20) return vec2(0.0);
   dx /= scale;
@@ -134,9 +150,10 @@ float hapticPlaneTap(vec4 tile, float layer, vec2 tap, vec2 origin, float depth,
 // from the receiver, on Babylon's Poisson discs turned per position, each a bilinear comparison as Babylon's depth texture
 // takes. A perspective view compares Babylon's depth metric over its planes (\`contact.xy\`), a cascade its depth scaled
 // by its depth correction (\`contact.z\`). Low, medium and high quality take 16, 16 and 32 search taps and 16, 32 and 64
-// compare taps; 1 without a blocker. With receiver-plane bias (\`gradient\`, a cascade's under automatic bias) each read
-// and tap compares against the receiver's plane there, as the view's PCF does, where Babylon's PCSS compares against the
-// receiver's own depth: a flat receiver does not shadow itself. Without it, the blockers' mean distance is Babylon's.
+// compare taps; 1 without a blocker. With receiver-plane bias (\`gradient\`, under automatic bias) each tap, and a
+// cascade's each read, compares against the receiver's plane there, as the view's PCF does, where Babylon's PCSS compares
+// against the receiver's own depth: a flat receiver does not shadow itself. A perspective view's search compares another
+// metric, which is no plane over its texels: its blockers' mean distance is Babylon's.
 // CEL and non-Contact-Hardening programs omit PCSS entirely (\`HAPTIC_SHADOW_CONTACT_HARDENING\`) and do not declare the plain read.
 #ifdef HAPTIC_SHADOW_CONTACT_HARDENING
 ${poissonGlsl("hapticPoisson32", POISSON_32)}${poissonGlsl("hapticPoisson64", POISSON_64)}
@@ -160,6 +177,7 @@ float hapticContactLit(vec4 tile, float layer, vec4 shading, vec4 contact, vec4 
   vec2 correction = cascade ? contact.xy : vec2(1.0);
   float receiver = cascade ? depth : (clip.z + contact.x) / (contact.x + contact.y);
   vec2 search = contact.w * size * correction;
+  vec2 rise = cascade ? gradient : vec2(0.0);
   float blockers = 0.0;
   float sum = 0.0;
   for (int i = 0; i < 32; i++) {
@@ -167,7 +185,7 @@ float hapticContactLit(vec4 tile, float layer, vec4 shading, vec4 contact, vec4 
     vec2 tap = texels + search * hapticPoisson32[i];
     float stored = hapticShadowDepth(tile, layer, tap, size);
     float blocker = cascade ? stored : hapticDepthMetric(contact.xy, stored * 2.0 - 1.0);
-    float surface = receiver + dot(gradient, clamp(floor(tap), vec2(0.0), vec2(size - 1.0)) + 0.5 - texels);
+    float surface = receiver + dot(rise, clamp(floor(tap), vec2(0.0), vec2(size - 1.0)) + 0.5 - texels);
     if (blocker < surface) {
       sum += surface - blocker;
       blockers += 1.0;
@@ -212,7 +230,7 @@ float hapticContactLit(vec4 tile, float layer, vec4 shading, vec4 contact, vec4 
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || depth < 0.0 || depth > 1.0) return 1.0;
   float size = tile.z / tile.w;
   vec2 texels = uv * size;
-${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, dPdx, dPdy, size) : vec2(0.0);
+${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, ndc, clip.w, dPdx, dPdy, size) : vec2(0.0);
 #ifdef HAPTIC_SHADOW_CONTACT_HARDENING
   if (shading.y > 2.5) return mix(shading.x, 1.0, hapticContactLit(tile, layer, shading, hapticShadowViews[base + 6], clip, depth, texels, size, gradient, maximum));
 #endif
@@ -232,49 +250,56 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, dP
 #endif
   vec2 st = fract(texels + 0.5);
   vec2 corner = floor(texels + 0.5) - 0.5;
+  // Each tap reads the four texels from a whole number of texels off \`corner\` on, the same for every position, and
+  // compares at the lowest depth the receiver's plane takes over them (\`hapticPlaneTap\`, worked out once for all).
+  float plane = depth + dot(gradient, corner - texels) + min(gradient.x, 0.0) + min(gradient.y, 0.0);
+  vec2 low = tile.xy + tile.w;
+  vec2 high = tile.xy + tile.z - tile.w;
   if (texelsWide < 4.0) {
     vec2 w0 = 3.0 - 2.0 * st;
     vec2 w1 = 1.0 + 2.0 * st;
-    vec2 a = corner + (2.0 - st) / w0 - 1.0;
-    vec2 b = corner + st / w1 + 1.0;
-    lit = (w0.x * w0.y * hapticPlaneTap(tile, layer, vec2(a.x, a.y), texels, depth, gradient, maximum)
-      + w1.x * w0.y * hapticPlaneTap(tile, layer, vec2(b.x, a.y), texels, depth, gradient, maximum)
-      + w0.x * w1.y * hapticPlaneTap(tile, layer, vec2(a.x, b.y), texels, depth, gradient, maximum)
-      + w1.x * w1.y * hapticPlaneTap(tile, layer, vec2(b.x, b.y), texels, depth, gradient, maximum)) / 16.0;
+    vec2 a = clamp(tile.xy + (corner + (2.0 - st) / w0 - 1.0) * tile.w, low, high);
+    vec2 b = clamp(tile.xy + (corner + st / w1 + 1.0) * tile.w, low, high);
+    vec4 at = clamp(plane + gradient.x * vec4(-1.0, 1.0, -1.0, 1.0) + gradient.y * vec4(-1.0, -1.0, 1.0, 1.0), 0.0, maximum);
+    lit = (w0.x * w0.y * hapticAtlasTap(vec2(a.x, a.y), layer, at.x) + w1.x * w0.y * hapticAtlasTap(vec2(b.x, a.y), layer, at.y)
+      + w0.x * w1.y * hapticAtlasTap(vec2(a.x, b.y), layer, at.z) + w1.x * w1.y * hapticAtlasTap(vec2(b.x, b.y), layer, at.w)) / 16.0;
   }
 #ifndef HAPTIC_SHADOW_NARROW
   else if (texelsWide < 6.0) {
     vec2 w0 = 4.0 - 3.0 * st;
     vec2 w2 = 1.0 + 3.0 * st;
-    vec2 a = corner + (3.0 - 2.0 * st) / w0 - 2.0;
-    vec2 b = corner + (3.0 + st) / 7.0;
-    vec2 c = corner + st / w2 + 2.0;
+    vec2 a = clamp(tile.xy + (corner + (3.0 - 2.0 * st) / w0 - 2.0) * tile.w, low, high);
+    vec2 b = clamp(tile.xy + (corner + (3.0 + st) / 7.0) * tile.w, low, high);
+    vec2 c = clamp(tile.xy + (corner + st / w2 + 2.0) * tile.w, low, high);
     // The corners and the middle first: where they agree, as everywhere but at a shadow's edge, so does the rest.
-    vec4 corners = vec4(hapticPlaneTap(tile, layer, vec2(a.x, a.y), texels, depth, gradient, maximum),
-      hapticPlaneTap(tile, layer, vec2(c.x, a.y), texels, depth, gradient, maximum),
-      hapticPlaneTap(tile, layer, vec2(a.x, c.y), texels, depth, gradient, maximum),
-      hapticPlaneTap(tile, layer, vec2(c.x, c.y), texels, depth, gradient, maximum));
-    lit = hapticPlaneTap(tile, layer, vec2(b.x, b.y), texels, depth, gradient, maximum);
+    vec4 at = clamp(plane + gradient.x * vec4(-2.0, 2.0, -2.0, 2.0) + gradient.y * vec4(-2.0, -2.0, 2.0, 2.0), 0.0, maximum);
+    vec4 corners = vec4(hapticAtlasTap(vec2(a.x, a.y), layer, at.x), hapticAtlasTap(vec2(c.x, a.y), layer, at.y),
+      hapticAtlasTap(vec2(a.x, c.y), layer, at.z), hapticAtlasTap(vec2(c.x, c.y), layer, at.w));
+    lit = hapticAtlasTap(b, layer, clamp(plane, 0.0, maximum));
     float agreed = dot(corners, vec4(1.0)) + lit;
     if (agreed > 0.0 && agreed < 5.0) {
+      at = clamp(plane + 2.0 * vec4(-gradient.y, -gradient.x, gradient.x, gradient.y), 0.0, maximum);
       lit = (dot(corners, vec4(w0.x * w0.y, w2.x * w0.y, w0.x * w2.y, w2.x * w2.y)) + 49.0 * lit
-        + 7.0 * w0.y * hapticPlaneTap(tile, layer, vec2(b.x, a.y), texels, depth, gradient, maximum)
-        + w0.x * 7.0 * hapticPlaneTap(tile, layer, vec2(a.x, b.y), texels, depth, gradient, maximum)
-        + w2.x * 7.0 * hapticPlaneTap(tile, layer, vec2(c.x, b.y), texels, depth, gradient, maximum)
-        + 7.0 * w2.y * hapticPlaneTap(tile, layer, vec2(b.x, c.y), texels, depth, gradient, maximum)) / 144.0;
+        + 7.0 * w0.y * hapticAtlasTap(vec2(b.x, a.y), layer, at.x) + w0.x * 7.0 * hapticAtlasTap(vec2(a.x, b.y), layer, at.y)
+        + w2.x * 7.0 * hapticAtlasTap(vec2(c.x, b.y), layer, at.z) + 7.0 * w2.y * hapticAtlasTap(vec2(b.x, c.y), layer, at.w)) / 144.0;
     }
   } else {
-    vec2 w[4] = vec2[4](5.0 * st - 6.0, 11.0 * st - 28.0, -(11.0 * st + 17.0), -(5.0 * st + 1.0));
-    vec2 o[4] = vec2[4]((4.0 * st - 5.0) / w[0] - 3.0, (4.0 * st - 16.0) / w[1] - 1.0, -(7.0 * st + 5.0) / w[2] + 1.0, -st / w[3] + 3.0);
+    vec4 wx = vec4(5.0, 11.0, -11.0, -5.0) * st.x - vec4(6.0, 28.0, 17.0, 1.0);
+    vec4 wy = vec4(5.0, 11.0, -11.0, -5.0) * st.y - vec4(6.0, 28.0, 17.0, 1.0);
+    vec4 x = clamp(tile.x + (corner.x + (vec4(4.0, 4.0, -7.0, -1.0) * st.x - vec4(5.0, 16.0, 5.0, 0.0)) / wx + vec4(-3.0, -1.0, 1.0, 3.0)) * tile.w, low.x, high.x);
+    vec4 y = clamp(tile.y + (corner.y + (vec4(4.0, 4.0, -7.0, -1.0) * st.y - vec4(5.0, 16.0, 5.0, 0.0)) / wy + vec4(-3.0, -1.0, 1.0, 3.0)) * tile.w, low.y, high.y);
     // As above, its four corners and the middle before the sixteen.
-    lit = hapticPlaneTap(tile, layer, texels, texels, depth, gradient, maximum);
-    float agreed = lit;
-    for (int i = 0; i < 4; i++) agreed += hapticPlaneTap(tile, layer, corner + vec2(o[3 * (i & 1)].x, o[3 * (i >> 1)].y), texels, depth, gradient, maximum);
+    vec4 at = clamp(plane + gradient.x * vec4(-3.0, 3.0, -3.0, 3.0) + gradient.y * vec4(-3.0, -3.0, 3.0, 3.0), 0.0, maximum);
+    lit = hapticAtlasTap(clamp(tile.xy + texels * tile.w, low, high), layer, clamp(plane, 0.0, maximum));
+    float agreed = lit + hapticAtlasTap(vec2(x.x, y.x), layer, at.x) + hapticAtlasTap(vec2(x.w, y.x), layer, at.y)
+      + hapticAtlasTap(vec2(x.x, y.w), layer, at.z) + hapticAtlasTap(vec2(x.w, y.w), layer, at.w);
     if (agreed > 0.0 && agreed < 5.0) {
       lit = 0.0;
-      for (int j = 0; j < 4; j++)
-        for (int i = 0; i < 4; i++)
-          lit += w[i].x * w[j].y * hapticPlaneTap(tile, layer, corner + vec2(o[i].x, o[j].y), texels, depth, gradient, maximum);
+      for (int j = 0; j < 4; j++) {
+        at = clamp(plane + gradient.x * vec4(-3.0, -1.0, 1.0, 3.0) + gradient.y * float(2 * j - 3), 0.0, maximum);
+        lit += wy[j] * dot(wx, vec4(hapticAtlasTap(vec2(x.x, y[j]), layer, at.x), hapticAtlasTap(vec2(x.y, y[j]), layer, at.y),
+          hapticAtlasTap(vec2(x.z, y[j]), layer, at.z), hapticAtlasTap(vec2(x.w, y[j]), layer, at.w)));
+      }
       lit /= 2704.0;
     }
   }
@@ -282,8 +307,8 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, dP
 #ifdef HAPTIC_CEL
   // CEL's shadow edge: the filtered share sharpened to a ramp of roughly one screen pixel, without a derivative of the
   // share (the loop calling this is not uniform control flow). Wherever the share is at least a half (the old hard
-  // step's lit side) the light is full: a lit slope facing a local light reads well under one (the kernel's far taps
-  // compare against the receiver's depth at the centre, without a receiver plane), which must not darken it. The ramp
+  // step's lit side) the light is full: without automatic bias a lit slope reads well under one (the kernel's far taps
+  // compare against the receiver's depth at the centre), which must not darken it. The ramp
   // lies on the shadow's side of that half. \`footprint\` is one pixel's size in the tile's texels, from the
   // position's change across the pixel through the view (the quotient rule for a perspective view); the four-tap
   // kernel's edge ramps over about \`CEL_SHADOW_EDGE_TEXELS\`.
@@ -360,6 +385,54 @@ float hapticSunShadowFactor(vec3 P, vec3 dPdx, vec3 dPdy) {
 
 `;
 }
+
+/** The farthest a shadow lookup moves off a flat face toward the curve its normals describe: 20 cm. */
+const SMOOTH_SURFACE_REACH = 0.2 * UNITS_PER_METRE;
+/** A face's cosine to its light from which its lookup stays on the face; below it moves out, wholly at 0. */
+const SMOOTH_SURFACE_TURN = 0.3;
+
+/**
+ * Smooth normals light a low-poly mesh as the curved surface it stands for, while the shadow map holds its flat faces.
+ * Where a face turns from the light and its normals do not yet, the face shadowed itself: a hard-edged, striped patch.
+ * There the lookup is made from the curved surface instead. How far that lies above the face follows from what a pixel
+ * has: unit vertex normals interpolate to less than unit length between the vertices, and an arc whose normal turns by k
+ * per world unit lies (1 - |n|²) / 2k above its chord. Zero on a flat-shaded face and at each vertex.
+ */
+const SMOOTH_SURFACE_SHADOW_GLSL = `#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+// What this pixel knows of the curved surface its vertex normals describe: the interpolated normal, set before the
+// lights, and (\`hapticReadSurface\`, where control flow is uniform) its change per world unit, zero on a flat-shaded
+// face, and the flat face's own normal, unscaled.
+vec3 hapticVertexN = vec3(0.0);
+float hapticVertexBend = 0.0;
+vec3 hapticFaceN = vec3(0.0);
+void hapticReadSurface(vec3 N, vec3 dPdx, vec3 dPdy) {
+  vec3 dNdx = dFdx(hapticVertexN);
+  vec3 dNdy = dFdy(hapticVertexN);
+  float square = dot(hapticVertexN, hapticVertexN);
+  // No normals, a vertex, a flat face, or the back of one, where the surface curves away.
+  if (square < 0.01 || square > 0.99999 || dot(hapticVertexN, N) <= 0.0) return;
+  hapticVertexBend = sqrt(max(dot(dNdx, dNdx) / max(dot(dPdx, dPdx), 1e-12), dot(dNdy, dNdy) / max(dot(dPdy, dPdy), 1e-12)));
+  hapticFaceN = cross(dPdx, dPdy);
+  if (dot(hapticFaceN, hapticVertexN) < 0.0) hapticFaceN = -hapticFaceN;
+}
+// Moves a shadow lookup for the light toward \`toLight\` out to the curved surface where the face turns from it. The
+// receiver plane (\`dPdx\`, \`dPdy\`) turns with it, along the light, so the position in the map's texels stays the same.
+void hapticShadowFrom(vec3 toLight, inout vec3 P, inout vec3 dPdx, inout vec3 dPdy) {
+  if (hapticVertexBend < 1e-7) return;
+  float facing = dot(hapticFaceN, toLight) * inversesqrt(max(dot(hapticFaceN, hapticFaceN), 1e-20));
+  if (facing >= ${SMOOTH_SURFACE_TURN.toFixed(2)}) return;
+  float square = dot(hapticVertexN, hapticVertexN);
+  vec3 direction = hapticVertexN * inversesqrt(square);
+  P += direction * (min((1.0 - square) / (2.0 * hapticVertexBend), ${SMOOTH_SURFACE_REACH.toFixed(1)}) * (1.0 - smoothstep(0.0, ${SMOOTH_SURFACE_TURN.toFixed(2)}, facing)));
+  if (facing >= 0.1) return;
+  vec3 plane = normalize(mix(direction, normalize(hapticFaceN), smoothstep(0.0, 0.1, facing)));
+  float rise = max(dot(plane, toLight), 0.05);
+  dPdx -= toLight * (dot(plane, dPdx) / rise);
+  dPdy -= toLight * (dot(plane, dPdy) / rise);
+}
+#endif
+
+`;
 
 export const HAPTIC_LIGHTING_FUNCTIONS_GLSL = `
 #define HAPTIC_PI 3.1415926535897932
@@ -516,7 +589,7 @@ float hapticConeFalloff(vec3 lightDirection, vec3 L, float cosOuter, float cosIn
   return cone * cone;
 }
 
-${hapticShadowGlsl(true)}// Rect area lights: linearly transformed cosines from Babylon's two 64x64 tables (its ltcHelperFunctions).
+${hapticShadowGlsl(true)}${SMOOTH_SURFACE_SHADOW_GLSL}// Rect area lights: linearly transformed cosines from Babylon's two 64x64 tables (its ltcHelperFunctions).
 vec3 hapticLtcEdge(vec3 v1, vec3 v2) {
   float x = dot(v1, v2);
   float y = abs(x);
@@ -597,9 +670,12 @@ hapticArea hapticAreaLight(vec3 P, vec3 N, vec3 V, int i, mat3 mInv) {
 
 // Every light of the block: diffuse irradiance (before the surface's diffuse colour) and specular radiance.
 void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec3 diffuse, inout vec3 specular) {
-  // Before any branch: the sun's receiver plane reads them.
+  // Before any branch: the shadows' receiver plane reads them.
   vec3 dPdx = dFdx(P);
   vec3 dPdy = dFdy(P);
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+  hapticReadSurface(N, dPdx, dPdy);
+#endif
   // The fill is a sky and a ground, with no point to reflect: diffuse only. A highlight from its direction would sit
   // where the surface faces between it and the camera, under the camera on a floor, and follow it.
   if (hapticFillDirection.w > 0.0) {
@@ -619,9 +695,11 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   }
   // Whether N faces the shadowed sun: a light behind the surface adds nothing its shadow could change.
   bool sunFacing = false;
+  vec3 toSun = vec3(0.0);
   for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
     if (d >= int(hapticCounts.x)) break;
     if (hapticDirectional[d * 2 + 1].w > 0.5) sunFacing = dot(N, hapticDirectional[d * 2].xyz) < 0.0;
+    if (hapticDirectional[d * 2 + 1].w > 0.5) toSun = -normalize(hapticDirectional[d * 2].xyz);
   }
   uvec2 clusterMask = hapticClusterMask(P);
 #ifdef HAPTIC_DEBUG_NO_LOCAL_LIGHTS
@@ -639,16 +717,12 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
     float distanceSquared = 0.0;
     // The shadow view this slot looks up, or none.
     float view = -1.0;
-    vec3 viewDx = vec3(0.0);
-    vec3 viewDy = vec3(0.0);
     float lightDistance = 0.0;
     vec3 L = vec3(0.0);
     float cone = 1.0;
     if (slot == 0) {
       if (sunCascade >= 0 && sunFacing) {
         view = sun.first + float(sunCascade);
-        viewDx = dPdx;
-        viewDy = dPdy;
       }
     } else {
       spot = points == 0u;
@@ -682,7 +756,15 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
       if (dot(N, L) <= 0.0) continue;
       view = spot ?hapticSpot[i * 4 + 3].x : hapticPointShadowView(hapticPoint[i * 3 + 2], -offset);
     }
-    float lit = hapticShadow(view, P, viewDx, viewDy);
+    vec3 from = P;
+    vec3 viewDx = dPdx;
+    vec3 viewDy = dPdy;
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+    if (view >= 0.0) hapticShadowFrom(slot == 0 ? toSun : normalize(offset), from, viewDx, viewDy);
+    // The moved position may lie in another face of a point light's cube.
+    if (view >= 0.0 && slot > 0 && !spot) view = hapticPointShadowView(hapticPoint[i * 3 + 2], from - position.xyz);
+#endif
+    float lit = hapticShadow(view, from, viewDx, viewDy);
     if (slot == 0) {
       float sunShadow = sun.fades ? mix(lit, 1.0, sun.fade) : lit;
       for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
@@ -829,6 +911,9 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
   if (hapticCelParams.z > 0.5) return base;
   vec3 dPdx = dFdx(P);
   vec3 dPdy = dFdy(P);
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+  hapticReadSurface(N, dPdx, dPdy);
+#endif
   hapticCelLights result = hapticCelLights(hapticCelLight(vec3(0.0), 0.0), hapticCelLight(vec3(0.0), 0.0), vec3(0.0), 0.0, 0.0, 1.0, -1.0, vec3(0.0));
   bool highlights = hapticCelSpecular.x > 0.0;
   // The fill is ambient: its wrapped N.L banded before mixing ground and sky (so it adds no smooth hue gradient), then
@@ -842,6 +927,11 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
   // loop with one shadow lookup, as \`hapticDirectLights\` has.
   hapticSunLookup sun = hapticSunCascade(P);
   float sunShadow = 1.0;
+  vec3 toSun = vec3(0.0);
+  for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
+    if (d >= int(hapticCounts.x)) break;
+    if (hapticDirectional[d * 2 + 1].w > 0.5) toSun = -normalize(hapticDirectional[d * 2].xyz);
+  }
   uvec2 clusterMask = hapticClusterMask(P);
 #ifdef HAPTIC_DEBUG_NO_LOCAL_LIGHTS
   // \`worlddebug locallights off\`: no point, spot or rect light.
@@ -880,8 +970,16 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
 #endif
       view = spot ? hapticSpot[i * 4 + 3].x : hapticPointShadowView(hapticPoint[i * 3 + 2], -offset);
     }
-    // Every view takes the pixel's footprint, for CEL's one-pixel shadow edge; only a cascade's receiver plane reads it.
-    float lit = hapticShadow(view, P, dPdx, dPdy);
+    // Every view takes the pixel's footprint, for its receiver plane and CEL's one-pixel shadow edge.
+    vec3 from = P;
+    vec3 viewDx = dPdx;
+    vec3 viewDy = dPdy;
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+    if (view >= 0.0) hapticShadowFrom(slot < 2 ? toSun : normalize(offset), from, viewDx, viewDy);
+    // The moved position may lie in another face of a point light's cube.
+    if (view >= 0.0 && slot >= 2 && !spot) view = hapticPointShadowView(hapticPoint[i * 3 + 2], from - hapticPoint[i * 3].xyz);
+#endif
+    float lit = hapticShadow(view, from, viewDx, viewDy);
     if (slot == 0) {
       sunShadow = lit;
       continue;
@@ -994,6 +1092,9 @@ vec3 hapticGeometricN = normalize(${input.worldNormal}.xyz);
 if (!gl_FrontFacing) { hapticN = -hapticN; hapticGeometricN = -hapticGeometricN; }
 #endif
 vec3 hapticP = ${input.worldPosition}.xyz;
+#ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
+hapticVertexN = ${input.worldNormal}.xyz;
+#endif
 // The view vector the graph's View Direction and Fresnel read (\`hapticViewVector\`): parallel under an orthographic camera.
 vec3 hapticV = normalize(${input.viewDirection});
 float hapticInfluence = clamp(${input.environmentInfluence}, 0.0, 1.0);

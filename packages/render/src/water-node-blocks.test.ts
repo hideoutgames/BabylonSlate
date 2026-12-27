@@ -248,7 +248,8 @@ describe("Water material nodes", () => {
     const sun = new DirectionalLight("sun", new Vector3(0.2, -1, 0.1), scene);
     sun.intensity = 3;
     expect(await strength(1)).toBe(1);
-    expect(await strength(0.5)).toBe(0.5);
+    // Not the default 0.5, which leaves it to the Water Style.
+    expect(await strength(0.4)).toBe(0.4);
     expect(await strength(0)).toBe(0);
     // A low sun focuses nothing, and an orthographic view does not follow its rays down.
     sun.direction = new Vector3(1, -0.03, 0);
@@ -402,7 +403,7 @@ describe("Water material nodes", () => {
     // The break: the editor viewport freezes its Materials, and Babylon skips a frozen one's blocks for the next mesh.
     const scene = host(), own = createDefaultWaterDefinition();
     overlook(scene);
-    updateSceneRenderingSettings(scene, { water: { blendDistance: 0 } });
+    updateSceneRenderingSettings(scene, { water: { blendDistance: 0, style: "overcast", styleWaves: true } });
     const result = compile(scene, graph(["waterColors", "waterReflection"], [["waterColors", "shallowColor", "baseColor"], ["waterReflection", "color", "emissive"]]));
     expect(await result.ready).toEqual([]);
     const body = (name: string, shallowColor: [number, number, number]) =>

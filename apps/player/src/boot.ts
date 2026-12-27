@@ -269,6 +269,7 @@ function initializePlayer(
     sortingLayers: content.sortingLayers,
     pixelPerfect: content.pixelPerfect,
     nearestTextures: content.nearestTextures,
+    smoothTextures: content.smoothTextures,
     touchMinTargetPx: manifest.touchMinTargetPx ?? 44,
     prepareAudioAsset: game.acquireAssets ? async (guid, request) => {
       const source = await game.acquireAssets!([guid], request);

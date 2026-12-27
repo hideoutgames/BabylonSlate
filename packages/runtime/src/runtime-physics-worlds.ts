@@ -4,12 +4,14 @@ import {
   findCollisionPreset,
   normalizeWaterBlendDistance,
   normalizeWaterDefinition,
+  resolveWaterStyling,
   type CollisionPreset,
   type CollisionTriangleMesh,
   type SceneLayerSettings,
   type SerializedActor,
   type SerializedScene,
   type WaterDefinition,
+  type WaterStyling,
 } from "@haptic/core";
 import type { ModelPayload, SpriteAnimationPayload, SpritePayload, TilemapPayload, TilesetPayload } from "@haptic/assets";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
@@ -75,6 +77,8 @@ interface RuntimePhysicsWorldsOptions {
   tilesets: Map<string, TilesetPayload>;
   /** Project Water Blend Distance (`RenderProjectSettings.water.blendDistance`); default when absent. */
   waterBlendDistance?: number;
+  /** How water is styled as the session starts (`setWaterStyling`): the project's and Scene's; the defaults when absent. */
+  waterStyling?: WaterStyling;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`); every world resolves preset colliders with them. */
   collisionPresets?: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[];
   /** Display interpolation every world reports its dynamic and Movement poses to. */
@@ -130,6 +134,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private waters = new Map<string, WaterDefinition>();
   /** Project Water Blend Distance, applied to every world's water. */
   private readonly waterBlendDistance: number;
+  private waterStyling: WaterStyling;
   private tilemaps: Map<string, TilemapPayload>;
   private tilesets: Map<string, TilesetPayload>;
   private sprites = new Map<string, SpritePayload>();
@@ -212,6 +217,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.tilemaps = options.tilemaps;
     this.tilesets = options.tilesets;
     this.waterBlendDistance = normalizeWaterBlendDistance(options.waterBlendDistance);
+    this.waterStyling = resolveWaterStyling(options.waterStyling);
     this.collisionPresets = options.collisionPresets;
     this.interpolation = options.interpolation;
     this.mainSync = new PhysicsWorldSync(
@@ -232,6 +238,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     );
     this.mainSync.setMissingComplexMeshHandler(this.missingComplexMesh);
     this.mainSync.water.setBlendDistance(this.waterBlendDistance);
+    this.mainSync.water.setStyling(this.waterStyling);
   }
 
   /**
@@ -537,6 +544,13 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     for (const sync of this.layerSyncs()) this.bindContent(sync);
   }
 
+  /** The Water Style in effect (the Scene's, the project's or the session's): its waves carry floating objects (`WaterWorld.setStyling`). */
+  setWaterStyling(styling: WaterStyling, at?: number): void {
+    this.waterStyling = styling;
+    this.mainSync.water.setStyling(styling, at);
+    for (const sync of this.layerSyncs()) sync.water.setStyling(styling, at);
+  }
+
   registerWaterContent(content: ReadonlyMap<string, WaterDefinition> | Readonly<Record<string, WaterDefinition>>): void {
     this.waters = new Map(Array.from(content instanceof Map ? content.entries() : Object.entries(content), ([guid, value]) => [guid, normalizeWaterDefinition(value)]));
     this.mainSync.water.setContent(this.waters);
@@ -740,6 +754,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private bindContent(sync: PhysicsWorldSync): void {
     sync.water.setContent(this.waters);
     sync.water.setBlendDistance(this.waterBlendDistance);
+    sync.water.setStyling(this.waterStyling);
     sync.setTileContent({
       tilemaps: this.tilemaps,
       tilesets: this.tilesets,

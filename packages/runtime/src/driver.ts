@@ -15,7 +15,7 @@ import type { SpringArmProbeSync } from "./spring-arm-probe";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import type { MovementWorldSync } from "./movement";
 import type { RenderTargetPayload, RenderTargetTexturePayload } from "@haptic/core";
-import { normalizeMaxPhysicsStepsPerFrame, PHYSICS_RATE_HZ } from "@haptic/core";
+import { normalizeMaxPhysicsStepsPerFrame, PHYSICS_RATE_HZ, resolveWaterStyling } from "@haptic/core";
 import type { WaterDefinition } from "@haptic/core";
 import type { ScalabilitySession, ScalabilityRequest, ScalabilityResult, ScalabilitySnapshot, ScalabilityAcknowledgement } from "@haptic/core";
 import { decodeLandscapeField, parseFoliageProperties, parseLandscapeProperties, type CollisionTriangleMesh } from "@haptic/core";
@@ -864,6 +864,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   applyScalabilityStatus(acknowledgement: ScalabilityAcknowledgement): void {
     if (!this.scalability.acknowledge(acknowledgement)) return;
     const snapshot = this.scalability.snapshot();
+    // Drawing has taken a new Water Style just now: what floats follows it from here.
+    if (snapshot.effective) this.physics.setWaterStyling(resolveWaterStyling(snapshot.effective.render.water), this.waterClock.time);
     // The Game Instance, GameSubsystems, Scene Layers and Scene Layer Actors handle Scalability Changed; components never do.
     const owners = [this.world.gameInstance, ...this.world.getGameSubsystems(), ...this.world.getSceneLayers(),
       ...this.world.getActors().filter((actor) => this.world.classRegistry.isA(actor.classId, "SceneLayerActor"))];

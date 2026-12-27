@@ -11,7 +11,7 @@ import {
 } from "@haptic/core";
 import {
   applyMaterialTextureAnisotropy, followSceneRenderSettings, sceneEffectsQualityLimits, gpuDebugFingerprint, gpuDebugOff, setSceneGpuDebug, sceneRenderingSettings, sceneWaterQuality, setSceneEffectsEnabled,
-  allowSceneScreenShadows, sceneMultisampleCount, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, updateSceneRenderingSettings, pinFullRenderQuality,
+  allowSceneScreenShadows, sceneMultisampleCount, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, sceneWaterStyling, updateSceneRenderingSettings, pinFullRenderQuality,
   resolveSceneRenderingQuality, setSceneReflectiveMaterials,
 } from "./render-settings";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
@@ -129,6 +129,17 @@ it("keeps the cached water quality and its revision until a resolved value actua
   updateSceneRenderingSettings(scene);
   expect(sceneWaterQualityRevision(scene)).toBe(changed);
   expect(dirty.value).toBe(1);
+});
+
+it("prepares nothing again for a Water Style, whose surfaces take it as they next update", () => {
+  const scene = fixture();
+  updateSceneRenderingSettings(scene, tier("ultra"));
+  const revision = sceneWaterQualityRevision(scene), dirty = readinessInvalidations(scene);
+  for (const style of ["storm", "sunny"] as const) {
+    updateSceneRenderingSettings(scene, undefined, undefined, undefined, undefined, undefined, undefined, { style });
+    expect(sceneWaterStyling(scene)).toMatchObject({ style, styleWaves: true });
+  }
+  expect([sceneWaterQualityRevision(scene), dirty.value]).toEqual([revision, 0]);
 });
 
 it("resolves a followed Scene's water quality, as SceneLayers do through the world view", () => {

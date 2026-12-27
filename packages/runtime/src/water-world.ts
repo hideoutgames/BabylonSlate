@@ -1,11 +1,11 @@
 import {
   createDefaultWaterDefinition, DEFAULT_WATER_BLEND_DISTANCE, emptyWaterSample, normalizeWaterBlendDistance, normalizeWaterBody,
-  normalizeWaterBuoyancy, normalizeWaterDefinition, normalizeWaterRemoval, parseLandscapeProperties, quatRotateVector,
+  normalizeWaterBuoyancy, normalizeWaterDefinition, normalizeWaterRemoval, resolveWaterStyling, sameWaterStyling, styledWaterDefinition, parseLandscapeProperties, quatRotateVector,
   sampleWaterBlend, sampleWaterSurface, WaterBlendIndex, waterBankFadeLength, waterBankGain, waterCutAt, waterKindForClass, waterSpectrum,
   waterSpectrumDrift, UNITS_PER_METRE,
-  waterSurfaceFrame,
+  waterSurfaceFrame, WaterStyleEase,
   type LandscapeProperties, type Transform, type Vec3, type WaterBodyProperties, type WaterCutters,
-  type WaterDefinition, type WaterSample, type WaterSurfaceFrame,
+  type WaterDefinition, type WaterSample, type WaterStyling, type WaterSurfaceFrame,
 } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend } from "@haptic/physics";
@@ -171,7 +171,11 @@ function componentWorldTransform(component: ActorComponent, world: Transform): T
 }
 
 export class WaterWorld {
+  /** Water assets as authored, and as the Water Style has them: the waves Play draws are the ones objects float on. */
+  private assets = new Map<string, WaterDefinition>();
   private definitions = new Map<string, WaterDefinition>();
+  private readonly ease = new WaterStyleEase(resolveWaterStyling(undefined));
+  private readonly styled = (asset: WaterDefinition) => styledWaterDefinition(asset, this.ease.waves);
   /** Parsed terrain per authored heights array; sculpting replaces the array. */
   private readonly terrain = new WeakMap<object, { size: string; data: LandscapeProperties }>();
   private readonly normalizedBodies = new WeakMap<ActorComponent, Normalized<WaterBodyProperties>>();
@@ -211,7 +215,7 @@ export class WaterWorld {
   private lookupWorld: World | null = null;
   private readonly actorByGuid = (guid: string): Actor | undefined =>
     this.lookupWorld ? this.lookupWorld.findActor(guid) : this.byGuid.get(guid);
-  private readonly defaultWater = createDefaultWaterDefinition();
+  private defaultWater = this.styled(createDefaultWaterDefinition());
   private readonly worldOf: (actors: readonly Actor[]) => World | null;
   /** Per buoyancy component: each support's recent peak submersion, which weights its horizontal drag. */
   private readonly wetness = new WeakMap<ActorComponent, Float64Array>();
@@ -256,7 +260,30 @@ export class WaterWorld {
 
   setContent(content: ReadonlyMap<string, WaterDefinition> | Readonly<Record<string, WaterDefinition>>): void {
     const entries = content instanceof Map ? content.entries() : Object.entries(content);
-    this.definitions = new Map(Array.from(entries, ([id, value]) => [id, normalizeWaterDefinition(value)]));
+    this.assets = new Map(Array.from(entries, ([id, value]) => [id, normalizeWaterDefinition(value)]));
+    this.restyle();
+  }
+
+  /**
+   * Sets how water is styled. With `at` (a water time in a running game) another weather's waves take over as drawing
+   * shows them (`WaterStyleEase`), lowering and lifting what floats; without it the next evaluation has them.
+   */
+  setStyling(styling: WaterStyling, at?: number): void {
+    const { ease } = this, waves = ease.waves;
+    if (sameWaterStyling(styling, ease.styling)) return;
+    ease.switchTo(styling, at);
+    if (ease.waves !== waves) this.restyle();
+  }
+
+  /** The share of the waves at water time `time`, taking over the next styling's where the water lies flat. */
+  private waveGain(time: number): number {
+    if (this.ease.advance(time)) this.restyle();
+    return this.ease.gain;
+  }
+
+  private restyle(): void {
+    this.definitions = new Map(Array.from(this.assets, ([id, asset]) => [id, this.styled(asset)]));
+    this.defaultWater = this.styled(createDefaultWaterDefinition());
     this.queriedActors = null;
   }
 
@@ -348,6 +375,7 @@ export class WaterWorld {
       }
     }
     if (water) {
+      const gain = this.waveGain(time);
       const transforms = this.composeSources(state, actors);
       for (let index = 0; index < sourceActors.length; index++) {
         const actor = sourceActors[index]!, component = sourceComponents[index]!, body = sourceBodies[index];
@@ -355,7 +383,7 @@ export class WaterWorld {
         const transform = componentWorldTransform(component, transforms.get(actor.guid)!);
         if (body) {
           const definition = body.assetGuid ? (this.definitions.get(body.assetGuid) ?? this.defaultWater) : this.defaultWater;
-          bodies.push({ actorId: actor.guid, definition, body, transform });
+          bodies.push({ actorId: actor.guid, definition, body: gain === 1 ? body : { ...body, waveScale: body.waveScale * gain }, transform });
         } else if (component.classId === "LandscapeComponent") {
           const heights = component.getVariable("heights");
           const key = heights instanceof Float32Array ? heights : component;

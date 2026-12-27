@@ -1,6 +1,6 @@
 import { LayerComponents } from "./layer-components";
 import { recordDiagnostic } from "./runtime-error-reporting";
-import { sceneLayerDesignResolution } from "@haptic/core";
+import { resolveWaterStyling, sceneLayerDesignResolution } from "@haptic/core";
 import { createActorFromSerialized } from "@haptic/object-model";
 import { ActorRealization } from "./actor-realization";
 import type { RuntimeDriverOptions } from "./driver-types";
@@ -71,6 +71,7 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     enterScene: (scene, guid) => {
       rt.playScene = scene;
       rt.scalability.setScene(scene.settings);
+      rt.physics.setWaterStyling(resolveWaterStyling(rt.scalability.requested.render.water));
       rt.playSceneGuid = guid;
       rt.camera.resetPossession();
     },

@@ -2483,9 +2483,9 @@ describe("Water asset authoring", () => {
   });
 
   it("starts a Surface Material as the starter water Material, and other domains as usual", () => {
-    const water = buildNewAssetResult({ type: "Material", name: "Sea", guid: "sea", parentClass: null, waterMaterial: true });
+    const water = buildNewAssetResult({ type: "Material", name: "Sea", guid: "sea", parentClass: null, waterMaterial: "realistic" });
     expect(water.payload).toEqual(createWaterMaterialDocument("Sea"));
-    const particle = buildNewAssetResult({ type: "Material", name: "Spark", guid: "spark", parentClass: null, materialDomain: "particle", waterMaterial: true });
+    const particle = buildNewAssetResult({ type: "Material", name: "Spark", guid: "spark", parentClass: null, materialDomain: "particle", waterMaterial: "realistic" });
     expect(particle.payload).toEqual(createDefaultMaterialDocument("Spark", "particle"));
   });
 });

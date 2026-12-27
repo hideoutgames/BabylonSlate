@@ -68,6 +68,23 @@ it("keeps an outline's width in whole game pixels within its range, and its colo
   expect([shown("Outline Width"), shown("Outline Color Hex"), shown("Outline Surface Tint")]).toEqual(["4", "#804020", "0.5"]);
 });
 
+it("chooses what the pixels stay with, in the project and over it in a Scene, while Pixel Art draws", async () => {
+  const changes: PixelArtSettings[] = [];
+  const project = render(<PixelArtFields project={normalizePixelArtSettings({ enabled: true })} onChange={(next) => changes.push(next)} />);
+  expect(screen.getByRole("combobox", { name: "Pixel Style" }).textContent).toContain("Fixed to Screen");
+  fireEvent.click(screen.getByRole("combobox", { name: "Pixel Style" }));
+  const option = await screen.findByRole("option", { name: "Fixed to World" });
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+  expect(changes.at(-1)).toMatchObject({ enabled: true, style: "world", height: 240 });
+  project.unmount();
+  const scene = render(<SceneFields style="world" />);
+  expect(idle(within(row("style")).getByRole("combobox"))).toBe(true);
+  scene.rerender(<SceneFields enabled style="world" />);
+  expect(within(row("style")).getByRole("combobox").textContent).toContain("Fixed to World");
+  expect(follows("style")).toBe(true);
+});
+
 it("takes no input in a Scene's rows that have no effect: without Pixel Art, without Outlines, without the fade", () => {
   const view = render(<SceneFields />);
   // The Scene can still turn the mode on; nothing under it does anything until it does.

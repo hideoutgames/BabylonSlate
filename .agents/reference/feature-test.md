@@ -19,7 +19,7 @@ Only existing repository files, runtime primitives and numeric data are used (no
 | Content | Source | Use |
 | --- | --- | --- |
 | Kenney Mannequin | `engine-content/kenney-assets/Mannequin` (Basic 3D) | Hierarchy Skeleton, 27 clips, animation, ragdoll, crowds |
-| Holiday Pack subset | `engine-content/kenney-assets/Holiday Pack` (CC0, `License.txt`, `Source.txt`) | Models, foliage, buoyancy, Automatic LOD (menorah), rigid node animation (door), collision marked in the file (fence) |
+| Holiday Pack subset | `engine-content/kenney-assets/Holiday Pack` (CC0, `License.txt`, `Source.txt`) | Models, foliage, buoyancy, Automatic LOD (menorah), rigid node animation (door), collision marked in the file (fence). The pack asks for unfiltered textures, whose rows show as lines on a tree: the models import with a linear sampler and their colormap at an eighth of its size, and `FT_CollisionPresent` keeps the file's request with **Smooth Filtering** on its Texture |
 | KayKit characters | `engine-content/kaykit-assets/Adventurers` (Adventurers 2.0: Knight, Rogue Hooded, Rig_Medium General and Movement Basic libraries) and `engine-content/kaykit-assets/Character Animations` (Character Animations 1.1: Mannequin Large, Rig_Large Movement Basic); CC0, `License.txt`, `Source.txt`, textures embedded | Skinned Skeletons: two characters and two libraries joining one Rig_Medium Skeleton, a Rig_Large Skeleton apart; `FT_Animation` |
 | Quaternius Velociraptor | `engine-content/quaternius-assets/Dinosaurs/Velociraptor.fbx` (Animated LowPoly Dinosaurs, December 2018); CC0, `License.txt`, `Source.txt` | FBX import: the starter converts it on the Content Browser's FBX worker (`FeatureTestHost.convertFbx`, `convertFbxOnWorker`) while the files before it import, and imports it at scale 15 (a 1.8 m raptor) as a Model on its own Skeleton with its six clips (`ctx.assets.velociraptor`, Animations keyed by the clip name after its last `_`); Spring Bones on its tail in `FT_Animation` |
 | Holiday colormap | `Holiday Pack/Textures/colormap.png` | Albedo Texture (KTX2 encode path) and a Pixel Art copy for HUD panels |
@@ -51,7 +51,7 @@ The Kenney sounds are CC0; `License.txt` and `Source.txt` beside them record lic
 | --- | --- | --- |
 | Main | `assets/main.scene.hasset` | Every 3D feature except the open world, in fixed zones at moderate cost; startup scene and default perf workload |
 | FT_Stress | `assets/FeatureTest/Scenes/FT_Stress.scene.hasset` | Heavy, scalable load: physics pile, particle stress, animated crowd, dense foliage |
-| FT_World | `assets/FeatureTest/Scenes/FT_World.scene.hasset` | Landscape, Foliage (with Cull Distance, Fade Range, Shadow Distance and per-cell LODs), every water body kind, buoyancy, Cables and Splines |
+| FT_World | `assets/FeatureTest/Scenes/FT_World.scene.hasset` | Landscape, Foliage (with Cull Distance, Fade Range, Shadow Distance and per-cell LODs), every water body kind (the Ocean takes the project's Water Style, waves included; `ft_water_<style>` sets each style through Set Water Style), buoyancy, Cables and Splines |
 | FT_Lights | `assets/FeatureTest/Scenes/FT_Lights.scene.hasset` | Many unshadowed point lights: the many-lights workload |
 | FT_Occlusion | `assets/FeatureTest/Scenes/FT_Occlusion.scene.hasset` | The occlusion culling yardstick: a street-level city block and a building of rooms with doorways |
 | FT_2D | `assets/FeatureTest/Scenes/FT_2D.scene.hasset` | Sprites, Sprite Animation (Sprite frames and a sheet), Tilemaps, 2D physics, 2D navigation |
@@ -119,6 +119,7 @@ The scene spawns the `FT_HUD`, `FT_OverlayPhysics` and `FT_Badge` Scene Layers i
 | `ft_cel` / `ft_pbr` | Switch the shading mode |
 | `ft_occlusion` | Turn occlusion culling on for the session with Set Occlusion Culling (the starter's project setting is on; this keeps it on where a session turned it off); `stat draws` shows what it culls |
 | `ft_pixelart` / `ft_pixelart_off` | Draw the world as Pixel Art for the session with Set Pixel Art Enabled, at the project's Picture Height (240) and the device's Pixel Art Samples, and back; in either shading mode. Not part of a check's default commands, so its numbers stay comparable |
+| `ft_pixelart_world` / `ft_pixelart_screen` | Set Pixel Art's Pixel Style for the session with Set Pixel Art Style: pixels that stay with what they show, and the grid fixed to the screen again; they show once `ft_pixelart` draws the mode |
 | `ft_pixelart_outlines` / `ft_pixelart_outlines_off` | Turn Pixel Art's own outlines on for the session with Set Pixel Art Outlines (one game pixel wide, the node's dark default color), and off; they show once `ft_pixelart` draws the mode |
 | `ft_fxaa` / `ft_msaa` | Override the project's Anti-Aliasing Method (MSAA) for the session with Set Anti-Aliasing Method; the device's Anti-Aliasing Quality still sets MSAA's samples |
 | `ft_spawn [count]` | Spawn `FT_ScriptSpawned` actors (default 10) with Preload Class off; other Classes pick `FT_ScriptSpawned` on pins, so it is already loaded (see Known gaps); exercises the per-mesh hide of a missed one |

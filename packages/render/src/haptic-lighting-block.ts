@@ -1,6 +1,7 @@
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { WORLD_DEBUG_NO_LOCAL_LIGHTS_DEFINE, WORLD_DEBUG_NO_SHADOW_TAPS_DEFINE, worldDebugOff } from "./world-debug";
+import { isTileBasedGpu } from "./device-profile";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { ThinEngine } from "@babylonjs/core/Engines/thinEngine";
@@ -37,6 +38,7 @@ import {
   HAPTIC_SHADOW_ATLAS_DEPTH,
   HAPTIC_LIGHTING_FUNCTIONS_GLSL,
   hapticLightingGlsl,
+  SHADOW_PLAIN_READ,
 } from "./haptic-lighting-shader";
 import { sceneReadsScreenShadows, sceneRenderingSettings } from "./render-settings";
 import { screenShadowsForPass, screenShadowsPlaceholder } from "./screen-shadows";
@@ -430,6 +432,8 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     const narrow = cel || isWaterSurfaceMesh(mesh);
     const contactHardening = !narrow && sceneUsesContactHardeningShadows(scene);
     defines.setValue("HAPTIC_SHADOW_NARROW", narrow, true);
+    // Not on water: its waves turn no low-poly face from the light, and it covers the whole view.
+    defines.setValue("HAPTIC_SMOOTH_SURFACE_SHADOWS", !isWaterSurfaceMesh(mesh), true);
     defines.setValue("HAPTIC_SHADOW_CONTACT_HARDENING", contactHardening, true);
     // The environment's light is part of every lit program, whatever environment lights the mesh: its presence, a
     // reflection probe's box, its handedness and its encoding are bound values (`bind`), so an environment that
@@ -546,7 +550,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     // The shadow atlas, a depth texture array of pages, compares as it samples (`shadow-atlas.ts`); the build state has
     // no helper for a compare sampler. Only Contact Hardening programs read it plainly for PCSS blocker search.
     if (!state.samplers.includes(HAPTIC_SHADOW_ATLAS)) {
-      state._samplerDeclaration += `uniform highp sampler2DArrayShadow ${HAPTIC_SHADOW_ATLAS};\n#ifdef HAPTIC_SHADOW_CONTACT_HARDENING\nuniform highp sampler2DArray ${HAPTIC_SHADOW_ATLAS_DEPTH};\n#endif\n`;
+      state._samplerDeclaration += `${isTileBasedGpu(state.sharedData.scene.getEngine()) ? `#define ${SHADOW_PLAIN_READ}\n` : ""}uniform highp sampler2DArrayShadow ${HAPTIC_SHADOW_ATLAS};\n#ifdef HAPTIC_SHADOW_CONTACT_HARDENING\nuniform highp sampler2DArray ${HAPTIC_SHADOW_ATLAS_DEPTH};\n#endif\n`;
       state.samplers.push(HAPTIC_SHADOW_ATLAS);
       state.samplers.push(HAPTIC_SHADOW_ATLAS_DEPTH);
     }

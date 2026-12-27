@@ -1,5 +1,5 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
-import { defaultGravity, multiplyQuats, rotatorToQuat, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
+import { defaultGravity, multiplyQuats, rotatorToQuat, resolveWaterStyling, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
 import { unreadableNavMeshMessage } from "@haptic/navigation";
 import { Actor, sceneActorProvenance, World, writeObservedPose, writeObservedPosition, writeObservedRotation, type ClassRegistry, type EngineObject, type WorldInputProvider } from "@haptic/object-model";
@@ -319,6 +319,7 @@ export function createPhysics(
     tilemaps,
     tilesets,
     waterBlendDistance: options.renderSettings?.water?.blendDistance,
+    waterStyling: resolveWaterStyling(rt.scalability.requested.render.water),
     collisionPresets: options.collisionPresets,
     interpolation: rt.physicsInterpolation,
   });

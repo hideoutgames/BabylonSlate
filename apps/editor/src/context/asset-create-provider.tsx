@@ -10,7 +10,7 @@ import {
   useDocumentActions,
   useRegistryState,
 } from "./document-context";
-import { assetTypeLabel } from "@haptic/core";
+import { assetTypeLabel, type WaterShading } from "@haptic/core";
 import { classIdFromClassAsset } from "../lib/content-browser-helpers";
 import {
   createPickerAsset,
@@ -50,7 +50,7 @@ export function AssetCreateDocumentsProvider({
       name?: string;
       parentClass?: string;
       materialDomain?: MaterialDomain;
-      waterMaterial?: boolean;
+      waterMaterial?: WaterShading;
       defaultDefinitionGuid?: string | null;
       curve?: unknown;
       ownerPath?: string | null;

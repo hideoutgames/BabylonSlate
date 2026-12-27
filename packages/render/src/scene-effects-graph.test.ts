@@ -19,6 +19,7 @@ import { SceneEffectsGraph, type SceneEffectsGraphOptions } from "./scene-effect
 import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { DISPLAY_COLOR_SHADER, FrameGraphDisplayColorTask } from "./display-color-task";
 import { PIXEL_ART_OUTLINE_SHADER, PIXEL_ART_PRESENT_SHADER, PIXEL_ART_RESOLVE_SHADER } from "./pixel-art-shaders";
+import { PIXEL_ART_SLIDE_SHADER } from "./pixel-art-world-shaders";
 import type { FrameGraphPixelArtResolveTask } from "./pixel-art-tasks";
 import { SharedOutlineOwner } from "./shared-outline";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
@@ -390,7 +391,7 @@ it("ends a Pixel Art chain in the resolve to game pixels and the enlargement ont
   const { graph, fragments } = host();
   const effects = { ...DEFAULT_RENDER_EFFECTS, ...LINEAR, bloom: BLOOM, upscaling: { enabled: true, renderScale: 0.5, sharpness: 0.2 } };
   // The tier's FXAA and the project's FSR are both asked for: Pixel Art keeps neither.
-  const plan = planSceneEffects(effects, "pbr", true, { fxaa: true, pixelArt: { height: 48, samples: 2, resolve: "final" } })!;
+  const plan = planSceneEffects(effects, "pbr", true, { fxaa: true, pixelArt: { height: 48, samples: 2, resolve: "final", style: "screen" } })!;
   expect(plan).toMatchObject({ fxaa: false, upscale: null });
   // A 64 x 32 output is under the fewest rows a picture has: its game pixels are the output's, two samples a side.
   const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
@@ -423,10 +424,43 @@ it("ends a Pixel Art chain in the resolve to game pixels and the enlargement ont
   expect(managedRenderReservations(graph.engine).reservedBytes).toBe(0);
 });
 
+it("adds to a Pixel Art picture fixed to the world the pass that places its pixels, and slides them onto the output", async () => {
+  const { graph, fragments } = host();
+  graph.engine.getCaps().textureFloatRender = true;
+  const effects = { ...DEFAULT_RENDER_EFFECTS, ...VIGNETTE };
+  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final", style: "world" } })!;
+  const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
+  const build = async () => {
+    const chain = new SceneEffectsGraph({
+      frameGraph: graph, plan, effects, width: 128, height: 64, outputWidth: 64, outputHeight: 32,
+      outputTarget: backbufferColorTextureHandle, pixelArt: { grid },
+    });
+    for (const task of chain.tasks) graph.addTask(task);
+    await graph.buildAsync();
+    return chain;
+  };
+  const chain = await build();
+  expect(chain.tasks.map((task) => task.name)).toEqual(
+    ["Scene Effects Display Color", "Scene Effects Pixel Art Anchors", "Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Present"]);
+  expect(fragments(PIXEL_ART_RESOLVE_SHADER).map((effect) => effect.defines)).toEqual(["#define PIXEL_ART_SAMPLES 2\n#define PIXEL_ART_WORLD\n"]);
+  expect(fragments(PIXEL_ART_SLIDE_SHADER)).toHaveLength(1);
+  expect(fragments(PIXEL_ART_PRESENT_SHADER)).toEqual([]);
+  // Beside the picture and its memory, three targets of its size in four 32-bit floats: the anchors, the last ones, the objects.
+  expect(managedRenderReservations(graph.engine).categoryBytes.postprocess).toBe(2 * 64 * 32 * 4 + 3 * 64 * 32 * 16);
+  graph.clear();
+  chain.disposeTasks();
+  expect(managedRenderReservations(graph.engine).reservedBytes).toBe(0);
+  // A device that cannot draw such targets shows the picture fixed to the screen.
+  graph.engine.getCaps().textureFloatRender = false;
+  const plain = await build();
+  expect(plain.tasks.map((task) => task.name)).toEqual(["Scene Effects Display Color", "Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Present"]);
+  plain.disposeTasks();
+});
+
 it("draws a view without room for Pixel Art's own targets as its samples, and says what it left out", async () => {
   const { graph, fragments } = host();
   const effects = { ...DEFAULT_RENDER_EFFECTS, ...VIGNETTE };
-  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final" } })!;
+  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final", style: "screen" } })!;
   const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
   // Room for one of the two 64 x 32 RGBA8 targets it asks for.
   limitManagedRenderBytes(graph.engine, 64 * 32 * 4);
@@ -450,7 +484,7 @@ it("draws a Pixel Art picture's outlines from masks of the world's samples, and 
   const { scene, graph, fragments } = host();
   const { tasks, outlines } = outlined(scene, graph);
   const effects = { ...DEFAULT_RENDER_EFFECTS, ...VIGNETTE };
-  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final" } })!;
+  const plan = planSceneEffects(effects, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final", style: "screen" } })!;
   const grid = pixelArtGrid({ width: 64, height: 32 }, 48, 2);
   const chain = new SceneEffectsGraph({
     frameGraph: graph, plan, effects, width: 128, height: 64, outputWidth: 64, outputHeight: 32,

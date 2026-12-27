@@ -22,6 +22,7 @@ Fade rises from 0 at the waterline to 1 in deep water, and Edge Fade shows how t
 | Fade | Float | 1 − e^(−Depth / Distance): 0 at the waterline, near 1 at three times Distance. |
 | Transmittance | Vector3 | How much of what lies below reaches the camera, per color channel: near 1 in the shallows, falling with Depth and with a flatter view. The colors Shallow Color lacks fade first. Built-in water uses the same amount. |
 | Edge Fade | Float | 0 to 1: how much water there is at this point near the body's edges. It falls to 0 at a shore over the last few centimetres of depth where the shore is steep, and up to 40 cm where it is gentle. At an edge that meets no land, such as an Ocean's outer edge, it fades over several metres. 1 everywhere else. Built-in water fades the same way. |
+| Shallow Scatter | Float | 0 to 1: how far the light the shallows scatter in **Shallow Color** hides the ground below them. The [Water Style](../../graphics/water.md#water-style) sets it; 0 in very clear water. |
 
 ## Notes
 

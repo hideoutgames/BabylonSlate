@@ -93,7 +93,7 @@ export const PROJECT_RENDER_SETTING_OWNERS = {
   pixelArt: "independent",
   environmentLighting: "independent",
   effects: "independent",
-  // Water Blend Distance shapes physics too, so no quality tier may change it.
+  // Water Blend Distance and Water Style shape physics too, so no quality tier may change them.
   water: "independent",
   customResolution: "independent",
   width: "independent",
@@ -128,6 +128,7 @@ export const SCENE_RENDER_SETTING_OWNERS = {
   shadowOverrides: "shadows",
   celShading: "independent",
   pixelArt: "independent",
+  water: "independent",
   effectsOverrides: "independent",
   environmentColor: "independent",
   fogEnabled: "independent",

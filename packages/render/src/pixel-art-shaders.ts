@@ -17,17 +17,30 @@ export const PIXEL_ART_PRESENT_SHADER = "hapticPixelArtPresent";
  */
 export type PixelArtResolveMode = "final" | "oneSample" | "average" | "voteOnly" | `sample${number}`;
 
-/** The defines of a resolve at `samples` a side of a game pixel. */
-export function pixelArtResolveDefines(samples: number, mode: PixelArtResolveMode = "final"): string {
+/** The defines of a resolve at `samples` a side of a game pixel, for a picture fixed to the world or to the screen. */
+export function pixelArtResolveDefines(samples: number, mode: PixelArtResolveMode = "final", world = false): string {
   const centre = (samples >> 1) * samples + (samples >> 1);
   const one = mode === "oneSample" ? centre : mode.startsWith("sample") ? Math.min(samples * samples - 1, Math.max(0, Number(mode.slice(6)) || 0)) : -1;
   const choice = one >= 0 ? `#define PIXEL_ART_ONE_SAMPLE ${one}\n` : mode === "average" ? "#define PIXEL_ART_AVERAGE\n"
     : mode === "voteOnly" ? "#define PIXEL_ART_VOTE_ONLY\n" : "";
-  return `#define PIXEL_ART_SAMPLES ${samples}\n${choice}`;
+  return `#define PIXEL_ART_SAMPLES ${samples}\n${choice}${world ? "#define PIXEL_ART_WORLD\n" : ""}`;
 }
 
 /** The widest line the outline looks for, in game pixels (`PIXEL_ART_LIMITS.outlineWidth`). */
 export const PIXEL_ART_OUTLINE_REACH = 4;
+
+/**
+ * The 25 samples within a game pixel of a block's middle, for a surface the block itself does not show
+ * (`PIXEL_ART_WORLD`). Alpha names one as `AROUND` and its place among them, past every sample of a block.
+ */
+const AROUND = `
+#ifdef PIXEL_ART_WORLD
+const int AROUND = 16;
+ivec2 pixelArtAround(vec2 middle, int index) {
+  return ivec2(floor(middle + 0.25)) + (ivec2(index - (index / 5) * 5, index / 5) - 2) * ((PIXEL_ART_SAMPLES + 1) / 2);
+}
+#endif
+`;
 
 /**
  * The resolve. A block of N by N samples becomes one game pixel:
@@ -51,6 +64,12 @@ export const PIXEL_ART_OUTLINE_REACH = 4;
  *    and stops within a few frames, after which every frame repeats the last one exactly.
  *
  * Alpha holds which sample of the block stood for the choice (`index / 255`), for the outline to read its object from.
+ *
+ * Fixed to the world (`PIXEL_ART_WORLD`), a pixel's block is the one around its anchor (`pixel-art-world-shaders.ts`),
+ * the anchor's surface is the block's, and what it remembers is the pixel that showed the same point in the last
+ * picture. That memory is of one thing, so it may hold longer.
+ * An anchor often lies exactly between two samples or two screen pixels (a character the camera follows stands in the
+ * middle of the picture), so every place read or drawn from one is rounded a quarter off the tie.
  */
 const RESOLVE = `
 varying vec2 vUV;
@@ -63,7 +82,10 @@ uniform vec4 depthTolerance;
 uniform vec4 vote;
 // x: color distance the last picture matches within, y: samples a surface may trail by, z: share of a surface a group may trail by, w: weight of what lies behind a surface.
 uniform vec4 memory;
-
+#ifdef PIXEL_ART_WORLD
+uniform sampler2D anchorSampler;
+#endif
+${AROUND}
 #define N PIXEL_ART_SAMPLES
 const int COUNT = N * N;
 const int WINDOW = N + 2;
@@ -81,7 +103,13 @@ float pixelArtWeight(vec3 a, vec3 b) {
 }
 
 void main(void) {
+#ifdef PIXEL_ART_WORLD
+  vec4 anchor = texelFetch(anchorSampler, ivec2(gl_FragCoord.xy), 0);
+  vec2 middle = (floor(gl_FragCoord.xy) + 0.5 + anchor.xy) * float(N);
+  ivec2 first = clamp(ivec2(floor(middle - float(N) * 0.5 + 0.75)), ivec2(0), textureSize(depthSampler, 0) - N);
+#else
   ivec2 first = ivec2(gl_FragCoord.xy) * N;
+#endif
   vec3 color[COUNT];
   for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) color[y * N + x] = texelFetch(textureSampler, first + ivec2(x, y), 0).rgb;
 #if defined(PIXEL_ART_ONE_SAMPLE)
@@ -122,6 +150,10 @@ void main(void) {
     plain = plain && dot(off, off) <= vote.x * vote.x && abs(depth[j] - depth[0] - dot(slope[0], step)) <= slack[0];
     total += color[j];
   }
+#ifdef PIXEL_ART_WORLD
+  // Unless it is not the anchor's.
+  plain = plain && abs(anchor.z - depth[CENTRE]) <= 4.0 * slack[CENTRE];
+#endif
   if (plain) {
     gl_FragColor = vec4(total / float(COUNT), float(CENTRE) / 255.0);
     return;
@@ -157,6 +189,28 @@ void main(void) {
     mean[i] = group / like;
     whole[i] = surface / on;
   }
+#ifdef PIXEL_ART_WORLD
+  // The surface the anchor lies on shows, however little of the block it covers.
+  int own = 0;
+  float closest = 1e9;
+  for (int i = 0; i < COUNT; ++i) {
+    // By depth alone: a plane through a sample on an edge can pass anywhere.
+    float off = abs(anchor.z - depth[i]);
+    if (off < closest) { closest = off; own = i; }
+  }
+  if (closest > 4.0 * slack[own]) {
+    // The nearer surface hides the whole block, as it can where the two have grids of their own, but not all of this
+    // pixel's square: it shows the anchor's surface as the closest sample around the block does.
+    int at = 12;
+    for (int i = 0; i < 25; ++i) {
+      float off = abs(anchor.z - pixelArtDepth(pixelArtAround(middle, i), limit));
+      if (off < closest) { closest = off; at = i; }
+    }
+    gl_FragColor = vec4(texelFetch(textureSampler, clamp(pixelArtAround(middle, at), ivec2(0), limit), 0).rgb, float(AROUND + at) / 255.0);
+    return;
+  }
+  for (int i = 0; i < COUNT; ++i) if (i == own || (members[own] & (1 << i)) != 0) score[i] += float(COUNT);
+#endif
   // The largest group on each sample's surface: by its share the surface's colors stay themselves or fade to its mean.
   float largest[COUNT];
   for (int i = 0; i < COUNT; ++i) {
@@ -169,7 +223,12 @@ void main(void) {
   int chosen = seed;
   for (int j = 0; j < COUNT; ++j) if ((members[seed] & (1 << j)) != 0 && alike[j] > alike[chosen]) chosen = j;
   // The last picture's color, where a group that nearly ties could draw it now: the largest such group.
+#ifdef PIXEL_ART_WORLD
+  float row = floor(anchor.w / 4096.0);
+  vec3 last = anchor.w < 0.0 ? vec3(-9.0) : texelFetch(historySampler, ivec2(anchor.w - row * 4096.0, row), 0).rgb;
+#else
   vec3 last = texelFetch(historySampler, ivec2(gl_FragCoord.xy), 0).rgb;
+#endif
   int kept = -1;
   for (int i = 0; i < COUNT; ++i) {
     vec3 span = mean[i] - whole[i];
@@ -192,6 +251,8 @@ void main(void) {
  * (a diamond, which leaves a slanting line one pixel thin), where that object lies in front of what the pixel shows
  * or stands on it, or, for an object outlined through meshes, wherever it is. A line is whole pixels of its color: a style's surface
  * tint mixes in the color of the outlined pixel beside it, and a distance fade lowers its strength, never its width.
+ * Fixed to the world, a pixel's samples are its anchor's, and a line's pixel names the outlined pixel it belongs to in its
+ * alpha (1 + column + 9 * row of the offset, from -4): it is shown on that object's grid, so the line stays against it.
  */
 const OUTLINE = `
 varying vec2 vUV;
@@ -211,7 +272,10 @@ uniform float distanceFadeEnabled;
 uniform mat4 inverseProjection;
 // The depth buffer's value as the clip depth \`inverseProjection\` takes, as the shared stroke reads it.
 uniform vec2 depthRange;
-
+#ifdef PIXEL_ART_WORLD
+uniform sampler2D anchorSampler;
+#endif
+${AROUND}
 #define N PIXEL_ART_SAMPLES
 const int REACH = ${PIXEL_ART_OUTLINE_REACH};
 
@@ -219,7 +283,14 @@ ivec2 pixelArtSample(ivec2 pixel, ivec2 size, out vec3 color) {
   vec4 texel = texelFetch(textureSampler, clamp(pixel, ivec2(0), size - 1), 0);
   int index = int(texel.a * 255.0 + 0.5);
   color = texel.rgb;
+#ifdef PIXEL_ART_WORLD
+  ivec2 k = clamp(pixel, ivec2(0), size - 1);
+  vec2 middle = (vec2(k) + 0.5 + texelFetch(anchorSampler, k, 0).xy) * float(N);
+  if (index >= AROUND) return clamp(pixelArtAround(middle, index - AROUND), ivec2(0), textureSize(depthSampler, 0) - 1);
+  return clamp(ivec2(floor(middle - float(N) * 0.5 + 0.75)), ivec2(0), textureSize(depthSampler, 0) - N) + ivec2(index - (index / N) * N, index / N);
+#else
   return clamp(pixel, ivec2(0), size - 1) * N + ivec2(index - (index / N) * N, index / N);
+#endif
 }
 float pixelArtIdentity(sampler2D mask, ivec2 at) { return dot(floor(texelFetch(mask, at, 0).rgb * 255.0 + 0.5), vec3(1.0, 256.0, 65536.0)); }
 vec2 pixelArtStyleUV(float id) { return (vec2(mod(id, tableSize.x), floor(id / tableSize.x)) + 0.5) / tableSize; }
@@ -245,6 +316,9 @@ void main(void) {
   // The nearest line of each group: its distance in pixels, then the lower identity.
   float strictDistance = 1e4, strictId = 0.0, strictStrength = 0.0, throughDistance = 1e4, throughId = 0.0;
   vec3 strictLine = vec3(0.0), throughLine = vec3(0.0);
+#ifdef PIXEL_ART_WORLD
+  ivec2 strictFrom = ivec2(0), throughFrom = ivec2(0);
+#endif
   // The diamond of pixels within the view's widest line: 4 beside the pixel for lines one pixel wide, 40 for the widest.
   int reach = int(clamp(floor(maximumWidth + 0.5), 1.0, float(REACH)));
   for (int y = -reach; y <= reach; ++y) for (int x = abs(y) - reach; x <= reach - abs(y); ++x) {
@@ -273,6 +347,9 @@ void main(void) {
         if (style.a > 0.0 && distance <= clamp(floor(style.a + 0.5), 1.0, float(REACH)) && over) {
           strictDistance = distance;
           strictId = id;
+#ifdef PIXEL_ART_WORLD
+          strictFrom = ivec2(x, y);
+#endif
           // The second row of an identity's style holds its fade and, last, how much of its surface's color its line takes.
           strictLine = mix(style.rgb, surface, texture2DLodEXT(strictStyle, pixelArtStyleUV(id) + vec2(0.0, 0.5), 0.0).a);
           strictStrength = pixelArtFade(id, at, fineSize, depth);
@@ -286,6 +363,9 @@ void main(void) {
         if (style.a > 0.0 && distance <= clamp(floor(style.a + 0.5), 1.0, float(REACH))) {
           throughDistance = distance;
           throughId = id;
+#ifdef PIXEL_ART_WORLD
+          throughFrom = ivec2(x, y);
+#endif
           throughLine = style.rgb;
         }
       }
@@ -293,7 +373,12 @@ void main(void) {
   }
   if (strictId > 0.0) picture = mix(picture, strictLine, strictStrength);
   if (throughId > 0.0) picture = throughLine;
+#ifdef PIXEL_ART_WORLD
+  ivec2 from = throughId > 0.0 ? throughFrom : strictId > 0.0 && strictStrength > 0.0 ? strictFrom : ivec2(0);
+  gl_FragColor = vec4(picture, from == ivec2(0) ? 0.0 : float(1 + from.x + 4 + 9 * (from.y + 4)) / 255.0);
+#else
   gl_FragColor = vec4(picture, 1.0);
+#endif
 }
 `;
 

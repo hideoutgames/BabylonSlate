@@ -35,6 +35,7 @@ import {
   normalizeHdrEnvironmentFaceSize,
   shouldCompressTexture,
   type AreaEmissionProgress,
+  textureSmoothFiltering,
 } from "@haptic/assets";
 import { documentId } from "@haptic/core";
 import {
@@ -47,8 +48,10 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   applyTextureCompressionQualityChange,
   applyTextureDownsampleChange,
+  patchTextureSmoothFiltering,
   applyTextureUsageChange,
   textureDownsampleSelectValue,
+  textureOffersSmoothFiltering,
   TEXTURE_DOWNSAMPLE_LABELS,
   TEXTURE_USAGE_OPTIONS,
 } from "../lib/asset-settings";
@@ -537,6 +540,16 @@ export function TextureDetails({
       },
     },
   ];
+  if (textureOffersSmoothFiltering(usage)) {
+    importRows.push({
+      id: "smoothFiltering",
+      kind: "boolean",
+      label: "Smooth Filtering",
+      description: "Materials blend this Texture's pixels, even where their Filter or Nearest Texture Filtering keeps them sharp.",
+      value: textureSmoothFiltering(payload),
+      onChange: (on) => onChange(patchTextureSmoothFiltering(payload, on)),
+    });
+  }
   if (compressed) {
     importRows.push({
       id: "compressionQuality",

@@ -15,6 +15,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator, shadowTileSize, type CascadeArea } from "./shadow-atlas";
 import { isShadowDistanceCulled } from "./shadow-caster-list";
+import { cascadeReach, noteCascadeView } from "./shadow-caster-reach";
 import { castsIntoCascade } from "./shadow-caster-size";
 import {
   canCacheShadowMaterial, canCacheShadowMaterialFor, canCacheShadowMesh, cutsShadowInPlace, isStaticShadowCutout, writeCutoutShadowState,
@@ -1490,6 +1491,8 @@ export class ShadowMapRefresh {
     state.value(generator.depthClamp);
     const minTexels = generator instanceof AtlasCascadedShadowGenerator ? generator.farCasterMinTexels : 0;
     state.value(minTexels);
+    const scene = generator.getLight().getScene();
+    if (generator instanceof AtlasCascadedShadowGenerator) state.value(noteCascadeView(generator, scene, camera));
     const sizes = this.cascadeSizes;
     for (let cascade = 0; cascade < generator.numCascades; cascade++) sizes[cascade] = shadowTileSize(generator, cascade);
     // The held fit places each cascade for the reach test. It is stale only
@@ -1558,6 +1561,8 @@ export class ShadowMapRefresh {
     let continuous = false;
     const eye = camera?.globalPosition;
     const orthographic = camera?.mode === Camera.ORTHOGRAPHIC_CAMERA;
+    // Where a caster's shadow cannot show, the caster list leaves it out, so its changes redraw nothing there.
+    const shows = matrices.length && generator instanceof AtlasCascadedShadowGenerator ? cascadeReach(generator, scene) : null;
     const canReuseReach = !everywhere && !this.check && matrices.length > 0 && !quiet;
     const casters = this.listCasters();
     for (let index = 0; index < casters.length; index++) {
@@ -1585,6 +1590,7 @@ export class ShadowMapRefresh {
           // As below: it is safe and rigid, so out of reach it is not drawn, and only its thin instances leave its bounds.
           if (!reach) continue;
           if (record.sourceShared?.thin) reach = all;
+          else if (shows && !(reach = shows.mask(reach, bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!, bounds[4]!, bounds[5]!))) continue;
         } else if (matrices.length) {
           const sphere = mesh.getBoundingInfo().boundingSphere;
           const center = sphere.centerWorld;
@@ -1610,6 +1616,9 @@ export class ShadowMapRefresh {
             // that hold every instance, and deforming geometry is drawn into every cascade (it changes on its own, so is
             // unsafe whenever it is shown). Each cascade counts it.
             reach = all;
+          } else if (shows) {
+            const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+            if (!(reach = shows.mask(reach, min.x, min.y, min.z, max.x, max.y, max.z))) continue;
           }
         }
         this.note(seen, mesh, record, level, quiet && !record.unsafe ? null : region, everywhere ? -1 : reach);

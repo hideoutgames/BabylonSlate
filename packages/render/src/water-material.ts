@@ -75,6 +75,7 @@ export {
   WaterVertexWaves,
   setMeshVertexWaves,
   meshVertexWaves,
+  waterWaveGain,
 } from "./water-vertex-waves";
 
 /** Object contact distances are encoded up to three contact-foam widths (1-8 m, in world units). */

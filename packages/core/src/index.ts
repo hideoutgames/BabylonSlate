@@ -148,6 +148,7 @@ export * from "./water";
 export * from "./water-spectrum";
 export * from "./water-blend";
 export * from "./water-settings";
+export * from "./water-style";
 export * from "./world-debug";
 export * from "./gpu-debug";
 export * from "./water-removal";

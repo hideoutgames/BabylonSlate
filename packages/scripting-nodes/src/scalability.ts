@@ -1,3 +1,4 @@
+import { DEFAULT_WATER_STYLE } from "@haptic/core";
 import { pin, enumRef, structRef, BOOL, FLOAT, INT, COLOR, EXEC, type NodeDefinition, type GraphPin, type CodegenContext } from "@haptic/scripting";
 
 const result = () => pin("result", "Result", "out", structRef("engine:ScalabilityResult"));
@@ -59,6 +60,8 @@ export const scalabilityNodes: NodeDefinition[] = [
   setting("setTextureQuality", "Set Texture Quality", "TextureQuality", ["quality", "textures"]),
   setting("setGeometryQuality", "Set Geometry Quality", "GeometryQuality", ["quality", "geometry"]),
   setting("setWaterQuality", "Set Water Quality", "WaterQuality", ["quality", "water"]),
+  setter("setWaterStyle", "Set Water Style",
+    [input("style", "Style", enumRef("engine:WaterStyle"), DEFAULT_WATER_STYLE)], (ctx) => `{ kind: "patch", render: { water: { style: ${ctx.input("style")} } } }`),
   setting("setPostProcessingQuality", "Set Post-Processing Quality", "PostProcessingQuality", ["quality", "postprocessing"]),
   setting("setEffects", "Set Rendering Effects", "RenderEffects", ["effects"]),
   setting("setCelShading", "Set CEL Shading", "CelShading", ["cel"]),
@@ -68,6 +71,8 @@ export const scalabilityNodes: NodeDefinition[] = [
   setting("setPixelArt", "Set Pixel Art", "PixelArt", ["pixelArt"]),
   setter("setPixelArtEnabled", "Set Pixel Art Enabled",
     [input("enabled", "Enabled", BOOL, true)], (ctx) => `{ kind: "patch", render: { pixelArt: { enabled: ${ctx.input("enabled")} } } }`),
+  setter("setPixelArtStyle", "Set Pixel Art Style",
+    [input("style", "Style", enumRef("engine:PixelArtStyle"), "world")], (ctx) => `{ kind: "patch", render: { pixelArt: { style: ${ctx.input("style")} } } }`),
   setter("setPixelArtOutlines", "Set Pixel Art Outlines",
     [input("enabled", "Enabled", BOOL, true), input("color", "Color", COLOR, { x: 0.03, y: 0.03, z: 0.03, w: 1 }), input("width", "Width", INT, 1)],
     (ctx) => `{ kind: "patch", render: { pixelArt: { outlinesEnabled: ${ctx.input("enabled")}, outlineColor: ${rgbTuple(ctx.input("color"))}, outlineWidth: ${ctx.input("width")} } } }`),

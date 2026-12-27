@@ -32,6 +32,8 @@ import {
   CONTENT_BROWSER_ID,
   nearestTextureFiltering,
   projectSceneCameraFraming,
+  resolveWaterStyling,
+  waterStyleDefinition,
   type DocumentKind,
 } from "@haptic/core";
 import { Button } from "@haptic/ui/components/button";
@@ -735,6 +737,7 @@ function ContentBrowserWorkspaceBody({
   } = useContentBrowserNewAssetFlow({
     sceneCameraFraming: projectDocument ? projectSceneCameraFraming(projectDocument.settings) : null,
     pixelsPerUnit: projectDocument?.settings.twoD?.pixelsPerUnit,
+    waterShading: waterStyleDefinition(resolveWaterStyling(projectDocument?.settings.render?.water).style).shading,
     newAssetOpen,
     setNewAssetOpen,
     newAssetType,

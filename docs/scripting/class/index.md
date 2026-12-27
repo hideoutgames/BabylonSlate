@@ -1011,8 +1011,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Geometry Quality](set-geometry-quality.md) | Turns automatic Model level of detail on or off and scales when simpler levels take over. |
 | [Set Lighting Quality](set-lighting-quality.md) | Chooses automatic or manual limits on how many local lights are drawn. |
 | [Set Occlusion Culling](set-occlusion-culling.md) | Overrides the project's Occlusion Culling for the current session. |
-| [Set Pixel Art](set-pixel-art.md) | Changes whether the world draws as Pixel Art, the picture's height and its outlines. |
+| [Set Pixel Art](set-pixel-art.md) | Changes whether the world draws as Pixel Art, its pixel style, the picture's height and its outlines. |
 | [Set Pixel Art Enabled](set-pixel-art-enabled.md) | Turns drawing the world as Pixel Art on or off for the current session. |
+| [Set Pixel Art Style](set-pixel-art-style.md) | Chooses what Pixel Art's game pixels stay with while the camera moves: the screen or the world. |
 | [Set Pixel Art Outlines](set-pixel-art-outlines.md) | Turns Pixel Art's outlines on or off and sets their color and width in game pixels. |
 | [Set Post-Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
 | [Set Render Mode](set-render-mode.md) | Switches between PBR and CEL rendering for the current session. |
@@ -1027,6 +1028,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Texture Quality](set-texture-quality.md) | Sets texture detail bias, anisotropic filtering and the texture memory budget. |
 | [Set Vignette Color](set-vignette-color.md) | Sets the vignette tint color for the current session. |
 | [Set Water Quality](set-water-quality.md) | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
+| [Set Water Style](set-water-style.md) | Changes the look of all water for the current session. |
 
 ## Material
 

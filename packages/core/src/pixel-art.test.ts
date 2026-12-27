@@ -8,20 +8,20 @@ import { normalizePixelArtOverrides, normalizePixelArtSettings, pixelArtGrid, re
 
 describe("Pixel Art settings", () => {
   it("is off with no outlines until a project turns it on, and survives a save and a quality preset", () => {
-    expect(normalizeProjectSettings({}).render.pixelArt).toMatchObject({ enabled: false, height: 240, outlinesEnabled: false, outlineWidth: 1 });
-    const project = normalizeProjectSettings({ render: { pixelArt: normalizePixelArtSettings({ enabled: true, height: 180, outlinesEnabled: true,
+    expect(normalizeProjectSettings({}).render.pixelArt).toMatchObject({ enabled: false, style: "screen", height: 240, outlinesEnabled: false, outlineWidth: 1 });
+    const project = normalizeProjectSettings({ render: { pixelArt: normalizePixelArtSettings({ enabled: true, style: "world", height: 180, outlinesEnabled: true,
       outlineColor: [0.25, 0.5, 0.75], outlineWidth: 2, outlineSurfaceTint: 0.4 }) } });
     const low = applyScalabilityPatch(normalizeRenderSettings(project.render), qualityPresetPatch("low"));
     const restored = normalizeProjectSettings(JSON.parse(JSON.stringify({ ...project, render: low })));
     expect(restored.render.pixelArt).toEqual(project.render.pixelArt);
-    expect(restored.render.pixelArt).toMatchObject({ enabled: true, height: 180, outlineColor: [0.25, 0.5, 0.75], outlineWidth: 2, outlineSurfaceTint: 0.4 });
+    expect(restored.render.pixelArt).toMatchObject({ enabled: true, style: "world", height: 180, outlineColor: [0.25, 0.5, 0.75], outlineWidth: 2, outlineSurfaceTint: 0.4 });
   });
 
   it("clamps finite values, counts height and outline width in whole pixels and lets invalid values inherit", () => {
     expect(normalizePixelArtOverrides({ height: 10, outlineWidth: 2.6, outlineSurfaceTint: 7, outlineColor: [-1, 0.5, 2] }))
       .toEqual({ height: 48, outlineWidth: 3, outlineSurfaceTint: 1, outlineColor: [0, 0.5, 1] });
     expect(normalizePixelArtOverrides({ height: 5000, outlineWidth: 9 })).toEqual({ height: 1080, outlineWidth: 4 });
-    expect(normalizePixelArtOverrides({ enabled: "true", height: NaN, outlineWidth: Infinity, outlineColor: [1, 2], outlinesEnabled: 1 })).toEqual({});
+    expect(normalizePixelArtOverrides({ enabled: "true", height: NaN, outlineWidth: Infinity, outlineColor: [1, 2], outlinesEnabled: 1, style: "objects" })).toEqual({});
   });
 
   it("layers a Scene's fields over the project's one by one", () => {
@@ -29,6 +29,7 @@ describe("Pixel Art settings", () => {
     expect(scene.pixelArt).toEqual({ height: 120, outlinesEnabled: true });
     const project = normalizePixelArtSettings({ enabled: true, height: 300, outlineWidth: 3 });
     expect(resolvePixelArtSettings(project, scene.pixelArt)).toMatchObject({ enabled: true, height: 120, outlinesEnabled: true, outlineWidth: 3 });
+    expect(resolvePixelArtSettings(project, normalizeSceneSettings({ pixelArt: { style: "world" } }).pixelArt)).toMatchObject({ style: "world", height: 300 });
     delete scene.pixelArt!.height;
     expect(resolvePixelArtSettings({ ...project, height: 200 }, scene.pixelArt).height).toBe(200);
   });

@@ -38,7 +38,7 @@ import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setD
 import { findSceneReflectionProbes } from "./reflection-probes";
 import { isFogVolumeOnlySceneEdit } from "./fog-volume-edit";
 import { isFoliageDistanceOnlySceneEdit } from "./foliage-mesh";
-import { isBuiltInWaterMesh, presentSceneWaterFrames, setSceneWaterDebug, setSceneWaterTime, settleSceneWater } from "./water-mesh";
+import { isBuiltInWaterMesh, presentSceneWaterFrames, sceneWaterStylePending, setSceneWaterDebug, setSceneWaterTime, settleSceneWater } from "./water-mesh";
 import { FramePairedValue } from "./frame-paired-value";
 import { updateSceneTilemapAnimations } from "./tilemap-mesh";
 import { waterDebugFingerprint } from "./water-debug";
@@ -48,7 +48,7 @@ import { discardsSamples, setDiscardSamples } from "./sample-discard";
 import { RuntimeScalability } from "./runtime-scalability";
 import { RagdollPoseController } from "./ragdoll-pose";
 import { updateBoneAttachments } from "./bone-attachment";
-import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizeFrameCap, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, wholeAspectScale, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
+import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizeFrameCap, normalizeWaterProjectSettings, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, wholeAspectScale, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
@@ -175,7 +175,7 @@ import {
   ALBEDO_2D_TEXTURE_SAMPLING,
   bindResourceCacheToHandle,
   acquireMaterialTexture,
-  materialTextureSampling,
+  assetTextureSampling, materialTextureSampling,
   MATERIAL_TEXTURE_SAMPLING,
   releaseResourceCacheForEngine,
   ResourceCache,
@@ -186,7 +186,7 @@ import { largeWorldEngineOptions } from "./large-world";
 import { shareEnvironmentBrdf } from "./shared-environment-brdf";
 import { HardwareScalingController } from "./hardware-scaling";
 import { scaledOutputSize, sceneViewRenderSize, setSceneOutputScale } from "./scene-output-scale";
-import { scenePixelArt } from "./render-settings";
+import { drawnWaterStyling, scenePixelArt } from "./render-settings";
 import {
   applyPlayFreeCamCommand,
   attachPlayFreeCamInput,
@@ -249,7 +249,7 @@ import {
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
-import { nearestTexturesEnabled, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures } from "./nearest-textures";
+import { nearestTexturesEnabled, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures, setSmoothTextures, smoothTexture } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
@@ -1252,8 +1252,11 @@ function initializeEngine(
     worldLayerCamera?.fit(cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()), sceneCameraLensExtent(scene));
   fitWorldLayerCamera();
   if (options.nearestTextures !== undefined) setNearestTextures(engine, options.nearestTextures);
+  if (options.smoothTextures) setSmoothTextures(engine, options.smoothTextures);
   // The Engine's other views (the editor's settings) switch it too: this view redraws with the new sampling.
-  const releaseNearestTextures = observeNearestTextures(engine, () => {
+  let smoothTexturesChanged: (() => void) | null = null;
+  const releaseNearestTextures = observeNearestTextures(engine, (assets) => {
+    if (assets) smoothTexturesChanged?.();
     syncPixelMatchedCameras();
     scheduler.invalidate("asset");
   });
@@ -1395,7 +1398,7 @@ function initializeEngine(
   const materialLibrary = new MaterialLibrary({
     globalParameters,
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
-    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? assetByteFingerprint(source) : undefined; },
+    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${smoothTexture(engine, guid) ? " smooth" : ""}` : undefined; },
     functions: () => materialFunctionRecord,
     acquireTexture: (guid, consumerScene, filter) => {
       if (binding.renderTargetTextures?.has(guid)) {
@@ -1410,7 +1413,7 @@ function initializeEngine(
     textureReady: (guid, filter) => {
       if (binding.renderTargetTextures?.has(guid)) return false;
       const bytes = binding.textureBytes?.get(guid);
-      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
+      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(filter)));
     },
     onTextureError: reportMaterialDiagnostic,
     onMaterialFailure: (assetGuid, diagnostics) => {
@@ -2176,6 +2179,26 @@ function initializeEngine(
     if (batchingEditorApply) deferredPreviewRefresh = true;
     else layerPreviews?.refresh();
   };
+  /** Asks for every Material again after what they are built from changed: a document, a Function, a Texture's Smooth Filtering. */
+  const reapplyMaterials = () => {
+    for (const root of binding.meshes.values()) { refreshText2DMaterials(root, binding); refreshJoystick2DMaterials(root, binding); refreshUIControl2DMaterials(root, binding); }
+    rebuildPostProcessStack();
+    refreshLayerPreviews();
+    if (batchingEditorApply) {
+      deferredEditorApply = true;
+      return;
+    }
+    const serialized = editorSync?.serializedScene();
+    if (editorSync && serialized) editorSync.apply(serialized);
+    freezeLibraryMaterials();
+    scheduler.invalidate("asset");
+  };
+  // Another view of the Engine changed which Textures filter smoothly: what this view's Materials sample is another one.
+  smoothTexturesChanged = () => {
+    materialRevision += 1;
+    refreshDecalMaterials(scene);
+    reapplyMaterials();
+  };
   /** After an editor mesh rebuild, so a selected lens previews the live meshes; a batch refreshes once at its end. */
   const refreshEditorRenderTargets = () => {
     if (batchingEditorApply) deferredRenderTargetRefresh = true;
@@ -2238,7 +2261,7 @@ function initializeEngine(
   /** A scene document's cel shading, shadow and Post-Processing overrides, without project settings. */
   const applySceneDocumentRenderSettings = (sceneData: SerializedScene) =>
     setSceneRenderSettings(scene, undefined, sceneData.settings.celShading ?? {}, sceneData.settings.shadowOverrides ?? {},
-      sceneData.settings.effectsOverrides ?? {}, sceneData.settings.pixelArt ?? {});
+      sceneData.settings.effectsOverrides ?? {}, sceneData.settings.pixelArt ?? {}, sceneData.settings.water ?? {});
   const loadSceneAsync = async (sceneData: SerializedScene, load: EditorSceneLoadOptions) => {
     load.signal.throwIfAborted();
     assertCurrent(loadGeneration);
@@ -3028,7 +3051,8 @@ function initializeEngine(
           message: limits.join(" ") || (transaction.clamped ? "Clamped rendering settings presented." : "Rendering settings presented."),
           effective: { frameCap: transaction.settings.frameCap, render: withoutShortfalls({ ...transaction.settings.render,
             quality, shadows, cel: state.cel, mode: state.mode,
-            environmentLighting: state.environmentLighting, effects: state.effects }, shortfalls) } };
+            environmentLighting: state.environmentLighting, effects: state.effects,
+            water: { ...normalizeWaterProjectSettings(transaction.settings.render.water), ...drawnWaterStyling(scene) } }, shortfalls) } };
       },
       publish: (acknowledgement) => {
         lastScalabilityStatus = acknowledgement;
@@ -3373,6 +3397,8 @@ function initializeEngine(
     copyOverlayBatchStats(layerBatches.current, layerBatches.last);
     copyLayerFrameStats(sceneLayerCompositor && !layersHidden ? sceneLayerCompositor.frameStats : NO_LAYER_FRAME, layerFrame);
     scheduler.noteRendered(frameStart, performance.now(), renderStart);
+    // A paused game draws on while its next Water Style gets ready: the preparation goes by frames.
+    if (sceneWaterStylePending(scene)) scheduler.requestPausedFrame();
     if (restoredSettling !== null) {
       const { lastFrame } = restoredSettling;
       restoredSettling.lastFrame = frameStart;
@@ -3423,7 +3449,7 @@ function initializeEngine(
         // A stored preparation failure rethrows until the coordinator's retry
         // succeeds. It must not escape endFrame and stop the shared Engine loop.
         let ready: boolean;
-        try { ready = worldRenderer.isReady() && sceneLayerCompositor?.isReady() !== false; } catch { ready = false; }
+        try { ready = !sceneWaterStylePending(scene) && worldRenderer.isReady() && sceneLayerCompositor?.isReady() !== false; } catch { ready = false; }
         if (ready) {
           runtimeScalability?.presented();
           // The graphs drawn with post-processing on again hold their programs now.
@@ -4733,7 +4759,7 @@ function initializeEngine(
             for (const binding of lowered.plan.textures) {
               let samplings = materialSamplings.get(binding.textureGuid);
               if (!samplings) materialSamplings.set(binding.textureGuid, samplings = new Map());
-              samplings.set(binding.filter ?? "linear", { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(binding.filter) });
+              samplings.set(binding.filter ?? "linear", assetTextureSampling(engine, binding.textureGuid, materialTextureSampling(binding.filter)));
             }
           }
           // The textures the scope's Sprites, Sprite Animations and Tilesets draw, in the sampling their quads lease.
@@ -4901,18 +4927,7 @@ function initializeEngine(
       documents: ReadonlyMap<string, MaterialDocument>,
       functions?: ReadonlyMap<string, MaterialFunctionDocument>,
     ) => {
-      if (!installMaterialDocuments(documents, functions)) return;
-      for (const root of binding.meshes.values()) { refreshText2DMaterials(root, binding); refreshJoystick2DMaterials(root, binding); refreshUIControl2DMaterials(root, binding); }
-      rebuildPostProcessStack();
-      refreshLayerPreviews();
-      if (batchingEditorApply) {
-        deferredEditorApply = true;
-        return;
-      }
-      const serialized = editorSync?.serializedScene();
-      if (editorSync && serialized) editorSync.apply(serialized);
-      freezeLibraryMaterials();
-      scheduler.invalidate("asset");
+      if (installMaterialDocuments(documents, functions)) reapplyMaterials();
     },
     batchEditorApply: (run) => {
       if (batchingEditorApply) {

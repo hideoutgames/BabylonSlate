@@ -166,6 +166,18 @@ describe("Texture editor", () => {
     expect(screen.queryByTestId("property-nearest")).toBeNull();
   });
 
+  it("switches Smooth Filtering for a Usage a Material samples by its Filter, writing nothing while it is off", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<TextureDetails guid="tex" dependencies={[]} payload={{ usage: "pixelArt" }} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("property-smoothFiltering"));
+    expect(onChange).toHaveBeenLastCalledWith({ usage: "pixelArt", smoothFiltering: true });
+    rerender(<TextureDetails guid="tex" dependencies={[]} payload={{ usage: "pixelArt", smoothFiltering: true }} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("property-smoothFiltering"));
+    expect(onChange).toHaveBeenLastCalledWith({ usage: "pixelArt" });
+    rerender(<TextureDetails guid="tex" dependencies={[]} payload={{ usage: "colorGrading" }} onChange={onChange} />);
+    expect(screen.queryByTestId("property-smoothFiltering")).toBeNull();
+  });
+
   it("surfaces the latest encode error and retries encoding on request", () => {
     render(
       <TextureDetails

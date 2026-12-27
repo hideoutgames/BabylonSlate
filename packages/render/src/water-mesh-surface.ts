@@ -35,7 +35,11 @@ export const LAYOUT_STATE = 18;
 export const L_VERSION = 12, L_STEP = 13, L_BUDGET = 14, L_CX = 15, L_CZ = 16, L_EXTENT = 17;
 
 export type Surface = {
-  mesh: Mesh; water: WaterDefinition; body: WaterBodyProperties;
+  mesh: Mesh; body: WaterBodyProperties;
+  /** What the surface draws, one object for its life: its asset under the scene's Water Style (`styledWaterDefinition`). */
+  water: WaterDefinition;
+  /** Its asset's own values. */
+  asset: WaterDefinition;
   field: WaterField | null; contacts: WaterContactField | null;
   world: Matrix; inverse: Matrix;
   /**
@@ -101,6 +105,8 @@ export type Surface = {
    */
   nodes: WaterNodeSurface | null;
   nodeCopyUse: number;
+  /** The scene-copy use of the Material a style switch moves it to; 0 outside one. */
+  nextCopyUse: number;
   /** Whether the mesh was enabled (with its ancestors) when the water update last saw it; null before the first update. */
   seenEnabled: boolean | null;
   /** Process-unique id: blending orders and identifies surfaces by it. */

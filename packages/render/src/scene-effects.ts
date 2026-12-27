@@ -10,6 +10,7 @@ import type {
   RenderMode,
   ScreenShadowsQuality,
 } from "@haptic/core";
+import type { PixelArtStyle } from "@haptic/core";
 import type { PixelArtResolveMode } from "./pixel-art-shaders";
 
 /** Display Color stage inputs. The vignette also runs in Display Space and
@@ -62,6 +63,8 @@ export interface SceneEffectsPixelArtPlan {
   /** Samples a side of a game pixel the device asks for. */
   samples: number;
   resolve: PixelArtResolveMode;
+  /** What its pixels stay with (`PixelArtSettings.style`). */
+  style: PixelArtStyle;
 }
 
 /** Composed effect chain: authored stack output → ambient occlusion →
@@ -310,7 +313,7 @@ export function sceneEffectsKey(
 ): string {
   // The chain is built for a height asked for, a sample count and one way of choosing.
   const art = inputs.pixelArt;
-  const pixelArt = art ? `:pixelArt${art.height}x${art.samples}${art.resolve === "final" ? "" : `:${art.resolve}`}` : "";
+  const pixelArt = art ? `:pixelArt${art.height}x${art.samples}${art.resolve === "final" ? "" : `:${art.resolve}`}${art.style === "world" ? ":world" : ""}` : "";
   if (!enabled) return `off${pixelArt}`;
   const lut = effects.colorGrading.enabled ? inputs.colorGradingTexture?.uniqueId : undefined;
   const allowed = inputs.allowed;
