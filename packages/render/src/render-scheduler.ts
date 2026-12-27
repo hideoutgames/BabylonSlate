@@ -27,10 +27,19 @@ const HELD_THREAD_YIELD_MAX_MS = 1000;
 
 /**
  * Under timer pacing the next animation frame is asked for this part of a refresh interval after the refresh before the
- * slot (`nextAnimationFrameAt`): late enough that a refresh delivered a little late does not answer for the slot, and
- * early enough that the timer, which may only be late, has the other three quarters (12.5 ms at 60 Hz, 6.3 at 120).
+ * slot (`nextAnimationFrameAt`). The first half is for that refresh, whose animation frames WebKit may run up to about
+ * half an interval late and which would answer the request; the second for the timer, which comes up to some 2 ms late
+ * and has 8.3 ms at 60 Hz and 4.2 at 120.
  */
-const REQUEST_MARGIN = 0.25;
+const REQUEST_MARGIN = 0.5;
+/** How early for a refresh, in intervals, an animation frame's time still counts as that refresh's; later ones count for the one before. */
+const EARLY_REFRESH = 0.25;
+/** Refresh times start from a frame this close, in milliseconds, to whole intervals after the last: neither is likely late. */
+const ON_REFRESH_MS = 1.1;
+/** Under timer pacing, how many frames the refresh times are corrected over by the least late of them. */
+const REFRESH_WINDOW = 16;
+/** Under timer pacing, how far frames may disagree with the measured display before it is measured again (`noteTimedFrame`). */
+const MISFIT_LIMIT = 12;
 
 /**
  * The frame interval a cap of `capFps` paces at on a display measured at `refreshIntervalMs`: the shortest whole
@@ -82,13 +91,19 @@ export class RenderScheduler {
   /**
    * The display's refresh interval, measured from every animation frame a Play view sees (`noteDisplayFrame`) with
    * the same smoother that gives the game its Delta Seconds. Under timer pacing those are two or more intervals apart:
-   * the smoother keeps its interval and counts each gap as the whole number of intervals it spans (it measures from up
-   * to four), and gaps that fit none, as a display that became faster gives, make it forget the interval, which puts
-   * the view back on every animation frame until it is measured again (`nextAnimationFrameAt`). Views that never note frames (editor viewports) pace at
+   * the interval is kept, and each gap counts as the whole number of intervals it spans (`noteTimedFrame`). Views that never note frames (editor viewports) pace at
    * the cap's own interval.
    */
   private readonly display = new FrameDeltaSmoother();
   private lastDisplayFrameAt: number | null = null;
+  /** Under timer pacing, the refresh the last animation frame belongs to (`noteTimedFrame`). */
+  private refreshAt: number | null = null;
+  private lastGapMs = 0;
+  /** Whether the frames measured since are counted by `noteTimedFrame`, not by whether they fit the interval. */
+  private timedMeasure = false;
+  private leastLate = Number.POSITIVE_INFINITY;
+  private lateFrames = 0;
+  private misfit = 0;
   private lastRenderAt: number | null = null;
   private nextRenderAt: number | null = null;
   /** The game-frame cadence (`shouldRunGameFrame`): its last tick and when the next is due. */
@@ -191,7 +206,7 @@ export class RenderScheduler {
       this.activityPending = true;
       this.lastGameFrameAt = this.nextGameFrameAt = null;
       // A hidden page gets no animation frames: the gap is no refresh interval.
-      this.lastDisplayFrameAt = null;
+      this.lastDisplayFrameAt = this.refreshAt = null;
       this.display.reset();
       this.undrawnMs = 0;
       this.resumedPage = value;
@@ -259,8 +274,73 @@ export class RenderScheduler {
    * interval, which paces a frame cap at an even division of it. Allocates nothing.
    */
   noteDisplayFrame(now: number): void {
-    if (this.lastDisplayFrameAt !== null && now > this.lastDisplayFrameAt) this.display.next(now - this.lastDisplayFrameAt);
+    const last = this.lastDisplayFrameAt;
     this.lastDisplayFrameAt = now;
+    if (last === null || now <= last) return;
+    if (this.activeFramePacing() === "timer") this.noteTimedFrame(now, last);
+    else {
+      this.display.next(now - last);
+      this.refreshAt = null;
+      this.timedMeasure = false;
+    }
+  }
+
+  /**
+   * An animation frame under timer pacing. WebKit may stamp one with when it runs, many milliseconds after its refresh:
+   * slots counted from such a time would put the next request past its refresh, so they are counted from the refresh
+   * itself (`refreshAt`), carried on in whole intervals from the least late frames. A display that became faster gives a
+   * frame too early for its slot after nearly every wait, and one of an unrelated rate frames before their refresh, or
+   * evenly spaced by no whole number of intervals: when that goes on (`misfit`), the interval is forgotten, and every animation frame is asked for until it is measured.
+   */
+  private noteTimedFrame(now: number, last: number): void {
+    const interval = this.display.intervalMs;
+    const gap = now - last, parts = gap / interval, off = Math.abs(parts - Math.round(parts));
+    const evenlyOff = Math.abs(gap - this.lastGapMs) <= ON_REFRESH_MS && off > 0.15;
+    this.lastGapMs = gap;
+    if (!this.timedMeasure) {
+      this.timedMeasure = true;
+      this.misfit = 0;
+      this.display.forgetFrames();
+    }
+    if (this.refreshAt === null) {
+      // The first estimate came of four frames, which may have been late ones: it is corrected before there is a start.
+      this.display.observe(gap, Math.max(1, Math.round(parts)));
+      if (off * interval > ON_REFRESH_MS) {
+        this.countMisfit(evenlyOff);
+        return;
+      }
+      this.refreshAt = now;
+      this.leastLate = Number.POSITIVE_INFINITY;
+      this.lateFrames = 0;
+      return;
+    }
+    const spans = Math.max(1, Math.floor((now - this.refreshAt) / interval + EARLY_REFRESH));
+    const late = now - this.refreshAt - spans * interval;
+    this.refreshAt = Math.min(now, this.refreshAt + spans * interval);
+    this.leastLate = Math.min(this.leastLate, Math.max(0, late));
+    if (++this.lateFrames >= REFRESH_WINDOW) {
+      this.refreshAt += this.leastLate;
+      this.leastLate = Number.POSITIVE_INFINITY;
+      this.lateFrames = 0;
+    }
+    this.display.observe(gap, spans);
+    const slot = Math.min(this.nextGameFrameAt ?? now, this.nextRenderAt ?? now);
+    const early = gap > interval * 1.2 && this.refreshAt + interval / 2 < slot;
+    this.countMisfit(early || evenlyOff || late < -interval / 10);
+  }
+
+  private countMisfit(misfit: boolean): void {
+    this.misfit = misfit ? this.misfit + 2 : Math.max(0, this.misfit - 1);
+    if (this.misfit < MISFIT_LIMIT) return;
+    this.display.forgetInterval();
+    this.refreshAt = null;
+    this.timedMeasure = false;
+  }
+
+  /** The time a frame at `now` counts its slots from: its refresh's under timer pacing, else its own. */
+  private slotTime(now: number): number {
+    // The frame clock gives an animation frame's time back to within rounding.
+    return this.refreshAt !== null && this.lastDisplayFrameAt !== null && Math.abs(now - this.lastDisplayFrameAt) < 0.5 ? this.refreshAt : now;
   }
 
   /** Debug (`framepacing`): how the view waits for its next slot; null: Play's own. */
@@ -347,7 +427,7 @@ export class RenderScheduler {
     if (this.nextRenderAt !== null) {
       // Browser callbacks jitter around refresh boundaries: permit a little early (`slotTolerance`) without letting
       // that tolerance accumulate as drift.
-      if (now + this.slotTolerance(this.frameIntervalMs()) < this.nextRenderAt) return false;
+      if (this.slotTime(now) + this.slotTolerance(this.frameIntervalMs()) < this.nextRenderAt) return false;
     }
     // Half rate keeps the full-rate cadence (`nextRenderAt`) and skips the slot after each frame, so the first activity
     // draws at the next full-rate slot instead of waiting for a half-rate one. A quarter-slot tolerance absorbs callback
@@ -377,12 +457,12 @@ export class RenderScheduler {
   shouldRunGameFrame(now: number = nowMs()): boolean {
     if (!this.documentVisible) return false;
     if (this.nextGameFrameAt === null) return true;
-    return now + this.slotTolerance(this.frameIntervalMs()) >= this.nextGameFrameAt;
+    return this.slotTime(now) + this.slotTolerance(this.frameIntervalMs()) >= this.nextGameFrameAt;
   }
 
   /** A game frame ran at `now`: the next is due one paced interval on, rebased after a long gap as draws are. */
   noteGameFrame(now: number = nowMs()): void {
-    this.nextGameFrameAt = this.nextSlot(this.nextGameFrameAt, now);
+    this.nextGameFrameAt = this.nextSlot(this.nextGameFrameAt, this.slotTime(now));
     this.lastGameFrameAt = now;
   }
 
@@ -483,8 +563,8 @@ export class RenderScheduler {
     this.activityPending = false;
     if (this.continuous > 0 || this.lastActivityAt === null) this.lastActivityAt = now;
     const slot = this.nextRenderAt;
-    this.nextRenderAt = this.nextSlot(slot, now);
-    if (slot !== null) this.joinGameFrames(slot, now);
+    this.nextRenderAt = this.nextSlot(slot, this.slotTime(now));
+    if (slot !== null) this.joinGameFrames(slot, this.slotTime(now));
     this.lastRenderAt = now;
     this.renderedFrames += 1;
     this.renderedThisSecond += 1;
