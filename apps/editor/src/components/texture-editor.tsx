@@ -58,6 +58,7 @@ import {
 import { shownCompressionState } from "../lib/texture-encode-state";
 import { ImportProgressDialog, type ImportProgress } from "./import-progress-dialog";
 import { asRecord } from "../lib/as-record";
+import { withSavedTextureEncodeState } from "../services/project-document-meta";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { usePanZoomDrive } from "../lib/use-pan-zoom-drive";
 
@@ -106,11 +107,12 @@ function useTextureDocument() {
   const path = doc?.ref.path ?? "";
   const indexed = assetRegistry?.getByPath(path);
   const header = indexed?.header;
-  // A Face Size change rewrites an environment cube in the file, not the
-  // document, so its cube fields are read from the index.
+  // An encode, or a Face Size change of an environment cube, writes the file and not the
+  // document, so the fields they own are read from the index.
   const payload = useMemo(() => {
     const content = asRecord(doc?.content);
-    return header && isEnvironmentTexturePayload(header.payload) ? { ...content, ...header.payload } : content;
+    if (!header) return content;
+    return isEnvironmentTexturePayload(header.payload) ? { ...content, ...header.payload } : withSavedTextureEncodeState(content, header.payload);
   }, [doc?.content, header]);
   return {
     path,

@@ -43,7 +43,8 @@ beforeAll(async () => {
   for (const guid of ["tex-other", "tex-active"]) {
     await assetRegistry.createAsset("project", `${guid}.hasset`, {
       guid, type: "Texture", name: guid, version: 1,
-      dependencies: [], payload: {}, chunks: [],
+      dependencies: [], chunks: [],
+      payload: guid === "tex-active" ? { usage: "albedo", compressionState: "encode_failed", encodeError: "Encoding failed" } : {},
     });
   }
   await assetRegistry.createAsset("project", "env-hdr.hasset", {
@@ -71,7 +72,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     {
       id: "active",
       ref: { path: "assets/tex-active.hasset" },
-      content: { usage: "albedo", compressionState: "encode_failed", encodeError: "Encoding failed" },
+      // Opened before its encode ran.
+      content: { usage: "albedo", compressionState: "none" },
     },
   ],
 })));
@@ -92,12 +94,13 @@ afterEach(() => {
 });
 
 describe("Texture editor", () => {
-  it("retries encoding for the asset at the active document path", () => {
+  it("shows what an encode wrote to the file while the Texture was open, and retries it for the active document", () => {
     render(
       <DocumentWorkspaceProvider documentId="active">
         <TextureDetailsPanel {...({} as IDockviewPanelProps)} />
       </DocumentWorkspaceProvider>,
     );
+    expect(screen.getByTestId("texture-compression-state").textContent).toBe("Failed");
     fireEvent.click(screen.getByTestId("texture-retry-encode"));
     expect(retryTextureEncoding).toHaveBeenCalledWith("tex-active", { force: true, payload: expect.objectContaining({ usage: "albedo" }) });
   });
