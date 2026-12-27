@@ -26,7 +26,7 @@ export interface BoneAttachment {
   applied: boolean;
   root?: Mesh;
   resolved?: AttachedBone;
-  /** When `boneName` names a socket: its position in its bone's space. */
+  /** When `boneName` names a socket: its position in its bone's space, converted from its centimetres. */
   socketPosition?: Vector3;
   /**
    * What the bone's axes are turned and scaled by before the attached actor's transform applies (`attachmentBasis`);
@@ -119,6 +119,16 @@ function boneRestMatrix(source: AttachedBone): Matrix | null {
   return mesh ? rest.multiply(mesh) : rest;
 }
 
+/** The length of each axis of `matrix`, 1 for one that has none: the scale a bone has where it stands. */
+export function axisScale(matrix: Matrix | null): [number, number, number] {
+  return [0, 4, 8].map((row) => (matrix && Math.hypot(matrix.m[row]!, matrix.m[row + 1]!, matrix.m[row + 2]!)) || 1) as [number, number, number];
+}
+
+/** A socket's position in the space of a bone whose rest scale is `rest`: the socket stores centimetres along its axes. */
+export function socketPositionInBone(position: readonly [number, number, number], rest: readonly [number, number, number]): Vector3 {
+  return new Vector3(position[0] / rest[0], position[1] / rest[1], position[2] / rest[2]);
+}
+
 /**
  * What stands between a bone's axes and an attached actor's: a socket's own rotation and scale, and what is the model's
  * rather than the actor's. The scale the bone has at rest is its Import Scale and its file's units and node scales: the
@@ -126,9 +136,8 @@ function boneRestMatrix(source: AttachedBone): Matrix | null {
  * it carries. A right-handed file (glTF) is mirrored into the engine's space: the actor follows the bone's Y and Z axes
  * and is not mirrored.
  */
-function attachmentBasis(source: AttachedBone, socket: SkeletonSocket | undefined): Matrix | undefined {
-  const rest = boneRestMatrix(source);
-  const [x, y, z] = [0, 4, 8].map((row) => (rest && Math.hypot(rest.m[row]!, rest.m[row + 1]!, rest.m[row + 2]!)) || 1) as [number, number, number];
+function attachmentBasis(rest: Matrix | null, socket: SkeletonSocket | undefined): Matrix | undefined {
+  const [x, y, z] = axisScale(rest);
   const mirrored = rest !== null && rest.determinant() < 0;
   if (!socket && !mirrored && Math.abs(x - 1) + Math.abs(y - 1) + Math.abs(z - 1) < 1e-6) return undefined;
   const own = socket
@@ -151,11 +160,12 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
   if (attachment.root !== target || !source ||
     ("node" in source ? source.node.isDisposed() : source.mesh.isDisposed() || source.mesh.skeleton !== source.bone.getSkeleton())) {
     attachment.root = target;
-    // A socket attaches to its bone, offset in the bone's space.
+    // A socket attaches to its bone, offset along the bone's axes in centimetres of the Model at rest.
     const socket = targetSocket(binding, attachment.targetSlotId, attachment.boneName);
     source = attachment.resolved = resolveBone(target, socket ? socket.bone : attachment.boneName);
-    attachment.socketPosition = socket && new Vector3(...socket.position);
-    attachment.basis = source && attachmentBasis(source, socket);
+    const rest = source ? boneRestMatrix(source) : null;
+    attachment.socketPosition = socket && socketPositionInBone(socket.position, axisScale(rest));
+    attachment.basis = source && attachmentBasis(rest, socket);
   }
   if (!source) return;
   if ("node" in source) {

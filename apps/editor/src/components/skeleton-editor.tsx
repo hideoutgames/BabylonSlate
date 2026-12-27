@@ -17,6 +17,7 @@ import {
   memberNameError,
   duplicateSkeletonSocket,
   nextSkeletonSocketName,
+  normalizeModelPayload,
   normalizeSkeletonPayload,
   quaternionToEulerDegrees,
   skeletonBoneTree,
@@ -44,7 +45,10 @@ import { useModelSourceBytes } from "../lib/use-model-source-bytes";
 import { ModelSourceReadError } from "./model-editor";
 import { SkeletonPreviewCanvas } from "./skeleton-preview-canvas";
 import { asRecord } from "../lib/as-record";
+import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { FINE_LENGTH_ROW } from "../lib/component-property-row-helpers";
+
+const MODEL_KINDS = ["model"] as const;
 
 function sameSockets(a: readonly SkeletonSocket[], b: readonly SkeletonSocket[]): boolean {
   if (a === b) return true;
@@ -88,9 +92,9 @@ export function SkeletonPreviewPanel(_props: IDockviewPanelProps) {
   const { assetRegistry } = useRegistryState();
   const content = asRecord(doc?.content);
   const skeleton = useMemo(() => normalizeSkeletonPayload(content), [content]);
-  const source = useModelSourceBytes(
-    skeleton.modelGuid ? assetRegistry?.getByGuid(skeleton.modelGuid)?.path : undefined,
-  );
+  const model = skeleton.modelGuid ? assetRegistry?.getByGuid(skeleton.modelGuid) : undefined;
+  const openModel = useOpenDocumentsOfKinds(MODEL_KINDS).find((open) => open.ref.path === model?.path);
+  const source = useModelSourceBytes(model?.path);
   const editing = useOptionalSkeletonEditing();
   // The markers rebuild only when a socket changes.
   const stableSocketsRef = useRef<readonly SkeletonSocket[]>(skeleton.sockets);
@@ -103,6 +107,7 @@ export function SkeletonPreviewPanel(_props: IDockviewPanelProps) {
       <SkeletonPreview
         payload={skeleton}
         sourceBytes={source.bytes}
+        importScale={normalizeModelPayload(openModel?.content ?? model?.header.payload).importScale}
         sourceError={source.error}
         selectedBone={editing?.selectedBone ?? null}
         sockets={sockets}
@@ -144,6 +149,7 @@ export function SkeletonDetailsPanel(_props: IDockviewPanelProps) {
 function SkeletonPreview({
   payload,
   sourceBytes = null,
+  importScale,
   sourceError = null,
   selectedBone = null,
   sockets,
@@ -153,6 +159,7 @@ function SkeletonPreview({
 }: {
   payload: SkeletonPayload;
   sourceBytes?: Uint8Array | null;
+  importScale: number;
   /** Why the owning Model source could not be read, shown instead of a mesh. */
   sourceError?: string | null;
   /** The bone drawn highlighted. */
@@ -187,6 +194,7 @@ function SkeletonPreview({
     <div className="relative h-full min-h-0" data-testid="skeleton-preview">
       <SkeletonPreviewCanvas
         sourceBytes={sourceBytes}
+        importScale={importScale}
         kind={payload.kind}
         selectedBone={selectedBone}
         sockets={sockets}
@@ -247,6 +255,7 @@ function socketPropertyRows(
       kind: "vector3",
       label: "Position",
       ...FINE_LENGTH_ROW,
+      unit: "cm",
       value: rounded3(socket.position),
       defaultValue: [0, 0, 0],
       disabled: actions.disabled,

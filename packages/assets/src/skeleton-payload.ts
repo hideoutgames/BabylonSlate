@@ -28,7 +28,7 @@ export interface SkeletonBone {
 }
 
 /**
- * A named point that follows a bone: its offset from the bone, in the bone's own space. Anything that takes a bone
+ * A named point that follows a bone, at an offset along the bone's own axes. Anything that takes a bone
  * name (Attach to Bone, Spawn Particles Attached, an Animation Event's particles) takes a socket's name too.
  */
 export interface SkeletonSocket {
@@ -36,6 +36,7 @@ export interface SkeletonSocket {
   name: string;
   /** The bone it follows. A bone the Skeleton no longer has leaves the socket unresolved. */
   bone: string;
+  /** Centimetres with the Model at rest, whatever units and Import Scale each Model on the Skeleton has. */
   position: Vec3Tuple;
   /** Quaternion, x y z w. */
   rotation: QuatTuple;

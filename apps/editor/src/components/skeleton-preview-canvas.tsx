@@ -28,10 +28,11 @@ import { useRenderSettings } from "../lib/device-render-settings";
 
 /**
  * The Skeleton's rig at rest, with its sockets as markers on their bones. Tap a marker to select its socket; the
- * selected socket's gizmo moves it in its bone's space.
+ * selected socket's gizmo moves it along its bone's axes.
  */
 export function SkeletonPreviewCanvas({
   sourceBytes,
+  importScale,
   kind,
   selectedBone = null,
   sockets = [],
@@ -40,6 +41,8 @@ export function SkeletonPreviewCanvas({
   onMoveSocket,
 }: {
   sourceBytes: Uint8Array;
+  /** The previewed Model's, which its sockets' centimetres are measured at. */
+  importScale: number;
   kind: SkeletonKind;
   /** The bone drawn in the selection colour. */
   selectedBone?: string | null;
@@ -48,7 +51,7 @@ export function SkeletonPreviewCanvas({
   selectedSocket?: string | null;
   /** A tap picked a socket's marker, or empty space (null). */
   onSelectSocket?: (name: string | null) => void;
-  /** The gizmo moved a socket: its new position in its bone's space. */
+  /** The gizmo moved a socket: its new position, in centimetres along its bone's axes. */
   onMoveSocket?: (name: string, position: [number, number, number]) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -98,7 +101,7 @@ export function SkeletonPreviewCanvas({
       try {
         host = createModelPreviewScene(engine);
         installPreviewEnvironment(host.scene);
-        loaded = await loadModelPreviewSource(host, sourceBytes);
+        loaded = await loadModelPreviewSource(host, sourceBytes, importScale);
         if (cancelled || !host || !loaded) {
           host?.dispose();
           loaded?.dispose();
@@ -182,7 +185,7 @@ export function SkeletonPreviewCanvas({
       hostRef.current = null;
       presenterRef.current = null;
     };
-  }, [engine, sourceBytes]);
+  }, [engine, importScale, sourceBytes]);
 
   useEffect(() => {
     const host = hostRef.current;
