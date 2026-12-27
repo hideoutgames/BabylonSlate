@@ -1,3 +1,5 @@
+import { isLockedEngineClassId } from "@haptic/object-model";
+import { engineClassDisplayName } from "../lib/code-members";
 import { useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { RUNTIME_VISIBILITY_TYPE_ID, runtimeIdentityKey, type RuntimeInspectorValue, type RuntimeObjectIdentity, type RuntimePropertyDescriptor } from "@haptic/bridge";
@@ -25,11 +27,11 @@ import { OVERLAY_VISIBILITY_OPTIONS } from "../lib/overlay-visibility-rows";
 const MATERIAL_ASSET_TYPES = ["Material", "MaterialInstance"];
 const TEXTURE_ASSET_TYPES = ["Texture"];
 
-/** A live object's class: its class id, or the name of the asset whose own class it is (`SceneLayer:<guid>`). */
+/** A live object's class: its class id, an engine class's display name, or the name of the asset whose own class it is (`SceneLayer:<guid>`). */
 function runtimeClassLabel(classId: unknown, assets: readonly AssetPickerEntry[]): string {
   const id = String(classId ?? "Object");
   const [kind, guid] = id.split(":");
-  return guid ? assets.find(asset => asset.guid === guid)?.name ?? assetTypeLabel(kind!) : id;
+  return guid ? assets.find(asset => asset.guid === guid)?.name ?? assetTypeLabel(kind!) : isLockedEngineClassId(id) ? engineClassDisplayName(id) : id;
 }
 
 function valueLabel(value: RuntimeInspectorValue, assets: readonly AssetPickerEntry[]): string {

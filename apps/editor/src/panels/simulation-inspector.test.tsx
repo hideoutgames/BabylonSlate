@@ -61,6 +61,7 @@ it("names the class of a referenced object, and the asset a Scene Layer comes fr
     : reply({ kind: "selection", target, classId: "Actor", transform: identitySerializedTransform(), transformCapability: "live", properties: [
       { key: "layer", name: "Layer", typeId: "object", capability: "readOnly", value: { $runtime: "object", classId: "SceneLayer:hud" } },
       { key: "quest", name: "Quest", typeId: "object", capability: "readOnly", value: { $runtime: "object", classId: "Quest" } },
+      { key: "game", name: "Game", typeId: "object", capability: "readOnly", value: { $runtime: "object", classId: "GameInstance" } },
     ] }));
   store.select(target);
   const view = render(<DocumentWorkspaceProvider documentId="scene"><SimulationInspector store={store} panel={{} as IDockviewPanelProps} /></DocumentWorkspaceProvider>);
@@ -68,6 +69,7 @@ it("names the class of a referenced object, and the asset a Scene Layer comes fr
     await act(async () => { await vi.advanceTimersByTimeAsync(500); });
     expect(screen.getByDisplayValue("Reference to Hud")).toBeTruthy();
     expect(screen.getByDisplayValue("Reference to Quest")).toBeTruthy();
+    expect(screen.getByDisplayValue("Reference to Game Instance")).toBeTruthy();
   } finally {
     view.unmount();
     documents.value = { ...documents.value, assetRegistry: null };
