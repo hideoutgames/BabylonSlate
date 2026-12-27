@@ -160,6 +160,7 @@ const {
         },
       ],
     } as {
+      physicsWorld: "2d" | "3d";
       components: import("@haptic/core").SerializedComponent[];
       selectedIds: string[];
     },
