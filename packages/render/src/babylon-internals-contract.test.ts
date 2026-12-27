@@ -381,6 +381,7 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("PositionGizmo", "_gizmoAxisCache"), referenced("RotationGizmo", "_gizmoAxisCache"), referenced("ScaleGizmo", "_gizmoAxisCache"),
     referenced("Gizmo", "_rootMesh"), field("Engine", "_currentRenderTarget", "null"), referenced("Camera", "_scene"),
   ],
+  "gl-state-filter.ts": [referenced("Engine", "_gl")],
   "gpu-fence.ts": [referenced("Engine", "_gl"), field("Engine", "_lazyClearArmed", "boolean"), method("Engine", "_flushLazyClear")],
   "gpu-object-id-picker.ts": [field("AbstractMesh", "_masterMesh", "null"), method("Engine", "_readTexturePixels")],
   "gpu-pick-candidates.ts": [method("Mesh", "_getRenderingFillMode"), field("AbstractMesh", "_masterMesh", "null")],

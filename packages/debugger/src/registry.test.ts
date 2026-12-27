@@ -163,7 +163,7 @@ describe("createCommandRegistry", () => {
     const debug = createCommandRegistry({ includeDebug: true });
     const release = createCommandRegistry({ includeDebug: false });
     const parts = ["leangeometry", "geometryseed", "reflectiongate", "mergedcompose", "bytedisplay", "packedbloom", "foggedbloom", "blendeddepth",
-      "mirrorscissor", "targetdepth", "sharedlevels"];
+      "mirrorscissor", "targetdepth", "glstate", "sharedlevels"];
     for (const part of parts) {
       const off = debug.execute(`gpudebug ${part} off`, host);
       expect(off.success).toBe(true);
