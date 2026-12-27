@@ -264,6 +264,9 @@ export function marginRow(
   };
 }
 
+/** Names of generic rows whose key alone cannot say which words are prepositions (`in` is also a state, as in Fade In). */
+const GENERIC_ROW_LABELS: Readonly<Record<string, string>> = { orderInLayer: "Order in Layer" };
+
 export function genericRows(
   actorId: string,
   component: SerializedComponent,
@@ -282,7 +285,7 @@ export function genericRows(
       rows.push({
         kind: "number",
         id,
-        label: key,
+        label: GENERIC_ROW_LABELS[key] ?? key,
         value,
         onChange: (next) => update(key, next),
       });
@@ -292,7 +295,7 @@ export function genericRows(
       rows.push({
         kind: "boolean",
         id,
-        label: key,
+        label: GENERIC_ROW_LABELS[key] ?? key,
         value,
         onChange: (next) => update(key, next),
       });
@@ -302,7 +305,7 @@ export function genericRows(
       rows.push({
         kind: "vector3",
         id,
-        label: key,
+        label: GENERIC_ROW_LABELS[key] ?? key,
         value: value as [number, number, number],
         onChange: (next) => update(key, next),
       });
@@ -311,7 +314,7 @@ export function genericRows(
     rows.push({
       kind: "text",
       id,
-      label: key,
+      label: GENERIC_ROW_LABELS[key] ?? key,
       value: value === null || value === undefined ? "" : String(value),
       onChange: (next) => update(key, next === "" ? null : next),
     });
