@@ -29,6 +29,7 @@ import {
 /** The Effects a chain task draws with: a post-process task's own, and those of the bloom blur's three stages. */
 function chainTaskEffects(task: FrameGraphTask): Array<Effect | null> {
   if (task instanceof FrameGraphBloomBlurTask) return task.effects;
+  if (task instanceof FrameGraphDisplayColorTask) return [...task.programs.values()];
   return task instanceof FrameGraphPostProcessTask ? [task.drawWrapper.effect] : [];
 }
 
@@ -413,11 +414,6 @@ export class SceneEffectsGraph {
     }
   }
 
-  /** Whether the Display Color pass composites the outlines' stroke itself: its program then holds that stage. */
-  get displayColorComposesOutlines(): boolean {
-    return this.displayColor !== undefined && this.outlines?.externalCompose === true && this.pixelArtStages.length === 0;
-  }
-
   /**
    * Whether the Display Color pass can also sample the outline stroke's textures: with occlusion, reflections, fog, bloom
    * and a LUT they pass WebGL2's guaranteed 16, and the outlines then blend onto its target in their own composition.
@@ -427,14 +423,14 @@ export class SceneEffectsGraph {
     return others + SHARED_OUTLINE_STROKE_SAMPLERS.length <= units;
   }
 
-  /** The Display Color pass's current Effect; null without that pass. */
-  get displayColorEffect(): Effect | null {
-    return this.displayColor?.drawWrapper.effect ?? null;
+  /** The Display Color pass's Effects by whether each composites the outlines' stroke; none without that pass. */
+  get displayColorPrograms(): ReadonlyMap<boolean, Effect> {
+    return this.displayColor?.programs ?? new Map();
   }
 
   /** The Display Color pass's compile failure, once one of its Effects fails (its outline stage's included), or a Pixel Art pass's. */
   get compileFailure(): string | undefined {
-    return this.displayColor?.postProcess.compileFailure.message ?? this.pixelArtFailure.message;
+    return this.displayColor?.compileFailure ?? this.pixelArtFailure.message;
   }
 
   /** The frame's camera, for the Pixel Art stages: a view that switches cameras keeps its prepared chain. */
@@ -475,7 +471,7 @@ export class SceneEffectsGraph {
           "Dispose scene effects tasks before awaiting their retirement.",
         ),
       );
-    const retirements = this.displayColor?.postProcess.retirements ?? [];
+    const retirements = this.displayColor?.retirements ?? [];
     this.disposed ??= Promise.all(
       [...retirements.map((retirement) => retirement.completion), this.spatial?.whenDisposed()],
     ).then(() => {});
@@ -490,7 +486,7 @@ export class SceneEffectsGraph {
           "Dispose scene effects tasks before awaiting their release.",
         ),
       );
-    const retirements = this.displayColor?.postProcess.retirements ?? [];
+    const retirements = this.displayColor?.retirements ?? [];
     this.released ??= Promise.all(
       [...retirements.map((retirement) => retirement.released), this.spatial?.whenReleased()],
     ).then(() => {});

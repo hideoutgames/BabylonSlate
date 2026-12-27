@@ -359,15 +359,15 @@ export function createEditorViewportTools({
   });
   onRollback(() => boundsOutlines.dispose());
   let showOutlines = true;
-  // A Scene Layer's elements are all outlined by their bounds, so its view never draws a silhouette.
-  const syncSelectionTargets = () => outlineHost.keepSelectionTargets(showOutlines && options.overlayTransformBox !== true);
-  syncSelectionTargets();
   let silhouetteActorIds: readonly string[] = [];
   const outlinedByBounds = (id: string) => outlinesActorBounds(editorSync.lastSceneActor(id), options.overlayTransformBox === true);
+  const outlinedBySilhouette = (id: string) => !outlinedByBounds(id);
+  const syncSelectionTargets = () => outlineHost.keepSelectionTargets(showOutlines ? outlinedBySilhouette : null);
+  syncSelectionTargets();
   /** `force` publishes the silhouettes even when unchanged (a new selection or rebuilt meshes). */
   const syncSelectionOutlines = (force: boolean) => {
     const ids = showOutlines ? lastSelectedActorIds : [];
-    const silhouettes = ids.filter((id) => !outlinedByBounds(id));
+    const silhouettes = ids.filter(outlinedBySilhouette);
     if (force || silhouettes.length !== silhouetteActorIds.length || silhouettes.some((id, index) => id !== silhouetteActorIds[index])) {
       silhouetteActorIds = silhouettes;
       outlineHost.setSelection(silhouettes);
@@ -625,7 +625,7 @@ export function createEditorViewportTools({
   const warmUp = new SelectionWarmUp({
     scene,
     outlines: outlineHost.view,
-    outlined: () => outlineHost.view.plansGroup("selection") ? outlineHost.outlinableMeshes((id) => !outlinedByBounds(id)) : new Set(),
+    outlined: () => outlineHost.outlinableMeshes(),
     rehearseGizmos: () => gizmos.rehearse(),
   });
   onRollback(() => warmUp.dispose());
@@ -898,8 +898,9 @@ export function createEditorViewportTools({
     disposeInput,
     selectedActorIds: () => lastSelectedActorIds,
     selectionWarmUp: {
-      // A press is about to pick, orbit or drag: its own work goes first.
-      step: () => { if (scheduler.isUntouched() && !gestures.pressed()) warmUp.step(); },
+      // It begins once the view is idle, after what follows a load (its dialog closes, a first orbit), and then goes on in
+      // any frame nothing asks for. A press is about to pick, orbit or drag: its own work goes first.
+      step: () => { if ((warmUp.begun ? scheduler.isUntouched() : scheduler.isIdle()) && !gestures.pressed()) warmUp.step(); },
       release: () => warmUp.release(),
       contextRestored: () => warmUp.contextRestored(),
       diagnostics: () => warmUp.diagnostics(),

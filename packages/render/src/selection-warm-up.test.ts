@@ -57,26 +57,27 @@ async function view() {
   instance.position.z = 4;
   const renderer = new SceneRenderCoordinator(scene);
   const outlines = new SceneOutlineHost(scene, renderer, () => {});
-  outlines.keepSelectionTargets(true);
+  outlines.keepSelectionTargets(() => true);
   const actors = (meshes: readonly AbstractMesh[]) => outlines.replaceActors(meshes.map((mesh) => ({ id: mesh.name, meshes: [mesh], bindings: [] })));
   actors([front, back, instance]);
   await renderer.prepare();
   expect(renderer.render()).toMatchObject({ rendered: true });
   const rehearseGizmos = vi.fn();
-  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(() => true), rehearseGizmos });
+  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos });
   const readback = vi.spyOn(engine, "_readTexturePixels").mockImplementation(async (_texture, _width, _height, _face, _level, buffer) => buffer!);
   disposers.push(() => { warmUp.dispose(); outlines.dispose(); renderer.dispose(); scene.dispose(); engine.dispose(); });
   const programs = () => new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects));
   const drawn = () => [...programs()].filter((effect) => effectDrawnOn(engine, effect));
   return {
     engine, scene, plain, raised, front, back, instance, renderer, outlines, actors, warmUp, rehearseGizmos, readback, programs, drawn,
-    /** Steps until nothing is left, as the view's frames do; the most programs one step drew for the first time. */
+    /** Steps after each frame, as the view does, until nothing is left; the most programs one step drew for the first time. */
     async settle(): Promise<number> {
       let most = 0;
       for (let frame = 0; frame < 400 && !warmUp.settled; frame += 1) {
         const before = drawn().length;
         warmUp.step();
         most = Math.max(most, drawn().length - before);
+        await this.frame();
         await new Promise((resolve) => setTimeout(resolve, 1));
       }
       expect(warmUp.settled).toBe(true);

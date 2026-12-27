@@ -130,8 +130,14 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   private readonly compose: EffectWrapper | undefined;
   /** Copies the scene's depth into the strict mask's; made with `sceneDepthTexture`. */
   private seed: EffectWrapper | undefined;
-  /** Marks the blocks of the masks with a silhouette in or beside them (`SHARED_OUTLINE_TILES_SHADER`), which the stroke reads first. */
-  private readonly tile: EffectWrapper;
+  /**
+   * Marks the blocks of the masks with a silhouette in or beside them (`SHARED_OUTLINE_TILES_SHADER`), which the stroke
+   * reads first. Made once something is outlined, or a rehearsal asks: a view that only keeps a group's targets compiles
+   * nothing for them before its first frame.
+   */
+  private tile: EffectWrapper | undefined;
+  /** The program the pass that composes externally draws the stroke with, where it draws without one while nothing is outlined. */
+  strokeProgram: { isReady(): boolean } | undefined;
   private tiles: FrameGraphTextureHandle | undefined;
   private tilePass: FrameGraphRenderPass | undefined;
   /** Whether the strict mask is seeded from `sceneDepthTexture` (decided as the task records). */
@@ -176,15 +182,26 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       shaderLanguage: ShaderLanguage.GLSL,
       onError: this.compileFailure.for(`${name} Compose`),
     });
-    this.tile = new EffectWrapper({
-      name: `${name} Tiles`, engine: graph.engine, useShaderStore: true,
+    if (view.active) this.makeTile();
+    view.rehearseAgain();
+    this.onBeforeTaskExecute.add(() => { this.view.owner.releaseDepartedIdentities(); this.sync(true); });
+  }
+  private makeTile(): EffectWrapper {
+    return this.tile ??= new EffectWrapper({
+      name: `${this.name} Tiles`, engine: this._frameGraph.engine, useShaderStore: true,
       fragmentShader: SHARED_OUTLINE_TILES_SHADER,
       uniformNames: ["screenSize", "activeGroups", "tileReach", "strokeAreas"], samplerNames: SHARED_OUTLINE_GROUPS.map((group) => `${group}Mask`),
       shaderLanguage: ShaderLanguage.GLSL,
-      onError: this.compileFailure.for(`${name} Tiles`),
+      onError: this.compileFailure.for(`${this.name} Tiles`),
     });
-    this.onBeforeTaskExecute.add(() => { this.view.owner.releaseDepartedIdentities(); this.sync(true); });
   }
+  /** Whether the programs that compose the masks are ready; every one is asked, so each starts its own compilation. */
+  private composeReady(): boolean {
+    const tile = !this.masks.length || this.makeTile().isReady(), stroke = this.strokeProgram?.isReady() ?? true;
+    return (this.compose?.isReady() ?? true) && tile && stroke;
+  }
+  /** Whether this frame's composition draws, for its strokes or as a rehearsal: an external one then draws with its `strokeProgram`. */
+  get composes(): boolean { return this.view.active || this.rehearsing; }
   /** Whether every group the view plans has its targets here; when not, the graph must be built again. */
   coversActiveGroups(): boolean {
     return this.shortfall !== undefined || this.allowed.every((group) => this.groups.includes(group) || !this.view.plansGroup(group));
@@ -284,6 +301,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       if (!this.lease) {
         this.shortfall = { features: ["outlines"], bytes, free: availableManagedRenderBytes(graph.engine) };
         this.groups = [];
+        this.view.endRehearsal();
       }
       for (const group of this.groups) {
         const create = (suffix: string, format: number, type: number) => textures.createRenderTargetTexture(`${this.name} ${group} ${suffix}`, {
@@ -347,8 +365,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     pass.addDependencies(masks);
     pass.setInitializeFunc((context) => { for (const mask of masks) context.setTextureSamplingMode(mask, Texture.NEAREST_SAMPLINGMODE); });
     pass.setExecuteFunc((context) => {
-      const effect = this.tile.effect;
-      context.applyFullScreenEffect(this.tile.drawWrapper, () => {
+      const tile = this.makeTile(), effect = tile.effect;
+      context.applyFullScreenEffect(tile.drawWrapper, () => {
         effect.setFloat2("scale", 1, 1);
         this.bindGroups(effect);
         effect.setFloat3("tileReach", ...SHARED_OUTLINE_GROUPS.map((group) => strokeTileReach(this.view.maximumWidthForGroup(group))) as [number, number, number]);
@@ -427,7 +445,11 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       record.renderer.prune(active);
     }
     const drawn = this.view.active && strokes;
-    if (cull) this.rehearsing = !drawn && this.masks.length > 0 && this.tile.isReady() && (this.compose?.isReady() ?? true) && this.view.takeRehearsal();
+    if (cull) {
+      const asked = this.view.rehearsalAsked && this.masks.some((record) => this.view.keepsGroup(record.group));
+      this.rehearsing = asked && !drawn && this.composeReady();
+      if (asked && (drawn || this.rehearsing)) this.view.endRehearsal();
+    }
     this.strokesDrawn = strokes;
     for (const record of this.masks) {
       const disabled = !drawn || !this.view.groupActive(record.group);
@@ -457,8 +479,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       return true;
     }
     // Probe every group even after a failure, so each starts its own compilation.
-    let ready = this.compose?.isReady() ?? true;
-    if (this.masks.length && !this.tile.isReady()) ready = false;
+    let ready = this.composeReady();
     if (this.seeds && !this.seed!.isReady()) ready = false;
     for (const record of this.masks) {
       if (!this.view.groupActive(record.group)) { record.probed = undefined; continue; }

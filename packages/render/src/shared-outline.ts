@@ -506,19 +506,22 @@ export class SharedOutlineView {
     if (groups.length === 0) this.owner.reconcile();
   }
   get keepsGroups(): boolean { return this.kept.size > 0; }
-  /** The composition's passes are to draw once in the view's next frame with nothing outlined (`rehearsePasses`). */
+  keepsGroup(group: SharedOutlineGroup): boolean { return this.kept.has(group); }
+  /** Whether the outline task of each graph is to rehearse, and whether the current one still has to (`rehearsePasses`). */
+  private rehearses = false;
   private rehearsal = false;
   /**
-   * Has the view's outline task draw its composition's passes once although nothing is outlined, every group reading
-   * inactive so that nothing shows: their programs' first draws, which would otherwise hold the first selection's frame.
+   * Has the view's outline task compile the programs its kept groups compose with and draw them once although nothing is
+   * outlined, every group reading inactive so that nothing shows: the first selection's frame then waits for neither.
+   * So does the task of each graph built after, until false.
    */
-  rehearsePasses(): void { this.rehearsal = !this.isDisposed; }
-  /** Whether a rehearsal was asked for, once: the caller draws it. */
-  takeRehearsal(): boolean {
-    const asked = this.rehearsal;
-    this.rehearsal = false;
-    return asked;
-  }
+  rehearsePasses(rehearse: boolean): void { this.rehearses = this.rehearsal = rehearse && !this.isDisposed; }
+  /** Whether a rehearsal is still to be drawn. */
+  get rehearsalAsked(): boolean { return this.rehearsal && this.kept.size > 0; }
+  /** A graph has a new outline task, whose programs draw for the first time again. */
+  rehearseAgain(): void { this.rehearsal = this.rehearses; }
+  /** The asked rehearsal was drawn, or what it stands for. */
+  endRehearsal(): void { this.rehearsal = false; }
   /** Whether a graph of this view holds `group`'s targets: something of it is outlined, or the view keeps it. */
   plansGroup(group: SharedOutlineGroup): boolean { return this.planned && (this.kept.has(group) || this.groupActive(group)); }
   /** Whether a graph of this view has an outline task: something is outlined, or the view keeps a group. */

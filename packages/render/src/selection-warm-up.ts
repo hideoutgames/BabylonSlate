@@ -81,8 +81,13 @@ export class SelectionWarmUp {
     };
   }
 
+  /** Whether it has taken its first step since it was made or released. */
+  get begun(): boolean { return this.started; }
+
   /** Whether nothing is left to prepare. */
-  get settled(): boolean { return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes.pending(); }
+  get settled(): boolean {
+    return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes.pending() && !this.context.outlines.rehearsalAsked;
+  }
 
   /** How far it is: `settled`, the programs still waited for, and the Material and vertex layout pairs prepared. */
   diagnostics(): SelectionWarmUpDiagnostics {
@@ -106,6 +111,7 @@ export class SelectionWarmUp {
     this.mask?.dispose();
     this.mask = undefined;
     releasePick(this.context.scene);
+    this.context.outlines.rehearsePasses(false);
     this.standIns.clear();
     this.keys.clear();
     this.unseen.clear();
@@ -130,7 +136,7 @@ export class SelectionWarmUp {
 
   private start(): void {
     this.started = true;
-    this.context.outlines.rehearsePasses();
+    this.context.outlines.rehearsePasses(true);
     this.context.rehearseGizmos();
     this.again = true;
   }

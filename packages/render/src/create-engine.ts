@@ -3492,7 +3492,8 @@ function initializeEngine(
       pressureSampled = true;
       lastPresentedAt = presentedAt;
       if (!registeredView) syncLockedViewSize();
-      if (!worldLoading) selectionWarmUp?.step();
+      // After the loaded Scene's first frame has presented: what it waits for goes first.
+      if (!worldLoading && pendingPresentations.size === 0) selectionWarmUp?.step();
     }
     previousFramePresented = framePresented;
     framePresented = false;

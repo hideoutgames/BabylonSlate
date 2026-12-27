@@ -48,6 +48,7 @@ import { createGizmoHost } from "./gizmo-host";
 import { applyCableFrame, createCableMesh } from "./cable-mesh";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { DISPLAY_COLOR_SHADER } from "./display-color-task";
+import { SHARED_OUTLINE_TILES_SHADER } from "./shared-outline-shaders";
 import { AREA_LIGHT_LOOKUP_BYTES } from "./area-light-resources";
 import { registerFirstDrawPasses, withFirstDrawRound } from "./variant-first-draws";
 import { setSceneBindsPreviousEffects } from "./variant-swaps";
@@ -1547,7 +1548,7 @@ describe("selection outline changes", () => {
 
   it("neither rebuilds the graph nor probes the Scene as a selection comes and goes in a view that keeps its targets", async () => {
     const { renderer, outlines } = outlinedScene(false);
-    outlines.keepSelectionTargets(true);
+    outlines.keepSelectionTargets(() => true);
     await renderer.prepare();
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 0, depthCopies: 0 });
@@ -1565,12 +1566,75 @@ describe("selection outline changes", () => {
     expect(renderer.diagnostics().graphBuilds).toBe(graphBuilds);
     expect(renderer.strictReadinessChecks).toBe(strict);
     // Show Outlines off: the view gives the targets back.
-    outlines.keepSelectionTargets(false);
+    outlines.keepSelectionTargets(null);
     expect(renderer.render()).toMatchObject({ rendered: false });
     await renderer.prepare();
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.taskNames()).not.toContain("Shared outlines");
     renderer.dispose();
+  });
+
+  it("opens a view that keeps its selection's targets without the stroke's programs, which a rehearsal or a selection asks for", async () => {
+    const compiled = async (prepare: (outlines: SceneOutlineHost) => void) => {
+      const { engine, scene, renderer, outlines } = outlinedScene(false);
+      updateSceneRenderingSettings(scene, { mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, vignette: { enabled: true, weight: 2, color: [0, 0, 0] } } });
+      const programs: Array<{ name: string; effect: Effect }> = [];
+      const createEffect = engine.createEffect.bind(engine);
+      vi.spyOn(engine, "createEffect").mockImplementation((...args: Parameters<typeof engine.createEffect>) => {
+        const effect = createEffect(...args), { fragment } = args[0] as { fragment?: string };
+        const name = fragment === SHARED_OUTLINE_TILES_SHADER ? "tiles" : fragment !== DISPLAY_COLOR_SHADER ? null
+          : effect.defines.includes("#define OUTLINE\n") ? "stroke" : "plain";
+        if (name && !programs.some((program) => program.effect === effect)) programs.push({ name, effect });
+        return effect;
+      });
+      const names = () => programs.map((program) => program.name).sort();
+      outlines.keepSelectionTargets(() => true);
+      await renderer.prepare();
+      expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+      expect(names()).toEqual(["plain"]);
+      const { graphBuilds } = renderer.diagnostics();
+      prepare(outlines);
+      return { renderer, outlines, programs, names, graphBuilds };
+    };
+    const rehearsed = await compiled((outlines) => outlines.view.rehearsePasses(true));
+    // The frames go on with the plain program while the others compile, then draw them once with nothing to show.
+    const stroke = () => rehearsed.programs.find((program) => program.name === "stroke")!.effect;
+    let ready = false;
+    const isReady = Effect.prototype.isReady;
+    const compiling = vi.spyOn(Effect.prototype, "isReady").mockImplementation(function (this: Effect) {
+      return (ready || !rehearsed.programs.some((program) => program.name === "stroke" && program.effect === this)) && isReady.call(this);
+    });
+    for (let frame = 0; frame < 3; frame += 1)
+      expect(rehearsed.renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    expect(rehearsed.names()).toEqual(["plain", "stroke", "tiles"]);
+    expect(rehearsed.outlines.view.rehearsalAsked).toBe(true);
+    const bound = vi.spyOn(stroke(), "setFloat3");
+    ready = true;
+    await vi.waitFor(() => {
+      expect(rehearsed.renderer.render()).toMatchObject({ rendered: true });
+      expect(rehearsed.outlines.view.rehearsalAsked).toBe(false);
+    });
+    expect(bound).toHaveBeenCalledWith("activeGroups", 0, 0, 0);
+    // Once: the frames after draw the plain program again.
+    bound.mockClear();
+    expect(rehearsed.renderer.render()).toMatchObject({ rendered: true });
+    expect(bound).not.toHaveBeenCalled();
+    rehearsed.outlines.setSelection(["a"]);
+    expect(rehearsed.renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    expect(bound).toHaveBeenCalledWith("activeGroups", 0, 0, 1);
+    expect(rehearsed.renderer.diagnostics().graphBuilds).toBe(rehearsed.graphBuilds);
+    expect(rehearsed.programs).toHaveLength(3);
+    rehearsed.renderer.dispose();
+    await vi.waitFor(() => expect(rehearsed.programs.map(({ effect }) => effect.isDisposed)).toEqual([true, true, true]), { timeout: 2000 });
+    compiling.mockRestore();
+    // A selection that comes first waits for them, in the graph it finds.
+    const selected = await compiled((outlines) => outlines.setSelection(["a"]));
+    expect(selected.renderer.render()).toMatchObject({ rendered: false, readyForPresentation: false });
+    await selected.renderer.prepare();
+    expect(selected.renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
+    expect(selected.names()).toEqual(["plain", "stroke", "tiles"]);
+    expect(selected.renderer.diagnostics().graphBuilds).toBe(selected.graphBuilds);
+    selected.renderer.dispose();
   });
 
   it("probes no mesh for a variant only a selection pass draws with, and every mesh for any other Material", async () => {

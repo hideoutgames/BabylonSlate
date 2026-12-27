@@ -6,6 +6,8 @@ import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGr
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
+import type { DrawWrapper } from "@babylonjs/core/Materials/drawWrapper";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import { EffectWrapper } from "@babylonjs/core/Materials/effectRenderer";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
@@ -202,6 +204,8 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
 
   private compile(): void {
     if (this.sourceType === undefined) return;
+    // Given back: the pass that shares it goes first of two (`FrameGraphDisplayColorTask.plain`), and neither draws again.
+    if (this.imageProcessing && !this.imageProcessing.configuration.applyByPostProcess) return;
     let defines = "";
     const uniforms = ["scale"];
     const samplers = ["textureSampler"];
@@ -267,7 +271,21 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
  * its own (single-sample): RGBA8 with image processing, else of the source's type.
  */
 export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
-  declare readonly postProcess: ThinDisplayColorPostProcess;
+  /** The pass as this frame draws it: `full`, or `plain` in its place. */
+  declare postProcess: ThinDisplayColorPostProcess;
+  declare protected _postProcessDrawWrapper: DrawWrapper;
+  private readonly stages: DisplayColorStages;
+  /** The pass with every stage it was given. */
+  private readonly full: ThinDisplayColorPostProcess;
+  /**
+   * The pass without its outline stage, made where nothing was outlined as the task first recorded: an editor viewport
+   * that keeps its selection's targets (`SharedOutlineView.keepGroups`). It draws while nothing is, so the larger program
+   * compiles only once something is outlined or a rehearsal asks for it, and the view's first frame never waits for it.
+   */
+  private plain: ThinDisplayColorPostProcess | undefined;
+  private recorded = false;
+  private sourceType: number = Constants.TEXTURETYPE_UNSIGNED_BYTE;
+  private targetType: number = Constants.TEXTURETYPE_UNSIGNED_BYTE;
   /** The blurred highlights the bloom stage adds; required with that stage. */
   bloomTexture: FrameGraphTextureHandle | undefined;
   /**
@@ -277,7 +295,38 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
   outlines: FrameGraphSharedOutlineTask | undefined;
 
   constructor(name: string, frameGraph: FrameGraph, stages: DisplayColorStages) {
-    super(name, frameGraph, new ThinDisplayColorPostProcess(name, frameGraph.engine, stages));
+    const full = new ThinDisplayColorPostProcess(name, frameGraph.engine, stages);
+    super(name, frameGraph, full);
+    this.stages = stages;
+    this.full = full;
+  }
+
+  /** Its programs compiled or compiling, by whether each composites the outline stroke. */
+  get programs(): ReadonlyMap<boolean, Effect> {
+    const programs = new Map<boolean, Effect>();
+    for (const pass of [this.full, this.plain]) if (pass?.effect) programs.set(pass.outline, pass.effect);
+    return programs;
+  }
+
+  /** Effects replaced by a define change, each released once its compile settles. */
+  get retirements(): readonly OwnedEffectRetirement[] { return [...this.full.retirements, ...this.plain?.retirements ?? []]; }
+
+  /** What one of its Effects failed to compile with. */
+  get compileFailure(): string | undefined { return this.full.compileFailure.message ?? this.plain?.compileFailure.message; }
+
+  override isReady(): boolean {
+    return this.plain && !this.outlines!.composes ? this.plain.isReady() : this.fullReady();
+  }
+
+  /** Whether the pass with every stage has its program, which starts to compile on the first call. */
+  private fullReady(): boolean {
+    this.full.compileFor(this.sourceType, this.targetType);
+    return this.full.isReady();
+  }
+
+  override dispose(): void {
+    (this.postProcess === this.full ? this.plain : this.full)?.dispose();
+    super.dispose();
   }
 
   override getClassName(): string { return "FrameGraphDisplayColorTask"; }
@@ -288,13 +337,14 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
     additionalBindings?: (context: FrameGraphRenderContext) => void,
   ): FrameGraphRenderPass {
     if (this.sourceTexture === undefined) throw new Error(`FrameGraphDisplayColorTask "${this.name}": sourceTexture is required`);
-    const bloom = this.postProcess.bloom ? this.bloomTexture : undefined;
-    if (this.postProcess.bloom && bloom === undefined)
+    const { full } = this;
+    const bloom = full.bloom ? this.bloomTexture : undefined;
+    if (full.bloom && bloom === undefined)
       throw new Error(`FrameGraphDisplayColorTask "${this.name}": bloomTexture is required with bloom`);
-    const outlines = this.postProcess.outline ? this.outlines : undefined;
-    if (this.postProcess.outline && !outlines?.externalCompose)
+    const outlines = full.outline ? this.outlines : undefined;
+    if (full.outline && !outlines?.externalCompose)
       throw new Error(`FrameGraphDisplayColorTask "${this.name}": an externally composed outline task is required with the outline stage`);
-    const spatial = this.postProcess.spatial;
+    const spatial = full.spatial;
     const textures = this._frameGraph.textureManager;
     const type = (handle: FrameGraphTextureHandle) =>
       textures.getTextureCreationOptions(handle).options.types?.[0] ?? Constants.TEXTURETYPE_UNSIGNED_BYTE;
@@ -302,15 +352,24 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
     // clamped to [0, 1] and dithered, and all that reads it (FXAA, FSR, the outlines' blend, an output copy) takes such a
     // colour; bloom's merge alone keeps the source's type.
     const given = this.targetTexture;
-    const image = this.postProcess.imageProcessing;
+    const image = full.imageProcessing;
     if (given === undefined && image && !gpuDebugOff(this._frameGraph.scene, "bytedisplay")) {
       const own = textures.getTextureCreationOptions(this.sourceTexture);
       own.options.types = [Constants.TEXTURETYPE_UNSIGNED_BYTE];
       own.options.samples = 1;
       this.targetTexture = textures.createRenderTargetTexture(this.name, own);
     }
-    this.postProcess.compileFor(type(this.sourceTexture), type(this.targetTexture ?? this.sourceTexture));
+    this.sourceType = type(this.sourceTexture);
+    this.targetType = type(this.targetTexture ?? this.sourceTexture);
+    if (outlines && !this.recorded && !outlines.composes) {
+      this.plain = new ThinDisplayColorPostProcess(this.name, this._frameGraph.engine, { ...this.stages, outline: false });
+      outlines.strokeProgram = { isReady: () => this.fullReady() };
+    }
+    this.recorded = true;
+    (this.plain ?? full).compileFor(this.sourceType, this.targetType);
     const pass = super.record(skipCreationOfDisabledPasses, (context) => {
+      this.postProcess = this.plain && !outlines!.composes ? this.plain : full;
+      this._postProcessDrawWrapper = this.postProcess.drawWrapper;
       // Bilinear, as the blurs sample: a new graph target starts with nearest sampling, and the blur target may alias
       // another target whose last reader chose otherwise.
       if (bloom !== undefined) context.setTextureSamplingMode(bloom, Constants.TEXTURE_BILINEAR_SAMPLINGMODE);
@@ -323,7 +382,7 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
       if (bloom !== undefined) context.bindTextureHandle(effect, "bloomBlur", bloom);
       for (const { name, handle } of spatial?.textures ?? []) context.bindTextureHandle(effect, name, handle);
       spatial?.bind(effect);
-      outlines?.bindStroke(context, this._postProcessDrawWrapper.effect!);
+      if (this.postProcess.outline) outlines!.bindStroke(context, effect);
       additionalBindings?.(context);
     });
     // Each build creates it anew, at the size its source then has.
@@ -338,7 +397,7 @@ export class FrameGraphDisplayColorTask extends FrameGraphPostProcessTask {
       pass.addDependencies([...outlines.strokeTextures]);
     }
     // The vignette and dithering read the output's size (`vInverseScreenSize`), as Babylon's image-processing task sets it.
-    const configuration = this.postProcess.imageProcessing?.configuration;
+    const configuration = image?.configuration;
     if (configuration) {
       configuration.outputTextureWidth = this._outputWidth;
       configuration.outputTextureHeight = this._outputHeight;

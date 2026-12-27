@@ -539,8 +539,8 @@ export class ForwardSceneFrameGraph {
   /** Retains on prepared graphs that preparations replaced, held until one of their replacements prepares (`prepareGraph`). */
   private readonly replacedGraphs: Array<() => void> = [];
   /**
-   * The Display Color program of the last released graph whose pass composited the outline stroke, and of the last
-   * whose pass did not, under one effects key, one reference each. The stroke is a define of that pass, so a view whose
+   * The last Display Color program a released graph drew the outline stroke with, and the last it drew without one,
+   * under one effects key, one reference each. The stroke is a define of that pass, so a view whose
    * outlines come and go (an editor selection) switches between two programs; kept, each links once instead of at every
    * toggle once the graph that drew it is gone. Dropped when the effects key changes, with the view and, as the Engine's
    * other kept Effects are (`effect-bridge.ts`), with a lost context: a WebGL2 restore relinks every Effect left in the
@@ -2843,9 +2843,9 @@ export class ForwardSceneFrameGraph {
     this.postProcessOwner?.clearGraph();
     const { graph, postProcessGraph, effectsGraph, outlineTask, selectionOutlineTask, outputCopy, objects, shadows, clear, cull, water, ownScene, decalSplit, decalTask, late } = this;
     // Only a compiled program of a prepared graph: one still linking, or one that failed, is nobody's to keep.
-    const displayColor = effectsGraph?.displayColorEffect;
-    if (!this.disposed && displayColor?.isReady() && this.preparedEffectsKey !== undefined)
-      this.keepDisplayColorProgram(this.preparedEffectsKey, effectsGraph!.displayColorComposesOutlines, displayColor);
+    if (!this.disposed && effectsGraph && this.preparedEffectsKey !== undefined)
+      for (const [outline, effect] of effectsGraph.displayColorPrograms)
+        if (effect.isReady()) this.keepDisplayColorProgram(this.preparedEffectsKey, outline, effect);
     // Once the graph has freed its textures (a throw before that keeps the reservations): before anything awaits, so what
     // the view builds next has their room, whatever program of these tasks still links.
     const releaseTargets = () => {
