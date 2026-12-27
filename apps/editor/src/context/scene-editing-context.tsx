@@ -105,7 +105,7 @@ export interface SceneEditingContextValue {
   setViewportShadingMode: (mode: ViewportShadingMode) => void;
   /** Frame the box around all the given actors in the viewport. */
   frameActor: (...actorIds: string[]) => void;
-  setFrameActorHandler: (handler: ((actorId: string) => void) | null) => void;
+  setFrameActorHandler: (handler: ((actorIds: readonly string[]) => void) | null) => void;
   /** Scene viewport hit-test and screen-to-world for Outliner drop / Place Actors. */
   viewportDropApi: ViewportDropApi;
   setViewportDropApi: (api: ViewportDropApi | null) => void;
