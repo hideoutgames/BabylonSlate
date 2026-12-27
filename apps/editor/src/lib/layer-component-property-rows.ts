@@ -1,3 +1,4 @@
+import { engineClassDisplayName } from "./code-members";
 import {
   LAYER_COMPONENT_BLEND_MODE_LABELS,
   LAYER_COMPONENT_BLEND_MODES,
@@ -68,7 +69,7 @@ export function layerComponentPropertyRows(
     options: [
       { value: "", label: "None" },
       ...(!known && source ? [{ value, label: source.kind === "class" ? source.classId : source.assetGuid }] : []),
-      ...classes.map((entry) => ({ value: `${CLASS_PREFIX}${entry.id}`, label: `${entry.name} (Scene Layer Actor)` })),
+      ...classes.map((entry) => ({ value: `${CLASS_PREFIX}${entry.id}`, label: `${entry.group === "Engine" ? engineClassDisplayName(entry.id) : entry.name} (Scene Layer Actor)` })),
       ...layers.map((entry) => ({ value: `${ASSET_PREFIX}${entry.guid}`, label: `${entry.name} (Scene Layer)` })),
     ],
     ...(missing ? { error: missing } : {}),

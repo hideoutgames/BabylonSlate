@@ -20,9 +20,11 @@ describe("SceneLayer layout authoring", () => {
 
 it("authors virtual item classes and safe-area edges through typed rows", () => {
   const virtual: SerializedComponent = { id: "list", classId: "2DVirtualizedListComponent", properties: defaultPropertiesFor("2DVirtualizedListComponent") };
-  const rows = overlayLayoutPropertyRows("actor", virtual, (key, value) => { virtual.properties[key] = value; }, [{ id: "Entry", name: "Entry", group: "Project" }]);
+  const rows = overlayLayoutPropertyRows("actor", virtual, (key, value) => { virtual.properties[key] = value; }, [
+    { id: "SceneLayerActor", name: "SceneLayerActor", group: "Engine" }, { id: "Entry", name: "Entry", group: "Project" }]);
   const itemClass = rows.find(row => row.label === "Item Class");
   if (itemClass?.kind !== "enum") throw new Error("Missing item class picker");
+  expect(itemClass.options.map((option) => option.label)).toEqual(["None", "Scene Layer Actor", "Entry"]);
   itemClass.onChange("Entry");
   expect(virtual.properties.itemClassId).toBe("Entry");
   const safe: SerializedComponent = { id: "safe", classId: "2DSafeAreaComponent", properties: defaultPropertiesFor("2DSafeAreaComponent") };
