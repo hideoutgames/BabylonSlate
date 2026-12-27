@@ -52,6 +52,7 @@ import {
 } from "@haptic/core";
 import { ChromeDocumentIcon, TransientDocumentIcon } from "./chrome-document-icon";
 import {
+  dragArmDelayMs,
   ShortcutKeys,
   ToolbarOverflow,
   ToolbarOverflowItem,
@@ -341,8 +342,6 @@ function PinnedDocumentTab({
   );
 }
 
-const TAB_DRAG_ACTIVATION = { delay: 300, tolerance: 8 } as const;
-
 export function EditorChromeBar({
   onCloseProject,
   onSaveProject,
@@ -508,12 +507,15 @@ export function EditorChromeBar({
   }, [graphDebug, debugTarget, graphDebugging, activeRefPath]);
   const canFocus = canFocusLayout(activeKind);
 
+  // As every hold then drag, after half of Hold Time.
+  const tabDragDelay = dragArmDelayMs();
+  const tabDragActivation = useMemo(() => ({ delay: tabDragDelay, tolerance: 8 }), [tabDragDelay]);
   const sensors = useSensors(
     useSensor(PointerSensor, {
-      activationConstraint: TAB_DRAG_ACTIVATION,
+      activationConstraint: tabDragActivation,
     }),
     useSensor(TouchSensor, {
-      activationConstraint: TAB_DRAG_ACTIVATION,
+      activationConstraint: tabDragActivation,
     }),
     useSensor(KeyboardSensor),
   );

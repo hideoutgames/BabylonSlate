@@ -309,11 +309,27 @@
   inset-inline: -10px;
 }
 
+/* Dockview widens its own `::before` for touch. */
+.dockview-theme-haptic
+  .dv-split-view-container.dv-vertical
+  > .dv-sash-container
+  > .dv-sash.dv-sash:not(.dv-disabled)::before,
 .dockview-theme-haptic
   .dv-split-view-container.dv-vertical
   > .dv-sash-container
   > .dv-sash::after {
-  inset-block: -10px;
+  /* Down only to the tabs under it, which would lose their upper part. */
+  inset-block: -10px -2px;
+}
+
+/* One that resizes nothing, such as a collapsed results window's, leaves presses to the tabs beside it. */
+.dockview-theme-haptic .dv-sash-container .dv-sash.dv-disabled {
+  pointer-events: none;
+}
+
+/* Clear of the splitter at the panel's edge. */
+:where(.touch-ui) .dockview-theme-haptic .dock-drawer-toggle {
+  margin-inline-end: 8px;
 }
 
 .dockview-theme-haptic .dv-drop-target-anchor {
