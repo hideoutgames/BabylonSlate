@@ -1,5 +1,6 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
+import type { ThinTexture } from "@babylonjs/core/Materials/Textures/thinTexture";
 import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -8,13 +9,13 @@ import type { Scene } from "@babylonjs/core/scene";
 
 /**
  * Textures an Engine keeps for every Scene on it, for as long as it lives: one copy instead of one per Scene (the
- * environment BRDF table, glyph pages, GPU particle random data, one-texel placeholders). A Play session that created
+ * environment BRDF table, glyph pages, GPU particle random data, water's pattern and wave transform tables, one-texel placeholders). A Play session that created
  * one first leaves it to the Engine, so Play's leak report does not count them (`engineSharedInternalTextures`).
  */
-const sources = new WeakMap<AbstractEngine, Set<() => Iterable<BaseTexture | null | undefined>>>();
+const sources = new WeakMap<AbstractEngine, Set<() => Iterable<ThinTexture | null | undefined>>>();
 
 /** Name the textures `list` returns as the Engine's own. */
-export function registerEngineSharedTextures(engine: AbstractEngine, list: () => Iterable<BaseTexture | null | undefined>): void {
+export function registerEngineSharedTextures(engine: AbstractEngine, list: () => Iterable<ThinTexture | null | undefined>): void {
   let set = sources.get(engine);
   if (!set) sources.set(engine, set = new Set());
   set.add(list);
