@@ -20,7 +20,7 @@ import {
   type ClassHeaderPin,
   type ConsoleCommandMetadata,
 } from "@haptic/core";
-import { codeBaseIsReferencedObject, codeBaseMembersFor, engineClassAncestry, type CodeBaseMember, type CodeBaseMemberParam, type CodeBaseMemberResult } from "@haptic/object-model";
+import { codeBaseIsReferencedObject, codeBaseMembersFor, codeBaseTicksOnPause, engineClassAncestry, type CodeBaseMember, type CodeBaseMemberParam, type CodeBaseMemberResult } from "@haptic/object-model";
 import { codeBaseTicks, engineMembersByName } from "./code-members";
 import { jsIdent } from "@haptic/scripting";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
@@ -194,14 +194,15 @@ export function codeColumnMap(compiled: string, authored: string): number[] {
   return map;
 }
 
-/** `this.tickEnabled` or `this.tickInterval` set in a class whose base never ticks: it does nothing. */
-function tickSettingDiagnostics(analysis: Pick<CodeSourceAnalysis, "stripped">, members: readonly CodeBaseMember[]): CodeSourceDiagnostic[] {
-  if (codeBaseTicks(members)) return [];
+/** `this.tickEnabled` or `this.tickInterval` set in a class whose base never ticks, or `this.tickOnPause` in one without it: it does nothing. */
+function tickSettingDiagnostics(analysis: Pick<CodeSourceAnalysis, "stripped">, members: readonly CodeBaseMember[], base: string): CodeSourceDiagnostic[] {
+  const ticks = codeBaseTicks(members), onPause = codeBaseTicksOnPause(base);
+  if (ticks && onPause) return [];
   return analysis.stripped.split("\n").flatMap((text, index): CodeSourceDiagnostic[] =>
-    [...text.matchAll(/\bthis\s*\.\s*(tickEnabled|tickInterval)\s*=(?!=)/g)].map((match) => ({
+    [...text.matchAll(/\bthis\s*\.\s*(tickEnabled|tickInterval|tickOnPause)\s*=(?!=)/g)].filter((match) => match[1] === "tickOnPause" ? !onPause : !ticks).map((match) => ({
       code: "code.tick_setting",
       severity: "warning",
-      message: `${match[1]} does nothing here: this class's base does not tick.`,
+      message: match[1] === "tickOnPause" ? "tickOnPause does nothing here: only actors and the Game Instance have Tick on Pause." : `${match[1]} does nothing here: this class's base does not tick.`,
       line: index + 1,
       column: match.index! + text.slice(match.index!).indexOf(match[1]!) + 1,
       length: match[1]!.length,
@@ -325,7 +326,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const diagnostics = [
     ...analysis.diagnostics,
     ...codeMemberDiagnostics(analysis, input),
-    ...tickSettingDiagnostics(analysis, input.members),
+    ...tickSettingDiagnostics(analysis, input.members, input.engineBase ?? "Object"),
     ...debugCommandDiagnostics(analysis, input.members, input.classId),
     ...dispatcherDiagnostics(analysis, input),
   ];

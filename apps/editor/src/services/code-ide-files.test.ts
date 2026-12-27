@@ -88,16 +88,16 @@ describe("syncCodeIdeFiles", () => {
     await registry.createAsset("project", "Other/Notes.hasset", { guid: "m", type: "Material", name: "Notes", version: 1, dependencies: [], payload: {}, chunks: [] });
     expect(codeIdeFilesKey(registry.list())).toBe(before);
     await registry.renameAsset("mover", "Walker");
-    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor:Walker\nassets/Door.class.hasset:["Actor",[],[],[],[]]');
+    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor:Walker\nassets/Door.class.hasset:["Actor",[],[],[],[],[]]');
     await registry.deleteAsset("door");
     await registry.createAsset("project", "Door.class.hasset", door([{ id: "fn", name: "Open", pins: [] }]));
-    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor:Walker\nassets/Door.class.hasset:["Actor",[{"id":"fn","name":"Open","pins":[]}],[],[],[]]');
+    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor:Walker\nassets/Door.class.hasset:["Actor",[{"id":"fn","name":"Open","pins":[]}],[],[],[],[]]');
     // A class renamed in its source keeps its file's path.
     const renamed = registry.list().map((asset) => asset.header.type === "Code" ? { ...asset, header: { ...asset.header, payload: { codeClassName: "Runner" } } } : asset);
     expect(codeIdeFilesKey(renamed)).not.toBe(codeIdeFilesKey(registry.list()));
     // A Script Interface's functions are declared too.
     await registry.createAsset("project", "Usable.scriptinterface.hasset", { guid: "usable", type: "ScriptInterface", name: "Usable", version: 1, dependencies: [], payload: { methods: [{ name: "Use", pins: [] }] }, chunks: [] });
-    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor:Walker\nassets/Door.class.hasset:["Actor",[{"id":"fn","name":"Open","pins":[]}],[],[],[]]\nassets/Usable.scriptinterface.hasset:["Usable",[{"name":"Use","pins":[]}]]');
+    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor:Walker\nassets/Door.class.hasset:["Actor",[{"id":"fn","name":"Open","pins":[]}],[],[],[],[]]\nassets/Usable.scriptinterface.hasset:["Usable",[{"name":"Use","pins":[]}]]');
     // So are a graph Class's Event Dispatchers, an Enum's members and a Structure's fields.
     const withInterface = codeIdeFilesKey(registry.list());
     await registry.deleteAsset("door");
@@ -108,6 +108,16 @@ describe("syncCodeIdeFiles", () => {
     await registry.deleteAsset("door");
     await registry.createAsset("project", "Door.class.hasset", { ...door([]), payload: { functions: [{ id: "fn", name: "Open", pins: [] }], variables: [], dispatchers: [{ id: "d", name: "Opened", pins: [] }], events: [{ id: "e", name: "Knock", pins: [] }] } });
     expect(codeIdeFilesKey(registry.list())).not.toBe(withDispatcher);
+    // And its components, which Code reads as members; moving one changes nothing declared.
+    const withComponent = async (x: number) => {
+      await registry.deleteAsset("door");
+      await registry.createAsset("project", "Door.class.hasset", { ...door([]), payload: { functions: [], variables: [],
+        components: [{ id: "move", classId: "MovementComponent", transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] } });
+      return codeIdeFilesKey(registry.list());
+    };
+    const placed = await withComponent(0);
+    expect(placed).toContain('["move","MovementComponent",null]');
+    expect(await withComponent(5)).toBe(placed);
     await registry.createAsset("project", "Team.enum.hasset", { guid: "team", type: "Enum", name: "Team", version: 1, dependencies: [], payload: { members: [{ name: "Red", value: 0 }] }, chunks: [] });
     expect(codeIdeFilesKey(registry.list()).split("\n").at(-1)).toBe('assets/Team.enum.hasset:["Team","team",[{"name":"Red","value":0}]]');
   });

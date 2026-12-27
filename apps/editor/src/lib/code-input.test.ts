@@ -43,6 +43,12 @@ const ASSETS: InputAssetDefinition[] = [
       { id: "aim-y", device: "gamepadAxis", code: "0:1", component: "y", deadZone: 0.15, invert: true },
     ],
   },
+  {
+    guid: "look", name: "Look", type: "InputAxis", valueType: "2d", bindings: [
+      { id: "look-x", device: "mouseAxis", code: "x", component: "x", scale: 0.5 },
+      { id: "look-y", device: "mouseAxis", code: "y", component: "y", scale: 0.5 },
+    ],
+  },
 ];
 const JUMP = "assets/Jump.input.hasset#jump";
 const STEER = "assets/Steer.input.hasset#steer";
@@ -50,8 +56,9 @@ const MOVE = "assets/Move.input.hasset#move";
 const WALK = "assets/Walk.input.hasset#walk";
 const SPRINT = "assets/Sprint.input.hasset#sprint";
 const AIM = "assets/Aim.input.hasset#aim";
+const LOOK = "assets/Look.inputaxis.hasset#look";
 const ASSET_TYPES: Record<string, string> = {
-  jump: "InputAction", steer: "InputAxis", move: "InputAxis", walk: "InputAction", sprint: "InputAction", aim: "InputAxis", scored: "GlobalEvent",
+  jump: "InputAction", steer: "InputAxis", move: "InputAxis", walk: "InputAction", sprint: "InputAction", aim: "InputAxis", look: "InputAxis", scored: "GlobalEvent",
 };
 /** Seconds per tick: held seconds add up to exact values. */
 const DT = 0.25;
@@ -587,10 +594,51 @@ describe("input references when Code compiles", () => {
 describe("the Classes in Code page's Input section", () => {
   it("compiles and runs its example", async () => {
     const example = docsCodeBlock("scripting/code.md › Input in code › 1")
-      .replaceAll("assets/Jump.input.hasset#4b1e…", JUMP).replaceAll("assets/Move.input.hasset#77aa…", MOVE);
+      .replaceAll("assets/Jump.inputaction.hasset#4b1e…", JUMP).replaceAll("assets/Move.inputaxis.hasset#77aa…", MOVE);
     const bundles = await codeBundles([{ name: "Runner", source: `export default class Runner extends Actor {\n${example}\n}\n` }]);
     const logs = await play(bundles, "Runner", [[key("Space", "down"), key("KeyD", "down")], [], [key("Space", "up")]]);
     expect(logs).toEqual(["jump", "move 1 0", "boost", "move 1 0", "boost", "landed after 0.25", "move 1 0"]);
+  });
+});
+
+describe("the Mouse look page's Code", () => {
+  it("turns the Spring Arm beside it by the mouse's movement, up and down no further than 60 degrees", async () => {
+    const source = docsCodeBlock("input/mouse-look.md › The same in Code › 1").replace("assets/Look.inputaxis.hasset#8c02…", LOOK);
+    const bundles = await codeBundles([
+      { name: "MouseLook", parent: "ActorComponent", source },
+      { name: "ArmProbe", parent: "ActorComponent", source: `export default class ArmProbe extends ActorComponent {
+  constructor() {
+    super();
+    this.tickEnabled = true;
+  }
+  override tick() {
+    const { pitch, yaw } = Engine.Transform.getComponentWorldRotation(this.ctx.getComponent(this.owner, "SpringArmComponent")!);
+    this.log(\`\${pitch.toFixed(1)} \${yaw.toFixed(1)}\`);
+  }
+}
+` },
+    ]);
+    const run = await session(bundles.map((bundle) => ({ ...bundle, assetGuid: `${bundle.classId}-guid` })), [
+      createActor("player", "Player", { components: [
+        { id: "arm", classId: "SpringArmComponent", properties: {} },
+        { id: "look", classId: "CodeComponent", properties: { codeGuid: "MouseLook-guid" } },
+        { id: "probe", classId: "CodeComponent", properties: { codeGuid: "ArmProbe-guid" } },
+      ] }),
+    ]);
+    const moved = (dx: number, dy: number) => ({ kind: "mouseMove" as const, dx, dy });
+    try {
+      run.step();
+      run.step(moved(40, 0));
+      run.step();
+      // Movement up the screen is positive: the arm sinks, so its camera looks up.
+      run.step(moved(-10, 20));
+      run.step(moved(0, 400));
+      run.step(moved(0, -400));
+      expect(run.errors()).toEqual([]);
+      expect(run.logs()).toEqual(["15.0 0.0", "15.0 20.0", "15.0 20.0", "5.0 15.0", "-60.0 15.0", "60.0 15.0"]);
+    } finally {
+      run.runtime.stop();
+    }
   });
 });
 

@@ -5,12 +5,14 @@
  * serve the IDE alone: the editor never type-checks Code. Pure: the editor's tables come in as data
  * (`codeIdeTypesInput`), and the text is built from named sections, so later sections append.
  */
-import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
+import { classGraphComponentFromHeaderRow, classHeaderComponentRow, codeSourcePathFor, ENGINE_VERSION, type SerializedComponent } from "@haptic/core";
 import { engineClassIds, engineParentOf } from "@haptic/editor-kit";
-import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, engineScriptApiFor } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, codeBaseTicksOnPause, codeEngineClassName, codeReferenceClasses, engineClassAncestry, engineScriptApiFor } from "@haptic/object-model";
 import { camelCaseName, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
+import { codeComponentMembers } from "./component-graph-members";
+import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
 import { codeInterfaceCatalog, codeInterfaceFunctions, codeInterfaceIdentifier } from "./code-interfaces";
 
 export const HAPTIC_DTS_FILE = "haptic.d.ts";
@@ -22,6 +24,8 @@ export interface CodeIdeBase {
   parent: string | null;
   /** Whether its classes tick, and so have `tickEnabled` and `tickInterval`. */
   ticks?: boolean;
+  /** Whether its classes have `tickOnPause`: actors and the Game Instance. */
+  ticksOnPause?: boolean;
 }
 
 /** One overridable member of an engine base, as the shared member table (`codeBaseMembersFor`) lists it. */
@@ -79,6 +83,8 @@ export interface CodeIdeGraphClass {
   variables: readonly CodeIdeGraphValue[];
   /** Its Event Dispatchers, by name, with their inputs. */
   dispatchers?: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[] }>;
+  /** Its components, inherited ones included, by the names Code reads them (`codeComponentMembers`), each with its class id. */
+  components?: ReadonlyArray<{ name: string; classId: string }>;
   /** Its custom events, by name, with their inputs: functions that return nothing. */
   events?: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[] }>;
 }
@@ -222,12 +228,33 @@ const KNOWN_TYPE_NAMES = new Set([
   "Vector", "Vector2", "Vector3", "Vector4", "Color", "PaletteColor", "Rotator", "Transform", "ScriptContext", "Promise", "Array",
 ]);
 
+/** The engine classes only references have, by name in Code, with their class ids; none without the bases (a test's own input). */
+function referenceClasses(input: CodeIdeTypesInput): Map<string, string> {
+  return new Map(input.bases.some((base) => base.id === "ActorComponent") ? codeReferenceClasses().map((id) => [codeEngineClassName(id), id]) : []);
+}
+
+/**
+ * Each engine component and 2D default actor as a class of its name in Code: a value functions that take a class accept,
+ * whose objects have its members (declared with the Engine API below) and its parent's. The other engine classes only
+ * references have (a Layer Camera, a Scene) are no values: a type of their members.
+ */
+function referenceClassDeclarations(input: CodeIdeTypesInput): string[] {
+  const merged = new Set(input.engineApi?.memberBases ?? []);
+  const bases = new Set(input.bases.map((base) => base.id));
+  return [...referenceClasses(input)].flatMap(([name, classId]) => {
+    const members = merged.has(name) ? [`interface ${name} extends ${name}EngineMembers {}`] : [];
+    if (!CODE_ENGINE_CLASSES.has(name)) return members.length > 0 ? members : [`type ${name} = any;`];
+    const parent = engineClassAncestry(classId).slice(1).find((id) => bases.has(id));
+    return [`declare class ${name}${parent && !LIBRARY_GLOBALS.has(parent) ? ` extends ${parent}` : ""} {}`, ...members];
+  });
+}
+
 /**
  * The loose type map: engine types a member names that this file does not declare (an asset, a component class)
  * are `any`, so a template's annotation always resolves.
  */
 function engineTypeAliases(input: CodeIdeTypesInput): string[] {
-  const declared = new Set([...KNOWN_TYPE_NAMES, ...input.bases.map((base) => base.id), ...input.engineApi?.typeNames ?? []]);
+  const declared = new Set([...KNOWN_TYPE_NAMES, ...input.bases.map((base) => base.id), ...input.engineApi?.typeNames ?? [], ...referenceClasses(input).keys()]);
   const names = new Set<string>();
   for (const members of Object.values(input.baseMembers ?? {})) {
     for (const member of members) {
@@ -250,6 +277,11 @@ const TICK_MEMBERS: readonly string[] = [
   "tickEnabled: boolean;",
   "/** Seconds of game time between ticks, as a graph Class's Tick Interval; 0 ticks every frame. physicsTick ignores it. */",
   "tickInterval: number;",
+];
+
+const TICK_ON_PAUSE_MEMBER: readonly string[] = [
+  "/** Whether it ticks while the game is paused, as Tick on Pause in a graph Class's defaults; off unless set. */",
+  "tickOnPause: boolean;",
 ];
 
 /**
@@ -280,10 +312,11 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
     return [`interface ${base.id} {`, ...indent(optional), "}"];
   }
   const heritage = base.parent && !LIBRARY_GLOBALS.has(base.parent) ? ` extends ${base.parent}` : "";
-  const parentTicks = heritage ? bases.find((entry) => entry.id === base.parent)?.ticks === true : false;
+  const parent = heritage ? bases.find((entry) => entry.id === base.parent) : undefined;
   const body = [
     ...(heritage ? [] : ["constructor();", ...COMMON_BASE_MEMBERS]),
-    ...(base.ticks && !parentTicks ? TICK_MEMBERS : []),
+    ...(base.ticks && !parent?.ticks ? TICK_MEMBERS : []),
+    ...(base.ticksOnPause && !parent?.ticksOnPause ? TICK_ON_PAUSE_MEMBER : []),
     ...(base.id === "DebugCommand" ? DEBUG_COMMAND_STATIC : []),
     ...lines,
     ...engineDispatcherLines(base),
@@ -298,7 +331,7 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
  * (`resolveCodeParent`).
  */
 function declaredCodeClasses(input: CodeIdeTypesInput): CodeIdeClass[] {
-  const bases = new Set(input.bases.map((base) => base.id));
+  const bases = new Set([...input.bases.map((base) => base.id), ...referenceClasses(input).keys()]);
   const counts = new Map<string, number>();
   for (const { name } of input.codeClasses) counts.set(name, (counts.get(name) ?? 0) + 1);
   return input.codeClasses.filter(({ name }) =>
@@ -331,6 +364,7 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
       ]);
     },
   },
+  { name: "Engine components and objects", render: (input) => referenceClassDeclarations(input) },
   { name: "Engine types", render: (input) => engineTypeAliases(input) },
   {
     name: "Engine API",
@@ -378,7 +412,7 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
  * takes and no second Enum or Structure shares, as a field or parameter annotation names them in Code.
  */
 function enumStructureDeclarations(input: CodeIdeTypesInput): string[] {
-  const taken = new Set([...KNOWN_TYPE_NAMES, ...LIBRARY_GLOBALS, ...input.bases.map((base) => base.id),
+  const taken = new Set([...KNOWN_TYPE_NAMES, ...LIBRARY_GLOBALS, ...input.bases.map((base) => base.id), ...referenceClasses(input).keys(),
     ...input.codeClasses.map((entry) => entry.name), ...(input.graphClasses ?? []).map((entry) => entry.classId),
     ...(input.interfaces ?? []).map((entry) => entry.name), ...input.engineApi?.typeNames ?? [],
     ...engineTypeAliases(input).map((line) => /^type (\S+)/.exec(line)![1]!)]);
@@ -415,7 +449,7 @@ function functionSignature(fn: { inputs: readonly CodeIdeGraphValue[]; outputs: 
  * methods), and its name as a value of `HapticInterface<…>`, which `Engine.Interfaces` takes.
  */
 function interfaceDeclarations(input: CodeIdeTypesInput): string[] {
-  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.name),
+  const taken = new Set([...input.bases.map((base) => base.id), ...referenceClasses(input).keys(), ...input.codeClasses.map((entry) => entry.name),
     ...(input.graphClasses ?? []).map((entry) => entry.classId), ...LIBRARY_GLOBALS]);
   const counts = new Map<string, number>();
   for (const iface of input.interfaces ?? []) counts.set(iface.name, (counts.get(iface.name) ?? 0) + 1);
@@ -450,10 +484,11 @@ function graphValueType(value: Pick<CodeIdeGraphValue, "typeId" | "container">):
 /** Each graph Class whose class id is a free identifier, under its nearest declared parent. */
 function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
   const graphClasses = [...input.graphClasses ?? []];
-  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.name), ...LIBRARY_GLOBALS]);
+  const taken = new Set([...input.bases.map((base) => base.id), ...referenceClasses(input).keys(), ...input.codeClasses.map((entry) => entry.name), ...LIBRARY_GLOBALS]);
   const declared = graphClasses.filter((entry) => /^[A-Za-z_$][\w$]*$/.test(entry.classId) && !taken.has(entry.classId));
   // What a parent class id is declared as here: a Code class by its own name.
   const names = new Map([...[...input.bases.map((base) => base.id), ...declared.map((entry) => entry.classId)].map((id) => [id, id] as const),
+    ...[...referenceClasses(input)].map(([name, id]) => [id, name] as const),
     ...declaredCodeClasses(input).map((entry) => [entry.classId, entry.name] as const)]);
   return declared.sort((a, b) => a.classId.localeCompare(b.classId)).flatMap((entry) => {
     const parent = entry.parent ? names.get(entry.parent) : undefined;
@@ -468,6 +503,7 @@ function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
     }
     // A function, a variable or a dispatcher of the same name comes first, as the game resolves it.
     const named = new Set([...entry.functions, ...entry.variables, ...entry.dispatchers ?? []].map((member) => camelCaseName(member.name)));
+    const eventNames = new Set((entry.events ?? []).map((event) => camelCaseName(event.name)));
     const members = [
       ...functions,
       ...(entry.events ?? []).flatMap((event) => {
@@ -479,6 +515,8 @@ function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
         return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}: ${graphValueType(variable)};`] : [];
       }),
       ...(entry.dispatchers ?? []).flatMap(dispatcherLine),
+      ...(entry.components ?? []).flatMap((component) =>
+        named.has(component.name) || eventNames.has(component.name) ? [] : [`readonly ${component.name}: ${names.get(component.classId) ?? "any"};`]),
     ];
     return [`declare class ${entry.classId}${heritage} {`, ...indent(members), "}"];
   });
@@ -521,7 +559,7 @@ export function codeIdeBases(): CodeIdeBase[] {
   return bases.map((id) => {
     let parent = engineParentOf(id) ?? null;
     while (parent && !bases.includes(parent)) parent = engineParentOf(parent) ?? null;
-    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members) };
+    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members), ticksOnPause: codeBaseTicksOnPause(id) };
   });
 }
 
@@ -551,12 +589,24 @@ export function codeIdeClasses(
     }));
 }
 
+/** A Class's own components, from its saved header. */
+export function headerComponents(asset: ClassAssetRef): SerializedComponent[] {
+  const rows = asset.header.payload?.components;
+  return Array.isArray(rows) ? rows.flatMap((row) => {
+    const component = classHeaderComponentRow(row);
+    return component ? [classGraphComponentFromHeaderRow(component)] : [];
+  }) : [];
+}
+
 /** The graph Classes of `assets`, from their saved headers (`classHeaderMeta`: functions with pins, variables). */
 export function codeIdeGraphClasses(assets: ReadonlyArray<ClassAssetRef & { path: string }>): CodeIdeGraphClass[] {
   const values = (list: unknown): CodeIdeGraphValue[] => Array.isArray(list)
     ? list.flatMap((entry) => entry && typeof entry === "object" && typeof (entry as CodeIdeGraphValue).name === "string" ? [entry as CodeIdeGraphValue] : [])
     : [];
-  return assets.filter((asset) => asset.header.type === "Class").map((asset) => {
+  const classes = assets.filter((asset) => asset.header.type === "Class");
+  const parents = new Map(assets.map((asset) => [classIdFromClassAsset(asset), asset.header.parentClass ?? null] as const));
+  const graphs = Object.fromEntries(classes.map((asset) => [classIdFromClassAsset(asset), { nodes: [], edges: [], components: headerComponents(asset) }]));
+  return classes.map((asset) => {
     const payload = asset.header.payload ?? {};
     const functions = values(payload.functions).map((fn) => {
       const pins = values((fn as unknown as { pins?: unknown }).pins).filter((pin) => pin.typeId !== "exec");
@@ -576,8 +626,11 @@ export function codeIdeGraphClasses(assets: ReadonlyArray<ClassAssetRef & { path
       name: event.name,
       inputs: values((event as unknown as { pins?: unknown }).pins).filter((pin) => pin.typeId !== "exec"),
     }));
+    const classId = classIdFromClassAsset(asset);
+    const components = codeComponentMembers(mergedPrefabComponentsForClass({ classId, parentOf: (id) => parents.get(id) ?? null, graphs }) ?? []);
     return {
-      classId: classIdFromClassAsset(asset), parent: asset.header.parentClass ?? null, functions, variables: values(payload.variables),
+      classId, parent: asset.header.parentClass ?? null, functions, variables: values(payload.variables),
+      ...(components.length > 0 ? { components: components.map(({ name, component }) => ({ name, classId: component.classId })) } : {}),
       ...(dispatchers.length > 0 ? { dispatchers } : {}),
       ...(events.length > 0 ? { events } : {}),
     };

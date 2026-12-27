@@ -14,9 +14,7 @@ import { docsNodeKey } from "@haptic/build-config/docs-index-format";
 /** Type-checks `source` against the declarations; the problems' messages. */
 function check(source: string): string[] {
   const dir = mkdtempSync(path.join(tmpdir(), "haptic-api-types-"));
-  const members = new Map(["Actor", "ActorComponent", "SceneLayerActorSwitcher"].map((base) => [base, codeApiMembersOf(base).map((member) => ({
-    name: member.name, kind: member.kind, async: member.async, readOnly: member.readOnly, fn: member.fn,
-  }))]));
+  const members = new Map(["Actor", "ActorComponent", "SceneLayerActorSwitcher"].map((base) => [base, codeApiMembersOf(base)]));
   writeFileSync(path.join(dir, "haptic.d.ts"), engineApiDeclarations(codeNodeApi(), codeNodeApiMath(), ASSET_TYPES) +
     engineMemberDeclarations(members, ASSET_TYPES) +
     // What the base class declarations will say, merging each base's engine members.

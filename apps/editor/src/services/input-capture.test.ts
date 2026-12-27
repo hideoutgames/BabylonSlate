@@ -882,6 +882,16 @@ describe("mouse movement", () => {
     expect(moved()).toEqual([[-1, 0]]);
   });
 
+  it("is none for an event that carries no place, and counts again from the next one that does", () => {
+    const { canvas, mouse, moved } = fixture();
+    mouse("pointermove", 10, 10);
+    canvas.dispatchEvent(Object.assign(new Event("pointermove"), { pointerId: 1, pointerType: "mouse", button: -1, buttons: 0 }));
+    mouse("pointermove", 90, 10);
+    expect(moved()).toEqual([]);
+    mouse("pointermove", 94, 7);
+    expect(moved()).toEqual([[4, 3]]);
+  });
+
   it("is none for a finger or a pen, for the free camera and for engine UI's own pointer", () => {
     let freeCam = false;
     const owned = new Set<number>();

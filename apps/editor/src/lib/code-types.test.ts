@@ -37,6 +37,7 @@ const CODE_STATS = `export default class CodeStats extends Actor {
   counts = [4, 5];
   target: Actor | null = null;
   buddy: Minion | null = null;
+  spawned: Class<Minion> | null = null;
   skin: Texture | null = null;
   mode: Mode | null = null;
   stats: Stats | null = null;
@@ -62,6 +63,7 @@ const GRAPH_MEMBERS: GraphClassMember[] = [
   { id: "12", kind: "variable", name: "Counts", typeId: "float", container: "array", defaultValue: [4, 5] },
   { id: "13", kind: "variable", name: "Target", typeId: "object", typeClassId: "Actor", defaultValue: null },
   { id: "14", kind: "variable", name: "Buddy", typeId: "object", typeClassId: "Minion", defaultValue: null },
+  { id: "spawned", kind: "variable", name: "Spawned", typeId: "class", typeClassId: "Minion", defaultValue: null },
   { id: "15", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: null },
   { id: "16", kind: "variable", name: "Mode", typeId: "enum", typeClassId: "mode-guid", defaultValue: null },
   { id: "17", kind: "variable", name: "Stats", typeId: "struct", typeClassId: "stats-guid", defaultValue: null },
@@ -145,6 +147,9 @@ describe("Code member types, as a graph Class's", () => {
     ["values: number | string", { typeId: "wildcard" }],
     ["values: Unknown", { typeId: "wildcard" }],
     ["values: Class", { typeId: "class" }],
+    // Limited to one kind of class, as the engine functions' parameters are written.
+    ["values: Class<Actor>", { typeId: "class", typeClassId: "Actor" }],
+    ["values: Class<Slider2DComponent>[]", { typeId: "class", typeClassId: "2DSliderComponent", container: "array" }],
   ])("types the pin of %s as a graph function pin can be", async (param, pin) => {
     const code = await codeCompileHeaderMeta(`export default class Lib extends FunctionLibrary {\n  take(${param}) {}\n}\n`, ASSETS);
     expect(code.functions[0]!.pins).toEqual([{ id: "code:take:values", name: "Values", ...pin, direction: "in" }]);
