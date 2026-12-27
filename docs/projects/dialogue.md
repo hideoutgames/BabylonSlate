@@ -34,7 +34,7 @@ Add nodes with **Add Node**, wire them from **Start**, and select a node to set 
 | **Branch on Flag** | Continues from **True** when the flag is set, else from **False**. |
 | **End** | Ends the conversation. |
 
-**Text** on Say, **Flag** on Set Flag and Branch on Flag, and **Event Name** on Trigger Event are required: **Compiler Results** lists an empty one as an error, and Play stops until you fill it in. A conversation also ends at an exec output with no wire.
+**Text** on Say, **Flag** on Set Flag and Branch on Flag, and **Event Name** on Trigger Event are required: **Compiler Results** lists an empty one as an error when you **Compile**, and Play stops until you fill it in. A conversation also ends at an exec output with no wire.
 
 ## Play it from a Class
 

@@ -171,6 +171,138 @@ describe("ValidationProvider", () => {
     expect(current.focusDiagnostic).toBeNull();
   });
 
+  describe("a graph document's problems", () => {
+    const HERO = "graph:assets/Hero.class.hasset", HERO_PATH = "assets/Hero.class.hasset";
+    const problem = (nodeId: string, over: Partial<Diagnostic> = {}): Diagnostic =>
+      ({ severity: "error", code: "pin.missing_input", message: `${nodeId} needs a wire`, assetGuid: HERO_PATH, graphId: HERO, nodeId, pinId: "in", ...over });
+    let current!: ReturnType<typeof useValidation>;
+    function Probe() { current = useValidation(); return null; }
+    const view = (scopeKey: string, open = ["scene", HERO]) => <ValidationProvider scopeKey={scopeKey} retainScopeKeys={open}><Probe /></ValidationProvider>;
+    const live = (rows: Diagnostic[]) => act(() => current.setDiagnostics(rows, { replaces: (row) => row.assetGuid === HERO_PATH, settles: true, live: true }));
+    const compile = (rows: Diagnostic[], options?: { asked?: boolean }) =>
+      act(() => current.revealDiagnostics([{ documentId: HERO, path: HERO_PATH, content: {}, rows }], options));
+    const listed = () => current.diagnosticsOf(HERO).map((row) => row.message);
+
+    it("enter its list by a compile, leave it once fixed, and wait for the next compile when they come back", () => {
+      render(view(HERO));
+      live([problem("a"), problem("b")]);
+      expect(listed()).toEqual([]);
+      expect(current.errorCount).toBe(0);
+      expect(current.openErrors).toEqual([]);
+      compile([problem("a"), problem("b")]);
+      expect(listed()).toEqual(["a needs a wire", "b needs a wire"]);
+      live([problem("b")]);
+      expect(listed()).toEqual(["b needs a wire"]);
+      live([problem("a"), problem("b")]);
+      expect(listed()).toEqual(["b needs a wire"]);
+      compile([problem("a"), problem("b")]);
+      expect(listed()).toEqual(["b needs a wire", "a needs a wire"]);
+    });
+
+    it("count one by one when a node has two of a kind", () => {
+      render(view(HERO));
+      const twice = [problem("a", { message: "First" }), problem("a", { message: "Second" })];
+      compile(twice);
+      expect(current.errorCount).toBe(2);
+      live([twice[1]!]);
+      expect(listed()).toEqual(["Second"]);
+      live(twice);
+      expect(current.errorCount).toBe(1);
+    });
+
+    it("reach a document behind another tab, and settle the lists of the others", () => {
+      const { rerender } = render(view("scene"));
+      const elsewhere = problem("x", { assetGuid: "assets/Other.class.hasset", graphId: "graph:assets/Other.class.hasset" });
+      act(() => current.setDiagnostics([problem("a"), problem("gone"), elsewhere]));
+      compile([problem("a"), problem("b")]);
+      // The Scene's list, from Play, loses the row the compile no longer finds and gains none.
+      expect(current.diagnostics.map((row) => row.nodeId)).toEqual(["a", "x"]);
+      expect(listed()).toEqual(["a needs a wire", "b needs a wire"]);
+      rerender(view(HERO));
+      expect(current.errorCount).toBe(2);
+      live([problem("b")]);
+      rerender(view("scene"));
+      expect(current.diagnostics.map((row) => row.nodeId)).toEqual(["x"]);
+    });
+
+    it("leave with their document, listed or held back", () => {
+      const { rerender } = render(view(HERO));
+      live([problem("a", { source: "preview" })]);
+      compile([problem("b")]);
+      rerender(view("scene"));
+      rerender(view("scene", ["scene"]));
+      expect(current.compileCheckOf(HERO)).toBeNull();
+      // Opened again, the next compile shows what it finds and nothing the closed tab had held back.
+      rerender(view(HERO));
+      compile([]);
+      expect(listed()).toEqual([]);
+    });
+
+    it("include the preview build's, which only the editor finds, once a compile shows them", () => {
+      render(view(HERO));
+      const shader = problem("glsl", { code: "material.compile.glsl", source: "preview" });
+      live([shader]);
+      expect(listed()).toEqual([]);
+      expect(current.compileCheckOf(HERO)).toBeNull();
+      compile([]);
+      expect(listed()).toEqual(["glsl needs a wire"]);
+      expect(current.compileCheckOf(HERO)).toEqual({ content: {}, unseen: false });
+      live([]);
+      expect(listed()).toEqual([]);
+      live([problem("late")]);
+      expect(current.compileCheckOf(HERO)?.unseen).toBe(true);
+    });
+
+    it("leave out what a build of older content found, which a build of the new one has not confirmed", () => {
+      render(view(HERO));
+      const shader = problem("glsl", { code: "material.compile.glsl", source: "preview" });
+      const edited = () => act(() => current.setDiagnostics([], {
+        replaces: (row) => row.graphId === HERO && row.source !== "preview", settles: true, live: true,
+      }));
+      // Held back: a save after the next edit does not show it.
+      live([shader]);
+      edited();
+      compile([]);
+      expect(listed()).toEqual([]);
+      // Shown: the edit alone keeps it, and the next compile without a build of the edit drops it.
+      live([shader]);
+      compile([]);
+      edited();
+      expect(listed()).toEqual(["glsl needs a wire"]);
+      compile([]);
+      expect(listed()).toEqual([]);
+    });
+
+    it("arrive for the drawer when a compile adds some, or was asked for and finds some still there", () => {
+      render(view(HERO));
+      const arrivals = () => current.problemArrivalsOf(HERO);
+      live([problem("a")]);
+      expect(arrivals()).toBe(0);
+      compile([problem("a")]);
+      expect(arrivals()).toBe(1);
+      // Compile on Save finds the same one again: nothing new. Pressing Compile shows it.
+      compile([problem("a")]);
+      expect(arrivals()).toBe(1);
+      compile([problem("a")], { asked: true });
+      expect(arrivals()).toBe(2);
+      compile([], { asked: true });
+      expect(arrivals()).toBe(2);
+    });
+
+    it("follow a renamed document, in every list", () => {
+      const NEXT = "graph:assets/Knight.class.hasset";
+      const { rerender } = render(view("scene"));
+      act(() => current.setDiagnostics([problem("a")]));
+      compile([problem("a"), problem("f", { graphId: "fn-attack" })]);
+      act(() => current.moveDocument(HERO, NEXT));
+      rerender(view(NEXT, ["scene", NEXT]));
+      expect(current.diagnostics.map((row) => [row.assetGuid, row.graphId])).toEqual([
+        ["assets/Knight.class.hasset", NEXT], ["assets/Knight.class.hasset", "fn-attack"],
+      ]);
+      expect(current.openErrors).toHaveLength(2);
+    });
+  });
+
   it("keeps the published diagnostics when a panel recomputes an equal list", () => {
     const validation = renderValidation();
     act(() => validation().setDiagnostics([pairingWarning("Needs a collider.")]));

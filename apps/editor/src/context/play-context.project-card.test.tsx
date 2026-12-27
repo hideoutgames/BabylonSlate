@@ -10,7 +10,7 @@ import { PlayProvider } from "./play-context";
 const host = vi.hoisted(() => ({
   startEngine: vi.fn(),
   registry: { list: () => [], getByGuid: () => undefined, getByPath: () => undefined },
-  validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
+  validation: { setDiagnostics: () => {}, revealDiagnostics: () => {}, setFocusDiagnostic: () => {} },
   settings: { settings: { debuggerDefaults: {} }, updateDebuggerDefaults: async () => {} },
 }));
 

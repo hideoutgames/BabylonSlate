@@ -2,11 +2,14 @@ import { useEffect, useMemo } from "react";
 import type { Diagnostic } from "@haptic/scripting";
 import { useActiveDocumentId, useDocumentActions } from "../context/document-context";
 import { useOptionalValidation } from "../context/validation-context";
+import type { DrawerResults } from "../shell/results-drawer";
 import { primaryDockPanel, type DockviewDocumentKind } from "../shell/window-catalog";
+import { assetGraphDiagnostics, type AssetGraphRow } from "./asset-graph-rows";
+import { ownsGraphRow } from "./graph-diagnostics-scope";
 import { PROJECT_FILES_GRAPH_ID } from "./project-path-diagnostics";
 
 /**
- * Publishes an open document's live problems into its Compiler Results list while its tab is the active document,
+ * Publishes an open Code document's live problems into its Compiler Results list while its tab is the active document,
  * replacing only its own rows (its asset's, or its document's, but never the Project Files rows about its files, which
  * the Compiler Results panel keeps, nor those only Play finds). A tab stays mounted behind other tabs, so publishing
  * while hidden, or replacing the whole list, would overwrite the rows the active document's graph published. A problem
@@ -33,25 +36,59 @@ export function usePublishDocumentDiagnostics(options: {
   }, [active, diagnostics, documentId, partial, path, setDiagnostics]);
 }
 
+/** A listed row as an asset graph's canvas and Compiler Results window show it. */
+export type ShownGraphRow = Diagnostic & { line?: number };
+
+const withLines = (rows: readonly Diagnostic[]): ShownGraphRow[] => rows.map((row) => ({ ...row, line: row.bodyLine }));
+
+/** What `useResultsDrawer` follows of a document's list, so new problems open its Compiler Results window. */
+export function useDrawerResults(documentId: string | undefined): DrawerResults {
+  const arrivals = useOptionalValidation()?.problemArrivalsOf(documentId ?? "");
+  return { documentId, arrivals };
+}
+
+/** Rows a compile has shown of `documentId`'s own graph, from its list in Compiler Results; none without a ValidationProvider. */
+export function useShownGraphRows(documentId: string, path: string | undefined): ShownGraphRow[] {
+  const listed = useOptionalValidation()?.diagnosticsOf(documentId);
+  return useMemo(
+    () => withLines((listed ?? []).filter((row) => ownsGraphRow(row, documentId, path ?? ""))),
+    [documentId, listed, path],
+  );
+}
+
 /**
- * For an editor whose Compiler Results window lists its own checks (a Behaviour Tree, Material, Particle Graph or
- * extension graph): publishes those rows, so its errors count on Play and in the status bar, and focuses the node of a
- * row opened from another tab, with the graph brought forward.
+ * For an editor with a Compiler Results window of its own (a Behaviour Tree, Material, Particle Graph or extension
+ * graph): checks the document while it is the active one, which clears what an edit fixed and holds back what it broke
+ * until a compile, and focuses the node of a row opened from another tab, with the graph brought forward. Returns the
+ * rows to show, on the canvas and in the window.
  */
-export function useAssetGraphDiagnostics({ documentId, kind, path, rows, focusNode }: {
+export function useAssetGraphDiagnostics({ documentId, kind, path, rows, previewRows, live = true, focusNode }: {
   documentId: string;
   kind: DockviewDocumentKind;
   /** Undefined until the document is open. */
   path: string | undefined;
   /** Null while what the check reads (a Blackboard, Material Functions) still loads. */
-  rows: readonly (Pick<Diagnostic, "code" | "message" | "nodeId" | "pinId"> & { severity: "error" | "warning" | "info"; line?: number })[] | null;
+  rows: readonly AssetGraphRow[] | null;
+  /** The problems the editor's preview found building the graph as it is now; null until it has, which keeps the ones shown. */
+  previewRows?: readonly AssetGraphRow[] | null;
+  /** False for a document without a graph (a Material Instance), whose problems show as they are found. */
+  live?: boolean;
   focusNode: (nodeId: string) => void;
-}): void {
+}): ShownGraphRow[] {
   const active = useActiveDocumentId() === documentId;
-  const diagnostics = useMemo(() => rows?.map(({ severity, code, message, nodeId, pinId, line }): Diagnostic => ({
-    severity, code, message, assetGuid: path ?? "", graphId: documentId, nodeId, pinId, bodyLine: line,
-  })) ?? null, [documentId, path, rows]);
-  usePublishDocumentDiagnostics({ active: active && path !== undefined, documentId, path: path ?? "", diagnostics });
+  const setDiagnostics = useOptionalValidation()?.setDiagnostics;
+  const found = useMemo(() => path === undefined || !rows ? null : [
+    ...assetGraphDiagnostics(rows, documentId, path),
+    ...assetGraphDiagnostics(previewRows ?? [], documentId, path, "preview"),
+  ], [documentId, path, previewRows, rows]);
+  useEffect(() => {
+    if (!active || path === undefined || !found) return;
+    setDiagnostics?.(found, {
+      replaces: (row) => ownsGraphRow(row, documentId, path) && (row.source !== "preview" || Boolean(previewRows)),
+      settles: true,
+      live,
+    });
+  }, [active, documentId, found, live, path, previewRows, setDiagnostics]);
   const { activateDockPanel } = useDocumentActions();
   const focus = useOptionalValidation()?.focusDiagnostic;
   useEffect(() => {
@@ -59,4 +96,7 @@ export function useAssetGraphDiagnostics({ documentId, kind, path, rows, focusNo
     activateDockPanel(primaryDockPanel(kind));
     focusNode(focus.nodeId);
   }, [activateDockPanel, active, focus, focusNode, kind]);
+  const shown = useShownGraphRows(documentId, path);
+  // Play and a compile replace the active document's list and check no document without a graph, so it lists its own.
+  return useMemo(() => live ? shown : withLines(found ?? []), [found, live, shown]);
 }
