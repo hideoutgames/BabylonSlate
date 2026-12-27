@@ -498,7 +498,7 @@ describe("formatFeatureTestCheckReport", () => {
     const row = (label: string) => lines.find((line) => line.startsWith(`    ${label} `))!;
     expect(lines[0]).toMatch(/^Haptic Feature Test Check \(Profile\)/);
     // The render loop's own count and the game's tick rate, which the loop does not set.
-    expect(lines).toContain("  Play: loaded in 2.0 s; no frames sampled; render loop 22 fps (last second); game 60 ticks/s");
+    expect(lines).toContain("  Play: loaded in 2.0 s; frame cap unknown; no frames sampled; render loop 22 fps (last second); game 60 ticks/s");
     expect(lines).toContain("  Restored: every setting as before the first step");
     expect(lines).toContain("  Resolution held: scale 0.75 (level 1.33) for every row, the session's own scale; Play was at scaling level 1.25 before");
     // The control view's visits, unchanged, at their times into the sweep, and its change over the run.
@@ -891,6 +891,8 @@ describe("device state and Soak in the report", () => {
       soak: { options: { minutes: 2, rowSeconds: 30, quality: null }, startMs: 20_000, rows, ended: null }, frameCap: { fps: 30, automatic: true },
     }));
     expect(text).toContain("  Soak: 2 min, a row every 30 s, at the session's quality tier, the session's frame cap (30 fps, from Automatic)");
+    // Play's own line names the cap too: its rate is then read against it.
+    expect(text.find((line) => line.startsWith("  Play: loaded"))).toContain("; frame cap 30 fps, from Automatic; ");
     // A cap of 0 is the display's own rate, not no frames.
     expect(lines(checked({ mode: "soak" }, { soak: { options: { minutes: 1, rowSeconds: 30, quality: "low" }, startMs: 0, rows: [], ended: null }, frameCap: { fps: 0, automatic: false } })))
       .toContain("  Soak: 1 min, a row every 30 s, at quality low, the session's frame cap (the display's refresh rate)");

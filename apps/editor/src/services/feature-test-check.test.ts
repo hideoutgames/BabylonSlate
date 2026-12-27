@@ -267,9 +267,9 @@ describe("runFeatureTestCheck", () => {
     });
     const main = report.scenes[0];
     expect(main.play.commands.map((command) => command.line)).toContain("ft_spawn 10");
-    // The fake first draws one shader per console line: the scene's commands and, before them, the frame-end fence
-    // sample's `framesinflight off` and the mode put back.
-    expect(main.play.firstDraws?.draws).toBe(main.play.commands.length + 2);
+    // The fake first draws one shader per console line: the scene's commands and, before them, `framecap` and the
+    // frame-end fence sample's `framesinflight off` and the mode put back.
+    expect(main.play.firstDraws?.draws).toBe(main.play.commands.length + 3);
   });
 
   it("fails a scene on a failed command or a session error, but not on warnings", async () => {
@@ -1982,10 +1982,10 @@ describe("Profile", { timeout: 120_000 }, () => {
     // The fake's tick index stands still: no game tick over Play's sample.
     expect(quick.ticksPerSecond).toBe(0);
     expect(quick.firstDrawsBeforeSweep).toBeUndefined();
-    // The fake first draws one shader per console line: before the sweep the frame-end fence sample's two, then the cap,
-    // four tiers, each with the fixed GPU load's two after its window, and the cap.
+    // The fake first draws one shader per console line: before the sweep the cap's reading and the frame-end fence sample's
+    // two, then the lifted cap, four tiers, each with the fixed GPU load's two after its window, and the cap put back.
     const benchmark = await run("benchmark");
-    expect(benchmark.firstDrawsBeforeSweep!.draws).toBe(2);
+    expect(benchmark.firstDrawsBeforeSweep!.draws).toBe(3);
     expect(benchmark.firstDraws!.draws).toBe(17);
   });
 

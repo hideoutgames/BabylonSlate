@@ -693,9 +693,9 @@ it("keeps Display Refresh Rate apart from Automatic, and Reset returns Play Fram
   const option = await screen.findByRole("option", { name: "Display Refresh Rate" });
   fireEvent.pointerDown(option);
   fireEvent.click(option);
-  await waitFor(() => expect(mode.textContent).toBe("Display Refresh Rate"));
+  await waitFor(() => expect(mode.textContent).toMatch(/^Display Refresh Rate/));
   fireEvent.click(screen.getByRole("button", { name: "Reset Play Frame Cap" }));
-  await waitFor(() => expect(mode.textContent).toContain("Automatic"));
+  await waitFor(() => expect(mode.textContent).toMatch(/^Automatic/));
 });
 
 it("shows 30 FPS for Automatic where the editor runs on an iPad", () => {
