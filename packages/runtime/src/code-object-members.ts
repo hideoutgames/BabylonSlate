@@ -7,8 +7,8 @@ import { ActorComponent, EngineObject, isComponentOnlyMemberName, isEngineObject
  * The reference stays the engine object itself; nothing is defined per object. One accessor per member name sits on
  * `EngineObject.prototype` (non-enumerable, configurable), installed while a live script host needs the name, and asks
  * the hosts whose Code is running. With no Code running, or for an object without the member, it reads as a missing
- * property does (`undefined`), and a write defines the object's own property, as a plain assignment would, except on a
- * component: a property it does not have, or one set while no Code runs, is reported and nothing is set.
+ * property does (`undefined`), and a write is reported and sets nothing: an own property would hide a wrong name from
+ * the code that wrote it, and nothing else in the game would ever read it.
  *
  * Never installed for a name an engine object already has (`isEngineObjectMemberName`: own properties, members of
  * every object-model class, duck-typed names such as `then` and `toJSON`), nor for a name already on the prototype. A
@@ -26,8 +26,8 @@ export interface CodeMemberResolver {
   get(target: EngineObject, name: string): unknown;
   /** Writes `target`'s member `name`; false when it has no such member. */
   set(target: EngineObject, name: string, value: unknown): boolean;
-  /** Reports a write to component `target` that set nothing: it has no member `name`, or no Code call runs. */
-  lostWrite(target: ActorComponent, name: string): void;
+  /** Reports a write to `target` that set nothing: it has no member `name`, or no Code call runs. */
+  lostWrite(target: EngineObject, name: string): void;
 }
 
 /** The resolvers that answer to each name: the array its accessor reads, changed in place. */
@@ -60,13 +60,7 @@ function accessor(name: string, resolvers: readonly CodeMemberResolver[]): Prope
       for (let wanted = 2; wanted > 0; wanted--) {
         for (const resolver of resolvers) if (resolver.activity() === wanted && resolver.set(this, name, value)) return;
       }
-      if (this instanceof ActorComponent) {
-        const running = resolvers.find((resolver) => resolver.activity() > 0);
-        (running ?? resolvers[0])?.lostWrite(this, name);
-        return;
-      }
-      // What the assignment does without the accessor: the object's own property.
-      Object.defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true });
+      (resolvers.find((resolver) => resolver.activity() > 0) ?? resolvers[0])?.lostWrite(this, name);
     },
   };
 }

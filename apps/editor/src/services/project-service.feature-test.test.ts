@@ -1241,6 +1241,8 @@ describe("FeatureTest starter", () => {
       "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
       // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.
       "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
+      // Movement beside a Ragdoll: it rests while the body is limp, then stands up and walks on.
+      "FT_PhysStumbler went limp, stood up and walked on",
       // The overlay camera rig sets and reads back its layer's Z-Order.
       "FT_UICameraRig set its layer's Z-Order and read it back",
       // AI: Set and Get Blackboard Value, Is Path Valid, Find Path to and Get Closest Navigable Point on the baked navmesh.

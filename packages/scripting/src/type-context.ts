@@ -101,6 +101,8 @@ export type TypeContext = {
   materialDomains?: Readonly<Record<string, string>>;
   classId?: string;
   members?: readonly ClassMemberSymbol[];
+  /** An Animation Graph's script: its variables take their Enum in the Variables window, not in the Inspector. */
+  animationGraph?: boolean;
   implementedInterfaces?: readonly InterfaceMethodContext[];
   parentFunctionSignatures?: readonly ParentFunctionSignature[];
   /** True when the graph being validated is an interface method implementation. */

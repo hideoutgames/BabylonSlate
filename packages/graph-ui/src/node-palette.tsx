@@ -13,7 +13,7 @@ import {
 } from "./graph-connect";
 import { headerContrastColor, nodeKind, nodeRoleClass, nodeVisualRole, type NodeKindInput } from "./node-theme";
 import { NodeKindIcon } from "./node-icons";
-import { searchPaletteNodes } from "./node-palette-search";
+import { betterPaletteMatch, searchPaletteNodes } from "./node-palette-search";
 
 export interface NodePaletteProps {
   open: boolean;
@@ -258,6 +258,41 @@ export function NodePalette({
     [learnedScores, suggestedCopies],
   );
 
+  const turnOffButton = (label: string, focusSearch: () => void) => (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      aria-label="Turn Off Context Sensitive"
+      // A press keeps the focus where it is, so a touch opens no keyboard; the button goes away with the hint.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        setContextSensitive(false);
+        if (event.detail === 0) focusSearch();
+      }}
+    >
+      {label}
+    </Button>
+  );
+
+  /** A hidden node that matches the search better than every listed one, such as the exact title typed, is named above the list. */
+  const renderNotice = ({ query, category, focusSearch }: { query: string; category: string | null; focusSearch: () => void }) => {
+    if (!contextSensitive || !query.trim()) return undefined;
+    const listed = new Set(allNodes);
+    const inCategory = (node: PaletteNode) => category === null || node.category === category;
+    const hidden = betterPaletteMatch(
+      (paletteNodes ?? []).filter((node) => !listed.has(node) && inCategory(node)), items.filter(inCategory), query);
+    if (!hidden) return undefined;
+    return (
+      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground" data-testid="node-palette-better-hidden">
+        <p className="min-w-0 flex-1">
+          Context Sensitive hides <span className="text-foreground">{hidden.title}</span>.
+        </p>
+        {turnOffButton("Turn Off", focusSearch)}
+      </div>
+    );
+  };
+
   /** A search that finds nothing here but would without Context Sensitive says so, and offers to turn it off. */
   const renderEmpty = ({ query, category, focusSearch }: { query: string; category: string | null; focusSearch: () => void }) => {
     if (!contextSensitive || !query.trim()) return undefined;
@@ -271,19 +306,7 @@ export function NodePalette({
         <p>
           Context Sensitive hides <span className="text-foreground">{hidden[0]!.title}</span>{others}.
         </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          // A press keeps the focus where it is, so a touch opens no keyboard; the button goes away with the hint.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={(event) => {
-            setContextSensitive(false);
-            if (event.detail === 0) focusSearch();
-          }}
-        >
-          Turn Off Context Sensitive
-        </Button>
+        {turnOffButton("Turn Off Context Sensitive", focusSearch)}
       </div>
     );
   };
@@ -324,6 +347,7 @@ export function NodePalette({
         </label>
       }
       renderEmpty={renderEmpty}
+      renderNotice={renderNotice}
       searchLabel="Search Nodes"
       searchPlaceholder="Search nodes"
       treeLabel={pinFiltered ? "Suggested Nodes" : "Nodes"}

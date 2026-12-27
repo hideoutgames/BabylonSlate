@@ -105,7 +105,7 @@ export function TimelineAssetClipsPanel(_props: IDockviewPanelProps) {
         {clips.length ? <TreeView
           aria-label="Timeline Clips"
           data-testid="timeline-asset-clips"
-          rowHeight={touch ? 44 : undefined}
+          touchRows={touch}
           nodes={nodes}
           selectedId={selected ?? null}
           onSelect={(key) => selectClip(id, key)}

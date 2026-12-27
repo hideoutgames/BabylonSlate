@@ -128,9 +128,13 @@ With a Dynamic Rigid Body:
 - Give the actor's Collider a Friction of 0 to keep it from sticking to walls. Without a Collider, the capsule has no friction.
 - The check below the actor ignores collision layers, so a surface on a layer the actor does not collide with can still count as ground.
 
+## Movement and a Ragdoll
+
+A [Ragdoll](../components/ragdoll.md) may sit on the same actor. While it is active the limp body has the actor and Movement rests; when you turn it off, the character stands up where the body lies and Movement goes on. See [With a Ragdoll](../components/movement.md#with-a-ragdoll).
+
 ## Gotchas
 
-- Do not combine Movement with a Nav Agent, Ragdoll, Water Buoyancy, a second Movement or a Static Rigid Body on the same actor; **Compiler Results** warns that Movement cannot simulate.
+- Do not combine Movement with a Nav Agent, Water Buoyancy, a second Movement or a Static Rigid Body on the same actor; **Compiler Results** warns that Movement cannot simulate.
 - Without a Rigid Body, or with a Kinematic one, Colliders and Mesh collision on the same actor do not change the capsule. Actor scale does not resize it either; set **Radius** and **Height**.
 - Movement covers walking and jumping, and free movement without gravity. Moving platforms do not reliably carry the character.
 - For a simple sliding move without Movement, use [Move Character](../scripting/class/move-character.md) on an actor with a collider.

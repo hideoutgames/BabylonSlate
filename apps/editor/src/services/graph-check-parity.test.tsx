@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { IDockviewPanelProps } from "dockview-react";
-import { createDefaultAnimGraph, createDefaultTransitionRuleGraph } from "@haptic/anim-graph";
+import { ANIM_POSE_LAYERED_BLEND_TYPE, createDefaultAnimGraph, createDefaultTransitionRuleGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
 import { documentId, type DocumentRef } from "@haptic/core";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
@@ -126,6 +126,16 @@ function enumAnimGraph(dimension: "3d" | "2d", enumGuid: string) {
   return doc;
 }
 
+/** A Layered Blend per Bone whose wired Blend Pose has no branch. */
+function layeredAnimGraph() {
+  const doc = createDefaultAnimGraph("Loco");
+  const { stateGraph } = doc.stateMachine.states[0]!;
+  stateGraph.nodes.push({ id: "blend", type: ANIM_POSE_LAYERED_BLEND_TYPE, position: { x: 0, y: 0 }, data: { count: 1, layers: [] } },
+    { ...structuredClone(stateGraph.nodes.find((node) => node.type.startsWith("anim.pose.") && node.data.assetGuid !== undefined)!), id: "wave" });
+  stateGraph.edges.push({ id: "wave-blend", source: "wave", sourceHandle: "pose", target: "blend", targetHandle: "blendPose0" });
+  return doc;
+}
+
 function behaviourTree() {
   const tree = createDefaultBehaviourTree();
   tree.nodes.find((node) => node.id === "sequence")!.children = ["gone"];
@@ -171,10 +181,17 @@ const KINDS: { type: AssetType; kind: DocumentRef["kind"]; broken: (content: Rec
       { id: "anim", classId: "AnimationGraphComponent", properties: { graphGuid } },
     ] }),
   },
+  {
+    // Attach to Bone without a Bone Name.
+    type: "Class", kind: "graph", finds: ["actor.bone_name"], editor: graphPanel,
+    broken: (content) => ({ ...content, nodes: [SCRIPT.nodes[0], { id: "attach", type: "actor.attachToBone", position: { x: 300, y: 0 }, data: {} }],
+      edges: [{ id: "e1", source: "tick", target: "attach", sourceHandle: "execOut", targetHandle: "execIn" }] }),
+  },
   { type: "Scene", kind: "scene", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
   { type: "SceneLayer", kind: "scene-layer", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
   { type: "AnimationGraph3D", kind: "anim-graph-3d", broken: () => animGraph("3d"), editor: animEditor },
   { type: "AnimationGraph2D", kind: "anim-graph-2d", broken: () => animGraph("2d"), editor: animEditor },
+  { type: "AnimationGraph3D", kind: "anim-graph-3d", broken: layeredAnimGraph, finds: ["anim.missingBranch"], editor: animEditor },
   ...(["3d", "2d"] as const).map((dimension) => ({
     type: dimension === "3d" ? "AnimationGraph3D" as const : "AnimationGraph2D" as const, kind: `anim-graph-${dimension}` as const,
     uses: "Enum" as const, broken: (_content: Record<string, unknown>, enumGuid: string) => enumAnimGraph(dimension, enumGuid), editor: animEditor,
@@ -235,6 +252,8 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
 
   const [check] = await act(() => actions.checkOpenGraphs([id]));
   expect(check!.rows.length).toBeGreaterThan(0);
+  // An Animation Graph's variable takes its Enum in Variables, wherever a node reads it.
+  expect(check!.rows.filter((row) => /has no Enum chosen.*Inspector/.test(row.message))).toEqual([]);
   if (finds) expect(check!.rows.map((row) => row.code)).toEqual(expect.arrayContaining(finds));
   // A row of this graph no check finds: the live check has run once it is gone.
   const canary: Diagnostic = { severity: "error", code: "test.canary", message: "Canary", assetGuid: asset.path, graphId: id };

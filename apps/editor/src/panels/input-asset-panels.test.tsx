@@ -173,6 +173,13 @@ describe("input asset editor", () => {
       { device: "gamepadAxis", code: "0:2", component: "x", deadZone: 0.15, invert: false },
       { device: "gamepadAxis", code: "0:3", component: "y", deadZone: 0.15, invert: true },
     ]],
+    ["1d", ["ad", "arrows", "left-x", "mouse-x"], ["mouse"], "mouse-x", [
+      { device: "mouseAxis", code: "x", scale: 0.2 },
+    ]],
+    ["2d", ["wasd", "arrows", "left", "right", "mouse"], ["mouse-x"], "mouse", [
+      { device: "mouseAxis", code: "x", component: "x", scale: 0.2 },
+      { device: "mouseAxis", code: "y", component: "y", scale: 0.2 },
+    ]],
   ])("offers a %s axis only its own presets and keeps its Value when one is added", (valueType, offered, absent, pick, added) => {
     documentKind.value = "input-axis";
     documentExtra.valueType = valueType;

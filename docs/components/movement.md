@@ -83,13 +83,23 @@ With a Dynamic Rigid Body:
 
 With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by the actor's mass (1 without a Rigid Body) to Movement's velocity, so a launch pad can launch a walker.
 
+## With a Ragdoll
+
+A character can walk with Movement and go limp with a [Ragdoll](ragdoll.md) on the same actor. Leave the Ragdoll's **Enabled** off, turn it on from a graph when the character falls, and turn it off to stand up again. Movement and the Ragdoll take turns:
+
+- Movement moves the actor until the Ragdoll's **Status** reads `active`, a frame or two after Enabled turns on. The body starts with the character's speed.
+- While Status is `active`, Movement rests, as with its own Enabled off. **Set Movement Input**, **Add Movement Input**, **Jump**, **Set Velocity** and **Add Velocity** do nothing, and [Add Impulse](../scripting/class/add-impulse.md) pushes the limp body. **Velocity** and **Speed** read 0 and **Is Moving** reads off.
+- **Is Grounded** and **Is in Air** keep their last value while the body is limp, even in the air. Read the Ragdoll's **Status** with **Get Variable** to tell that the character is limp.
+- When the Ragdoll turns off, the character stands upright at once, with the facing the actor has, on the ground where the body lies. In the air it falls from there. Beside a wall it stands at the nearest free place on the same side.
+- It starts from rest, however fast the body moved. Give the input again if you set it only once: Movement forgets it while the character is limp.
+
 ## Notes
 
 - World scenes only. It works in 3D and 2D physics.
 - World Y is up. Ground movement uses X and Z in 3D, and X in 2D. Without gravity, movement also uses Y.
 - The actor covers the same distance across the ground uphill and downhill as on a flat floor. See [Slopes](../physics/movement.md#slopes).
 - A capsule from Radius and Height is a fixed size: actor scale does not resize it. A capsule taken from a Collider follows that Collider and the actor's scale. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor: the chosen Collider only describes Movement's capsule.
-- Use one Movement per actor. A Nav Agent, Ragdoll, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
+- Use one Movement per actor. A Nav Agent, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
 - Moving platforms are not guaranteed to carry the character.
 - Without a Rigid Body, or with a Kinematic one, walking into a wall or standing on the floor runs no [Event On Hit](../scripting/class/event-on-hit.md) on either actor: Movement stops the capsule just short of every surface. To react when the character reaches something, give it a trigger Collider slightly larger than its solid shape and use [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md). With a Dynamic Rigid Body, hits run as for any body. See [Collision](../physics/collision.md#hits-and-overlaps).
 

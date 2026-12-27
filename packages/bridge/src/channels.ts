@@ -295,7 +295,14 @@ export type ControlMessage =
    * started during Play preparation compiles it meanwhile. The session's `load` reuses it.
    */
   | { type: "preloadPhysics"; physicsWorld: "3d" | "2d"; havokWasmUrl?: string }
-  | { type: "ragdollPoseCaptured"; slotId: number; requestId: string; bones?: import("@haptic/core").RagdollBonePose[]; error?: string }
+  /**
+   * World-space bones for a `captureRagdollPose`, with the world position its actor was drawn at: frames later than the
+   * request and earlier than this reply, so the runtime moves the bones by how far the actor has gone since.
+   */
+  | {
+      type: "ragdollPoseCaptured"; slotId: number; requestId: string; bones?: import("@haptic/core").RagdollBonePose[];
+      actorPosition?: { x: number; y: number; z: number }; error?: string;
+    }
   | {
       type: "load";
       sessionGeneration?: number;

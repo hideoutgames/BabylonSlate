@@ -117,6 +117,18 @@ describe("ProjectService lifecycle", () => {
     await basic.closeProject();
   });
 
+  it("stores a project under a folder name Windows can hold and keeps the typed name", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(storage);
+    const { document } = await service.createEmptyProject("Con: Air?", { kind: "blank" });
+    expect(document.metadata.name).toBe("Con: Air?");
+    await service.closeProject();
+    await service.createEmptyProject("CON", { kind: "blank" });
+    await service.closeProject();
+    expect((await storage.listProjects()).map((project) => project.name).sort()).toEqual(["CON_", "Con_Air"]);
+    service.dispose();
+  });
+
   it("blocks every exposed project writer while keeping authoring reads and derived storage available", async () => {
     const storage = new MemoryStorageAdapter("documents");
     const service = new ProjectService(storage);
