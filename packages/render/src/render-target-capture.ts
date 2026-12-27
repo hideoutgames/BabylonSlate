@@ -284,9 +284,9 @@ export class RenderTargetCaptures {
   private readonly warnedLargeTargets = new Set<string>();
   /** Emitter meshes of the particle systems the capture being collected draws. */
   private readonly emitters = new Set<AbstractMesh>();
-  /** This frame's High and Full Quality captures, queued in `render()`. */
-  /** Fast captures that see a Portal, drawn in the same place. */
+  /** Fast captures that see a Portal, drawn after the High and Full Quality ones. */
   private readonly pendingPortalDraws: (() => void)[] = [];
+  /** This frame's High and Full Quality captures, queued in `render()`. */
   private readonly pendingViews: { actorId: string; guid: string; capture: Capture; target: Target }[] = [];
   /** Capture views awaiting confirmed native release before their output and lease go. */
   private readonly releases = new Set<Promise<void>>();
