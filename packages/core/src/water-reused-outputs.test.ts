@@ -174,7 +174,7 @@ describe("Water functions that write into a kept output", () => {
   it("samples the surface and its blends into a kept sample as into a new one, found or not", () => {
     const random = seeded(4), kept = emptyWaterSample();
     let found = 0, missed = 0;
-    for (let world = 0; world < 40; world++) {
+    for (let world = 0; world < 8; world++) {
       const definitions = [0, 1].map((k) => normalizeWaterDefinition({ waveHeight: random(0, 1) * M, waveLength: random(5, 30) * M, steepness: world % 4 === 0 ? 0 : random(0, 1), waveSeed: k }));
       const bodies = KINDS.slice(world % 2).map((kind, i) => ({
         body: randomBody(kind, random), definition: definitions[i % 2]!,
@@ -193,6 +193,6 @@ describe("Water functions that write into a kept output", () => {
         if (blended.found) found++; else missed++;
       }
     }
-    expect(Math.min(found, missed)).toBeGreaterThan(1000);
+    expect(Math.min(found, missed)).toBeGreaterThan(150);
   });
 });

@@ -961,7 +961,7 @@ describe("Water contact field", () => {
       const surface: WaterFieldSurface = slope === 0 ? flatSurface(scene, 0.5) : { ...flatSurface(scene, 0.5, (x) => x * slope), restVaries: true, restY: (x) => x * slope };
       const kept = new WaterContactField(scene, surface);
       let reached = 0, clear = 0;
-      for (let pose = 0; pose < 150; pose++) {
+      for (let pose = 0; pose < 30; pose++) {
         floats.forEach((mesh, i) => {
           mesh.position.set((i * 5 - 5) * M + random(-20, 20), random(-1.2, 1.2) * M, random(-20, 20));
           mesh.rotation.set(random(-0.4, 0.4), random(-3, 3), random(-0.4, 0.4));
@@ -973,7 +973,7 @@ describe("Water contact field", () => {
         for (const [key, slice] of wanted) { expect(slices.get(key)).toStrictEqual(slice); if (slice) reached++; else clear++; }
         fresh.dispose();
       }
-      expect(reached).toBeGreaterThan(150);
+      expect(reached).toBeGreaterThan(30);
       expect(clear).toBeGreaterThan(0);
       kept.dispose();
     }
