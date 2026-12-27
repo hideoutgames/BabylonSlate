@@ -101,6 +101,28 @@ describe("behaviour tree debugger", () => {
     expect(view.queryByText('"Gate"')).toBeNull();
   });
 
+  it("names nodes as the tree editor does and keys as the Blackboard spells them", () => {
+    const [root, move] = patrol.nodes;
+    const view = render(<DebugBehaviourTreeDialog open onOpenChange={vi.fn()} trees={[{
+      ...patrol,
+      blackboard: { patrol_point: "Gate" },
+      nodes: [
+        { ...root!, classId: "bt.composite.sequence" },
+        {
+          ...move!,
+          classId: "bt.task.moveTo",
+          decorators: [{ id: "limit", classId: "bt.decorator.timeLimit" }],
+          services: [{ id: "set", classId: "bt.service.setBlackboard" }],
+        },
+      ] as typeof patrol.nodes,
+    }]} />);
+    expect(view.getByText("Active: Move to")).toBeTruthy();
+    expect(view.getByText("Sequence")).toBeTruthy();
+    expect(view.getByText("Decorator: Time Limit, Idle")).toBeTruthy();
+    expect(view.getByText("Service: Set Blackboard, Idle")).toBeTruthy();
+    expect(view.getByText("patrol_point")).toBeTruthy();
+  });
+
   it("switches between actors running the same tree without mixing blackboards", async () => {
     const view = render(
       <DebugBehaviourTreeDialog

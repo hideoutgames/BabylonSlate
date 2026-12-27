@@ -1,3 +1,4 @@
+import { titleForBtClassId } from "@haptic/behaviour-tree";
 import type { DebugBehaviourTree } from "@haptic/bridge";
 import { sanitizeInspectValue } from "@haptic/object-model";
 import { useMemo, useState } from "react";
@@ -58,7 +59,7 @@ export function DebugBehaviourTreeDialog({
     const map = new Map<string, string>();
     if (!open || !treeNodes) return map;
     for (const node of treeNodes) {
-      map.set(node.id, humanizePropertyLabel(node.classId || node.kind));
+      map.set(node.id, titleForBtClassId(node.classId || node.kind));
     }
     return map;
   }, [open, treeNodes]);
@@ -149,7 +150,7 @@ export function DebugBehaviourTreeDialog({
                         node.decorators.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Decorator: {humanizePropertyLabel(item.classId)},{" "}
+                              Decorator: {titleForBtClassId(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}
@@ -160,7 +161,7 @@ export function DebugBehaviourTreeDialog({
                         node.services.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Service: {humanizePropertyLabel(item.classId)},{" "}
+                              Service: {titleForBtClassId(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}
@@ -191,9 +192,7 @@ export function DebugBehaviourTreeDialog({
                     {Object.entries(tree.blackboard).map(([name, value]) => (
                       <div key={name}>
                         <dt className="font-medium">
-                          <SelectableText>
-                            {humanizePropertyLabel(name)}
-                          </SelectableText>
+                          <SelectableText>{name}</SelectableText>
                         </dt>
                         <dd className="whitespace-pre-wrap break-all font-mono text-muted-foreground">
                           {tree.blackboardTypes?.[name] ? (

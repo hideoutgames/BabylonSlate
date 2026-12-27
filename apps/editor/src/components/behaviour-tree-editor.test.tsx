@@ -545,12 +545,12 @@ describe("BehaviourTreeEditor", () => {
     expect(added).toBeDefined();
     fireEvent.click(screen.getByTestId(`bt-node-${added.id}`));
     fireEvent.click(screen.getByTestId("property-key"));
-    expect(await screen.findByRole("option", { name: "Position 2D" })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: "Alert" })).toBeNull();
-    expect(screen.queryByRole("option", { name: "Hp" })).toBeNull();
-    expect(screen.getByRole("option", { name: "Actor" })).toBeTruthy();
-    expect(screen.getByRole("option", { name: "Target" })).toBeTruthy();
-    const option = screen.getByRole("option", { name: "Position" });
+    expect(await screen.findByRole("option", { name: "position2d" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "alert" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "hp" })).toBeNull();
+    expect(screen.getByRole("option", { name: "actor" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "target" })).toBeTruthy();
+    const option = screen.getByRole("option", { name: "position" });
     fireEvent.pointerDown(option);
     fireEvent.click(option);
     await waitFor(() => {
@@ -1127,7 +1127,7 @@ describe("BehaviourTreeEditor", () => {
     renderTree(doc);
     fireEvent.click(screen.getByTestId("bt-node-task"));
     fireEvent.click(screen.getByTestId("property-key"));
-    const option = await screen.findByRole("option", { name: "Hp" });
+    const option = await screen.findByRole("option", { name: "hp" });
     fireEvent.pointerDown(option);
     fireEvent.click(option);
     const task = lastCommit().nodes.find((node) => node.id === "task");
