@@ -330,6 +330,30 @@ describe("engine frame pacing under a frame cap", () => {
     expect(asked - before).toBe(20);
   });
 
+  it("brings draws that fell between the game's frames back onto them, unless the GPU keeps holding them back", () => {
+    scheduler.setFrameCap(30);
+    run(60);
+    expect(drawn).toEqual(ticked);
+    const admit = scheduler.shouldRender.bind(scheduler);
+    let held = (): boolean => false;
+    vi.spyOn(scheduler, "shouldRender").mockImplementation((now) => !held() && admit(now));
+    // Held for one refresh, the draw comes between two game frames.
+    const from = update, tick = ticked.at(-1)!;
+    held = () => update <= tick + 2;
+    run(40);
+    expect(gaps(drawn, tick - 1).filter((gap) => gap !== 2)).toEqual([3, 3]);
+    expect(new Set(gaps(ticked, from))).toEqual(new Set([2]));
+    expect(drawn.filter((at) => at > from + 10)).toEqual(ticked.filter((at) => at > from + 10));
+    const before = asked;
+    run(20);
+    expect(asked - before).toBe(10);
+    // A GPU that takes three refreshes a frame still draws every third.
+    held = () => update - drawn.at(-1)! < 3;
+    const slow = update + 6;
+    run(60);
+    expect(new Set(gaps(drawn, slow))).toEqual(new Set([3]));
+  });
+
   it("measures the display again when it becomes faster, and paces on the new rate", () => {
     scheduler.setFrameCap(30);
     run(60);

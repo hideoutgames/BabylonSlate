@@ -453,6 +453,19 @@ export class RenderScheduler {
     if (this.heldFrames >= 2) this.heldYieldUntil = now + Math.min(held, HELD_THREAD_YIELD_MAX_MS);
   }
 
+  /**
+   * Under timer pacing, draws share the game frames' refreshes. A draw that once came between two game frames (a load's
+   * first, or one the GPU held back) would stay between them, so the view would need an animation frame for each: the
+   * next draw then waits for the game frame after next, once, for it may not come sooner than the cap. Only after a draw
+   * that came on time for its `slot`: while the GPU keeps holding draws back they run as soon as they can.
+   */
+  private joinGameFrames(slot: number, now: number): void {
+    const tick = this.nextGameFrameAt, draw = this.nextRenderAt;
+    if (tick === null || draw === null || this.activeFramePacing() !== "timer") return;
+    const half = this.display.intervalMs / 2;
+    if (now - slot < half && tick > now + half && tick < draw - half) this.nextRenderAt = tick + this.frameIntervalMs();
+  }
+
   private forgetHeldThread(): void {
     this.awaitingNextCheck = false;
     this.heldFrames = 0;
@@ -469,7 +482,9 @@ export class RenderScheduler {
     // Raised by this frame's own drawing, not by the user (see the class comment).
     this.activityPending = false;
     if (this.continuous > 0 || this.lastActivityAt === null) this.lastActivityAt = now;
-    this.nextRenderAt = this.nextSlot(this.nextRenderAt, now);
+    const slot = this.nextRenderAt;
+    this.nextRenderAt = this.nextSlot(slot, now);
+    if (slot !== null) this.joinGameFrames(slot, now);
     this.lastRenderAt = now;
     this.renderedFrames += 1;
     this.renderedThisSecond += 1;
