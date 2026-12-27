@@ -382,7 +382,7 @@ export function PrefabEditingProvider({
         {
           id,
           classId: selection.classId,
-          // A box added under a Scroll Box grows with its content along the scroll direction.
+          // A box added under another element takes its content's size.
           properties: componentPropertiesUnder(selection.classId, {
             ...defaultPropertiesFor(
               selection.classId,

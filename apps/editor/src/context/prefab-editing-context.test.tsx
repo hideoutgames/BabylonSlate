@@ -873,7 +873,7 @@ describe("PrefabEditingContext selection", () => {
     expect(applyGraphChange.mock.calls.at(-1)![1].components!.at(-1)).toMatchObject({ classId: "ColliderComponent", parentId: null, transform });
   });
 
-  it("gives a 2D Horizontal Box added under a selected horizontal Scroll Box Content width", () => {
+  it("sizes a 2D Horizontal Box added under a selected element by its content", () => {
     documentOverrides.value = {
       openDocuments: [{
         id: "graph:assets/Hero.class.hasset",
@@ -904,7 +904,7 @@ describe("PrefabEditingContext selection", () => {
     fireEvent.click(screen.getByTestId("add-row"));
     const added = applyGraphChange.mock.calls.at(-1)![1].components!.at(-1)!;
     expect(added.parentId).toBe("scroll");
-    expect(added.properties).toMatchObject({ widthMode: "content", heightMode: "fixed" });
+    expect(added.properties).toMatchObject({ widthMode: "content", heightMode: "content" });
   });
 
   it("duplicates a component with its children after them in one write, with free names and links inside the copy", () => {
