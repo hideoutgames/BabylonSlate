@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { TIMELINE_CLIPS_META, createTimelineClip, timelineClipSummaries } from "@haptic/core";
+import { TIMELINE_CLIPS_META, TIMELINE_CLIP_ASSET_CLIP_ID, createTimelineClip, timelineClipSummaries } from "@haptic/core";
 import { takeTimelineClipFocus } from "../lib/timeline-clip-focus";
 import { TimelineAssetClipsPanel, TimelineAssetEventsPanel } from "./timeline-asset-editor";
 
@@ -71,5 +71,18 @@ describe("Timeline Asset document", () => {
       expect.stringContaining("Line: String"), "On FinishedBuilt In", "On LoopedBuilt In",
     ]);
     expect(within(events).getByText("On Finished")).toBeTruthy();
+    expect(screen.getByText(/Edit them in the clip's Scene\.$/)).toBeTruthy();
+  });
+
+  it("says a clip asset's events are edited in the asset, which has no Scene", () => {
+    const scene = assets.pop()!;
+    const swing = { ...intro, id: TIMELINE_CLIP_ASSET_CLIP_ID, name: "Swing" };
+    assets.push({ path: "assets/Swing.clip.hasset", header: { type: "TimelineClip3D", guid: "swing", name: "Swing", payload: { [TIMELINE_CLIPS_META]: timelineClipSummaries([swing]) } } });
+    try {
+      render(<TimelineAssetEventsPanel {...panel} />);
+      expect(screen.getByText(/Edit them in the Timeline Clip asset\.$/)).toBeTruthy();
+    } finally {
+      assets.splice(1, assets.length, scene);
+    }
   });
 });
