@@ -17,6 +17,8 @@ import {
   normalizeEnvironmentLightingSettings,
   normalizeShadowSettings,
 } from "@haptic/core";
+import { setTileBasedGpu } from "./device-profile";
+import { SHADOW_PLAIN_READ } from "./haptic-lighting-shader";
 import { compileMaterialPlan } from "./material-compiler";
 import { HapticLightingBlock } from "./haptic-lighting-block";
 import { sceneRenderingSettings } from "./render-settings";
@@ -258,6 +260,13 @@ describe("CEL render mode", () => {
     engine.endFrame();
     drawA();
     expect(bands()).toEqual([2, 5, 2, 3, 3]);
+  });
+
+  it.each([true, false])("reads the shadow atlas plainly on a tile-based GPU alone (%s): Direct3D keeps the explicit level", async (tiled) => {
+    const scene = host();
+    setTileBasedGpu(scene.getEngine(), tiled);
+    const compiled = await defaultGraph(scene, `graph-shadow-read-${tiled}`);
+    expect(compiled.material.compiledShaders.includes(`#define ${SHADOW_PLAIN_READ}\n`)).toBe(tiled);
   });
 
   it("fogs a CEL graph by the one rule, in linear as a PBR graph", async () => {

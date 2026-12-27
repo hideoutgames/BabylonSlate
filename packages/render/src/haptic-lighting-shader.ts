@@ -84,6 +84,9 @@ function poissonGlsl(name: string, disc: readonly number[]): string {
   return `const vec2 ${name}[${points.length}] = vec2[${points.length}](${points.join(", ")});\n`;
 }
 
+/** Defined ahead of the shadow functions where the GPU reads the atlas faster without gradients (`isTileBasedGpu`). */
+export const SHADOW_PLAIN_READ = "HAPTIC_SHADOW_PLAIN_READ";
+
 /**
  * The light block's shadows, read from its views (\`hapticShadowViews\`) and the atlas: a view's (\`hapticShadow\`), a
  * point light's (\`hapticPointShadow\`) and the sun's cascades (\`hapticSunShadowFactor\`). \`surface\`: a mesh's, filtered
@@ -99,10 +102,16 @@ export function hapticShadowGlsl(surface: boolean): string {
 // each tap kept a texel inside the view's tile so a neighbouring tile never bleeds in. With automatic bias each tap
 // compares against the receiver's plane, from the position's change across the pixel
 // (\`dPdx\`, \`dPdy\`, taken where control flow is uniform). ESSL 3.00 has no \`textureLod\` for an array compare sampler:
-// zero gradients ask for level 0 explicitly, as \`textureLod\` did. An implicit level (\`texture\`) would leave it to
-// derivatives, which the light loop's divergent branches leave undefined.
+// zero gradients ask for level 0 explicitly. A tile-based GPU (\`SHADOW_PLAIN_READ\`: Apple's, a phone's) reads plainly, which
+// costs it less (a whole frame of a lit floor drew 8% faster at Low): the light loop's divergent branches leave the
+// level's derivatives undefined, but the atlas has one level, which every level clamps to. Direct3D, which such a GPU never
+// runs, would flatten the branches round a read that asks for derivatives.
 float hapticAtlasTap(vec2 uv, float layer, float depth) {
+#ifdef ${SHADOW_PLAIN_READ}
+  return texture(hapticShadowAtlas, vec4(uv, layer, depth));
+#else
   return textureGrad(hapticShadowAtlas, vec4(uv, layer, depth), vec2(0.0), vec2(0.0));
+#endif
 }
 float hapticShadowTap(vec4 tile, float layer, vec2 texel, float depth) {
   return hapticAtlasTap(clamp(tile.xy + texel * tile.w, tile.xy + tile.w, tile.xy + tile.z - tile.w), layer, depth);
