@@ -320,6 +320,17 @@ describe("FeatureTest starter", () => {
     expect({ spriteFrames: spriteFrames.length > 0, sheets: sheets.length > 0 }).toEqual({ spriteFrames: true, sheets: true });
   });
 
+  it("keeps the Walking Robot on the ground through every pose of its 2D Animation Graph", async () => {
+    const path = FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "FT_2D")!.path;
+    const heights: number[] = [];
+    // Two seconds hold the whole Idle, Walk, Jump and Fall cycle, about 1.7 s long.
+    await runProjectScene({ project: reopened, document, scenePath: path, ticks: 120, observe: {
+      ticked: (_tick, _elapsedMs, runtime) => heights.push(runtime.getWorld().findActor("ft-2d-anim-body")!.transform.position.y),
+    } });
+    // It is placed 30 units above the plateau, whose top puts its feet at height 0; a frame's box may end a pixel higher.
+    expect(Math.min(...heights)).toBeGreaterThan(-3);
+  }, 120_000);
+
   it("reads a placed Mesh component's Inside Frustum from a Class graph", async () => {
     const registry = reopened.registry!;
     const readers: string[] = [];
