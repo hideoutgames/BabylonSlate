@@ -552,7 +552,7 @@ export function TilesetEditor({
           </Badge>
         ) : null}
       </div>
-      <FieldSet className="gap-1 px-2 py-2" data-testid="tileset-collision-section">
+      <FieldSet className="gap-1 p-2" data-testid="tileset-collision-section">
         <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
         {/* The tile drawn large with its shapes, edited as the Sprite Preview edits a Sprite's. */}
         <div
