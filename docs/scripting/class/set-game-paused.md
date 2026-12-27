@@ -23,9 +23,9 @@ Pauses or resumes the game.
 
 - Takes effect from the next frame. [**Is Game Paused**](is-game-paused.md) reports the new state at once.
 - While the game is paused, only these keep running:
-  - actors whose class has **Tick on Pause** in **Actor Defaults**, with their components;
+  - actors whose class has **Tick on Pause** in **Actor Defaults**, or sets [`this.tickOnPause`](../code.md#tick) in its code, with their components;
   - every actor in a Scene Layer that has **Tick on Pause**, and that layer's Scene Layer Script;
-  - the Game Instance, when its class has **Tick on Pause** in **Game Instance Defaults**.
+  - the Game Instance, when its class has **Tick on Pause** in **Game Instance Defaults**, or sets `this.tickOnPause` in its code.
 - Those keep their Event Tick, input events, [**Delay**](delay.md) nodes and tweens, and their sounds keep playing. Everything else holds where it is: other actors, Game and Scene Subsystems, physics, animation, timelines, behaviour trees, navigation, particles and other sounds.
 - Taps, clicks and other UI events still reach every actor, so a pause menu button can resume the game.
 - [**Get Game Time in Seconds**](get-game-time-in-seconds.md) stops while the game is paused. [**Get Real Time in Seconds**](get-real-time-in-seconds.md) keeps counting.

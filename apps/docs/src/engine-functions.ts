@@ -58,7 +58,7 @@ export function nodePagesById(docsRoot: string): Map<string, NodePage> {
 }
 
 /** Code in a table cell: a pipe would end the cell. */
-function codeCell(text: string): string {
+export function codeCell(text: string): string {
   return text.replace(/\|/g, "\\|");
 }
 
@@ -140,12 +140,12 @@ function thisNote(fn: EngineFunction): string {
 }
 
 type Token = { type: string; tag: string; content: string; children: Token[] | null };
-type CoreState = {
+export type CoreState = {
   tokens: Token[];
   env: { relativePath?: string; frontmatter?: Record<string, unknown> };
   Token: new (type: string, tag: string, nesting: -1 | 0 | 1) => Token & { attrSet?(name: string, value: string): void };
 };
-type MarkdownIt = { core: { ruler: { push: (name: string, rule: (state: CoreState) => void) => void } } };
+export type MarkdownIt = { core: { ruler: { push: (name: string, rule: (state: CoreState) => void) => void } } };
 
 /**
  * On a node page whose node is an engine function, an **In code** line after the page's summary:

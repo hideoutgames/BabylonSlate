@@ -2,7 +2,7 @@
  * An engine component's variables and functions on its reference in Code, by the names its graph nodes have, compiled
  * with the real Code compiler and run headlessly beside the graph API calls those nodes make.
  */
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -11,8 +11,9 @@ import { javascript } from "@codemirror/lang-javascript";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer, ENGINE_COMPONENT_CLASS_IDS, type SerializedComponent, type SerializedGraph } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, ENGINE_COMPONENT_CLASS_IDS, UNITS_PER_METRE, type SerializedComponent, type SerializedGraph } from "@haptic/core";
 import { ActorComponent, CODE_COMPONENT_CLASSES, CODE_ENGINE_CLASSES, ENGINE_CLASS_SCRIPT_APIS, EngineObject } from "@haptic/object-model";
+import type { RawInputEvent } from "@haptic/input";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { camelCaseName } from "@haptic/scripting";
 import { codeGraphCompileClasses, compileCodeDocumentsWith } from "../services/code-compiler";
@@ -23,6 +24,8 @@ import { codeApiMembers, codeObjectMembersOf } from "./code-api-members";
 import { codeCompletionSource, scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
+import { docsCodeBlock } from "../testing/code-docs-examples";
+import { codeObjectManifest, codeObjectManifestText } from "./code-object-manifest";
 import { loadCodeTools } from "./code-tools";
 
 type CodeDoc = { name: string; parent: string; source: string };
@@ -190,6 +193,18 @@ describe("a component reference's members", () => {
       expect(members.has("setVisibility")).toBe(true);
     }
     expect(codeObjectMembersOf("LightComponent").map((member) => member.name)).toContain("setLightIntensity");
+  });
+
+  // The docs' Component Members page is made from it; rerun with HAPTIC_UPDATE_NODE_API_MANIFEST=1 after changing it.
+  it("are those the committed manifest lists", () => {
+    const text = codeObjectManifestText(codeObjectManifest()), file = path.join(import.meta.dirname, "code-object-manifest.json");
+    if (process.env.HAPTIC_UPDATE_NODE_API_MANIFEST === "1") writeFileSync(file, text);
+    expect(readFileSync(file, "utf8")).toBe(text);
+    const slider = (JSON.parse(text) as ReturnType<typeof codeObjectManifest>).find((entry) => entry.name === "Slider2DComponent")!;
+    expect(slider.members).toEqual(expect.arrayContaining([
+      { title: "Value", name: "value", type: "Float" }, { title: "Focused", name: "focused", type: "Bool", readOnly: true },
+      { title: "Set Value", name: "setValue", type: "Bool", params: [{ name: "value", type: "Float" }] },
+    ]));
   });
 
   it("move a character as the graph nodes do: a jump, input and a limit, read-only state and one output", async () => {
@@ -541,6 +556,80 @@ describe("a graph Class's components in its Code parent", () => {
       } finally {
         runtime.stop();
       }
+    }
+  });
+});
+
+describe("the examples of Components in code", () => {
+  const example = async (source: string, name: string, parent: string) => {
+    const { bundles, diagnostics } = await compileCode([{ name, parent, source }]);
+    expect(diagnostics).toEqual([]);
+    return bundles;
+  };
+
+  it("walk, and jump while Space is held", async () => {
+    const bundles = await example(docsCodeBlock("scripting/code.md › Components in code › 1"), "Hero", "Actor");
+    const M = UNITS_PER_METRE;
+    const at = (y: number) => ({ transform: { position: [0, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] } });
+    const reports: string[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playSceneGuid: "scene", onCommand: (command) => { if (command.type === "diagnostic") reports.push(command.message); },
+      playScene: { ...createDefaultScene(), actors: [
+        createActor("hero", "Hero", { classId: "Hero", ...at(0.9 * M), components: [component("move", "MovementComponent")] }),
+        createActor("floor", "Floor", { ...at(-0.5 * M), components: [
+          component("body", "RigidBodyComponent", { motionType: "static" }),
+          component("box", "ColliderComponent", { shape: { kind: "box", halfExtents: { x: 100 * M, y: 0.5 * M, z: 100 * M } } }),
+        ] }),
+      ] },
+    });
+    try {
+      await runtime.loadScripts(bundles.map((script) => ({ ...script, assetGuid: "hero" })));
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const hero = runtime.getWorld().findActor("hero")!, movement = hero.components[0]!;
+      await ticks(runtime, 60);
+      expect(hero.transform.position.x).toBeGreaterThan(M);
+      expect([movement.getVariable("speed"), movement.getVariable("isGrounded")]).toEqual([600, true]);
+      const ground = hero.transform.position.y;
+      runtime.pushInput([{ kind: "key", code: "Space", phase: "down", tick: 60 } as RawInputEvent]);
+      await ticks(runtime, 10);
+      expect(hero.transform.position.y).toBeGreaterThan(ground + 0.2 * M);
+      expect(movement.getVariable("isGrounded")).toBe(false);
+      expect(reports).toEqual([]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("show a slider's value as text when it changes", async () => {
+    const bundles = await example(docsCodeBlock("scripting/code.md › Components in code › 2"), "Volume", "SceneLayerActor");
+    const { runtime, reports } = await play(bundles, [component("slider", "2DSliderComponent", { min: 0, max: 1, step: 0 }), component("label", "2DTextComponent")], "layer", "Volume");
+    try {
+      await ticks(runtime, 3);
+      expect(reports()).toEqual([]);
+      const label = runtime.getWorld().getActors().flatMap((actor) => actor.components).find((entry) => entry.classId === "2DTextComponent")!;
+      expect(label.getVariable("text")).toBe("Volume 50");
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("reach a child Class's Play and Volume by name", async () => {
+    const bundles = await example(docsCodeBlock("scripting/code.md › Components by name › 1"), "MenuCode", "SceneLayerActor");
+    const components = [{ ...component("p", "2DButtonComponent"), name: "Play" }, { ...component("v", "2DSliderComponent", { min: 0, max: 1, step: 0 }), name: "Volume" }];
+    const graphs = compileGraphDocuments([{ path: "assets/Menu.class.hasset", content: { nodes: [], edges: [], components }, parentClassId: "MenuCode" }], { codeClasses: codeGraphCompileClasses(bundles) });
+    const { runtime, reports, logs } = await play([...graphs, ...bundles], components, "layer", "Menu");
+    try {
+      await ticks(runtime, 2);
+      const [button, slider] = runtime.getWorld().getActors().find((actor) => actor.classId === "Menu")!.components;
+      expect([slider!.getVariable("value"), button!.getVariable("focused")]).toEqual([0.8, true]);
+      const menu = button!.owner!;
+      runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: menu.sceneLayerId!, actorGuid: menu.guid, event: "onClick", componentId: "p" });
+      await ticks(runtime, 1);
+      expect(reports()).toEqual([]);
+      expect(logs()).toEqual(["play"]);
+    } finally {
+      runtime.stop();
     }
   });
 });
