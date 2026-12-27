@@ -99,12 +99,12 @@ export const WATER_STYLES = {
     description: "Dark, steep seas streaked with foam.",
     shading: "realistic",
     look: {
-      shallowColor: [0.42, 0.76, 0.74], deepColor: [0.06, 0.14, 0.17], foamColor: [0.82, 0.92, 1], depthColorDistance: 4 * M,
-      colorVariation: 0.3, crestFoam: 0.85, surfaceFoam: 0.16, foamAmount: 1, foamWidth: 1.4 * M, contactFoamWidth: 0.7 * M,
+      shallowColor: [0.34, 0.45, 0.45], deepColor: [0.06, 0.14, 0.17], foamColor: [0.82, 0.92, 1], depthColorDistance: 4 * M,
+      colorVariation: 0.3, crestFoam: 1, surfaceFoam: 0.1, foamAmount: 1, foamWidth: 4.5 * M, contactFoamWidth: 0.7 * M,
       subsurface: 0.8, caustics: 0, roughness: 0.16,
     },
     waves: { waveHeight: 0.95 * M, waveLength: 20 * M, swellHeight: 0.4 * M, swellLength: 55 * M, waveSpread: 0.4, steepness: 0.7 },
-    light: { skyLift: 0.05, skyKeep: 0.5, glint: 1, sparkle: 0, scatter: 0.15, streak: 0.68, haze: 1.2 },
+    light: { skyLift: 0.05, skyKeep: 0.5, glint: 1, sparkle: 0, scatter: 0.55, streak: 0.68, haze: 1.2 },
   },
   murky: {
     label: "Murky",
