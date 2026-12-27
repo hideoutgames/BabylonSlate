@@ -759,6 +759,41 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(harness.host.applyPostProcess).toHaveBeenCalledWith(expect.objectContaining({ document: material }));
   });
 
+  it("compiles once when a node preview starts, moves and stops on a Material that waits for Render", async () => {
+    const color = createDefaultMaterialDocument("Rock").nodes.find((node) => node.id === "baseColor")!;
+    const material = createDefaultMaterialDocument("Rock", "postProcess");
+    const doc = {
+      ...material,
+      nodes: [...material.nodes.filter((node) => node.type.startsWith("output.")), color, { ...color, id: "second" }],
+      edges: [],
+    };
+    harness.content = doc;
+    function PreviewProbe() {
+      const { setPreviewNode } = useMaterialEditing();
+      return <>{["baseColor", "second", null].map((nodeId) => (
+        <button key={nodeId} type="button" data-testid={`preview-${nodeId}`} onClick={() => setPreviewNode(nodeId ? { nodeId, pinId: "out" } : null)} />
+      ))}</>;
+    }
+    const tree = () => materialTree(true, <><AttachCanvas /><PreviewStateProbe /><PreviewProbe /></>);
+    const view = render(tree());
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    await settle();
+    expect(harness.acquireCalls).toBe(0);
+
+    // Starting, moving to another node and stopping, each within the cooldown of the one before.
+    for (const [index, target] of ["baseColor", "second", "null"].entries()) {
+      fireEvent.click(screen.getByTestId(`preview-${target}`));
+      await waitFor(() => expect(harness.acquireCalls).toBe(index + 1));
+      await waitFor(() => expect(screen.getByTestId("preview-state").textContent).toBe("ready"));
+    }
+
+    // An edit afterwards waits for Render again.
+    harness.content = { ...doc, nodes: doc.nodes.map((node) => node.type.startsWith("output.") ? { ...node, properties: { ...node.properties, "default:color": [1, 0, 0, 1] } } : node) };
+    view.rerender(tree());
+    await settle();
+    expect(harness.acquireCalls).toBe(3);
+  });
+
   it("resolves RenderTargetTexture samples to opaque black without reading image chunks", async () => {
     harness.content = sampledRock();
     harness.textureAsset.header.type = "RenderTargetTexture";
