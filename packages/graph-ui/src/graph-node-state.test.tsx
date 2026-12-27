@@ -91,12 +91,15 @@ describe("GraphEditor node state", () => {
       { nodeId: "b", severity: "error", message: "Broken" },
       { nodeId: "b", pinId: "in", severity: "error", message: "Bad input" },
     ];
-    expect(canvas.update({ ...host, diagnostics })).toEqual({ a: 0, b: 1, c: 0, m: 0 });
+    // The badge's tooltip registers its trigger in a second commit as it mounts, on this node alone.
+    expect(canvas.update({ ...host, diagnostics })).toEqual({ a: 0, b: 2, c: 0, m: 0 });
     expect(canvas.node("b").textContent).toContain("2 Errors");
     expect(canvas.node("b").querySelector('[data-handleid="in"][data-error="true"]')).not.toBeNull();
     expect(canvas.node("b").querySelector('[data-handleid="out"][data-error="true"]')).toBeNull();
-    // A new diagnostics list with the same errors renders nothing.
+    // A new diagnostics list with the same errors renders nothing; a changed message renders its node alone.
     expect(canvas.update({ ...host, diagnostics: [...diagnostics] })).toEqual({ a: 0, b: 0, c: 0, m: 0 });
+    expect(canvas.update({ ...host, diagnostics: [{ ...diagnostics[0]!, message: "Still broken" }, diagnostics[1]!] })).toEqual({ a: 0, b: 1, c: 0, m: 0 });
+    canvas.update({ ...host, diagnostics });
 
     expect(canvas.update({ ...host, diagnostics, renamingNodeId: "c", renamingNodeValue: "Renamed" })).toEqual({ a: 0, b: 0, c: 1, m: 0 });
     expect(canvas.node("c").querySelector<HTMLInputElement>("[data-testid=\"graph-node-rename\"] input, input[data-testid=\"graph-node-rename\"]")?.value).toBe("Renamed");

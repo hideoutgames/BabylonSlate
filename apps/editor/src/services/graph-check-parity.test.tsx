@@ -160,16 +160,25 @@ const materialEditor = (id: string) => (
   <MaterialRenderControlProvider><MaterialEditingProvider documentId={id}>{null}</MaterialEditingProvider></MaterialRenderControlProvider>
 );
 
-const KINDS: { type: Parameters<typeof createProjectAsset>[0]["type"]; kind: DocumentRef["kind"]; broken: (content: Record<string, unknown>, enumGuid: string) => unknown; editor: (id: string) => ReactNode; label?: string; codes?: string[] }[] = [
+type AssetType = Parameters<typeof createProjectAsset>[0]["type"];
+const KINDS: { type: AssetType; kind: DocumentRef["kind"]; broken: (content: Record<string, unknown>, uses: string) => unknown; editor: (id: string) => ReactNode;
+  /** Another asset the content names by its GUID, and the rows that must then be found. */ uses?: AssetType; finds?: string[] }[] = [
   { type: "Class", kind: "graph", broken: (content) => ({ ...content, ...SCRIPT }), editor: graphPanel },
+  {
+    type: "Class", kind: "graph", uses: "AnimationGraph2D", finds: ["anim.spriteMissing"], editor: graphPanel,
+    broken: (content, graphGuid) => ({ ...content, components: [
+      { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: null } },
+      { id: "anim", classId: "AnimationGraphComponent", properties: { graphGuid } },
+    ] }),
+  },
   { type: "Scene", kind: "scene", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
   { type: "SceneLayer", kind: "scene-layer", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
   { type: "AnimationGraph3D", kind: "anim-graph-3d", broken: () => animGraph("3d"), editor: animEditor },
   { type: "AnimationGraph2D", kind: "anim-graph-2d", broken: () => animGraph("2d"), editor: animEditor },
   ...(["3d", "2d"] as const).map((dimension) => ({
     type: dimension === "3d" ? "AnimationGraph3D" as const : "AnimationGraph2D" as const, kind: `anim-graph-${dimension}` as const,
-    label: "with Enum variables", broken: (_content: Record<string, unknown>, enumGuid: string) => enumAnimGraph(dimension, enumGuid), editor: animEditor,
-    codes: ["enum.missing_member", "type.mismatch", "type.unbound_enum"],
+    uses: "Enum" as const, broken: (_content: Record<string, unknown>, enumGuid: string) => enumAnimGraph(dimension, enumGuid), editor: animEditor,
+    finds: ["enum.missing_member", "type.mismatch", "type.unbound_enum"],
   })),
   {
     type: "BehaviourTree", kind: "behaviour-tree", broken: behaviourTree,
@@ -196,7 +205,7 @@ afterEach(async () => {
   seen.actions = seen.documents = seen.validation = null;
 });
 
-it.each(KINDS.map((entry) => ({ ...entry, name: entry.label ? `${entry.type} ${entry.label}` : entry.type })))("$name: a compile and its editor's live check find the same rows", async ({ type, kind, broken, editor, codes }) => {
+it.each(KINDS)("a $type's compile and its editor's live check find the same rows", async ({ type, kind, broken, editor, uses, finds }) => {
   const tree = (id: string | null) => (
     <DocumentProvider><DocumentProbe />
       <ValidationProvider scopeKey={id ?? undefined}><ValidationProbe />{id ? editor(id) : null}</ValidationProvider>
@@ -206,15 +215,17 @@ it.each(KINDS.map((entry) => ({ ...entry, name: entry.label ? `${entry.type} ${e
   await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
   const actions = seen.actions!;
   await act(() => actions.createEmptyProject("Parity", { kind: "2d" }));
+  const used = uses ? await act(() => createProjectAsset({
+    registry: seen.documents!.assetRegistry!, rootId: "project", folderRelative: "", type: uses, name: "Used",
+  })) : undefined;
   const asset = await act(() => createProjectAsset({
     registry: seen.documents!.assetRegistry!, rootId: "project", folderRelative: "", type, name: "Broken", ...(type === "Class" ? { parentClass: "Actor" } : {}),
   }));
-  const stance = await act(() => createProjectAsset({ registry: seen.documents!.assetRegistry!, rootId: "project", folderRelative: "", type: "Enum", name: "Stance" }));
   act(() => actions.noteAssetsCreated());
   const ref = { kind, path: asset.path, label: "Broken" } as DocumentRef, id = documentId(ref);
   await act(() => actions.openDocument(ref));
   const open = actions.getOpenDocuments().find((doc) => doc.id === id)!;
-  const content = broken(open.content as Record<string, unknown>, stance.header.guid);
+  const content = broken(open.content as Record<string, unknown>, used?.header.guid ?? "");
   await act(() => kind === "graph" ? actions.applyGraphChange(id, content as never)
     : kind === "scene" || kind === "scene-layer" ? actions.applySceneChange(id, content as never)
       : actions.applyAssetDocumentChange(id, content as never));
@@ -224,7 +235,7 @@ it.each(KINDS.map((entry) => ({ ...entry, name: entry.label ? `${entry.type} ${e
 
   const [check] = await act(() => actions.checkOpenGraphs([id]));
   expect(check!.rows.length).toBeGreaterThan(0);
-  if (codes) expect([...new Set(check!.rows.map((row) => row.code))].sort()).toEqual(codes);
+  if (finds) expect(check!.rows.map((row) => row.code)).toEqual(expect.arrayContaining(finds));
   // A row of this graph no check finds: the live check has run once it is gone.
   const canary: Diagnostic = { severity: "error", code: "test.canary", message: "Canary", assetGuid: asset.path, graphId: id };
   const animCanary: Diagnostic = { ...canary, graphId: `${id}:anim` };

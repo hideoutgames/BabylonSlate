@@ -423,6 +423,29 @@ export const inputNodes: NodeDefinition[] = [
     codegen: () => ({ mode: "ctx.getInputMode()" }),
   },
   {
+    id: "input.setMouseLock",
+    title: "Set Mouse Lock",
+    category: "input",
+    searchAliases: ["pointer lock", "capture mouse", "mouse look", "lock cursor"],
+    pins: () => [
+      pin("execIn", "exec", "in", EXEC),
+      pin("execOut", "then", "out", EXEC),
+      pin("enabled", "Enabled", "in", BOOL, "data", true, true),
+    ],
+    codegen: (ctx) => {
+      ctx.emit(`ctx.setMouseLock(${ctx.input("enabled")});`);
+    },
+  },
+  {
+    id: "input.isMouseLocked",
+    title: "Is Mouse Locked",
+    category: "input",
+    searchAliases: ["pointer lock", "mouse captured", "mouse look", "cursor locked"],
+    pure: true,
+    pins: () => [pin("locked", "Locked", "out", BOOL)],
+    codegen: () => ({ locked: "ctx.isMouseLocked()" }),
+  },
+  {
     id: "input.showCursor",
     title: "Show Cursor",
     category: "input",

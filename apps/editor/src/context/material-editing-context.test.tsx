@@ -13,7 +13,7 @@ import { RefreshCwIcon } from "lucide-react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { ActionFeedbackButton } from "../components/action-feedback-button";
 import { DEFAULT_RENDER_EFFECTS } from "@haptic/core";
-import { createDefaultMaterialDocument, materialPreviewError, setMaterialDomain, type MaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, materialPreviewError, setMaterialDomain, validateMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import {
   MaterialEditingProvider,
   MANUAL_RENDER_COOLDOWN_MS,
@@ -363,6 +363,25 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(validation.diagnosticsOf(id)).toEqual([]);
     act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows: [] }]));
     expect(validation.diagnosticsOf(id).map((row) => [row.code, row.nodeId, row.source])).toEqual([["material.compile.glsl", "output", "preview"]]);
+  });
+
+  it("leaves Compile something to do after a save while the preview has not drawn the edits, until it has", async () => {
+    // Custom GLSL waits for Render, and so for Compile.
+    harness.content!.nodes.push({ id: "glsl", type: "custom.glsl", position: { x: 0, y: 0 }, properties: {
+      inputs: [], outputs: [{ id: "out", name: "Out", type: "float" }], body: "return 1.0;",
+    } });
+    harness.content!.edges = [{ id: "glsl-out", sourceNodeId: "glsl", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" }];
+    const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    render(<ValidationProvider scopeKey={id}>{materialTree(true, <><AttachCanvas /><Probe /><PreviewStateProbe /></>)}</ValidationProvider>);
+    // What a save reveals: it starts no build.
+    act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows: [] }]));
+    await waitFor(() => expect(validation.compileCheckOf(id)?.unseen).toBe(true));
+    let built = false;
+    void validation.buildPreview(id).then(() => { built = true; });
+    await waitFor(() => expect(built).toBe(true));
+    expect(validation.compileCheckOf(id)?.unseen).toBe(false);
   });
 
   it("says that the shader took too long when the build outlasts Compile's wait, until the build ends", async () => {
@@ -764,6 +783,25 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(harness.cachedTextures).toHaveLength(1);
     expect(harness.cachedTextures[0]!.guid).toBe("tex-1");
     expect(await readBlobBytes(harness.cachedTextures[0]!.bytes)).toEqual(new Uint8Array([9, 9, 9]));
+  });
+
+  it("lists an error once when both the graph check and the preview's build report it", async () => {
+    const id = "material:assets/Rock.material.hasset", path = "assets/Rock.material.hasset";
+    harness.content!.nodes.push({ id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} });
+    const found = validateMaterialDocument(harness.content!);
+    harness.acquireResult = { ok: false, diagnostics: found as [] };
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    render(<ValidationProvider scopeKey={id}>{materialTree(true, <><AttachCanvas /><RenderProbe /><DiagnosticsProbe /><Probe /></>)}</ValidationProvider>);
+    // An invalid graph builds only on request.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Render" }).hasAttribute("disabled")).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Render" }));
+    await waitFor(() => expect(screen.getByTestId("diagnostics").textContent).toContain("not in the Material catalog"));
+    // Render is no compile, so nothing is listed yet; a compile lists the check's row, and the build's copy of it is no second one.
+    expect(validation.diagnosticsOf(id)).toEqual([]);
+    const rows = found.map((row) => ({ ...row, assetGuid: path, graphId: id }));
+    act(() => validation.revealDiagnostics([{ documentId: id, path, content: {}, rows }]));
+    expect(validation.diagnosticsOf(id).map((row) => row.code)).toEqual(["material.unknownNode"]);
   });
 
   it("shows a program the Engine could not link, which fails only after the compile was accepted", async () => {

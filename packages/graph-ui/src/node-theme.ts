@@ -125,7 +125,7 @@ export function nodeVisualRole(input: NodeVisualInput): NodeVisualRole {
   if (input.material) {
     if (nodeType.startsWith("output.")) return "event";
     if (nodeType.startsWith("const.")) return "pure";
-    if (nodeType.startsWith("param.") || category === "input") return "variable";
+    if (nodeType.startsWith("param.") || nodeType === "global.parameter" || category === "input") return "variable";
     if (category === "texture") return "latent";
     if (nodeType === "custom.glsl") return "call-parent";
     if (nodeType.startsWith("function.")) return "function";

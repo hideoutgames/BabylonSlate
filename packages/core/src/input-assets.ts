@@ -7,6 +7,7 @@ const INPUT_DEVICES = [
   "mouseButton",
   "gamepadButton",
   "gamepadAxis",
+  "mouseAxis",
   "touch",
 ] as const;
 export type InputDevice = (typeof INPUT_DEVICES)[number];
@@ -99,6 +100,8 @@ export function normalizeInputAssetPayload(
     // without one, or repeating an earlier one, is not a binding.
     if (
       !(INPUT_DEVICES as readonly unknown[]).includes(row.device) ||
+      // A movement of the mouse is never held, so an action cannot take one.
+      (type === "InputAction" && row.device === "mouseAxis") ||
       typeof row.code !== "string" ||
       typeof id !== "string" ||
       !id.trim() ||

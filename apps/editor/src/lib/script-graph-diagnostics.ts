@@ -22,7 +22,7 @@ import {
   type OwnedActorEntry,
   type OwnedTimelineClipEntry,
 } from "./owned-actor-gets";
-import { classPhysicsDiagnostics, modelSimpleColliderCounter } from "./physics-pairing-diagnostics";
+import { classPhysicsDiagnostics, modelSimpleColliderCounter, spriteGraphNamer } from "./physics-pairing-diagnostics";
 import { timelineGraphDiagnostics, timelineScriptClassIds, timelineScriptSymbols, type TimelineScriptAsset } from "./timeline-script-catalog";
 
 type ValidationOptions = Parameters<typeof validateSerializedGraph>[1];
@@ -190,7 +190,11 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
     ...classPhysicsDiagnostics(
       content?.components,
       mergedPrefabViewsForGraph({ graph: content, classId, parentClass, parentOf, parentGraphs: otherClassGraphs }),
-      { ...anchor, modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, check.modelDocuments) },
+      {
+        ...anchor,
+        modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, check.modelDocuments),
+        spriteGraphName: spriteGraphNamer(assetRegistry),
+      },
     ),
   ];
 }

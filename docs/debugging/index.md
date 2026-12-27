@@ -47,6 +47,7 @@ When something open uses <kbd>Esc</kbd>, it takes the press, and the next press 
 - An open menu, list, dialog or window closes. (A tooltip closes too, but the same press still stops.) In the [debug tools](#the-debug-tools), <kbd>Esc</kbd> closes their panel.
 - A text field you are typing in keeps <kbd>Esc</kbd>, for example to cancel a rename. This includes a game's [Text Input](../components/2d-text-input.md) and [Numeric Input](../components/2d-numeric-input.md).
 - An open [Dropdown](../components/2d-dropdown.md) list in the game closes.
+- A mouse [locked to the game](../input/index.md#mouse-lock) is let go, so you can reach the toolbar and the rest of the editor.
 
 <kbd>Esc</kbd> is reserved by the editor while you play there: the game does not receive it, so an <kbd>Esc</kbd> binding in an [Input Action](../assets/input-action.md) or a key event for it does nothing in **Play** or **Simulate**. Packaged games and [Preview Build](../publishing/preview-build.md), which runs the packaged game, give <kbd>Esc</kbd> to the game like any other key; stop a preview with its **Stop** button.
 
@@ -100,7 +101,7 @@ While a Simulation runs, the simulated scene's **Inspector** shows the runtime o
 
 ### Pause on errors
 
-When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. The toolbar shows the error's text until you resume or stop; choose it to open that place again. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
+When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it; in a Code asset the line is underlined until you change the code. The toolbar shows the error's text until you resume or stop; choose it to open that place again. The rest of that tick still runs. Outside a tick, as in **Event Begin Play** or a button's click, the event that reported the error runs to its end first, including what it calls. A script that throws ends where it threw. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
 
 When a Class cannot be loaded at all, no script runs. The error names that Class, and the editor opens it.
 

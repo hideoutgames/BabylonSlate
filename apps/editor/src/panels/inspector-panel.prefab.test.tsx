@@ -279,6 +279,14 @@ describe("Inspector prefab component details", () => {
     expect(header.textContent).toBe("Mesh");
   });
 
+  it("follows the component card's name with its asset, muted", () => {
+    classState.assets = [{ path: "assets/Hero.sprite.hasset", header: { guid: "hero-sprite", name: "HeroSprite", type: "Sprite" } }];
+    renderInspector({ selectedComponentId: "prefab-sprite" });
+    const header = screen.getByTestId("inspector-prefab-component-header-prefab-sprite");
+    expect(header.textContent).toBe("Sprite (HeroSprite)");
+    expect(within(header).getByText("(HeroSprite)").className).toContain("text-muted-foreground");
+  });
+
   it("pastes a copied component onto an inherited one, storing only the fields that differ from the parent's", () => {
     classState.parentClass = "Base";
     const inspector = (selectedId: string) => (

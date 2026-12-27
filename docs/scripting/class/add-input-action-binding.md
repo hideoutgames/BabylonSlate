@@ -25,4 +25,4 @@ Adds a key binding to an Input Action while the game runs.
 ## Notes
 
 - Changes apply to the running game as player overrides and do not edit the Input asset.
-- **Success** is false when the Input Action is not valid, **Key** is None, or **Binding Options** holds an invalid value.
+- **Success** is false when the Input Action is not valid, **Key** is None, **Mouse X** or **Mouse Y**, or **Binding Options** holds an invalid value.

@@ -83,6 +83,7 @@ function errorsOf(lists: Iterable<readonly [scopeKey: string, diagnostics: reado
 }
 
 /** What the last compile that covered a document knows of it. */
+/** `unseen`: its editor has found a problem since, or its preview has not built the content yet, so a compile could. */
 export type CompileCheck = { content: unknown; unseen: boolean };
 
 type ValidationContextValue = {
@@ -106,6 +107,8 @@ type ValidationContextValue = {
    */
   registerPreviewBuild: (scopeKey: string, build: () => Promise<number>) => () => void;
   buildPreview: (scopeKey: string) => Promise<number>;
+  /** Whether that preview waits for `buildPreview` (or Render) to build the content as it is now. */
+  setPreviewStale: (scopeKey: string, stale: boolean) => void;
   /** The content of a document the last compile checked, and whether its editor has found a problem since. */
   compileCheckOf: (scopeKey: string) => CompileCheck | null;
   focusDiagnostic: Diagnostic | null;
@@ -152,6 +155,8 @@ type ScopeSlot = {
   pending: Diagnostic[];
   /** The content the last compile that covered the document checked. */
   checked?: { content: unknown };
+  /** The editor's preview has not built the content as it is now (`setPreviewStale`). */
+  previewStale?: boolean;
   /** Counts the times problems not listed before joined the list by a compile, or Compile was pressed and found some. */
   arrivals: number;
 };
@@ -312,13 +317,18 @@ export function ValidationProvider({
     };
   }, []);
   const buildPreview = useCallback(async (entry: string) => (await previewBuilds.current.get(entry)?.()) ?? 0, []);
+  const setPreviewStale = useCallback((entry: string, stale: boolean) => setState((current) => {
+    const target = current.slots.get(entry);
+    if ((target?.previewStale ?? false) === stale) return current;
+    return { ...current, slots: new Map(current.slots).set(entry, { ...(target ?? { generation: {}, ...EMPTY_LIST }), previewStale: stale }) };
+  }), []);
   const { slots } = state;
   const diagnosticsOf = useCallback((entry: string) => slots.get(entry)?.diagnostics ?? NO_DIAGNOSTICS, [slots]);
   const problemArrivalsOf = useCallback((entry: string) => slots.get(entry)?.arrivals ?? 0, [slots]);
   const compileCheckOf = useCallback((entry: string): CompileCheck | null => {
     const target = slots.get(entry);
     return target?.checked
-      ? { content: target.checked.content, unseen: unlistedRows(target.pending, target.diagnostics).length > 0 }
+      ? { content: target.checked.content, unseen: target.previewStale === true || unlistedRows(target.pending, target.diagnostics).length > 0 }
       : null;
   }, [slots]);
   const openErrors = useMemo(() => {
@@ -333,6 +343,7 @@ export function ValidationProvider({
       revealDiagnostics,
       registerPreviewBuild,
       buildPreview,
+      setPreviewStale,
       compileCheckOf,
       problemArrivalsOf,
       moveDocument,
@@ -341,7 +352,7 @@ export function ValidationProvider({
       errorCount: diagnostics.filter((d) => d.severity === "error").length,
       openErrors,
     }),
-    [buildPreview, compileCheckOf, diagnostics, diagnosticsOf, focusDiagnostic, moveDocument, openErrors, problemArrivalsOf, registerPreviewBuild, revealDiagnostics, setDiagnostics, setFocusDiagnostic],
+    [buildPreview, compileCheckOf, diagnostics, diagnosticsOf, focusDiagnostic, moveDocument, openErrors, problemArrivalsOf, registerPreviewBuild, revealDiagnostics, setDiagnostics, setFocusDiagnostic, setPreviewStale],
   );
   return <ValidationContext.Provider value={value}>{children}</ValidationContext.Provider>;
 }

@@ -9,6 +9,7 @@ export {
 } from "./ring-buffer";
 export {
   createDefaultInputMappings,
+  mappingsUseMouseAxis,
   normalizeInputMappings,
   type ActionBinding,
   type ActionMapping,

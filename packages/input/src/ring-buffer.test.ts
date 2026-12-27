@@ -168,4 +168,33 @@ describe("input ring buffer overflow", () => {
       "KeyB", "KeyC", "KeyD", "KeyE", "KeyA",
     ]);
   });
+
+  it("round-trips the mouse's movement and lock", () => {
+    const events: RawInputEvent[] = [
+      { kind: "mouseMove", tick: 7, dx: -12.5, dy: 340 },
+      { kind: "mouseLock", tick: 7, locked: true },
+      { kind: "mouseLock", tick: 8, locked: false },
+      { kind: "key", tick: 8, code: "KeyW", phase: "down" },
+    ];
+    expect(decodeInputEvents(encodeInputEvents(events))).toEqual(events);
+  });
+
+  it("adds queued mouse movements up in one event, loses none of an overflowing queue, and starts again once drained", () => {
+    const move = (dx: number, dy: number): RawInputEvent => ({ kind: "mouseMove", tick: 1, dx, dy });
+    const ring = new InputRingBuffer(1);
+    const first = move(3, 1);
+    ring.push(first);
+    for (const code of ["KeyA", "KeyB", "KeyC", "KeyD", "KeyE"]) ring.push({ kind: "key", tick: 1, code, phase: "down" });
+    ring.push(move(4, -6));
+    const drained = ring.drain();
+    expect(drained.filter((event) => event.kind === "mouseMove")).toEqual([move(7, -5)]);
+    // The caller's own event is left as it was.
+    expect(first).toEqual(move(3, 1));
+    ring.push(move(1, 1));
+    expect(ring.drain()).toEqual([move(1, 1)]);
+    // The first movement joins a queue full of releases.
+    for (const code of ["KeyA", "KeyB", "KeyC", "KeyD"]) ring.push({ kind: "key", tick: 1, code, phase: "up" });
+    ring.push(move(2, 0));
+    expect(ring.drain()).toHaveLength(5);
+  });
 });

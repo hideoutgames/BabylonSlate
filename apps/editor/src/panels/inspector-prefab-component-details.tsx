@@ -84,7 +84,7 @@ import { particleSystemGuidsOf, useParticleSystemParameters } from "../lib/use-p
 import { useProjectCustomEasingCurves } from "../lib/use-custom-easing-curves";
 import { useComponentHeaderMenu } from "../components/component-header-menu";
 import type { CopiedComponent } from "../lib/component-clipboard";
-import { componentTypeLabel, prefabComponentLabel } from "./add-component-catalog";
+import { componentTypeLabel, prefabComponentLabelParts } from "./add-component-catalog";
 
 /** The Transform a component of a parent Class has there, which this Class's follows until moved. */
 const inheritedTransform = (inherited: SerializedComponent | undefined) => inherited && (inherited.transform ?? identitySerializedTransform());
@@ -293,6 +293,7 @@ export function PrefabComponentDetails({
   onPaste: (copied: CopiedComponent) => void;
 }) {
   const { actorClassId, viewportMode, parentOf, pickerAssets, components, assetLabel } = shared;
+  const nameParts = prefabComponentLabelParts(component, (guid) => assetLabel(guid));
   // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
   const inherited = shared.inheritedComponents?.get(component.id);
   const inheritance = (property: string, read: (properties: Record<string, unknown>) => unknown) =>
@@ -358,7 +359,8 @@ export function PrefabComponentDetails({
             data-testid={`inspector-prefab-type-icon-${component.id}`}
           />
           <span className="min-w-0 truncate text-sm font-semibold">
-            {prefabComponentLabel(component, (guid) => assetLabel(guid))}
+            {nameParts.name}
+            {nameParts.detail ? <> <span className="text-muted-foreground">{nameParts.detail}</span></> : null}
           </span>
         </div>
         {headerMenu.overlay}

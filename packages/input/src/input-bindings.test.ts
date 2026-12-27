@@ -93,4 +93,34 @@ describe("runtime input bindings", () => {
     expect(updatedGame.bindings.importBindings(saved)).toBe(false);
     expect(updatedGame.resolve([key("KeyJ")]).actions.Jump?.held).toBe(false);
   });
+
+  it("rebinds an axis to and from the mouse's movement, and refuses it on an action", () => {
+    const look = { Name: "Look", Asset: "look" };
+    const mappings = () => ({
+      actions: jumpMappings().actions,
+      axes: [{ id: "look", name: "Look", bindings: [{ id: "stick", device: "gamepadAxis" as const, code: "0:2", deadZone: 0.5, scale: 2 }] }],
+    });
+    const resolver = new InputResolver(mappings());
+    const move: RawInputEvent = { kind: "mouseMove", tick: 0, dx: 0.25, dy: 9 };
+    expect([resolver.usesMouseAxis, resolver.resolve([move]).axes.Look]).toEqual([false, 0]);
+
+    const [stick] = resolver.bindings.getInputBindings(look);
+    expect(resolver.bindings.setInputAxisBinding(stick!, "MouseX")).toBe(true);
+    expect(resolver.bindings.getInputBindings(look)).toEqual([expect.objectContaining({ Id: "stick", Key: "MouseX", Label: "Mouse X", Scale: 2 })]);
+    // The stick's Dead Zone does not swallow a small movement.
+    expect([resolver.usesMouseAxis, resolver.resolve([move]).axes.Look]).toEqual([true, 0.5]);
+
+    const saved = resolver.bindings.exportBindings();
+    const next = new InputResolver(mappings());
+    expect(next.bindings.importBindings(saved)).toBe(true);
+    expect(next.resolve([move]).axes.Look).toBe(0.5);
+    expect(resolver.bindings.setInputAxisBinding(stick!, "Gamepad1Axis2")).toBe(true);
+    expect([resolver.usesMouseAxis, resolver.resolve([move]).axes.Look]).toEqual([false, 0]);
+
+    const [space] = resolver.bindings.getInputBindings(jump);
+    expect(resolver.bindings.setInputActionBinding(space!, "MouseY")).toBe(false);
+    expect(resolver.bindings.addInputActionBinding(jump, "MouseX")).toBe(false);
+    expect(resolver.bindings.getInputBindings(jump)).toEqual([expect.objectContaining({ Key: "Space" })]);
+    expect(next.bindings.importBindings(saved.replaceAll('"axis"', '"action"').replaceAll('"look"', '"jump"').replaceAll('"stick"', '"keyboard"'))).toBe(false);
+  });
 });

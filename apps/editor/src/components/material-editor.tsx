@@ -1601,14 +1601,16 @@ function materialDiagnosticLocation(
   row: { nodeId?: string; pinId?: string },
   assetName: string | undefined,
   nodes: ReadonlyArray<{ id: string; type: string; properties: Record<string, unknown> }>,
-  context: Parameters<typeof materialNodeTitle>[1] = {},
+  context: Parameters<typeof materialNodeTitle>[1] & { functionInterface?: Pick<MaterialFunctionDocument, "inputs" | "outputs"> } = {},
 ): string | undefined {
   const node = row.nodeId ? nodes.find((entry) => entry.id === row.nodeId) : undefined;
   if (!node) return diagnosticLocation(assetName);
   const definition = materialNodeDefinition(node.type);
   // A call's pins are its function's.
   const guid = node.properties.functionGuid;
-  const called = node.type === "function.call" && typeof guid === "string" ? context.functions?.[guid] : undefined;
+  const called = node.type === "function.call" && typeof guid === "string" ? context.functions?.[guid]
+    // Function Inputs and Function Outputs list the open function's own pins.
+    : node.type === "function.input" || node.type === "function.output" ? context.functionInterface : undefined;
   const { inputs, outputs } = called ?? { inputs: definition?.inputs ?? [], outputs: definition?.outputs ?? [] };
   const pin = row.pinId
     ? [...inputs, ...outputs].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
@@ -1629,13 +1631,15 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   const globalParameters = useGlobalParameterCatalog();
   const rows = editing.diagnostics;
   useResultsDrawer(props, rows.length === 0, useDrawerResults(documentId));
-  const graphNodes = useMemo(() => {
-    if (isInstance) return [];
+  const { nodes: graphNodes, functionInterface } = useMemo(() => {
+    if (isInstance) return { nodes: [] };
     const payload = (doc?.content ?? {}) as Record<string, unknown>;
-    return (isFunction ? normalizeMaterialFunctionDocument(payload) : normalizeMaterialDocument(payload)).nodes;
+    if (!isFunction) return { nodes: normalizeMaterialDocument(payload).nodes };
+    const fn = normalizeMaterialFunctionDocument(payload);
+    return { nodes: fn.nodes, functionInterface: fn };
   }, [doc?.content, isFunction, isInstance]);
   const locationOf = (row: (typeof rows)[number]) =>
-    materialDiagnosticLocation(row, doc?.ref.label, graphNodes, { functions: editing.functions, globalParameters });
+    materialDiagnosticLocation(row, doc?.ref.label, graphNodes, { functions: editing.functions, globalParameters, functionInterface });
   const detailsOf = (row: (typeof rows)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof rows)[number] | null>(null);
