@@ -319,6 +319,15 @@ describe("TilesetPreview", () => {
     expect(tiles.map((tile) => tile.collision.map(({ kind, x }) => [kind, x]))).toEqual([[["box", 0.5]], [["box", 0.5]]]);
   });
 
+  it("shows no tile where the Tileset has no Texture, and the tile's flat colour until its Texture loads", () => {
+    const view = render(<TilesetHarness initial={twoTilePayload()} onChange={() => {}} />);
+    expect(screen.getByTestId("tileset-selected-swatch").childElementCount).toBe(0);
+    expect(screen.getByTestId("tileset-collision-swatch").childElementCount).toBe(0);
+    view.unmount();
+    render(<TilesetHarness initial={twoTilePayload({ textureGuid: "sheet" })} onChange={() => {}} />);
+    expect(screen.getByTestId("tileset-selected-swatch").childElementCount).toBe(1);
+  });
+
   it("keeps Animation Frames that name tiles the sheet does not have, and says which", () => {
     render(<TilesetHarness initial={twoTilePayload()} onChange={() => {}} />);
     const animate = (value: string) => fireEvent.change(screen.getByTestId("property-animation"), { target: { value } });
