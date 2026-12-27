@@ -4638,6 +4638,11 @@ function GraphEditorCanvas({
             new Set(currentEdges.filter((edge) => edge.selected).map((edge) => edge.id)),
           );
         }
+        case "selectAll":
+          setNodes((current) => current.map((node) => node.selected ? node : { ...node, selected: true }));
+          setEdges(withoutEdgeSelection);
+          // Also with nothing to select: the browser would select the page's text.
+          return true;
         case "breakLinks":
           return !hiddenToolbar.has("breakLinks") && breakSelectionLinks();
         case "refreshNodes": {

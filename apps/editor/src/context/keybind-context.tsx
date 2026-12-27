@@ -204,6 +204,7 @@ export function KeybindProvider({
       paste: bindings.get("edit.paste") ?? [],
       duplicate: bindings.get("edit.duplicate") ?? [],
       delete: bindings.get("edit.delete") ?? [],
+      selectAll: bindings.get("edit.selectAll") ?? [],
       breakLinks: bindings.get("graph.breakLinks") ?? [],
       refreshNodes: bindings.get("graph.refreshNode") ?? [],
       toggleCutLinks: bindings.get("graph.cutLinks") ?? [],
