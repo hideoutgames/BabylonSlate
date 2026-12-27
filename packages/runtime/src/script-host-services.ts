@@ -186,6 +186,8 @@ export interface ScriptHostServices {
   getBuildNumber?(): number;
   /** The current frame's Delta Seconds: its real delta × time dilation. Absent outside a simulation. */
   getDeltaSeconds?(): number;
+  /** Whether a frame is running, as opposed to a Scene load ending or an input event between two frames. */
+  frameRunning?(): boolean;
   /** Logic frames finished since the session started. Absent outside a simulation. */
   getFrameCount?(): number;
   getTimeDilation?(): number;
