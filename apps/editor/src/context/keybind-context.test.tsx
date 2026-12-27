@@ -75,6 +75,21 @@ describe("KeybindProvider", () => {
     expect(redo).toHaveBeenCalledTimes(2);
   });
 
+  it("waits out a three-finger pan, but not fingers whose release the page never heard", () => {
+    const undo = vi.fn();
+    render(<KeybindProvider><Command id="editor.undo" run={undo} /></KeybindProvider>);
+    const touch = (type: string, pointerId: number, isPrimary: boolean) =>
+      document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, isPrimary, pointerType: "touch", buttons: type === "pointerup" ? 0 : 1 }));
+    for (const finger of [1, 2, 3]) touch("pointerdown", finger, finger === 1);
+    fireEvent.keyDown(document.body, ctrl("Z"));
+    expect(undo).not.toHaveBeenCalled();
+    // Their releases are lost; the next touch is the only one on the page.
+    touch("pointerdown", 4, true);
+    touch("pointerup", 4, true);
+    fireEvent.keyDown(document.body, ctrl("Z"));
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves text-field undo native but still saves from a field", () => {
     const undo = vi.fn();
     const save = vi.fn();
