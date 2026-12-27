@@ -4,7 +4,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { createActor, createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, identitySerializedTransform } from "@haptic/core";
 import { markEditorHelperMesh } from "./helper-mesh";
 import {
   calculateSurfaceRestTransforms,
@@ -155,5 +155,18 @@ describe("calculateSurfaceRestTransforms", () => {
     const empty = MeshBuilder.CreateBox("empty", { size: 1 }, scene);
     empty.metadata = { editorPickProxy: true };
     expect(restOne(empty, [0, 0, 0], [0, 1, 0])).toEqual([]);
+  });
+
+  it("leaves a Global Water Volume at the wall it was placed on, whatever its mesh spans", () => {
+    const scene = sceneWithGround();
+    const water = MeshBuilder.CreateBox("water", { width: 2_400_000, height: 150, depth: 2_400_000 }, scene);
+    const actor = createActor("a", "Global Water Volume", {
+      components: [{ id: "w", classId: "GlobalWaterVolumeComponent", properties: {}, parentId: null, transform: identitySerializedTransform() }],
+    });
+    expect(calculateSurfaceRestTransforms({
+      sceneData: { ...createDefaultScene(), actors: [actor] },
+      rests: [{ actorId: "a", point: [0, 0, 0], normal: [0, 0, -1] }],
+      meshForActor: () => water,
+    })).toEqual([]);
   });
 });
