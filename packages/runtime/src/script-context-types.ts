@@ -612,7 +612,7 @@ export interface ScriptContext {
   getBuildNumber(): number;
   /**
    * Get Delta Seconds: the current frame's real delta × time dilation (in a Tick Interval Event Tick, the game time
-   * since that actor's last one); 0 outside a simulation.
+   * since that actor's last one); 0 in a Begin Play or On Init that runs between frames, and outside a simulation.
    */
   getDeltaSeconds(): number;
   /** Get Current Frame Count: logic frames finished since Play started; 0 outside a simulation. */
