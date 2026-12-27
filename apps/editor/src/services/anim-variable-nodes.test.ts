@@ -71,6 +71,20 @@ describe("Anim Graph Variable nodes of an Enum variable", () => {
     expect(setNode(wiredName).value).toEqual({ kind: "boxedWildcard" });
   });
 
+  it("follows an open Animation Graph's unsaved variables rather than its saved header", () => {
+    const asset = { path: "assets/Loco.anim3d.hasset", header: { guid: "loco", type: "AnimationGraph3D", payload: { variables: [
+      { name: "Stance", typeId: "enum", typeClassId: "stance" },
+    ] } } };
+    const value = (name: string, variables?: unknown[]) => setNode(setterGraph({ "default:name": name }), {
+      animGraphs: collectAnimGraphCatalog([asset], variables ? [{ ref: { path: asset.path }, content: { variables } }] : []),
+    }).value;
+    expect(value("Stance")).toEqual({ kind: "enumRef", guid: "stance" });
+    expect(value("Stance", [{ name: "Stance", typeId: "enum", typeClassId: "weapon" }])).toEqual({ kind: "enumRef", guid: "weapon" });
+    expect(value("Stance", [{ name: "Stance", typeId: "float" }])).toEqual({ kind: "boxedWildcard" });
+    expect(value("Pose", [{ name: "Pose", typeId: "enum", typeClassId: "stance" }])).toEqual({ kind: "enumRef", guid: "stance" });
+    expect(value("Stance", [])).toEqual({ kind: "boxedWildcard" });
+  });
+
   it("keeps the member through a loose Target and an unknown project, and drops it when the variable takes another type", () => {
     const chosen = { variableEnumGuid: "stance", "default:value": "m-2" };
     const loose = setterGraph(chosen);

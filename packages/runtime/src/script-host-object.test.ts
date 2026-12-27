@@ -176,7 +176,7 @@ describe("ScriptHost Object receivers", () => {
     ]);
   });
 
-  it("warns once per component and name when Get Anim Graph Variable reads a name its Animation Graph does not declare", () => {
+  it("warns once per component and name when Get or Set Anim Graph Variable names a variable its Animation Graph does not declare, which Set leaves alone", () => {
     const actor = new Actor({ classId: "Hero" });
     actor.setVariable("name", "Knight");
     const graph = new ActorComponent({ classId: "AnimationGraphComponent" });
@@ -192,6 +192,13 @@ describe("ScriptHost Object receivers", () => {
     expect(ctx.getAnimGraphVariable(graph, "Sped")).toBeUndefined();
     expect(warnings).toEqual([
       "Get Anim Graph Variable: the Animation Graph \"Locomotion\" of Knight has no variable \"Sped\". Use one of: speed.",
+    ]);
+    ctx.setAnimGraphVariable(graph, "Sped", 5);
+    ctx.setAnimGraphVariable(graph, "Sped", 6);
+    ctx.setAnimGraphVariable(graph, "speed", 7);
+    expect([graph.getVariable("Sped"), graph.getVariable("speed")]).toEqual([undefined, 7]);
+    expect(warnings.slice(1)).toEqual([
+      "Set Anim Graph Variable: the Animation Graph \"Locomotion\" of Knight has no variable \"Sped\". Use one of: speed.",
     ]);
   });
 

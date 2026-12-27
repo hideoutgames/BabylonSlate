@@ -6,14 +6,14 @@ import { InspectorPanel } from "./inspector-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
 
-const state = vi.hoisted(() => ({ graph: { nodes: [], edges: [] } as SerializedGraph, assets: [] as unknown[] }));
+const state = vi.hoisted(() => ({ graph: { nodes: [], edges: [] } as SerializedGraph, assets: [] as unknown[], tabs: [] as unknown[] }));
 const applyGraphChange = vi.hoisted(() => vi.fn<(id: string, next: SerializedGraph) => Promise<boolean>>(async () => true));
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: "graph:assets/Test.class.hasset" }) }));
 vi.mock("../context/document-context", async () => {
   const { createEmptyProject } = await import("@haptic/core");
   const projectDocument = createEmptyProject("Test");
   return (await import("../testing/document-context-mock")).documentContextMock(() => ({
-    openDocuments: [{ id: "graph:assets/Test.class.hasset", ref: { kind: "graph", path: "assets/Test.class.hasset", label: "Test" }, content: state.graph, layout: null, dirty: false }],
+    openDocuments: [{ id: "graph:assets/Test.class.hasset", ref: { kind: "graph", path: "assets/Test.class.hasset", label: "Test" }, content: state.graph, layout: null, dirty: false }, ...state.tabs] as never,
     projectDocument,
     applyGraphChange,
     assetRegistry: { list: () => state.assets, getByPath: () => undefined },
@@ -79,5 +79,22 @@ describe("Enum node Inspector", () => {
     fireEvent.click(crouched);
     const stored = applyGraphChange.mock.lastCall?.[1].nodes.find((node) => node.id === "set");
     expect(stored?.data).toMatchObject({ "default:value": "m-2", variableEnumGuid: "stance" });
+    cleanup();
+
+    // The graph's open tab, its variable retyped and not saved, decides over the saved header.
+    const tab = (variables: unknown[]) => ({ id: "anim-graph:assets/Loco.anim3d.hasset", layout: null, dirty: true,
+      ref: { kind: "anim-graph-3d", path: "assets/Loco.anim3d.hasset", label: "Loco" }, content: { variables } });
+    state.tabs = [tab([{ name: "Stance", typeId: "enum", typeClassId: "weapon" }])];
+    state.assets.push({ path: "assets/Weapon.hasset", header: { guid: "weapon", name: "Weapon", type: "Enum", payload: { kind: "enum", members: [{ id: "w-1", name: "Sword", value: 0 }] } } });
+    render(
+      <PrefabEditingProvider initialSelectedId={null}>
+        <GraphEditingProvider initialSelectedNodeIds={["set"]}>
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("property-value"));
+    expect(await screen.findByRole("option", { name: "Sword" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Crouched" })).toBeNull();
   });
 });

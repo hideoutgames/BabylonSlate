@@ -243,6 +243,14 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     const actorName = owner instanceof Actor ? owner.getVariable("name") : undefined;
     services.log("warning", "Script", message(typeof actorName === "string" && actorName.trim() ? actorName : owner?.classId ?? "an actor"));
   };
+  /** Whether `node` named a variable the component's Animation Graph does not declare, which it reports. */
+  const undeclaredAnimVariable = (node: string, component: ActorComponent, key: string): boolean => {
+    const declared = services.animGraphs?.variableNames?.(component);
+    if (!declared || declared.names.includes(key)) return false;
+    reportAnimVariable(component, `${node}\0${key}`, (actor) => `${node}: the Animation Graph "${declared.graph}" of ${actor} has no variable "${key}".${
+      declared.names.length > 0 ? ` Use one of: ${declared.names.join(", ")}.` : " It declares no variables."}`);
+    return true;
+  };
   const layoutWarnings = new Set<string>();
   // Vector parameters: one member per width, each reading and writing only the parameter kind of its width.
   const setGlobalVector = (collection: unknown, name: string, value: unknown, width: VectorWidth): void => {
@@ -808,11 +816,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         return undefined;
       }
       const key = String(name ?? "");
-      const declared = services.animGraphs?.variableNames?.(component);
-      if (declared && !declared.names.includes(key)) {
-        reportAnimVariable(component, `name\0${key}`, (actor) => `Get Anim Graph Variable: the Animation Graph "${declared.graph}" of ${actor} has no variable "${key}".${
-          declared.names.length > 0 ? ` Use one of: ${declared.names.join(", ")}.` : " It declares no variables."}`);
-      }
+      undeclaredAnimVariable("Get Anim Graph Variable", component, key);
       return component.getVariable(key);
     },
     setAnimGraphVariable: (target, name, value) => {
@@ -822,6 +826,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         return;
       }
       const key = String(name ?? "");
+      if (undeclaredAnimVariable("Set Anim Graph Variable", component, key)) return;
       const refused = services.animGraphs?.refusedEnumValue?.(component, key, value);
       if (refused) {
         const given = typeof value === "string" ? `"${value}"` : String(value);
