@@ -384,6 +384,25 @@ describe("the other engine objects a graph has members of", () => {
   });
 });
 
+describe("the Game Instance's functions about its Scene", () => {
+  it("answer through ctx.callComponentFunction, as the graph's Call nodes run them, and on the reference", async () => {
+    const { bundles, problems } = await compileBody(`    const game = Engine.GameInstance.getGameInstance();
+    const call = (name) => this.ctx.callComponentFunction(game, name);
+    this.log(call("getSceneLoadingProgress").progress, call("getSceneReference").scene === Engine.GameInstance.getSceneReference(), call("getSceneReference").scene !== null);
+    this.log(game.getSceneLoadingProgress(), game.getSceneReference() === call("getSceneReference").scene);
+    this.log(call("getScene" + "Name").success);`);
+    expect(problems).toEqual([]);
+    const { runtime, logs, reports } = await play(bundles, []);
+    try {
+      await ticks(runtime, 2);
+      expect(logs()).toEqual(["1 true true", "1 true", "false"]);
+      expect(reports()).toEqual([["error", "runtime.unknownComponentFunction", 5, 'Game Instance has no function "getSceneName", so nothing was called.']]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 describe("a Rich Text 2D letter", () => {
   it("has its variables on the reference a Letter Effect gets, as the graph's Get and Set nodes give them", async () => {
     const { bundles, diagnostics } = await compileCode([{ name: "Tilt", parent: "RichText2DLetterEffect", source: `export default class Tilt extends RichText2DLetterEffect {
@@ -705,8 +724,8 @@ describe("components in haptic.d.ts and completion", () => {
       "Type 'number' is not assignable to type 'string'.",
       "Cannot assign to 'velocity' because it is a read-only property.",
     ]);
-    // No component's member contradicts Actor Component's, which its class extends.
-    expect(typeCheck("export default class User extends Actor {}", true).filter((problem) => /^Interface '\w+Component'/.test(problem))).toEqual([]);
+    // haptic.d.ts itself has no error either, which skipLibCheck keeps an editor from showing.
+    expect(typeCheck("export default class User extends Actor {}", true)).toEqual([]);
   }, 60_000);
 
   it("list a reference's members with their types, and only what is known", async () => {
