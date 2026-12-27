@@ -238,7 +238,8 @@ export function attachInputCapture(
       mouseAt = { x: event.clientX, y: event.clientY };
       mousePosition = { x: event.offsetX, y: event.offsetY };
     }
-    return dx !== 0 || dy !== 0 ? { dx, dy } : null;
+    // Only a real distance counts: an event without a position (a synthetic one) gives none.
+    return Number.isFinite(dx) && Number.isFinite(dy) && (dx !== 0 || dy !== 0) ? { dx, dy } : null;
   };
   const onPointerLeave = (event: PointerEvent) => {
     if (pointerKind(event.pointerType) === "mouse") mouseAt = null;
