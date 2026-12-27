@@ -7,7 +7,7 @@ import {
 } from "@haptic/anim-graph";
 import { memberNameError } from "@haptic/assets";
 import type { SerializedGraph } from "@haptic/core";
-import { firstEnumMember, type TypeSchemas } from "@haptic/scripting";
+import { firstEnumMember, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
 import { syncVariableAccessNodes } from "./class-members";
 
 function syncGraph(
@@ -65,6 +65,14 @@ export function animVariableDefault(typeId: AnimVariableTypeId, typeClassId: str
  */
 export function withoutVariableDefaults(graph: SerializedGraph): SerializedGraph {
   return { ...graph, members: graph.members?.map(({ defaultValue: _defaultValue, ...member }) => { void _defaultValue; return member; }) };
+}
+
+/**
+ * The rows of a graph script's checks that are its own: a variable's declaration (its row names no node) is
+ * `validateAnimGraph`'s to report, once, and a node that uses the variable keeps its row.
+ */
+export function animScriptRows(rows: readonly Diagnostic[]): Diagnostic[] {
+  return rows.filter((row) => !row.memberId || row.nodeId);
 }
 
 /** `var-<n>` with the smallest n no variable of the graph uses. */

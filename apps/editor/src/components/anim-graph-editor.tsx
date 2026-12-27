@@ -87,6 +87,7 @@ import { useGraphEditing } from "../context/graph-editing-context";
 import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
 import {
+  animScriptRows,
   animVariableDefault,
   lacksEnum,
   withoutVariableDefaults,
@@ -617,7 +618,7 @@ function animValidationMembers(members: ReturnType<typeof animGraphMembersFromVa
 
 /** A rule's or a state graph's own problems: the graph's variables are `validateAnimGraph`'s to check, once. */
 function validateAnimScript(...[graph, options]: [SerializedGraph, Parameters<typeof validateSerializedGraph>[1]]): Diagnostic[] {
-  return validateSerializedGraph(withoutVariableDefaults(graph), options).filter((row) => !row.memberId);
+  return animScriptRows(validateSerializedGraph(withoutVariableDefaults(graph), options));
 }
 
 /**

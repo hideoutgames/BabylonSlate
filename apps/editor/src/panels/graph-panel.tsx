@@ -51,7 +51,7 @@ import { useGraphSessionViewport } from "../lib/graph-session-viewport";
 import { applyDataGraphAssetPicks } from "../lib/data-graph";
 import { placedEventNode, prepareClassGraphPaste } from "../lib/graph-paste";
 import { acceptsFunctionPinDrop, addFunctionPinFromDrop } from "../lib/function-pin-drop";
-import { withoutVariableDefaults } from "../lib/anim-graph-variables";
+import { animScriptRows, withoutVariableDefaults } from "../lib/anim-graph-variables";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
 import { useMakeContainerRetype } from "../components/use-make-container-retype";
 import {
@@ -548,8 +548,9 @@ export function GraphPanel(
     }
     const handle = window.setTimeout(() => {
       const graphPayload = validationGraph;
+      const ownRows = isAnimGraphDocumentKind(doc?.ref.kind) ? animScriptRows : (rows: ReturnType<typeof animScriptRows>) => rows;
       setDiagnostics([
-        ...validateSerializedGraph(graphPayload, {
+        ...ownRows(validateSerializedGraph(graphPayload, {
           assetGuid,
           graphId: documentId,
           hierarchy,
@@ -585,7 +586,7 @@ export function GraphPanel(
           colorPalettes,
           assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
           classNames: pinTypeNames,
-        }),
+        })),
         ...(ownedActors
           ? ownedGetDiagnostics(graphPayload, ownedActors, { assetGuid, graphId: documentId },
             doc?.ref.kind === "scene" ? "Scene" : "Scene Layer", ownedTimelineClips)
