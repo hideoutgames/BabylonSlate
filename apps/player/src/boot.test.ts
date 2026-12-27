@@ -197,8 +197,8 @@ describe("player startup and Stop ownership", () => {
     vi.stubGlobal("navigator", { userAgent: `Mozilla/5.0 (${platform}) AppleWebKit/605.1.15`, maxTouchPoints, getGamepads: () => [] });
     sessions.push(startPlayer({ game, canvas }));
     expect(vi.mocked(rendering.createGameEngine).mock.calls[0]![1]).toMatchObject({ frameCap: expected.frameCap });
-    const load = TestWorker.instances[0]!.messages.find((entry) => entry.channel === "control" && entry.payload.type === "load");
-    expect(load?.payload).toMatchObject(expected);
+    const loads = TestWorker.instances[0]!.messages.flatMap((entry) => entry.channel === "control" && entry.payload.type === "load" ? [entry.payload] : []);
+    expect(loads).toMatchObject([expected]);
   });
 
   it.each([
