@@ -10,8 +10,10 @@ import { effectDrawnOn } from "./first-draw-stats";
 import { rehearsePick, releasePick } from "./gpu-object-id-picker";
 import { hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { OutlineMaskRehearsal } from "./outline-mask-rehearsal";
+import { isMirrorSurfaceMesh } from "./mirror-surface-state";
 import { openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import type { SharedOutlineView } from "./shared-outline";
+import { isWaterSurfaceMesh } from "./water-mesh-surface";
 
 /**
  * One step of having a mesh draw in a selection pass before a selection asks for it: `waiting` for a program that
@@ -200,10 +202,12 @@ export class SelectionWarmUp {
 
 /**
  * What decides which programs a mesh draws a selection pass with: its Material and what of its geometry shaders read.
- * An instance draws in `mesh`'s batch, with programs of its own.
+ * An instance draws in `mesh`'s batch, with programs of its own. A mirror's and a body of water's also follow what they
+ * reflect, so each stands for itself.
  */
 function programKey(mesh: Mesh, instance: boolean): string {
   const morphs = mesh.morphTargetManager;
+  if (isMirrorSurfaceMesh(mesh) || isWaterSurfaceMesh(mesh)) return `surface ${mesh.uniqueId}/${mesh.material?.uniqueId}/${instance}`;
   return [
     mesh.material?.uniqueId ?? "default", mesh.getVerticesDataKinds().join(), mesh.hasThinInstances, instance,
     mesh.useBones && mesh.skeleton ? `${mesh.numBoneInfluencers}/${mesh.skeleton.isUsingTextureForMatrices}/${mesh.skeleton.bones.length}` : "",

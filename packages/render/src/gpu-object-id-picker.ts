@@ -550,12 +550,16 @@ class ScenePicker {
       warnFallback("viewport", "the camera viewport is not full-frame");
       return { answer: undefined };
     }
-    const width = engine.getRenderWidth();
-    const height = engine.getRenderHeight();
+    // A preview draws into a target of its own, whose pixels a tap chooses from: the Engine's buffer is another view's
+    // size, or 8×8 before a Scene was shown, where a tap would round to a point far from it.
+    const target = camera.outputRenderTarget?.getSize();
+    const width = target?.width ?? engine.getRenderWidth();
+    const height = target?.height ?? engine.getRenderHeight();
     const scale = engine.getHardwareScalingLevel() || 1;
-    const px = Math.floor(x / scale);
-    const py = Math.floor(y / scale);
-    if (px < 0 || py < 0 || px >= width || py >= height) return { answer: null };
+    const px = Math.floor((x / scale) * (width / engine.getRenderWidth()));
+    const py = Math.floor((y / scale) * (height / engine.getRenderHeight()));
+    // A preview's point is stretched to its target's aspect (`mapCanvasPointer`), so one near a side may lie past it.
+    if (!target && (px < 0 || py < 0 || px >= width || py >= height)) return { answer: null };
     // Between frames no target is bound, so the camera's projection is the one the canvas was drawn with.
     return { camera, view: camera.getViewMatrix().clone(), projection: camera.getProjectionMatrix().clone(), width, height, px, py, eligible };
   }

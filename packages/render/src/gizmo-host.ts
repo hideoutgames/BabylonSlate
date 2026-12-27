@@ -89,8 +89,8 @@ export interface GizmoHost {
   attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], attach?: { tool?: GizmoTool; overlayGestures?: OverlayBoxGestures }) => void;
   attachedMesh: () => AbstractMesh | null;
   /**
-   * Has the handles of every tool draw once in the view's next frame that finds their programs ready and nothing
-   * attached, at no size: a selection then shows them at once. No effect on the 2D box, which draws in the first frame.
+   * Has the handles of every tool draw once in the view's next frame that finds their programs ready, at no size, so a
+   * selection and another tool show them at once. No effect on the 2D box.
    */
   rehearse: () => void;
   /** True while a gizmo handle drag is in progress. */
@@ -658,11 +658,14 @@ export function createGizmoHost(
     axis.dragBehavior.onDragEndObservable.add(endDrag);
   }
 
+  /** The hidden handles this frame draws at no size (`beginRehearsal`). */
+  const rehearsed = new Set<Mesh>();
   // Babylon rescales the handles only while a gizmo is attached, in an observer that runs before this one.
   const clampHandleScale = () => {
     if (!attached) return;
     for (const axis of axisHandles) {
       const mesh = axis._rootMesh;
+      if (rehearsed.has(mesh)) continue;
       mesh.scaling.set(
         clampGizmoScreenScale(mesh.scaling.x, axis.scaleRatio),
         clampGizmoScreenScale(mesh.scaling.y, axis.scaleRatio),
@@ -764,11 +767,12 @@ export function createGizmoHost(
 
   /** `rehearse` was asked for and no frame has drawn it yet. */
   let rehearsalDue = false;
-  /** Shows every handle at no size for one draw, once their programs are ready; returns how to end it. */
+  /** Shows every handle that is hidden at no size for one draw, once their programs are ready; returns how to end it. */
   const beginRehearsal = (camera: Camera): (() => void) | null => {
-    if (!rehearsalDue || attached) return null;
+    if (!rehearsalDue || dragging) return null;
     const engine = scene.getEngine(), pass = engine.currentRenderPassId;
-    const roots = axisHandles.map((axis) => axis._rootMesh);
+    // What is attached already draws its own.
+    const roots = axisHandles.map((axis) => axis._rootMesh).filter((root) => !root.isEnabled(false));
     const drawn = roots.flatMap((root) => root.getChildMeshes()).filter((mesh) => mesh.visibility > 0 && mesh.isVisible && mesh.getTotalVertices() > 0);
     engine.currentRenderPassId = camera.renderPassId;
     let ready = true;
@@ -777,12 +781,13 @@ export function createGizmoHost(
     finally { engine.currentRenderPassId = pass; }
     if (!ready) return null;
     rehearsalDue = false;
-    const shown = roots.map((root) => ({ root, enabled: root.isEnabled(false), scaling: root.scaling.clone() }));
+    const scales = roots.map((root) => root.scaling.clone());
     const always = drawn.map((mesh) => mesh.alwaysSelectAsActiveMesh);
-    for (const root of roots) { root.setEnabled(true); root.scaling.setAll(0); }
+    for (const root of roots) { root.setEnabled(true); root.scaling.setAll(0); rehearsed.add(root); }
     for (const mesh of drawn) mesh.alwaysSelectAsActiveMesh = true;
     return () => {
-      for (const { root, enabled, scaling } of shown) { root.setEnabled(enabled); root.scaling.copyFrom(scaling); }
+      roots.forEach((root, index) => { root.setEnabled(false); root.scaling.copyFrom(scales[index]!); });
+      rehearsed.clear();
       drawn.forEach((mesh, index) => { mesh.alwaysSelectAsActiveMesh = always[index]!; });
     };
   };

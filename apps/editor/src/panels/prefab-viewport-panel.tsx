@@ -787,6 +787,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         return {
           frames: handle.scheduler.stats(),
           pendingModels: handle.modelLoadCount(),
+          selectionWarmUp: handle.renderDiagnostics().selectionWarmUp,
           camera: scene.activeCamera && { name: scene.activeCamera.name, position: scene.activeCamera.position.asArray() },
           activeMeshes: scene.getActiveMeshes().data.slice(0, scene.getActiveMeshes().length).map((mesh) => mesh.name),
           meshes: scene.meshes.map((mesh) => ({
