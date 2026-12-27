@@ -5,7 +5,7 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { UNITS_PER_METRE, waterFootprint } from "@haptic/core";
+import { createWaterFootprint, UNITS_PER_METRE, waterFootprint } from "@haptic/core";
 import { L_CX, L_CZ, type RestBuffers, type Surface } from "./water-mesh-surface";
 
 /** Bank distance (10 km) of a vertex with no bank, and the cap of every other. */
@@ -37,6 +37,8 @@ export function writeRestPositions(s: Surface, first: number, end: number): void
   }
 }
 
+const restFootprint = createWaterFootprint();
+
 /**
  * Per-vertex rest inputs of vertices [first, end) of `b` for the volume's `world` and `inverse`: world rest point,
  * footprint-derived normals, bank distance and gradient, flow and the GPU path's static vertex data. `blended` takes the
@@ -44,12 +46,13 @@ export function writeRestPositions(s: Surface, first: number, end: number): void
  */
 export function restDataRange(s: Surface, b: RestBuffers, world: Matrix, inverse: Matrix, blended: boolean, first: number, end: number): void {
   inverse.transposeToRef(normalMatrix);
+  const footprint = restFootprint;
   const depth = s.body.depth * Vector3.TransformNormalFromFloatsToRef(0, 1, 0, world, point).length();
   for (let n = first; n < end; n++) {
     const i = n * 3, x = b.base[i]!, y = b.base[i + 1]!, z = b.base[i + 2]!;
     const d = n * 4, v = n * 2;
     Vector3.TransformCoordinatesFromFloatsToRef(x, y, z, world, point).toArray(b.worldBase, i);
-    const footprint = waterFootprint(s.body, x, z);
+    waterFootprint(s.body, x, z, footprint);
     baseNormal.set(-footprint.slopeX, 1, -footprint.slopeZ);
     // The GPU path's vertex normal is the rest normal: the fragment shader derives its own from the swell.
     if (s.gpu) localNormal.copyFrom(baseNormal).normalize().toArray(b.normals, i);

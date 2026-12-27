@@ -60,33 +60,34 @@ interface SceneEnvironmentUbos {
 
 const sceneEnvironmentUbos = new WeakMap<Scene, SceneEnvironmentUbos>();
 
+// The making of each is apart, since a function with callbacks over its arguments allocates their shared scope at every call.
 function environmentUbosFor(scene: Scene): SceneEnvironmentUbos {
-  let state = sceneEnvironmentUbos.get(scene);
-  if (!state) {
-    const engine = scene.getEngine();
-    const disabledData = new Float32Array(HAPTIC_ENVIRONMENT_FLOATS);
-    // `hapticEnvironment = vec4(1, 0, 0, 0)`: scale zero, read before sampling.
-    disabledData[16] = 1;
-    const disabled = { data: disabledData, buffer: engine.createUniformBuffer(disabledData, HAPTIC_ENVIRONMENT_BLOCK) };
-    const made: SceneEnvironmentUbos = { disabled, active: new Map() };
-    state = made;
-    sceneEnvironmentUbos.set(scene, state);
-    // A restored context keeps none of these buffers, and Babylon rebuilds only `UniformBuffer` wrappers: each is
-    // made again from the bytes it held.
-    const restored = engine.onContextRestoredObservable.add(() => {
-      for (const entry of [made.disabled, ...made.active.values()]) entry.buffer = engine.createUniformBuffer(entry.data, HAPTIC_ENVIRONMENT_BLOCK);
-    });
-    scene.onDisposeObservable.addOnce(() => {
-      engine.onContextRestoredObservable.remove(restored);
-      const current = sceneEnvironmentUbos.get(scene);
-      if (!current) return;
-      sceneEnvironmentUbos.delete(scene);
-      engine._releaseBuffer(current.disabled.buffer);
-      for (const entry of current.active.values()) engine._releaseBuffer(entry.buffer);
-      current.active.clear();
-    });
-  }
-  return state;
+  return sceneEnvironmentUbos.get(scene) ?? createEnvironmentUbos(scene);
+}
+
+function createEnvironmentUbos(scene: Scene): SceneEnvironmentUbos {
+  const engine = scene.getEngine();
+  const disabledData = new Float32Array(HAPTIC_ENVIRONMENT_FLOATS);
+  // `hapticEnvironment = vec4(1, 0, 0, 0)`: scale zero, read before sampling.
+  disabledData[16] = 1;
+  const disabled = { data: disabledData, buffer: engine.createUniformBuffer(disabledData, HAPTIC_ENVIRONMENT_BLOCK) };
+  const made: SceneEnvironmentUbos = { disabled, active: new Map() };
+  sceneEnvironmentUbos.set(scene, made);
+  // A restored context keeps none of these buffers, and Babylon rebuilds only `UniformBuffer` wrappers: each is
+  // made again from the bytes it held.
+  const restored = engine.onContextRestoredObservable.add(() => {
+    for (const entry of [made.disabled, ...made.active.values()]) entry.buffer = engine.createUniformBuffer(entry.data, HAPTIC_ENVIRONMENT_BLOCK);
+  });
+  scene.onDisposeObservable.addOnce(() => {
+    engine.onContextRestoredObservable.remove(restored);
+    const current = sceneEnvironmentUbos.get(scene);
+    if (!current) return;
+    sceneEnvironmentUbos.delete(scene);
+    engine._releaseBuffer(current.disabled.buffer);
+    for (const entry of current.active.values()) engine._releaseBuffer(entry.buffer);
+    current.active.clear();
+  });
+  return made;
 }
 
 function writeEnvironmentFloat(data: Float32Array, index: number, value: number): boolean {
@@ -94,6 +95,19 @@ function writeEnvironmentFloat(data: Float32Array, index: number, value: number)
   if (data[index] === f) return false;
   data[index] = f;
   return true;
+}
+
+function createEnvironmentUbo(scene: Scene, state: SceneEnvironmentUbos, environment: BaseTexture): EnvironmentUboEntry {
+  const engine = scene.getEngine(), data = new Float32Array(HAPTIC_ENVIRONMENT_FLOATS);
+  const entry = { data, buffer: engine.createUniformBuffer(data, HAPTIC_ENVIRONMENT_BLOCK) };
+  state.active.set(environment, entry);
+  environment.onDisposeObservable.addOnce(() => {
+    const removed = state.active.get(environment);
+    if (!removed) return;
+    state.active.delete(environment);
+    engine._releaseBuffer(removed.buffer);
+  });
+  return entry;
 }
 
 /**
@@ -106,21 +120,9 @@ function bindHapticEnvironment(scene: Scene, effect: Effect, environment: BaseTe
     effect.bindUniformBuffer(state.disabled.buffer, HAPTIC_ENVIRONMENT_BLOCK);
     return;
   }
-  const engine = scene.getEngine();
   let entry = state.active.get(environment);
-  let created = false;
-  if (!entry) {
-    const data = new Float32Array(HAPTIC_ENVIRONMENT_FLOATS);
-    entry = { data, buffer: engine.createUniformBuffer(data, HAPTIC_ENVIRONMENT_BLOCK) };
-    state.active.set(environment, entry);
-    environment.onDisposeObservable.addOnce(() => {
-      const removed = state.active.get(environment);
-      if (!removed) return;
-      state.active.delete(environment);
-      engine._releaseBuffer(removed.buffer);
-    });
-    created = true;
-  }
+  const created = !entry;
+  entry ??= createEnvironmentUbo(scene, state, environment);
   const data = entry.data;
   let dirty = created;
   const matrix = environment.getReflectionTextureMatrix().m;
@@ -155,7 +157,7 @@ function bindHapticEnvironment(scene: Scene, effect: Effect, environment: BaseTe
     if (writeEnvironmentFloat(data, base + 2, value?.z ?? 0)) dirty = true;
     if (writeEnvironmentFloat(data, base + 3, 0)) dirty = true;
   }
-  if (dirty) engine.updateUniformBuffer(entry.buffer, data);
+  if (dirty) scene.getEngine().updateUniformBuffer(entry.buffer, data);
   effect.bindUniformBuffer(entry.buffer, HAPTIC_ENVIRONMENT_BLOCK);
 }
 

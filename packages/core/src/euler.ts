@@ -317,23 +317,31 @@ export function lerpRotator(a: RotatorInput, b: RotatorInput, alpha: number): Ro
   return outRotator();
 }
 
-/** `(vx, vy, vz)` turned by the unit quaternion in `outX`..`outW`. */
-function rotated(vx: number, vy: number, vz: number): Vec3Object {
+/** `(vx, vy, vz)` turned by the unit quaternion in `outX`..`outW`, written into `out`. */
+function rotatedInto(vx: number, vy: number, vz: number, out: Vec3Object): Vec3Object {
   const qx = outX, qy = outY, qz = outZ, qw = outW;
   const tx = 2 * (qy * vz - qz * vy);
   const ty = 2 * (qz * vx - qx * vz);
   const tz = 2 * (qx * vy - qy * vx);
-  return {
-    x: vx + qw * tx + (qy * tz - qz * ty),
-    y: vy + qw * ty + (qz * tx - qx * tz),
-    z: vz + qw * tz + (qx * ty - qy * tx),
-  };
+  out.x = vx + qw * tx + (qy * tz - qz * ty);
+  out.y = vy + qw * ty + (qz * tx - qx * tz);
+  out.z = vz + qw * tz + (qx * ty - qy * tx);
+  return out;
 }
+
+const rotated = (vx: number, vy: number, vz: number): Vec3Object => rotatedInto(vx, vy, vz, { x: 0, y: 0, z: 0 });
 
 export function quatRotateVector(quat: QuatInput, vector: Vec3Input): Vec3Object {
   loadQuat(quat);
   normalizeOut();
   return rotated(Number(vector?.x ?? 0), Number(vector?.y ?? 0), Number(vector?.z ?? 0));
+}
+
+/** `quatRotateVector(quat, (x, y, z))` written into `out`, the same numbers, for callers that run many times a frame. */
+export function quatRotateVectorInto(quat: QuatInput, x: number, y: number, z: number, out: Vec3Object): Vec3Object {
+  loadQuat(quat);
+  normalizeOut();
+  return rotatedInto(x, y, z, out);
 }
 
 /** The axis `(vx, vy, vz)` of an object turned by `rotator`. */

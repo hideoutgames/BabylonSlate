@@ -14,7 +14,7 @@ import { createDefaultWaterDefinition, normalizeRenderingQuality, normalizeWater
 import { createEditorGrid } from "./editor-grid";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { createWaterMesh, setSceneWaterTime, settleSceneWater, updateSceneWater } from "./water-mesh";
-import { minimumFilter, WATER_CONTACT_FRAME_BUDGET_MS, WATER_CONTACT_LAYER_OFFSETS, WaterContactField } from "./water-contact-field";
+import { closes, minimumFilter, WATER_CONTACT_FRAME_BUDGET_MS, WATER_CONTACT_LAYER_OFFSETS, WaterContactField } from "./water-contact-field";
 import { rasterContactWindow, type ContactRasterJob } from "./water-contact-raster";
 import { ContactRasterClient } from "./water-contact-worker-client";
 import type { WaterFieldSurface } from "./water-field";
@@ -942,6 +942,71 @@ describe("Water contact field", () => {
     expect(Math.abs(contactAt(field, 3, -3, 0))).toBeLessThan(0.1);
     expect(contactAt(field, -4, 5, 0)).toBeGreaterThan(1.9);
     field.dispose();
+  });
+
+  it("slices a floating object into the arrays of its last slice, exactly as a field that never saw it before", () => {
+    setup();
+    // The break: a value, length or bounds left over from another pose, which foam would show around whatever floats.
+    type Slice = { bounds: object | null; contours: Float64Array[]; closed: boolean[]; triangles: Float64Array };
+    const slicesOf = (field: WaterContactField) => new Map([...(field as unknown as { pieces: Map<string, Slice> }).pieces]
+      .map(([key, { bounds, contours, closed, triangles }]) => [key, bounds && { bounds: { ...bounds }, contours: contours.map((values) => [...values]), closed: [...closed], triangles: [...triangles] }]));
+    const floats = [
+      MeshBuilder.CreateBox("raft", { width: 3 * M, height: 0.05 * M, depth: 2 * M }, scene),
+      MeshBuilder.CreateSphere("buoy", { diameter: 1.2 * M, segments: 6 }, scene),
+      MeshBuilder.CreateTorus("ring", { diameter: 2 * M, thickness: 0.4 * M, tessellation: 12 }, scene),
+    ];
+    let state = 5;
+    const random = (low: number, high: number) => { state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff; return low + (high - low) * state / 0x7fffffff; };
+    for (const slope of [0, 0.1]) {
+      const surface: WaterFieldSurface = slope === 0 ? flatSurface(scene, 0.5) : { ...flatSurface(scene, 0.5, (x) => x * slope), restVaries: true, restY: (x) => x * slope };
+      const kept = new WaterContactField(scene, surface);
+      let reached = 0, clear = 0;
+      for (let pose = 0; pose < 30; pose++) {
+        floats.forEach((mesh, i) => {
+          mesh.position.set((i * 5 - 5) * M + random(-20, 20), random(-1.2, 1.2) * M, random(-20, 20));
+          mesh.rotation.set(random(-0.4, 0.4), random(-3, 3), random(-0.4, 0.4));
+        });
+        frame();
+        const fresh = new WaterContactField(scene, surface);
+        kept.update(pose * 1000, true); fresh.update(pose * 1000, true);
+        const slices = slicesOf(kept), wanted = slicesOf(fresh);
+        for (const [key, slice] of wanted) { expect(slices.get(key)).toStrictEqual(slice); if (slice) reached++; else clear++; }
+        fresh.dispose();
+      }
+      expect(reached).toBeGreaterThan(30);
+      expect(clear).toBeGreaterThan(0);
+      kept.dispose();
+    }
+    // The coverage run on a CI runner takes many times longer over these loops than a plain run does.
+  }, 30_000);
+
+  it("finds a cross-section closed exactly where pairing its rounded endpoints by name leaves none over", () => {
+    const paired = (segments: readonly number[]) => {
+      const open = new Set<string>(), perUnit = 1e4 / UNITS_PER_METRE;
+      for (let i = 0; i < segments.length; i += 2) {
+        const key = Math.round(segments[i]! * perUnit) + "," + Math.round(segments[i + 1]! * perUnit);
+        if (open.has(key)) open.delete(key); else open.add(key);
+      }
+      return segments.length > 0 && open.size === 0;
+    };
+    let state = 11;
+    const random = (low: number, high: number) => { state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff; return low + (high - low) * state / 0x7fffffff; };
+    const answers = { true: 0, false: 0 };
+    for (let n = 0; n < 4000; n++) {
+      // Loops of segments, near the origin and far out (past what 32 bits hold), some with an end moved by more or less
+      // than the rounding, or by a zero's sign.
+      const segments: number[] = [], far = n % 4 === 0 ? 1e9 : n % 4 === 1 ? 0 : 500;
+      for (let loop = 0; loop < n % 3; loop++) {
+        const count = 3 + Math.floor(random(0, 40)), points = Array.from({ length: count }, () => [random(-far, far), n % 7 === 0 ? 0 : random(-far, far)]);
+        points.forEach(([x, z], i) => { const [x1, z1] = points[(i + 1) % count]!; segments.push(x!, z!, x1! === 0 ? -0 : x1!, z1! === 0 ? -0 : z1!); });
+      }
+      if (segments.length && n % 5 === 0) segments[Math.floor(random(0, segments.length - 1))]! += random(0, 0.02);
+      if (segments.length && n % 50 === 1) segments[1] = NaN;
+      const wanted = paired(segments);
+      expect(closes(Float64Array.from([...segments, 1, 2]), segments.length)).toBe(wanted);
+      answers[`${wanted}`]++;
+    }
+    expect(Math.min(answers.true, answers.false)).toBeGreaterThan(500);
   });
 
   it("closes a cross-section whose seam vertices differ by less than a tenth of a millimetre", () => {

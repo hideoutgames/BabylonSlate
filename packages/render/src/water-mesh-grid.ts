@@ -8,7 +8,7 @@ import { Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { UNITS_PER_METRE, waterBlendVerticalTolerance, waterFootprint, waterRiverCentreline, type WaterBodyProperties } from "@haptic/core";
+import { createWaterFootprint, UNITS_PER_METRE, waterBlendVerticalTolerance, waterFootprint, waterRiverCentreline, type WaterBodyProperties } from "@haptic/core";
 import { sceneWaterQualityDeviceClamp, sceneWaterQualityRevision } from "./render-settings";
 import { sceneBlends } from "./water-mesh-blend-data";
 import { writeRestPositions } from "./water-mesh-rest-data";
@@ -252,7 +252,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
   s.data = new Float32Array(count * 4); s.flow = new Float32Array(count * 3);
   s.spacing = new Float32Array(count);
   s.bankGradient = new Float32Array(count * 2);
-  const base = s.base, worldBase = s.worldBase;
+  const base = s.base, worldBase = s.worldBase, footprint = createWaterFootprint();
   s.restMin.setAll(Infinity); s.restMax.setAll(-Infinity);
   for (let row = 0; row <= rows; row++) for (let col = 0; col <= columns; col++) {
     let x = xs[col]!, z = zs[row]!;
@@ -262,7 +262,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
       // Mitred rows on widening bends can overhang the swept bank by millimetres; keep float32 vertices queryable
       // (an extended grid reaches past the bank on purpose).
       if (!reach) {
-        const bank = waterFootprint(body, x, z);
+        const bank = waterFootprint(body, x, z, footprint);
         if (bank.edge < BANK_INSET) { x += bank.edgeX * (bank.edge - BANK_INSET); z += bank.edgeZ * (bank.edge - BANK_INSET); }
       }
     }
@@ -271,7 +271,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
       x *= Math.sqrt(1 - v * v / 2); z *= Math.sqrt(1 - u * u / 2);
     }
     const i = (row * (columns + 1) + col) * 3;
-    base[i] = x; base[i + 1] = waterFootprint(body, x, z).height; base[i + 2] = z;
+    base[i] = x; base[i + 1] = waterFootprint(body, x, z, footprint).height; base[i + 2] = z;
     s.restMin.minimizeInPlaceFromFloats(base[i]!, base[i + 1]!, base[i + 2]!);
     s.restMax.maximizeInPlaceFromFloats(base[i]!, base[i + 1]!, base[i + 2]!);
     Vector3.TransformCoordinatesFromFloatsToRef(base[i]!, base[i + 1]!, base[i + 2]!, world, eye).toArray(worldBase, i);

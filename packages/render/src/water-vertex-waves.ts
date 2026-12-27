@@ -16,6 +16,7 @@ import {
   FFT_UNIFORMS, HOST_FFT_UNIFORMS, WATER_FFT_SAMPLER, WATER_HOST_FOAM_UNIFORM, WATER_HOST_SAMPLER, WATER_SURFACE_SAMPLER, waterFoamDrift, waterFoamThresholdOf, waterUndrawnVarianceOf,
 } from "./water-shader-defines";
 import { WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM } from "./water-shader-source";
+import { bindUniformValues, uniformValues, type UniformValueSink } from "./uniform-values";
 
 /** The least of the waves' slopes the shading keeps while a switch flattens the water: ripples, not a mirror. */
 const EASE_RIPPLES = 0.3;
@@ -51,8 +52,7 @@ export function waterGridOffset(mesh: AbstractMesh | null | undefined): Float64A
 }
 
 /** Where a pass's vertex uniforms and the spectrum's texture go: an `Effect`, or whatever records what a pass receives. */
-export interface WaterUniformSink {
-  setFloat4(name: string, x: number, y: number, z: number, w: number): unknown;
+export interface WaterUniformSink extends UniformValueSink {
   setTexture(name: string, texture: BaseTexture | null): unknown;
 }
 
@@ -94,10 +94,11 @@ function waterSpectrumUniforms(scene: Scene, water: WaterDefinition, scale: numb
 function bindWaterVertexUniforms(
   sink: WaterUniformSink, scene: Scene, grid: ArrayLike<number>, bankFade: number, spectrum: Float32Array, band: WaterFftResult | null, ripples: number,
 ): void {
-  sink.setFloat4("hapticWaterGridOffset", grid[0]!, grid[1]!, grid[2]!, band ? ripples : 0);
-  sink.setFloat4("hapticWaterSwellInfo", bankFade, 0, 0, 0);
+  const v = uniformValues;
+  v[0] = grid[0]!; v[1] = grid[1]!; v[2] = grid[2]!; v[3] = band ? ripples : 0; bindUniformValues(sink, "hapticWaterGridOffset");
+  v[0] = bankFade; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(sink, "hapticWaterSwellInfo");
   for (let i = 0; i < 1 + WATER_FFT_CASCADES_MAX; i++) {
-    sink.setFloat4(FFT_UNIFORMS[i]!, spectrum[i * 4]!, spectrum[i * 4 + 1]!, spectrum[i * 4 + 2]!, spectrum[i * 4 + 3]!);
+    v[0] = spectrum[i * 4]!; v[1] = spectrum[i * 4 + 1]!; v[2] = spectrum[i * 4 + 2]!; v[3] = spectrum[i * 4 + 3]!; bindUniformValues(sink, FFT_UNIFORMS[i]!);
   }
   sink.setTexture(WATER_FFT_SAMPLER, band?.texture ?? placeholderFft(scene));
 }
@@ -130,31 +131,30 @@ export class WaterVertexWaves {
    * positions), the foam terms and the sun for a draw of `mesh`. Allocation-free.
    */
   bind(sink: WaterUniformSink, scene: Scene, mesh: AbstractMesh): void {
+    const v = uniformValues;
     const gain = waterWaveGain(scene), scale = this.body.waveScale * gain;
     const band = waterSpectrumUniforms(scene, this.water, scale, this.cascades(scene), this.spectrum);
     bindWaterVertexUniforms(sink, scene, waterGridOffset(mesh), this.body.kind === "global" ? 0 : waterBankFadeLength(this.water, scale), this.spectrum, band,
       this.body.waveScale * Math.max(EASE_RIPPLES - gain, 0));
     sink.setTexture(WATER_SURFACE_SAMPLER, band?.surface ?? placeholderFft(scene));
     const drift = waterFoamDrift(this.water, scale, foamDrift);
-    sink.setFloat4(WATER_CLOCK_UNIFORM, this.time, drift.x, drift.z, 0);
+    v[0] = this.time; v[1] = drift.x; v[2] = drift.z; v[3] = 0; bindUniformValues(sink, WATER_CLOCK_UNIFORM);
     const camera = scene.activeCamera, origin = scene.floatingOriginMode ? scene.floatingOriginOffset : Vector3.ZeroReadOnly;
     const eye = camera?.globalPosition ?? Vector3.ZeroReadOnly;
-    sink.setFloat4(WATER_EYE_UNIFORM, eye.x - origin.x, eye.y - origin.y, eye.z - origin.z, 0);
+    v[0] = eye.x - origin.x; v[1] = eye.y - origin.y; v[2] = eye.z - origin.z; v[3] = 0; bindUniformValues(sink, WATER_EYE_UNIFORM);
     const quality = sceneWaterQualityDeviceClamp(scene).quality;
-    sink.setFloat4(WATER_NODE_FOAM_UNIFORM, this.water.crestFoam, this.water.foamAmount,
-      waterFoamThresholdOf(this.water, scale, quality.fftSize, this.cascades(scene)), 1 / waterFoamScale(scale));
+    v[0] = this.water.crestFoam; v[1] = this.water.foamAmount; v[2] = waterFoamThresholdOf(this.water, scale, quality.fftSize, this.cascades(scene)); v[3] = 1 / waterFoamScale(scale); bindUniformValues(sink, WATER_NODE_FOAM_UNIFORM);
     if (this.host) {
       const { water, body } = this.host, theirs = body.waveScale * gain;
       const waves = waterSpectrumUniforms(scene, water, theirs, this.cascades(scene), this.hostSpectrum), values = this.hostSpectrum;
       for (let i = 0; i < 1 + WATER_FFT_CASCADES_MAX; i++) {
-        sink.setFloat4(HOST_FFT_UNIFORMS[i]!, values[i * 4]!, values[i * 4 + 1]!, values[i * 4 + 2]!, values[i * 4 + 3]!);
+        v[0] = values[i * 4]!; v[1] = values[i * 4 + 1]!; v[2] = values[i * 4 + 2]!; v[3] = values[i * 4 + 3]!; bindUniformValues(sink, HOST_FFT_UNIFORMS[i]!);
       }
       sink.setTexture(WATER_HOST_SAMPLER, waves?.surface ?? placeholderFft(scene));
-      sink.setFloat4(WATER_HOST_FOAM_UNIFORM, water.crestFoam, water.foamAmount,
-        waterFoamThresholdOf(water, theirs, quality.fftSize, this.cascades(scene)), 1 / waterFoamScale(theirs));
+      v[0] = water.crestFoam; v[1] = water.foamAmount; v[2] = waterFoamThresholdOf(water, theirs, quality.fftSize, this.cascades(scene)); v[3] = 1 / waterFoamScale(theirs); bindUniformValues(sink, WATER_HOST_FOAM_UNIFORM);
     }
     const sun = sceneWaterNodeLighting(scene).sun;
-    sink.setFloat4(WATER_NODE_SUN_UNIFORM, sun[0]!, sun[1]!, sun[2]!, this.water.subsurface);
+    v[0] = sun[0]!; v[1] = sun[1]!; v[2] = sun[2]!; v[3] = this.water.subsurface; bindUniformValues(sink, WATER_NODE_SUN_UNIFORM);
   }
 }
 

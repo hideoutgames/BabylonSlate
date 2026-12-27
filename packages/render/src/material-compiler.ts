@@ -34,6 +34,7 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { QualityImageSourceBlock } from "./texture-quality";
@@ -1262,7 +1263,9 @@ export function compileMaterialPlan(
         for (const block of lightingBlocks) block.bindReceiver(effect, mesh as Mesh);
         if (waterBlocks.length > 0) {
           // Water Reflection reads the drawn sub-mesh's defines, which every sub-mesh this program draws shares.
-          const drawn = mesh.subMeshes.find((subMesh) => subMesh.effect === effect);
+          // A loop: a callback over `effect` would allocate its scope for every draw this observer sees.
+          let drawn: SubMesh | undefined;
+          for (let index = 0; !drawn && index < mesh.subMeshes.length; index++) if (mesh.subMeshes[index]!.effect === effect) drawn = mesh.subMeshes[index];
           for (const block of waterBlocks) block.bind(effect, material, mesh as Mesh, drawn);
         }
         // The Material's record too: one binding point serves every program's record.

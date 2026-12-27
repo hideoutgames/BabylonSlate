@@ -8,7 +8,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  createDefaultWaterDefinition, UNITS_PER_METRE, createWaterBlendSample, createWaterWaveOutput, evaluateWaterBlend, evaluateWaterVertex,
+  createDefaultWaterDefinition, UNITS_PER_METRE, createWaterBlendSample, createWaterFootprint, createWaterWaveOutput, evaluateWaterBlend, evaluateWaterVertex,
   normalizeWaterBody, normalizeWaterDefinition, sameWaterStyling, waterBankFadeLength, waterEulerianGradient, waterFootprint,
   styledWaterDefinition, waterHorizontalEnvelope, waterSpectrum, WaterStyleEase, waterWaveEnvelope, type WaterBodyProperties, type WaterDefinition,
   type WaterDebugPart, type WaterStyling,
@@ -389,7 +389,7 @@ function refreshSurface(s: Surface, time: number): void {
 }
 
 const scratch = new Vector3();
-const fieldSample = createWaterBlendSample();
+const fieldSample = createWaterBlendSample(), fieldFootprint = createWaterFootprint();
 /**
  * Rest surface height (no waves) at a world X/Z, or null outside the body's footprint (unless `beyond`). A blending
  * surface answers with the blended rest height inside the blended shoreline.
@@ -400,7 +400,7 @@ function waterSurfaceY(s: Surface, x: number, z: number, beyond = false): number
     return fieldSample.restHeight;
   }
   Vector3.TransformCoordinatesFromFloatsToRef(x, s.world.m[13]!, z, s.inverse, scratch);
-  const footprint = waterFootprint(s.body, scratch.x, scratch.z);
+  const footprint = waterFootprint(s.body, scratch.x, scratch.z, fieldFootprint);
   if (!footprint.inside && !beyond) return null;
   Vector3.TransformCoordinatesFromFloatsToRef(scratch.x, footprint.height, scratch.z, s.world, scratch);
   return scratch.y;
