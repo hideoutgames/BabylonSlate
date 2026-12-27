@@ -1857,7 +1857,7 @@ export function TilemapPaint({
               atlas={decoded ? atlases.get(decoded.guid) ?? null : null}
               selected={false}
               onSelect={() => {}}
-              className="size-7 pointer-coarse:size-[var(--touch-control)]"
+              className="size-7 shrink-0 pointer-coarse:size-[var(--touch-control)]"
               testId="tilemap-selected-tile"
             />
           )}
