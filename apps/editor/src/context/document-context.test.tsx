@@ -529,6 +529,22 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().assetRegistry?.getByGuid(asset.header.guid)?.path).toBe("assets/Champion.class.hasset");
   });
 
+  it("reads nothing, and reports no failure, for an asset deleted while it is read", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const asset = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero" }));
+    act(() => actions.noteAssetsCreated());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deleted = registry.deleteAsset(asset.header.guid);
+    expect(await actions.loadAssetDocument("graph", asset.path)).toBeNull();
+    await deleted;
+    expect(errors).not.toHaveBeenCalled();
+    // A file that is not there for any other reason still says so.
+    expect(await actions.loadAssetDocument("graph", asset.path)).toBeNull();
+    expect(errors).toHaveBeenCalledWith(`[editor] failed to load graph ${asset.path}`, expect.anything());
+    errors.mockRestore();
+  });
+
   it("renames a Class in an open Code tab's unsaved source without Undo bringing the old name back, and refuses a rename that source cannot follow", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;

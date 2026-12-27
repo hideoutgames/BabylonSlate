@@ -817,6 +817,16 @@ export class AssetRegistry {
   }
 
   /**
+   * Whether `asset` is gone once the writes queued on it finish. A delete closes the asset's tab and removes its file
+   * before the index drops it, so whoever read the closed tab's file meanwhile fails on an asset that is no more.
+   */
+  async isDeletedAfterWrites(asset: IndexedAsset): Promise<boolean> {
+    const { guid } = asset.header;
+    await this.withAssetWrite(guid, async () => {});
+    return !this.byGuid.has(guid);
+  }
+
+  /**
    * Why `deleteFolder(rootId, relativeFolder)` would refuse now (the folder holds a file the index does not list), or
    * null. Delete checks it before it closes a tab or rewrites a reference.
    */
