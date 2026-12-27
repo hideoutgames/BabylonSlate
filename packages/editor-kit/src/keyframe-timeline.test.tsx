@@ -433,9 +433,9 @@ describe("KeyframeTimeline lanes", () => {
     try {
       render(<Harness />);
       const ruler = screen.getByRole("slider", { name: "Playhead" });
-      expect(ruler.style.height).toBe("24px");
+      expect(ruler.style.minHeight).toBe("24px");
       act(() => setTouchTargetScale(2));
-      expect(ruler.style.height).toBe("48px");
+      expect(ruler.style.minHeight).toBe("48px");
     } finally {
       act(() => { setTouchTargetScale(1); setTouchUi(false); });
     }

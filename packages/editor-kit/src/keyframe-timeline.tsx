@@ -241,7 +241,7 @@ export function KeyframeTimeline({
   "data-testid": testId,
 }: KeyframeTimelineProps) {
   const defaultRowHeight = useScaledHeight(24);
-  // The header's field and the ruler share the first row.
+  // The header's field and the ruler share the first row; a taller field (a phone's) stretches both.
   const rulerHeight = useScaledHeight(RULER_PX);
   const rowHeight = ownRowHeight ?? defaultRowHeight;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -745,7 +745,7 @@ export function KeyframeTimeline({
 
   return (
     <div className={cn("grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-xs", className)} style={gridStyle} data-testid={testId}>
-      <div className="flex items-center border-r border-b px-1" style={{ height: rulerHeight }}>{header}</div>
+      <div className="flex items-center border-r border-b px-1" style={{ minHeight: rulerHeight }}>{header}</div>
       <div
         role="slider"
         aria-label="Playhead"
@@ -756,7 +756,7 @@ export function KeyframeTimeline({
         tabIndex={0}
         data-testid="keyframe-timeline-ruler"
         className="relative cursor-ew-resize touch-none overflow-hidden border-b outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        style={{ height: rulerHeight }}
+        style={{ minHeight: rulerHeight }}
         onPointerDown={onRulerPointerDown}
         onPointerMove={onRulerPointerMove}
         onPointerUp={(event) => onRulerPointerEnd(event, "end")}
