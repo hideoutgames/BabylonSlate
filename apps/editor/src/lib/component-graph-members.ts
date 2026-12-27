@@ -48,6 +48,15 @@ export function uniquifyLabels(labels: readonly string[]): string[] {
   });
 }
 
+/** The name scripts see for each component of an actor, by component id (`Mesh`, `Mesh 2`). */
+export function componentScriptNames(
+  components: readonly { id: string; classId: string; name?: string; properties?: Record<string, unknown> }[],
+  assetLabel?: (guid: string) => string | undefined,
+): Map<string, string> {
+  const labels = uniquifyLabels(components.map((component) => componentScriptName(component, assetLabel)));
+  return new Map(components.map((component, index) => [component.id, labels[index]!]));
+}
+
 export function componentGraphMembers(options: {
   components: readonly PrefabComponentView[];
   assetLabel?: (guid: string) => string | undefined;
