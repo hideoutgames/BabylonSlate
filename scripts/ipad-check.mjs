@@ -382,6 +382,48 @@ export function reportRows(document) {
   return rows;
 }
 
+/** `30 fps, from Automatic`: Play's frame cap in a scene's own sample; null when the report does not say. */
+function frameCapText(scene) {
+  const cap = scene.play?.frameCap;
+  return cap ? `${cap.fps > 0 ? `${cap.fps} fps` : "the display's refresh rate"}${cap.automatic ? ", from Automatic" : ""}` : null;
+}
+
+/** Scenes by the frame cap Play ran under: `30 fps, from Automatic (main, FT_World)`. */
+function frameCaps(document) {
+  const scenes = new Map();
+  for (const scene of document?.report?.scenes ?? []) {
+    const text = frameCapText(scene);
+    if (text) scenes.set(text, [...new Set([...(scenes.get(text) ?? []), scene.name])]);
+  }
+  return [...scenes].map(([text, names]) => `${text} (${names.join(", ")})`).join("; ");
+}
+
+/** The caps a check's own rows run under in place of Play's (`BENCHMARK_FRAME_CAP`, `BREAKDOWN_FRAME_CAP` in the app). */
+const SWEEP_CAPS = { benchmark: 240, breakdown: 60 };
+
+export function frameCapLines(document) {
+  const caps = frameCaps(document);
+  if (!caps) return [];
+  const mode = document.report.mode;
+  return [`Play's frame cap: ${caps}${SWEEP_CAPS[mode] ? `; the ${mode}'s own rows ran at a cap of ${SWEEP_CAPS[mode]} fps` : ""}`];
+}
+
+/** A lower rate under a lower cap is no slower device: a warning where the two runs' Play did not run under one cap. */
+function frameCapWarnings(before, after) {
+  // A Benchmark compares only its own rows, whose cap is always the same.
+  if (before?.report?.mode === "benchmark" && after?.report?.mode === "benchmark") return [];
+  const old = new Map((before?.report?.scenes ?? []).map((scene) => [scene.name, scene]));
+  const seen = new Set();
+  return (after?.report?.scenes ?? []).flatMap((scene) => {
+    const match = old.get(scene.name);
+    if (!match || seen.has(scene.name)) return [];
+    seen.add(scene.name);
+    const [was, is] = [frameCapText(match), frameCapText(scene)];
+    if (was === is || (match.play?.frameCap && scene.play?.frameCap && match.play.frameCap.fps === scene.play.frameCap.fps)) return [];
+    return [`WARNING: the runs are not alike: Play's frame cap in ${scene.name} was ${was ?? "not recorded"} in the baseline and ${is ?? "not recorded"} in this run.`];
+  });
+}
+
 const shownValue = (value) => (value === null ? "n/a" : value.toFixed(1));
 
 function change(before, after) {
@@ -621,6 +663,7 @@ export function compareRuns(before, after) {
   const dropped = [before, after].map(({ document }) => document?.report?.automation?.dropEditorWorldDuringPlay === true);
   if (dropped[0] !== dropped[1]) lines.push(`WARNING: the runs are not alike: only ${dropped[0] ? "the baseline" : "this run"} dropped the editor's world during Play.`);
   if (soakKind(before.document) !== soakKind(after.document)) lines.push(`WARNING: the soaks are not alike: ${soakKind(before.document)} and ${soakKind(after.document)}.`);
+  lines.push(...frameCapWarnings(before.document, after.document));
   for (const [name, { run }] of [["Baseline", before], ["This run", after]]) lines.push(...memoryLines(run?.memory).map((line) => `${name}: ${line}`));
   if (modes[0] !== modes[1]) lines.push(`WARNING: the runs are different checks: ${modes[0]} and ${modes[1]}.`);
   // One 5 s sample says little on a device with two speeds: a Benchmark's rows are only ever compared as repeats.
@@ -817,7 +860,7 @@ async function runOnce(argv, { env = process.env, connect = connectIPad, log = c
       const { scenes } = document.report;
       const failing = scenes.filter((scene) => scene.passed === false);
       log(`Scenes: ${scenes.length - failing.length} of ${scenes.length} passed${failing.length > 0 ? `; failed: ${failing.map((scene) => scene.name).join(", ")}` : ""}`);
-      for (const line of soakLines(document, samples)) log(line);
+      for (const line of [...frameCapLines(document), ...soakLines(document, samples)]) log(line);
     }
     if (baseline) {
       if (interrupted && !options.allowInterrupted) log("No comparison: this run was interrupted. --allow-interrupted compares it anyway.");

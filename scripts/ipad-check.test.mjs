@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceError } from "./ios-device-control.mjs";
 import { recordInstalled } from "./ios-installed.mjs";
-import { benchmarkLines, compareBenchmarks, compareRuns, createRunId, parseCheckArguments, reportRows, runCheck, soakLines, speedGroups } from "./ipad-check.mjs";
+import { benchmarkLines, compareBenchmarks, compareRuns, createRunId, frameCapLines, parseCheckArguments, reportRows, runCheck, soakLines, speedGroups } from "./ipad-check.mjs";
 
 const ROOT = "Library/Application Support/Haptic/Automation";
 const DEV = "no.hideout.babylonslate.dev";
@@ -425,6 +425,20 @@ test("a report's pictures come back, only from the run's own folder, and unlike 
   assert.equal(await readFile(join(out, "pictures/main-low.jpg"), "utf8"), "jpeg");
   assert.match(text, /Pictures: 1 in/);
   assert.match(compareRuns({ document: report([]) }, { document }).join("\n"), /not alike: the baseline ran plain and this run \{"commands":\["discardsamples off"\]\}/);
+});
+
+test("a run says which frame cap Play ran under, and two runs under different caps are told apart", () => {
+  const under = (frameCap, mode = "soak") => ({ document: { report: { mode, scenes: [{ name: "main", play: { benchmark: [], frameCap } }, { name: "FT_World", play: { benchmark: [], frameCap } }] } } });
+  const [automatic, chosen, display] = [{ fps: 30, automatic: true }, { fps: 30, automatic: false }, { fps: 0, automatic: false }];
+  assert.deepEqual(frameCapLines(under(automatic).document), ["Play's frame cap: 30 fps, from Automatic (main, FT_World)"]);
+  assert.deepEqual(frameCapLines(under(display, "benchmark").document), ["Play's frame cap: the display's refresh rate (main, FT_World); the benchmark's own rows ran at a cap of 240 fps"]);
+  assert.deepEqual(frameCapLines(under(undefined).document), []);
+  const compared = (before, after) => compareRuns(before, after).filter((line) => line.includes("frame cap"));
+  assert.deepEqual(compared(under(display), under(automatic))[0], "WARNING: the runs are not alike: Play's frame cap in main was the display's refresh rate in the baseline and 30 fps, from Automatic in this run.");
+  assert.equal(compared(under(undefined), under(automatic)).length, 2);
+  // One rate, whoever chose it; and a Benchmark's rows run at its own cap.
+  assert.deepEqual(compared(under(chosen), under(automatic)), []);
+  assert.deepEqual(compared(under(display, "benchmark"), under(automatic, "benchmark")), []);
 });
 
 test("two runs of which one dropped the editor's world during Play are told apart", () => {

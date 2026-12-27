@@ -73,6 +73,20 @@ describe("runtime scalability session", () => {
     expect(settings.requested.render.shadows?.distance).toBe(7500);
     expect(settings.overrides).toEqual({});
   });
+  it("says the frame cap is Automatic's only while no session override replaces it", () => {
+    const settings = new ScalabilitySession(undefined, 30, {}, () => {}, true);
+    expect(settings.frameCapAutomatic).toBe(true);
+    // The same number, chosen: no longer the device's.
+    settings.request({ kind: "patch", frameCap: 30 });
+    expect(settings.frameCapAutomatic).toBe(false);
+    settings.resetFrameCap();
+    expect(settings.frameCapAutomatic).toBe(true);
+    settings.request({ kind: "patch", frameCap: 0 });
+    expect([settings.requested.frameCap, settings.frameCapAutomatic]).toEqual([0, false]);
+    settings.request({ kind: "reset" });
+    expect([settings.requested.frameCap, settings.frameCapAutomatic]).toEqual([30, true]);
+    expect(new ScalabilitySession(undefined, 30).frameCapAutomatic).toBe(false);
+  });
   it("treats repeated requests as no-ops, including identical console requests", () => {
     const { settings, transactions } = session();
     for (let i = 0; i < 20; i++) settings.request({ kind: "preset", preset: "low" });

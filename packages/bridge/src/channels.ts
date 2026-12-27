@@ -305,6 +305,8 @@ export type ControlMessage =
       extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
       /** Initial session frame cap, shared with the renderer for console readback; 0 follows the display. */
       frameCap?: number;
+      /** `frameCap` is what the project's Automatic Play Frame Cap gave this device; the page resolves it (`resolvePlayFrameCap`). */
+      frameCapAutomatic?: boolean;
       /**
        * What paces the worker's frames. `host`: the page's frame driver sends one `frame` signal per presented frame
        * (with that frame's input) and the worker runs only those. `self` (the default, for hosts without a

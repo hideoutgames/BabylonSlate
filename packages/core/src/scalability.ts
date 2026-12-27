@@ -1,5 +1,5 @@
 import { onOffRefusal, parseOnOff } from "./console-command";
-import { normalizePlayFrameCap } from "./project";
+import { normalizeFrameCap } from "./play-frame-cap";
 import { normalizeRenderSettings, type RenderSettings } from "./scalability-settings";
 import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALITY_GROUPS, isQualityLevel, WATER_REFLECTION_MODES, WATER_SHADING_DETAILS, ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, isAntiAliasingMethod, type QualityGroup, type QualityOverrides } from "./render-quality";
 import { SHADOW_FIRST_CASCADE_SCALES, splitShadowOverrides, type ShadowOverrides } from "./shadows";
@@ -128,6 +128,7 @@ function selectedFields(patch: Record<string, unknown>, normalized: Record<strin
 /** One session owner for graphs, game settings UI and console commands. No engine objects. */
 export class ScalabilitySession {
   private readonly start: RuntimeRenderingSettings;
+  private readonly startCapAutomatic: boolean;
   private readonly submit: (transaction: ScalabilityTransaction) => void;
   private readonly quality: RenderingQualitySession;
   private visualOverrides: RenderSettingsPatch = {};
@@ -138,15 +139,20 @@ export class ScalabilitySession {
   private appliedRevision = -1;
   private effective: RuntimeRenderingSettings | null = null;
   private result: ScalabilityResult = { revision: 0, status: "rebuildPending", message: "Waiting for the renderer's first ready frame." };
-  /** `render` is the session's start: the project's rendering settings with the running device's (or the packaged game's) Scalability. */
+  /**
+   * `render` is the session's start: the project's rendering settings with the running device's (or the packaged game's)
+   * Scalability. `frameCapAutomatic`: the device chose `frameCap`, the project's Play Frame Cap being Automatic.
+   */
   constructor(
     render: RenderSettings | undefined,
     frameCap: number | undefined,
     scene: ScalabilitySceneDefaults = {},
     submit: (transaction: ScalabilityTransaction) => void = () => {},
+    frameCapAutomatic = false,
   ) {
     this.submit = submit;
-    this.start = { render: normalizeRenderSettings(render), frameCap: normalizePlayFrameCap(frameCap) };
+    this.start = { render: normalizeRenderSettings(render), frameCap: normalizeFrameCap(frameCap) };
+    this.startCapAutomatic = frameCapAutomatic;
     this.scene = structuredClone(scene);
     this.quality = new RenderingQualitySession(this.start.render, scene.shadowOverrides);
   }
@@ -230,6 +236,10 @@ export class ScalabilitySession {
       return this.publish(before, clamped ? "Values were clamped; waiting for the renderer." : "Waiting for the renderer.", previousOverrides, clamped);
     } else return this.rejected("unsupported", "Unknown scalability request.");
     return this.publish(before, "Waiting for the renderer.", previousOverrides);
+  }
+  /** Whether the frame cap in force is the one Automatic gave this device: no session override replaces it. */
+  get frameCapAutomatic(): boolean {
+    return this.startCapAutomatic && this.frameCapOverride === undefined;
   }
   /** `framecap reset`: drop the session's frame cap, so the one the session started with applies again. */
   resetFrameCap(): void {

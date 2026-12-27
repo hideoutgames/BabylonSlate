@@ -1,4 +1,4 @@
-import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed, risingProgress, sourceFilesProgress, sourcePreparationProgress, text2DLayoutTexts } from "@haptic/core";
+import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed, resolvePlayFrameCap, risingProgress, sourceFilesProgress, sourcePreparationProgress, text2DLayoutTexts } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
@@ -247,6 +247,7 @@ function initializePlayer(
     else runtime?.applyScalabilityStatus(acknowledgement);
   };
   let runtimeOutput = manifest.render;
+  const sessionFrameCap = resolvePlayFrameCap(manifest.playFrameCap);
   /** Set once the view exists: a runtime output change that extends the framebuffer resizes it. */
   let outputChanged: (output: RenderProjectSettings) => void = () => {};
   /** Set once the runtime's pause paths exist (below). */
@@ -257,7 +258,7 @@ function initializePlayer(
     sharedEngine: options.sharedEngine,
     playMode: true,
     onCompileHold: (held) => compileHoldChanged(held),
-    frameCap: manifest.playFrameCap,
+    frameCap: sessionFrameCap.frameCap,
     renderSettings: manifest.render,
     spritePayloads: content.spritePayloads,
     spriteAnimations: content.spriteAnimationPayloads,
@@ -551,7 +552,7 @@ function initializePlayer(
   const loadControl = {
     sessionMode: options.previewDiagnostics ? "preview" as const : "play" as const,
     sessionGeneration: 0,
-    frameCap: manifest.playFrameCap,
+    ...sessionFrameCap,
     // The view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
     frameSource: "host" as const,
     garbageCollectionIntervalSeconds: manifest.garbageCollectionIntervalSeconds,

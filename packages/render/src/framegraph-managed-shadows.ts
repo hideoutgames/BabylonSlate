@@ -122,7 +122,7 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
   >();
 
   setOwnedTextureDependencies(
-    owner: "shadows" | "water" | "screenShadows",
+    owner: "shadows" | "water" | "screenShadows" | "sceneDepth",
     handles: readonly FrameGraphTextureHandle[],
   ): void {
     const previous = this.textureDependencies.get(owner);

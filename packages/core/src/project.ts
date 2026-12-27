@@ -1,5 +1,6 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
 import { normalizeColorPalettes, type ColorPalette } from "./color-palettes";
+import { normalizePlayFrameCap, type PlayFrameCap } from "./play-frame-cap";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, UNITS_PER_METRE } from "./world-units";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
@@ -247,11 +248,12 @@ export interface ProjectSettings {
   tags: TagRegistry;
   touchMinTargetPx: number;
   /**
-   * Play / Preview / exported game frame cap in fps, which also paces game logic: `PLAY_FRAME_CAP_DISPLAY` (0, the
-   * default) runs at the display's refresh rate; a cap above 0 paces at the largest even division of the measured
-   * refresh rate at or below it (`RenderScheduler`). Editor viewports use Engine Settings.
+   * Play / Preview / exported game frame cap, which also paces game logic: `PLAY_FRAME_CAP_AUTOMATIC` (the default)
+   * leaves it to the device the game runs on (`resolvePlayFrameCap`); `PLAY_FRAME_CAP_DISPLAY` (0) runs at the display's
+   * refresh rate; a cap in fps paces at the largest even division of the measured refresh rate at or below it
+   * (`RenderScheduler`). Editor viewports use Engine Settings.
    */
-  playFrameCap: number;
+  playFrameCap: PlayFrameCap;
   /** Recompile open graphs whenever the project is saved. */
   compileOnSave: boolean;
   /**
@@ -719,9 +721,6 @@ export const DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS: SourceControlProjectSettin
     releaseLocksAfterPush: true,
   };
 
-/** Play Frame Cap value that follows the display: logic and rendering run once per display refresh. */
-export const PLAY_FRAME_CAP_DISPLAY = 0;
-export const DEFAULT_PLAY_FRAME_CAP = PLAY_FRAME_CAP_DISPLAY;
 export const DEFAULT_INFINITE_LOOP_DETECTION = true;
 export const DEFAULT_LOOP_COUNT = 1_000_000;
 /** Garbage Collection Interval bounds, in real seconds. */
@@ -887,16 +886,6 @@ function normalizePositiveInt(value: unknown, fallback: number): number {
 export function normalizeGarbageCollectionIntervalSeconds(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS;
   return Math.min(GARBAGE_COLLECTION_INTERVAL_SECONDS.max, Math.max(GARBAGE_COLLECTION_INTERVAL_SECONDS.min, value));
-}
-
-/**
- * A frame cap in fps, or `PLAY_FRAME_CAP_DISPLAY` (0) to follow the display; anything but a positive finite number
- * follows the display. Shared by project loading, export, player boot and the session's scalability state.
- */
-export function normalizePlayFrameCap(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : PLAY_FRAME_CAP_DISPLAY;
 }
 
 /** Shared authored/export/boot boundary. Drops unknown and editor-local fields. */

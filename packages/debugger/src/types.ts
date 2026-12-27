@@ -41,6 +41,8 @@ export type ConsoleCommandHost = {
   /** The session's master volume over the Audio Mixer's; null drops it, back to the Audio Mixer's. */
   setVolume(volume: number | null): void;
   getFrameCap?(): number;
+  /** The cap in force comes from the project's Automatic Play Frame Cap, not from a number someone chose. */
+  isFrameCapAutomatic?(): boolean;
   /** The session's master volume, null while the Audio Mixer's own applies. */
   getVolume?(): number | null;
   quit(): void;

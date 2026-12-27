@@ -4,7 +4,9 @@ import {
   isAntiAliasingMethod,
   normalizeRenderEffectsSettings,
   pixelatedUpscaling,
+  PLAY_FRAME_CAP_AUTOMATIC,
   PLAY_FRAME_CAP_DISPLAY,
+  resolvePlayFrameCap,
   type AntiAliasingMethod,
   type RenderProjectSettings,
 } from "@haptic/core";
@@ -48,34 +50,44 @@ const LARGE_WORLD_HINT = "Keeps worlds that reach kilometres from the origin ste
 const NATIVE_LAYERS_HINT = "With Pixelated Upscaling, Scene Layers draw at the screen's full resolution so text and menus stay sharp, while the world keeps its game pixels.";
 const UPSCALING_HINT = "Smooth draws the world no larger than the screen shows it. Pixelated enlarges the design size by the largest whole multiple that fits, with sharp square pixels, at full resolution. Without Black Bars the view extends to fill the window.";
 
-const PLAY_FRAME_CAP_HINT = "Runs the game once per display refresh, or at most this often: a cap paces at the fastest even division of the display's refresh rate at or below it.";
-/** The cap a switch from Display Refresh Rate to a cap starts at. */
+const PLAY_FRAME_CAP_HINT = "Automatic runs the game at 30 frames per second on phones and tablets, which keeps them cooler, and at the display's refresh rate on computers.";
+/** The cap a switch to Frames per Second starts at. */
 const DEFAULT_CUSTOM_FRAME_CAP = 60;
 
-/** Play Frame Cap: Display Refresh Rate (0), or a cap in frames per second on a dependent row. */
+/** Automatic, with what it is on the device the editor runs on: why Play runs at 30 on an iPad. */
+function automaticFrameCapLabel(): string {
+  const { frameCap } = resolvePlayFrameCap(PLAY_FRAME_CAP_AUTOMATIC);
+  return `Automatic (${frameCap > 0 ? `${frameCap} FPS` : "Display Refresh Rate"})`;
+}
+
+/** Play Frame Cap: Automatic, Display Refresh Rate (0), or a cap in frames per second on a dependent row. */
 export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pick<RenderingProjectContext, "projectDocument" | "updateProjectSettings">) {
   const cap = projectDocument.settings.playFrameCap;
-  const capped = cap > 0;
+  const capped = cap !== PLAY_FRAME_CAP_AUTOMATIC && cap > 0;
+  const mode = capped ? "cap" : cap === PLAY_FRAME_CAP_AUTOMATIC ? "automatic" : "display";
+  const labels = { automatic: automaticFrameCapLabel(), display: "Display Refresh Rate", cap: "Frames per Second" };
   return (
     <>
       <SettingsField
         name="Play Frame Cap"
-        reset={settingReset(cap, PLAY_FRAME_CAP_DISPLAY, (playFrameCap) => updateProjectSettings({ playFrameCap }))}
+        reset={settingReset(cap, projectSettingDefaults().playFrameCap, (playFrameCap) => updateProjectSettings({ playFrameCap }))}
       >
         <LabelHint hint={PLAY_FRAME_CAP_HINT}>
           <FieldLabel htmlFor="setting-play-frame-cap">Play Frame Cap</FieldLabel>
         </LabelHint>
-        <Select value={capped ? "cap" : "display"}
-          onValueChange={(mode) => {
-            if (mode === "display") updateProjectSettings({ playFrameCap: PLAY_FRAME_CAP_DISPLAY });
-            else if (mode === "cap" && !capped) updateProjectSettings({ playFrameCap: DEFAULT_CUSTOM_FRAME_CAP });
+        <Select value={mode}
+          onValueChange={(next) => {
+            if (next === "automatic") updateProjectSettings({ playFrameCap: PLAY_FRAME_CAP_AUTOMATIC });
+            else if (next === "display") updateProjectSettings({ playFrameCap: PLAY_FRAME_CAP_DISPLAY });
+            else if (next === "cap" && !capped) updateProjectSettings({ playFrameCap: DEFAULT_CUSTOM_FRAME_CAP });
           }}>
           <SelectTrigger id="setting-play-frame-cap" data-testid="setting-play-frame-cap" aria-describedby="setting-play-frame-cap-description">
-            <SelectValue>{capped ? "Frames per Second" : "Display Refresh Rate"}</SelectValue>
+            <SelectValue>{labels[mode]}</SelectValue>
           </SelectTrigger>
           <SelectContent><SelectGroup>
-            <SelectItem value="display">Display Refresh Rate</SelectItem>
-            <SelectItem value="cap">Frames per Second</SelectItem>
+            <SelectItem value="automatic">{labels.automatic}</SelectItem>
+            <SelectItem value="display">{labels.display}</SelectItem>
+            <SelectItem value="cap">{labels.cap}</SelectItem>
           </SelectGroup></SelectContent>
         </Select>
         <FieldDescription id="setting-play-frame-cap-description" className="sr-only">{PLAY_FRAME_CAP_HINT}</FieldDescription>

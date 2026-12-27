@@ -275,8 +275,8 @@ export type PlaySessionOptions = {
   /** Each log the runtime raises (Log nodes included), with its category; the host's Output Log feed. */
   onRuntimeLog?: (entry: { category: string; severity: string; message: string }) => void;
   onPrint?: (entry: PlayPrintEntry) => void;
-  /** Project `playFrameCap`; 0 (the default) follows the display's refresh rate. */
-  frameCap?: number;
+  /** The project's Play Frame Cap (`playFrameCap`), resolved for this device as the session starts; omitted: Automatic. */
+  frameCap?: import("@haptic/core").PlayFrameCap;
   /** Project Garbage Collection Interval in real seconds; omitted → 1. */
   garbageCollectionIntervalSeconds?: number;
   /** Project Physics Rate in Hz; omitted → 60. */

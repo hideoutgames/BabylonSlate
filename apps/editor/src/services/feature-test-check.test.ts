@@ -6,7 +6,7 @@ import {
 } from "@haptic/core";
 import {
   ADD_ONE_CAP_MS, breakdownAdditivity, breakdownDelta, breakdownOverCap, breakdownSaturation, breakdownSequence, breakdownSkip,
-  breakdownWarmupDrift, counterStats, FEATURE_TEST_BENCHMARK_PROFILES,
+  breakdownWarmupDrift, counterStats, FEATURE_TEST_BENCHMARK_PROFILES, parseFrameCap,
   FEATURE_TEST_BREAKDOWN_BASES, FEATURE_TEST_BREAKDOWN_METHODS, FEATURE_TEST_BREAKDOWN_STEPS, featureTestBreakdownPlan, frameBound,
   frameStats, isBreakdownBaseline, runFeatureTestCheck, SATURATED_SHARE, settingsChanges, vsyncShares, warmDeviceMinutes,
   FEATURE_TEST_PROFILE_SCENES, featureTestBreakdownScenes, featureTestProfilePlan, featureTestProfileSequence, profileComparison, profileDrift,
@@ -267,9 +267,9 @@ describe("runFeatureTestCheck", () => {
     });
     const main = report.scenes[0];
     expect(main.play.commands.map((command) => command.line)).toContain("ft_spawn 10");
-    // The fake first draws one shader per console line: the scene's commands and, before them, the frame-end fence
-    // sample's `framesinflight off` and the mode put back.
-    expect(main.play.firstDraws?.draws).toBe(main.play.commands.length + 2);
+    // The fake first draws one shader per console line: the scene's commands and, before them, `framecap` and the
+    // frame-end fence sample's `framesinflight off` and the mode put back.
+    expect(main.play.firstDraws?.draws).toBe(main.play.commands.length + 3);
   });
 
   it("fails a scene on a failed command or a session error, but not on warnings", async () => {
@@ -407,6 +407,13 @@ describe("runFeatureTestCheck", () => {
     expect(editor.started).toEqual(["scene:assets/stuck.scene.hasset"]);
   });
 
+  it("reads the frame cap framecap prints, and whether Automatic chose it", () => {
+    expect(parseFrameCap("framecap 30 (Automatic)")).toEqual({ fps: 30, automatic: true });
+    expect(parseFrameCap("framecap 0 (display refresh rate, Automatic)")).toEqual({ fps: 0, automatic: true });
+    expect(parseFrameCap("framecap 0 (display refresh rate)")).toEqual({ fps: 0, automatic: false });
+    expect(parseFrameCap("")).toBeNull();
+  });
+
   it("benchmarks every profile with the frame cap lifted, and ends on the last one without another tier switch", async () => {
     const editor = fakeEditor({});
     const report = await runFeatureTestCheck({
@@ -415,7 +422,10 @@ describe("runFeatureTestCheck", () => {
     const [main] = report.scenes;
     expect(main.passed).toBe(true);
     expect(main.play.benchmark.map((sample) => sample.label)).toEqual(FEATURE_TEST_BENCHMARK_PROFILES.map((profile) => profile.label));
-    expect(editor.commands.slice(0, 2)).toEqual(["framecap", "framecap 240"]);
+    // Play's own sample ran at the session's cap, read before the sweep lifts it.
+    expect(main.play.frameCap).toEqual({ fps: 30, automatic: false });
+    expect(editor.commands.filter((line) => line.startsWith("framecap"))).toEqual(["framecap", "framecap 240", "framecap 30"]);
+    expect(editor.commands[editor.commands.indexOf("framecap 240") + 1]).toMatch(/^quality /);
     // Play is stopped next: a view about to be torn down is not asked to prepare the session's own tier again.
     // After its window the last tier runs only the fixed GPU load, which leaves nothing on.
     expect(editor.commands.slice(-4)).toEqual(["quality ultra", "gpuprobe serial", "gpuprobe off", "framecap 30"]);
@@ -1597,7 +1607,7 @@ describe("Profile", { timeout: 120_000 }, () => {
     // The cap is only read.
     expect(commands.filter((line) => line.startsWith("framecap") || /^quality (low|medium|high|ultra)$/.test(line))).toEqual(["framecap"]);
     // Before the sweep, Play's frames are read once with the frame-end fence off, and the session's mode put back.
-    expect(commands.slice(0, 8)).toEqual(["framesinflight off", "framesinflight 2", "framecap", "quality resolution scale 1", 'possess "Profile Heavy Camera"', "gpubusy on", "gpubusy on", 'possess "Profile Light Camera"']);
+    expect(commands.slice(0, 8)).toEqual(["framecap", "framesinflight off", "framesinflight 2", "quality resolution scale 1", 'possess "Profile Heavy Camera"', "gpubusy on", "gpubusy on", 'possess "Profile Light Camera"']);
     expect(samples.every((sample) => sample.settings!["resolution.scale"] === "1" || /resolution (0\.85|0\.5)$/.test(sample.label))).toBe(true);
     // Each step's commands, its sample, then `quality reset`, the held resolution and its own restore before the next baseline.
     expect(commands.slice(at("shadowdebug sunpasses off"), at("shadowdebug sunpasses on") + 1))
@@ -1618,8 +1628,8 @@ describe("Profile", { timeout: 120_000 }, () => {
       // This view reports no presentation counts.
       holdRate: null,
       resolution: { scale: 1, levelBefore: 1 },
-      frameCap: 30,
     });
+    expect(main!.play.frameCap).toEqual({ fps: 30, automatic: false });
   });
 
   it("samples one light row with its own samplers off, turns them on again for the next, and gives Play and every row its window's long frames", async () => {
@@ -1972,10 +1982,10 @@ describe("Profile", { timeout: 120_000 }, () => {
     // The fake's tick index stands still: no game tick over Play's sample.
     expect(quick.ticksPerSecond).toBe(0);
     expect(quick.firstDrawsBeforeSweep).toBeUndefined();
-    // The fake first draws one shader per console line: before the sweep the frame-end fence sample's two, then the cap,
-    // four tiers, each with the fixed GPU load's two after its window, and the cap.
+    // The fake first draws one shader per console line: before the sweep the cap's reading and the frame-end fence sample's
+    // two, then the lifted cap, four tiers, each with the fixed GPU load's two after its window, and the cap put back.
     const benchmark = await run("benchmark");
-    expect(benchmark.firstDrawsBeforeSweep!.draws).toBe(2);
+    expect(benchmark.firstDrawsBeforeSweep!.draws).toBe(3);
     expect(benchmark.firstDraws!.draws).toBe(17);
   });
 
@@ -2121,7 +2131,8 @@ describe("Soak", () => {
     const report = await soak(editor);
     const { soak: result } = report.scenes[0]!.play;
     expect(report.scenes[0]!.problems).toEqual([]);
-    expect(result).toMatchObject({ frameCap: 30, ended: null });
+    expect(report.scenes[0]!.play.frameCap).toEqual({ fps: 30, automatic: false });
+    expect(result).toMatchObject({ ended: null });
     expect(result!.rows).toHaveLength(6);
     // Each row ends on its place in the grid, within a reading.
     result!.rows.forEach((row, index) => expect(Math.abs(row.atMs - (index + 1) * 20_000)).toBeLessThanOrEqual(1000));

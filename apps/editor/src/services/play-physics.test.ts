@@ -22,6 +22,25 @@ describe("playLoadControl", () => {
     }
   });
 
+  it("tells the console that Automatic chose the session's frame cap, until a command sets one", () => {
+    const runtime = createRuntimeFromLoad(playLoadControl({ frameCap: 30, frameCapAutomatic: true }), () => {});
+    const output = (line: string) => runtime.executeConsoleCommand(line).output;
+    try {
+      expect(output("framecap")).toBe("framecap 30 (Automatic)");
+      expect(output("framecap 30")).toBe("framecap 30");
+      expect(output("framecap 0")).toBe("framecap 0 (display refresh rate)");
+      expect(output("framecap reset")).toBe("framecap 30 (Automatic)");
+    } finally {
+      runtime.stop();
+    }
+    const computer = createRuntimeFromLoad(playLoadControl({ frameCap: 0, frameCapAutomatic: true }), () => {});
+    try {
+      expect(computer.executeConsoleCommand("framecap").output).toBe("framecap 0 (display refresh rate, Automatic)");
+    } finally {
+      computer.stop();
+    }
+  });
+
   it.each([
     { traceByteBudget: 1024, retainedTicks: [] },
     { traceByteBudget: 32 * 1024, retainedTicks: [1, 2, 3, 4, 5, 6, 7, 8] },

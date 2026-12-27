@@ -185,6 +185,8 @@ export function playLoadControl(options: {
   sessionGeneration?: number;
   saveGame?: import("@haptic/core").SaveGameConfiguration;
   frameCap?: number;
+  /** `frameCap` is what Automatic gave this device (`resolvePlayFrameCap`). */
+  frameCapAutomatic?: boolean;
   /** What paces a worker session's frames (`load.frameSource`). */
   frameSource?: "host" | "self";
   garbageCollectionIntervalSeconds?: number;
@@ -262,6 +264,7 @@ export function playLoadControl(options: {
     simulationAssetGuids: options.simulationAssetGuids,
     saveGame: options.saveGame,
     frameCap: options.frameCap,
+    ...(options.frameCapAutomatic ? { frameCapAutomatic: true } : {}),
     frameSource: options.frameSource,
     ...(options.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: options.garbageCollectionIntervalSeconds } : {}),
     ...(options.physicsRate !== undefined ? { physicsRate: options.physicsRate } : {}),

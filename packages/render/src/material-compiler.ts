@@ -106,6 +106,7 @@ import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS, type HeldThreadBou
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { noteAdoptedProgram, noteMaterialBuild, noteSameShaderRebuild } from "./material-program-census";
 import { isLayerDepthVisual } from "./layer-depth-visuals";
+import { markSceneDepthMaterial } from "./material-scene-depth";
 
 /** Custom GLSL's hidden probe effect, from when the effect exists to its compile. */
 const CUSTOM_GLSL_COMPILE_TIMEOUT_MS = 15_000;
@@ -449,6 +450,8 @@ export function compileMaterialPlan(
     material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };
     if (!auxiliary && options.overlay) drawsLayer3DWithDepth(material, plan);
     if (!auxiliary && planCouldReflect(plan)) noteReflectiveMaterial(material);
+    // Drawn late by the views of its Scene, with their depth to read. A Scene Layer's has none.
+    if (!auxiliary && !options.overlay && plan.domain === "surface" && plan.bufferRequirements.sceneDepth) markSceneDepthMaterial(material);
   };
   describe(material);
   // CEL and Screen-Space Shadows are HapticLightingBlock's scene-level defines, set from the Scene's settings.

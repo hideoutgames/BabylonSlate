@@ -75,6 +75,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "ui.star": 6,
   "ui.line": 6,
   "input.sceneDepth": 6,
+  "input.depthFade": 6,
   "landscape.height": 6,
   "landscape.slope": 6,
   // Reusable pieces: Material Function calls and Named Reroutes.
@@ -86,6 +87,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "input.objectPosition": 3,
   "input.cameraPosition": 3,
   "input.screenUv": 3,
+  "input.pixelDepth": 3,
   "global.parameter": 3,
   "math.negate": 3,
   "math.sqrt": 3,

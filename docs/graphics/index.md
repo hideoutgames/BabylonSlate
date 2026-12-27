@@ -78,7 +78,7 @@ With **Occlusion Culling** on (**Project Settings > Rendering > Pipeline**, on b
 | **Black Bars** | Adds bars to keep the design size. Off fills the window without stretching. On a screen smaller than the design size, with **Smooth** upscaling, the world draws only as many pixels as the screen shows it at, times **Resolution Scale**, so a phone does not pay for a 1920 × 1080 picture. What you see stays the same: the framing, positions and sizes in design pixels, and Scene Layers, which still draw at the design size. |
 | **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window and draws no more of it than the window shows. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game, unless **Native Resolution Scene Layers** is on. While [Pixel Art](pixel-art.md) draws with **Black Bars** on, its picture is fitted with hard pixels whichever is chosen. |
 | **Native Resolution Scene Layers** | Shown with Custom Resolution; it takes effect only with **Pixelated** upscaling. Off by default. When on, the world still draws at the design size and enlarges by the same whole multiple, pixel for pixel as before, but [Scene Layers](../scenes/scene-layers.md) draw at the screen's full resolution, so menus, shapes and text stay sharp instead of enlarging into blocks. See [Sharp Scene Layers over pixel art](#sharp-scene-layers-over-pixel-art). |
-| **Play Frame Cap** | How often Play, Preview Build and exported games run and draw a frame. **Display Refresh Rate**, the default, runs once per refresh of the display: 60 frames a second on a 60 Hz screen, 120 on a 120 Hz one. **Frames per Second** sets a cap instead; see [Frame cap](#frame-cap). |
+| **Play Frame Cap** | How often Play, Preview Build and exported games run and draw a frame. **Automatic**, the default, runs at 30 frames a second on phones and tablets and at the display's refresh rate on computers; the list shows which it is on the device you are using. **Display Refresh Rate** runs once per refresh of the display on every device: 60 frames a second on a 60 Hz screen, 120 on a 120 Hz one. **Frames per Second** sets a cap of your own on every device. See [Frame cap](#frame-cap). |
 | **Follow System**, **Aspect Ratio** | Play Preview aspect. Turn off Follow System to use a fixed ratio. |
 
 ### Sharp Scene Layers over pixel art
@@ -92,9 +92,18 @@ With **Native Resolution Scene Layers** on, a 320 × 180 game in a 1920 × 1080 
 - Screenshots of the game are the screen's full size.
 - It applies while a Scene Layer is shown; without one, the game draws as it does with the setting off. With **Smooth** upscaling it has no effect.
 
-On iPhone and iPad, the editor and packaged games draw at up to 60 frames per second, also on 120 Hz ProMotion displays, and at up to 30 in Low Power Mode: the system's web view sets that limit, whatever the frame cap.
+On iPhone and iPad, the editor and packaged games draw at up to 60 frames per second, also on 120 Hz ProMotion displays, and at up to 30 in Low Power Mode: the system's web view sets that limit, whatever the frame cap. The game itself runs at 30 there unless you change **Play Frame Cap** from **Automatic**.
 
 ### Frame cap
+
+**Play Frame Cap** starts on **Automatic**, which decides on the device the game runs on, not the one you make it on:
+
+| Device | Automatic |
+| --- | --- |
+| iPhone, iPad, Android phone or tablet, in the app or in a browser | 30 frames a second |
+| Mac, Windows or Linux computer, with or without a touch screen | The display's refresh rate |
+
+A phone or tablet that draws a detailed 3D scene 60 times a second can get hot within minutes, which drains its battery and slows it down. At 30 it stays much cooler. For a fast game that needs the higher rate, choose **Display Refresh Rate** or **Frames per Second**: what you choose applies on every device. In the editor, Play and Simulate follow the device the editor runs on, so a project on Automatic plays at 30 on an iPad and at the display's rate on a Mac. An Android browser that asks for desktop sites, as some do on large tablets, counts as a computer.
 
 The game runs its logic once for every frame it draws, so the frame cap also sets how often [**Event Tick**](../scripting/class/event-tick.md) runs. Physics keeps its own rate, **Physics Rate** in **Project Settings > Physics**, whatever the frame rate ([Physics](../physics/index.md)).
 

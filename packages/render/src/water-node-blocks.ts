@@ -310,7 +310,8 @@ function prepareSurfaceDefines(defines: NodeMaterialDefines, material: NodeMater
   defines.setValue(WATER_GPU_WAVES_DEFINE, surface && meshVertexWaves(mesh) !== null, true);
   const scene = material.getScene();
   defines.setValue(WATER_DETAIL_DEFINE, WATER_DETAIL_LEVELS[sceneWaterQualityDeviceClamp(scene).quality.shadingDetail], true);
-  const copied = copy && surface && isMainWaterPass(scene, scene.getEngine().currentRenderPassId);
+  // An Opaque water Material draws there only for the scene's depth (Depth Fade): the copy may not be this frame's.
+  const copied = copy && surface && isMainWaterPass(scene, scene.getEngine().currentRenderPassId) && material.needAlphaBlendingForMesh(mesh!);
   if (copy) defines.setValue(WATER_NODE_COPY_DEFINE, copied, true);
   return copied;
 }

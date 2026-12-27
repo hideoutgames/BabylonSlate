@@ -198,6 +198,11 @@ export class SceneRenderCoordinator {
     return this.graph.waterSceneCopyDiagnostics();
   }
 
+  /** How this view's Materials read the scene's depth; null when it draws none late. */
+  lateSurfacesDiagnostics(): ReturnType<ForwardSceneFrameGraph["lateSurfacesDiagnostics"]> {
+    return this.graph.lateSurfacesDiagnostics();
+  }
+
   retainResources(): () => void { return this.graph.retainResources(); }
 
   /**

@@ -30,6 +30,7 @@ export * from "./text2d-layout";
 export * from "./text2d-appear";
 export * from "./painter2d";
 export * from "./rich-text";
+export * from "./play-frame-cap";
 export * from "./project";
 export * from "./repository-url";
 export * from "./color-palettes";

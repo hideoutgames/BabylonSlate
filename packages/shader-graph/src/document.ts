@@ -3,6 +3,7 @@ import type { MaterialDomain } from "./catalog";
 import {
   materialNodeDefinition,
   materialNodeTakesTextureAsset,
+  nodeIsLegalInDomain,
   parseMaterialDomain,
   terminalNodeTypeFor,
 } from "./catalog";
@@ -423,7 +424,7 @@ export function setMaterialDomain(
         .filter(([key]) => !key.startsWith("default:") || terminalPins.has(key.slice("default:".length))));
       return [{ ...node, type: terminalType, properties }];
     }
-    return (definition.domains ? definition.domains.includes(domain) || (domain === "landscape" && definition.domains.includes("surface")) : true) ? [node] : [];
+    return nodeIsLegalInDomain(node.type, domain) ? [node] : [];
   });
   // A replaced terminal's successor takes its place (and id), so it never lands on the nodes around it.
   const replaced = keepsTerminal || retypesTerminal ? undefined : doc.nodes.find((node) => node.type === previousTerminal);

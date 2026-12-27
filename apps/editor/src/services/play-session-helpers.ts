@@ -1,4 +1,4 @@
-import { DEFAULT_PLAY_FRAME_CAP, printHudCssColor, type GlobalParameterCatalog } from "@haptic/core";
+import { printHudCssColor, type GlobalParameterCatalog } from "@haptic/core";
 import type { RuntimeDiagnostic } from "@haptic/runtime";
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 import {
@@ -263,11 +263,6 @@ export function describeRetainedTextures(
     return `${description.name} ${description.size}${description.cube ? " cube" : ""}, ${description.references} reference(s), ${owner}`;
   });
   return retained.length > shown.length ? `${shown.join("; ")}; and ${retained.length - shown.length} more` : shown.join("; ");
-}
-
-/** Resolve a Play session cap; omitted, non-positive or non-finite values follow the display (0). */
-export function resolvePlayFrameCap(fps?: number): number {
-  return typeof fps === "number" && Number.isFinite(fps) && fps > 0 ? fps : DEFAULT_PLAY_FRAME_CAP;
 }
 
 /** A worker `print` command as a HUD entry. An empty message is a valid empty line; a non-string is not. */

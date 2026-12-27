@@ -8,6 +8,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { ModelOccluder } from "@haptic/assets";
 import { effectDrawnOn } from "./first-draw-stats";
 import { isEditorHelperMesh } from "./helper-mesh";
+import { meshReadsSceneDepth } from "./material-scene-depth";
 import { drawingMesh } from "./instance-source";
 import { writeRenderListEntry } from "./observed-render-list";
 import { OcclusionBuffer } from "./occlusion-raster";
@@ -643,6 +644,8 @@ function opaque(mesh: AbstractMesh): boolean {
   const material = mesh.material;
   if (!material) return true;
   if (material.needAlphaBlendingForMesh(mesh) || material.needAlphaTesting() || material.depthFunction !== 0) return false;
+  // What stands behind a surface that reads the scene's depth shows in its picture.
+  if (meshReadsSceneDepth(mesh)) return false;
   return !material.disableDepthWrite && !material.wireframe && !material.pointsCloud;
 }
 

@@ -168,9 +168,9 @@ describe("exportGame", () => {
     if (!result.ok) throw new Error(result.error);
     const json = new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE));
     const restored = parseGameManifest(json);
-    // An invalid cap follows the display (0).
-    expect(result.value.manifest.playFrameCap).toBe(0);
-    expect(restored.playFrameCap).toBe(0);
+    // An invalid cap is Automatic, which the player resolves on the device it runs on.
+    expect(result.value.manifest.playFrameCap).toBe("automatic");
+    expect(restored.playFrameCap).toBe("automatic");
     expect(restored.render).toMatchObject({
       mode: "cel", width: 1366, height: 768,
       quality: { textures: { anisotropy: 8 }, resolution: { scale: 0.85 } },
@@ -185,9 +185,9 @@ describe("exportGame", () => {
       width: 1920, height: 1080, mode: "cel",
       customResolution: false,
     });
-    for (const value of ["30", 0, -1, 24]) {
+    for (const [value, read] of [["automatic", "automatic"], ["30", "automatic"], [-1, "automatic"], [0, 0], [24, 24]]) {
       malformed.playFrameCap = value;
-      expect(parseGameManifest(JSON.stringify(malformed)).playFrameCap).toBe(value === 24 ? 24 : 0);
+      expect(parseGameManifest(JSON.stringify(malformed)).playFrameCap).toBe(read);
     }
   });
   it("bakes the Scalability it is given into the manifest as the game's starting values", async () => {

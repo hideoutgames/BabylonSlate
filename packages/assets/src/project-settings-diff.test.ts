@@ -96,6 +96,12 @@ describe("diffProjectVersions", () => {
     expect(groups.find((group) => group.id === "audio")?.status).toBe("unchanged");
   });
 
+  it("names Play Frame Cap's Automatic and Display Refresh Rate as the dialog does, and shows a cap as its number", () => {
+    const capped = (playFrameCap?: unknown) => manifest({ settings: playFrameCap === undefined ? {} : { playFrameCap } });
+    expect(changes(diff(capped(), capped(0)))).toEqual([["rendering", "Play Frame Cap", "Automatic", "Display Refresh Rate"]]);
+    expect(changes(diff(capped(60), capped("automatic")))).toEqual([["rendering", "Play Frame Cap", "60", "Automatic"]]);
+  });
+
   it("shows no Scalability or device Shadows, which belong to the device, even in a file that still stores them", () => {
     const stored = manifest({ settings: { render: { quality: { resolution: { scale: 0.5 } }, shadows: { enabled: false, distance: 12 } } } });
     const result = diff(manifest(), stored);

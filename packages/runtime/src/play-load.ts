@@ -22,6 +22,7 @@ export function runtimeOptionsFromLoadControl(
   | "sessionGeneration"
   | "sessionMode"
   | "frameCap"
+  | "frameCapAutomatic"
   | "garbageCollectionIntervalSeconds"
   | "dt"
   | "maxPhysicsStepsPerFrame"
@@ -116,6 +117,7 @@ export function runtimeOptionsFromLoadControl(
     deferSceneLoadingPaint: true,
     deferSceneModelsReady: true,
     ...(msg.frameCap !== undefined ? { frameCap: msg.frameCap } : {}),
+    ...(msg.frameCapAutomatic ? { frameCapAutomatic: true } : {}),
     ...(msg.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: msg.garbageCollectionIntervalSeconds } : {}),
     // The fixed physics step is the Physics Rate's reciprocal; the step budget clamps each frame's delta.
     dt: 1 / normalizePhysicsRate(msg.physicsRate),
