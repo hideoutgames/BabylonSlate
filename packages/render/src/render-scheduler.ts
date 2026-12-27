@@ -1,4 +1,4 @@
-import { FrameDeltaSmoother } from "@haptic/bridge";
+import { FrameDeltaSmoother, PLAY_FRAME_PACING, type FramePacing } from "@haptic/bridge";
 
 export type InvalidationReason =
   | "snapshot"
@@ -24,6 +24,13 @@ const HELD_THREAD_MS = 500;
 const MAX_FRAME_DELTA_MS = 1000;
 /** The most a held frame leaves the main thread free for, so a suspension read as a held frame costs one short pause. */
 const HELD_THREAD_YIELD_MAX_MS = 1000;
+
+/**
+ * Under timer pacing the next animation frame is asked for this part of a refresh interval after the refresh before the
+ * slot (`nextAnimationFrameAt`): late enough that a refresh delivered a little late does not answer for the slot, and
+ * early enough that the timer, which may only be late, has the other three quarters (12.5 ms at 60 Hz, 6.3 at 120).
+ */
+const REQUEST_MARGIN = 0.25;
 
 /**
  * The frame interval a cap of `capFps` paces at on a display measured at `refreshIntervalMs`: the shortest whole
@@ -71,9 +78,13 @@ export class RenderScheduler {
   private obstructionLeases = 0;
   private resizing = false;
   private frameCap = Number.POSITIVE_INFINITY;
+  private framePacing: FramePacing = PLAY_FRAME_PACING;
   /**
    * The display's refresh interval, measured from every animation frame a Play view sees (`noteDisplayFrame`) with
-   * the same smoother that gives the game its Delta Seconds. Views that never note frames (editor viewports) pace at
+   * the same smoother that gives the game its Delta Seconds. Under timer pacing those are two or more intervals apart:
+   * the smoother keeps its interval and counts each gap as the whole number of intervals it spans (it measures from up
+   * to four), and gaps that fit none, as a display that became faster gives, make it forget the interval, which puts
+   * the view back on every animation frame until it is measured again (`nextAnimationFrameAt`). Views that never note frames (editor viewports) pace at
    * the cap's own interval.
    */
   private readonly display = new FrameDeltaSmoother();
@@ -252,6 +263,33 @@ export class RenderScheduler {
     this.lastDisplayFrameAt = now;
   }
 
+  /** Debug (`framepacing`): how the view waits for its next slot; null: Play's own. */
+  setFramePacing(pacing: FramePacing | null): void {
+    this.framePacing = pacing ?? PLAY_FRAME_PACING;
+  }
+
+  /** How a view that notes its animation frames waits for its next slot now: a timer only where a cap leaves refreshes out. */
+  activeFramePacing(): FramePacing {
+    const refresh = this.display.intervalMs;
+    return this.framePacing === "timer" && refresh > 0 && Number.isFinite(this.frameCap) && this.frameIntervalMs() > refresh * 1.5
+      ? "timer" : "everyFrame";
+  }
+
+  /**
+   * The time (frame clock) from which the view's Engine should ask for its next animation frame: `REQUEST_MARGIN` past
+   * the refresh before the next slot, so that animation frame is the slot's own and none in between is asked for. Zero
+   * asks at once: without timer pacing, for a hidden page (whose request waits until it is shown) and when nothing is
+   * waited for. The slot is the game frame's while the game `ticks`, or the drawing's if that comes first; a slot
+   * already due (a draw the GPU held back) lies in the past.
+   */
+  nextAnimationFrameAt(ticks: boolean): number {
+    if (!this.documentVisible || this.activeFramePacing() !== "timer") return 0;
+    const tick = ticks ? this.nextGameFrameAt ?? 0 : Number.POSITIVE_INFINITY;
+    const draw = this.wantsDraw(this.loadingOwners) ? this.nextRenderAt ?? 0 : Number.POSITIVE_INFINITY;
+    const slot = Math.min(tick, draw);
+    return Number.isFinite(slot) ? slot - this.display.intervalMs * (1 - REQUEST_MARGIN) : 0;
+  }
+
   /** The measured display refresh interval in milliseconds; 0 until measured, and for views that note no frames. */
   get displayRefreshIntervalMs(): number {
     return this.display.intervalMs;
@@ -305,12 +343,7 @@ export class RenderScheduler {
       this.lastActivityAt = now;
     }
     if (at < this.heldYieldUntil) return false;
-    if (this.paused && !this.pausedFrameRequested) return false;
-    if (!this.documentVisible || !this.visible || this.resizing) return false;
-    if (!loadingOwners && (this.obstructed || this.obstructionLeases > 0)) return false;
-    const wants =
-      this.alwaysRender || this.continuous > 0 || this.dirty;
-    if (!wants) return false;
+    if (!this.wantsDraw(loadingOwners)) return false;
     if (this.nextRenderAt !== null) {
       // Browser callbacks jitter around refresh boundaries: permit a little early (`slotTolerance`) without letting
       // that tolerance accumulate as drift.
@@ -325,6 +358,14 @@ export class RenderScheduler {
       if (now + minDelta / 4 < this.lastRenderAt + 2 * minDelta) return false;
     }
     return true;
+  }
+
+  /** Whether the view draws at its next slot: it is on screen, runs (or presents a paused frame) and has something to draw. */
+  private wantsDraw(loadingOwners: boolean): boolean {
+    if (this.paused && !this.pausedFrameRequested) return false;
+    if (!this.documentVisible || !this.visible || this.resizing) return false;
+    if (!loadingOwners && (this.obstructed || this.obstructionLeases > 0)) return false;
+    return this.alwaysRender || this.continuous > 0 || this.dirty;
   }
 
   /**
