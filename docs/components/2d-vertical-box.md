@@ -16,7 +16,7 @@ The box arranges its actor's child actors and any components attached beneath it
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
+| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. A box you add inside another element starts with both on Content; any other starts Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the box in pixels. Shown when the mode is Fixed. Default 400. |
 | Gap | Space between children, in pixels. |
 | Content Padding | Space between the box edge and its children, in pixels. |

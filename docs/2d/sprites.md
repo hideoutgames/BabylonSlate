@@ -45,7 +45,8 @@ The **Preview** has **Play** / **Pause**, **Loop**, a scrubber with the current 
 
 1. Create a [2D Animation Graph](../assets/animation-graph.md) (**New Asset > 2D > 2D Animation Graph**).
 2. Select a state and set its **Sprite Animation**.
-3. Add an **Animation Graph** component to the actor that has the Sprite component, and set its **Animation Graph**.
+3. Set a Sprite on the actor's Sprite component: the animation draws in its place, and without one nothing shows in the game. **Compiler Results** warns about it.
+4. Add an **Animation Graph** component to the same actor, and set its **Animation Graph**.
 
 Switch states from scripts with [Jump to State](../scripting/class/jump-to-state.md) or by setting graph variables with [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md).
 

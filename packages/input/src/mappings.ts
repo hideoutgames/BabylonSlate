@@ -86,6 +86,11 @@ const DEFAULT_INPUT_MAPPINGS: InputMappings = {
   ],
 };
 
+/** Whether some axis reads how far the mouse moves (a Mouse Axis control). */
+export function mappingsUseMouseAxis(mappings: InputMappings): boolean {
+  return mappings.axes.some((axis) => axis.bindings.some((binding) => binding.device === "mouseAxis"));
+}
+
 export function createDefaultInputMappings(): InputMappings {
   return structuredClone(DEFAULT_INPUT_MAPPINGS);
 }
@@ -96,6 +101,7 @@ function asDevice(value: unknown): InputDevice | null {
     case "mouseButton":
     case "gamepadButton":
     case "gamepadAxis":
+    case "mouseAxis":
     case "touch":
       return value;
     default:
@@ -106,7 +112,8 @@ function asDevice(value: unknown): InputDevice | null {
 function normalizeActionBinding(value: unknown): ActionBinding | null {
   const source = (value ?? {}) as Record<string, unknown>;
   const device = asDevice(source.device);
-  if (!device || typeof source.code !== "string" || source.code === "")
+  // A movement of the mouse is never held, so an action cannot take one.
+  if (!device || device === "mouseAxis" || typeof source.code !== "string" || source.code === "")
     return null;
   const modifiers = source.modifiers as BindingModifiers | undefined;
   return {

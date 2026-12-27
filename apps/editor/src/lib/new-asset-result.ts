@@ -77,6 +77,7 @@ import { defaultActorClass, isLockedEngineClassId } from "@haptic/object-model";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "../services/graph-validation";
 import { classIdForGraphPath } from "../services/script-compiler";
+import type { AuthoringDimension } from "./authoring-dimension";
 import { assetHeaderDependencies } from "./asset-header-dependencies";
 import { newAssetFileName } from "./class-asset-lookup";
 import { isCodeClassName } from "./code-source";
@@ -121,6 +122,8 @@ export function buildNewAssetResult(options: {
   classComponents?: import("@haptic/core").SerializedComponent[];
   /** A new Scene's camera framing (`projectSceneCameraFraming`): a Pixel Art Optimized project's design resolution. */
   sceneCameraFraming?: import("@haptic/core").SceneCameraFraming | null;
+  /** A new Scene's Viewport and Physics World; 3D without it. */
+  sceneDimension?: AuthoringDimension;
   /** A new Sprite's Pixels per Unit: the project's. */
   pixelsPerUnit?: number;
 }): ImportResult {
@@ -143,8 +146,9 @@ export function buildNewAssetResult(options: {
   }
 
   if (type === "Scene") {
-    const payload = createEmptyScene("3d", options.sceneCameraFraming) as unknown as Record<string, unknown>;
-    payload.name = name;
+    const { viewportMode = "3d", physicsWorld = viewportMode } = options.sceneDimension ?? {};
+    const scene = createEmptyScene(viewportMode, options.sceneCameraFraming);
+    const payload = { ...scene, name, settings: { ...scene.settings, physicsWorld } } as unknown as Record<string, unknown>;
     return {
       type: "Scene",
       name,

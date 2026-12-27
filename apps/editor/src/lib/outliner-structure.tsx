@@ -37,8 +37,9 @@ function listedParent(
  * Folders come first at each level, then the actors they hold. Transform
  * children stay under their parent actor regardless of folder, because
  * `parentId` is attachment and `folderId` is only organization. An actor's
- * label follows a custom name with its type (`sceneActorLabels`); renaming
- * edits only the name, with the type shown after the field.
+ * label follows a custom name with its type, drawn muted
+ * (`sceneActorLabels`); renaming edits only the name, with the type shown
+ * after the field.
  */
 export function flattenOutliner(
   scene: SerializedScene,
@@ -69,6 +70,7 @@ export function flattenOutliner(
     const parts = labels.get(actor.id)!;
     return {
       label: parts.label,
+      ...(parts.labelParts ? { labelParts: parts.labelParts } : {}),
       renamable: true,
       renameValue: actor.name,
       ...(parts.detail ? { renameSuffix: parts.detail } : {}),
@@ -137,7 +139,11 @@ export function flattenOutliner(
       rows.push({
         id: actorRowId(actor.id),
         ...row,
-        label: path ? `${path} / ${row.label}` : row.label,
+        ...(path ? {
+          label: `${path} / ${row.label}`,
+          // The path leads the name's piece, in the name's colour.
+          ...(row.labelParts ? { labelParts: row.labelParts.map((part, at) => (at === 0 ? { text: `${path} / ${part.text}` } : part)) } : {}),
+        } : {}),
         depth: 0,
         hasChildren: false,
         expanded: false,

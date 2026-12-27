@@ -22,6 +22,7 @@ import {
   createDefaultCameraShakePayload,
   type CameraShakePayload,
   type ColorPalette,
+  parseSpringArmProperties,
 } from "@haptic/core";
 import { CUSTOM_EASING_CURVE_CLASS_ID, CUSTOM_EASING_CURVE_EVALUATE_FUNCTION } from "@haptic/object-model";
 import { newAssetFileName } from "../content-browser-helpers";
@@ -110,6 +111,7 @@ const CLASS = {
   spinnerStepped: "FT_ScriptSpinnerStepped",
   interfaceProbe: "FT_ScriptInterfaceProbe",
   touchProbe: "FT_ScriptTouchProbe",
+  lookProbe: "FT_ScriptLookProbe",
   statsCommand: "FT_ScriptStatsCommand",
   systemCommand: "FT_ScriptSystemCommand",
   spawnCommand: "FT_ScriptSpawnCommand",
@@ -237,6 +239,8 @@ interface ScriptingTypes {
   touchGestureAction: string;
   touchTwistAxis: string;
   touchTiltAxis: string;
+  lookAxis: string;
+  mouseLockAction: string;
   tags: { scripting: number; perfHeavy: number };
 }
 
@@ -253,6 +257,7 @@ interface ScriptingRefs {
   paletteProbe: PlacedClass;
   cameraShakeProbe: PlacedClass;
   touchProbe: PlacedClass;
+  lookProbe: PlacedClass;
   dataProbe: PlacedClass;
   saveProbe: PlacedClass;
   streamLoader: PlacedClass;
@@ -394,6 +399,23 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
         ],
       }),
     });
+  const lookAxis = await saveDocumentGuid(ctx, "input-axis", INPUT_FOLDER,
+    newAssetFileName("InputAxis", "FT_ScriptLook"), {
+      ...normalizeInputAssetPayload("InputAxis", {
+        valueType: "2d",
+        // A quarter of a degree for each pixel the mouse moves.
+        bindings: [
+          { id: "ft-script-look-x", device: "mouseAxis", code: "x", component: "x", scale: 0.25 },
+          { id: "ft-script-look-y", device: "mouseAxis", code: "y", component: "y", scale: 0.25 },
+        ],
+      }),
+    });
+  const mouseLockAction = await saveDocumentGuid(ctx, "input-action", INPUT_FOLDER,
+    newAssetFileName("InputAction", "FT_ScriptMouseLock"), {
+      ...normalizeInputAssetPayload("InputAction", {
+        bindings: [{ id: "ft-script-mouse-lock-key", device: "key", code: "KeyM" }],
+      }),
+    });
 
   typesByContext.set(ctx, {
     speedMode: { guid: speedMode.guid, members },
@@ -409,6 +431,8 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
     touchGestureAction,
     touchTwistAxis,
     touchTiltAxis,
+    lookAxis,
+    mouseLockAction,
     tags: { scripting: tagId(tags, "FeatureTest.Scripting"), perfHeavy: tagId(tags, "FeatureTest.Perf.Heavy") },
   });
 }
@@ -450,6 +474,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
   const paletteProbe = await savePaletteProbe(ctx, font, materials.surfaceInstance ?? null);
   const cameraShakeProbe = await saveCameraShakeProbe(ctx, await saveCameraShakes(ctx), font, materials.surfaceInstance ?? null);
   const touchProbe = await saveTouchProbe(ctx, types, font, materials.surfaceInstance ?? null);
+  const lookProbe = await saveLookProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const dataProbe = await saveDataProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const saveProbe = await saveSaveProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const streamLoader = await saveStreamLoader(ctx);
@@ -469,7 +494,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
     garbageCollectionIntervalSeconds: 0.5,
     editorUtilityObjects: [...new Set([...settings.editorUtilityObjects, CLASS.editorProbe])],
   }));
-  refsByContext.set(ctx, { spinner, interfaceProbe, objectProbe, paletteProbe, cameraShakeProbe, touchProbe, dataProbe, saveProbe, streamLoader, marker, roomGuid: room });
+  refsByContext.set(ctx, { spinner, interfaceProbe, objectProbe, paletteProbe, cameraShakeProbe, touchProbe, lookProbe, dataProbe, saveProbe, streamLoader, marker, roomGuid: room });
 }
 
 /** Scripting zone (Spinner grid, Fast Spinner, probes, Prefab instances) and the Stream Loader. */
@@ -1877,6 +1902,94 @@ async function saveTouchProbe(ctx: FeatureTestContext, types: ScriptingTypes, fo
   return { ref, components };
 }
 
+/**
+ * Mouse look: a third-person camera on a Spring Arm, turned each Event Tick by how far the mouse moved (Mouse X and
+ * Mouse Y), with the body turning along. `possess "Look Probe"` shows its view. The starter keeps the mouse free for the
+ * HUD and the Touch Probe (Set Mouse Lock off on Begin Play); M asks for the lock, and frees it again.
+ */
+async function saveLookProbe(ctx: FeatureTestContext, types: ScriptingTypes, font: string, materialGuid: string | null): Promise<PlacedClass> {
+  const binding = (name: string, asset: string) => ({ Input: { Name: name, Asset: asset } });
+  const yaw = varMember("ft-look-var-yaw", "Yaw", "float", 0, { category: "Look" });
+  const pitch = varMember("ft-look-var-pitch", "Pitch", "float", 15, { category: "Look" });
+  const lockOn = varMember("ft-look-var-lock-on", "LockOn", "bool", false, { category: "Look" });
+  const components = [
+    scaledMesh("prefab-mesh", "box", 0.7, materialGuid),
+    textLabel("prefab-label", "Look Probe", font, [0, 1, 0]),
+    comp("prefab-arm", "SpringArmComponent", { ...parseSpringArmProperties({ armLength: m(4) }) }, tfm([0, 0.5, 0], { rotationDeg: [15, 0, 0] })),
+    comp("prefab-camera", "CameraComponent", { fieldOfView: 70, farClip: m(300) }, undefined, { parentId: "prefab-arm" }),
+  ];
+  const graph = classGraph({
+    members: [yaw, pitch, lockOn],
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("free", "input.setMouseLock", 260, 0, { "default:enabled": false }),
+      gNode("tick", "flow.event.tick", 0, 200),
+      gNode("look", "input.getAxisValue", 0, 340, { valueType: "2d", "default:input": { Name: "FT_ScriptLook", Asset: types.lookAxis } }),
+      gNode("moved", "vector.break2", 260, 340),
+      getVar("get-yaw", yaw, 260, 460),
+      gNode("turned", "math.add", 520, 340),
+      setVar("set-yaw", yaw, 780, 200),
+      getVar("get-pitch", pitch, 260, 580),
+      gNode("tilted", "math.sub", 520, 500),
+      gNode("limited", "math.clamp", 780, 500, { "default:min": -60, "default:max": 60 }),
+      setVar("set-pitch", pitch, 1040, 200),
+      getVar("yaw-now", yaw, 1040, 500),
+      gNode("facing", "struct.makeRotator", 1300, 500, { "default:pitch": 0, "default:roll": 0 }),
+      gNode("self", "actor.getSelf", 1040, 380),
+      gNode("turn-body", "transform.setRotation", 1300, 200),
+      getVar("pitch-now", pitch, 1300, 640),
+      gNode("view", "struct.makeRotator", 1560, 500, { "default:roll": 0 }),
+      gNode("arm", "component.get", 1300, 380, { "default:classId": "SpringArmComponent" }),
+      gNode("turn-view", "transform.setComponentWorldRotation", 1560, 200),
+      gNode("look-event", "input.axisEvent", 0, 800, { valueType: "2d", "default:binding": binding("FT_ScriptLook", types.lookAxis) }),
+      gNode("locked", "input.isMouseLocked", 0, 1080),
+      format("look-text", 260, 960, "Mouse Look {value}, mouse locked {locked}"),
+      printText("look-print", 520, 800, "ft-script-look", undefined, 1),
+      gNode("lock-key", "input.actionEvent", 0, 1240, { valueType: "button", "default:binding": binding("FT_ScriptMouseLock", types.mouseLockAction) }),
+      getVar("lock-was", lockOn, 0, 1460),
+      gNode("lock-next", "boolean.not", 260, 1460),
+      setVar("set-lock", lockOn, 260, 1240),
+      getVar("lock-now", lockOn, 520, 1460),
+      gNode("apply-lock", "input.setMouseLock", 520, 1240),
+      format("lock-text", 780, 1460, "Mouse lock on: {on}"),
+      printText("lock-print", 780, 1240, "ft-script-mouse-lock"),
+    ],
+    edges: [
+      gExec("begin", "free"),
+      ...gChain("tick", "set-yaw", "set-pitch", "turn-body", "turn-view"),
+      gWire("look", "value", "moved", "in"),
+      gWire("get-yaw", "value", "turned", "a"),
+      gWire("moved", "x", "turned", "b"),
+      gWire("turned", "out", "set-yaw", "value"),
+      gWire("get-pitch", "value", "tilted", "a"),
+      gWire("moved", "y", "tilted", "b"),
+      gWire("tilted", "out", "limited", "value"),
+      gWire("limited", "out", "set-pitch", "value"),
+      gWire("self", "out", "turn-body", "target"),
+      gWire("yaw-now", "value", "facing", "yaw"),
+      gWire("facing", "out", "turn-body", "rotation"),
+      gWire("arm", "out", "turn-view", "target"),
+      gWire("pitch-now", "value", "view", "pitch"),
+      gWire("yaw-now", "value", "view", "yaw"),
+      gWire("view", "out", "turn-view", "value"),
+      gWire("look-event", "held", "look-print", "execIn"),
+      gWire("look-event", "value", "look-text", fmtArg("value")),
+      gWire("locked", "locked", "look-text", fmtArg("locked")),
+      gWire("look-text", "out", "look-print", "inString"),
+      gWire("lock-key", "started", "set-lock", "execIn"),
+      gWire("lock-was", "value", "lock-next", "in"),
+      gWire("lock-next", "out", "set-lock", "value"),
+      ...gChain("set-lock", "apply-lock", "lock-print"),
+      gWire("lock-now", "value", "apply-lock", "enabled"),
+      gWire("lock-now", "value", "lock-text", fmtArg("on")),
+      gWire("lock-text", "out", "lock-print", "inString"),
+    ],
+  });
+  const ref = await saveClass(ctx, CLASS.lookProbe, "Actor", graph);
+  return { ref, components };
+}
+
 /** The Data Probe's Seeds and the first Random Int in Range (1 to 1000) each gives, from `drawSeeded` in core. */
 const LOOT_SEED = "FeatureTest Loot";
 /** Break Structure on a built-in range: the range nodes take its Min and Max as separate inputs. */
@@ -1973,8 +2086,11 @@ async function saveDataProbe(
       }),
       // Time nodes: the simulation step and wall clock read sane values; nothing prints them, so output stays deterministic.
       gNode("delta", "time.getDeltaSeconds", 2860, -380),
-      gNode("delta-positive", "math.greater", 3100, -380),
-      gNode("assert-delta", "debug.assert", 2860, -200, { "default:message": "Get Delta Seconds read no simulation step" }),
+      gNode("assert-delta", "debug.assertEqual", 2860, -200, { "default:expected": 0, "default:message": "Get Delta Seconds read a frame before the first one" }),
+      gNode("tick", "flow.event.tick", 0, 800),
+      gNode("first-tick", "flow.doOnce", 240, 800),
+      gNode("tick-delta", "time.getDeltaSeconds", 480, 960),
+      gNode("assert-tick-delta", "debug.assertEqual", 720, 800, { "default:message": "Get Delta Seconds did not read the first Event Tick's Delta Seconds" }),
       gNode("frame-count", "time.getCurrentFrameCount", 3340, -380),
       gNode("frame-counted", "math.greaterEqual", 3580, -380),
       gNode("assert-frame", "debug.assert", 3340, -200, { "default:message": "Get Current Frame Count read no frame count" }),
@@ -2153,8 +2269,11 @@ async function saveDataProbe(
       gWire("shuffled-table", "value", "shuffled-count", "array"),
       gWire("shuffled-count", "out", "assert-shuffled", "actual"),
       gWire("get-global", "value", "assert-global", "actual"),
-      gWire("delta", "deltaSeconds", "delta-positive", "a"),
-      gWire("delta-positive", "out", "assert-delta", "condition"),
+      gWire("delta", "deltaSeconds", "assert-delta", "actual"),
+      gExec("tick", "first-tick"),
+      gWire("first-tick", "then", "assert-tick-delta", "execIn"),
+      gWire("tick-delta", "deltaSeconds", "assert-tick-delta", "actual"),
+      gWire("tick", "deltaSeconds", "assert-tick-delta", "expected"),
       gWire("frame-count", "frameCount", "frame-counted", "a"),
       gWire("frame-counted", "out", "assert-frame", "condition"),
       gWire("time-now", "time", "time-fields", "in"),
@@ -2802,6 +2921,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
   placeClass("ft-scripting-palette-probe", "Palette Probe", refs.paletteProbe, zone.at(0, 0.6, -3), probesFolder);
   placeClass("ft-scripting-camera-shake-probe", "Camera Shake Probe", refs.cameraShakeProbe, zone.at(9.5, 0.6, -6), probesFolder);
   placeClass("ft-scripting-touch-probe", "Touch Probe", refs.touchProbe, zone.at(4.5, 0.6, -6), probesFolder);
+  placeClass("ft-scripting-look-probe", "Look Probe", refs.lookProbe, zone.at(4.5, 0.6, 1), probesFolder);
   // The placed probe overrides its Class's Tags, adding Perf.Heavy.
   placeClass("ft-scripting-data-probe", "Data Probe", refs.dataProbe, zone.at(7, 0.45, -9), probesFolder, {
     properties: { [ACTOR_TAGS_PROPERTY]: { Tags: [types.tags.scripting, types.tags.perfHeavy] } },

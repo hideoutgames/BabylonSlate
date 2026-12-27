@@ -55,6 +55,9 @@ const KEYBOARD_CATALOG: BindingCatalogEntry[] = INPUT_KEYS.filter(
 const MOUSE_CATALOG: BindingCatalogEntry[] = INPUT_KEYS.filter(
   (entry) => entry.device === "mouseButton",
 ).map(({ code, label, group }) => ({ code, label, group }));
+const MOUSE_AXIS_CATALOG: BindingCatalogEntry[] = INPUT_KEYS.filter(
+  (entry) => entry.device === "mouseAxis",
+).map(({ code, label, group }) => ({ code, label, group }));
 
 function padGroup(padIndex: number): string {
   return `Gamepad ${padIndex + 1}`;
@@ -100,6 +103,7 @@ const CATALOG_BY_DEVICE: Record<InputDevice, BindingCatalogEntry[]> = {
   mouseButton: MOUSE_CATALOG,
   gamepadButton: GAMEPAD_BUTTON_CATALOG,
   gamepadAxis: GAMEPAD_AXIS_CATALOG,
+  mouseAxis: MOUSE_AXIS_CATALOG,
   touch: [
     ...Object.entries(TOUCH_LABELS).map(([code, label]) => ({ code, label, group: "Touch" })),
     ...Object.entries(GESTURE_LABELS).map(([code, label]) => ({ code, label, group: "Gestures" })),
@@ -169,6 +173,8 @@ export function bindingCodeLabel(device: InputDevice, code: string): string {
       const name = GAMEPAD_AXIS_NAMES[axis] ?? known?.label ?? `Axis ${axis}`;
       return padLabel(pad, name);
     }
+    case "mouseAxis":
+      return `Mouse ${code.toUpperCase()}`;
     case "touch":
       return TOUCH_LABELS[code] ?? titleCaseId(code);
   }

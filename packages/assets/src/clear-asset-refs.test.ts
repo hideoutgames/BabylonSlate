@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyProject } from "@haptic/core";
+import { createEmptyProject, createSceneStreamingActor } from "@haptic/core";
 import {
   clearDeletedAssetRefs,
   clearDeletedRefsFromProjectSettings,
@@ -32,6 +32,16 @@ describe("clearDeletedAssetRefs", () => {
       value: { assetGuid: null, other: "texture-sprite:tex-2" },
       changed: true,
     });
+  });
+
+  it("clears a deleted Scene's name and label from the Scene Streaming actors that loaded it", () => {
+    const scene = { actors: [createSceneStreamingActor("a", "sub-1", "Sub"), createSceneStreamingActor("b", "sub-2", "Kept")] };
+    const { value } = clearDeletedAssetRefs(scene, new Set(["sub-1"]));
+    expect(value.actors[0]!.components.map((component) => component.properties)).toEqual([
+      { sceneGuid: "", sceneName: "" },
+      expect.objectContaining({ text: "No Scene" }),
+    ]);
+    expect(value.actors[1]).toBe(scene.actors[1]);
   });
 
   it("does not substring-replace a guid inside other text", () => {

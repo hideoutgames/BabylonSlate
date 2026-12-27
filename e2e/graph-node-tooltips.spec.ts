@@ -98,3 +98,33 @@ test("a pin's tooltip names its type above its description, opens from its glyph
   await expect(page.locator(".react-flow__connectionline")).toHaveCount(1);
   await page.mouse.up();
 });
+
+test("a node's error badge lists its errors on hover, stays up when clicked and closes when the pointer leaves", async ({ page }) => {
+  await openTestProject(page);
+  const graph: SerializedGraph = {
+    nodes: ["first", "second"].map((id, index) => ({ id, type: "flow.event.beginPlay", position: { x: 80, y: 160 + index * 240 }, data: {} })),
+    edges: [],
+  };
+  const installed = await page.evaluate(async (next) => (
+    globalThis as unknown as { __hapticTest: { setMainGraphContent: (graph: SerializedGraph) => Promise<boolean> } }
+  ).__hapticTest.setMainGraphContent(next), graph);
+  expect(installed).toBe(true);
+  await openAssetFromBrowser(page, GRAPH_PATH);
+  const badge = page.getByTestId("graph-editor").getByRole("button", { name: "1 Error", exact: true });
+  await expect(badge).toBeVisible({ timeout: 15_000 });
+  const message = "Event Begin Play appears more than once in this graph. Keep one; use a Sequence to run several things.";
+  await expect(badge).toHaveAccessibleDescription(message);
+
+  // The badge sits outside the node's box, where a clipped node would take no pointer.
+  const tip = page.getByTestId("graph-node-errors-hint");
+  const at = await box(badge);
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(tip).toHaveText(message);
+  // Drawn at the editor's own size, whatever the canvas's zoom.
+  expect(await tip.evaluate((element) => element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth)).toBeCloseTo(1, 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(tip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+});

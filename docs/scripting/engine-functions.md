@@ -335,6 +335,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
 | [`setInputMode`](class/set-input-mode.md)`(mode?: InputMode)` | `void` | Chooses whether the game, its Scene Layers or both receive pointer, key, touch and gamepad input. |
 | [`getInputMode`](class/get-input-mode.md)`()` | `InputMode` | Returns whether the game, its Scene Layers or both receive input. |
+| [`setMouseLock`](class/set-mouse-lock.md)`(enabled?: Bool)` | `void` | Locks the mouse to the game view while the cursor is hidden, or keeps it free. |
+| [`isMouseLocked`](class/is-mouse-locked.md)`()` | `Bool` | Returns whether the mouse is locked to the game view now. |
 | [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
 | `bindAction(action: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Action does; returns the function that unbinds them. In graphs: [Event Input Action](class/event-input-action.md). |
@@ -363,7 +365,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`getLightColor`](class/get-light-color.md)`(target: LightComponent)` | `Color` | Returns the color of a light. |
 | [`getLightIntensity`](class/get-light-intensity.md)`(target: LightComponent)` | `Float` | Returns how bright a light is. |
 | [`setLightEnabled`](class/set-light-enabled.md)`(target: LightComponent, enabled: Bool)` | `void` | Turns a light on or off. |
-| [`setLightColor`](class/set-light-color.md)`(target: LightComponent, color: Color)` | `void` | Sets the color of a light. |
+| [`setLightColor`](class/set-light-color.md)`(target: LightComponent, color?: Color)` | `void` | Sets the color of a light. |
 | [`setLightIntensity`](class/set-light-intensity.md)`(target: LightComponent, intensity: Float)` | `void` | Sets how bright a light is. |
 
 ## Literal
@@ -414,7 +416,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setMaterialVector2Parameter`](class/set-material-vector2-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Vector2)` | `void` | Sets a named Vector2 parameter on a Material Object. |
 | [`setMaterialVector3Parameter`](class/set-material-vector3-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Vector3)` | `void` | Sets a named Vector3 parameter on a Material Object. |
 | [`setMaterialVector4Parameter`](class/set-material-vector4-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Vector4)` | `void` | Sets a named Vector4 parameter on a Material Object. |
-| [`setMaterialColorParameter`](class/set-material-color-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Color)` | `void` | Sets a named Color parameter on a Material Object. |
+| [`setMaterialColorParameter`](class/set-material-color-parameter.md)`(target: MaterialObject, name?: String, value?: Color)` | `void` | Sets a named Color parameter on a Material Object. |
 | [`setMaterialTextureParameter`](class/set-material-texture-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Asset<Texture>)` | `Promise<void>` | Sets a named Texture parameter on a Material Object, loading the Texture first. Waits: use `await`. |
 
 ## Math

@@ -188,6 +188,15 @@ describe("flattenPrefabComponents", () => {
     expect(nodes.map((node) => [node.label, node.renameValue])).toEqual([
       ["Mesh", "Mesh"], ["Mesh 2", "Mesh"], ["Arm (Mesh)", "Arm"], ["Arm 2 (Mesh)", "Arm"], ["Mesh (mannequin)", "Mesh"], ["Mesh (mannequin) 2", "Mesh"],
     ]);
+    // The type or asset is muted; the number belongs to the name a script sees.
+    expect(nodes.map((node) => node.labelParts)).toEqual([
+      undefined,
+      undefined,
+      [{ text: "Arm" }, { text: "(Mesh)", muted: true }],
+      [{ text: "Arm" }, { text: "2" }, { text: "(Mesh)", muted: true }],
+      [{ text: "Mesh" }, { text: "(mannequin)", muted: true }],
+      [{ text: "Mesh" }, { text: "(mannequin)", muted: true }, { text: "2" }],
+    ]);
     expect(componentGraphMembers({ components, assetLabel }).map((member) => member.name)).toEqual([
       "Mesh", "Mesh 2", "Arm", "Arm 2", "Mesh (mannequin)", "Mesh (mannequin) 2",
     ]);
@@ -243,7 +252,7 @@ describe("ActorPrefabPanel", () => {
     harness.selectedId = "mesh-1";
     harness.selectedIds = ["mesh-1"];
     render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
-    const label = screen.getByText("Mesh (mannequin)");
+    const label = screen.getByTitle("Mesh (mannequin) (double-click to rename)");
     for (let tap = 0; tap < 2; tap++) {
       dispatchPointerEvent(label, "pointerdown");
       dispatchPointerEvent(label, "pointerup");

@@ -37,6 +37,17 @@ describe("watchPinMenuItems", () => {
     expect(store.list()).toEqual([watch(offered[0]!)]);
     expect(watchPinMenuItems(store, [], watch)).toEqual([]);
   });
+
+  it("says which is the input and which the output when both have one name", () => {
+    const pin = (id: string, direction: "in" | "out", name: string) => ({ id, direction, name });
+    const watch = (entry: { id: string; direction: "in" | "out"; name: string }): PinWatch => ({
+      kind: "pin", assetGuid: "a", graphId: "g", nodeId: "n", pinId: entry.id, direction: entry.direction,
+      label: { className: "Hero", graphName: "Event Graph", nodeTitle: "Set", pinName: entry.name },
+    });
+    const [menu] = watchPinMenuItems(new WatchStore(), [pin("value", "in", "Count"), pin("out", "out", "Count"), pin("old", "out", "Old")], watch);
+    expect(menu?.type === "submenu" ? menu.items.flatMap((item) => item.type === "checkbox" ? [item.label] : []) : [])
+      .toEqual(["Count (Input)", "Count (Output)", "Old"]);
+  });
 });
 
 describe("watchPinToggleItem", () => {

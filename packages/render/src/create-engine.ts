@@ -305,6 +305,7 @@ import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 
 import type { EditorEngineFeatures } from "./editor-engine-features";
 import { createPlayGameInput } from "./play-game-input";
+import { createPlayMouseLock } from "./play-mouse-lock";
 import { createPlayVisualBindings } from "./play-visual-bindings";
 import { createPlayHandleInspection } from "./play-handle-inspection";
 import type {
@@ -1181,6 +1182,8 @@ function initializeEngine(
   const binding: SnapshotSceneBinding = createSnapshotSceneBinding();
   let gameInputEnabled = true;
   let simulationEditMode = false;
+  let callerPaused = false;
+  let gameTimePaused = false;
   const acceptsGameInput = () => !disposed && gameInputEnabled && !simulationEditMode && !binding.paused;
   if (options.playMode) streamAdmission = createSceneStreamAdmission(scene, binding);
   onRollback(() => streamAdmission?.clear());
@@ -1520,7 +1523,7 @@ function initializeEngine(
   // Once per slot and clip for this Play session. A model whose clips are still loading is not
   // reported, so it does not use up the warning.
   const warnMissingClip = onceMissingClip((info) =>
-    console.warn(`[render] missing ${info.clipKind} clip "${info.clipName}" on slot ${info.slotId}`));
+    console.warn(`[render] ${commandSources.actorName(info.slotId) ?? `Slot ${info.slotId}`} has no ${info.clipKind} clip${info.clipName ? ` "${info.clipName}"` : ""} to show`));
   const animHostReportingMissing = sceneAnimHostFromBinding(binding, animHostOptions((info) => {
     const clips = binding.slotPoseClips?.get(info.slotId);
     if (info.clipKind === "animation" && (!clips || clips.length === 0)) return;
@@ -1862,6 +1865,13 @@ function initializeEngine(
   onRollback(() => overlayLayouts.dispose());
   const playCursor = options.playMode ? attachPlayCursor(canvas) : null;
   onRollback(() => playCursor?.dispose());
+  /** Let go by a pause, but not by a blocking load or a compile hold, after which play goes on as it was. */
+  const mouseLock = options.playMode ? createPlayMouseLock({
+    canvas,
+    takesInput: () => !disposed && gameInputEnabled && !simulationEditMode && !callerPaused && !gameTimePaused && !playFreeCam?.enabled(),
+    onLocked: () => releaseMouse(),
+  }) : null;
+  onRollback(() => mouseLock?.dispose());
 
   const notifyOverlayResize = () => {
     if (!sceneLayerCompositor) return;
@@ -1927,6 +1937,8 @@ function initializeEngine(
    * the camera that now draws, the next snapshot applies again and a frame is drawn, even while game time is paused.
    */
   const afterPlayFreeCamToggle = (previous: typeof scene.activeCamera) => {
+    // It takes the mouse from the game.
+    mouseLock?.sync();
     appliedSnapshotIdentity = null;
     rebuildIfActiveCameraChanged(previous);
     if (gameTimePaused) scheduler.requestPausedFrame();
@@ -3601,6 +3613,7 @@ function initializeEngine(
   const {
     ownsGamePointer,
     resetJoysticks,
+    releaseMouse,
     setInputMode,
     detach: detachGameInput,
   } = createPlayGameInput({
@@ -3615,6 +3628,7 @@ function initializeEngine(
     joysticks,
     uiControls,
     playCursor,
+    mouseLock,
     dispatchOverlayPointer,
     overlayPointerState,
     onRollback,
@@ -3640,9 +3654,7 @@ function initializeEngine(
     })
     : Promise.resolve();
 
-  let callerPaused = false;
   let sceneStreamingPaused = false;
-  let gameTimePaused = false;
   /** The world view holds its last image for effects still compiling
    * (`SceneRenderCoordinator.holdingForCompiles`). */
   let compileHold = false;
@@ -3657,6 +3669,7 @@ function initializeEngine(
     for (const layer of sceneLayerCompositor?.layers() ?? []) setSceneGameTimePaused(layer.scene, gameTimePaused || held);
     binding.paused = paused;
     if (paused) resetJoysticks();
+    mouseLock?.sync();
     scheduler.setPaused(paused);
     debugOverlay?.setPaused(paused);
     audioService?.setPaused(paused || held);
@@ -3790,6 +3803,7 @@ function initializeEngine(
       // for native release with the Scene.
       debugOverlay?.stop();
       playCursor?.dispose();
+      mouseLock?.dispose();
       detachGameInput();
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       // Document FontFaces are host state; sibling views keep their own faces.
@@ -4077,8 +4091,13 @@ function initializeEngine(
       }
       if (command.type === "setCursorVisible") {
         playCursor?.setVisible(command.visible);
+        mouseLock?.setCursorVisible(command.visible);
       }
-      if (command.type === "setInputMode") setInputMode(command.mode);
+      if (command.type === "setInputMode") {
+        setInputMode(command.mode);
+        mouseLock?.setInputMode(command.mode);
+      }
+      if (command.type === "setMouseLock") mouseLock?.setAllowed(command.allowed, command.ask);
       if (command.type === "sceneLayerFocusTargets") uiControls.focusTargets = command.available;
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
@@ -4553,8 +4572,10 @@ function initializeEngine(
       if (disposed || gameInputEnabled === enabled) return;
       resetJoysticks();
       gameInputEnabled = enabled;
+      mouseLock?.sync();
     },
     ownsGamePointer: (pointerId: number) => !disposed && ownsGamePointer(pointerId),
+    locksMouse: () => mouseLock?.engaged() ?? false,
     publishSceneLayerSize: () => { if (!disposed) notifyOverlayResize(); },
     setSimulationEditMode: (enabled: boolean) => {
       if (disposed || !playFreeCam || simulationEditMode === enabled) return;

@@ -25,4 +25,4 @@ Changes the key of an existing Input Action binding.
 
 - The binding keeps its modifiers, and only the key changes.
 - Changes apply to the running game as player overrides and do not edit the Input asset.
-- **Success** is false when the binding no longer exists or **Key** is None.
+- **Success** is false when the binding no longer exists, or **Key** is None, **Mouse X** or **Mouse Y**: an action cannot use the mouse's movement.

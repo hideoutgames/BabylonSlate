@@ -806,6 +806,28 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().dirtyDocuments.some(doc => doc.id === MAIN_SCENE_ID)).toBe(true);
   });
 
+  it.each([
+    ["Code", { source: "export default class Door extends Actor {}\n" }],
+    ["GlobalEvent", { fields: [{ id: "amount", name: "Amount", typeId: "float" }] }],
+  ] as const)("needs a compile after an edit to an open %s, and none once one has read it", async (type, patch) => {
+    const actions = await openProject();
+    const asset = await act(() => createProjectAsset({
+      registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type, name: "Door", ...(type === "Code" ? { parentClass: "Actor" } : {}),
+    }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: type === "Code" ? "code" as const : "global-event" as const, path: asset.path, label: "Door" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    await act(() => actions.collectPlayPreviewScripts());
+    expect(documents().graphsNeedCompile).toBe(false);
+
+    const content = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as Record<string, unknown>;
+    await act(() => actions.applyAssetDocumentChange(id, { ...content, ...patch }));
+    expect(documents().graphsNeedCompile).toBe(true);
+    await act(() => actions.collectPlayPreviewScripts());
+    expect(documents().graphsNeedCompile).toBe(false);
+  });
+
   it("writes a Class reparent with the saved graph and keeps the tab's unsaved edits unsaved", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;

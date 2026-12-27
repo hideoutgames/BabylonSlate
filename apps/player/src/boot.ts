@@ -1424,6 +1424,7 @@ function initializePlayer(
     skipPointerAndKeyboard: () => handle.isFreeCamEnabled(),
     // The engine's canvas listeners, added by createGameEngine above, settle UI ownership first.
     ownsPointer: (pointerId) => handle.ownsGamePointer(pointerId),
+    locksMouse: () => handle.locksMouse(),
   });
   if (deviceMotionRequested) input.enableMotion();
   if (options.previewDiagnostics) applyInputOwnership();

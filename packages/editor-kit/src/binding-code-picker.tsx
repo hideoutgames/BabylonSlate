@@ -20,6 +20,7 @@ function emptyPrompt(device: InputDevice): string {
     case "key":
       return "Choose Key…";
     case "gamepadAxis":
+    case "mouseAxis":
       return "Choose Axis…";
     case "touch":
       return "Choose Control…";
@@ -38,6 +39,8 @@ function pickerTitle(device: InputDevice): string {
       return "Gamepad Button";
     case "gamepadAxis":
       return "Gamepad Axis";
+    case "mouseAxis":
+      return "Mouse Axis";
     case "touch":
       return "Touch";
     default:

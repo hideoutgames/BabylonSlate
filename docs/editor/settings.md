@@ -85,7 +85,7 @@ Choose the editor's colors in **Manage Account > Application** in the Project Br
 
 It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** in the Project Browser. The editor updates as soon as you switch it.
 
-Compact Mode changes only sizes. Touch gestures, such as holding to open a menu or to drag, work in both modes.
+Compact Mode changes only sizes. Touch gestures, such as holding to open a menu or to drag, work in both modes. With Compact Mode off, a pinch zooms viewports, graphs and previews but never the whole page; to enlarge the editor itself, use **Text Size** under [Accessibility](#accessibility).
 
 ## Accessibility
 

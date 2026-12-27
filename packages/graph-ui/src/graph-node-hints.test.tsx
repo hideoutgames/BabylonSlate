@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { DocumentationContext, type DocumentationHost, type DocumentationTarget } from "@haptic/editor-kit";
 import { GraphEditor, type GraphEditorProps } from "./graph-editor";
@@ -122,6 +122,96 @@ describe("graph node tooltips", () => {
     fireEvent.pointerDown(other, { altKey: true, button: 0, pointerType: "mouse" });
     fireEvent.click(other, { altKey: true, button: 0 });
     expect(opened).toHaveLength(1);
+  });
+});
+
+describe("a node's error badge", () => {
+  const errors = (count: number) => Array.from({ length: count }, (_, index) => ({ nodeId: "log", severity: "error", message: `Problem ${index + 1}` }));
+  const tipLines = () => [...(openTip()?.children ?? [])].map((line) => line.textContent);
+  const badge = (name: string) => screen.getByLabelText(name);
+  const tapBadge = (name: string) => {
+    fireEvent.pointerDown(badge(name), { pointerType: "touch" });
+    fireEvent.click(badge(name), { detail: 1 });
+  };
+
+  it("lists the node's errors in order on hover, without warnings or other nodes' errors, until the mouse leaves", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    renderGraph({
+      initialGraph: graph(),
+      diagnostics: [
+        { nodeId: "log", severity: "error", message: "Type mismatch" },
+        { nodeId: "log", severity: "warning", message: "Never runs" },
+        { nodeId: "other", severity: "error", message: "Not this node" },
+        { nodeId: "log", severity: "error", message: "Missing target" },
+      ],
+    });
+    const button = badge("2 Errors");
+    expect(button.getAttribute("aria-description")).toBe("Type mismatch\nMissing target");
+    expect(tipLines()).toEqual([]);
+    fireEvent.pointerEnter(button, { pointerType: "mouse" });
+    fireEvent.mouseEnter(button);
+    fireEvent.mouseMove(button);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(tipLines()).toEqual(["Type mismatch", "Missing target"]);
+    // A click goes to the results and leaves the list up.
+    fireEvent.pointerDown(button, { pointerType: "mouse" });
+    fireEvent.click(button);
+    expect(tipLines()).toHaveLength(2);
+    fireEvent.mouseLeave(button);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(tipLines()).toEqual([]);
+  });
+
+  it("lists six errors, then says how many more there are", () => {
+    const six = ["Problem 1", "Problem 2", "Problem 3", "Problem 4", "Problem 5", "Problem 6"];
+    const view = renderGraph({ initialGraph: graph(), diagnostics: errors(6) });
+    tapBadge("6 Errors");
+    expect(tipLines()).toEqual(six);
+    view.unmount();
+    renderGraph({ initialGraph: graph(), diagnostics: errors(9) });
+    tapBadge("9 Errors");
+    expect(tipLines()).toEqual([...six, "3 more errors"]);
+  });
+
+  it.each(["touch", "pen"])("toggles on a %s tap, which still navigates, and closes on a press elsewhere", (pointerType) => {
+    const onNavigateRequest = vi.fn();
+    const { container } = renderGraph({ initialGraph: graph(), diagnostics: errors(1), onNavigateRequest });
+    const button = badge("1 Error");
+    // As a browser taps: the focus comes before the click, and its made-up mouse leaves after it.
+    const press = () => {
+      fireEvent.pointerDown(button, { pointerType });
+      fireEvent.mouseEnter(button);
+      act(() => button.focus());
+      fireEvent.click(button, { detail: 1 });
+      fireEvent.mouseLeave(button);
+    };
+    press();
+    expect(tipLines()).toEqual(["Problem 1"]);
+    expect(onNavigateRequest).toHaveBeenCalledWith({ nodeId: "log" });
+    press();
+    expect(tipLines()).toEqual([]);
+    press();
+    expect(tipLines()).toEqual(["Problem 1"]);
+    fireEvent.pointerDown(container.querySelector('[data-id="other"]')!, { pointerType });
+    expect(tipLines()).toEqual([]);
+  });
+
+  it("opens on keyboard focus and closes on Escape or blur", async () => {
+    renderGraph({ initialGraph: graph(), diagnostics: errors(1) });
+    const button = badge("1 Error");
+    act(() => button.focus());
+    expect(tipLines()).toEqual(["Problem 1"]);
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(tipLines()).toEqual([]);
+    act(() => button.blur());
+    act(() => button.focus());
+    expect(tipLines()).toEqual(["Problem 1"]);
+    act(() => button.blur());
+    await waitFor(() => expect(tipLines()).toEqual([]));
   });
 });
 

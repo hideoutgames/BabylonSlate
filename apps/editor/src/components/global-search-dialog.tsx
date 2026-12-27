@@ -54,12 +54,22 @@ export function GlobalSearchDialog({
   const [openError, setOpenError] = useState<string | null>(null);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  // The field focuses itself as it mounts, before the dialog notes what had focus: noted here, for its close.
+  const [opener, setOpener] = useState<Element | null>(null);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpener(document.activeElement);
+  }
+  /** A chosen result takes the user to its document, not back to what opened the search. */
+  const openedResultRef = useRef(false);
   const activeResultRef = useRef<HTMLButtonElement>(null);
   const pending = searchStatus === "pending";
   const touchUi = useTouchUi();
 
   useEffect(() => {
     if (open) {
+      openedResultRef.current = false;
       beginSearchRebuild();
       return;
     }
@@ -93,6 +103,7 @@ export function GlobalSearchDialog({
       console.error("[editor] failed to open a search result", error);
       setOpenError(error instanceof Error ? error.message : String(error));
     });
+    openedResultRef.current = true;
     onOpenChange(false);
   };
   const optionId = (id: string) => `${listId}-${encodeURIComponent(id)}`;
@@ -106,6 +117,7 @@ export function GlobalSearchDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         initialFocus={inputRef}
+        finalFocus={() => !openedResultRef.current && opener instanceof HTMLElement ? opener : false}
         className="h-[min(90svh,52rem)] w-full sm:max-w-2xl"
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
         data-testid="global-search-dialog"

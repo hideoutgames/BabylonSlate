@@ -45,7 +45,7 @@ import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { DocumentationProvider } from "../context/documentation-provider";
 import { ProjectSearchProvider, useProjectSearch } from "../context/project-search-context";
-import { ValidationProvider } from "../context/validation-context";
+import { useValidation, ValidationProvider } from "../context/validation-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import { EditorUtilityRuntime } from "../components/editor-utility-runtime";
 import { EditorExtensionsRuntime } from "../components/editor-extensions-runtime";
@@ -619,9 +619,21 @@ function DocumentValidationProvider({ children }: { children: ReactNode }) {
   const openDocumentIds = useMemo(() => openDocuments.map((doc) => doc.id), [openDocuments]);
   return (
     <ValidationProvider scopeKey={activeDocumentId ?? undefined} retainScopeKeys={openDocumentIds}>
+      <SavedGraphProblems />
       {children}
     </ValidationProvider>
   );
+}
+
+/** Lists what Compile on Save, a Preview Build and an export find on the open graphs. Compile and Play list theirs. */
+function SavedGraphProblems() {
+  const { subscribeDocumentIdentity, subscribeGraphChecks } = useDocumentActions();
+  const { moveDocument, revealDiagnostics } = useValidation();
+  useEffect(() => subscribeDocumentIdentity((event) => {
+    if (event.type === "repathed") moveDocument(event.oldId, event.newId);
+  }), [moveDocument, subscribeDocumentIdentity]);
+  useEffect(() => subscribeGraphChecks(revealDiagnostics), [revealDiagnostics, subscribeGraphChecks]);
+  return null;
 }
 
 export default function EditorRoute({
