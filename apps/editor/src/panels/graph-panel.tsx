@@ -532,7 +532,8 @@ export function GraphPanel(
         // checks do not make (`Diagnostic.source`): a Scene's content rows, and what only Play or a compile finds.
         // Play and a compile check this document's graphs the same way under the same asset and graph ids, so a row of
         // those it no longer reports is fixed and leaves every list. A problem it newly finds waits for a compile.
-        replaces: (d) => !d.source && (d.assetGuid === assetGuid || d.graphId === documentId),
+        // An Animation Graph's State Machine, rules and state graphs, under ids of their own, are its provider's to check.
+        replaces: (d) => !d.source && !d.graphId.startsWith(`${documentId}:`) && (d.assetGuid === assetGuid || d.graphId === documentId),
         settles: true,
         live: true,
       });

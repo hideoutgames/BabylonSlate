@@ -9,7 +9,8 @@ import {
   normalizeMaterialFunctionDocument,
   type MaterialFunctionDocument,
 } from "@haptic/shader-graph";
-import { animGraphClipCatalog, animGraphDocumentDiagnostics, asAnimGraph } from "../lib/anim-graph-checks";
+import { animGraphClipCatalog } from "../lib/anim-clip-catalog";
+import { animGraphDocumentDiagnostics, asAnimGraph } from "../lib/anim-graph-checks";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { asRecord } from "../lib/as-record";
 import { assetGraphDiagnostics } from "../lib/asset-graph-rows";
@@ -180,7 +181,8 @@ async function assetGraphDocumentDiagnostics(doc: OpenDocument, assets: readonly
 
 /**
  * Every problem of each document's own graphs, by the functions its editor's live check calls and under the same asset
- * and graph ids, so fixing one in the editor clears the row this listed.
+ * and graph ids, so fixing one in the editor clears the row this listed. Play checks its closed Animation Graphs here
+ * too, each as the document it would open as.
  */
 export async function openGraphDiagnostics(documents: readonly OpenDocument[], context: OpenGraphDiagnosticsContext): Promise<GraphCheck[]> {
   const assets = context.project.registry?.list() ?? [];
@@ -195,7 +197,7 @@ export async function openGraphDiagnostics(documents: readonly OpenDocument[], c
     if (catalogs && isAnimGraphDocumentKind(kind)) {
       const dimension = kind === "anim-graph-2d" ? "2d" : "3d";
       rows.push(...animGraphDocumentDiagnostics(asAnimGraph(asRecord(doc.content), clips, dimension),
-        { documentId: doc.id, dimension, catalog: clips, schemas: catalogs.typeSchemas, dataAssets: catalogs.dataAssets }));
+        { documentId: doc.id, path, dimension, catalog: clips, schemas: catalogs.typeSchemas, dataAssets: catalogs.dataAssets }));
     }
     checks.push({ documentId: doc.id, path, content: doc.content, rows });
   }

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import {
+  documentId,
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
   OVERLAY_SURFACE_SIZE,
@@ -101,7 +102,8 @@ import { FEATURE_TEST_COLOR_PALETTE, FEATURE_TEST_EXPORT_SCALABILITY } from "../
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
-import { DocumentService } from "./document-service";
+import { DocumentService, type OpenDocument } from "./document-service";
+import { openGraphDiagnostics } from "./open-graph-diagnostics";
 import { assetsFromIndexed } from "./export-game";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-hydration";
@@ -812,7 +814,7 @@ describe("FeatureTest starter", () => {
       projectDocument: () => document,
       onPreviewScriptsCompiled: () => {},
     });
-    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts(undefined, undefined, undefined, { checkAnimGraphs: true });
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
     // Nor a wire to a missing pin, or an input reading a node that never runs, even where those are warnings.
     expect(diagnostics.filter((diagnostic) => ["ref.missing_pin", "pin.unexecuted_source"].includes(diagnostic.code))).toEqual([]);
@@ -825,6 +827,14 @@ describe("FeatureTest starter", () => {
     })));
     expect(contentDocuments.length).toBeGreaterThan(0);
     expect((await playContent.checkPlayContent(contentDocuments, registryRuntimeValueContext(registry.list()))).map((entry) => `${entry.assetGuid}: ${entry.code} ${entry.message}`)).toEqual([]);
+    // The check Compile and the graph editors share finds no error in any Class either: it builds its own catalogs.
+    const classes = await Promise.all(registry.list().filter((asset) => asset.header.type === "Class" && asset.path.startsWith("assets/")).map(async (asset): Promise<OpenDocument> => {
+      const ref = { kind: "graph" as const, path: asset.path, label: asset.header.name };
+      return { id: documentId(ref), ref, content: await reopened.loadDocument("graph", asset.path) as OpenDocument["content"], layout: null, dirty: false };
+    }));
+    const classChecks = await openGraphDiagnostics(classes, { open: [], project: reopened, projectDocument: document });
+    expect(classChecks.length).toBeGreaterThan(0);
+    expect(classChecks.flatMap((check) => check.rows).filter((row) => row.severity === "error").map((row) => `${row.assetGuid}: ${row.code} ${row.message}`)).toEqual([]);
     // Play loads each generated module the same way; a codegen collision only surfaces here.
     const loadErrors: string[] = [];
     for (const bundle of bundles) {

@@ -22,6 +22,7 @@ import {
   documentKindForAssetType,
   documentKindLabel,
   isAssetDocumentKind,
+  documentId as makeDocumentId,
   parseDocumentId,
   type SerializedScene,
   isAnimGraphDocumentKind,
@@ -90,14 +91,15 @@ type LocationDocument = { id: string; ref: { kind: string; path?: string; label:
 
 /**
  * Each row's location (`Hero › Set Actor Location › Class`): from the open document that holds it, else from the
- * asset read once through `sources`. Until a closed asset is read, its row names the asset alone.
+ * asset read once through `sources`. Until a closed asset is read, its row names the asset alone. `contentOf` gives what
+ * was read of a closed asset.
  */
 function useDiagnosticLocations(
   diagnostics: readonly Diagnostic[],
   openDocuments: readonly LocationDocument[],
   assetName: (ref: string) => string | undefined,
   sources: SessionReportLocationSources | undefined,
-): (d: Diagnostic) => string | undefined {
+): { locationOf: (d: Diagnostic) => string | undefined; contentOf: (ref: string) => unknown } {
   const [loaded, setLoaded] = useState<ReadonlyMap<string, { name: string; type: string; content: unknown }>>(new Map());
   const ownerOf = useCallback((d: Diagnostic) => {
     const ref = diagnosticAssetRef(d);
@@ -125,7 +127,8 @@ function useDiagnosticLocations(
     });
     return () => { current = false; };
   }, [diagnostics, loaded, ownerOf, sources]);
-  return useCallback((d: Diagnostic) => {
+  const contentOf = useCallback((ref: string) => loaded.get(ref)?.content, [loaded]);
+  const locationOf = useCallback((d: Diagnostic) => {
     const owner = ownerOf(d);
     if (owner) {
       const kind = owner.ref.kind;
@@ -139,6 +142,7 @@ function useDiagnosticLocations(
     }
     return diagnosticLocationLabel(ref ? assetName(ref) : undefined, null, "", d);
   }, [assetName, loaded, ownerOf]);
+  return useMemo(() => ({ locationOf, contentOf }), [contentOf, locationOf]);
 }
 
 /**
@@ -301,7 +305,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     void registryEpoch;
     return (assetRegistry?.getByPath?.(ref) ?? assetRegistry?.getByGuid?.(ref))?.header.name;
   }, [assetRegistry, registryEpoch]);
-  const locationOf = useDiagnosticLocations(diagnostics, openDocuments, registryName, reportLocationSources);
+  const { locationOf, contentOf } = useDiagnosticLocations(diagnostics, openDocuments, registryName, reportLocationSources);
   // Stable per row list, so the windowed list can reuse its row offsets.
   const rowHeight = useCallback(
     (index: number) =>
@@ -415,7 +419,14 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     if (parsed && named && isAssetDocumentKind(parsed.kind)) return `${named} ${documentKindLabel(parsed.kind)}`;
     // A function's rows are grouped under the function's id.
     const owner = openDocuments.find((entry) => entry.ref.path === assetGuid || entry.id === assetGuid);
-    if (!owner) return graphId;
+    if (!owner) {
+      // A closed Animation Graph Play checked: its rule's or state's name once the asset is read.
+      const asset = assetRegistry?.getByPath?.(assetGuid);
+      const kind = asset ? documentKindForAssetType(asset.header.type) : undefined;
+      if (!asset || !kind || !isAnimGraphDocumentKind(kind)) return graphId;
+      const name = animGraphDiagnosticsName(makeDocumentId({ kind, path: assetGuid }), contentOf(assetGuid), graphId);
+      return name ? `${asset.header.name} › ${name}` : `${asset.header.name} ${documentKindLabel(kind)}`;
+    }
     if (isAnimGraphDocumentKind(owner.ref.kind)) {
       return `${owner.ref.label} › ${animGraphDiagnosticsName(owner.id, owner.content, graphId) ?? graphId}`;
     }
