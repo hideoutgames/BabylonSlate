@@ -8,6 +8,8 @@ import {
   documentKindForAssetType,
   isEditorFunctionLibraryClass,
   isEditorOnlyAsset,
+  isFunctionLibraryClass,
+  normalizeCodeAsset,
   normalizeInputAssetPayload,
   normalizeRenderTargetPayload,
   normalizeRenderTargetTexturePayload,
@@ -74,7 +76,7 @@ import { collectGpuTextureBytes, texturePixelSizeFromHeader, texturePixelSizesFr
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
-import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
+import { calledClassIds, selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
@@ -122,6 +124,7 @@ import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
 import { codeGraphCompileClasses, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import { codeParentCatalog } from "../lib/code-header";
+import { codeClassNameFromAsset } from "../lib/class-asset-lookup";
 import {
   classIdForGraphPath,
   compileAnimGraphScripts,
@@ -666,8 +669,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const classIds = new Set(registered.map((id) => id.trim()).filter(Boolean));
     if (classIds.size === 0) return [];
     // The host holds the registered classes, their parents (whose variables and events they inherit) and every Editor
-    // Function Library, which a utility may call, whether a graph or Code. Only the registered ones get an object
-    // (`createEditorUtilityObjects`).
+    // Function Library, which a utility may call, whether a graph or Code. With them, the other Function Libraries those
+    // call, and the ones these call in turn. Only the registered ones get an object (`createEditorUtilityObjects`).
     const wanted = new Set<string>();
     for (const asset of assets) {
       if (!isEditorOnlyAsset(asset.header, parentOf)) continue;
@@ -675,18 +678,37 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       if (!classIds.has(classId) && !isEditorFunctionLibraryClass(classId, parentOf)) continue;
       for (const id of walkAncestry(classId, parentOf)) wanted.add(id);
     }
-    const wantedGuids = (type: string) => new Set(assets
-      .filter((asset) => asset.header.type === type && wanted.has(classIdForGraphPath(asset.path)))
-      .map((asset) => asset.header.guid));
-    const documents = await loadClassGraphDocuments(wantedGuids("Class"));
+    const libraries = assets.filter((asset) => isClassAssetType(asset.header.type) && isFunctionLibraryClass(asset.header.parentClass, parentOf))
+      .map((asset) => ({
+        classId: classIdForGraphPath(asset.path),
+        // The name Code calls it by.
+        named: new RegExp(`(?<![\\w$])${(asset.header.type === CODE_ASSET_TYPE ? codeClassNameFromAsset(asset) : classIdForGraphPath(asset.path)).replace(/[^\w]/g, "\\$&")}(?![\\w$])`),
+      }));
+    const documents: Awaited<ReturnType<typeof loadClassGraphDocuments>> = [];
+    const codeDocuments: Awaited<ReturnType<typeof loadCodeDocuments>> = [];
+    const read = new Set<string>();
+    for (;;) {
+      const next = (type: string) => new Set(assets
+        .filter((asset) => asset.header.type === type && wanted.has(classIdForGraphPath(asset.path)) && !read.has(asset.header.guid))
+        .map((asset) => asset.header.guid));
+      const [classGuids, codeGuids] = [next("Class"), next(CODE_ASSET_TYPE)];
+      if (classGuids.size + codeGuids.size === 0) break;
+      for (const guid of [...classGuids, ...codeGuids]) read.add(guid);
+      const graphs = classGuids.size > 0 ? await loadClassGraphDocuments(classGuids) : [];
+      const sources = codeGuids.size > 0 ? await loadCodeDocuments(codeGuids) : [];
+      documents.push(...graphs);
+      codeDocuments.push(...sources);
+      const called = new Set(graphs.flatMap((document) => [...calledClassIds(document.content)]));
+      const code = sources.map((document) => normalizeCodeAsset(document.content).source);
+      for (const { classId, named } of libraries) {
+        if (called.has(classId) || code.some((source) => named.test(source))) for (const id of walkAncestry(classId, parentOf)) wanted.add(id);
+      }
+    }
     const selected = selectEditorUtilityGraphs(documents, { headers, parentOf, classIds: wanted });
     const typeSchemas = collectGraphTypeSchemas();
     const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
     // Code compiles as Play compiles it.
-    const codeGuids = wantedGuids(CODE_ASSET_TYPE);
-    const code = codeGuids.size > 0
-      ? await compileCodeDocuments(await loadCodeDocuments(codeGuids), codeCompileOptions(parentOf))
-      : { bundles: [] as ScriptBundleEntry[] };
+    const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
     return [...compileGraphDocuments(selected, {
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
       spawnClassGraphs: collectClassGraphsForPalette({
