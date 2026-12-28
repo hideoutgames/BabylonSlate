@@ -243,6 +243,7 @@ export function materialAssetGuidsFromScene(
     ...componentGuidsFromScene(scene, "DynamicRuntimeMeshComponent", ["materialGuid"]),
     ...componentGuidsFromScene(scene, "CableComponent", ["materialGuid"]),
     ...componentGuidsFromScene(scene, "MirrorComponent", ["materialGuid"]),
+    ...componentGuidsFromScene(scene, "PortalComponent", ["materialGuid"]),
     ...componentGuidsFromScene(scene, "DecalComponent", ["materialGuid"]),
     ...componentGuidsFromScene(scene, "LandscapeComponent", ["materialGuid"]),
     ...(scene?.actors.flatMap((actor) => actor.components.flatMap((component) => component.classId === "FoliageComponent" ? foliageBatchInfos(component.properties).flatMap((batch) => batch.materialGuid ? [batch.materialGuid] : []) : [])) ?? []),

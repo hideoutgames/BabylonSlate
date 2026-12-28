@@ -10,6 +10,7 @@ import { readEngineDrawCalls, type DrawCallEngine } from "./draw-calls";
  * - `captures`: Render Target Captures, Fast ones before the graph and High or Full Quality views after the shadow maps
  * - `mirrors`, `probes`: Mirror and Reflection Probe passes; `mirrors` holds all of a Scene render's Mirror work
  *   (placement, currency checks, culls, content asks and the reflections' sun maps besides the passes)
+ * - `portals`: the views Portals show, their own graphs' shadow maps and effects included, and their planning
  * - `water`: the water scene copy and its output, planar reflections and the FFT simulations
  * - `outlines`: `Shared outlines`, its masks and its own composition
  * - `post`: post-process stages and a chain's output copy; a Display Color pass that composites the outline stroke
@@ -26,7 +27,7 @@ import { readEngineDrawCalls, type DrawCallEngine } from "./draw-calls";
  * `cull`, `readiness`, `particles` and `observers` exist for the time split (`drawPassMs`); they normally draw nothing.
  */
 export const DRAW_PASSES = [
-  "objects", "geometry", "shadows", "captures", "mirrors", "probes", "water", "outlines", "post", "layers",
+  "objects", "geometry", "shadows", "captures", "mirrors", "portals", "probes", "water", "outlines", "post", "layers",
   "cull", "readiness", "particles", "observers", "other",
 ] as const;
 export type DrawPass = (typeof DRAW_PASSES)[number];
@@ -34,7 +35,7 @@ export type DrawPassCounts = Record<DrawPass, number>;
 
 export function emptyDrawPasses(): DrawPassCounts {
   return {
-    objects: 0, geometry: 0, shadows: 0, captures: 0, mirrors: 0, probes: 0, water: 0, outlines: 0, post: 0, layers: 0,
+    objects: 0, geometry: 0, shadows: 0, captures: 0, mirrors: 0, portals: 0, probes: 0, water: 0, outlines: 0, post: 0, layers: 0,
     cull: 0, readiness: 0, particles: 0, observers: 0, other: 0,
   };
 }

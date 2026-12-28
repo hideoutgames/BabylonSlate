@@ -8,7 +8,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  createDefaultWaterDefinition, UNITS_PER_METRE, createWaterBlendSample, createWaterFootprint, createWaterWaveOutput, evaluateWaterBlend, evaluateWaterVertex,
+  createDefaultWaterDefinition, MAX_WATER_BLEND_DISTANCE, UNITS_PER_METRE, createWaterBlendSample, createWaterFootprint, createWaterWaveOutput, evaluateWaterBlend, evaluateWaterVertex,
   normalizeWaterBody, normalizeWaterDefinition, sameWaterStyling, waterBankFadeLength, waterEulerianGradient, waterFootprint,
   styledWaterDefinition, waterHorizontalEnvelope, waterSpectrum, WaterStyleEase, waterWaveEnvelope, type WaterBodyProperties, type WaterDefinition,
   type WaterDebugPart, type WaterStyling,
@@ -28,13 +28,13 @@ import { materialHasWaterWaves } from "./water-waves-block";
 import { builtInWaterMaterial, isBuiltInWaterMaterial } from "./water-template";
 import { advanceBlendRebuild, markBlendDirty, syncSceneBlend } from "./water-mesh-blend";
 import { blendNormals, globalReachRows, liveBlendInputs, placeBlend, placeGlobalBlend, sceneBlends } from "./water-mesh-blend-data";
-import { REBUILT, RECENTRED, syncGlobalIndices, syncQuality, updateLayout } from "./water-mesh-grid";
+import { gridFollow, REBUILT, RECENTRED, syncGlobalIndices, syncQuality, updateLayout } from "./water-mesh-grid";
 import { centredGrid, placeOceanRestData, restDataRange, uploadRestData } from "./water-mesh-rest-data";
 import { noteDrawn } from "./reveal-pending";
 import { sceneBindsPreviousEffects } from "./variant-swaps";
 import { WaterStylePreparation } from "./water-style-preparation";
 import { waterStyleEases } from "./water-style-state";
-import { isWaterSurfaceMesh, L_CX, L_CZ, LAYOUT_STATE, markWaterSurfaceMesh, NO_PARTNERS, type Surface } from "./water-mesh-surface";
+import { isWaterSurfaceMesh, L_CX, L_CZ, L_STEP, LAYOUT_STATE, markWaterSurfaceMesh, NO_PARTNERS, type Surface } from "./water-mesh-surface";
 import { advanceSceneWaterClock, deleteSceneWaterClock, sceneWaterTime } from "./water-scene-clock";
 export { WATER_BLEND_REFRESH_MS } from "./water-mesh-blend";
 export { WATER_FINITE_CELL_BUDGET, WATER_GLOBAL_CELL_BUDGET, WATER_OCEAN_CELL_BUDGET } from "./water-mesh-grid";
@@ -224,7 +224,7 @@ export function settleSceneWater(scene: Scene, force = false): void {
   if (force || waterUnsettled(scene)) updateSceneWater(scene, true, force);
 }
 
-const waveOut = createWaterWaveOutput(), slopeOut = new Float64Array(2);
+const waveOut = createWaterWaveOutput(), slopeOut = new Float64Array(2), followOut = new Float64Array(2);
 const toLocalNormal = new Matrix();
 const up = new Vector3(), across = new Vector3(), along = new Vector3(), boundsMin = new Vector3(), boundsMax = new Vector3(), boundsPad = new Vector3();
 const point = new Vector3(), localNormal = new Vector3();
@@ -247,6 +247,12 @@ function updateBounds(s: Surface, world: Matrix, inverse: Matrix, recentred: boo
     Math.abs(m[1]!) * horizontal + Math.abs(m[5]!) * vertical + Math.abs(m[9]!) * horizontal,
     Math.abs(m[2]!) * horizontal + Math.abs(m[6]!) * vertical + Math.abs(m[10]!) * horizontal,
   );
+  // A Global grid's edges follow the camera by up to half a dense cell (`Surface.follow`) without new bounds.
+  if (s.body.kind === "global") {
+    const world = s.world.m, step = s.layoutState[L_STEP]!;
+    boundsPad.x += step / 2 / Math.hypot(world[0]!, world[1]!, world[2]!);
+    boundsPad.z += step / 2 / Math.hypot(world[8]!, world[9]!, world[10]!);
+  }
   updateDynamicMaterialBounds(s.mesh, boundsMin.copyFrom(s.restMin).subtractInPlace(boundsPad), boundsMax.copyFrom(s.restMax).addInPlace(boundsPad));
   const subMeshes = s.mesh.subMeshes ?? [];
   // Padded sub-mesh bounds that a recentre translated keep their padding; new or rebuilt ones rescan their vertices.
@@ -271,13 +277,14 @@ function updateBounds(s: Surface, world: Matrix, inverse: Matrix, recentred: boo
  * the grid and padded bounds current. Per-vertex rest data (base normals, current, bank distance, depth, spacing) depend
  * only on the grid and the volume's rotation and scale, so only a rebuilt grid or a rotated or scaled volume recomputes
  * and uploads them. On the GPU path a translated volume uploads nothing (the shader reads world positions) and a Global
- * recentre uploads nothing (it moves `gridOffset`; a blending grid rewrites only the rows near a neighbour), an Ocean's
+ * recentre uploads nothing (it moves `gridOffset`; a blending grid rewrites only the rows near a neighbour), nor does the
+ * camera's place between recentres (`follow`), an Ocean's
  * only its positions, spacing and bank distances; the CPU path re-derives its world rest points for its next animation step.
  * A blending body's refresh for moved neighbours is not placed here at once: `advanceBlendRebuild` spreads it over
  * frames and swaps it in when it is complete.
  */
 function placeSurface(s: Surface, time: number, now: number): void {
-  if (s.waves) s.waves.time = time;
+  if (s.waves) { s.waves.time = time; s.waves.follow = s.follow; }
   const placed = s.placed, m = s.mesh.computeWorldMatrix(!s.mesh.isSynchronized()).m;
   let linear = false, translated = false;
   for (let i = 0; i < 12; i++) if (placed[i] !== m[i]) { linear = true; break; }
@@ -345,7 +352,11 @@ function placeRestData(s: Surface): void {
   uploadRestData(s, blended);
 }
 
-/** CPU path only: displaces the rest grid with `evaluateWaterVertex` at the simulation time and uploads it. */
+/**
+ * CPU path only: displaces the rest grid with `evaluateWaterVertex` at the simulation time and uploads it. A Global grid's
+ * outer lines take the camera's place past the snapped centre here (`gridFollow`), so a camera that moves within a
+ * cell costs nothing of its own; while the clock is paused they follow at the next recentre.
+ */
 function animateSurface(s: Surface, time: number): void {
   if (s.gpu || s.time === time || !s.base.length) return;
   const world = s.world, inverse = s.inverse;
@@ -357,13 +368,21 @@ function animateSurface(s: Surface, time: number): void {
   const spectrum = waterSpectrum(s.water), scale = s.body.waveScale * waterWaveGain(s.mesh.getScene()), o = waveOut, blend = s.blend ? s.blendData : null;
   // Finite bodies fade the horizontal offset to zero at their banks, exactly as queries do (`waterBankGain`).
   const fadeLength = s.body.kind === "global" ? 0 : waterBankFadeLength(s.water, scale);
+  const m = world.m, follow = s.body.kind === "global" ? s.follow : null, stride = s.layoutColumns + 1;
   for (let i = 0; i < s.base.length; i += 3) {
-    const x = s.base[i]!, y = s.base[i + 1]!, z = s.base[i + 2]!;
-    const d = i / 3 * 4, v = i / 3 * 2;
+    let x = s.base[i]!, z = s.base[i + 2]!, worldX = s.worldBase[i]!, worldZ = s.worldBase[i + 2]!;
+    const y = s.base[i + 1]!, d = i / 3 * 4, v = i / 3 * 2;
+    // Vertices that carry a neighbour's blend data stay where those were evaluated, as in the vertex shader.
+    if (follow && !(blend && blend[d + 2]! < MAX_WATER_BLEND_DISTANCE)) {
+      const n = i / 3, col = n % stride, shift = gridFollow(follow, s.gridX[col]!, s.gridZ[(n - col) / stride]!, followOut);
+      const shiftX = shift[0]!, shiftZ = shift[1]!;
+      x += shiftX; z += shiftZ;
+      worldX += shiftX * m[0]! + shiftZ * m[8]!; worldZ += shiftX * m[2]! + shiftZ * m[10]!;
+    }
     // Forward evaluation at this vertex's world rest point: the mesh never inverts, queries do.
     // Blending scales the swell height and the Gerstner offset (and its fade length) by the vertex's blend data.
     const heightScale = blend ? blend[d]! : 1, offsetScale = blend ? blend[d + 1]! : 1;
-    evaluateWaterVertex(spectrum, s.worldBase[i]!, s.worldBase[i + 2]!, time, scale, s.data[d + 1]!, fadeLength * offsetScale, s.bankGradient[v]!, s.bankGradient[v + 1]!, o);
+    evaluateWaterVertex(spectrum, worldX, worldZ, time, scale, s.data[d + 1]!, fadeLength * offsetScale, s.bankGradient[v]!, s.bankGradient[v + 1]!, o);
     const height = o[0]! * heightScale, offsetX = o[1]! * offsetScale, offsetZ = o[2]! * offsetScale;
     s.positions[i] = x + up.x * height + across.x * offsetX + along.x * offsetZ;
     s.positions[i + 1] = y + up.y * height + across.y * offsetX + along.y * offsetZ;
@@ -682,7 +701,8 @@ function applyDefinition(surface: Surface): void {
  * Babylon's CPU picks (`scene.pick`, `pickWithRay`, `Ray.intersectsMesh`) test the uploaded vertex buffer, which a GPU
  * Global grid keeps relative to its snapped centre (`Surface.gridOffset`). With a non-zero offset the bounds (already the
  * true local extents) are tested with the ray as given, then the triangles with the ray moved back by the local offset, and
- * the hit point is moved forward by its world-space form. A translation leaves the hit distance unchanged.
+ * the hit point is moved forward by its world-space form. A translation leaves the hit distance unchanged. The outer
+ * lines' `follow` is left out: it slides open water's vertices within its own rest plane, and no others.
  */
 function intersectGridOffset(
   mesh: Mesh, offset: Float64Array, ray: Ray, fastCheck?: boolean, trianglePredicate?: TrianglePickingPredicate, onlyBoundingInfo?: boolean,
@@ -730,7 +750,7 @@ export function createWaterMesh(scene: Scene, name: string, input: WaterBodyProp
     mesh, water, asset, body, field: null, contacts: null, world: Matrix.Identity(), inverse: Matrix.Identity(), gpu: waves !== null,
     waves, material: null, variant: null,
     layoutState: new Float64Array(LAYOUT_STATE).fill(NaN), gridX: new Float64Array(), gridZ: new Float64Array(),
-    restMin: new Vector3(), restMax: new Vector3(), shift: new Float64Array(2), gridOffset, placed: new Float64Array(16).fill(NaN), time: null, version: 0,
+    restMin: new Vector3(), restMax: new Vector3(), shift: new Float64Array(2), gridOffset, follow: new Float64Array(8), placed: new Float64Array(16).fill(NaN), time: null, version: 0,
     qualityRevision: NaN, density: 1, drawn: true,
     base: empty, worldBase: empty, positions: empty, normals: empty, baseNormals: empty, data: empty, flow: empty, spacing: empty,
     bankGradient: empty, boundedSubMeshes: -1, boundedFirst: null, boundsDirty: false,

@@ -868,6 +868,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       </div>
       <ViewportJoystickOverlay
         speed={flySpeed}
+        frames={() => engineRef.current?.editor?.frames}
         onFly={(forward, right) => {
           const camera = engineRef.current?.editor?.camera;
           if (camera) applyViewportJoystickSteer(camera, forward, right);

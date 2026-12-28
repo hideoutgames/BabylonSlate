@@ -33,6 +33,7 @@ import {
 import { dueAtUpdateRate, sceneHonoursUpdateRates, takeUpdateRatePhase, updateRateTick } from "./update-rate-gate";
 import { authoredActorMatrices, authoredComponentActorTransform, authoredTransformMatrix } from "./authored-transform-matrices";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
+import { followActiveCameraSun } from "./haptic-lights";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { onContextRestored } from "./context-restore";
 import { DisplayConversion } from "./display-conversion";
@@ -54,6 +55,7 @@ import { acquireAuthoredMaterialVariant, type AuthoredMaterialVariant } from "./
 import { retireOwnedEffect } from "./owned-effect-retirement";
 import type { AttachedPostProcessStack } from "./post-process-material";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
+import { isPortalSurfaceMesh, portalViewDrawer, withPortalViewer } from "./portal-surface-state";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import { setPixelArtTextureFilter } from "./nearest-textures";
@@ -283,6 +285,8 @@ export class RenderTargetCaptures {
   private readonly warnedLargeTargets = new Set<string>();
   /** Emitter meshes of the particle systems the capture being collected draws. */
   private readonly emitters = new Set<AbstractMesh>();
+  /** Fast captures that see a Portal, drawn after the High and Full Quality ones. */
+  private readonly pendingPortalDraws: (() => void)[] = [];
   /** This frame's High and Full Quality captures, queued in `render()`. */
   private readonly pendingViews: { actorId: string; guid: string; capture: Capture; target: Target }[] = [];
   /** Capture views awaiting confirmed native release before their output and lease go. */
@@ -485,7 +489,7 @@ export class RenderTargetCaptures {
    * after Babylon's evaluation (`drawSceneAuxiliaryViews`).
    */
   render(): void {
-    this.pendingViews.length = 0;
+    this.pendingViews.length = this.pendingPortalDraws.length = 0;
     if (this.disposed || drawing.has(this.scene) || isSceneGameTimePaused(this.scene)) return;
     this.frameOwners.clear();
     const tick = updateRateTick(this.scene);
@@ -573,16 +577,34 @@ export class RenderTargetCaptures {
           this.retireCaptureMaterial(target, material);
         }
       }
-      const drawn = this.stageDraw(target, guid, actorId, () => this.draw(() => this.drawReady(pass,
-        target.scene ? { texture: destination, linear: target.linear } : null)));
-      if (!drawn) continue;
-      if (rehearsal) {
-        this.pendingRehearsals.delete(guid);
-        this.rehearsed.add(guid);
-        continue;
-      }
-      this.published(capture, target);
+      const drawFast = () => {
+        const drawn = this.stageDraw(target, guid, actorId, () => this.draw(() => withPortalViewer(this.scene, target, () => this.drawReady(pass,
+          target.scene ? { texture: destination, linear: target.linear } : null))));
+        if (!drawn) return;
+        if (rehearsal) {
+          this.pendingRehearsals.delete(guid);
+          this.rehearsed.add(guid);
+          return;
+        }
+        this.published(capture, target);
+      };
+      // What lies through a Portal it sees is a lit view, drawn once this frame's maps are: so is the capture, after it.
+      if (!target.depth && !target.normals && meshes.some(isPortalSurfaceMesh)) this.pendingPortalDraws.push(() => {
+        if (this.targets.get(guid) !== target || this.captures.get(actorId) !== capture) return;
+        this.drawPortalViews(target, capture.camera, target);
+        drawFast();
+      });
+      else drawFast();
     }
+  }
+  /** Draws what lies through the Portals `camera` sees, for the capture `viewer` that draws into `target` next. */
+  private drawPortalViews(viewer: object, camera: Camera, target: Target): void {
+    const draw = portalViewDrawer(this.scene);
+    if (!draw) return;
+    const { width, height } = target.texture.getSize();
+    const projection = new Matrix();
+    buildViewProjectionMatrix(this.scene, camera, width / height, projection);
+    draw(viewer, camera, width, height, projection);
   }
   /**
    * Play's starting state: while `active` holds, a manual capture not yet requested is rehearsed: it draws once into
@@ -644,6 +666,7 @@ export class RenderTargetCaptures {
       // other captures go on, and it tries again next frame.
       try {
         this.collectCandidates(capture, target);
+        this.drawPortalViews(view, view.camera, target);
         if (this.stageDraw(target, guid, actorId, () => this.drawView(view, target.quality, actorId))) {
           this.published(capture, target);
           // A capture that recovers warns again if it fails later.
@@ -656,6 +679,7 @@ export class RenderTargetCaptures {
       }
     }
     this.pendingViews.length = 0;
+    for (const draw of this.pendingPortalDraws.splice(0)) draw();
   };
   /** The capture's eligible meshes and (for color passes) particle systems, into the target's reused lists. */
   private collectCandidates(capture: Capture, target: Target): AbstractMesh[] {
@@ -912,7 +936,7 @@ export class RenderTargetCaptures {
     }
     // Shader and graph preparation run asynchronously; until the view is ready
     // the target keeps its last image (or the transparent fallback).
-    return this.draw(() => view.renderer.render(false).rendered);
+    return this.draw(() => withPortalViewer(this.scene, view, () => view.renderer.render(false).rendered));
   }
   private createCamera(actorId: string): UniversalCamera {
     const previous = this.scene.activeCamera;
@@ -1395,7 +1419,7 @@ export class RenderTargetCaptures {
     this.scene.onBeforeRenderObservable.remove(this.beforeRender);
     this.releaseAuxiliaryViews();
     this.releasePassLists();
-    this.pendingViews.length = 0;
+    this.pendingViews.length = this.pendingPortalDraws.length = 0;
     this.scene.onNewMeshAddedObservable.remove(this.addedMesh);
     this.scene.onMeshRemovedObservable.remove(this.removedMesh);
     this.clear();
@@ -1445,6 +1469,8 @@ export function drawOutsideSceneView(scene: Scene, run: () => boolean): boolean 
       FloatingOriginCurrentScene.eyeAtCamera = true;
       scene.setSceneUniformBuffer(ubo);
       if (view && projection) scene.setTransformMatrix(view, projection);
+      // A readiness probe inside `run` leaves the camera restored but the light block on the probed view's sun.
+      followActiveCameraSun(scene);
       engine.currentRenderPassId = renderPass;
       engine.setColorWrite(colorWrite);
       scene.resetCachedMaterial();

@@ -93,6 +93,19 @@ describe("material document", () => {
     );
   });
 
+  it("cuts a Portal Material out or fades it: unlit, one-sided, its output beside an authored graph", () => {
+    const doc = createDefaultMaterialDocument("Rift", "portal");
+    expect(doc).toMatchObject({ domain: "portal", shadingModel: "unlit", blendMode: "masked", twoSided: false, preview: { mesh: "plane" } });
+    expect(doc.nodes.map((node) => node.type)).toEqual(["output.portal"]);
+    expect(materialBlendModesFor("portal")).toEqual(["masked", "translucent"]);
+    expect(normalizeMaterialDocument({ domain: "portal", shadingModel: "pbr", blendMode: "additive", twoSided: true })).toMatchObject({ shadingModel: "unlit", blendMode: "masked", twoSided: false });
+    // A switch replaces the output and takes the new domain's settings, both ways.
+    const switched = setMaterialDomain(createDefaultMaterialDocument("Rock"), "portal");
+    expect(switched).toMatchObject({ domain: "portal", shadingModel: "unlit", blendMode: "masked" });
+    expect(switched.nodes.filter((node) => node.type.startsWith("output.")).map((node) => node.type)).toEqual(["output.portal"]);
+    expect(setMaterialDomain(switched, "surface")).toMatchObject({ domain: "surface", shadingModel: "pbr", blendMode: "opaque" });
+  });
+
   it("treats leftover interface domain strings as surface", () => {
     const doc = normalizeMaterialDocument({
       name: "HudGlow",

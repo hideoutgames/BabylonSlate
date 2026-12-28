@@ -93,7 +93,7 @@ function effectRetainer(scene: Scene): { hold(): Set<Effect>; release(): void } 
  * capture's, have prepared). Its Effects stay compiled until `release`.
  *
  * `draws` says whether there is a reason to draw: the caller passes true when the Scene holds a light or Play may spawn
- * one, when a particle component is to play (its unstarted systems draw their programs in these frames), or when the
+ * one, when it has Portals (whose views then prepare), when a particle component is to play (its unstarted systems draw their programs in these frames), or when the
  * spawn warm-up staged meshes for it (shown only until it has drawn, `onDrawn`; a program's first draw holds iPad
  * WebKit and no probe sees it). Without one it draws no frame: an extra loading frame steps GPU
  * particles once more, which a paused Simulation's redraw shows. `onDrawn` runs once it has drawn, or when it ends

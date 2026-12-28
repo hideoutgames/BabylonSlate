@@ -7,7 +7,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import {
-  createDefaultWaterDefinition, createWaterWaveOutput, normalizeWaterBody, RENDER_QUALITY_PROFILES, WATER_FFT_CASCADES_MAX, waterBankGain,
+  createDefaultWaterDefinition, createWaterWaveOutput, MAX_WATER_BLEND_DISTANCE, normalizeWaterBody, RENDER_QUALITY_PROFILES, WATER_FFT_CASCADES_MAX, waterBankGain,
   waterEulerianGradient, waterSpectrum,
 } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
@@ -16,6 +16,7 @@ import { updateSceneRenderingSettings } from "./render-settings";
 import { waterFftCycle, waterFftSynthesize, waterSpectrumInitial, waterSpectrumLayout } from "./water-fft-spectrum";
 import { WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_VERTEX_WAVE_UNIFORMS, waterFoamDrift, waterWaveBlockSource } from "./water-material";
 import { createWaterMesh, setSceneWaterTime, updateSceneWater } from "./water-mesh";
+import { gridFollow } from "./water-mesh-grid";
 import { materialHasWaterWaves } from "./water-waves-block";
 
 const disposers: Array<() => void> = [];
@@ -129,6 +130,33 @@ describe("Water Waves node", () => {
     }
   });
 
+  it("moves a Global vertex's grid lines with the camera in the vertex stage as the CPU path does, but no vertex a neighbour blends into", () => {
+    const flat = { displacement: new Float64Array(64), surface: new Float64Array(64) }, terms = { scale: 1, lambda: 1, patch: 400, fade: 0 };
+    // Dense cells to 100 and 50 local units; the volume is turned a quarter (local X along world -Z, local Z along world X), three times as wide in X.
+    const world = [0, 0, -3, 0, 0, 1, 0, 0, 1, 0, 0, 0, 7, 8, 9, 1], half = [100, 50] as const;
+    const out = new Float64Array(2);
+    // First outer gaps of 8 and 1 unit; no rows with blend data, some, and all from far below to 55.
+    for (const rows of [[1, 0], [-51.5, 51.5], [-1000, 55]] as const) for (const [fx, fz] of [[6, -4], [-6, 4], [0, 0]] as const) {
+      for (const [x, z] of [[0, 0], [100, 50], [-60, 51], [102, -20], [108, 58], [-102, 49], [-164, -52], [400, 900], [0, -900]] as const) {
+        const follow = [fx, fz, ...half, 2, 1, ...rows];
+        for (const margin of [undefined, MAX_WATER_BLEND_DISTANCE, MAX_WATER_BLEND_DISTANCE - 1, -40]) {
+          // Only a program that blends reads the rows; without neighbours there are none.
+          if (margin === undefined && rows[0] < rows[1]) continue;
+          const moves = margin === undefined || margin === MAX_WATER_BLEND_DISTANCE, [shiftX, shiftZ] = gridFollow(follow, x, z, out) as unknown as [number, number];
+          const { position, follow: moved } = shaderSample(flat, 4, terms, 1000, 2000, 1, 30, [0, 1, 0], waterWaveBlockSource(), { local: [x, z], world, follow, margin });
+          const label = `${x}, ${z} by ${fx}, ${fz}, rows ${rows.join(" to ")}, margin ${margin}`;
+          expect(moved[0], label).toBeCloseTo(moves ? shiftZ : 0, 4);
+          expect(moved[2], label).toBeCloseTo(moves ? -3 * shiftX : 0, 4);
+          expect(position[0], label).toBeCloseTo(1000 + (moves ? shiftZ : 0), 4);
+          expect(position[2], label).toBeCloseTo(2000 + (moves ? -3 * shiftX : 0), 4);
+        }
+      }
+    }
+    // Hand-derived: line 2 lies 64 past the dense cells, 56 past line 1, and may move a fifth of that; line 1 a fifth of 8; a dense column of such a row stays.
+    for (const [x, moved] of [[164, 9], [108, 8 / 5], [40, 0]] as const) expect(gridFollow([9, 0, 100, 50, 2, 1, -1000, 1000], x, 700, out)[0], `${x}`).toBeCloseTo(moved, 9);
+    expect(gridFollow([20, 0, 100, 50, 2, 1, -1000, 1000], 164, 700, out)[0]).toBeCloseTo(56 / 5, 9);
+  });
+
   it("compiles out for meshes that are not water displaced by the node", async () => {
     const scene = host(), result = compile(scene, wavesDocument());
     expect(await result.ready).toEqual([]);
@@ -239,14 +267,21 @@ function packed(layers: Float64Array[], lambda: number): { displacement: Float64
  * The vertex shader's result for one vertex: runs `waterWaveBlockSource` (or `source`) with one cascade over CPU-synthesized
  * spectrum `fields` (`packed` `size`-grids, sampled bilinearly with wrapping, as the GPU's repeating textures are), the spectrum's
  * uniforms (Wave Scale, λ, its patch, no floating origin) and bank fade, a rest grid of the given `spacing`, `bank`
- * distance and `baseNormal`, and the rest point (x, 0, z), the eye overhead.
+ * distance and `baseNormal`, and the rest point (x, 0, z), the eye overhead. `grid` places the vertex on a Global grid: its
+ * uploaded local X/Z, the world matrix (as Babylon stores it), `hapticWaterGridFollow` with `hapticWaterGridBlend` and, on a blending one, its margin.
  */
 function shaderSample(
   fields: { displacement: Float64Array; surface: Float64Array }, size: number, terms: { scale: number; lambda: number; patch: number; fade: number }, x: number, z: number, spacing: number, bank: number,
   baseNormal: number[] = [0, 1, 0], source = waterWaveBlockSource(),
+  grid: { local: number[]; world: number[]; follow: number[]; margin?: number } = { local: [0, 0], world: Array.from(Matrix.Identity().m), follow: [0, 0, 0, 0, 0, 0, 1, 0] },
 ) {
   const variables = new Map<string, Value>();
   variables.set("hapticWaterGridOffset", [0, 0, 0, 0]);
+  variables.set("hapticWaterGridFollow", grid.follow.slice(0, 4));
+  variables.set("hapticWaterGridBlend", grid.follow.slice(4));
+  variables.set("swvLocal", grid.local);
+  variables.set("swvWorld", grid.world);
+  if (grid.margin !== undefined) { variables.set("hapticWaterBlend", [1, 1, grid.margin, 0]); variables.set("hapticWaterBlendWaves", [1, 0]); }
   variables.set("hapticWaterSwellInfo", [terms.fade, 0, 0, 0]);
   variables.set("hapticWaterFft", [terms.scale, terms.lambda, size, 0]);
   variables.set("hapticWaterFftCascade0", [1 / terms.patch, 0.5 / size, 0.5 / size, 0]);
@@ -261,8 +296,8 @@ function shaderSample(
     const at = (ix: number, iy: number, channel: number) => grid[((((iy % size) + size) % size) * size + (((ix % size) + size) % size)) * 4 + channel]!;
     return [0, 1, 2, 3].map((c) => (at(x0, y0, c) * (1 - tx) + at(x0 + 1, y0, c) * tx) * (1 - ty) + (at(x0, y0 + 1, c) * (1 - tx) + at(x0 + 1, y0 + 1, c) * tx) * ty);
   };
-  evaluateShader(source, variables, { HAPTIC_WATER_GPU_WAVES: 1, HAPTIC_WATER_FFT: 1 }, { swFftTapLod: tap(fields.displacement), swSurfaceTapLod: tap(fields.surface) });
-  return { position: variables.get("worldPos") as number[], height: variables.get("swvH") as number, normal: variables.get("swvNormal") as number[] };
+  evaluateShader(source, variables, { HAPTIC_WATER_GPU_WAVES: 1, HAPTIC_WATER_FFT: 1, ...(grid.margin === undefined ? {} : { HAPTIC_WATER_BLEND: 1 }) }, { swFftTapLod: tap(fields.displacement), swSurfaceTapLod: tap(fields.surface) });
+  return { position: variables.get("worldPos") as number[], height: variables.get("swvH") as number, normal: variables.get("swvNormal") as number[], follow: variables.get("swvFollow") as number[] };
 }
 
 type Value = number | number[];
@@ -274,12 +309,14 @@ function combine(a: Value, b: Value, f: (x: number, y: number) => number): Value
   const x = lanes(a), y = lanes(b), n = Math.max(x.length, y.length);
   return Array.from({ length: n }, (_, i) => f(x[x.length === 1 ? 0 : i]!, y[y.length === 1 ? 0 : i]!));
 }
+/** A mat4 (column by column, as GLSL reads Babylon's) times a vec4. */
+const transform = (m: number[], v: Value): Value => [0, 1, 2, 3].map((row) => lanes(v).reduce((sum, value, column) => sum + m[column * 4 + row]! * value, 0));
 const FUNCTIONS: Record<string, (...args: Value[]) => Value> = {
   sin: (x: Value) => each(x, Math.sin), cos: (x: Value) => each(x, Math.cos), exp: (x: Value) => each(x, Math.exp), sqrt: (x: Value) => each(x, Math.sqrt),
   clamp: (x: Value, low: Value, high: Value) => combine(combine(x, low, Math.max), high, Math.min),
   mix: (a: Value, b: Value, t: Value) => combine(combine(a, combine(1, t, (one, k) => one - k), (p, q) => p * q), combine(b, t, (p, q) => p * q), (p, q) => p + q),
   dot: (a: Value, b: Value) => lanes(combine(a, b, (x, y) => x * y)).reduce((sum, x) => sum + x, 0),
-  max: (a: Value, b: Value) => combine(a, b, Math.max), min: (a: Value, b: Value) => combine(a, b, Math.min),
+  max: (a: Value, b: Value) => combine(a, b, Math.max), pow: (a: Value, b: Value) => combine(a, b, Math.pow), min: (a: Value, b: Value) => combine(a, b, Math.min),
   step: (edge: Value, x: Value) => combine(edge, x, (e, v) => (v < e ? 0 : 1)),
   normalize: (v: Value) => { const length = Math.hypot(...lanes(v)); return each(v, (x) => x / length); },
   abs: (x: Value) => each(x, Math.abs), log2: (x: Value) => each(x, Math.log2),
@@ -348,7 +385,7 @@ function evaluateShader(source: string, variables: Map<string, Value>, defines: 
   const unary = (): Value => (peek() === "-" ? (next(), each(unary(), (x) => -x)) : postfix());
   const term = (): Value => {
     let value = unary();
-    while (peek() === "*" || peek() === "/") { const op = next(); value = combine(value, unary(), op === "*" ? (a, b) => a * b : (a, b) => a / b); }
+    while (peek() === "*" || peek() === "/") { const op = next(); value = op === "*" && lanes(value).length === 16 ? transform(value as number[], unary()) : combine(value, unary(), op === "*" ? (a, b) => a * b : (a, b) => a / b); }
     return value;
   };
   const expression = (): Value => {

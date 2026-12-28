@@ -260,18 +260,57 @@ function obliqueDepth(w: number, plane: number, reverse: boolean): number {
   return reverse ? w - plane : plane - w;
 }
 
+/** Scratch of `obliqueNearPlane`, one per caller that keeps matrices of its own. */
+export interface ObliqueScratch {
+  readonly inverse: Matrix;
+  readonly values: Float64Array;
+}
+
+/**
+ * Writes `projection` into `out` with its depth column replaced (Lengyel), so its near plane is the view-space plane
+ * (cx, cy, cz, cw), positive on the side drawn, and the far frustum corner toward that plane stays on the far plane.
+ * False when the plane cannot clip this frustum, or for a degenerate projection. x, y and w stay the projection's.
+ */
+export function obliqueNearPlane(
+  projection: Matrix, cx: number, cy: number, cz: number, cw: number, reverse: boolean, scratch: ObliqueScratch, out: Matrix,
+): boolean {
+  const { inverse, values } = scratch;
+  const p = projection.m;
+  projection.invertToRef(inverse);
+  const inv = inverse.m;
+  // The far frustum corner toward the plane (clip x, y signs of the plane), at far depth.
+  const sx = cx < 0 ? -1 : 1, sy = cy < 0 ? -1 : 1, sz = reverse ? -1 : 1;
+  const qx = sx * inv[0]! + sy * inv[4]! + sz * inv[8]! + inv[12]!;
+  const qy = sx * inv[1]! + sy * inv[5]! + sz * inv[9]! + inv[13]!;
+  const qz = sx * inv[2]! + sy * inv[6]! + sz * inv[10]! + inv[14]!;
+  const qw = sx * inv[3]! + sy * inv[7]! + sz * inv[11]! + inv[15]!;
+  const qC = qx * cx + qy * cy + qz * cz + qw * cw;
+  const qW = qx * p[3]! + qy * p[7]! + qz * p[11]! + qw * p[15]!;
+  if (!(qC > 1e-12)) return false;
+  // Replace the depth column so the near plane is the plane and that corner stays on the far plane.
+  const a = 2 * qW / qC;
+  if (!Number.isFinite(a) || a <= 0) return false;
+  for (let i = 0; i < 16; i++) values[i] = p[i]!;
+  values[2] = obliqueDepth(p[3]!, a * cx, reverse);
+  values[6] = obliqueDepth(p[7]!, a * cy, reverse);
+  values[10] = obliqueDepth(p[11]!, a * cz, reverse);
+  values[14] = obliqueDepth(p[15]!, a * cw, reverse);
+  Matrix.FromArrayToRef(values, 0, out);
+  return true;
+}
+
 /**
  * Mirror camera math with its own scratch. `mirror` writes a rigid camera at the eye reflected across a plane and
  * an oblique projection whose near plane is that plane; `rotation` and `eye` keep the last mirror's basis for
  * origin-relative matrices.
  */
-export class PlanarMirrorMath {
+export class PlanarMirrorMath implements ObliqueScratch {
   /** Mirror view rotation, row-major: rows are world axes, columns the mirror camera's view axes. */
   readonly rotation = new Float64Array(9);
   /** The reflected eye. */
   readonly eye = new Float64Array(3);
-  private readonly values = new Float64Array(16);
-  private readonly inverse = new Matrix();
+  readonly values = new Float64Array(16);
+  readonly inverse = new Matrix();
 
   /**
    * Writes `outView` (the view `view` from `eyePosition` reflected across `plane`, view x flipped so the basis stays
@@ -310,28 +349,7 @@ export class PlanarMirrorMath {
     const cy = n0 * q[1]! + n1 * q[4]! + n2 * q[7]!;
     const cz = n0 * q[2]! + n1 * q[5]! + n2 * q[8]!;
     const cw = -distance;
-    const p = projection.m;
-    projection.invertToRef(this.inverse);
-    const inv = this.inverse.m;
-    // The far frustum corner toward the plane (clip x, y signs of the plane), at far depth.
-    const sx = cx < 0 ? -1 : 1, sy = cy < 0 ? -1 : 1, sz = reverse ? -1 : 1;
-    const qx = sx * inv[0]! + sy * inv[4]! + sz * inv[8]! + inv[12]!;
-    const qy = sx * inv[1]! + sy * inv[5]! + sz * inv[9]! + inv[13]!;
-    const qz = sx * inv[2]! + sy * inv[6]! + sz * inv[10]! + inv[14]!;
-    const qw = sx * inv[3]! + sy * inv[7]! + sz * inv[11]! + inv[15]!;
-    const qC = qx * cx + qy * cy + qz * cz + qw * cw;
-    const qW = qx * p[3]! + qy * p[7]! + qz * p[11]! + qw * p[15]!;
-    if (!(qC > 1e-12)) return false;
-    // Replace the depth column so the near plane is the mirror plane and that corner stays on the far plane.
-    const a = 2 * qW / qC;
-    if (!Number.isFinite(a) || a <= 0) return false;
-    for (let i = 0; i < 16; i++) values[i] = p[i]!;
-    values[2] = obliqueDepth(p[3]!, a * cx, reverse);
-    values[6] = obliqueDepth(p[7]!, a * cy, reverse);
-    values[10] = obliqueDepth(p[11]!, a * cz, reverse);
-    values[14] = obliqueDepth(p[15]!, a * cw, reverse);
-    Matrix.FromArrayToRef(values, 0, outProjection);
-    return true;
+    return obliqueNearPlane(projection, cx, cy, cz, cw, reverse, this, outProjection);
   }
 
   /**

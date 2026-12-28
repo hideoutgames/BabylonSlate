@@ -96,6 +96,59 @@ describe("ViewportJoystickOverlay", () => {
     }
   });
 
+  it("steps in the frames of the viewport it flies, asks the page for none, and stops at once when let go", () => {
+    const page = vi.fn(() => 1);
+    vi.stubGlobal("requestAnimationFrame", page);
+    try {
+      let queued: FrameRequestCallback | null = null;
+      const frames = { request: (callback: FrameRequestCallback) => { queued = callback; return 7; }, cancel: vi.fn(() => { queued = null; }) };
+      vi.spyOn(performance, "now").mockReturnValue(5000);
+      const run = (time: number) => { const callback = queued!; queued = null; callback(time); };
+      let forward = 0;
+      renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; }, frames: () => frames });
+      page.mockClear();
+      act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
+      // A frame whose refresh began before the press flies nothing; the first after it, the 20 ms since the press.
+      run(4995);
+      expect(forward).toBe(0);
+      run(5020);
+      expect(forward).toBeCloseTo(16, 6);
+      for (const time of [5053, 5087, 5120]) run(time);
+      expect(forward).toBeCloseTo(96, 6);
+      act(() => dispatchPointerEvent(stick()!, "pointerup", { clientX: 0, clientY: -200 }));
+      expect(queued).toBeNull();
+      expect(frames.cancel).toHaveBeenLastCalledWith(7);
+      expect(page).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("flies from its first frame on when the frames are timed on another clock than the press", () => {
+    try {
+      let queued: FrameRequestCallback | null = null;
+      const frames = { request: (callback: FrameRequestCallback) => { queued = callback; return 7; }, cancel: vi.fn(() => { queued = null; }) };
+      // The press is timed by `performance.now()`, far ahead of the times these frames carry.
+      vi.spyOn(performance, "now").mockReturnValue(5000);
+      const run = (time: number) => { const callback = queued!; queued = null; callback(time); };
+      let forward = 0;
+      renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; }, frames: () => frames });
+      act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
+      // The first frame cannot say how long ago the press was, so it flies nothing; each later one flies its own interval.
+      run(40);
+      expect(forward).toBe(0);
+      run(60);
+      expect(forward).toBeCloseTo(16, 6);
+      run(85);
+      expect(forward).toBeCloseTo(36, 6);
+    } finally {
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
   describe("owns one pointer until it ends", () => {
     const knob = () => (stick()!.firstElementChild as HTMLElement).style.transform;
     const press = (init = {}) => act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -40, ...init }));
@@ -182,6 +235,7 @@ describe("ViewportJoystickOverlay", () => {
     vi.stubGlobal("cancelAnimationFrame", () => { frames.length = 0; });
     try {
       let forward = 0;
+      vi.spyOn(performance, "now").mockReturnValue(5000);
       renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; } });
       act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
       let now = 5000;
@@ -190,6 +244,7 @@ describe("ViewportJoystickOverlay", () => {
       expect(forward).toBeCloseTo(distance, 3);
     } finally {
       cleanup();
+      vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
   });

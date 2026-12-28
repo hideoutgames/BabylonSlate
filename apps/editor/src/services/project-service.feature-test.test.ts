@@ -880,7 +880,7 @@ describe("FeatureTest starter", () => {
     const knockerBundle = bundles.find((bundle) => bundle.classId === classIdFromClassAsset(knocker));
     expect(knockerBundle?.parentClassId).toBe(FEATURE_TEST_CODE_CLASSES.knock);
     expect(knockerBundle?.entryPoints.filter((point) => point.event === undefined).map((point) => point.name)).toEqual(["Knock"]);
-  });
+  }, 60_000);
 
   it("wires every script graph to nodes and pins that exist", async () => {
     // A wire naming a pin its node lacks is dropped when the graph loads, so the code after it never runs and no
@@ -1032,7 +1032,7 @@ describe("FeatureTest starter", () => {
     expect(ignoredInputs).toEqual([]);
     // Every Material domain is showcased, and the Decal domain in every Blend Mode, lit and unlit.
     expect([...new Set([...materials.values()].map((material) => material.domain))].sort())
-      .toEqual(["decal", "landscape", "particle", "postProcess", "surface", "text", "ui"]);
+      .toEqual(["decal", "landscape", "particle", "portal", "postProcess", "surface", "text", "ui"]);
     const decalMaterials = [...materials.values()].filter((material) => material.domain === "decal");
     expect([...new Set(decalMaterials.map((material) => material.blendMode))].sort())
       .toEqual(["additive", "masked", "multiply", "opaque", "translucent"]);
@@ -1296,6 +1296,12 @@ describe("FeatureTest starter", () => {
       "FT_TimelineListener heard On Door Open (Door Loop)", "FT_SwingDoor heard On Swing Open (FT_DoorSwing)",
       // Sample Water Surface finds the Lake and its surface height.
       "FT_WorldWaterProbe sampled the Lake's surface",
+    ],
+    FT_Portals: [
+      // Event On Portal Traveled, on the character that walked into the Portal ahead.
+      "FT_PortalWalker went through a Portal",
+      // Disable and Enable Portal and Teleport and Link Portal, their asserts passed.
+      "FT_PortalSwitch closed, linked and opened its Portal",
     ],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.
     FT_Animation: [

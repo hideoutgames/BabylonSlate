@@ -8,7 +8,7 @@ export type MaterialParameterCatalog = Readonly<
   Record<
     string,
     {
-      domain: "surface" | "landscape" | "postProcess" | "particle" | "text" | "decal" | "ui";
+      domain: "surface" | "landscape" | "postProcess" | "particle" | "text" | "decal" | "ui" | "portal";
       planHash: string;
       parameters: Readonly<Record<string, MaterialParameterValue>>;
     }
@@ -32,7 +32,8 @@ export function normalizeMaterialParameterCatalog(
         entry.domain !== "particle" &&
         entry.domain !== "text" &&
         entry.domain !== "decal" &&
-        entry.domain !== "ui") ||
+        entry.domain !== "ui" &&
+        entry.domain !== "portal") ||
       typeof entry.planHash !== "string" ||
       !entry.planHash
     )

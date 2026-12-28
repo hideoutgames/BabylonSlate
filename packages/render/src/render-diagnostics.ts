@@ -27,6 +27,7 @@ import type { LayerDrawableMeshWork } from "./layer-drawable-meshes";
 import type { LayerDrawListWork } from "./layer-draw-list";
 import type { LeanPreparationWork } from "./lean-render-preparation";
 import type { RetainedShadowDiagnostics } from "./shadow-retained-casters";
+import { portalDiagnostics, type PortalDiagnostics } from "./portals";
 import { existingSceneInstancePool, type InstancePoolDiagnostics } from "./instance-pool";
 import { worldSpriteBatchStats, type WorldSpriteBatchStats } from "./world-sprite-batcher";
 
@@ -253,12 +254,12 @@ export type RenderDiagnostics = {
     maxFPS: number | null;
     /** When the Engine runs its frames (`engine-frame-phase.ts`): Play's run right after the browser's rendering update. */
     framePhase: FramePhase;
-    /** How the view waits for its next frame now: `timer` only under a measured cap of two or more refresh intervals. */
+    /** How the view waits for its next frame now: `timer` only where its measured cap, halved while idle, leaves refreshes out. */
     framePacing: FramePacing;
     /** The refresh interval a cap paces on, ms (0 until measured), and how often it was replaced by another. */
     refreshIntervalMs: number;
     refreshReplacements: number;
-    /** Animation frames asked for and the timers before them, since a game first played on the Engine; null before. */
+    /** Animation frames asked for and the timers before them, since the first view on the Engine; null before. */
     frameRequests: FrameRequests | null;
     sourceSize: [number, number] | null;
     now: number;
@@ -330,6 +331,8 @@ export type RenderDiagnostics = {
    * images, and buffer uploads and the instances they carried since Play began; null without a batcher.
    */
   worldSprites: WorldSpriteBatchStats | null;
+  /** The last frame's Portal views, drawn and passed over; null for a scene without Portals. */
+  portals: PortalDiagnostics | null;
   /**
    * The world view's last frame culled by occlusion (meshes tested and culled, occluders, their triangles, ms; on an idle
    * frame the last run's counts and 0 ms), whether that frame was idle (backing off while its runs cull nothing) and the
@@ -423,6 +426,7 @@ export function createRenderDiagnostics(
       instancePool: existingSceneInstancePool(scene)?.diagnostics() ?? null,
       worldSprites: worldSpriteBatchStats(scene),
       occlusion: occlusionCounts(scene),
+      portals: portalDiagnostics(scene),
       resources: {
         meshes: liveMeshCount(scene),
         materials: scene.materials.length,

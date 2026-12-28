@@ -5,7 +5,7 @@ import {
   CUSTOM_COLLISION_PRESET,
   parseBackgroundBlurProperties,
   isOverlayScrollClass,
-  isUIControl2DClass,
+  isUIControl2DClass, PORTAL_CLASS_ID,
   LAYER_COMPONENT_CLASS_ID,
   parseOverlayVisualStyle,
   supportsOverlayOpacity, supportsOverlayVisualStyle,
@@ -207,6 +207,8 @@ export class RuntimePropertyWrites {
       this.host.layerComponents().sync(component);
       return;
     }
+    // Where a portal leads and whether it lets actors through is asked every frame (`PortalTravel`): nothing drawn is made anew.
+    if (component.classId === PORTAL_CLASS_ID && (propertyName === "linkTo" || propertyName === "teleportEnabled")) return;
     const slotId = this.host.renderSlots().recordedSlot(owner);
     const renderEmitter = this.host.renderEmitter();
     // Set Visibility changes only what the component draws: physics, sound and navigation stay as they are.
