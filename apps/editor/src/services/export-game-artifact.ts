@@ -6,6 +6,7 @@ import {
   defaultExportPreset,
   documentId,
   documentKindForAssetType,
+  isAnimGraphAssetType,
   isErr,
   mapWithConcurrency,
   nearestTextureFiltering,
@@ -24,6 +25,7 @@ import { createDefaultMigrationRegistry, playerFilesHaveKtx2Transcoder, smoothTe
 import { collectExportReachability, type AppIconImages, type ExportArtifact, type ExportIndexedAsset, type ExportReachability } from "@haptic/exporter";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import { readAppIconSource, renderAppIconImages } from "../lib/app-icon";
+import { refreshAnimGraphEvents } from "../lib/anim-graph-events";
 import { collectAudioReverbFlushScenes, flushAudioReverbForSave } from "../lib/audio-reverb-bake";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
@@ -361,7 +363,13 @@ export async function exportProjectGameArtifact(
     parentOf,
     sceneByGuid: loaded.sceneByGuid,
     graphByGuid: loaded.graphByGuid,
-    payloadByGuid: loaded.payloadByGuid,
+    payloadByGuid: (guid) => {
+      const payload = loaded.payloadByGuid(guid);
+      const type = assetByGuid.get(guid)?.header.type;
+      // Each Animation Event node compiles as its event is now, whatever it was when the node was placed, as in Play.
+      return payload && type && isAnimGraphAssetType(type)
+        ? refreshAnimGraphEvents(payload, type === "AnimationGraph2D" ? "2d" : "3d", projectService.registry?.list() ?? list) : payload;
+    },
     bytesByGuid: loaded.bytesByGuid,
     sha256ByGuid: loaded.sha256ByGuid,
     fontFacetypeBytesByGuid: loaded.fontFacetypeBytesByGuid,
