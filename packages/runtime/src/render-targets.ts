@@ -33,7 +33,7 @@ export function captureActorReferences(component: ActorComponent, findActor: (id
   });
 }
 
-/** Store serializable ids internally; graph pins always exchange live Actor instances. */
+/** Store serializable ids internally; graph pins always exchange live Actor instances, one this tick spawned included. */
 export function setCaptureProperty(
   component: ActorComponent,
   key: RenderTargetCaptureProperty,
@@ -43,7 +43,7 @@ export function setCaptureProperty(
   if (!keys.includes(key)) return false;
   if (key === "actorIds") {
     if (!Array.isArray(value) || value.some((actor) =>
-      !(actor instanceof Actor) || actor.destroyed || actor.sceneLayerId || findActor(actor.guid) !== actor,
+      !(actor instanceof Actor) || actor.destroyed || actor.sceneLayerId || actor.world && findActor(actor.guid) !== actor,
     )) return false;
     value = value.map((actor: Actor) => actor.guid);
   } else if (key === "renderTargetGuid") {
