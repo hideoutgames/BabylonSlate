@@ -383,6 +383,20 @@ describe("operations that overlap", () => {
     });
   });
 
+  it("keeps a Class and what uses it when another Class takes the new name while the rename reads the project", async () => {
+    const CLASS = "00000000-0000-4000-8000-000000000002", { storage, service } = await openFolderProject();
+    const before = await filesOf(storage), scene = await storage.readBinary("assets/main.scene.hasset");
+    const reading = hold(storage, "readBinary", "assets/main.class.hasset");
+    const renaming = service.renameAsset(CLASS, "Hero").then(() => null, (error: unknown) => String(error));
+    await reading.entered;
+    await service.registry!.createAsset("project", "box/Hero.class.hasset", { type: "Class", name: "Hero", guid: "other", version: 1, dependencies: [], payload: {}, chunks: [] });
+    reading.release();
+    expect(await renaming).toContain("Another Class took the name Hero");
+    expect(await filesOf(storage)).toEqual(new Map([...before, ["assets/box/Hero.class.hasset", "other"]]));
+    expect(await storage.readBinary("assets/main.scene.hasset")).toEqual(scene);
+    await expectCatalogMatchesFiles(service, storage);
+  });
+
   it("gives one of two overlapping imports of a file its own asset id", async () => {
     const { storage, service } = await openProject();
     const bytes = await texture("shared");

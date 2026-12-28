@@ -319,6 +319,8 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const renamedFrom = renamed.path.slice(0, renamed.path.lastIndexOf("/")) + before.path.slice(before.path.lastIndexOf("/"));
   let attempted = 0;
   try {
+    // The plans name the class id that was free when they were made.
+    if (classIdFromClassAsset(renamed) !== nextClassId) throw new Error(`Another Class took the name ${nextClassId} while "${before.header.name}" was being renamed. Rename it again.`);
     // As before a Class delete, each plan replaces its file's own text, so a Code file edited outside before is rewritten, not refused.
     for (const plan of plans) {
       attempted += 1;
