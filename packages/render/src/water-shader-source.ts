@@ -24,7 +24,8 @@ import {
  * all see the translated grid. So is what the vertex's grid lines follow the camera by (`hapticWaterGridFollow`,
  * `gridFollow`), from its uploaded local X/Z `swvLocal` through the world matrix `swvWorld` (the block declares both);
  * a vertex carrying a neighbour's blend data (its margin below the cap every open one has) stays where they were
- * evaluated. GLSL-shaped: `A.` attributes and `U.` uniforms are bound by `bindVertexSource`. It also
+ * evaluated. The cube root in a blending program is never taken of zero (a dense vertex's distance), which a driver
+ * may answer as it likes; the limit there is zero either way. GLSL-shaped: `A.` attributes and `U.` uniforms are bound by `bindVertexSource`. It also
  * leaves `swvNormal` (`spectrumNormalSource`); `distance` is the eye-distance expression the spectrum's LOD reads.
  */
 function vertexWaveSource(distance: string): string {
@@ -37,7 +38,7 @@ vec2 swvFree = vec2(swvOut.y * ${f(WATER_FOLLOW_STRETCH - 1)}, 0.0);
 vec2 swvShift = swvSide * clamp(swvSide * U.hapticWaterGridFollow.xy, -max(swvOut * ${f(1 - 1 / WATER_FOLLOW_STRETCH)}, swvFree), max(swvOut * ${f(WATER_FOLLOW_STRETCH - 1)}, swvFree));
 #ifdef ${WATER_BLEND_DEFINE}
 vec4 swvRows = U.hapticWaterGridBlend;
-vec2 swvRoot = pow(swvOut, vec2(${f(1 / 3)}));
+vec2 swvRoot = pow(max(swvOut, vec2(${f(1e-6)})), vec2(${f(1 / 3)}));
 vec2 swvLimit = min(swvOut, swvRows.xy * (swvRoot * swvRoot * 3.0 - swvRoot * swvRows.xy * 3.0 + swvRows.xy * swvRows.xy)) * ${f(WATER_BLEND_FOLLOW_SHARE)};
 vec2 swvNear = clamp(U.hapticWaterGridFollow.xy, -swvLimit, swvLimit);
 swvShift = mix(swvShift, swvNear, vec2(step(swvRows.z, swvLocal.y) * step(swvLocal.y, swvRows.w), step(swvRows.z, swvRows.w))) * step(${f(MAX_WATER_BLEND_DISTANCE)}, A.hapticWaterBlend.z);
