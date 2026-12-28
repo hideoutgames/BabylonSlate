@@ -161,6 +161,45 @@ export function overlayCanvasUnplace(box: OverlayCanvasBox, slot: Pick<ResolvedO
   return mapCanvasBox(box, slot, canvas.view, canvas.design, stretchable);
 }
 
+/**
+ * How a layout placed a top-level element from its design pose, apart from that pose: `offset`, from its Position to its
+ * centre in its own frame (turned with it, `overlayCanvasAlignmentOffset`), and `shift`, how far its anchors moved that
+ * centre for the view. Neither is derived from the element's position, so the two are the same numbers, bit for bit, in
+ * every layout that differs only in where the element is: another placement means the layout moved it, whatever else did.
+ */
+export interface OverlayCanvasPlacement {
+  offset: readonly [number, number];
+  shift: readonly [number, number];
+}
+
+const UNPLACED: OverlayCanvasPlacement = { offset: [0, 0], shift: [0, 0] };
+
+/** How far `slot`'s anchors move an element's centre from the design canvas to the view (`overlayCanvasPlace`). */
+export function overlayCanvasShift(slot: Pick<ResolvedOverlayCanvasSlot, "anchorMin" | "anchorMax">, canvas: Pick<OverlayLayoutCanvas, "design" | "view">,
+  stretchable: boolean): [number, number] {
+  return ([0, 1] as const).map((axis) => {
+    const min = slot.anchorMin[axis], max = slot.anchorMax[axis];
+    const line = (f: number) => overlayCanvasLine(canvas.view, axis, f) - overlayCanvasLine(canvas.design, axis, f);
+    return max > min && stretchable ? (line(min) + line(max)) / 2 : line((min + max) / 2);
+  }) as [number, number];
+}
+
+/** Whether two layouts placed an element alike (`OverlayCanvasPlacement`): exact, as neither reads its position. */
+export function sameOverlayCanvasPlacement(a: OverlayCanvasPlacement = UNPLACED, b: OverlayCanvasPlacement = UNPLACED): boolean {
+  return a.offset[0] === b.offset[0] && a.offset[1] === b.offset[1] && a.shift[0] === b.shift[0] && a.shift[1] === b.shift[1];
+}
+
+/** The turn about Z of a rotation (x, y, z, w), radians: all of it a layout reads. */
+export function overlayRotationAngle([x, y, z, w]: readonly [number, number, number, number]): number {
+  return Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+}
+
+/** The design Position of an element drawn at `drawn`, turned by `angle`, as `placement` places it. */
+export function overlayCanvasDesignPosition(drawn: readonly [number, number], angle: number, placement: OverlayCanvasPlacement = UNPLACED): [number, number] {
+  const { offset, shift } = placement, c = Math.cos(angle), s = Math.sin(angle);
+  return [drawn[0] - shift[0] - (c * offset[0] - s * offset[1]), drawn[1] - shift[1] - (s * offset[0] + c * offset[1])];
+}
+
 /** Whether two rectangles are the same (the layout then moves nothing). */
 export function sameSceneLayerRect(a: SceneLayerRect, b: SceneLayerRect): boolean {
   const near = (x: number, y: number) => Math.abs(x - y) <= 1e-9;

@@ -286,6 +286,8 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
     removeActor: (actor) => rt.actors.remove(actor),
     publishSnapshot: () => rt.snapshots.publish(),
     syncOverlayPhysics: () => rt.physics.syncLayers(),
+    actorMoving: (actor, to) => rt.physicsInterpolation.shift(actor, to.position),
+    actorsMoved: (actors) => rt.physics.followLayout(actors),
     emit: (command) => rt.emit(command),
   });
   rt.renderSlots.addObserver({

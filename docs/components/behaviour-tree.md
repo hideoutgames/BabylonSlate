@@ -20,6 +20,7 @@ Select an actor, then choose **Add Component > AI > Behaviour Tree**.
 ## Notes
 
 - Works in world scenes and in Scene Layers.
+- One Behaviour Tree per actor: only the first runs.
 - The tree starts when Play begins.
 - If **Behaviour Tree** is empty, or names a tree that Play did not load, the actor runs no tree and Play reports an error that names the actor. It appears in the **Output Log** and the **Preview Session Report** under the Scene, Scene Layer or Class that holds the actor; choosing it opens that asset. With **Pause on Errors**, Play pauses on it.
 - If you change the tree or the Blackboard during Play, the running tasks are aborted and the new tree starts from its root with fresh Blackboard defaults, including over values a graph set.

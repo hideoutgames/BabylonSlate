@@ -2,6 +2,8 @@
  * The Scene Layer layout boxes modelled on Unreal's Size Box, Scale Box, Wrap Box, Uniform Grid Panel and Grid Panel:
  * their properties and the pure track and line math `resolveOverlayLayout` arranges them with. Sizes are layer units.
  */
+import type { ValueRange } from "./value-range";
+
 export const OVERLAY_SIZE_BOX_CLASS_ID = "2DSizeBoxComponent";
 export const OVERLAY_SCALE_BOX_CLASS_ID = "2DScaleBoxComponent";
 export const OVERLAY_WRAP_BOX_CLASS_ID = "2DWrapBoxComponent";
@@ -36,6 +38,12 @@ export type OverlayUniformGridProperties = {
 export type OverlayGridPanelProperties = { columnFill: number[]; rowFill: number[] };
 /** The most tracks a Grid Panel or Uniform Grid lays out on one axis; a larger row, column or span is clamped. */
 export const OVERLAY_GRID_TRACK_LIMIT = 256;
+
+/** What the numbers of a Scale Box, Wrap Box and Uniform Grid are held to by the Inspector and by a write while the game runs. A Size Box's and a Wrap Size's negative ones mean none. */
+export const OVERLAY_PANEL_BOX_RANGES = {
+  userSpecifiedScale: { min: 0 }, lineGap: { min: 0 }, minDesiredSlotWidth: { min: 0 }, minDesiredSlotHeight: { min: 0 },
+  slotPaddingLeft: { min: 0 }, slotPaddingTop: { min: 0 }, slotPaddingRight: { min: 0 }, slotPaddingBottom: { min: 0 },
+} as const satisfies Record<string, ValueRange>;
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const length = (value: unknown, fallback: number) => finite(value) ? Math.max(0, value) : fallback;

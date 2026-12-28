@@ -1,4 +1,4 @@
-import type { SerializedComponent } from "@haptic/core";
+import { holdToRange, PHYSICS_CONSTRAINT_RANGES, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { parseConstraintProperties } from "@haptic/physics";
 import type { ComponentPropertyContext } from "./component-property-rows";
@@ -147,9 +147,9 @@ export function physicsConstraintPropertyRows(
   }
   if (parsed.kind === "distance" && !twoD) rows.push({
     kind: "number", id: id("distance"), label: "Distance",
-    ...WORLD_LENGTH_ROW, value: parsed.distance, min: 0,
+    ...WORLD_LENGTH_ROW, value: parsed.distance, min: PHYSICS_CONSTRAINT_RANGES.distance.min,
     description: "Exact separation between the local anchors.",
-    onChange: (value) => update("distance", Math.max(0, value)),
+    onChange: (value) => update("distance", holdToRange(value, PHYSICS_CONSTRAINT_RANGES.distance)),
   });
   return rows;
 }

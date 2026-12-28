@@ -1,5 +1,5 @@
 import { isReleasedObject, reportDestroyedTarget } from "./destroyed-access";
-import {
+import { componentValueOptions, isComponentValueOption,
   cloneSaveGameValue,
   DEFORMER_PROPERTY_KEYS,
   depthFromZOrder,
@@ -299,6 +299,25 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     if (!variable || (variable.container && variable.container !== "single") || !NUMERIC_VARIABLE_TYPES.has(variable.typeId)) return false;
     reportBadValue("script.invalid_number", `Set ${variable.name} got ${formatValue(written)}, which is not a finite number, so the ${
       objectClassDisplayName(object, host.classDisplayName)} component keeps its value.`);
+    return true;
+  };
+  /** List properties already reported as given something that is none of their options, by component. */
+  const optionReports = new WeakMap<ActorComponent, Set<string>>();
+  /** Whether `written` is none of the options of an engine component's list property, which then keeps its value: a warning once per component and property. */
+  const refusesOption = (object: EngineObject | null | undefined, name: string, written: unknown): boolean => {
+    if (!(object instanceof ActorComponent)) return false;
+    const options = componentValueOptions(object.classId, name);
+    if (!options || isComponentValueOption(options, name, written)) return false;
+    let reported = optionReports.get(object);
+    if (!reported) optionReports.set(object, reported = new Set());
+    if (reported.has(name)) return true;
+    reported.add(name);
+    const variable = engineScriptApiFor(object.classId)?.variables?.find((entry) => entry.propertyKey === name);
+    const message = `Set ${variable?.name ?? name} got ${formatValue(written)}, which is not one of its options, so the ${
+      objectClassDisplayName(object, host.classDisplayName)} component keeps its value. It takes: ${options.join(", ")}.`;
+    if (services.reportScriptDiagnostic) {
+      services.reportScriptDiagnostic({ severity: "warning", code: "script.invalid_option", category: "Script", message, location: services.locateScriptNode?.() ?? null });
+    } else services.log("warning", "Script", message);
     return true;
   };
   /** A spawn's actor: at once when its Class was prepared, else once it is, ending the graph if the caller died meanwhile. */
@@ -699,7 +718,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
           return;
         }
-        if (refusesNumber(object, name, written)) return;
+        if (refusesNumber(object, name, written) || refusesOption(object, name, written)) return;
         // A graph colour is `{x, y, z, w}`; a native property stored as an array keeps that storage (2D Text Color).
         const value = object ? tweenStorageValue(object, name, written) : written;
         // An asset its owner did not load: the component keeps its value until the asset loads (`ScriptAssetLoads`).

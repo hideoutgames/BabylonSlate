@@ -22,6 +22,7 @@ import {
   INT,
   STRING,
   VEC2,
+  VEC3,
   VEC4,
   assetRef,
   objectRef,
@@ -45,6 +46,11 @@ const canvasSetter = (id: string, title: string, inputs: Array<[string, string]>
   codegen: (ctx) => {
     ctx.emit(`ctx.setLayoutBlock(${ctx.input("target")}, "canvas", { ${inputs.map(([pinId]) => `${pinId}: ${ctx.input(pinId)}`).join(", ")} });`);
   },
+});
+const canvasConverter = (id: string, title: string, from: string, to: string): NodeDefinition => ({
+  id: `scene-layer.${id}`, title, category: "scene-layer", pure: true, targetClasses: CANVAS_CLASSES,
+  pins: () => [canvasActorPin(), pin("location", from, "in", VEC3), pin("out", to, "out", VEC3)],
+  codegen: (ctx) => ({ out: `ctx.${id}(${ctx.input("target")}, ${ctx.input("location")})` }),
 });
 const block = (ctx: { input(id: string): string }, name: string) => `ctx.getLayoutBlock(${ctx.input("target")}, "${name}")`;
 /** A Scene Layer actor or one of its components; unwired, the object running the graph. */
@@ -376,6 +382,10 @@ function layoutNodes(): NodeDefinition[] {
       pins: () => [canvasActorPin(), pin("position", "Position", "out", VEC2), pin("size", "Size", "out", VEC2)],
       codegen: (ctx) => ({ position: `ctx.getCanvasPosition(${ctx.input("target")}).position`, size: `ctx.getCanvasPosition(${ctx.input("target")}).size` }),
     },
+    // Between the two spaces of a top-level actor: the design canvas its own location names, and where the view draws it,
+    // which is where bodies, traces, distances, children and component world locations are.
+    canvasConverter("canvasToDrawnLocation", "Canvas to Drawn Location", "Canvas Location", "Drawn Location"),
+    canvasConverter("drawnToCanvasLocation", "Drawn to Canvas Location", "Drawn Location", "Canvas Location"),
     canvasSetter("setCanvasAnchors", "Set Canvas Anchors", [["anchorMin", "Anchor Min"], ["anchorMax", "Anchor Max"]]),
     canvasSetter("setCanvasAlignment", "Set Canvas Alignment", [["alignment", "Alignment"]]),
   ];

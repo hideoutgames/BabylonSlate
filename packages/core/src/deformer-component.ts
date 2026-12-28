@@ -1,11 +1,17 @@
 import { UNITS_PER_METRE } from "./world-units";
 import type { SerializedComponent } from "./scene";
+import { holdToRange, numberInRange, type ValueRange } from "./value-range";
 
 export const DEFORMER_COMPONENT_CLASS_ID = "DeformerComponent";
 /** Match dynamic geometry's finite world-coordinate envelope before Float32 upload. */
 export const DEFORMER_MAX_COORDINATE = 1e10;
 /** Half the default lattice box (unused while Fit to Mesh is on): a metre cube about the mesh origin, in centimetres. */
 const DEFORMER_HALF_EXTENT = 0.5 * UNITS_PER_METRE;
+/** What a Deformer's Strength, and its Resolution on each axis, are held to by the Inspector and by a write while the game runs. */
+export const DEFORMER_RANGES = {
+  strength: { min: 0, max: 1 },
+  resolution: { min: 2, max: 4, whole: true },
+} as const satisfies Record<string, ValueRange>;
 export const DEFORMER_PROPERTY_KEYS = ["targetMeshComponentId", "enabled", "strength", "resolution", "offsets", "fitToMesh", "boundsMin", "boundsMax"] as const;
 
 export interface DeformerProperties {
@@ -33,7 +39,7 @@ function coordinate(value: number): number { return Math.max(-DEFORMER_MAX_COORD
 
 export function parseDeformerProperties(value: unknown): DeformerProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const resolution = tuple(source.resolution, [2, 2, 2]).map((axis) => Math.max(2, Math.min(4, Math.round(axis)))) as [number, number, number];
+  const resolution = tuple(source.resolution, [2, 2, 2]).map((axis) => holdToRange(axis, DEFORMER_RANGES.resolution)) as [number, number, number];
   const offsets = Array.isArray(source.offsets) ? source.offsets : [];
   const boundsMin = tuple(source.boundsMin, [-DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT]);
   const boundsMax = tuple(source.boundsMax, [DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT]);
@@ -46,7 +52,7 @@ export function parseDeformerProperties(value: unknown): DeformerProperties {
   return {
     targetMeshComponentId: typeof source.targetMeshComponentId === "string" ? source.targetMeshComponentId.trim() : "",
     enabled: source.enabled === true,
-    strength: typeof source.strength === "number" && Number.isFinite(source.strength) ? Math.max(0, Math.min(1, source.strength)) : 1,
+    strength: numberInRange(source.strength, 1, DEFORMER_RANGES.strength),
     resolution,
     offsets: Array.from({ length: resolution[0] * resolution[1] * resolution[2] * 3 }, (_, i) =>
       typeof offsets[i] === "number" && Number.isFinite(offsets[i]) ? coordinate(offsets[i]) : 0),

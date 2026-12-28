@@ -20,6 +20,8 @@ import {
   type PixelMatchedContext,
   type SceneLayerRect,
   type OverlaySafeAreaInsets,
+  type SerializedTransform,
+  type Vec3Object,
   type Text2DFontMetricsTable, type Text2DLayoutFonts,
 } from "@haptic/core";
 import type { InputResolver, RawInputEvent } from "@haptic/input";
@@ -42,6 +44,7 @@ import { SceneLayerButtonStates } from "./scene-layer-button-states";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
 import { SceneLayerLayout } from "./scene-layer-layout";
+import { holdsLayoutDesign, moveBetweenPoses } from "./scene-layer-layout-inputs";
 import { SceneLayerTextLayout, type SceneLayerTextReveals } from "./scene-layer-text-layout";
 import { SceneLayerStructureChanges } from "./scene-layer-structure-changes";
 import { SceneLayerWrites } from "./scene-layer-writes";
@@ -102,6 +105,10 @@ interface SceneLayerOverlayHost {
   removeActor(actor: Actor): void;
   publishSnapshot(): void;
   syncOverlayPhysics(): void;
+  /** A layout is about to move this actor, and its body with it: what shows it between two physics steps moves too. */
+  actorMoving(actor: Actor, to: SerializedTransform): void;
+  /** Layout moved these actors for another reason than physics having moved them: their bodies, and those of all they hold, go with them. */
+  actorsMoved(actors: readonly Actor[]): void;
   emit(command: CommandMessage): void;
 }
 
@@ -117,6 +124,7 @@ export class SceneLayerOverlay {
   /** Actors of a layer being realized whose visuals have not been sent yet (`realizeActors`). */
   private readonly unsent = new WeakSet<Actor>();
   private readonly layout: SceneLayerLayout;
+  private readonly writes: SceneLayerWrites;
   private readonly textLayout: SceneLayerTextLayout;
   private readonly virtualization = new SceneLayerVirtualization();
   /** Layers whose virtualized items are those of their last layout: nothing to spawn or retire until the next one. */
@@ -163,7 +171,8 @@ export class SceneLayerOverlay {
       requestGlyphs: (requests) => host.emit({ type: "requestText2DGlyphs", requests }),
     }, () => deps.textReveals?.());
     const { world, admission, uiControls } = deps;
-    this.layout = new SceneLayerLayout(new SceneLayerWrites(world));
+    this.writes = new SceneLayerWrites(world);
+    this.layout = new SceneLayerLayout(this.writes, (actor, to) => host.actorMoving(actor, to));
     this.structure = new SceneLayerStructureChanges(world);
     this.joysticks = new Joystick2DVectors(world, admission);
     this.postProcessPanels = new SceneLayerPostProcessPanels({
@@ -395,6 +404,14 @@ export class SceneLayerOverlay {
     if (this.layoutRequested && !this.host.stopped()) this.applyLayouts();
   }
 
+  /**
+   * Physics is about to step or to be asked. A write of a pose layout draws elsewhere (an anchored actor's place on the
+   * canvas, a slotted one's) left its body at the pose written: lay it out, so the body is where it is drawn.
+   */
+  settlePoses(): void {
+    if (!this.host.stopped() && !this.applyingLayouts && this.writes.anyPosed((actor) => this.layout.displaces(actor))) this.applyLayouts();
+  }
+
   /** Sends the entries a layer laid out since it last did (by slot; an actor without one waits for it, `noteSlot`) and those it lost. */
   private sendLayout(layerId: string): void {
     const { laid, removed } = this.layout.takeChanges(layerId);
@@ -447,6 +464,9 @@ export class SceneLayerOverlay {
         if (laidOut) this.renderTransforms.noteLayout();
         if (this.layout.hasChanges(layer.guid)) this.sendLayout(layer.guid);
       }
+      // Every actor stands where it is drawn: the bodies of those a layout moved follow.
+      const moved = this.layout.takeMoved();
+      if (moved.length > 0) this.host.actorsMoved(moved);
       // Glyphs this pass estimated: the host measures them once and the layouts run again.
       this.textLayout.flushGlyphRequests();
       // A Fill slot resized a text box, control or panel: send those visuals again with their laid-out size.
@@ -648,6 +668,20 @@ export class SceneLayerOverlay {
     return rect ? { ...rect } : null;
   }
 
+  /**
+   * A place on the design canvas as the view draws it for a live layer actor (`drawn`), or back: the place goes with the
+   * actor, from its design pose to the pose layout gives it, so a stretch that scales the actor scales about it. Laid out
+   * first, a move this frame included. The place itself where layout moved nothing (a child stands where it is drawn
+   * already); null for anything else.
+   */
+  convertCanvasLocation(target: unknown, location: Readonly<Vec3Object>, drawn: boolean): Vec3Object | null {
+    if (!(target instanceof Actor) || target.destroyed || !target.sceneLayerId) return null;
+    if (!this.host.stopped()) this.applyLayouts();
+    return holdsLayoutDesign(target)
+      ? drawn ? moveBetweenPoses(location, target.scriptTransform, target.transform) : moveBetweenPoses(location, target.transform, target.scriptTransform)
+      : { x: location.x, y: location.y, z: location.z };
+  }
+
   /** Where the last layout let a scrolling box stand (Get Scroll X / Y); null before it or for any other component. */
   scrollOffset(component: ActorComponent): { x: number; y: number } | null {
     const owner = component.owner;
@@ -824,11 +858,12 @@ interface SceneLayerOverlayHostDeps {
 
 /** Script focus targets, layout reads and Scene Layer Actor Switcher calls. */
 export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostDeps): Pick<ScriptHostServices,
-  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "beginTextEditing" | "endTextEditing" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "sceneLayerScrollOffset"> {
+  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "beginTextEditing" | "endTextEditing" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "convertCanvasLocation" | "sceneLayerScrollOffset"> {
   const { overlay } = deps;
   return {
     requestSceneLayerLayout: () => { overlay.requestLayouts(); },
     sceneLayerLayoutRect: (target) => overlay.layoutRect(target),
+    convertCanvasLocation: (target, location, drawn) => overlay.convertCanvasLocation(target, location, drawn),
     sceneLayerScrollOffset: (component) => overlay.scrollOffset(component),
     switchSceneLayerActor: (target, index) => overlay.switchActor(target, index),
     getCurrentSceneLayerActor: (target) => overlay.currentActor(target),

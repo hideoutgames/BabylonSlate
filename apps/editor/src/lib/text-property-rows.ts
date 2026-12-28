@@ -1,5 +1,5 @@
 import {
-  MAX_TEXT2D_PIXEL_SCALE,
+  holdToRange,
   parseText2DProperties,
   parseText3DProperties,
   resolveText2DRenderer,
@@ -15,6 +15,8 @@ import {
   TEXT2D_VERTICAL_ALIGNMENTS,
   TEXT3D_ALIGNMENT_LABELS,
   TEXT3D_ALIGNMENTS,
+  TEXT_2D_RANGES,
+  TEXT_3D_RANGES,
   text2DEffectiveFontGuid,
   text2dMsdfDescription,
   text2dMsdfStatus,
@@ -23,6 +25,7 @@ import {
 } from "@haptic/core";
 import type { AlignmentGlyph, AlignmentOption, PropertyRow } from "@haptic/editor-kit";
 import {
+  rowOptions,
   assetRow,
   genericRows,
   rowId,
@@ -59,7 +62,7 @@ export function text3DPropertyRows(
         "size",
         "Size",
         parsed.size,
-        0.01 * UNITS_PER_METRE,
+        TEXT_3D_RANGES.size.min,
         100 * UNITS_PER_METRE,
         update,
         1,
@@ -188,14 +191,14 @@ export function text2DPropertyRows(
       label: "Scale",
       value: parsed.pixelScale,
       defaultValue: 1,
-      min: 1,
-      max: MAX_TEXT2D_PIXEL_SCALE,
+      min: TEXT_2D_RANGES.pixelScale.min,
+      max: TEXT_2D_RANGES.pixelScale.max,
       precision: 0,
       description: "Whole multiples of the pixel font's Pixel Size, so every font pixel stays square and sharp.",
       status: `${pixelSize * parsed.pixelScale} px`,
-      onChange: (next) => update("pixelScale", Math.min(MAX_TEXT2D_PIXEL_SCALE, Math.max(1, Math.round(next)))),
+      onChange: (next) => update("pixelScale", holdToRange(next, TEXT_2D_RANGES.pixelScale)),
     }
-    : sliderRow(actorId, component.id, "size", "Size", parsed.size, 1, 256, update, 1, 32);
+    : sliderRow(actorId, component.id, "size", "Size", parsed.size, TEXT_2D_RANGES.size.min, 256, update, 1, 32);
   return [
     ...(component.classId === "2DRichTextComponent" ? richTextAppearPropertyRows(actorId, component, update, context) : []),
     {
@@ -215,7 +218,7 @@ export function text2DPropertyRows(
       label: "Material UV",
       value: parsed.materialUv,
       defaultValue: "text",
-      options: [{ value: "text", label: "Text Box" }, { value: "glyph", label: "Each Glyph" }],
+      options: rowOptions(component.classId, "materialUv", { text: "Text Box", glyph: "Each Glyph" }),
       onChange: (next) => update("materialUv", next),
     },
     ...(pixelSize > 0 ? [] : [rendererRow]),
@@ -234,7 +237,7 @@ export function text2DPropertyRows(
       "outline",
       "Outline",
       parsed.outline,
-      0,
+      TEXT_2D_RANGES.outline.min,
       16,
       update,
       1,
@@ -275,7 +278,7 @@ export function text2DPropertyRows(
       id: rowId(actorId, component.id, "wrapWidth"),
       label: "Wrap Width",
       value: parsed.wrapWidth,
-      min: 0,
+      min: TEXT_2D_RANGES.wrapWidth.min,
       max: 1024,
       step: 1,
       unit: "px",
@@ -288,7 +291,7 @@ export function text2DPropertyRows(
       id: rowId(actorId, component.id, "wrapHeight"),
       label: "Wrap Height",
       value: parsed.wrapHeight,
-      min: 0,
+      min: TEXT_2D_RANGES.wrapHeight.min,
       max: 1024,
       step: 1,
       unit: "px",
@@ -320,11 +323,11 @@ export function text2DPropertyRows(
       id: rowId(actorId, component.id, "minDesiredWidth"),
       label: "Min Desired Width",
       value: parsed.minDesiredWidth,
-      min: 0,
+      min: TEXT_2D_RANGES.minDesiredWidth.min,
       unit: "px",
       defaultValue: 0,
       description: "Inside a parent, the least width the text asks for; Size Limits also bound what the slot gives it.",
-      onChange: (next) => update("minDesiredWidth", Math.max(0, next)),
+      onChange: (next) => update("minDesiredWidth", holdToRange(next, TEXT_2D_RANGES.minDesiredWidth)),
     },
     {
       kind: "boolean",
