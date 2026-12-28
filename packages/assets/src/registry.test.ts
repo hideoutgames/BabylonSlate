@@ -1590,6 +1590,27 @@ describe("AssetRegistry", () => {
       expect(registry.getByGuid("kept")?.header.name).toBe("Written");
     });
 
+    it.each(["while the scan reads it", "later"])("takes a file that was created empty, as a browser does, for the new asset whose bytes land %s", async (when) => {
+      const { storage, registry, rescan, read, reads } = await openedProject();
+      const path = "assets/fx/new.hasset", write = storage.writeBinary.bind(storage);
+      let land!: () => void;
+      const landing = new Promise<void>((resolve) => { land = resolve; });
+      vi.spyOn(storage, "writeBinary").mockImplementation(async (...args) => {
+        if (args[0] !== path) return write(...args);
+        await write(path, new Uint8Array());
+        await landing;
+        return write(...args);
+      });
+      const created = registry.createAsset("project", "fx/new.hasset", { type: "Material", name: "New", guid: "new", version: 1, dependencies: [], parentClass: null, payload: {}, chunks: [] });
+      await vi.waitFor(async () => expect(await storage.exists(path)).toBe(true));
+      if (when === "while the scan reads it") reads.mockImplementation((...args) => read(...args).catch((error: unknown) => { if (args[0] === path) land(); throw error; }));
+      else setTimeout(land, 20);
+      await rescan();
+      expect(registry.listUnreadableAssets()).toEqual([]);
+      await created;
+      expect(registry.getByPath(path)?.header.guid).toBe("new");
+    });
+
     it("keeps an asset id with the root mounted first when both hold it", async () => {
       const { storage, registry, rescan } = await openedProject();
       await writeAsset(storage, "plugin/assets/own.hasset", { guid: "shared", type: "Material", name: "Plugin" });

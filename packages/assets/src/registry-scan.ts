@@ -137,8 +137,10 @@ async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageRea
       return { ...catalog, header: await headerFollowingCodeSource(storage, path, catalog.header) };
     }
     catch (error) {
-      if (!(error instanceof SourceRevisionChangedError)) throw error;
+      // Unreadable now, it may be an asset that is being created, whose file a browser makes empty first.
+      if (!(error instanceof SourceRevisionChangedError || error instanceof UnreadableAssetError)) throw error;
       if (await host.scannedWriteSettled(path)) return null;
+      if (error instanceof UnreadableAssetError) throw error;
       if (attempt === 3) throw error;
     }
   }
