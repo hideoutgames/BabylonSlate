@@ -227,6 +227,18 @@ describe("operations that overlap", () => {
     await expectCatalogMatchesFiles(service, storage);
   });
 
+  it("ends a rescan that Reload Project overtakes without an error", async () => {
+    const { storage, service } = await openProject("a", "zz");
+    const scan = hold(storage, "readdir", "assets");
+    const rescanned = service.remountRegistry();
+    await scan.entered;
+    const reloaded = service.loadCurrentProject();
+    await tick();
+    scan.release();
+    await reloaded;
+    expect((await rescanned).getByGuid("a")).toBeDefined();
+  });
+
   it("gives one of two overlapping imports of a file its own asset id", async () => {
     const { storage, service } = await openProject();
     const bytes = await texture("shared");

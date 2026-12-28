@@ -1462,7 +1462,7 @@ export class ProjectService {
   private mountAssetRegistry(): Promise<AssetRegistry> {
     const open = this.openFolderRegistry();
     if (open) return this.rescanAssetRegistry(open, { reread: true });
-    return this.trackMount((session) => this.mountAssetRegistryAttempt(session));
+    return this.trackMount((session) => this.mountAssetRegistryAttempt(() => session === this.sourceSession));
   }
 
   /** The registry of the folder that is open now, or null while its project is being opened. */
@@ -1471,8 +1471,9 @@ export class ProjectService {
   }
 
   private rescanAssetRegistry(registry: AssetRegistry, options: { reread?: boolean }): Promise<AssetRegistry> {
-    return this.trackMount(async (session) => {
-      await registry.rescanning(() => this.scanAssetRoots(session, registry), options);
+    // Reload Project starts a session of its own but keeps the registry, so it ends no rescan that is running.
+    return this.trackMount(async () => {
+      await registry.rescanning(() => this.scanAssetRoots(() => this.openFolderRegistry() === registry, registry), options);
       return registry;
     });
   }
@@ -1486,7 +1487,7 @@ export class ProjectService {
     return promise;
   }
 
-  private async mountAssetRegistryAttempt(session: number): Promise<AssetRegistry> {
+  private async mountAssetRegistryAttempt(current: () => boolean): Promise<AssetRegistry> {
     const registry = new AssetRegistry(this.storage, {
       pendingWrites: this.pendingWrites,
       blobs: this.blobs,
@@ -1499,7 +1500,7 @@ export class ProjectService {
     registry.setOwnWriteListener(this.reportOwnAssetWrite);
     registry.setOwnSetChangeListener(this.reportOwnAssetSetChange);
     registry.setCreatedTextureListener(({ header }) => this.textures.noteCreatedTexture(header));
-    await this.scanAssetRoots(session, registry);
+    await this.scanAssetRoots(current, registry);
     // Mounting only builds the catalog: `loadCurrentProject` resumes pending encodes, and re-encoding what is
     // compressed is an explicit maintenance operation.
     registry.setAtlasStatusListener((guids) => {
@@ -1508,8 +1509,11 @@ export class ProjectService {
     return registry;
   }
 
-  /** Scans the project's folder into `registry`, for the first time or again, and mounts what its plugins and extensions add. */
-  private async scanAssetRoots(session: number, registry: AssetRegistry): Promise<void> {
+  /**
+   * Scans the project's folder into `registry`, for the first time or again, and mounts what its plugins and extensions
+   * add. Rejects once `current` says that the project it scans for is not the open one any more.
+   */
+  private async scanAssetRoots(current: () => boolean, registry: AssetRegistry): Promise<void> {
     registry.setEncodePipeline(this.textures.queue, {
       ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
       maxDimension: this.loadedTextureSettings?.maxTextureDimension ?? DEFAULT_TEXTURE_ENCODE_SETTINGS.maxDimension,
@@ -1518,9 +1522,9 @@ export class ProjectService {
     const reportedConflicts = new Set((this.assetRegistry?.listGuidConflicts() ?? []).map((conflict) => conflict.path));
     const reportedUnreadable = new Set((this.assetRegistry?.listUnreadableAssets() ?? []).map((file) => `${file.path}\n${file.reason}`));
     await registry.mountRoot(projectContentRoot());
-    if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
+    if (!current()) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.assetRegistry = registry;
-    this.assetRegistrySession = session;
+    this.assetRegistrySession = this.sourceSession;
     this.assetRegistryFolder = this.storage.getCurrentFolder()?.id ?? null;
     // A rescanned catalog is handed out as another object, as a new one is: views keyed on it read it again.
     this.registryViews.delete(registry);
@@ -1535,7 +1539,7 @@ export class ProjectService {
     await this.syncPlugins();
     // A fresh registry starts without the gameplay extension roots the service last mounted.
     await this.mountExtensionContent(registry, this.extensions.getGameplayExtensions());
-    if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
+    if (!current()) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.projectSearchIndex = new ProjectSearchIndex(this.storage, {
       blobs: this.blobs,
       catalogClassIds: SEARCH_CATALOG_CLASS_IDS,
