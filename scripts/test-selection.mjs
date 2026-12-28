@@ -24,7 +24,17 @@ const RELATED_TESTS = new Map([
   ],
   [
     ".github/workflows/webkit-smoke.yml",
-    ["scripts/distribution/workflow.test.mjs"],
+    [
+      "scripts/webkit-smoke-retry.test.mjs",
+      "scripts/distribution/workflow.test.mjs",
+    ],
+  ],
+  [
+    ".github/workflows/webkit-smoke-retry.yml",
+    [
+      "scripts/webkit-smoke-retry.test.mjs",
+      "scripts/distribution/workflow.test.mjs",
+    ],
   ],
   ["scripts/test-selection.mjs", ["scripts/preflight-selection.test.mjs"]],
   ["scripts/browser-session.mjs", ["scripts/test-build.test.mjs"]],
