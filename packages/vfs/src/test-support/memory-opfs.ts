@@ -5,6 +5,8 @@ export interface MemoryOpfsOptions {
   withoutWritable?: boolean;
   /** Give file handles `createSyncAccessHandle` and `move`, as worker contexts have. */
   syncAccess?: boolean;
+  /** Give file handles `move` alone, as pages have. */
+  moves?: boolean;
 }
 
 interface DirectoryNode {
@@ -90,6 +92,8 @@ export function createMemoryOpfsRoot(name = "", options: MemoryOpfsOptions = {})
           close() { open = false; node.locked = false; },
         };
       };
+    }
+    if (options.syncAccess || options.moves) {
       handle.move = async (destination: FileSystemDirectoryHandle, newName: string) => {
         alive();
         validate(newName);

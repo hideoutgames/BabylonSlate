@@ -1,0 +1,64 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readHassetHeader } from "../packages/assets/src/hasset";
+import { isStagedWrite } from "../packages/vfs/src/staged-write";
+import { openMinimalTestProject } from "./minimal-project";
+import { opfsProjectDirectory } from "./opfs-project";
+import { openContentBrowser, openListedTestProject } from "./open-test-project";
+
+/** The files of the project's assets folder as the browser's storage has them, whatever the editor shows; the bytes of `.hasset` ones. */
+async function storedFiles(page: Page, directory: string): Promise<Array<{ name: string; size: number; bytes: number[] | null }>> {
+  return page.evaluate(async (project) => {
+    const found: Array<{ name: string; size: number; bytes: number[] | null }> = [];
+    const walk = async (folder: FileSystemDirectoryHandle) => {
+      for await (const [name, handle] of (folder as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+        if (handle.kind === "directory") { await walk(handle as FileSystemDirectoryHandle); continue; }
+        const file = await (handle as FileSystemFileHandle).getFile();
+        found.push({ name, size: file.size, bytes: name.endsWith(".hasset") ? [...new Uint8Array(await file.arrayBuffer())] : null });
+      }
+    };
+    await walk(await (await (await navigator.storage.getDirectory()).getDirectoryHandle(project)).getDirectoryHandle("assets"));
+    return found;
+  }, directory);
+}
+
+/** A WAV file of `bytes` samples, all `value`. */
+function wav(bytes: number, value: number): Buffer {
+  const file = Buffer.alloc(44 + bytes, value);
+  file.write("RIFF", 0); file.writeUInt32LE(36 + bytes, 4); file.write("WAVEfmt ", 8);
+  file.writeUInt32LE(16, 16); file.writeUInt16LE(1, 20); file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(8000, 24); file.writeUInt32LE(8000, 28); file.writeUInt16LE(1, 32); file.writeUInt16LE(8, 34);
+  file.write("data", 36); file.writeUInt32LE(bytes, 40);
+  return file;
+}
+
+test("a page that reloads during the first write of a file leaves no empty file and no unreadable asset", async ({ page }) => {
+  test.setTimeout(150_000);
+  await openMinimalTestProject(page);
+  const directory = await opfsProjectDirectory(page, "opfs:TestProject");
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await openContentBrowser(page);
+    const reloaded = page.waitForEvent("load", { timeout: 30_000 });
+    // As soon as the storage shows a file it did not have: the large one is written first, which takes a while.
+    await page.evaluate(async (project) => {
+      const assets = await (await (await navigator.storage.getDirectory()).getDirectoryHandle(project)).getDirectoryHandle("assets");
+      const blobs = await assets.getDirectoryHandle(".blobs", { create: true });
+      const names = async () => {
+        const found: string[] = [];
+        for await (const [name] of (blobs as unknown as { entries(): AsyncIterable<[string]> }).entries()) if (!name.endsWith(".crswap")) found.push(name);
+        return found;
+      };
+      const before = new Set(await names());
+      void (async () => {
+        while ((await names()).every((name) => before.has(name))) await new Promise((resolve) => setTimeout(resolve, 1));
+        location.reload();
+      })();
+    }, directory);
+    await page.getByTestId("content-browser-import-input").setInputFiles({ name: `Tone${attempt}.wav`, mimeType: "audio/wav", buffer: wav(45_000_000, attempt + 1) });
+    await reloaded;
+    // What a write staged stays out of the project, and Clean Unused Project Storage removes it.
+    const files = (await storedFiles(page, directory)).filter(({ name }) => !isStagedWrite(name));
+    expect(files.filter(({ size }) => size === 0).map(({ name }) => name), `attempt ${attempt}`).toEqual([]);
+    for (const { name, bytes } of files) if (bytes) expect(() => readHassetHeader(new Uint8Array(bytes)), name).not.toThrow();
+    await openListedTestProject(page);
+  }
+});
