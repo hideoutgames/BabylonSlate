@@ -84,7 +84,7 @@ function findByFieldCodegen(ctx: CodegenContext): Record<string, string> {
     ctx,
     byValue ? "__arr_findByFieldValue" : "__arr_findByField",
     "a, k, d, v",
-    `{ if (a != null) for (let i = 0; i < a.length; i++) { const f = a[i]?.[k]; if (${byValue ? "__valueEquals(f ?? d, v)" : "(f ?? d) === v"}) return [i, a[i]]; } return [-1]; }`,
+    `{ if (a != null) for (let i = 0; i < a.length; i++) { const f = a[i]?.[k]; if (${byValue ? "__valueEquals(f ?? d, v)" : "(f ?? d) === v || (v !== v && f !== f)"}) return [i, a[i]]; } return [-1]; }`,
     [ctx.input("array"), JSON.stringify(field.name), fallback.startsWith("{") ? constant(ctx, fallback) : fallback, ctx.input("value")],
   );
   // Item, Index and Found read by one statement share a single scan.

@@ -17,8 +17,7 @@ import {
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
 import { missingValue } from "./type-default";
-import { hasValueTypePin, valueIndexOf } from "./map";
-import { arrayMutator } from "./array-map";
+import { arrayMutator, itemIndexExpr } from "./array-map";
 import { NEARLY_EQUAL_TOLERANCE } from "./math";
 
 type Input = [id: string, name: string, type: PinType, defaultValue?: unknown];
@@ -243,8 +242,7 @@ const ARRAY_NODES: NodeDefinition[] = [
     inputs: [pin("item", "Item", "in", T)],
     outputs: [{ pin: pin("index", "Index", "out", INT), unchanged: "-1" }],
     body: (ctx, input) => {
-      const index = hasValueTypePin(ctx, "item") ? `${valueIndexOf(ctx)}(__c, ${input("item")})` : `__c.indexOf(${input("item")})`;
-      return `{ let __i = ${index}; if (__i < 0) { __i = __c.length; __c.push(${input("item")}); } ${ctx.output("index")} = __i; }`;
+      return `{ let __i = ${itemIndexExpr(ctx, "__c", input("item"))}; if (__i < 0) { __i = __c.length; __c.push(${input("item")}); } ${ctx.output("index")} = __i; }`;
     },
   }),
   arrayMutator({
