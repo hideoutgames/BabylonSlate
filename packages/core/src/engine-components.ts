@@ -32,6 +32,7 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "FogVolumeComponent", placement: "world", surface: null },
   { classId: "DecalComponent", placement: "world", surface: null },
   { classId: "MirrorComponent", placement: "world", surface: "3d" },
+  { classId: "PortalComponent", placement: "world", surface: "3d" },
   { classId: "ReflectionProbeComponent", placement: "world", surface: null },
   { classId: "OutlineComponent", placement: "world", surface: null },
   { classId: "DeformerComponent", placement: "world", surface: null },

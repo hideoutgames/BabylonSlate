@@ -27,6 +27,7 @@ import type { LayerDrawableMeshWork } from "./layer-drawable-meshes";
 import type { LayerDrawListWork } from "./layer-draw-list";
 import type { LeanPreparationWork } from "./lean-render-preparation";
 import type { RetainedShadowDiagnostics } from "./shadow-retained-casters";
+import { portalDiagnostics, type PortalDiagnostics } from "./portals";
 import { existingSceneInstancePool, type InstancePoolDiagnostics } from "./instance-pool";
 import { worldSpriteBatchStats, type WorldSpriteBatchStats } from "./world-sprite-batcher";
 
@@ -330,6 +331,8 @@ export type RenderDiagnostics = {
    * images, and buffer uploads and the instances they carried since Play began; null without a batcher.
    */
   worldSprites: WorldSpriteBatchStats | null;
+  /** The last frame's Portal views, drawn and passed over; null for a scene without Portals. */
+  portals: PortalDiagnostics | null;
   /**
    * The world view's last frame culled by occlusion (meshes tested and culled, occluders, their triangles, ms; on an idle
    * frame the last run's counts and 0 ms), whether that frame was idle (backing off while its runs cull nothing) and the
@@ -423,6 +426,7 @@ export function createRenderDiagnostics(
       instancePool: existingSceneInstancePool(scene)?.diagnostics() ?? null,
       worldSprites: worldSpriteBatchStats(scene),
       occlusion: occlusionCounts(scene),
+      portals: portalDiagnostics(scene),
       resources: {
         meshes: liveMeshCount(scene),
         materials: scene.materials.length,

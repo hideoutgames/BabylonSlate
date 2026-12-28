@@ -13,6 +13,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Update Letters](event-on-update-letters.md) | Runs every tick on a Rich Text 2D Letter Effect with the letters inside its tag. |
 | [Event On Editor Begin Play](event-on-editor-begin-play.md) | Runs when the editor loads an Editor Utility Object. |
 | [Event On Actor Destroyed](event-on-actor-destroyed.md) | Runs when the actor this graph belongs to is destroyed. |
+| [Event On Actor Traveled](event-on-actor-traveled.md) | Runs when an actor goes into this actor's Portal and out of the one it links to. |
 | [Event On Appear Finished](event-on-appear-finished.md) | Runs when a 2D Rich Text finishes revealing forwards. |
 | [Event On Audio Finished](event-on-audio-finished.md) | Runs when an Audio component finishes playing a sound. |
 | [Event On Begin Overlap](event-on-begin-overlap.md) | Runs when the actor's collider starts overlapping another actor, where one of the two is a trigger. |
@@ -41,6 +42,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Movement Started](event-on-movement-started.md) | Runs when the actor's Movement component starts moving horizontally. |
 | [Event On Movement Stopped](event-on-movement-stopped.md) | Runs when the actor's Movement component stops moving horizontally. |
 | [Event On Particles Finished](event-on-particles-finished.md) | Runs when a Particle component stops playing and its last particles are gone. |
+| [Event On Portal Traveled](event-on-portal-traveled.md) | Runs on an actor that went through a Portal, in the frame it came out. |
 | [Event On Press End](event-on-press-end.md) | Runs when a press on a 2D Button ends. |
 | [Event On Press Start](event-on-press-start.md) | Runs when a press begins on a 2D Button. |
 | [Event On Range Changed](event-on-range-changed.md) | Runs when the lower or upper value of a 2D Range Slider changes. |

@@ -106,6 +106,7 @@ Every Material field takes Materials of one domain, and its picker lists only th
 | Surface | **Material** on a Mesh, Dynamic Runtime Mesh, Cable or Mirror, including a 3D mesh in a Scene Layer; a Model's material slots; a Foliage Model's **Material**; a Water's **Custom Material**; the **Set Material Instance** node |
 | Landscape | **Landscape Material** |
 | Decal | **Material** on a Decal; the **Spawn Decal** node |
+| Portal | **Material** on a Portal |
 | Text | **Text Material** on 2D Text and 2D Rich Text |
 | User Interface | Scene Layer **Material** fields: 2D Material, 2D Panel (Source set to Material), 2D Button state Materials, 2D Joystick and the 2D controls' part Materials |
 | Particle | an emitter's **Material** |

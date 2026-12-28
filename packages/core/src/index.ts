@@ -134,6 +134,7 @@ export * from "./surface-shading";
 export * from "./fog-volume";
 export * from "./decal";
 export * from "./mirror";
+export * from "./portal";
 export * from "./update-rate";
 export * from "./reflection-probe";
 export * from "./outline-component";

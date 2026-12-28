@@ -75,6 +75,7 @@ export type ComponentPropertyContext = {
   actorSaveVariables?: (actorId: string) => SaveGameVariables;
   /** The variables a Save Game Component can select on a component of `classId` (`saveGameVariables`), by member id. */
   componentSaveVariables?: (classId: string) => SaveGameVariables;
+  /** Opens the picker of a component's row that names another actor, or for a Portal another Portal. */
   onPickActor?: (componentId: string) => void;
   sceneLayerClasses?: readonly ClassPickerEntry[];
   /** The project's Scene Layer assets, which a Layer Component's Source lists beside its Scene Layer Actor Classes. */

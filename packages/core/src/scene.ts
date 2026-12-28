@@ -541,6 +541,7 @@ function normalizeComponent(
       source.classId === "LandscapeComponent" ? { ...normalizeSerializedLandscapeProperties(source.properties) } :
       source.classId === "FoliageComponent" ? { ...normalizeSerializedFoliageProperties(source.properties) } :
       source.classId === MIRROR_CLASS_ID ? { ...parseMirrorProperties(source.properties) } :
+      source.classId === PORTAL_CLASS_ID ? { ...parsePortalProperties(source.properties) } :
       source.classId === "FogVolumeComponent" ? { ...parseFogVolumeProperties(source.properties) } :
       source.classId === "DecalComponent" ? { ...parseDecalProperties(source.properties) } :
       source.classId === "ReflectionProbeComponent" ? { ...parseReflectionProbeProperties(source.properties) } :
@@ -1094,3 +1095,4 @@ import { parseDeformerProperties } from "./deformer-component";
 import { parseSpringArmProperties, SPRING_ARM_COMPONENT_CLASS_ID } from "./spring-arm-component";
 import { parseCableProperties } from "./cable-component";
 import { MIRROR_CLASS_ID, parseMirrorProperties } from "./mirror";
+import { PORTAL_CLASS_ID, parsePortalProperties } from "./portal";

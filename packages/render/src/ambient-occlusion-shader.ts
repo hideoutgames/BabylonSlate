@@ -1,5 +1,6 @@
 import type { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { UNITS_PER_METRE } from "@haptic/core";
+import { VIEW_OPENINGS_GLSL } from "./portal-openings";
 
 /** The nearest depth (10 cm) the blur's depth-edge test scales by, so surfaces at the camera keep a finite tolerance. */
 const AO_BLUR_DEPTH_FLOOR = (0.1 * UNITS_PER_METRE).toFixed(1);
@@ -58,6 +59,8 @@ export type OcclusionDepth = "geometry" | "scene";
 
 /** The uniform that turns the scene's raw depth into a distance along the view (`sceneDepthTerms`). */
 export const OCCLUSION_DEPTH_UNIFORM = "aoDepthTerms";
+/** How that depth rises across the picture (`sceneDepthSlope`): nothing, but under an oblique near plane. */
+export const OCCLUSION_DEPTH_SLOPE_UNIFORM = "aoDepthSlope";
 
 /**
  * `aoDepthTerms` for a projection: a raw depth `d` lies at `x / (d - y)`, or under an orthographic one (z 1) at
@@ -66,6 +69,17 @@ export const OCCLUSION_DEPTH_UNIFORM = "aoDepthTerms";
 export function sceneDepthTerms(projection: Pick<Matrix, "m">, orthographic: boolean): [number, number, number, number] {
   const m = projection.m;
   return orthographic ? [2 / (m[10] || 1), (1 + m[14]!) / 2, 1, 0] : [m[14]! / 2 / (m[11] || 1), (1 + m[10]! / (m[11] || 1)) / 2, 0, 0];
+}
+
+/**
+ * `aoDepthSlope` for a perspective projection whose near plane faces another way than the camera (a Portal's view,
+ * `obliqueNearPlane`): what a raw depth holds besides the distance, along u and v, and where both are 0.
+ */
+export function sceneDepthSlope(projection: Pick<Matrix, "m">, orthographic: boolean): [number, number, number] {
+  const m = projection.m;
+  if (orthographic || (m[2] === 0 && m[6] === 0)) return [0, 0, 0];
+  const u = m[2]! / (m[0] || 1), v = m[6]! / (m[5] || 1);
+  return [u, v, -(u * (1 + m[8]!) + v * (1 + m[9]!)) / 2];
 }
 
 /**
@@ -80,13 +94,14 @@ export const OCCLUSION_VISIBLE = "0.9995";
  */
 export function occlusionDepthGlsl(depth: OcclusionDepth, sampler = "depthSampler"): string {
   return depth === "geometry" ? `float aoDistance(vec2 at) { return abs(textureLod(${sampler}, at, 0.0).r); }\n` : `uniform vec4 ${OCCLUSION_DEPTH_UNIFORM};
+uniform vec3 ${OCCLUSION_DEPTH_SLOPE_UNIFORM};
 float aoRaw(vec2 at) { return textureLod(${sampler}, at, 0.0).r; }
-float aoRawDistance(float raw) {
+float aoRawDistance(float raw, vec2 at) {
   if (raw >= 1.0) return 1e9;
-  float from = raw - ${OCCLUSION_DEPTH_UNIFORM}.y;
+  float from = raw - ${OCCLUSION_DEPTH_UNIFORM}.y - dot(${OCCLUSION_DEPTH_SLOPE_UNIFORM}, vec3(at, 1.0));
   return abs(${OCCLUSION_DEPTH_UNIFORM}.z > 0.5 ? from * ${OCCLUSION_DEPTH_UNIFORM}.x : ${OCCLUSION_DEPTH_UNIFORM}.x / from);
 }
-float aoDistance(vec2 at) { return aoRawDistance(aoRaw(at)); }
+float aoDistance(vec2 at) { return aoRawDistance(aoRaw(at), at); }
 `;
 }
 
@@ -128,7 +143,8 @@ export function syntax() {
  * face's from the depth beside it (so a face seen edge-on, or the next face
  * past a convex edge of a smooth-shaded low-poly mesh, never occludes), and
  * lies within twice the radius of the centre (so an object far in front
- * leaves no halo on the surface behind it).
+ * leaves no halo on the surface behind it). A Portal's surface neither occludes nor is occluded: what shows through it
+ * has its own occlusion, and its plane is no wall (`portal-openings.ts`).
  *
  * With the scene's own depth (`OcclusionDepth`) the face's plane is the only one there is: that depth is exact, where
  * the geometry pass's may be a coarse half float whose faces are too noisy to go by alone.
@@ -166,7 +182,7 @@ ${decl(v2, `${name}Step`, `${axis} * depthTexel`)}
 ${decl(f, `${name}Before`, `aoRaw(centreUv - ${name}Step)`)}
 ${decl(f, `${name}After`, `aoRaw(centreUv + ${name}Step)`)}
 ${decl(f, `${name}Side`, `abs(centreRaw - 2.0 * ${name}After + aoRaw(centreUv + 2.0 * ${name}Step)) <= abs(centreRaw - 2.0 * ${name}Before + aoRaw(centreUv - 2.0 * ${name}Step)) ? 1.0 : -1.0`)}
-${decl(v3, name, `(aoUnprojectPoint(centreUv + ${name}Side * ${name}Step, aoRawDistance(${name}Side > 0.0 ? ${name}After : ${name}Before)) - viewPosition) * ${name}Side`)}`;
+${decl(v3, name, `(aoUnprojectPoint(centreUv + ${name}Side * ${name}Step, aoRawDistance(${name}Side > 0.0 ? ${name}After : ${name}Before, centreUv + ${name}Side * ${name}Step)) - viewPosition) * ${name}Side`)}`;
   const header = `varying vec2 vUV;
 ${texture("depthSampler")}${from === "geometry" ? texture("normalSampler") : ""}
 ${occlusionDepthGlsl(from)}${field(v4, "aoProject")}${field(v4, "aoUnproject")}
@@ -177,6 +193,7 @@ vec3 aoUnprojectPoint(vec2 at, float d) {
   vec2 xy = at * aoUnproject.xy + aoUnproject.zw;
   return vec3(aoCamera.y > 0.5 ? xy : xy * d, d * aoCamera.x);
 }
+${VIEW_OPENINGS_GLSL}bool aoOnOpening(vec2 at, float d) { return onViewOpening(vec3(at * aoUnproject.xy + aoUnproject.zw, 1.0), d); }
 `;
   const body = `
 // The depth is read nearest: each point lies on the ray through the centre of the depth texel it reads, as its depth
@@ -184,8 +201,8 @@ vec3 aoUnprojectPoint(vec2 at, float d) {
 ${decl(v2, "depthTexel", texelUv("depthSampler"))}
 ${decl(v2, "centreUv", `(floor(${uv} / depthTexel) + ${v2}(0.5)) * depthTexel`)}
 ${from === "scene" ? decl(f, "centreRaw", "aoRaw(centreUv)") : ""}
-${decl(f, "depth", from === "scene" ? "aoRawDistance(centreRaw)" : "aoDistance(centreUv)")}
-if (depth < 0.000001 || depth >= ${u("aoSettings")}.z) { ${output(`${v4}(1.0)`)} }
+${decl(f, "depth", from === "scene" ? "aoRawDistance(centreRaw, centreUv)" : "aoDistance(centreUv)")}
+if (depth < 0.000001 || depth >= ${u("aoSettings")}.z || aoOnOpening(centreUv, depth)) { ${output(`${v4}(1.0)`)} }
 ${decl(f, "radius", `${u("aoSettings")}.x`)}
 ${point("viewPosition", "centreUv", "depth")}
 ${decl(v3, "toCamera", "-viewPosition")}
@@ -228,7 +245,7 @@ ${loop("i", 0, samples)} {
   ${decl(v2, "sceneUv", `(floor(sampleUv / depthTexel) + ${v2}(0.5)) * depthTexel`)}
   ${decl(f, "sceneDepth", "aoDistance(sceneUv)")}
   // Not behind what shows there, as most samples over an open surface.
-  if (sceneDepth < 0.000001 || abs(samplePosition.z) < sceneDepth + ${u("aoSettings")}.w) { continue; }
+  if (sceneDepth < 0.000001 || abs(samplePosition.z) < sceneDepth + ${u("aoSettings")}.w || aoOnOpening(sceneUv, sceneDepth)) { continue; }
   // The surface point the sample's depth texel shows, in the same view space as the centre's.
   ${point("scenePoint", "sceneUv", "sceneDepth")}
   ${decl(v3, "toScene", "scenePoint - viewPosition")}

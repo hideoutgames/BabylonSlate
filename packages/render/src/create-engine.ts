@@ -101,6 +101,8 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { parseEasingCurve, setCustomEasingCurves, qualitySettingsFingerprint, qualityValuesKey, resolveRenderingQuality, splitShadowOverrides, type ShadowOverrides } from "@haptic/core";
 import { captureView, ViewBlend } from "./view-blend";
+import { portalViewsPreparing, sceneHasPortals } from "./portals";
+import { PlayPortals } from "./play-portals";
 import { CameraShakeView } from "./camera-shake-view";
 import { DrawnCameraViewReporter } from "./drawn-camera-view";
 import { isEnvironmentLightingReady } from "./environment-lighting";
@@ -1953,6 +1955,8 @@ function initializeEngine(
     const camera = scene.frameGraph?.findMainCamera() ?? scene.activeCamera;
     return camera && camera.name !== PLAY_FREE_CAM_NAME ? camera : null;
   }) : null;
+  // Portals move the drawn camera last, past its shake, and first among the observers that ask what it sees.
+  const playPortals = options.playMode ? new PlayPortals(scene, binding, snapshots, () => worldShake?.apply()) : null;
   // Every orthographic 2D view (the editor's 2D camera, the Layer Camera, a 2D Scene's orthographic camera actor) draws
   // with its near and far planes fitted to the Scene's content, so no Z-Order is clipped. Added after the shake's, so
   // the fit holds the view as this draw shakes it, and before the drawn view's report, which carries the fitted planes.
@@ -1964,7 +1968,9 @@ function initializeEngine(
     const camera = scene.frameGraph?.findMainCamera() ?? scene.activeCamera;
     // The Layer Camera's view is the game's own; the free camera takes no game input.
     if (slotId === null || !camera || camera.name === PLAY_FREE_CAM_NAME) return;
-    drawnViews.update(camera, slotId);
+    const update = () => drawnViews.update(camera, slotId);
+    if (playPortals) playPortals.withGameCamera(update);
+    else update();
   }) : null;
   // Inside Frustum: after each world render, the watched components against the camera the game draws through (the
   // game's own while the free camera looks, which takes no game input).
@@ -2841,13 +2847,14 @@ function initializeEngine(
     }
     scope.assert();
     // Play draws its starting state without view culling in the world presentation's loading frames, before the
-    // first presented one, when the Scene holds a light, Play may spawn one, the spawn warm-up staged meshes, or a
-    // particle component is to play (its systems draw their programs there, before gameplay starts them).
+    // first presented one, when the Scene holds a light, Play may spawn one, the spawn warm-up staged meshes, a
+    // particle component is to play (its systems draw their programs there, before gameplay starts them), or the Scene
+    // has Portals (their views prepare from the first frame drawn: without it, that one is presented with them black).
     if (!owner && options.playMode) {
       endStartingDraw();
       // The systems a spawn may play draw their programs in it too, and are retired once it is done.
       particleService?.prepareSpawnableSystems();
-      const draws = releaseStagedSpawnables !== null || spawnableLights.size > 0 ||
+      const draws = releaseStagedSpawnables !== null || spawnableLights.size > 0 || sceneHasPortals(scene) ||
         scene.lights.some((light) => light.name.startsWith(AUTHORED_LIGHT_PREFIX)) ||
         (particleService?.holdsPlayingComponents() ?? false);
       // High and Full Quality captures prepare their views in the starting state, so their variants share its Effects; manual
@@ -2855,7 +2862,8 @@ function initializeEngine(
       // only draws inside the view's frame, so waiting for it without drawing would never end), as they do for a
       // spawnable system that became ready after the first.
       const draw = createStartingStateDraw(scene,
-        () => !renderTargetCaptures.preparing() && !(particleService?.spawnableSystemsPending() ?? false),
+        // So does the view through the scene's Portals: the first to come into sight then shows at once.
+        () => !renderTargetCaptures.preparing() && !portalViewsPreparing(scene) && !(particleService?.spawnableSystemsPending() ?? false),
         { draws, onDrawn: releaseStaged, drawAgain: () =>
           renderTargetCaptures.rehearsalPending() || (particleService?.spawnableSystemsUndrawn() ?? false) });
       startingDraw = draw;
@@ -2943,7 +2951,8 @@ function initializeEngine(
     // Actors that moved between the last two poses are posed at the time this frame shows, between them; a paused
     // session's frames show the newest pose, and so does a frame the game-frame driver paired with its logic frame.
     const presented = binding.paused ? null : snapshots.present(frameEpochMs(), gameFrames?.paired() === true);
-    if (!binding.paused) presentLayerCamera();
+    if (binding.paused) snapshots.settleCarries();
+    else presentLayerCamera();
     if (
       appliedSnapshotIdentity &&
       appliedSnapshotIdentity.frameId === sampled.frameId &&
@@ -3718,6 +3727,7 @@ function initializeEngine(
       if (handedOverTextures) endClaimedTextureHandover = null;
       else endTextureHandover();
       resetJoysticks();
+      playPortals?.dispose();
       worldShake?.dispose();
       releaseDepthFit();
       scene.onBeforeRenderObservable.remove(drawnViewObserver);
@@ -4510,6 +4520,7 @@ function initializeEngine(
         applyCableFrame(scene, command.data, command.frameId);
         scheduler.invalidate("snapshot");
       }
+      if (playPortals?.apply(command)) scheduler.invalidate("snapshot");
       if (command.type === "springArmProbe") {
         applySpringArmProbes(binding, command.arms);
         scheduler.invalidate("snapshot");
