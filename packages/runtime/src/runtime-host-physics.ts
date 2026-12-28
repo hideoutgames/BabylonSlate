@@ -47,7 +47,7 @@ interface PhysicsHostDeps {
 const miss = () => ({ hit: false, location: null, normal: null, distance: 0, actorId: null, bodyId: null });
 
 /** Whether a script's point or distance is a place at all: one with a NaN or infinite axis meets nothing and moves nothing. */
-const isPlace = (point: Vec3): boolean => [point.x, point.y, point.z ?? 0].every(Number.isFinite);
+const isPlace = (point: Vec3): boolean => Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z ?? 0);
 
 /**
  * A query shape as a script sizes it, by the rule Set Collider Box Shape follows: a negative size is its length, and
