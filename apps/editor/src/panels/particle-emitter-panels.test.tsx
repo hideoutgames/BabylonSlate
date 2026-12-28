@@ -136,6 +136,15 @@ describe("ParticleEmitterEditor", () => {
     expect(history.read().forces.gravity.acceleration).toEqual([0, -986, 0]);
   });
 
+  it("falls down the world until Local Gravity is switched on beside Acceleration", () => {
+    const payload = createDefaultParticleEmitterPayload();
+    payload.forces.gravity.enabled = true;
+    const history = renderWithHistory(payload);
+    expect(history.read().forces.gravity.local).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Local Gravity" }));
+    expect(history.read().forces.gravity.local).toBe(true);
+  });
+
   it("keeps burst entries while the Bursts module is off", () => {
     const initial = createDefaultParticleEmitterPayload();
     initial.spawn.bursts = {

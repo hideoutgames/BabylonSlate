@@ -11,9 +11,9 @@ import type { BasicEmitterPlan } from "@haptic/assets";
  * effect scale s is an exact enlargement of its scale-1 self: same shape and timing, s times bigger.
  *
  * Babylon already carries the emitter's world matrix into spawn positions and start directions
- * (World Space at birth, Local Space every frame, where Gravity and Speed Limit are local too), so shape
+ * (World Space at birth, Local Space every frame, where Speed Limit and Local Gravity are local too), so shape
  * extents and Speed scale by themselves. Particle size has no system-level scale, so the effect scale adds
- * it; in World Space it also scales Gravity and Speed Limit, which are world values there.
+ * it; it also scales what is a world value: Gravity unless it is local, and Speed Limit in World Space.
  */
 
 /** Below this relative difference two scales are the same: decomposing a rotated matrix is not exact. */
@@ -39,8 +39,8 @@ export function particleEffectScaleChanged(applied: number, next: number): boole
 
 /**
  * A Basic plan as an effect at `scale` looks: Scale X and Y multiply the size (constant, range and the size
- * curve, on GPU and CPU alike, fixed per particle at birth); Gravity and Speed Limit scale in World Space
- * (Local Space adds local gravity and compares local speeds, which the matrix already scales). Speed and the
+ * curve, on GPU and CPU alike, fixed per particle at birth); Gravity scales unless it is local, and Speed Limit in
+ * World Space (the matrix already scales a Local Space system's local gravity and speeds). Speed and the
  * shape already scale through the emitter's world matrix; Drag and Speed Over Life are fractions. So for a
  * uniform scale every particle's position at every age is s times its scale-1 position about the emitter.
  * Scale 1 returns `plan` itself.
@@ -53,7 +53,7 @@ export function scaleBasicEmitterPlan(plan: BasicEmitterPlan, scale: number): Ba
     ...plan,
     scaleX: { min: plan.scaleX.min * scale, max: plan.scaleX.max * scale },
     scaleY: { min: plan.scaleY.min * scale, max: plan.scaleY.max * scale },
-    gravity: plan.isLocal ? gravity : [gravity[0] * scale, gravity[1] * scale, gravity[2] * scale],
+    gravity: plan.isLocal && plan.localGravity ? gravity : [gravity[0] * scale, gravity[1] * scale, gravity[2] * scale],
     gradients: {
       ...plan.gradients,
       limitVelocity: limitVelocity && !plan.isLocal ? limitVelocity.map((key) => ({ t: key.t, factor: key.factor * scale })) : limitVelocity,
@@ -85,7 +85,7 @@ type GraphSystemInternals = {
 export type ParticleGraphEffectScale = {
   /** The scale particles are born with from now on (drawn size). */
   scale: number;
-  /** Sets `scale` and the graph's World Space Gravity multipliers, which apply to live particles at once. */
+  /** Sets `scale` and the multipliers of the graph's world Gravity, which apply to live particles at once. */
   set(scale: number): void;
 };
 

@@ -1,4 +1,5 @@
 /** Container dimensions (virtualized item sizes, manual safe insets, the box Gap, scroll offsets) are layer units (design pixels). */
+import { numberInRange, type ValueRange } from "./value-range";
 export const OVERLAY_CONTAINER_CLASSES = ["2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DMaskComponent", "2DSafeAreaComponent"] as const;
 /** Resource ceiling per virtual container, including overscan. */
 const OVERLAY_VIRTUAL_ITEM_LIMIT = 2048;
@@ -32,15 +33,21 @@ export function isOverlayScrollClass(classId: string): boolean {
   return classId === "2DScrollBoxComponent" || isVirtualizedOverlayClass(classId);
 }
 const positive = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback;
-/** A virtualized item's smallest Width or Height, pixels. */
-const MIN_ITEM_PIXELS = 0.1;
+/** What the numbers of a virtualized List or Grid and a Safe Area are held to by the Inspector and by a write while the game runs. */
+export const OVERLAY_CONTAINER_RANGES = {
+  itemCount: { min: 0, max: 10_000_000, whole: true },
+  itemWidth: { min: 0.1, max: 100_000_000 }, itemHeight: { min: 0.1, max: 100_000_000 },
+  columns: { min: 0, max: OVERLAY_VIRTUAL_ITEM_LIMIT, whole: true },
+  overscan: { min: 0, max: 64, whole: true },
+  insetLeft: { min: 0 }, insetRight: { min: 0 }, insetTop: { min: 0 }, insetBottom: { min: 0 },
+} as const satisfies Record<string, ValueRange>;
 export function parseOverlayContainerProperties(value: Record<string, unknown> = {}) {
   return {
     itemClassId: typeof value.itemClassId === "string" ? value.itemClassId : "",
-    itemCount: Math.min(10_000_000, Math.floor(positive(value.itemCount, 0))),
-    itemWidth: Math.min(100_000_000, Math.max(MIN_ITEM_PIXELS, positive(value.itemWidth, 100))),
-    itemHeight: Math.min(100_000_000, Math.max(MIN_ITEM_PIXELS, positive(value.itemHeight, 100))),
-    columns: Math.min(OVERLAY_VIRTUAL_ITEM_LIMIT, Math.floor(positive(value.columns, 0))), overscan: Math.min(64, Math.floor(positive(value.overscan, 1))),
+    itemCount: numberInRange(value.itemCount, 0, OVERLAY_CONTAINER_RANGES.itemCount),
+    itemWidth: numberInRange(value.itemWidth, 100, OVERLAY_CONTAINER_RANGES.itemWidth),
+    itemHeight: numberInRange(value.itemHeight, 100, OVERLAY_CONTAINER_RANGES.itemHeight),
+    columns: numberInRange(value.columns, 0, OVERLAY_CONTAINER_RANGES.columns), overscan: numberInRange(value.overscan, 1, OVERLAY_CONTAINER_RANGES.overscan),
     useSafeArea: value.useSafeArea !== false,
     safeLeft: value.safeLeft !== false, safeRight: value.safeRight !== false, safeTop: value.safeTop !== false, safeBottom: value.safeBottom !== false,
     insetLeft: positive(value.insetLeft, 0), insetRight: positive(value.insetRight, 0),

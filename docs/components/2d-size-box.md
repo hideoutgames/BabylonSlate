@@ -21,7 +21,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Max Desired Width, Max Desired Height | The largest width or height the box asks for, in pixels. Empty for none. |
 | Min Aspect Ratio | The narrowest shape, as width ÷ height, its content may take: in a box narrower than this, the content's area is shortened to it. Empty for none, the default. |
 | Max Aspect Ratio | The widest shape, as width ÷ height, its content may take: in a box wider than this, the content's area is narrowed to it. Empty for none, the default. |
-| Content Padding | Space between the box edge and its children, in pixels. |
+| Content Padding | Space between the box edge and its children, in pixels. Default 0. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 

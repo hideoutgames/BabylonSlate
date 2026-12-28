@@ -5,7 +5,7 @@ import type { StoredValueTypes } from "./class-asset-refs";
 import type { ContentRoot } from "./content-root";
 import type { EncodeQueue } from "./encode-queue";
 import type { HassetHeader } from "./hasset";
-import type { ImportRunner } from "./importers";
+import type { ImportNotice, ImportRunner } from "./importers";
 import type { ModelSourceEntry } from "./model-source-file";
 import type { MoveNotes, NewMoveNote } from "./move-notes";
 import type { AccountedPayloadLoader, AssetCatalogRead, AssetSourceLocator } from "./payload-loader";
@@ -181,6 +181,8 @@ export interface AssetImportControl {
   signal?: AbortSignal;
   /** Fraction of the file's conversion done, from 0 to 1. */
   onProgress?: (fraction: number) => void;
+  /** Called for each thing the file holds that its import left out, once its assets are written. */
+  onNotice?: (notice: ImportNotice) => void;
 }
 
 /**

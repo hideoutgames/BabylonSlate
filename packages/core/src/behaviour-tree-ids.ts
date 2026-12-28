@@ -13,17 +13,22 @@ export const BT_CLASS_ALIASES: Record<string, string> = {
   BTDecorator_BlackboardIsSet: "bt.decorator.blackboardIsSet",
   BTDecorator_CompareBlackboardValue: "bt.decorator.compareBlackboardValue",
   BTService_SetBlackboardValue: "bt.service.setBlackboard",
-  BTComposite_Selector: "bt.composite.selector",
-  BTComposite_Sequence: "bt.composite.sequence",
-  BTComposite_Parallel: "bt.composite.parallel",
 };
 
 const BUILTIN_BEHAVIOUR_TREE_CLASS_IDS = new Set([
   ...Object.keys(BT_CLASS_ALIASES),
   ...Object.values(BT_CLASS_ALIASES),
+  "bt.composite.selector",
+  "bt.composite.sequence",
+  "bt.composite.parallel",
   "bt.task.succeed",
   "bt.task.fail",
 ]);
+
+/** What to say of a missing parent Class when it is a composite, which are built in, so that no Class extends one; null for any other. */
+export function customCompositeError(parentClassId: string): string | null {
+  return parentClassId === "BTComposite" ? "Behaviour Tree composites cannot be custom." : null;
+}
 
 /** Exact native BT identities; custom classes still require catalog resolution. */
 export function isBuiltinBehaviourTreeClassId(classId: string): boolean {

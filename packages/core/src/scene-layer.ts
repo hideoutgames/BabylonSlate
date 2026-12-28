@@ -1,4 +1,5 @@
 import type { SerializedGraph } from "./project";
+import type { ValueRange } from "./value-range";
 import type { SerializedTimelineClip } from "./timeline-clips";
 import {
   createDefaultSceneSettings,
@@ -252,6 +253,11 @@ function marginFraction(value: unknown): number {
 function optionalGuid(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
+
+/** What a 2D Panel's Nine Slice Margin is held to on each side by the Inspector and by a write while the game runs: a fraction of the source. */
+export const OVERLAY_PANEL_MARGIN_RANGES = {
+  marginLeft: { min: 0, max: 1 }, marginTop: { min: 0, max: 1 }, marginRight: { min: 0, max: 1 }, marginBottom: { min: 0, max: 1 },
+} as const satisfies Record<string, ValueRange>;
 
 export function parseOverlayPanelProperties(
   value: unknown,

@@ -1,4 +1,4 @@
-import { parseDeformerProperties, type SerializedComponent } from "@haptic/core";
+import { DEFORMER_RANGES, parseDeformerProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { componentScriptNames } from "./component-graph-members";
@@ -21,7 +21,7 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
       description: "Deform the target after animation and material World Position Offset. Visual only; collision and picking keep the original geometry.", onChange: (value) => update("enabled", value) },
     { kind: "enum", id: id("targetMeshComponentId"), label: "Target Mesh", value: target?.id ?? properties.targetMeshComponentId,
       defaultValue: "", options, description: "Choose a Mesh Component on this actor. Only the first enabled Deformer for each mesh is used.", onChange: (value) => update("targetMeshComponentId", value) },
-    { kind: "slider", id: id("strength"), label: "Strength", value: properties.strength, defaultValue: 1, min: 0, max: 1, step: 0.01,
+    { kind: "slider", id: id("strength"), label: "Strength", value: properties.strength, defaultValue: 1, ...DEFORMER_RANGES.strength, step: 0.01,
       onChange: (value) => update("strength", value) },
     { kind: "vector3", id: id("resolution"), label: "Resolution", value: properties.resolution, defaultValue: [2, 2, 2],
       sensitivity: 1, commitOnEnd: true,

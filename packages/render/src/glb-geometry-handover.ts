@@ -49,6 +49,8 @@ interface CapturedNode {
   isVisible: boolean;
   enabled: boolean;
   sideOrientation: number;
+  /** Draws its vertices in order, without an index buffer: Babylon draws nothing for one that does not say so. */
+  isUnIndexed: boolean;
   materialIndex: number | null | undefined;
   geometryIndex: number;
   subMeshes: CapturedSubMesh[];
@@ -194,6 +196,7 @@ export function captureGlbBlueprint(container: AssetContainer): GlbGeometryBluep
         isVisible: node.isVisible,
         enabled: node.isEnabled(false),
         sideOrientation: node.sideOrientation,
+        isUnIndexed: node.isUnIndexed,
         materialIndex: modelMaterialIndexOf(node),
         geometryIndex,
         subMeshes,
@@ -213,6 +216,7 @@ export function captureGlbBlueprint(container: AssetContainer): GlbGeometryBluep
         isVisible: true,
         enabled: node.isEnabled(false),
         sideOrientation: Mesh.FRONTSIDE,
+        isUnIndexed: false,
         materialIndex: undefined,
         geometryIndex: -1,
         subMeshes: [],
@@ -309,6 +313,7 @@ export function materializeEngineGlbBlueprint(scene: Scene, key: string): AssetC
       scene.removeMesh(mesh, false);
       mesh.isVisible = spec.isVisible;
       mesh.sideOrientation = spec.sideOrientation;
+      mesh.isUnIndexed = spec.isUnIndexed;
       if (spec.geometryIndex >= 0) {
         builtGeometries[spec.geometryIndex]!.applyToMesh(mesh);
         if (spec.subMeshes.length > 0) {

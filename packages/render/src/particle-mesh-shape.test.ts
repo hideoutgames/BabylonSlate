@@ -3,6 +3,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { cookComplexCollisionMesh, normalizeModelPayload } from "@haptic/assets";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { createTestEngine } from "./test-support/test-engine";
 import { PREVIEW_OWNER_MESH, HapticMeshShapeBlock, meshGeometryRelativeTo } from "./particle-mesh-shape";
@@ -76,10 +77,10 @@ describe("Mesh Shape geometry", () => {
     expect(particle.direction.z).toBe(1);
   });
 
-  it("shows Owner Mesh on a unit sphere in previews", () => {
+  it("shows Owner Mesh on a sphere 1 m across in previews", () => {
     const sphere = PREVIEW_OWNER_MESH.geometry()!;
     expect(sphere.indices.length % 3).toBe(0);
     const radius = Math.hypot(sphere.positions[0]!, sphere.positions[1]!, sphere.positions[2]!);
-    expect(radius).toBeCloseTo(0.5, 3);
+    expect(radius).toBeCloseTo(0.5 * UNITS_PER_METRE, 3);
   });
 });

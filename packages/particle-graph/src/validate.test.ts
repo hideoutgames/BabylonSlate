@@ -188,61 +188,17 @@ describe("particle graph validation", () => {
     expect(found).toContainEqual(expect.objectContaining({ code: "particle.unknownNode", nodeId: "other" }));
   });
 
-  it("warns when an Attractor runs first and reads particle attributes", () => {
-    const attractorFirst = (source: string) =>
-      build(
-        [
-          ["create", "particle.create"],
-          ["shape", "shape.point"],
-          ["attract", "force.attractor"],
-          ["move", "update.basicPosition"],
-          ["output", "particle.output"],
-          ["source", source],
-        ],
-        [
-          ["create", "out", "shape", "particle"],
-          ["shape", "out", "attract", "particle"],
-          ["attract", "out", "move", "particle"],
-          ["move", "out", "output", "particle"],
-          ["source", "out", "attract", "position"],
-        ],
-      );
-    expect(diagnostics(attractorFirst("input.contextual.position"))).toContainEqual(
-      expect.objectContaining({ code: "particle.attractorParticleInput", nodeId: "attract", pinId: "position", severity: "warning" }),
-    );
-    expect(codes(attractorFirst("input.system.emitterPosition"))).not.toContain("particle.attractorParticleInput");
-    // Align Angle never sets Babylon's particle context, so it does not count as an earlier update.
-    const afterAlign = build(
-      [
-        ["create", "particle.create"],
-        ["shape", "shape.point"],
-        ["align", "update.alignAngle"],
-        ["attract", "force.attractor"],
-        ["move", "update.basicPosition"],
-        ["output", "particle.output"],
-        ["source", "input.contextual.position"],
-      ],
-      [
-        ["create", "out", "shape", "particle"],
-        ["shape", "out", "align", "particle"],
-        ["align", "out", "attract", "particle"],
-        ["attract", "out", "move", "particle"],
-        ["move", "out", "output", "particle"],
-        ["source", "out", "attract", "position"],
-      ],
-    );
-    expect(codes(afterAlign)).toContain("particle.attractorParticleInput");
-    const afterUpdate = withSpine(
-      [["attract", "force.attractor"], ["position", "input.contextual.position"]],
-      [["position", "out", "attract", "position"]],
-    );
-    afterUpdate.edges = afterUpdate.edges
-      .filter((edge) => !(edge.sourceNodeId === "move" && edge.targetNodeId === "output"))
-      .concat(
-        { id: "m-a", sourceNodeId: "move", sourcePinId: "out", targetNodeId: "attract", targetPinId: "particle" },
-        { id: "a-o", sourceNodeId: "attract", sourcePinId: "out", targetNodeId: "output", targetPinId: "particle" },
-      );
-    expect(codes(afterUpdate)).not.toContain("particle.attractorParticleInput");
+  it("reports a graph without an Emitter Output, wires to a node that is gone and wires on a pin the node lacks", () => {
+    const doc = withSpine();
+    // The normalizer always adds an Emitter Output, so take it away after.
+    const headless = { ...doc, nodes: doc.nodes.filter((entry) => entry.id !== "output"), edges: doc.edges.filter((entry) => entry.targetNodeId !== "output") };
+    expect(codes(headless)).toContain("particle.noOutput");
+    const wired = withSpine([["size", "const.float"]], [["gone", "out", "create", "size"], ["size", "value", "create", "lifetime"], ["size", "out", "create", "speed"]]);
+    const found = diagnostics(wired);
+    expect(found).toContainEqual(expect.objectContaining({ code: "particle.danglingEdge", nodeId: "create", severity: "error" }));
+    expect(found.filter((entry) => entry.code === "particle.unknownPin").map((entry) => [entry.nodeId, entry.pinId, entry.severity]))
+      .toEqual([["size", "value", "error"], ["create", "speed", "error"]]);
+    expect(codes(doc)).toEqual([]);
   });
 
   it("warns when a radial Shape has only one of its two directions", () => {

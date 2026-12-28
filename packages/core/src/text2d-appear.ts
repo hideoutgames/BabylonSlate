@@ -8,6 +8,7 @@ import {
   CLASS_REF_PREFIX, EASING_CURVES, EASING_CURVE_LABELS, isCustomEasingCurveRef, sampleEasingCurve,
   type ClassRef, type CustomEasingCurveRef,
 } from "./easing";
+import type { ValueRange } from "./value-range";
 
 export const ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID = "engine:Text2DAppearMode";
 export const ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID = "engine:Text2DAppearTransition";
@@ -150,6 +151,9 @@ function nonnegative(value: unknown, fallback: number): number {
 function normalized(value: number): number {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 }
+
+/** What a 2D Rich Text's reveal times, in seconds, are held to by the Inspector and by a write while the game runs. */
+export const TEXT_2D_APPEAR_RANGES = { appearInterval: { min: 0 }, appearDuration: { min: 0 }, appearSoundOffset: { min: 0 } } as const satisfies Record<string, ValueRange>;
 
 export function parseText2DAppearProperties(value: unknown): Text2DAppearProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};

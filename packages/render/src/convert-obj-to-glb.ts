@@ -6,10 +6,12 @@ import { Scene } from "@babylonjs/core/scene";
 import { OBJFileLoader } from "@babylonjs/loaders/OBJ/objFileLoader";
 import { GLTF2Export } from "@babylonjs/serializers/glTF/2.0";
 import {
+  encodeGlbJsonBin,
   formatImportBytes,
   groupObjImportSidecars,
   importLimitError,
   MESH_CONVERSION_MAX_SOURCE_BYTES,
+  splitGlbJsonBin,
 } from "@haptic/assets";
 
 interface ConvertObjToGlbOptions {
@@ -74,7 +76,28 @@ export async function exportConvertedSceneToGlb(
   if (!glbFile) {
     throw new Error(`${format} conversion did not write a GLB.`);
   }
-  return await blobToBytes(glbFile);
+  return withoutExporterReflectance(await blobToBytes(glbFile));
+}
+
+/** What Babylon's exporter adds to a material for the shininess of an OBJ or FBX one. No import reads them. */
+const EXPORTER_REFLECTANCE = ["KHR_materials_specular", "KHR_materials_ior"];
+
+/** The GLB without them: the import would tell people about features that their file never named. */
+function withoutExporterReflectance(bytes: Uint8Array): Uint8Array {
+  const file = splitGlbJsonBin(bytes);
+  if (!file) return bytes;
+  const materials = (file.json.materials ?? []) as Array<{ extensions?: Record<string, unknown> }>;
+  let changed = false;
+  for (const { extensions } of materials) {
+    for (const name of EXPORTER_REFLECTANCE) {
+      if (!extensions?.[name]) continue;
+      delete extensions[name];
+      changed = true;
+    }
+  }
+  if (!changed) return bytes;
+  if (Array.isArray(file.json.extensionsUsed)) file.json.extensionsUsed = file.json.extensionsUsed.filter((name) => !EXPORTER_REFLECTANCE.includes(String(name)));
+  return encodeGlbJsonBin(file.json, file.bin);
 }
 
 /**

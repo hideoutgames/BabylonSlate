@@ -1,4 +1,5 @@
 import { parseSceneLayerHitTest, type SceneLayerHitTest } from "./scene-layer";
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 
 export type PainterPoint = [number, number];
 export type PainterColor = [number, number, number, number];
@@ -97,10 +98,18 @@ function parsePainterCommands(value: unknown): PainterCommand[] {
   }
   return commands;
 }
+/** What a 2D Painter's numbers are held to by the Inspector and by a write while the game runs. */
+export const PAINTER_2D_RANGES = {
+  fillColor: COLOR_RANGE, strokeColor: COLOR_RANGE,
+  width: { min: 0.1, max: 100_000_000 }, height: { min: 0.1, max: 100_000_000 },
+  pixelsPerUnit: { min: PAINTER_MIN_PIXELS_PER_UNIT, max: PAINTER_MAX_PIXELS_PER_UNIT },
+  strokeWidth: { min: 0 },
+} as const satisfies Record<string, ValueRange>;
+
 export function parsePainter2DProperties(value: unknown): Painter2DProperties {
   const p = (value ?? {}) as Record<string, unknown>;
-  return { ...parsePainterStyle(p), width: Math.max(0.1, Math.min(100_000_000, finite(p.width, 1000))), height: Math.max(0.1, Math.min(100_000_000, finite(p.height, 1000))),
-    pixelsPerUnit: Math.max(PAINTER_MIN_PIXELS_PER_UNIT, Math.min(PAINTER_MAX_PIXELS_PER_UNIT, finite(p.pixelsPerUnit, 1))), clearEachFrame: p.clearEachFrame !== false,
+  return { ...parsePainterStyle(p), width: numberInRange(p.width, 1000, PAINTER_2D_RANGES.width), height: numberInRange(p.height, 1000, PAINTER_2D_RANGES.height),
+    pixelsPerUnit: numberInRange(p.pixelsPerUnit, 1, PAINTER_2D_RANGES.pixelsPerUnit), clearEachFrame: p.clearEachFrame !== false,
     fill: p.fill !== false, stroke: p.stroke !== false, fillRule: p.fillRule === "evenodd" ? "evenodd" : "nonzero",
     hitTest: parseSceneLayerHitTest(p.hitTest), commands: parsePainterCommands(p.commands) };
 }

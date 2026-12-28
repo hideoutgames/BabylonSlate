@@ -22,4 +22,5 @@ Pulls every particle towards a point, more strongly the closer it gets.
 
 ## Notes
 
-- Its inputs are read without a particle. If they read particle attributes, place the Attractor after another Update node.
+- It changes velocity only, so the chain also needs [**Apply Velocity**](apply-velocity.md) to move particles.
+- **Position** is in world space in a **Local** Space Particle System too.

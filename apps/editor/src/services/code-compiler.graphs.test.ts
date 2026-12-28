@@ -105,7 +105,7 @@ describe("a Code Behaviour Tree task and decorator", () => {
     const tree: BehaviourTreeDocument = { name: "Guard", rootId: "root", blackboardGuid: null, nodes: [
       { id: "root", kind: "sequence", classId: "bt.composite.sequence", children: ["patrol", "report"], decorators: [], services: [], properties: {} },
       node("patrol", "Patrol"),
-      node("report", "Report", [{ id: "closed", classId: "Closed", abortMode: "none", observedKeys: [], properties: {} }]),
+      node("report", "Report", [{ id: "closed", classId: "Closed", abortMode: "none", properties: {} }]),
     ] };
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
@@ -127,6 +127,65 @@ describe("a Code Behaviour Tree task and decorator", () => {
     // Patrol runs until its tick returns success; the closed decorator then fails the sequence before Report,
     // and the tree starts again at Patrol.
     expect(codeLogs(commands)).toEqual(["activate Actor", "tick 1", "tick 2", "evaluate", "activate Actor", "tick 1"]);
+  });
+});
+
+describe("a custom Behaviour Tree service and decorator", () => {
+  const PARENTS: Record<string, string> = { Toggle: "BTService", IsOpen: "BTDecorator" };
+  const graphClass = (name: string, nodes: Array<[id: string, type: string, data?: Record<string, unknown>]>, wires: Array<[from: string, out: string, to: string, into: string]>) => ({
+    path: `assets/${name}.class.hasset`, parentClassId: PARENTS[name]!,
+    content: {
+      nodes: nodes.map(([id, type, data = {}]) => ({ id, type, position: { x: 0, y: 0 }, data })),
+      edges: wires.map(([source, sourceHandle, target, targetHandle], index) => ({ id: `e${index}`, source, sourceHandle, target, targetHandle })),
+    },
+  });
+  const key = { "default:key": "open" };
+
+  it.each([
+    ["graphs", async () => compileGraphDocuments([
+      graphClass("Toggle", [["tick", "bt.event.tick"], ["get", "bt.blackboard.get", key], ["bool", "wildcard.to_bool"], ["not", "boolean.not"], ["set", "bt.blackboard.set", key]],
+        [["tick", "execOut", "bool", "execIn"], ["bool", "execOut", "set", "execIn"], ["get", "out", "bool", "in"], ["bool", "value", "not", "in"], ["not", "out", "set", "value"]]),
+      graphClass("IsOpen", [["ask", "bt.event.evaluate"], ["get", "bt.blackboard.get", key], ["bool", "wildcard.to_bool"], ["answer", "bt.returnCondition"]],
+        [["ask", "execOut", "bool", "execIn"], ["bool", "execOut", "answer", "execIn"], ["get", "out", "bool", "in"], ["bool", "value", "answer", "condition"]]),
+    ])],
+    ["Code", () => compile([
+      { name: "Toggle", parent: "BTService", source: `export default class Toggle extends BTService {
+  override tick() { this.ctx.setBlackboard("open", !this.ctx.getBlackboard("open")); }
+}` },
+      { name: "IsOpen", parent: "BTDecorator", source: `export default class IsOpen extends BTDecorator {
+  override evaluate(): boolean { return this.ctx.getBlackboard("open") === true; }
+}` },
+    ])],
+  ] as const)("written as %s run in a tree: the service on its interval, the decorator's answer aborting both ways", async (_how, build) => {
+    const wait = { kind: "task" as const, classId: "bt.task.wait", children: [], decorators: [], services: [], properties: { durationMs: 60_000 } };
+    const tree: BehaviourTreeDocument = { name: "Door", rootId: "root", blackboardGuid: null, nodes: [
+      { id: "root", kind: "selector", classId: "bt.composite.selector", children: ["open", "shut"], decorators: [], properties: {},
+        services: [{ id: "toggle", classId: "Toggle", intervalMs: 300, randomDeviationMs: 0, properties: {} }] },
+      { ...wait, id: "open", decorators: [{ id: "is-open", classId: "IsOpen", abortMode: "both", properties: {} }] },
+      { ...wait, id: "shut" },
+    ] };
+    const runtime = createInProcessRuntime({
+      seed: 1, dt: 0.1, preferSoftwarePhysics: true, playSceneGuid: "scene",
+      playScene: { ...createDefaultScene(), actors: [createActor("guard", "Guard", {
+        components: [{ id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree" } }],
+      })] },
+      behaviourTrees: { tree },
+    });
+    await runtime.loadScripts(await build());
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      const trees = (runtime as unknown as { behaviourTrees: { traceStates(): Array<{ btNodeId: string | null }> } }).behaviourTrees;
+      const running: Array<string | null> = [];
+      for (let index = 0; index < 9; index++) {
+        runtime.tick();
+        running.push(trees.traceStates()[0]!.btNodeId);
+      }
+      // Toggle runs as the tree starts and every third tick; the tick after it, IsOpen's new answer aborts.
+      expect(running).toEqual(["open", "open", "open", "open", "shut", "shut", "shut", "open", "open"]);
+    } finally {
+      runtime.stop();
+    }
   });
 });
 

@@ -188,7 +188,7 @@ describe("BehaviourTreeRuntime", () => {
   it("reuses a slot's evaluator hosts across ticks, and an abort reports the step of the tick that aborts", async () => {
     const commands: CommandMessage[] = [];
     const hold = { ...task("hold", "BTTask_Hold"), decorators: [{
-      id: "limit", classId: "bt.decorator.timeLimit", abortMode: "none" as const, observedKeys: [], properties: { durationMs: 150 },
+      id: "limit", classId: "bt.decorator.timeLimit", abortMode: "none" as const, properties: { durationMs: 150 },
     }] };
     const runtime = createInProcessRuntime({
       seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
@@ -218,6 +218,88 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
     } finally { runtime.stop(); }
   });
 
+  it("runs a custom Task's On Tick only until the task finishes, whether On Activate or a later step finished it", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
+      behaviourTrees: { "tree-1": { name: "Finish", rootId: "root", blackboardGuid: null, nodes: [
+        sequence(["now", "later", "wait"]), task("now", "BTTask_Now"), task("later", "BTTask_Later"), task("wait", "bt.task.wait", { durationMs: 60_000 }),
+      ] } },
+      onCommand: (command) => commands.push(command),
+    });
+    const entryPoints = [{ name: "onActivate", event: "onActivate", isAsync: false }, { name: "onBtTick", event: "onBtTick", isAsync: false }];
+    try {
+      await runtime.loadScripts([
+        // On Tick would turn the finished task into a failure, which ends the Sequence.
+        { assetGuid: "now", classId: "BTTask_Now", anchors: [], entryPoints, source: `export function onActivate(ctx) { ctx.btFinish("success"); }
+export function onBtTick(ctx) { ctx.log("log", "Probe", "now ticks"); ctx.btFinish("failure"); }` },
+        { assetGuid: "later", classId: "BTTask_Later", anchors: [], entryPoints: [{ ...entryPoints[0]!, isAsync: true }, entryPoints[1]!],
+          source: `export async function onActivate(ctx) { await ctx.delay(0.15); ctx.log("log", "Probe", "later finishes"); ctx.btFinish("success"); }
+export function onBtTick(ctx) { ctx.log("log", "Probe", "later ticks"); }` },
+      ]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      followBehaviourTree(runtime, commands, "tree-1");
+      for (let i = 0; i < 6; i += 1) {
+        runtime.tick();
+        await Promise.resolve();
+      }
+      const probes = commands.flatMap((command) => command.type === "log" && command.category === "Probe" ? [command.message] : []);
+      expect(probes).toContain("later ticks");
+      expect(probes).not.toContain("now ticks");
+      expect(probes.at(-1)).toBe("later finishes");
+      expect(btStates(commands).at(-1)).toMatchObject({ btNodeId: "wait" });
+    } finally { runtime.stop(); }
+  });
+
+  it("keeps a Task's first Finish Execute when its graph reaches a second", async () => {
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
+      behaviourTrees: { "tree-1": { name: "Twice", rootId: "twice", blackboardGuid: null, nodes: [task("twice", "BTTask_Twice")] } },
+      onCommand: () => {},
+    });
+    try {
+      await runtime.loadScripts([{ assetGuid: "twice", classId: "BTTask_Twice", anchors: [],
+        source: `export function onActivate(ctx) { ctx.btFinish("success"); ctx.btFinish("failure"); }`,
+        entryPoints: [{ name: "onActivate", event: "onActivate", isAsync: false }] }]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      const evaluate = vi.mocked(stepBehaviourTree);
+      evaluate.mockClear();
+      runtime.tick();
+      expect(evaluate.mock.results[0]!.value).toMatchObject({ status: "success" });
+    } finally { runtime.stop(); }
+  });
+
+  it("runs no On Abort for a looped Task between two runs when the component changes its tree", async () => {
+    const commands: CommandMessage[] = [];
+    const looped = { ...task("looped", "BTTask_Quick"), decorators: [{
+      id: "loop", classId: "bt.decorator.loop", abortMode: "none" as const, properties: { numLoops: 0 },
+    }] };
+    const parallel: BtNode = { ...sequence(["looped", "busy"]), kind: "parallel", classId: "bt.composite.parallel" };
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
+      behaviourTrees: { "tree-1": { name: "Both", rootId: "root", blackboardGuid: null, nodes: [parallel, looped, task("busy", "BTTask_Busy")] } },
+      onCommand: (command) => commands.push(command),
+    });
+    const entryPoints = [{ name: "onActivate", event: "onActivate", isAsync: false }, { name: "onAbort", event: "onAbort", isAsync: false }];
+    try {
+      await runtime.loadScripts([
+        { assetGuid: "quick", classId: "BTTask_Quick", anchors: [], entryPoints, source: `export function onActivate(ctx) { ctx.btFinish("success"); }
+export function onAbort(ctx) { ctx.log("log", "Probe", "quick aborted"); }` },
+        { assetGuid: "busy", classId: "BTTask_Busy", anchors: [], entryPoints, source: `export function onActivate(ctx) {}
+export function onAbort(ctx) { ctx.log("log", "Probe", "busy aborted"); }` },
+      ]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      runtime.tick();
+      runtime.tick();
+      runtime.getWorld().findActor("guard")!.components.find((entry) => entry.classId === "BehaviourTreeComponent")!.setVariable("treeGuid", "");
+      runtime.tick();
+      expect(commands.flatMap((command) => command.type === "log" && command.category === "Probe" ? [command.message] : [])).toEqual(["busy aborted"]);
+    } finally { runtime.stop(); }
+  });
+
   it("ends a custom Task's Global Event registration, which holds its actor, when the actor is destroyed", async () => {
     const runtime = createInProcessRuntime({
       seed: 1, maxActors: 4, playScene: guardScene(),
@@ -244,7 +326,7 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
     const scene = guardScene();
     scene.actors.push(createActor("target", "Target"));
     const attack = task("attack", "bt.task.wait", { durationMs: 60_000 });
-    attack.decorators.push({ id: "has-target", classId: "bt.decorator.blackboardIsSet", abortMode: "self", observedKeys: ["target"], properties: { key: "target" } });
+    attack.decorators.push({ id: "has-target", classId: "bt.decorator.blackboardIsSet", abortMode: "self", properties: { key: "target" } });
     const runtime = createInProcessRuntime({
       seed: 1, maxActors: 4, dt: 0.1, playScene: scene,
       behaviourTrees: { "tree-1": { name: "Attack", rootId: "root", blackboardGuid: "board-1", nodes: [sequence(["attack"]), attack] } },
@@ -297,7 +379,7 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
     const commands: CommandMessage[] = [];
     const latentNode: BtNode = {
       ...task("latent", "BTTask_Latent"),
-      decorators: [{ id: "gate", classId: "BTDecorator_Allow", abortMode: "none", observedKeys: [], properties: {} }],
+      decorators: [{ id: "gate", classId: "BTDecorator_Allow", abortMode: "none", properties: {} }],
       services: [{ id: "svc", classId: "BTService_Count", intervalMs: 50, randomDeviationMs: 0, properties: {} }],
     };
     const waitNode: BtNode = {

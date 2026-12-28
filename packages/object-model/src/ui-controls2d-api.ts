@@ -1,4 +1,4 @@
-import { UI_CONTROL_2D_VISUAL_PARTS, type UIControl2DClassId } from "@haptic/core";
+import { uiControl2DVisualParts, type UIControl2DClassId } from "@haptic/core";
 import type { EngineClassScriptApi, EngineScriptEvent, EngineScriptFunction, EngineScriptPin, EngineScriptVariable } from "./engine-script-api";
 
 const EXEC_IN: EngineScriptPin = { name: "exec", typeId: "exec", direction: "in" };
@@ -22,7 +22,7 @@ const ORIENTATION = variable("Orientation", "orientation", "string");
 const CHECKED = variable("Checked", "checked", "bool");
 const READ_ONLY = variable("Read Only", "readOnly", "bool");
 const TEXT_STYLE = [variable("Font Size", "fontSize"), variable("Text Color", "textColor", "string")];
-const VISUALS: EngineScriptVariable[] = UI_CONTROL_2D_VISUAL_PARTS.flatMap((part) => ["Material", "Texture"].map((kind) => ({
+const visuals = (classId: string): EngineScriptVariable[] => uiControl2DVisualParts(classId).flatMap((part) => ["Material", "Texture"].map((kind) => ({
   name: `${part[0]!.toUpperCase()}${part.slice(1)} ${kind}`, propertyKey: `${part}${kind}Guid`, typeId: "asset", typeClassId: kind,
 })));
 const FOCUS: EngineScriptVariable[] = [
@@ -57,7 +57,7 @@ const CHECKED_CHANGED = event("On Checked Changed", "CheckedChanged", [["checked
 function control(classId: UIControl2DClassId, variables: EngineScriptVariable[], functions: EngineScriptFunction[], events: EngineScriptEvent[]): EngineClassScriptApi {
   const interactive = classId !== "2DProgressBarComponent";
   return { classId,
-    variables: [...COMMON, ...variables, ...VISUALS, ...(interactive ? FOCUS : [])],
+    variables: [...COMMON, ...variables, ...visuals(classId), ...(interactive ? FOCUS : [])],
     functions: [...functions, ...(interactive ? FOCUS_FUNCTIONS : [])],
     events: [...events, ...(interactive ? FOCUS_EVENTS : [])],
   };

@@ -21,5 +21,6 @@ Ends the running task and reports success or failure to the Behaviour Tree.
 
 ## Notes
 
+- The first one a run reaches decides; a later one in the same run changes nothing.
 - A task keeps running until it reaches this node, so connect it on every path that should finish the task.
 - Only available in classes based on BTTask.

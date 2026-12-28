@@ -1326,6 +1326,8 @@ export class ParticleService {
         return null;
       }
       record = created.record;
+      // Graph blocks start at their defaults; a Basic emitter was created with its values.
+      if (record.kind === "graph") this.applySlotParameters(entry, record);
       const ready = bindParticleMaterial(record.system, lease.resource);
       this.applySpeed(record);
       applySortingToParticleSystem(record.system, context.sorting);

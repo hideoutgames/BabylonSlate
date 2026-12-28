@@ -44,13 +44,13 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
-import { classGraph, fnGraph, fnMember, gChain, gExec, gNode, gWire, printString } from "./graph";
+import { classGraph, gChain, gExec, gNode, gWire, printString } from "./graph";
 import { FEATURE_TEST_ZONES, m, metrePoint, zonePoint } from "./layout";
 
 /**
  * AI area: Blackboards, Behaviour Trees using every built-in composite, task,
- * decorator and service plus custom BTTask / BTDecorator / BTService /
- * BTComposite Classes, and the `AI and Navigation` arena (baked NavMesh with
+ * decorator and service plus custom BTTask / BTDecorator / BTService
+ * Classes, and the `AI and Navigation` arena (baked NavMesh with
  * bake bounds, static / cost / dynamic NavMesh Blockers, crowd guards and a
  * Mannequin sentry on a tower).
  */
@@ -68,7 +68,6 @@ const FEATURE_TEST_AI_NAMES = {
   reportTask: "FT_AIReportTask",
   groundedDecorator: "FT_AIGroundedDecorator",
   trackService: "FT_AITrackService",
-  patrolSequence: "FT_AIPatrolSequence",
   sentryBrain: "FT_AISentryBrain",
   turnstile: "FT_AITurnstile",
 } as const;
@@ -152,7 +151,6 @@ interface AiClassIds {
   reportTask: string;
   groundedDecorator: string;
   trackService: string;
-  patrolSequence: string;
 }
 
 const refsByContext = new WeakMap<FeatureTestContext, AiRefs>();
@@ -471,9 +469,8 @@ function btDecorator(
   classId: string,
   properties: Record<string, unknown> = {},
   abortMode: BtAbortMode = "none",
-  observedKeys: string[] = [],
 ): BtDecorator {
-  return { id, classId, abortMode, observedKeys, properties: { ...defaultPropertiesForClassId(classId), ...properties } };
+  return { id, classId, abortMode, properties: { ...defaultPropertiesForClassId(classId), ...properties } };
 }
 
 /** Zero random deviation keeps the service schedule identical every run. */
@@ -514,7 +511,7 @@ function patrolTreeDocument(classes: AiClassIds, blackboardGuid: string): Behavi
     // Clear first so a failed rally never leaves the alert stuck on.
     btComposite("alert", "sequence", "bt.composite.sequence", ["alert-clear", "alert-rally", "alert-face", "alert-hold"], {
       decorators: [
-        btDecorator("alert-set", "bt.decorator.blackboardIsSet", { key: KEY.alert }, "lowerPriority", [KEY.alert]),
+        btDecorator("alert-set", "bt.decorator.blackboardIsSet", { key: KEY.alert }, "lowerPriority"),
       ],
     }),
     btTask("alert-clear", "bt.task.setBlackboard", { key: KEY.alert, value: false }),
@@ -527,7 +524,7 @@ function patrolTreeDocument(classes: AiClassIds, blackboardGuid: string): Behavi
     btComposite(
       "patrol",
       "sequence",
-      classes.patrolSequence,
+      "bt.composite.sequence",
       ["move-out", "pause", "report", "maybe-alert", "settle", "move-home", "scan", "fx"],
       {
         decorators: [
@@ -537,7 +534,6 @@ function patrolTreeDocument(classes: AiClassIds, blackboardGuid: string): Behavi
             "bt.decorator.compareBlackboardValue",
             { key: KEY.phase, op: "neq", value: "blocked" },
             "self",
-            [KEY.phase],
           ),
         ],
         services: [btService("phase-patrol", "bt.service.setBlackboard", 1000, { key: KEY.phase, value: "patrol" })],
@@ -798,19 +794,7 @@ async function saveBtClasses(ctx: FeatureTestContext): Promise<AiClassIds> {
     }),
   );
 
-  // Data composite (sequence from ancestry, no script VM); Describe keeps it compiled.
-  const describe = fnMember("ft-ai-fn-describe", "Describe", [{ name: "Label", typeId: "string", direction: "out" }]);
-  const describeGraph = fnGraph(describe);
-  for (const node of describeGraph.nodes) {
-    if (node.id === `${describe.id}-output`) node.data["default:Label"] = "Patrol Sequence";
-  }
-  const patrolSequence = await save(
-    NAMES.patrolSequence,
-    "BTComposite",
-    classGraph({ members: [describe], functionGraphs: { [describe.id]: describeGraph } }),
-  );
-
-  return { rememberHomeTask, reportTask, groundedDecorator, trackService, patrolSequence };
+  return { rememberHomeTask, reportTask, groundedDecorator, trackService };
 }
 
 // ---------------------------------------------------------------------------

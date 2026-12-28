@@ -65,7 +65,7 @@ const TITLES: Record<string, string> = {
 
 function titleCaseSegment(raw: string): string {
   const stripped = raw.replace(
-    /^(BTTask_|BTDecorator_|BTService_|BTComposite_)/i,
+    /^(BTTask_|BTDecorator_|BTService_)/i,
     "",
   );
   return lowercaseShortPrepositions(stripped
@@ -162,7 +162,7 @@ const ROTATE_TO_FACE_FIELDS: readonly BtPropertyField[] = Object.freeze([
 ]);
 const CLIP_KIND_OPTIONS = Object.freeze([
   Object.freeze({ value: "animation", label: "Animation" }),
-  Object.freeze({ value: "sprite", label: "Sprite" }),
+  Object.freeze({ value: "sprite", label: "Sprite Animation" }),
 ]);
 const PLAY_ANIMATION_FIELDS_ANIM: readonly BtPropertyField[] = Object.freeze([
   Object.freeze(field("clipKind", "Clip Kind", "enum", "clipKind", { options: [...CLIP_KIND_OPTIONS] })),
@@ -191,6 +191,12 @@ const LOOP_FIELDS: readonly BtPropertyField[] = Object.freeze([
 const BLACKBOARD_VALUE_NODES: ReadonlySet<string> = new Set([
   "bt.task.setBlackboard", "bt.service.setBlackboard", "bt.decorator.compareBlackboardValue",
 ]);
+
+/** Whether a decorator's condition can change, so an Abort Mode can act on it: a Loop's and a Time Limit's always pass. */
+export function decoratorTakesAbortMode(classId: string): boolean {
+  const canonical = builtinClassId(classId);
+  return canonical !== "bt.decorator.loop" && canonical !== "bt.decorator.timeLimit";
+}
 
 /** Whether a built-in node's `value` is one of the type its Blackboard `key` has. */
 export function holdsBlackboardValue(classId: string): boolean {
@@ -291,20 +297,12 @@ export function propertiesForChangedClass(
   return next;
 }
 
-export function kindForCatalogClassId(
-  classId: string,
-  parentOf?: (id: string) => string | null | undefined,
-): BtNodeKind {
-  let current: string | null | undefined = classId;
-  const seen = new Set<string>();
-  while (current && !seen.has(current)) {
-    seen.add(current);
-    const canonical = builtinClassId(current);
-    if (canonical === "bt.composite.selector") return "selector";
-    if (canonical === "bt.composite.sequence") return "sequence";
-    if (canonical === "bt.composite.parallel") return "parallel";
-    if (current === "BTComposite") return "sequence";
-    current = parentOf?.(current) ?? null;
+/** A built-in composite's kind; any other class, custom ones included, is a task. */
+export function kindForCatalogClassId(classId: string): BtNodeKind {
+  switch (classId) {
+    case "bt.composite.selector": return "selector";
+    case "bt.composite.sequence": return "sequence";
+    case "bt.composite.parallel": return "parallel";
+    default: return "task";
   }
-  return "task";
 }

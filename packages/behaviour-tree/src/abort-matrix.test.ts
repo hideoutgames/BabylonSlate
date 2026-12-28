@@ -31,7 +31,6 @@ function patrolTree(abortMode: BtAbortMode): BehaviourTreeDocument {
     id: "watch",
     classId: "bt.decorator.blackboardIsSet",
     abortMode,
-    observedKeys: ["alert"],
     properties: { key: "alert" },
   });
   const wait = node("idle", "task", "bt.task.wait");
@@ -56,7 +55,6 @@ function guardedWait(abortMode: BtAbortMode): BehaviourTreeDocument {
     id: "alive",
     classId: "bt.decorator.blackboardIsSet",
     abortMode,
-    observedKeys: ["ok"],
     properties: { key: "ok" },
   });
   const wait = node("idle", "task", "bt.task.wait");

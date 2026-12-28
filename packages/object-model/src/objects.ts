@@ -547,6 +547,11 @@ export class Actor extends EngineObject {
     this.world?.noteActorTransformChanged?.(this, "script");
   }
 
+  /** Physics moved the actor to the current `transform`, written another way (Move Character): `poseWrittenByPhysics` holds until something writes it again. */
+  notePhysicsPose(): void {
+    this._physicsPoseRevision = this._transformRevision;
+  }
+
   /**
    * Apply a stepped physics pose directly without emitting a `"script"`
    * transform writeback. Advances `transformRevision` and emits `"physics"`

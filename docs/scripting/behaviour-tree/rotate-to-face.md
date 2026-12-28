@@ -8,9 +8,9 @@ Turns the actor to face a world position.
 
 ## Settings
 
-| Setting | Description |
-| --- | --- |
-| Target | The world position to face. |
+| Setting | Default | Description |
+| --- | --- | --- |
+| Target | 0, 0, 1 | The world position to face. |
 
 ## Notes
 

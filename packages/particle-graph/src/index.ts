@@ -65,6 +65,7 @@ export {
   type ParticleGradientStop,
 } from "./gradient";
 export {
+  PARTICLE_BOUND_OPERATION,
   lowerParticleGraphDocument,
   lowerParticleGraphDocumentCached,
   particleGraphCompileKey,

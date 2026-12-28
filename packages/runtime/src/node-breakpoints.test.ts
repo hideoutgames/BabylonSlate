@@ -364,7 +364,7 @@ describe("Behaviour Tree breakpoints", () => {
   it("stop when a tree node fails, naming the tree's component and its actor", async () => {
     const blocked = btNode("blocked", "task", "bt.task.succeed");
     blocked.decorators.push({
-      id: "need", classId: "bt.decorator.blackboardIsSet", abortMode: "none", observedKeys: ["target"], properties: { key: "target" },
+      id: "need", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "target" },
     });
     const wait = { ...btNode("wait", "task", "bt.task.wait"), properties: { durationMs: 10_000 } };
     const guard = createActor("guard", "Guard", {
