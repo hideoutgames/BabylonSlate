@@ -482,6 +482,11 @@ export function TreeView({
     } else if (event.key === "F2" && activeNode.renamable && onRenameRequest) {
       onSelect?.(activeNode.id);
       onRenameRequest(activeNode.id);
+    } else if (onContextMenu && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
+      const row = document.getElementById(rowId(activeNode.id));
+      if (!row) return;
+      const { left, bottom } = row.getBoundingClientRect();
+      onContextMenu(activeNode.id, left, bottom);
     } else if (event.key === "Enter") {
       onSelect?.(activeNode.id);
       onActivate?.(activeNode.id);

@@ -1720,4 +1720,16 @@ describe("TreeView", () => {
     expect(commits).toBe(settled + 1);
     expect(screen.getByTestId("tree-row-other").getAttribute("data-drop-after")).toBe("true");
   });
+
+  it("opens a tree row's context menu with the Menu key and Shift+F10", () => {
+    const onContextMenu = vi.fn();
+    const row = (id: string) => ({ id, label: id, depth: 0, hasChildren: false, expanded: false });
+    render(<TreeView aria-label="Actors" nodes={[row("a"), row("b")]} selectedId="b" onSelect={vi.fn()} onContextMenu={onContextMenu} />);
+    const tree = screen.getByRole("tree", { name: "Actors" });
+    expect(fireEvent.keyDown(tree, { key: "F10" })).toBe(true);
+    // Handled keys keep the browser from asking the tree itself for a menu.
+    expect(fireEvent.keyDown(tree, { key: "F10", shiftKey: true })).toBe(false);
+    expect(fireEvent.keyDown(tree, { key: "ContextMenu" })).toBe(false);
+    expect(onContextMenu.mock.calls.map(([id]) => id)).toEqual(["b", "b"]);
+  });
 });
