@@ -475,15 +475,15 @@ function catalogNodeListed(def: NodeDefinition, options?: ScriptPaletteOptions):
   if (def.internal) return false;
   // Events, custom ones included, belong in the Event Graph; a function runs from its own entry node.
   if (options?.activeFunctionId && isEventEntryNodeType(def.id)) return false;
-  if (isEditorGraphHost(options ?? {}) && !nodeWorksInEditorTool(def)) return false;
+  if (isEditorGraphHost(options ?? {}) && !nodeWorksInEditorTool(def, {}, options)) return false;
   // Input events run in the tick that has the input, so only in graphs whose object ticks.
   if (eventNameForEntry({ typeId: def.id, properties: {} }) === INPUT_EVENT &&
     (options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick"))) return false;
   if (def.editorOnly && !isEditorGraphHost(options ?? {})) {
     return false;
   }
-  // Extension nodes call a game library, which editor graphs and Animation Graphs never load.
-  if (def.id.startsWith(EXTENSION_NODE_TYPE_PREFIX) && (isEditorGraphHost(options ?? {}) || options?.animationGraphHost)) {
+  // Extension nodes call a game library, which Animation Graphs never load.
+  if (def.id.startsWith(EXTENSION_NODE_TYPE_PREFIX) && options?.animationGraphHost) {
     return false;
   }
   if (def.hosts?.length && !classLineageIncludesAny(def.hosts, options)) {
@@ -510,7 +510,7 @@ export function scriptGraphTakesNode(
   if (typeId === ANIM_NOTIFY_EVENT_TYPE) return options.animationGraphHost === "object";
   if (typeId === ANIM_POSE_USE_CACHED_TYPE) return options.animationGraphHost === "pose";
   if (!isInjectedScriptNode(typeId)) return catalogNodeListed(def, options);
-  if (isEditorGraphHost(options) && !nodeWorksInEditorTool(def, data)) return false;
+  if (isEditorGraphHost(options) && !nodeWorksInEditorTool(def, data, options)) return false;
   if (isOwnedGetNode(typeId)) return options.ownedActors !== undefined;
   return typeof data.classId !== "string" || otherClassAllowedOnHost(data.classId, options);
 }
@@ -725,7 +725,7 @@ function scriptPaletteInjectorNodes(
   ];
   return markOutOfContext(isEditorGraphHost(options ?? {}) ? rows.filter((row) => {
     const def = nodeRegistry.get(row.nodeType ?? row.id);
-    return !def || nodeWorksInEditorTool(def, row.defaultData);
+    return !def || nodeWorksInEditorTool(def, row.defaultData, options);
   }) : rows, options);
 }
 

@@ -114,6 +114,8 @@ export type ClassHeaderFunction = {
   category?: string;
   /** A function a Call waits for: a Code class's `async` method, or a graph Class's latent function in its saved header (`GraphClassMember.async`). */
   async?: true;
+  /** A Function Library's function that needs a running game: the first node that does (`GraphClassMember.needsGame`). */
+  needsGame?: string;
 };
 
 export type ClassHeaderVariable = {
@@ -311,6 +313,7 @@ export function classHeaderMeta(graph: {
     implementsInterface?: { assetGuid: string; methodId: string };
     overrides?: { classId: string; memberId: string };
     async?: boolean;
+    needsGame?: string;
     category?: string;
     loading?: "soft";
     unit?: string;
@@ -341,6 +344,7 @@ export function classHeaderMeta(graph: {
       if (member.sealed === true) fn.sealed = true;
       if (member.pure === true) fn.pure = true;
       if (member.async === true) fn.async = true;
+      if (member.needsGame) fn.needsGame = member.needsGame;
       if (member.implementsInterface?.assetGuid && member.implementsInterface.methodId) {
         fn.implementsInterface = {
           assetGuid: member.implementsInterface.assetGuid,

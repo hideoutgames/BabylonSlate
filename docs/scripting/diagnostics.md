@@ -80,6 +80,7 @@
 | `function.pure_latent` | A Pure function holds a node that waits. Remove the node, or turn off **Pure**. |
 | `function.name_collision` | Two functions of the Class have names that differ only in spaces or symbols, such as **Do Thing** and **Do_Thing**. Rename one of them. |
 | `function.call_parent_invalid` | **Call Parent** is outside an override of that function. Delete it. |
+| `function.needs_game` | An editor tool calls a [Function Library](functions.md#function-libraries) function that uses a [node that needs a game](editor-scripting.md#nodes-that-need-a-game), itself or through a function it calls. The call still runs, but that node does not work. Call another function, or leave it if the rest is enough. |
 | `delegate.missing_member` | **Create Event** names a function or custom event that no longer exists, or none. Choose another one. |
 | `delegate.signature_mismatch` | The inputs of the function or event a **Create Event** or Delegate copies have changed. Choose it again. |
 | `dispatcher.name_collision` | Two Event Dispatchers of the Class and its parents share a name. Rename one of them. |
@@ -224,6 +225,7 @@
 | `code.editor_library` | An Editor Function Library is called outside editor utilities. Call it only from Editor Utility Objects and Editor Function Libraries. |
 | `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists, or check its spelling. |
 | `code.engine_await` | An engine function that waits is called without `await`. Await it inside an `async` method. |
+| `code.engine_needs_game` | An editor tool calls an engine function that [needs a running game](editor-scripting.md#nodes-that-need-a-game), which it does not have. Remove the call. |
 | `code.async_dropped` | An `async` method is started without `await` or `return` in a function that is not `async`, so engine functions fail in it after its first wait. [Await or return it](code.md#await-or-return-async-methods). |
 | `code.engine_for_await` | `for await` is used in Code that calls engine functions. Await each value in a loop instead. |
 | `code.engine_value` | `Engine` or `Math` is used as a value, which includes every function in the compiled code. Call the functions directly. |

@@ -3,6 +3,11 @@ import type { GraphNode } from "./ir";
 
 const CONTEXT_MEMBER = /\bctx\??\.(\w+)/g;
 
+/** The script context members `code` uses. */
+export function contextMembersIn(code: string): Set<string> {
+  return new Set([...code.matchAll(CONTEXT_MEMBER)].map((match) => match[1]!));
+}
+
 const memo = new WeakMap<NodeDefinition, ReadonlySet<string>>();
 
 /**
@@ -19,7 +24,7 @@ export function nodeContextMembers(def: NodeDefinition): ReadonlySet<string> {
 function probeContextMembers(def: NodeDefinition): Set<string> {
   const members = new Set<string>();
   const scan = (code: string | undefined): void => {
-    for (const [, name] of code?.matchAll(CONTEXT_MEMBER) ?? []) members.add(name!);
+    for (const name of contextMembersIn(code ?? "")) members.add(name);
   };
   const node: GraphNode = { id: "probe", typeId: def.id, position: { x: 0, y: 0 }, pins: def.pins({}), properties: {} };
   const probe: CodegenContext = {

@@ -14,7 +14,7 @@ import {
 } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { isPureAnimGraphHost } from "../lib/class-event-catalog";
-import { engineMembersNeedGame } from "../lib/editor-tool-nodes";
+import { classMembersWorkInEditorTool } from "../lib/editor-tool-nodes";
 import { isLatentFunctionKey, variableAccessTitle, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
 import {
   ENGINE_CLASS_SCRIPT_APIS,
@@ -167,13 +167,13 @@ export type PaletteSceneDocument = {
 
 /**
  * Whether the host's graph lists the members of `classId`. A game graph has no editor tool to reach; an editor tool's
- * graph runs without a game, so it never holds an engine component, actor, Scene or Scene Layer.
+ * graph has only its own lineage and the Function Libraries (`classMembersWorkInEditorTool`).
  */
 export function otherClassAllowedOnHost(
   classId: string,
   options?: ScriptPaletteOptions,
 ): boolean {
-  if (isEditorGraphHost(options ?? {})) return !engineMembersNeedGame(classId);
+  if (isEditorGraphHost(options ?? {})) return classMembersWorkInEditorTool(classId, options);
   const parentOf =
     options?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
   return !isEditorGraphClass(classId, parentOf);
