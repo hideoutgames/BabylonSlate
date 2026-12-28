@@ -253,7 +253,7 @@ import {
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
-import { nearestTexturesEnabled, nearestTexturesWaiting, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures, setSmoothTextures, smoothTexture } from "./nearest-textures";
+import { nearestTexturesEnabled, nearestTexturesWaiting, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures, setTextureSamplers, textureSamplerIdentity } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
@@ -1282,11 +1282,11 @@ function initializeEngine(
     syncPixelMatchedCameras();
   };
   if (options.nearestTextures !== undefined) setNearestTextures(engine, options.nearestTextures);
-  if (options.smoothTextures) setSmoothTextures(engine, options.smoothTextures);
+  if (options.textureSamplers) setTextureSamplers(engine, options.textureSamplers);
   // The Engine's other views (the editor's settings) switch it too: this view redraws with the new sampling.
-  let smoothTexturesChanged: (() => void) | null = null;
+  let textureSamplersChanged: (() => void) | null = null;
   const releaseNearestTextures = observeNearestTextures(engine, (assets) => {
-    if (assets) smoothTexturesChanged?.();
+    if (assets) textureSamplersChanged?.();
     syncPixelMatchedCameras();
     scheduler.invalidate("asset");
   });
@@ -1428,7 +1428,7 @@ function initializeEngine(
   const materialLibrary = new MaterialLibrary({
     globalParameters,
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
-    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${smoothTexture(engine, guid) ? " smooth" : ""}` : undefined; },
+    textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${textureSamplerIdentity(engine, guid)}` : undefined; },
     functions: () => materialFunctionRecord,
     acquireTexture: (guid, consumerScene, filter) => {
       if (binding.renderTargetTextures?.has(guid)) {
@@ -2236,8 +2236,8 @@ function initializeEngine(
     freezeLibraryMaterials();
     scheduler.invalidate("asset");
   };
-  // Another view of the Engine changed which Textures filter smoothly: what this view's Materials sample is another one.
-  smoothTexturesChanged = () => {
+  // Another view of the Engine changed how Textures are sampled: what this view's Materials sample is another one.
+  textureSamplersChanged = () => {
     materialRevision += 1;
     refreshDecalMaterials(scene);
     reapplyMaterials();

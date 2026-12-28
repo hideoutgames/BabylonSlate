@@ -56,6 +56,7 @@ import {
   type IndexedAsset,
   type PluginGraphInput,
   type PluginSource,
+  type TextureSampler,
 } from "@haptic/assets";
 import {
   missingPackedMaterialTextureGuids,
@@ -195,7 +196,7 @@ export type CollectExportGameParams = {
   pixelPerfect?: boolean;
   /** Nearest Texture Filtering as the game draws it (`nearestTextureFiltering`). */
   nearestTextures?: boolean;
-  smoothTextures?: readonly string[];
+  textureSamplers?: Readonly<Record<string, TextureSampler>>;
   physicsWorld: "2d" | "3d";
   /** The platform the game is packaged for: its platform directives and modules apply. */
   platform: import("@haptic/core").BuildPlatform;
@@ -941,7 +942,7 @@ export async function collectAndExportGame(
     sortingLayers: params.sortingLayers,
     pixelPerfect: params.pixelPerfect,
     nearestTextures: params.nearestTextures,
-    smoothTextures: params.smoothTextures,
+    textureSamplers: params.textureSamplers,
     physicsWorld: params.physicsWorld,
     platform: params.platform,
     collisionPresets: params.collisionPresets,

@@ -1,4 +1,4 @@
-import { textureSmoothFiltering } from "./texture-lod";
+import { TEXTURE_MIPMAP_LABELS, TEXTURE_WRAP_LABELS, textureSampler, type TextureSampler } from "./texture-sampler";
 import { DOCUMENT_CHUNK_ID } from "./document-chunk";
 import type { GraphDiff } from "./asset-diff-graph";
 import { diffGraphDocuments, isGraphDocument } from "./asset-diff-graph-families";
@@ -316,6 +316,8 @@ async function textureDiff(baseSide: Side, compareSide: Side): Promise<TextureDi
   const rasterLabel = (entry: ChunkEntry | undefined, version: AssetVersion) =>
     version.header ? (entry ? `${entry.mime.replace(/^image\//, "").toUpperCase()}, ${formatBytes(entry.byteLength)}, ${shortDigest(entry.sha256)}` : "None") : undefined;
   const text = (key: string) => (payload: Record<string, unknown> | undefined) => (payload ? (payload[key] === undefined ? "None" : String(payload[key])) : undefined);
+  const sampler = (key: string, label: string, shown: (settings: TextureSampler) => string) =>
+    valueRow(key, label, before && shown(textureSampler(before) ?? {}), after && shown(textureSampler(after) ?? {}), String);
   const rows: PropertyDiffRow[] = [
     valueRow("size", "Size", size(before), size(after), String),
     valueRow("fileSize", "File Size", storedBytes(base), storedBytes(compare), (value) => formatBytes(value as number)),
@@ -323,7 +325,10 @@ async function textureDiff(baseSide: Side, compareSide: Side): Promise<TextureDi
     valueRow("usage", "Usage", text("usage")(before), text("usage")(after), String),
     valueRow("compression", "Compression", before ? compressionLabel(before) : undefined, after ? compressionLabel(after) : undefined, String),
     valueRow("downsample", "Downsample", text("downsample")(before), text("downsample")(after), String),
-    valueRow("smoothFiltering", "Smooth Filtering", before && textureSmoothFiltering(before), after && textureSmoothFiltering(after), (value) => (value ? "On" : "Off")),
+    sampler("wrapU", "Wrap U", ({ wrapU }) => TEXTURE_WRAP_LABELS[wrapU ?? "repeat"]),
+    sampler("wrapV", "Wrap V", ({ wrapV }) => TEXTURE_WRAP_LABELS[wrapV ?? "repeat"]),
+    sampler("mipmaps", "Mipmaps", ({ mipmaps }) => TEXTURE_MIPMAP_LABELS[mipmaps ?? "auto"]),
+    sampler("smoothFiltering", "Smooth Filtering", ({ smoothFiltering }) => (smoothFiltering ? "On" : "Off")),
   ];
   const raster = async (side: Side, entry: ChunkEntry | undefined): Promise<TextureRaster | null> => {
     const bytes = entry ? await side.version.chunk(entry.id, side.source) : null;

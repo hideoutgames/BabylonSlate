@@ -102,6 +102,56 @@ describe("resizeStraightAlpha", () => {
   });
 });
 
+describe("resizing colors", () => {
+  /** A black and white checker of single texels. */
+  const checker = (size: number) => new Uint8Array(Array.from({ length: size * size }, (_, index) => (index + Math.floor(index / size)) % 2 ? [255, 255, 255, 255] : [0, 0, 0, 255]).flat());
+  const near = (values: Uint8Array, wanted: number) => { for (let at = 0; at < values.length; at += 4) expect(Math.abs(values[at]! - wanted), `texel ${at / 4}`).toBeLessThanOrEqual(2); };
+
+  it("averages the light they stand for, and data as numbers", () => {
+    near(resizeStraightAlpha(checker(64), 64, 64, { width: 8, height: 8 }, true), 188);
+    near(resizeStraightAlpha(checker(64), 64, 64, { width: 8, height: 8 }), 128);
+  });
+
+  it("leaves a flat color as it is", () => {
+    for (const texel of [[0, 1, 10, 255], [11, 120, 254, 90], [255, 60, 200, 0]]) {
+      const flat = new Uint8Array(Array.from({ length: 35 }, () => texel).flat());
+      expect([...resizeStraightAlpha(flat, 7, 5, { width: 3, height: 8 }, true)]).toEqual(Array.from({ length: 24 }, () => texel).flat());
+    }
+  });
+
+  it("reads a picture the platform decodes a band at a time, and leaves data and an unchanged size to the canvas", async () => {
+    const size = 200, stored = checker(size), read: number[] = [];
+    vi.stubGlobal("createImageBitmap", async () => ({ width: size, height: size, close: () => undefined }));
+    vi.stubGlobal("OffscreenCanvas", class {
+      private top = 0;
+      constructor(readonly width: number, readonly height: number) {}
+      getContext() {
+        return {
+          clearRect: () => undefined,
+          drawImage: (_source: unknown, _x: number, y: number) => { this.top = -y; },
+          getImageData: (_x: number, _y: number, width: number, height: number) => {
+            read.push(height);
+            return { data: new Uint8ClampedArray(width * height * 4).map((_, at) => stored[this.top * size * 4 + at] ?? 0) };
+          },
+        };
+      }
+    });
+    try {
+      const jpeg = new Uint8Array([0xff, 0xd8]);
+      const { rgba, ...rest } = await decodeSourceToRgba(jpeg, 50, "image/jpeg", { color: true });
+      expect(rest).toEqual({ width: 50, height: 50, clamped: true });
+      near(rgba, 188);
+      expect(read).toEqual([64, 64, 64, 64]);
+      read.length = 0;
+      await decodeSourceToRgba(jpeg, 50, "image/jpeg");
+      await decodeSourceToRgba(jpeg, size, "image/jpeg", { color: true });
+      expect(read).toEqual([50, size]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("decodeSourceToRgba with straightAlpha", () => {
   const leaf = pngFixture({ width: 2, height: 1, colorType: 6, bitDepth: 8, rows: [[20, 200, 40, 0, 20, 200, 40, 255]] });
 

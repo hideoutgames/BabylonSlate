@@ -17,7 +17,7 @@ import {
   materialTextureSampling,
   MATERIAL_TEXTURE_SAMPLING,
 } from "./resource-cache";
-import { setSmoothTextures } from "./nearest-textures";
+import { setTextureSamplers } from "./nearest-textures";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { accountedEntry, setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { packRawRgbaTexture } from "@haptic/assets";
@@ -45,11 +45,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("a Material's sampling of a Texture with Smooth Filtering on", () => {
+describe("a Material's sampling of a Texture with settings of its own", () => {
+  // Babylon's: 0 clamps, 1 repeats, 2 mirrors; 1 is nearest, 2 linear without mip levels, 6 nearest that blends levels.
+  it.each([
+    ["a wrap on each side", { wrapU: "clamp", wrapV: "mirror" }, { wrapU: 0, wrapV: 2 }, { wrapU: 0, wrapV: 2, samplingMode: 1, noMipmap: true }],
+    ["no mip levels", { mipmaps: "off" }, { samplingMode: 2, noMipmap: true }, { samplingMode: 1, noMipmap: true }],
+    ["mip levels", { mipmaps: "on" }, {}, { samplingMode: 6 }],
+    ["smooth texels without mip levels", { mipmaps: "off", smoothFiltering: true }, { samplingMode: 2, noMipmap: true }, { samplingMode: 2, noMipmap: true }],
+  ] as const)("takes %s, for a Linear and a Nearest Texture Sample", (_, sampler, linear, nearest) => {
+    const engine = new NullEngine();
+    try {
+      setTextureSamplers(engine, new Map([["bark", sampler]]));
+      const taken = (filter?: "nearest") => {
+        const { invertY, anisotropicFilteringLevel, ...rest } = assetTextureSampling(engine, "bark", materialTextureSampling(filter));
+        void anisotropicFilteringLevel;
+        expect(invertY).toBe(false);
+        return rest;
+      };
+      expect(taken()).toEqual(linear);
+      expect(taken("nearest")).toEqual(nearest);
+    } finally {
+      engine.dispose();
+    }
+  });
+
   it("blends its texels with mip levels where a Texture Sample asks for Nearest, and leaves every other Texture's alone", () => {
     const engine = new NullEngine();
     try {
-      setSmoothTextures(engine, new Set(["bark"]));
+      setTextureSamplers(engine, new Map([["bark", { smoothFiltering: true }]]));
       const nearest = materialTextureSampling("nearest");
       expect(assetTextureSampling(engine, "leaves", nearest)).toEqual({ ...PIXEL_ART_TEXTURE_SAMPLING, ...MATERIAL_TEXTURE_SAMPLING });
       expect(assetTextureSampling(engine, "bark", nearest)).toEqual(MATERIAL_TEXTURE_SAMPLING);

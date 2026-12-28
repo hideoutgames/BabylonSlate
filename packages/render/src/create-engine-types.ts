@@ -483,8 +483,8 @@ export interface CreateEngineOptions {
    * the editor switches it on its shared Engine with `setNearestTextures`.
    */
   nearestTextures?: boolean;
-  /** The Texture assets with Smooth Filtering on, for the whole Engine, set when given (`setSmoothTextures`). */
-  smoothTextures?: ReadonlySet<string>;
+  /** The sampler settings of the Texture assets that have any, for the whole Engine, set when given (`setTextureSamplers`). */
+  textureSamplers?: ReadonlyMap<string, import("@haptic/assets").TextureSampler>;
   /** Texture pixels keyed by Texture asset guid. */
   textureBytes?: ReadonlyMap<string, Uint8Array | Blob>;
   renderTargets?: MeshAssetContext["renderTargets"];
