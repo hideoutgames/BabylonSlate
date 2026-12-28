@@ -913,6 +913,17 @@ describe("TilemapPaint", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("pans with the next finger after one whose release the page never heard, instead of pinching", async () => {
+    render(<TilemapHarness initial={mapWithGround() as unknown as Record<string, unknown>} onChange={() => {}} />);
+    const canvas = await waitFor(() => screen.getByTestId("tilemap-paint-canvas"));
+    const zoom = canvas.getAttribute("data-zoom");
+    dispatchPointerEvent(canvas, "pointerdown", { pointerId: 1, clientX: 10, clientY: 10 });
+    dispatchPointerEvent(canvas, "pointerdown", { pointerId: 2, isPrimary: true, clientX: 40, clientY: 40 });
+    dispatchPointerEvent(canvas, "pointermove", { pointerId: 2, clientX: 80, clientY: 40 });
+    await waitFor(() => expect(canvas.getAttribute("data-pan-x")).toBe("40"));
+    expect(canvas.getAttribute("data-zoom")).toBe(zoom);
+  });
+
   it("redraws a pan drag once per animation frame and lands the last position on release", async () => {
     const frames = new Map<number, FrameRequestCallback>();
     let lastFrame = 0;

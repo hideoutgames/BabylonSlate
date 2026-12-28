@@ -245,13 +245,15 @@ describe("SkyboxCreatorPreview", () => {
       class PointerEvent extends MouseEvent {
         pointerId: number;
         pointerType: string;
+        isPrimary: boolean;
         constructor(
           type: string,
-          init: MouseEventInit & { pointerId?: number; pointerType?: string } = {},
+          init: MouseEventInit & { pointerId?: number; pointerType?: string; isPrimary?: boolean } = {},
         ) {
           super(type, init);
           this.pointerId = init.pointerId ?? 0;
           this.pointerType = init.pointerType ?? "mouse";
+          this.isPrimary = init.isPrimary ?? false;
         }
       },
     );
@@ -425,6 +427,7 @@ describe("SkyboxCreatorPreview", () => {
           clientY: y,
           pointerId: 1,
           pointerType: "mouse",
+          buttons: type === "pointerup" ? 0 : 1,
         }),
       );
     };
@@ -477,6 +480,7 @@ describe("SkyboxCreatorPreview", () => {
     const dispatchPointer = (type: string, x: number, y: number) => {
       handle.dispatchEvent(new PointerEvent(type, {
         bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: "touch",
+        buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0,
       }));
     };
     dispatchPointer("pointerdown", 385, 290);
@@ -490,6 +494,33 @@ describe("SkyboxCreatorPreview", () => {
     const dragged = onChange.mock.calls.at(-1);
     dispatchPointer("pointercancel", 0, 0);
     expect(onChange.mock.calls.at(-1)).toBe(dragged);
+  });
+
+  it("resizes with the next finger after one whose release the page never heard, instead of pinching", async () => {
+    const drag = async (lost: boolean) => {
+      const onChange = vi.fn();
+      const view = render(
+        <SkyboxCreatorPreview
+          payload={{ ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1" } as unknown as Record<string, unknown>}
+          onCreate={() => {}}
+          onChange={onChange}
+        />,
+      );
+      mockRect(screen.getByTestId("skybox-creator-net-host"), 400, 300);
+      mockRect(screen.getByTestId("skybox-creator-net"), 400, 300);
+      const handle = await screen.findByTestId("skybox-creator-source-handle-se");
+      const touch = (type: string, pointerId: number, clientX: number, clientY: number) => handle.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, pointerId, pointerType: "touch", isPrimary: true, buttons: 1 }));
+      if (lost) touch("pointerdown", 1, 100, 100);
+      touch("pointerdown", 2, 385, 290);
+      touch("pointermove", 2, 345, 260);
+      const placed = JSON.stringify(onChange.mock.calls.at(-1));
+      view.unmount();
+      return placed;
+    };
+    const clean = await drag(false);
+    expect(clean).toContain("sourcePlacement");
+    expect(await drag(true)).toBe(clean);
   });
 });
 

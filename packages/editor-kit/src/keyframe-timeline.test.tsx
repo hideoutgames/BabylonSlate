@@ -370,6 +370,18 @@ describe("KeyframeTimeline", () => {
   });
 });
 
+it("drags a key with the next finger after one whose release the page never heard, instead of pinching", () => {
+  const onMove = vi.fn();
+  render(<Harness onMove={onMove} />);
+  const touch = (type: "pointerdown" | "pointermove" | "pointerup", pointerId: number, clientX: number) =>
+    act(() => dispatchPointerEvent(lanes(), type, { pointerId, isPrimary: true, clientX, clientY: y(1) }));
+  touch("pointerdown", 1, x(3));
+  touch("pointerdown", 2, x(1));
+  touch("pointermove", 2, x(1.5));
+  touch("pointerup", 2, x(1.5));
+  expect(onMove.mock.calls.map(([, phase]) => phase)).toEqual(["start", "move", "end"]);
+});
+
 describe("KeyframeTimeline lanes", () => {
   let theme: Record<string, string>;
   let fills: string[];

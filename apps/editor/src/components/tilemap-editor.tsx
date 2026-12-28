@@ -88,6 +88,7 @@ import {
   type ContextMenuItem,
   type PropertyRow,
   TablerHandStopIcon,
+  usePressedPointers,
 } from "@haptic/editor-kit";
 import {
   addTilemapLayer,
@@ -1148,7 +1149,10 @@ export function TilemapPaint({
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pendingPickerRef = useRef<{ x: number; y: number } | null>(null);
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pointersRef = usePressedPointers((pointerId) => {
+    cancelPointer(pointerId);
+    if (pointersRef.current.size === 0) hoverStore.set(null, tilemap);
+  });
   const pinchStartRef = useRef<{
     panX: number;
     panY: number;
@@ -1623,6 +1627,21 @@ export function TilemapPaint({
   const touchUi = useTouchUi();
 
   /** The Select tool's keys on the focused canvas: arrows nudge (Shift: 8 cells), Escape clears, Enter places a paste. */
+  /** A finger or button on the map was cancelled, or lost without a release. */
+  function cancelPointer(pointerId: number) {
+    if (viewFrameRef.current !== null) flushView();
+    // A drag whose release never arrived still lands, as a stroke does.
+    select.release(pointerId);
+    if (pivotDragRef.current?.pointerId === pointerId) cancelPivotDrag();
+    if (panDragRef.current?.pointerId === pointerId) panDragRef.current = null;
+    if (pointersRef.current.size < 2) pinchStartRef.current = null;
+    if (pointersRef.current.size === 0) {
+      pendingPickerRef.current = null;
+      finishStroke();
+      pinchActiveRef.current = false;
+    }
+  }
+
   const onCanvasKeyDown = (event: ReactKeyboardEvent<HTMLCanvasElement>) => {
     if (!selecting || event.altKey || event.ctrlKey || event.metaKey) return;
     const step = event.shiftKey ? 8 : 1;
@@ -1943,10 +1962,7 @@ export function TilemapPaint({
             } catch {
               // Synthetic PointerEvents (Playwright / jsdom) have no active pointer.
             }
-            pointersRef.current.set(pointerId, {
-              x: event.clientX,
-              y: event.clientY,
-            });
+            pointersRef.current.press(event);
             menuPointRef.current = { x: event.clientX, y: event.clientY };
             if (pointersRef.current.size >= 2) {
               cancelStroke();
@@ -2134,21 +2150,9 @@ export function TilemapPaint({
           onPointerCancel={(event) => {
             selectMenu.bind.onPointerCancel(event);
             const pointerId = pointerIdOf(event);
-            if (viewFrameRef.current !== null) flushView();
             pointersRef.current.delete(pointerId);
-            // A drag whose release never arrived still lands, as a stroke does.
-            select.release(pointerId);
-            if (pivotDragRef.current?.pointerId === pointerId) cancelPivotDrag();
+            cancelPointer(pointerId);
             if (event.pointerType !== "mouse" && pointersRef.current.size === 0) hoverStore.set(null, tilemap);
-            if (panDragRef.current?.pointerId === pointerId) {
-              panDragRef.current = null;
-            }
-            if (pointersRef.current.size < 2) pinchStartRef.current = null;
-            if (pointersRef.current.size === 0) {
-              pendingPickerRef.current = null;
-              finishStroke();
-              pinchActiveRef.current = false;
-            }
           }}
         />
         {selecting ? <SelectReadout store={hoverStore} outline={select.outline} lost={select.lost} /> : null}
