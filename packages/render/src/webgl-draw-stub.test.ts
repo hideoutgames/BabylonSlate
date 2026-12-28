@@ -49,6 +49,33 @@ it("turns draws, clears, blits and uniform uploads into no-ops, and leaves what 
   expect(stubWebGlDraws(engine, true)).toBe(false);
 });
 
+it("puts back the functions the context had of its own, which the draws after a measurement still need", () => {
+  const { engine, made } = host();
+  const context = (engine as unknown as { _gl: RecordingContext & Record<string, unknown> })._gl;
+  // As the state filter stands before a draw: it makes the element buffer binding that waits, then the draw.
+  const native = context.drawElements.bind(context);
+  const filtered = (): void => { context.calls.push("flushElement"); native(); };
+  context.drawElements = filtered;
+  const calls = EVERY_CALL.flatMap((call) => (call === "drawElements" ? ["flushElement", call] : [call]));
+  expect(made()).toEqual(calls);
+  stubWebGlDraws(engine, true);
+  expect(made()).toEqual(["uniform1i", "uniformBlockBinding", "bindTexture", "bufferSubData", "texSubImage2D"]);
+  stubWebGlDraws(engine, false);
+  // Deleted instead, the draw would reach the context without the binding it waits for.
+  expect(context.drawElements).toBe(filtered);
+  expect(made()).toEqual(calls);
+});
+
+it("leaves a function put on the context during the measurement as it is", () => {
+  const { engine } = host();
+  const context = (engine as unknown as { _gl: RecordingContext & Record<string, unknown> })._gl;
+  stubWebGlDraws(engine, true);
+  const later = (): void => { context.calls.push("later"); };
+  context.clear = later;
+  stubWebGlDraws(engine, false);
+  expect(context.clear).toBe(later);
+});
+
 it("draws again when ended, with every program's cached uniform values forgotten", () => {
   const { engine, pipeline, made } = host();
   stubWebGlDraws(engine, true);
