@@ -33,7 +33,7 @@ import {
   timelineProxyPinId,
 } from "@haptic/scripting-nodes";
 import { actor, comp, instanceComponents, meshComp, requireRef, tf, tfm, type FeatureTestContext, type Vec3 } from "./context";
-import { classGraph, gChain, gNode, gWire, getVar, printString, setVar, varMember } from "./graph";
+import { classGraph, gChain, gExec, gNode, gWire, getVar, printString, setVar, varMember } from "./graph";
 import { FEATURE_TEST_EASING_CURVE_CLASS } from "./scripting";
 import { m } from "./layout";
 
@@ -365,7 +365,8 @@ function createClipNodeData(timelineGuid: string, assetGuid: string, name: strin
  * FT_HUD's script, after its probe's report: Create FT_HudPulse Timeline
  * Clip with Badge bound to the probed title text (`componentNode`'s
  * `component`), kept in `Pulse`, and played; every FT_HUD instance pulses
- * its own title.
+ * its own title. The clip ping-pongs for as long as it plays, whoever holds
+ * it, so the script stops it as the layer goes.
  */
 export function withFeatureTestHudPulse(graph: SerializedGraph, refs: { timeline: string; hudPulse: string }, after: string, componentNode: string): SerializedGraph {
   const data = createClipNodeData(refs.timeline, refs.hudPulse, HUD_PULSE, HUD_PULSE_PROXIES);
@@ -381,6 +382,9 @@ export function withFeatureTestHudPulse(graph: SerializedGraph, refs: { timeline
       setVar("pulse-keep", pulse, 520, y),
       gNode("pulse-play", "timelineClip.play", 780, y),
       printString("pulse-report", 1040, y, `FT_HUD script plays its own ${HUD_PULSE}`),
+      gNode("pulse-end", "flow.event.destroyed", 1300, y),
+      getVar("pulse-kept", pulse, 1300, y + 180),
+      gNode("pulse-stop", "timelineClip.stop", 1560, y),
     ],
     edges: [
       ...graph.edges,
@@ -389,6 +393,8 @@ export function withFeatureTestHudPulse(graph: SerializedGraph, refs: { timeline
       gWire(componentNode, "component", "pulse-create", timelineProxyPinId(HUD_PULSE_PROXIES[0]!.id)),
       gWire("pulse-create", "clip", "pulse-keep", "value"),
       gWire("pulse-create", "clip", "pulse-play", "target"),
+      gExec("pulse-end", "pulse-stop"),
+      gWire("pulse-kept", "value", "pulse-stop", "target"),
     ],
   };
 }

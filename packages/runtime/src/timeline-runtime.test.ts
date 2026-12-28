@@ -498,6 +498,19 @@ describe("Timeline Clip asset instances", () => {
     near(back.transform.position, { x: 1, y: 0, z: 0 });
   });
 
+  it("plays on in silence when a bound object is destroyed: only a proxy nobody bound is reported", () => {
+    const { runtime, timeline, front, warn } = instanceSetup();
+    const swing = runtime.createInstance(timeline, "swing", { door: front })!;
+    runtime.play(swing);
+    runtime.advance(0.5, [], () => true);
+    front.destroyed = true;
+    runtime.advance(0.5, [], () => true);
+    runtime.advance(0.5, [], () => true);
+    expect(swing.playback.time).toBe(1.5);
+    expect(runtime.bound(swing, "door")).toEqual([]);
+    expect(warn.mock.calls.map((call) => call[0])).toEqual(["Door Swing: the Glow proxy is not bound."]);
+  });
+
   it("skips an unbound proxy's tracks and warns once, and refuses an object of the wrong kind", () => {
     const { runtime, timeline, front, lamp, warn } = instanceSetup();
     const swing = runtime.createInstance(timeline, "swing", { door: lamp, glow: front })!;
