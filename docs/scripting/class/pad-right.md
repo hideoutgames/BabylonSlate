@@ -23,3 +23,4 @@ Adds characters after a string until it reaches a length.
 ## Notes
 
 - A string already that long is unchanged. An empty **Pad Character** pads with spaces.
+- **Length** is at most 4096: a larger one pads to 4096 characters.

@@ -24,3 +24,4 @@ Adds characters before a string until it reaches a length.
 
 - "7" padded to 3 with "0" returns "007". A string already that long is unchanged.
 - An empty **Pad Character** pads with spaces.
+- **Length** is at most 4096: a larger one pads to 4096 characters.
