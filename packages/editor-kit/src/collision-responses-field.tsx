@@ -72,7 +72,7 @@ export function CollisionResponsesField({
               <button
                 type="button"
                 disabled={disabled}
-                className="rounded px-1 @max-[14rem]/property-grid:px-0 text-muted-foreground hover:text-foreground disabled:pointer-events-none"
+                className="min-h-[calc(1rem*var(--density-scale,1))] rounded px-1 @max-[14rem]/property-grid:px-0 text-muted-foreground hover:text-foreground disabled:pointer-events-none"
                 aria-label={`Set All Layers to ${response.label}`}
                 data-testid={`${testId}-all-${response.value}`}
                 onClick={() => setLayers(layers.map((_, index) => index), response.value)}

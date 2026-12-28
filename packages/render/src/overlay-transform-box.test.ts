@@ -946,10 +946,11 @@ describe("overlayBoxLocalBounds", () => {
     expect(bounds).toEqual({ minX: -50, maxX: 50, minY: -50, maxY: 50 });
   });
 
-  it.each(["2DSliderComponent", "2DRangeSliderComponent"])("frames a %s by its Width and Height, not by the thumbs past its ends", (classId) => {
+  it.each(["2DSliderComponent", "2DRangeSliderComponent"])("frames a %s by its Width and Height, not by a part past its ends", (classId) => {
     const { scene } = createHandle();
     const origin = createUIControl2DMesh(scene, "slider", { classId, properties: { width: 400, height: 60, value: 0, lowerValue: 0, upperValue: 1 } });
     const parts = origin.getChildMeshes().filter((mesh) => mesh.isEnabled());
+    parts.at(-1)!.position.x = -200;
     for (const mesh of [origin, ...parts]) mesh.computeWorldMatrix(true);
     expect(Math.min(...parts.map((mesh) => mesh.getBoundingInfo().boundingBox.minimumWorld.x))).toBeLessThan(-200);
     expect(overlayBoxLocalBounds(origin, [origin, ...parts])).toEqual({ minX: -200, maxX: 200, minY: -30, maxY: 30 });

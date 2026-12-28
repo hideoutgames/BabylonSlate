@@ -50,7 +50,7 @@ The Input Type picks the on-screen keyboard on touch devices and the characters 
 ## Notes
 
 - Scene Layers only.
-- Tapping the field starts editing. On touch devices the on-screen keyboard opens, and input methods that compose text work as usual. Tap in the text to move the caret, or drag across it to select. Tapping outside the field confirms the edit.
+- Tapping the field starts editing. On touch devices the on-screen keyboard opens, and input methods that compose text work as usual. Tap in the text to move the caret, or drag across it to select. Tapping outside the field confirms the edit, and so does leaving the game for another app or window.
 - <kbd>Enter</kbd> confirms. <kbd>Escape</kbd> puts back the text from before the edit.
 - Text that is wider than the field shrinks to fit.
 - Change the text from a graph with **Set Text**. The field shows it at once, also while the player is typing, and typing goes on from the new text. <kbd>Escape</kbd> then puts that text back, unless the graph set it in answer to the typing.

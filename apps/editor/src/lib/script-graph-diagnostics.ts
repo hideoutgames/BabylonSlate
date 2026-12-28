@@ -173,6 +173,7 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
     otherClassGraphs,
     subsystemClasses: catalogs.subsystemClasses,
     globalEvents: catalogs.globalEvents,
+    animGraphs: catalogs.animGraphs,
     saveGameDefinition: catalogs.saveGameDefinition,
     transformScriptBody: check.transformScriptBody,
     colorPalettes: check.colorPalettes,

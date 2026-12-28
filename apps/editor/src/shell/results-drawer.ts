@@ -64,11 +64,12 @@ export interface DrawerGroup {
 export interface DrawerDock {
   groups: readonly unknown[];
   hasMaximizedGroup: () => boolean;
-  adjacentGroupInDirection: (group: never, direction: "up" | "down") => unknown;
 }
 
 interface Drawer {
   collapsed: boolean;
+  /** The group stands where it can shrink to its tabs (`canShrink`); elsewhere its button is not offered. */
+  collapsible: boolean;
   openHeight: number;
   /** Collapsed by hand, with or without results: it stays closed until it is opened by hand. */
   minimised: boolean;
@@ -77,6 +78,9 @@ interface Drawer {
   /** Opened by a result and not touched since: it collapses again when its results clear. */
   untouched: boolean;
 }
+
+/** A group's tab strip. */
+const TABS = ".dv-tabs-and-actions-container";
 
 /**
  * The documents whose results window was collapsed by hand. A document's windows unmount while its tab is behind others
@@ -131,11 +135,46 @@ export function resultsShowing(panel: { api: { isVisible: boolean }; group: obje
   return panel !== undefined && panel.api.isVisible && !drawerCollapsed(panel.group);
 }
 
-/** Its tabs' height where the group can shrink to it: docked, with another window above or below to take the room. */
+/** Whether the group's drawer can be collapsed where the group stands; false for a group without a results window. */
+export function drawerCollapsible(group: object): boolean {
+  return drawers.get(group)?.collapsible ?? false;
+}
+
+/**
+ * Whether the group can be as short as its tabs: docked in a column with another window to take the room, and not
+ * maximized. A group in a row is as tall as the row, and a floating one has no neighbor. Read from the dock's own
+ * nesting, not from where groups are on screen, so it holds for a dock that another document hides.
+ */
+function canShrink(dock: DrawerDock, group: DrawerGroup): boolean {
+  if (group.api.location.type !== "grid" || dock.hasMaximizedGroup()) return false;
+  let view = group.element.closest(".dv-view");
+  while (view) {
+    const siblings = [...(view.parentElement?.children ?? [])].filter((entry) => entry.matches(".dv-view.visible"));
+    const split = view.parentElement?.parentElement;
+    if (siblings.length > 1) return split?.classList.contains("dv-vertical") ?? false;
+    // Alone in its branch, it is sized as the branch is.
+    view = split?.closest(".dv-view") ?? null;
+  }
+  return false;
+}
+
+/** Its tabs' height where the group can shrink to it; 0 too while its document is hidden. */
 function tabsHeight(dock: DrawerDock, group: DrawerGroup): number {
-  if (group.api.location.type !== "grid" || dock.hasMaximizedGroup()) return 0;
-  const beside = (["up", "down"] as const).some((side) => dock.adjacentGroupInDirection(group as never, side));
-  return beside ? (group.element.querySelector(".dv-tabs-and-actions-container")?.clientHeight ?? 0) : 0;
+  return canShrink(dock, group) ? (group.element.querySelector(TABS)?.clientHeight ?? 0) : 0;
+}
+
+/** Makes the group as tall as its tabs, at the current Touch Target Size. */
+function shrinkToTabs(dock: DrawerDock, group: DrawerGroup): void {
+  const height = tabsHeight(dock, group);
+  if (height === 0) return;
+  const shrink = (to: number) => {
+    group.api.setConstraints({ minimumHeight: to, maximumHeight: to });
+    group.api.setSize({ height: to });
+  };
+  shrink(height);
+  // The dock takes its share of the gap between groups out of this one; the tabs need it back.
+  const missing = height - group.element.clientHeight;
+  if (missing > 0) shrink(height + missing);
 }
 
 /** Shrinks a group with a results window to its tabs, or gives it its height back. */
@@ -143,18 +182,10 @@ function setDrawerCollapsed(dock: DrawerDock, group: DrawerGroup, collapsed: boo
   const drawer = drawers.get(group);
   if (!drawer || drawer.collapsed === collapsed || !dock.groups.includes(group)) return;
   if (collapsed) {
-    const height = tabsHeight(dock, group);
-    if (height === 0) return;
+    if (tabsHeight(dock, group) === 0) return;
     // A layout saved with the drawer collapsed comes back at the window minimum, which is no height anyone chose.
     if (group.api.height > DOCK_WINDOW_MINIMUM_HEIGHT) drawer.openHeight = group.api.height;
-    const shrink = (to: number) => {
-      group.api.setConstraints({ minimumHeight: to, maximumHeight: to });
-      group.api.setSize({ height: to });
-    };
-    shrink(height);
-    // The dock takes its share of the gap between groups out of this one; the tabs need it back.
-    const missing = height - group.element.clientHeight;
-    if (missing > 0) shrink(height + missing);
+    shrinkToTabs(dock, group);
   } else {
     group.api.setConstraints({ minimumHeight: DOCK_WINDOW_MINIMUM_HEIGHT, maximumHeight: Number.MAX_SAFE_INTEGER });
     group.api.setSize({ height: drawer.openHeight });
@@ -179,7 +210,7 @@ export function openDrawer(dock: DrawerDock, group: DrawerGroup): void {
 /** The button's press: opens the drawer, or collapses it until it is opened by hand. */
 export function toggleDrawer(dock: DrawerDock, group: DrawerGroup): void {
   const drawer = drawers.get(group);
-  if (!drawer) return;
+  if (!drawer || !drawer.collapsible) return;
   if (drawer.collapsed) {
     openDrawer(dock, group);
     return;
@@ -203,7 +234,8 @@ export interface DrawerResults {
  * Nothing else opens it by itself. Collapsed by hand (the button beside the tabs, `ResultsDrawerToggle`), it stays so
  * whatever arrives, until it is opened by hand: one of its group's tabs, the button, or an action that asks for a
  * window of the group (`openDrawer`). Opened or touched by hand, or mounted open with results, it stays as it is left.
- * On a phone, which shows one window at a time, it does nothing.
+ * Moved to where its group cannot shrink (a column of its own, floating, maximized), it opens and is no longer
+ * minimised, so it stays open when it is moved back. On a phone, which shows one window at a time, it does nothing.
  */
 export function useResultsDrawer(
   props: Partial<Pick<IDockviewPanelProps, "api" | "containerApi">> | undefined,
@@ -221,18 +253,29 @@ export function useResultsDrawer(
     const dock = containerApi as unknown as DrawerDock;
     let group = api.group as unknown as DrawerGroup;
     let subscription: { dispose: () => void } | undefined;
+    // Touch Target Size changes the tabs' height, also while another document hides them.
+    const tabs = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (!drawers.get(group)?.collapsed) return;
+      const height = tabsHeight(dock, group);
+      if (height > 0 && height !== group.element.clientHeight) shrinkToTabs(dock, group);
+    });
     /** A relaid dock (a window opened, Focus) moves the panel to a new group, where the drawer is as it was. */
     const join = (carried?: Drawer) => {
       group = api.group as unknown as DrawerGroup;
-      const minimised = carried?.minimised ?? (documentId !== undefined && minimisedDocuments.has(documentId));
+      const collapsible = canShrink(dock, group);
+      // Where it cannot shrink, the window of another of the document's docks may still be minimised.
+      const minimised = carried?.minimised ?? (collapsible && documentId !== undefined && minimisedDocuments.has(documentId));
       drawers.set(group, {
         collapsed: false,
+        collapsible,
         openHeight: carried?.openHeight ?? DRAWER_HEIGHT,
         minimised,
         documentId,
         // A window that comes up open may have been opened by hand before it was last unmounted: only an opening seen here counts.
         untouched: carried?.untouched ?? false,
       });
+      const strip = group.element.querySelector(TABS);
+      if (strip) tabs?.observe(strip);
       if (carried ? carried.collapsed : minimised || (emptyRef.current && api.isVisible)) setDrawerCollapsed(dock, group, true);
       // Another window brought to the front of the group needs the height. One that only comes up because the front
       // one closed or left, and this window itself, do not: only the user opens it (its tab calls `openDrawer`).
@@ -246,6 +289,7 @@ export function useResultsDrawer(
     };
     const leave = () => {
       subscription?.dispose();
+      tabs?.disconnect();
       const drawer = drawers.get(group);
       const carried = drawer && { ...drawer };
       setDrawerCollapsed(dock, group, false);
@@ -266,9 +310,18 @@ export function useResultsDrawer(
     for (const type of touches) document.addEventListener(type, touch, true);
     const subscriptions = [
       api.onDidGroupChange(() => join(leave())),
-      // Moved to a place of its own, such as a column, it needs its height back.
       containerApi.onDidLayoutChange(() => {
-        if (drawers.get(group)?.collapsed && tabsHeight(dock, group) === 0) setDrawerCollapsed(dock, group, false);
+        const drawer = drawers.get(group);
+        if (!drawer) return;
+        const collapsible = canShrink(dock, group);
+        if (!collapsible) {
+          // Moved to a place of its own, such as a column, it needs its height back, and is minimised no longer.
+          if (drawer.minimised) setMinimised(drawer, false);
+          setDrawerCollapsed(dock, group, false);
+        }
+        if (drawer.collapsible === collapsible) return;
+        drawer.collapsible = collapsible;
+        notify();
       }),
     ];
     return () => {

@@ -177,15 +177,6 @@ export function nodeApiModule(
   };
 }
 
-/** The fields of the values graphs also read from the array some components store them as (a 2D Text's Color). */
-const STORED_AS_ARRAY: Readonly<Record<string, readonly string[]>> = {
-  Vector2: ["x", "y"], Vector3: ["x", "y", "z"], Vector4: ["x", "y", "z", "w"], Quaternion: ["x", "y", "z", "w"],
-  Color: ["x", "y", "z", "w"], Rotator: ["pitch", "yaw", "roll"],
-};
-
-/** `__hapticFields(value, names)`: a value stored as an array, as the object Code has it as; a color without alpha is opaque. */
-const FIELDS_OF_ARRAY = "const __hapticFields = (value, names) => Array.isArray(value) ? Object.fromEntries(names.map((name, index) => [name, value[index] ?? (name === \"w\" ? 1 : 0)])) : value;";
-
 /**
  * `__hapticCodeMembers(scope)`: installs each member on its engine bases' prototypes, once per base (a member another
  * module installed stays), so it is shared by every Code class of that base and reachable on any of their objects.
@@ -217,9 +208,7 @@ function memberLines(members: readonly NodeApiMemberUse[], constant: ReadonlyMap
       descriptor = `{ value: function (${names.join(", ")}) { return ${invoke(own(member.call), member.call.usesContext, ["this.self", ...names], member.call.async)}; }, writable: true }`;
     } else {
       const get = member.get!;
-      const fields = STORED_AS_ARRAY[member.type ?? ""];
-      const read = invoke(own(get), get.usesContext, ["this.self"], false);
-      const getter = `get: function () { return ${fields ? `__hapticFields(${read}, ${JSON.stringify(fields)})` : read}; }`;
+      const getter = `get: function () { return ${invoke(own(get), get.usesContext, ["this.self"], false)}; }`;
       const setter = member.set
         ? `set: function (value) { ${invoke(own(member.set), member.set.usesContext, ["this.self", isClassType(member.type) ? "scope.classValue(value)" : "value"], false)}; }`
         : `set: function () { throw new TypeError(${JSON.stringify(`${member.name} is read-only.`)}); }`;
@@ -227,7 +216,6 @@ function memberLines(members: readonly NodeApiMemberUse[], constant: ReadonlyMap
     }
     installs.push(`  install(${JSON.stringify(member.bases)}, ${JSON.stringify(member.name)}, ${descriptor});`);
   }
-  if (installs.some((line) => line.includes("__hapticFields("))) lines.push(FIELDS_OF_ARRAY);
   lines.push(...compiled, "function __hapticCodeMembers(scope) {",
     "  const install = (bases, name, descriptor) => {",
     "    for (const base of bases) {",

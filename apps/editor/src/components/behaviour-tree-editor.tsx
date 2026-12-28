@@ -54,7 +54,7 @@ import {
   SelectableText,
   TypeColorMark,
   WindowedList,
-  WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+  useTwoLineRowHeight,
   assetRowIdentity,
   mergePropertyRows,
   pinPickerColorVar,
@@ -633,6 +633,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
 
 /** Tapping a row focuses its node; a double-tap or **Open** also brings the graph window forward. */
 export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
+  const twoLineRowHeight = useTwoLineRowHeight();
   const { diagnostics, doc, treeName, documentId } = useBehaviourTreeDocument();
   const { focusNode } = useBehaviourTreeEditingActions();
   // The tree, then the node as the canvas titles it; a node the tree no longer has leaves the tree alone.
@@ -663,7 +664,7 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
         <ScrollArea className="min-h-0 flex-1 py-1">
           <WindowedList
             itemCount={diagnostics.length}
-            rowHeight={WINDOWED_LIST_TOUCH_ROW_HEIGHT}
+            rowHeight={twoLineRowHeight}
           >
             {(index) => {
               const row = diagnostics[index]!;

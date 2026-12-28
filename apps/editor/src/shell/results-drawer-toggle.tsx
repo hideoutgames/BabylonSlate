@@ -2,12 +2,13 @@ import { useSyncExternalStore } from "react";
 import type { IDockviewHeaderActionsProps } from "dockview-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
-import { drawerCollapsed, subscribeDrawers, toggleDrawer, type DrawerDock, type DrawerGroup } from "./results-drawer";
+import { drawerCollapsed, drawerCollapsible, subscribeDrawers, toggleDrawer, type DrawerDock, type DrawerGroup } from "./results-drawer";
 
-/** At the end of the tabs of a group with a results window: opens or collapses it (`useResultsDrawer`). */
+/** At the end of the tabs of a group with a results window: opens or collapses it, where the group can shrink (`useResultsDrawer`). */
 export function ResultsDrawerToggle({ group, containerApi }: IDockviewHeaderActionsProps) {
   const collapsed = useSyncExternalStore(subscribeDrawers, () => drawerCollapsed(group));
-  if (collapsed === undefined) return null;
+  const collapsible = useSyncExternalStore(subscribeDrawers, () => drawerCollapsible(group));
+  if (collapsed === undefined || !collapsible) return null;
   return (
     <IconActionButton
       label={collapsed ? "Expand" : "Collapse"}

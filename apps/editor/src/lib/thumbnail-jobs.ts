@@ -9,6 +9,15 @@ import { tileThumbnailJobs } from "./tile-asset-thumbnails";
 const ORDER: Record<string, number> = { Texture: 0, Sprite: 1, Tileset: 1, Tilemap: 1 };
 const inOrder = (a: ModelThumbnailJob, b: ModelThumbnailJob): number => (ORDER[a.type!] ?? 2) - (ORDER[b.type!] ?? 2);
 
+/** Material domains that draw no surface a capture could show: a particle's and a whole view's. */
+const DOMAINS_WITHOUT_THUMBNAIL: ReadonlySet<unknown> = new Set(["particle", "postProcess"]);
+
+/** Whether an asset of this saved header can have a thumbnail. A Class also needs a Prefab to show. */
+export function assetHasThumbnail(header: IndexedAsset["header"]): boolean {
+  return isThumbnailableAssetType(header.type) &&
+    !(header.type === "Material" && DOMAINS_WITHOUT_THUMBNAIL.has(header.payload?.domain));
+}
+
 /**
  * Generation jobs for those of `guids` that have thumbnails: Textures, Models,
  * Animations, Materials, Sprites, Tilesets, Tilemaps and actor Classes that
@@ -28,7 +37,7 @@ export async function thumbnailJobsFor(
     const asset = byGuid.get(guid);
     if (!asset || asset.placeholder) continue;
     const type = asset.header.type as NonNullable<ModelThumbnailJob["type"]>;
-    if (!isThumbnailableAssetType(type)) continue;
+    if (!assetHasThumbnail(asset.header)) continue;
     // A Class without a Prefab (a component, an interface) has nothing to draw.
     if (type === "Class" && revisions.revision(guid) === null) continue;
     jobs.push({
@@ -45,7 +54,7 @@ export const SAVED_DEPENDANT_THUMBNAIL_LIMIT = 16;
 
 /**
  * Jobs for the Materials and actor Classes whose stored thumbnails a save made stale: the saved ones, all of them, then
- * those that show a saved asset (a Material Instance of a saved Material, a Class using it, a child Class), the
+ * those that show a saved asset (a Material using a saved Texture or Function, a Class using it, a child Class), the
  * nearest first and `SAVED_DEPENDANT_THUMBNAIL_LIMIT` at most, since each is a capture on the shared Engine. One
  * past the limit keeps its type icon until **Generate Thumbnail**. Models, Animations and tile assets have their own queues.
  */
@@ -60,7 +69,7 @@ export async function savedThumbnailJobs(
   const drawn = (guid: string): boolean => {
     const asset = byGuid.get(guid);
     if (!asset || asset.placeholder) return false;
-    return asset.header.type === "Material" ||
+    return (asset.header.type === "Material" && assetHasThumbnail(asset.header)) ||
       (asset.header.type === "Class" && classDocumentShowsPrefab(asset.header.parentClass, parentOf));
   };
   const targets = saved.filter((guid, index) => saved.indexOf(guid) === index && drawn(guid));

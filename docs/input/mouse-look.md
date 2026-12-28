@@ -7,8 +7,9 @@ The camera hangs on a [Spring Arm](../components/spring-arm.md) around the playe
 ## The Input Axis
 
 1. In the **Content Browser**, choose **New Asset > Input > Input Axis** and name it **Look**.
-2. Set **Value** to **2D X and Y**, then choose **Add Preset > Mouse**. It adds **Mouse X** on the X direction and **Mouse Y** on the Y direction.
-3. Set the **Scale** of both controls to 0.2: a fifth of a degree for each pixel the mouse moves. For players who want the vertical direction the other way, make the Scale of **Mouse Y** negative or turn on **Invert**.
+2. Set **Value** to **2D X and Y**, then choose **Add Preset > Mouse**. It adds **Mouse X** on the X direction and **Mouse Y** on the Y direction, both with a **Scale** of 0.2.
+
+The **Scale** is how much each pixel the mouse moves adds to the value. The graph below turns the camera by the value in degrees, so 0.2 is 0.2 degrees per pixel; a higher Scale turns faster. For players who want the vertical direction the other way, make the Scale of **Mouse Y** negative or turn on **Invert**.
 
 ## The camera
 

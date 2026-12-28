@@ -22,6 +22,7 @@ import {
   createRuntimeFromLoad,
   captureConsoleLogs,
   diagnosticSourceKey,
+  ReliantLoads,
   type RuntimeDriver,
 } from "@haptic/runtime";
 import {
@@ -819,7 +820,7 @@ function initializePlayer(
       if (!applyPlayerActiveScene(handle, game.scenes, { type: "activeScene", sceneAssetGuid }, hostSceneGuid, receivedActiveScene, content.audioReverbByScene)) {
         throw new Error("The requested scene is not available in this build.");
       }
-      if (game.acquireScene && sceneAssetGuid !== startup) { handle.releaseInitialSources(); game.releaseStartup?.(); refreshSourceContent(); publishAssetStates(); }
+      if (game.acquireScene && sceneAssetGuid !== startup) reliant.after(() => { if (!halted) { handle.releaseInitialSources(); game.releaseStartup?.(); refreshSourceContent(); publishAssetStates(); } });
       hostSceneGuid = sceneAssetGuid;
       receivedActiveScene = true;
     },
@@ -1090,6 +1091,8 @@ function initializePlayer(
   own(() => sceneSources?.dispose());
   const preloads = new Map<string, { controller: AbortController; release?: () => void }>();
   const preparingPreloads = new Map<string, Set<string>>();
+  /** A global Scene Layer's actor outlives the first Scene, whose sources its own load may still rely on. */
+  const reliant = new ReliantLoads();
   const preloadResult = (result: { preloadId: string; success: boolean; error?: string; progress?: number }) => {
     if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
     else runtime?.notifyAssetPreloadResult(result);
@@ -1127,6 +1130,7 @@ function initializePlayer(
     request.controller.abort();
     request.release?.();
     if (!halted) { refreshSourceContent(); publishAssetStates(); }
+    reliant.settle(id);
   };
   own(() => { for (const id of preloads.keys()) releasePreload(id); });
   const receivePreload = (command: { type: string } & Record<string, unknown>): boolean => {
@@ -1138,6 +1142,7 @@ function initializePlayer(
     releasePreload(preloadId);
     const request: { controller: AbortController; release?: () => void } = { controller: new AbortController() };
     preloads.set(preloadId, request);
+    if (ids.length && ids.every(id => publishedStates.get(id) === "ready")) reliant.begin(preloadId);
     preparingPreloads.set(preloadId, requiredGameAssets(manifest, ids));
     clearResourceFailures(ids);
     publishAssetStates();
@@ -1165,6 +1170,7 @@ function initializePlayer(
         preparingPreloads.delete(preloadId);
         publishAssetStates();
         preloadResult({ preloadId, success: true, progress: 1 });
+        reliant.settle(preloadId);
       } catch (error) { releaseRender?.(); source.release(); throw error; }
     })().catch((error: unknown) => {
       if (preloads.get(preloadId) !== request) return;

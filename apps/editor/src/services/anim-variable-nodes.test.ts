@@ -6,6 +6,9 @@ import { countMemberReferences, rewriteTypeMemberValues } from "../lib/member-re
 import { hydrateSerializedGraphForEditor, validateSerializedGraph } from "./graph-validation";
 import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
 import { animVariableLookup, stampAnimVariableNodes } from "./anim-variable-nodes";
+import type { OpenDocument } from "./document-service";
+import { openGraphDiagnostics } from "./open-graph-diagnostics";
+import type { ProjectService } from "./project-service";
 import { registryReferenceOptions } from "./member-reference-scan";
 
 const registry = createDefaultNodeRegistry();
@@ -200,5 +203,36 @@ describe("a rule comparing two Enum variables of different Enums", () => {
     expect(codes(rule)).toEqual([["error", "type.mismatch", "equal"]]);
     // The canvas drops the wire it cannot draw, so the stored rule is the one to check.
     expect(codes(hydrateSerializedGraphForEditor(rule, registry, { enums, structs: {} }))).toEqual([]);
+  });
+});
+
+describe("the check a compile and the Class editor share", () => {
+  it("types an Enum variable's Get as Play does, so comparing it is no error, and a different Enum is one", async () => {
+    const graph = (enumGuid: string): SerializedGraph => ({
+      nodes: [
+        node("begin", "flow.event.beginPlay"),
+        node("anim-ref", "variables.get", { variableId: "component:anim", variableName: "Anim", componentId: "anim", typeId: "object", typeClassId: "AnimationGraphComponent", implicitSelf: true, classId: "Hero" }),
+        node("get", "anim.actor.getVariable", { "default:name": "Stance" }),
+        node("equal", "enum.equals", { enumGuid }),
+        node("branch", "flow.branch"),
+      ],
+      edges: [wire("begin", "execOut", "branch", "execIn"), wire("anim-ref", "value", "get", "target"), wire("get", "value", "equal", "a"), wire("equal", "out", "branch", "condition")],
+      components: [animComponent as never],
+    });
+    const enumAsset = (guid: "stance" | "weapon") => ({ path: `assets/${guid}.hasset`, header: { guid, name: enums[guid].name, type: "Enum", payload: { kind: "enum", members: enums[guid].members } } });
+    const assets = [
+      { path: "assets/Hero.class.hasset", header: { guid: "hero", name: "Hero", type: "Class", parentClass: "Actor", payload: {} } },
+      { path: "assets/Loco.anim3d.hasset", header: { guid: "loco", name: "Loco", type: "AnimationGraph3D", payload: { variables: [{ name: "Stance", typeId: "enum", typeClassId: "stance" }] } } },
+      enumAsset("stance"), enumAsset("weapon"),
+    ];
+    const registry = { list: () => assets, getByPath: (path: string) => assets.find((asset) => asset.path === path), getByGuid: (guid: string) => assets.find((asset) => asset.header.guid === guid),
+      listRoots: () => [], folderTree: () => ({ path: "", children: [] }), generation: 1 };
+    const mismatches = async (enumGuid: string) => {
+      const doc = { id: "graph:assets/Hero.class.hasset", ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" }, content: graph(enumGuid), layout: null, dirty: false } as OpenDocument;
+      const [check] = await openGraphDiagnostics([doc], { open: [doc], project: { registry } as unknown as ProjectService, projectDocument: null });
+      return check!.rows.filter((row) => row.code === "type.mismatch").map((row) => row.nodeId);
+    };
+    expect(await mismatches("stance")).toEqual([]);
+    expect(await mismatches("weapon")).toEqual(["equal"]);
   });
 });

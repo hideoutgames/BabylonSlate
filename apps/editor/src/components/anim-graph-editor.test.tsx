@@ -646,6 +646,33 @@ describe("AnimGraphEditor", () => {
     await waitFor(() => expect(rows()).toEqual([]));
   });
 
+  it("opens the rule or state graph that holds a node chosen elsewhere, as from Play's errors", async () => {
+    store.view.kind = "anim-graph-3d";
+    store.reset(locoGraph() as unknown as Record<string, unknown>);
+    const { containerApi, addPanel } = fakeDock();
+    let validation!: ReturnType<typeof useValidation>;
+    function Probe() { validation = useValidation(); return null; }
+    const { container } = render(
+      <ValidationProvider scopeKey={DOC_ID}>
+        <Probe />
+        <DocumentWorkspaceProvider documentId={DOC_ID}>
+          <AnimGraphEditingProvider><PrefabEditingProvider><GraphEditingProvider>
+            <AnimGraphGraphPanel {...panelProps} containerApi={containerApi} />
+          </GraphEditingProvider></PrefabEditingProvider></AnimGraphEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>,
+    );
+    const choose = (graphId: string, nodeId: string) => act(() => validation.setFocusDiagnostic(
+      { severity: "error", code: "type.mismatch", message: "", assetGuid: "assets/Loco.anim3d.hasset", graphId: `${DOC_ID}:${graphId}`, nodeId }));
+    const run = machineOf(locoGraph()).states.find((state) => state.id === "run")!;
+    choose("pose-state:run", run.stateGraph.nodes[0]!.id);
+    expect(addPanel).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Run", params: { stateId: "run" } }));
+    const enter = createDefaultTransitionRuleGraph().nodes.find((node) => node.type === "anim.rule.enterState")!.id;
+    expect(container.querySelector(`.react-flow__node[data-id="${enter}"]`)).toBeNull();
+    choose("idle-to-run", enter);
+    await waitFor(() => expect(container.querySelector(`.react-flow__node[data-id="${enter}"]`)).not.toBeNull());
+  });
+
   it("stores TagContainer selection on an Animation Graph variable", () => {
     const doc = createDefaultAnimGraph();
     doc.variables = [{ id: "allowed", name: "Allowed", typeId: "struct", typeClassId: "engine:TagContainer", defaultValue: { Tags: [] } }];

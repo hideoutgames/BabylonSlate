@@ -2770,7 +2770,7 @@ it.each([
   expect(tasks.includes("Scene Effects Compose")).toBe(apart);
   // Bloom takes its highlights after the marches either way; only their composition moved behind it.
   expect(tasks.indexOf("Scene Effects Bloom")).toBeGreaterThan(tasks.indexOf("Scene Volumetric Lighting"));
-  const display = (graph as unknown as { effectsGraph: { displayColorEffect: Effect } }).effectsGraph.displayColorEffect;
+  const display = (graph as unknown as { effectsGraph: { displayColorPrograms: Map<boolean, Effect> } }).effectsGraph.displayColorPrograms.get(false)!;
   const bound = vi.spyOn(display, "_bindTexture");
   expect(skipped()).toEqual([]);
   const samples = ["aoSampler", "sceneDepthSampler", "reflectionSampler", "normalSampler", "reflectivitySampler", "fogSampler"];

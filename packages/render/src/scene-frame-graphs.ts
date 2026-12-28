@@ -1,4 +1,5 @@
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
+import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { Scene } from "@babylonjs/core/scene";
 
 /**
@@ -24,4 +25,19 @@ export function releaseSceneFrameGraph(scene: Scene, graph: FrameGraph): void {
 /** The graphs the renderer owns for `scene`. */
 export function ownedSceneFrameGraphs(scene: Scene): ReadonlySet<FrameGraph> {
   return owned.get(scene) ?? new Set();
+}
+
+const keptOutsidePool = new WeakMap<FrameGraph, readonly InternalTexture[]>();
+
+/**
+ * Records the targets `graph` draws into that it keeps outside its texture pool (Pixel Art's picture and memory): they
+ * are its Scene's as its pooled ones are.
+ */
+export function ownFrameGraphTextures(graph: FrameGraph, textures: readonly InternalTexture[]): void {
+  keptOutsidePool.set(graph, textures);
+}
+
+/** The targets `ownFrameGraphTextures` recorded for `graph`. */
+export function ownedFrameGraphTextures(graph: FrameGraph): readonly InternalTexture[] {
+  return keptOutsidePool.get(graph) ?? [];
 }

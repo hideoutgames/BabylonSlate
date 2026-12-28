@@ -97,7 +97,9 @@ import {
   animGraphDiagnosticsId,
   animRuleGraphDiagnosticsId,
   animStateGraphDiagnosticsId,
+  animDiagnosticsGraph,
 } from "../lib/anim-graph-diagnostics";
+import { claimFocusRouting } from "../lib/function-graph-focus";
 import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { animGraphPlaysAsset, animSyncGroupRow } from "../lib/anim-pose-inspector";
 import { GraphPanel } from "../panels/graph-panel";
@@ -553,7 +555,7 @@ function useAnimCanvas(canvas: AnimCanvas, api: IDockviewPanelProps["api"] | und
 export function AnimObjectGraphPanel(props: IDockviewPanelProps) {
   const { api } = props;
   const claim = useAnimCanvas("animationObject", api);
-  const { doc } = useAnimGraphDocument();
+  const { doc, documentId } = useAnimGraphDocument();
   const { focusDiagnostic } = useValidation();
   const [shown, setShown] = useState(() => api.isVisible);
   useEffect(() => {
@@ -568,7 +570,8 @@ export function AnimObjectGraphPanel(props: IDockviewPanelProps) {
     return () => subscription.dispose();
   }, [api, shown]);
   const focusNodeId = focusDiagnostic?.nodeId;
-  const holdsFocus = !!focusNodeId && doc.animationObject.nodes.some((node) => node.id === focusNodeId);
+  // Node ids repeat between graphs: a rule's or state graph's node, under an id of its own, is not this script's.
+  const holdsFocus = !!focusNodeId && !focusDiagnostic?.graphId?.startsWith(`${documentId}:`) && doc.animationObject.nodes.some((node) => node.id === focusNodeId);
   useEffect(() => {
     if (holdsFocus && !api.isVisible) api.setActive();
   }, [api, holdsFocus, focusDiagnostic]);
@@ -723,6 +726,20 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     // Behind the Animation Object or a state's tab, the Graph comes forward.
     if (panelApi && !panelApi.isVisible) panelApi.setActive();
   }, [closeTransitionRule, focusOnMachine, panelApi]);
+  // A rule's or state graph's node chosen elsewhere (Play's errors, a Session Report) opens its canvas; Compiler Results
+  // opens its own rows' and claims them.
+  const containerApi = props.containerApi as IDockviewPanelProps["containerApi"] | undefined;
+  useEffect(() => {
+    if (!focusDiagnostic?.nodeId) return;
+    const target = animDiagnosticsGraph(documentId, latestDoc(), focusDiagnostic.graphId);
+    if (!target || !claimFocusRouting(focusDiagnostic)) return;
+    if (target.kind === "state") {
+      if (containerApi) openAnimStateGraphPanel(containerApi, target.id, target.name);
+      return;
+    }
+    openTransitionRule(target.id);
+    if (panelApi && !panelApi.isVisible) panelApi.setActive();
+  }, [containerApi, documentId, focusDiagnostic, latestDoc, openTransitionRule, panelApi]);
   useEffect(() => {
     if (focusTransitionId) setSelectedTransitionId(focusTransitionId);
   }, [focusTransitionId, setSelectedTransitionId]);

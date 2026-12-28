@@ -10,6 +10,7 @@ import {
   sceneModesForKind,
   type SceneMode,
 } from "../shell/scene-document-layout";
+import { dockFocusPlace, returnDockFocus } from "../shell/dock-focus-place";
 import { applyFocusLayout, focusKeepPanelIds } from "../shell/layout-ops";
 import { rebuildDefaultLayout } from "../shell/default-layout";
 import {
@@ -448,6 +449,8 @@ export function useDocumentDockLayouts({
 
     const sceneMode = documentSceneMode(doc.ref.kind, doc.layout);
     const focusKey = sceneMode ? dockviewApiKey(activeDocumentId, sceneMode) : activeDocumentId;
+    // Laying the windows out again drops the keyboard focus.
+    const place = dockFocusPlace(api);
     if (preFocusLayoutsRef.current.has(focusKey)) {
       const snapshot = preFocusLayoutsRef.current.get(focusKey);
       preFocusLayoutsRef.current.delete(focusKey);
@@ -458,6 +461,9 @@ export function useDocumentDockLayouts({
           snapshot,
           dockviewApisRef.current,
         );
+        // Back to the window Focus closed, unless the focus went elsewhere since.
+        const back = snapshot.standIn && (!place || place.element === snapshot.standIn) ? snapshot.place : place;
+        if (back) returnDockFocus(api, back);
       }
       setFocusedLayoutIds((current) => {
         const next = new Set(current);
@@ -485,6 +491,7 @@ export function useDocumentDockLayouts({
     preFocusLayoutsRef.current.set(focusKey, {
       layout: dock.toJSON() as unknown as Record<string, unknown>,
       surface: sceneMode ?? "default",
+      place,
     });
     applyFocusLayout(
       doc.ref.kind,
@@ -492,6 +499,12 @@ export function useDocumentDockLayouts({
       focusKeepPanelIds(settings, doc.ref.kind, dockOptions),
       dockOptions,
     );
+    if (place) {
+      returnDockFocus(api, place, (element) => {
+        const snapshot = preFocusLayoutsRef.current.get(focusKey);
+        if (snapshot && element !== place.element) snapshot.standIn = element;
+      });
+    }
     setFocusedLayoutIds((current) => {
       const next = new Set(current);
       next.add(focusKey);

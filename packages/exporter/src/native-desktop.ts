@@ -1,3 +1,4 @@
+import { withoutDeviceName } from "@haptic/core";
 import { zipSync, type Zippable } from "fflate";
 import type { AppIconImages } from "./app-icon";
 import { SAFE_ZIP_MTIME } from "./zip-time";
@@ -49,9 +50,9 @@ const DEFAULT_APP = "resources/default_app.asar";
 /** File names for a project's package: Windows keeps the name as typed; Linux runs a lowercase-dashed command. */
 export function desktopGameNames(projectName: string, target: DesktopGameTarget): DesktopGameNames {
   const name = projectName.trim() || "Game";
-  // Characters Windows refuses in file names, and the trailing dots and spaces it drops.
-  const folder = [...name].filter((character) => character.charCodeAt(0) >= 32 && !WINDOWS_RESERVED.includes(character)).join("")
-    .replace(/[. ]+$/, "").trim() || "Game";
+  // Characters Windows refuses in file names, the trailing dots and spaces it drops, and its device names.
+  const folder = withoutDeviceName([...name].filter((character) => character.charCodeAt(0) >= 32 && !WINDOWS_RESERVED.includes(character)).join("")
+    .replace(/[. ]+$/, "").trim()) || "Game";
   const command = folder.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "game";
   return {
     folder,

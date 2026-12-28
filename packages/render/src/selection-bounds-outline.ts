@@ -79,7 +79,7 @@ function worldCorners(origin: AbstractMesh, { minX, maxX, minY, maxY }: OverlayB
   return corners;
 }
 
-/** One selected 2D element: its actor root and the visuals its bounds are read from (`EditorSceneSync.visualMeshesForActor`). */
+/** One selected 2D element: its actor root and the visuals its bounds are read from (`EditorSceneSync.selectionMeshesForActor`). */
 export interface SelectionBoundsTarget {
   origin: AbstractMesh;
   visuals: readonly AbstractMesh[];
