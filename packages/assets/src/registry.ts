@@ -923,12 +923,13 @@ export class AssetRegistry {
     return this.withCreationWrite(() => createFolderUnlocked(this.host, rootId, relativeFolder));
   }
 
+  /** Moves an asset to a root-relative path, or into a folder, by the name its file has once the asset's writes are done (`movedAssetPath`). */
   async moveAsset(
     guid: string,
     rootId: string,
-    newRelativePath: string,
+    to: string | { folder: string },
   ): Promise<IndexedAsset> {
-    return this.withAssetWrite(guid, () => moveAssetUnlocked(this.host, guid, rootId, newRelativePath));
+    return this.withAssetWrite(guid, () => moveAssetUnlocked(this.host, guid, rootId, typeof to === "string" ? to : this.movedAssetPath(guid, rootId, to.folder)));
   }
 
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
@@ -1473,12 +1474,12 @@ export class AssetRegistry {
   }
 
   /**
-   * The root-relative path `moveAsset` gives an asset in `folderRelative`: its own file name, or, where another
+   * The root-relative path a move gives an asset in `folderRelative`: its own file name, or, where another
    * asset, folder or reservation has that, the one `newAssetPath` numbers for its shown name. Refuses a folder
    * where another asset of its type shows its name. A Class or Code asset always keeps its file name, which is
    * its class id, so the move itself refuses a taken one.
    */
-  movedAssetPath(guid: string, rootId: string, folderRelative: string): string {
+  private movedAssetPath(guid: string, rootId: string, folderRelative: string): string {
     const asset = this.byGuid.get(guid);
     if (!asset) throw new Error(MISSING_ASSET);
     const fileName = asset.path.slice(asset.path.lastIndexOf("/") + 1);

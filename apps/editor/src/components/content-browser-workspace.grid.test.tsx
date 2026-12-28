@@ -155,12 +155,6 @@ function texture(index: number): IndexedAsset {
   };
 }
 
-/** A move whose file name is free keeps it (`AssetRegistry.movedAssetPath`). */
-const keptAssetPath = (assets: readonly IndexedAsset[]) => (guid: string, _rootId: string, folder: string) => {
-  const file = assets.find((asset) => asset.header.guid === guid)!.path.split("/").at(-1)!;
-  return folder ? `${folder}/${file}` : file;
-};
-
 function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
   const root = projectContentRoot();
   docs.assetRegistry = {
@@ -193,7 +187,6 @@ function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
     folderMoveError: () => null,
     folderDeleteError: () => null,
     newAssetPath: (_rootId: string, folder: string, name: string, suffix: string) => (folder ? `${folder}/${name}${suffix}` : `${name}${suffix}`),
-    movedAssetPath: keptAssetPath(assets),
   };
 }
 
@@ -602,8 +595,8 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     docs.showPluginContent = true;
     docs.pluginDescriptors = [plugin];
     const root = projectContentRoot();
-    const moveAsset = vi.fn(async (guid: string, rootId: string, relative: string) =>
-      ({ ...assets.find((asset) => asset.header.guid === guid)!, rootId, path: `${plugin.contentPath}/${relative}` }));
+    const moveAsset = vi.fn(async (guid: string, rootId: string, { folder }: { folder: string }) =>
+      ({ ...assets.find((asset) => asset.header.guid === guid)!, rootId, path: `${plugin.contentPath}/${folder}/${guid}.hasset` }));
     const moveFolder = vi.fn(async () => {});
     docs.assetRegistry = {
       isCodeSourceMissing: () => false,
@@ -620,7 +613,6 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
         outbound: references[guid] ?? [],
         inbound: Object.keys(references).filter((referrer) => references[referrer]!.includes(guid)),
       }),
-      movedAssetPath: keptAssetPath(assets),
       moveAsset,
       moveFolder,
     };
@@ -744,7 +736,7 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     expect(moveAsset).not.toHaveBeenCalled();
 
     dragTile("assets/tex-0.hasset", "assets/Characters");
-    await waitFor(() => expect(moveAsset.mock.calls).toEqual([["tex-0", "project", "Characters/tex-0.hasset"]]));
+    await waitFor(() => expect(moveAsset.mock.calls).toEqual([["tex-0", "project", { folder: "Characters" }]]));
 
     fireEvent.click(screen.getByTestId("content-item-assets/tex-1.hasset"));
     fireEvent.click(screen.getByTestId("content-item-assets/tex-2.hasset"), { ctrlKey: true });
@@ -765,7 +757,7 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     expect(within(dialog).getByTestId("content-browser-move-warnings").textContent).toContain("Tool Pack will use tex-1 from outside the plugin.");
     fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
     await waitFor(() => expect(screen.queryByTestId("content-browser-move-dialog")).toBeNull());
-    expect(moveAsset).toHaveBeenCalledWith("tex-0", "plugin:tools", "Props/tex-0.hasset");
+    expect(moveAsset).toHaveBeenCalledWith("tex-0", "plugin:tools", { folder: "Props" });
     expect(docs.repathDocument).toHaveBeenCalledWith("texture", "assets/tex-0.hasset", "plugins/tools/assets/Props/tex-0.hasset");
     expect(docs.refreshAssetRegistry).toHaveBeenCalled();
   });
@@ -793,11 +785,11 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     expect(within(dialog).getByTestId("content-browser-move-warnings")).toBeTruthy();
     expect(moveAsset).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("content-browser-move-confirm"));
-    await waitFor(() => expect(moveAsset).toHaveBeenCalledWith("tex-0", "plugin:tools", "Props/tex-0.hasset"));
+    await waitFor(() => expect(moveAsset).toHaveBeenCalledWith("tex-0", "plugin:tools", { folder: "Props" }));
 
     // Project content may use a plugin's content, so this drop needs no confirmation.
     dragTreeRow("assets/tex-1.hasset", "plugins/tools/assets/Props");
-    await waitFor(() => expect(moveAsset).toHaveBeenCalledWith("tex-1", "plugin:tools", "Props/tex-1.hasset"));
+    await waitFor(() => expect(moveAsset).toHaveBeenCalledWith("tex-1", "plugin:tools", { folder: "Props" }));
     expect(screen.queryByTestId("content-browser-move-dialog")).toBeNull();
   });
 });

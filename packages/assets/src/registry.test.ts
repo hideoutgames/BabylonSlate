@@ -1987,7 +1987,7 @@ describe("AssetRegistry", () => {
     const path = registry.newAssetPath("project", "", "Rock", ".hasset");
     expect(registry.isAssetNameTaken("project", "", "Rock", "ScriptInterface")).toBe(false);
     const created = await registry.createAsset("project", path, { type: "ScriptInterface", name: "Rock", guid: "interface", version: 1, dependencies: [], payload: {}, chunks: [] });
-    const moved = await registry.moveAsset("model", "project", registry.movedAssetPath("model", "project", ""));
+    const moved = await registry.moveAsset("model", "project", { folder: "" });
     const copy = await registry.copyAsset("enum", "project", "b");
     const duplicate = await registry.duplicateAsset("enum", "project", "");
     expect([renamed, imported!, created, moved, copy, duplicate].map((asset) => [asset.path, asset.header.name])).toEqual([
@@ -1998,7 +1998,7 @@ describe("AssetRegistry", () => {
     expect(await storage.readBinary("assets/Rock.hasset")).toEqual(bytes);
     expect(new Set(registry.list().map((asset) => asset.path)).size).toBe(registry.list().length);
     // A second one of the type is still refused.
-    expect(() => registry.movedAssetPath("enum-b", "project", "")).toThrow('An asset named "rock" already exists in this folder.');
+    await expect(registry.moveAsset("enum-b", "project", { folder: "" })).rejects.toThrow('An asset named "rock" already exists in this folder.');
     await expect(registry.renameAsset("structure", "Rock")).resolves.toMatchObject({ path: "assets/Rock_2.hasset" });
   });
 

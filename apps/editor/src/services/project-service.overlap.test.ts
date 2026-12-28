@@ -350,6 +350,39 @@ describe("operations that overlap", () => {
     });
   });
 
+  describe("a move of a Class and of an asset that uses it, while a rename of the Class", () => {
+    const [SCENE, CLASS] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+    /** Renames the Class and moves both just before the rename's `at`-th storage call of one of `methods`; returns how many it made. */
+    async function renameAndMove(methods: ReadonlyArray<"readBinary" | "readBinaryRange" | "writeBinary" | "remove">, at: number): Promise<number> {
+      const { storage, service } = await openFolderProject(), registry = service.registry!;
+      let count = 0, moves: Promise<unknown> | undefined;
+      for (const method of methods) {
+        const original = storage[method].bind(storage) as (...args: unknown[]) => Promise<unknown>;
+        vi.spyOn(storage, method).mockImplementation((async (...args: unknown[]) => {
+          if (!moves && ++count === at) {
+            moves = Promise.all([CLASS, SCENE].map((guid) => registry.moveAsset(guid, "project", { folder: "box" })));
+            for (let turn = 0; turn < 6; turn++) await new Promise((resolve) => setImmediate(resolve));
+          }
+          return original(...args);
+        }) as never);
+      }
+      await service.renameAsset(CLASS, "Hero");
+      await moves;
+      vi.restoreAllMocks();
+      await expectCatalogMatchesFiles(service, storage);
+      const folder = moves ? "assets/box" : "assets";
+      expect([CLASS, SCENE].map((guid) => service.registry!.getByGuid(guid)?.path)).toEqual([`${folder}/Hero.class.hasset`, `${folder}/main.scene.hasset`]);
+      expect(JSON.stringify(await service.loadDocument("scene", `${folder}/main.scene.hasset`))).toContain('"classId":"Hero"');
+      return count;
+    }
+
+    it.each([["writes a file", ["writeBinary", "remove"]]] as const)("%s, leaves both in the folder and the Class with its new name", async (_, methods) => {
+      const calls = await renameAndMove(methods, 0);
+      expect(calls).toBeGreaterThan(1);
+      for (let at = 1; at <= calls; at++) await renameAndMove(methods, at).catch((error: unknown) => { throw new Error(`Call ${at} of ${calls}`, { cause: error }); });
+    });
+  });
+
   it("gives one of two overlapping imports of a file its own asset id", async () => {
     const { storage, service } = await openProject();
     const bytes = await texture("shared");
