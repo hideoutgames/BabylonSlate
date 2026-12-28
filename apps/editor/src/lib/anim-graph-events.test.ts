@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { scriptPaletteNodes } from "../services/script-palette";
-import { defaultNodeRegistry } from "../services/graph-hydration";
-import { animGraphEventEntries } from "./anim-graph-events";
+import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "../services/graph-hydration";
+import { animGraphEventEntries, animEventDiagnostics, refreshAnimEventNodes } from "./anim-graph-events";
 
-const asset = (type: string, payload: Record<string, unknown>) => ({ header: { type, payload } });
+const asset = (type: string, payload: Record<string, unknown>, name = "Clip") => ({ header: { type, name, payload } });
 
 describe("animGraphEventEntries", () => {
   it("lists the events on the Animations a 3D graph can play and its states' events, a window where any clip has one", () => {
     const doc = createDefaultAnimGraph("Loco", { skeletonGuid: "rig" });
     doc.stateMachine.states[0]!.events = { enter: "Idle Started" };
     const entries = animGraphEventEntries(doc, "3d", [
-      asset("Animation", { skeletonGuid: "rig", events: [{ name: "Footstep", timeMs: 100 }, { name: "Swing", timeMs: 200, durationMs: 100 }] }),
-      asset("Animation", { skeletonGuid: "rig", events: [{ name: "Swing", timeMs: 300 }] }),
+      asset("Animation", { skeletonGuid: "rig", events: [{ name: "Footstep", timeMs: 100 }, { name: "Swing", timeMs: 200, durationMs: 100 }] }, "Slash"),
+      asset("Animation", { skeletonGuid: "rig", events: [{ name: "Swing", timeMs: 300 }] }, "Jab"),
       // Another Skeleton's Animation and a Sprite Animation cannot play in this graph.
       asset("Animation", { skeletonGuid: "ogre", events: [{ name: "Roar", timeMs: 0 }] }),
       asset("SpriteAnimation", { frames: [{ textureGuid: "t", durationMs: 100, events: [{ name: "Blink" }] }] }),
@@ -20,7 +20,7 @@ describe("animGraphEventEntries", () => {
     expect(entries).toEqual([
       { name: "Footstep", window: false },
       { name: "Idle Started", window: false },
-      { name: "Swing", window: true },
+      { name: "Swing", window: true, mixed: { windows: ["Slash"], singles: ["Jab"] } },
     ]);
   });
 
@@ -31,6 +31,28 @@ describe("animGraphEventEntries", () => {
       asset("Animation", { skeletonGuid: null, events: [{ name: "Footstep", timeMs: 0 }] }),
     ]);
     expect(entries).toEqual([{ name: "Step", window: false }]);
+  });
+});
+
+describe("Animation Event nodes placed before their event changed", () => {
+  const eventNode = (id: string, eventName: string, window?: boolean) =>
+    ({ id, type: "anim.event.notify", position: { x: 0, y: 0 }, data: { eventName, ...(window === undefined ? {} : { window }), __pins: [] } });
+  const object = { nodes: [eventNode("step", "Step"), eventNode("swing", "Swing", true), eventNode("gone", "Gone", true)], edges: [] };
+
+  it("take the pins of a window or a single event as it is now, and keep those of an event nothing fires", () => {
+    const refreshed = refreshAnimEventNodes(object, [{ name: "Step", window: true }, { name: "Swing", window: false }]);
+    expect(refreshed.nodes.map((node) => [node.id, node.data.window, "__pins" in node.data])).toEqual([["step", true, false], ["swing", false, false], ["gone", true, true]]);
+    expect(refreshAnimEventNodes(refreshed, [{ name: "Step", window: true }])).toBe(refreshed);
+    const shown = hydrateSerializedGraphForEditor(refreshed, defaultNodeRegistry());
+    expect(shown.nodes.map((node) => (node.data.__pins as Array<{ id: string }>).map((pin) => pin.id)).slice(0, 2)).toEqual([["begin", "end"], ["execOut"]]);
+  });
+
+  it("warn where some clips give the event a Duration and others do not, naming them", () => {
+    const mixed = { windows: ["Slash"], singles: ["Jab", "the state Idle", "Poke", "Kick"] };
+    expect(animEventDiagnostics(object, [{ name: "Step", window: false }, { name: "Swing", window: true, mixed }], { assetGuid: "a", graphId: "g" })).toEqual([
+      expect.objectContaining({ severity: "warning", nodeId: "swing",
+        message: expect.stringContaining("has a Duration in Slash but none in Jab, the state Idle, Poke and 1 more,") }),
+    ]);
   });
 });
 

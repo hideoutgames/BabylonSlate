@@ -420,6 +420,35 @@ describe("createPlayContentService", () => {
       expect(await checked("loco", "other")).toEqual(["Other.hasset"]);
     });
 
+    it("compiles an Animation Event node as its event is now, and reports the wire its old pin held", async () => {
+      const graph = loco(false);
+      graph.skeletonGuid = "rig";
+      const at = { position: { x: 0, y: 0 } };
+      graph.animationObject = {
+        nodes: [
+          { id: "step", type: "anim.event.notify", ...at, data: { eventName: "Step", window: false } },
+          { id: "log", type: "debug.log", ...at, data: { "default:message": "stepped" } },
+        ],
+        edges: [{ id: "e", source: "step", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
+      };
+      const walk = (durationMs: number, guid = "walk"): Asset => {
+        const payload = { skeletonGuid: "rig", clipName: guid, durationMs: 1000, events: [{ name: "Step", timeMs: 100, durationMs }] };
+        return { guid, type: "Animation", name: guid, path: `${guid}.hasset`, content: payload, header: payload };
+      };
+      const compile = async (...clips: Asset[]) => {
+        const { bundles, diagnostics } = await createPlayContent([...assets(graph), ...clips]).playContent
+          .collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true });
+        const source = bundles.find((bundle) => bundle.classId === "AnimGraph:loco")!.source;
+        return {
+          phases: ["event", "begin", "end"].filter((phase) => source.includes(`ctx.args.phase === "${phase}"`)),
+          rows: diagnostics.filter((row) => row.nodeId === "step").map((row) => [row.severity, row.code]),
+        };
+      };
+      expect(await compile(walk(0))).toEqual({ phases: ["event"], rows: [] });
+      expect(await compile(walk(200))).toEqual({ phases: ["begin", "end"], rows: [["warning", "anim.eventWires"]] });
+      expect((await compile(walk(200), walk(0, "run"))).rows).toContainEqual(["warning", "anim.mixedEvent"]);
+    });
+
     it("blocks on a graph whose code generation fails, as on a Class's", async () => {
       const graph = loco(false);
       graph.animationObject = {

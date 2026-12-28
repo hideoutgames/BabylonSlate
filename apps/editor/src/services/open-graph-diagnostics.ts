@@ -12,6 +12,7 @@ import {
 import { animGraphClipCatalog } from "../lib/anim-clip-catalog";
 import { animGraphDocumentDiagnostics, asAnimGraph } from "../lib/anim-graph-checks";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
+import { animGraphDocumentEvents } from "../lib/anim-graph-events";
 import { asRecord } from "../lib/as-record";
 import { assetGraphDiagnostics } from "../lib/asset-graph-rows";
 import { classParentLookup } from "../lib/class-asset-lookup";
@@ -193,7 +194,8 @@ export async function openGraphDiagnostics(documents: readonly OpenDocument[], c
     const { kind, path } = doc.ref;
     const rows = !catalogs || !isScriptGraphDocumentKind(kind)
       ? await assetGraphDocumentDiagnostics(doc, assets, context)
-      : await scriptDocumentDiagnostics(doc, catalogs, context);
+      : await scriptDocumentDiagnostics(doc, isAnimGraphDocumentKind(kind)
+        ? { ...catalogs, animEvents: animGraphDocumentEvents(doc.content, kind === "anim-graph-2d" ? "2d" : "3d", assets) } : catalogs, context);
     if (catalogs && isAnimGraphDocumentKind(kind)) {
       const dimension = kind === "anim-graph-2d" ? "2d" : "3d";
       rows.push(...animGraphDocumentDiagnostics(asAnimGraph(asRecord(doc.content), clips, dimension),
