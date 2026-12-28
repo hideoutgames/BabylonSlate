@@ -118,7 +118,8 @@ const faults = (page: Page, selector: string) => page.evaluate((selector) => {
     return box;
   };
   const controls = [...root.querySelectorAll('button, input:not([type="range"]), [role="combobox"], [role="treeitem"]')]
-    .filter((element) => element.checkVisibility())
+    // A select's hidden native field is a pixel wide.
+    .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 1)
     .map((element) => ({ element, name: element.getAttribute("data-testid") ?? element.getAttribute("aria-label") ?? element.textContent, box: shown(element) }));
   const found = controls.filter(({ box }) => box.right > bounds.right + 1 || box.left < bounds.left - 1).map(({ name }) => `${name} past the side`);
   for (const [index, a] of controls.entries()) {
@@ -131,6 +132,11 @@ const faults = (page: Page, selector: string) => page.evaluate((selector) => {
   }
   return found;
 }, selector);
+
+/** Dock views that scroll as a whole, past the scroll area of the window in them. */
+const scrollingDockViews = (page: Page) => page.evaluate(() => [...document.querySelectorAll(".dv-view")]
+  .filter((view) => view.checkVisibility() && view.scrollHeight > view.clientHeight + 1)
+  .map((view) => `${view.scrollHeight}px in ${view.clientHeight}px: ${view.textContent?.slice(0, 40)}`));
 
 /** `openAssetFromBrowser` on a phone, where a menu lists the open documents. */
 async function openOnPhone(page: Page, path: string): Promise<void> {
@@ -209,6 +215,7 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
       await openAssetFromBrowser(page, path);
       await expect(page.locator(ready).first(), path).toBeVisible({ timeout: 30_000 });
       for (const selector of within) await expect.poll(() => faults(page, selector), { message: `${path} ${selector}` }).toEqual([]);
+      expect(await scrollingDockViews(page), path).toEqual([]);
       await page.locator('[data-testid="document-tab"][data-active="true"]').getByTestId("document-tab-close").tap();
     }
   });
@@ -223,7 +230,7 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     expect(await faults(page, '[data-testid="document-workspace-enum"]')).toEqual([]);
 
     await openOnPhone(page, "assets/Swing.timelineclip3d.hasset");
-    await page.getByTestId("phone-window-switcher").tap();
+    await page.getByTestId("phone-window-switcher").filter({ visible: true }).tap();
     await page.getByRole("option", { name: "Timeline", exact: true }).tap();
     await expect(page.getByRole("textbox", { name: "Filter Tracks" })).toBeVisible();
     expect(await faults(page, '[data-testid="scene-timeline-keys"]')).toEqual([]);
