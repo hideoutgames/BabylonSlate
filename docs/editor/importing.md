@@ -74,6 +74,7 @@ Haptic checks each file before it reads it in full. A file over a limit, or one 
 | Vertices in one part of a model's mesh | 16,777,216 |
 | Indices in one part of a model's mesh | 50,331,648 |
 | Mesh data a model's meshopt-compressed parts decode to | 1 GiB |
+| Copies of the objects a model's file repeats | 10,000 together |
 | Depth of a model's node hierarchy | 256 levels |
 | Data embedded in a glTF's `data:` URIs | 256 MiB |
 | OBJ or STL file size | 256 MiB |
@@ -149,6 +150,7 @@ The **Compression** section shows the current state. If compression fails, the I
 - GLB, glTF and FBX files are processed in the background, and **Cancel** stops them at once. An OBJ or STL file that is already converting finishes first, then the import stops.
 - Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colors, and **Import Partially Completed** lists the missing files.
 - A glTF or GLB file can hold more than a Model does. The rest imports without it, and **Import Partially Completed** says what was left out: points and lines, [material features](../graphics/models.md#materials) such as clear coat, textures in a format Haptic cannot read (KTX2 and AVIF), and extensions it does not know. Cameras, lights and further scenes are left out too; as they change nothing about the Model, only the **Output Log** names them.
+- An object that the file repeats (`EXT_mesh_gpu_instancing`) is part of the Model at every place the file gives, and the copies draw together. When they have more than 1,000,000 vertices between them, the Model's **Generated Collision** is a box of its size.
 - Objects that the file hides (`KHR_node_visibility`) do not import. One that an animation shows and hides is always drawn.
 - **Specular** of an imported Material comes from the file's index of refraction and specular strength: ((ior - 1) / (ior + 1))² × strength ÷ 0.08, from 0 to 1. Glancing angles reflect as every Haptic surface does. A tint of the reflection is left out.
 - Older files that describe materials by specular and glossiness (`KHR_materials_pbrSpecularGlossiness`) import as non-metals: the diffuse color becomes **Base Color**, **Roughness** is 1 - glossiness, and **Specular** is the strongest channel of the specular color ÷ 0.08. A material that also has metallic-roughness values uses those.
