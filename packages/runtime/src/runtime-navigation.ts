@@ -142,6 +142,9 @@ export function navPointFromUnknown(value: unknown): NavPoint | null {
   };
 }
 
+/** The smallest Accept Radius: an agent comes to rest up to about this far from its destination, never exactly on it. */
+const MIN_ACCEPT_RADIUS = 2;
+
 /**
  * Baked Scene navmeshes, the crowd and its agents, obstacles and cost volumes,
  * plus the pathfinding / nav-agent debug stream.
@@ -1341,7 +1344,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const accept =
       typeof node.properties?.acceptRadius === "number" &&
       Number.isFinite(node.properties.acceptRadius)
-        ? Math.max(0, node.properties.acceptRadius)
+        ? Math.max(MIN_ACCEPT_RADIUS, node.properties.acceptRadius)
         : DEFAULT_MOVE_TO_ACCEPT_RADIUS;
     if (world) {
       const navComponent = actor.components.find((component) =>
