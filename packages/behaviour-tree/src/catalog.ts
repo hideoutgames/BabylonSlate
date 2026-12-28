@@ -162,7 +162,7 @@ const ROTATE_TO_FACE_FIELDS: readonly BtPropertyField[] = Object.freeze([
 ]);
 const CLIP_KIND_OPTIONS = Object.freeze([
   Object.freeze({ value: "animation", label: "Animation" }),
-  Object.freeze({ value: "sprite", label: "Sprite" }),
+  Object.freeze({ value: "sprite", label: "Sprite Animation" }),
 ]);
 const PLAY_ANIMATION_FIELDS_ANIM: readonly BtPropertyField[] = Object.freeze([
   Object.freeze(field("clipKind", "Clip Kind", "enum", "clipKind", { options: [...CLIP_KIND_OPTIONS] })),
@@ -191,6 +191,12 @@ const LOOP_FIELDS: readonly BtPropertyField[] = Object.freeze([
 const BLACKBOARD_VALUE_NODES: ReadonlySet<string> = new Set([
   "bt.task.setBlackboard", "bt.service.setBlackboard", "bt.decorator.compareBlackboardValue",
 ]);
+
+/** Whether a decorator's condition can change, so an Abort Mode can act on it: a Loop's and a Time Limit's always pass. */
+export function decoratorTakesAbortMode(classId: string): boolean {
+  const canonical = builtinClassId(classId);
+  return canonical !== "bt.decorator.loop" && canonical !== "bt.decorator.timeLimit";
+}
 
 /** Whether a built-in node's `value` is one of the type its Blackboard `key` has. */
 export function holdsBlackboardValue(classId: string): boolean {

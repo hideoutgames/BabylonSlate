@@ -262,7 +262,10 @@
 | `bt.task_has_children` | A task has children. Move them under a Selector, Sequence or Parallel. |
 | `bt.composite_empty` | A composite has no children. Add at least one. |
 | `bt.parallel_too_small` | A Parallel has fewer than two children. Add another child. |
-| `bt.missing_key` | A Blackboard key field is empty, so the node does nothing. Choose a key. |
+| `bt.missing_key` | A Blackboard key field is empty: a Set Blackboard does nothing, a Move to Blackboard Key fails, and a decorator keeps its node from running. Choose a key. |
+| `bt.missing_asset` | **Play Animation** has no **Clip Asset**, or **Play Sound** no **Audio**, so the task fails. Choose one. |
+| `bt.missing_class` | The Class of a custom task, decorator, service or composite is no longer in the project. Delete it from the tree, or choose another Class. |
+| `bt.no_blackboard` | A node names a Blackboard key in a tree with no Blackboard. Choose one in the tree's **Blackboard** window. |
 | `bt.missing_blackboard_key` | A node uses a key the Blackboard does not declare. Choose another key, or add it to the Blackboard. |
 | `bt.invalid_blackboard_key_type` | A node needs a Vector or Object Reference key and has another. Choose another key. |
 
@@ -288,6 +291,7 @@
 | `anim.missingCachedPose` | **Use Cached Pose** names a pose nothing saves, or none. Choose a saved pose. |
 | `anim.cachedPoseCycle` | A cached pose uses itself. Remove the **Use Cached Pose** that leads back to it. |
 | `anim.clipKind` | A player holds an asset of the wrong kind for the graph. Choose an Animation, Sprite Animation or Blend Space of the right kind. |
+| `anim.missingClip` | A player names no Animation, Sprite Animation or Blend Space, so it plays nothing. Choose one. |
 | `anim.clipSkeleton` | An Animation or Blend Space is not on the graph's Skeleton. Choose one for that Skeleton. |
 | `anim.skeletonMismatch` | An Animation's Skeleton does not match its Model's. Choose an Animation for that Skeleton. |
 | `anim.additiveAsPose` | An additive Animation plays as a pose. Play it through **Apply Additive**'s **Additive** input. |

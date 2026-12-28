@@ -10,6 +10,7 @@ Stops a node from running again for a set time after it finishes.
 
 | Setting | Default | Description |
 | --- | --- | --- |
+| Abort Mode | None | Controls whether a change in the result interrupts running nodes: None, Self, Lower Priority or Both. With Lower Priority, the end of the cooldown interrupts a lower-priority branch. |
 | Duration MS | 1000 | How long the node is blocked, in milliseconds. |
 
 ## Notes

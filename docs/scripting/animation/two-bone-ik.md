@@ -34,6 +34,7 @@ Moves a hand or foot to Effector by turning its parent and grandparent, bending 
   | **Max Stretch** | How far the limb may lengthen to reach an Effector out of its reach, as a multiple of its length. 1, the default, never stretches: the limb points at the Effector instead. |
   | **Keep Effector Rotation** | Keeps the end bone's rotation relative to the actor, so a foot stays level or a hand keeps its grip as the limb bends. Off, it turns with its parent. |
 
+- When Effector is exactly on the limb's first bone (the shoulder or hip), there is no direction to bend in: the limb keeps its pose. An Effector that passes through that point can make the limb jump for a frame.
 - The change applies after the pose's Animations blend, and Alpha blends each of the limb's bones from its pose.
 - While two states, or two inputs of a blend node, that both change the bone blend, it moves from one result to the other; both start from the blended Animations rather than from each one's own.
 - In the **Preview**, turn on **Bones** to see Effector as an orange marker and Joint Target as a violet one.

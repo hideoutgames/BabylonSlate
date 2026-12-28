@@ -14,7 +14,6 @@
           "id": "need",
           "classId": "bt.decorator.blackboardIsSet",
           "abortMode": "none",
-          "observedKeys": ["gone"],
           "properties": { "key": "gone" }
         }
       ],

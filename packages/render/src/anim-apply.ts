@@ -460,6 +460,21 @@ function applySpriteLayers(
   }
 }
 
+/** Hides a Sprite left part-way through a fade: the state it blended into shows no frame, so no layer's weight ends it. */
+function finishSpriteFade(scene: SceneAnimHost, slotId: number): void {
+  const slot = scene.getSpriteSlot?.(slotId);
+  if (!slot) return;
+  const batched = batchedSpriteOf(slot.mesh);
+  if ((batched?.primary.visibility ?? slot.mesh.visibility) >= 1) return;
+  if (batched) {
+    batched.setLayerVisibility("primary", 0);
+    batched.setLayerVisibility("secondary", 0);
+    return;
+  }
+  applySpriteVisibility(slot.mesh, 0);
+  if (slot.overlayMesh) applySpriteVisibility(slot.overlayMesh, 0);
+}
+
 // Per-call scratch (animState runs per animated actor per tick): the clip
 // layers, then each distinct clip once with its frame and summed weight.
 // Entries are cleared after each call so no clip outlives its Scene here.
@@ -532,13 +547,14 @@ function blendsWithoutWaiting(blends: readonly AnimLayerBlend[], layers: readonl
 
 /**
  * A sprite shows two frames at most: of the frames of three or four states in a mix, the two with the most weight, in
- * list order, sharing the whole weight as the two of a crossfade do.
+ * list order, sharing the weight of them all. A state that shows no frame keeps its share, so the others fade out.
  */
 function heaviestSpritePair(layers: readonly AnimClipLayer[]): AnimClipLayer[] {
   const sprites = layers.filter((layer) => layer.clipKind === "sprite");
   const pair = [...sprites].sort((a, b) => b.weight - a.weight).slice(0, 2);
-  const total = pair.reduce((sum, layer) => sum + layer.weight, 0) || 1;
-  return sprites.filter((layer) => pair.includes(layer)).map((layer) => ({ ...layer, weight: layer.weight / total }));
+  const sum = (list: readonly AnimClipLayer[]) => list.reduce((total, layer) => total + layer.weight, 0);
+  const scale = sum(sprites) / (sum(pair) || 1);
+  return sprites.filter((layer) => pair.includes(layer)).map((layer) => ({ ...layer, weight: layer.weight * scale }));
 }
 
 /** The clip's frame at a layer's normalised time (clamped to the clip). */
@@ -676,6 +692,8 @@ export function applyAnimStateToScene(
   if (sprites > 2) [spritePrimary, spriteSecondary] = heaviestSpritePair(layers);
   if (spritePrimary) {
     applySpriteLayers(scene, command.slotId, spritePrimary, spriteSecondary);
+  } else if (layers.length === 0) {
+    finishSpriteFade(scene, command.slotId);
   }
 }
 

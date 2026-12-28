@@ -144,7 +144,7 @@ describe("attachments", () => {
       ...doc,
       nodes: doc.nodes.map((entry) => entry.id !== "root" ? entry : {
         ...entry,
-        decorators: [{ ...loop, abortMode: "self", observedKeys: ["target"], properties: { numLoops: 3, nested: { list: [1] } } }, ...entry.decorators.slice(1)],
+        decorators: [{ ...loop, abortMode: "self", properties: { numLoops: 3, nested: { list: [1] } } }, ...entry.decorators.slice(1)],
       }),
     };
     const decorator = duplicateAttachment(doc, "root", loop.id)!;
@@ -153,9 +153,7 @@ describe("attachments", () => {
     expect(rows[1]).toEqual({ ...rows[0], id: decorator.id });
     expect([loop.id, rows[2]!.id, root(doc).services[0]!.id, "root", "sequence", "task"]).not.toContain(decorator.id);
     (rows[1]!.properties.nested as { list: number[] }).list.push(2);
-    rows[1]!.observedKeys.push("other");
     expect(root(doc).decorators[0]!.properties).toEqual({ numLoops: 3, nested: { list: [1] } });
-    expect(root(doc).decorators[0]!.observedKeys).toEqual(["target"]);
 
     const service = duplicateAttachment(doc, "root", root(doc).services[0]!.id)!;
     expect(root(service.doc).services.map((row) => row.id)).toEqual([root(doc).services[0]!.id, service.id]);

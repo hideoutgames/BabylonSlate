@@ -30,7 +30,7 @@ import { walkAncestry } from "@haptic/editor-kit";
 import type { PaletteNode } from "@haptic/graph-ui";
 import type { Diagnostic } from "@haptic/scripting";
 import { asTree } from "../lib/behaviour-tree-graph-commit";
-import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
 import {
   useDocumentActions,
   useOpenDocument,
@@ -259,6 +259,10 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
   );
   // A new object per render would re-render every node through the graph context.
   const diagnostics = useShownGraphRows(workspaceDocumentId, documentPath);
+  const hasClass = useMemo(() => {
+    void registryEpoch;
+    return assetRegistry ? knownClassLookup(assetRegistry.list()) : undefined;
+  }, [assetRegistry, registryEpoch]);
   const found = useMemo(
     () =>
       validateBehaviourTree(doc, {
@@ -267,8 +271,9 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
         graphId: workspaceDocumentId,
         blackboardKeys: blackboardKeys.length > 0 ? blackboardKeys : undefined,
         blackboardKeyEntries: blackboardDocument?.keys,
+        hasClass,
       }),
-    [blackboardDocument, blackboardKeys, doc, documentPath, workspaceDocumentId],
+    [blackboardDocument, blackboardKeys, doc, documentPath, hasClass, workspaceDocumentId],
   );
   const openClass = useCallback(
     (classId: string) => {

@@ -135,6 +135,7 @@ vi.mock("../context/document-context", async () => {
               guid: "class-1",
               name: "BTTask_Custom",
               type: "Class",
+              payload: {},
               parentClass: "BTTask",
             },
             path: "assets/BTTask_Custom.class.hasset",
@@ -144,6 +145,7 @@ vi.mock("../context/document-context", async () => {
               guid: "class-2",
               name: "BTDecorator_Alert",
               type: "Class",
+              payload: {},
               parentClass: "BTDecorator",
             },
             path: "assets/BTDecorator_Alert.class.hasset",
@@ -153,6 +155,7 @@ vi.mock("../context/document-context", async () => {
               guid: "class-3",
               name: "MyBrain",
               type: "Class",
+              payload: {},
               parentClass: "BTComposite",
             },
             path: "assets/MyBrain.class.hasset",
@@ -260,6 +263,7 @@ vi.mock("../context/document-context", async () => {
                     guid: "class-1",
                     name: "BTTask_Custom",
                     type: "Class",
+                    payload: {},
                     parentClass: "BTTask",
                   },
                   path: "assets/BTTask_Custom.class.hasset",
@@ -588,7 +592,7 @@ describe("BehaviourTreeEditor", () => {
     const task = doc.nodes.find((node) => node.id === "task")!;
     task.classId = "bt.task.moveTo";
     task.properties = { destination: { x: 1, y: 2, z: 3 }, acceptRadius: 120 };
-    task.decorators = [{ id: "gate", classId: "bt.decorator.compareBlackboardValue", abortMode: "self", observedKeys: [], properties: { key: "hp", op: "gt", value: 3 } }];
+    task.decorators = [{ id: "gate", classId: "bt.decorator.compareBlackboardValue", abortMode: "self", properties: { key: "hp", op: "gt", value: 3 } }];
     renderTree(doc);
     const pick = async (testId: string, name: string) => {
       fireEvent.click(screen.getByTestId(testId));
@@ -742,21 +746,17 @@ describe("BehaviourTreeEditor", () => {
     );
   });
 
-  it("chooses a decorator's Observed Keys from the Blackboard, and marks one it no longer has until it is unticked", () => {
+  it("offers Abort Mode on a decorator whose condition can change, not on a Loop or a Time Limit", () => {
     const doc = treeWithWait();
-    doc.nodes.find((node) => node.id === "task")!.decorators = [
-      { id: "gate", classId: "bt.decorator.loop", abortMode: "none", observedKeys: ["gone"], properties: {} },
-    ];
+    doc.nodes.find((node) => node.id === "task")!.decorators = ["loop", "timeLimit", "cooldown"].map((kind) => ({
+      id: kind, classId: `bt.decorator.${kind}`, abortMode: "none", properties: {},
+    }));
     renderTree(doc);
-    fireEvent.click(screen.getByTestId("bt-decorator-gate"));
-    const row = (key: string) => within(screen.getByTestId(`property-row-observed-${key}`)).getByRole("checkbox");
-    const observed = () => lastCommit().nodes.find((node) => node.id === "task")!.decorators[0]!.observedKeys;
-    expect(screen.getByTestId("bt-observed-keys").textContent).toContain("gone (Not in Blackboard)");
-    fireEvent.click(row("hp"));
-    expect(observed()).toEqual(["gone", "hp"]);
-    fireEvent.click(row("gone"));
-    expect(observed()).toEqual(["hp"]);
-    expect(screen.queryByTestId("property-row-observed-gone")).toBeNull();
+    const offered = ["loop", "timeLimit", "cooldown"].filter((id) => {
+      fireEvent.click(screen.getByTestId(`bt-decorator-${id}`));
+      return screen.queryByTestId("property-abortMode") !== null;
+    });
+    expect(offered).toEqual(["cooldown"]);
   });
 
   it("edits Wait duration in Details", () => {

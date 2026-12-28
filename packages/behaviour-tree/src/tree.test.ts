@@ -51,7 +51,7 @@ describe("behaviour tree documents", () => {
           kind: "selector",
           children: ["leaf"],
           decorators: [
-            { classId: "bt.decorator.blackboardIsSet", abortMode: "nope" },
+            { classId: "bt.decorator.blackboardIsSet", abortMode: "nope", observedKeys: ["alert"] },
             { id: "drop-me" },
             null,
           ],
@@ -71,7 +71,6 @@ describe("behaviour tree documents", () => {
         id: "decorator-0",
         classId: "bt.decorator.blackboardIsSet",
         abortMode: "none",
-        observedKeys: [],
         properties: {},
       },
     ]);
@@ -147,7 +146,6 @@ describe("behaviour tree documents", () => {
       id: "dec-1",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "lowerPriority",
-      observedKeys: ["alert"],
       properties: { key: "alert" },
     });
     sequence.services.push({
@@ -164,5 +162,12 @@ describe("behaviour tree documents", () => {
     expect(parsed?.nodes.find((node) => node.id === sequence.id)?.services).toEqual(
       sequence.services,
     );
+  });
+
+  it("keeps no Abort Mode on a Loop or a Time Limit, whose condition never changes", () => {
+    const decorators = ["BTDecorator_Loop", "bt.decorator.timeLimit", "bt.decorator.cooldown", "BTDecorator_IsNight"]
+      .map((classId) => ({ classId, abortMode: "both" }));
+    const parsed = parseBehaviourTreeDocument({ rootId: "a", nodes: [{ id: "a", kind: "task", classId: "bt.task.wait", decorators }] });
+    expect(parsed?.nodes[0]?.decorators.map((row) => row.abortMode)).toEqual(["none", "none", "both", "both"]);
   });
 });
