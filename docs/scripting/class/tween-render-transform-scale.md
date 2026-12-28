@@ -12,9 +12,9 @@ Scales the drawing of a Scene Layer actor or component from render scale A to B 
 | --- | --- | --- |
 | Exec | Exec |  |
 | Target | Object Reference | A Scene Layer actor or one of its components. Left unconnected the pin shows **Self** and uses the object running the graph. Any other object cancels the tween. |
-| A | Vector2 |  |
-| B | Vector2 |  |
-| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
+| A | Vector2 | Defaults to 1, 1. |
+| B | Vector2 | Defaults to 1, 1. |
+| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. A value that is not a number cancels the tween, with a warning. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 
 ## Outputs

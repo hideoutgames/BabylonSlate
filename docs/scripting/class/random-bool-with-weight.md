@@ -10,7 +10,7 @@ Returns true with the chance **Weight**.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Weight | Float | The chance of true, from 0 (never) to 1 (always). Values outside are clamped. |
+| Weight | Float | The chance of true, from 0 (never) to 1 (always). Values outside are clamped. Defaults to 0.5. |
 
 ## Outputs
 

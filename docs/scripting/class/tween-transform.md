@@ -12,9 +12,9 @@ Animates a Transform variable from A to B, blending location, rotation and scale
 | --- | --- | --- |
 | Exec | Exec |  |
 | Target | Transform | Connect a [**Get Variable**](get-variable.md) node for a writable variable. Constants, computed values and read-only variables cannot be tweened. |
-| A | Transform |  |
-| B | Transform |  |
-| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
+| A | Transform | Defaults to no offset, no rotation and a scale of 1. |
+| B | Transform | Defaults to no offset, no rotation and a scale of 1. |
+| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. A value that is not a number cancels the tween, with a warning. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 
 ## Outputs

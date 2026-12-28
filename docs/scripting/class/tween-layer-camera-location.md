@@ -14,7 +14,7 @@ Pans a Layer Camera from location A to location B over Duration seconds.
 | Target | LayerCamera Reference | The Layer Camera that moves: a Scene's or a Scene Layer's. |
 | A | Vector2 |  |
 | B | Vector2 |  |
-| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
+| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. A value that is not a number cancels the tween, with a warning. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 
 ## Outputs

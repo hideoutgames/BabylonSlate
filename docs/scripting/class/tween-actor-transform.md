@@ -12,9 +12,9 @@ Moves, rotates and scales an actor from Transform A to Transform B together.
 | --- | --- | --- |
 | Exec | Exec |  |
 | Target | Actor Reference | Actor to move. Left unconnected the pin shows **Self** and moves the actor running the graph. If a connected reference is empty or destroyed, the tween is cancelled. |
-| A | Transform |  |
-| B | Transform |  |
-| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
+| A | Transform | Defaults to no offset, no rotation and a scale of 1. |
+| B | Transform | Defaults to no offset, no rotation and a scale of 1. |
+| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. A value that is not a number cancels the tween, with a warning. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 | Space | TweenSpace | Local (default) is relative to the parent; World uses world coordinates and follows a moving parent. |
 

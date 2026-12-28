@@ -12,7 +12,7 @@ Returns true when **Value** lies between **Min** and **Max**.
 | --- | --- | --- |
 | Value | Float |  |
 | Min | Float | The lower end of the range. |
-| Max | Float | The upper end of the range. |
+| Max | Float | The upper end of the range. Defaults to 1. |
 
 ## Outputs
 

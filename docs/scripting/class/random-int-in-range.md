@@ -11,7 +11,7 @@ Returns a random whole number from **Min** to **Max**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Min | Int | The lower end of the range. |
-| Max | Int | The upper end of the range. |
+| Max | Int | The upper end of the range. Defaults to 1. |
 
 ## Outputs
 

@@ -14,7 +14,7 @@ Resizes a 2D layout component from size A to size B over Duration seconds.
 | Target | ActorComponent Reference | 2D layout component such as a box or scroll box, or the [default actor](../../scenes/actors.md#default-actors) that holds one. |
 | A | Vector2 |  |
 | B | Vector2 |  |
-| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
+| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. A value that is not a number cancels the tween, with a warning. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 
 ## Outputs
