@@ -2369,6 +2369,10 @@ export class ProjectService {
     this.assertNotGeneratedAsset(path);
     const existing = await this.storedAsset(path);
     const missing = existing === null;
+    // What was imported is in the file alone: a file made anew from the document would be an asset without it.
+    if (missing && (kind === "texture" || kind === "font" || kind === "model")) {
+      throw new Error(`${path} was not saved: its file is gone, and the imported content with it. Put the file back, or close the tab and import it again.`);
+    }
     const type = isExtensionDocumentKind(kind)
       ? extensionAssetTypeForSave(existing?.type ?? options?.type)
       : isAssetDocumentKind(kind)

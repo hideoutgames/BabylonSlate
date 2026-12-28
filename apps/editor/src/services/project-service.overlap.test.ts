@@ -677,6 +677,19 @@ describe("a storage fault", () => {
     }
   });
 
+  it.each(["another program", "the editor"] as const)("refuses to save a Texture whose file %s deleted, instead of writing one without its pixels, and saves it once the file is back", async (who) => {
+    const { storage, service } = await openProject("a"), path = "assets/a.hasset";
+    const file = await storage.readBinary(path), content = { ...(await payloadOf(service, path)), note: "edited" };
+    if (who === "the editor") await service.registry!.deleteAsset("a");
+    else await storage.remove(path);
+    await expect(service.saveDocument("texture", path, content)).rejects.toThrow("assets/a.hasset was not saved: its file is gone, and the imported content with it.");
+    expect(await storage.exists(path)).toBe(false);
+    await storage.writeBinary(path, file);
+    await service.saveDocument("texture", path, content);
+    const saved = readHassetHeader(await storage.readBinary(path));
+    expect([saved.payload.note, saved.chunks.map(({ id }) => id)]).toEqual(["edited", ["pixels"]]);
+  });
+
   it("keeps a folder whole when its move cannot remove all of the old one", async () => {
     const { storage, service } = await openFolderProject();
     await service.registry!.duplicateAsset("c", "project", "box");
