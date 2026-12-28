@@ -32,5 +32,5 @@ Starts the Particle chain and sets each new particle's speed, lifetime, color, s
 
 ## Notes
 
-- Its inputs are read once for each new particle, before the Shape sets the particle's position and direction.
+- Its inputs are read once for each new particle: **Lifetime** and **Emit Power** before the Shape sets the particle's position and direction, the others after.
 - Wire its **Particle** output into a Shape, then any Update nodes, then [**Emitter Output**](emitter-output.md).
