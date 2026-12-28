@@ -49,7 +49,7 @@ describe("imported glTF material graphs", () => {
   });
 
   describe("reflection", () => {
-    const TEXELS: Record<string, number[]> = { diffuse: [0.5, 0.5, 0.5, 0.8], gloss: [0.01, 0.04, 0.02, 0.75], strength: [1, 1, 1, 0.5] };
+    const TEXELS: Record<string, number[]> = { diffuse: [0.5, 0.5, 0.5, 0.8], gloss: [0.01, 0.04, 0.02, 0.75], strength: [1, 1, 1, 0.5], half: [0.5, 0.5, 0.5, 0.5] };
     const imported = (source: Record<string, unknown>) => importedGltfMaterial("Coat", { name: "Coat", unlit: false, albedoImageIndex: null, source }, Object.keys(TEXELS)).document;
     /** What an input of the Material Output comes to with the texels above, by each node's own arithmetic; null where nothing is wired. */
     const valueOf = (doc: ReturnType<typeof imported>, pin: string) => {
@@ -67,6 +67,15 @@ describe("imported glTF material graphs", () => {
           case "texture.sample": { const texel = TEXELS[node.properties.textureGuid as string]!; return edge.sourcePinId === "rgb" ? texel.slice(0, 3) : [texel["rgba".indexOf(edge.sourcePinId)]!]; }
           case "math.multiply": return both((a, b) => a * b);
           case "math.max": return both(Math.max);
+          case "math.add": return both((a, b) => a + b);
+          case "math.subtract": return both((a, b) => a - b);
+          case "math.divide": return both((a, b) => a / b);
+          case "math.sqrt": return input(node.id, "value").map(Math.sqrt);
+          case "math.saturate": return input(node.id, "value").map((value) => Math.min(Math.max(value, 0), 1));
+          case "math.step": return input(node.id, "value").map((value) => value < input(node.id, "edge")[0]! ? 0 : 1);
+          case "math.mix": return input(node.id, "a").map((from, axis) => from + (input(node.id, "b")[axis]! - from) * input(node.id, "alpha")[0]!);
+          case "vector.length": return [Math.hypot(...input(node.id, "value"))];
+          case "input.vertexColor": return [1, 0.5, 0.25];
           case "math.oneMinus": return input(node.id, "value").map((value) => 1 - value);
           case "vector.split": return [input(node.id, "value")["xyzw".indexOf(edge.sourcePinId)]!];
           default: throw new Error(node.type);
@@ -89,17 +98,41 @@ describe("imported glTF material graphs", () => {
       expect(specular({ KHR_materials_specular: { specularColorFactor: [1, 0, 0] } })).toBeNull();
     });
 
-    it("reads specular-glossiness colors as those of a non-metal", () => {
-      const doc = imported({ alphaMode: "BLEND", extensions: { KHR_materials_pbrSpecularGlossiness: {
-        diffuseFactor: [0.2, 0.4, 0.6, 0.5], diffuseTexture: { index: 0 }, specularFactor: [1, 1, 1], glossinessFactor: 0.8, specularGlossinessTexture: { index: 1 },
-      } } });
-      expect(["baseColor", "opacity", "metallic", "roughness", "specular"].map((pin) => valueOf(doc, pin)))
-        // Roughness is 1 - 0.8 x 0.75, and Specular the strongest channel, 0.04, of 0.08.
-        .toEqual([[0.1, 0.2, 0.3], [0.4], [0], [0.4], [0.5]]);
-      expect(lowerMaterialDocument(doc).ok).toBe(true);
-      const plain = imported({ extensions: { KHR_materials_pbrSpecularGlossiness: { specularFactor: [0.02, 0.02, 0.02], glossinessFactor: 0.25 } } });
-      expect(["baseColor", "metallic", "roughness", "specular"].map((pin) => valueOf(plain, pin))).toEqual([[1, 1, 1], [0], [0.75], [0.25]]);
-      expect(lowerMaterialDocument(plain).ok).toBe(true);
+    describe("specular-glossiness colors", () => {
+      const glossy = (colors: Record<string, unknown>, others: Record<string, unknown> = {}) => imported({ extensions: { KHR_materials_pbrSpecularGlossiness: colors }, ...others });
+      const PINS = ["baseColor", "metallic", "roughness", "specular"];
+      // The way back is not exact for a color between the two: the notes solve for brightness, not each channel.
+      const near = (values: number[]) => values.map((value) => expect.closeTo(value, 2));
+
+      // The diffuse and specular color of each metallic-roughness pair, by the inverse in the extension's notes:
+      // specular = mix(0.04, base, metallic), diffuse = base x 0.96 x (1 - metallic) / (1 - its strongest channel).
+      it.each([
+        ["gold", [0, 0, 0], [1, 0.77, 0.34], [1, 0.77, 0.34], 1],
+        ["a dark metal", [0, 0, 0], [0.2, 0.18, 0.15], [0.2, 0.18, 0.15], 1],
+        ["red plastic", [0.8, 0.1, 0.05], [0.04, 0.04, 0.04], [0.8, 0.1, 0.05], 0],
+        ["what is half a metal", [0.576, 0.36, 0.144], [0.42, 0.27, 0.12], [0.8, 0.5, 0.2], 0.5],
+        ["black that reflects less than any metal", [0, 0, 0], [0.02, 0.02, 0.02], [0, 0, 0], 0],
+      ])("are those of %s, worked out once or for each pixel", (_, diffuse, specular, baseColor, metallic) => {
+        // Half a metal's diffuse is scaled by what its specular color leaves: 0.8 x 0.96 x 0.5 / 0.58, and so on.
+        const kept = diffuse.map((value) => metallic === 0.5 ? value * (2 / 3) / 0.58 : value);
+        const once = glossy({ diffuseFactor: [...kept, 1], specularFactor: specular, glossinessFactor: 0.25 });
+        expect(PINS.map((pin) => valueOf(once, pin))).toEqual([near(baseColor), near([metallic]), [0.75], null]);
+        // Three constants, and the black emission every imported Material has.
+        expect(once.nodes.map(({ type }) => type).sort()).toEqual(["const.float", "const.float", "const.vec3", "const.vec3", "output.surface"]);
+        // The same colors out of textures: each texel is a half, and the factor makes up for it.
+        const pixels = glossy({ diffuseTexture: { index: 3 }, diffuseFactor: [...kept.map((value) => value * 2), 1], specularGlossinessTexture: { index: 3 }, specularFactor: specular.map((value) => value * 2), glossinessFactor: 0.5 });
+        expect(PINS.map((pin) => valueOf(pixels, pin))).toEqual([near(baseColor), near([metallic]), [0.75], null]);
+        for (const doc of [once, pixels]) expect(lowerMaterialDocument(doc).ok).toBe(true);
+      });
+
+      it("take the opacity of the diffuse color, and its vertex colors, which a metal's reflection does not", () => {
+        const doc = glossy({ diffuseFactor: [0.2, 0.4, 0.6, 0.5], diffuseTexture: { index: 0 }, specularFactor: [0.04, 0.04, 0.04] }, { alphaMode: "BLEND" });
+        expect([valueOf(doc, "baseColor"), valueOf(doc, "opacity")]).toEqual([near([0.1, 0.2, 0.3]), [0.4]]);
+        const painted = (diffuse: number[], specular: number[]) => importedGltfMaterial("Coat", { name: "Coat", unlit: false, albedoImageIndex: null, vertexColors: "rgb",
+          source: { extensions: { KHR_materials_pbrSpecularGlossiness: { diffuseFactor: [...diffuse, 1], specularFactor: specular } } } }, []).document;
+        expect(valueOf(painted([0.8, 0.8, 0.8], [0.04, 0.04, 0.04]), "baseColor")).toEqual(near([0.8, 0.4, 0.2]));
+        expect(valueOf(painted([0, 0, 0], [1, 0.77, 0.34]), "baseColor")).toEqual(near([1, 0.77, 0.34]));
+      });
     });
 
     it("keeps the metallic-roughness colors of a file that has both", () => {

@@ -30,12 +30,11 @@ const MATERIAL_FEATURES: Readonly<Record<string, readonly [name: string, shows: 
   KHR_materials_anisotropy: ["anisotropy", isOn("anisotropyStrength")],
   KHR_materials_dispersion: ["dispersion", isOn("dispersion")],
   KHR_materials_diffuse_roughness: ["diffuse roughness", isOn("diffuseRoughnessFactor")],
-  KHR_materials_pbrSpecularGlossiness: ["specular color", ({ specularFactor, specularGlossinessTexture }) => !isGrey(specularFactor) || specularGlossinessTexture !== undefined],
 };
 
 /** Read by the loader or by the import, or data about the file that draws nothing. */
 const READ_EXTENSIONS: ReadonlySet<string> = new Set([
-  "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_texture_transform", "KHR_mesh_quantization",
+  "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_pbrSpecularGlossiness", "KHR_texture_transform", "KHR_mesh_quantization",
   "KHR_draco_mesh_compression", "EXT_meshopt_compression", "EXT_texture_webp",
   "EXT_mesh_gpu_instancing", "KHR_physics_rigid_bodies", "KHR_implicit_shapes", "KHR_xmp", "KHR_xmp_json_ld",
 ]);
@@ -137,8 +136,6 @@ export function gltfLeftOutNotices(json: Json, browse: GlbBrowseParse, playedCli
     // A metal reflects its base color, whatever else the file says of its reflection.
     const isMetal = metallicRoughnessTexture === undefined && number(metallicFactor, 1) === 1 && material.pbrMetallicRoughness !== undefined;
     const missing = Object.entries(extensionsOf(material)).flatMap(([name, extension]) => {
-      // A material with both colors draws with its metallic-roughness ones, and nothing of these is missing.
-      if (name === "KHR_materials_pbrSpecularGlossiness" && material.pbrMetallicRoughness !== undefined) return [];
       if (name === "KHR_materials_specular" && isMetal) return [];
       const feature = MATERIAL_FEATURES[name];
       return feature?.[1](asRecord(extension)) ? [feature[0]] : [];

@@ -46,7 +46,7 @@ describe("importing a glTF file", () => {
     expect(await noticesOf({})).toEqual([]);
     expect(await noticesOf({ extensionsUsed: ["KHR_materials_ior", "KHR_xmp_json_ld"], ...withMaterial({
       KHR_materials_ior: { ior: 1.45 }, KHR_materials_specular: { specularFactor: 0.3, specularColorFactor: [1, 1, 1] }, KHR_materials_clearcoat: { clearcoatFactor: 0 },
-      KHR_materials_transmission: {}, KHR_materials_emissive_strength: { emissiveStrength: 4 }, KHR_materials_unlit: {},
+      KHR_materials_transmission: {}, KHR_materials_pbrSpecularGlossiness: { specularFactor: [1, 0.8, 0.3] }, KHR_materials_emissive_strength: { emissiveStrength: 4 }, KHR_materials_unlit: {},
     }) })).toEqual([]);
   });
 

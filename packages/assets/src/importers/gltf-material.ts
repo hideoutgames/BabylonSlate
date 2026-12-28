@@ -8,6 +8,7 @@ import {
   type MaterialDocument,
 } from "@haptic/shader-graph";
 import type { GlbBrowseMaterial } from "./glb-parse";
+import { metalFromSpecular, metalFromSpecularNodes, type GraphPin } from "./gltf-specular-glossiness";
 import { trackMoves, type GltfTextureMotion, type GltfTextureTrack } from "./gltf-texture-motion";
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -43,13 +44,10 @@ const greyOf = (value: unknown) => {
 
 /**
  * How much of the light a non-metal of this material reflects head on, before its textures: ((ior - 1) / (ior + 1))²
- * times the specular strength (KHR_materials_ior, KHR_materials_specular), or the strongest channel of the specular color
- * (KHR_materials_pbrSpecularGlossiness).
+ * times the specular strength (KHR_materials_ior, KHR_materials_specular).
  */
 export function gltfReflectance(source: Record<string, unknown>): number {
   const extensions = record(source.extensions);
-  const colors = specularGlossiness(source);
-  if (colors) return Math.max(...vector(record(colors).specularFactor, [1, 1, 1]));
   const ior = number(record(extensions.KHR_materials_ior).ior, 1.5);
   const specular = record(extensions.KHR_materials_specular);
   return Math.min(((ior - 1) / (ior + 1)) ** 2 * greyOf(specular.specularColorFactor), 1) * number(specular.specularFactor, 1);
@@ -98,9 +96,9 @@ export function importedGltfMaterial(
   doc.edges = [];
   const source = material.source ?? {};
   const gloss = specularGlossiness(source) === undefined ? null : record(specularGlossiness(source));
-  // The older specular-glossiness colors are those of a non-metal, whose roughness is worked out below.
+  // The older diffuse and specular colors, of which the base color and metalness are worked out below.
   const pbr = gloss
-    ? { baseColorFactor: gloss.diffuseFactor, baseColorTexture: gloss.diffuseTexture, metallicFactor: 0 } as Record<string, unknown>
+    ? { baseColorFactor: gloss.diffuseFactor, baseColorTexture: gloss.diffuseTexture } as Record<string, unknown>
     : record(source.pbrMetallicRoughness);
   const extensions = record(source.extensions);
   let leaveSlotEmpty = false;
@@ -227,38 +225,41 @@ export function importedGltfMaterial(
   const albedo = sample("albedo", pbr.baseColorTexture, "color");
   // glTF multiplies a mesh's vertex colors, which are linear, into the base color and its alpha.
   const vertexColor = material.vertexColors ? add("vertex-color", "input.vertexColor") : null;
-  channel("baseColor", [number(base[0], 1), number(base[1], 1), number(base[2], 1)], texel(albedo, "rgb"), texel(vertexColor, "rgb"));
+  const color = [0, 1, 2].map((axis) => number(base[axis], 1));
   channel("opacity", [number(base[3], 1)], texel(albedo, "a"), material.vertexColors === "rgba" ? texel(vertexColor, "a") : null);
-  const metallicRoughness = ignored.has("metallic") ? null : sample("metallic-roughness", pbr.metallicRoughnessTexture, "data");
-  channel("metallic", [number(pbr.metallicFactor, 1)], texel(metallicRoughness, "b"));
-  const reflectance = gltfReflectance(source);
-  if (gloss) {
-    const colors = ignored.has("roughness") ? null : sample("specular-glossiness", gloss.specularGlossinessTexture, "color");
-    if (!ignored.has("roughness")) {
-      const glossiness = number(gloss.glossinessFactor, 1);
-      if (colors) {
-        const shine = add("glossiness", "math.multiply", { [materialPinDefaultPropertyKey("b")]: [glossiness] });
-        const rough = add("glossiness-roughness", "math.oneMinus");
-        wire(colors, "a", shine, "a");
-        wire(shine, "out", rough, "value");
-        wire(rough, "out", "output", "roughness");
-      } else channel("roughness", [1 - glossiness], null);
+  if (gloss && !ignored.has("metallic")) {
+    const specular = vector(gloss.specularFactor, [1, 1, 1]), glossiness = number(gloss.glossinessFactor, 1);
+    const colors = sample("specular-glossiness", gloss.specularGlossinessTexture, "color");
+    if (!albedo && !colors && !vertexColor) {
+      const { baseColor, metallic } = metalFromSpecular(color, specular);
+      channel("baseColor", baseColor);
+      channel("metallic", [metallic]);
+    } else {
+      // The factor times the texture and, for the diffuse color as glTF has it, the vertex color.
+      const tinted = (id: string, values: number[], ...others: Array<GraphPin | null>) => others.reduce<GraphPin>((product, other) => {
+        if (!other) return product;
+        const multiply = add(`${id}-times-${other.node}`, "math.multiply");
+        wire(product.node, product.pin, multiply, "a");
+        wire(other.node, other.pin, multiply, "b");
+        return { node: multiply, pin: "out" };
+      }, { node: factor(`${id}-factor`, values), pin: "out" });
+      const { baseColor, metallic } = metalFromSpecularNodes({ add, wire }, tinted("diffuse", color, texel(albedo, "rgb"), texel(vertexColor, "rgb")), tinted("specular", specular, texel(colors, "rgb")));
+      wire(baseColor.node, baseColor.pin, "output", "baseColor");
+      wire(metallic.node, metallic.pin, "output", "metallic");
     }
     if (colors) {
-      // The Specular input takes one value: the strongest channel.
-      const tint = add("specular-color", "math.multiply", { [materialPinDefaultPropertyKey("b")]: vector(gloss.specularFactor, [1, 1, 1]).map((value) => value / HIGHEST_REFLECTANCE), [materialPinTypePropertyKey("b")]: "vec3" });
-      const axes = add("specular-channels", "vector.split");
-      const pair = add("specular-red-green", "math.max"), strongest = add("specular-strongest", "math.max");
-      wire(colors, "rgb", tint, "a");
-      wire(tint, "out", axes, "value");
-      wire(axes, "x", pair, "a");
-      wire(axes, "y", pair, "b");
-      wire(pair, "out", strongest, "a");
-      wire(axes, "z", strongest, "b");
-      wire(strongest, "out", "output", "specular");
-    } else channel("specular", [Math.min(reflectance / HIGHEST_REFLECTANCE, 1)], null);
+      const shine = add("glossiness", "math.multiply", { [materialPinDefaultPropertyKey("b")]: [glossiness] });
+      const rough = add("glossiness-roughness", "math.oneMinus");
+      wire(colors, "a", shine, "a");
+      wire(shine, "out", rough, "value");
+      wire(rough, "out", "output", "roughness");
+    } else channel("roughness", [1 - glossiness]);
   } else {
+    channel("baseColor", color, texel(albedo, "rgb"), texel(vertexColor, "rgb"));
+    const metallicRoughness = ignored.has("metallic") ? null : sample("metallic-roughness", pbr.metallicRoughnessTexture, "data");
+    channel("metallic", [number(pbr.metallicFactor, 1)], texel(metallicRoughness, "b"));
     channel("roughness", [number(pbr.roughnessFactor, 1)], texel(metallicRoughness, "g"));
+    const reflectance = gltfReflectance(source);
     const strength = ignored.has("specular") ? null : sample("specular", record(extensions.KHR_materials_specular).specularTexture, "data");
     // The input's own 0.5 is what glTF gives a material that says nothing.
     if (strength || Math.abs(reflectance - HIGHEST_REFLECTANCE / 2) > 1e-6) channel("specular", [strength ? reflectance / HIGHEST_REFLECTANCE : Math.min(reflectance / HIGHEST_REFLECTANCE, 1)], texel(strength, "a"));
