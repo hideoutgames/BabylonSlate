@@ -144,11 +144,13 @@ test("a Dialogue made with New Asset takes engine node roles, custom bodies and 
   await choices.getByRole("button", { name: "Add Choice", exact: true }).click();
   await expect(execOutputs).toHaveCount(3);
   await expect(choice).toContainText("Choice 3");
+  await compileGraph(page);
   await expect(results).toContainText("No Issues");
   await page.getByTestId("undo-document").click();
   await expect(execOutputs).toHaveCount(2);
   await expect(choices.getByRole("textbox", { name: "Choice 3", exact: true })).toHaveCount(0);
   await expect(editor.locator(".react-flow__edge")).toHaveCount(3);
+  await compileGraph(page);
   await expect(results).toContainText("No Issues");
 });
 
