@@ -76,6 +76,19 @@ describe("Preview Saves manager", () => {
     expect(within(screen.getByRole("group", { name: "Save later" })).queryByText("42")).toBeNull();
   });
 
+  it("lists an inspected Map field's entries, and calls one without any an Empty Map", async () => {
+    harness.definition = { ...DEFINITION, fields: [
+      { id: "notes", name: "Notes", type: "string", container: "map", keyType: "string", defaultValue: [{ key: "b", value: "two" }, { key: "a", value: "one" }] },
+      { id: "marks", name: "Marks", type: "int", container: "map", keyType: "string", defaultValue: [] },
+      { id: "list", name: "List", type: "int", container: "array", defaultValue: [] },
+    ] };
+    render(<ProjectSaveGamesSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect default" }));
+    await screen.findByText("b: two, a: one");
+    expect(screen.getByText("Empty Map")).toBeTruthy();
+    expect(screen.getByText("Empty Array")).toBeTruthy();
+  });
+
   it("says in the row why a save cannot be inspected", async () => {
     // A save whose Score was stored as text: this definition holds an Int.
     const text = new SaveGameService({ projectId: "project", preview: true, storage: harness.storage!,

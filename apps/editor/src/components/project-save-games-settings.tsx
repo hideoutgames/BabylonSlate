@@ -36,6 +36,15 @@ function displayValue(value: SaveGameValue): string {
   return String(value);
 }
 
+/** A Map field is saved as its `{ key, value }` entries. */
+function displayMap(value: SaveGameValue): string {
+  if (!Array.isArray(value)) return displayValue(value);
+  return value.map((entry) => {
+    const { key = null, value: held = null } = entry as Record<string, SaveGameValue>;
+    return `${displayValue(key)}: ${displayValue(held)}`;
+  }).join(", ") || "Empty Map";
+}
+
 /**
  * Play's service rejects a default it cannot store; the preview service below never receives the defaults.
  * The core check decides; its message covers every kind of save ID, so name the field instead.
@@ -191,7 +200,7 @@ export function ProjectSaveGamesSettings() {
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={disabled} aria-label={`Delete ${save.slot}`} onClick={() => setDeleteTarget(save)}>Delete Save</Button>
         </div>
         {inspection?.slot === save.slot && inspection.error ? <FieldError>{inspection.error}</FieldError> : null}
-        {inspection?.slot === save.slot && inspection.values ? <FieldSet className="gap-2 border-t border-border pt-2"><FieldLegend variant="label">Saved Fields</FieldLegend>{Object.entries(inspection.values).map(([name, value]) => <Field key={name} orientation="horizontal" className="gap-2"><FieldLabel className="shrink-0">{name}</FieldLabel><p className="min-w-0 select-text break-words text-sm">{displayValue(value)}</p></Field>)}{Object.keys(inspection.values).length === 0 ? <FieldDescription>No custom fields in this save.</FieldDescription> : null}</FieldSet> : null}
+        {inspection?.slot === save.slot && inspection.values ? <FieldSet className="gap-2 border-t border-border pt-2"><FieldLegend variant="label">Saved Fields</FieldLegend>{Object.entries(inspection.values).map(([name, value]) => <Field key={name} orientation="horizontal" className="gap-2"><FieldLabel className="shrink-0">{name}</FieldLabel><p className="min-w-0 select-text break-words text-sm">{service?.definition.fields.find((field) => field.name === name)?.container === "map" ? displayMap(value) : displayValue(value)}</p></Field>)}{Object.keys(inspection.values).length === 0 ? <FieldDescription>No custom fields in this save.</FieldDescription> : null}</FieldSet> : null}
       </Field>)}
       </div>
     </SettingsSection>
