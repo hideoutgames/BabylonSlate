@@ -122,7 +122,8 @@ export const syncPortFactory: SyncPortFactory = {
     if (request.testMode) {
       const key = copyKey(request);
       const existing = testCopies.get(key);
-      if (existing) return existing;
+      // Through this request's storage from now on: the one it was cloned or last opened with is refused while a pull holds the project's writes.
+      if (existing) return existing.reopen(request.storage);
       const { FakeSync } = await import("@haptic/source-control/fake-sync");
       const copy = new FakeSync({ storage: request.storage, remote: await testRemote(request.repositoryUrl), branch: request.branch });
       testCopies.set(key, copy);

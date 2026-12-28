@@ -144,7 +144,7 @@ export class FakeRemote {
  * working file or the store's.
  */
 export class FakeSync implements SyncPort {
-  private readonly storage: ProjectStorage;
+  private storage: ProjectStorage;
   private readonly remote: FakeRemote;
   private readonly now: () => number;
   /** The checked-out branch, this copy's own (as HEAD is). */
@@ -175,6 +175,12 @@ export class FakeSync implements SyncPort {
 
   get branch(): string {
     return this.current;
+  }
+
+  /** Opened again: works through `storage` from now on, as a Git client opened on a device's folder does through the one it is given. */
+  reopen(storage: ProjectStorage): this {
+    this.storage = storage;
+    return this;
   }
 
   private get head(): string | null {
