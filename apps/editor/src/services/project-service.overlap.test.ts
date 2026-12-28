@@ -296,6 +296,26 @@ describe("operations that overlap", () => {
     expect((await rescanned).getByGuid("a")).toBeDefined();
   });
 
+  it("removes a Font's atlas once a commit that holds the project's writes is done, instead of failing", async () => {
+    const { storage, service } = await openProject();
+    await storage.writeBinary("assets/Ui.hasset", await encodeHasset({
+      header: { dependencyMetadataVersion: 1, requiredDependencies: [], guid: "ui", type: "Font", name: "Ui", engineVersion: "0.0.0", version: 1, mode: "thin", dependencies: [], parentClass: null, payload: {} },
+      chunks: ["msdf-atlas", "msdf-atlas-png"].map((id) => ({ id, kind: "msdf", mime: "application/octet-stream", data: new Uint8Array([1]) })),
+    }));
+    await service.remountRegistry();
+    let commit!: () => void, entered!: () => void;
+    const holding = new Promise<void>((resolve) => { entered = resolve; });
+    const committed = service.withExclusiveWrites("Read-only while committing", () => { entered(); return new Promise<void>((resolve) => { commit = resolve; }); }, undefined, { queueWrites: true });
+    await holding;
+    const removed = service.registry!.removeFontMsdfAtlas("ui");
+    removed.catch(() => {});
+    await tick();
+    commit();
+    await committed;
+    await removed;
+    expect(readHassetHeader(await storage.readBinary("assets/Ui.hasset")).chunks).toEqual([]);
+  });
+
   it("gives one of two overlapping imports of a file its own asset id", async () => {
     const { storage, service } = await openProject();
     const bytes = await texture("shared");
