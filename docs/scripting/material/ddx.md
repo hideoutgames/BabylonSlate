@@ -20,5 +20,6 @@ Returns how much Value changes between neighbouring pixels in the horizontal scr
 
 ## Notes
 
+- Positive where Value grows toward the right of the screen.
 - Fragment stage only, so it cannot feed **World Position Offset**.
 - Needs derivative support on the device.
