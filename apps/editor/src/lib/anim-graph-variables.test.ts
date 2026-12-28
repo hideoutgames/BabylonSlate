@@ -5,6 +5,7 @@ import {
   createDefaultTransitionRuleGraph,
 } from "@haptic/anim-graph";
 import { validateSerializedGraph } from "../services/graph-validation";
+import { animGraphDocumentDiagnostics } from "./anim-graph-checks";
 import { animScriptRows, commitAnimGraphVariables, duplicateAnimGraphVariable, withoutVariableDefaults } from "./anim-graph-variables";
 
 describe("commitAnimGraphVariables", () => {
@@ -124,6 +125,29 @@ describe("duplicateAnimGraphVariable", () => {
     (result.doc.variables[1]!.defaultValue as number[])[0] = 9;
     expect(doc.variables[0]!.defaultValue).toEqual([1, 2, 3]);
     expect(duplicateAnimGraphVariable(doc, "gone")).toBeNull();
+  });
+});
+
+describe("animGraphDocumentDiagnostics", () => {
+  it.each(["3d", "2d"] as const)("checks a %s state graph's wires and Enums as far as its output reads them", (dimension) => {
+    const doc = createDefaultAnimGraph("Loco", { dimension });
+    doc.variables = [
+      { id: "name", name: "Name", typeId: "string", defaultValue: "" },
+      { id: "stance", name: "Stance", typeId: "enum", defaultValue: "" },
+    ];
+    const state = doc.stateMachine.states[0]!, position = { x: 0, y: 0 };
+    const player = state.stateGraph.nodes.find((node) => node.type.endsWith("Player"))!;
+    const get = (id: string, variableName: string, typeId: string) => ({ id: `get-${id}`, type: "variables.get", position, data: { variableId: id, variableName, implicitSelf: true, typeId } });
+    // Stance is read by nothing: like a leftover node of any script, it is not checked.
+    state.stateGraph.nodes.push(get("name", "Name", "string"), get("stance", "Stance", "enum"));
+    state.stateGraph.edges.push({ id: "rate", source: "get-name", sourceHandle: "value", target: player.id, targetHandle: "playRate" });
+    const rows = () => animGraphDocumentDiagnostics(doc, { documentId: "loco", path: "loco", dimension, catalog: [], schemas: { enums: {}, structs: {}, dataDefinitions: {} }, dataAssets: [] })
+      .filter((row) => row.graphId === `loco:pose-state:${state.id}`).map((row) => [row.severity, row.code, row.nodeId]);
+    expect(rows()).toEqual([["error", "type.mismatch", player.id]]);
+    state.stateGraph.edges.find((edge) => edge.id === "rate")!.source = "get-stance";
+    expect(rows()).toEqual(expect.arrayContaining([["error", "type.mismatch", player.id], ["error", "type.unbound_enum", "get-stance"]]));
+    state.stateGraph.edges = state.stateGraph.edges.filter((edge) => edge.id !== "rate");
+    expect(rows()).toEqual([]);
   });
 });
 
