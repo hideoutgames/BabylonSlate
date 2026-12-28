@@ -21,7 +21,8 @@ import type { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBloc
 import { Effect } from "@babylonjs/core/Materials/effect";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { VectorMergerBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorMergerBlock";
-import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
+import { BonesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/bonesBlock";
+import { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { MorphTargetsBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/morphTargetsBlock";
 import type { Rotate2dBlock } from "@babylonjs/core/Materials/Node/Blocks/rotate2dBlock";
 import { type TrigonometryBlock, TrigonometryBlockOperations } from "@babylonjs/core/Materials/Node/Blocks/trigonometryBlock";
@@ -45,6 +46,7 @@ import { nodeBlockName } from "./test-support/material-node-blocks";
 import { materialProgramCensus } from "./material-program-census";
 import { MATERIAL_RECORD_MAX_SLOTS, MaterialRecordReadBlock } from "./material-record";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { blockAdapterFor } from "./material-block-registry";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
 import { HapticLightingBlock } from "./haptic-lighting-block";
@@ -1017,6 +1019,63 @@ describe("material compiler", () => {
     }
   });
 
+  // Validation keeps these from an authored Material: each plan is broken after lowering, and compiles when it is not.
+  describe("a plan the engine cannot build", () => {
+    const tangled = (change: (plan: ReturnType<typeof planFor>) => void) => {
+      const doc = createDefaultMaterialDocument();
+      doc.nodes.push(
+        { id: "clock", type: "input.time", position: { x: 0, y: 0 }, properties: {} },
+        { id: "facing", type: "vector.normalize", position: { x: 0, y: 0 }, properties: { "pinType:value": "vec3" } },
+        { id: "bend", type: "vector.cross", position: { x: 0, y: 0 }, properties: {} },
+      );
+      doc.edges.push(
+        { id: "clock-facing", sourceNodeId: "clock", sourcePinId: "time", targetNodeId: "facing", targetPinId: "value" },
+        { id: "facing-bend", sourceNodeId: "facing", sourcePinId: "out", targetNodeId: "bend", targetPinId: "a" },
+        { id: "bend-output", sourceNodeId: "bend", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" },
+      );
+      const plan = structuredClone(planFor(doc));
+      change(plan);
+      const result = compileMaterialPlan(plan, { scene: host(), name: "tangled" });
+      if (!result.ok) return result.diagnostics.map(({ code, nodeId }) => [code, nodeId]);
+      disposers.push(result.dispose);
+      return [];
+    };
+    const operation = (plan: ReturnType<typeof planFor>, id: string) => plan.operations.find((entry) => entry.id === id)!;
+
+    it("builds as lowered", () => expect(tangled(() => undefined)).toEqual([]));
+
+    it("reports a node this engine has no block for", () => {
+      expect(tangled((plan) => { operation(plan, "facing").nodeType = "vector.fromNewerEngine"; })).toEqual([["material.compile.unsupportedNode", "facing"]]);
+    });
+
+    it("reports a node whose block cannot be made", () => {
+      // A post-process pass has no surface to look at.
+      expect(tangled((plan) => { plan.domain = "postProcess"; operation(plan, "facing").nodeType = "input.viewDirection"; })).toEqual([["material.compile.blockFailed", "facing"]]);
+    });
+
+    it("reports a value its node cannot take", () => {
+      const connect = NodeMaterialConnectionPoint.prototype.connectTo;
+      const spy = vi.spyOn(NodeMaterialConnectionPoint.prototype, "connectTo").mockImplementation(function (this: NodeMaterialConnectionPoint, point, ignore) {
+        if (point.ownerBlock.getClassName() === "CrossBlock" && point.name === "left") throw new Error("Cannot connect these two connectors");
+        return connect.call(this, point, ignore);
+      });
+      try {
+        expect(tangled(() => undefined)).toEqual([["material.compile.connectionFailed", "bend"]]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("reports a shared vertex setup that cannot be made", () => {
+      const bones = vi.spyOn(BonesBlock.prototype, "matricesIndicesExtra", "get").mockImplementation(() => { throw new Error("no bones"); });
+      try {
+        expect(tangled(() => undefined)).toEqual([["material.compile.plumbingFailed", undefined]]);
+      } finally {
+        bones.mockRestore();
+      }
+    });
+  });
+
   it("builds a Normal Map's frame around a unit normal, whatever the mesh's scale", () => {
     // Without tangents Babylon's block keeps the normal it is given as its frame's third axis: one whose length
     // followed the mesh's scale made the map weaker or stronger with it.
@@ -1028,6 +1087,22 @@ describe("material compiler", () => {
     expect(normal.getClassName()).toBe("NormalizeBlock");
     expect(normal.getInputByName("input")!.connectedPoint).toBe(transform.output);
     expect(built.blocks).toContain(normal);
+    // glTF's red points toward +U: Babylon's frame points it the other way in a left-handed scene unless told so.
+    expect(perturb).toMatchObject({ invertX: true, invertY: false });
+  });
+
+  it("scales a Normal Map's bend by Strength, where Babylon's own divides the normal by it", async () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "bump", type: "shading.normalMap", position: { x: 0, y: 0 }, properties: { "default:strength": [0] } });
+    doc.edges.push({ id: "bump-output", sourceNodeId: "bump", sourcePinId: "normal", targetNodeId: "output", targetPinId: "normal" });
+    const result = compileMaterialPlan(planFor(doc), { scene: host(), name: "strength" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(result.dispose);
+    expect(await result.ready).toEqual([]);
+    const perturb = result.material.attachedBlocks.find((block) => block.getClassName() === "PerturbNormalBlock")!;
+    // Dividing by a Strength of 0 left no normal at all, and the surface black.
+    expect((perturb.getInputByName("strength")!.connectedPoint!.ownerBlock as InputBlock).value).toBe(1);
+    expect(perturb.getInputByName("normalMapColor")!.connectedPoint!.ownerBlock).toBeInstanceOf(NormalMapStrengthBlock);
   });
   it.each(["pbr", "unlit"] as const)(
     "keeps authored emissive color on the %s fragment path without creating lights",
@@ -2597,6 +2672,32 @@ describe("material compiler", () => {
     // The statement ends with the call: `vec4 read = texture2D…(sampler, uv[, lod])`, declaring nothing else.
     expect(statements).toHaveLength(1);
     expect(statements[0]).toMatch(new RegExp(`^vec4 \\w+ = texture2D(?:LodEXT)?\\(${sample.samplerName},[^()]*(?:\\([^()]*\\))?[^()]*\\)$`));
+  });
+
+  it.each([["texture.sample", "0.0"], ["texture.sampleLod", "\\w+"]] as const)("reads a %s that feeds World Position Offset at an explicit level in the vertex stage", async (type, level) => {
+    const scene = host();
+    const resolved = new Texture(null, scene, true, false);
+    vi.spyOn(resolved, "isReady").mockReturnValue(true);
+    disposers.push(() => resolved.dispose());
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "height", type, position: { x: 0, y: 0 }, properties: { textureGuid: "tex" } });
+    doc.edges = [
+      { id: "lift", sourceNodeId: "height", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "worldPositionOffset" },
+      { id: "color", sourceNodeId: "height", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" },
+    ];
+    const result = compileMaterialPlan(planFor(doc), { scene, name: "lifted", resolveTexture: () => resolved });
+    if (!result.ok) throw new Error(result.diagnostics.map((row) => row.message).join(", "));
+    disposers.push(() => result.dispose());
+    expect(await result.ready).toEqual([]);
+    const samples = result.material.attachedBlocks.filter((block): block is TextureBlock => block instanceof TextureBlock);
+    // One in each stage: the pixels' sample still picks its mip level.
+    expect(samples).toHaveLength(2);
+    const [vertex, fragment] = result.material.compiledShaders.split("// Fragment shader") as [string, string];
+    const reads = (source: string) => samples.flatMap(({ samplerName }) => source.match(new RegExp(`\\w+\\(${samplerName},[^;]*;`, "g")) ?? []);
+    expect(reads(vertex).length).toBeGreaterThan(0);
+    for (const read of reads(vertex)) expect(read).toMatch(new RegExp(`^textureLod\\(\\w+,\\s*\\w+, ${level.replace(".", "\\.")}\\);$`));
+    expect(reads(fragment)).toHaveLength(1);
+    expect(reads(fragment)[0]).toMatch(/^texture2D/);
   });
 
   it("reports a missing Texture when the provider cannot resolve the guid", () => {

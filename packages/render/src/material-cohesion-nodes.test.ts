@@ -3,14 +3,20 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { ConditionalBlock, ConditionalBlockConditions } from "@babylonjs/core/Materials/Node/Blocks/conditionalBlock";
 import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
+import { DotBlock } from "@babylonjs/core/Materials/Node/Blocks/dotBlock";
+import { LerpBlock } from "@babylonjs/core/Materials/Node/Blocks/lerpBlock";
 import { NormalizeBlock } from "@babylonjs/core/Materials/Node/Blocks/normalizeBlock";
 import { TriPlanarBlock } from "@babylonjs/core/Materials/Node/Blocks/triPlanarBlock";
+import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
+import { BonesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/bonesBlock";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument, type MaterialDomain } from "@haptic/shader-graph";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { compileMaterialPlan } from "./material-compiler";
+import { SceneNormalBlock } from "./scene-normal-block";
+import { UnitDirectionBlock } from "./unit-direction-block";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
 const dispose: Array<() => void> = [];
@@ -172,6 +178,44 @@ describe("Material inputs", () => {
     expect(origin.output.endpoints.map((endpoint) => endpoint.ownerBlock.name)).toEqual([`${nodeBlockName(doc, "origin")}_absolute`]);
   });
 
+  it("places Object Position by the mesh's world matrix, not by each vertex's bones", async () => {
+    const doc = surface();
+    node(doc, "origin", "input.objectPosition");
+    wire(doc, "origin", "position", "output", "emissive");
+    const result = await compile(doc);
+    const transform = result.material.getBlockByName(nodeBlockName(doc, "origin")) as TransformBlock;
+    expect(transform.transform.connectedPoint?.ownerBlock).not.toBeInstanceOf(BonesBlock);
+    const bones = result.material.attachedBlocks.find((block) => block instanceof BonesBlock) as BonesBlock;
+    expect(transform.transform.connectedPoint).toBe(bones.world.connectedPoint);
+  });
+
+  it.each(["baseColor", "worldPositionOffset"])("turns World Tangent with the mesh's own matrix and gives it at unit length into %s", async (pin) => {
+    const doc = surface();
+    doc.edges = [];
+    node(doc, "along", "input.worldTangent");
+    wire(doc, "along", "tangent", "output", pin);
+    const result = await compile(doc);
+    const unit = result.material.getBlockByName(`${nodeBlockName(doc, "along")}_unit`);
+    expect(unit).toBeInstanceOf(UnitDirectionBlock);
+    const transforms = result.material.attachedBlocks.filter((block): block is TransformBlock => block instanceof TransformBlock && /tangent/i.test(block.name) || block.name === `${nodeBlockName(doc, "along")}_world`);
+    expect(transforms.length).toBeGreaterThan(0);
+    // As a direction it would turn by the inverse transpose, as a normal does: wrong on a mesh scaled unevenly.
+    for (const transform of transforms) expect(transform.transformAsDirection).toBe(false);
+  });
+
+  it("unpacks Scene Normal, which the scene's geometry buffer stores from 0 to 1", async () => {
+    const doc = surface("postProcess");
+    doc.edges = [];
+    node(doc, "facing", "input.sceneNormal");
+    wire(doc, "facing", "normal", "output", "color");
+    const result = await compile(doc);
+    const block = result.material.getBlockByName(`${nodeBlockName(doc, "facing")}_normal`) as SceneNormalBlock;
+    expect(block).toBeInstanceOf(SceneNormalBlock);
+    expect(block.normal.hasEndpoints).toBe(true);
+    const code = fragment(result.material.compiledShaders);
+    expect(code).toMatch(/vec3 (\w+) = \w+ \* 2\.0 - 1\.0;\s*vec3 \w+ = .* \? normalize\(\1\) : vec3\(0\.0\);/);
+  });
+
   it("gives World Normal at unit length", async () => {
     const doc = surface();
     node(doc, "facing", "input.worldNormal");
@@ -223,6 +267,22 @@ describe("Material vector, color and shading nodes", () => {
       wire(doc, "operation", "out", "output", "emissive");
       await compile(doc);
     });
+
+  it("desaturates toward the grey Luminance gives, which is all of it at Level 1", async () => {
+    const doc = surface();
+    node(doc, "grey", "color.desaturate", { "default:color": [1, 0.5, 0.25], "default:level": [1] });
+    wire(doc, "grey", "out", "output", "emissive");
+    const result = await compile(doc);
+    const block = (suffix = "") => result.material.getBlockByName(`${nodeBlockName(doc, "grey")}${suffix}`)!;
+    const mix = block() as LerpBlock;
+    // Level 0 gives the colour and Level 1 the grey, in every channel.
+    expect(mix).toBeInstanceOf(LerpBlock);
+    expect(mix.right.connectedPoint!.ownerBlock).toBe(block("_grey"));
+    expect(["x", "y", "z"].map((channel) => block("_grey").getInputByName(channel)!.connectedPoint!.ownerBlock)).toEqual(Array(3).fill(block("_luminance")));
+    const luminance = block("_luminance") as DotBlock;
+    expect(luminance.left.connectedPoint).toBe(mix.left.connectedPoint);
+    expect((luminance.right.connectedPoint!.ownerBlock as InputBlock).value.asArray()).toEqual([0.3, 0.59, 0.11]);
+  });
 
   it("weighs Luminance as Desaturate does", async () => {
     const doc = surface();

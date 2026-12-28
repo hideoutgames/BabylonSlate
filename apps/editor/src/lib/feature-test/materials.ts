@@ -49,6 +49,7 @@ export const FEATURE_TEST_MATERIAL_NAMES = {
   particleAdditive: "FT_MatParticleGlow",
   particleSheet: "FT_MatParticleSheet",
   postProcess: "FT_MatPostGrade",
+  postDepthEdges: "FT_MatPostDepthEdges",
   landscape: "FT_MatLandscape",
   overlayUnlit: "FT_MatOverlayUnlit",
   /** User Interface Multiply: a warm stain over what is beneath (coloured on FT_HUD, grey on FT_LayerGrade). */
@@ -115,6 +116,7 @@ export function featureTestMaterialAssetGuid(
  * - particle / particleAdditive: `Intensity` (+ `Falloff` on the additive glow)
  * - particleSheet: `Sheet` (texture)
  * - postProcess: `Desaturation` (0..1), `Vignette` (0..1 edge darkening)
+ * - postDepthEdges: `Haze Color` (color), `Haze Start` and `Haze End` (centimetres), `Edge Color` (color), `Edge Width` (pixels)
  * - overlayUnlit: `Tint` (color), `Opacity`, `Scroll Speed`
  * - uiMultiply: `Stain` (color), `Opacity`; textMultiply: `Ink` (color); layerGrade: `Grade` (color)
  * - overlayUnlit (user interface): `Tint` (color), `Opacity`, `Scroll Speed`
@@ -160,6 +162,7 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   const particleSheet = await saveMaterial(ctx, NAMES.particleSheet, particleSheetMaterial(NAMES.particleSheet,
     requireRef(ctx.assets.textures.spriteSheet, "the sprite sheet Texture")));
   const postProcess = await saveMaterial(ctx, NAMES.postProcess, postGradeMaterial(NAMES.postProcess));
+  const postDepthEdges = await saveMaterial(ctx, NAMES.postDepthEdges, postDepthEdgesMaterial(NAMES.postDepthEdges));
   const landscape = await saveMaterial(ctx, NAMES.landscape, landscapeMaterial(NAMES.landscape));
   const overlayUnlit = await saveMaterial(ctx, NAMES.overlayUnlit, overlayUnlitMaterial(NAMES.overlayUnlit));
   await saveMaterial(ctx, NAMES.uiMultiply, uiMultiplyMaterial(NAMES.uiMultiply));
@@ -202,6 +205,7 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
     particleAdditive,
     particleSheet,
     postProcess,
+    postDepthEdges,
     landscape,
     overlayUnlit,
   });
@@ -1177,6 +1181,73 @@ function postGradeMaterial(name: string): MaterialDocument {
   wire(doc, "desaturate", "out", "graded", "a");
   wire(doc, "darken", vignettePin, "graded", "b");
   wire(doc, "graded", "out", "output", "color");
+  return doc;
+}
+
+/**
+ * Post-process pass over the scene's own buffers: Scene Depth's Distance fades surfaces toward Haze Color between Haze
+ * Start and Haze End, and a step of Scene Normal between a pixel and those Edge Width to its right and below draws Edge Color. The
+ * sky, whose normal is (0, 0, 0), takes no haze.
+ */
+function postDepthEdgesMaterial(name: string): MaterialDocument {
+  const doc = blankMaterial(name, "postProcess");
+  node(doc, "sceneColor", "input.sceneColor", 5, 0);
+  node(doc, "hazeColor", "param.color", 5, 1, { name: "Haze Color", value: [0.1, 0.28, 0.5, 1] });
+  node(doc, "sceneDepth", "input.sceneDepth", 3, 2);
+  node(doc, "hazeStart", "param.float", 3, 3, { name: "Haze Start", value: [2200] });
+  node(doc, "hazeEnd", "param.float", 3, 4, { name: "Haze End", value: [4400] });
+  node(doc, "haze", "math.smoothstep", 4, 2);
+  node(doc, "surface", "vector.dot", 4, 4);
+  node(doc, "hazeAmount", "math.multiply", 5, 2);
+  node(doc, "hazed", "math.mix", 6, 0);
+  node(doc, "screenUv", "input.screenUv", 1, 5);
+  node(doc, "screenSize", "input.screenSize", 0, 7);
+  node(doc, "edgeWidth", "param.float", 0, 6, { name: "Edge Width", value: [1.5] });
+  node(doc, "offset", "math.divide", 1, 6);
+  node(doc, "offsetSplit", "vector.split", 2, 7);
+  node(doc, "right", "vector.combine", 3, 7);
+  node(doc, "below", "vector.combine", 3, 8);
+  node(doc, "rightUv", "math.add", 4, 7);
+  node(doc, "belowUv", "math.add", 4, 8);
+  node(doc, "normal", "input.sceneNormal", 3, 5);
+  node(doc, "normalRight", "input.sceneNormal", 5, 7);
+  node(doc, "normalBelow", "input.sceneNormal", 5, 8);
+  node(doc, "stepRight", "vector.distance", 6, 6);
+  node(doc, "stepBelow", "vector.distance", 6, 7);
+  node(doc, "step", "math.max", 7, 6);
+  node(doc, "edge", "math.smoothstep", 7, 4, { "default:edgeA": [0.3], "default:edgeB": [0.8] });
+  node(doc, "edgeColor", "param.color", 6, 3, { name: "Edge Color", value: [1, 0.55, 0.12, 1] });
+  node(doc, "edged", "math.mix", 8, 0);
+  node(doc, "output", "output.postProcess", 9, 0);
+  wire(doc, "sceneDepth", "distance", "haze", "value");
+  wire(doc, "hazeStart", "out", "haze", "edgeA");
+  wire(doc, "hazeEnd", "out", "haze", "edgeB");
+  wire(doc, "normal", "normal", "surface", "a");
+  wire(doc, "normal", "normal", "surface", "b");
+  wire(doc, "haze", "out", "hazeAmount", "a");
+  wire(doc, "surface", "out", "hazeAmount", "b");
+  wire(doc, "sceneColor", "rgb", "hazed", "a");
+  wire(doc, "hazeColor", "rgb", "hazed", "b");
+  wire(doc, "hazeAmount", "out", "hazed", "alpha");
+  wire(doc, "edgeWidth", "out", "offset", "a");
+  wire(doc, "screenSize", "size", "offset", "b");
+  wire(doc, "offset", "out", "offsetSplit", "value");
+  wire(doc, "offsetSplit", "x", "right", "x");
+  wire(doc, "offsetSplit", "y", "below", "y");
+  for (const [side, uv, normal, step] of [["right", "rightUv", "normalRight", "stepRight"], ["below", "belowUv", "normalBelow", "stepBelow"]] as const) {
+    wire(doc, "screenUv", "uv", uv, "a");
+    wire(doc, side, "xy", uv, "b");
+    wire(doc, uv, "out", normal, "uv");
+    wire(doc, "normal", "normal", step, "a");
+    wire(doc, normal, "normal", step, "b");
+  }
+  wire(doc, "stepRight", "out", "step", "a");
+  wire(doc, "stepBelow", "out", "step", "b");
+  wire(doc, "step", "out", "edge", "value");
+  wire(doc, "hazed", "out", "edged", "a");
+  wire(doc, "edgeColor", "rgb", "edged", "b");
+  wire(doc, "edge", "out", "edged", "alpha");
+  wire(doc, "edged", "out", "output", "color");
   return doc;
 }
 

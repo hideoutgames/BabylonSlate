@@ -1,4 +1,5 @@
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
+import { VectorMergerBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorMergerBlock";
 import { VectorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorSplitterBlock";
 import {
   NodeMaterialBlockConnectionPointTypes as Types,
@@ -73,10 +74,14 @@ export function applyLatticeDeformerPlumbing(name: string, created: NodeMaterial
   const block = new LatticeDeformerBlock(`${name}_lattice`, scene);
   plumbing.worldPosition.connectTo(block.position); plumbing.worldNormal4.connectTo(block.normal);
   if (includeTangent && plumbing.localTangent && plumbing.world) {
-    const tangent = new TransformBlock(`${name}_latticeTangent`); tangent.complementW = 0;
+    const tangent = new TransformBlock(`${name}_latticeTangent`);
     const source = new VectorSplitterBlock(`${name}_latticeLocalTangent`);
-    plumbing.localTangent.connectTo(source.xyzw); source.xyzOut.connectTo(tangent.vector); plumbing.world.connectTo(tangent.transform);
-    tangent.output.connectTo(block.tangent); created.push(source, tangent);
+    // (xyz, 0) by the world matrix itself: a tangent lies in the surface, so it stretches with the mesh, where a
+    // direction `complementW = 0` marks would turn by the inverse transpose, as a normal does.
+    const direction = new VectorMergerBlock(`${name}_latticeTangentDirection`);
+    plumbing.localTangent.connectTo(source.xyzw); source.xyzOut.connectTo(direction.xyzIn);
+    direction.xyzw.connectTo(tangent.vector); plumbing.world.connectTo(tangent.transform);
+    tangent.output.connectTo(block.tangent); created.push(source, direction, tangent);
     const split = new VectorSplitterBlock(`${name}_latticeTangentSplit`);
     block.tangentOut.connectTo(split.xyzw); plumbing.worldTangent = split.xyzOut; created.push(split);
   }

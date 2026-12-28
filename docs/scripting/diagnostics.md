@@ -331,8 +331,8 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.stageMismatch` | A node that runs per pixel feeds **World Position Offset**. Use another node for the offset. |
 | `material.capability` | A node needs a feature this device does not have. Use another node. |
 | `material.missingTexture` | A Texture is gone or did not load. Choose another Texture, or reimport it. |
-| `material.vectorMask` | A Component Mask keeps no channel or more than its input has. Choose other channels. |
-| `material.swizzle` | A Swizzle names channels its input does not have. Choose other channels. |
+| `material.vectorMask` | A Component Mask keeps no component. Turn on at least one. |
+| `material.swizzle` | A Swizzle names a component other than X, Y, Z or W. Choose its components again. |
 | `material.customGlsl` | A Custom GLSL node's inputs, outputs or body cannot be used. Fix what the message names. |
 | `material.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |
 | `material.parameter.missingName` | A parameter has no name. Name it. |
@@ -362,6 +362,12 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.compile.glsl` | A Custom GLSL node's code does not compile; the message gives the driver's error and, when it can, the line in the node's **Function Body**. Fix the code there. |
 | `material.compile.stalled` | The shader, or a Particle Graph's Preview, took too long to build. Simplify the Material or Particle Graph, or reopen it. |
 | `material.compile.cancelled` | A build was cancelled because the Material changed or closed. Nothing to do. |
+| `material.framegraph.missing` | A post-process pass names a Material that is not loaded or no longer in the project, so the pass is skipped. Choose another Material for the pass. |
+| `material.framegraph.domain` | A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose one that is, or change its **Domain**. |
+| `material.framegraph.buffer` | A post-process pass reads the scene's depth or normals where they are not available, so the pass is skipped. Remove the node the message names. |
+| `material.framegraph` | A post-process pass could not be set up, so it is skipped. Reopen the Scene. |
+| `material.parameter` | A post-process pass sets a parameter its Material does not have, or has as another type, so the parameter keeps its default. Choose another parameter, or change its value. |
+| `material.glslConversion.unsupported` | GLSL source being converted to a Material uses something the converter does not support. Change the line the message names. |
 
 ## Particle Graphs
 

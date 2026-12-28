@@ -741,14 +741,16 @@ function walkWorldPositionOffsetNode(
   }
 
   const definition = definitionForNode(node, { functions: frame.functions });
+  const output = definition && findPin(definition.outputs, sourcePinId);
+  const fragmentPin = output?.stages !== undefined && !output.stages.includes("vertex");
   if (
     definition &&
     node.type !== "function.output" &&
-    (definition.stages ? !definition.stages.includes("vertex") : !nodeIsLegalInStage(node.type, "vertex"))
+    (fragmentPin || (definition.stages ? !definition.stages.includes("vertex") : !nodeIsLegalInStage(node.type, "vertex")))
   ) {
     diagnostics.push({
       code: "material.stageMismatch",
-      message: `"${definition.title}" cannot feed World Position Offset because it only runs in the fragment stage. Use another node for the offset.`,
+      message: `${fragmentPin ? `"${output.name}" of "${definition.title}"` : `"${definition.title}"`} cannot feed World Position Offset because it only runs in the fragment stage. Use another node for the offset.`,
       severity: "error",
       nodeId: `${frame.prefix}${node.id}`,
     });

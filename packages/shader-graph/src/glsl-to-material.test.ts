@@ -179,7 +179,7 @@ describe("experimental GLSL to ordinary Material nodes", () => {
     const result = convertGlslToMaterial(`// first line\n${source}`);
     expect(result.ok).toBe(false);
     expect(result).not.toHaveProperty("document");
-    expect(result.diagnostics[0]).toMatchObject({ severity: "error", line: 2 });
+    expect(result.diagnostics[0]).toMatchObject({ code: "material.glslConversion.unsupported", severity: "error", line: 2 });
   });
 
   it("reports macro/comment locations and bounded nesting instead of evaluating or hanging", () => {

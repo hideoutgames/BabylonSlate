@@ -351,6 +351,22 @@ describe("FeatureTest starter", () => {
     expect(overridden.map((scene) => scene.name)).toContain("FT_Lights");
   });
 
+  it("reads Scene Depth and Scene Normal in FT_Lights' post-process stack, and in no other Scene's", async () => {
+    const reading = new Map<string, string[]>();
+    for (const scene of await sceneDocuments()) {
+      if (!("viewportMode" in scene)) continue;
+      for (const entry of scene.settings.postProcessStack.filter((candidate) => candidate.enabled)) {
+        const asset = reopened.registry!.getByGuid(entry.materialGuid)!;
+        const lowered = lowerMaterialDocument(normalizeMaterialDocument(await reopened.loadDocument("material", asset.path)));
+        expect(lowered.ok, `${asset.header.name} in ${scene.name}`).toBe(true);
+        if (!lowered.ok) continue;
+        const reads = (["sceneDepth", "sceneNormal"] as const).filter((buffer) => lowered.plan.bufferRequirements[buffer]);
+        if (reads.length) reading.set(scene.name, [...(reading.get(scene.name) ?? []), ...reads]);
+      }
+    }
+    expect([...reading]).toEqual([["FT_Lights", ["sceneDepth", "sceneNormal"]]]);
+  });
+
   it("shows Multiply on a direct Scene Layer over an earlier visual of it, as Text, and on a post-processed layer", async () => {
     const assets = reopened.registry!.list();
     const multiply = new Map<string, MaterialDocument["domain"]>();

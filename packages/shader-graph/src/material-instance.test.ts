@@ -3,6 +3,7 @@ import { createDefaultMaterialDocument, type MaterialDocument } from "./document
 import { lowerMaterialDocument } from "./lower";
 import { materialParameterDefaults } from "./material-parameter-catalog";
 import {
+  MATERIAL_INSTANCE_MAX_DEPTH,
   createDefaultMaterialInstanceDocument,
   materialInstanceDependencies,
   materializeMaterialInstances,
@@ -56,6 +57,15 @@ describe("material instances", () => {
       a: { kind: "instance", document: instance("b", {}) },
       b: { kind: "instance", document: instance("a", {}) },
     }))).toMatchObject({ ok: false, code: "materialInstance.cycle" });
+  });
+
+  it("rejects an instance with more parents above it than the limit, and takes one at the limit", () => {
+    const chain = (parents: number) => resolveMaterialInstance("i0", lookupFrom(Object.fromEntries([
+      ...Array.from({ length: parents }, (_, index) => [`i${index}`, { kind: "instance", document: instance(`i${index + 1}`, {}) }]),
+      [`i${parents}`, { kind: "material", document: parentMaterial() }],
+    ])));
+    expect(chain(MATERIAL_INSTANCE_MAX_DEPTH)).toMatchObject({ ok: true, rootGuid: `i${MATERIAL_INSTANCE_MAX_DEPTH}` });
+    expect(chain(MATERIAL_INSTANCE_MAX_DEPTH + 1)).toMatchObject({ ok: false, code: "materialInstance.tooDeep" });
   });
 
   it("materializes parameter values without changing the parent graph's shader", () => {
