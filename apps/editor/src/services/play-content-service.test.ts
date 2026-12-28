@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDefaultAnimGraph } from "@haptic/anim-graph";
+import { createDefaultAnimGraph, createDefaultTransitionRuleGraph } from "@haptic/anim-graph";
 import { getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
 import { createActor, createDefaultScene, createTimelineClip, type DocumentRef, type ProjectDocument, type SaveGameDefinition, type SerializedGraph } from "@haptic/core";
 import { ClassRegistry } from "@haptic/object-model";
@@ -10,10 +10,28 @@ import { defaultNodeRegistry } from "./graph-validation";
 import { runtimeValueContextFromAssets } from "../lib/runtime-document-values";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { DocumentService } from "./document-service";
+import { openGraphDiagnostics } from "./open-graph-diagnostics";
 import { createPlayContentService } from "./play-content-service";
 import { GraphScriptCompileCache } from "./script-compiler";
 import type { ProjectService } from "./project-service";
 import { CURRENT_PAYLOAD, CURRENT_RECEIVER, runStaleGlobalEventScripts, STALE_CALLER, STALE_DELIVERY, STALE_GLOBAL_EVENT_GUID, STALE_RECEIVER } from "../testing/global-event-stale-fixture";
+
+vi.mock("./open-graph-diagnostics", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./open-graph-diagnostics")>();
+  return { ...original, openGraphDiagnostics: vi.fn(original.openGraphDiagnostics) };
+});
+
+/** A node type whose code generation throws, though it validates. */
+function registerCodegenFailure(): void {
+  if (defaultNodeRegistry().get("test.playCodegenFailure")) return;
+  defaultNodeRegistry().register({
+    id: "test.playCodegenFailure",
+    title: "Codegen Failure",
+    category: "debug",
+    pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
+    codegen: () => { throw new Error("codegen exploded"); },
+  });
+}
 
 /** A loaded document, as read back from its JSON file. */
 function fromDisk<T>(value: T): T {
@@ -258,15 +276,7 @@ describe("createPlayContentService", () => {
   });
 
   it("reports a Class whose code generation fails as a Play compile error naming the Class, instead of leaving it out", async () => {
-    if (!defaultNodeRegistry().get("test.playCodegenFailure")) {
-      defaultNodeRegistry().register({
-        id: "test.playCodegenFailure",
-        title: "Codegen Failure",
-        category: "debug",
-        pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
-        codegen: () => { throw new Error("codegen exploded"); },
-      });
-    }
+    registerCodegenFailure();
     const broken: SerializedGraph = {
       nodes: [
         { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
@@ -335,14 +345,84 @@ describe("createPlayContentService", () => {
     expect((await playContent.checkPlayContent(CONTENT_DOCUMENTS, restored)).filter((entry) => entry.code === "enum.missing_member")).toEqual([]);
   });
 
-  it("leaves an open Animation Graph's stale default to the graph's own checks, and reports a closed one's", async () => {
-    const loco = { name: "Loco", variables: [{ id: "side", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" }] };
-    const { playContent, open } = createPlayContent([{ guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content: loco }]);
-    const codes = async () => (await playContent.checkPlayContent([{ guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", payload: loco }], contentValues()))
-      .map((entry) => entry.code);
-    expect(await codes()).toEqual(["enum.missing_member"]);
-    await open({ kind: "anim-graph-3d", path: "Loco.hasset", label: "Loco" });
-    expect(await codes()).toEqual([]);
+  describe("Animation Graphs of Play's closure", () => {
+    const position = { x: 0, y: 0 };
+    const LOCO_ID = "anim-graph-3d:Loco.hasset";
+    /** A graph whose Idle to Run rule compares a number with a Bool input, or not, and whose Side default is no member. */
+    const loco = (broken: boolean) => {
+      const graph = createDefaultAnimGraph("Loco", { dimension: "3d" });
+      const idle = graph.stateMachine.states[0]!;
+      const ruleGraph = createDefaultTransitionRuleGraph();
+      const enter = ruleGraph.nodes.find((node) => node.type === "anim.rule.enterState")!.id;
+      if (broken) {
+        ruleGraph.nodes.push({ id: "speed", type: "variables.get", position, data: { variableId: "speed", variableName: "Speed", implicitSelf: true, typeId: "float" } });
+        ruleGraph.edges.push({ id: "wire", source: "speed", sourceHandle: "value", target: enter, targetHandle: "value" });
+      }
+      graph.variables = [
+        { id: "side", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" },
+        { id: "speed", name: "Speed", typeId: "float", defaultValue: 0 },
+      ];
+      graph.stateMachine.states.push({ ...structuredClone(idle), id: "run", name: "Run" });
+      graph.stateMachine.transitions = [{ id: "go", fromStateId: idle.id, toStateId: "run", blendSeconds: 0, priority: 0, ruleGraph } as never];
+      return graph;
+    };
+    const assets = (content: unknown): Asset[] => [
+      { guid: "team", type: "Enum", name: "Team", path: "Team.hasset", content: TEAM, header: TEAM },
+      { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content },
+    ];
+    const play = async (service: ReturnType<typeof createPlayContent>["playContent"]) =>
+      (await service.collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true })).diagnostics
+        .filter((row) => ["type.mismatch", "enum.missing_member"].includes(row.code)).map((row) => [row.severity, row.code, row.assetGuid, row.graphId, row.nodeId]);
+    const staleDefault = ["warning", "enum.missing_member", "Loco.hasset", `${LOCO_ID}:anim`, "side"];
+    const mismatch = ["error", "type.mismatch", "Loco.hasset", `${LOCO_ID}:go`, expect.any(String)];
+
+    it("reports a closed graph's rule error and stale default, each once, and its content check reports neither", async () => {
+      const { playContent } = createPlayContent(assets(loco(true)));
+      expect(await play(playContent)).toEqual([staleDefault, mismatch]);
+      expect(await playContent.checkPlayContent([{ guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", payload: loco(true) as never }], contentValues())).toEqual([]);
+    });
+
+    it("lists a graph's warnings alone when it has no error", async () => {
+      const { playContent } = createPlayContent(assets(loco(false)));
+      expect(await play(playContent)).toEqual([staleDefault]);
+    });
+
+    it("checks an open graph's working content instead of its file", async () => {
+      const { documents, playContent, open } = createPlayContent(assets(loco(false)));
+      const ref: DocumentRef = { kind: "anim-graph-3d", path: "Loco.hasset", label: "Loco" };
+      await open(ref);
+      documents.updateAssetDocument(LOCO_ID, loco(true) as never);
+      expect(await play(playContent)).toEqual([staleDefault, mismatch]);
+    });
+
+    it("checks a graph again only once its content or what the check reads changed, though its file is read anew", async () => {
+      const checks = vi.mocked(openGraphDiagnostics).mockClear();
+      const { playContent, project } = createPlayContent(assets(loco(true)));
+      const first = await play(playContent);
+      expect(await play(playContent)).toEqual(first);
+      expect(checks).toHaveBeenCalledTimes(1);
+      (project.registry as unknown as { generation: number }).generation += 1;
+      expect(await play(playContent)).toEqual(first);
+      expect(checks).toHaveBeenCalledTimes(2);
+    });
+
+    it("blocks on a graph whose code generation fails, as on a Class's", async () => {
+      const graph = loco(false);
+      graph.animationObject = {
+        nodes: [
+          { id: "update", type: "anim.event.update", position, data: {} },
+          { id: "broken", type: "test.playCodegenFailure", position, data: {} },
+        ],
+        edges: [{ id: "exec", source: "update", target: "broken", sourceHandle: "execOut", targetHandle: "execIn" }],
+      };
+      registerCodegenFailure();
+      const { playContent } = createPlayContent(assets(graph));
+      const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["loco"]));
+      expect(diagnostics.map(({ severity, code, message, graphId }) => ({ severity, code, message, graphId }))).toEqual([{
+        severity: "error", code: "compile.codegen_failed", graphId: LOCO_ID,
+        message: 'Animation Graph "Loco" could not be compiled: codegen exploded. Fix or remove the node that causes it, then Play again.',
+      }]);
+    });
   });
 
   it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {

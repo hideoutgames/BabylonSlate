@@ -460,7 +460,7 @@ export function playBlockedWording(diagnostics: readonly Diagnostic[], contentDi
       : "Fix errors before Play, or play anyway. Choose a row to go to it.",
     simulationDescription: kind === "content"
       ? "Simulation runs only when the game's content has no errors. Fix these problems, then press Simulate again. Choose a row to go to it."
-      : "Simulation runs only when every Class compiles and the game's content has no errors. Fix these errors, then press Simulate again. Choose a row to go to it.",
+      : "Simulation runs only when every Class and Animation Graph compiles and the game's content has no errors. Fix these errors, then press Simulate again. Choose a row to go to it.",
     simulationLog: `Simulation could not start because the project has ${kind === "compile" ? "compile errors" : kind === "content" ? "content errors" : "compile and content errors"}.`,
   };
 }
