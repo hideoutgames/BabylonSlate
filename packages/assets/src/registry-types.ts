@@ -177,6 +177,8 @@ export interface AssetImportControl {
   signal?: AbortSignal;
   /** Fraction of the file's conversion done, from 0 to 1. */
   onProgress?: (fraction: number) => void;
+  /** Called for each thing the file holds that its import left out, once its assets are written. */
+  onNotice?: (notice: string) => void;
 }
 
 /**

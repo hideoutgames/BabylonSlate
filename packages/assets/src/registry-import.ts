@@ -260,6 +260,7 @@ async function importFileBytes(
 
   const links = extras?.links ?? createImportLinks([fileName]);
   const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal });
+  for (const notice of results.flatMap((result) => result.notices ?? [])) extras?.onNotice?.(notice);
   const assets = created.map(({ asset }) => asset);
   if (!isHassetFile(fileName)) return assets;
   links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));

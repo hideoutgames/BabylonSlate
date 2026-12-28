@@ -1606,8 +1606,9 @@ describe("ContentBrowserWorkspace grid window", () => {
   it("shows a partial import summary without losing the successful assets", async () => {
     const assets: IndexedAsset[] = [];
     installRegistry(assets);
-    docs.assetRegistry = { ...(docs.assetRegistry as object), importFile: vi.fn().mockImplementation(async (_root: string, _folder: string, name: string) => {
+    docs.assetRegistry = { ...(docs.assetRegistry as object), importFile: vi.fn().mockImplementation(async (_root: string, _folder: string, name: string, _bytes: Uint8Array, extras: { onNotice?: (notice: string) => void }) => {
       if (name === "broken.png") throw new Error("Unsupported image");
+      extras.onNotice?.("Imported without 1 camera.");
       const asset = texture(0);
       assets.push(asset);
       return [asset];
@@ -1622,6 +1623,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByText("Import Partially Completed")).toBeTruthy();
     expect(screen.getByTestId("import-result-summary").textContent).toMatch(/1.*imported/i);
     expect(screen.getByText(/broken.png: Unsupported image/)).toBeTruthy();
+    expect(screen.getByText("good.png: Imported without 1 camera.")).toBeTruthy();
     expect(assets).toHaveLength(1);
   });
 

@@ -391,6 +391,7 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                       links,
                       signal,
                       onProgress: (fraction) => updateImportProgress(signal, { fraction }),
+                      onNotice: (notice) => errors.push(`${path}: ${notice}`),
                     },
                   );
                   importedCount += 1;

@@ -65,6 +65,8 @@ export type GlbRigKind = "skin" | "hierarchy" | "none";
 export interface GlbBrowseParse {
   materials: GlbBrowseMaterial[];
   images: GlbBrowseImage[];
+  /** Per glTF texture: the image it shows, or null for one whose images are all in formats no import reads. */
+  textureImages: Array<number | null>;
   animations: GlbBrowseAnimation[];
   rigKind: GlbRigKind;
   /** The rig's bones with their parents and rest pose; empty when `rigKind` is "none". */
@@ -421,7 +423,11 @@ function stripUnmatchedImages(bytes: Uint8Array): {
     // Textures follow their images to the new indices; one whose image was
     // dropped loses its source and is removed below.
     if (Array.isArray(split.json.textures)) {
+      const lost = new Set<number>(), covered = new Set<number>();
       for (const texture of split.json.textures) {
+        const sources = textureSourceHolders(texture).flatMap(({ source }) => typeof source === "number" ? [source] : []);
+        const without = sources.some((source) => indexMap.has(source)) ? covered : lost;
+        for (const source of sources) if (!indexMap.has(source)) without.add(source);
         for (const holder of textureSourceHolders(texture)) {
           if (typeof holder.source !== "number") continue;
           const next = indexMap.get(holder.source);
@@ -429,6 +435,8 @@ function stripUnmatchedImages(bytes: Uint8Array): {
           else holder.source = next;
         }
       }
+      // A texture that has another of its images draws as the file means it to.
+      for (const source of covered) if (!lost.has(source)) missingUris.delete(String(images[source]?.uri));
     }
   }
   const repaired = dropSourcelessGltfTextures(split.json);
@@ -728,7 +736,7 @@ function browseFromGltfJson(
   );
 
   const hasMeshes = Array.isArray(json.meshes) && json.meshes.length > 0;
-  return { materials, images: images_out, animations, rigKind, bones, hasMeshes, animatesMeshes, ...(bareVertexColors ? { bareVertexColors } : {}) };
+  return { materials, images: images_out, textureImages, animations, rigKind, bones, hasMeshes, animatesMeshes, ...(bareVertexColors ? { bareVertexColors } : {}) };
 }
 
 /** Coordinates this far outside 0 to 1 are rounding, not a texture that goes on. */
@@ -783,7 +791,7 @@ function gltfVertexColors(json: Record<string, unknown>): Map<number | null, Glt
  * from the accessors' declared counts before any geometry is read, so a model
  * too large to import fails at once whether or not it is skinned.
  */
-function assertGltfPrimitiveLimits(json: Record<string, unknown>): void {
+export function assertGltfPrimitiveLimits(json: Record<string, unknown>): void {
   const meshes = Array.isArray(json.meshes) ? json.meshes : [];
   const accessors = Array.isArray(json.accessors) ? json.accessors : [];
   const countOf = (index: unknown): number => {

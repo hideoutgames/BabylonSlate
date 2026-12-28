@@ -409,7 +409,7 @@ describe("parseGlbForBrowse", () => {
               samplers: [{ input: 0, output: 1 }],
             },
           ],
-          accessors: [{ max: [1] }],
+          accessors: [{ componentType: 5126, count: 2, type: "SCALAR", max: [1] }, { componentType: 5126, count: 2, type: "VEC4" }],
         }),
       ),
       { fileName: "hero.gltf", existingGuids: new Set() },
@@ -650,7 +650,6 @@ describe("parseGlbForBrowse", () => {
     expect(texture.payload).toMatchObject({ usage: "pixelArt" });
     expect(texture.payload.compressionState).toBeUndefined();
     const material = results.find((result) => result.type === "Material")!;
-    expect(material.payload.importNotice).toBeUndefined();
     const nodes = material.payload.nodes as Array<{ type: string; properties: Record<string, unknown> }>;
     expect(nodes.find((node) => node.type === "texture.sample")?.properties).toMatchObject({ textureGuid: texture.guid, filter: "nearest" });
     expect(results.find((result) => result.type === "Model")!.payload.materialSlots)
@@ -1113,7 +1112,6 @@ describe("importModel sidecar GLB", () => {
     expectEveryTextureBacked(split.json);
     const material = results.find((result) => result.type === "Material")!;
     expect(material.dependencies).toEqual([]);
-    expect(material.payload.importNotice).toBeUndefined();
     expect(model.payload.materialSlots).toEqual([
       expect.objectContaining({ index: 0, name: "colormap", materialGuid: material.guid }),
     ]);

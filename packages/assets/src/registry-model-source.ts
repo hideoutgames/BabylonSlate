@@ -83,6 +83,7 @@ export async function followModelFile(
   const results = applyImportGuidRemap(imported, new Map([...replaces].map(([result, asset]) => [result.guid, asset.header.guid])))
     .map((result, index) => ({ result, asset: replaces.get(imported[index]!) }));
   const newest = results.find(({ result }) => result.type === "Model")!.result;
+  const report = () => { for (const notice of newest.notices ?? []) options.onNotice?.(notice); };
   const digestOf = (result: ImportResult) => known?.parts[modelPartKey(result.type, result.name)]?.imported;
 
   // What changes is known before anything is written, so a teammate's lock on one of the files leaves all of them alone.
@@ -119,6 +120,7 @@ export async function followModelFile(
     if (!model || !stored) {
       const made = created.find(({ result }) => result.type === "Model")!.asset;
       const linked = await rewriteAsset(host, made.header.guid, ({ payload }) => ({ payload, source: { ...version, collision, parts } }));
+      report();
       return { model: linked, updated: [], created: created.map(({ asset }) => asset === made ? linked : asset) };
     }
     const editedCollision = known?.collision !== undefined && known.collision !== await collisionDigest(stored) ? known.collision : null;
@@ -130,6 +132,7 @@ export async function followModelFile(
         source: { ...version, collision: editedCollision ?? collision, parts },
       };
     });
+    report();
     return { model: linked, updated: [...updated, linked], created: created.map(({ asset }) => asset) };
   } catch (error) {
     // The Model does not name them yet, and the next try makes them again.

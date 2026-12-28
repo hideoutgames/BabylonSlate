@@ -20,6 +20,8 @@ export interface ImportResult {
   dependencyMetadataVersion?: number;
   parentClass?: string | null;
   payload: Record<string, unknown>;
+  /** What its file holds that the import left out, a message each. */
+  notices?: string[];
   chunks: ImportResultChunk[];
   /** If set, attach to existing Font guid instead of creating new asset. */
   attachToGuid?: string;

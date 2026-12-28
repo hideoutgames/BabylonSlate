@@ -148,6 +148,8 @@ The **Compression** section shows the current state. If compression fails, the I
 - **Engine Settings > Assets > Model Import Default Scale** sets the scale given to newly imported models. It does not change models you already imported.
 - GLB, glTF and FBX files are processed in the background, and **Cancel** stops them at once. An OBJ or STL file that is already converting finishes first, then the import stops.
 - Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colors, and **Import Partially Completed** lists the missing files.
+- A glTF or GLB file can hold more than a Model does. The rest imports without it, and **Import Partially Completed** says what was left out: cameras, lights and further scenes, points and lines, [material features](../graphics/models.md#materials) such as clear coat, textures in a format Haptic cannot read (KTX2 and AVIF), and extensions it does not know.
+- A file that needs an extension Haptic cannot read does not import, and the message says why. For compressed meshes, use Draco or `EXT_meshopt_compression`; `KHR_meshopt_compression` is not supported.
 - Meshes named as collision, such as `UCX_Rock` or `Rock-colonly`, or with a custom property `collision`, become the Model's colliders and are not drawn. See [Collision meshes](../assets/model.md#collision-meshes).
 - Open the Model to check its preview and colliders. See [Model](../assets/model.md) and [Models](../graphics/models.md).
 
