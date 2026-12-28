@@ -565,6 +565,12 @@ export class EditorDebugOverlay {
     if (!this.syncPreviewDisplay(preview.rtt)) return;
     // Consumed only by a tick that draws: a paused, hidden or early tick keeps it for the next draw.
     if (this.previewMeshesStale || this.scene.meshes.length !== this.previewMeshCount) this.refilterPreviewMeshes();
+    this.renderPreview(preview.rtt);
+    this.previewRenderCount += 1;
+    void this.blitPreview();
+  }
+
+  private renderPreview(rtt: RenderTargetTexture): void {
     const engine = this.scene.getEngine();
     const target = engine._currentRenderTarget;
     withSceneReadinessState(this.scene, () => {
@@ -574,7 +580,7 @@ export class EditorDebugOverlay {
       this.scene.incrementRenderId();
       this.scene.resetCachedMaterial();
       try {
-        preview.rtt.render(false);
+        rtt.render(false);
       } finally {
         // The caller must not reuse the preview camera's cached light data.
         this.scene.incrementRenderId();
@@ -584,8 +590,6 @@ export class EditorDebugOverlay {
         }
       }
     });
-    this.previewRenderCount += 1;
-    void this.blitPreview();
   }
 
   /**
@@ -621,13 +625,7 @@ export class EditorDebugOverlay {
     this.audioGuides.length = 0;
     this.lightGuide.dispose();
     this.lensGuide.dispose();
-    this.previewDisplay?.postProcess.dispose();
-    this.previewDisplay = null;
-    this.previewDepthFit?.dispose();
-    this.previewDepthFit = null;
-    this.preview?.rtt.dispose();
-    this.preview?.camera.dispose();
-    this.preview = null;
+    this.disposePreview();
   }
 
   /**
@@ -848,6 +846,34 @@ export class EditorDebugOverlay {
     this.previewRenderCount = 0;
     this.lastPreviewMs = Number.NEGATIVE_INFINITY;
     this.tick(this.now());
+  }
+
+  /**
+   * One step of making what the first selected Camera's preview needs, while none is selected (`SelectionWarmUp`): its
+   * camera and target, and the display stage's shader, compiled and drawn once over an empty picture.
+   */
+  rehearseLens(): "waiting" | "drew" | "ready" {
+    if (this.stopped || this.paused || this.lensActive) return "ready";
+    const { rtt } = this.ensurePreview(lensPreviewSize(CAMERA_PREVIEW_ASPECT));
+    if (!this.syncPreviewDisplay(rtt)) return "waiting";
+    rtt.renderList = [];
+    this.renderPreview(rtt);
+    return "drew";
+  }
+
+  /** Lets go of the preview's camera, target and display stage unless a selected lens shows them. */
+  releaseIdleLens(): void {
+    if (!this.lensActive) this.disposePreview();
+  }
+
+  private disposePreview(): void {
+    this.previewDisplay?.postProcess.dispose();
+    this.previewDisplay = null;
+    this.previewDepthFit?.dispose();
+    this.previewDepthFit = null;
+    this.preview?.rtt.dispose();
+    this.preview?.camera.dispose();
+    this.preview = null;
   }
 
   /** Follow the lens' actor origin mesh, or hold the document pose while it has none. */

@@ -4677,7 +4677,12 @@ function initializeEngine(
         cameraGestureActive: () => playFreeCamInput?.isInteracting() ?? false,
         forwardPointers: !!options.sharedEngine || presentRtt,
         registerOverlay: (draw) => worldRenderer.attachEditorOverlay(draw),
-        selectVisuals: (meshes) => outlineHost.selection.set(meshes),
+        selectVisuals: (meshes) => {
+          // From the first selection until editing ends the graph keeps what draws it: no later one builds it again.
+          if (meshes?.length) outlineHost.keepSelectionTargets(() => true);
+          outlineHost.selection.set(meshes ?? []);
+          if (!meshes) outlineHost.keepSelectionTargets(null);
+        },
         resolve: (identity, slotId) => {
           if (slotId === undefined || !Number.isSafeInteger(slotId) || binding.isOverlaySlot?.(slotId)) return null;
           const slot = slotId;

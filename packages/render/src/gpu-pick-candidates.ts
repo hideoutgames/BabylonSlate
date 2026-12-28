@@ -45,6 +45,9 @@ function boundsCertifyDrawnGeometry(mesh: AbstractMesh): boolean {
   return keepsVertices(source, source.material ?? source.getScene().defaultMaterial);
 }
 
+/** Whether a pick draws `mesh` wherever the tap lands, in view or not: nothing says which pixels it cannot cover. */
+export function drawnByEveryPick(mesh: AbstractMesh): boolean { return !boundsCertifyDrawnGeometry(mesh); }
+
 /** The mesh's world box, brought up to date the way drawing would, meets the frustum; corrupt bounds rule nothing out. */
 function boundsMeetFrustum(mesh: AbstractMesh, planes: Plane[]): boolean {
   mesh.computeWorldMatrix();

@@ -1596,7 +1596,7 @@ describe("selection outline changes", () => {
       prepare(outlines);
       return { renderer, outlines, programs, names, graphBuilds };
     };
-    const rehearsed = await compiled((outlines) => outlines.view.rehearsePasses(true));
+    const rehearsed = await compiled((outlines) => outlines.view.rehearsePasses("draw"));
     // The frames go on with the plain program while the others compile, then draw them once with nothing to show.
     const stroke = () => rehearsed.programs.find((program) => program.name === "stroke")!.effect;
     let ready = false;

@@ -14,7 +14,7 @@ import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { compileMaterialPlan } from "./material-compiler";
 import { SceneOutlineHost } from "./scene-outline-host";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
-import { SelectionWarmUp } from "./selection-warm-up";
+import { SelectionWarmUp, type Rehearsal } from "./selection-warm-up";
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -63,13 +63,15 @@ async function view() {
   await renderer.prepare();
   expect(renderer.render()).toMatchObject({ rendered: true });
   const rehearseGizmos = vi.fn();
-  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos });
+  const lens = { present: false, rehearse: vi.fn<() => Rehearsal>(() => "ready"), release: vi.fn() };
+  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos,
+    hasCamera: () => lens.present, rehearseLens: lens.rehearse, releaseLens: lens.release });
   const readback = vi.spyOn(engine, "_readTexturePixels").mockImplementation(async (_texture, _width, _height, _face, _level, buffer) => buffer!);
   disposers.push(() => { warmUp.dispose(); outlines.dispose(); renderer.dispose(); scene.dispose(); engine.dispose(); });
   const programs = () => new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects));
   const drawn = () => [...programs()].filter((effect) => effectDrawnOn(engine, effect));
   return {
-    engine, scene, plain, raised, front, back, instance, renderer, outlines, actors, warmUp, rehearseGizmos, readback, programs, drawn,
+    engine, scene, plain, raised, front, back, instance, renderer, outlines, actors, warmUp, rehearseGizmos, lens, readback, programs, drawn,
     /** Steps after each frame, as the view does, until nothing is left; the most programs one step drew for the first time. */
     async settle(): Promise<number> {
       let most = 0;
