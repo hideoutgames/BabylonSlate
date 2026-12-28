@@ -88,6 +88,18 @@ describe("Slots", () => {
     expect(state.slots).toBeUndefined();
   });
 
+  it("take a stop while they already blend out by themselves: it is interrupted, over the stop's own time", () => {
+    // 0.2 s before its end, the play begins its blend out in the eighth tick.
+    const blending = run(slotted(), [play(1)], 8);
+    expect(blending.slotEvents).toEqual(["7:1:blendOut"]);
+    const now = run(slotted(), [{ kind: "stop", slot: "DefaultSlot", blendOutSeconds: 0 }], 1, blending.state);
+    expect(now.slotEvents).toEqual(["0:1:interrupted"]);
+    expect(weights(now.state)).toEqual({ idle: 1 });
+    const slow = run(slotted(), [{ kind: "stop", slot: "DefaultSlot", blendOutSeconds: 1 }], 1, blending.state);
+    // From full weight, a tenth of the stop's second.
+    expect(weights(slow.state).swing).toBeCloseTo(0.9, 6);
+  });
+
   it("blend a replaced play out under the new one, which interrupts it", () => {
     const doc = slotted();
     const started = run(doc, [play(1)], 3).state;

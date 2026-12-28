@@ -574,7 +574,10 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     if (requests) {
       for (let i = requests.length - 1; i >= 0; i--) {
         const request = requests[i]!;
-        if (request.slot === name) return request.kind === "play";
+        if (request.slot !== name) continue;
+        if (request.kind === "play") return true;
+        // A stop with a blend out leaves what it stops playing until that has run.
+        if (!(request.blendOutSeconds > 0)) return false;
       }
     }
     const evalState = resolved.guid && this.graphByComponent.get(evalKey) === resolved.guid

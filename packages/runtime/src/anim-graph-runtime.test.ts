@@ -313,6 +313,25 @@ describe("AnimGraphRuntime slots", () => {
     expect(control.isSlotActive("DefaultSlot")).toBe(false);
   });
 
+  it("counts a slot as active from Stop Slot Animation until its blend out has run", () => {
+    const { actors, runtime } = setup(slottedGraph());
+    runtime.replaceAnimClipCatalog(catalog);
+    const control = runtime.control(actors[0]!.components[0]!)!;
+    control.playSlotAnimation({ ...request, loopCount: 0 });
+    runtime.tick(0.1);
+    control.stopSlotAnimation("DefaultSlot", 0.2);
+    expect(control.isSlotActive("DefaultSlot")).toBe(true);
+    runtime.tick(0.1);
+    expect(control.isSlotActive("DefaultSlot")).toBe(true);
+    runtime.tick(0.1);
+    expect(control.isSlotActive("DefaultSlot")).toBe(false);
+    control.stopSlotAnimation("DefaultSlot", 0.2);
+    expect(control.isSlotActive("DefaultSlot")).toBe(false);
+    control.playSlotAnimation({ ...request, loopCount: 0 });
+    control.stopSlotAnimation("DefaultSlot", 0);
+    expect(control.isSlotActive("DefaultSlot")).toBe(false);
+  });
+
   it("moves the actor by a slot Animation's root motion track from the catalog, and holds the bone of one without a track", () => {
     const track = { durationMs: 1000, stepMs: 500, x: [0, 0, 0], z: [0, 1, 2], yaw: [0, 0, 0] };
     const { actors, applyRootMotion, emitted, runtime } = setup(slottedGraph());
