@@ -246,7 +246,12 @@ export class AssetRegistry {
       indexScannedHeader: (rootId, path, header, mtime, locator, scanned) => this.indexHeader(rootId, path, header, false, mtime, locator, false, scanned),
       removeFromIndex: (asset, preserveInbound) => this.removeFromIndex(asset, preserveInbound),
       previousCatalog: (root, path, stamp) => this.previousCatalog(root, path, stamp),
-      scannedWriteSettled: async (path) => this.scansFor?.registry.pathWritesSettled(path),
+      scannedWriteSettled: async (path) => {
+        if (!this.scansFor) return false;
+        const { registry, assets } = this.scansFor;
+        await registry.pathWritesSettled(path);
+        return registry.byPath.get(path) !== assets.get(path);
+      },
       repathUnlistedFiles: (map) => this.repathUnlistedFiles(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
@@ -576,11 +581,11 @@ export class AssetRegistry {
    * what they change is not lost to an older read. A scan that fails leaves the index as it was.
    */
   private rescanRoot(root: ContentRoot): Promise<void> {
-    const mount = this.mounts.get(root.id), scansFor = { registry: this as AssetRegistry, reread: this.rereads > 0 };
+    const mount = this.mounts.get(root.id), reread = this.rereads > 0;
     const rescan = (this.rescans.get(root.id) ?? Promise.resolve()).then(async () => {
       if (this.mounts.get(root.id) !== mount) return;
       const before = rootCatalog(this.host, root);
-      const scan = new AssetRegistry(this.storage, { blobs: this.blobs, scansFor });
+      const scan = new AssetRegistry(this.storage, { blobs: this.blobs, scansFor: { registry: this, reread, assets: before.assets } });
       await scan.mountRoot(root);
       if (this.mounts.get(root.id) !== mount) return;
       this.roots.set(root.id, root);

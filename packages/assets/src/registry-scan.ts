@@ -106,6 +106,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
         host.changed();
         continue;
       }
+      if (!catalog) continue;
       const { header, locator } = catalog;
       if (host.roots.get(root.id) !== root) break;
       const indexed = host.byGuid.get(header.guid);
@@ -124,7 +125,10 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
   }
 }
 
-/** A save can land between a scan's bounded header reads; read that file again once it is done. */
+/**
+ * A save can land between a scan's bounded header reads; read that file again once it is done. Null for a file that the
+ * registry this scan is for has written itself since: its own entry stays, whatever the scan reads.
+ */
 async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageReader, path: string, sizeHint: number | null | undefined) {
   for (let attempt = 1; ; attempt++) {
     // The listing's size is a hint for the first attempt only: a retry follows a change.
@@ -133,8 +137,9 @@ async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageRea
       return { ...catalog, header: await headerFollowingCodeSource(storage, path, catalog.header) };
     }
     catch (error) {
-      if (!(error instanceof SourceRevisionChangedError) || attempt === 3) throw error;
-      await host.scannedWriteSettled(path);
+      if (!(error instanceof SourceRevisionChangedError)) throw error;
+      if (await host.scannedWriteSettled(path)) return null;
+      if (attempt === 3) throw error;
     }
   }
 }

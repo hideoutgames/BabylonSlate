@@ -181,8 +181,8 @@ export function useExternalChanges({
     const open = documentService.getOpenDocumentsOrdered();
     setExternalChangePrompt((asked) => promptWithUnanswered(asked, found, open));
   }, [documentService]);
-  /** One entry per rescan running now: the files the editor itself wrote since it began. */
-  const rescansRef = useRef(new Set<Set<string>>());
+  /** How many rescans run now. */
+  const rescansRef = useRef(0);
   const runForegroundRescanRef = useRef<() => Promise<void>>(async () => {});
   /** The saves a failed pull reload refuses, until it is released or retried. */
   const failedReloadWritesRef = useRef<ProjectWriteLease | null>(null);
@@ -205,7 +205,7 @@ export function useExternalChanges({
    */
   const captureMtimesAfterSave = useCallback(async () => {
     const snapshot = mtimeSnapshotRef.current;
-    if (!snapshot || rescansRef.current.size === 0) return captureMtimeSnapshot();
+    if (!snapshot || rescansRef.current === 0) return captureMtimeSnapshot();
     snapshot.projectJson = await readProjectJsonMtime(projectService.storagePort);
   }, [captureMtimeSnapshot, projectService]);
 
@@ -214,7 +214,6 @@ export function useExternalChanges({
   useEffect(
     () =>
       projectService.onOwnAssetWrite((write) => {
-        for (const written of rescansRef.current) written.add(write.path);
         const snapshot = mtimeSnapshotRef.current;
         if (snapshot) applyOwnAssetWrite(snapshot.assets, write);
       }),
@@ -225,7 +224,6 @@ export function useExternalChanges({
   useEffect(
     () =>
       projectService.onOwnAssetSetChange((change) => {
-        for (const written of rescansRef.current) for (const path of Object.keys(change.added)) written.add(path);
         const snapshot = mtimeSnapshotRef.current;
         if (snapshot) applyOwnAssetSetChange(snapshot.assets, change);
       }),
@@ -429,16 +427,13 @@ export function useExternalChanges({
     if (!(await folderPresence.check())) return;
     const guid = projectService.guid;
     const previous = mtimeSnapshotRef.current;
-    const ownWrites = new Set<string>();
-    rescansRef.current.add(ownWrites);
+    rescansRef.current += 1;
     try {
       await projectService.remountRegistry();
       noteRegistryReread();
       bump();
-      // A save running beside the scan ends first, and the files the editor wrote meanwhile are read again: the scan may
-      // have them as they were before.
+      // A save running beside the scan ends first. What the editor wrote meanwhile stays in the catalog as written.
       await projectWritesSettledRef.current();
-      for (const path of ownWrites) await projectService.registry?.reindexPath(path);
       // Another project, or a snapshot a pull or a project reload took meanwhile, is newer
       // than this scan: classifying against it would report the wrong changes.
       if (projectService.guid !== guid || mtimeSnapshotRef.current !== previous) return;
@@ -476,7 +471,7 @@ export function useExternalChanges({
       const prompt = withoutReloadedCode(result, cleanCode.filter((path) => failed !== null && !failed.includes(path)));
       if (prompt.kind !== "none") askAbout(prompt);
     } finally {
-      rescansRef.current.delete(ownWrites);
+      rescansRef.current -= 1;
     }
   }, [askAbout, bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, projectWritesSettledRef, reloadDocumentsFromDisk, sourceControlRef]);
   const runForegroundRescan = useCallback(async () => {

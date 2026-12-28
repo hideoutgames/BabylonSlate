@@ -160,9 +160,10 @@ export interface AssetRegistryOptions {
   writeRefusal?: (path: string) => string | null;
   /**
    * The registry this one scans a root for (`AssetRegistry.mountRoot`). The catalog of a file the listing shows unchanged
-   * (`FileStamp`) comes from it instead of the file, unless `reread`, and a file it is writing is waited for.
+   * (`FileStamp`) comes from it instead of the file, unless `reread`, and a file it is writing is waited for. `assets`:
+   * what it held of the root when the scan began.
    */
-  scansFor?: { registry: AssetRegistry; reread: boolean };
+  scansFor?: { registry: AssetRegistry; reread: boolean; assets: ReadonlyMap<string, IndexedAsset> };
 }
 
 /** See `AssetRegistryOptions.storedValueTypes`. */
@@ -265,8 +266,11 @@ export interface RegistryHost extends Pick<
   removeFromIndex(asset: IndexedAsset, preserveInbound?: boolean): void;
   /** What `AssetRegistryOptions.scansFor` read of a file still listed as `stamp`, or null. */
   previousCatalog(root: ContentRoot, path: string, stamp: FileStamp): AssetCatalogRead | null;
-  /** Waits, for a bounded time, for the write `AssetRegistryOptions.scansFor` runs on the file at `path`. */
-  scannedWriteSettled(path: string): Promise<void>;
+  /**
+   * Waits, for a bounded time, for the write `AssetRegistryOptions.scansFor` runs on the file at `path`. Whether that
+   * registry has changed the asset there since the scan began.
+   */
+  scannedWriteSettled(path: string): Promise<boolean>;
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
   repathUnlistedFiles(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;
