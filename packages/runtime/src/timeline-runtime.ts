@@ -82,8 +82,10 @@ const boundTargetGone = ({ target }: TimelineProxyBinding): boolean =>
 const CHANNEL = { location: "position", rotation: "rotation", scale: "scale" } as const;
 
 /** The playback at another time, whose event keys have not fired. */
-function at({ keysFired: _fired, ...playback }: TimelinePlaybackState, time: number): TimelinePlaybackState {
-  return { ...playback, time };
+function at(playback: TimelinePlaybackState, time: number): TimelinePlaybackState {
+  const moved = { ...playback, time };
+  delete moved.keysFired;
+  return moved;
 }
 
 /**

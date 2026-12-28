@@ -61,7 +61,8 @@ export function advanceTimelinePlayback(state: TimelinePlaybackState, length: nu
   let time = Math.min(length, Math.max(0, state.time));
   let direction = state.direction;
   let includeFrom = state.keysFired !== true;
-  const { keysFired: _fired, ...moved } = state;
+  const moved = { ...state };
+  delete moved.keysFired;
   let cycles = 0;
   for (;;) {
     const boundary = direction > 0 ? length : 0;
