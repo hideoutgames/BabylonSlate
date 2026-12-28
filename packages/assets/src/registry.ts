@@ -893,7 +893,7 @@ export class AssetRegistry {
    */
   async isDeletedAfterWrites(asset: IndexedAsset): Promise<boolean> {
     const { guid } = asset.header;
-    await this.withAssetWrite(guid, async () => {});
+    await Promise.all([this.textureWriteChain.get(guid), this.folderWriteChain]);
     return !this.byGuid.has(guid);
   }
 

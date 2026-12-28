@@ -1491,6 +1491,8 @@ describe("AssetRegistry", () => {
     await expect(registry.createFolder("project", "late")).rejects.toThrow("The project was closed");
     await expect(registry.deleteFolder("project", "late")).rejects.toThrow("The project was closed");
     await expect(registry.renameAsset("rock", "late")).rejects.toThrow("The project was closed");
+    // A read that fails late still learns whether its asset was deleted.
+    expect(await registry.isDeletedAfterWrites(registry.getByGuid("rock")!)).toBe(false);
     expect(await storage.readdir(".")).toEqual([]);
   });
 
