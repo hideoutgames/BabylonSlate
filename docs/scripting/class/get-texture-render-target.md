@@ -20,5 +20,5 @@ Returns the Render Target that a Render Target Texture displays.
 
 ## Notes
 
-- The texture loads with the object that runs this node, so the answer is ready at once.
-- Returns none when the texture has no Render Target assigned.
+- A texture picked on the node, or held in a **Hard (Load With Owner)** variable, loads with the object that runs this node, so the answer is ready at once.
+- Returns none when the texture has no Render Target assigned, and for one from a **Soft (Load on Demand)** variable that is not loaded. Load it with [Load Asset (Async)](load-asset-async.md) first. See [Soft and Hard assets](../variables.md#soft-and-hard-assets).
