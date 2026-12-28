@@ -476,7 +476,7 @@ function sunShadowMap(scene: Scene, light: DirectionalLight): AtlasCascadedShado
 }
 
 /** Writes `shadow`'s views from `first` on (`writeShadowViews`), its tiles in pages of `edge` texels. */
-function writeViews(scene: Scene, state: SceneLights, shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator, first: number, edge: number): void {
+function writeViews(state: SceneLights, shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator, first: number, edge: number): void {
   const offset = state.origin;
   const quality = shadow.filteringQuality === ShadowGenerator.QUALITY_LOW ? 0 : shadow.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? 1 : 2;
   const filter = quality + (shadow.useContactHardeningShadow ? 3 : 0);
@@ -536,7 +536,7 @@ function writeShadowViews(scene: Scene, state: SceneLights, forceUpload = false)
   let maxView = 0;
   for (const { shadow, first } of state.shadowed) {
     if (shadow.useContactHardeningShadow) anyContactHardening = true;
-    writeViews(scene, state, shadow, first, edge);
+    writeViews(state, shadow, first, edge);
     const end = first + shadow.tiles.length;
     if (end > maxView) maxView = end;
   }
@@ -546,7 +546,7 @@ function writeShadowViews(scene: Scene, state: SceneLights, forceUpload = false)
   const sunMap = state.sun?.getShadowGenerator();
   if (sunMap instanceof AtlasCascadedShadowGenerator && sunMap.useContactHardeningShadow) anyContactHardening = true;
   if (shadow) {
-    writeViews(scene, state, shadow, 0, edge);
+    writeViews(state, shadow, 0, edge);
     if (shadow.tiles.length > maxView) maxView = shadow.tiles.length;
     const plane = shadow.cascadeDepth;
     // The camera's view depth of a block position, which is relative to the floating origin.
