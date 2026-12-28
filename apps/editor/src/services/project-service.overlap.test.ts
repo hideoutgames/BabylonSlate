@@ -226,4 +226,12 @@ describe("operations that overlap", () => {
     await copying;
     await expectCatalogMatchesFiles(service, storage);
   });
+
+  it("gives one of two overlapping imports of a file its own asset id", async () => {
+    const { storage, service } = await openProject();
+    const bytes = await texture("shared");
+    const imported = await Promise.all([1, 2].map(() => service.registry!.importFile("project", "", "shared.hasset", bytes.slice())));
+    expect(new Set(imported.map(([asset]) => asset!.header.guid)).size).toBe(2);
+    await expectCatalogMatchesFiles(service, storage);
+  });
 });

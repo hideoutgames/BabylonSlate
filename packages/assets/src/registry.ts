@@ -141,6 +141,7 @@ export class AssetRegistry {
    * concurrent one skips them rather than queue a second copy.
    */
   private readonly alignmentRequeues: Set<string>;
+  private readonly importingGuids = new Set<string>();
   private readonly clock: RegistryGenerationClock;
   private readonly runImport: ImportRunner;
   /** This registry as its `registry-*.ts` operation modules reach it (`createHost`). */
@@ -196,6 +197,7 @@ export class AssetRegistry {
       modelFiles: this.modelFiles,
       sourceFiles: this.sourceFiles,
       alignmentRequeues: this.alignmentRequeues,
+      importingGuids: this.importingGuids,
       textureWriteChain: this.textureWriteChain,
       loader: this.loader,
       storedValueTypes: this.storedValueTypes,

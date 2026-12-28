@@ -215,6 +215,8 @@ export interface RegistryHost extends Pick<
   /** Code source files (`.ts`) known to exist (`noteCompanion`). */
   readonly sourceFiles: ReadonlySet<string>;
   readonly alignmentRequeues: Set<string>;
+  /** The guids that running imports are giving to assets they have not all written yet. */
+  readonly importingGuids: Set<string>;
   readonly textureWriteChain: ReadonlyMap<string, Promise<void>>;
   readonly loader: AccountedPayloadLoader;
   encodeQueue(): EncodeQueue | null;

@@ -246,7 +246,8 @@ async function importFileBytes(
   }
   // Nothing is written for an import cancelled during its conversion.
   signal?.throwIfAborted();
-  const results = remapImportResultGuids(rawResults, options.existingGuids).map(
+  // Asked again after the conversion: another import, which may still be writing, can have taken the file's ids meanwhile.
+  const results = remapImportResultGuids(rawResults, new Set([...host.byGuid.keys(), ...host.importingGuids])).map(
     (result) =>
       extras?.attachToGuid
         ? { ...result, attachToGuid: extras.attachToGuid, guid: extras.attachToGuid }
@@ -259,7 +260,10 @@ async function importFileBytes(
   }
 
   const links = extras?.links ?? createImportLinks([fileName]);
-  const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal });
+  const guids = results.flatMap((result) => result.attachToGuid ? [] : [result.guid]);
+  for (const guid of guids) host.importingGuids.add(guid);
+  const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal })
+    .finally(() => { for (const guid of guids) host.importingGuids.delete(guid); });
   const assets = created.map(({ asset }) => asset);
   if (!isHassetFile(fileName)) return assets;
   links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
