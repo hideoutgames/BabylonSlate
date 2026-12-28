@@ -127,7 +127,7 @@
 | `subsystem.no_instance` | No subsystem that Play creates matches the Class. Choose a Class that is not abstract, or add one that inherits from it. |
 | `subsystem.ambiguous` | More than one subsystem matches the Class. Get one of the listed Classes instead. |
 | `subsystem.editor_host` | **Get Subsystem** is in an Editor Utility graph, which runs without a game. Delete the node. |
-| `gameInstance.editor_host` | **Get Game Instance** is in an Editor Utility graph, which runs without a game. Delete the node. |
+| `gameInstance.editor_host` | **Get Game Instance**, or another [node that needs a game](editor-scripting.md#nodes-that-need-a-game), is in an Editor Utility graph, which runs without one. Delete the node. |
 | `console.debug_tier` | **Execute Console Command** runs a debugging command that exported games without the debugger lack. Use it only in Play, or run another command. |
 | `console.reserved_name` | **On Command Run** uses a command name the engine reserves. Choose another **Command Name**. |
 

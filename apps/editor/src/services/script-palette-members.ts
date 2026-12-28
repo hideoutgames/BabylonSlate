@@ -14,6 +14,7 @@ import {
 } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { isPureAnimGraphHost } from "../lib/class-event-catalog";
+import { engineMembersNeedGame } from "../lib/editor-tool-nodes";
 import { isLatentFunctionKey, variableAccessTitle, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
 import {
   ENGINE_CLASS_SCRIPT_APIS,
@@ -164,9 +165,6 @@ export type PaletteSceneDocument = {
   }>;
 };
 
-/** The engine classes with members of their own: objects of a running game, all of them. */
-const ENGINE_MEMBER_CLASS_IDS: ReadonlySet<string> = new Set(ENGINE_CLASS_SCRIPT_APIS.map((api) => api.classId));
-
 /**
  * Whether the host's graph lists the members of `classId`. A game graph has no editor tool to reach; an editor tool's
  * graph runs without a game, so it never holds an engine component, actor, Scene or Scene Layer.
@@ -175,7 +173,7 @@ export function otherClassAllowedOnHost(
   classId: string,
   options?: ScriptPaletteOptions,
 ): boolean {
-  if (isEditorGraphHost(options ?? {})) return !ENGINE_MEMBER_CLASS_IDS.has(classId);
+  if (isEditorGraphHost(options ?? {})) return !engineMembersNeedGame(classId);
   const parentOf =
     options?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
   return !isEditorGraphClass(classId, parentOf);
@@ -944,14 +942,14 @@ function ownedActorPaletteNodes(
 
 /**
  * One pure Get <ClassId> row per project subsystem class (non-leaf bases
- * included). Editor utility graphs have no runtime subsystems.
+ * included). Editor tools' graphs leave them out (`nodeWorksInEditorTool`).
  */
 export function subsystemGetPaletteNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
 ): PaletteNode[] {
   const def = nodeRegistry.get(SUBSYSTEM_GET_NODE_ID);
-  if (!def || isEditorGraphHost(options ?? {})) return [];
+  if (!def) return [];
   return (options?.subsystemClasses ?? []).map(({ classId, base }) => {
     const defaultData: Record<string, unknown> = {
       ...subsystemGetProperties(classId),
