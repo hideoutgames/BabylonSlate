@@ -369,7 +369,7 @@ export function classLineageIncludesAny(classIds: readonly string[], options?: C
 }
 
 /** Engine bases, besides Object itself, whose graphs offer actor nodes only from a dragged actor. */
-const ACTOR_NODES_FROM_ACTORS_BASES = ["GameInstance", "FunctionLibrary", "BTTask", "BTDecorator", "BTService", "BTComposite"];
+const ACTOR_NODES_FROM_ACTORS_BASES = ["GameInstance", "FunctionLibrary", "BTTask", "BTDecorator", "BTService"];
 
 /**
  * Whether Add Node offers actor nodes in this graph only from a dragged actor: an Object, Game Instance, Function
@@ -522,16 +522,6 @@ export function isScriptCatalogNodeAllowed(
       nodeId !== "bt.event.activate" &&
       nodeId !== "bt.event.abort" &&
       nodeId !== "bt.event.evaluate"
-    );
-  }
-  if (chain.includes("BTComposite")) {
-    return (
-      !isActorEvent &&
-      !isEditorEvent &&
-      !isBtLeafEvent &&
-      !isFinish &&
-      !isReturn &&
-      !isBlackboard
     );
   }
   if ((COLLISION_EVENT_TYPE_IDS as readonly string[]).includes(nodeId)) {

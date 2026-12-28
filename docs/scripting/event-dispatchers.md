@@ -89,4 +89,4 @@ All three let one graph run logic in another. They differ in who decides which o
 - Use a **Global Event** for game-wide news that many unrelated objects react to, such as a score change, a level finishing or a setting changing, when the caller should not need to know who listens.
 - Use an **Event Dispatcher** when listeners care about one object, such as one enemy's health, or need to start and stop listening at run time.
 - Use a **Script Interface** to ask one object to do something, or to read an answer back, whatever its class.
-- A Global Event reaches a Global Event node in a running Behaviour Tree Task, but not in Behaviour Tree Decorators, Services or Composites, Function Libraries, Debug Commands, or Rich Text and easing classes, which have no object in play to receive it. Editor Utility graphs can neither call nor receive one.
+- A Global Event reaches a Global Event node in a running Behaviour Tree Task, but not in Behaviour Tree Decorators or Services, Function Libraries, Debug Commands, or Rich Text and easing classes, which have no object in play to receive it. Editor Utility graphs can neither call nor receive one.

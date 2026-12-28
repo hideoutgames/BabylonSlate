@@ -5,7 +5,7 @@
  * they cannot drift. Pure and synchronous given the loaded Code tools; no I/O.
  */
 import type { ConsoleCommandMetadata } from "@haptic/core";
-import { normalizeCodeAsset } from "@haptic/core";
+import { customCompositeError, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { camelCaseName } from "@haptic/scripting";
 import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
@@ -76,7 +76,7 @@ export function resolveCodeParent(name: string, catalog: CodeParentCatalog, self
     return { error: `${name} is ambiguous: ${matches.map((entry) => entry.path).sort().join(" and ")} both declare it. Rename one of the classes.` };
   }
   if (catalog.graphClasses.has(name)) return { error: `A Code class cannot extend the graph Class ${name}.` };
-  return { error: `Unknown parent ${name}.` };
+  return { error: customCompositeError(name) ?? `Unknown parent ${name}.` };
 }
 
 /** The engine base at the root of `parentClassId`'s ancestry. */

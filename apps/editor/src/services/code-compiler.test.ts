@@ -985,6 +985,7 @@ describe("the parent is what extends names", () => {
       { parentOf: () => null, codeClassIds: new Set(["Door", "Door2"]), parentCatalog: catalog });
     const problem = (source: string) => compileOne(source).diagnostics.map((entry) => [entry.code, entry.message, entry.bodyLine, entry.bodyColumn]);
     expect(problem("export default class Child extends Gate {}")).toEqual([["code.parent", "Line 1: Unknown parent Gate.", 1, 36]]);
+    expect(problem("export default class Child extends BTComposite {}")).toEqual([["code.parent", "Line 1: Behaviour Tree composites cannot be custom.", 1, 36]]);
     expect(problem("export default class Child extends Hero {}")).toEqual([["code.parent", "Line 1: A Code class cannot extend the graph Class Hero.", 1, 36]]);
     expect(problem("export default class Child extends Door {}")).toEqual([["code.parent",
       "Line 1: Door is ambiguous: assets/A/Door.code.hasset and assets/B/Door2.code.hasset both declare it. Rename one of the classes.", 1, 36]]);
