@@ -95,7 +95,7 @@ describe("2D Painter retained drawing", () => {
       expect(runtime.execute(component, "painterDrawCircle", { center: [0, 0], radius })).toBe(false);
     }
     const arc = { center: [1, 2], radius: [2, 1] };
-    for (const invalid of [{ rotation: NaN }, { startAngle: Infinity }, { endAngle: "3" }, { endAngle: null }, { anticlockwise: 1 }]) {
+    for (const invalid of [{ rotation: NaN }, { startAngle: Infinity }, { endAngle: "3" }, { endAngle: null }, { clockwise: 1 }]) {
       expect(runtime.execute(component, "painterArc", { ...arc, ...invalid })).toBe(false);
     }
     expect(runtime.execute(component, "painterDrawRectangle", { center: [Number.MAX_VALUE, 0], size: [Number.MAX_VALUE, 1] })).toBe(false);
@@ -106,6 +106,7 @@ describe("2D Painter retained drawing", () => {
 
     expect(runtime.execute(component, "painterDrawCircle", { center: [2, 3], radius: 0.5 })).toBe(true);
     expect(runtime.execute(component, "painterArc", arc)).toBe(true);
+    expect(runtime.execute(component, "painterArc", { ...arc, endAngle: 1, clockwise: true })).toBe(true);
     expect(runtime.execute(component, "painterLineTo", { point: [3, 2] })).toBe(true);
     expect(runtime.execute(component, "painterStrokePath", {})).toBe(true);
     const commands = runtime.payload(component).commands;
@@ -114,7 +115,8 @@ describe("2D Painter retained drawing", () => {
     expect(commands[1]).toMatchObject({ path: [{ kind: "ellipse", center: [2, 3], radius: [0.5, 0.5] }, { kind: "close" }] });
     expect(commands[2]).toMatchObject({ fill: false, stroke: true, path: [
       { kind: "move", point: [0, 0] },
-      { kind: "ellipse", center: [1, 2], radius: [2, 1], rotation: 0, start: 0, end: Math.PI * 2, anticlockwise: false },
+      { kind: "ellipse", center: [1, 2], radius: [2, 1], rotation: 0, start: 0, end: Math.PI * 2, clockwise: false },
+      { kind: "ellipse", center: [1, 2], radius: [2, 1], rotation: 0, start: 0, end: 1, clockwise: true },
       { kind: "line", point: [3, 2] },
     ] });
   });

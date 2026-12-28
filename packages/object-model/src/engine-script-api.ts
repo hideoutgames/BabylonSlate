@@ -574,7 +574,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       painterFunction("Line to", "LineTo", [["point", "vec2"]]),
       painterFunction("Quadratic Curve to", "QuadraticTo", [["control", "vec2"], ["point", "vec2"]]),
       painterFunction("Bezier Curve to", "BezierTo", [["control1", "vec2"], ["control2", "vec2"], ["point", "vec2"]]),
-      painterFunction("Arc", "Arc", [["center", "vec2"], ["radius", "vec2"], ["rotation", "float"], ["startAngle", "float"], ["endAngle", "float"], ["anticlockwise", "bool"]]),
+      painterFunction("Arc", "Arc", [["center", "vec2"], ["radius", "vec2"], ["rotation", "float"], ["startAngle", "float"], ["endAngle", "float"], ["clockwise", "bool"]]),
       painterFunction("Close Path", "ClosePath"),
       painterFunction("Fill Path", "FillPath"),
       painterFunction("Stroke Path", "StrokePath"),
