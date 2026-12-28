@@ -100,6 +100,9 @@ export function refuseUnfollowedCodeClassName(
   throw new Error(`${path} names ${kept.classId} in its code, which cannot become ${to}: the code already uses the name ${to}, or it is not a name code can write. Change the code first.`);
 }
 
+/** Where the asset is now: a move or delete can overlap these operations, which read many files before they write. Null once it is deleted. */
+const pathNow = (host: ReferenceRepairHost, guid: string): string | null => host.registry()?.getByGuid(guid)?.path ?? null;
+
 async function planClassReferenceReplacements(
   host: ReferenceRepairHost,
   replacements: readonly ClassAssetReplacement[],
@@ -113,6 +116,7 @@ async function planClassReferenceReplacements(
   const parentAfter = classParentsAfter(replacements, assets);
   const plans: Array<{
     kind: AssetDocumentKind;
+    guid: string;
     path: string;
     content: DocumentContent;
     parentClass: string | null;
@@ -125,11 +129,18 @@ async function planClassReferenceReplacements(
     const kind = documentKindForAssetType(asset.header.type);
     return !kind || kind === "trace" || deletingGuids.has(asset.header.guid) ? [] : [{ asset, kind }];
   });
-  const readContent = createReadAhead(REPAIR_READS, async ({ asset, kind }: (typeof documents)[number]) =>
-    kind === "code" ? host.loadDocument(kind, asset.path) : host.documentContent(kind, await host.readDocumentToRewrite(kind, asset.path)));
+  const readContent = createReadAhead(REPAIR_READS, async ({ asset, kind }: (typeof documents)[number]) => {
+    const path = pathNow(host, asset.header.guid) ?? asset.path;
+    return kind === "code" ? host.loadDocument(kind, path) : host.documentContent(kind, await host.readDocumentToRewrite(kind, path));
+  });
   for (const [index, { asset, kind }] of documents.entries()) {
     await onProgress?.(asset.path);
-    const content = await readContent(documents, index);
+    let content: DocumentContent;
+    try { content = await readContent(documents, index); }
+    catch (error) {
+      if (pathNow(host, asset.header.guid) === null) continue;
+      throw error;
+    }
     refuseUnfollowedCodeClassName(asset.path, content, replacements, typesOf(asset.path));
     const walked = replaceClassAssetReferences(content, replacements, typesOf(asset.path));
     // A Code child names its parent's class in its source, which a renamed asset file does not change: only its
@@ -140,21 +151,21 @@ async function planClassReferenceReplacements(
     if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
       throw new Error(`${asset.path} is read-only and still references a selected Class.`);
     }
-    plans.push({ kind, path: asset.path, content: leavesComponents ? withoutParentComponents(walked.value) : walked.value, parentClass,
+    plans.push({ kind, guid: asset.header.guid, path: asset.path, content: leavesComponents ? withoutParentComponents(walked.value) : walked.value, parentClass,
       rewriteOf: kind === "code" ? (content as unknown as CodeAssetPayload).source : undefined });
   }
   return plans;
 }
 
 /** The current bytes of each planned referrer, and of the `.ts` a Code plan changes, to restore if a later write fails. */
-function backupFiles(host: ReferenceRepairHost, plans: ReadonlyArray<{ path: string; content: DocumentContent; rewriteOf?: string }>) {
-  return Promise.all(plans.map(async ({ path, content, rewriteOf }) => {
+function backupFiles(host: ReferenceRepairHost, plans: ReadonlyArray<{ guid: string; path: string; content: DocumentContent; rewriteOf?: string }>) {
+  return Promise.all(plans.map(async ({ guid, path, content, rewriteOf }) => {
     const storage = host.storageFor(path);
     const written = rewriteOf === undefined ? undefined : (content as unknown as CodeAssetPayload).source;
     const restoreSource = rewriteOf !== undefined && written !== undefined && written !== rewriteOf
       ? await host.backupCodeSource(path, rewriteOf, written)
       : undefined;
-    return { path, storage, bytes: await storage.readBinary(path), restoreSource };
+    return { guid, path, storage, bytes: await storage.readBinary(path), restoreSource };
   }));
 }
 
@@ -195,7 +206,7 @@ export async function replaceClassReferencesBeforeDelete(
 /** Saves every plan, or, when one save fails, restores the files written so far and rethrows. */
 async function writePlansTogether(
   host: ReferenceRepairHost,
-  plans: ReadonlyArray<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null; rewriteOf?: string }>,
+  plans: ReadonlyArray<{ kind: AssetDocumentKind; guid: string; path: string; content: DocumentContent; parentClass: string | null; rewriteOf?: string }>,
   operation: string,
   onProgress?: (path: string) => Promise<void>,
 ): Promise<void> {
@@ -205,13 +216,15 @@ async function writePlansTogether(
     for (const plan of plans) {
       await onProgress?.(plan.path);
       attempted += 1;
-      await host.saveDocument(plan.kind, plan.path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
+      const path = pathNow(host, plan.guid);
+      if (path !== null) await host.saveDocument(plan.kind, path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
     }
   } catch (error) {
     const failures: string[] = [];
     for (const backup of backups.slice(0, attempted)) {
-      try { await backup.storage.writeBinary(backup.path, backup.bytes); }
-      catch { failures.push(backup.path); }
+      const path = pathNow(host, backup.guid);
+      try { if (path !== null) await backup.storage.writeBinary(path, backup.bytes); }
+      catch { failures.push(path!); }
     }
     failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
     try { await host.remountRegistry({ reread: true }); }
@@ -238,7 +251,7 @@ export async function rewriteAssetDocuments(
 ): Promise<string[]> {
   const registry = host.registry();
   if (!registry) throw new Error("The asset registry is unavailable.");
-  const plans: Array<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null }> = [];
+  const plans: Array<{ kind: AssetDocumentKind; guid: string; path: string; content: DocumentContent; parentClass: string | null }> = [];
   for (const guid of new Set(guids)) {
     const asset = registry.getByGuid(guid);
     const kind = asset && !asset.placeholder ? documentKindForAssetType(asset.header.type) : undefined;
@@ -248,11 +261,11 @@ export async function rewriteAssetDocuments(
     if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
       throw new Error(`${asset.path} is read-only and cannot be updated.`);
     }
-    plans.push({ kind, path: asset.path, content, parentClass: asset.header.parentClass ?? null });
+    plans.push({ kind, guid, path: asset.path, content, parentClass: asset.header.parentClass ?? null });
   }
   await options?.beforeWrite?.(plans.map((plan) => plan.path));
   await writePlansTogether(host, plans, "Updating stored values");
-  return plans.map((plan) => plan.path);
+  return plans.flatMap((plan) => pathNow(host, plan.guid) ?? []);
 }
 
 /** Rename a Class and its name-based referrers as one recoverable file operation. */
@@ -298,7 +311,8 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     // As before a Class delete, each plan replaces its file's own text, so a Code file edited outside before is rewritten, not refused.
     for (const plan of plans) {
       attempted += 1;
-      await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
+      const path = pathNow(host, plan.guid);
+      if (path !== null) await host.saveDocument(plan.kind, path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
     }
     if (settings.changed) await host.storage.writeText(PROJECT_FILE, JSON.stringify({ ...project, settings: settings.value }, null, 2));
     return registry.getByGuid(guid)!;
@@ -318,7 +332,8 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     await moveBack(renamed.path, before.path, original);
     if (sourcePath && originalSource) await moveBack(codeSourcePathFor(renamed.path), sourcePath, originalSource);
     for (const backup of backups) {
-      if (backup.path !== before.path) await restore(backup.path, () => backup.storage.writeBinary(backup.path, backup.bytes));
+      const path = pathNow(host, backup.guid);
+      if (backup.guid !== guid && path !== null) await restore(path, () => backup.storage.writeBinary(path, backup.bytes));
     }
     failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
     await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));
@@ -358,7 +373,7 @@ export async function clearDeletedAssetReferences(
   });
   const repairableIndex = new Map(repairable.map((asset, index) => [asset, index] as const));
   const readStored = createReadAhead(REPAIR_READS, (asset: IndexedAsset) =>
-    host.readDocumentToRewrite(documentKindForAssetType(asset.header.type)!, asset.path));
+    host.readDocumentToRewrite(documentKindForAssetType(asset.header.type)!, pathNow(host, asset.header.guid) ?? asset.path));
   for (const asset of assets) {
     if (deletedGuids.has(asset.header.guid)) continue;
     const root = registry.getRoot(asset.rootId);
@@ -386,7 +401,7 @@ export async function clearDeletedAssetReferences(
       }
       content = stored
         ? host.documentContent(kind, stored)
-        : await host.loadDocument(kind, asset.path);
+        : await host.loadDocument(kind, pathNow(host, asset.header.guid) ?? asset.path);
     } catch {
       continue;
     }
@@ -414,10 +429,12 @@ export async function clearDeletedAssetReferences(
       failed.push({ path: asset.path, error: new Error(refusal) });
       continue;
     }
+    const path = pathNow(host, asset.header.guid);
+    if (path === null) continue;
     try {
       await host.saveDocument(
         kind,
-        asset.path,
+        path,
         walked.value,
         parentChanged ? { parentClass: nextParent } : undefined,
       );

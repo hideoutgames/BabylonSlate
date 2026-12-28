@@ -1,5 +1,5 @@
 import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
-import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS } from "@haptic/core";
+import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type SerializedScene } from "@haptic/core";
 import { FakeRemote, FakeSync } from "@haptic/source-control/fake-sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createExtensionSettings, decodeProjectZip, writeProjectExtension } from "@haptic/assets";
@@ -315,6 +315,38 @@ describe("operations that overlap", () => {
     await committed;
     await removed;
     expect(readHassetHeader(await storage.readBinary("assets/Ui.hasset")).chunks).toEqual([]);
+  });
+
+  describe.each(["move", "delete"] as const)("while an operation rewrites every asset that uses another, a %s of one of them", (change) => {
+    const SCENE = "00000000-0000-4000-8000-000000000001", CLASS = "00000000-0000-4000-8000-000000000002";
+    const [BEFORE, MOVED] = ["assets/main.scene.hasset", "assets/box/main.scene.hasset"];
+
+    it.each(["a Class rename", "a member delete", "a delete's repair"] as const)("is followed by %s", async (name) => {
+      const { storage, service } = await openFolderProject();
+      const changeScene = () => change === "move" ? service.registry!.moveAsset(SCENE, "project", "box/main.scene.hasset") : service.registry!.deleteAsset(SCENE);
+      if (name === "a delete's repair") {
+        const scene = await service.loadDocument("scene", BEFORE) as SerializedScene;
+        await service.saveDocument("scene", BEFORE, { ...scene, settings: { ...scene.settings, environmentTextureGuid: "deleted-sky" } });
+        const onProgress = async (path: string) => { if (path === BEFORE) await changeScene(); };
+        expect(await service.clearDeletedAssetReferences(new Set(["deleted-sky"]), { onProgress })).toEqual([]);
+      } else {
+        // The Class is written first; the scene, read before, is moved or deleted then.
+        const first = hold(storage, "writeBinary", name === "a Class rename" ? "assets/Hero.class.hasset" : "assets/main.class.hasset", true);
+        const rewriting = name === "a Class rename" ? service.renameAsset(CLASS, "Hero")
+          : service.rewriteAssetDocuments([CLASS, SCENE], (content) => ({ ...content, name: "Edited" }) as never);
+        await first.entered;
+        await changeScene();
+        first.release();
+        await rewriting;
+      }
+      await expectCatalogMatchesFiles(service, storage);
+      expect(await storage.exists(BEFORE)).toBe(false);
+      expect(service.registry!.getByGuid(SCENE)?.path).toBe(change === "move" ? MOVED : undefined);
+      if (change === "delete") return;
+      const scene = JSON.stringify(await service.loadDocument("scene", MOVED));
+      if (name === "a delete's repair") expect(scene).not.toContain("deleted-sky");
+      else expect(scene).toContain(name === "a Class rename" ? '"classId":"Hero"' : '"Edited"');
+    });
   });
 
   it("gives one of two overlapping imports of a file its own asset id", async () => {
