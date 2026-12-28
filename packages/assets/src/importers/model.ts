@@ -18,8 +18,10 @@ import { takeGltfCollision } from "./gltf-collision";
 import { importedGltfMaterial } from "./gltf-material";
 import { readGltfTextureMotion } from "./gltf-texture-motion";
 import { gltfLeftOutNotices, relaxRequiredExtensions } from "./gltf-left-out";
+import { assertGltfFile, assertGltfParts } from "./gltf-validity";
 import { assertImageSizeWithinLimits, hasImageSignature } from "./image";
 import {
+  assertGltfPrimitiveLimits,
   ingestGltfForImport,
   parseGlbForBrowse,
   encodeGlbJsonBin,
@@ -70,6 +72,7 @@ export async function importModel(
     throw new Error(UNSUPPORTED_MODEL_FORMAT);
   }
   const name = baseName(options.fileName);
+  assertGltfFile(options.fileName, bytes);
   const ingested = ingestGltfForImport(options.fileName, bytes, options.sidecars);
 
   const importScale =
@@ -83,6 +86,8 @@ export async function importModel(
   await gltfGeometryDecodersReady();
   const file = splitGlbJsonBin(ingested.bytes);
   if (!file) throw new Error(UNSUPPORTED_MODEL_FORMAT);
+  assertGltfPrimitiveLimits(file.json);
+  assertGltfParts(file.json, file.bin);
   const glb = relaxRequiredExtensions(file.json) ? encodeGlbJsonBin(file.json, file.bin) : ingested.bytes;
   // The file's own collision leaves the source before anything reads what the Model draws.
   const source = takeGltfCollision(glb, importScale);

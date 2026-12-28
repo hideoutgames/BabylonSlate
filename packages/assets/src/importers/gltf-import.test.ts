@@ -69,4 +69,31 @@ describe("importing a glTF file", () => {
   it.each(["KHR_meshopt_compression", "ACME_shapes"])("does not import a file that cannot be read without %s", async (name) => {
     await expect(importFile({ ...drawn, materials: [{}], extensionsRequired: [name] }, [TRIANGLE])).rejects.toThrow(name);
   });
+
+  describe("refuses a file that is not valid", () => {
+    const whole = { materials: [{}], ...drawn };
+    const pick = (fileName: string, bytes: Uint8Array | string) =>
+      importModel(typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes, { fileName, existingGuids: new Set() });
+    const glb = gltfByNumbers(whole, [TRIANGLE]);
+
+    it.each([
+      ["a .gltf that is not JSON", "a.gltf", "{ \"asset\": ", "not valid JSON"],
+      ["JSON that is not glTF", "a.gltf", "{}", "names no glTF version"],
+      ["a glTF 1.0 file", "a.gltf", JSON.stringify({ asset: { version: "1.0" }, meshes: { a: {} } }), "glTF 1.0"],
+      ["text named .glb", "a.glb", "not a model at all", "not a GLB"],
+      ["a .glb cut short", "a.glb", glb.slice(0, glb.length - 8), "ends before its data"],
+    ])("%s", async (_, fileName, bytes, message) => {
+      await expect(pick(fileName, bytes)).rejects.toThrow(message);
+    });
+
+    it.each([
+      ["a mesh whose data is missing", { meshes: [{ primitives: [{ attributes: { POSITION: 7 } }] }] }, "mesh 0 names an entry of its accessors"],
+      ["a node with a mesh that is not there", { nodes: [{ mesh: 3 }] }, "node 0 names an entry of its meshes"],
+      ["data past the end of the buffer", { bufferViews: [{ buffer: 0, byteLength: 999 }] }, "buffer view 0 reads past the end"],
+      ["an accessor past the end of its view", { accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3" }] }, "accessor 0 reads past the end"],
+      ["a node inside itself", { nodes: [{ mesh: 0, children: [1] }, { children: [0] }], scenes: [{ nodes: [0] }] }, "lies inside itself"],
+    ])("%s", async (_, json, message) => {
+      await expect(importFile({ ...whole, ...json }, [TRIANGLE])).rejects.toThrow(message);
+    });
+  });
 });
