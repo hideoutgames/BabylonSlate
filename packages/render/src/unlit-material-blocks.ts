@@ -3,7 +3,7 @@ import {
   NodeMaterialBlockConnectionPointTypes as Types,
 } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import { NodeMaterialBlockTargets as Targets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
-import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import type { NodeMaterial, NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
@@ -16,7 +16,7 @@ import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
 import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
-import { geometryOutputWrite } from "./geometry-surface-output-block";
+import { declareNormalizedViewDepth, geometryOutputWrite } from "./geometry-surface-output-block";
 import { geometryViewDepthGlsl } from "./geometry-view-depth";
 import { DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
 import { spriteTintOf } from "./sprite-tint";
@@ -482,6 +482,10 @@ export class UnlitOutputBlock extends FragmentOutputBlock {
   get geometryNormal() { return this.getInputByName("geometryNormal")!; }
   get geometryCamera() { return this.getInputByName("geometryCamera")!; }
   override getClassName(): string { return "UnlitOutputBlock"; }
+  override prepareDefines(defines: NodeMaterialDefines, nodeMaterial: NodeMaterial): void {
+    super.prepareDefines(defines, nodeMaterial);
+    declareNormalizedViewDepth(defines);
+  }
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);

@@ -159,6 +159,25 @@ export function acceptsObjectReference(
     accepts?.some((type) => type.kind === "objectRef" && isAssignable(from, type, options)) === true;
 }
 
+/** Asset types that work where another is asked for. */
+const ASSET_TYPE_STAND_INS: Readonly<Record<string, string>> = {
+  RenderTargetTexture: "Texture",
+  // A Material Instance renders wherever its parent Material can.
+  MaterialInstance: "Material",
+  // A 2D graph plays Sprite Animations where a 3D one plays Animations.
+  SpriteAnimation: "Animation",
+};
+
+/** Whether an asset of type `actual` fits where `wanted` is asked for; an empty type is any asset. */
+export function assetTypeFits(actual: string, wanted: string): boolean {
+  return actual.trim() === "" || wanted.trim() === "" || actual === wanted || ASSET_TYPE_STAND_INS[actual] === wanted;
+}
+
+/** The asset types that work where `wanted` is asked for, besides itself. */
+export function assetTypeStandIns(wanted: string): string[] {
+  return Object.keys(ASSET_TYPE_STAND_INS).filter((type) => ASSET_TYPE_STAND_INS[type] === wanted);
+}
+
 /**
  * Can a value of `from` be wired into a pin of type `to`?
  */
@@ -185,14 +204,7 @@ export function isAssignable(
   }
 
   if (from.kind === "assetRef" && to.kind === "assetRef") {
-    return (
-      from.assetType.trim() === "" ||
-      to.assetType.trim() === "" ||
-      from.assetType === to.assetType ||
-      (from.assetType === "RenderTargetTexture" && to.assetType === "Texture") ||
-      // A Material Instance renders wherever its parent Material can.
-      (from.assetType === "MaterialInstance" && to.assetType === "Material")
-    );
+    return assetTypeFits(from.assetType, to.assetType);
   }
 
   if (from.kind === "objectRef" && to.kind === "objectRef") {
@@ -257,7 +269,7 @@ export function defaultValueLiteral(type: PinType): string {
     case "map":
       return "new Map()";
     case "boxedWildcard":
-      return '{ tag: "null", value: null }';
+      return "null";
     case "objectRef":
     case "delegate":
     case "exec":

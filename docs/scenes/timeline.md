@@ -134,7 +134,7 @@ A clip moves before actors tick, so an actor's **Tick** sees the clip's values f
 
 ### Control a clip from a script
 
-In the Scene's [Scene Script](../scripting/scene-scripts.md), or a Scene Layer's Scene Layer Script, Add Node lists a [Get Scene Timeline Clip](../scripting/class/get-scene-timeline-clip.md) node for each clip, such as **Get Intro Timeline Clip**. Drag from its pin for these nodes:
+In the Scene's [Scene Script](../scripting/scene-scripts.md), or a Scene Layer's Scene Layer Script, Add Node lists a [Get Timeline Clip](../scripting/class/get-scene-timeline-clip.md) node for each clip, such as **Get Intro Timeline Clip**. Drag from its pin for these nodes:
 
 | Node | Does |
 | --- | --- |
@@ -153,7 +153,7 @@ Play rate and loop mode set by a script apply to that copy of the clip only.
 
 ### Bind to a clip's events
 
-Dragging from a [Get Scene Timeline Clip](../scripting/class/get-scene-timeline-clip.md) pin also offers the clip's events, with **Bind Event to**, **Unbind Event from**, **Unbind All Events from** and **Assign** (a Bind node with a matching custom event), as for a Class's [Event Dispatchers](../scripting/event-dispatchers.md):
+Dragging from a [Get Timeline Clip](../scripting/class/get-scene-timeline-clip.md) pin also offers the clip's events, with **Bind Event to**, **Unbind Event from**, **Unbind All Events from** and **Assign** (a Bind node with a matching custom event), as for a Class's [Event Dispatchers](../scripting/event-dispatchers.md):
 
 | Event | Runs |
 | --- | --- |

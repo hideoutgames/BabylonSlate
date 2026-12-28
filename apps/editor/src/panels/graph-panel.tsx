@@ -17,8 +17,7 @@ import {
 import { formatEventMemberName, PanelFrame, useColorPalettes, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
 import { isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import { STRUCT_FIELD_NODE_IDS, variableTypeFromPinType, type PinType } from "@haptic/scripting";
-import { parseAnimGraphDocument } from "@haptic/anim-graph";
-import { animGraphEventEntries } from "../lib/anim-graph-events";
+import { animGraphDocumentEvents, refreshAnimEventNodes } from "../lib/anim-graph-events";
 import { nextCopyName } from "@haptic/assets";
 import {
   Empty,
@@ -297,11 +296,19 @@ export function GraphPanel(
     scriptInterfaces,
     typeSchemas,
   ]);
+  // The Animation Events an Animation Object's graph can fire: Add Node offers a node for each, and those there follow them.
+  const animKind = doc?.ref.kind;
+  const animContent = isAnimGraphDocumentKind(animKind) ? doc?.content : undefined;
+  const animEvents = useMemo(() => {
+    void registryEpoch;
+    if (!animContent || !isAnimGraphDocumentKind(animKind)) return undefined;
+    return animGraphDocumentEvents(animContent, animKind === "anim-graph-2d" ? "2d" : "3d", assetRegistry?.list() ?? []);
+  }, [animContent, animKind, assetRegistry, registryEpoch]);
   // A Scene script's owned Get nodes and Timeline Clip nodes follow the Scene and the Timeline Assets.
   const refreshOwnedNodes = useCallback((visible: SerializedGraph) => {
     const owned = ownedActors ? refreshOwnedGetNodes(visible, ownedActors, ownedTimelineClips) : visible;
-    return refreshTimelineClipNodes(owned, timelineAssets);
-  }, [ownedActors, ownedTimelineClips, timelineAssets]);
+    return refreshAnimEventNodes(refreshTimelineClipNodes(owned, timelineAssets), animEvents);
+  }, [animEvents, ownedActors, ownedTimelineClips, timelineAssets]);
   const graph = useMemo(() => {
     // Overrides and interface implementations show the name and pins of what they override or implement.
     const content = graphContent
@@ -488,9 +495,9 @@ export function GraphPanel(
   const transformScriptBody = useTypeScriptStripper(validationGraph);
   const checkCatalogs = useMemo((): ScriptGraphCatalogs => ({
     parentOf, hierarchy, otherClassGraphs, subsystemClasses, scriptInterfaces, sceneDocuments, sceneLayerNames,
-    timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents, animGraphs,
+    timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents, animGraphs, animEvents,
   }), [
-    animGraphs, dataAssets, globalEvents, hierarchy, inputAssets, materialDomains, otherClassGraphs, parentOf, saveGameDefinition,
+    animEvents, animGraphs, dataAssets, globalEvents, hierarchy, inputAssets, materialDomains, otherClassGraphs, parentOf, saveGameDefinition,
     sceneDocuments, sceneLayerNames, scriptInterfaces, subsystemClasses, timelineAssets, typeSchemas,
   ]);
   // The live check clears what an edit fixed; what it newly finds shows at the next compile. It is debounced so typing
@@ -564,17 +571,6 @@ export function GraphPanel(
     indexed,
     parentClass,
   ]);
-
-  // An Animation Object offers an event node for each Animation Event its graph can fire.
-  const animKind = doc?.ref.kind;
-  const animContent = isAnimGraphDocumentKind(animKind) ? doc?.content : undefined;
-  const animEvents = useMemo(() => {
-    void registryEpoch;
-    if (!animContent || !isAnimGraphDocumentKind(animKind)) return undefined;
-    const dimension = animKind === "anim-graph-2d" ? "2d" : "3d";
-    const parsed = parseAnimGraphDocument(animContent, dimension);
-    return parsed ? animGraphEventEntries(parsed, dimension, assetRegistry?.list() ?? []) : undefined;
-  }, [animContent, animKind, assetRegistry, registryEpoch]);
 
   const paletteInput = {
     saveGameDefinition,

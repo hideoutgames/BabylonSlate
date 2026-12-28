@@ -11,7 +11,7 @@ Sets whether a Timeline Clip stops at its end, starts over or turns around.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Target | Timeline Clip Reference | The clip, from [Get Scene Timeline Clip](get-scene-timeline-clip.md). |
+| Target | Timeline Clip Reference | The clip, from [Get Timeline Clip](get-scene-timeline-clip.md). |
 | Loop Mode | Timeline Loop Mode | **Once**, **Loop** or **Ping Pong**. |
 
 ## Outputs

@@ -12,8 +12,8 @@ Draws a line between two world positions.
 | --- | --- | --- |
 | In | Exec |  |
 | Start | Vector3 |  |
-| End | Vector3 |  |
-| Thickness | Float | Values above 1 draw a thicker line; 1 or less draws a thin line. |
+| End | Vector3 | Defaults to 100, 0, 0. |
+| Thickness | Float | Values above 1 draw a thicker line; 1 or less draws a thin line. Defaults to 1. |
 | Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 

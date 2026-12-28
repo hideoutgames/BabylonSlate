@@ -46,7 +46,7 @@ Any script can reach a Timeline asset's clips, even one that runs before their S
 
 | Node or event | Does |
 | --- | --- |
-| [Get Timeline Asset Clip](../scripting/class/get-timeline-asset-clip.md), one per clip, such as **Get Intro Timeline Clip** | Returns that clip while its Scene or Scene Layer is loaded, else None. Connect it to the [Timeline Clip nodes](../scenes/timeline.md#control-a-clip-from-a-script). |
+| [Get Timeline Clip](../scripting/class/get-timeline-asset-clip.md), one per clip, such as **Get Intro Timeline Clip** | Returns that clip while its Scene or Scene Layer is loaded, else None. Connect it to the [Timeline Clip nodes](../scenes/timeline.md#control-a-clip-from-a-script). |
 | [Get Loaded Timeline Clips](../scripting/class/get-loaded-timeline-clips.md) | Returns every loaded clip of the asset. |
 | [Create Timeline Clip](../scripting/class/create-timeline-clip.md), one per [2D or 3D Timeline Clip](timeline-clip.md) asset, such as **Create Door Swing Timeline Clip** | Creates an instance of that clip asset, with an input per proxy. See [Play a clip asset](timeline-clip.md#play-a-clip-asset). |
 | An event for each event of each clip, named after both, such as **On Door Open (Intro)**, **On Finished (Intro)** and **On Looped (Intro)** | Runs whenever that clip fires the event, with the event's inputs and then the **Timeline Clip** that fired it. Bind it with **Bind Event to** or **Assign**, as for a clip's own [events](../scenes/timeline.md#bind-to-a-clips-events). |

@@ -9,6 +9,7 @@ import {
   spriteAnimationDependencyGuids,
   spriteAnimationDurationMs,
   spriteAnimationFrameAt,
+  spriteAnimationFrameStarts,
   spriteAnimationFrameDurationMs,
   spriteAnimationFrameStartMs,
   spriteAnimationPlayhead,
@@ -314,4 +315,12 @@ describe("flipSpriteAnimationFrame", () => {
       .toEqual({ u0: 1, v0: 1, u1: 0, v1: 0 });
     expect(flipSpriteAnimationFrame(frame, false, undefined)).toBe(frame);
   });
+
+  it.each([[[1000, 100, 100]], [[83.33, 83.33, 83.33, 83.33, 83.33, 83.33]], [[10, 20, 30, 40, 50, 60, 70]]])(
+    "shows each frame at the time it starts, with frames of %j ms", (durations) => {
+      const payload = parseSpriteAnimationPayload({ frameDurationMs: 100, frames: durations.map((durationMs, index) => ({ textureGuid: `t${index}`, durationMsOverride: true, durationMs })) });
+      const starts = spriteAnimationFrameStarts(payload);
+      expect(starts[0]).toBe(0);
+      expect(starts.map((start) => spriteAnimationFrameAt(payload, start)?.textureGuid)).toEqual(durations.map((_, index) => `t${index}`));
+    });
 });

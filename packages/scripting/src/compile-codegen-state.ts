@@ -4,10 +4,11 @@ import { findPin } from "./ir";
 import { isPureNode, type HoistBodyAnchor, type UnboxedVector } from "./node-registry";
 import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
 import { createPureExpressions } from "./pure-expressions";
-import { subjectAccessOf } from "./compile-pin-values";
+import { pooledDefaultValueLiteral, subjectAccessOf } from "./compile-pin-values";
 import type { CompileAnchor, CompileOptions } from "./compile-types";
 import { collapseReroutes } from "./reroute";
 import { copyExpression, COW_HELPERS, holdsRecord, isCopiedByValue } from "./cow-helpers";
+import { typeDefaultLiteral } from "./type-default-literal";
 import type { PinType } from "./types";
 import {
   execSuccessorEdges,
@@ -690,6 +691,30 @@ export function emptyMapSentinel(s: CodegenState): string {
   s.constPool.set(key, name);
   s.hoisted.push({ nodeId: "", source: `var ${name} = new Map();` });
   return name;
+}
+
+/**
+ * The value a missing `type` reads as (`CodegenContext.defaultLiteral`). A Structure's is a call of a module function that
+ * makes it, so its fields are in the module once.
+ */
+export function typeDefault(s: CodegenState, type: PinType): string {
+  const literal = typeDefaultLiteral(type, s.options.typeSchemas);
+  if (type.kind !== "structRef" || type.guid === "engine:TagContainer" || literal === "{}") return literal;
+  const name = `__structDefault_${identifierSafe(type.guid)}`;
+  const source = `var ${name} = () => (${literal});`;
+  if (!s.hoisted.some((chunk) => chunk.source === source)) s.hoisted.push({ nodeId: "", source });
+  return `${name}()`;
+}
+
+/** `typeDefault` as a value the module makes once, for an output slot: Execute Script could change a shared one, so its graph gets a new one. */
+export function pooledTypeDefault(s: CodegenState, type: PinType): string {
+  if (type.kind === "enumRef") return typeDefault(s, type);
+  if (type.kind === "structRef" && type.guid !== "engine:TagContainer") {
+    if (s.hasExecuteScript) return typeDefault(s, type);
+    const frozen = typeDefaultLiteral(type, s.options.typeSchemas, true);
+    return poolFrozenConstant(s, /^Object\.freeze\((.*)\)$/s.exec(frozen)?.[1] ?? frozen);
+  }
+  return pooledDefaultValueLiteral(type, (literal) => poolFrozenConstant(s, literal), () => emptyMapSentinel(s), !s.hasExecuteScript);
 }
 
 /** Allocates a per-entry scalar temporary name (`__u0`, …), declared only when referenced. */

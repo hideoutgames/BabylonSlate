@@ -3,6 +3,7 @@ import type { GraphNode, GraphPin } from "./ir";
 import { isPureNode, trustGateOf, type CodegenContext, type UnboxedVector } from "./node-registry";
 import { pinTypeEquals, type PinType } from "./types";
 import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutput } from "./variable-references";
+import { structFieldDefaultLiteral } from "./type-default-literal";
 import { jsIdent, localVariableIdent } from "./compile-events";
 import { mayBeCowContainer } from "./cow-helpers";
 import { pinForCodegen, resolveDataSource, wiredSourceType, type ResolvedDataSource } from "./compile-graph-index";
@@ -13,7 +14,6 @@ import {
   emptyInputMessage,
   guardPureExpression,
   nullAccessCall,
-  pooledDefaultValueLiteral,
   subjectPinsOf,
 } from "./compile-pin-values";
 import {
@@ -30,6 +30,8 @@ import {
   memoResultExpression,
   memoUnboxedVector,
   poolFrozenConstant,
+  pooledTypeDefault,
+  typeDefault,
   type CodegenState,
 } from "./compile-codegen-state";
 
@@ -43,22 +45,13 @@ function withoutClass(type: PinType): PinType {
 /** A name or a member read off one: nothing to evaluate twice. */
 const PLAIN_READ = /^[\w$]+(\.[\w$]+)*$/;
 
-function pooledDefault(s: CodegenState, type: GraphPin["type"]): string {
-  return pooledDefaultValueLiteral(
-    type,
-    (literal) => poolFrozenConstant(s, literal),
-    () => emptyMapSentinel(s),
-    !s.hasExecuteScript,
-  );
-}
-
 /**
  * What `outPin` reads behind its node's subject guard when the subject is empty: the node's declared
  * `emptySubjectOutputs` value, else the type default.
  */
 export function emptySubjectOutput(s: CodegenState, node: GraphNode, outPin: GraphPin): string {
   const declared = s.options.registry.get(node.typeId)?.emptySubjectOutputs;
-  if (!declared || !Object.hasOwn(declared, outPin.id)) return pooledDefault(s, outPin.type);
+  if (!declared || !Object.hasOwn(declared, outPin.id)) return pooledTypeDefault(s, outPin.type);
   const value = declared[outPin.id];
   return value !== null && typeof value === "object" ? poolFrozenConstant(s, JSON.stringify(value)) : JSON.stringify(value);
 }
@@ -78,7 +71,7 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
     }
     // Nothing passes through, or a dangling wire (reported as ref.missing_*): the type default.
     if (source.kind === "default") {
-      const lit = pooledDefault(s, dataPin.type);
+      const lit = pooledTypeDefault(s, dataPin.type);
       s.exprCache.set(key, lit);
       return lit;
     }
@@ -92,7 +85,7 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
         s.exprCache.set(`${srcNode.id}:${srcPin.id}`, slot);
         s.outputDecls.set(
           slot,
-          `  let ${slot} = ${pooledDefault(s, srcPin.type)};`,
+          `  let ${slot} = ${pooledTypeDefault(s, srcPin.type)};`,
         );
       }
     }
@@ -414,6 +407,8 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       return s.index.outgoing(node.id).some((edge) => edge.sourcePinId === pinId);
     },
     poolConstant(literal) { return poolFrozenConstant(s, literal); },
+    defaultLiteral(type) { return typeDefault(s, type); },
+    fieldDefaultLiteral(guid, name) { return structFieldDefaultLiteral(guid, name, s.options.typeSchemas); },
     allocTemp() { return allocScalarTemp(s); },
     mustShareContainer: s.sharedContainerReads.has(node.id),
     onlyLooksAtContainer: s.lookingContainerReads.has(node.id),

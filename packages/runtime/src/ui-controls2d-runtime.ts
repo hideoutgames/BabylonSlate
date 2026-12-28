@@ -1,5 +1,6 @@
 import {
   clampUIControl2DValue,
+  stepUIControl2DValue,
   isUIControl2DClass,
   normalizeUIControl2DText,
   parseUIControl2DProperties,
@@ -31,6 +32,8 @@ export class UIControls2DRuntime {
   private readonly host: ControlHost;
   /** The focused Dropdown whose list is open. The view draws it, and says when the player opens or closes it there. */
   private openList: ActorComponent | null = null;
+  /** The value each control's view last proposed, until the view confirms it (`confirms`). */
+  private readonly proposals = new WeakMap<ActorComponent, Pick<ControlInput, "value" | "secondaryValue">>();
 
   constructor(host: ControlHost) { this.host = host; }
 
@@ -123,8 +126,10 @@ export class UIControls2DRuntime {
       return { component: peer, before: current, after: next };
     });
     this.store(component, after);
-    for (const change of changes) this.notify(change.component, change.before, change.after);
-    this.notify(component, before, after);
+    // A handler may select another member meanwhile, which told these their newer state already.
+    for (const change of [...changes, { component, before, after }]) {
+      if (this.previous.get(change.component) === change.after) this.notify(change.component, change.before, change.after);
+    }
   }
 
   /** The other selected Radio Buttons of a selected one's group. */
@@ -172,7 +177,7 @@ export class UIControls2DRuntime {
       return this.change(component, properties, { value: clampUIControl2DValue(args.value, properties) }, proposed);
     }
     if (name === "incrementUIControl" && numericClasses.has(component.classId) && finite(args.delta)) {
-      return this.change(component, properties, { value: clampUIControl2DValue(properties.value + args.delta * (properties.step || 1), properties) }, proposed);
+      return this.change(component, properties, { value: stepUIControl2DValue(properties.value, args.delta, properties, properties.step || 1) }, proposed);
     }
     if (name === "setUIControlRange" && component.classId === "2DRangeSliderComponent" && finite(args.lowerValue) && finite(args.upperValue)) {
       const lower = clampUIControl2DValue(args.lowerValue, properties), upper = clampUIControl2DValue(args.upperValue, properties);
@@ -224,7 +229,7 @@ export class UIControls2DRuntime {
     if (dropdown) return this.invoke(component, "setUIControlSelectedIndex", {
       index: Math.max(Math.min(0, p.selectedIndex), Math.min(p.options.length - 1, p.selectedIndex + direction)),
     });
-    const value = clampUIControl2DValue((range ? p.lowerValue : p.value) + direction * (p.step || (p.max - p.min) / 100), p);
+    const value = stepUIControl2DValue(range ? p.lowerValue : p.value, direction, p, p.step || (p.max - p.min) / 100);
     return range ? this.invoke(component, "setUIControlRange", { lowerValue: Math.min(value, p.upperValue), upperValue: p.upperValue })
       : this.invoke(component, "setUIControlValue", { value });
   }
@@ -235,11 +240,21 @@ export class UIControls2DRuntime {
     else if (this.openList === component) this.openList = null;
   }
 
+  /** Whether the message ends an interaction with the value it proposed last. The view sends each value as it changes and again at the end. */
+  private confirms(component: ActorComponent, { action, value, secondaryValue }: ControlInput): boolean {
+    const proposed = this.proposals.get(component);
+    if (action === "change") this.proposals.set(component, { value, secondaryValue });
+    else this.proposals.delete(component);
+    return action === "commit" && !!proposed && proposed.value === value && proposed.secondaryValue === secondaryValue;
+  }
+
   input(component: ActorComponent, message: ControlInput): void {
     if (!this.interactive(component)) return;
     if (message.action === "activate") { this.activate(component); return; }
     if (message.action !== "change" && message.action !== "commit") return;
-    if (numericClasses.has(component.classId)) this.invoke(component, "setUIControlValue", { value: message.value }, true);
+    if (this.confirms(component, message)) {
+      // Taken as it was proposed; a handler that replaced it since must not hear it again.
+    } else if (numericClasses.has(component.classId)) this.invoke(component, "setUIControlValue", { value: message.value }, true);
     else if (component.classId === "2DRangeSliderComponent") this.invoke(component, "setUIControlRange", { lowerValue: message.value, upperValue: message.secondaryValue }, true);
     else if (checkedClasses.has(component.classId)) this.invoke(component, "setUIControlChecked", { checked: component.classId === "2DRadioButtonComponent" ? true : message.value }, true);
     else if (component.classId === "2DTextInputComponent") this.invoke(component, "setUIControlText", { text: message.value }, true);

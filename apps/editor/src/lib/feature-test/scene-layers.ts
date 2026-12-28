@@ -1415,7 +1415,7 @@ function painterCommands(): PainterCommand[] {
     {
       kind: "cutout",
       fillRule: "nonzero",
-      path: [{ kind: "ellipse", center: [-24, -6], radius: [9, 9], rotation: 0, start: 0, end: full, anticlockwise: false }],
+      path: [{ kind: "ellipse", center: [-24, -6], radius: [9, 9], rotation: 0, start: 0, end: full, clockwise: false }],
     },
     // Even-odd ring.
     {
@@ -1425,10 +1425,10 @@ function painterCommands(): PainterCommand[] {
       fillRule: "evenodd",
       style: { fillColor: [1, 0.45, 0.1, 1], strokeColor: [0, 0, 0, 1], strokeWidth: 0, lineCap: "butt", lineJoin: "miter" },
       path: [
-        { kind: "ellipse", center: [57, 18], radius: [30, 30], rotation: 0, start: 0, end: full, anticlockwise: false },
+        { kind: "ellipse", center: [57, 18], radius: [30, 30], rotation: 0, start: 0, end: full, clockwise: false },
         { kind: "close" },
         { kind: "move", point: [73.8, 18] },
-        { kind: "ellipse", center: [57, 18], radius: [16.8, 16.8], rotation: 0, start: 0, end: full, anticlockwise: false },
+        { kind: "ellipse", center: [57, 18], radius: [16.8, 16.8], rotation: 0, start: 0, end: full, clockwise: false },
         { kind: "close" },
       ],
     },
@@ -1436,7 +1436,7 @@ function painterCommands(): PainterCommand[] {
     {
       kind: "pushMask",
       fillRule: "nonzero",
-      path: [{ kind: "ellipse", center: [-66, 33], radius: [18, 18], rotation: 0, start: 0, end: full, anticlockwise: false }],
+      path: [{ kind: "ellipse", center: [-66, 33], radius: [18, 18], rotation: 0, start: 0, end: full, clockwise: false }],
     },
     {
       kind: "draw",

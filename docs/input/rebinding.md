@@ -40,7 +40,7 @@ Rebinding does not pause gameplay input. While Waiting is true, your game should
 ## Keep the player's choices
 
 1. After a change, call **Export Input Bindings** and store the text, for example in a [save game](../scripting/save-games.md).
-2. At start, read the text back and pass it to **Import Input Bindings**.
+2. At start, read the text back and pass it to **Import Input Bindings**. Changes to an action, axis or binding that an update of the game removed are skipped; the others apply.
 
 The text holds only the changes, so later edits to your Input assets still reach players who never rebound those controls. Import checks the whole text first and changes nothing if it is not valid.
 

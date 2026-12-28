@@ -1,5 +1,4 @@
 import {
-  defaultValueLiteral,
   pin,
   pinDefaultPropertyKey,
   pinTypeForVariable,
@@ -18,6 +17,7 @@ import { carriesLoadingPolicy, isSoftLoading } from "@haptic/core";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { titleCaseEnumMember } from "./enum";
+import { missingValue } from "./type-default";
 import { bindUnboxedComponents, withSetup } from "./unboxed-helpers";
 
 function structGuidOf(properties: Record<string, unknown>): string {
@@ -93,10 +93,10 @@ function makeStructLiteral(
   return `{ ${parts.join(", ")} }`;
 }
 
-/** A field the value lacks, such as one added to the Structure after the value was made, reads as its type's default. */
-function breakFieldRead(value: string, field: StructPinField): string {
+/** A field the value lacks, such as one added to the Structure after the value was made, reads as the field's default. */
+function breakFieldRead(ctx: CodegenContext, value: string, field: StructPinField): string {
   const read = `(${value})?.[${JSON.stringify(field.name)}]`;
-  const fallback = defaultValueLiteral(pinTypeForVariable(field));
+  const fallback = ctx.fieldDefaultLiteral?.(structGuidOf(ctx.node.properties), field.name) ?? missingValue(ctx, pinTypeForVariable(field));
   return fallback === "null" ? `(${read} ?? null)` : `(${read} ?? ${fallback})`;
 }
 
@@ -112,7 +112,7 @@ function setMembersCodegen(ctx: CodegenContext): Record<string, string> {
   const parts = structFieldsOf(ctx.node.properties).map((field) => {
     const pinId = memberArgPinId(field.key, SET_PIN_IDS);
     const set = ctx.isWired(pinId) || ctx.node.properties[pinDefaultPropertyKey(pinId)] !== undefined;
-    const value = set ? ctx.input(pinId) : shareIfContainerType(ctx, pinTypeForVariable(field), breakFieldRead("__value", field));
+    const value = set ? ctx.input(pinId) : shareIfContainerType(ctx, pinTypeForVariable(field), breakFieldRead(ctx, "__value", field));
     return `${objectLiteralKey(field.name)}: ${value}`;
   });
   return { out: `((__value) => ({ ${parts.join(", ")} }))(${ctx.input("in")})` };
@@ -152,7 +152,7 @@ export const structNodes: NodeDefinition[] = [
           structGuidOf(ctx.node.properties) === "engine:InputType" &&
           field.name === "Name"
             ? `((v) => ctx.getInputState?.(v)?.input.Name ?? v?.Name ?? "")(${value})`
-            : shareIfContainerType(ctx, outputPinType(ctx, pinId), breakFieldRead(value, field));
+            : shareIfContainerType(ctx, outputPinType(ctx, pinId), breakFieldRead(ctx, value, field));
       }
       return out;
     },

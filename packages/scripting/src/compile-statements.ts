@@ -2,8 +2,8 @@ import type { GraphNode } from "./ir";
 import type { CompileAnchor } from "./compile-types";
 import type { CodegenContext, NodeDefinition } from "./node-registry";
 import { jsIdent } from "./compile-events";
-import { deadReference, pooledDefaultValueLiteral, reportDeadReference, subjectPinsOf } from "./compile-pin-values";
-import { accessLocation, cowShared, emitBody, emptyMapSentinel, poolFrozenConstant, traceProbe, type CodegenState } from "./compile-codegen-state";
+import { deadReference, reportDeadReference, subjectPinsOf } from "./compile-pin-values";
+import { accessLocation, cowShared, emitBody, pooledTypeDefault, traceProbe, type CodegenState } from "./compile-codegen-state";
 import { emptySubjectOutput, inputExpression, makeCtx, tracedRead, type NodeOutputs } from "./compile-expressions";
 
 /** An exec node runs: the followed instance records it, and a breakpoint on it stops the session. */
@@ -118,15 +118,6 @@ function shareFannedOutContainers(
   }
 }
 
-function pooledDefault(s: CodegenState, type: GraphNode["pins"][number]["type"]): string {
-  return pooledDefaultValueLiteral(
-    type,
-    (literal) => poolFrozenConstant(s, literal),
-    () => emptyMapSentinel(s),
-    !s.hasExecuteScript,
-  );
-}
-
 /** Records every data output of `node` once its statements have run, and checks it against the node's breakpoint. */
 export function emitOutputProbe(s: CodegenState, node: GraphNode, ctx: CodegenContext) {
   if (!s.traceExecution && !s.checkBreakpoints) return;
@@ -157,7 +148,7 @@ export function declareDataOuts(
     if (!s.outputDecls.has(name)) {
       s.outputDecls.set(
         name,
-        `  let ${name} = ${pooledDefault(s, p.type)};`,
+        `  let ${name} = ${pooledTypeDefault(s, p.type)};`,
       );
     }
   }

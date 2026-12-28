@@ -467,6 +467,47 @@ describe("structured flow compile + runtime", () => {
     expect(logs).toEqual(["once"]);
   });
 
+  it("runs a Do Once once for every event that reaches it, and again after any of them resets it", () => {
+    const registry = createDefaultNodeRegistry();
+    const event = (id: string, typeId: string) => node(registry, id, typeId);
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        event("first", "flow.event.beginPlay"),
+        event("second", "flow.event.tick"),
+        event("again", "flow.event.destroyed"),
+        node(registry, "both", "flow.sequence"),
+        node(registry, "once", "flow.doOnce"),
+        node(registry, "log", "debug.log", { "default:message": "ran" }),
+      ],
+      edges: [
+        edge("e1", "first", "execOut", "once", "execIn"),
+        edge("e2", "second", "execOut", "once", "execIn"),
+        // Again resets it and then runs it.
+        edge("e3", "again", "execOut", "both", "execIn"),
+        edge("e4", "both", "then0", "once", "reset"),
+        edge("e5", "both", "then1", "once", "execIn"),
+        edge("e6", "once", "then", "log", "execIn"),
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const names = Object.fromEntries(compiled.entryPoints.map((point) => [point.nodeId, point.name]));
+    const events = new Function(`${compiled.source.replace(/export /g, "")}\nreturn { ${Object.values(names).join(", ")} };`)() as
+      Record<string, (ctx: unknown) => void>;
+    const logs: string[] = [];
+    const object = stubCtx({ logs });
+    const ran = (id: string, ctx = object) => {
+      logs.length = 0;
+      events[names[id]!]!(ctx);
+      return logs.length;
+    };
+    expect(["first", "first", "second"].map((id) => ran(id))).toEqual([1, 0, 0]);
+    expect(["again", "again", "second"].map((id) => ran(id))).toEqual([1, 1, 0]);
+    // Another object of the Class has its own.
+    expect(ran("second", stubCtx({ logs }))).toBe(1);
+  });
+
   it("elides .slice() on read-only For Each over a variable while preserving snapshots when the body mutates or calls user code", () => {
     const registry = createDefaultNodeRegistry();
     const listProp = { variableName: "Items", typeId: "int", container: "array", implicitSelf: true };

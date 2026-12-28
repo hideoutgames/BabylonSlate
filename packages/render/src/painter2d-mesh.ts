@@ -23,7 +23,8 @@ function tracePath(context: PaintContext, path: readonly PainterPathSegment[]): 
       case "line": context.lineTo(...segment.point); break;
       case "quadratic": context.quadraticCurveTo(...segment.control, ...segment.point); break;
       case "bezier": context.bezierCurveTo(...segment.control1, ...segment.control2, ...segment.point); break;
-      case "ellipse": context.ellipse(...segment.center, ...segment.radius, segment.rotation, segment.start, segment.end, segment.anticlockwise); break;
+      // The replay flips Y, so what the canvas calls anticlockwise turns clockwise on screen.
+      case "ellipse": context.ellipse(...segment.center, ...segment.radius, segment.rotation, segment.start, segment.end, segment.clockwise); break;
       case "close": context.closePath(); break;
     }
   }

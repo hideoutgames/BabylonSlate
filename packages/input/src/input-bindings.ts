@@ -72,6 +72,8 @@ export class InputBindingProfile implements InputBindingControls {
   private edits = new Map<string, BindingEdit>();
   private nextBindingId = 0;
   private readonly onChange: (mappings: InputMappings) => void;
+  /** Told how many changes an import left out because the game no longer has what they change. */
+  onChangesSkipped: ((count: number) => void) | null = null;
 
   constructor(
     mappings: InputMappings,
@@ -294,6 +296,10 @@ export class InputBindingProfile implements InputBindingControls {
     return JSON.stringify({ version: 2, edits: [...this.edits.values()] });
   }
 
+  /**
+   * Replaces the changes with those of an export. A change for an action, axis or binding the game no longer has is left
+   * out; a text that is no export changes nothing.
+   */
   importBindings(data: string): boolean {
     let parsed: unknown;
     try {
@@ -305,6 +311,7 @@ export class InputBindingProfile implements InputBindingControls {
     const document = parsed as Record<string, unknown>;
     if (document.version !== 2 || !Array.isArray(document.edits)) return false;
     const edits = new Map<string, BindingEdit>();
+    const gone: string[] = [];
     for (const value of document.edits) {
       if (!value || typeof value !== "object") return false;
       const edit = value as BindingEdit;
@@ -319,11 +326,9 @@ export class InputBindingProfile implements InputBindingControls {
       const row = (
         edit.kind === "action" ? this.defaults.actions : this.defaults.axes
       ).find((entry) => entry.id === edit.mapping);
-      if (
-        !row ||
-        edit.added === row.bindings.some((binding) => binding.id === edit.id)
-      )
-        return false;
+      const authored = row?.bindings.some((binding) => binding.id === edit.id);
+      if (edit.added && authored) return false;
+      if (!row || (!edit.added && !authored)) gone.push(editKey(edit));
       if (edit.binding === null) {
         if (edit.added) return false;
       } else {
@@ -384,8 +389,10 @@ export class InputBindingProfile implements InputBindingControls {
       if (edits.has(editKey(edit))) return false;
       edits.set(editKey(edit), structuredClone(edit));
     }
+    for (const key of gone) edits.delete(key);
     this.edits = edits;
     this.apply();
+    if (gone.length) this.onChangesSkipped?.(gone.length);
     return true;
   }
 

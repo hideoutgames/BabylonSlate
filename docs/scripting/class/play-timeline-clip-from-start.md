@@ -11,7 +11,7 @@ Plays a Timeline Clip forwards from its start.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Target | Timeline Clip Reference | The clip, from [Get Scene Timeline Clip](get-scene-timeline-clip.md). |
+| Target | Timeline Clip Reference | The clip, from [Get Timeline Clip](get-scene-timeline-clip.md). |
 
 ## Outputs
 

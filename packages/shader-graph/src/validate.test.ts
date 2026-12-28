@@ -675,6 +675,72 @@ describe("material validation", () => {
     expect(validateMaterialDocument(doc).find((row) => row.code === "material.stageMismatch")?.nodeId).toBe("size");
   });
 
+  it.each([
+    ["texture.sample", "rgb", false],
+    ["texture.sampleLod", "rgb", false],
+    ["derivative.ddx", "out", true],
+    ["input.waterWaves", "crestFoam", true],
+    ["input.waterWaves", "subsurface", true],
+    ["input.waterWaves", "offset", false],
+    ["input.waterWaves", "height", false],
+  ] as const)("answers whether %s's %s can feed World Position Offset", (type, pin, flagged) => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "source", type, position: { x: 0, y: 0 }, properties: { textureGuid: "image" } });
+    doc.edges.push({ id: "e", sourceNodeId: "source", sourcePinId: pin, targetNodeId: "output", targetPinId: "worldPositionOffset" });
+    // Unreported, the vertex shader reads a value only the fragment shader has, and does not compile.
+    expect(validateMaterialDocument(doc).filter((row) => row.code === "material.stageMismatch").map((row) => row.nodeId)).toEqual(flagged ? ["source"] : []);
+  });
+
+  it("reports a Texture wired where a node needs numbers, and takes numbers there", () => {
+    const generic = (type: string) => {
+      const doc = createDefaultMaterialDocument();
+      doc.nodes.push(
+        { id: "source", type, position: { x: 0, y: 0 }, properties: { name: "Source", textureGuid: "image" } },
+        { id: "sum", type: "math.add", position: { x: 0, y: 0 }, properties: {} },
+      );
+      doc.edges.push({ id: "e", sourceNodeId: "source", sourcePinId: "out", targetNodeId: "sum", targetPinId: "a" });
+      return validateMaterialDocument(doc).map((row) => [row.code, row.nodeId]);
+    };
+    expect(generic("param.texture")).toEqual([["material.genericConflict", "sum"]]);
+    expect(generic("param.vec3")).toEqual([]);
+  });
+
+  describe("a Material Function's interface", () => {
+    const rows = (change: (fn: MaterialFunctionDocument) => void) => {
+      const fn = createDefaultMaterialFunctionDocument("Tint");
+      change(fn);
+      const doc = createDefaultMaterialDocument();
+      doc.nodes.push({ id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "tint" } });
+      const functionRules = (list: { code: string; pinId?: string; nodeId?: string }[]) => list.map(({ code, nodeId, pinId }) => [code, nodeId, pinId]);
+      return { own: functionRules(validateMaterialFunctionDocument(fn)), called: functionRules(validateMaterialDocument(doc, { functions: { tint: fn } })) };
+    };
+
+    it("is accepted when each output is wired and each pin listed once", () => {
+      expect(rows(() => undefined)).toEqual({ own: [], called: [] });
+    });
+
+    it("reports a function without outputs, on the function and on a node that calls it", () => {
+      expect(rows((fn) => { fn.outputs = []; fn.edges = []; })).toEqual({
+        own: [["material.function.noOutputs", undefined, undefined]],
+        called: [["material.function.noOutputs", "call", undefined]],
+      });
+    });
+
+    it("reports an output with nothing wired into it", () => {
+      expect(rows((fn) => { fn.edges = []; })).toEqual({
+        own: [["material.function.unboundOutput", "outputs", "out_value"]],
+        called: [["material.function.unboundOutput", "call/outputs", "out_value"]],
+      });
+    });
+
+    it("reports a pin listed twice", () => {
+      expect(rows((fn) => { fn.inputs.push({ id: "in_value", name: "Again", type: "vec3" }); })).toEqual({
+        own: [["material.function.duplicatePin", undefined, "in_value"]],
+        called: [["material.function.duplicatePin", "call", "in_value"]],
+      });
+    });
+  });
+
   it("allows Time and Sine to drive World Position Offset", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push(

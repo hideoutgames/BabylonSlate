@@ -1,3 +1,4 @@
+import { scriptGraphTakesNode } from "./script-palette";
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import { createText3DComponent } from "@haptic/core";
@@ -1879,18 +1880,23 @@ describe("scriptPaletteNodes", () => {
     );
   });
 
-  it("offers actor nodes only from a dragged actor in the five graphs whose class is none, and as they are everywhere else", () => {
+  it("offers actor nodes only from a dragged actor in the graphs whose class is none, never in an editor tool's, and as they are everywhere else", () => {
     const parentOf = (id: string) => ({ Quest: "Object", Match: "GameInstance", Patrol: "BTTask", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene" })[id] ?? engineParentOf(id) ?? null;
     const hidden = (options: ScriptPaletteOptions) => new Set(scriptPaletteNodes(registry, { parentOf, ...options })
       .filter((node) => node.outOfContext === true).map((node) => node.id));
     const actorNodes = ["transform.setLocation", "actor.destroy", "actor.getOwner", "component.get", "actor.attachToBone", "camera.possess", "camera.possessWithBlend"];
     for (const parentClass of [
-      "Object", "Quest", "GameInstance", "Match", "FunctionLibrary", "EditorFunctionLibrary", "EditorUtilityObject",
+      "Object", "Quest", "GameInstance", "Match", "FunctionLibrary",
       "BTTask", "Patrol", "BTDecorator", "BTService", "BTComposite",
     ]) {
       const rows = hidden({ parentClass });
       expect([parentClass, actorNodes.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
       expect([parentClass, ["debug.print", "actor.spawn"].filter((id) => rows.has(id))]).toEqual([parentClass, []]);
+    }
+    // An editor tool has no actor to drag from.
+    for (const parentClass of ["EditorFunctionLibrary", "EditorUtilityObject"]) {
+      const listed = new Set(scriptPaletteNodes(registry, { parentOf, parentClass }).map((node) => node.id));
+      expect([parentClass, actorNodes.filter((id) => listed.has(id))]).toEqual([parentClass, []]);
     }
     // From an exec wire none is listed there either, from an actor each is, and one placed keeps the error for an empty Target.
     const nodes = scriptPaletteNodes(registry, { parentOf, parentClass: "GameInstance" });
@@ -2020,6 +2026,30 @@ describe("scriptPaletteNodes", () => {
     expect(nodes.some((node) => node.id === "flow.event.beginPlay")).toBe(false);
   });
 
+  it("lists no node in an editor tool's graph that acts on a running game's input, view, Scenes or loaded assets", () => {
+    const game = [
+      "input.setInputMode", "input.isActionHeld", "input.exportBindings", "sprite.setTint", "tilemap.getTile", "scene-layer.create", "scene.change",
+      "sceneStreaming.loadSceneAsync", "assets.asyncLoad", "assets.isLoaded", "render-target.getMode", "render.recaptureReflectionProbes",
+      "camera.getSceneCameraManager", "light.setIntensity", "material.setMaterialInstance", "globalParameters.setFloatParameter",
+      "variables.set:2DSliderComponent:Value", "functions.call:2DPainterComponent:Arc", "flow.dispatcher.bind:2DSliderActor:On Value Changed",
+    ];
+    // What the editor has: the project's assets by their registry, and a texture as a Sprite value.
+    const editor = ["assetRegistry.getAssetsByType", "render.convertToSprite", "debug.print", "editorData.listTrees"];
+    const listed = (parentClass: string) => {
+      const rows = scriptPaletteNodes(registry, { parentClass });
+      return (id: string) => rows.some((node) => node.id === id);
+    };
+    const actor = listed("Actor");
+    expect(game.filter((id) => !actor(id))).toEqual([]);
+    for (const parentClass of ["EditorUtilityObject", "EditorFunctionLibrary"]) {
+      const tool = listed(parentClass);
+      expect([parentClass, game.filter(tool)]).toEqual([parentClass, []]);
+      expect([parentClass, editor.filter((id) => !tool(id))]).toEqual([parentClass, []]);
+    }
+    const paste = (id: string, data = {}) => scriptGraphTakesNode(id, data, { parentClass: "EditorUtilityObject" });
+    expect([paste("scene-layer.create"), paste("functions.call", { classId: "2DPainterComponent" }), paste("assetRegistry.getAssetsByType")]).toEqual([false, false, true]);
+  });
+
   it("shows editor lifecycle events and hides Begin Play on EditorUtilityObject graphs", () => {
     const nodes = scriptPaletteNodes(registry, {
       parentClass: "EditorUtilityObject",
@@ -2077,14 +2107,14 @@ describe("scriptPaletteNodes", () => {
     ).toBe(false);
   });
 
-  it("injects editor-only class functions into an EditorUtilityObject palette", () => {
+  it("injects an editor tool's functions into its children's and the editor libraries' palettes, never another tool's", () => {
     const parentOf = (id: string) => {
       if (id === "LevelTools") return "EditorUtilityObject";
       if (id === "EditorUtilityObject") return "Object";
       return null;
     };
-    const nodes = scriptPaletteNodes(registry, {
-      parentClass: "EditorUtilityObject",
+    const offered = (parentClass: string) => scriptPaletteNodes(registry, {
+      parentClass,
       parentOf,
       otherClassGraphs: {
         LevelTools: {
@@ -2093,10 +2123,9 @@ describe("scriptPaletteNodes", () => {
           members: [{ id: "f1", kind: "function", name: "RebuildNav" }],
         },
       },
-    });
-    expect(
-      nodes.some((node) => node.id === "functions.call:LevelTools:RebuildNav"),
-    ).toBe(true);
+    }).some((node) => node.id === "functions.call:LevelTools:RebuildNav");
+    // A library's caller can pass it any tool; a tool cannot reach another one.
+    expect([offered("LevelTools"), offered("EditorFunctionLibrary"), offered("EditorUtilityObject")]).toEqual([true, true, false]);
   });
 
   it("stamps editorOnly on palette rows for editor-only catalog defs", () => {
@@ -4470,6 +4499,30 @@ describe("hydrate component event bindings", () => {
     expect(diags.some((d) => d.code === "event.missing_component")).toBe(true);
   });
 
+  it("names a component event by its title when the Class has no such component", () => {
+    const diags = validateSerializedGraph(
+      { nodes: [{ id: "travel", type: "flow.event.portalActorTraveled", position: { x: 0, y: 0 }, data: {} }], edges: [], components: [] },
+      { assetGuid: "hero", graphId: "hero", classId: "Hero", parentOf: (id) => (id === "Hero" ? "Actor" : null) },
+    );
+    expect(diags.map((d) => [d.code, d.message])).toEqual([["event.missing_component",
+      "Event On Actor Traveled needs a component this Class does not have. Add a component that has this event, or delete the event."]]);
+  });
+
+  it.each(["PortalComponent", "PortalActor"])("reports nothing for a Link Portal on %s with no Link to: that unlinks the Portal", (owner) => {
+    const parentOf = (id: string) => (id === "Hero" ? "Actor" : null);
+    const row = scriptPaletteNodes(registry, { parentClass: "Actor", classId: "Hero", parentOf })
+      .find((entry) => entry.id === `functions.call:${owner}:Link Portal`)!;
+    const diags = validateSerializedGraph({
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "link", type: row.nodeType!, position: { x: 200, y: 0 }, data: { ...row.defaultData } },
+      ],
+      edges: [{ id: "x", source: "begin", sourceHandle: "execOut", target: "link", targetHandle: "exec" }],
+    }, { assetGuid: "hero", graphId: "hero", classId: "Hero", parentOf });
+    // Its Target is still needed.
+    expect(diags.map((d) => [d.code, d.pinId])).toEqual([["pin.missing_input", "target"]]);
+  });
+
   it("errors event.missing_inherited when the parent custom event is gone", () => {
     const diags = validateSerializedGraph(
       {
@@ -4705,6 +4758,20 @@ describe("subsystems", () => {
         ["missing", "subsystem.not_subsystem"],
       ]),
     );
+  });
+
+  it("errors when a Get has no Class chosen or no subsystem of its Class is created", () => {
+    const errors = (classes: typeof subsystemClasses) =>
+      validateSerializedGraph(
+        { nodes: [getNode("empty", ""), getNode("base", "GameSubsystem"), getNode("leaf", "RainWeather")], edges: [] },
+        { assetGuid: "Hero", graphId: "main", classId: "Hero", parentOf, subsystemClasses: classes },
+      ).filter((entry) => entry.severity === "error").map((entry) => [entry.nodeId, entry.code]);
+    // The project's one Game Subsystem is what Get Game Subsystem reads; a project without one has none to read.
+    expect(errors(subsystemClasses)).toEqual([["empty", "subsystem.missing_class"]]);
+    expect(errors(subsystemClasses.filter((entry) => entry.base === "SceneSubsystem"))).toEqual([
+      ["empty", "subsystem.missing_class"],
+      ["base", "subsystem.no_instance"],
+    ]);
   });
 
   it("errors when a Get matches more than one instantiated subsystem and names them", () => {

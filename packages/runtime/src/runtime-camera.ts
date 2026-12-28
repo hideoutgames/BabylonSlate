@@ -271,10 +271,11 @@ export class RuntimeCamera implements RuntimeSubsystem {
     const camera = this.cameraActor();
     const component = camera ? liveCameraComponent(camera) : null;
     let ray: { origin: { x: number; y: number; z: number }; end: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } };
+    const flat = this.host.physics().kind === "2d";
     if (!camera || !component) {
       const layer = this.layerCameraRay(point);
-      if (this.host.physics().kind === "2d") return this.layerCameraOverlap(layer, channel);
-      ray = layer;
+      // A 2D world is asked at one point, so the ray may start at the Layer Camera's own position.
+      ray = flat ? { ...layer, origin: { ...layer.origin, z: -WORLD_LAYER_CAMERA_DISTANCE } } : layer;
     } else {
       ray = this.possessedCameraRay(camera, component, point);
     }
@@ -282,7 +283,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     // pose writes and component refreshes. Actors spawned, destroyed or
     // reparented earlier this tick reach the ray after the next step, so a
     // script aiming every tick does not pay a whole-world pass per call.
-    const hit = this.host.physics().main.lineTrace(ray.origin, ray.end, { channel, passStartInside: true });
+    const hit = flat ? this.planeHit(ray, channel) : this.host.physics().main.lineTrace(ray.origin, ray.end, { channel, passStartInside: true });
     const drawDebug = this.host.traceDebugDraw !== false && options?.drawDebug === true;
     if (drawDebug) {
       const duration =
@@ -376,26 +377,19 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   /**
-   * A 2D world has no depth to cast along: the colliders containing the Layer Camera's point answer, as seen from the
-   * Layer Camera's position.
+   * A 2D world lies on the plane Z 0 and has no depth to cast along: the colliders containing the point where the ray
+   * crosses that plane answer. A ray that never crosses it hits nothing.
    */
-  private layerCameraOverlap(layer: ReturnType<RuntimeCamera["layerCameraRay"]>, channel?: string) {
-    const point = { x: layer.origin.x, y: layer.origin.y, z: 0 };
-    const ray = { origin: { x: point.x, y: point.y, z: -WORLD_LAYER_CAMERA_DISTANCE }, direction: layer.direction };
-    const overlap = this.host.physics().main.sphereOverlap(point, 0, { channel });
-    const actorId = overlap.actorIds[0];
-    if (!actorId) {
-      return { hit: false, location: null, normal: null, distance: 0, actorId: null, bodyId: null, worldOrigin: ray.origin, worldDirection: ray.direction };
-    }
+  private planeHit(ray: CursorRay, channel?: string) {
+    const { origin, end, direction } = ray;
+    const crosses = direction.z !== 0 && origin.z * end.z <= 0;
+    const distance = crosses ? -origin.z / direction.z : 0;
+    const point = { x: origin.x + direction.x * distance, y: origin.y + direction.y * distance, z: 0 };
+    const overlap = crosses ? this.host.physics().main.sphereOverlap(point, 0, { channel }) : null;
+    const actorId = overlap?.actorIds[0];
+    if (!overlap || !actorId) return { hit: false, location: null, normal: null, distance: 0, actorId: null, bodyId: null };
     return {
-      hit: true,
-      location: point,
-      normal: { x: 0, y: 0, z: -1 },
-      distance: WORLD_LAYER_CAMERA_DISTANCE,
-      actorId,
-      bodyId: overlap.bodyIds[0] ?? null,
-      worldOrigin: ray.origin,
-      worldDirection: ray.direction,
+      hit: true, location: point, normal: { x: 0, y: 0, z: direction.z > 0 ? -1 : 1 }, distance, actorId, bodyId: overlap.bodyIds[0] ?? null,
     };
   }
 

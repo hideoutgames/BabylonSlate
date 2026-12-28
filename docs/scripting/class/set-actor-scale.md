@@ -8,11 +8,11 @@ Sets the scale of an actor on each axis.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| In | Exec |
-| Target | Actor Reference |
-| Scale | Vector3 |
+| Pin | Type | Description |
+| --- | --- | --- |
+| In | Exec |  |
+| Target | Actor Reference |  |
+| Scale | Vector3 | Defaults to 1 on every axis, the original size. |
 
 ## Outputs
 

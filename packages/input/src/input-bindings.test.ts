@@ -90,8 +90,47 @@ describe("runtime input bindings", () => {
     const changedDefaults = jumpMappings();
     changedDefaults.actions[0]!.bindings[0]!.id = "space";
     const updatedGame = new InputResolver(changedDefaults);
-    expect(updatedGame.bindings.importBindings(saved)).toBe(false);
+    expect(updatedGame.bindings.importBindings(saved)).toBe(true);
     expect(updatedGame.resolve([key("KeyJ")]).actions.Jump?.held).toBe(false);
+  });
+
+  it("imports the changes the game still has a place for, and tells how many it skipped", () => {
+    const run = { Name: "Run", Asset: "run" };
+    const look = { Name: "Look", Asset: "look" };
+    const before = new InputResolver({
+      actions: [...jumpMappings().actions, { id: "run", name: "Run", bindings: [{ id: "shift", device: "key", code: "ShiftLeft" }, { id: "pad", device: "key", code: "KeyR" }] }],
+      axes: [{ id: "look", name: "Look", bindings: [{ id: "stick", device: "gamepadAxis", code: "0:2" }] }],
+    });
+    before.bindings.setInputActionBinding(before.bindings.getInputBindings(jump)[0]!, "KeyJ");
+    before.bindings.setInputActionBinding(before.bindings.getInputBindings(run)[0]!, "KeyK");
+    before.bindings.setInputActionBinding(before.bindings.getInputBindings(run)[1]!, "KeyL");
+    before.bindings.addInputActionBinding(run, "KeyM");
+    before.bindings.addInputAxisBinding(look, "KeyN");
+    const saved = before.bindings.exportBindings();
+
+    // The game lost the Look axis and one binding of Run.
+    const now = () => new InputResolver({
+      actions: [...jumpMappings().actions, { id: "run", name: "Run", bindings: [{ id: "shift", device: "key", code: "ShiftLeft" }] }],
+      axes: [],
+    });
+    const after = now();
+    const skipped: number[] = [];
+    after.bindings.onChangesSkipped = (count) => skipped.push(count);
+    expect(after.bindings.importBindings(saved)).toBe(true);
+    expect(skipped).toEqual([2]);
+    expect(after.bindings.getInputBindings(jump).map((binding) => binding.Key)).toEqual(["KeyJ"]);
+    expect(after.bindings.getInputBindings(run).map((binding) => binding.Key)).toEqual(["KeyK", "KeyM"]);
+    // What it skipped is not part of the player's changes any more, so the next import skips nothing.
+    expect(now().bindings.importBindings(after.bindings.exportBindings())).toBe(true);
+    expect(after.bindings.importBindings(after.bindings.exportBindings())).toBe(true);
+    expect(skipped).toEqual([2]);
+
+    // A malformed change refuses the text, also where the game has no such mapping.
+    const malformed = JSON.parse(saved);
+    malformed.edits.find((edit: { mapping: string }) => edit.mapping === "look").binding.scale = "2";
+    expect(after.bindings.importBindings(JSON.stringify(malformed))).toBe(false);
+    expect(skipped).toEqual([2]);
+    expect(after.bindings.getInputBindings(jump).map((binding) => binding.Key)).toEqual(["KeyJ"]);
   });
 
   it("rebinds an axis to and from the mouse's movement, and refuses it on an action", () => {

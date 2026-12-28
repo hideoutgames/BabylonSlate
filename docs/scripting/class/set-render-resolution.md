@@ -8,11 +8,11 @@ Locks the rendered output to a fixed width and height, with black bars if needed
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Width | Int |
-| Height | Int |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Width | Int | Defaults to 1920. |
+| Height | Int | Defaults to 1080. |
 
 ## Outputs
 

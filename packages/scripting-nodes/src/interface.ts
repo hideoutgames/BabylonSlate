@@ -104,6 +104,7 @@ export const interfaceNodes: NodeDefinition[] = [
         return;
       }
       ctx.emit(assignResultFields(
+        ctx,
         outPins.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })),
         call,
       ));

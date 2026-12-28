@@ -181,6 +181,18 @@ describe("string.format node", () => {
     );
   });
 
+  it("Split with an empty Separator keeps a character such as an emoji whole", () => {
+    const split = stringNodes.find((entry) => entry.id === "string.split")!;
+    const pieces = (text: string, separator: string) => {
+      const { out } = split.codegen({ input: (id: string) => JSON.stringify(id === "in" ? text : separator) } as never) as { out: string };
+      return new Function(`return ${out};`)() as string[];
+    };
+    expect(pieces("a😀b", "")).toEqual(["a", "😀", "b"]);
+    expect(pieces("", "")).toEqual([]);
+    expect(pieces("a,b", ",")).toEqual(["a", "b"]);
+    expect(pieces("a", ",")).toEqual(["a"]);
+  });
+
   it("Parse Int and Parse Float expose Success bool outs", () => {
     for (const id of ["string.parseInt", "string.parseFloat"] as const) {
       const pins = stringNodes.find((entry) => entry.id === id)?.pins({}) ?? [];
@@ -336,22 +348,27 @@ describe("string.format node", () => {
   });
 });
 
-describe("string.parseFloat", () => {
+describe("string.parseInt and string.parseFloat", () => {
   it.each([
-    ["1.5e2", ["true", "150"]],
-    ["-.5", ["true", "-0.5"]],
-    ["0x10", ["false", "0"]],
-    ["1_000", ["false", "0"]],
-    ["12abc", ["false", "0"]],
-    ["1e400", ["false", "0"]],
-  ])("parses %s with matching Success and Out", (text, expected) => {
+    ["string.parseInt", "-42", ["true", "-42"]],
+    ["string.parseInt", " 9007199254740991 ", ["true", "9007199254740991"]],
+    ["string.parseInt", "9007199254740993", ["false", "0"]],
+    ["string.parseInt", "9".repeat(24), ["false", "0"]],
+    ["string.parseInt", "3.5", ["false", "0"]],
+    ["string.parseFloat", "1.5e2", ["true", "150"]],
+    ["string.parseFloat", "-.5", ["true", "-0.5"]],
+    ["string.parseFloat", "0x10", ["false", "0"]],
+    ["string.parseFloat", "1_000", ["false", "0"]],
+    ["string.parseFloat", "12abc", ["false", "0"]],
+    ["string.parseFloat", "1e400", ["false", "0"]],
+  ])("%s parses %s with matching Success and Out", (typeId, text, expected) => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "parse",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "parse", "string.parseFloat", { "default:in": text }),
+        node(registry, "parse", typeId, { "default:in": text }),
         node(registry, "logSuccess", "debug.log"),
         node(registry, "logOut", "debug.log"),
       ],

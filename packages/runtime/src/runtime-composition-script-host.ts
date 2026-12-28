@@ -71,6 +71,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       rt.reportLog(unpackagedAssetQueryMessage(folder, reason), "warning", "Assets");
     },
   } : {});
+  const audio = createAudioHostBindings({ frameId, scriptVoiceId: () => rt.voices.scriptVoiceId(), emit, voices: rt.voices,
+    heldByGamePause: (voiceId) => rt.gamePauseVoices.holds(voiceId) });
   return new ScriptHost({
     data: rt.dataCatalog,
     curves: rt.curveCatalog,
@@ -224,8 +226,10 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     createTimelineClip: (timeline, assetGuid, inputs) => rt.timelines.createInstance(timeline, assetGuid, inputs),
     timelineProxy: (instance, action, proxyId, args) => timelineProxyControl(rt.timelines, instance, action, proxyId, args),
     timelineProxyGet: (instance, proxyId) => rt.timelines.bound(instance, proxyId),
-    ...createAudioHostBindings({ frameId, scriptVoiceId: () => rt.voices.scriptVoiceId(), emit, voices: rt.voices,
-      heldByGamePause: (voiceId) => rt.gamePauseVoices.holds(voiceId) }),
+    ...audio,
+    setParticlePlaying: (actorGuid, playing, componentId, restart) => {
+      if (!rt.particleEffects.playWhileLoading(actorGuid, componentId, playing)) audio.setParticlePlaying?.(actorGuid, playing, componentId, restart);
+    },
     ...createCameraShakeHostBindings({
       shakes: rt.cameraShakes,
       catalog: rt.cameraShakeCatalog,

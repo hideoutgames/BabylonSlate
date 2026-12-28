@@ -1,7 +1,8 @@
-import { isEditorOnlyAsset, type SerializedGraph } from "@haptic/core";
+import { isEditorOnlyAsset, isFunctionLibraryClass, type SerializedGraph } from "@haptic/core";
 import { EngineObject, hydrateClassVariableValue, type ClassRegistry } from "@haptic/object-model";
 import type { CompiledScript, ScriptHost } from "@haptic/runtime";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { libraryCallOf } from "./editor-tool-nodes";
 
 export const EDITOR_UTILITY_EVENTS = {
   beginPlay: "onEditorBeginPlay",
@@ -21,7 +22,22 @@ export function emitEditorUtilityLifecycle(event: string): void {
   );
 }
 
-/** The editor-only graphs of `classIds`, each with its header parent, which it compiles and registers under. */
+/** The class ids of the functions the graphs of `content` call, its functions' graphs included. */
+export function calledClassIds(content: SerializedGraph): Set<string> {
+  const ids = new Set<string>();
+  for (const nodes of [content.nodes, ...Object.values(content.functionGraphs ?? {}).map((graph) => graph.nodes)]) {
+    for (const node of nodes) {
+      const called = libraryCallOf(typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type, node.data);
+      if (called) ids.add(called.classId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * The graphs of `classIds` an editor tool runs: editor-only ones, and the Function Libraries they call. Each comes with
+ * its header parent, which it compiles and registers under.
+ */
 export function selectEditorUtilityGraphs(
   graphs: ReadonlyArray<{ path: string; content: SerializedGraph }>,
   options: {
@@ -32,7 +48,7 @@ export function selectEditorUtilityGraphs(
 ): Array<{ path: string; content: SerializedGraph; parentClassId: string | null }> {
   return graphs.flatMap((graph) => {
     const header = options.headers[graph.path];
-    if (!header || !isEditorOnlyAsset(header, options.parentOf)) return [];
+    if (!header || !(isEditorOnlyAsset(header, options.parentOf) || isFunctionLibraryClass(header.parentClass, options.parentOf))) return [];
     // Class pickers register path class ids, so a display name never matches.
     if (!options.classIds.has(classIdForGraphPath(graph.path))) return [];
     return [{ ...graph, parentClassId: header.parentClass ?? null }];

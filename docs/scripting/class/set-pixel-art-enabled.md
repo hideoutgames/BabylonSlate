@@ -11,7 +11,7 @@ Turns drawing the world as Pixel Art on or off for the current session.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Enabled | Bool | Whether the world draws as few, large, hard pixels. |
+| Enabled | Bool | Whether the world draws as few, large, hard pixels. Defaults to on. |
 
 ## Outputs
 

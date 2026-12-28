@@ -2,10 +2,12 @@
  * Which of a graph Class's functions wait, for the header a save writes (`ClassHeaderContext`): the latent analysis
  * the graph compile and the Call node use (`editorLatentFunctions`: Delay and other latent nodes, async Execute Script,
  * Calls of functions that wait, `async` Code methods), over the Class's own graph and the other Classes' saved headers.
- * Code then declares and receives such a function as returning a Promise.
+ * Code then declares and receives such a function as returning a Promise. Also which of a Function Library's functions need
+ * a running game (`libraryFunctionNeedsGame`), which a Call in an editor tool's graph warns of while the library is closed.
  */
-import type { SerializedGraph } from "@haptic/core";
+import { isEditorGraphClass, isFunctionLibraryClass, type SerializedGraph } from "@haptic/core";
 import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
+import { libraryFunctionNeedsGame } from "../lib/editor-tool-nodes";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { editorLatentFunctions } from "./graph-class-symbols";
 import { defaultNodeRegistry } from "./graph-hydration";
@@ -48,5 +50,13 @@ export function classHeaderContextForSave(
   const { [classId]: _saved, ...otherClassGraphs } = project.graphs;
   void _saved;
   const parentOf = (id: string) => (id === classId ? parentClass ?? "Object" : project.parentOf(id));
-  return { classId, latentFunctions: editorLatentFunctions(defaultNodeRegistry(), { classId, graph, otherClassGraphs, parentOf }) };
+  const registry = defaultNodeRegistry();
+  const gameFunctions = new Map<string, string>();
+  if (isFunctionLibraryClass(classId, parentOf) && !isEditorGraphClass(classId, parentOf)) {
+    for (const member of graph.members ?? []) {
+      const needs = member.kind === "function" ? libraryFunctionNeedsGame(classId, member.name, { ...otherClassGraphs, [classId]: graph }, parentOf, registry) : undefined;
+      if (needs) gameFunctions.set(member.name, needs);
+    }
+  }
+  return { classId, latentFunctions: editorLatentFunctions(registry, { classId, graph, otherClassGraphs, parentOf }), gameFunctions };
 }

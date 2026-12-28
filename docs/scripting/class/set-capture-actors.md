@@ -22,4 +22,4 @@ Sets the list of actors that a capture is limited to.
 
 ## Notes
 
-- Used when **Capture Only Actors** is on. The whole list is rejected, and the capture keeps its current list, if it contains a destroyed actor or an actor from a Scene Layer.
+- Used when **Capture Only Actors** is on. The whole list is rejected, and the capture keeps its current list, if it contains an empty reference, a destroyed actor or an actor from a Scene Layer.

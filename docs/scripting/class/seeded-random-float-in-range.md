@@ -12,7 +12,7 @@ Returns a random number from **Min** up to, but not including, **Max**.
 | --- | --- | --- |
 | Seed | Seed | A Seed variable. Its Step moves on by the values drawn. |
 | Min | Float | The lower end of the range. |
-| Max | Float | The upper end of the range. |
+| Max | Float | The upper end of the range. Defaults to 1. |
 
 ## Outputs
 

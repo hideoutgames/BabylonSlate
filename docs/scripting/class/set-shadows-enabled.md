@@ -8,10 +8,10 @@ Turns shadows on or off for the current session without losing their settings.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Enabled | Bool |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Enabled | Bool | Defaults to on. |
 
 ## Outputs
 

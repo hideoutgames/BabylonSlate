@@ -103,6 +103,7 @@ const LIGHT_GRID_SPACING = 3;
 const LIGHT_GRID_CAMERA = { position: metrePoint([0, 16, -18]), target: metrePoint([0, 0, 6]) };
 
 const POST_PROCESS_ENTRY_ID = "ft-render-post-process";
+const LIGHT_GRID_POST_PROCESS_ENTRY_ID = "ft-render-grid-post-process";
 
 interface RenderingRefs {
   targets: Record<CaptureKey, { renderTarget: string; monitorMaterial: string }>;
@@ -1219,7 +1220,8 @@ function placeLodLane(ctx: FeatureTestContext): void {
 
 /**
  * Plain lit scene with 48 unshadowed point lights, more than any quality level's local light budget admits: the light
- * block's ranking chooses which lights draw, and the scene is the many-lights workload.
+ * block's ranking chooses which lights draw, and the scene is the many-lights workload. Its post-process entry reads the
+ * scene's depth and normals.
  */
 async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
   const scene: SerializedScene = createDefaultScene("3d");
@@ -1237,8 +1239,14 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
     if (component.classId === "LightComponent") component.properties = { ...component.properties, intensity: 0.3 };
   }
   // Post-Processing overrides: a brighter exposure and a stronger vignette than the project's. Both are uniforms of
-  // passes the project already runs, so the workload's cost is unchanged.
+  // passes the project already runs, so they add no cost.
   scene.settings.effectsOverrides = { exposure: 1.25, vignette: { weight: 1.2 } };
+  // The one Scene whose stack reads Scene Depth and Scene Normal: the geometry pass that fills them redraws this Scene's
+  // few meshes, and no other Scene pays for it.
+  scene.settings.postProcessStack = [
+    ...scene.settings.postProcessStack,
+    { id: LIGHT_GRID_POST_PROCESS_ENTRY_ID, materialGuid: requireRef(ctx.assets.materials.postDepthEdges, "the depth and normal post-process Material"), enabled: true, scalable: true },
+  ];
   const centerZ = ((LIGHT_GRID_ROWS - 1) * LIGHT_GRID_SPACING) / 2;
   const width = LIGHT_GRID_COLUMNS * LIGHT_GRID_SPACING + 8;
   const depth = LIGHT_GRID_ROWS * LIGHT_GRID_SPACING + 8;

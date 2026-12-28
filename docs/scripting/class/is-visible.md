@@ -20,6 +20,6 @@ True while the component draws, unless Set Visibility turned it off.
 
 ## Notes
 
-- Reads what [Set Visibility](set-visibility.md) set; a component is visible until then.
+- Reads what [Set Visibility](set-visibility.md) set, or until then the component's own **Visible** setting, which is on unless you turned it off.
 - A component of a hidden actor still reports true: see [Is Actor Hidden in Game](is-actor-hidden-in-game.md).
 - On a 2D component it reads its own [Visibility](../../scenes/scene-layers.md#visibility): true while it is Visible or Not Hit-Testable.

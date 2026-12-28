@@ -421,6 +421,28 @@ describe("variables.get / variables.set", () => {
     expect(logs).toEqual([expected]);
   });
 
+  it("reads an engine text setting that names nothing as empty text, not the word null", async () => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g", kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "get", "variables.get", { variableName: "Target Actor ID", propertyKey: "targetActorId", typeId: "string", implicitSelf: true }),
+        node(registry, "append", "string.concat", { "default:b": "!" }),
+        node(registry, "log", "debug.log"),
+      ],
+      edges: [
+        { id: "exec", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
+        { id: "text", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "append", targetPinId: "a" },
+        { id: "message", sourceNodeId: "append", sourcePinId: "out", targetNodeId: "log", targetPinId: "message" },
+      ],
+    };
+    const run = new Function(`${compileGraph(graph, { assetGuid: "a", registry }).source.replace(/^export /gm, "")}\nreturn onBeginPlay;`)() as (context: unknown) => unknown;
+    const logs: unknown[] = [];
+    await run({ self: {}, getVariable: () => null, formatValue: String, log: (_severity: string, _category: string, message: unknown) => logs.push(message) });
+    expect(logs).toEqual(["!"]);
+  });
+
   it("compiles local Get/Set to a function-scoped ident", () => {
     const registry = createDefaultNodeRegistry();
     expect(localVariableIdent("Temp")).toBe("__lv_Temp");

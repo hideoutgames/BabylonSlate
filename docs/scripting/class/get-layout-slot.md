@@ -36,4 +36,4 @@ Returns the slot that places a Scene Layer actor or 2D component in its parent.
 - **Size** and **Fill Weight** read `auto` and 1 except in a Vertical, Horizontal or Scroll Box, though a value set by [Set Slot Size](set-slot-size.md) is kept for when the element moves into one.
 - A value the element does not set reads as its parent's default: Fill, Fill and Auto in a Vertical, Horizontal, Scroll or Wrap Box, Center and Center elsewhere. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
 - **Slot Name** is the [2D Named Slot](../../components/2d-named-slot.md) of its parent actor a Scene Layer actor asks to go into, empty for Default. A 2D component reads it empty.
-- An object that is not a Scene Layer actor or a 2D component reads nothing.
+- An object that is not a Scene Layer actor or a 2D component reads the values of an element that sets none.

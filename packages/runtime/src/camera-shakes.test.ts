@@ -65,6 +65,20 @@ describe("CameraShakes", () => {
     expect(f.shakes.play(sineRoll(), {}, { scale: 0 })).toBe(0);
   });
 
+  it("blends a paused shake out when it is stopped", () => {
+    const f = fixture();
+    const id = f.shakes.play(sineRoll({ duration: 0, blendOutTime: 1, rotationFrequency: { pitch: 0, yaw: 0, roll: 0.25 } }), {});
+    f.shakes.advance(1, false);
+    f.shakes.setPaused(id, true);
+    f.shakes.stop(id);
+    expect(f.shakes.isPaused(id)).toBe(false);
+    f.shakes.advance(0.5, false);
+    expect(Math.abs(f.rolls().at(-1)!)).toBeLessThan(10);
+    f.shakes.advance(0.6, false);
+    expect(f.rolls().at(-1)).toBeNull();
+    expect(f.shakes.isPlaying(id)).toBe(false);
+  });
+
   it("blends a stopped shake out, or ends it at once when Immediately", () => {
     const f = fixture();
     const shake = sineRoll({ duration: 0, blendOutTime: 1, rotationFrequency: { pitch: 0, yaw: 0, roll: 0.25 } });

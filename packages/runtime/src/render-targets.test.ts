@@ -162,4 +162,29 @@ describe("render target graph runtime", () => {
       expect(commands.some((command) => command.type === "captureRenderTarget")).toBe(false);
     } finally { runtime.stop(); }
   });
+
+  it("captures an actor spawned in the same tick", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: { ...createDefaultScene(), actors: [createActor("capture", "Capture", { classId: "Monitor", components: [
+        { id: "lens", classId: "RenderTargetCaptureComponent", properties: { actorIds: ["capture"] } },
+      ] })] },
+    });
+    try {
+      await runtime.loadScripts([{
+        assetGuid: "monitor", classId: "Monitor", parentClassId: "RenderTargetCapture",
+        anchors: [], entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+        source: `let done = false;
+export function tick(ctx) {
+          if (!done) ctx.setRenderTargetCaptureProperty(ctx.self, "actorIds", [ctx.self, ctx.spawnActor("Prop")]);
+          done = true;
+        }`,
+      }, { assetGuid: "prop", classId: "Prop", parentClassId: "Actor", anchors: [], entryPoints: [], source: "" }]);
+      runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      const spawned = runtime.getWorld().getActors().find((actor) => actor.classId === "Prop")!;
+      const lens = runtime.getWorld().findActor("capture")!.components.find((component) => component.guid === "lens")!;
+      expect(lens.getVariable("actorIds")).toEqual(["capture", spawned.guid]);
+    } finally { runtime.stop(); }
+  });
 });

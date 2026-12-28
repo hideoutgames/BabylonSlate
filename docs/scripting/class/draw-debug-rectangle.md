@@ -12,8 +12,8 @@ Draws a rectangle outline at a world position.
 | --- | --- | --- |
 | In | Exec |  |
 | Center | Vector3 |  |
-| Width | Float | Size along the rectangle's X axis, in world units. |
-| Height | Float | Size along the rectangle's Y axis, in world units. |
+| Width | Float | Size along the rectangle's X axis, in world units. Defaults to 100. |
+| Height | Float | Size along the rectangle's Y axis, in world units. Defaults to 100. |
 | Rotation | Rotator | Orientation in degrees (pitch, yaw, roll). |
 | Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |

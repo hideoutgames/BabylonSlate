@@ -118,6 +118,27 @@ describe("P19 behaviour tree task hosts", () => {
     runtime.stop();
   });
 
+  it("Rotate to Face keeps the heading of an actor that stands at, over or under the target", () => {
+    const scene = hostScene();
+    scene.actors[0]!.transform = { position: [3, 0, 4], rotation: eulerDegreesToQuaternion([0, 90, 0]), scale: [1, 1, 1] };
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      maxActors: 4,
+      playScene: scene,
+      behaviourTrees: { "tree-1": leafTree("face", "bt.task.rotateToFace", { target: { x: 3, y: 50, z: 4 } }) },
+      onCommand: (command) => commands.push(command),
+    });
+    runtime.start();
+    runtime.realizePlayWorld();
+    followBehaviourTree(runtime, commands, "tree-1");
+    runtime.tick();
+    const { x, y, z, w } = runtime.getWorld().findActor("guard")!.transform.rotation;
+    expect(quaternionToEulerDegrees([x, y, z, w])[1]).toBeCloseTo(90, 4);
+    expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "success" });
+    runtime.stop();
+  });
+
   it("Rotate to Face fails without a finite target", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

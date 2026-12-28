@@ -34,7 +34,7 @@ A variable can also hold an **Array** or a **Map** of a type, and many nodes hav
 - An object connects to a pin for its own class or any parent class, so every actor fits an **Actor** pin and every object fits an **Object** pin. To go the other way, use [Cast to](class/cast-to.md).
 - A node with a Class picked on it, such as [Spawn Actor](class/spawn-actor.md), [Get Actor of Class](class/get-actor-of-class.md), [Get Component](class/get-component.md) or [Create Object](class/create-object.md), returns that Class, and [Create Scene Layer](class/create-scene-layer.md) returns the picked asset's Scene Layer, so their outputs need no Cast to. With the Class input connected, the output takes the Class of what is connected. [Finish Deferred Spawn Actor](class/finish-deferred-spawn-actor.md) returns the actor passed in, typed as the Class of what is connected to it.
 - Class pins accept a class or any of its subclasses, but not an object.
-- Asset pins need the same asset type. A Material Instance also fits a Material pin, and a Render Target Texture fits a Texture pin.
+- Asset pins need the same asset type. A Material Instance also fits a Material pin, a Render Target Texture a Texture pin and a Sprite Animation an Animation pin.
 - Structure and Enum pins need exactly the same Structure or Enum.
 - To show a value as text, use a To String node, such as [To String (Float)](class/to-string-float.md), or [Format String](class/format-string.md).
 - A Delegate connects to a Delegate pin that takes the same inputs in the same order. An Int input still fits a Float one. A custom event with no outputs connects to any Delegate input and takes its inputs; see [Bind a custom event](event-dispatchers.md#bind-a-custom-event).

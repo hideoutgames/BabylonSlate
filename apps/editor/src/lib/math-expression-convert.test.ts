@@ -263,6 +263,31 @@ describe("Convert to Math Nodes", () => {
   });
 });
 
+describe("a formula through nodes and back", () => {
+  it.each([
+    "a - (b - c)", "a / (b * c) % 3", "-a ^ 2", "(-a) ^ 2 ^ -b", "a ^ b ^ 2", "-(a + b) * -c",
+    "2 * pi * a + tau / e", "clamp(lerp(a, b, 0.5), -1, 1) - -3", "log(abs(a) + 1) + log(b, 2) + ln(c)",
+    "atan2d(sind(a), cosd(b)) + sign(-0) * round(c)", "length(vec3(a, b, c) * -2 - normalize(vec3(c, 0, a)))",
+    "dot(cross(vec3(a, b, c), vec3(0, 1, 0)), vec3(1, 2, 3) / a)",
+  ])("%s keeps its results", (formula) => {
+    const out = sinks([["Out", "mx.out_Result"]]);
+    const names = ["a", "b", "c"].filter((name) => new RegExp(`\\b${name}\\b`).test(formula));
+    const graph: SerializedGraph = {
+      nodes: [...names.map((name) => get(name)), ...out.nodes, node("mx", MATH_EXPRESSION_NODE_ID, { formula })],
+      edges: [...out.edges, ...names.map((name) => wire(`get_${name}.value`, `mx.in_${name}`))],
+    };
+    let counter = 0;
+    const nodes = convertMathExpressionToNodes(hydrateSerializedGraphForEditor(graph, registry), "mx", () => `n${counter++}`)!;
+    const made = nodes.nodes.filter((entry) => /^n\d+$/.test(entry.id)).map((entry) => entry.id);
+    const back = convertToMathExpression(hydrateSerializedGraphForEditor(nodes, registry), made, registry, "again")!;
+    const inputs = Object.fromEntries(names.map((name) => [name, "float" as const]));
+    const original = run(graph, inputs, ["Out"]);
+    expect(original.some(([value]) => typeof value === "number")).toBe(true);
+    expectSameResults(original, run(nodes, inputs, ["Out"]));
+    expectSameResults(original, run(back, inputs, ["Out"]));
+  });
+});
+
 describe("Math Expression node menu", () => {
   const items = (graph: SerializedGraph, nodeId: string, selection: string[]) =>
     mathExpressionMenuItems(hydrateSerializedGraphForEditor(graph, registry), nodeId, selection, () => {})

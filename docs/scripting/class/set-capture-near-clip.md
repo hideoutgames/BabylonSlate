@@ -22,5 +22,5 @@ Sets the near clip distance of a capture actor's camera.
 
 ## Notes
 
-- Content closer than this distance is not drawn. The distance is in world units, and the smallest allowed value is 0.001.
+- Content closer than this distance is not drawn. The distance is in world units, and the smallest allowed value is 0.1.
 - The far clip distance is kept above the near clip distance.

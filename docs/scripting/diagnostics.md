@@ -12,7 +12,7 @@
 | `pin.duplicate_connection` | An input has more than one wire; an input takes one. Remove one of the wires. |
 | `pin.invalid_reference` | An input that changes the variable wired to it is wired to a value. Wire the variable's Get node into it. |
 | `pin.invalid_default` | An input that only takes a wire holds a typed value. Wire it instead. |
-| `pin.missing_input` | A required input has no wire, or a Class or asset input has nothing chosen. A Class or asset cleared to nothing counts as not chosen. It is a warning when the node can still run, and the message says what the node does instead, such as nothing, finds nothing, plays nothing, or reads None or an empty value. It is an error when the node cannot run: an input that changes a variable has no variable, an Interface function's Output has no value for its callers, a Class's required property is empty, a node that spawns, creates or registers something has no Class or asset to make it from, or Change Scene has no Scene. An asset input where nothing is a value to set, such as Select Asset's or Set Material Instance's, reports nothing. Wire the input, or choose a value. |
+| `pin.missing_input` | A required input has no wire, or a Class or asset input has nothing chosen. A Class or asset cleared to nothing counts as not chosen. It is a warning when the node can still run, and the message says what the node does instead, such as nothing, finds nothing, plays nothing, or reads None or an empty value. It is an error when the node cannot run: an input that changes a variable has no variable, an Interface function's Output has no value for its callers, a Class's required property is empty, a node that spawns, creates or registers something has no Class or asset to make it from, or Change Scene has no Scene. An input where nothing is a value to set, such as Select Asset's, Set Material Instance's or Link Portal's **Link to**, reports nothing. Wire the input, or choose a value. |
 | `pin.self_not_target` | An unwired input reads Self, but Self is not the object it needs here. Wire the object into it. |
 | `pin.unexecuted_source` | An input reads a node that never runs, or runs only from another event, so it reads an empty value. Connect that node into this event's chain, or store the value in a variable. |
 | `exec.multiple_wires` | An execution output has more than one wire. Use a Sequence node to run several things in order. |
@@ -47,6 +47,7 @@
 | `mathExpression.name` | A **Math Expression** formula uses a built-in name the wrong way. Rename the value, or call the function with parentheses. |
 | `mathExpression.type` | A **Math Expression** formula combines values whose types do not fit. Use matching types. |
 | `ts.parse` | An **Execute Script** body cannot be read. Fix the script on the line shown. |
+| `execute_script.hidden_name` | An **Execute Script** body declares a name that one of its pins or `ctx` already has, which hides it: a hidden output keeps its default. Assign an output without declaring it, or give the new value another name. |
 | `physics.channel` | A trace names a collision channel that does not exist, so it treats it as All. Choose one of the listed channels. |
 | `physics.radius` | A shape trace's **Radius** is not above 0. Give it a positive Radius. |
 | `sceneLayer.unknown_option` | A Scene Layer node holds an option it does not know, so it changes nothing. Choose one of the listed options. |
@@ -79,6 +80,7 @@
 | `function.pure_latent` | A Pure function holds a node that waits. Remove the node, or turn off **Pure**. |
 | `function.name_collision` | Two functions of the Class have names that differ only in spaces or symbols, such as **Do Thing** and **Do_Thing**. Rename one of them. |
 | `function.call_parent_invalid` | **Call Parent** is outside an override of that function. Delete it. |
+| `function.needs_game` | An editor tool calls a [Function Library](functions.md#function-libraries) function that uses a [node that needs a game](editor-scripting.md#nodes-that-need-a-game), itself or through a function it calls. The call still runs, but that node does not work. Call another function, or leave it if the rest is enough. |
 | `delegate.missing_member` | **Create Event** names a function or custom event that no longer exists, or none. Choose another one. |
 | `delegate.signature_mismatch` | The inputs of the function or event a **Create Event** or Delegate copies have changed. Choose it again. |
 | `dispatcher.name_collision` | Two Event Dispatchers of the Class and its parents share a name. Rename one of them. |
@@ -126,7 +128,7 @@
 | `subsystem.no_instance` | No subsystem that Play creates matches the Class. Choose a Class that is not abstract, or add one that inherits from it. |
 | `subsystem.ambiguous` | More than one subsystem matches the Class. Get one of the listed Classes instead. |
 | `subsystem.editor_host` | **Get Subsystem** is in an Editor Utility graph, which runs without a game. Delete the node. |
-| `gameInstance.editor_host` | **Get Game Instance** is in an Editor Utility graph, which runs without a game. Delete the node. |
+| `gameInstance.editor_host` | **Get Game Instance**, or another [node that needs a game](editor-scripting.md#nodes-that-need-a-game), is in an Editor Utility graph, which runs without one. Delete the node. |
 | `console.debug_tier` | **Execute Console Command** runs a debugging command that exported games without the debugger lack. Use it only in Play, or run another command. |
 | `console.reserved_name` | **On Command Run** uses a command name the engine reserves. Choose another **Command Name**. |
 
@@ -162,7 +164,6 @@
 | `data.ambiguous-schema` | Stored values cannot be matched to the Definition's fields. Check the fields, then save the entry again. |
 | `data.unknown-field` | A stored value belongs to a field the Data Definition no longer has; it is kept. Delete it, or add the field back. |
 | `data.missing-field` | A field has no stored value and uses its default. Set a value to keep it. |
-| `data.rename-conflict` | A renamed field's name is already used by a kept value. Resolve the conflict before applying the change. |
 | `data.type-changed` | A field's type changed, so its stored value no longer fits. Set the value again. |
 
 ## Scenes, Scene Layers and Timelines
@@ -224,6 +225,7 @@
 | `code.editor_library` | An Editor Function Library is called outside editor utilities. Call it only from Editor Utility Objects and Editor Function Libraries. |
 | `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists, or check its spelling. |
 | `code.engine_await` | An engine function that waits is called without `await`. Await it inside an `async` method. |
+| `code.engine_needs_game` | An editor tool calls an engine function that [needs a running game](editor-scripting.md#nodes-that-need-a-game), which it does not have. Remove the call. |
 | `code.async_dropped` | An `async` method is started without `await` or `return` in a function that is not `async`, so engine functions fail in it after its first wait. [Await or return it](code.md#await-or-return-async-methods). |
 | `code.engine_for_await` | `for await` is used in Code that calls engine functions. Await each value in a loop instead. |
 | `code.engine_value` | `Engine` or `Math` is used as a value, which includes every function in the compiled code. Call the functions directly. |
@@ -277,6 +279,7 @@
 | `anim.duplicateTransitionId` | Two transitions share one identity. Delete one and add it again. |
 | `anim.missingRuleNode` | A transition rule lacks its Enter State or Exit State node. Add it. |
 | `anim.duplicateRuleNode` | A transition rule has more than one Enter State or Exit State node. Delete the extra one. |
+| `anim.eventWires` | An Animation Event gained or lost its Duration, so its node's pins changed and a wire from an old pin does nothing. Wire the new pins. |
 | `anim.ignoredExitState` | A one-way transition's Exit State is not used, so its condition is ignored. Wire it into Enter State. |
 | `anim.missingOutput` | A state graph has no Output Pose or Output Frame, or more than one. Keep exactly one. |
 | `anim.duplicateVariable` | Two variables share a name. Rename one of them. |
@@ -290,6 +293,7 @@
 | `anim.additiveAsPose` | An additive Animation plays as a pose. Play it through **Apply Additive**'s **Additive** input. |
 | `anim.notAdditive` | An Animation that is not additive feeds **Apply Additive**'s **Additive** input. Use an additive Animation. |
 | `anim.spriteMissing` | A 2D Animation Graph is on an actor whose Sprite component has no Sprite, so it shows nothing in the game. Choose a Sprite. |
+| `anim.mixedEvent` | An Animation Event has a Duration in some clips but none in others, whose events do not run its node. Give them all a Duration, or rename those without one. |
 | `anim.missingBone` | A node names no bone, so it changes nothing. Choose a bone. |
 | `anim.missingBranch` | A **Blend Pose** of **Layered Blend per Bone** has no branch, so it plays on no bone. Use **Add Branch** and pick a bone. |
 
@@ -327,8 +331,8 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.stageMismatch` | A node that runs per pixel feeds **World Position Offset**. Use another node for the offset. |
 | `material.capability` | A node needs a feature this device does not have. Use another node. |
 | `material.missingTexture` | A Texture is gone or did not load. Choose another Texture, or reimport it. |
-| `material.vectorMask` | A Component Mask keeps no channel or more than its input has. Choose other channels. |
-| `material.swizzle` | A Swizzle names channels its input does not have. Choose other channels. |
+| `material.vectorMask` | A Component Mask keeps no component. Turn on at least one. |
+| `material.swizzle` | A Swizzle names a component other than X, Y, Z or W. Choose its components again. |
 | `material.customGlsl` | A Custom GLSL node's inputs, outputs or body cannot be used. Fix what the message names. |
 | `material.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |
 | `material.parameter.missingName` | A parameter has no name. Name it. |
@@ -358,6 +362,12 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.compile.glsl` | A Custom GLSL node's code does not compile; the message gives the driver's error and, when it can, the line in the node's **Function Body**. Fix the code there. |
 | `material.compile.stalled` | The shader, or a Particle Graph's Preview, took too long to build. Simplify the Material or Particle Graph, or reopen it. |
 | `material.compile.cancelled` | A build was cancelled because the Material changed or closed. Nothing to do. |
+| `material.framegraph.missing` | A post-process pass names a Material that is not loaded or no longer in the project, so the pass is skipped. Choose another Material for the pass. |
+| `material.framegraph.domain` | A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose one that is, or change its **Domain**. |
+| `material.framegraph.buffer` | A post-process pass reads the scene's depth or normals where they are not available, so the pass is skipped. Remove the node the message names. |
+| `material.framegraph` | A post-process pass could not be set up, so it is skipped. Reopen the Scene. |
+| `material.parameter` | A post-process pass sets a parameter its Material does not have, or has as another type, so the parameter keeps its default. Choose another parameter, or change its value. |
+| `material.glslConversion.unsupported` | GLSL source being converted to a Material uses something the converter does not support. Change the line the message names. |
 
 ## Particle Graphs
 

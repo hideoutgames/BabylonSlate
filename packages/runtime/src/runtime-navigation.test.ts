@@ -588,6 +588,28 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
     }
   });
 
+  it.each([1 / 60, 0.1])("succeeds a Behaviour Tree's Move to with an Accept Radius of 0 once the actor rests there, at steps of %f s", async (dt) => {
+    const goals = [{ x: 0, y: 0, z: 0 }, { x: 3 * M, y: 3 * M, z: 6 * M }];
+    for (const dynamic of [false, true]) for (const goal of goals) {
+      const walker = agent("walker", [-2 * M, 0, 0]);
+      if (dynamic) walker.components.push({ id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: 0 } },
+        { id: "shape", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.3 * M } } });
+      const runtime = await play([walker], await generateNavMesh(ground), "3d", dt);
+      try {
+        const actor = runtime.getWorld().findActor("walker")!;
+        const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+        const memory: Record<string, unknown> = {};
+        const move = () => navigation.tickMoveTo(actor, { properties: { acceptRadius: 0 } }, memory, goal);
+        let result = move();
+        for (let tick = 0; tick < 15 / dt && result === "running"; tick++) { runtime.tick(); result = move(); }
+        expect([dynamic, goal.x, result]).toEqual([dynamic, goal.x, "success"]);
+        expect(Math.hypot(actor.transform.position.x - goal.x, actor.transform.position.z - goal.z)).toBeLessThan(3);
+      } finally {
+        runtime.stop();
+      }
+    }
+  }, 30000);
+
   it("keeps a Behaviour Tree's walk going from where a script places the actor just short of its goal", async () => {
     const runtime = await play([agent("walker", [-2 * M, 0, 0])], await generateNavMesh(ground), "3d", 0.1);
     try {

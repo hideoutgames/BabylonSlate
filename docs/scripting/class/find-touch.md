@@ -26,4 +26,4 @@ Returns the touch with a given finger number this tick.
 ## Notes
 
 - A touch keeps its finger number until it ends, so storing the number from **Event On Touch Began** lets you follow one finger, for example a virtual stick on one side of the screen.
-- When **Found** is false, the other outputs are zero.
+- When **Found** is false, **Phase** reads **Ended** and the other outputs are zero. Check **Found** before you read **Phase**.

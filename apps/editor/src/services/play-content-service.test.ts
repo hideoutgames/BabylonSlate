@@ -420,6 +420,35 @@ describe("createPlayContentService", () => {
       expect(await checked("loco", "other")).toEqual(["Other.hasset"]);
     });
 
+    it("compiles an Animation Event node as its event is now, and reports the wire its old pin held", async () => {
+      const graph = loco(false);
+      graph.skeletonGuid = "rig";
+      const at = { position: { x: 0, y: 0 } };
+      graph.animationObject = {
+        nodes: [
+          { id: "step", type: "anim.event.notify", ...at, data: { eventName: "Step", window: false } },
+          { id: "log", type: "debug.log", ...at, data: { "default:message": "stepped" } },
+        ],
+        edges: [{ id: "e", source: "step", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
+      };
+      const walk = (durationMs: number, guid = "walk"): Asset => {
+        const payload = { skeletonGuid: "rig", clipName: guid, durationMs: 1000, events: [{ name: "Step", timeMs: 100, durationMs }] };
+        return { guid, type: "Animation", name: guid, path: `${guid}.hasset`, content: payload, header: payload };
+      };
+      const compile = async (...clips: Asset[]) => {
+        const { bundles, diagnostics } = await createPlayContent([...assets(graph), ...clips]).playContent
+          .collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true });
+        const source = bundles.find((bundle) => bundle.classId === "AnimGraph:loco")!.source;
+        return {
+          phases: ["event", "begin", "end"].filter((phase) => source.includes(`ctx.args.phase === "${phase}"`)),
+          rows: diagnostics.filter((row) => row.nodeId === "step").map((row) => [row.severity, row.code]),
+        };
+      };
+      expect(await compile(walk(0))).toEqual({ phases: ["event"], rows: [] });
+      expect(await compile(walk(200))).toEqual({ phases: ["begin", "end"], rows: [["warning", "anim.eventWires"]] });
+      expect((await compile(walk(200), walk(0, "run"))).rows).toContainEqual(["warning", "anim.mixedEvent"]);
+    });
+
     it("blocks on a graph whose code generation fails, as on a Class's", async () => {
       const graph = loco(false);
       graph.animationObject = {
@@ -707,6 +736,46 @@ describe("collectEditorUtilityScripts", () => {
     fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.startup);
     fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.sceneOpen);
     expect(logs).toEqual(["from the library", "from the parent"]);
+  });
+
+  it("loads the Function Libraries its graphs and Code call, and those they call in turn, and no other", async () => {
+    const library = (name: string, message: string, next?: string): Asset => utility(name, "FunctionLibrary", {
+      nodes: [], edges: [], members: [{ id: `fn-${name}`, kind: "function", name: "Say", pins }], functionGraphs: { [`fn-${name}`]: {
+        nodes: [
+          { id: "in", type: "flow.function.input", position, data: { __protected: true, pins } },
+          { id: "print", type: "debug.printString", position, data: { "default:inString": message } },
+          ...next ? [{ id: "call", type: "functions.call", position, data: { functionName: "Say", classId: next, implicitSelf: true, static: true, pins } }] : [],
+          { id: "out", type: "flow.function.output", position, data: { __protected: true, pins } },
+        ],
+        edges: [wire("e1", "in", "print", "exec"),
+          ...next ? [wire("e2", "print", "call", "execOut", "exec"), wire("e3", "call", "out", "then", "then")] : [wire("e2", "print", "out", "execOut", "then")]],
+      } },
+    } as SerializedGraph);
+    const code = (name: string, parentClass: string, source: string): Asset =>
+      ({ guid: `guid-${name}`, type: "Code", name, path: `assets/${name}.code.hasset`, content: { source }, parentClass });
+    const assets = [
+      library("Outer", "from the library", "Inner"), library("Inner", "from the library it calls"), library("ForCode", "from the library Code calls"), library("Unused", "never"),
+      utility("Caller", "EditorUtilityObject", {
+        nodes: [
+          { id: "startup", type: "flow.event.editorStartup", position, data: {} },
+          { id: "call", type: "functions.call", position, data: { functionName: "Say", classId: "Outer", implicitSelf: true, static: true, pins } },
+        ],
+        edges: [wire("e1", "startup", "call", "execOut", "exec")],
+      }),
+      code("CodeCaller", "EditorUtilityObject", "export default class CodeCaller extends EditorUtilityObject {\n  override editorStartup() { ForCode.say(); }\n}\n"),
+    ];
+    const listed = ["Caller", "CodeCaller"];
+    const scripts = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.collectEditorUtilityScripts();
+    expect(scripts.map((script) => script.classId).sort()).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
+    const classes = new ClassRegistry();
+    const printed: string[] = [];
+    const host = new ScriptHost({
+      classRegistry: classes, log: () => {}, print: (message) => printed.push(message), destroyActor: () => {},
+      executeConsoleCommand: () => ({ success: true, output: "" }), delay: async () => {}, reportError: (error) => { throw error; },
+    });
+    for (const script of scripts) await host.load(script);
+    fireEditorUtilityEvent(host, createEditorUtilityObjects(classes, scripts, listed), EDITOR_UTILITY_EVENTS.startup);
+    expect(printed).toEqual(["from the library", "from the library it calls", "from the library Code calls"]);
   });
 
   it("loads nothing for a project that lists no utility", async () => {

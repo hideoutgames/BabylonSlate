@@ -8,9 +8,16 @@
  * (`codeNodeApiTagSources`).
  */
 import { ASSET_TYPES, fnv1a, type TagRegistry } from "@haptic/core";
-import { buildNodeApi, nodeApiBuilder, nodeApiMathFunctions, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
+import { buildNodeApi, nodeApiBuilder, nodeApiMathFunctions, type NodeApi, type NodeApiFunction, type NodeRegistry } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { withClassGenerics } from "./code-api-class-generics";
+
+let registry: NodeRegistry | null = null;
+
+/** The built-in node registry the API is built from. */
+export function codeNodeRegistry(): NodeRegistry {
+  return registry ??= createDefaultNodeRegistry();
+}
 
 let api: NodeApi | null = null;
 let builder: Generator<void, NodeApi, void> | null = null;
@@ -21,7 +28,7 @@ let resolveScheduled: ((value: NodeApi) => void) | null = null;
 /** Runs the build until done, or until `more()` says to stop; returns the API once built. */
 function advance(more: () => boolean): NodeApi | null {
   if (api) return api;
-  builder ??= nodeApiBuilder(createDefaultNodeRegistry());
+  builder ??= nodeApiBuilder(codeNodeRegistry());
   const started = performance.now();
   try {
     for (;;) {

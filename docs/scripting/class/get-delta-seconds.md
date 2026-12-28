@@ -22,4 +22,4 @@ Returns the length of the current frame in seconds, scaled by time dilation.
 - Time dilation applies: at a dilation of 0.5 it returns half the frame's time.
 - In [**Event On Hit**](event-on-hit.md) and the overlap events it returns the frame's value, not the length of the physics step that found the contact.
 - Inside **Event Tick** of an actor with a [**Tick Interval**](event-tick.md#tick-interval), it returns that tick's **Delta Seconds**: the game time since the actor's previous tick. Inside [**Event Physics Tick**](event-physics-tick.md), and the functions it calls, it returns the physics step's length. Anywhere else, including a function or Delay that continues after those events, it returns the frame's value.
-- Returns 0 in Editor Utility Objects, which do not run a simulation.
+- Not available in [editor tools](../editor-scripting.md#nodes-that-need-a-game)' graphs, which run without a game. In an editor tool written in Code it returns 0.

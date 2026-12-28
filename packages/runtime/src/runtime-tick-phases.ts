@@ -48,7 +48,7 @@ export function runTick(rt: RuntimeComposition): void {
   if (!gamePaused) rt.waterClock.advance(simDt);
   // Voices play in real time, so their age follows the frame's real length. The frame since a fade began holds the work
   // of the tick that began it, which the host heard nothing of yet: a hitch there must not use the fade up.
-  for (const command of rt.voices.advance(realDt, rt.ticks.frameDeltaSeconds)) rt.emit(command);
+  for (const command of rt.voices.advance(realDt, rt.ticks.frameDeltaSeconds, (voiceId) => rt.gamePauseVoices.holds(voiceId))) rt.emit(command);
   const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
   tickWorld(rt, simDt);
@@ -122,13 +122,14 @@ function tickWorld(rt: RuntimeComposition, simDt: number): void {
   // While the game is paused only what ticks on pause advances: its tweens, text reveals and painters.
   const pausedOwner = gamePaused ? (owner: EngineObject | null | undefined) => ticksWhilePaused(rt.world, owner) : undefined;
   const canTickActor = (actor: Actor) => rt.admission.canTickActor(actor) && (!gamePaused || rt.world.ticksWhilePaused(actor));
+  // Before anything can run a script, so what a Tween, Timeline or Rich Text event draws shows this frame.
+  rt.painters.beginFrame(rt.world, canTickActor);
   rt.tweens.advance(simDt, pausedOwner);
   // Timeline Clips after tweens, before actors tick and physics syncs, so both see the animated values.
   if (!gamePaused) rt.timelines.advance(simDt, timelineOwners(rt), (owner) => rt.admission.canRun(owner));
   // Paused clips hold, but the copies of Scene Layers destroyed meanwhile still go.
   else rt.timelines.pruneEnded();
   rt.textAppear.advance(rt.world, simDt, canTickActor);
-  rt.painters.beginFrame(rt.world, canTickActor);
   try {
     // Before any script ticks: Event Tick reads this tick's stick, as its Input Axis values do.
     rt.overlay.tickJoysticks(rt.resolver);

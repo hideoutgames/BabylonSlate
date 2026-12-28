@@ -13,6 +13,7 @@ import { defaultValueForMember, mergeEngineTypeSchemas, structInstanceDefaultWit
 import { ENGINE_STRUCTS, isCustomEasingCurveEnumValue } from "./engine-types";
 import { enumMemberId, isEngineEnumGuid, structFieldKey } from "./type-member-values";
 import { projectStoredDataDefault } from "./data-default-projection";
+import { assetTypeFits } from "./types";
 
 /**
  * Data values are records keyed by `structFieldKey`: a Data Definition field's id (an engine Structure's field by name),
@@ -318,9 +319,7 @@ function validateFieldValue(
       if (valid && value && options.assetTypeForGuid) {
         const actual = options.assetTypeForGuid(value as string);
         if (!actual) issue(issues, "missing-asset", path, "Referenced asset no longer exists.");
-        else if (field.typeClassId && actual !== field.typeClassId &&
-          !(field.typeClassId === "Texture" && actual === "RenderTargetTexture") &&
-          !(field.typeClassId === "Material" && actual === "MaterialInstance")) {
+        else if (!assetTypeFits(actual, field.typeClassId ?? "")) {
           issue(issues, "asset-type", path, `Expected a ${field.typeClassId} asset; found ${actual}.`);
         }
       }
@@ -436,7 +435,6 @@ function projectFields(
   const entries: [string, unknown][] = [];
   const consumed = new Set<string>();
   const sources = fieldSources(fields, snapshot, values, issues, path);
-  const sourceNames = new Set(sources.flatMap((entry) => entry.source === undefined ? [] : [entry.source]));
   for (const { field, previous, source } of sources) {
     const at = fieldPath(path, field.name);
     const key = structFieldKey(field);
@@ -446,9 +444,6 @@ function projectFields(
       continue;
     }
     consumed.add(source);
-    if (source !== key && own(values, key) && !sourceNames.has(key)) {
-      issue(issues, "rename-conflict", at, "A retained value already uses the renamed field's name.");
-    }
     entries.push([key, projectFieldValue(field, previous, values[source], schemas, issues, options, at, depth)]);
   }
   for (const key of Object.keys(values)) {
@@ -688,11 +683,6 @@ function reconcileFields(
     const at = fieldPath(path, field.name);
     const key = structFieldKey(field);
     if (previous && !sameFieldType(field, previous)) changes.push({ kind: "typeChanged", path: at });
-    // A retained value under this key blocks the field, unless the retained values are being discarded.
-    if (!mode.discardRetained && source !== key && own(values, key) && !consumed.has(key)) {
-      issue(issues, "rename-conflict", at, "An existing retained value already uses this name. Resolve the conflict before applying Definition changes.");
-      continue;
-    }
     if (source === undefined) changes.push({ kind: "added", path: at });
     else if (source !== key) changes.push({ kind: "renamed", path: at, previousPath: fieldPath(previousPath, previous?.name ?? source) });
     if (source === undefined && !mode.initializeMissingFields) continue;
@@ -767,7 +757,7 @@ export function reconcileDataEntry(
 }
 
 type DataEntryMigration = ReturnType<typeof reconcileDataEntry>;
-const STRUCTURAL_ISSUE_CODES = new Set(["rename-conflict", "ambiguous-schema", "invalid-schema", "recursive-schema"]);
+const STRUCTURAL_ISSUE_CODES = new Set(["ambiguous-schema", "invalid-schema", "recursive-schema"]);
 
 /** The first Definition conflict that blocks applying a migration or editing the entry's values. */
 export function dataEntryStructuralIssue(migration: Pick<DataEntryMigration, "issues">): DataValidationIssue | undefined {

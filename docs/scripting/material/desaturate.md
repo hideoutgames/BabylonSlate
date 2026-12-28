@@ -22,4 +22,4 @@ Blends a color toward grey by the amount set in Level.
 ## Notes
 
 - A Level of 0 keeps the color and 1 gives grey.
-- The grey is the midpoint of the brightest and darkest channels, not the perceived brightness.
+- The grey is how bright the color looks, as [**Luminance**](luminance.md) gives it: green counts most and blue least.

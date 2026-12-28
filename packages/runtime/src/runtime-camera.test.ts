@@ -378,9 +378,28 @@ describe("RuntimeCamera cursor projection through the Layer Camera", () => {
   });
 });
 
+describe("RuntimeCamera cursor projection through a perspective camera over a 2D world", () => {
+  it("hits where the ray crosses the 2D plane, and misses when it never does", () => {
+    const f = fixture({ canvas: { width: 100, height: 100 }, physicsKind: "2d" });
+    const actor = f.spawn("cam");
+    actor.transform.position = { x: 0, y: 0, z: -1000 };
+    f.camera.possess(actor);
+    f.cursor.x = 100;
+    f.cursor.y = 50;
+    // The view's right edge, 30 degrees off its axis with the default 60 degree field of view.
+    const result = f.camera.projectCursorToScene();
+    expect(result.location!.x).toBeCloseTo(1000 * Math.tan(Math.PI / 6), 3);
+    expect(result).toMatchObject({ hit: true, actorId: "box" });
+
+    actor.transform.rotation = { x: 0, y: 1, z: 0, w: 0 };
+    expect(f.camera.projectCursorToScene()).toMatchObject({ hit: false, actorId: null, distance: 0 });
+    expect(f.overlaps).toHaveLength(1);
+  });
+});
+
 describe("RuntimeCamera cursor projection through an orthographic camera in a 2D Scene", () => {
-  function orthographic(viewportMode: "2d" | "3d") {
-    const f = fixture({ canvas: { width: 200, height: 100 } });
+  function orthographic(viewportMode: "2d" | "3d", physicsKind: PhysicsWorldKind = "3d") {
+    const f = fixture({ canvas: { width: 200, height: 100 }, physicsKind });
     f.scene.viewportMode = viewportMode;
     const actor = f.world.createActor({ guid: "cam", classId: "Actor" });
     actor.transform.position = { x: 0, y: 0, z: -1200 };
@@ -407,6 +426,19 @@ describe("RuntimeCamera cursor projection through an orthographic camera in a 2D
     });
     f.camera.projectCursorToScene();
     expect(traced(f)).toEqual([[-1_000_000, 1_000_000], [-1_000_000, 1_000_000]]);
+  });
+
+  it("answers with the colliders under the cursor in a 2D world, where a ray along Z has no length", () => {
+    const f = orthographic("2d", "2d");
+    f.cursor.x = 150;
+    const result = f.camera.projectCursorToScene();
+    // 200 x 100 pixels show 2000 x 1000 units.
+    expect(f.overlaps).toHaveLength(1);
+    expect((f.overlaps[0] as { x: number }).x).toBeCloseTo(500);
+    expect((f.overlaps[0] as { y: number; z: number })).toMatchObject({ y: expect.closeTo(0, 6), z: 0 });
+    expect(f.traces).toEqual([]);
+    expect(result).toMatchObject({ hit: true, actorId: "box", location: { x: expect.closeTo(500, 6), z: 0 }, normal: { x: 0, y: 0, z: -1 }, worldDirection: { z: 1 } });
+    expect(result.distance).toBeCloseTo(-result.worldOrigin.z);
   });
 
   it("keeps its clip planes in a 3D Scene", () => {

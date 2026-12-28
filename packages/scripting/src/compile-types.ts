@@ -1,5 +1,6 @@
 import type { ScriptBodyTransform, TagRegistry, TrustGatedNode } from "@haptic/core";
 import type { NodeRegistry } from "./node-registry";
+import type { DefaultSchemas } from "./type-default-literal";
 
 export type CompileAnchor = {
   line: number;
@@ -53,6 +54,11 @@ export type CompileOptions = {
    * `Hero: "Target" on Destroy Actor is empty, so the node did nothing. …`
    */
   className?: string;
+  /**
+   * The project's Enums, Structures and Data Definitions: a missing value reads as the Enum's first member or as a new
+   * value of the Structure. One that is not here reads as an empty value.
+   */
+  typeSchemas?: DefaultSchemas;
   /** Project definitions are embedded so numeric Tag matching survives export. */
   tagRegistry?: TagRegistry;
   exportName?: string;
