@@ -159,18 +159,24 @@ export function randomInRange<K extends RangeKind>(kind: K, min: unknown, max: u
   }) as RangeValueOf<K>;
 }
 
+/** One axis of the value a range node tests, clamps or maps: a value past every number (Infinity) stays past both ends. */
+function rangeValue(value: unknown, kind: RangeKind, index: number): number {
+  const raw = kind === "int" || kind === "float" ? value : (value as Record<string, unknown> | null | undefined)?.[CHANNELS[kind][index]!];
+  return raw === Infinity || raw === -Infinity ? raw : channel(value, kind, index);
+}
+
 /** Clamps each axis of `value` between Min and Max (crossing bounds swap). */
 export function clampToRange<K extends RangeKind>(kind: K, value: unknown, min: unknown, max: unknown): RangeValueOf<K> {
   return compose(kind, (index) => {
     const [lo, hi] = rangeBounds(kind, min, max, index);
-    return Math.min(hi, Math.max(lo, channel(value, kind, index)));
+    return Math.min(hi, Math.max(lo, rangeValue(value, kind, index)));
   }) as RangeValueOf<K>;
 }
 
 /** True when `value` lies between Min and Max, both ends included (crossing bounds swap). */
 export function isInRange(kind: "int" | "float", value: unknown, min: unknown, max: unknown): boolean {
   const [lo, hi] = rangeBounds(kind, min, max, 0);
-  const number = channel(value, kind, 0);
+  const number = rangeValue(value, kind, 0);
   return number >= lo && number <= hi;
 }
 
@@ -189,7 +195,7 @@ export function mapFloatRange(
 ): number {
   const from = channel(inMin, "float", 0);
   const to = channel(inMax, "float", 0);
-  let alpha = to === from ? 0 : (finite(value) - from) / (to - from);
+  let alpha = to === from ? 0 : ((clamp ? rangeValue(value, "float", 0) : finite(value)) - from) / (to - from);
   if (clamp) alpha = Math.min(1, Math.max(0, alpha));
   return lerpFloatRange(outMin, outMax, alpha);
 }
