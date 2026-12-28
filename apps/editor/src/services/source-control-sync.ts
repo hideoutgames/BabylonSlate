@@ -177,6 +177,9 @@ const REMOVING_UNUSED_REASON = "Read-only while removing unused files";
 /** Why saves and imports are refused while a commit reads the changes and records them. */
 const COMMITTING_REASON = "Read-only while committing";
 const PUBLISHING_REASON = "Read-only while publishing";
+const PULLING_REASON = "Read-only while pulling";
+const SWITCHING_REASON = "Read-only while switching branch";
+const REVERTING_REASON = "Read-only while reverting";
 
 const STORAGE_WRITES = new Set<PropertyKey>(["writeText", "writeBinary", "mkdir", "remove"]);
 
@@ -299,7 +302,7 @@ export class SourceControlSyncService {
   private wake: (() => void) | null = null;
   /**
    * The project's only writer while an operation of `revision` commits
-   * (`settledCommit`), bound to its folder: the Git client of that revision
+   * (`asOnlyWriter`), bound to its folder: the Git client of that revision
    * writes `.git` through it, past the barrier that holds everyone else's writes.
    */
   private writer: { revision: number; storage: ProjectStorage } | null = null;
@@ -495,7 +498,7 @@ export class SourceControlSyncService {
     await this.run("commit", "Could Not Commit", async ({ port, input, storage, signal }) => {
       const author = await this.author(input);
       // As the project's only writer: an asset and the blobs its header names are read and committed as one version.
-      await this.settledCommit(input, revision, COMMITTING_REASON, signal, async () => {
+      await this.asOnlyWriter(input, revision, COMMITTING_REASON, signal, async () => {
         const status = await port.status();
         const lookup = await withWorkingHeaders(input.lookup, status.changes, rowIds, (path) => storage.readBinary(path));
         const paths = commitPaths(groupChanges(status.changes, lookup), rowIds, lookup);
@@ -522,7 +525,10 @@ export class SourceControlSyncService {
     const revision = this.revision;
     let result: PullResult | null = null;
     await this.run("pull", "Could Not Pull", async ({ port, input, signal, update }) => {
-      result = await port.pull({ author: await this.author(input), signal, ...(choices ? { choices } : {}) });
+      const author = await this.author(input);
+      await this.asOnlyWriter(input, revision, PULLING_REASON, signal, async () => {
+        result = await port.pull({ author, signal, ...(choices ? { choices } : {}) });
+      });
       update({ lastFetchAt: Date.now() });
     }, revision);
     if (result) await this.readLocal(revision);
@@ -662,7 +668,9 @@ export class SourceControlSyncService {
       const commit = await port.branchCommit(name, { signal });
       const refusal = commit ? branchSettingsRefusal(name, await port.readFile(PROJECT_FILE, commit), input.settings.repositoryUrl) : null;
       if (refusal) throw new Error(refusal);
-      result = await port.switchBranch(name, { signal });
+      await this.asOnlyWriter(input, revision, SWITCHING_REASON, signal, async () => {
+        result = await port.switchBranch(name, { signal });
+      });
     }, revision, { rethrow: true });
     if (!result) throw new Error("The project closed while switching branch.");
     await this.readLocal(revision);
@@ -685,14 +693,16 @@ export class SourceControlSyncService {
   async revert(path: string, commit: string | null): Promise<string[]> {
     const revision = this.revision;
     let written: string[] = [];
-    const ran = await this.run(null, "Could Not Revert", async ({ port, input, storage, signal }) => {
+    const ran = await this.run(null, "Could Not Revert", async ({ port, input, signal }) => {
       if (path === PROJECT_FILE) {
         const { revertSettingsRefusal } = await import("../lib/project-settings-revert");
         const refusal = revertSettingsRefusal(commit ? commit.slice(0, 7) : "That version", commit ? await port.readFile(PROJECT_FILE, commit) : null, input.settings.repositoryUrl);
         if (refusal) throw new Error(refusal);
       }
       const { restoreVersion } = await import("./source-control-restore");
-      written = await restoreVersion({ port, storage, path, commit, signal });
+      await this.asOnlyWriter(input, revision, REVERTING_REASON, signal, async (storage) => {
+        written = await restoreVersion({ port, storage, path, commit, signal });
+      });
     }, revision, { rethrow: true });
     if (!ran) throw new Error("The project closed while reverting.");
     await this.refreshStatus();
@@ -878,7 +888,7 @@ export class SourceControlSyncService {
         // The project as it settles: encodes still queued or running (a new project's imports) land first, so
         // the first commit holds them rather than leaving them as changes.
         await waitCancellable(current.backgroundWritesIdle(signal), signal);
-        await this.settledCommit(current, revision, PUBLISHING_REASON, signal, async () => {
+        await this.asOnlyWriter(current, revision, PUBLISHING_REASON, signal, async () => {
           const status = await open.status();
           if (status.changes.length === 0) throw new Error("There is nothing to publish.");
           await open.commit({ paths: status.changes.map((change) => change.path), message: "Publish project", author });
@@ -896,25 +906,28 @@ export class SourceControlSyncService {
   }
 
   /**
-   * Runs `work` (a status read and the commit that follows it) as the
+   * Runs `work` (a status read and the commit that follows it, or a pull,
+   * a branch switch or a revert, which rewrite files) as the
    * project's only writer (`exclusiveWrites`): writes admitted before it
    * (saves, imports, a Texture encode and its commit) finish first, later
    * ones wait until it returns and then run (`queueWrites`; a Save All shows
    * its spinner meanwhile, a Texture encode starting then is held,
-   * `ProjectTextureEncoding`), and the Git client writes `.git` past that
-   * barrier meanwhile. So nothing
-   * lands between the status and the commit. Cancelled while it waits, it
-   * rejects as a `cancelled` `SyncError`.
+   * `ProjectTextureEncoding`), and the Git client writes past that barrier
+   * meanwhile, as `work` does through the storage it is given. So nothing
+   * lands between the status and the commit, and no encode that read a file
+   * before a pull replaced it writes the old one back. Cancelled while it
+   * waits, it rejects as a `cancelled` `SyncError`.
    */
-  private async settledCommit(input: SyncConfigureInput, revision: number, reason: string, signal: AbortSignal, work: () => Promise<void>): Promise<void> {
+  private async asOnlyWriter(input: SyncConfigureInput, revision: number, reason: string, signal: AbortSignal, work: (storage: ProjectStorage) => Promise<void>): Promise<void> {
     const folder = input.folder!.id;
     let entered = false;
     try {
       await input.exclusiveWrites(reason, async (writer) => {
         entered = true;
-        this.writer = { revision, storage: folderBoundStorage(writer, folder) };
+        const storage = folderBoundStorage(writer, folder);
+        this.writer = { revision, storage };
         try {
-          await work();
+          await work(storage);
         } finally {
           this.writer = null;
         }

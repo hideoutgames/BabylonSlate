@@ -1,8 +1,12 @@
 import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
+import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS } from "@haptic/core";
+import { FakeRemote, FakeSync } from "@haptic/source-control/fake-sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeHasset, readHassetHeader } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
+import { SourceControlSyncService } from "./source-control-sync";
+import { INTEGRATED_REPOSITORY, projectJsonWith } from "../testing/integrated-sync";
 import { pauseTextureEncodes } from "../testing/texture-encode-queue";
 
 const services: ProjectService[] = [];
@@ -12,10 +16,10 @@ afterEach(() => {
 });
 
 /** A compressed Texture whose Usage a tab edits; its state and encode belong to the encode pipeline. */
-const texture = (guid: string) => encodeHasset({
+const texture = (guid: string, note = "before") => encodeHasset({
   header: {
     dependencyMetadataVersion: 1, requiredDependencies: [], guid, type: "Texture", name: guid, engineVersion: "0.0.0", version: 1, mode: "thin", dependencies: [], parentClass: null,
-    payload: { usage: "data", compressionState: "compressed", width: 4, height: 4, note: "before" },
+    payload: { usage: "data", compressionState: "compressed", width: 4, height: 4, note },
   },
   chunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1, 2, 3]) }],
 });
@@ -316,6 +320,51 @@ describe("operations that overlap", () => {
     if (refused instanceof Error) await service.saveDocument("texture", "assets/a.hasset", { ...before, note: "edited" });
     expect(await payloadOf(service, "assets/a.hasset")).toMatchObject({ note: "edited", compressionState: "pending" });
     await expectCatalogMatchesFiles(service, storage);
+  });
+});
+
+describe("source control that rewrites a file an encode is writing", () => {
+  const PATH = "assets/a.hasset";
+
+  /** The open project as a working copy of `main`, with a branch `art` and a newer commit on the remote that each hold another `a`. */
+  async function openWorkingCopy() {
+    const { storage, service } = await openProject("a");
+    const remote = new FakeRemote();
+    const seed = await storage.readBinary(PATH);
+    remote.commit({ "project.json": projectJsonWith() }, "Settings");
+    const first = remote.commit({ [PATH]: await texture("a", "first") }, "First");
+    const head = remote.commit({ [PATH]: seed }, "Seed");
+    remote.branches.set("art", remote.commit({ [PATH]: await texture("a", "art") }, "Art"));
+    remote.branches.set("main", head);
+    const sync = new SourceControlSyncService();
+    await sync.configure({
+      settings: { ...DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, mode: "integrated", repositoryUrl: INTEGRATED_REPOSITORY, branch: "main" },
+      folder: service.storagePort.getCurrentFolder(), storage: service.storagePort, platform: "web", testMode: true, lookup: () => null,
+      locks: { theirs: async () => [], releaseOwn: async () => {} },
+      exclusiveWrites: (reason, work, signal, options) => service.withExclusiveWrites(reason, work, signal, options),
+      backgroundWritesIdle: async () => {},
+      factory: {
+        open: async (request) => FakeSync.clone({ storage: request.storage, remote, branch: "main" }), init: async () => { throw new Error("Not asked."); },
+        author: async () => ({ name: "ada", email: "" }), readAdoption: async () => false, setAdoption: async () => {},
+      },
+    });
+    remote.commit({ [PATH]: await texture("a", "theirs") }, "Newer");
+    return { storage, service, sync, first };
+  }
+
+  it.each(["pull", "switch", "revert"] as const)("a %s waits for the encode's write", async (kind) => {
+    const { storage, service, sync, first } = await openWorkingCopy();
+    const commit = hold(storage, "writeBinary", PATH);
+    const encoded = service.registry!.setCompressionState("a", "pending");
+    await commit.entered;
+    const rewriting = kind === "pull" ? sync.pull() : kind === "switch" ? sync.switchBranch("art") : sync.revert(PATH, first);
+    const answer = rewriting.then((result) => (result && "kind" in result ? result.kind : "done"), (error: unknown) => (error as { code?: string }).code);
+    await tick();
+    commit.release();
+    await encoded;
+    // The encode changed the file, so Git asks about it (pull), refuses (switch) or replaces it as told (revert), but never loses either.
+    expect(await answer).toBe({ pull: "conflicts", switch: "uncommitted-changes", revert: "done" }[kind]);
+    expect(readHassetHeader(await storage.readBinary(PATH)).payload).toMatchObject(kind === "revert" ? { note: "first", compressionState: "compressed" } : { note: "before", compressionState: "pending" });
   });
 });
 
