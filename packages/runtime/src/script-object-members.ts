@@ -222,7 +222,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     componentTransform: (target, space) => {
       const component = spatialComponent(target);
       if (!component) return null;
-      return space === "world" ? componentWorldTransform(component, findActor, scriptPose) : copyTransform(component.transform);
+      return space === "world" ? componentWorldTransform(component, findActor) : copyTransform(component.transform);
     },
     setComponentTransform: (target, channel, value, space) => {
       const component = spatialComponent(target);

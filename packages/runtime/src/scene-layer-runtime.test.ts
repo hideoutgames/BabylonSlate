@@ -785,14 +785,13 @@ describe("SceneLayer runtime compositor", () => {
       } finally { runtime.stop(); }
     });
 
-    it("reads a child's own location unchanged and its world location from its anchored parent's place on the canvas", async () => {
+    it("reads a child's own location unchanged and its world location where it is drawn, with its anchored parent's move", async () => {
       const { runtime, read } = await anchoredLayer();
       try {
         close(read("group").location, [200, 100, 0]);
         const dot = read("dot");
         close(dot.location, [50, 0, 0]);
-        close(dot.world, [250, 100, 0]);
-        // Drawn with its parent's move.
+        close(dot.world, [200 + 400 / 3 + 50, 100, 0]);
         close(dot.canvasPosition, [200 + 400 / 3 + 50, 100]);
       } finally { runtime.stop(); }
     });

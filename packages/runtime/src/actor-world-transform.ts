@@ -12,7 +12,7 @@ import type { Actor } from "@haptic/object-model";
 export type ActorTransformMap = ReadonlyMap<string, Transform>;
 
 /** The local pose a chain composes for each of its actors. */
-export type LocalPose = (actor: Actor) => Transform;
+type LocalPose = (actor: Actor) => Transform;
 const placedPose: LocalPose = (actor) => actor.transform;
 /**
  * The pose scripts read and write (`Actor.scriptTransform`): a Scene Layer actor's place on the layer's canvas, wherever

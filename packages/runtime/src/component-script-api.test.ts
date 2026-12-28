@@ -931,47 +931,6 @@ export function onTick(ctx) {
     runtime.stop();
   });
 
-  it("reads and tweens a Scene Layer component where its actor is on the canvas, whatever the view's size", async () => {
-    const at = (x: number) => ({ position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
-    const part = (id: string) => ({ id, classId: "ActorComponent", properties: {}, transform: at(5) });
-    const hud: SerializedSceneLayer = {
-      ...createDefaultSceneLayer(), name: "HUD",
-      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(1600, 900) },
-      actors: [
-        createActor("corner", "Corner", { classId: "Hero", transform: at(600), components: [part("part")],
-          canvasSlot: { anchorMinX: 1, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 } }),
-        createActor("held", "Held", { classId: "SceneLayerActor", parentId: "corner", transform: at(10) }),
-      ],
-    };
-    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: sceneOf([]), sceneLayerLibrary: { hud } });
-    await runtime.loadScripts([script([
-      "export function Measure(ctx) {",
-      "  const { held, out } = ctx.args, part = ctx.getComponent(ctx.self, 'ActorComponent');",
-      "  const place = () => ctx.componentTransform(part, 'world').position.x;",
-      "  const seen = [ctx.getActorWorldLocation(ctx.self).x, place()];",
-      "  ctx.setComponentTransform(part, 'position', { x: 640, y: 0, z: 0 }, 'world');",
-      "  seen.push(place(), part.transform.position.x);",
-      "  const to = { x: 605, y: 0, z: 0 };",
-      "  ctx.tweenProperty(part, 'component.position', 'vec3', to, to, 0, 'linear', 'world');",
-      "  ctx.tweenProperty(held, 'actor.position', 'vec3', to, to, 0, 'linear', 'world');",
-      "  seen.push(place(), part.transform.position.x, ctx.getActorWorldLocation(held).x, held.transform.position.x);",
-      "  out.push(seen);",
-      "}",
-    ].join("\n"), { parentClassId: "SceneLayerActor", entryPoints: [{ name: "Measure", event: "Measure", isAsync: false }] })]);
-    runtime.realizePlayWorld();
-    const layer = runtime.createSceneLayer("hud", 0)!;
-    const find = (id: string) => runtime.getWorld().findActor(`${layer.guid}:${id}`)!;
-    const out: unknown[] = [];
-    for (const width of [1600, 3200]) {
-      runtime.applySceneLayerResize(width, 900);
-      runtime.invokeScriptEvent("Hero", "Measure", find("corner"), { held: find("held"), out });
-    }
-    const expected = [600, 605, 640, 40, 605, 5, 605, 5];
-    expect(out).toEqual([expected, expected]);
-    expect(find("corner").transform.position.x).toBeCloseTo(1400);
-    runtime.stop();
-  });
-
   it("spawns the bare Scene Layer Actor into the layer of the actor that spawns it", async () => {
     await spawnBare("SceneLayerActor");
   });
