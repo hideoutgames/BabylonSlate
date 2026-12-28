@@ -80,7 +80,7 @@ export class SelectionWarmUp {
   private readonly keys = new Map<AbstractMesh, string>();
   /** What is still to prepare, by rank. */
   private readonly waiting: Entry[] = [];
-  /** What the camera saw when every mesh was last looked at. */
+  /** What the camera saw as every mesh was last looked at, until each has been. */
   private inView: ReadonlySet<AbstractMesh> = new Set();
   private lensQueued = false;
   /** One mesh of each kind the Camera preview draws, still to be drawn there. */
@@ -236,6 +236,8 @@ export class SelectionWarmUp {
       if (picked) this.queue({ rank: drawnByEveryPick(mesh) ? RANK.everyPick : inView ? RANK.pickInView : RANK.rest, pass: "pick", mesh, steps: 0 });
       if (outlined) this.queue({ rank: inView ? RANK.outlineInView : RANK.rest, pass: "outline", mesh, steps: 0 });
     }
+    // It holds no mesh once each has its rank.
+    this.inView = new Set();
     if (!this.lensQueued) this.queueLens();
   }
 
@@ -257,6 +259,8 @@ export class SelectionWarmUp {
   /** Another mesh with `mesh`'s programs has to hold them now. */
   private forget(mesh: AbstractMesh): void {
     this.unseen.delete(mesh);
+    const drawn = this.lens.indexOf(mesh);
+    if (drawn >= 0) this.lens.splice(drawn, 1);
     const key = this.keys.get(mesh);
     if (key === undefined) return;
     this.keys.delete(mesh);

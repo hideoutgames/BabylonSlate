@@ -217,8 +217,11 @@ it("draws one mesh of each kind in a Camera's preview, one a step, only while th
   expect(f.lens.rehearse).not.toHaveBeenCalled();
   f.warmUp.step(true);
   expect(f.lens.rehearse).toHaveBeenCalledOnce();
+  // One that goes meanwhile is not drawn, nor held.
+  const [first] = f.lens.rehearse.mock.calls[0]!, gone = [f.front, f.back].find((mesh) => mesh !== first)!;
+  gone.dispose();
   for (let frame = 0; frame < 5; frame += 1) f.warmUp.step(true);
-  expect(f.lens.rehearse.mock.calls.map(([mesh]) => mesh.name).sort()).toEqual(["back", "front", "instance"]);
+  expect(f.lens.rehearse.mock.calls.map(([mesh]) => mesh.name).sort()).toEqual(["back", "front", "instance"].filter((name) => name !== gone.name));
   f.warmUp.release();
   expect(f.lens.release).toHaveBeenCalled();
 });
