@@ -51,7 +51,7 @@ describe("behaviour tree documents", () => {
           kind: "selector",
           children: ["leaf"],
           decorators: [
-            { classId: "bt.decorator.blackboardIsSet", abortMode: "nope" },
+            { classId: "bt.decorator.blackboardIsSet", abortMode: "nope", observedKeys: ["alert"] },
             { id: "drop-me" },
             null,
           ],
@@ -71,7 +71,6 @@ describe("behaviour tree documents", () => {
         id: "decorator-0",
         classId: "bt.decorator.blackboardIsSet",
         abortMode: "none",
-        observedKeys: [],
         properties: {},
       },
     ]);
@@ -147,7 +146,6 @@ describe("behaviour tree documents", () => {
       id: "dec-1",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "lowerPriority",
-      observedKeys: ["alert"],
       properties: { key: "alert" },
     });
     sequence.services.push({

@@ -220,7 +220,7 @@ describe("Move to Blackboard Key", () => {
             id: "alarm", classId: "bt.service.setBlackboard", intervalMs: alertAfterMs, randomDeviationMs: 0, properties: { key: "alert", value: true },
           }] },
           { ...plain, id: "alert", kind: "task", classId: "bt.task.succeed", decorators: [{
-            id: "watch", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority", observedKeys: ["alert"], properties: { key: "alert" },
+            id: "watch", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority", properties: { key: "alert" },
           }] },
           { ...plain, id: "move", kind: "task", classId: "BTTask_MoveToBlackboardKey", properties: { key: "target", acceptRadius: 0.7 * M } },
         ],

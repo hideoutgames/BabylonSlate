@@ -44,7 +44,7 @@ Each decorator's **Abort Mode** decides what happens when its result changes:
 | Lower Priority | Interrupts a lower-priority branch (one further right under the same Selector) when the condition becomes true. |
 | Both | Self and Lower Priority together. |
 
-**Observed Keys** lists the Blackboard keys that trigger the check.
+A decorator with an Abort Mode other than None has its condition checked on every update.
 
 ## Custom tasks, decorators and services
 

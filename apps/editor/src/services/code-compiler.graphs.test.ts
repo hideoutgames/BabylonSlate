@@ -105,7 +105,7 @@ describe("a Code Behaviour Tree task and decorator", () => {
     const tree: BehaviourTreeDocument = { name: "Guard", rootId: "root", blackboardGuid: null, nodes: [
       { id: "root", kind: "sequence", classId: "bt.composite.sequence", children: ["patrol", "report"], decorators: [], services: [], properties: {} },
       node("patrol", "Patrol"),
-      node("report", "Report", [{ id: "closed", classId: "Closed", abortMode: "none", observedKeys: [], properties: {} }]),
+      node("report", "Report", [{ id: "closed", classId: "Closed", abortMode: "none", properties: {} }]),
     ] };
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

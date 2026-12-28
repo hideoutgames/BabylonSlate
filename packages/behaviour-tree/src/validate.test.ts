@@ -78,7 +78,6 @@ describe("validateBehaviourTree", () => {
       id: "need",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "none",
-      observedKeys: ["alert"],
       properties: { key: "missing" },
     });
     const diags = validateBehaviourTree(doc, {
@@ -133,7 +132,7 @@ describe("validateBehaviourTree messages", () => {
     task.classId = "bt.task.setBlackboard";
     task.properties = { key: "", value: true };
     task.services.push({ id: "svc", classId: "bt.service.setBlackboard", intervalMs: 500, randomDeviationMs: 0, properties: { key: "" } });
-    task.decorators.push({ id: "dec", classId: "bt.decorator.blackboardIsSet", abortMode: "none", observedKeys: [], properties: { key: "Target" } });
+    task.decorators.push({ id: "dec", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "Target" } });
     expect(messages(doc, ["Target"])).toEqual([
       ["warning", "bt.missing_key", "task", "Set Blackboard has no Key chosen, so it does nothing. Choose a Blackboard key."],
       ["warning", "bt.missing_key", "task", "Set Blackboard (service) has no Key chosen, so it does nothing. Choose a Blackboard key."],

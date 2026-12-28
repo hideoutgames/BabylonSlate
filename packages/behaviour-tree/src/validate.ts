@@ -40,10 +40,7 @@ function referencedKeys(node: BtNode): string[] {
     if (typeof value === "string" && value !== "") keys.push(value);
   };
   push(node.properties.key);
-  for (const row of node.decorators) {
-    push(row.properties.key);
-    for (const key of row.observedKeys) push(key);
-  }
+  for (const row of node.decorators) push(row.properties.key);
   for (const row of node.services) push(row.properties.key);
   return [...new Set(keys)];
 }

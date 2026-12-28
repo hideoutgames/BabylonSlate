@@ -546,11 +546,7 @@ function componentClassIds(content: unknown): string[] {
 function countBlackboardKeyUses(content: unknown, target: Extract<MemberReferenceTarget, { kind: "blackboardKey" }>): number {
   if (!isRecord(content) || content.blackboardGuid !== target.blackboardGuid || !Array.isArray(content.nodes)) return 0;
   let count = 0;
-  const names = (row: unknown): boolean => {
-    if (!isRecord(row)) return false;
-    if (isRecord(row.properties) && row.properties.key === target.keyName) return true;
-    return Array.isArray(row.observedKeys) && row.observedKeys.includes(target.keyName);
-  };
+  const names = (row: unknown): boolean => isRecord(row) && isRecord(row.properties) && row.properties.key === target.keyName;
   for (const node of content.nodes) {
     if (!isRecord(node)) continue;
     if (names(node)) count += 1;

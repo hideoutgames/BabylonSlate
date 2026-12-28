@@ -74,7 +74,6 @@ describe("behaviour tree serialize", () => {
       id: "dec-1",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "self",
-      observedKeys: ["alert"],
       properties: { key: "alert" },
     });
     const graph = behaviourTreeToSerialized(tree);

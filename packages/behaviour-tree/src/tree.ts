@@ -52,7 +52,6 @@ export function parseBtDecorator(value: unknown, index: number): BtDecorator | n
     id,
     classId,
     abortMode: parseAbortMode(row.abortMode),
-    observedKeys: asStringArray(row.observedKeys),
     properties: parseProperties(row.properties),
   };
 }

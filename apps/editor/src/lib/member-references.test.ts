@@ -263,7 +263,7 @@ describe("countMemberReferences for other kinds", () => {
     blackboardGuid: "bb1",
     nodes: [
       { id: "root", kind: "selector", classId: "bt.selector", children: ["move"], properties: {}, services: [{ id: "s", classId: "x", properties: { key: "Target" } }],
-        decorators: [{ id: "d", classId: "y", abortMode: "none", observedKeys: ["Target"], properties: {} }] },
+        decorators: [{ id: "d", classId: "y", abortMode: "none", properties: { key: "Target" } }] },
       { id: "move", kind: "task", classId: "bt.task.moveToBlackboardKey", children: [], decorators: [], services: [], properties: { key: "Target" } },
     ],
   });

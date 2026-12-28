@@ -124,7 +124,7 @@ function decoratorCondition(
     const key =
       typeof decorator.properties.key === "string"
         ? decorator.properties.key
-        : decorator.observedKeys[0];
+        : "";
     if (!key) return false;
     return isSet(blackboard[key]);
   }
@@ -132,7 +132,7 @@ function decoratorCondition(
     const key =
       typeof decorator.properties.key === "string"
         ? decorator.properties.key
-        : decorator.observedKeys[0];
+        : "";
     if (!key) return false;
     return compareBlackboard(
       blackboard[key],
@@ -409,7 +409,7 @@ function buildEvaluationTree(tree: BehaviourTreeDocument): EvaluationTree {
         const propKey =
           typeof decorator.properties.key === "string"
             ? decorator.properties.key
-            : decorator.observedKeys[0];
+            : undefined;
         observers.push({
           node,
           decorator,
