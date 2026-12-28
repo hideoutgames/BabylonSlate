@@ -180,7 +180,10 @@ export interface PlayAssetSourceHost {
    * that compiles without them is never handed scripts that have them, nor the other way round.
    */
   traceExecution?: boolean;
-  /** `stored`: the closure's stored documents preparation has read, by guid, for the compile to reuse. */
+  /**
+   * `stored`: the stored documents preparation has read, by guid: the closure's and the default Save Game. The compile
+   * holds a place in the loader, so it takes them from here and loads nothing through it.
+   */
   compile: (required: ReadonlySet<string>, stored: ReadonlyMap<string, StoredPlayDocument>) =>
     Promise<{ bundles: ScriptBundleEntry[]; diagnostics: readonly Diagnostic[] }>;
   /**
@@ -764,6 +767,14 @@ async function acquirePlayAssetSourcesAttempt(
       for (const guid of documents.keys()) instancesSynced.add(guid);
       if (read >= order.length) break;
     }
+    /** The closed default Save Game, which the compile reads whether or not the closure holds it. One that cannot be read is left to the compile. */
+    const storedDefaultSaveGame = async (): Promise<Array<[string, RegistryLoadedAsset]>> => {
+      const guid = defaultSaveGame(host)?.header.guid;
+      if (!guid || documents.has(guid) || host.documentOverrides?.has(guid)) return [];
+      try {
+        return [[guid, await scope.acquire<RegistryLoadedAsset>(guid, undefined, { signal: options.signal, priority: options.priority, dependencies: "none", refresh: false })]];
+      } catch { return []; }
+    };
     const compileScripts = async (): Promise<CompiledScripts> => {
       const inputs = order.map((guid) => [guid, catalogRevisions.get(guid)!] as const);
       const compileInputs = inputs.filter(([guid]) => COMPILE_INPUT_TYPES.has(host.registry.getByGuid(guid)!.header.type))
@@ -802,13 +813,16 @@ async function acquirePlayAssetSourcesAttempt(
         };
       } else {
         const compileInputBytes = compileInputs.reduce((total, [guid]) => total + documentByteEstimate(host, guid, documents.get(guid)!.document.payload) * 2, 0);
+        // Read before the compile takes its place in the loader: a compile that waited for a load of its own would wait
+        // forever once as many compiles as the loader has places run at once.
+        const saveGame = await storedDefaultSaveGame();
         value = await scope.acquire<CompiledScripts>(compileRoot, {
           key: `play-scripts:v2:${JSON.stringify([compileInputs, embeddedScripts, [...codeSourceRevisions].sort(([a], [b]) => a.localeCompare(b))])}:${context}`,
           estimate: { sourceBytes: 0, decodedBytes: Math.max(4096, compileInputBytes * 8), temporaryBytes: Math.max(4096, compileInputBytes * 4) },
           load: async (_asset, signal) => {
             signal.throwIfAborted();
             // The stored documents read above: the compile does not read its closed Classes and Scenes again.
-            const stored = new Map([...documents].filter(([guid]) => !host.documentOverrides?.has(guid))
+            const stored = new Map([...documents, ...saveGame].filter(([guid]) => !host.documentOverrides?.has(guid))
               .map(([guid, value]) => [guid, { type: value.document.type, version: value.document.version, payload: value.document.payload }]));
             const result = await host.compile(required, stored);
             signal.throwIfAborted();
@@ -1250,11 +1264,18 @@ function animGraphClipCatalogKey(host: PlayAssetSourceHost): string {
   return JSON.stringify(animGraphClipCatalog(host.registry.list()));
 }
 
-/** The default Save Game that Get and Set Save nodes compile against, at its current revision or working document. */
-function defaultSaveGameKey(host: PlayAssetSourceHost): string[] | null {
+/** The default Save Game that Get and Set Save nodes compile against. */
+function defaultSaveGame(host: PlayAssetSourceHost) {
   const guid = host.project.settings.saveGame.definitionGuid;
   const asset = guid ? host.registry.getByGuid(guid) : undefined;
-  if (!guid || asset?.header.type !== "SaveGame") return null;
+  return asset?.header.type === "SaveGame" ? asset : undefined;
+}
+
+/** The default Save Game's current revision or working document. */
+function defaultSaveGameKey(host: PlayAssetSourceHost): string[] | null {
+  const asset = defaultSaveGame(host);
+  if (!asset) return null;
+  const { guid } = asset.header;
   return [guid, host.documentOverrides?.get(guid)?.cacheKey ?? asset.locator?.revision ?? JSON.stringify(asset.header.payload ?? null)];
 }
 

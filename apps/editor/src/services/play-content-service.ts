@@ -353,8 +353,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     assets: Parameters<typeof defaultSaveGameDefinition>[1],
     openDocuments: readonly OpenDocument[],
     typeSchemas: ReturnType<typeof collectGraphTypeSchemas>,
+    stored?: ReadonlyMap<string, StoredPlayDocument>,
   ) => loadProjectSaveGameDefinition(project?.settings.saveGame?.definitionGuid, assets, openDocuments, typeSchemas,
-    (kind, path) => projectService.loadDocument(kind, path));
+    (kind, path) => closedDocumentContent(kind, path, project?.settings.saveGame?.definitionGuid ?? undefined, stored));
 
   /** The signature of the open documents as they are now. */
   const graphSignature = (tags: ProjectDocument["settings"]["tags"] | undefined) =>
@@ -431,7 +432,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /** A closed document's content: from `stored` when the caller read it already, else read now. */
   const closedDocumentContent = async (
-    kind: "graph" | "code" | "scene" | "scene-layer" | AnimGraphDocumentKind,
+    kind: "graph" | "code" | "scene" | "scene-layer" | "save-game" | AnimGraphDocumentKind,
     path: string,
     guid: string | undefined,
     stored: ReadonlyMap<string, StoredPlayDocument> | undefined,
@@ -787,7 +788,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       classGraphs[doc.classId ?? classIdForGraphPath(doc.path)] = doc.content;
     }
     const typeSchemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
-    const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas);
+    const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas, stored);
     const sceneDocuments = collectSceneDocumentsForPalette({
       assets,
       openDocuments,
