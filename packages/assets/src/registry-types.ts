@@ -237,6 +237,8 @@ export interface RegistryHost extends Pick<
   /** `own`: the path a rename or move leaves, which may differ from `path` only in letter case. */
   withReservedPath<T>(path: string, conflict: string, work: () => Promise<T>, own?: string): Promise<T>;
   withCreationWrite<T>(work: () => Promise<T>): Promise<T>;
+  /** A creation that reads the asset `guid`, inside that asset's own queue. */
+  withCopyWrite<T>(guid: string, work: () => Promise<T>): Promise<T>;
   indexHeader(
     rootId: string,
     path: string,

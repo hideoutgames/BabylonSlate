@@ -284,7 +284,7 @@ export async function copyFolder(
       const destFolder = suffix
         ? joinRelative(destRelative, suffix)
         : destRelative;
-      const copy = await host.withCreationWrite(() => duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds));
+      const copy = await host.withCopyWrite(asset.header.guid, () => duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds));
       copies.push({ source: asset, copy });
       onProgress?.(copies.length, assets.length);
     }

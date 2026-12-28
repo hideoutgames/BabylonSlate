@@ -211,3 +211,19 @@ describe("a rescan in the middle of", () => {
     }
   });
 });
+
+describe("operations that overlap", () => {
+  it.each(["rename", "move folder"] as const)("copies an asset whose %s is running", async (kind) => {
+    const { storage, service } = await openFolderProject();
+    const guid = kind === "rename" ? "a" : "c", paused = pauseAfterWrite(storage, kind === "rename" ? 2 : 3);
+    const moving = kind === "rename" ? service.registry!.renameAsset("a", "renamed") : service.registry!.moveFolder("project", "box", "", "crate");
+    await paused.entered;
+    const copying = service.registry!.duplicateAsset(guid, "project");
+    copying.catch(() => {});
+    await tick();
+    paused.release();
+    await moving;
+    await copying;
+    await expectCatalogMatchesFiles(service, storage);
+  });
+});

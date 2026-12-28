@@ -228,6 +228,7 @@ export class AssetRegistry {
       isAssetNameTaken: (...args) => this.isAssetNameTaken(...args),
       freeAssetName: (...args) => this.freeAssetName(...args),
       withCreationWrite: (work) => this.withCreationWrite(work),
+      withCopyWrite: (guid, work) => this.withCopyWrite(guid, work),
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
       indexScannedHeader: (rootId, path, header, mtime, locator, scanned) => this.indexHeader(rootId, path, header, false, mtime, locator, false, scanned),
@@ -959,7 +960,7 @@ export class AssetRegistry {
     // then its references to its source asset (a variable of its own type) are pointed at the copy, as a folder
     // copy's are, with the same member id map so nothing names an original member.
     const memberIds = new Map<string, string>();
-    const duplicate = await this.withCreationWrite(() => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
+    const duplicate = await this.withCopyWrite(guid, () => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
     const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
     await alignCreatedTextures(this.host, [copy!]);
     options.onCopied?.(guid, copy!.header.guid);
@@ -1220,10 +1221,21 @@ export class AssetRegistry {
   /** New GUIDs are not in the asset queue yet, but their files belong in a pending move. */
   private withCreationWrite<T>(work: () => Promise<T>): Promise<T> {
     const next = this.folderWriteChain.then(work);
-    const settled = next.then(() => undefined, () => undefined);
+    this.trackCreation(next);
+    return next;
+  }
+
+  /** A creation that reads the asset `guid`, whose own writes (a rename, an encode) end first and wait for it after. */
+  private withCopyWrite<T>(guid: string, work: () => Promise<T>): Promise<T> {
+    const next = this.withAssetWrite(guid, work);
+    this.trackCreation(next);
+    return next;
+  }
+
+  private trackCreation(write: Promise<unknown>): void {
+    const settled = write.then(() => undefined, () => undefined);
     this.creationWrites.add(settled);
     void settled.then(() => this.creationWrites.delete(settled));
-    return next;
   }
 
   /**
