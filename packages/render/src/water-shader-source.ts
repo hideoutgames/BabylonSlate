@@ -2,7 +2,7 @@
  * Assembled water shader source: the Water Waves node's sources and the Water Cut block's blend cull, from the
  * GLSL-shaped chunks.
  */
-import { UNITS_PER_METRE, WATER_FFT_CASCADES_MAX, WATER_FOAM_WEIGHTS } from "@haptic/core";
+import { MAX_WATER_BLEND_DISTANCE, UNITS_PER_METRE, WATER_FFT_CASCADES_MAX, WATER_FOAM_WEIGHTS } from "@haptic/core";
 import { SHADING_SLOPE_CAP } from "./water-fft-spectrum";
 import {
   fftHelpers, fftTurnIn, FOAM_FAR_PATCHES, ifFft, spectrumFade, spectrumHelpers, spectrumNormalSource, spectrumVertexSource,
@@ -10,7 +10,7 @@ import {
 } from "./water-shader-chunks";
 import {
   EDGE_FOAM_CALM, f, fm, FFT_CASCADE_UNIFORMS, FFT_UNIFORMS, HOST_FFT_UNIFORMS, SPECTRUM_FOAM_SCALE, WATER_BLEND_DEFINE, WATER_GPU_WAVES_DEFINE,
-  WATER_HOST_FOAM_UNIFORM, WATER_HOST_SAMPLER, WATER_HOST_WAVES_DEFINE,
+  WATER_BLEND_FOLLOW_SHARE, WATER_FOLLOW_STRETCH, WATER_HOST_FOAM_UNIFORM, WATER_HOST_SAMPLER, WATER_HOST_WAVES_DEFINE,
 } from "./water-shader-defines";
 
 /**
@@ -21,14 +21,30 @@ import {
  * and offset for the varyings in `swvH` / `swvD`, so the fragment finds its rest point and contacts see the rendered
  * height. `hapticWaterGridOffset` (xyz) is the world-space translation of the rest grid since its positions were uploaded
  * (Global Water's recentre, `waterGridOffset`): it is added before the rest point is taken, so the spectrum and bank terms
- * all see the translated grid. GLSL-shaped: `A.` attributes and `U.` uniforms are bound by `bindVertexSource`. It also
+ * all see the translated grid. So is what the vertex's grid lines follow the camera by (`hapticWaterGridFollow`,
+ * `gridFollow`), from its uploaded local X/Z `swvLocal` through the world matrix `swvWorld` (the block declares both);
+ * a vertex carrying a neighbour's blend data (its margin below the cap every open one has) stays where they were
+ * evaluated. The cube root in a blending program is never taken of zero (a dense vertex's distance), which a driver
+ * may answer as it likes; the limit there is zero either way. GLSL-shaped: `A.` attributes and `U.` uniforms are bound by `bindVertexSource`. It also
  * leaves `swvNormal` (`spectrumNormalSource`); `distance` is the eye-distance expression the spectrum's LOD reads.
  */
 function vertexWaveSource(distance: string): string {
   return `
 #ifdef ${WATER_GPU_WAVES_DEFINE}
 float swvSpacing = A.hapticWaterData.x;
-worldPos = vec4(worldPos.xyz + U.hapticWaterGridOffset.xyz, worldPos.w);
+vec2 swvOut = max(abs(swvLocal) - U.hapticWaterGridFollow.zw, vec2(0.0));
+vec2 swvSide = step(vec2(0.0), swvLocal) * 2.0 - 1.0;
+vec2 swvFree = vec2(swvOut.y * ${f(WATER_FOLLOW_STRETCH - 1)}, 0.0);
+vec2 swvShift = swvSide * clamp(swvSide * U.hapticWaterGridFollow.xy, -max(swvOut * ${f(1 - 1 / WATER_FOLLOW_STRETCH)}, swvFree), max(swvOut * ${f(WATER_FOLLOW_STRETCH - 1)}, swvFree));
+#ifdef ${WATER_BLEND_DEFINE}
+vec4 swvRows = U.hapticWaterGridBlend;
+vec2 swvRoot = pow(max(swvOut, vec2(${f(1e-6)})), vec2(${f(1 / 3)}));
+vec2 swvLimit = min(swvOut, swvRows.xy * (swvRoot * swvRoot * 3.0 - swvRoot * swvRows.xy * 3.0 + swvRows.xy * swvRows.xy)) * ${f(WATER_BLEND_FOLLOW_SHARE)};
+vec2 swvNear = clamp(U.hapticWaterGridFollow.xy, -swvLimit, swvLimit);
+swvShift = mix(swvShift, swvNear, vec2(step(swvRows.z, swvLocal.y) * step(swvLocal.y, swvRows.w), step(swvRows.z, swvRows.w))) * step(${f(MAX_WATER_BLEND_DISTANCE)}, A.hapticWaterBlend.z);
+#endif
+${WATER_FOLLOW_HANDOFF} = (swvWorld * vec4(swvShift.x, 0.0, swvShift.y, 0.0)).xyz;
+worldPos = vec4(worldPos.xyz + U.hapticWaterGridOffset.xyz + ${WATER_FOLLOW_HANDOFF}, worldPos.w);
 vec2 swvRest = worldPos.xz;
 float swvH = 0.0;
 vec2 swvD = vec2(0.0);${spectrumVertexSource(distance)}
@@ -85,9 +101,9 @@ function bindVertexSource(code: string): string {
 
 /**
  * Uniforms the vertex displacement reads (`bindWaterVertexUniforms` sets them, with `WATER_FFT_SAMPLER`): the bank fade
- * (`hapticWaterSwellInfo.x`), the grid offset and the spectrum's.
+ * (`hapticWaterSwellInfo.x`), the grid offset, what its outer lines follow the camera by and the spectrum's.
  */
-export const WATER_VERTEX_WAVE_UNIFORMS: readonly string[] = ["hapticWaterSwellInfo", "hapticWaterGridOffset", ...FFT_UNIFORMS];
+export const WATER_VERTEX_WAVE_UNIFORMS: readonly string[] = ["hapticWaterSwellInfo", "hapticWaterGridOffset", "hapticWaterGridFollow", "hapticWaterGridBlend", ...FFT_UNIFORMS];
 /**
  * The surface's water clock in seconds (x) and its foam drift in world units per second (yz, `waterFoamDrift`), for a Custom
  * Material's Water Waves and Water Foam nodes (`WaterVertexWaves.bind`).
@@ -96,7 +112,8 @@ export const WATER_CLOCK_UNIFORM = "hapticWaterClock";
 let blockWaveSource: string | undefined;
 /**
  * The Water Waves node's vertex code: `vertexWaveSource`, bound, its eye distance from `hapticWaterEye` (the camera's world position relative to the rest positions). It reads
- * and writes a `worldPos` vec4 (rest point in, displaced point out) and leaves `swvH` (height), `swvD` (horizontal offset)
+ * and writes a `worldPos` vec4 (rest point in, displaced point out), reads `swvLocal` and `swvWorld` (the uploaded local X/Z
+ * and the world matrix), and leaves `swvFollow` (`WATER_FOLLOW_HANDOFF`), `swvH` (height), `swvD` (horizontal offset)
  * and `swvNormal`, under `HAPTIC_WATER_GPU_WAVES`; it reads `hapticWaterData` and `hapticWaterBaseNormal`, and under
  * `HAPTIC_WATER_BLEND` `hapticWaterBlend`, as attributes. Built once.
  */
@@ -122,6 +139,8 @@ export const WATER_WAVES_HANDOFF = "swvHandoff";
 /** The same for the host's waves (`WATER_HOST_WAVES_DEFINE`): bank gain × their share, their share. */
 export const WATER_HOST_VARYING = "vHapticWaterHostWaves";
 export const WATER_HOST_HANDOFF = "swvHostHandoff";
+/** How far the vertex's grid lines followed the camera, in world space: the fragment stage's rest point moves with them. */
+export const WATER_FOLLOW_HANDOFF = "swvFollow";
 
 /**
  * How much of the finest cascade's waves object reflections follow. One lookup a pixel along all of them scatters an
@@ -168,7 +187,7 @@ if (${WATER_HOST_VARYING}.y > 0.004) {
 
 /**
  * The Water Waves node's fragment code: the spectrum's surface at this pixel's rest point (`rest`, the interpolated
- * undisplaced world position plus the grid offset), every cascade through its mips, one read each: the displaced
+ * undisplaced world position, with what its vertices followed the camera by, plus the grid offset), every cascade through its mips, one read each: the displaced
  * surface's normal over the mesh's base normal (`base`), FFT-Ocean's crest foam from the persistent turbulence with the
  * asset's Crest Foam and Foam Amount, and the slope variance no pixel resolves: what the mips averaged out, what the
  * distance fade takes away and what the grids leave out (`hapticWaterFft.w`). The height and the subsurface light

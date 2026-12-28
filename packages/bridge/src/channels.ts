@@ -819,6 +819,21 @@ export type CommandMessage =
    * children attach, or null when its probe is off (back to Arm Length).
    */
   | { type: "springArmProbe"; frameId: number; arms: Array<{ slotId: number; componentId: string; length: number | null }> }
+  /** Where every Portal leads, open or closed, by the keys their `assignMesh` parts name. Sent when it changes. */
+  | { type: "portalLinks"; links: Array<[key: string, link: string | null]> }
+  /**
+   * The actors that may reach through an opening (`near`), and always the one the game's camera belongs to (`view`): its
+   * slot, the middle of its collision in its own axes, and the slots of it and what is attached to it.
+   */
+  | { type: "portalTravelers"; frameId: number; view: number | null; travelers: Array<{ slotId: number; middle: [number, number, number]; slots: number[]; near: boolean }> }
+  /**
+   * An actor went into one Portal and came out of another: its snapshot rows from this frame on (`slots`: it and what is
+   * attached to it) are the old ones turned by `rotation`, then moved by `translation`.
+   */
+  | {
+      type: "portalTravel"; frameId: number; slotId: number; slots: number[]; into: string; out: string;
+      rotation: [number, number, number, number]; translation: [number, number, number];
+    }
   | { type: "captureRenderTarget"; actorGuid: string }
   | {
       type: "configureRenderTargetCapture";
@@ -972,6 +987,8 @@ export type CommandMessage =
         cable?: import("@haptic/core").CableProperties & { simulationId?: number };
         /** Mirror surface on `mirror` parts. */
         mirror?: import("@haptic/core").MirrorProperties;
+        /** Portal surface on `portal` parts: its key names it in `portalLinks`. */
+        portal?: { key: string; properties: import("@haptic/core").PortalProperties };
         water?: import("@haptic/core").WaterBodyProperties;
         /** Water Removal Volume shape; Play keeps an invisible mesh that cuts water. */
         waterRemoval?: import("@haptic/core").WaterRemovalProperties;

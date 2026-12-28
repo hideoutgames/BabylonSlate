@@ -48,3 +48,14 @@ it("rejects an unresolved reference before applying any staged value and leaves 
   expect(actor.getVariable("valid")).toBe(actor);
   expect(actor.getVariable("ordinary")).toBe(ordinary);
 });
+
+it("leaves a Portal whose other end is gone leading nowhere, and one that names itself leading to itself", () => {
+  const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+  const portal = (id: string, actorId: string, componentId: string) => createActorFromSerialized(world, createActor(id, id, { components: [
+    { id: `${id}-opening`, classId: "PortalComponent", properties: { linkTo: { $sceneValue: "reference", actorId, componentId } } },
+  ] }))!;
+  const actors = [portal("a", "gone", "gone-opening"), portal("b", "a", "removed"), portal("c", "c", "c-opening"), portal("d", "a", "a-opening")];
+  hydrateScenePropertyReferences(actors);
+  const [a, , c] = actors.map((actor) => actor.components[0]);
+  expect(actors.map((actor) => actor.components[0]!.getVariable("linkTo"))).toEqual([null, null, c, a]);
+});

@@ -34,6 +34,7 @@ Open the actor's Class or Prefab. In **Components**, choose **Add Component > Ca
 - With **Camera Probe** on, each frame in Play a small sphere travels from the arm's origin toward the end of the arm, and children attach where it first touches something. The arm pulls in at once, so the camera never passes through a wall, and eases back out at **Probe Return Speed**.
 - The probe ignores triggers, the arm's own actor and the actors it is attached to.
 - The probe follows the arm's target position. With lag on, a lagging camera can briefly pass closer to a wall than **Probe Size**.
+- An arm reaches through a [Portal](portal.md#cameras): its camera looks out of the place on the other side, and the probe goes on there.
 - In the editor viewport the arm keeps its full length.
 
 ## Related

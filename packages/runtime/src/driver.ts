@@ -101,6 +101,7 @@ import type { ScriptHost, CompiledScript } from "./script-host";
 import type { ScriptRuntime } from "./script-runtime";
 import type { PhysicsWorldSync } from "./physics-sync";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
+import type { PortalTravel } from "./portal-travel";
 import type { RagdollWorldSync } from "./ragdoll-sync";
 import { PhysicsInterpolation, type PhysicsPose } from "./physics-interpolation";
 import type { RuntimeConsole } from "./runtime-console";
@@ -173,6 +174,7 @@ import {
   createNavigation,
   createPhysics,
   createPropertyWrites,
+  createPortalTravel,
   createRagdolls,
   createRenderEmitter,
   createRenderSlots,
@@ -411,6 +413,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly movement: MovementWorldSync;
   readonly cables: CableWorldSync;
   readonly springArmProbes: SpringArmProbeSync;
+  readonly portalTravel: PortalTravel;
   readonly ragdolls: RagdollWorldSync;
   readonly uiControls: UIControls2DRuntime;
   readonly overlay: SceneLayerOverlay;
@@ -592,6 +595,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.movement = createMovement(this);
     this.cables = createCables(this);
     this.springArmProbes = createSpringArmProbes(this);
+    this.portalTravel = createPortalTravel(this);
     this.ragdolls = createRagdolls(this);
     this.uiControls = createUIControls(this);
     this.overlay = createOverlay(this, options);

@@ -104,7 +104,10 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     }),
     createObject: (classId, values) => rt.createScriptedObject(classId, values),
     collectGarbage: () => rt.objectLifetime.request(),
-    notePoseJump: (actor) => rt.snapshots.notePoseJump(actor),
+    notePoseJump: (actor) => {
+      rt.snapshots.notePoseJump(actor);
+      rt.portalTravel.placed(actor);
+    },
     tilemapCells: {
       read: (component) => {
         const map = componentTilemap(component, componentAssetGuid(component), rt.physics.installedTilemaps);

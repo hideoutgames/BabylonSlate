@@ -33,6 +33,7 @@ import { borrowSunMaps } from "./shadow-caster-reach";
 import { setPixelArtTextureFilter } from "./nearest-textures";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 import { isMirrorSurfaceMesh } from "./mirror-surface-state";
+import { isPortalSurfaceMesh } from "./portal-surface-state";
 import { drawsInsidePlanes } from "./planar-mirror";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -407,8 +408,8 @@ export class ReflectionProbes {
     if (mesh.isDisposed() || !mesh.isEnabled() || !mesh.isVisible || mesh.visibility <= 0 || mesh.getTotalVertices() === 0) return false;
     if (!isRenderTargetCaptureCandidate(mesh)) return false;
     if (isWaterSurfaceMesh(mesh)) return false;
-    // A Mirror shows a reflection drawn for the current view; a probe would bake it in from the wrong place.
-    if (isMirrorSurfaceMesh(mesh)) return false;
+    // A Mirror or Portal shows a picture drawn for the current view; a probe would bake it in from the wrong place.
+    if (isMirrorSurfaceMesh(mesh) || isPortalSurfaceMesh(mesh)) return false;
     return this.isStatic(mesh);
   }
 

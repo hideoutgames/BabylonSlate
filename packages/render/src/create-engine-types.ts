@@ -38,6 +38,7 @@ import type {
   MaterialFunctionDocument,
 } from "@haptic/shader-graph";
 import type { EditorCameraController } from "./editor-camera";
+import type { ViewFrameSource } from "./view-frames";
 import type { ViewportZoomDrive } from "./viewport-zoom-drive";
 import type { EditorCameraBounds2D, EditorGrid } from "./editor-grid";
 import type { EditorSceneSync } from "./editor-scene-sync";
@@ -658,6 +659,8 @@ export interface EditorTools {
   navigation: EditorCameraController;
   /** Zoom buttons' drive: steers `navigation` about the view centre; ignored while Game Camera shows a camera that cannot move. */
   zoomDrive: ViewportZoomDrive;
+  /** The view's own drawn frames, for a camera control the host draws (the camera stick) to step in while held. */
+  frames: ViewFrameSource | null;
   gizmos: GizmoHost;
   grid: EditorGrid;
   selection: SceneOutlineSelection;

@@ -16,6 +16,7 @@ import { MovementWorldSync } from "./movement";
 import { createParticleParameterBindings } from "./particle-parameter-bindings";
 import { RagdollWorldSync } from "./ragdoll-sync";
 import type { PhysicsWorldSync } from "./physics-sync";
+import { carriedVelocity, PortalTravel } from "./portal-travel";
 import { RenderCommandEmitter } from "./render-command-emitter";
 import { RenderSlots } from "./render-slots";
 import { RuntimeCamera } from "./runtime-camera";
@@ -427,6 +428,8 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       // Ragdoll bones at their root's blend, sent once per frame while it changes.
       rt.ragdolls.present(alpha);
       if (!rt.admission.canTickScene()) return;
+      // Before what follows the displayed poses: an actor that went through a portal is on the other side for all of it.
+      rt.portalTravel.step(ctx.dt, rt.frameId + 1);
       rt.cables.step(ctx.dt, rt.physics.gravity, rt.frameId + 1);
       rt.springArmProbes.step(ctx.dt, rt.frameId + 1);
       // Every frame, whether or not it stepped, so Play water keeps moving at any frame rate.
@@ -532,9 +535,43 @@ export function createCables(rt: RuntimeComposition): CableWorldSync {
 export function createSpringArmProbes(rt: RuntimeComposition): SpringArmProbeSync {
   return new SpringArmProbeSync({
     world: rt.world,
+    portalLegs: (start, end, actor, clear) => rt.portalTravel.legsTo(start, end, actor, clear),
     physics: () => rt.physics.main,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
+    emit: (command) => rt.emit(command),
+  });
+}
+
+export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
+  return new PortalTravel({
+    world: rt.world,
+    eligible: (actor) => rt.admission.canTickActor(actor),
+    slot: (actor) => rt.actorSlot(actor),
+    carry: (actor, map, turnsVelocity) => {
+      const physics = rt.physics.forActor(actor);
+      const velocity = turnsVelocity && physics?.bodyMotionType(actor.guid) === "dynamic" ? physics.actorBodyVelocity(actor.guid) : null;
+      rt.physicsInterpolation.carry(actor, map);
+      // Its true pose, not the blend: what the next step starts from (`PhysicsWorldSync.liveTransforms`).
+      physics?.teleportActor(actor, rt.world, { velocity: "preserve" });
+      if (!velocity || !physics) return;
+      const { linear, angular } = carriedVelocity(map, velocity);
+      physics.setActorLinearVelocity(actor.guid, linear);
+      physics.setActorAngularVelocity(actor.guid, angular);
+    },
+    open: (openings) => rt.physics.main.getBackend().setCharacterOpenings?.(openings),
+    heldElsewhere: (actor) => rt.ragdolls.isActive(actor),
+    middle: (actor) => rt.physics.forActor(actor)?.actorMiddle(actor) ?? { x: 0, y: 0, z: 0 },
+    steer: (actor, map, yaw) => {
+      rt.movement.carry(actor, map, yaw);
+      rt.navigation.placeAgent(actor);
+    },
+    viewActor: () => rt.camera.cameraActor(),
+    traveled: (actor, into, out, yaw) => {
+      const exit = { exitPortal: out, yawChange: yaw };
+      rt.admission.guard(() => rt.scriptHost.fireComponentEvent(into, "onPortalActorTraveled", { actor, ...exit }));
+      if (!actor.destroyed) rt.admission.guard(() => rt.scriptHost.invokeEvent(actor.classId, "onPortalTraveled", actor, { portal: into, ...exit }));
+    },
     emit: (command) => rt.emit(command),
   });
 }

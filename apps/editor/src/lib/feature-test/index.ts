@@ -40,6 +40,7 @@ import { buildFeatureTestDefaultActorClasses } from "./default-actors";
 import { buildFeatureTestTwoD } from "./two-d";
 import { buildFeatureTestWorld, placeFeatureTestWorld } from "./world";
 import { buildFeatureTestOcclusion } from "./occlusion";
+import { buildFeatureTestPortals } from "./portals";
 
 export type { FeatureTestHost } from "./context";
 
@@ -88,6 +89,7 @@ export async function applyFeatureTestScaffold(options: {
   await buildFeatureTestPhysics(ctx);
   await buildFeatureTestWorld(ctx);
   await buildFeatureTestOcclusion(ctx);
+  await buildFeatureTestPortals(ctx);
   await buildFeatureTestAnimation(ctx);
   await buildFeatureTestParticles(ctx);
   await buildFeatureTestAi(ctx);

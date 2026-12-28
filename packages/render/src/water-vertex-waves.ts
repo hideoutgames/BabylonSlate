@@ -51,6 +51,9 @@ export function waterGridOffset(mesh: AbstractMesh | null | undefined): Float64A
   return gridWorld;
 }
 
+/** A grid that does not follow the camera. */
+const NO_FOLLOW: ArrayLike<number> = new Float64Array(8);
+
 /** Where a pass's vertex uniforms and the spectrum's texture go: an `Effect`, or whatever records what a pass receives. */
 export interface WaterUniformSink extends UniformValueSink {
   setTexture(name: string, texture: BaseTexture | null): unknown;
@@ -87,15 +90,17 @@ function waterSpectrumUniforms(scene: Scene, water: WaterDefinition, scale: numb
 
 /**
  * Sets `WATER_VERTEX_WAVE_UNIFORMS` and the spectrum's texture: the grid offset (world X/Z translation of the uploaded
- * rest grid) with the slopes the shading adds during a style switch (`ripples`), the bank fade length and the spectrum's
+ * rest grid) and what its outer lines follow the camera by (`Surface.follow`, local), with the slopes the shading adds during a style switch (`ripples`), the bank fade length and the spectrum's
  * uniforms (`waterSpectrumUniforms`), with a placeholder texture until the spectrum is ready. A surface binds them to its
  * Material (`WaterVertexWaves.bind`).
  */
 function bindWaterVertexUniforms(
-  sink: WaterUniformSink, scene: Scene, grid: ArrayLike<number>, bankFade: number, spectrum: Float32Array, band: WaterFftResult | null, ripples: number,
+  sink: WaterUniformSink, scene: Scene, grid: ArrayLike<number>, follow: ArrayLike<number>, bankFade: number, spectrum: Float32Array, band: WaterFftResult | null, ripples: number,
 ): void {
   const v = uniformValues;
   v[0] = grid[0]!; v[1] = grid[1]!; v[2] = grid[2]!; v[3] = band ? ripples : 0; bindUniformValues(sink, "hapticWaterGridOffset");
+  v[0] = follow[0]!; v[1] = follow[1]!; v[2] = follow[2]!; v[3] = follow[3]!; bindUniformValues(sink, "hapticWaterGridFollow");
+  v[0] = follow[4]!; v[1] = follow[5]!; v[2] = follow[6]!; v[3] = follow[7]!; bindUniformValues(sink, "hapticWaterGridBlend");
   v[0] = bankFade; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(sink, "hapticWaterSwellInfo");
   for (let i = 0; i < 1 + WATER_FFT_CASCADES_MAX; i++) {
     v[0] = spectrum[i * 4]!; v[1] = spectrum[i * 4 + 1]!; v[2] = spectrum[i * 4 + 2]!; v[3] = spectrum[i * 4 + 3]!; bindUniformValues(sink, FFT_UNIFORMS[i]!);
@@ -116,6 +121,8 @@ export class WaterVertexWaves {
   readonly body: WaterBodyProperties;
   /** While blending: the neighbour whose waves run on into this surface (`WaterBlendIndex.host`), or null. */
   host: { readonly water: WaterDefinition; readonly body: WaterBodyProperties } | null = null;
+  /** The surface's `Surface.follow`, read live; the water mesh sets it. */
+  follow: ArrayLike<number> = NO_FOLLOW;
   private readonly spectrum = new Float32Array(SPECTRUM_UNIFORM_FLOATS);
   private readonly hostSpectrum = new Float32Array(SPECTRUM_UNIFORM_FLOATS);
   constructor(water: WaterDefinition, body: WaterBodyProperties) {
@@ -134,7 +141,7 @@ export class WaterVertexWaves {
     const v = uniformValues;
     const gain = waterWaveGain(scene), scale = this.body.waveScale * gain;
     const band = waterSpectrumUniforms(scene, this.water, scale, this.cascades(scene), this.spectrum);
-    bindWaterVertexUniforms(sink, scene, waterGridOffset(mesh), this.body.kind === "global" ? 0 : waterBankFadeLength(this.water, scale), this.spectrum, band,
+    bindWaterVertexUniforms(sink, scene, waterGridOffset(mesh), this.follow, this.body.kind === "global" ? 0 : waterBankFadeLength(this.water, scale), this.spectrum, band,
       this.body.waveScale * Math.max(EASE_RIPPLES - gain, 0));
     sink.setTexture(WATER_SURFACE_SAMPLER, band?.surface ?? placeholderFft(scene));
     const drift = waterFoamDrift(this.water, scale, foamDrift);

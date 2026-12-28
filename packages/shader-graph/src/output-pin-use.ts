@@ -10,6 +10,7 @@ import type { MaterialDocument } from "./document";
  *   read only by Masked. Unlit reads no Metallic, Specular, Roughness or Environment Influence (Normal still feeds the
  *   geometry buffers).
  * - Decal: Opaque reads no Opacity (it clips by the decal's fade); Unlit reads no Metallic, Roughness or Normal.
+ * - Portal: Opaque reads no Mask.
  * - Every other domain reads all of its output's inputs.
  *
  * `alphaClipSet`: Alpha Clip is wired or holds a value of its own, which Masked then clips by instead of Opacity.
@@ -40,6 +41,8 @@ export function ignoredMaterialOutputPins(
         ignored.set(pinId!, `${name} is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model.`);
       }
     }
+  } else if (domain === "portal" && blendMode === "opaque") {
+    ignored.set("mask", "Mask is not used when Blend Mode is Opaque. Disconnect or reset it, or change the Blend Mode.");
   }
   return ignored;
 }

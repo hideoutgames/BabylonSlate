@@ -30,6 +30,7 @@ const DEFAULT_ACTOR_COMPONENTS: readonly string[] = [
   "FogVolumeComponent",
   "DecalComponent",
   "MirrorComponent",
+  "PortalComponent",
   "ReflectionProbeComponent",
   "Text3DComponent",
   "CableComponent",

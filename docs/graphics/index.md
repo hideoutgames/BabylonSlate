@@ -114,7 +114,7 @@ While nothing on screen changes, such as in a menu or a puzzle waiting for a tap
 
 Haptic measures the display while the game runs, so the first frames after Play starts run at the cap itself until the measurement settles. A cap at or above the display's refresh rate runs once per refresh, like Display Refresh Rate. [Set Frame Cap](../scripting/class/set-frame-cap.md) changes the cap for the session.
 
-The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Change **Resolution Scale**, **Post-Processing** or **Texture Budget (MiB)** under **Rendering Overrides** there to draw the editor's views and Play with other values than this device's Scalability; packaged games are unchanged.
+The editor viewport has its own **Viewport Frame Cap (FPS)** in **Engine Settings > Viewport**, halved while the viewport sits idle when **Half Rate When Idle** is on. Like Play's, it keeps frames evenly spaced: on a display whose rate it does not divide, the viewport runs at the next lower rate that does, such as 48 frames per second for a cap of 60 on a 144 Hz display. Change **Resolution Scale**, **Post-Processing** or **Texture Budget (MiB)** under **Rendering Overrides** there to draw the editor's views and Play with other values than this device's Scalability; packaged games are unchanged.
 
 ## Viewport Mode
 

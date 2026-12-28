@@ -22,6 +22,7 @@ import {
   type ActorSlot,
   type SharedSnapshotBuffers,
 } from "@haptic/bridge";
+import { inversePortalMap, mapPortalPoint, mapPortalRotation, type PortalMap, type Quat, type Vec3 } from "@haptic/core";
 import type { AudioPose } from "./audio-playback-backend";
 import { SnapshotPresentationClock } from "./snapshot-presentation-clock";
 
@@ -59,6 +60,30 @@ const SHOWN_AS_PUBLISHED = SNAPSHOT_FLAG_OVERLAY | SNAPSHOT_FLAG_POSE_JUMP;
 const POSITION_SCALE_FLOATS = [0, 1, 2, 7, 8, 9] as const;
 /** How far past the newest pose, in pose intervals, a frame may carry its motion while a pose is late; beyond it, motion holds. */
 const MAX_EXTRAPOLATION = 0.5;
+
+/**
+ * An actor and what is attached to it went through a Portal in frame `frameId`: the rows of `slots` from then on are
+ * the earlier ones moved by `map`.
+ */
+export interface SnapshotCarry {
+  frameId: number;
+  /** The slot of the actor that went, whose place decides for all. */
+  slotId: number;
+  slots: readonly number[];
+  map: PortalMap;
+  /** Whether that actor, shown at this pose on the far side, has come out: short of it, it is still shown going in. */
+  isThrough(position: Vec3, rotation: Quat): boolean;
+  /** The first frame that shows it on the far side is about to. */
+  onThrough(): void;
+}
+
+/** Moves the pose at `at` by `map`, in place. */
+function carryPose(poses: Float64Array, at: number, map: PortalMap): void {
+  const p = mapPortalPoint(map, { x: poses[at]!, y: poses[at + 1]!, z: poses[at + 2]! });
+  const q = mapPortalRotation(map, { x: poses[at + 3]!, y: poses[at + 4]!, z: poses[at + 5]!, w: poses[at + 6]! });
+  poses[at] = p.x; poses[at + 1] = p.y; poses[at + 2] = p.z;
+  poses[at + 3] = q.x; poses[at + 4] = q.y; poses[at + 5] = q.z; poses[at + 6] = q.w;
+}
 
 function emptySlot(): ActorSlot {
   return {
@@ -136,6 +161,9 @@ export class SnapshotSampler {
   /** Whether the last `present` drew moving slots short of (or past) their decoded poses. */
   private drawnBetweenPoses = false;
   private readonly presented: SampledSnapshot;
+  /** Passages through Portals whose frame is not decoded yet, and those decoded that no frame has shown finished. */
+  private carries: SnapshotCarry[] = [];
+  private readonly passing = new Map<number, SnapshotCarry[]>();
 
   constructor(maxActors: number) {
     this.maxActors = maxActors;
@@ -360,7 +388,61 @@ export class SnapshotSampler {
     this.shownFraction = 1;
     this.presentedSinceDecode = false;
     this.drawnBetweenPoses = false;
+    this.carries.length = 0;
+    this.settleCarries();
     this.clock.reset();
+  }
+
+  /**
+   * The rows of `carry.slots` turn into the far side's with frame `carry.frameId`: a slot goes on from where it was
+   * drawn, carried along, instead of sweeping across the world or jumping to its new pose. While a frame shows the
+   * actor short of the opening it is drawn on the near side, where it still is.
+   */
+  carry(carry: SnapshotCarry): void {
+    this.carries.push(carry);
+  }
+
+  /** Every passage is over: the newest poses show as they are (a paused session). */
+  settleCarries(): void {
+    for (const carries of this.passing.values()) for (const carry of carries) carry.onThrough();
+    this.passing.clear();
+  }
+
+  /** The newly decoded frame is the first with these passages: what its slots move from moves along. */
+  private beginCarries(frameId: number): void {
+    const due = this.carries.filter((carry) => carry.frameId <= frameId);
+    this.carries = this.carries.filter((carry) => carry.frameId > frameId);
+    for (const carry of due) {
+      for (const slot of carry.slots) {
+        if (slot < 0 || slot >= this.slotEpoch.length) continue;
+        carryPose(this.poseFrom, slot * POSE_FLOATS, carry.map);
+        carryPose(this.poseTo, slot * POSE_FLOATS, carry.map);
+      }
+      const passing = this.passing.get(carry.slotId);
+      if (passing) passing.push(carry);
+      else this.passing.set(carry.slotId, [carry]);
+    }
+  }
+
+  /** Draws what this frame shows short of an opening on its near side, and ends the passages it shows finished. */
+  private showCarries(): void {
+    for (const [slotId, carries] of this.passing) {
+      let root: ActorSlot | undefined;
+      // Not between poses, it shows its newest one: on the far side.
+      for (let m = 0; m < this.movingCount && !root; m++) if (this.scratch[this.moving[m]!]!.slotId === slotId) root = this.scratch[this.moving[m]!];
+      let finished = carries.length;
+      while (root && finished > 0 && !carries[finished - 1]!.isThrough(root.position, root.rotation)) {
+        const { map, slots } = carries[--finished]!, back = inversePortalMap(map);
+        for (let m = 0; m < this.movingCount; m++) {
+          const actor = this.scratch[this.moving[m]!]!;
+          if (!slots.includes(actor.slotId)) continue;
+          Object.assign(actor.position, mapPortalPoint(back, actor.position));
+          Object.assign(actor.rotation, mapPortalRotation(back, actor.rotation));
+        }
+      }
+      for (const carry of carries.splice(0, finished)) carry.onThrough();
+      if (!carries.length) this.passing.delete(slotId);
+    }
   }
 
   /**
@@ -469,6 +551,7 @@ export class SnapshotSampler {
   present(frameMs: number, paired = false): SampledSnapshot | null {
     const sampled = this.sampledResult;
     if (!sampled || this.sampledAt !== this.buffered || this.poseTime <= 0) {
+      this.settleCarries();
       this.shown = 0;
       this.shownFraction = 1;
       return null;
@@ -481,7 +564,10 @@ export class SnapshotSampler {
     const fraction = span > 0 ? (shown - this.previousPoseTime) / span : 1;
     this.shownFraction = fraction < -1 ? -1 : fraction > 1 + MAX_EXTRAPOLATION ? 1 + MAX_EXTRAPOLATION : fraction;
     this.presentedSinceDecode = true;
-    if (this.movingCount === 0) return null;
+    if (this.movingCount === 0) {
+      this.settleCarries();
+      return null;
+    }
     const from = this.poseFrom;
     const to = this.poseTo;
     for (let m = 0; m < this.movingCount; m++) {
@@ -511,6 +597,7 @@ export class SnapshotSampler {
       actor.scale.y = from[o + 8]! + (to[o + 8]! - from[o + 8]!) * t;
       actor.scale.z = from[o + 9]! + (to[o + 9]! - from[o + 9]!) * t;
     }
+    if (this.passing.size > 0) this.showCarries();
     this.drawnBetweenPoses = true;
     const presented = this.presented;
     presented.frameId = sampled.frameId;
@@ -522,6 +609,7 @@ export class SnapshotSampler {
 
   /** A paired frame: the decoded poses as they are, written back only over rows the last frame drew between poses. */
   private presentNewest(sampled: SampledSnapshot): SampledSnapshot | null {
+    this.settleCarries();
     this.clock.reset();
     this.shown = 0;
     this.shownFraction = 1;
@@ -588,6 +676,7 @@ export class SnapshotSampler {
     this.poseTickIndex = tickIndex;
     this.span = continuous ? span : 0;
     this.decodes = (this.decodes + 1) >>> 0 || 1;
+    if (this.carries.length > 0) this.beginCarries(frameId);
     return continuous;
   }
 

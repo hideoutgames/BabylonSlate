@@ -27,6 +27,7 @@ export type MaterialBlendMode =
 export function materialBlendModesFor(domain: MaterialDomain): readonly MaterialBlendMode[] {
   if (domain === "text" || domain === "ui") return ["translucent", "additive", "multiply"];
   if (domain === "particle" || domain === "postProcess") return [];
+  if (domain === "portal") return ["masked", "translucent"];
   return ["opaque", "masked", "translucent", "additive", "multiply"];
 }
 
@@ -375,17 +376,19 @@ export function createDefaultMaterialDocument(
         ? defaultParticleGraph()
         : domain === "decal"
           ? defaultDecalGraph()
-          : defaultSurfaceGraph();
+          : domain === "portal"
+            ? { nodes: [{ id: "output", type: "output.portal", position: { x: 300, y: 0 }, properties: {} }], edges: [] }
+            : defaultSurfaceGraph();
   return {
     name,
     domain,
-    shadingModel: domain === "particle" || isOverlayDomain(domain) ? "unlit" : "pbr",
-    // A decal blends over the surface it lands on.
-    blendMode: isOverlayDomain(domain) || domain === "decal" ? "translucent" : domain === "particle" ? "additive" : "opaque",
+    shadingModel: domain === "particle" || domain === "portal" || isOverlayDomain(domain) ? "unlit" : "pbr",
+    // A decal blends over the surface it lands on; a portal's mask cuts it out.
+    blendMode: domain === "portal" ? "masked" : isOverlayDomain(domain) || domain === "decal" ? "translucent" : domain === "particle" ? "additive" : "opaque",
     twoSided: isOverlayDomain(domain),
     defaultNormals: "model",
     alphaCutoff: 0.5,
-    preview: { mesh: isOverlayDomain(domain) ? "plane" : "cube", customMeshGuid: null },
+    preview: { mesh: isOverlayDomain(domain) || domain === "portal" ? "plane" : "cube", customMeshGuid: null },
     nodes: graph.nodes,
     edges: graph.edges,
   };
@@ -433,10 +436,10 @@ export function setMaterialDomain(
   }
   const keptIds = new Set(kept.map((node) => node.id));
   const retyped = new Set(retypesTerminal ? kept.filter((node) => node.type === terminalType).map((node) => node.id) : []);
-  // Text and User Interface force unlit, translucent and two-sided, so those
-  // values were never authored. Leaving either, or entering User Interface,
-  // takes the new domain's defaults instead.
-  const target = isOverlayDomain(doc.domain) || domain === "ui" ? createDefaultMaterialDocument(doc.name, domain) : null;
+  // Text and User Interface force unlit, translucent and two-sided, and Portal unlit, one-sided and cut out or
+  // translucent, so those values were never authored. Leaving any, or entering User Interface or Portal, takes the new
+  // domain's defaults instead.
+  const target = isOverlayDomain(doc.domain) || doc.domain === "portal" || domain === "ui" || domain === "portal" ? createDefaultMaterialDocument(doc.name, domain) : null;
   const forcedSettings = target
     ? { shadingModel: target.shadingModel, blendMode: target.blendMode, twoSided: target.twoSided }
     : {};
@@ -546,16 +549,18 @@ export function normalizeMaterialDocument(
   return {
     name: asString(record.name, fallbackName),
     domain,
-    shadingModel: isOverlayDomain(domain) || record.shadingModel === "unlit" ? "unlit" : "pbr",
+    shadingModel: isOverlayDomain(domain) || domain === "portal" || record.shadingModel === "unlit" ? "unlit" : "pbr",
     // A post-process pass replaces the image, so it has no Blend Mode: always Opaque.
     blendMode:
-      isOverlayDomain(domain) ? (record.blendMode === "additive" || record.blendMode === "multiply" ? record.blendMode : "translucent") : domain === "postProcess" ? "opaque" : record.blendMode === "masked" ||
+      isOverlayDomain(domain) ? (record.blendMode === "additive" || record.blendMode === "multiply" ? record.blendMode : "translucent") : domain === "postProcess" ? "opaque" :
+      // A portal's mask cuts its opening out, or fades it.
+      domain === "portal" ? (record.blendMode === "translucent" ? "translucent" : "masked") : record.blendMode === "masked" ||
       record.blendMode === "translucent" ||
       record.blendMode === "additive" ||
       record.blendMode === "multiply"
         ? record.blendMode
         : "opaque",
-    twoSided: isOverlayDomain(domain) || record.twoSided === true,
+    twoSided: isOverlayDomain(domain) || (record.twoSided === true && domain !== "portal"),
     defaultNormals: record.defaultNormals === "flat" ? "flat" : "model",
     alphaCutoff: asNumber(record.alphaCutoff, 0.5),
     ...(asNumber(record.boundsPadding, 0) > 0 ? { boundsPadding: asNumber(record.boundsPadding, 0) } : {}),

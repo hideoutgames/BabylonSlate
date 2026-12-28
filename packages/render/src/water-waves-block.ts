@@ -11,14 +11,14 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import {
-  meshVertexWaves, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_FFT_DEFINE, WATER_FFT_SAMPLER, WATER_GPU_WAVES_DEFINE,
+  meshVertexWaves, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_FFT_DEFINE, WATER_FFT_SAMPLER, WATER_FOLLOW_HANDOFF, WATER_GPU_WAVES_DEFINE,
   WATER_HOST_FOAM_UNIFORM, WATER_HOST_HANDOFF, WATER_HOST_SAMPLER, WATER_HOST_VARYING, WATER_HOST_WAVES_DEFINE, HOST_FFT_UNIFORMS,
   WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM, WATER_NODE_VARYING, WATER_SURFACE_SAMPLER, WATER_VERTEX_WAVE_UNIFORMS, WATER_WAVES_HANDOFF, waterWaveBlockSource, waterWaveNodeSources,
 } from "./water-material";
 import { declareWaterAttributes, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DEPTH_PRE_PASS_DEFINE, WATER_SURFACE_DEFINE } from "./water-surface-block";
 import { WATER_DEBUG_NO_WAVES_DEFINE, waterDebugOff } from "./water-debug";
 
-/** Varyings of the rest point and world normal the fragment stage samples the spectrum at. */
+/** Varyings of the rest point (without the grid's recentring) and world normal the fragment stage samples the spectrum at. */
 const WATER_NODE_REST_VARYING = "vHapticWaterRest";
 const WATER_NODE_NORMAL_VARYING = "vHapticWaterRestNormal";
 /** Varying of the vertex stage's Offset, for a graph that also reads it per pixel. */
@@ -48,6 +48,8 @@ export class WaterWavesBlock extends NodeMaterialBlock {
     super(name, NodeMaterialBlockTargets.VertexAndFragment);
     this.registerInput("worldPosition", Types.Vector4);
     this.registerInput("worldNormal", Types.Vector3, true);
+    this.registerInput("localPosition", Types.Vector3);
+    this.registerInput("world", Types.Matrix);
     this.registerOutput("position", Types.Vector4, NodeMaterialBlockTargets.Vertex);
     this.registerOutput("offset", Types.Vector3, NodeMaterialBlockTargets.Vertex);
     this.registerOutput("height", Types.Float);
@@ -63,9 +65,12 @@ export class WaterWavesBlock extends NodeMaterialBlock {
   get worldPosition() { return this._inputs[0]!; }
   /** The world normal passed through where the mesh is not water displaced by this block; Up when unconnected. */
   get worldNormal() { return this._inputs[1]!; }
+  /** The vertex's local position as uploaded and the matrix that took it to the world: which grid lines it is on. */
+  get localPosition() { return this._inputs[2]!; }
+  get world() { return this._inputs[3]!; }
   /** The displaced world position. */
   get position() { return this._outputs[0]!; }
-  /** The displaced position less the rest position: the grid's recentring and the waves, for World Position Offset. */
+  /** The displaced position less the rest position: the grid's recentring, what its lines follow the camera by and the waves, for World Position Offset. */
   get offset() { return this._outputs[1]!; }
   /** Vertical displacement in world units. */
   get height() { return this._outputs[2]!; }
@@ -130,10 +135,13 @@ export class WaterWavesBlock extends NodeMaterialBlock {
       `${state._declareOutput(this.time)} = 0.0;`,
       `vec4 ${WATER_WAVES_HANDOFF} = vec4(1.0, 1.0, 0.0, 0.0);`,
       `#ifdef ${WATER_HOST_WAVES_DEFINE}\nvec2 ${WATER_HOST_HANDOFF} = vec2(0.0);\n#endif`,
+      `vec3 ${WATER_FOLLOW_HANDOFF} = vec3(0.0);`,
       `#ifdef ${WATER_GPU_WAVES_DEFINE}`,
       "{",
       // The waves' own `worldPos`: the rest point in, the displaced point out.
       `vec4 worldPos = ${rest};`,
+      `vec2 swvLocal = ${this.localPosition.associatedVariableName}.xz;`,
+      `mat4 swvWorld = ${this.world.associatedVariableName};`,
       waterWaveBlockSource(),
       `${position} = worldPos;`,
       `${offset} = worldPos.xyz - ${rest}.xyz;`,
@@ -183,7 +191,7 @@ export class WaterWavesBlock extends NodeMaterialBlock {
     // Babylon adds no varying for a vertex-and-fragment block's inputs: the vertex stage hands over the rest point and the
     // world normal itself (its inputs are vertex values, in scope at the end of the vertex program).
     if (vertex._emitVaryingFromString(WATER_NODE_REST_VARYING, Types.Vector4)) {
-      vertex.compilationString += `${WATER_NODE_REST_VARYING} = ${this.worldPosition.associatedVariableName};\n`;
+      vertex.compilationString += `${WATER_NODE_REST_VARYING} = ${this.worldPosition.associatedVariableName} + vec4(${WATER_FOLLOW_HANDOFF}, 0.0);\n`;
     }
     state._emitVaryingFromString(WATER_NODE_REST_VARYING, Types.Vector4);
     const rest = WATER_NODE_REST_VARYING;

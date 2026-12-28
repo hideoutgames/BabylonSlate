@@ -176,6 +176,22 @@
     {"title":"Reflects","name":"reflects","type":"String"},
     {"title":"Resolution Scale","name":"resolutionScale","type":"Float"}
   ]},
+  {"classId":"PortalComponent","name":"PortalComponent","component":true,"members":[
+    {"title":"Enabled","name":"enabled","type":"Bool"},
+    {"title":"Width","name":"width","type":"Float"},
+    {"title":"Height","name":"height","type":"Float"},
+    {"title":"Material","name":"material","type":"Asset<Material>"},
+    {"title":"Resolution Scale","name":"resolutionScale","type":"Float"},
+    {"title":"Link to","name":"linkTo","type":"PortalComponent"},
+    {"title":"Teleport Enabled","name":"teleportEnabled","type":"Bool"},
+    {"title":"Max Recursion","name":"maxRecursion","type":"Int"},
+    {"title":"Max View Distance","name":"maxViewDistance","type":"Float"},
+    {"title":"Enable Portal","name":"enablePortal","type":"void","params":[]},
+    {"title":"Disable Portal","name":"disablePortal","type":"void","params":[]},
+    {"title":"Enable Teleport","name":"enableTeleport","type":"void","params":[]},
+    {"title":"Disable Teleport","name":"disableTeleport","type":"void","params":[]},
+    {"title":"Link Portal","name":"linkPortal","type":"Bool","params":[{"name":"linkTo","type":"PortalComponent"}]}
+  ]},
   {"classId":"ReflectionProbeComponent","name":"ReflectionProbeComponent","component":true,"members":[
     {"title":"Enabled","name":"enabled","type":"Bool"},
     {"title":"Size","name":"size","type":"Vector3"},

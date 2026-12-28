@@ -113,6 +113,7 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     realizeActor: (actor, checkpoint) => rt.actors.realize(actor, checkpoint),
     breakParentCycles: (actors) => rt.actors.breakLoadedParentCycles(actors),
     possessStartCamera: () => rt.camera.possessStartCamera(),
+    announcePortals: () => rt.portalTravel.announce(),
     publishSnapshot: () => rt.snapshots.publish(),
     heldByUser: () => rt.heldByUser,
     removeActor: (actor) => rt.actors.remove(actor),

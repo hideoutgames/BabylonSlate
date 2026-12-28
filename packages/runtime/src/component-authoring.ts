@@ -24,6 +24,8 @@ import {
   parseFogVolumeProperties,
   parseDecalProperties,
   parseMirrorProperties,
+  parsePortalProperties,
+  PORTAL_CLASS_ID,
   parseReflectionProbeProperties,
   parseOutlineProperties,
   parseDeformerProperties,
@@ -137,6 +139,8 @@ export function defaultComponentAuthoringProperties(
       return { ...parseFogVolumeProperties({}) };
     case "DecalComponent":
       return { ...parseDecalProperties({}) };
+    case PORTAL_CLASS_ID:
+      return { ...parsePortalProperties({}) };
     case "MirrorComponent":
       return { ...parseMirrorProperties({}) };
     case "ReflectionProbeComponent":

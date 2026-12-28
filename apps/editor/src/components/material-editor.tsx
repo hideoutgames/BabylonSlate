@@ -810,7 +810,7 @@ export function MaterialPreviewSurface({
       <div className="relative flex h-full min-h-0 flex-col">
         {/* Frames the canvas so a node's value is never taken for the Material. */}
         {previewedNode ? <div className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-(--warning)" aria-hidden="true" /> : null}
-        {domain !== "particle" && domain !== "text" && domain !== "decal" && domain !== "ui" ? <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center p-2">
+        {domain !== "particle" && domain !== "text" && domain !== "decal" && domain !== "ui" && domain !== "portal" ? <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center p-2">
           <div
             className="pointer-events-auto toolbar-island flex-wrap"
             data-testid="material-preview-overlay"
@@ -927,7 +927,7 @@ function MaterialDocumentDetails() {
       kind: "enum",
       label: "Domain",
       value: document.domain,
-      options: (["surface", "landscape", "postProcess", "particle", "text", "decal", "ui"] as const).map((value) => ({
+      options: (["surface", "landscape", "postProcess", "particle", "text", "decal", "ui", "portal"] as const).map((value) => ({
         value,
         label: materialDomainLabel(value),
       })),
@@ -989,14 +989,14 @@ function MaterialDocumentDetails() {
   if ((document.domain !== "surface" && document.domain !== "landscape")) {
     // Particle emitters own blending (their Render module) and a post-process pass replaces the image, so neither has
     // Blend Mode. A decal draws a box's far faces over the surfaces in it, and its normal is the surface's: no Two
-    // Sided or Default Normals. User Interface and Text Materials are always unlit and two-sided; they show only their Blend
-    // Mode.
+    // Sided or Default Normals. User Interface and Text Materials are always unlit and two-sided, and a Portal Material shows the
+    // view through its portal from the front: they show only their Blend Mode.
     const hidden = document.domain === "decal" ? ["twoSided", "defaultNormals"]
-      : document.domain === "ui" || document.domain === "text" ? ["shadingModel", "twoSided", "defaultNormals"]
+      : document.domain === "ui" || document.domain === "text" || document.domain === "portal" ? ["shadingModel", "twoSided", "defaultNormals"]
         : ["shadingModel", "blendMode", "twoSided", "defaultNormals"];
     for (let i = rows.length - 1; i >= 0; i--) if (hidden.includes(rows[i]!.id)) rows.splice(i, 1);
   }
-  if ((document.domain === "surface" || document.domain === "landscape" || document.domain === "decal") && document.blendMode === "masked") {
+  if ((document.domain === "surface" || document.domain === "landscape" || document.domain === "decal" || document.domain === "portal") && document.blendMode === "masked") {
     rows.push({
       id: "alphaCutoff",
       kind: "slider",

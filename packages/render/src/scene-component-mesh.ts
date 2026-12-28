@@ -13,7 +13,7 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { createEngineBox, createEngineCylinder, createEngineGround, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
+  BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, PORTAL_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
   OVERLAY_SURFACE_SIZE, parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, PRIMITIVE_MESH_DIMENSIONS, UNITS_PER_METRE, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
@@ -49,6 +49,7 @@ import { createLandscapeMesh } from "./landscape-mesh";
 import { applyAlbedoTexture, applyTilemapAlbedoTextures, spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { createMirrorSurfaceMesh } from "./mirrors";
+import { authoredPortalSurface, createPortalSurfaceMesh } from "./portals";
 import { applySpriteLook } from "./sprite-look";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
 import { applyUserInterfaceFallback, createOverlayTextureQuad } from "./overlay-texture-quad";
@@ -292,6 +293,7 @@ function createComponentMesh(
   }
   if (component.classId === "DynamicRuntimeMeshComponent") return createDynamicRuntimeMesh(scene, name);
   if (component.classId === MIRROR_CLASS_ID) return createMirrorSurfaceMesh(scene, name, parseMirrorProperties(component.properties));
+  if (component.classId === PORTAL_CLASS_ID) return createPortalSurfaceMesh(scene, name, authoredPortalSurface(actor.id, component));
   if (component.classId === "SplineComponent") return createSplineMesh(scene, name, component.properties);
   if (component.classId === "SceneStreamingComponent") return createEditorBillboard(scene, name, "default");
   const waterKind = waterKindForClass(component.classId);
