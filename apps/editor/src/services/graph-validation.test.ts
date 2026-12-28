@@ -4963,6 +4963,19 @@ describe("Add Node search over the Actor Class catalog", () => {
     expect(first(query)).toBe(nodeType);
   });
 
+  it("puts what a title calls Resume above Set Game Paused, which resume game still finds first", () => {
+    const own = { ...nodes.find((node) => node.title === "Get Actor Location")!, id: "own-resume", title: "Get Resume", searchAliases: [] };
+    const titles = (query: string) => searchPaletteNodes([...nodes, own], query).map((node) => node.title);
+    expect(titles("resume")[0]).toBe("Resume Sound");
+    expect(titles("resume").indexOf("Get Resume")).toBeLessThan(titles("resume").indexOf("Set Game Paused"));
+    expect(titles("resume")).toContain("Get Resume");
+    expect(titles("resume game")[0]).toBe("Set Game Paused");
+    // Common searches keep their first result.
+    expect(["Print", "Delay", "Branch", "Spawn", "Destroy", "Get Actor Location", "Add", "Timer", "For Each", "pause"].map((query) => titles(query)[0]))
+      .toEqual(["Print", "Delay", "Branch", "Spawn Actor", "Destroy Actor", "Get Actor Location", "Add", "Set Timer by Event", "For Each", "Set Game Paused"]);
+    expect(titles("Cast")[0]).toMatch(/^Cast to /);
+  });
+
   it("matches an alias by its words, so print never finds a node through \"footprint\"", () => {
     expect(searchPaletteNodes(nodes, "print").map((node) => node.nodeType ?? node.id)).not.toContain("decals.spawn");
   });

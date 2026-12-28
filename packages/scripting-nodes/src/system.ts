@@ -128,7 +128,7 @@ export const systemNodes: NodeDefinition[] = [
     id: "system.setGamePaused",
     title: "Set Game Paused",
     category: "system",
-    searchAliases: ["pause", "resume", "unpause", "pause menu", "freeze"],
+    searchAliases: ["pause", "resume game", "unpause", "pause menu", "freeze"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
