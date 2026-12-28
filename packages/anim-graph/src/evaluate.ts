@@ -1294,9 +1294,10 @@ function visitPoseGraph(
           ...(additive ? { additive: true, ...additiveBaseOf(playback.clip.additive) } : {}),
         });
       };
-      // The newest play first: render plays layers sharing a clip once, at the first one's time, so a replay restarts.
-      if (active) scaled(active, a * share);
-      if (outgoing) scaled(outgoing, b * share);
+      // A replay of the clip it replaces restarts at once: it shows alone, at both plays' weight.
+      const replay = active !== undefined && outgoing?.clip.assetGuid === active.clip.assetGuid;
+      if (active) scaled(active, (replay ? a + b : a) * share);
+      if (outgoing && !replay) scaled(outgoing, b * share);
       return;
     }
     if (node.type === ANIM_POSE_APPLY_ADDITIVE_TYPE) {

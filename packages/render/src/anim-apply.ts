@@ -604,11 +604,13 @@ export function applyAnimStateToScene(
         additivePoolUsed++;
         additive = pooled;
       }
-      // Layers sharing a clip (under the same Layered Blend inputs, alike additive or not) play it once, at the
-      // current state's time, with their weights summed.
+      // Layers sharing a clip (under the same Layered Blend inputs, alike additive or not) play it once with their
+      // weights summed: at the same time, or in the two states of a crossfade, at the current state's time. In one
+      // state, players of a clip at different times each keep theirs.
       let at = -1;
       for (let j = 0; j < count; j++) {
-        if (poseClips[j] === clip && sameMasks(poseMasks[j], layer.masks) && sameAdditive(poseAdditive[j], additive)) {
+        const known = poseLayers[j]!;
+        if (poseClips[j] === clip && (known.stateId !== layer.stateId || known.normalisedTime === layer.normalisedTime) && sameMasks(poseMasks[j], layer.masks) && sameAdditive(poseAdditive[j], additive)) {
           at = j;
           break;
         }
