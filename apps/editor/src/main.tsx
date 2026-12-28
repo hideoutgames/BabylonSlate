@@ -125,6 +125,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/world-tangent-proof").then(({ runWorldTangentProof }) => Object.assign(window, { __worldTangentProof: runWorldTangentProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("particleLaunchProof")) {
   void import("./testing/particle-launch-proof").then(({ runParticleGravityProof, runParticleLaunchProof }) => Object.assign(window, { __particleLaunchProof: runParticleLaunchProof, __particleGravityProof: runParticleGravityProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterDepthProof")) {
+  void import("./testing/water-depth-proof").then(({ runWaterDepthProof }) => Object.assign(window, { __waterDepthProof: runWaterDepthProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterSeamProof")) {
   void import("./testing/water-seam-proof").then(({ runWaterJunctionProof, runWaterSeamProof }) => Object.assign(window, { __waterSeamProof: runWaterSeamProof, __waterJunctionProof: runWaterJunctionProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterReflectionProof")) {
