@@ -17,7 +17,3 @@ Returns a string with its characters in reverse order.
 | Pin | Type |
 | --- | --- |
 | Out | String |
-
-## Notes
-
-- String with its characters in the opposite order.
