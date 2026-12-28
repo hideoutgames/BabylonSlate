@@ -173,6 +173,8 @@ export interface MaterialPreviewScene {
   renderer: SceneRenderCoordinator;
   /** Current preview mesh; replaced when the primitive choice changes. */
   mesh: Mesh;
+  /** The choice `mesh` was made for. */
+  readonly meshKind: MaterialPreviewMesh;
   setMesh: (
     kind: MaterialPreviewMesh,
     customMeshBytes?: Uint8Array | null,
@@ -345,6 +347,9 @@ export function createMaterialPreviewScene(
     renderer,
     get mesh() {
       return mesh;
+    },
+    get meshKind() {
+      return meshKind;
     },
     get flat() {
       return flatQuad !== null;
@@ -806,7 +811,7 @@ function previewBufferSize(
  * waits for before the first frame. Material previews pass their whole host; other previews (Camera Shake) build
  * their own Scene.
  */
-export type PreviewPresenterHost = Pick<MaterialPreviewScene, "scene" | "renderer" | "mesh"> & Partial<Pick<MaterialPreviewScene, "flat">> & {
+export type PreviewPresenterHost = Pick<MaterialPreviewScene, "scene" | "renderer" | "mesh"> & Partial<Pick<MaterialPreviewScene, "flat" | "meshKind">> & {
   camera: Camera & { radius?: number };
 };
 
@@ -916,7 +921,7 @@ export function createMaterialPreviewPresenter(
    * later, and whatever changed meanwhile is not in them.
    */
   const drawnFrame = (size: { width: number; height: number }) => ({
-    size, contentRevision, globalParameters: globalParameterDefaults.revision,
+    size, contentRevision, globalParameters: globalParameterDefaults.revision, mesh: host.meshKind,
     settles: staticContent && options.settleWhen?.() !== false,
   });
 
@@ -977,6 +982,8 @@ export function createMaterialPreviewPresenter(
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         blitter.put(ctx, buffer, width, height);
+        // e2e telemetry: the mesh of the picture on the canvas, which follows the choice only frames later.
+        if (frame.mesh && canvas.dataset.drawnMesh !== frame.mesh) canvas.dataset.drawnMesh = frame.mesh;
         readbackError = null;
         reportFailure();
         settle(frame);
