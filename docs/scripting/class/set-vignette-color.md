@@ -8,10 +8,10 @@ Sets the vignette tint color for the current session.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Color | Color |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Color | Color | Defaults to 0, 0, 0, 1. |
 
 ## Outputs
 

@@ -29,14 +29,14 @@ export interface ComponentFunctionHost {
 }
 
 /**
- * Whether `component` may be told `name` now. An actor spawned from a Tick enters the world as that tick phase ends:
+ * Whether `target` (a component, or an actor with functions of its own) may be told `name` now. An actor spawned from a Tick enters the world as that tick phase ends:
  * what it is told to do before then it does right after its Begin Play; a question has no answer yet.
  */
-function admitted(host: ComponentFunctionHost, component: ActorComponent, name: string, args: Record<string, unknown>): boolean {
-  if (host.canInvokeOwner(component)) return true;
+function admitted(host: ComponentFunctionHost, target: EngineObject, name: string, args: Record<string, unknown>): boolean {
+  if (host.canInvokeOwner(target)) return true;
   if (!/^(is|get|convert)/.test(name)) {
     const asked = copyPlainData(args);
-    host.services.runOnceSpawned?.(component, () => callNativeComponentFunction(host, component, name, asked));
+    host.services.runOnceSpawned?.(target, () => callNativeComponentFunction(host, target, name, asked));
   }
   return false;
 }
@@ -94,7 +94,7 @@ export function callNativeComponentFunction(
     return {};
   }
   if (target instanceof Actor && name === "switchSceneLayerActor") {
-    return { actor: host.canInvokeOwner(target) ? host.services.switchSceneLayerActor?.(target, args.index) ?? null : null };
+    return { actor: admitted(host, target, name, args) ? host.services.switchSceneLayerActor?.(target, args.index) ?? null : null };
   }
   if (target instanceof Actor && name === "getCurrentSceneLayerActor") {
     return { actor: host.services.getCurrentSceneLayerActor?.(target) ?? null };
@@ -131,25 +131,25 @@ export function callNativeComponentFunction(
     if (admitted(host, component, name, args)) host.services.refreshRichText?.(component);
     return {};
   }
-  if (name === "setFocusTarget") return { success: host.canInvokeOwner(component) && host.services.setFocusTarget?.(component) === true };
+  if (name === "setFocusTarget") return { success: admitted(host, component, name, args) && host.services.setFocusTarget?.(component) === true };
   if (name === "clearFocusTarget") {
-    if (host.canInvokeOwner(component)) host.services.clearFocusTarget?.(component);
+    if (admitted(host, component, name, args)) host.services.clearFocusTarget?.(component);
     return {};
   }
-  if (name === "beginTextEditing") return { success: host.canInvokeOwner(component) && host.services.beginTextEditing?.(component) === true };
+  if (name === "beginTextEditing") return { success: admitted(host, component, name, args) && host.services.beginTextEditing?.(component) === true };
   if (name === "endTextEditing") {
-    if (host.canInvokeOwner(component)) host.services.endTextEditing?.(component);
+    if (admitted(host, component, name, args)) host.services.endTextEditing?.(component);
     return {};
   }
-  if (name.startsWith("painter")) return { success: host.canInvokeOwner(component) && host.services.paint2D?.(component, name, args) === true };
-  if (isUIControl2DClass(component.classId)) return { success: host.canInvokeOwner(component) && host.services.uiControlFunction?.(component, name, args) === true };
+  if (name.startsWith("painter")) return { success: admitted(host, component, name, args) && host.services.paint2D?.(component, name, args) === true };
+  if (isUIControl2DClass(component.classId)) return { success: admitted(host, component, name, args) && host.services.uiControlFunction?.(component, name, args) === true };
   if (component.classId === "DynamicRuntimeMeshComponent") {
-    if (!host.canInvokeOwner(component)) return { success: false };
+    if (!admitted(host, component, name, args)) return { success: false };
     return host.services.dynamicMeshFunction?.(component, name, args) ?? { success: false };
   }
   if (component.classId === "DeformerComponent" &&
     (name === "setDeformerControlPointOffset" || name === "resetDeformerControlPoints")) {
-    if (!host.canInvokeOwner(component)) return { success: false };
+    if (!admitted(host, component, name, args)) return { success: false };
     const properties = parseDeformerProperties({ resolution: component.getVariable("resolution"), offsets: component.getVariable("offsets") });
     if (name === "resetDeformerControlPoints") properties.offsets.fill(0);
     else {
@@ -173,8 +173,8 @@ export function callNativeComponentFunction(
     if (!admitted(host, component, name, args)) return {};
     return host.services.movementFunction?.(component, name, args) ?? {};
   }
-  // Property writes apply while the owner loads, like Set Variable; its
-  // events wait for admission. A destroyed component takes no write.
+  // Property writes apply while the owner loads, like Set Variable; On
+  // Text Changed of an actor spawned in this tick waits for its Begin Play. A destroyed component takes no write.
   if (component.destroyed) return {};
   if (component.classId === PORTAL_CLASS_ID) {
     const write = PORTAL_SWITCHES[name];
@@ -191,7 +191,13 @@ export function callNativeComponentFunction(
   }
   if (name === "setConstraintTarget" && component.classId === "PhysicsConstraintComponent") {
     const actor = asActor(args.actor);
-    if (args.actor != null && (!actor || actor.destroyed)) return {};
+    if (args.actor != null && (!actor || actor.destroyed)) {
+      if (actor) reportCodeMistake(host.services, {
+        severity: "warning", code: "script.destroyed_input",
+        message: "Set Connected Actor got a destroyed actor, so the Physics Constraint keeps its connection. Check the actor with Is Valid, or give it None to disconnect.",
+      });
+      return {};
+    }
     const targetActorId = actor?.guid ?? "";
     component.setVariable("targetActorId", targetActorId);
     host.applyComponentVariable(component, "targetActorId", targetActorId);

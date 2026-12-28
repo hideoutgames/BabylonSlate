@@ -501,9 +501,11 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     // A crowd agent turns on its navmesh's plane, which its next crowd tick applies; any other actor on its world's.
     const plane = this.host.navigation().agentPlane(actor.guid);
     const twoD = plane ? plane === "xy" : this.host.worldKind() === "2d";
-    const yawRad = twoD
-      ? Math.atan2(target.y - position.y, target.x - position.x)
-      : Math.atan2(target.x - position.x, target.z - position.z);
+    // An actor at the target, or right over or under it, faces it whichever way it looks.
+    const aheadX = target.x - position.x;
+    const aheadY = twoD ? target.y - position.y : target.z - position.z;
+    if (Math.hypot(aheadX, aheadY) < 1e-3) return "success";
+    const yawRad = twoD ? Math.atan2(aheadY, aheadX) : Math.atan2(aheadX, aheadY);
     const yawDeg = (yawRad * 180) / Math.PI;
     const euler: [number, number, number] = twoD
       ? [0, 0, yawDeg]

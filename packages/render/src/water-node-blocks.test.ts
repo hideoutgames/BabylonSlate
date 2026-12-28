@@ -274,7 +274,7 @@ describe("Water material nodes", () => {
     const everyValue = (effect: Effect, { water: w, field, contacts }: Surface, ortho: number) => {
       effect.setFloat4("hapticWaterNodeOrigin", 0, 0, 0, 0);
       effect.setFloat4("hapticWaterNodeLook", w.refraction, w.roughness, w.reflectionStrength, ortho);
-      effect.setFloat4("hapticWaterNodeFoamTerms", w.foamWidth, w.contactFoamWidth, smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85) * smooth(0, 0.05 * M, w.contactFoamWidth), w.depthColorDistance);
+      effect.setFloat4("hapticWaterNodeFoamTerms", w.foamWidth, w.contactFoamWidth, smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85), w.depthColorDistance);
       if (field) {
         effect.setFloat4("hapticWaterFieldBounds", field.bounds[0]!, field.bounds[1]!, field.bounds[2]!, field.bounds[3]!);
         effect.setFloat4("hapticWaterFieldInfo", 1, field.fineDepthMin, field.depthRange[0]!, field.depthRange[1]!);
@@ -395,6 +395,25 @@ describe("Water material nodes", () => {
     const linear = new Color3(1, 0.2, 0.2).toLinearSpace(scene.getEngine().useExactSrgbConversions);
     expect(bound.get(`hapticWaterNodeShallowColor${slot}`)!.slice(0, 3)).toEqual([linear.r, linear.g, linear.b].map((v) => expect.closeTo(v, 5)));
     expect(result.material.compiledShaders).toMatch(new RegExp(`hapticWaterNodeShallowColor${slot}\\.rgb \\* vHapticWaterNodeShares\\.`));
+  });
+
+  it("keeps the shore's foam at a Contact Foam Width of 0, which takes the foam around objects away", async () => {
+    const result = compile(host(), graph(["waterFoam"], [["waterFoam", "shoreFoam", "roughness"], ["waterFoam", "contactFoam", "metallic"]]));
+    expect(await result.ready).toEqual([]);
+    const source = result.material.compiledShaders;
+    const width = "swnTerms.y";
+    expect(/float swnShore = swnShoreFoam[^;]*;/.exec(source)![0]).not.toContain(width);
+    expect(/float swnObject = [^;]*;/.exec(source)![0]).toMatch(/smoothstep\(0\.0, 5\.0+, swnTerms\.y\)/);
+    const scene = host(), bound = new Map<string, number[]>();
+    const effect = { setFloat4: (name: string, ...value: number[]) => bound.set(name, value), setTexture: () => undefined } as unknown as Effect;
+    const strength = (contactFoamWidth: number) => {
+      const mesh = MeshBuilder.CreateBox("water", {}, scene);
+      setMeshWaterNodeSurface(mesh, { water: { ...createDefaultWaterDefinition(), contactFoamWidth }, field: null } as never);
+      bindSurface(effect, scene, mesh);
+      return bound.get("hapticWaterNodeFoamTerms")![2];
+    };
+    expect(strength(0)).toBeGreaterThan(0.8);
+    expect(strength(0)).toBe(strength(40));
   });
 
   it("compile without Water Waves, where Crest Foam and the per-pixel Normal fall back", async () => {

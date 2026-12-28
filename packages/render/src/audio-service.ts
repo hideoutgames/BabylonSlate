@@ -1197,7 +1197,7 @@ export class AudioService {
       : null;
     const emitter = command.emitterActorGuid?.trim() || null;
     let spatial: AudioSpatialPlayOptions | null = attenuation ? spatialPlayOptions(attenuation) : null;
-    if (attenuation && !emitter && !fixedPose) {
+    if (attenuation && (!emitter || command.unplaced === true) && !fixedPose) {
       spatial = null;
       this.onDiagnostic?.({
         code: "audio.missing_emitter",

@@ -239,6 +239,7 @@ export function compileGraphDocument(
     classGraph: (id) => id === classId ? serialized : options.otherClassGraphs?.[id] ?? options.spawnClassGraphs?.[id],
     parentOf,
   });
+  const typeSchemas = runtimeValues.schemas;
   const prefabComponents = prefabComponentsForCompile(content, classId, options);
   // The game reads Enum values in component values by member name.
   const components = prefabComponents
@@ -257,6 +258,7 @@ export function compileGraphDocument(
         registry,
         reservedExportNames,
         tagRegistry: options.tagRegistry,
+        typeSchemas,
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
@@ -286,6 +288,7 @@ export function compileGraphDocument(
           className,
           registry,
           tagRegistry: options.tagRegistry,
+          typeSchemas,
           exportName,
           stripDevelopmentOnly: options.stripDevelopmentOnly,
           instrumentInfiniteLoops,
@@ -306,6 +309,7 @@ export function compileGraphDocument(
         registry,
         reservedExportNames,
         tagRegistry: options.tagRegistry,
+        typeSchemas,
         stripDevelopmentOnly: options.stripDevelopmentOnly,
         instrumentInfiniteLoops,
         instrumentExecutionTrace: options.instrumentExecutionTrace,
@@ -1255,6 +1259,7 @@ function compileAnimGraphDocument(
   const scripts: ScriptBundleEntry[] = [];
   const doc = parseAnimGraphDocument(entry.document);
   if (!doc) return scripts;
+  const typeSchemas = { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions };
   const objectScript = compileGraphDocument(doc.animationObject, {
     ...options,
     path: entry.path,
@@ -1293,6 +1298,7 @@ function compileAnimGraphDocument(
       registry: defaultNodeRegistry(),
       stripDevelopmentOnly: options.stripDevelopmentOnly,
       tagRegistry: options.tagRegistry,
+      typeSchemas,
       transformScriptBody: options.transformScriptBody,
     });
     scripts.push({
@@ -1322,6 +1328,7 @@ function compileAnimGraphDocument(
       registry: defaultNodeRegistry(),
       stripDevelopmentOnly: options.stripDevelopmentOnly,
       tagRegistry: options.tagRegistry,
+      typeSchemas,
       transformScriptBody: options.transformScriptBody,
     });
     if (!compiled) continue;

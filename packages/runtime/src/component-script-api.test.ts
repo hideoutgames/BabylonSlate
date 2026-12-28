@@ -12,7 +12,9 @@ import {
   type SerializedScene,
   type SerializedSceneLayer,
 } from "@haptic/core";
+import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
+import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import type { CompiledScript } from "./script-host";
 
 /** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
@@ -41,6 +43,29 @@ function script(source: string, extra?: Partial<CompiledScript>): CompiledScript
     entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
     ...extra,
   };
+}
+
+/** Spawns engine class `classId` from an actor in a layer, and from one in the world, where it has no layer. */
+async function spawnBare(classId: string): Promise<void> {
+  const hud: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: "HUD", actors: [createActor("maker", "Maker", { classId: "Hero" })] };
+  const commands: CommandMessage[] = [];
+  const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: sceneOf([]), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+  await runtime.loadScripts([script("export function Make(ctx) { ctx.args.out.push(ctx.spawnActor(ctx.args.classId, { position: { x: 10, y: 20, z: 0 } })); }",
+    { parentClassId: "SceneLayerActor", entryPoints: [{ name: "Make", event: "Make", isAsync: false }] })]);
+  runtime.realizePlayWorld();
+  const layer = runtime.createSceneLayer("hud", 0)!;
+  const out: Actor[] = [];
+  runtime.invokeScriptEvent("Hero", "Make", runtime.getWorld().findActor(`${layer.guid}:maker`)!, { classId, out });
+  expect(out[0]).toMatchObject({ classId, sceneLayerId: layer.guid, components: [] });
+  expect(out[0]!.scriptTransform.position).toMatchObject({ x: 10, y: 20 });
+  runtime.tick();
+  expect(runtime.getWorld().findActor(out[0]!.guid)).toBe(out[0]);
+  expect(runtime.spawnScriptedActor({ classId })).toBeNull();
+  expect(commands.some((command) => command.type === "log" && /spawns only into a Scene Layer/.test(command.message))).toBe(true);
+  runtime.removeSceneLayer(layer.guid);
+  runtime.tick();
+  expect(out[0]!.destroyed).toBe(true);
+  runtime.stop();
 }
 
 describe("component script API", () => {
@@ -596,6 +621,115 @@ export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ct
     runtime.stop();
   });
 
+  it("shapes the Dynamic Mesh and Deformer of an actor Event Tick spawned after its Begin Play too", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60,
+      playScene: sceneOf([createActor("maker", "Maker", { classId: "Maker" })]), onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts([
+      script(`
+let done = false;
+export function onTick(ctx) {
+  if (done) return;
+  done = true;
+  const made = ctx.spawnActor("Shape");
+  const call = (component, name, args) => ctx.callComponentFunction(ctx.getComponent(made, component), name, args);
+  // A buffer Code fills again for its next mesh.
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  call("DynamicRuntimeMeshComponent", "setDynamicMeshGeometry", { positions, indices: [0, 1, 2], normals: [], uvs: [] });
+  positions.fill(9);
+  call("DynamicRuntimeMeshComponent", "updateDynamicMeshVertices", { firstVertex: 2, positions: [0, 5, 0], normals: [], uvs: [] });
+  call("DeformerComponent", "setDeformerControlPointOffset", { index: 0, offset: { x: 1, y: 2, z: 3 } });
+  call("DeformerComponent", "resetDeformerControlPoints", {});
+  call("DeformerComponent", "setDeformerControlPointOffset", { index: 1, offset: { x: 4, y: 5, z: 6 } });
+}`, { assetGuid: "maker-script", classId: "Maker", entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }),
+      script("", { assetGuid: "shape-script", classId: "Shape", entryPoints: [], components: [
+        { id: "mesh", classId: "DynamicRuntimeMeshComponent", properties: {} }, { id: "cage", classId: "DeformerComponent", properties: {} },
+      ] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    const made = runtime.getWorld().getActors().find((actor) => actor.classId === "Shape")!;
+    const offsets = made.components.find((component) => component.classId === "DeformerComponent")!.getVariable("offsets") as number[];
+    expect(offsets.slice(0, 6)).toEqual([0, 0, 0, 4, 5, 6]);
+    const geometry = dynamicRuntimeGeometry(made.components.find((component) => component.classId === "DynamicRuntimeMeshComponent")!)!;
+    expect([...geometry.positions]).toEqual([0, 0, 0, 1, 0, 0, 0, 5, 0]);
+    expect(commands.some((command) => command.type === "dynamicMeshUpdate" || command.type === "assignMesh")).toBe(true);
+    runtime.stop();
+  });
+
+  it("tells the 2D components of an actor Event Tick spawned after its Begin Play too", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("menu", "Menu", { classId: "Menu" })];
+    const painted: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playScene: sceneOf([]),
+      sceneLayerLibrary: { menu: layer }, onCommand: (command) => { if (command.type === "setPainter2D") painted.push(command); } });
+    await runtime.loadScripts([
+      script(`
+let done = false;
+export function onTick(ctx) {
+  if (done) return;
+  done = true;
+  const row = ctx.spawnActor("Row");
+  const call = (component, name, args) => ctx.callComponentFunction(ctx.getComponent(row, component), name, args);
+  call("2DSliderComponent", "setUIControlValue", { value: 0.5 });
+  call("2DSliderComponent", "incrementUIControl", { delta: 1 });
+  call("2DSliderComponent", "setFocusTarget", {});
+  call("2DPainterComponent", "painterDrawCircle", { center: { x: 0, y: 0 }, radius: 5 });
+}`, { assetGuid: "menu-script", classId: "Menu", parentClassId: "SceneLayerActor", entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }),
+      script("", { assetGuid: "row-script", classId: "Row", parentClassId: "SceneLayerActor", entryPoints: [], components: [
+        { id: "volume", classId: "2DSliderComponent", properties: { step: 0.25 } },
+        { id: "ink", classId: "2DPainterComponent", properties: { clearEachFrame: false } },
+      ] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.createSceneLayer("menu");
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    const slider = runtime.getWorld().getActors().find((actor) => actor.classId === "Row")!.components.find((component) => component.classId === "2DSliderComponent")!;
+    expect(slider.getVariable("value")).toBe(0.75);
+    expect(slider.getVariable("focused")).toBe(true);
+    expect(painted.at(-1)).toMatchObject({ painter: { commands: [{ kind: "draw" }] } });
+    runtime.stop();
+  });
+
+  it("runs On Text Changed of an actor Event Tick spawned after its Begin Play, once for each text it was given", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60,
+      playScene: sceneOf([createActor("hero", "Hero", { classId: "Hero" })]), onCommand: (command) => commands.push(command) });
+    const event = (name: string, componentId?: string) => ({ name, event: name, isAsync: false, ...(componentId ? { componentId } : {}) });
+    await runtime.loadScripts([
+      script(`
+export function onTick(ctx) {
+  if (ctx.tickIndex !== 1) return;
+  const sign = ctx.spawnActor("Sign"), lost = ctx.spawnActor("Sign"), text = ctx.getComponent(sign, "Text3DComponent");
+  ctx.callComponentFunction(text, "setText", { text: "One" });
+  ctx.setVariableOn(text, "text", "Two");
+  ctx.invokeCustomEvent(sign, "Told", {});
+  ctx.log("log", "saw", "reads " + text.getVariable("text"));
+  ctx.callComponentFunction(ctx.getComponent(lost, "Text3DComponent"), "setText", { text: "Lost" });
+  ctx.destroyActor(lost);
+}`, { entryPoints: [event("onTick")] }),
+      script(`
+export function onBeginPlay(ctx) { ctx.log("log", "saw", "begins"); }
+export function onTextChanged(ctx) {
+  ctx.log("log", "saw", "changed to " + ctx.args.text);
+  ctx.callComponentFunction(ctx.getComponentById(ctx.self, "label"), "setText", { text: "Two!" });
+}
+export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
+        assetGuid: "sign-script", classId: "Sign",
+        entryPoints: [event("onBeginPlay"), event("onTextChanged", "label"), event("Told")],
+        components: [{ id: "label", classId: "Text3DComponent", properties: { text: "" } }] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    runtime.stop();
+    const log = commands.flatMap((command) => command.type === "log" && command.category === "saw" ? [command.message] : []);
+    // Its own handler's text applies without running it again.
+    expect(log).toEqual(["reads Two", "begins", "begins", "changed to One", "changed to Two", "told"]);
+  });
+
   it("Set RigidBody mass updates the physics backend, not only the Map", async () => {
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -830,6 +964,53 @@ export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ct
     expect(runtime.getWorld().findActor(`${layer.guid}:pin`)?.getVariable("canvasSlot")).toBeUndefined();
     expect(commands.some((command) => command.type === "log" && command.severity === "warning" && /no parent/.test(String(command.message)))).toBe(true);
     runtime.stop();
+  });
+
+  it("measures distances between Scene Layer actors where they are drawn, while the actor's own location is its place on the canvas", async () => {
+    const slot = { anchorMinX: 1, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 };
+    const at = (x: number, y: number) => ({ position: [x, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const hud: SerializedSceneLayer = {
+      ...createDefaultSceneLayer(), name: "HUD",
+      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(1600, 900) },
+      actors: [
+        createActor("corner", "Corner", { classId: "SceneLayerActor", transform: at(600, 300), canvasSlot: slot }),
+        createActor("held", "Held", { classId: "SceneLayerActor", parentId: "corner", transform: at(10, 0) }),
+        createActor("middle", "Middle", { classId: "Hero" }),
+      ],
+    };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: sceneOf([]), sceneLayerLibrary: { hud } });
+    await runtime.loadScripts([script([
+      "export function Measure(ctx, dt, tick, args) {",
+      "  const [corner, held] = ctx.args.others;",
+      "  const near = ctx.findNearestActor({ x: 1400, y: 300, z: 0 }, [ctx.self, held, corner]);",
+      "  ctx.args.out.push({ corner: ctx.getActorWorldLocation(corner).x, distance: Math.round(ctx.actorDistance(ctx.self, corner)),",
+      "    direction: Math.round(ctx.directionToActor(corner, ctx.self).x * 1000) / 1000, nearest: near.actor === corner ? 'corner' : 'held', nearestDistance: Math.round(near.distance),",
+      "    held: Math.round(ctx.getActorWorldLocation(held).x), heldDistance: Math.round(ctx.actorDistance(corner, held)) });",
+      "}",
+    ].join("\n"), { parentClassId: "SceneLayerActor", entryPoints: [{ name: "Measure", event: "Measure", isAsync: false }] })]);
+    runtime.realizePlayWorld();
+    const layer = runtime.createSceneLayer("hud", 0)!;
+    const find = (id: string) => runtime.getWorld().findActor(`${layer.guid}:${id}`)!;
+    const out: unknown[] = [];
+    for (const width of [1600, 3200]) {
+      runtime.applySceneLayerResize(width, 900);
+      runtime.invokeScriptEvent("Hero", "Measure", find("middle"), { others: [find("corner"), find("held")], out });
+    }
+    // The canvas's own size draws every actor at its place; the wide view draws the corner 800 pixels further right.
+    expect(out).toEqual([
+      { corner: 600, distance: 671, direction: -0.894, nearest: "held", nearestDistance: 790, held: 610, heldDistance: 10 },
+      { corner: 600, distance: 1432, direction: -0.978, nearest: "corner", nearestDistance: 0, held: 1410, heldDistance: 10 },
+    ]);
+    expect(find("corner").transform.position.x).toBeCloseTo(1400);
+    runtime.stop();
+  });
+
+  it("spawns the bare Scene Layer Actor into the layer of the actor that spawns it", async () => {
+    await spawnBare("SceneLayerActor");
+  });
+
+  it("spawns the bare Scene Layer Actor Switcher into the layer of the actor that spawns it", async () => {
+    await spawnBare("SceneLayerActorSwitcher");
   });
 
   it("Particle Play stamps componentId on setParticlePlaying", async () => {

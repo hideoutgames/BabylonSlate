@@ -11,7 +11,7 @@ Plays a Timeline Clip forwards from where it is.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Target | Timeline Clip Reference | The clip, from [Get Scene Timeline Clip](get-scene-timeline-clip.md). |
+| Target | Timeline Clip Reference | The clip, from [Get Timeline Clip](get-scene-timeline-clip.md). |
 
 ## Outputs
 
@@ -22,5 +22,6 @@ Plays a Timeline Clip forwards from where it is.
 ## Notes
 
 - A **Once** clip at its end starts over from the start.
-- Nothing happens while the clip's Scene or Scene Layer cannot run, for example while the game is paused.
+- While the [game is paused](set-game-paused.md), the clip shows its values at once and moves on when the game resumes. The other nodes that control a clip act at once then too.
+- Nothing happens while the clip's Scene or Scene Layer is still loading.
 - See [Play clips in the game](../../scenes/timeline.md#play-clips-in-the-game).

@@ -12,8 +12,8 @@ Draws a wireframe sphere at a world position.
 | --- | --- | --- |
 | In | Exec |  |
 | Center | Vector3 |  |
-| Radius | Float | Sphere radius in world units. |
-| Segments | Float | Number of rings and meridians. Rounded and limited to 4 to 64; higher is smoother but costs more. |
+| Radius | Float | Sphere radius in world units. Defaults to 50. |
+| Segments | Float | Number of rings and meridians. Rounded and limited to 4 to 64; higher is smoother but costs more. Defaults to 12. |
 | Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 

@@ -165,7 +165,10 @@ it("releases a post-process pass's texture preload once the pass is unregistered
   const [grain, tint] = ["grain", "tint"].map((id) => getPostProcessMaterialObject(scene, id)!);
   await ctx.setMaterialTextureParameterAsync(grain, "Noise", "noise");
   await ctx.setMaterialTextureParameterAsync(tint, "Ramp", "ramp");
+  expect(ctx.getMaterialAsset(grain)).toBe("grain");
   ctx.unregisterScenePostProcess("grain");
+  // The removed pass's Material Object is no longer valid.
+  expect([ctx.getMaterialAsset(grain), ctx.getMaterialAsset(tint)]).toEqual([null, "tint"]);
   expect(released).toEqual(["preload:noise"]);
   // A Scene change destroys the Scene that owned the rest.
   scene.destroyed = true;

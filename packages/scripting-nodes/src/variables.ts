@@ -6,12 +6,12 @@ import {
   RESOLVING_WILDCARD,
   objectRef,
   pinTypeForVariable,
-  defaultValueLiteral,
   mayBeCowContainer,
 } from "@haptic/scripting";
 import { declaredValueUnit } from "@haptic/core";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
+import { missingValue } from "./type-default";
 import { forwardComponentClassId, forwardedTargetExpr, localVariableIdent } from "./member-pins";
 import { subject } from "./self-pin";
 
@@ -98,11 +98,13 @@ const STORED_AS_ARRAY: Partial<Record<PinType["kind"], readonly string[]>> = {
 
 /**
  * An engine property as its pin's value. A component's saved vector or color is an array, a graph's an object with
- * fields, which Set writes and every other node reads; a color saved without alpha is opaque.
+ * fields, which Set writes and every other node reads; a color saved without alpha is opaque. A text setting that names
+ * nothing (a Cable's Target Actor ID, an automatic Focus Up) is saved as null and reads as empty text.
  */
 function enginePropertyExpr(ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0], read: string): string {
   if (!ctx.node.properties.propertyKey) return read;
   const kind = outputPinType(ctx, "value")?.kind;
+  if (kind === "string") return `(${read} ?? "")`;
   const fields = kind ? STORED_AS_ARRAY[kind] : undefined;
   if (!fields) return read;
   const values = fields.map((field, index) => `${field}: v[${index}] ?? ${field === "w" ? 1 : 0}`).join(", ");
@@ -127,7 +129,7 @@ function storedMemberExpr(
     const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
     const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
     // A missing component reads the value's type default, as an empty Target does.
-    return `(ctx.getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? defaultValueLiteral(valueType) : "null"})`;
+    return `(ctx.getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? missingValue(ctx, valueType) : "null"})`;
   }
   const componentId = ctx.node.properties.componentId;
   const target = usesImplicitSelf(ctx) ? "ctx.self" : ctx.input("target");

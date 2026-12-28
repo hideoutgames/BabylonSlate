@@ -3,6 +3,7 @@ import {
   storedOverlayVisibility,
   TIMELINE_CLIP_ASSET_CLIP_ID,
   advanceTimelinePlayback,
+  type TimelinePlaybackState,
   evaluateTimelineTrack,
   multiplyQuats,
   quatRotateVector,
@@ -35,7 +36,7 @@ import {
 } from "@haptic/object-model";
 import { defaultValueForMember, jsIdent } from "@haptic/scripting";
 import { copyTransform } from "./actor-world-transform";
-import { unchangedComponentWrite } from "./runtime-property-writes";
+import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import { applyTweenTransform } from "./tween-transforms";
 import { hasLayerVisibility } from "./scene-layer-visibility";
 
@@ -79,6 +80,13 @@ const boundTargetGone = ({ target }: TimelineProxyBinding): boolean =>
   target.destroyed || (target instanceof ActorComponent && target.owner?.destroyed === true);
 
 const CHANNEL = { location: "position", rotation: "rotation", scale: "scale" } as const;
+
+/** The playback at another time, whose event keys have not fired. */
+function at(playback: TimelinePlaybackState, time: number): TimelinePlaybackState {
+  const moved = { ...playback, time };
+  delete moved.keysFired;
+  return moved;
+}
 
 /**
  * Plays the Timeline Clips of every loaded Scene and Scene Layer copy, and
@@ -328,18 +336,20 @@ export class TimelineRuntime {
     const length = clip.clip.length;
     const atEnd = reverse ? playback.time <= 0 : playback.time >= length;
     const time = playback.loopMode === "once" && atEnd ? (reverse ? length : 0) : playback.time;
-    clip.playback = { ...playback, time, direction, playing: true };
+    clip.playback = { ...(time === playback.time ? playback : at(playback, time)), direction, playing: true };
     this.apply(clip);
   }
 
   playFromStart(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
-    clip.playback = { ...clip.playback, time: 0 };
+    clip.playback = at(clip.playback, 0);
     this.play(clip);
   }
 
+  /** Holds the clip where it is; one that waits for its Auto Play stays there. */
   pause(clip: TimelineClipObject): void {
     clip.generation += 1;
+    clip.started = true;
     clip.playback = { ...clip.playback, playing: false };
   }
 
@@ -348,24 +358,26 @@ export class TimelineRuntime {
     if (clip.destroyed) return;
     clip.generation += 1;
     clip.started = true;
-    const time = clip.playback.direction < 0 ? clip.clip.length : 0;
-    clip.playback = { ...clip.playback, playing: false, time };
+    const time = clip.playback.playing && clip.playback.direction < 0 ? clip.clip.length : 0;
+    clip.playback = { ...at(clip.playback, time), playing: false };
     this.apply(clip);
   }
 
   /**
    * Moves to `time` and applies the values there. With `fireEvents`, the event
-   * keys passed over fire in that direction, the start included.
+   * keys passed over fire in that direction, both ends included, each once:
+   * those where it was unless they have fired, and those there not again.
    */
   setPosition(clip: TimelineClipObject, time: number, fireEvents = false): void {
     if (clip.destroyed || !Number.isFinite(time)) return;
     if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
-    const from = clip.playback.time;
+    const { time: from, keysFired } = clip.playback;
     const to = Math.min(clip.clip.length, Math.max(0, time));
-    clip.playback = { ...clip.playback, time: to };
+    const fired = fireEvents || (to === from && keysFired);
+    clip.playback = { ...at(clip.playback, to), ...(fired ? { keysFired: true } : {}) };
     this.apply(clip);
-    if (fireEvents && to !== from) this.fireStep(clip, [{ from, to, includeFrom: true, includeTo: false }], 0, false);
+    if (fireEvents && (to !== from || !keysFired)) this.fireStep(clip, [{ from, to, includeFrom: !keysFired, includeTo: true }], 0, false);
   }
 
   /** Never below 0: Reverse plays backwards. */
@@ -502,11 +514,12 @@ export class TimelineRuntime {
   }
 
   /** Stores a key's value; a component refreshes unless the property already held it (a held key sends nothing). */
-  private store(object: Actor | ActorComponent, name: string, stored: unknown): void {
+  private store(object: Actor | ActorComponent, name: string, value: unknown): void {
     if (!(object instanceof ActorComponent)) {
-      object.setVariable(name, stored);
+      object.setVariable(name, value);
       return;
     }
+    const stored = storedComponentWrite(object, name, value);
     // Over a size layout gave the component, a key writes the authored value.
     const sized = object.releaseLayoutSize(name);
     if (!sized && unchangedComponentWrite(object, name, object.getVariable(name), stored)) return;
@@ -635,8 +648,9 @@ export function timelineClipControl(
   }
 }
 
-/** A Timeline Clip read (`timelineClip.get*`, `timelineClip.is*`). */
+/** A Timeline Clip read (`timelineClip.get*`, `timelineClip.is*`); a clip that ended with its owner reads as no clip does. */
 export function timelineClipState(clip: TimelineClipObject, field: string): number | boolean {
+  if (clip.destroyed) return field === "playing" || field === "reversed" ? false : 0;
   switch (field) {
     case "position": return clip.playback.time;
     case "length": return clip.clip.length;

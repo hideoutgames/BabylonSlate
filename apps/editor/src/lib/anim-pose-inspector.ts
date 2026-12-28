@@ -79,7 +79,7 @@ export function animGraphPlaysAsset(asset: { type: string; payload?: unknown }, 
 
 /** The node data a picked clip or Blend Space writes: its asset, with what the catalog fills in again cleared. */
 export function animPoseClipPatch(guid: string | null): Record<string, unknown> {
-  return { assetGuid: guid ?? "", clipName: undefined, durationMs: undefined, frameCount: undefined, blendSpace: undefined };
+  return { assetGuid: guid ?? "", clipName: undefined, durationMs: undefined, frameStarts: undefined, blendSpace: undefined };
 }
 
 /** A looping player's Sync Group, by name: players in one group share their cycles' position. Empty for none. */

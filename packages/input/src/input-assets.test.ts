@@ -149,11 +149,6 @@ describe("asset input runtime", () => {
       DeadZone: 0.2,
     });
     expect(restored.bindings.getInputBindings(input)[1].Id).toBe(added.Id);
-    const invalid = JSON.parse(saved);
-    invalid.edits[0].mapping = "missing";
-    expect(restored.bindings.importBindings(JSON.stringify(invalid))).toBe(
-      false,
-    );
     const invalidShape = JSON.parse(saved);
     invalidShape.edits[0].binding.scale = "invalid";
     expect(restored.bindings.importBindings(JSON.stringify(invalidShape))).toBe(

@@ -877,6 +877,8 @@ describe("SceneLayer runtime compositor", () => {
       ctx.setSceneLayerZOrder(low, 10.7);
       ctx.setSceneLayerZOrder(low, 10);
       ctx.setSceneLayerZOrder(ctx.self, 3);
+      ctx.setSceneLayerZOrder(low, NaN);
+      ctx.setSceneLayerZOrder(high, Infinity);
       const [banner] = ctx.getAllActorsOfClass('SceneLayerActor').filter((entry) => ctx.getOwningSceneLayer(entry) === low);
       ctx.setActorZOrder(banner, 99);
       ctx.setActorZOrder(ctx.self, -4);

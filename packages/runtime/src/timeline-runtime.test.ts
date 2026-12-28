@@ -112,6 +112,16 @@ describe("TimelineRuntime", () => {
     expect(refreshComponent).toHaveBeenCalledTimes(2);
   });
 
+  it("holds a camera's field of view to 1 to 179 degrees, whatever a track gives it", () => {
+    const { runtime, owner, light, clip } = setup({ length: 4, objects: [{ id: "o", actorId: "door", tracks: [
+      { id: "fov", target: { kind: "component", componentId: "light", property: "fieldOfView" }, valueType: "float", keys: [key("f0", 0, -20), key("f1", 2, 220)] },
+    ] }] });
+    (light as { classId: string }).classId = "CameraComponent";
+    runtime.play(clip);
+    const seen = [0.1, 0.9, 1].map((step) => { runtime.advance(step, [owner], () => true); return light.getVariable("fieldOfView"); });
+    expect(seen).toEqual([1, 100, 179]);
+  });
+
   it("auto plays once its owner can run, and waits while it cannot", () => {
     const { runtime, owner, clip, door } = setup({ autoPlay: true });
     runtime.advance(0.5, [owner], () => false);
@@ -152,6 +162,38 @@ describe("TimelineRuntime", () => {
     expect(door.getVariable("visible")).toBe(true);
     expect(door.getVariable("Glow")).toBe(1);
     expect(light.getVariable("color")).toEqual([1, 1, 1]);
+  });
+
+  it("stops at the start once a reverse play has ended or is paused, and holds an Auto Play clip paused before its first step", () => {
+    const { runtime, owner, clip, door } = setup();
+    runtime.setPosition(clip, 1);
+    runtime.play(clip, true);
+    runtime.advance(2, [owner], () => true);
+    expect(clip.playback).toMatchObject({ time: 0, playing: false });
+    runtime.stop(clip);
+    expect([clip.playback.time, door.transform.position.x]).toEqual([0, 0]);
+    runtime.play(clip, true);
+    runtime.advance(0.5, [owner], () => true);
+    runtime.pause(clip);
+    runtime.stop(clip);
+    expect(clip.playback.time).toBe(0);
+
+    const waiting = setup({ autoPlay: true });
+    waiting.runtime.pause(waiting.clip);
+    waiting.runtime.advance(0.5, [waiting.owner], () => true);
+    expect(waiting.clip.playback).toMatchObject({ time: 0, playing: false });
+    waiting.runtime.play(waiting.clip);
+    waiting.runtime.advance(0.5, [waiting.owner], () => true);
+    expect(waiting.clip.playback.time).toBe(0.5);
+  });
+
+  it("reads a clip whose Scene or Scene Layer is gone as not playing, at 0", () => {
+    const { runtime, owner, clip } = setup();
+    runtime.play(clip);
+    runtime.advance(0.5, [owner], () => true);
+    expect(["playing", "position", "length"].map((field) => timelineClipState(clip, field))).toEqual([true, 0.5, 2]);
+    runtime.remove(owner);
+    expect(["playing", "reversed", "position", "length", "playRate"].map((field) => timelineClipState(clip, field))).toEqual([false, false, 0, 0, 0]);
   });
 
   it("pauses, stops at the start, sets the position, plays in reverse and ends with its owner", () => {
@@ -297,6 +339,32 @@ describe("TimelineRuntime", () => {
     runtime.advance(3, [owner], () => true);
     expect(fired.map(([name]) => name)).toEqual(["Beat"]);
     expect(clip.playback).toMatchObject({ playing: false, time: 0 });
+  });
+
+  it("fires a key at the time Set Position moves to once, playing or not", () => {
+    const { runtime, owner, clip, fired } = setup({
+      eventTracks: [{ id: "e", name: "Beat", inputs: [], keys: [{ id: "a", time: 0, values: {} }, { id: "b", time: 1, values: {} }, { id: "c", time: 2, values: {} }] }],
+    });
+    const move = (time: number) => {
+      fired.length = 0;
+      timelineClipControl(runtime, clip, "setPosition", { time, fireEvents: true });
+      return fired.length;
+    };
+    // Its start, then 1 and the end; back from the end, whose key has fired, to 1 and to 0.
+    expect([move(0), move(0), move(2), move(2), move(1), move(0)]).toEqual([1, 0, 2, 0, 1, 1]);
+    runtime.setPosition(clip, 0.5);
+    runtime.play(clip);
+    expect(move(1)).toBe(1);
+    fired.length = 0;
+    // Playing on from there does not fire it again, and reaches the end's.
+    runtime.advance(0.5, [owner], () => true);
+    expect(fired).toEqual([]);
+    runtime.advance(0.5, [owner], () => true);
+    expect(fired.map(([name]) => name)).toEqual(["Beat", "On_Finished"]);
+    fired.length = 0;
+    runtime.play(clip);
+    runtime.advance(0.5, [owner], () => true);
+    expect(fired.map(([name]) => name)).toEqual(["Beat"]);
   });
 
   it("fires the keys passed over only when Set Position asks", () => {

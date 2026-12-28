@@ -21,4 +21,4 @@ Returns the remainder after dividing **A** by **B**, per component for a vector.
 
 ## Notes
 
-- The result has the sign of **A**, and a **B** of 0 gives an invalid result.
+- The result has the sign of **A**, and a **B** of 0 gives 0.

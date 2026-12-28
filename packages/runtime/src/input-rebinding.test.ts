@@ -248,6 +248,29 @@ describe("compiled runtime input rebinding", () => {
     });
     restored.stop();
   });
+
+  it("says once in the log how many changes of an Import Input Bindings the game has no place for", async () => {
+    const logs: LogCommand[] = [];
+    const before = createInProcessRuntime({ seed: 1, inputAssets: assets });
+    before.inputBindings.setInputActionBinding!(before.inputBindings.getInputBindings!(jump)[0]!, "KeyJ");
+    before.inputBindings.setInputActionBinding!(before.inputBindings.getInputBindings!(confirm)[0]!, "KeyC");
+    const saved = before.inputBindings.exportBindings();
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      inputAssets: assets.filter((asset) => asset.guid !== confirm.Asset),
+      onCommand: (command) => { if (command.type === "log") logs.push(command); },
+    });
+    await load(
+      runtime,
+      [node("begin", "flow.event.beginPlay"), node("import", "input.importBindings", { "default:data": saved })],
+      [edge("begin", "execOut", "import", "execIn")],
+    );
+    runtime.start();
+    expect(runtime.inputBindings.getInputBindings!(jump)[0]!.Key).toBe("KeyJ");
+    expect(logs).toMatchObject([{ severity: "warning", category: "Input",
+      message: "Import Input Bindings skipped 1 saved change: the game no longer has its action, axis or binding." }]);
+    runtime.stop();
+  });
 });
 
 describe("compiled gamepad connection events", () => {

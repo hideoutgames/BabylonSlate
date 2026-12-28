@@ -287,6 +287,12 @@ function isConstantTrue(
   return source?.typeId === "literal.makeBool" && isConstantTrue(graph, incoming, source, "in", seen);
 }
 
+/** `type` and, for an Array or a Map, the types of its items, keys and values. */
+function heldTypes(type: PinType): PinType[] {
+  if (type.kind === "array") return heldTypes(type.element);
+  return type.kind === "map" ? [...heldTypes(type.key), ...heldTypes(type.value)] : [type];
+}
+
 /** Kinds a Map variable cannot have as its Key Type: a node's Key input takes any type, so a wire can bring one. */
 const CONTAINER_KINDS: ReadonlySet<PinType["kind"]> = new Set(["array", "map", "delegate"]);
 
@@ -755,10 +761,12 @@ function validateExecuteScript(
     const inputs = executeScriptRowNames(node.properties.inputs);
     const outputs = executeScriptRowNames(node.properties.outputs);
     let params = ["ctx", ...inputs];
+    let namesParse = true;
     let prologue = `"use strict";${outputs.length > 0 ? ` let ${outputs.join(", ")};` : ""}`;
     try {
       new ParseFunction(...params, prologue);
     } catch {
+      namesParse = false;
       params = ["ctx"];
       prologue = '"use strict";';
     }
@@ -774,7 +782,7 @@ function validateExecuteScript(
       ));
       continue;
     }
-    if (params.length === 1 && inputs.length + outputs.length > 0) continue;
+    if (!namesParse) continue;
     for (const hidden of hiddenExecuteScriptNames(body, ParseFunction, inputs, outputs)) {
       out.push(diagnostic({
         code: "execute_script.hidden_name",
@@ -906,7 +914,7 @@ function validateComponentAndInheritedBindings(
           diagnostic({
             code: "event.missing_component",
             message: node.typeId.startsWith("flow.event.")
-              ? `${eventTitle(node, undefined)} belongs to a component this Class no longer has. Add the component again, or delete the event.`
+              ? `${eventTitle(node, registry)} belongs to a component this Class no longer has. Add the component again, or delete the event.`
               : `${nodeTitle(node, registry)} belongs to a component this Class no longer has. Add the component again, or delete the node.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
@@ -926,8 +934,8 @@ function validateComponentAndInheritedBindings(
         code: "event.missing_component",
         message:
           matches.length === 0
-            ? `${eventTitle(node, undefined)} needs a component this Class does not have. Add a component that has this event, or delete the event.`
-            : `${eventTitle(node, undefined)} could belong to several components of this Class. Delete it and add it again from the component it is for.`,
+            ? `${eventTitle(node, registry)} needs a component this Class does not have. Add a component that has this event, or delete the event.`
+            : `${eventTitle(node, registry)} could belong to several components of this Class. Delete it and add it again from the component it is for.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: node.id,
@@ -977,12 +985,10 @@ function validateMemberBindings(
 
   if (ctx.knownClassIds) {
     for (const member of members) {
-      if (
-        member.typeClassId &&
-        isOwn(member) &&
-        isClassConstraintTypeId(member.typeId ?? "object") &&
-        !ctx.knownClassIds.has(member.typeClassId)
-      ) {
+      const unknown = (typeId: string | undefined, classId: string | undefined) =>
+        !!classId && isClassConstraintTypeId(typeId ?? "object") && !ctx.knownClassIds!.has(classId);
+      if (isOwn(member) && (unknown(member.typeId, member.typeClassId) ||
+        (member.container === "map" && unknown(member.keyTypeId, member.keyTypeClassId)))) {
         out.push(
           diagnostic({
             code: "member.unknown_class",
@@ -1013,11 +1019,8 @@ function validateMemberBindings(
         );
       }
       for (const pin of node.pins) {
-        if (
-          (pin.type.kind === "objectRef" || pin.type.kind === "classRef") &&
-          pin.type.classId &&
-          !ctx.knownClassIds.has(pin.type.classId)
-        ) {
+        if (heldTypes(pin.type).some((type) =>
+          (type.kind === "objectRef" || type.kind === "classRef") && type.classId && !ctx.knownClassIds!.has(type.classId))) {
           out.push(
             diagnostic({
               code: "member.unknown_class",
@@ -1033,7 +1036,8 @@ function validateMemberBindings(
     }
   }
 
-  if (members.length === 0) return out;
+  // A caller that lists no members checks none; a Class whose last member was deleted still has nodes that name it.
+  if (!ctx.members) return out;
 
   const classLabel = (classId: string | undefined) =>
     classId ? classDisplayLabel(ctx, classId) : "This Class";
@@ -1673,15 +1677,12 @@ function validateMemberTypes(
         }),
       );
     }
-    if (!isStructOrEnumTypeId(member.typeId)) continue;
-    reportTypeGuid(
-      out,
-      ctx,
-      graphId,
-      member.typeId === "struct" ? "structRef" : "enumRef",
-      member.typeClassId?.trim() || undefined,
-      { member },
-    );
+    const checkType = (typeId: string | undefined, typeClassId: string | undefined) => {
+      if (!isStructOrEnumTypeId(typeId)) return;
+      reportTypeGuid(out, ctx, graphId, typeId === "struct" ? "structRef" : "enumRef", typeClassId?.trim() || undefined, { member });
+    };
+    checkType(member.typeId, member.typeClassId);
+    if (member.container === "map") checkType(member.keyTypeId, member.keyTypeClassId);
   }
   return out;
 }
@@ -1693,8 +1694,8 @@ function validateTypeRefs(
   const out: Diagnostic[] = [];
   for (const node of graph.nodes) {
     const variableName = stringProp(node.properties, "variableName");
-    const typedPins = node.pins.flatMap(({ id, type }) =>
-      type.kind === "structRef" || type.kind === "enumRef" ? [{ pinId: id, kind: type.kind, guid: type.guid.trim() || undefined }] : []);
+    const typedPins = node.pins.flatMap(({ id, type: pinType }) => heldTypes(pinType).flatMap((type) =>
+      type.kind === "structRef" || type.kind === "enumRef" ? [{ pinId: id, kind: type.kind, guid: type.guid.trim() || undefined }] : []));
     // A node names one type in its settings and on several pins: one problem with it is one result, at the first of them.
     const reported = new Set<string>();
     const typeKey = (kind: "structRef" | "enumRef", guid: string | undefined) => `${kind}:${guid ?? ""}`;

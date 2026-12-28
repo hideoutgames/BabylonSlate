@@ -156,14 +156,16 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
   "setChannelVolume" | "setGlobalVolume" | "channelVolume" | "globalVolume"> {
   return {
     playSound: (asset, volume, options) => {
+      const level = Number(volume ?? 1);
       deps.emit({
         type: "playSound",
         assetGuid: String(asset ?? ""),
-        volume: Number(volume ?? 1),
+        volume: Number.isFinite(level) ? level : 1,
         frameId: deps.frameId(),
         emitterActorGuid: options?.emitterActorGuid ?? null,
         loop: options?.loop,
         voiceId: options?.voiceId ?? deps.scriptVoiceId(),
+        ...(options?.unplaced ? { unplaced: true } : {}),
         ...(options?.location ? { location: options.location } : {}),
         ...(options?.pitch !== undefined && options.pitch !== 1 ? { pitch: options.pitch } : {}),
       });

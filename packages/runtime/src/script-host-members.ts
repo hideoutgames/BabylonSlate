@@ -75,6 +75,7 @@ import {
   ANIMATION_TICK_MODE_PROPERTY,
   parseAnimationTickMode,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
+  clampCameraFieldOfView,
 } from "@haptic/core";
 import { Actor, ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
 import { scriptLayoutBlock, setScriptLayoutBlock, type LayoutBlockName } from "./scene-layer-layout-script";
@@ -103,6 +104,7 @@ import {
   clamp01,
   componentsOfType,
   finiteVector,
+  MIN_COLLIDER_EXTENT,
   lightComponentOf,
   spriteComponentOf,
   tilemapComponentOf,
@@ -205,9 +207,6 @@ function handleId(handle: unknown): number {
   const id = handle && typeof handle === "object" ? Number((handle as { Id?: unknown }).Id) : NaN;
   return Number.isInteger(id) && id > 0 ? id : 0;
 }
-
-/** The smallest collider size a script sets, as the Collider's Inspector rows allow. */
-const MIN_COLLIDER_EXTENT = 0.001;
 
 /** A Sound Handle's voice id, `script:<Id>`; null for Id 0 or a value that is no handle. */
 function soundVoiceId(handle: unknown): string | null {
@@ -347,6 +346,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       reportMissingComponent(target, `${node} has no effect on "{name}": it has no ${node.includes("Light") ? "Light" : "Camera"} component.`);
       return;
     }
+    // A value that is not a finite number keeps the current one.
+    if (typeof value !== "boolean" && ![value].flat().every(Number.isFinite)) return;
     const current = component.getVariable(name);
     const unchanged = Array.isArray(value)
       ? Array.isArray(current) && current.length === value.length && value.every((entry, index) => current[index] === entry)
@@ -552,10 +553,11 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       return (target.getVariable("materialObject") as MaterialObject | null) ?? null;
     },
-    getMaterialAsset: (material) =>
-      (material instanceof MaterialObject || material instanceof PostProcessMaterialObject) && !material.destroyed
-        ? material.materialAssetGuid
-        : null,
+    getMaterialAsset: (material) => {
+      // A post-process pass's object is valid while its pass is there.
+      if (material instanceof PostProcessMaterialObject) return material.isCurrent() ? material.materialAssetGuid : null;
+      return material instanceof MaterialObject && !material.destroyed ? material.materialAssetGuid : null;
+    },
     setMaterialFloatParameter: (material, name, value) => {
       if (typeof value !== "number" || !Number.isFinite(value)) return;
       host.materials.setMaterialParameter(material, name, { kind: "float", value });
@@ -819,7 +821,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       const key = String(name ?? "");
       undeclaredAnimVariable("Get Anim Graph Variable", component, key);
-      return component.getVariable(key);
+      return services.animGraphs?.readVariable ? services.animGraphs.readVariable(component, key) : component.getVariable(key);
     },
     setAnimGraphVariable: (target, name, value) => {
       const component = animationGraphComponentOf(target);
@@ -905,7 +907,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getSceneLayerZOrder: (layer) => layer instanceof SceneLayer && !layer.destroyed ? layer.zOrder : 0,
     setSceneLayerZOrder: (layer, zOrder) => {
       const guid = sceneLayerGuidOf(layer);
-      if (guid) services.setSceneLayerZOrder?.(guid, Number(zOrder));
+      const order = Number(zOrder);
+      if (guid && Number.isFinite(order)) services.setSceneLayerZOrder?.(guid, order);
     },
     getLayoutBlock: (target, block) => scriptLayoutBlock(services.getWorld?.(), target, layoutBlockName(block)),
     getCanvasPosition: (target) => {
@@ -972,7 +975,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     getCameraFieldOfView: (target) =>
       Number(cameraComponentOf(target)?.getVariable("fieldOfView") ?? 60),
-    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", Number(fov), "Set Field of View"),
+    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", clampCameraFieldOfView(Number(fov)), "Set Field of View"),
     // The view's half-height as drawn: with pixel-matched cameras, the whole ratio the authored size picks.
     getCameraOrthographicSize: (target) => {
       const size = Number(cameraComponentOf(target)?.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);

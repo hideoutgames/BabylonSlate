@@ -1110,6 +1110,28 @@ describe("ParticleService", () => {
       expect(system.getActiveCount() - settled).toBeGreaterThan(20);
     });
 
+    it("keeps the bursts asked for while it prepares to play, and drops them with a Stop", async () => {
+      const { scene, service, assign, frame, diagnostics } = host();
+      service.setLibrary(library({ a: basic(quiet), b: basic(quiet) }));
+      assign();
+      expect(service.playbackState("fx", "particle-1")).toBe("preparing");
+      service.handleCommand(burst(4, 1));
+      service.handleCommand(burst(3));
+      const [first, second] = scene.particleSystems as ParticleSystem[];
+      await vi.waitFor(() => expect(second!.isStarted()).toBe(true));
+      frame();
+      expect([first!.manualEmitCount, second!.manualEmitCount]).toEqual([3, 7]);
+      expect(diagnostics).toEqual([]);
+
+      service.handleCommand({ type: "setParticlePlaying", actorGuid: "fx", playing: true, restart: true });
+      service.handleCommand(burst(5));
+      service.handleCommand({ type: "setParticlePlaying", actorGuid: "fx", playing: false });
+      service.handleCommand({ type: "setParticlePlaying", actorGuid: "fx", playing: true });
+      await vi.waitFor(() => expect((scene.particleSystems[1] as ParticleSystem | undefined)?.isStarted()).toBe(true));
+      frame();
+      expect((scene.particleSystems as ParticleSystem[]).map((system) => system.manualEmitCount)).toEqual([-1, -1]);
+    });
+
     it("targets one emitter slot, or every slot with -1", async () => {
       const { scene, service, assign, frame } = host();
       service.setLibrary(library({ a: basic(quiet), b: basic(quiet) }));

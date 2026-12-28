@@ -214,6 +214,12 @@ describe("authored Data Tree entries", () => {
     ]));
   });
 
+  it("accepts the asset types that work in place of a field's own", () => {
+    const fields: StructField[] = ["Texture", "Material", "Animation"].map((type) => ({ id: type, name: type, typeId: "asset", typeClassId: type }));
+    const asset = createEntry("Entry", { Texture: "RenderTargetTexture", Material: "MaterialInstance", Animation: "SpriteAnimation" });
+    expect(validateDataEntry(asset, "stats", schemasFor(fields), { assetTypeForGuid: (guid) => guid })).toEqual([]);
+  });
+
   it("accepts a custom easing curve only in a curve enum field, registered or not", () => {
     const fields: StructField[] = [
       { id: "Ease", name: "Ease", typeId: "enum", typeClassId: "engine:EasingCurve" },

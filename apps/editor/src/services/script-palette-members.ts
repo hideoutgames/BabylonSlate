@@ -14,6 +14,7 @@ import {
 } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { isPureAnimGraphHost } from "../lib/class-event-catalog";
+import { classMembersWorkInEditorTool } from "../lib/editor-tool-nodes";
 import { isLatentFunctionKey, variableAccessTitle, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
 import {
   ENGINE_CLASS_SCRIPT_APIS,
@@ -164,11 +165,15 @@ export type PaletteSceneDocument = {
   }>;
 };
 
+/**
+ * Whether the host's graph lists the members of `classId`. A game graph has no editor tool to reach; an editor tool's
+ * graph has only its own lineage and the Function Libraries (`classMembersWorkInEditorTool`).
+ */
 export function otherClassAllowedOnHost(
   classId: string,
   options?: ScriptPaletteOptions,
 ): boolean {
-  if (isEditorGraphHost(options ?? {})) return true;
+  if (isEditorGraphHost(options ?? {})) return classMembersWorkInEditorTool(classId, options);
   const parentOf =
     options?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
   return !isEditorGraphClass(classId, parentOf);
@@ -421,6 +426,7 @@ export function callFunctionPaletteNodes(
             direction: pin.direction,
             ...(pin.typeClassId ? { typeClassId: pin.typeClassId } : {}),
             ...(pin.container ? { container: pin.container } : {}),
+            ...(pin.emptyIsValue ? { emptyIsValue: true } : {}),
           })),
           runtime: fn.runtime,
           defaults: engineScalarInputDefaults(fn.pins),
@@ -937,14 +943,14 @@ function ownedActorPaletteNodes(
 
 /**
  * One pure Get <ClassId> row per project subsystem class (non-leaf bases
- * included). Editor utility graphs have no runtime subsystems.
+ * included). Editor tools' graphs leave them out (`nodeWorksInEditorTool`).
  */
 export function subsystemGetPaletteNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
 ): PaletteNode[] {
   const def = nodeRegistry.get(SUBSYSTEM_GET_NODE_ID);
-  if (!def || isEditorGraphHost(options ?? {})) return [];
+  if (!def) return [];
   return (options?.subsystemClasses ?? []).map(({ classId, base }) => {
     const defaultData: Record<string, unknown> = {
       ...subsystemGetProperties(classId),
@@ -1104,6 +1110,7 @@ function dispatcherRows(options?: ScriptPaletteOptions): DispatcherRow[] {
  * Timeline Asset that holds one.
  */
 function engineDispatchersReachable(classId: string, options?: ScriptPaletteOptions): boolean {
+  if (!otherClassAllowedOnHost(classId, options)) return false;
   if (classId === "TimelineClip") {
     return (options?.ownedTimelineClips?.length ?? 0) > 0 || (options?.timelineAssets ?? []).some((asset) => asset.clips.length > 0);
   }

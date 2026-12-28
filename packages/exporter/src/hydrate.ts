@@ -34,6 +34,7 @@ import {
   parseSpriteAnimationPayload,
   refreshStaleTilemaps,
   spriteAnimationDurationMs,
+  spriteAnimationFrameStarts,
   animationClipEvents,
   normalizeAnimationAdditive,
   normalizeAnimationRootMotion,
@@ -401,7 +402,7 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
       type: "SpriteAnimation",
       name: guid,
       durationMs: spriteAnimationDurationMs(payload),
-      frameCount: payload.frames.length,
+      frameStarts: spriteAnimationFrameStarts(payload),
       ...((events) => (events.length > 0 ? { events } : {}))(spriteAnimationClipEvents(payload)),
     })),
     // A Blend Space Player plays its samples from these; their Animations are in the closure as its dependencies.

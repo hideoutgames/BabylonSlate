@@ -34,6 +34,7 @@ Turns one bone so its Aim Axis points at Target, within an angle limit, optional
   | **Interpolation Time** | How long, in seconds, the bone takes to follow a target that jumps. 0 follows at once. |
 
 - The turn applies after the pose's Animations blend, about the bone's own origin, so the bone keeps its place.
+- While two states, or two inputs of a blend node, that both change the bone blend, it moves from one result to the other; both start from the blended Animations rather than from each one's own.
 - A bone's axes depend on the rig. In the **Preview**, turn on **Bones** to see the target as an orange marker, and try each Aim Axis until the bone faces it.
 - For a target an actor in the scene gives, set a Vector3 variable from the actor's [Get Actor Location](../class/get-actor-location.md) with [Set Anim Graph Variable](../class/set-anim-graph-variable.md), wire its Get Variable node to Target, and use World Space.
 - Under a [Layered Blend per Bone](layered-blend-per-bone.md) Blend Pose, the turn follows that input's weight on the bone.

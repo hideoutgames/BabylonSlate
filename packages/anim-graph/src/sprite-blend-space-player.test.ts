@@ -109,7 +109,7 @@ describe("Sprite Blend Space Player resolve and validation", () => {
         keepTime: false,
       },
     },
-    { guid: "walk-frames", type: "SpriteAnimation", name: "Walk", durationMs: 640, frameCount: 8 },
+    { guid: "walk-frames", type: "SpriteAnimation", name: "Walk", durationMs: 640 },
     { guid: "hero-walk", type: "Animation", name: "Hero_Walk", clipName: "Walk", durationMs: 900 },
     { guid: "loco", type: "BlendSpace", name: "BS_Loco", blendSpace: { axes: [{ min: 0, max: 1, wrap: false, smoothingSeconds: 0 }], samples: [] } },
   ];

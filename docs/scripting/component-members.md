@@ -359,7 +359,7 @@ Class: `Painter2DComponent`. See [2D Painter](../components/2d-painter.md).
 | Line to | `lineTo(point: Vector2)` | `Bool` |
 | Quadratic Curve to | `quadraticCurveTo(control: Vector2, point: Vector2)` | `Bool` |
 | Bezier Curve to | `bezierCurveTo(control1: Vector2, control2: Vector2, point: Vector2)` | `Bool` |
-| Arc | `arc(center: Vector2, radius: Vector2, rotation: Float, startAngle: Float, endAngle: Float, anticlockwise: Bool)` | `Bool` |
+| Arc | `arc(center: Vector2, radius: Vector2, rotation: Float, startAngle: Float, endAngle: Float, clockwise: Bool)` | `Bool` |
 | Close Path | `closePath()` | `Bool` |
 | Fill Path | `fillPath()` | `Bool` |
 | Stroke Path | `strokePath()` | `Bool` |

@@ -88,6 +88,8 @@ type FeatureTestMaterialKey =
   | "particleSheet"
   /** Post-process domain. */
   | "postProcess"
+  /** Post-process domain, reads Scene Depth and Scene Normal, so a stack that holds it draws the shared geometry pass. */
+  | "postDepthEdges"
   /** Landscape domain with paint layers. */
   | "landscape"
   /** User Interface domain for the HUD's 2D Material widgets, Material panels and control parts. */

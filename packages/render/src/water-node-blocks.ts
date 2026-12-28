@@ -320,9 +320,10 @@ export function prepareSurfaceDefines(defines: NodeMaterialDefines, material: No
   return copied;
 }
 
-function contactStrength(w: WaterDefinition): number {
+/** How strong the foam at shores and objects is, by Foam Amount: none at 0, and full from a tenth of it. */
+function edgeFoamStrength(w: WaterDefinition): number {
   const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  return smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85) * smooth(0, 0.05 * UNITS_PER_METRE, w.contactFoamWidth);
+  return smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85);
 }
 
 /** Origin, look and foam terms and the terrain and contact fields of `mesh` (neutral placeholders off a water mesh). */
@@ -332,7 +333,7 @@ export function bindSurface(effect: Effect, scene: Scene, mesh: AbstractMesh | u
   v[0] = origin.x; v[1] = origin.y; v[2] = origin.z; v[3] = 0; bindUniformValues(effect, ORIGIN_UNIFORM);
   const ortho = scene.activeCamera?.mode === Camera.ORTHOGRAPHIC_CAMERA ? 1 : 0;
   v[0] = w?.refraction ?? 0; v[1] = w?.roughness ?? 0.1; v[2] = w?.reflectionStrength ?? 1; v[3] = ortho; bindUniformValues(effect, LOOK_UNIFORM);
-  v[0] = w?.foamWidth ?? 0; v[1] = w?.contactFoamWidth ?? 0; v[2] = w ? contactStrength(w) : 0; v[3] = w?.depthColorDistance ?? 4 * UNITS_PER_METRE; bindUniformValues(effect, FOAM_UNIFORM);
+  v[0] = w?.foamWidth ?? 0; v[1] = w?.contactFoamWidth ?? 0; v[2] = w ? edgeFoamStrength(w) : 0; v[3] = w?.depthColorDistance ?? 4 * UNITS_PER_METRE; bindUniformValues(effect, FOAM_UNIFORM);
   const field = surface?.field?.texture ? surface.field : null;
   effect.setTexture(FIELD_SAMPLER, field?.texture ?? placeholderField(scene));
   if (field) {
@@ -549,7 +550,7 @@ float swnCrest = max(min(1.6 * ${this.value(this.crestFoam, "0.0")}, 1.0), U.${L
 float swnShoreAt = min(swnEdge.x, swnEdge.z) / (swnTerms.x * 0.35 + ${fm(0.08)}) + ${f(1e6)} * step(swnTerms.z * swnEdge.w, 0.0);
 float swnObjectAt = ${f(1e6)};
 #if ${WATER_DETAIL_DEFINE} >= 1
-swnObjectAt = abs(swnContact(swnPos.xz, swnHeight)) / max(${fm(0.05)}, swnTerms.y) + ${f(1e6)} * step(swnTerms.z, 0.0);
+swnObjectAt = abs(swnContact(swnPos.xz, swnHeight)) / max(${fm(0.05)}, swnTerms.y) + ${f(1e6)} * step(swnTerms.z * swnTerms.y, 0.0);
 #endif
 if (swnCrest > 0.004 || swnShoreAt < 2.5 || swnObjectAt < 1.3) {
   vec2 swnAt = (swnPos.xz - swnDrift * swnTime) / ${UPM};
@@ -569,7 +570,8 @@ if (swnCrest > 0.004 || swnShoreAt < 2.5 || swnObjectAt < 1.3) {
   }
   float swnHigh = clamp(swnHeight / max(U.hapticWaterContactInfo.z, ${fm(0.01)}), -1.0, 1.0) * 0.5 + 0.5;
   float swnShore = swnShoreFoam(swnShoreAt, swnTime, swnHigh) * swnTerms.z * swnEdge.w;
-  float swnObject = swnEdgeFoam(swnObjectAt, swnHigh) * swnTerms.z;
+  // Contact Foam Width takes its own foam away toward 0, never the shore's.
+  float swnObject = swnEdgeFoam(swnObjectAt, swnHigh) * swnTerms.z * smoothstep(0.0, ${fm(0.05)}, swnTerms.y);
 `)
       + drawn.map(([output, share]) => `${output.associatedVariableName} = swnFoamCover(${share}, swnWeb.r);\n`).join("")
       + "}\n#endif\n#endif\n}\n";

@@ -56,6 +56,7 @@ export class GeometrySurfaceOutputBlock extends FragmentOutputBlock {
   override prepareDefines(defines: NodeMaterialDefines, nodeMaterial: NodeMaterial, mesh?: AbstractMesh): void {
     if (this.linearFactor) this.convertToGammaSpace = !nodeMaterial.imageProcessingConfiguration.applyByPostProcess;
     super.prepareDefines(defines, nodeMaterial);
+    declareNormalizedViewDepth(defines);
     if (!mesh) return;
     // `worlddebug shading off`: one constant colour, so the compiler drops the surface's shading and texture reads.
     defines.setValue(WORLD_DEBUG_FLAT_DEFINE, worldDebugOff(mesh.getScene(), "shading"), true);
@@ -120,6 +121,22 @@ export class GeometrySurfaceOutputBlock extends FragmentOutputBlock {
   }
 }
 RegisterClass("BABYLON.GeometrySurfaceOutputBlock", GeometrySurfaceOutputBlock);
+
+/**
+ * Lists the normalized view depth's defines among those `defines` writes into the program. Babylon 9.40's
+ * `NodeMaterialDefines` declares every geometry output but this one, so a geometry pass that wants it set its define and
+ * no program ever saw it: nothing drew into Post-Process Materials' Scene Depth, which read the far plane everywhere.
+ *
+ * Once for each defines object: this runs every frame for every submesh, and a rebuild lists some 150 names. The define
+ * is a property of its own from then on, which Babylon's own rebuilds keep.
+ */
+export function declareNormalizedViewDepth(defines: NodeMaterialDefines): void {
+  if (defines["PREPASS_NORMALIZED_VIEW_DEPTH"] !== true || listsViewDepth.has(defines)) return;
+  listsViewDepth.add(defines);
+  defines.rebuild();
+}
+/** The defines whose list holds the normalized view depth (`declareNormalizedViewDepth`). */
+const listsViewDepth = new WeakSet<NodeMaterialDefines>();
 
 /** Whether a fragment input holds its value from the start of `main`: a varying from the vertex stage, or a uniform. */
 function readableAtMainStart(input: NodeMaterialConnectionPoint): boolean {

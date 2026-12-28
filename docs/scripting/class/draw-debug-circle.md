@@ -12,7 +12,7 @@ Draws a circle outline at a world position.
 | --- | --- | --- |
 | In | Exec |  |
 | Center | Vector3 |  |
-| Radius | Float | Circle radius in world units. |
+| Radius | Float | Circle radius in world units. Defaults to 50. |
 | Rotation | Rotator | Orientation in degrees (pitch, yaw, roll). |
 | Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |

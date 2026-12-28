@@ -1,6 +1,5 @@
 import {
   arrayOf,
-  defaultValueLiteral,
   pin,
   structRef,
   type CodegenContext,
@@ -16,6 +15,7 @@ import {
 } from "@haptic/scripting";
 import { arrayMutator } from "./array-map";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
+import { missingValue } from "./type-default";
 import { minMaxPins, RANDOM_RANGE_NODES } from "./curves-ranges";
 
 /**
@@ -43,7 +43,7 @@ type DrawSpec = {
 
 function outFallback(ctx: CodegenContext, pinId: string): string {
   const outPin = ctx.node.pins.find((entry) => entry.id === pinId);
-  return defaultValueLiteral(outPin?.type ?? T);
+  return missingValue(ctx, outPin?.type ?? T);
 }
 
 const ARRAY_ITEM_READ = (value: (outputId: string) => string, ctx: CodegenContext) => ({

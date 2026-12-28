@@ -7,7 +7,7 @@
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { codeSourceFileName, documentId, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import type { Diagnostic } from "@haptic/scripting";
+import type { DefaultSchemas, Diagnostic } from "@haptic/scripting";
 import { codeEngineClassName, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
@@ -55,6 +55,8 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
    * compiled documents' own class names (from their sources) replace their saved ones.
    */
   parentCatalog?: CodeParentCatalog;
+  /** The project's Enums and Structures: what an interface call's outputs read when nothing answers. */
+  typeSchemas?: DefaultSchemas;
 }
 
 /** The 1-based line and column of `offset` in `source`. */
@@ -185,6 +187,7 @@ export function compileCodeDocumentsWith(
   };
   const classValues = codeClassValues(codeClasses, baseCatalog.graphClasses, {
     interfaces: interfaceCatalog,
+    typeSchemas: options.typeSchemas,
     libraryFunctions: (id) => {
       const lineage = ancestryOf(id).filter((ancestor) => engineParentOf(ancestor) === undefined);
       const lists = lineage.map(ownFunctions);
@@ -274,6 +277,7 @@ export function compileCodeDocumentsWith(
       continue;
     }
     const ancestry = walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null);
+    const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
     const result = applyCodeApi(compileCodeAsset({
       analysis: analysisOf(classId)!,
       path: doc.path,
@@ -295,8 +299,7 @@ export function compileCodeDocumentsWith(
       types: catalog,
       engineBase: codeEngineBaseOf(parentClassId, options.parentOf),
       ancestorDispatchers,
-    }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
-    const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
+    }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf), editorTool: editorCode });
     const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues, editorCode);
     const engineBase = codeEngineBaseOf(parentClassId, options.parentOf);
     // Only a source the other checks accept parses for certain.

@@ -34,13 +34,13 @@ Draw from a graph with the component's functions. Each returns a Success pin tha
 - Paths: Begin Path, Move to, Line to, Quadratic Curve to, Bezier Curve to, Arc, Close Path, Fill Path, Stroke Path.
 - Masks and clearing: Push Mask, Pop Mask, Cut Out Path, Clear.
 
-Positions are in pixels with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area spans −500 to 500 on each axis. The current Fill, Stroke, color, width, cap and join settings are applied when a shape or path is drawn.
+Positions are in pixels with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area spans −500 to 500 on each axis. The current Fill, Stroke, color, width, cap and join settings are applied when a shape or path is drawn. Draw Line and Draw Polyline are always outlined and never filled, whatever **Fill** and **Stroke** say, as Fill Path only fills and Stroke Path only outlines. Arc takes its **Rotation**, **Start Angle** and **End Angle** in radians: 0 points right, and a larger angle turns towards up. The arc runs anticlockwise from its start angle to its end angle, or the other way round with **Clockwise** on.
 
 ## Notes
 
 - Scene Layers only.
 - Drawing made by scripts is not saved with the Scene Layer.
-- Limits per painter: 16,384 drawing commands, 8,192 segments in one path and 32 nested masks. Calls over a limit return false and leave the existing drawing alone.
+- Limits per painter: 16,384 drawing commands, 8,192 segments in one path, 65,536 segments in all its commands and 32 nested masks. Calls over a limit return false and leave the existing drawing alone.
 - The surface does not react to clicks on its own. Add a [2D Button](2d-button.md) or [2D Focus Target](2d-focus-target.md) for interaction.
 - Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 

@@ -2,7 +2,9 @@ import type { LayerComponents } from "./layer-components";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   BACKGROUND_BLUR_CLASS_ID,
+  clampCameraFieldOfView,
   CUSTOM_COLLISION_PRESET,
+  DEFAULT_CAMERA_FIELD_OF_VIEW,
   parseBackgroundBlurProperties,
   isOverlayScrollClass,
   isUIControl2DClass, PORTAL_CLASS_ID,
@@ -67,6 +69,15 @@ interface RuntimePropertyWritesHost {
   ragdolls(): Pick<RagdollWorldSync, "sync">;
   sceneRealizer(): Pick<SceneRealizer, "loadId">;
   emit(command: CommandMessage): void;
+}
+
+/**
+ * What writing `next` to a component's variable stores, for a script and a timeline track alike: a Camera's Field of View
+ * is held to the angles it can draw with, and a value that is no finite number leaves it as it is.
+ */
+export function storedComponentWrite(component: ActorComponent, name: string, next: unknown): unknown {
+  if (component.classId !== "CameraComponent" || name !== "fieldOfView") return next;
+  return Number.isFinite(next) ? clampCameraFieldOfView(next as number) : component.getVariable(name) ?? DEFAULT_CAMERA_FIELD_OF_VIEW;
 }
 
 /**

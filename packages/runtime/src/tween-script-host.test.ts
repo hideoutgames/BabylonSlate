@@ -11,8 +11,9 @@ function harness() {
   const actor = new Actor({ classId: "Actor", guid: "owner" });
   const refresh = vi.fn(), teleport = vi.fn(), noteRenderTransform = vi.fn();
   const actors = new Map([[actor.guid, actor]]);
+  const logs: string[] = [];
   const services: ScriptHostServices = {
-    log: () => {}, print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
+    log: (_severity, _category, message) => { logs.push(message); }, print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
     delay: async () => {}, reportError: error => { throw error; }, tween: request => tweens.start(request),
     refreshComponent: refresh, teleportActor: teleport, findActor: id => actors.get(id), noteRenderTransform,
   };
@@ -21,7 +22,7 @@ function harness() {
   const component = (classId: string, variables: Record<string, unknown> = {}) => {
     const object = new ActorComponent({ classId, variables }); actor.attachComponent(object); return object;
   };
-  return { actor, actors, component, tweens, ctx, refresh, teleport, noteRenderTransform };
+  return { actor, actors, logs, component, tweens, ctx, refresh, teleport, noteRenderTransform };
 }
 
 describe("Tween script targets", () => {
@@ -37,6 +38,50 @@ describe("Tween script targets", () => {
     tweens.advance(1);
     expect(await scalar).toBe(true); expect(await color).toBe(true);
     expect(ctx.variableReference(component("2DRichTextComponent"), "appearProgress")).toBeNull();
+  });
+
+  it("says once that a tween whose Duration is not a number was cancelled", async () => {
+    const { ctx, logs, actor } = harness();
+    for (const duration of [Number.NaN, Number.NaN, Infinity]) {
+      expect(await ctx.tweenProperty(actor, "actor.position", "vec3", { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, duration, "linear")).toBe(false);
+    }
+    expect(logs).toEqual(["Tween cancelled: its Duration is NaN, not a number of seconds."]);
+  });
+
+  it.each([
+    ["A", { x: Number.NaN, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, "{x: NaN, y: 0, z: 0}"],
+    ["B", { x: 0, y: 0, z: 0 }, { x: 0, y: Infinity, z: 0 }, "{x: 0, y: Infinity, z: 0}"],
+  ])("says once that a tween whose %s is not finite was cancelled", async (name, a, b, shown) => {
+    const { ctx, logs, actor } = harness();
+    for (let i = 0; i < 2; i++) expect(await ctx.tweenProperty(actor, "actor.position", "vec3", a, b, 1, "linear")).toBe(false);
+    expect(logs).toEqual([`Tween cancelled: its ${name} is ${shown}, which it cannot tween.`]);
+  });
+
+  it("keeps an engine component's numbers when Set gets one that is not finite, and says so once", () => {
+    const { ctx, logs, component } = harness();
+    const text = component("2DTextComponent", { size: 24, color: [1, 1, 1], text: "Hi" });
+    for (const value of [Number.NaN, Infinity]) {
+      ctx.setVariableOn(text, "size", value);
+      ctx.setVariableOn(text, "color", { x: 0, y: value, z: 0, w: 1 });
+    }
+    expect([text.getVariable("size"), text.getVariable("color")]).toEqual([24, [1, 1, 1]]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/^Set .* got NaN, which is not a finite number, so the 2D Text component keeps its value\.$/);
+    ctx.setVariableOn(text, "size", 30);
+    ctx.setVariableOn(text, "text", "Bye");
+    // A project's own variable takes any number.
+    ctx.setVariableOn(text, "mine", Infinity);
+    expect([text.getVariable("size"), text.getVariable("text"), text.getVariable("mine")]).toEqual([30, "Bye", Infinity]);
+  });
+
+  it("setActorTransform stores a rotation of length 1, and none for a quaternion of length 0", () => {
+    const { ctx, logs, actor } = harness();
+    ctx.setActorTransform(actor, { rotation: { x: 0, y: 2, z: 0, w: 2 } } as never);
+    expect(actor.transform.rotation).toEqual({ x: 0, y: expect.closeTo(Math.SQRT1_2, 12), z: 0, w: expect.closeTo(Math.SQRT1_2, 12) });
+    expect(logs).toEqual([]);
+    for (let i = 0; i < 2; i++) ctx.setActorTransform(actor, { rotation: { x: 0, y: 0, z: 0, w: 0 } } as never);
+    expect(actor.transform.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 });
+    expect(logs).toHaveLength(1);
   });
 
   it("tweens the component a default 2D actor holds, past others the actor has", async () => {

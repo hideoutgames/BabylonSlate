@@ -599,7 +599,7 @@
     {"title":"Line to","name":"lineTo","type":"Bool","params":[{"name":"point","type":"Vector2"}]},
     {"title":"Quadratic Curve to","name":"quadraticCurveTo","type":"Bool","params":[{"name":"control","type":"Vector2"},{"name":"point","type":"Vector2"}]},
     {"title":"Bezier Curve to","name":"bezierCurveTo","type":"Bool","params":[{"name":"control1","type":"Vector2"},{"name":"control2","type":"Vector2"},{"name":"point","type":"Vector2"}]},
-    {"title":"Arc","name":"arc","type":"Bool","params":[{"name":"center","type":"Vector2"},{"name":"radius","type":"Vector2"},{"name":"rotation","type":"Float"},{"name":"startAngle","type":"Float"},{"name":"endAngle","type":"Float"},{"name":"anticlockwise","type":"Bool"}]},
+    {"title":"Arc","name":"arc","type":"Bool","params":[{"name":"center","type":"Vector2"},{"name":"radius","type":"Vector2"},{"name":"rotation","type":"Float"},{"name":"startAngle","type":"Float"},{"name":"endAngle","type":"Float"},{"name":"clockwise","type":"Bool"}]},
     {"title":"Close Path","name":"closePath","type":"Bool","params":[]},
     {"title":"Fill Path","name":"fillPath","type":"Bool","params":[]},
     {"title":"Stroke Path","name":"strokePath","type":"Bool","params":[]},

@@ -12,7 +12,7 @@ Turns a normal map color into a world-space normal that follows the surface's sh
 | --- | --- | --- | --- |
 | Packed | Vector3 | (0.5, 0.5, 1) | The raw color of a normal map texture, such as the RGB output of [**Texture Sample**](texture-sample.md) set to Data (Linear). Unconnected, it is the flat normal, which leaves the surface as it is. |
 | UV | Vector2 |  | The UV used to sample the normal map; the mesh UV when unconnected. |
-| Strength | Float | 1 | Scales how strongly the map bends the normal; 1 is the default. |
+| Strength | Float | 1 | Scales how strongly the map bends the normal. 0 leaves the surface as it is, 1 uses the map as it is, and a negative value turns bumps into dents. |
 
 ## Outputs
 
@@ -22,6 +22,7 @@ Turns a normal map color into a world-space normal that follows the surface's sh
 
 ## Notes
 
+- The map's red channel bends the normal toward the image's right and green toward its top, as in glTF and OpenGL normal maps. For a DirectX-style map, whose green points down, put [**One Minus**](one-minus.md) on its green channel.
 - Connect the result to **Normal** on [**Material Output**](material-output.md) or [**Decal Output**](decal-output.md).
 - Fragment stage only, so it cannot feed **World Position Offset**.
 - Only in Surface, Landscape and Decal materials.

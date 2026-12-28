@@ -3,6 +3,9 @@ import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality"
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
+import { NormalMapStrengthBlock } from "./normal-map-strength-block";
+import { SceneNormalBlock } from "./scene-normal-block";
+import { UnitDirectionBlock } from "./unit-direction-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
 import { WaterSurfaceBlock } from "./water-surface-block";
 import { MirrorReflectionBlock } from "./mirror-reflection-block";
@@ -21,7 +24,6 @@ import { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBlock";
 import { ConditionalBlock, ConditionalBlockConditions } from "@babylonjs/core/Materials/Node/Blocks/conditionalBlock";
 import { ColorConverterBlock } from "@babylonjs/core/Materials/Node/Blocks/colorConverterBlock";
 import { CrossBlock } from "@babylonjs/core/Materials/Node/Blocks/crossBlock";
-import { DesaturateBlock } from "@babylonjs/core/Materials/Node/Blocks/desaturateBlock";
 import { DistanceBlock } from "@babylonjs/core/Materials/Node/Blocks/distanceBlock";
 import { DivideBlock } from "@babylonjs/core/Materials/Node/Blocks/divideBlock";
 import { DotBlock } from "@babylonjs/core/Materials/Node/Blocks/dotBlock";
@@ -107,7 +109,10 @@ export interface MaterialPlumbing {
   localNormal?: NodeMaterialConnectionPoint;
   localTangent?: NodeMaterialConnectionPoint;
   position?: NodeMaterialConnectionPoint;
+  /** Each vertex's own matrix to the world: the mesh's, moved by its bones. */
   world?: NodeMaterialConnectionPoint;
+  /** The mesh's (or its instance's) world matrix alone, without its bones. */
+  meshWorld?: NodeMaterialConnectionPoint;
   worldPosition?: NodeMaterialConnectionPoint;
   /** The surface's world position before any displacement: the rest point a Water Waves node evaluates at. */
   restWorldPosition?: NodeMaterialConnectionPoint;
@@ -149,6 +154,8 @@ interface BlockAdapterContext {
   /** Texture asset guid to a live Babylon texture, or null when unavailable. */
   resolveTexture?: (guid: string) => unknown | null;
   plumbing: MaterialPlumbing;
+  /** The blocks run in the vertex stage: World Position Offset reads them. */
+  vertex?: boolean;
 }
 
 type BlockAdapter = (context: BlockAdapterContext) => BlockRealization;
@@ -551,13 +558,24 @@ const moduloAdapter: BlockAdapter = ({ name }) => {
   const absB = trigBlock(`${name}_absB`, TrigonometryBlockOperations.Abs);
   const sign = trigBlock(`${name}_sign`, TrigonometryBlockOperations.Sign);
   const mod = new ModBlock(`${name}_mod`);
+  // 1 where B is not 0. A B of 0 divides by 1 instead and the result is taken times 0.
+  const divides = trigBlock(`${name}_divides`, TrigonometryBlockOperations.Sign);
+  const zero = new OneMinusBlock(`${name}_zero`);
+  const divisor = new AddBlock(`${name}_divisor`);
+  const signed = new MultiplyBlock(`${name}_signed`);
   const result = new MultiplyBlock(name);
+  link(absB.output, divides.input);
+  link(divides.output, zero.input);
+  link(absB.output, divisor.left);
+  link(zero.output, divisor.right);
   link(absA.output, mod.left);
-  link(absB.output, mod.right);
-  link(sign.output, result.left);
-  link(mod.output, result.right);
+  link(divisor.output, mod.right);
+  link(sign.output, signed.left);
+  link(mod.output, signed.right);
+  link(signed.output, result.left);
+  link(divides.output, result.right);
   return {
-    blocks: [absA, absB, sign, mod, result],
+    blocks: [absA, absB, sign, divides, zero, divisor, mod, signed, result],
     inputs: { a: absA.input, b: absB.input },
     fanIn: { a: [sign.input] },
     outputs: { out: result.output },
@@ -579,6 +597,24 @@ const truncateAdapter: BlockAdapter = ({ name }) => {
     fanIn: { value: [sign.input] },
     outputs: { out: result.output },
   };
+};
+
+/** Luminance: the colour's channels by their perceived weight. Desaturate goes toward this grey. */
+const luminanceAdapter: BlockAdapter = ({ name }) => {
+  const weights = createConstantBlock(`${name}_weights`, "vec3", [0.3, 0.59, 0.11]);
+  const block = new DotBlock(name);
+  weights.output.connectTo(block.right);
+  return { blocks: [block, weights], inputs: { color: block.left }, outputs: { out: block.output } };
+};
+
+/** Round, halves up: `floor(x + 0.5)`. GLSL's `round` may send a half either way, and most devices send it to even. */
+const roundAdapter: BlockAdapter = ({ name }) => {
+  const half = createConstantBlock(`${name}_half`, "float", [0.5]);
+  const raised = new AddBlock(`${name}_raised`);
+  const floor = trigBlock(name, TrigonometryBlockOperations.Floor);
+  link(half.output, raised.right);
+  link(raised.output, floor.input);
+  return { blocks: [half, raised, floor], inputs: { value: raised.left }, outputs: { out: floor.output } };
 };
 
 /**
@@ -798,7 +834,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "math.sign": trigonometry(TrigonometryBlockOperations.Sign),
   "math.floor": trigonometry(TrigonometryBlockOperations.Floor),
   "math.ceil": trigonometry(TrigonometryBlockOperations.Ceiling),
-  "math.round": trigonometry(TrigonometryBlockOperations.Round),
+  "math.round": roundAdapter,
   "math.fract": trigonometry(TrigonometryBlockOperations.Fract),
   "math.truncate": truncateAdapter,
   "math.clamp": clampAdapter,
@@ -1141,13 +1177,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     const block = new NormalBlendBlock(name);
     return single(block, { a: block.normalMap0, b: block.normalMap1 }, { out: block.output });
   },
-  "color.luminance": ({ name }) => {
-    // The weights Desaturate turns a color gray by, so the two nodes agree.
-    const weights = createConstantBlock(`${name}_weights`, "vec3", [0.3, 0.59, 0.11]);
-    const block = new DotBlock(name);
-    weights.output.connectTo(block.right);
-    return { blocks: [block, weights], inputs: { color: block.left }, outputs: { out: block.output } };
-  },
+  "color.luminance": luminanceAdapter,
   "color.contrast": ({ name }) => {
     // (Color - 0.5) * Contrast + 0.5: mid gray stays, everything else moves away from or toward it.
     const middle = createConstantBlock(`${name}_middle`, "vec3", [0.5, 0.5, 0.5]);
@@ -1192,13 +1222,20 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     const block = new ColorConverterBlock(name);
     return single(block, { hsl: block.hslIn }, { out: block.rgbOut });
   },
-  "color.desaturate": ({ name }) => {
-    const block = new DesaturateBlock(name);
-    return single(
-      block,
-      { color: block.color, level: block.level },
-      { out: block.output },
-    );
+  "color.desaturate": (context) => {
+    // Toward the grey Luminance gives the same colour, as Unreal's Desaturation.
+    const { name } = context;
+    const luminance = luminanceAdapter({ ...context, name: `${name}_luminance` });
+    const grey = new VectorMergerBlock(`${name}_grey`);
+    for (const channel of [grey.x, grey.y, grey.z]) luminance.outputs.out!.connectTo(channel);
+    const block = new LerpBlock(name);
+    grey.xyzOut.connectTo(block.right);
+    return {
+      blocks: [...luminance.blocks, grey, block],
+      inputs: { color: block.left, level: block.gradient },
+      fanIn: { color: [luminance.inputs.color!] },
+      outputs: { out: block.output },
+    };
   },
   "color.gradient": ({ name, operation }) => {
     const block = new GradientBlock(name);
@@ -1248,6 +1285,11 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   },
   "shading.normalMap": ({ name, plumbing, operation }) => {
     const block = new PerturbNormalBlock(name);
+    // Red bends toward +U and green toward the image's top, as glTF's maps do: Babylon's frame turns U around in a
+    // left-handed scene, which its own glTF loader undoes the same way.
+    block.invertX = true;
+    const packed = new NormalMapStrengthBlock(`${name}_strength`);
+    packed.output.connectTo(block.normalMapColor);
     plumbing.worldPosition?.connectTo(block.worldPosition);
     // Without tangents Babylon's block builds its frame around the normal as it is: of unit length, the map's
     // strength no longer follows the mesh's scale.
@@ -1267,15 +1309,15 @@ const ADAPTERS: Record<string, BlockAdapter> = {
       flip.output.connectTo(block.uv);
       if (!operation.inputs.uv) plumbing.uv?.connectTo(flip.right);
       return {
-        blocks: [normal, block, split, flip, minusOne],
-        inputs: { packed: block.normalMapColor, uv: flip.right, strength: block.strength },
+        blocks: [packed, normal, block, split, flip, minusOne],
+        inputs: { packed: packed.packed, uv: flip.right, strength: packed.strength },
         outputs: { normal: split.xyzOut },
       };
     }
     if (!operation.inputs.uv) plumbing.uv?.connectTo(block.uv);
     return {
-      blocks: [normal, block, split],
-      inputs: { packed: block.normalMapColor, uv: block.uv, strength: block.strength },
+      blocks: [packed, normal, block, split],
+      inputs: { packed: packed.packed, uv: block.uv, strength: packed.strength },
       outputs: { normal: split.xyzOut },
     };
   },
@@ -1286,8 +1328,8 @@ const ADAPTERS: Record<string, BlockAdapter> = {
  * adapter table.
  */
 function textureSampleAdapter(lod: boolean): BlockAdapter {
-  return ({ name, operation }) => {
-    const block = new QualityTextureBlock(name, true);
+  return ({ name, operation, vertex }) => {
+    const block = new QualityTextureBlock(name, !vertex);
     block.convertToLinearSpace = operation.properties.colorSpace !== "data";
     const inputs: Record<string, NodeMaterialConnectionPoint> = {
       uv: block.uv,
@@ -1452,7 +1494,7 @@ ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
   return { blocks: [block, unit], inputs: {}, outputs: { normal: unit.output } };
 };
 
-/** The mesh's own origin in the scene: the world matrix applied to the local origin, the same for every pixel. */
+/** The mesh's own origin in the scene: its world matrix, without its bones, applied to the local origin, the same for every pixel. */
 ADAPTERS["input.objectPosition"] = ({ name, plumbing }) => {
   if (plumbing.objectPosition) {
     if (!plumbing.worldOrigin) return { blocks: [], inputs: {}, outputs: { position: plumbing.objectPosition } };
@@ -1461,11 +1503,11 @@ ADAPTERS["input.objectPosition"] = ({ name, plumbing }) => {
     plumbing.worldOrigin.connectTo(absolute.right);
     return { blocks: [absolute], inputs: {}, outputs: { position: absolute.output } };
   }
-  if (!plumbing.world) throw new Error("Object Position is only available in a Surface material");
+  if (!plumbing.meshWorld) throw new Error("Object Position is only available in a Surface material");
   const origin = createConstantBlock(`${name}_origin`, "vec3", [0, 0, 0]);
   const world = new TransformBlock(name);
   origin.output.connectTo(world.vector);
-  plumbing.world.connectTo(world.transform);
+  plumbing.meshWorld.connectTo(world.transform);
   if (!plumbing.worldOrigin) return { blocks: [origin, world], inputs: {}, outputs: { position: world.xyz } };
   const absolute = new AddBlock(`${name}_absolute`);
   world.xyz.connectTo(absolute.left);
@@ -1512,7 +1554,12 @@ ADAPTERS["landscape.layers"] = ({ name }) => {
 };
 
 ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
-  if (plumbing.worldTangent) return { blocks: [], inputs: {}, outputs: { tangent: plumbing.worldTangent } };
+  const unit = new UnitDirectionBlock(`${name}_unit`);
+  if (plumbing.worldTangent) {
+    // A mesh's tangent has the length its scale gives it, and shortens between vertices.
+    plumbing.worldTangent.connectTo(unit.input);
+    return single(unit, {}, { tangent: unit.output });
+  }
   const blocks: NodeMaterialBlock[] = [];
   let tangent = plumbing.localTangent;
   if (!tangent) {
@@ -1523,14 +1570,13 @@ ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
   const split = new VectorSplitterBlock(`${name}_xyz`);
   const direction = new VectorMergerBlock(`${name}_direction`);
   const world = new TransformBlock(`${name}_world`);
-  const normal = new NormalizeBlock(`${name}_unit`);
   tangent.connectTo(split.xyzw);
   split.xyzOut.connectTo(direction.xyzIn);
   direction.xyzw.connectTo(world.vector);
   plumbing.world?.connectTo(world.transform);
-  world.xyz.connectTo(normal.input);
-  blocks.push(split, direction, world, normal);
-  return { blocks, inputs: {}, outputs: { tangent: normal.output } };
+  world.xyz.connectTo(unit.input);
+  blocks.push(split, direction, world, unit);
+  return { blocks, inputs: {}, outputs: { tangent: unit.output } };
 };
 
 ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
@@ -1601,15 +1647,19 @@ ADAPTERS["input.sceneDepth"] = ({ name, operation, plumbing }) => {
 };
 
 ADAPTERS["input.sceneNormal"] = ({ name, plumbing }) => {
+  const unpack = new SceneNormalBlock(`${name}_normal`);
   if (plumbing.logicalSceneBuffers) {
     const block = new LogicalSceneTextureBlock(name, "sceneNormal");
-    return sceneBufferSample(name, block, { normal: block.rgb });
+    block.rgb.connectTo(unpack.packed);
+    const sampled = sceneBufferSample(name, block, { normal: unpack.normal });
+    return { ...sampled, blocks: [...sampled.blocks, unpack] };
   }
   const prepass = new PrePassTextureBlock(name);
   const sample = new TextureBlock(`${name}_sample`, true);
   prepass.worldNormal.connectTo(sample.source);
-  const sampled = sceneBufferSample(name, sample, { normal: sample.rgb });
-  return { ...sampled, blocks: [prepass, ...sampled.blocks] };
+  sample.rgb.connectTo(unpack.packed);
+  const sampled = sceneBufferSample(name, sample, { normal: unpack.normal });
+  return { ...sampled, blocks: [prepass, ...sampled.blocks, unpack] };
 };
 
 ADAPTERS["custom.glsl"] = ({ name, operation }) => {

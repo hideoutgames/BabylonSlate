@@ -8,11 +8,11 @@ Sets the component's scale in the world; it stays attached and keeps that place 
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| In | Exec |
-| Target | ActorComponent Reference |
-| New Scale | Vector3 |
+| Pin | Type | Description |
+| --- | --- | --- |
+| In | Exec |  |
+| Target | ActorComponent Reference |  |
+| New Scale | Vector3 | Defaults to 1, 1, 1. |
 
 ## Outputs
 

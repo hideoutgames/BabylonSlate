@@ -177,12 +177,67 @@ function scaleVisit(visit: PoseVisit, weight: number): PoseVisit {
       ? EMPTY_VISIT.sources
       : visit.sources.map((source) => ({ ...source, weight: source.weight * weight })),
     modifiers: weight > 0 && visit.modifiers.length > 0
-      ? visit.modifiers.map((modifier) => ({ ...modifier, alpha: modifier.alpha * weight }))
+      ? visit.modifiers.map((modifier) => scaleChange(modifier, weight))
       : EMPTY_VISIT.modifiers,
     motion: visit.motion.length === 0 || weight <= 0
       ? EMPTY_VISIT.motion
       : visit.motion.map((part) => ({ ...part, weight: part.weight * weight })),
   };
+}
+
+/** The State Machine's crossfade among an evaluation's blends of bone changes; `ctx.changeBlends` numbers the others. */
+const CROSSFADE_BLEND = 0;
+
+/** A bone change at `weight` of itself: by its Alpha, or by the weight of the outermost blend side it is on. */
+function scaleChange(change: AnimBoneModifier, weight: number): AnimBoneModifier {
+  if (weight === 1) return change;
+  if (!change.sides) return { ...change, alpha: change.alpha * weight };
+  const [outer, ...inner] = change.sides;
+  return { ...change, sides: [{ ...outer!, weight: outer!.weight * weight }, ...inner] };
+}
+
+/** Bone changes as one side of a blend whose other sides change bones too. */
+function onSide(changes: readonly AnimBoneModifier[], blend: number, side: number, weight: number): AnimBoneModifier[] {
+  return changes.map((change) => ({ ...change, sides: [{ blend, side, weight }, ...(change.sides ?? [])] }));
+}
+
+/** A bone change a pose graph reached, before `weight` (that of the pose it is part of) applies to it. */
+interface WeighedChange {
+  change: AnimBoneModifier;
+  weight: number;
+}
+
+/** The changes one input of a blend made: `changes[start]` up to the next input's, at the input's weight. */
+interface ChangeSideRange {
+  start: number;
+  weight: number;
+  /** The input's place in a Layered Blend per Bone, which weighs it per bone. */
+  mask?: AnimLayerMaskRef;
+}
+
+/**
+ * Marks the changes a blend's inputs made as its sides when more than one input changes bones, so that render mixes
+ * the inputs' results. A single input's changes only weigh as much as it does.
+ */
+function markSides(ctx: EvalContext, changes: WeighedChange[], ranges: readonly ChangeSideRange[]): void {
+  const endOf = (side: number) => ranges[side + 1]?.start ?? changes.length;
+  if (ranges.filter(({ start }, side) => endOf(side) > start).length < 2) return;
+  const blend = ++ctx.changeBlends;
+  ranges.forEach(({ start, weight, mask }, side) => {
+    for (let at = start; at < endOf(side); at++) {
+      const { change, weight: own } = changes[at]!;
+      const { masks, ...inside } = scaleChange(change, own / weight);
+      const rest = mask ? masks?.filter((ref) => ref.blend !== mask.blend) : masks;
+      changes[at] = {
+        change: {
+          ...inside,
+          ...(rest?.length ? { masks: rest } : {}),
+          sides: [{ blend, side, weight: 1, ...(mask ? { masks: [mask] } : {}) }, ...(inside.sides ?? [])],
+        },
+        weight,
+      };
+    }
+  });
 }
 
 /** A state's own event (Enter, Exit, Fully Blended), which always fires. */
@@ -290,6 +345,7 @@ const EMPTY_OPEN = new Map<string, AnimOpenWindow>();
 
 interface AnimEvalScratch {
   cachedPoses: Map<string, PoseVisit | null>;
+  stateFacts: Map<string, AnimStateFacts>;
   blendSpaces: Map<string, BlendSpaceTick>;
   syncGroups: Map<string, { phase: number; leaderWeight: number; leaderCycleMs: number }>;
   playing: Map<string, number>;
@@ -303,6 +359,7 @@ const evalScratchPool: AnimEvalScratch[] = [];
 function acquireEvalScratch(): AnimEvalScratch {
   return evalScratchPool.pop() ?? {
     cachedPoses: new Map(),
+    stateFacts: new Map(),
     blendSpaces: new Map(),
     syncGroups: new Map(),
     playing: new Map(),
@@ -314,6 +371,7 @@ function acquireEvalScratch(): AnimEvalScratch {
 
 function releaseEvalScratch(scratch: AnimEvalScratch): void {
   scratch.cachedPoses.clear();
+  scratch.stateFacts.clear();
   scratch.blendSpaces.clear();
   scratch.syncGroups.clear();
   scratch.playing.clear();
@@ -437,8 +495,12 @@ interface EvalContext {
   dtSeconds: number;
   /** The Layered Blend per Bone nodes reached this tick, which layers' and bone changes' masks index. */
   layerBlends: AnimLayerBlend[];
+  /** How many blends had bone changes on more than one side this tick, which numbers them (`AnimChangeSide.blend`). */
+  changeBlends: number;
   /** Each cached pose evaluated this tick by name; a null visit is one still being evaluated (a cycle reads nothing). */
   cachedPoses: Map<string, PoseVisit | null>;
+  /** The facts of each state in play from before this tick's advance: the active one's and that of the one blending out. */
+  stateFacts: Map<string, AnimStateFacts>;
   /** The slot animations playing this tick, advanced once before the State Machine runs. */
   slots: Readonly<Record<string, AnimSlotState>>;
   previousPlayers: Readonly<Record<string, AnimPlayerClock>>;
@@ -671,7 +733,7 @@ function factsFor(clock: Clock, durationMs: number, loop: boolean, previousTotal
   const durationSeconds = durationMs / 1000;
   const remainingRatio = Math.max(0, 1 - clock.normalised);
   return {
-    elapsedSeconds: clock.timeMs / 1000,
+    elapsedSeconds: clock.normalised * durationSeconds,
     durationSeconds,
     normalisedTime: clock.normalised,
     remainingSeconds: remainingRatio * durationSeconds,
@@ -705,12 +767,13 @@ function playerTiming(node: GraphNode, data: AnimPoseData | undefined): { durati
   return { durationMs: Math.max(1, clip.durationMs), playRate, loop: clip.loop };
 }
 
-/** Where a player starts: its Start Position (3D, 0 to 1) or Start Frame (2D, over its frame count). */
+/** Where a player starts: its Start Position (3D, 0 to 1), or where its Start Frame (2D) begins. */
 function playerStart(node: GraphNode, data: AnimPoseData | undefined, durationMs: number): AnimPlayerClock {
   let start: number;
   if (node.type.startsWith("anim.frame.")) {
-    const frameCount = typeof node.data.frameCount === "number" && node.data.frameCount > 0 ? node.data.frameCount : 0;
-    start = frameCount > 0 ? dataValue(data, node, "startFrame", 0) / frameCount : 0;
+    const starts = Array.isArray(node.data.frameStarts) ? node.data.frameStarts as unknown[] : [];
+    const frame = Math.min(starts.length - 1, Math.max(0, Math.trunc(dataValue(data, node, "startFrame", 0))));
+    start = Number(starts[frame] ?? 0);
   } else {
     start = dataValue(data, node, "startPosition", 0);
   }
@@ -1013,7 +1076,7 @@ function cachedPoseVisit(ctx: EvalContext, name: string, stateId: string): PoseV
   const graphKey = animPoseGraphKey(saved.stateId);
   const source = poseInputSource(poseGraphIndex(saved.graph), saved.node.id, "pose");
   const visit = source
-    ? visitPoseGraph(ctx, graphKey, saved.graph, ctx.inputs.poseData?.(graphKey, null), ctx.dtSeconds, false, stateId, source)
+    ? visitPoseGraph(ctx, graphKey, saved.graph, ctx.inputs.poseData?.(graphKey, ctx.stateFacts.get(saved.stateId) ?? null), ctx.dtSeconds, false, stateId, source)
     : EMPTY_VISIT;
   ctx.cachedPoses.set(name, visit);
   return visit;
@@ -1039,9 +1102,20 @@ function visitPoseGraph(
   const layers: AnimClipLayer[] = [];
   const pending: Pending[] = [];
   const sources: PoseVisit["sources"] = [];
-  const modifiers: AnimBoneModifier[] = [];
+  const changes: WeighedChange[] = [];
   const motion: RootMotionPart[] = [];
   const visited = new Set<string>();
+  /** The inputs of a blend of whole poses, at their weights. */
+  const visitSides = (
+    node: GraphNode, pins: readonly string[], weights: readonly number[],
+    weight: number, flipX: boolean, flipY: boolean, masks: AnimLayerMaskRef[] | undefined, additive: boolean,
+  ): void => {
+    markSides(ctx, changes, pins.map((pin, position) => {
+      const side = { start: changes.length, weight: weight * weights[position]! };
+      visit(poseInputSource(index, node.id, pin), side.weight, flipX, flipY, masks, additive);
+      return side;
+    }));
+  };
   const visit = (
     node: GraphNode | undefined,
     weight: number,
@@ -1183,8 +1257,7 @@ function visitPoseGraph(
     }
     if (node.type === ANIM_POSE_BLEND_TYPE) {
       const alpha = Math.min(1, Math.max(0, dataValue(data, node, "alpha", 0.5)));
-      visit(poseInputSource(index, node.id, "a"), weight * (1 - alpha), flipX, flipY, masks, additive);
-      visit(poseInputSource(index, node.id, "b"), weight * alpha, flipX, flipY, masks, additive);
+      visitSides(node, ["a", "b"], [1 - alpha, alpha], weight, flipX, flipY, masks, additive);
       return;
     }
     if (isSlotNodeType(node.type)) {
@@ -1239,11 +1312,14 @@ function visitPoseGraph(
       const weights = filters.map((_, position) =>
         Math.min(1, Math.max(0, dataValue(data, node, `blendWeight${position}`, 1))));
       const blend = weights.some((value) => value > 0) && weight > 0 ? ctx.layerBlends.push({ filters, weights }) - 1 : -1;
+      const sides: ChangeSideRange[] = [{ start: changes.length, weight, mask: { blend, input: -1 } }];
       visit(poseInputSource(index, node.id, "basePose"), weight, flipX, flipY, blend < 0 ? masks : withMask(masks, blend, -1), additive);
       filters.forEach((_, position) => {
         const source = poseInputSource(index, node.id, `blendPose${position}`);
+        sides.push({ start: changes.length, weight: weight * weights[position]!, mask: { blend, input: position } });
         visit(source, weight * weights[position]!, flipX, flipY, blend < 0 ? masks : withMask(masks, blend, position), additive);
       });
+      if (blend >= 0) markSides(ctx, changes, sides);
       return;
     }
     if (node.type === ANIM_POSE_USE_CACHED_TYPE) {
@@ -1267,7 +1343,7 @@ function visitPoseGraph(
       if (!maskedToBranch(masks)) for (const part of cached.motion) motion.push({ ...part, weight: part.weight * weight });
       for (const modifier of cached.modifiers) {
         const nested = masks && modifier.masks ? [...masks, ...modifier.masks] : masks ?? modifier.masks;
-        modifiers.push({ ...modifier, alpha: modifier.alpha * weight, ...(nested ? { masks: nested } : {}) });
+        changes.push({ change: nested ? { ...modifier, masks: nested } : modifier, weight });
       }
       return;
     }
@@ -1279,7 +1355,7 @@ function visitPoseGraph(
       // The bone changes after the pose it takes, so a change deeper in the graph applies first.
       visit(poseInputSource(index, node.id, "sourcePose"), weight, flipX, flipY, masks, additive);
       if (additive) return;
-      const alpha = Math.min(1, Math.max(0, dataValue(data, node, "alpha", 1))) * weight;
+      const alpha = weight > 0 ? Math.min(1, Math.max(0, dataValue(data, node, "alpha", 1))) : 0;
       const modifier = node.type === ANIM_CONTROL_TRANSFORM_BONE_TYPE
         ? transformBoneModifier(node, data, alpha)
         : node.type === ANIM_CONTROL_TWO_BONE_IK_TYPE
@@ -1289,7 +1365,7 @@ function visitPoseGraph(
             : node.type === ANIM_CONTROL_FOOT_PLACEMENT_TYPE
               ? footPlacementModifier(node, alpha)
               : lookAtModifier(node, easedLookAtTarget(ctx, key, node, vectorOf(dataValue<unknown>(data, node, "target", null), 0), dtSeconds, fresh), alpha);
-      if (modifier) modifiers.push(masks ? { ...modifier, masks } : modifier);
+      if (modifier) changes.push({ change: masks ? { ...modifier, masks } : modifier, weight });
       return;
     }
     if (node.type === ANIM_POSE_BLEND_BY_BOOL_TYPE || node.type === ANIM_POSE_BLEND_BY_INT_TYPE) {
@@ -1298,7 +1374,7 @@ function visitPoseGraph(
         ? (dataValue(data, node, "active", true) ? 0 : 1)
         : clampIndex(dataValue(data, node, "activeIndex", 0), pins.length);
       const weights = blendSelector(ctx, key, node, pins.length, target, dtSeconds, fresh);
-      pins.forEach((pin, position) => visit(poseInputSource(index, node.id, pin), weight * weights[position]!, flipX, flipY, masks, additive));
+      visitSides(node, pins, weights, weight, flipX, flipY, masks, additive);
       return;
     }
     if (node.type === ANIM_FRAME_SELECT_BY_BOOL_TYPE || node.type === ANIM_FRAME_SELECT_BY_INT_TYPE) {
@@ -1323,7 +1399,7 @@ function visitPoseGraph(
     // rest pose.
   };
   visit(start ?? index.output, 1, false, false);
-  return { layers, pending, sources, modifiers, motion };
+  return { layers, pending, sources, modifiers: changes.map(({ change, weight }) => scaleChange(change, weight)), motion };
 }
 
 function firstPoseInput(index: PoseGraphIndex, node: GraphNode): GraphNode | undefined {
@@ -1438,6 +1514,20 @@ function stateStart(state: AnimState, data: AnimPoseData | undefined, durationMs
   return player && !isBlendSpacePlayerType(player.type) ? playerStart(player, data, durationMs) : ZERO_CLOCK;
 }
 
+/** The facts of a state that blends out, one tick on from `facts`: its clock runs on as its players do. */
+function leavingFacts(
+  ctx: EvalContext, stateId: string, state: AnimState, data: AnimPoseData | undefined, facts: AnimStateFacts, dtSeconds: number,
+): AnimStateFacts {
+  const timing = stateTiming(ctx, stateId, state, data, dtSeconds, false);
+  const start = timing.restart
+    ? { timeMs: 0, loopCount: facts.loopCount, normalised: 0 }
+    : { timeMs: facts.normalisedTime * timing.durationMs, loopCount: facts.loopCount, normalised: facts.normalisedTime };
+  const clock = syncedStateClock(ctx, state,
+    advanceClock(start, timing.playRate > 0 ? dtSeconds * 1000 * timing.playRate : 0, timing.durationMs, timing.loop), start, timing);
+  return factsFor(clock, timing.durationMs / Math.max(0.001, timing.playRate), timing.loop,
+    totalNormalisedTime(facts.looping, facts.loopCount, facts.normalisedTime));
+}
+
 /** The State Machine's tick: run its active state's graph and transitions, and blend. */
 function evaluateMachine(
   ctx: EvalContext,
@@ -1456,6 +1546,8 @@ function evaluateMachine(
   const entered = !sameState;
   const currentKey = animPoseGraphKey(stateId);
   // Data inputs see the state's facts from before this tick's advance.
+  if (previous?.blendFromStateId && previous.blendFromFacts) ctx.stateFacts.set(previous.blendFromStateId, previous.blendFromFacts);
+  if (previous && sameState) ctx.stateFacts.set(stateId, previous.facts);
   const currentData = ctx.inputs.poseData?.(currentKey, previous && sameState ? previous.facts : null);
   const timing = stateTiming(ctx, stateId, current, currentData, dtSeconds, entered);
   const start = sameState
@@ -1511,6 +1603,7 @@ function evaluateMachine(
   let blendFromStateId = previous?.blendFromStateId ?? null;
   let blendElapsedMs = previous?.blendElapsedMs ?? 0;
   let blendSeconds = previous?.blendSeconds ?? 0;
+  let blendFromFacts = previous?.blendFromFacts;
   let fromVisit: PoseVisit = EMPTY_VISIT;
   // Blending from a state that is still blending out keeps the frame it left.
   const wasBlending = !!blendFromStateId;
@@ -1518,6 +1611,7 @@ function evaluateMachine(
     blendFromStateId = stateId;
     blendElapsedMs = Math.max(0, dtSeconds) * 1000;
     blendSeconds = startedBlend.blendSeconds;
+    blendFromFacts = currentFacts;
     fromVisit = currentVisit;
   } else if (nextId !== stateId) {
     blendFromStateId = null;
@@ -1527,7 +1621,9 @@ function evaluateMachine(
     blendElapsedMs += Math.max(0, dtSeconds) * 1000;
     const from = states.get(blendFromStateId)!;
     const fromKey = animPoseGraphKey(blendFromStateId);
-    fromVisit = visitPoseGraph(ctx, fromKey, from.stateGraph, ctx.inputs.poseData?.(fromKey, null), dtSeconds, false, blendFromStateId);
+    const fromData = ctx.inputs.poseData?.(fromKey, blendFromFacts ?? null);
+    if (blendFromFacts) blendFromFacts = leavingFacts(ctx, blendFromStateId, from, fromData, blendFromFacts, dtSeconds);
+    fromVisit = visitPoseGraph(ctx, fromKey, from.stateGraph, fromData, dtSeconds, false, blendFromStateId);
   } else {
     blendFromStateId = null;
     blendElapsedMs = 0;
@@ -1560,7 +1656,11 @@ function evaluateMachine(
   const steadyToOnly = from === EMPTY_VISIT;
   const layers = steadyToOnly ? to.layers : [...from.layers, ...to.layers];
   const sources = steadyToOnly ? to.sources : [...from.sources, ...to.sources];
-  const modifiers = steadyToOnly ? to.modifiers : [...from.modifiers, ...to.modifiers];
+  // Both states change bones: each state's changes keep their own alpha, and render mixes the two results by weight.
+  const modifiers = steadyToOnly ? to.modifiers
+    : from.modifiers.length > 0 && to.modifiers.length > 0
+      ? [...onSide(fromVisit.modifiers, CROSSFADE_BLEND, 0, fromWeight), ...onSide(nextVisit.modifiers, CROSSFADE_BLEND, 1, toWeight)]
+      : [...from.modifiers, ...to.modifiers];
   const motion = steadyToOnly ? to.motion : [...from.motion, ...to.motion];
 
   // Events in the order they happened: the state left (its own crossings, then Exit), the state entered (Enter, then
@@ -1602,6 +1702,7 @@ function evaluateMachine(
     blendElapsedMs,
     blendSeconds,
     loopCount: nextClock.loopCount,
+    ...(blendFromStateId && blendFromFacts ? { blendFromFacts } : {}),
   };
   return { state, layers, pending, sources, modifiers, motion };
 }
@@ -1697,7 +1798,9 @@ export function evaluateAnimGraph(
       machine: doc.stateMachine,
       dtSeconds,
       layerBlends: [],
+      changeBlends: 0,
       cachedPoses: scratch.cachedPoses,
+      stateFacts: scratch.stateFacts,
       previousPlayers: previous?.players ?? EMPTY_RECORD,
       players: {},
       previousSelectors: previous?.selectors ?? EMPTY_RECORD,

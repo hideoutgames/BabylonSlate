@@ -61,16 +61,26 @@ export interface ClassHeaderContext {
   classId: string;
   /** The latent functions of the project (`latentFunctionKey`), the Class's own included. */
   latentFunctions: ReadonlySet<string>;
+  /** A Function Library's functions that need a running game, by name: the first node that does (`GraphClassMember.needsGame`). */
+  gameFunctions: ReadonlyMap<string, string>;
 }
 
-/** `graph` with each of its own functions that waits marked `async`, as a Code class's `async` method is. */
-function withLatentFunctionsMarked(graph: SerializedGraph, context: ClassHeaderContext): SerializedGraph {
-  if (!graph.members?.some((member) => member.kind === "function" && context.latentFunctions.has(latentFunctionKey(context.classId, member.name)))) return graph;
+/**
+ * `graph` with each of its own functions that waits marked `async`, as a Code class's `async` method is, and a library's
+ * that needs a running game with the node that does.
+ */
+function withFunctionFacts(graph: SerializedGraph, { classId, latentFunctions, gameFunctions }: ClassHeaderContext): SerializedGraph {
   return {
     ...graph,
-    members: graph.members.map((member) => member.kind === "function" && context.latentFunctions.has(latentFunctionKey(context.classId, member.name))
-      ? { ...member, async: true }
-      : member),
+    members: graph.members?.map((member) => {
+      if (member.kind !== "function") return member;
+      const needsGame = gameFunctions.get(member.name);
+      return {
+        ...member,
+        ...(latentFunctions.has(latentFunctionKey(classId, member.name)) ? { async: true as const } : {}),
+        ...(needsGame ? { needsGame } : {}),
+      };
+    }),
   };
 }
 
@@ -135,7 +145,7 @@ export function headerMetaForSave(
   if (type === "Class") {
     const declared = withPlacedCustomEventMembers(content as SerializedGraph);
     // A function that waits returns a Promise to Code, which `async` tells it (`codeIdeGraphClasses`).
-    const graph = classContext ? withLatentFunctionsMarked(declared, classContext) : declared;
+    const graph = classContext ? withFunctionFacts(declared, classContext) : declared;
     return classHeaderMeta(
       graph as {
         members?: Array<{

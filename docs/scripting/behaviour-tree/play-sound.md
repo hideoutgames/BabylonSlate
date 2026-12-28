@@ -19,3 +19,4 @@ Plays an Audio asset from the actor and succeeds.
 - It fails if no Audio asset is chosen or the asset is missing.
 - The Audio asset's own Loop setting applies.
 - The Audio asset loads with the tree.
+- A sound still playing stops when the tree aborts a running task, when the component changes its tree, and when the actor is destroyed.

@@ -298,7 +298,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     generation: number,
   ): Promise<void> {
     if (!document || document.domain !== "postProcess") {
-      if (document) this.fail("A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose a Material whose Domain is Post-Process.");
+      if (document) this.fail("A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose a Material whose Domain is Post-Process.", { code: "material.framegraph.domain" });
       else this.fail(postProcessMaterialMissingMessage(), { code: POST_PROCESS_MATERIAL_MISSING_CODE });
       return;
     }

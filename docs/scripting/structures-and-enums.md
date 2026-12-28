@@ -60,6 +60,17 @@ When you change a field's type, a stored value that the new type cannot hold (su
 
 **Duplicate** gives the copy of a Structure its own fields: values of the copy and of the original never mix.
 
+## Missing values
+
+When a graph reads a value that is not there, an Enum reads as its first member and a Structure as a new value, with each field at its default. That is what these give:
+
+- [Get Array Item](class/get-array-item.md) with an index outside the array, [Get First Array Item](class/get-first-array-item.md) and [Get Last Array Item](class/get-last-array-item.md) of an empty array, and [Get Map Value](class/get-map-value.md) with a key the map lacks.
+- [Find Array Item by Field](class/find-array-item-by-field.md) when no item matches, and the items [Resize Array](class/resize-array.md) adds.
+- A function's output that nothing sets.
+- [Break Structure](class/break-structure.md) for a field the value lacks: the field's own default.
+
+So a [Switch on Enum](class/switch-on-enum.md) after such a read runs the first member's output. Use the node's **Success** or **Found** to tell a missing value from a stored one.
+
 ## Undo a delete
 
 Deleting an Enum member or a Structure field that is in use is one Undo step of the Enum's or Structure's tab. <kbd>Mod</kbd>+<kbd>Z</kbd> there brings the member or field back together with every value and wire the delete changed, in every asset, open or not, and saves those assets again. Redo deletes it again the same way.

@@ -8,6 +8,7 @@ import {
   normalizeSpriteBlendSpacePayload,
   parseSpriteAnimationPayload,
   spriteAnimationDurationMs,
+  spriteAnimationFrameStarts,
 } from "@haptic/assets";
 import { asRecord } from "./as-record";
 
@@ -73,10 +74,7 @@ function buildCatalogEntry(header: CatalogAsset["header"]): AnimClipCatalogEntry
       : undefined;
   const modelGuid =
     header.type === "Animation" ? trimmed(payload.modelGuid) : "";
-  const frameCount =
-    header.type === "SpriteAnimation" && Array.isArray(payload.frames) && payload.frames.length > 0
-      ? payload.frames.length
-      : undefined;
+  const frameStarts = spriteAnimation && Array.isArray(payload.frames) && spriteAnimation.frames.length > 0 ? spriteAnimationFrameStarts(spriteAnimation) : undefined;
   const animation = header.type === "Animation" ? normalizeAnimationPayload(payload) : undefined;
   const additive = animation?.additive;
   const rootMotionBone = animation ? animationRootMotionBone(payload) : null;
@@ -95,7 +93,7 @@ function buildCatalogEntry(header: CatalogAsset["header"]): AnimClipCatalogEntry
       typeof payload.clipName === "string" ? payload.clipName : undefined,
     dependencyGuids: header.dependencies ?? [],
     ...(durationMs !== undefined ? { durationMs } : {}),
-    ...(frameCount !== undefined ? { frameCount } : {}),
+    ...(frameStarts ? { frameStarts } : {}),
     ...(skeletonGuid ? { skeletonGuid } : {}),
     ...(modelGuid ? { modelGuid } : {}),
     ...(events.length > 0 ? { events } : {}),

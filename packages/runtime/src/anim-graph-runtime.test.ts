@@ -233,6 +233,19 @@ describe("AnimGraphRuntime", () => {
     expect(runtime.refusedEnumValue(component, "Speed", "fast")).toBeUndefined();
   });
 
+  it("reads a variable's default before the graph first runs, and what a script set before then", () => {
+    const document = createDefaultAnimGraph();
+    document.variables = [
+      { id: "speed", name: "Speed", typeId: "float", defaultValue: 3 },
+      { id: "armed", name: "Armed", typeId: "bool" },
+    ];
+    const { actors, runtime } = setup(document);
+    const component = actors[0]!.components[0]!;
+    component.setVariable("Armed", true);
+    expect([runtime.readVariable(component, "Speed"), runtime.readVariable(component, "Armed"), runtime.readVariable(component, "Other")])
+      .toEqual([3, true, undefined]);
+  });
+
   it("gives each component its own copy of an object variable default", () => {
     const document = createDefaultAnimGraph();
     const tags = { Tags: ["Idle"] };
@@ -310,6 +323,25 @@ describe("AnimGraphRuntime slots", () => {
     runtime.tick(0.1);
     runtime.tick(0.1);
     expect(order).toEqual(["blendOut:true", "completed:true"]);
+    expect(control.isSlotActive("DefaultSlot")).toBe(false);
+  });
+
+  it("counts a slot as active from Stop Slot Animation until its blend out has run", () => {
+    const { actors, runtime } = setup(slottedGraph());
+    runtime.replaceAnimClipCatalog(catalog);
+    const control = runtime.control(actors[0]!.components[0]!)!;
+    control.playSlotAnimation({ ...request, loopCount: 0 });
+    runtime.tick(0.1);
+    control.stopSlotAnimation("DefaultSlot", 0.2);
+    expect(control.isSlotActive("DefaultSlot")).toBe(true);
+    runtime.tick(0.1);
+    expect(control.isSlotActive("DefaultSlot")).toBe(true);
+    runtime.tick(0.1);
+    expect(control.isSlotActive("DefaultSlot")).toBe(false);
+    control.stopSlotAnimation("DefaultSlot", 0.2);
+    expect(control.isSlotActive("DefaultSlot")).toBe(false);
+    control.playSlotAnimation({ ...request, loopCount: 0 });
+    control.stopSlotAnimation("DefaultSlot", 0);
     expect(control.isSlotActive("DefaultSlot")).toBe(false);
   });
 
