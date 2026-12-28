@@ -262,7 +262,6 @@ export class ProjectService {
   private assetRegistrySession = -1;
   /** The id of the folder `assetRegistry` was scanned from. */
   private assetRegistryFolder: string | null = null;
-  private readonly registryMounts = new Set<{ session: number; promise: Promise<AssetRegistry> }>();
   private sourceLoading: AssetLoadingService | null = null;
   private sourceSession = 0;
   private projectSearchIndex: ProjectSearchIndex | null = null;
@@ -424,7 +423,6 @@ export class ProjectService {
       registry: () => this.assetRegistry,
       encodeRegistry: () => this.encodeRegistry(),
       sourceSession: () => this.sourceSession,
-      registryMounts: () => this.registryMounts,
       plugins: () => this.projectPlugins.descriptors,
       writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
       emitRegistryChange: () => this.emitRegistryChange(),
@@ -1469,7 +1467,8 @@ export class ProjectService {
   private mountAssetRegistry(): Promise<AssetRegistry> {
     const open = this.openFolderRegistry();
     if (open) return this.rescanAssetRegistry(open, { reread: true });
-    return this.trackMount((session) => this.mountAssetRegistryAttempt(() => session === this.sourceSession));
+    const session = this.sourceSession;
+    return this.mountAssetRegistryAttempt(() => session === this.sourceSession);
   }
 
   /** The registry of the folder that is open now, or null while its project is being opened. */
@@ -1477,21 +1476,10 @@ export class ProjectService {
     return this.assetRegistryFolder === this.storage.getCurrentFolder()?.id ? this.assetRegistry : null;
   }
 
-  private rescanAssetRegistry(registry: AssetRegistry, options: { reread?: boolean }): Promise<AssetRegistry> {
+  private async rescanAssetRegistry(registry: AssetRegistry, options: { reread?: boolean }): Promise<AssetRegistry> {
     // Reload Project starts a session of its own but keeps the registry, so it ends no rescan that is running.
-    return this.trackMount(async () => {
-      await registry.rescanning(() => this.scanAssetRoots(() => this.openFolderRegistry() === registry, registry), options);
-      return registry;
-    });
-  }
-
-  /** Counts a mount or rescan as running (`registryMounts`) for the session it was started in. */
-  private trackMount(mount: (session: number) => Promise<AssetRegistry>): Promise<AssetRegistry> {
-    const session = this.sourceSession, promise = mount(session), entry = { session, promise };
-    this.registryMounts.add(entry);
-    const finished = () => { this.registryMounts.delete(entry); };
-    void promise.then(finished, finished);
-    return promise;
+    await registry.rescanning(() => this.scanAssetRoots(() => this.openFolderRegistry() === registry, registry), options);
+    return registry;
   }
 
   private async mountAssetRegistryAttempt(current: () => boolean): Promise<AssetRegistry> {

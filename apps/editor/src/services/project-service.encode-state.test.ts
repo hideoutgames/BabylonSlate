@@ -248,6 +248,25 @@ describe("texture encode state writes", () => {
     expect(readAssetDocumentHeader(await storage.readBinary(texture!.path)).payload.compressionState).toBe("compressed");
   });
 
+  it("reports no failed encode when one is saved while a rescan follows another", async () => {
+    const { encode, calls } = gatedEncode();
+    const { storage, service } = await openService(encode);
+    const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const readdir = storage.readdir.bind(storage);
+    vi.spyOn(storage, "readdir").mockImplementation((path) => new Promise((resolve) => setImmediate(() => resolve(readdir(path)))));
+    let saved = false;
+    // Two at a time, so one is always running.
+    const rescan = async (): Promise<void> => { while (!saved) await service.remountRegistry(); };
+    const rescans = Promise.all([rescan(), rescan()]);
+    calls[0]!.finish();
+    await vi.waitFor(() => expect(service.textureEncodingGuids.size).toBe(0));
+    saved = true;
+    await rescans;
+    expect(service.registry!.getByGuid(texture!.header.guid)!.header.payload.compressionState).toBe("compressed");
+    expect(service.sessionDiagnostics.filter((line) => /^Texture/.test(line))).toEqual([]);
+  });
+
   it("encodes once when a retry repeats the request an encode already has", async () => {
     const { encode, calls } = gatedEncode();
     const { service } = await openService(encode);
