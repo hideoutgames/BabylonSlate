@@ -208,7 +208,7 @@ describe("beginSlotModelAnimLoad", () => {
   it.each<[string, Layer[][], number, number]>([
     ["mixes crossfade layers by weight", [[["First", 1, 0.5], ["Second", 0.5, 0.5]]], 0.75, 0.25],
     ["keeps the outgoing pose when the incoming layer has no weight", [[["First", 1, 1], ["Second", 0.5, 0]]], 1, 0],
-    ["plays a clip shared by two layers once at the current state's time", [[["First", 0.25, 0.5], ["First", 0.75, 0.5]]], 0.75, 0],
+    ["blends a clip two states play at two times", [[["First", 0.25, 0.5], ["First", 0.75, 0.5]]], 0.5, 0],
     ["poses only the latest crossfade of a slot", [
       [["First", 1, 0.2], ["Second", 0.5, 0.8]],
       [["First", 1, 0.5], ["Second", 0.5, 0.5]],

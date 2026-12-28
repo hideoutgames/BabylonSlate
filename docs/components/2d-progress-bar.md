@@ -17,6 +17,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Enabled | Turns the control on or off. Default on. |
 | Width, Height | Size of the bar in pixels. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 1. If Min is above Max, the two swap. |
+| Step | Snaps the value to multiples of this amount from Min. 0, the default, is continuous. |
 | Value | The current value, kept inside the range. Default is Min. |
 | Orientation | Horizontal or Vertical. A vertical bar fills upward. Default Horizontal. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |

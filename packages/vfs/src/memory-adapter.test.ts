@@ -38,6 +38,9 @@ describe("memory storage adapter", () => {
     expect((await storage.readBinaryRange("asset", 1, 2, selected.revision)).bytes).toEqual(new Uint8Array([2, 3]));
     await storage.writeBinary("asset", new Uint8Array([5, 6, 7, 8]));
     await expect(storage.readBinaryRange("asset", 1, 2, selected.revision)).rejects.toThrow(/revision/i);
+    // Also when the new file is too short for the range, so a reader knows to start over.
+    await storage.writeBinary("asset", new Uint8Array([9]));
+    await expect(storage.readBinaryRange("asset", 1, 2, selected.revision)).rejects.toThrow(/revision/i);
     await expect(storage.readBinaryRange("asset", Number.MAX_SAFE_INTEGER, 1)).rejects.toThrow(/range/i);
     expect(storage.getReadMetrics()).toMatchObject({ actualBytesRead: 4, fullReads: 0 });
   });

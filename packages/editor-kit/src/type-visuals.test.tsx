@@ -182,7 +182,6 @@ describe("Class kind labels", () => {
     [["Patrol", "BTTask", "Object"], "Behaviour Tree Task"],
     [["IsHungry", "BTDecorator", "Object"], "Behaviour Tree Decorator"],
     [["Scan", "BTService", "Object"], "Behaviour Tree Service"],
-    [["Random", "BTComposite", "Object"], "Behaviour Tree Composite"],
     [["Bounce", "RichText2DAppearMode", "Object"], "Rich Text Appear Mode"],
     [["Wobble", "RichText2DLetterEffect", "Object"], "Rich Text Letter Effect"],
     [["ItemTag", "RichText2DDecorator", "Object"], "Rich Text Decorator"],

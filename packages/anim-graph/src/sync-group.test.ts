@@ -86,6 +86,15 @@ describe("Sync Groups", () => {
     expect(entered.syncGroups?.Locomotion).toEqual({ phase: expect.closeTo(0.5, 6), cycleMs: 1000 });
   });
 
+  it("keeps two states of one Animation at one time through their blend, which without a group each start their own", () => {
+    const times = (syncGroup?: string) => {
+      const doc = { ...createDefaultAnimGraph("Loco"), stateMachine: { ...walkRun(syncGroup).stateMachine, states: [state("walk", 1000, syncGroup), { ...state("run", 1000, syncGroup), stateGraph: state("walk", 1000, syncGroup).stateGraph }] } };
+      return walkThenRun(doc).blending.layers.map((layer) => [layer.stateId, layer.clipAssetGuid, Number(layer.normalisedTime.toFixed(6))]);
+    };
+    expect(times("Locomotion")).toEqual([["walk", "walk", 0.6], ["run", "walk", 0.6]]);
+    expect(times()).toEqual([["walk", "walk", 0.6], ["run", "walk", 0.1]]);
+  });
+
   it("leaves players without a group, and players that do not loop, on their own time", () => {
     const { entered } = walkThenRun(walkRun(undefined));
     expect(timeOf(entered, "run")).toBe(0);

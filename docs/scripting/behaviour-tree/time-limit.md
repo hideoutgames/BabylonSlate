@@ -15,3 +15,5 @@ Fails a node if it runs for longer than a set time.
 ## Notes
 
 - The node is aborted when the limit passes, so a long [**Wait**](wait.md) or [**Move to**](move-to.md) cannot stall the tree.
+- It counts the update the node starts in, and goes on across the repeats of a [**Loop**](loop.md) on the same node.
+- At 0 the node always fails, without running.

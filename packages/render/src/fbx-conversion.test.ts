@@ -6,7 +6,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Scene } from "@babylonjs/core/scene";
 import { FBXFileLoader } from "@babylonjs/loaders/FBX/fbxFileLoader";
-import { parseGlbForBrowse, splitGlbJsonBin } from "@haptic/assets";
+import { importModel, parseGlbForBrowse, splitGlbJsonBin } from "@haptic/assets";
 import { convertFbxToGlb } from "./fbx-conversion";
 import { createTestEngine } from "./test-support/test-engine";
 import { loadModelContainer } from "./model-container";
@@ -79,6 +79,14 @@ function skinnedBoundsAtRestAndMidClip(
 }
 
 describe("FBX canonical conversion", () => {
+  it("imports a plain model with nothing to tell about it", async () => {
+    // The exporter writes the material's shininess as specular extensions, which the file itself never named.
+    const box = fixture("box.fbx");
+    const bytes = await convertFbxToGlb(box);
+    const results = await importModel(bytes, { fileName: "box.glb", existingGuids: new Set() });
+    expect(results.flatMap((result) => result.notices ?? [])).toEqual([]);
+  });
+
   it("embeds selected texture sidecars and reports missing images instead of dropping them", async () => {
     const file = fixture("maxPbrMaterial_metalRough.fbx");
     await expect(convertFbxToGlb(file)).rejects.toThrow(/Missing FBX texture/);

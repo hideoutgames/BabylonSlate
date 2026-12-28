@@ -1198,7 +1198,7 @@ describe("content-browser-helpers", () => {
     expect(ENGINE_BASE_CLASSES).toContain("BTTask");
     expect(ENGINE_BASE_CLASSES).toContain("BTDecorator");
     expect(ENGINE_BASE_CLASSES).toContain("BTService");
-    expect(ENGINE_BASE_CLASSES).toContain("BTComposite");
+    expect(ENGINE_BASE_CLASSES).not.toContain("BTComposite");
   });
 
   it("excludes SceneLayer descendants from Class creation", () => {

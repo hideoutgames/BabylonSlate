@@ -376,11 +376,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
         } else if (move.guid) {
           const before = assetRegistry.getByGuid(move.guid);
           if (!before) return;
-          const moved = await assetRegistry.moveAsset(
-            move.guid,
-            dest.rootId,
-            assetRegistry.movedAssetPath(move.guid, dest.rootId, destRelative),
-          );
+          const moved = await assetRegistry.moveAsset(move.guid, dest.rootId, { folder: destRelative });
           onMoved?.(move);
           // What left the open folder leaves the selection too.
           const { guid } = move;

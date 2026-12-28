@@ -1,11 +1,12 @@
 import { UNITS_PER_METRE } from "./world-units";
 import { normalizeUpdateRate, type UpdateRate } from "./update-rate";
-import { holdToRange, type ValueRange } from "./value-range";
+import { COLOR_RANGE, holdToRange, type ValueRange } from "./value-range";
 
 export const MIRROR_CLASS_ID = "MirrorComponent";
 
 /** What a mirror's numbers are held to by the Inspector and by a write while the game runs. */
 export const MIRROR_RANGES = {
+  tint: COLOR_RANGE,
   width: { min: 1 },
   height: { min: 1 },
   /** Below its least a reflection is too coarse to read as a mirror. */

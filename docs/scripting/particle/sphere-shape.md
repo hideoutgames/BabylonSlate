@@ -31,4 +31,5 @@ Spawns particles inside a sphere around the emitter and launches them outwards.
 
 ## Notes
 
-- Particles launch away from the sphere's centre unless both **Direction 1** and **Direction 2** are set.
+- Particles launch away from the sphere's centre unless both **Direction 1** and **Direction 2** are set. With a **Radius** of 0 they launch from one point in every direction.
+- A wired value outside a pin's range is held to it, and an invalid one takes the lowest.

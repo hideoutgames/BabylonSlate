@@ -52,9 +52,8 @@ export type ParticleOperand =
 export interface ParticleOperation {
   /**
    * The graph node id: the anchor for build diagnostics and focus. A bound on a
-   * wired `clampWired` pin is its own Maximum / Minimum / Clamp operation, and an
-   * angle pin in degrees its own Degrees to Radians operation, with the id
-   * `<node id>/<pin id>`.
+   * wired `clampWired` pin is its own operation (`<node id>/<pin id>/bound`), and an
+   * angle pin in degrees its own Degrees to Radians operation (`<node id>/<pin id>`).
    */
   id: string;
   nodeType: string;
@@ -84,27 +83,18 @@ export type ParticleGraphLowerResult =
 
 export type ParticleGraphLowerContext = ParticleGraphValidationContext;
 
+/** Holds a wired `clampWired` pin to its range, as Details holds a typed one. Internal to plans: no catalog node has it. */
+export const PARTICLE_BOUND_OPERATION = "bound";
+
 /**
- * Routes a wired value into a `clampWired` pin (Lifetime) through Maximum,
- * Minimum or Clamp against the pin's range, so the bound is part of the plan
- * and a wired 0 never reaches Babylon's `1 / lifeTime`.
+ * Routes a wired value into a `clampWired` pin through a bound against the pin's range, so a wired 0 never reaches
+ * Babylon's `1 / lifeTime` and a value that is not a number never reaches a particle.
  */
-function boundedOperation(
-  node: ParticleGraphNode,
-  pin: ParticlePinDefinition,
-  type: ParticleNumericType,
-  value: ParticleOperand,
-): ParticleOperation | null {
-  const bound = (limit: number): ParticleOperand => ({ kind: "constant", type: "float", value: [limit] });
-  const operation = (nodeType: string, inputs: Record<string, ParticleOperand>): ParticleOperation =>
-    ({ id: `${node.id}/${pin.id}`, nodeType, resolvedType: type, inputs, properties: {} });
+function boundedOperation(node: ParticleGraphNode, pin: ParticlePinDefinition, value: ParticleOperand): ParticleOperation | null {
+  if (!pin.clampWired) return null;
   const { min, max } = pin;
-  if (min !== undefined && max !== undefined) {
-    return operation("math.clamp", { value, min: bound(min), max: bound(max) });
-  }
-  if (min !== undefined) return operation("math.max", { a: value, b: bound(min) });
-  if (max !== undefined) return operation("math.min", { a: value, b: bound(max) });
-  return null;
+  return { id: `${node.id}/${pin.id}/bound`, nodeType: PARTICLE_BOUND_OPERATION, resolvedType: "float", inputs: { value },
+    properties: { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) } };
 }
 
 /**
@@ -178,14 +168,15 @@ export function lowerParticleGraphDocument(
           pinId: edge.sourcePinId,
           ...(conversion ? { conversion } : {}),
         };
-        const bounded =
-          (pin.clampWired && to && to !== "particle"
-            ? boundedOperation(node, pin, to, wired)
-            : null) ?? degreesToRadiansOperation(node, pin, wired);
-        if (bounded) operations.push(bounded);
-        inputs[pin.id] = bounded
-          ? { kind: "operation", operationId: bounded.id, pinId: "out" }
-          : wired;
+        let operand = wired;
+        // The bound is in the unit the pin is authored in, so it comes before the conversion.
+        for (const wrap of [boundedOperation, degreesToRadiansOperation]) {
+          const wrapped = wrap(node, pin, operand);
+          if (!wrapped) continue;
+          operations.push(wrapped);
+          operand = { kind: "operation", operationId: wrapped.id, pinId: "out" };
+        }
+        inputs[pin.id] = operand;
         continue;
       }
       const value = pin.type.kind === "particle" ? undefined : resolveParticlePinDefault(node, pin);

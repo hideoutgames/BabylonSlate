@@ -18,7 +18,7 @@ function emitter(edit?: Edit): ParticleEmitterPayload {
   return normalizeParticleEmitterPayload(payload);
 }
 
-const gpu = { backend: "compute", space: "world" } as const;
+const gpu = { backend: "transformFeedback", space: "world" } as const;
 
 describe("Basic emitter normalization", () => {
   it("loads a flat P17 emitter as the new defaults without its Texture", () => {
@@ -275,16 +275,14 @@ describe("Basic emitter plan", () => {
     });
   });
 
-  it("divides hemisphere speed by the radius only on WebGL2 transform feedback", () => {
+  it("launches every shape at the authored speed on the GPU as on the CPU, whatever its radius", () => {
     const payload = emitter((p) => {
-      p.shape = { kind: "hemisphere", radius: 2, radiusRange: 0, randomizer: 0 };
+      p.shape = { kind: "hemisphere", radius: 50, radiusRange: 0, randomizer: 0 };
       p.initialize.speed = { mode: "range", min: 2, max: 4 };
     });
-    const power = (backend: "cpu" | "transformFeedback" | "compute") =>
-      resolveBasicEmitterPlan(payload, { backend, space: "world" }).emitPower;
-    expect(power("transformFeedback")).toEqual({ min: 1, max: 2 });
-    expect(power("compute")).toEqual({ min: 2, max: 4 });
-    expect(power("cpu")).toEqual({ min: 2, max: 4 });
+    for (const backend of ["cpu", "transformFeedback"] as const) {
+      expect(resolveBasicEmitterPlan(payload, { backend, space: "world" }).emitPower).toEqual({ min: 2, max: 4 });
+    }
   });
 
   it("caps capacity on the CPU fallback only", () => {
@@ -316,11 +314,11 @@ describe("Basic emitter plan", () => {
         ],
       };
     });
-    const counts = (backend: "cpu" | "compute") =>
+    const counts = (backend: "cpu" | "transformFeedback") =>
       resolveBasicEmitterPlan(payload, { backend, space: "world" }).schedule.bursts.map(
         (burst) => burst.count,
       );
-    expect(counts("compute")).toEqual([1024, 300]);
+    expect(counts("transformFeedback")).toEqual([1024, 300]);
     expect(counts("cpu")).toEqual([512, 300]);
     expect(payload.spawn.bursts.entries[0]!.count).toBe(2000);
   });

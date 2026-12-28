@@ -447,6 +447,28 @@ describe("applyAnimStateToScene", () => {
     expect(missing).toEqual([]);
   });
 
+  it("blends one clip played at two times, in a state and across a crossfade", () => {
+    const door = { value: 0 };
+    const open = frameClip("Open", 40, "door-model", door);
+    const layer = (stateId: string, normalisedTime: number, weight: number) => ({
+      stateId, clipAssetGuid: "door-model", clipName: "Open", clipKind: "animation" as const, normalisedTime, weight,
+    });
+    const pose = (stateId: string, layers: Array<ReturnType<typeof layer>>) => applyAnimStateToScene(
+      { getPoseClips: () => [open] },
+      { type: "animState", slotId: 1, stateId, normalisedTime: 0, blendWeights: { [stateId]: 1 }, layers },
+    );
+    // A Blend of two Sequence Evaluators on one Animation, at its start and its end: a quarter and three quarters open.
+    pose("held", [layer("held", 0, 0.75), layer("held", 1, 0.25)]);
+    expect(door.value).toBeCloseTo(10);
+    pose("held", [layer("held", 0, 0.25), layer("held", 1, 0.75)]);
+    expect(door.value).toBeCloseTo(30);
+    // The left state goes on at its own time as the entered one starts: no jump to the start at the first tick.
+    pose("next", [layer("held", 0.5, 0.9), layer("next", 0, 0.1)]);
+    expect(door.value).toBeCloseTo(18);
+    pose("next", [layer("held", 0.75, 0.5), layer("next", 0.25, 0.5)]);
+    expect(door.value).toBeCloseTo(20);
+  });
+
   it("passes Layered Blend masks through, playing one clip apart under each input", () => {
     // The target is a bone named "spine", under the blend input's branch.
     const spine = { value: 0, name: "spine" };

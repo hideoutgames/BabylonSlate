@@ -1,5 +1,6 @@
 import type { SerializedComponent } from "@haptic/core";
 import { PREFAB_ROOT_ID } from "./prefab-preview";
+import { singleComponentDiagnostics } from "./single-component-diagnostics";
 import { diagnostic, type Diagnostic } from "@haptic/scripting";
 import { modelSimpleColliderCount, normalizeModelPayload, type AssetRegistry } from "@haptic/assets";
 import {
@@ -75,7 +76,7 @@ export function classPhysicsDiagnostics(
 
 /**
  * Warnings about components of `actors` that need each other, as Compiler Results rows: physics, and with
- * `spriteGraphName` a 2D Animation Graph with no Sprite to draw on. Pass `physicsWorld` for a Scene; a Class
+ * `spriteGraphName` a 2D Animation Graph with no Sprite to draw on, and a component an actor uses only the first of. Pass `physicsWorld` for a Scene; a Class
  * prefab can be placed in either world, so it omits it and the 2D Mesh collision check is skipped.
  */
 export function physicsPairingDiagnostics(
@@ -94,5 +95,5 @@ export function physicsPairingDiagnostics(
       actorId: warning.actorId,
       componentId: warning.componentId,
     }),
-  ), ...sprites];
+  ), ...sprites, ...singleComponentDiagnostics(actors, { assetGuid, graphId })];
 }

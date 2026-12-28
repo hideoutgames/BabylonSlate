@@ -24,6 +24,7 @@ import {
   type AnimationRootMotion,
   type AssetLoadingBudgets,
   type ChunkInput,
+  type RegistryLoadedAsset,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
 import { meshoptBoxGlb } from "@haptic/assets/test-support/meshopt-gltf";
@@ -342,8 +343,7 @@ describe("Play source ownership", () => {
   });
 
   describe("while a background encode writes a Texture the Scene uses", () => {
-    /** The Texture's file reads as changed from its write's start until `finish` lets the write land. */
-    async function busyTextureFixture() {
+    async function textureScene() {
       const storage = new MemoryStorageAdapter(), path = "assets/bricks.hasset";
       await storage.pickProjectFolder();
       await storage.mkdir("assets");
@@ -357,6 +357,14 @@ describe("Play source ownership", () => {
       const registry = new AssetRegistry(storage);
       await registry.mountRoot(projectContentRoot());
       const loading = createRegistryAssetLoadingService(registry, { projectId: "busy" });
+      const host = { registry, project: createEmptyProject("Busy"), createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
+      const acquire = (signal = new AbortController().signal) => acquirePlayAssetSources(host, ["scene"], { consumer: "Play Scene", signal });
+      return { storage, registry, loading, path, acquire };
+    }
+
+    /** The Texture's file reads as changed from its write's start until `finish` lets the write land. */
+    async function busyTextureFixture() {
+      const { storage, registry, loading, path, acquire } = await textureScene();
       const write = storage.writeBinary.bind(storage), read = storage.readBinaryRange.bind(storage);
       let finish!: () => void, writing = false, attempts = 0;
       const held = new Promise<void>((resolve) => { finish = resolve; });
@@ -373,10 +381,25 @@ describe("Play source ownership", () => {
       });
       const written = registry.setCompressionState("bricks", "encode_failed");
       await vi.waitFor(() => expect(writing).toBe(true));
-      const host = { registry, project: createEmptyProject("Busy"), createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
-      const acquire = (signal = new AbortController().signal) => acquirePlayAssetSources(host, ["scene"], { consumer: "Play Scene", signal });
       return { acquire, finish, written, loading, attempts: () => attempts };
     }
+
+    it("prepares with a Texture whose rename has taken the old file away already", async () => {
+      const { storage, registry, loading, acquire } = await textureScene();
+      const remove = storage.remove.bind(storage);
+      let finish!: () => void, removed = false;
+      const held = new Promise<void>((resolve) => { finish = resolve; });
+      vi.spyOn(storage, "remove").mockImplementation(async (...args) => { await remove(...args); removed = true; await held; });
+      const renamed = registry.renameAsset("bricks", "Stones");
+      await vi.waitFor(() => expect(removed).toBe(true));
+      const preparing = acquire();
+      preparing.catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      finish();
+      await renamed;
+      (await preparing).release();
+      loading.dispose();
+    });
 
     it("prepares once the write is done, instead of using up its attempts meanwhile", async () => {
       const { acquire, finish, written, loading, attempts } = await busyTextureFixture();
@@ -782,6 +805,50 @@ describe("Play source ownership", () => {
     expect(stored.get("scene")).toMatchObject({ type: "Scene", payload: { name: "Original", actors: [] } });
     prepared.release();
     fixture.loading.dispose();
+  });
+
+  it("prepares a Class while other compiles take every place of the asset loader, with a default Save Game to compile against", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    const documents = [
+      { guid: "script", type: "Class", version: 1, payload: { nodes: [{ id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} }], edges: [], members: [] }, parentClass: "Actor" },
+      { guid: "save", type: "SaveGame", version: currentFormat("SaveGame"), payload: { id: "save", schemaVersion: 1, fields: [{ id: "coins", name: "Coins", type: "int", default: 0 }] } },
+    ];
+    for (const { guid, ...header } of documents) await storage.writeBinary(`assets/${guid}${header.type === "Class" ? ".class" : ""}.hasset`, await encodeHasset({ header: {
+      guid, name: guid, engineVersion: "0.0.0", mode: "thin", dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1, requiredVariableNames: [], ...header,
+    }, chunks: [] }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    // One place, which this compile takes: anything it still read through the loader would wait for itself.
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "one-place", budgets: { concurrency: 1 } });
+    const project = createEmptyProject("One Place");
+    project.settings.saveGame.definitionGuid = "save";
+    const playContent = createPlayContentService({
+      documents: new DocumentService(),
+      project: { guid: "project", plugins: [], registry,
+        // As the project service reads a closed document: through the shared loader.
+        loadDocument: async (_kind: string, path: string) => {
+          const scope = loading.createScope(`Document Read: ${path}`);
+          const read = await scope.acquire<RegistryLoadedAsset>(registry.getByPath(path)!.header.guid, undefined, { dependencies: "none" });
+          scope.dispose();
+          return structuredClone(read.document.payload);
+        },
+        documentContentFromStored: (_kind: string, stored: { payload: unknown }) => structuredClone(stored.payload),
+        guidForPath: (path: string) => registry.getByPath(path)?.header.guid ?? null } as unknown as ProjectService,
+      readAssetChunk: async () => null, projectDocument: () => project, onPreviewScriptsCompiled: () => {},
+    });
+    const preparing = acquirePlayAssetSources({ registry, project, createScope: (owner) => loading.createScope(owner),
+      compile: (required, storedDocuments) => playContent.collectPlayPreviewScripts(required, [], project, { storedDocuments }) },
+    ["script"], { consumer: "Spawn Actor", signal: new AbortController().signal });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 2_000); });
+    const prepared = await Promise.race([preparing, waited]);
+    clearTimeout(timer);
+    expect(prepared?.game.scripts?.map((script) => script.classId)).toEqual(["script"]);
+    prepared?.release();
+    loading.dispose();
+    await preparing.catch(() => undefined);
   });
 
   it("keeps a Simulation's instrumented scripts and Play's scripts apart in the shared compile cache", async () => {

@@ -1,3 +1,4 @@
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 export interface CableProperties {
   enabled: boolean;
@@ -87,11 +88,22 @@ export function cablePropertiesEqual(a: CableProperties, b: CableProperties): bo
     a.sleepDelay === b.sleepDelay;
 }
 
-function finiteNumber(value: unknown, fallback: number, min: number, max: number): number {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.min(max, Math.max(min, value))
-    : fallback;
-}
+/** What a Cable's numbers are held to by the Inspector and by a write while the game runs. */
+export const CABLE_RANGES = {
+  cableLength: { min: 0.01 * UNITS_PER_METRE, max: 10000 * UNITS_PER_METRE },
+  numSegments: { min: 1, max: 64, whole: true },
+  cableWidth: { min: 0.001 * UNITS_PER_METRE, max: 10 * UNITS_PER_METRE },
+  numSides: { min: 3, max: 12, whole: true },
+  tileMaterial: { min: 0.01, max: 1000 },
+  solverIterations: { min: 1, max: 16, whole: true },
+  gravityScale: { min: -100, max: 100 },
+  damping: { min: 0, max: 1 },
+  substepTime: { min: 1 / 120, max: 1 / 15 },
+  maxSubsteps: { min: 1, max: 8, whole: true },
+  collisionFriction: { min: 0, max: 1 },
+  sleepThreshold: { min: 0, max: UNITS_PER_METRE },
+  sleepDelay: { min: 0, max: 10 },
+} as const satisfies Record<string, ValueRange>;
 
 /** The largest authored coordinate or acceleration component (10,000 km or km/s²), within a useful float-buffer range. */
 const MAX_CABLE_VECTOR = 1e6 * UNITS_PER_METRE;
@@ -120,26 +132,26 @@ export function parseCableProperties(value: unknown): CableProperties {
   return {
     enabled: source.enabled !== false,
     materialGuid: reference(source.materialGuid),
-    cableLength: finiteNumber(source.cableLength, defaults.cableLength, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
-    numSegments: Math.round(finiteNumber(source.numSegments, defaults.numSegments, 1, 64)),
-    cableWidth: finiteNumber(source.cableWidth, defaults.cableWidth, 0.001 * UNITS_PER_METRE, 10 * UNITS_PER_METRE),
-    numSides: Math.round(finiteNumber(source.numSides, defaults.numSides, 3, 12)),
-    tileMaterial: finiteNumber(source.tileMaterial, defaults.tileMaterial, 0.01, 1000),
+    cableLength: numberInRange(source.cableLength, defaults.cableLength, CABLE_RANGES.cableLength),
+    numSegments: numberInRange(source.numSegments, defaults.numSegments, CABLE_RANGES.numSegments),
+    cableWidth: numberInRange(source.cableWidth, defaults.cableWidth, CABLE_RANGES.cableWidth),
+    numSides: numberInRange(source.numSides, defaults.numSides, CABLE_RANGES.numSides),
+    tileMaterial: numberInRange(source.tileMaterial, defaults.tileMaterial, CABLE_RANGES.tileMaterial),
     attachStart: source.attachStart !== false,
     attachEnd: source.attachEnd !== false,
     endPosition: vector(source.endPosition, defaults.endPosition),
     targetActorId: reference(source.targetActorId),
     targetComponentId: reference(source.targetComponentId),
-    solverIterations: Math.round(finiteNumber(source.solverIterations, defaults.solverIterations, 1, 16)),
+    solverIterations: numberInRange(source.solverIterations, defaults.solverIterations, CABLE_RANGES.solverIterations),
     enableStiffness: source.enableStiffness === true,
-    gravityScale: finiteNumber(source.gravityScale, defaults.gravityScale, -100, 100),
+    gravityScale: numberInRange(source.gravityScale, defaults.gravityScale, CABLE_RANGES.gravityScale),
     cableForce: vector(source.cableForce, defaults.cableForce),
-    damping: finiteNumber(source.damping, defaults.damping, 0, 1),
-    substepTime: finiteNumber(source.substepTime, defaults.substepTime, 1 / 120, 1 / 15),
-    maxSubsteps: Math.round(finiteNumber(source.maxSubsteps, defaults.maxSubsteps, 1, 8)),
+    damping: numberInRange(source.damping, defaults.damping, CABLE_RANGES.damping),
+    substepTime: numberInRange(source.substepTime, defaults.substepTime, CABLE_RANGES.substepTime),
+    maxSubsteps: numberInRange(source.maxSubsteps, defaults.maxSubsteps, CABLE_RANGES.maxSubsteps),
     enableCollision: source.enableCollision === true,
-    collisionFriction: finiteNumber(source.collisionFriction, defaults.collisionFriction, 0, 1),
-    sleepThreshold: finiteNumber(source.sleepThreshold, defaults.sleepThreshold, 0, UNITS_PER_METRE),
-    sleepDelay: finiteNumber(source.sleepDelay, defaults.sleepDelay, 0, 10),
+    collisionFriction: numberInRange(source.collisionFriction, defaults.collisionFriction, CABLE_RANGES.collisionFriction),
+    sleepThreshold: numberInRange(source.sleepThreshold, defaults.sleepThreshold, CABLE_RANGES.sleepThreshold),
+    sleepDelay: numberInRange(source.sleepDelay, defaults.sleepDelay, CABLE_RANGES.sleepDelay),
   };
 }

@@ -19,7 +19,7 @@ import {
   type NodeRegistry,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
-import { addClipState, addTransition, setStateClip } from "./anim-graph-test-fixtures";
+import { addClipState, addTransition, openRuleScript, setStateClip } from "./anim-graph-test-fixtures";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
@@ -405,7 +405,7 @@ describe("runtime AnimationGraph scripts", () => {
     runtime.stop();
   });
 
-  it("emits weighted layers and clipAssetGuid while blending", () => {
+  it("emits weighted layers and clipAssetGuid while blending", async () => {
     const doc = createDefaultAnimGraph();
     setStateClip(doc, "idle", { assetGuid: "anim-idle", clipName: "Idle" });
     addClipState(doc, "run", "Run", { assetGuid: "sprite-1", clipName: "Run", durationMs: 400 }, "2d");
@@ -418,6 +418,7 @@ describe("runtime AnimationGraph scripts", () => {
       animGraphs: { "graph-1": doc },
       onCommand: (command) => commands.push(command),
     });
+    await runtime.loadScripts([openRuleScript("graph-1", "idle-to-run")]);
     runtime.start();
     runtime.realizePlayWorld();
     runtime.tick();
@@ -428,7 +429,7 @@ describe("runtime AnimationGraph scripts", () => {
     runtime.stop();
   });
 
-  it("starts a reloaded Scene's graph from its entry state instead of the departed actor's state", () => {
+  it("starts a reloaded Scene's graph from its entry state instead of the departed actor's state", async () => {
     const doc = createDefaultAnimGraph();
     setStateClip(doc, "idle", { assetGuid: "anim-idle", clipName: "Idle" });
     addClipState(doc, "run", "Run", { assetGuid: "sprite-1", clipName: "Run", durationMs: 400 }, "2d");
@@ -443,6 +444,7 @@ describe("runtime AnimationGraph scripts", () => {
       onCommand: (command) => commands.push(command),
     });
     try {
+      await runtime.loadScripts([openRuleScript("graph-1", "idle-to-run")]);
       runtime.start();
       runtime.realizePlayWorld();
       for (let tick = 0; tick < 30; tick += 1) runtime.tick();

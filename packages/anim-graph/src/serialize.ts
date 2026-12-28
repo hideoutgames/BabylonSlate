@@ -472,7 +472,7 @@ export interface AnimMachineCopy {
   ids: ReadonlyMap<string, string>;
 }
 
-type AnimStateContent = Pick<AnimState, "stateGraph" | "events">;
+type AnimStateContent = Pick<AnimState, "stateGraph" | "events" | "alwaysResetOnEntry">;
 
 /**
  * The transitions between copied states (or from a copied State Alias), in their originals' order, with their rule,
@@ -571,6 +571,7 @@ export function serializedToStateMachine(
       position: node.position ?? defaultAnimStatePosition(index),
       stateGraph: content?.stateGraph ?? createStateGraph(dimension),
       ...(content?.events ? { events: content.events } : {}),
+      ...(content?.alwaysResetOnEntry ? { alwaysResetOnEntry: true } : {}),
     };
   });
   const stateIds = new Set(states.map((state) => state.id));

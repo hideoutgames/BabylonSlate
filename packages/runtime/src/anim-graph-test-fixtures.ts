@@ -1,4 +1,5 @@
 import {
+  animRuleScriptClassId,
   createDefaultTransitionRuleGraph,
   createStateGraph,
   type AnimGraphDimension,
@@ -32,7 +33,7 @@ export function addClipState(
   machine.states.push({ id, name, position: { x: 80 + machine.states.length * 280, y: 80 }, stateGraph: createStateGraph(dimension, clip) });
 }
 
-/** Adds a transition whose rule is the default one: with no compiled rule, it passes. */
+/** Adds a transition with the default rule, which passes once its script (`openRuleScript`) is loaded. */
 export function addTransition(
   doc: AnimGraphDocument,
   id: string,
@@ -48,4 +49,13 @@ export function addTransition(
     priority: 0,
     ruleGraph: createDefaultTransitionRuleGraph(),
   });
+}
+
+/** The compiled rule of a transition with nothing wired: it always passes. */
+export function openRuleScript(graphGuid: string, transitionId: string) {
+  return {
+    assetGuid: graphGuid, classId: animRuleScriptClassId(graphGuid, transitionId), anchors: [],
+    source: "export function evaluate() { return { enter: true, exit: true }; }",
+    entryPoints: [{ name: "evaluate", event: "onAnimRule", isAsync: false }],
+  };
 }

@@ -91,7 +91,7 @@ type NeedsGame =
   | "unloadSceneBlocking" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "requestAssetLoad" | "requestClassLoad" | "waitForAssetLoad"
   | "releaseAssetLoad" | "unloadAsset" | "getAssetLoadHandleState" | "getAssetLoadHandleProgress" | "getAssetLoadState"
   | "createSceneLayer" | "createSceneLayerAsync" | "removeSceneLayer" | "clearSceneLayers" | "getOwningSceneLayer" | "getSceneLayerZOrder"
-  | "setSceneLayerZOrder" | "getActorZOrder" | "setActorZOrder" | "getLayoutBlock" | "setLayoutBlock" | "getCanvasPosition" | "getElementVisibility"
+  | "setSceneLayerZOrder" | "getActorZOrder" | "setActorZOrder" | "getLayoutBlock" | "setLayoutBlock" | "getCanvasPosition" | "canvasToDrawnLocation" | "drawnToCanvasLocation" | "getElementVisibility"
   | "setElementVisibility" | "getRenderTransform" | "setRenderTransform" | "setRenderTransformValue" | "getRichTextTagValue"
   // What is drawn.
   | "drawDebug" | "spawnParticlesAtLocation" | "spawnParticlesAttached" | "spawnDecal" | "getViewportSize" | "projectWorldToScreen" | "deprojectScreenToWorld"

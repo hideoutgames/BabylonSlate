@@ -1,3 +1,4 @@
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
 
@@ -14,6 +15,9 @@ export type ReflectionProbeProperties = {
   resolution: ReflectionProbeResolution;
 };
 
+/** What a Reflection Probe's Size, on each axis, and Resolution are held to by the Inspector and by a write while the game runs. */
+export const REFLECTION_PROBE_RANGES = { size: { min: 0.01 }, resolution: { oneOf: REFLECTION_PROBE_RESOLUTIONS } } as const satisfies Record<string, ValueRange>;
+
 export function parseReflectionProbeProperties(value: unknown): ReflectionProbeProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const size = Array.isArray(source.size) ? source.size : [];
@@ -22,9 +26,7 @@ export function parseReflectionProbeProperties(value: unknown): ReflectionProbeP
   return {
     enabled: source.enabled !== false,
     size: [dimension(size[0]), dimension(size[1]), dimension(size[2])],
-    resolution: REFLECTION_PROBE_RESOLUTIONS.includes(source.resolution as ReflectionProbeResolution)
-      ? source.resolution as ReflectionProbeResolution
-      : 128,
+    resolution: numberInRange(source.resolution, 128, REFLECTION_PROBE_RANGES.resolution) as ReflectionProbeResolution,
   };
 }
 

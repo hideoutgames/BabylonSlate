@@ -4,7 +4,6 @@ import {
   createWorkerEncodePool,
   encodeJobMayWrite,
   EncodeQueue,
-  isAssetSourceRevisionChanged,
   stubEncodeKtx2,
   type AreaEmissionProcessor,
   type AreaEmissionProgress,
@@ -63,8 +62,6 @@ export interface TextureEncodingHost {
   /** The registry an encode callback may write through (`ProjectService.encodeRegistry`). */
   encodeRegistry(): AssetRegistry | null;
   sourceSession(): number;
-  /** Registry mounts still scanning. */
-  registryMounts(): ReadonlySet<{ session: number; promise: Promise<AssetRegistry> }>;
   plugins(): readonly PluginDescriptor[];
   /** Why the file at a path must not be written now (someone else's lock), or null. */
   writeRefusal(path: string): string | null;
@@ -177,11 +174,11 @@ export class ProjectTextureEncoding {
           if (session !== host.sourceSession()) { succeeded = true; return; }
           const committed = committedKtx2Sha256(registry.getByGuid(result.assetGuid)?.header);
           if (committed) this.sessionEncodes.set(result.assetGuid, committed);
-          const current = await this.refreshTextureWrite(result.assetGuid, registry, session);
-          if (!current) { succeeded = true; return; }
+          if (!registry.getByGuid(result.assetGuid)) { succeeded = true; return; }
+          host.emitRegistryChange();
           // Recheck atlas changes made while this texture encoded, unless an
           // unsaved Details edit selected a different Usage for this result.
-          const shown = this.openTexturePayload?.(result.assetGuid) ?? current.getByGuid(result.assetGuid)?.header.payload;
+          const shown = this.openTexturePayload?.(result.assetGuid) ?? registry.getByGuid(result.assetGuid)?.header.payload;
           const usage = String(shown?.usage ?? "albedo");
           if (result.usage === undefined || result.usage === usage) {
             this.reconcileInBackground([result.assetGuid]);
@@ -221,9 +218,9 @@ export class ProjectTextureEncoding {
             error: message,
             canWrite: (_guid, current) => encodeJobMayWrite(job, current),
           });
-          await this.refreshTextureWrite(guid, registry, session);
         }).catch(failure => this.emitTextureEncodeDiagnostic(guid, failure)).finally(() => {
-          if (this.setTextureEncoding(job, false) && session === host.sourceSession()) host.emitRegistryChange();
+          this.setTextureEncoding(job, false);
+          if (session === host.sourceSession()) host.emitRegistryChange();
           release?.();
         }));
       },
@@ -249,7 +246,8 @@ export class ProjectTextureEncoding {
   }
 
   private updateEncodePause(): void {
-    if (this.externalEncodePause || this.host.writeAdmission.locked) this.queue.pause();
+    // Already while a lock waits for the running encodes: the next ones would keep it waiting until the queue is empty.
+    if (this.externalEncodePause || this.host.writeAdmission.blocked) this.queue.pause();
     else this.queue.resume();
   }
 
@@ -373,38 +371,6 @@ export class ProjectTextureEncoding {
       const message = error instanceof Error ? error.message : String(error);
       this.host.pushDiagnostic(`Texture alignment check failed: ${message}`);
     });
-  }
-
-  /** A scan may have captured the old encode state before this write committed. */
-  private async refreshTextureWrite(guid: string, writer: AssetRegistry, session: number): Promise<AssetRegistry | null> {
-    const host = this.host;
-    try {
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        if (session !== host.sourceSession()) return null;
-        // A rejected scan keeps the previous registry; its caller handles the scan error.
-        await Promise.allSettled([...host.registryMounts()].filter((mount) => mount.session === session).map((mount) => mount.promise));
-        if (session !== host.sourceSession()) return null;
-        const current = host.registry();
-        if (!current?.getByGuid(guid)) return null;
-        try {
-          // Refresh only this catalog header; a completed encode never starts a scan or another encode.
-          if (current !== writer) await current.getAssetLocator(guid);
-        } catch (error) {
-          if (isAssetSourceRevisionChanged(error) && attempt < 3) continue;
-          throw error;
-        }
-        if (session !== host.sourceSession()) return null;
-        if (current === host.registry() && ![...host.registryMounts()].some((mount) => mount.session === session)) {
-          host.emitRegistryChange();
-          return current;
-        }
-      }
-      throw new Error("Saved texture metadata changed during 3 refresh attempts; refresh the Content Browser after saving finishes.");
-    } catch (error) {
-      // A metadata refresh failure must not overwrite a successfully committed encode with encode_failed.
-      if (session === host.sourceSession()) this.emitTextureEncodeDiagnostic(guid, error);
-      return null;
-    }
   }
 
   /**

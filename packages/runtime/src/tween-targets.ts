@@ -4,7 +4,8 @@ import {
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
 import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forwarding";
 import { RENDER_TRANSFORM_CHANNEL_TYPES, renderTransformTarget, writeRenderTransform, type RenderTransformChannel } from "./render-transform-writes";
-import { unchangedComponentWrite } from "./runtime-property-writes";
+import { componentVariableDefault } from "./component-authoring";
+import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import type { ScriptHostServices } from "./script-host";
 import type { TweenReference } from "./tween-runtime";
 import { applyTweenTransform, tweenWorldTransformDepth, type TweenTransformChannel } from "./tween-transforms";
@@ -15,7 +16,10 @@ const layerCameraTypes: Record<string, TweenValueType> = {
   "layerCamera.location": "vec2", "layerCamera.rotation": "float", "layerCamera.zoom": "float",
 };
 
-/** Preserve native array storage while user variables retain their authored value shape. */
+/**
+ * Preserve native array storage while user variables retain their authored value shape. A component's property nothing has
+ * set yet is stored as its class default is: a Decal's Size as an array, a constraint's anchor as a record.
+ */
 export function tweenStorageValue(target: EngineObject, key: string, value: unknown): unknown {
   if (key === "opacity" && supportsOverlayOpacity(target.classId) && typeof value === "number") {
     return Math.min(1, Math.max(0, value));
@@ -23,7 +27,7 @@ export function tweenStorageValue(target: EngineObject, key: string, value: unkn
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const v = value as Record<string, unknown>;
   const native = engineScriptApiFor(target.classId)?.variables?.find((entry) => entry.propertyKey === key);
-  const previous = target.getVariable(key);
+  const previous = target.getVariable(key) ?? (native ? componentVariableDefault(target.classId, key, "3d") : undefined);
   if (native?.typeId === "color" || Array.isArray(previous)) {
     const count = Array.isArray(previous) ? previous.length :
       key === "color" || key === "outlineColor" ? 3 : 4;
@@ -167,7 +171,8 @@ export function propertyTweenReference(
         const normalized = key === "opacity" ? Math.min(1, Math.max(0, value as number)) :
           key === "size" ? Math.max(Number.EPSILON, value as number) :
           key === "outline" ? Math.max(0, value as number) : value;
-        store(key, tweenStorageValue(target, key, normalized));
+        const stored = tweenStorageValue(target, key, normalized);
+        store(key, key === "tint" ? storedComponentWrite(target, key, stored) : stored);
       }
       if (changed) services.refreshComponent?.(target, keys.length === 1 ? keys[0] : property);
     },

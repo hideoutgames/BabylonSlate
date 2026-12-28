@@ -55,6 +55,47 @@ export async function copyStorageTree(storage: ProjectStorage, from: string, to:
   return folders;
 }
 
+/**
+ * The last step of a file's move, once its copy is written: removes the source. Where that fails the copy goes again,
+ * so the project keeps one file and the move can be tried again; it stays only while the source cannot be looked for.
+ */
+export async function removeMovedFile(source: ProjectStorage, from: string, target: ProjectStorage, to: string): Promise<void> {
+  try { await source.remove(from); }
+  catch (error) {
+    if (!(await source.exists(from).catch(() => { throw error; }))) return;
+    await removeBackup(target, to);
+    throw error;
+  }
+}
+
+async function filesIn(storage: ProjectStorage, folder: string, relative = ""): Promise<string[]> {
+  const files: string[] = [];
+  for (const { name, isDir } of await storage.readdir(relative ? `${folder}/${relative}` : folder)) {
+    const child = relative ? `${relative}/${name}` : name;
+    if (isDir) files.push(...await filesIn(storage, folder, child));
+    else files.push(child);
+  }
+  return files;
+}
+
+/** `removeMovedFile` for a folder, whose removal can stop partway: what is gone by then comes back from the copy first. */
+export async function removeMovedTree(source: ProjectStorage, from: string, target: ProjectStorage, to: string): Promise<void> {
+  try { await source.remove(from); }
+  catch (error) {
+    const failures: unknown[] = [error];
+    try {
+      if (!(await source.exists(from))) return;
+      const kept = new Set(await filesIn(source, from));
+      if ((await filesIn(target, to)).some((file) => !kept.has(file))) await copyStorageTree(target, to, from, source, (relative) => kept.has(relative));
+    } catch (restoreError) {
+      failures.push(restoreError);
+    }
+    if (failures.length > 1) throw new AggregateError(failures, `Move failed; the folder is preserved at ${to}`, { cause: error });
+    await removeBackup(target, to);
+    throw error;
+  }
+}
+
 /** A portable case-only rename must first vacate the filesystem's existing spelling. */
 export async function moveStorageFile(
   storage: ProjectStorage,
@@ -66,8 +107,7 @@ export async function moveStorageFile(
   const aliases = await targetAliasesSource(storage, from, to);
   if (!aliases) {
     await storage.writeBinary(to, replacement);
-    // If removal fails, the complete destination remains available for recovery.
-    await storage.remove(from);
+    await removeMovedFile(storage, from, storage, to);
     return;
   }
   const backup = backupPath(from);
@@ -107,7 +147,7 @@ export async function moveStorageTree(storage: ProjectStorage, from: string, to:
       await removeBackup(storage, to);
       throw error;
     }
-    await storage.remove(from);
+    await removeMovedTree(storage, from, storage, to);
     return folders;
   }
   const backup = backupPath(from);

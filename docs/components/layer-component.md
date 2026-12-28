@@ -18,14 +18,14 @@ Pick what it shows in **Source**, then choose its **Space**.
 | --- | --- |
 | Source | A Scene Layer Actor Class, or a Scene Layer asset. Picking one with a Custom frame or canvas size also sets **Draw Size** to that size. |
 | Space | **World** draws the content on a panel in the world, placed by the component. **Screen** draws it on screen at the point the component shows, always facing you and at the same size whatever the distance. Default World. |
-| Draw Size | The canvas in design pixels: the content lays out on it as in a Scene Layer whose canvas is that size. Default 500 × 500. |
+| Draw Size | The canvas in design pixels: the content lays out on it as in a Scene Layer whose canvas is that size. Whole pixels, 1 to 16,384 a side. Default 500 × 500. |
 | Pivot | The point of the canvas placed at the component: 0, 0 is the top left, 1, 1 the bottom right. Default 0.5, 0.5 (the centre). |
-| Pixels per Unit | World only. Design pixels per world unit: the panel is Draw Size divided by this, then scaled by the actor and component. Default 1. |
+| Pixels per Unit | World only. Design pixels per world unit: the panel is Draw Size divided by this, then scaled by the actor and component. 0.01 or more. Default 1. |
 | Blend Mode | World only. **Translucent** blends the content over what is behind it. **Masked** keeps only its solid parts and hides the rest. **Opaque** fills the whole panel, with **Background Color** where nothing is drawn. Default Translucent. |
 | Two Sided | World only. Shows the content, mirrored, from behind too. Default off. |
 | Background Color, Background Opacity | What the canvas shows where nothing is drawn. Default fully transparent. |
 | Receive Input | Taps, clicks and hover reach Buttons and other controls in the content. Default on. |
-| Max Draw Distance | Hidden beyond this distance from the camera. 0 is no limit. |
+| Max Draw Distance | Hidden beyond this distance from the camera. 0, the default, is no limit. |
 | Update Rate | World only. How often the panel redraws in Play: **Every Frame**, **Every 2nd Frame** or **Every 4th Frame**. Default Every Frame. |
 | Manual Redraw | World only. The panel draws once, then only when a script calls **Request Redraw**. Default off. |
 | Z-Order | Screen only. Order among Screen components; higher draws on top. Default 0. |

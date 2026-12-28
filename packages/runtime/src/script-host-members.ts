@@ -322,6 +322,13 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       services.reportScriptDiagnostic({ severity: "warning", code, category: "Script", message, location });
     } else services.log("warning", "Script", message);
   };
+  /** Canvas to Drawn Location and back: an actor in no layer has one space, so its place is returned as given, reported. */
+  const convertCanvasLocation = (node: string, target: unknown, location: unknown, drawn: boolean) => {
+    const place = finiteVector(location as never, 0) ?? { x: 0, y: 0, z: 0 };
+    const converted = services.convertCanvasLocation?.(target, place, drawn);
+    if (!converted) reportMissingComponent(target, `${node} returns the location unchanged for "{name}": it is not an actor in a Scene Layer.`, "script.not_in_scene_layer");
+    return converted ?? place;
+  };
   /** A Tilemap component's cells and where they sit in the world, or null (reported) for a target without one. */
   const tilemapOf = (target: unknown, node: string) => {
     const component = tilemapComponentOf(target);
@@ -347,7 +354,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       return;
     }
     // A value that is not a finite number keeps the current one.
-    if (typeof given !== "boolean" && ![given].flat().every(Number.isFinite)) return;
+    if (typeof given === "number" ? !Number.isFinite(given) : typeof given !== "boolean" && !given.every(Number.isFinite)) return;
     const value = storedComponentWrite(component, name, given);
     const current = component.getVariable(name);
     const unchanged = Array.isArray(value)
@@ -917,6 +924,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       return rect ? { position: { x: rect.x, y: rect.y }, size: { x: rect.width, y: rect.height } }
         : { position: { x: 0, y: 0 }, size: { x: 0, y: 0 } };
     },
+    canvasToDrawnLocation: (target, location) => convertCanvasLocation("Canvas to Drawn Location", target, location, true),
+    drawnToCanvasLocation: (target, location) => convertCanvasLocation("Drawn to Canvas Location", target, location, false),
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) { host.writeComponentVariable(owner, name, value); return; }
       owner.setVariable(name, value);

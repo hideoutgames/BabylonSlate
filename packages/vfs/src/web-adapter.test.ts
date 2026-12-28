@@ -464,7 +464,8 @@ describe("OPFS / web storage adapter", () => {
       close: async () => {},
       abort: async () => {},
     } as unknown as FileSystemWritableFileStream);
-    await expect(storage.writeBinary("asset.hasset", new Uint8Array([9, 9, 9, 9]))).rejects.toThrow("Storage is full");
+    // The failure names the file, and stays the kind the editor tells a full disk by.
+    await expect(storage.writeBinary("asset.hasset", new Uint8Array([9, 9, 9, 9]))).rejects.toMatchObject({ name: "QuotaExceededError", message: "Could not write asset.hasset: Storage is full" });
     expect((await storage.readBinaryRange("asset.hasset", 2, 2, before.revision)).bytes).toEqual(new Uint8Array([3, 4]));
   });
 
@@ -816,7 +817,7 @@ describe("OPFS adapter over the storage worker", () => {
     expect(storage.getReadMetrics()).toMatchObject({ rangeReads: 1, actualBytesRead: 2 });
 
     vi.spyOn(file, "createWritable").mockRejectedValueOnce(new DOMException("Storage is full", "QuotaExceededError"));
-    await expect(storage.writeText("asset.hasset", "x")).rejects.toMatchObject({ name: "QuotaExceededError", message: "Storage is full" });
+    await expect(storage.writeText("asset.hasset", "x")).rejects.toMatchObject({ name: "QuotaExceededError", message: "Could not write asset.hasset: Storage is full" });
 
     const denied = new DOMException("Handle state changed", "InvalidStateError");
     vi.spyOn(folder, "getFileHandle").mockRejectedValue(denied);

@@ -468,6 +468,16 @@ function nodePropertyRows(
         onChange: (emitFromSpawnPointOnly) => setProperties({ emitFromSpawnPointOnly }),
       });
       break;
+    case "force.gravity":
+      rows.push({
+        id: "localGravity",
+        kind: "boolean",
+        label: "Local Gravity",
+        description: "In a Local Space Particle System, gravity turns with the actor instead of falling down the world.",
+        value: node.properties.local === true,
+        onChange: (local) => setProperties({ local }),
+      });
+      break;
     case "update.alignAngle":
       rows.push({
         id: "alignment",

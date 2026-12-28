@@ -1253,6 +1253,12 @@ export const DEFAULT_EDITOR_CAMERA_ORBIT = { alpha: -Math.PI / 2, beta: Math.PI 
 const DEFAULT_SCENE_CAMERA_RADIUS = DEFAULT_EDITOR_CAMERA_ORBIT.radius;
 
 export const DEFAULT_CAMERA_FIELD_OF_VIEW = 60;
+/** What a Camera's other numbers are held to by the Inspector and by a write while the game runs; an orthographic view can also be larger than the Inspector's slider goes. */
+export const CAMERA_LENS_RANGES = {
+  orthographicSize: { min: 0.1 * UNITS_PER_METRE },
+  nearClip: { min: 0.001 * UNITS_PER_METRE },
+  farClip: { min: 0.01 * UNITS_PER_METRE },
+} as const;
 /** The angles, in degrees, a perspective camera can draw with: at 0 or 180 it has no view. */
 export const CAMERA_FIELD_OF_VIEW_RANGE = { min: 1, max: 179 } as const;
 /** `degrees` held to the range a camera draws with; one that is not finite stays as it is. */

@@ -30,10 +30,11 @@ import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
 import { copyFolder, duplicateAssetUnlocked, remapFolderCopyReferences } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, folderDeleteError, moveFolderUnlocked, portableSubtreeError } from "./registry-folders";
+import { isAssetSourceMissing, isAssetSourceRevisionChanged } from "./asset-loading-service";
 import { MISSING_ASSET, moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
 import { combinedCodeMtime, companionPathFor, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
-  alignCreatedTextures,
+  encodeCopiedTextures,
   isTextureAlignmentStale,
   reconcileTextureAlignment,
   requeueUncompressedTextures,
@@ -43,6 +44,7 @@ import {
 } from "./registry-texture-encoding";
 import { commitCompressedTexture, prepareAreaEmission, reconvertHdrEnvironment, setCompressionState } from "./registry-texture-rewrite";
 import { walkRoot } from "./registry-scan";
+import { adoptRootScan, ChangedPaths, NotedMap, NotedSet, rootCatalog } from "./registry-rescan";
 import { AtlasReferrerIndex } from "./registry-atlas";
 import { assetFileSuffix } from "./unique-names";
 import { buildFolderTree, isWithinFolder, joinRelative, joinRootPath, parentPath } from "./registry-paths";
@@ -81,6 +83,9 @@ export { contentEntryNameError } from "./registry-paths";
 
 const textDecoder = new TextDecoder();
 
+/** Why `AssetRegistry.close` refuses a write. */
+const PROJECT_CLOSED = "The project was closed before this change was written.";
+
 /**
  * Content-root-aware asset registry (.agents/reference/architecture/asset-registry.md).
  * Scanning and browsing only ever call `readHassetHeader`; payload bytes
@@ -98,10 +103,11 @@ export class AssetRegistry {
   private readonly loader: AccountedPayloadLoader;
   private readonly roots = new Map<string, ContentRoot>();
   private readonly byGuid = new Map<string, IndexedAsset>();
-  private readonly byPath = new Map<string, IndexedAsset>();
+  private readonly indexChanges = new ChangedPaths();
+  private readonly byPath = new NotedMap<IndexedAsset>(this.indexChanges, (path, asset) => this.assetEntered(path, asset));
   private readonly locatorRequests = new Map<string, { asset: IndexedAsset; promise: Promise<AssetSourceLocator> }>();
   /** Empty (or marker-backed) folders discovered during scan, keyed by storage path. */
-  private readonly knownFolders = new Set<string>();
+  private readonly knownFolders = new NotedSet(this.indexChanges);
   /** Scanned files left unindexed because another file has their guid, by path. */
   private readonly guidConflicts = new Map<string, GuidConflict>();
   private readonly unreadableAssets = new Map<string, UnreadableAsset>();
@@ -109,7 +115,7 @@ export class AssetRegistry {
    * Code source files (`.ts`) the scans found and the registry's own operations wrote, by path: a Code
    * asset whose `.ts` is not here is broken, and a `.ts` here takes its name from a new Code asset.
    */
-  private readonly sourceFiles = new Set<string>();
+  private readonly sourceFiles = new NotedSet(this.indexChanges);
   /** Model files (`.glb`) the scans listed, by path. */
   private readonly modelFiles = new Map<string, ModelSourceEntry>();
   /** guid -> guids of assets whose header `dependencies[]` names it. */
@@ -140,6 +146,12 @@ export class AssetRegistry {
    * concurrent one skips them rather than queue a second copy.
    */
   private readonly alignmentRequeues: Set<string>;
+  private readonly importingGuids = new Set<string>();
+  /** Folder moves and deletes that run or wait. */
+  private readonly folderWrites = new Set<Promise<void>>();
+  /** What `withOperation` runs. */
+  private readonly operations = new Set<Promise<void>>();
+  private closed = false;
   private readonly clock: RegistryGenerationClock;
   private readonly runImport: ImportRunner;
   /** This registry as its `registry-*.ts` operation modules reach it (`createHost`). */
@@ -155,7 +167,14 @@ export class AssetRegistry {
   private readonly pendingWrites: PendingWrites | null;
   private readonly storedValueTypes: AssetRegistryOptions["storedValueTypes"];
   private readonly writeRefusal: AssetRegistryOptions["writeRefusal"];
-  private previous: AssetRegistry | null;
+  private readonly scansFor: AssetRegistryOptions["scansFor"];
+  /** The roots whose scan has finished, each with the mount it belongs to: unmounting ends it. */
+  private readonly mounts = new Map<string, symbol>();
+  /** The last rescan asked for of each root: one runs at a time, or an older one's result could land last. */
+  private readonly rescans = new Map<string, Promise<void>>();
+  /** Running `rescanning` calls, and those that read every file. */
+  private quietRescans = 0;
+  private rereads = 0;
 
   constructor(storage: ProjectStorage, options: AssetRegistryOptions = {}) {
     this.storage = storage;
@@ -168,7 +187,7 @@ export class AssetRegistry {
     this.pendingWrites = options.pendingWrites ?? null;
     this.storedValueTypes = options.storedValueTypes;
     this.writeRefusal = options.writeRefusal;
-    this.previous = options.previous ?? null;
+    this.scansFor = options.scansFor;
     this.host = this.createHost();
   }
 
@@ -185,8 +204,10 @@ export class AssetRegistry {
       knownFolders: this.knownFolders,
       guidConflicts: this.guidConflicts,
       unreadableAssets: this.unreadableAssets,
+      modelFiles: this.modelFiles,
       sourceFiles: this.sourceFiles,
       alignmentRequeues: this.alignmentRequeues,
+      importingGuids: this.importingGuids,
       textureWriteChain: this.textureWriteChain,
       loader: this.loader,
       storedValueTypes: this.storedValueTypes,
@@ -205,7 +226,7 @@ export class AssetRegistry {
       createAsset: (...args) => this.createAsset(...args),
       deleteAsset: (...args) => this.deleteAsset(...args),
       createFolder: (...args) => this.createFolder(...args),
-      deleteFolder: (...args) => this.deleteFolder(...args),
+      withFolderWrite: (work) => this.withFolderWrite(work),
       setCompressionState: (...args) => this.setCompressionState(...args),
       retryTextureEncoding: (...args) => this.retryTextureEncoding(...args),
       reconcileTextureAlignment: (...args) => this.reconcileTextureAlignment(...args),
@@ -219,10 +240,19 @@ export class AssetRegistry {
       isAssetNameTaken: (...args) => this.isAssetNameTaken(...args),
       freeAssetName: (...args) => this.freeAssetName(...args),
       withCreationWrite: (work) => this.withCreationWrite(work),
+      withCopyWrite: (guid, work) => this.withCopyWrite(guid, work),
+      withOperation: (work) => this.withOperation(work),
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
       indexScannedHeader: (rootId, path, header, mtime, locator, scanned) => this.indexHeader(rootId, path, header, false, mtime, locator, false, scanned),
+      removeFromIndex: (asset, preserveInbound) => this.removeFromIndex(asset, preserveInbound),
       previousCatalog: (root, path, stamp) => this.previousCatalog(root, path, stamp),
+      scannedWriteSettled: async (path) => {
+        if (!this.scansFor) return false;
+        const { registry, changed } = this.scansFor;
+        await registry.pathWritesSettled(path);
+        return changed.has(path);
+      },
       repathUnlistedFiles: (map) => this.repathUnlistedFiles(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
@@ -254,6 +284,16 @@ export class AssetRegistry {
 
   private changed(): void {
     this.clock.advance();
+  }
+
+  /** What the index holds of a path besides its asset, once it has one. */
+  private assetEntered(path: string, { rootId, placeholder }: IndexedAsset): void {
+    if (placeholder) return;
+    // A scan met the file while a move was making it, and took it for a second one of its asset.
+    if (this.guidConflicts.delete(path)) this.changed();
+    // A write makes the folders it needs, also again after they were deleted, and they stay when the asset leaves.
+    const prefix = this.roots.get(rootId)?.pathPrefix;
+    for (let folder = parentPath(path); prefix !== undefined && folder.length > prefix.length && !this.knownFolders.has(folder); folder = parentPath(folder)) this.addKnownFolder(folder);
   }
 
   private addKnownFolder(path: string): void {
@@ -507,41 +547,85 @@ export class AssetRegistry {
   }
 
   /**
-   * What the replaced registry read of a file its listing still shows as `stamp`. Only on storage whose revisions tell
-   * every write apart: each payload read then checks the locator, and reads the catalog again if a write kept both.
+   * What the registry this one scans for read of a file its listing still shows as `stamp`. Only on storage whose
+   * revisions tell every write apart: each payload read then checks the locator, and reads the catalog again if a write
+   * kept both.
    */
   private previousCatalog(root: ContentRoot, path: string, stamp: FileStamp): AssetCatalogRead | null {
-    const known = this.previous?.byPath.get(path);
-    const storage = this.storageOf(root);
+    if (!this.scansFor || this.scansFor.reread) return null;
+    const { registry } = this.scansFor, known = registry.byPath.get(path), storage = this.storageOf(root);
     if (!known?.locator || known.placeholder || !known.scanned || !storage.hasStrongSourceRevisions) return null;
-    if (known.scanned.size !== stamp.size || known.scanned.mtime !== stamp.mtime || this.previous!.storageForAsset(known) !== storage) return null;
+    if (known.scanned.size !== stamp.size || known.scanned.mtime !== stamp.mtime || registry.storageForAsset(known) !== storage) return null;
     return { header: known.header, locator: known.locator };
   }
 
-  /** The remount is over: later scans read every file, and the replaced registry can be collected. */
-  releasePrevious(): void {
-    this.previous = null;
-  }
-
   /**
-   * Scan a root into the index, replacing what an earlier mount of the same
-   * id indexed. A folder that cannot be listed fails the mount and leaves the
-   * root unmounted: a partial index would hide the folder's assets, and
-   * deleting that folder would remove them unseen.
+   * Scan a root into the index. A folder that cannot be listed fails the mount and leaves the root unmounted: a
+   * partial index would hide the folder's assets, and deleting that folder would remove them unseen. A root that is
+   * mounted already is scanned again in place (`rescanRoot`).
    */
   async mountRoot(root: ContentRoot): Promise<void> {
-    if (this.roots.has(root.id)) this.unmountRoot(root.id);
+    const mounted = this.roots.get(root.id);
+    if (mounted && this.mounts.has(root.id) && mounted.pathPrefix === root.pathPrefix && this.storageOf(mounted) === this.storageOf(root)) return this.rescanRoot(root);
+    if (mounted) this.unmountRoot(root.id);
     this.roots.set(root.id, root);
     this.changed();
-    const storage = this.storageOf(root);
     try {
-      if (storage.withReadScope) {
-        await storage.withReadScope((reader) => walkRoot(this.host, root, root.pathPrefix, reader));
-      } else await walkRoot(this.host, root, root.pathPrefix, storage);
+      await this.walk(root);
     } catch (error) {
       // A remount of this id meanwhile owns the root now.
       if (this.roots.get(root.id) === root) this.unmountRoot(root.id);
       throw error;
+    }
+    if (this.roots.get(root.id) === root) this.mounts.set(root.id, Symbol());
+  }
+
+  private async walk(root: ContentRoot): Promise<void> {
+    const storage = this.storageOf(root);
+    if (storage.withReadScope) await storage.withReadScope((reader) => walkRoot(this.host, root, root.pathPrefix, reader));
+    else await walkRoot(this.host, root, root.pathPrefix, storage);
+  }
+
+  /**
+   * Scans a mounted root again. The registry goes on reading and writing meanwhile: the scan fills a registry of its
+   * own, whose result is taken over in one step (`adoptRootScan`), so running and queued writes keep their order and
+   * what they change is not lost to an older read. A scan that fails leaves the index as it was.
+   */
+  private rescanRoot(root: ContentRoot): Promise<void> {
+    const mount = this.mounts.get(root.id), reread = this.rereads > 0;
+    const rescan = (this.rescans.get(root.id) ?? Promise.resolve()).then(async () => {
+      if (this.mounts.get(root.id) !== mount) return;
+      const { paths: changed, stop } = this.indexChanges.watch();
+      try {
+        const scan = new AssetRegistry(this.storage, { blobs: this.blobs, scansFor: { registry: this, reread, changed } });
+        await scan.mountRoot(root);
+        if (this.mounts.get(root.id) !== mount) return;
+        this.roots.set(root.id, root);
+        const adopt = () => adoptRootScan(this.host, root, rootCatalog(scan.host, root), new Set(changed));
+        if (this.quietRescans > 0) this.atlas.quietly(adopt);
+        else adopt();
+      } finally {
+        stop();
+      }
+    });
+    const settled = rescan.then(() => undefined, () => undefined);
+    this.rescans.set(root.id, settled);
+    void settled.then(() => { if (this.rescans.get(root.id) === settled) this.rescans.delete(root.id); });
+    return rescan;
+  }
+
+  /**
+   * Runs `work`, a rescan of the roots after something outside may have changed them. What it finds is on disk already,
+   * so the atlas status listener is not told of it. `reread` reads every file, not only those the listing shows changed.
+   */
+  async rescanning<T>(work: () => Promise<T>, options: { reread?: boolean } = {}): Promise<T> {
+    const reread = Number(options.reread === true);
+    this.quietRescans += 1;
+    this.rereads += reread;
+    try { return await work(); }
+    finally {
+      this.quietRescans -= 1;
+      this.rereads -= reread;
     }
   }
 
@@ -565,6 +649,7 @@ export class AssetRegistry {
 
   unmountRoot(rootId: string): void {
     const root = this.roots.get(rootId);
+    this.mounts.delete(rootId);
     if (this.roots.delete(rootId)) this.changed();
     for (const asset of [...this.byGuid.values()]) {
       if (asset.rootId === rootId) {
@@ -810,7 +895,12 @@ export class AssetRegistry {
     const root = this.roots.get(asset.rootId);
     if (root) this.assertWritable(root);
     const storage = this.storageForAsset(asset);
-    await storage.remove(asset.path);
+    try {
+      await storage.remove(asset.path);
+    } catch (error) {
+      // Another program deleted the file since the last scan: what was asked for is so.
+      if (!isStorageNotFound(error) || await storage.exists(asset.path)) throw error;
+    }
     this.removeFromIndex(asset);
     this.reportOwnSetChange([asset], []);
     // After the asset file: an interrupted delete leaves a stray `.ts`, never an asset without its source.
@@ -823,7 +913,7 @@ export class AssetRegistry {
    */
   async isDeletedAfterWrites(asset: IndexedAsset): Promise<boolean> {
     const { guid } = asset.header;
-    await this.withAssetWrite(guid, async () => {});
+    await Promise.all([this.textureWriteChain.get(guid), this.folderWriteChain]);
     return !this.byGuid.has(guid);
   }
 
@@ -843,12 +933,13 @@ export class AssetRegistry {
     return this.withCreationWrite(() => createFolderUnlocked(this.host, rootId, relativeFolder));
   }
 
+  /** Moves an asset to a root-relative path, or into a folder, by the name its file has once the asset's writes are done (`movedAssetPath`). */
   async moveAsset(
     guid: string,
     rootId: string,
-    newRelativePath: string,
+    to: string | { folder: string },
   ): Promise<IndexedAsset> {
-    return this.withAssetWrite(guid, () => moveAssetUnlocked(this.host, guid, rootId, newRelativePath));
+    return this.withAssetWrite(guid, () => moveAssetUnlocked(this.host, guid, rootId, typeof to === "string" ? to : this.movedAssetPath(guid, rootId, to.folder)));
   }
 
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
@@ -857,7 +948,8 @@ export class AssetRegistry {
       const next = { ...conflict, path: map(conflict.path), indexedPath: map(conflict.indexedPath) };
       if (next.path === conflict.path && next.indexedPath === conflict.indexedPath) continue;
       this.guidConflicts.delete(path);
-      this.guidConflicts.set(next.path, next);
+      // A rescan in the middle of the move met the file in both places: it is one file now.
+      if (next.path !== next.indexedPath) this.guidConflicts.set(next.path, next);
     }
     for (const [path, unreadable] of [...this.unreadableAssets]) {
       const next = { ...unreadable, path: map(unreadable.path) };
@@ -906,11 +998,13 @@ export class AssetRegistry {
     // then its references to its source asset (a variable of its own type) are pointed at the copy, as a folder
     // copy's are, with the same member id map so nothing names an original member.
     const memberIds = new Map<string, string>();
-    const duplicate = await this.withCreationWrite(() => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
-    const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
-    await alignCreatedTextures(this.host, [copy!]);
-    options.onCopied?.(guid, copy!.header.guid);
-    return copy!;
+    return this.withOperation(async () => {
+      const duplicate = await this.withCopyWrite(guid, () => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
+      const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
+      await encodeCopiedTextures(this.host, [copy!]);
+      options.onCopied?.(guid, copy!.header.guid);
+      return copy!;
+    });
   }
 
   /** Copy into a folder (same as duplicate with an explicit destination folder). */
@@ -933,7 +1027,7 @@ export class AssetRegistry {
     targetParentRelative: string,
     options: AssetCopyOptions = {},
   ): Promise<string> {
-    return copyFolder(this.host, rootId, relativeFolder, targetParentRelative, options);
+    return this.withOperation(() => copyFolder(this.host, rootId, relativeFolder, targetParentRelative, options));
   }
 
   async duplicateFolder(
@@ -1140,6 +1234,7 @@ export class AssetRegistry {
 
   /** Serialize read/modify/write with derived chunks, document saves and moves. */
   withAssetWrite<T>(guid: string, work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
     const next = Promise.all([this.textureWriteChain.get(guid), this.folderWriteChain]).then(work);
     const settled = next.then(() => undefined, () => undefined);
     this.textureWriteChain.set(guid, settled);
@@ -1155,26 +1250,47 @@ export class AssetRegistry {
    * or more for a large Texture, and fails every read meanwhile: whoever retries such a read waits here first.
    */
   async assetWritesSettled(guids: Iterable<string>, signal?: AbortSignal): Promise<void> {
-    const writes = [...guids].flatMap((guid) => this.textureWriteChain.get(guid) ?? []);
-    if (!writes.length || signal?.aborted) return;
-    let stop!: () => void;
-    const stopped = new Promise<void>((resolve) => { stop = resolve; });
-    const timer = setTimeout(stop, ASSET_WRITE_WAIT_MS);
-    signal?.addEventListener("abort", stop, { once: true });
-    try { await Promise.race([Promise.all(writes), stopped]); }
-    finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", stop);
-    }
+    await settled([...this.folderWrites, ...[...guids].flatMap((guid) => this.textureWriteChain.get(guid) ?? [])], signal);
+  }
+
+  /**
+   * Whether a read of these assets that failed with `error` may succeed when it is made again after
+   * `assetWritesSettled`: their source changed while it was read, or was gone from where the catalog had it because a
+   * rename or move is taking it elsewhere, or has since the catalog was at `generation`.
+   */
+  isReadWorthRetrying(error: unknown, guids: Iterable<string>, generation: number): boolean {
+    if (isAssetSourceRevisionChanged(error)) return true;
+    if (!isAssetSourceMissing(error)) return false;
+    const read = [...guids];
+    return read.every((guid) => this.byGuid.has(guid)) &&
+      (generation !== this.generation || this.folderWrites.size > 0 || read.some((guid) => this.textureWriteChain.has(guid)));
+  }
+
+  /** `assetWritesSettled` for whatever asset is at `path`; where there is none yet, for the files being created. */
+  private async pathWritesSettled(path: string): Promise<void> {
+    const guid = this.byPath.get(path)?.header.guid;
+    await (guid === undefined ? settled([...this.creationWrites]) : this.assetWritesSettled([guid]));
   }
 
   /** New GUIDs are not in the asset queue yet, but their files belong in a pending move. */
   private withCreationWrite<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
     const next = this.folderWriteChain.then(work);
-    const settled = next.then(() => undefined, () => undefined);
+    this.trackCreation(next);
+    return next;
+  }
+
+  /** A creation that reads the asset `guid`, whose own writes (a rename, an encode) end first and wait for it after. */
+  private withCopyWrite<T>(guid: string, work: () => Promise<T>): Promise<T> {
+    const next = this.withAssetWrite(guid, work);
+    this.trackCreation(next);
+    return next;
+  }
+
+  private trackCreation(write: Promise<unknown>): void {
+    const settled = write.then(() => undefined, () => undefined);
     this.creationWrites.add(settled);
     void settled.then(() => this.creationWrites.delete(settled));
-    return next;
   }
 
   /**
@@ -1182,10 +1298,49 @@ export class AssetRegistry {
    * unsaved assets under it too: an asset deleted or moved while its file is written would come back there.
    */
   withFolderWrite<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
     const pending = [this.folderWriteChain, ...this.textureWriteChain.values(), ...this.creationWrites];
     const next = Promise.all(pending).then(work);
-    this.folderWriteChain = next.then(() => undefined, () => undefined);
+    const settled = this.folderWriteChain = next.then(() => undefined, () => undefined);
+    this.folderWrites.add(settled);
+    void settled.then(() => this.folderWrites.delete(settled));
     return next;
+  }
+
+  /**
+   * Reads files together (an export of the project) between writes: once the operations that run are done, an import
+   * or a copy as a whole, and before later ones.
+   */
+  async withSettledFiles<T>(read: () => Promise<T>): Promise<T> {
+    while (this.operations.size > 0) await Promise.all(this.operations);
+    return this.withFolderWrite(read);
+  }
+
+  /** Several writes that belong together (a file's import, a folder's copy), which `close` lets finish. */
+  private withOperation<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
+    const next = work();
+    this.trackOperation(next.then(() => undefined, () => undefined));
+    return next;
+  }
+
+  private trackOperation(settled: Promise<void>): void {
+    this.operations.add(settled);
+    void settled.then(() => this.operations.delete(settled));
+  }
+
+  /**
+   * Ends the registry with its project. What is being written, or waits for that, ends first, an import or a folder
+   * copy as a whole; a write that comes later (an import that was still converting its file) is refused, so nothing
+   * is cut short and nothing reaches the project that the storage holds next.
+   */
+  async close(): Promise<void> {
+    for (;;) {
+      const running = [...this.operations, ...this.folderWrites, ...this.creationWrites, ...this.textureWriteChain.values()];
+      if (running.length === 0) break;
+      await Promise.all(running);
+    }
+    this.closed = true;
   }
 
   private storageOf(root: ContentRoot): ProjectStorage {
@@ -1329,12 +1484,12 @@ export class AssetRegistry {
   }
 
   /**
-   * The root-relative path `moveAsset` gives an asset in `folderRelative`: its own file name, or, where another
+   * The root-relative path a move gives an asset in `folderRelative`: its own file name, or, where another
    * asset, folder or reservation has that, the one `newAssetPath` numbers for its shown name. Refuses a folder
    * where another asset of its type shows its name. A Class or Code asset always keeps its file name, which is
    * its class id, so the move itself refuses a taken one.
    */
-  movedAssetPath(guid: string, rootId: string, folderRelative: string): string {
+  private movedAssetPath(guid: string, rootId: string, folderRelative: string): string {
     const asset = this.byGuid.get(guid);
     if (!asset) throw new Error(MISSING_ASSET);
     const fileName = asset.path.slice(asset.path.lastIndexOf("/") + 1);
@@ -1422,9 +1577,8 @@ export class AssetRegistry {
 
   private removeFromIndex(asset: IndexedAsset, preserveInbound = false): void {
     this.byGuid.delete(asset.header.guid);
-    if (this.byPath.get(asset.path) === asset) {
-      this.byPath.delete(asset.path);
-    }
+    // By asset id: a rescan may have indexed the same file again while an operation held on to `asset`.
+    if (this.byPath.get(asset.path)?.header.guid === asset.header.guid) this.byPath.delete(asset.path);
     this.changed();
     this.atlas.setReferrer(asset.header.guid, []);
     for (const dep of asset.header.dependencies) {
@@ -1441,4 +1595,18 @@ export class AssetRegistry {
 
 function sameList(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   return a === b || (!!a && !!b && a.length === b.length && a.every((entry, index) => entry === b[index]));
+}
+
+/** Resolves when `writes`, none of which rejects, have ended, or after `ASSET_WRITE_WAIT_MS`, or when `signal` aborts. */
+async function settled(writes: readonly Promise<void>[], signal?: AbortSignal): Promise<void> {
+  if (!writes.length || signal?.aborted) return;
+  let stop!: () => void;
+  const stopped = new Promise<void>((resolve) => { stop = resolve; });
+  const timer = setTimeout(stop, ASSET_WRITE_WAIT_MS);
+  signal?.addEventListener("abort", stop, { once: true });
+  try { await Promise.race([Promise.all(writes), stopped]); }
+  finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
 }

@@ -75,8 +75,9 @@ describe("a clip that moves a texture", () => {
 
   it("stays an Animation when its keys cannot be read, and the Model still imports", async () => {
     const { json, bin } = splitGlbJsonBin(pond({ Flow: [water] }))!;
-    const accessors = json.accessors as { bufferView: number }[];
-    accessors.at(-1)!.bufferView = 99;
+    // Keys to put in place of an accessor's own that name no data.
+    const accessors = json.accessors as Record<string, unknown>[];
+    accessors.at(-1)!.sparse = { count: 1 };
     const { animations, count } = await imported(encodeGlbJsonBin(json, bin));
     expect(animations).toEqual(["Flow"]);
     expect(count("input.time")).toBe(0);

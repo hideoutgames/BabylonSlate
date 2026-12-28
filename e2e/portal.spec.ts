@@ -4,7 +4,7 @@ import { readHassetHeader } from "../packages/assets/src/hasset";
 import { MATERIAL_PAYLOAD_VERSION } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import {
-  createActor, createMeshComponent, eulerDegreesToQuaternion, identitySerializedTransform, MAIN_SCENE_FILE, parsePortalProperties,
+  createActor, createMeshComponent, eulerDegreesToQuaternion, identitySerializedTransform, MAIN_SCENE_FILE, parseMirrorProperties, parsePortalProperties, PROJECT_FILE,
   type SerializedActor, type SerializedScene,
 } from "../packages/core/src/index";
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
@@ -43,19 +43,45 @@ function cube(id: string, name: string, position: Vec, size: Vec, color: ColorNa
   return createActor(id, name, { transform: placed(position, [0, 0, 0], size.map((value) => value / 150) as Vec), components: [mesh] });
 }
 
-function portal(id: string, name: string, position: Vec, rotation: Vec, link: string | null): SerializedActor {
+function portal(id: string, name: string, position: Vec, rotation: Vec, link: string | null, materialGuid: string | null = null): SerializedActor {
   const linkTo = link && { $sceneValue: "reference", actorId: link, componentId: `${link}-surface` };
   return createActor(id, name, {
     transform: placed(position, rotation),
     components: [{
       id: `${id}-surface`, classId: "PortalComponent", parentId: null, transform: identitySerializedTransform(),
-      properties: { ...parsePortalProperties({ width: 300, height: 300, linkTo }) },
+      properties: { ...parsePortalProperties({ width: 300, height: 300, linkTo, materialGuid }) },
     }],
   });
 }
 
+const GAUGE = "00000000-0000-4000-8000-000000000059";
+/** The world height above which the Gauge cuts its opening away, in centimetres. */
+const CUT = 200;
+
+/** A Portal Material to measure: open below `CUT`, and there green, with a linear Fresnel (1 - cosine) as its red. */
+function gaugeMaterial() {
+  const doc = createDefaultMaterialDocument("Gauge", "portal");
+  const node = (id: string, type: string, properties: Record<string, unknown> = {}) => doc.nodes.push({ id, type, position: { x: 0, y: 0 }, properties });
+  const wire = (from: string, out: string, to: string, into: string) =>
+    doc.edges.push({ id: `${from}-${to}-${into}`, sourceNodeId: from, sourcePinId: out, targetNodeId: to, targetPinId: into });
+  node("world", "input.worldPosition");
+  node("axes", "vector.split");
+  node("below", "math.subtract", { "default:a": [CUT + doc.alphaCutoff] });
+  node("fresnel", "shading.fresnel", { "default:exponent": [1], "default:baseReflectFraction": [0] });
+  node("light", "vector.combine", { "default:y": [1] });
+  wire("world", "position", "axes", "value");
+  wire("axes", "y", "below", "b");
+  wire("below", "out", "output", "mask");
+  wire("fresnel", "out", "light", "x");
+  wire("light", "xyz", "output", "emissive");
+  return doc;
+}
+
 async function projectWith(actors: (camera: SerializedActor) => SerializedActor[]): Promise<Map<string, Uint8Array>> {
   const files = await minimalProjectFiles();
+  files.set("assets/Gauge.material.hasset", await encodeAssetDocument({
+    guid: GAUGE, type: "Material", name: "Gauge", version: MATERIAL_PAYLOAD_VERSION, payload: gaugeMaterial() as unknown as Record<string, unknown>,
+  }));
   for (const [name, value] of Object.entries(COLORS)) {
     const material = createDefaultMaterialDocument(name);
     material.shadingModel = "unlit";
@@ -70,7 +96,7 @@ async function projectWith(actors: (camera: SerializedActor) => SerializedActor[
   scene.actors = actors(scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!);
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument(
     { ...decoded, payload: scene as unknown as Record<string, unknown> },
-    { dependencies: [...readHassetHeader(sceneFile).dependencies, ...Object.keys(COLORS).map((name) => materialGuid(name as ColorName))] },
+    { dependencies: [...readHassetHeader(sceneFile).dependencies, GAUGE, ...Object.keys(COLORS).map((name) => materialGuid(name as ColorName))] },
   ));
   return files;
 }
@@ -249,5 +275,97 @@ test("a camera that falls through a floor Portal comes out of a wall without a v
   expect(behind, "what stands behind the opening").toEqual(behind.map(() => 0));
   const [r, g, b] = [0, 1, 2].map((channel) => last.picture.filter((value, index) => index % 4 === channel && value > 200).length);
   expect(Math.min(r!, g!, b!), "the far wall is in the picture").toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
+test("a Portal Material's World Position and Fresnel hold on a turned opening, through another Portal, in a Mirror and at the near plane", async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = collectErrors(page);
+  type Opening = { position: Vec; rotation: Vec };
+  const turned: Opening = { position: [0, 200, 0], rotation: [0, 35, 0] }, rolled: Opening = { position: [3000, 260, 0], rotation: [0, -20, 40] };
+  // Seen through the opening of `window`, in front of `exit`; the Mirror's shows only its back to the eye itself.
+  const beyond: Opening = { position: [9000, 240, -600], rotation: [0, 155, 0] }, reflected: Opening = { position: [12250, 250, -450], rotation: [0, 160, 0] };
+  const near: Opening = { position: [15000, 200, 0], rotation: [0, 50, 0] };
+  const files = await projectWith((camera) => [
+    camera,
+    ...Object.entries({ turned, rolled, beyond, reflected, near }).map(([id, { position, rotation }]) => portal(id, id, position, rotation, null, GAUGE)),
+    portal("window", "Window", [6000, 200, 0], [0, 0, 0], "exit"),
+    portal("exit", "Exit", [9000, 200, 0], [0, 0, 0], null),
+    createActor("mirror", "Mirror", {
+      transform: placed([12000, 200, 0]),
+      components: [{ id: "mirror-surface", classId: "MirrorComponent", parentId: null, transform: identitySerializedTransform(), properties: { ...parseMirrorProperties({ width: 800, height: 400 }) } }],
+    }),
+  ]);
+  const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!));
+  // The gauge is read from its colours: no tone curve.
+  project.settings.render.effects = { ...project.settings.render.effects, colorPipeline: { mode: "displaySpace" }, toneMapping: "none" };
+  files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  const canvas = page.getByTestId("viewport-canvas");
+  const add = (a: Vec, b: Vec, scale = 1): Vec => [a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale];
+  const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a: Vec): Vec => add([0, 0, 0], a, 1 / Math.hypot(...a));
+  const turn = (rotation: Vec, v: Vec): Vec => {
+    const [x, y, z, w] = eulerDegreesToQuaternion(rotation), q: Vec = [x, y, z], t = add([0, 0, 0], cross(q, v), 2);
+    return add(add(v, t, w), cross(q, t));
+  };
+  const same = (at: Vec): Vec => at, FOV = 0.8;
+  /**
+   * Looks at `target` from `eye` and compares the opening with what it should show at each place on it: `shown` says
+   * where the picture puts a place of the world (through a Portal, in a Mirror), and `eyeThere` whose eye sees it there.
+   */
+  const measure = async (name: string, { position, rotation }: Opening, eye: Vec, target: Vec, places: readonly (readonly [number, number])[], shown = same, eyeThere = eye, margin = 5) => {
+    await page.evaluate(([from, to, fov]) => (window as unknown as Hosts).__hapticViewportTest.setShadowCaptureView(from as Vec, to as Vec, fov as number), [eye, target, FOV] as const);
+    const forward = unit(add(target, eye, -1)), right = unit(cross([0, 1, 0], forward)), up = cross(forward, right), normal = turn(rotation, [0, 0, -1]);
+    const samples = places.map(([x, y]) => {
+      const at = add(position, turn(rotation, [x, y, 0])), ray = add(shown(at), eye, -1), depth = dot(ray, forward);
+      return { place: [x, y], at, x: dot(ray, right) / depth / Math.tan(FOV / 2), y: dot(ray, up) / depth / Math.tan(FOV / 2), fresnel: 1 - Math.abs(dot(normal, unit(add(eyeThere, at, -1)))) };
+    }).filter(({ at, x, y }) => Math.abs(at[1] - CUT) > margin && Math.abs(x) < 0.85 && Math.abs(y) < 0.7);
+    const read = () => canvas.evaluate((node: HTMLCanvasElement, points) => {
+      const copy = document.createElement("canvas");
+      copy.width = node.width;
+      copy.height = node.height;
+      const ctx = copy.getContext("2d", { willReadFrequently: true })!;
+      ctx.drawImage(node, 0, 0);
+      return points.map(({ x, y }) => {
+        const [r, g, b] = ctx.getImageData(Math.round(node.width / 2 + x * node.height / 2), Math.round((node.height - y * node.height) / 2), 1, 1).data;
+        const red = r! / 255;
+        // Black and out of the canvas read the same: neither is the opening's green.
+        return g! > 200 && b! < 60 ? red <= 0.04045 ? red / 12.92 : ((red + 0.055) / 1.055) ** 2.4 : null;
+      });
+    }, samples);
+    const report = async () => {
+      const found = await read();
+      return samples.map(({ place, at, fresnel }, index) => {
+        const open = at[1] < CUT, value = found[index]!;
+        return { place, height: at[1], open, expected: Number(fresnel.toFixed(3)), value, right: open ? value !== null && Math.abs(value - fresnel) < 0.03 : value === null };
+      });
+    };
+    try {
+      await expect.poll(async () => (await report()).filter((row) => !row.right), { timeout: 30_000, message: name }).toEqual([]);
+    } finally {
+      await canvas.screenshot({ path: test.info().outputPath(`${name}.png`) });
+      await test.info().attach(`${name}.json`, { body: JSON.stringify(await report(), null, 1), contentType: "application/json" });
+    }
+    const rows = await report();
+    expect([rows.some((row) => row.open), rows.some((row) => !row.open)], `${name}: both sides of the cut`).toEqual([true, true]);
+    return rows.filter((row) => row.open).map((row) => row.expected);
+  };
+  const grid = [-120, -60, 0, 60, 120].flatMap((x) => [-120, -90, -60, -30, 30, 60, 90, 120].map((y) => [x, y] as const));
+
+  await measure("turned", turned, [0, 200, -500], [0, 200, 0], grid);
+  await measure("rolled", rolled, [3000, 230, -500], [3000, 240, 0], grid);
+  // Facing it, a Fresnel is 0; along it, it nears 1.
+  expect(Math.min(...await measure("facing", turned, add(turned.position, turn(turned.rotation, [0, -30, -500])), add(turned.position, [0, -30, 0]), grid))).toBeLessThan(0.01);
+  expect(Math.max(...await measure("grazing", turned, add(turned.position, turn(turned.rotation, [-400, 0, -40])), turned.position, grid))).toBeGreaterThan(0.85);
+  // The way through `window` is half a turn about its middle, and on to `exit`.
+  await measure("through", beyond, [6000, 200, -500], [6000, 200, 0], grid, ([x, y, z]) => [15000 - x, y, -z], [9000, 200, 500]);
+  await measure("mirrored", reflected, [11800, 200, -500], [12030, 220, 0], grid, ([x, y, z]) => [x, y, -z], [11800, 200, 500]);
+  // Nearer than the near plane (10 cm), where flat geometry on that plane, facing the eye, stands in for the opening: its
+  // own heights and normal are others.
+  const eye = add(near.position, turn(near.rotation, [0, 1, -5]));
+  await measure("near", near, eye, add(near.position, turn(near.rotation, [0, 1, 500])), [-1.5, -0.7, 0, 0.7, 1.5].flatMap((x) => [[x, 0.3], [x, -0.4]] as const), same, eye, 0.2);
   expect(errors).toEqual([]);
 });

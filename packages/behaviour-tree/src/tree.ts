@@ -1,4 +1,5 @@
 import { normalizeValueUnit } from "@haptic/core";
+import { decoratorTakesAbortMode } from "./catalog";
 import { pinTypeFromJson, type PinType } from "@haptic/scripting";
 import type {
   BehaviourTreeDocument,
@@ -51,8 +52,7 @@ export function parseBtDecorator(value: unknown, index: number): BtDecorator | n
   return {
     id,
     classId,
-    abortMode: parseAbortMode(row.abortMode),
-    observedKeys: asStringArray(row.observedKeys),
+    abortMode: decoratorTakesAbortMode(classId) ? parseAbortMode(row.abortMode) : "none",
     properties: parseProperties(row.properties),
   };
 }

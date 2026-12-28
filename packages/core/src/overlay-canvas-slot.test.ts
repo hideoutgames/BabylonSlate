@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createActor, identitySerializedTransform, type SerializedActor, type SerializedComponent } from "./scene";
 import { resolveOverlayLayout } from "./overlay-layout";
 import {
-  normalizeOverlayCanvasSlot, OVERLAY_CANVAS_ANCHOR_PRESETS, overlayCanvasAnchorPreset, overlayCanvasOffsets, overlayCanvasPlace, overlayCanvasPoseFromOffsets,
-  overlayCanvasUnplace, resolveOverlayCanvasSlot, sceneLayerRootAnchorFractions, type OverlayCanvasSlot, type ResolvedOverlayCanvasSlot,
+  normalizeOverlayCanvasSlot, OVERLAY_CANVAS_ANCHOR_PRESETS, overlayCanvasAnchorPreset, overlayCanvasDesignPosition, overlayCanvasOffsets, overlayCanvasPlace, overlayCanvasPoseFromOffsets,
+  overlayCanvasUnplace, resolveOverlayCanvasSlot, sameOverlayCanvasPlacement, sceneLayerRootAnchorFractions, type OverlayCanvasSlot, type ResolvedOverlayCanvasSlot,
 } from "./overlay-canvas-slot";
 import { sceneLayerLayoutCanvas, sceneLayerView, type SceneLayerRect } from "./scene-layer-canvas";
 
@@ -221,5 +221,33 @@ describe("Canvas slots in the layout", () => {
     expect(sceneLayerLayoutCanvas(design, { sizeMode: "custom", rootAnchor: "center", scaling: "truePixelSize" }, screen).view).toEqual({ width: 1600, height: 900, center: [0, 0] });
     expect(sceneLayerLayoutCanvas(design, { sizeMode: "desired", rootAnchor: "topLeft", scaling: "fitToScreen" }, screen))
       .toEqual({ design, view: design, rootAnchor: "topLeft" });
+  });
+});
+
+describe("canvasPlacements", () => {
+  const canvas = { design: { width: 1600, height: 900, center: [0, 0] as [number, number] }, view: { width: 2133.7, height: 911.3, center: [0, 0] as [number, number] } };
+  const slot: OverlayCanvasSlot = { anchorMinX: 0.1, anchorMinY: 0, anchorMaxX: 0.7, anchorMaxY: 0, alignmentX: 0.2, alignmentY: 1 };
+  const place = (position: [number, number], degrees = 0, view = canvas.view) => {
+    const source = actor("a", [component("panel", "2DPanelComponent")], { position, scale: [2.3, 0.7], canvasSlot: slot });
+    const angle = degrees * Math.PI / 180;
+    source.transform.rotation = [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)];
+    const { actors, canvasPlacements } = resolveOverlayLayout([source], { canvas: { ...canvas, view }, includeUnmanagedBounds: true });
+    return { angle, drawn: actors[0]!.transform.position, placement: canvasPlacements.get("a")! };
+  };
+
+  it("are the same bit for bit wherever the element is and however it is turned, and differ in another view", () => {
+    const first = place([0, 0]).placement;
+    for (const position of [[1 / 3, -7.1], [612.77, 1e5 / 7], [-1e4, 0.1]] as Array<[number, number]>) {
+      for (const degrees of [0, 33.3]) expect(sameOverlayCanvasPlacement(place(position, degrees).placement, first)).toBe(true);
+    }
+    expect(sameOverlayCanvasPlacement(place([0, 0], 0, canvas.design).placement, first)).toBe(false);
+  });
+
+  it("give back the design position from the drawn one", () => {
+    for (const degrees of [0, 33.3, -120]) {
+      const { angle, drawn, placement } = place([123.4, -56.7], degrees);
+      const [x, y] = overlayCanvasDesignPosition([drawn[0], drawn[1]], angle, placement);
+      expect([x, y]).toEqual([expect.closeTo(123.4, 6), expect.closeTo(-56.7, 6)]);
+    }
   });
 });
