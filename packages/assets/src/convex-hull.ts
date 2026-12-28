@@ -256,8 +256,32 @@ function capPoints(points: readonly HullVec3[], max: number): HullVec3[] {
   return chosen;
 }
 
+/** The size, in units, below which a cloud is enlarged to work out its faces. */
+const FACE_WORKING_SIZE = 100;
+
+/**
+ * A small cloud enlarged, for {@link EPS} is measured on models of a metre: the faces of one a few millimetres across
+ * would all count as having no area, which no point can see, and the hull would grow without end.
+ */
+function atWorkingSize(points: readonly HullVec3[]): readonly HullVec3[] {
+  const first = points[0];
+  if (!first) return points;
+  const low = { ...first }, high = { ...first };
+  for (const point of points) {
+    for (const axis of ["x", "y", "z"] as const) {
+      low[axis] = Math.min(low[axis], point[axis]);
+      high[axis] = Math.max(high[axis], point[axis]);
+    }
+  }
+  const size = Math.max(high.x - low.x, high.y - low.y, high.z - low.z);
+  if (size === 0 || size >= FACE_WORKING_SIZE) return points;
+  const scale = FACE_WORKING_SIZE / size;
+  return points.map(({ x, y, z }) => ({ x: (x - low.x) * scale, y: (y - low.y) * scale, z: (z - low.z) * scale }));
+}
+
+/** The faces of the points' hull, by index. */
 function buildHullFaces(points: readonly HullVec3[]): Face[] {
-  const cloud = points;
+  const cloud = atWorkingSize(points);
   const tetra = initialTetrahedron(cloud);
   if (!tetra) return [];
   const [i0, i1, i2, i3] = tetra;

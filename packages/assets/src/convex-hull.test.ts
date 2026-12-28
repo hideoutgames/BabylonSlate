@@ -108,4 +108,28 @@ describe("near-duplicate points", () => {
         .toEqual([{ x: at, y: 0, z: 0 }, apart]);
     }
   });
+
+  it("gives a model under a millimetre across the hull of the same model at a metre", () => {
+    // Rings of a ball. Its faces are small enough at this size to have fallen below what counts as an area.
+    const ball = (radius: number) => Array.from({ length: 12 * 24 }, (_, i) => {
+      const across = ((i % 24) / 24) * Math.PI * 2, up = ((Math.floor(i / 24) + 0.5) / 12 - 0.5) * Math.PI;
+      return { x: Math.cos(across) * Math.cos(up) * radius, y: Math.sin(up) * radius, z: Math.sin(across) * Math.cos(up) * radius };
+    });
+    const volume = (radius: number) => {
+      const { vertices, indices } = convexHullMesh(ball(radius));
+      let total = 0;
+      for (let i = 0; i < indices.length; i += 3) {
+        const [a, b, c] = indices.slice(i, i + 3).map((index) => vertices[index]!) as [typeof vertices[0], typeof vertices[0], typeof vertices[0]];
+        total += (a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x)) / 6;
+      }
+      return { faces: indices.length / 3, volume: total / radius ** 3 };
+    };
+    const large = volume(100), small = volume(0.03);
+    // A ball holds 4/3 π of its radius cubed; the rings cut a little off.
+    expect(large.volume).toBeGreaterThan(4);
+    expect(large.volume).toBeLessThan(4.19);
+    expect(small.volume).toBeCloseTo(large.volume, 3);
+    // A closed hull of all 288 points: two faces for each, less four.
+    expect([small.faces, large.faces]).toEqual([572, 572]);
+  });
 });
