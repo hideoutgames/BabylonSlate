@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Material } from "@babylonjs/core/Materials/material";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
@@ -52,6 +53,32 @@ describe("authored scene outline host", () => {
     host.refreshSettings();
     expect(host.view.contributions.get("global")?.distanceFade).toBeUndefined();
     expect(host.view.contributions.get("component:actor:ink")?.width).toBe(2);
+  });
+  it("keeps a selection's targets only while an actor with a mesh can be outlined by its silhouette", () => {
+    let invalidated = 0;
+    const { scene, host } = setup(() => { invalidated += 1; });
+    const flat = MeshBuilder.CreatePlane("flat", {}, scene), box = MeshBuilder.CreateBox("box", {}, scene);
+    const actor = (id: string, ...meshes: AbstractMesh[]) => ({ id, meshes, bindings: [] });
+    host.keepSelectionTargets((id) => id !== "flat");
+    // Elements outlined by their bounds, and an actor whose model is still loading.
+    host.replaceActors([actor("flat", flat), actor("box")]);
+    expect(host.view.planned).toBe(false);
+    expect(host.outlinableMeshes().size).toBe(0);
+    invalidated = 0;
+    host.replaceActors([actor("flat", flat), actor("box", box)]);
+    expect(host.view.plansGroup("selection")).toBe(true);
+    expect([...host.outlinableMeshes()]).toEqual([box]);
+    expect(invalidated).toBe(1);
+    // An edit that changes nothing about it asks for no frame.
+    host.replaceActors([actor("box", box), actor("flat", flat)]);
+    expect(invalidated).toBe(1);
+    host.replaceActors([actor("flat", flat)]);
+    expect(host.view.planned).toBe(false);
+    host.replaceActors([actor("box", box)]);
+    // Show Outlines off.
+    host.keepSelectionTargets(null);
+    expect(host.view.planned).toBe(false);
+    expect(host.outlinableMeshes().size).toBe(0);
   });
   it("draws only the strict occluders that can cover an outlined actor or its stroke", () => {
     const { scene, host } = setup();

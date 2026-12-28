@@ -40,6 +40,33 @@ afterEach(() => {
   }
 });
 
+describe("rehearsing the handles", () => {
+  it("draws every tool's hidden handles once at no size, and leaves the attached tool's and all of them after as they were", () => {
+    const { scene } = createHandle();
+    const camera = scene.activeCamera = new FreeCamera("cam", new Vector3(0, 0, -500), scene);
+    let draw!: (camera: FreeCamera) => void;
+    const host = createGizmoHost(scene, { tool: "translate", registerOverlay: (overlay) => { draw = overlay; return () => {}; } });
+    const handles = { translate: host.positionGizmo.xGizmo._rootMesh, rotate: host.rotationGizmo.xGizmo._rootMesh, scale: host.scaleGizmo.xGizmo._rootMesh };
+    const drawn: Array<Record<string, number>> = [];
+    host.layer.utilityLayerScene.onBeforeDrawPhaseObservable.add(() => {
+      drawn.push(Object.fromEntries(Object.entries(handles).flatMap(([name, root]) => root.isEnabled() ? [[name, root.scaling.x]] : [])));
+    });
+    for (const mesh of host.layer.utilityLayerScene.meshes) vi.spyOn(mesh, "isReady").mockReturnValue(true);
+    draw(camera);
+    expect(drawn.pop()).toEqual({});
+    host.rehearse();
+    host.attachTo(MeshBuilder.CreateBox("box", { size: 100 }, scene));
+    draw(camera);
+    expect(drawn.pop()).toEqual({ translate: expect.any(Number), rotate: 0, scale: 0 });
+    expect(handles.translate.scaling.x).not.toBe(0);
+    // One frame only, and nothing of it stays shown.
+    draw(camera);
+    expect(Object.keys(drawn.pop()!)).toEqual(["translate"]);
+    expect(handles.rotate.scaling.x).not.toBe(0);
+    host.dispose();
+  });
+});
+
 describe("gizmo screen-scale clamp", () => {
   it("keeps a usable scale when camera distance collapses to zero", () => {
     const ratio = 1.8;
