@@ -221,20 +221,34 @@ export interface AnimClipAdditive {
   timeMs?: number;
 }
 
-/** The State Machine's evaluation: its active state, the state's clock and the blend in progress. */
+/** The most states a State Machine blends at once; when another comes, the oldest leaves the mix. */
+export const ANIM_MAX_MIXED_STATES = 4;
+
+/** A state a transition left, which plays on while the transition blends into the state that came after it. */
+export interface AnimLeavingState {
+  stateId: string;
+  /**
+   * What its players' clocks are filed under: its `animPoseGraphKey`, or a key of its own once the State Machine
+   * entered the state again, which starts over beside it.
+   */
+  key: string;
+  /** Its facts, which keep counting. */
+  facts: AnimStateFacts;
+  /** How far the transition that left it has blended, and its Blend Time. */
+  elapsedMs: number;
+  blendSeconds: number;
+}
+
+/** The State Machine's evaluation: its active state, the state's clock and the blends in progress. */
 export interface AnimMachineEvalState {
   stateId: string;
   normalisedTime: number;
   blendWeights: Record<string, number>;
   timeMs: number;
   facts: AnimStateFacts;
-  blendFromStateId: string | null;
-  blendElapsedMs: number;
-  /** Crossfade length of the transition that started the active blend. */
-  blendSeconds: number;
+  /** The states still blending out, oldest first: each blends into the next one, the last into the active state. */
+  leaving: readonly AnimLeavingState[];
   loopCount: number;
-  /** The facts of the state it blends from, which keep counting while that state blends out. */
-  blendFromFacts?: AnimStateFacts;
   /** Set only by a jump: the state it left, whose Exit event the next evaluation fires. */
   exitingStateId?: string;
 }

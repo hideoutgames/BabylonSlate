@@ -100,7 +100,7 @@ An alias's transitions take their turn among each covered state's own transition
 
 | Setting | Description |
 | --- | --- |
-| Blend Time | How long the old clip blends into the new one. |
+| Blend Time | How long the old state blends into the new one. A transition that starts before the last one has finished blends in over what shows, while the earlier blend goes on. Up to four states blend at once; a fifth drops the oldest. |
 | Priority | When several transitions leave a state, the lower number is checked first. |
 | Direction | **One Way** or **Both Ways**. Both Ways adds the reverse transition on the same two sides, sharing the wire. |
 | Open Rule, Open Reverse Rule | Opens the transition's rule graph, as double-tapping its wire or dot does; **Open Reverse Rule**, on a Both Ways transition, opens the reverse one's. The transition fires when its **Exit State** and **Enter State** nodes are both true. An unconnected one counts as true. **Back to State Machine** returns to the State Machine with the transition selected. |
@@ -162,7 +162,7 @@ Each event runs the Animation Object's [Animation Event](../scripting/animation/
 - The **Preview** flashes each event's name as it fires (a window's with Begin and End), so you can check timing without a Simulation. Event actions are not played in the Preview.
 - A clip fires only while it plays at or above the event's **Trigger Weight**, so a clip fading out of a blend does not repeat a footstep.
 - A [Blend Space](blend-space.md) fires the events of its heaviest sample by default; its **Event Mode** can fire every sample's instead, or none. A [Sprite Blend Space](sprite-blend-space.md) fires the events of the sample playing.
-- In one update, events fire in the order they happened: the state being left (its clips' events, then its Exit Event), then the state entered (its Enter Event, then its clips' events), then its Fully Blended Event.
+- In one update, events fire in the order they happened: the clips of states still blending out, the state being left (its clips' events, then its Exit Event), then the state entered (its Enter Event, then its clips' events), then its Fully Blended Event. A state that is left before its own blend has finished fires no Fully Blended Event.
 
 ## Watch the graph run
 

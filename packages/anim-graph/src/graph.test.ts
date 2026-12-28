@@ -166,7 +166,7 @@ describe("anim graph evaluator: State Machine", () => {
     const once: AnimGraphInputs = { decideTransition: (row) => ({ enter: row.id === "idle-to-run", exit: true }) };
     const started = evaluateAnimGraph(doc, null, 0.1, once);
     expect(started.stateId).toBe("run");
-    expect(started.blendFromStateId).toBe("idle");
+    expect(started.leaving.map((row) => row.stateId)).toEqual(["idle"]);
     // A later edit to the transition does not change the blend in progress.
     const edited = patchTransition(doc, "idle-to-run", { blendSeconds: 2 });
     const mid = evaluateAnimGraph(edited, started, 0.1, closed);
@@ -176,7 +176,7 @@ describe("anim graph evaluator: State Machine", () => {
     });
     expect(mid.blendWeights).toEqual({ idle: expect.closeTo(0.5), run: expect.closeTo(0.5) });
     const done = run(doc, 0.1, 3, closed, mid);
-    expect(done.blendFromStateId).toBeNull();
+    expect(done.leaving).toEqual([]);
     expect(done.layers).toEqual([expect.objectContaining({ stateId: "run", weight: 1 })]);
   });
 
@@ -206,7 +206,7 @@ describe("anim graph evaluator: State Machine", () => {
     const next = evaluateAnimGraph(doc, animEvalWithJump(doc, settled, "run"), 0.1, closed);
     expect(next.stateId).toBe("run");
     expect(next.normalisedTime).toBeCloseTo(0.1);
-    expect(next.blendFromStateId).toBeNull();
+    expect(next.leaving).toEqual([]);
     expect(animEvalWithJump(doc, settled, "missing")).toBe(settled);
   });
 });
@@ -375,8 +375,7 @@ describe("anim graph evaluator: pose graphs", () => {
     expect(tick()).toEqual([["walk", 0.5, 1], ["walk", 0.5, 1]]);
     expect(tick()).toEqual([["walk", 0.6, 1], ["walk", 0.6, 1]]);
     tick();
-    expect(current.blendFromStateId).toBeNull();
-    expect(current).not.toHaveProperty("blendFromFacts");
+    expect(current.leaving).toEqual([]);
   });
 
   it("shows one 2D frame through Select Frame by Bool and mirrors it with Flip Frame", () => {

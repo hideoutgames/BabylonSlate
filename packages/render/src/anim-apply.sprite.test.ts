@@ -64,6 +64,19 @@ describe("animated Sprites", () => {
     expect(overlay(true)).toEqual(unbatched);
   });
 
+  it("shows the two heaviest frames of three states in a mix, sharing the whole weight", () => {
+    const { scene, binding, animate, dispose } = setup();
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: "hero", primaryComponentId: "sprite", castShadows: false });
+    const shown = (layers: Array<{ id: string; weight: number }>) => {
+      animate(layers);
+      return [binding.meshes.get(1)!, binding.spriteOverlays!.get(1)!].map((mesh) => Number(mesh.visibility.toFixed(6)));
+    };
+    expect(shown([{ id: "walk", weight: 0.4 }, { id: "run", weight: 0.6 }])).toEqual([0.4, 0.6]);
+    expect(shown([{ id: "walk", weight: 0.2 }, { id: "run", weight: 0.3 }, { id: "walk", weight: 0.5 }])).toEqual([0.375, 0.625]);
+    expect(shown([{ id: "walk", weight: 0.6 }, { id: "run", weight: 0.1 }, { id: "walk", weight: 0.3 }])).toEqual([0.666667, 0.333333]);
+    dispose();
+  });
+
   it.each([
     ["Sprite before a Mesh", ["body", "weapon"]],
     ["Sprite after a Mesh", ["weapon", "body"]],

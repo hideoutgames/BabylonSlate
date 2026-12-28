@@ -530,6 +530,17 @@ function blendsWithoutWaiting(blends: readonly AnimLayerBlend[], layers: readonl
   }));
 }
 
+/**
+ * A sprite shows two frames at most: of the frames of three or four states in a mix, the two with the most weight, in
+ * list order, sharing the whole weight as the two of a crossfade do.
+ */
+function heaviestSpritePair(layers: readonly AnimClipLayer[]): AnimClipLayer[] {
+  const sprites = layers.filter((layer) => layer.clipKind === "sprite");
+  const pair = [...sprites].sort((a, b) => b.weight - a.weight).slice(0, 2);
+  const total = pair.reduce((sum, layer) => sum + layer.weight, 0) || 1;
+  return sprites.filter((layer) => pair.includes(layer)).map((layer) => ({ ...layer, weight: layer.weight / total }));
+}
+
 /** The clip's frame at a layer's normalised time (clamped to the clip). */
 function clipFrame(clip: PoseClip, normalisedTime: number): number {
   const t = Number.isFinite(normalisedTime) ? Math.min(1, Math.max(0, normalisedTime)) : 0;
@@ -538,7 +549,7 @@ function clipFrame(clip: PoseClip, normalisedTime: number): number {
 
 /**
  * Poses a slot from its animation state: 3D clip layers blend by weight through the slot's pose rig (`applyPose`),
- * and sprite layers bake their frame onto the quad (two layers crossfade through its overlay).
+ * and sprite layers bake their frame onto the quad (two frames crossfade through its overlay).
  */
 export function applyAnimStateToScene(
   scene: SceneAnimHost,
@@ -546,6 +557,7 @@ export function applyAnimStateToScene(
 ): void {
   if (scene.isPhysicsDriven?.(command.slotId)) return;
   const layers = animStateLayers(command);
+  let sprites = 0;
   let spritePrimary: AnimClipLayer | undefined;
   let spriteSecondary: AnimClipLayer | undefined;
   let count = 0;
@@ -561,6 +573,7 @@ export function applyAnimStateToScene(
     for (let i = 0; i < layers.length; i++) {
       const layer = layers[i]!;
       if (layer.clipKind === "sprite") {
+        sprites++;
         if (!spritePrimary) spritePrimary = layer;
         else spriteSecondary ??= layer;
         continue;
@@ -660,6 +673,7 @@ export function applyAnimStateToScene(
       poseRootLock[i] = undefined;
     }
   }
+  if (sprites > 2) [spritePrimary, spriteSecondary] = heaviestSpritePair(layers);
   if (spritePrimary) {
     applySpriteLayers(scene, command.slotId, spritePrimary, spriteSecondary);
   }

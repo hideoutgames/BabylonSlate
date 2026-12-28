@@ -15,12 +15,14 @@ import {
   type AnimLayerMaskRef,
 } from "@haptic/core";
 import {
+  ANIM_MAX_MIXED_STATES,
   animAliasStates,
   animPoseGraphKey,
   type AnimClipLayer,
   type AnimEvalState,
   type AnimGraphDocument,
   type AnimGraphInputs,
+  type AnimLeavingState,
   type AnimMachineEvalState,
   type AnimPlayerClock,
   type AnimPoseData,
@@ -513,6 +515,8 @@ interface EvalContext {
   previousLookAtTargets: Readonly<Record<string, number[]>>;
   lookAtTargets: Record<string, number[]>;
   previousSyncGroups: Readonly<Record<string, AnimSyncGroupClock>>;
+  /** The event windows open since last tick, by source. */
+  previousOpenWindows: AnimEvalState["openWindows"];
   /** This tick's Sync Groups: the shared phase and the heaviest member, which sets next tick's pace. */
   syncGroups: Map<string, { phase: number; leaderWeight: number; leaderCycleMs: number }>;
 }
@@ -1462,12 +1466,12 @@ function scaleLayers(layers: readonly AnimClipLayer[], weight: number): AnimClip
 }
 
 /**
- * A state's clock and facts: its primary player's, else a one-second looping state clock. A Blend Space Player's
+ * A state's clock and facts (`key`: what its players are filed under): its primary player's, else a one-second looping state clock. A Blend Space Player's
  * cycle changes with its weights, so its state carries its phase over (`synced`), not its time.
  */
 function stateTiming(
   ctx: EvalContext,
-  stateId: string,
+  key: string,
   state: AnimState,
   data: AnimPoseData | undefined,
   dtSeconds: number,
@@ -1476,7 +1480,7 @@ function stateTiming(
   const player = primaryPosePlayer(state.stateGraph);
   if (!player) return { durationMs: STATE_CLOCK_MS, playRate: 1, loop: true, synced: false, restart: false };
   if (isBlendSpacePlayerType(player.type)) {
-    const tick = blendSpaceTick(ctx, `${animPoseGraphKey(stateId)}#${player.id}`, player, data, dtSeconds, fresh);
+    const tick = blendSpaceTick(ctx, `${key}#${player.id}`, player, data, dtSeconds, fresh);
     return { durationMs: tick.cycleMs, playRate: dataValue(data, player, "playRate", 1), loop: true, synced: true, restart: tick.restart };
   }
   return { ...playerTiming(player, data), synced: false, restart: false };
@@ -1517,9 +1521,9 @@ function stateStart(state: AnimState, data: AnimPoseData | undefined, durationMs
 
 /** The facts of a state that blends out, one tick on from `facts`: its clock runs on as its players do. */
 function leavingFacts(
-  ctx: EvalContext, stateId: string, state: AnimState, data: AnimPoseData | undefined, facts: AnimStateFacts, dtSeconds: number,
+  ctx: EvalContext, key: string, state: AnimState, data: AnimPoseData | undefined, facts: AnimStateFacts, dtSeconds: number,
 ): AnimStateFacts {
-  const timing = stateTiming(ctx, stateId, state, data, dtSeconds, false);
+  const timing = stateTiming(ctx, key, state, data, dtSeconds, false);
   const start = timing.restart
     ? { timeMs: 0, loopCount: facts.loopCount, normalised: 0 }
     : { timeMs: facts.normalisedTime * timing.durationMs, loopCount: facts.loopCount, normalised: facts.normalisedTime };
@@ -1527,6 +1531,36 @@ function leavingFacts(
     advanceClock(start, timing.playRate > 0 ? dtSeconds * 1000 * timing.playRate : 0, timing.durationMs, timing.loop), start, timing);
   return factsFor(clock, timing.durationMs / Math.max(0.001, timing.playRate), timing.loop,
     totalNormalisedTime(facts.looping, facts.loopCount, facts.normalisedTime));
+}
+
+const NO_LEAVING: readonly AnimLeavingState[] = Object.freeze([]);
+
+/** `record` with what it files under `from#...` moved to `to#...`. */
+function moveKeys<T>(record: Readonly<Record<string, T>>, from: string, to: string): Readonly<Record<string, T>> {
+  const prefix = `${from}#`;
+  return Object.fromEntries(Object.entries(record).map(([key, value]) =>
+    [key.startsWith(prefix) ? `${to}${key.slice(from.length)}` : key, value]));
+}
+
+/**
+ * A state entered again while it still blends out starts over beside itself: the leaving one takes its players, eased
+ * inputs and open event windows along under a key of its own.
+ */
+function separateEnteredState(ctx: EvalContext, leaving: AnimLeavingState[], enteredKey: string, currentKey: string): void {
+  const index = leaving.findIndex((row) => row.key === enteredKey);
+  if (index < 0) return;
+  let copy = 1;
+  while (`${enteredKey}@${copy}` === currentKey || leaving.some((row) => row.key === `${enteredKey}@${copy}`)) copy++;
+  const key = `${enteredKey}@${copy}`;
+  leaving[index] = { ...leaving[index]!, key };
+  ctx.previousPlayers = moveKeys(ctx.previousPlayers, enteredKey, key);
+  ctx.previousSelectors = moveKeys(ctx.previousSelectors, enteredKey, key);
+  ctx.previousLookAtTargets = moveKeys(ctx.previousLookAtTargets, enteredKey, key);
+  if (ctx.previousOpenWindows) {
+    // A window also names the source it plays on.
+    ctx.previousOpenWindows = Object.fromEntries(Object.entries(moveKeys(ctx.previousOpenWindows, enteredKey, key)).map(([id, window]) =>
+      [id, window.source.startsWith(`${enteredKey}#`) ? { ...window, source: `${key}${window.source.slice(enteredKey.length)}` } : window]));
+  }
 }
 
 /** The State Machine's tick: run its active state's graph and transitions, and blend. */
@@ -1547,10 +1581,10 @@ function evaluateMachine(
   const entered = !sameState;
   const currentKey = animPoseGraphKey(stateId);
   // Data inputs see the state's facts from before this tick's advance.
-  if (previous?.blendFromStateId && previous.blendFromFacts) ctx.stateFacts.set(previous.blendFromStateId, previous.blendFromFacts);
+  for (const row of previous?.leaving ?? NO_LEAVING) ctx.stateFacts.set(row.stateId, row.facts);
   if (previous && sameState) ctx.stateFacts.set(stateId, previous.facts);
   const currentData = ctx.inputs.poseData?.(currentKey, previous && sameState ? previous.facts : null);
-  const timing = stateTiming(ctx, stateId, current, currentData, dtSeconds, entered);
+  const timing = stateTiming(ctx, currentKey, current, currentData, dtSeconds, entered);
   const start = sameState
     ? timing.restart
       ? { timeMs: 0, loopCount: previous.loopCount, normalised: 0 }
@@ -1589,7 +1623,7 @@ function evaluateMachine(
     const next = states.get(nextId)!;
     const nextKey = animPoseGraphKey(nextId);
     const nextData = ctx.inputs.poseData?.(nextKey, null);
-    const nextTiming = stateTiming(ctx, nextId, next, nextData, 0, true);
+    const nextTiming = stateTiming(ctx, nextKey, next, nextData, 0, true);
     const nextStart = stateStart(next, nextData, nextTiming.durationMs);
     // Entering a state whose player shares a Sync Group picks up the group's phase, so a stride carries on.
     nextClock = syncedStateClock(ctx, next, { ...nextStart, justLooped: false, justFinished: false }, nextStart, nextTiming);
@@ -1601,73 +1635,86 @@ function evaluateMachine(
   }
   const transitioned = nextVisit !== currentVisit;
 
-  let blendFromStateId = previous?.blendFromStateId ?? null;
-  let blendElapsedMs = previous?.blendElapsedMs ?? 0;
-  let blendSeconds = previous?.blendSeconds ?? 0;
-  let blendFromFacts = previous?.blendFromFacts;
-  let fromVisit: PoseVisit = EMPTY_VISIT;
-  // Blending from a state that is still blending out keeps the frame it left.
-  const wasBlending = !!blendFromStateId;
-  if (startedBlend) {
-    blendFromStateId = stateId;
-    blendElapsedMs = Math.max(0, dtSeconds) * 1000;
-    blendSeconds = startedBlend.blendSeconds;
-    blendFromFacts = currentFacts;
-    fromVisit = currentVisit;
-  } else if (nextId !== stateId) {
-    blendFromStateId = null;
-    blendElapsedMs = 0;
-    blendSeconds = 0;
-  } else if (blendFromStateId && blendFromStateId !== nextId && states.has(blendFromStateId)) {
-    blendElapsedMs += Math.max(0, dtSeconds) * 1000;
-    const from = states.get(blendFromStateId)!;
-    const fromKey = animPoseGraphKey(blendFromStateId);
-    const fromData = ctx.inputs.poseData?.(fromKey, blendFromFacts ?? null);
-    if (blendFromFacts) blendFromFacts = leavingFacts(ctx, blendFromStateId, from, fromData, blendFromFacts, dtSeconds);
-    fromVisit = visitPoseGraph(ctx, fromKey, from.stateGraph, fromData, dtSeconds, false, blendFromStateId);
-  } else {
-    blendFromStateId = null;
-    blendElapsedMs = 0;
-    blendSeconds = 0;
+  // The states still blending out play on under a new blend, as their own transitions go on: oldest first, each
+  // blending into the next one and the last into the active state.
+  const wasBlending = (previous?.leaving.length ?? 0) > 0;
+  let leaving: AnimLeavingState[] = [];
+  const fromVisits: PoseVisit[] = [];
+  if (startedBlend || nextId === stateId) {
+    const carried = previous?.leaving ?? NO_LEAVING;
+    // A state that is gone, or that a transition to itself restarted, ends its blend and those before it.
+    let first = 0;
+    carried.forEach((row, i) => { if (!states.has(row.stateId) || row.key === currentKey) first = i + 1; });
+    if (startedBlend) first = Math.max(first, carried.length - (ANIM_MAX_MIXED_STATES - 2));
+    leaving = carried.slice(first);
+    if (transitioned) separateEnteredState(ctx, leaving, animPoseGraphKey(nextId), currentKey);
+    // The newest first, as the state blended into is visited before the one it blends from.
+    for (let i = leaving.length - 1; i >= 0; i--) {
+      const row = leaving[i]!;
+      const state = states.get(row.stateId)!;
+      const data = ctx.inputs.poseData?.(animPoseGraphKey(row.stateId), row.facts);
+      const facts = leavingFacts(ctx, row.key, state, data, row.facts, dtSeconds);
+      fromVisits[i] = visitPoseGraph(ctx, row.key, state.stateGraph, data, dtSeconds, false, row.stateId);
+      leaving[i] = { ...row, facts, elapsedMs: row.elapsedMs + Math.max(0, dtSeconds) * 1000 };
+    }
+    if (startedBlend) {
+      leaving.push({
+        stateId, key: currentKey, facts: currentFacts, elapsedMs: Math.max(0, dtSeconds) * 1000, blendSeconds: startedBlend.blendSeconds,
+      });
+      fromVisits.push(currentVisit);
+    }
   }
 
-  const blendWeights: Record<string, number> = {};
+  // Each state's share: blend(blend(oldest, next, t), ..., t), from the active state back. A blend that is through
+  // leaves the states before it no share.
+  const shares = new Array<number>(leaving.length).fill(0);
   let toWeight = 1;
-  let fromWeight = 0;
-  const blendDurationMs = Math.max(0, blendSeconds) * 1000;
-  if (blendFromStateId && blendDurationMs > 0) {
-    const t = Math.min(1, blendElapsedMs / blendDurationMs);
+  let rest = 1;
+  let ended = 0;
+  for (let i = leaving.length - 1; i >= 0; i--) {
+    const { elapsedMs, blendSeconds } = leaving[i]!;
+    const t = Math.min(1, elapsedMs / (blendSeconds * 1000));
     if (t >= 1) {
-      blendFromStateId = null;
-      blendElapsedMs = 0;
-      blendSeconds = 0;
-    } else {
-      toWeight = t;
-      fromWeight = 1 - t;
-      blendWeights[blendFromStateId] = 1 - t;
+      ended = i + 1;
+      break;
     }
-  } else if (blendFromStateId) {
-    blendFromStateId = null;
-    blendElapsedMs = 0;
-    blendSeconds = 0;
+    if (i === leaving.length - 1) toWeight = t;
+    else shares[i + 1] = rest * t;
+    rest *= 1 - t;
+    shares[i] = rest;
+  }
+  const blendWeights: Record<string, number> = {};
+  for (let i = ended; i < leaving.length; i++) {
+    const { stateId: id } = leaving[i]!;
+    blendWeights[id] = (blendWeights[id] ?? 0) + shares[i]!;
   }
   blendWeights[nextId] = (blendWeights[nextId] ?? 0) + toWeight;
-  const from = scaleVisit(fromVisit, fromWeight);
+  const from: PoseVisit[] = [];
+  const changing: { visit: PoseVisit; side: number; share: number }[] = [];
+  fromVisits.forEach((visit, i) => {
+    const scaled = scaleVisit(visit, shares[i]!);
+    if (scaled === EMPTY_VISIT) return;
+    from.push(scaled);
+    if (scaled.modifiers.length > 0) changing.push({ visit, side: i, share: shares[i]! });
+  });
   const to = scaleVisit(nextVisit, toWeight);
-  const steadyToOnly = from === EMPTY_VISIT;
-  const layers = steadyToOnly ? to.layers : [...from.layers, ...to.layers];
-  const sources = steadyToOnly ? to.sources : [...from.sources, ...to.sources];
-  // Both states change bones: each state's changes keep their own alpha, and render mixes the two results by weight.
+  if (to.modifiers.length > 0) changing.push({ visit: nextVisit, side: leaving.length, share: toWeight });
+  const steadyToOnly = from.length === 0;
+  const parts = [...from, to];
+  const layers = steadyToOnly ? to.layers : parts.flatMap((part) => part.layers);
+  const sources = steadyToOnly ? to.sources : parts.flatMap((part) => part.sources);
+  // Several states change bones: each state's changes keep their own alpha, and render mixes the results by share.
   const modifiers = steadyToOnly ? to.modifiers
-    : from.modifiers.length > 0 && to.modifiers.length > 0
-      ? [...onSide(fromVisit.modifiers, CROSSFADE_BLEND, 0, fromWeight), ...onSide(nextVisit.modifiers, CROSSFADE_BLEND, 1, toWeight)]
-      : [...from.modifiers, ...to.modifiers];
-  const motion = steadyToOnly ? to.motion : [...from.motion, ...to.motion];
+    : changing.length > 1
+      ? changing.flatMap(({ visit, side, share }) => onSide(visit.modifiers, CROSSFADE_BLEND, side, share))
+      : parts.flatMap((part) => part.modifiers);
+  const motion = steadyToOnly ? to.motion : parts.flatMap((part) => part.motion);
+  leaving = ended === 0 ? leaving : leaving.slice(ended);
 
-  // Events in the order they happened: the state left (its own crossings, then Exit), the state entered (Enter, then
-  // its crossings), and Fully Blended once it plays alone.
+  // Events in the order they happened: the crossings of the states blending out, oldest first, the state left (its own
+  // crossings, then Exit), the state entered (Enter, then its crossings), and Fully Blended once it plays alone.
   const enteredFresh = previous === null || previous.timeMs < 0;
-  const fullyBlended = !blendFromStateId && (transitioned || enteredFresh || (wasBlending && previous?.stateId === nextId));
+  const fullyBlended = leaving.length === 0 && (transitioned || enteredFresh || (wasBlending && previous?.stateId === nextId));
   let pending: Pending[];
   if (!enteredFresh && !transitioned && !fullyBlended && steadyToOnly) {
     pending = to.pending;
@@ -1680,13 +1727,13 @@ function evaluateMachine(
     if (enteredFresh) pushStateEvent(pending, current.events?.enter, stateId);
     if (transitioned) {
       // A crossfade keeps the left state playing in `from`; an instant transition stops it at once.
-      const leftPending = startedBlend ? from.pending : scaleVisit(currentVisit, 0).pending;
-      for (let i = 0; i < leftPending.length; i++) pending.push(leftPending[i]!);
+      for (const part of from) for (const item of part.pending) pending.push(item);
+      if (!startedBlend) for (const item of scaleVisit(currentVisit, 0).pending) pending.push(item);
       pushStateEvent(pending, current.events?.exit, stateId);
       pushStateEvent(pending, states.get(nextId)?.events?.enter, nextId);
       for (let i = 0; i < to.pending.length; i++) pending.push(to.pending[i]!);
     } else {
-      for (let i = 0; i < from.pending.length; i++) pending.push(from.pending[i]!);
+      for (const part of from) for (const item of part.pending) pending.push(item);
       for (let i = 0; i < to.pending.length; i++) pending.push(to.pending[i]!);
     }
     // Fully Blended: on entry with no crossfade, or the tick a crossfade into this state completes.
@@ -1699,11 +1746,8 @@ function evaluateMachine(
     blendWeights,
     timeMs: nextClock.timeMs,
     facts: nextFacts,
-    blendFromStateId,
-    blendElapsedMs,
-    blendSeconds,
+    leaving,
     loopCount: nextClock.loopCount,
-    ...(blendFromStateId && blendFromFacts ? { blendFromFacts } : {}),
   };
   return { state, layers, pending, sources, modifiers, motion };
 }
@@ -1771,9 +1815,7 @@ function idleMachineState(stateId: string): AnimMachineEvalState {
     blendWeights: {},
     timeMs: 0,
     facts: idleFacts(),
-    blendFromStateId: null,
-    blendElapsedMs: 0,
-    blendSeconds: 0,
+    leaving: NO_LEAVING,
     loopCount: 0,
   };
 }
@@ -1811,6 +1853,7 @@ export function evaluateAnimGraph(
       previousLookAtTargets: previous?.lookAtTargets ?? EMPTY_RECORD,
       lookAtTargets: {},
       previousSyncGroups: previous?.syncGroups ?? EMPTY_RECORD,
+      previousOpenWindows: previous?.openWindows,
       syncGroups: scratch.syncGroups,
     };
     const { state, layers, pending, sources, modifiers, motion } = evaluateMachine(ctx, doc.stateMachine, previous, dtSeconds);
@@ -1856,13 +1899,13 @@ export function evaluateAnimGraph(
     const rootMotion = effectiveMotion.length > 0 ? sumAnimRootMotion(effectiveMotion) : undefined;
     if (rootMotion) result.rootMotion = rootMotion;
     const playing = scratch.playing;
-    if (effectivePending.length > 0 || previous?.openWindows) {
+    if (effectivePending.length > 0 || ctx.previousOpenWindows) {
       for (const source of effectiveSources) playing.set(source.key, Math.max(playing.get(source.key) ?? 0, source.weight));
     }
     const { fired, open } = fireEvents(
       resolveCachedPoseEvents(ctx, effectivePending, scratch.totals, scratch.placed),
       playing,
-      previous?.openWindows,
+      ctx.previousOpenWindows,
       scratch.open,
     );
     if (fired.length > 0) result.events = fired;
