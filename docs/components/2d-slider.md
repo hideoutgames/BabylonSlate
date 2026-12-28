@@ -32,7 +32,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 - Players drag anywhere on the control. The handle stays inside the track at Min and Max. The drag continues when the pointer leaves it.
 - With focus, left and right on the keyboard or a gamepad move the value by one Step (or 1/100 of the range when Step is 0), and up and down move the focus. On a **Vertical** slider, up and down move the value, and left and right the focus. A focus neighbor set for a direction that moves the value is not used.
 - <kbd>Home</kbd> and <kbd>End</kbd> jump to Min and Max.
-- Read and write the value from a graph with the **Value** variable, **Set Value** and **Increment**. **Increment** adds a number of Steps.
+- Read and write the value from a graph with the **Value** variable, **Set Value** and **Increment**. **Increment** adds a number of Steps; when Step is 0 each counts as 1, not as the 1/100 of the range a key moves by.
 - [Event On Value Changed](../scripting/class/event-on-value-changed.md) runs each time the value changes, including while dragging.
 - Fade or tint it with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
