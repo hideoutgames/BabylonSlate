@@ -39,4 +39,5 @@ Creates a new actor from a Class, runs its **Event Begin Play** and returns a re
 - From a graph in a [streamed Scene](../../scenes/streaming.md), **Transform** is relative to the Scene Streaming actor, the space [Get Actor Location](get-actor-location.md) reads for that Scene's actors, so the location of an actor there spawns the new actor on it. Not connected, the actor appears at the Scene Streaming actor. It belongs to the streamed Scene and is removed when it unloads.
 - The Class's [Root Scale](../../scenes/prefabs.md#root-scale) applies to the new actor's components; the **Transform** scale is the actor's own and multiplies on top.
 - To set the actor up before its **Event Begin Play** runs, use [**Spawn Actor Deferred**](spawn-actor-deferred.md).
+- With the plain **Actor** Class it creates an empty actor: no components and no graph, only a place. Give it what it needs with [**Add Component**](add-component.md).
 - Returns an empty reference if the actor cannot be created, for example when **Class** is empty.

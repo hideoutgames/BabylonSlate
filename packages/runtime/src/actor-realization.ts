@@ -251,7 +251,10 @@ export class ActorRealization {
     if (!this.host.scriptRuntime().canSpawnActorClass(options.classId, sceneLayerId !== null)) return null;
     // A default actor class (2D Text Actor, Light Actor, …) spawns with no script of its own.
     const defaultRow = defaultActorRowOf(world.classRegistry, options.classId);
-    const hooks = scripts.hooksFor(options.classId) ?? (defaultRow ? {} : undefined);
+    // So does an engine actor class that brings nothing of its own, as an empty actor. A project Class without its script
+    // is one that did not load.
+    const engineActor = isLockedEngineClassId(options.classId) && world.classRegistry.isA(options.classId, "Actor");
+    const hooks = scripts.hooksFor(options.classId) ?? (defaultRow || engineActor ? {} : undefined);
     if (!hooks) return null;
     const actor = world.createActor({
       classId: options.classId,
