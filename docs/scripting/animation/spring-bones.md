@@ -42,6 +42,7 @@ Simulates the bones below a Root Bone as springs that trail the pose, such as a 
 
 - **Exclude Bones** keeps bones, and every bone below them, posed: tap **Add Bone** and pick one.
 - **Colliders** keep the chain out of a **Sphere**, a **Capsule** or behind a **Plane**, each bound to a bone with an **Offset** in centimetres along that bone's axes. Tap **Add Collider** and pick its bone.
+- A bone the pose scales to 0 folds onto its parent; when it is scaled up again, the chain below it starts from its pose.
 - The chain keeps simulating across states whose graphs have a Spring Bones node on the same Root Bone.
 - In the **Preview**, turn on **Bones** to see the colliders.
 - Sizes and distances are in the actor's units, centimetres for an actor at scale 1 ([Units and Scale](../../start/units.md)).
