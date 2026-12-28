@@ -12,6 +12,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { ClipboardPasteIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
+import { endFieldEdit, escapeIsDialogs } from "./keyboard-focus";
 import { useEditorReadOnly } from "./editor-read-only";
 import type { CollisionResponse, CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
 import { TagPicker } from "./tag-picker";
@@ -726,17 +727,17 @@ function TextRowControl({ row, controlId }: { row: Extract<PropertyRow, { kind: 
       if (!deferredRef.current && !refused(event.target.value)) row.onChange(event.target.value);
     },
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (row.readOnly || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (row.readOnly || event.nativeEvent.isComposing || event.keyCode === 229 || escapeIsDialogs(event, draft !== null)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         cancelledRef.current = true;
         if (draft !== null && !deferredRef.current) row.onChange(baselineRef.current);
         setDraft(null);
-        event.currentTarget.blur();
+        endFieldEdit(event.currentTarget);
       } else if (event.key === "Enter" && !row.multiline) {
         event.preventDefault();
-        event.currentTarget.blur();
+        endFieldEdit(event.currentTarget);
       }
     },
     onBlur: () => {

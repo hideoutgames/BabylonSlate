@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@haptic/ui/components/dialog";
+import { lastInputWasKeyboard } from "./keyboard-focus";
 import { useCloseOnDocumentationOpened } from "./documentation";
 import { stopPlainKeyPropagation } from "./field-keys";
 import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
@@ -294,7 +295,7 @@ export function CatalogDialog({
         data-testid={testId}
         showCloseButton={!sheet}
         initialFocus={(interaction) => {
-          if (!(focusSearch ? focusesSearch(interaction) : interaction === "keyboard")) return bodyRef.current;
+          if (!(focusSearch ? focusesSearch(interaction) : interaction === "keyboard" || lastInputWasKeyboard())) return bodyRef.current;
           // Typing replaces a search the host kept from the last time.
           searchRef.current?.select();
           return searchRef.current;
