@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { decodeAssetDocument } from "../packages/assets/src/asset-document";
 import { readHassetHeader } from "../packages/assets/src/hasset";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { isStagedWrite } from "../packages/vfs/src/staged-write";
 import { openMinimalTestProject } from "./minimal-project";
 import { opfsProjectDirectory } from "./opfs-project";
-import { openContentBrowser, openListedTestProject, selectContentBrowserAssetsFolder } from "./open-test-project";
+import { openContentBrowser, openListedTestProject, openMainScene, selectContentBrowserAssetsFolder } from "./open-test-project";
 
 /** The files of the project's assets folder as the browser's storage has them, whatever the editor shows; the bytes of `.hasset` ones. */
 async function storedFiles(page: Page, directory: string): Promise<Array<{ name: string; size: number; bytes: number[] | null }>> {
@@ -93,4 +94,15 @@ test("a Class renamed in a page that reloads meanwhile is there once, and what n
     const scene = await decodeAssetDocument(new Uint8Array(files.find(({ name }) => name === "main.scene.hasset")!.bytes!));
     expect((scene.payload as { actors: Array<{ classId?: string }> }).actors[0]?.classId).toBe(to);
   }
+});
+
+test("the Output Log, which mounts once the project is open, tells what opening it found", async ({ page }) => {
+  const files = await minimalProjectFiles();
+  files.set("assets/Broken.material.hasset", new Uint8Array());
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await page.getByText("Output Log", { exact: true }).first().click();
+  const line = page.getByTestId("output-log-line").filter({ hasText: "assets/Broken.material.hasset is hidden: it cannot be read (the file is empty)." });
+  await expect(line).toHaveCount(1);
+  await expect(line).toBeVisible();
 });
