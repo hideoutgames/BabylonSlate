@@ -1,10 +1,15 @@
 import {
+  COLLIDER_RANGES,
   COLLISION_2D_BLOCKS,
   COLLISION_2D_BLOCKS_LABELS,
   parseCollision2DBlocks,
+  holdToRange,
   parseRagdollProperties,
+  RAGDOLL_RANGES,
+  RIGID_BODY_RANGES,
   UNITS_PER_METRE,
   type SerializedComponent,
+  type ValueRange,
 } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import {
@@ -38,7 +43,6 @@ const SHAPE_KIND_LABELS: Readonly<Record<string, string>> = { sprite: "Sprite Co
 const ONLY_2D_KINDS = new Set(["box2d", "circle", "capsule2d", "polygon", "chain", "sprite"]);
 const ONLY_3D_KINDS = new Set(["sphere", "capsule", "cylinder", "convex", "mesh"]);
 const POINT_CLOUD_KINDS = new Set(["convex", "mesh", "polygon", "chain"]);
-const MIN_RIGID_BODY_MASS = 0.001;
 /** Physics rejects zero-sized primitives; sizes are unsigned. */
 const MIN_COLLIDER_EXTENT = 0.001;
 const colliderExtent = (value: number) =>
@@ -245,17 +249,14 @@ export function ragdollPropertyRows(
 ): PropertyRow[] {
   const parsed = parseRagdollProperties(component.properties);
   const defaults = parseRagdollProperties({});
-  const number = (
-    property: "totalMass" | "radius" | "angularLimit" | "linearDamping" | "angularDamping" | "friction" | "restitution",
-    label: string,
-    min: number,
-    description?: string,
-    max?: number,
-  ): PropertyRow => ({
-    kind: "number", id: rowId(actorId, component.id, property), label,
-    value: parsed[property], defaultValue: defaults[property], min, max, description,
-    onChange: (value) => update(property, Math.min(max ?? Infinity, Math.max(min, value))),
-  });
+  const number = (property: keyof typeof RAGDOLL_RANGES, label: string, description?: string): PropertyRow => {
+    const { min, max }: ValueRange = RAGDOLL_RANGES[property];
+    return {
+      kind: "number", id: rowId(actorId, component.id, property), label,
+      value: parsed[property], defaultValue: defaults[property], min, max, description,
+      onChange: (value) => update(property, holdToRange(value, RAGDOLL_RANGES[property])),
+    };
+  };
   return [
     {
       kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled",
@@ -267,13 +268,13 @@ export function ragdollPropertyRows(
       status: context.physicsWorld === "3d" ? undefined : "Ragdoll requires a 3D physics scene.",
       onChange: (value) => update("enabled", value),
     },
-    number("totalMass", "Total Mass", 0.001, "Mass shared across the selected bones, in kilograms."),
-    { ...number("radius", "Bone Radius", 0.001, "Collision radius of each bone."), ...FINE_LENGTH_ROW },
-    { ...number("angularLimit", "Angular Limit", 0, "Maximum rotation from the captured pose.", 180), unit: "deg" },
-    number("linearDamping", "Linear Damping", 0),
-    number("angularDamping", "Angular Damping", 0),
-    number("friction", "Friction", 0),
-    number("restitution", "Restitution", 0, undefined, 1),
+    number("totalMass", "Total Mass", "Mass shared across the selected bones, in kilograms."),
+    { ...number("radius", "Bone Radius", "Collision radius of each bone."), ...FINE_LENGTH_ROW },
+    { ...number("angularLimit", "Angular Limit", "Maximum rotation from the captured pose."), unit: "deg" },
+    number("linearDamping", "Linear Damping"),
+    number("angularDamping", "Angular Damping"),
+    number("friction", "Friction"),
+    number("restitution", "Restitution"),
     ...collisionRows(actorId, component, update, context),
   ];
 }
@@ -368,8 +369,8 @@ export function rigidBodyPropertyRows(
       label: "Mass",
       value: asNumber(component.properties.mass, 1),
       // Physics needs a positive mass; zero or negative would vanish (NaN).
-      min: MIN_RIGID_BODY_MASS,
-      onChange: (next) => update("mass", Math.max(MIN_RIGID_BODY_MASS, next)),
+      min: RIGID_BODY_RANGES.mass.min,
+      onChange: (next) => update("mass", holdToRange(next, RIGID_BODY_RANGES.mass)),
     },
     sliderRow(
       actorId,
@@ -387,7 +388,7 @@ export function rigidBodyPropertyRows(
       "linearDamping",
       "Linear Damping",
       asNumber(component.properties.linearDamping, 0),
-      0,
+      RIGID_BODY_RANGES.linearDamping.min,
       10,
       update,
     ),
@@ -397,7 +398,7 @@ export function rigidBodyPropertyRows(
       "angularDamping",
       "Angular Damping",
       asNumber(component.properties.angularDamping, 0),
-      0,
+      RIGID_BODY_RANGES.angularDamping.min,
       10,
       update,
     ),
@@ -427,7 +428,7 @@ export function colliderPropertyRows(
       "friction",
       "Friction",
       asNumber(component.properties.friction, 0.5),
-      0,
+      COLLIDER_RANGES.friction.min,
       1,
       update,
     ),
@@ -437,7 +438,7 @@ export function colliderPropertyRows(
       "restitution",
       "Restitution",
       asNumber(component.properties.restitution, 0),
-      0,
+      COLLIDER_RANGES.restitution.min,
       1,
       update,
     ),
