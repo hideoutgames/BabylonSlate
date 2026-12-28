@@ -18,7 +18,7 @@ import {
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, writeObservedPosition, writeObservedRotation, writeObservedScale } from "@haptic/object-model";
 import {
-  actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto,
+  actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto, scriptPose,
 } from "./actor-world-transform";
 import type { HostContextMembers } from "./script-context-types";
 import { asActor, asActorComponent, finiteRotator, finiteVector, transformTarget } from "./script-host-helpers";
@@ -77,7 +77,9 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
   const findActor = (guid: string) => services.findActor?.(guid);
   // Set Element Visibility names it does not know, each reported once.
   const unknownVisibilities = new Set<string>();
-  const worldOf = (actor: Actor): Transform | null => actorChainWorldTransform(actor, findActor);
+  // In the space scripts place actors in, so a Scene Layer actor's world pose does not depend on the view's size.
+  const worldOf = (actor: Actor): Transform | null =>
+    actorParentGuid(actor) === null ? actor.scriptTransform : actorChainWorldTransform(actor, findActor, scriptPose);
   /** The frame an actor's transform is relative to: its parent actor's world pose, or undefined without a parent in the world. */
   const parentPose = (actor: Actor): Transform | null | undefined => {
     const parentId = actorParentGuid(actor);
@@ -156,14 +158,14 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
   const worldPose = (actor: unknown): Transform | null => {
     const target = asActor(actor);
     if (!target || target.destroyed) return null;
-    return actorParentGuid(target) === null ? target.scriptTransform : worldOf(target);
+    return worldOf(target);
   };
   /** Writes one channel of the parent-relative pose that puts `actor` at a world pose differing from its own only there. */
   const setWorldChannel = (actor: unknown, channel: "position" | "rotation" | "scale", value: Vec3 | Transform["rotation"]): void => {
     const target = transformTarget(actor);
     const current = target && worldPose(target);
     if (!target || !current) return;
-    const local = actorLocalPoseForWorld(target, { ...copyTransform(current), [channel]: value }, findActor);
+    const local = actorLocalPoseForWorld(target, { ...copyTransform(current), [channel]: value }, findActor, scriptPose);
     if (!local) return;
     const v = local[channel] as Record<"x" | "y" | "z" | "w", number>;
     if (channel === "position") writeObservedPosition(target.transform, v.x, v.y, v.z);
@@ -244,7 +246,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
         for (const entry of actors) {
           const actor = asActor(entry);
           if (!actor || actor.destroyed) continue;
-          const at = actorParentGuid(actor) === null ? actor.transform.position : worldOf(actor)?.position;
+          const at = worldOf(actor)?.position;
           if (!at) continue;
           const distance = Math.hypot(at.x - point.x, at.y - point.y, at.z - point.z);
           // The first of equally near actors wins.
@@ -260,8 +262,8 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       const from = asActor(a);
       const to = asActor(b);
       if (!from || from.destroyed || !to || to.destroyed) return { x: 0, y: 0, z: 0 };
-      const start = actorParentGuid(from) === null ? from.transform.position : worldOf(from)?.position;
-      const end = actorParentGuid(to) === null ? to.transform.position : worldOf(to)?.position;
+      const start = worldOf(from)?.position;
+      const end = worldOf(to)?.position;
       if (!start || !end) return { x: 0, y: 0, z: 0 };
       const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
       const length = Math.hypot(dx, dy, dz);
@@ -271,8 +273,8 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       const from = asActor(a);
       const to = asActor(b);
       if (!from || from.destroyed || !to || to.destroyed) return 0;
-      const start = actorParentGuid(from) === null ? from.transform.position : worldOf(from)?.position;
-      const end = actorParentGuid(to) === null ? to.transform.position : worldOf(to)?.position;
+      const start = worldOf(from)?.position;
+      const end = worldOf(to)?.position;
       return start && end ? Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) : 0;
     },
     addActorLocalOffset: (actor, offset) => {
