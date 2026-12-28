@@ -148,7 +148,8 @@ async function openOnPhone(page: Page, path: string): Promise<void> {
 test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
   test.use({ hasTouch: true });
 
-  test("scales every control and row, whose edges take the tap, and rows stay where they are drawn", async ({ page }) => {
+  // One size a test: each makes some seventy touch actions in a 3D Scene, and every action waits for frames to be drawn.
+  for (const scale of [1, 1.5, 2]) test(`scales every control and row at ${scale}x, whose edges take the tap, and rows stay where they are drawn`, async ({ page }) => {
     test.setTimeout(180_000);
     await enableTouchLayout(page);
     await openTestProject(page);
@@ -161,42 +162,40 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     for (const [name, height] of Object.entries(base)) expect(height, name).not.toBeNull();
     expect(base).toMatchObject({ "Outliner row": 28, "Outliner row menu": 28, "viewport tool": 28, "Outliner search": 28, "Inspector number field": 28, "dock tab": 24, "Inspector checkbox": 16 });
 
-    for (const scale of [1, 1.5, 2]) {
-      await setTouchTargetSize(page, scale);
-      await rows.first().tap({ position: { x: 40, y: 10 } });
-      const now = await heights(page);
-      for (const [name, height] of Object.entries(base)) {
-        expect(Math.abs(now[name]! - height! * scale), `${name} at ${scale}x: ${now[name]}`).toBeLessThanOrEqual(1);
-      }
-
-      await tapEdges(page, first,
-        () => expect(rows.first()).toHaveAttribute("aria-selected", "true"),
-        () => rows.nth(1).tap({ position: { x: 40, y: 10 } }));
-      await tapEdges(page, '[data-testid="gizmo-tool-rotate"]',
-        () => expect(page.getByTestId("gizmo-tool-rotate")).toHaveAttribute("aria-pressed", "true"),
-        () => page.getByTestId("gizmo-tool-translate").tap());
-      await tapEdges(page, '[data-testid="outliner-search"]',
-        () => expect(page.getByTestId("outliner-search")).toBeFocused(),
-        () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()));
-      const scene = page.locator('[data-testid="document-tab"][data-document-kind="scene"]');
-      await tapEdges(page, '[data-testid="document-tab"][data-document-kind="scene"]',
-        () => expect(scene).toHaveAttribute("data-active", "true"),
-        () => page.locator('[data-testid="document-tab"][data-document-kind="content-browser"]').tap());
-
-      // The rename field opens on the last actor's row, scrolled into the list.
-      const last = rows.last();
-      await last.scrollIntoViewIfNeeded();
-      const name = (await last.locator("[data-tree-label]").innerText()).trim();
-      await last.click({ button: "right", position: { x: 40, y: 10 } });
-      await page.getByRole("menuitem", { name: "Rename" }).tap();
-      const field = page.getByRole("textbox", { name: `Rename ${name}` });
-      await expect(field).toBeFocused();
-      const [row, input, tree] = await Promise.all([last, field, page.getByTestId("outliner-tree")].map(async (locator) => (await locator.boundingBox())!));
-      expect(input!.y).toBeGreaterThanOrEqual(row!.y - 0.5);
-      expect(input!.y + input!.height).toBeLessThanOrEqual(row!.y + row!.height + 0.5);
-      expect(row!.y + row!.height).toBeLessThanOrEqual(tree!.y + tree!.height + 0.5);
-      await page.keyboard.press("Escape");
+    await setTouchTargetSize(page, scale);
+    await rows.first().tap({ position: { x: 40, y: 10 } });
+    const now = await heights(page);
+    for (const [name, height] of Object.entries(base)) {
+      expect(Math.abs(now[name]! - height! * scale), `${name} at ${scale}x: ${now[name]}`).toBeLessThanOrEqual(1);
     }
+
+    await tapEdges(page, first,
+      () => expect(rows.first()).toHaveAttribute("aria-selected", "true"),
+      () => rows.nth(1).tap({ position: { x: 40, y: 10 } }));
+    await tapEdges(page, '[data-testid="gizmo-tool-rotate"]',
+      () => expect(page.getByTestId("gizmo-tool-rotate")).toHaveAttribute("aria-pressed", "true"),
+      () => page.getByTestId("gizmo-tool-translate").tap());
+    await tapEdges(page, '[data-testid="outliner-search"]',
+      () => expect(page.getByTestId("outliner-search")).toBeFocused(),
+      () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()));
+    const scene = page.locator('[data-testid="document-tab"][data-document-kind="scene"]');
+    await tapEdges(page, '[data-testid="document-tab"][data-document-kind="scene"]',
+      () => expect(scene).toHaveAttribute("data-active", "true"),
+      () => page.locator('[data-testid="document-tab"][data-document-kind="content-browser"]').tap());
+
+    // The rename field opens on the last actor's row, scrolled into the list.
+    const last = rows.last();
+    await last.scrollIntoViewIfNeeded();
+    const name = (await last.locator("[data-tree-label]").innerText()).trim();
+    await last.click({ button: "right", position: { x: 40, y: 10 } });
+    await page.getByRole("menuitem", { name: "Rename" }).tap();
+    const field = page.getByRole("textbox", { name: `Rename ${name}` });
+    await expect(field).toBeFocused();
+    const [row, input, tree] = await Promise.all([last, field, page.getByTestId("outliner-tree")].map(async (locator) => (await locator.boundingBox())!));
+    expect(input!.y).toBeGreaterThanOrEqual(row!.y - 0.5);
+    expect(input!.y + input!.height).toBeLessThanOrEqual(row!.y + row!.height + 0.5);
+    expect(row!.y + row!.height).toBeLessThanOrEqual(tree!.y + tree!.height + 0.5);
+    await page.keyboard.press("Escape");
   });
 
   test("leaves no editor's controls over each other or past their window at 2x", async ({ page }) => {
