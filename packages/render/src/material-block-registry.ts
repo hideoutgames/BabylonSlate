@@ -554,13 +554,24 @@ const moduloAdapter: BlockAdapter = ({ name }) => {
   const absB = trigBlock(`${name}_absB`, TrigonometryBlockOperations.Abs);
   const sign = trigBlock(`${name}_sign`, TrigonometryBlockOperations.Sign);
   const mod = new ModBlock(`${name}_mod`);
+  // 1 where B is not 0. A B of 0 divides by 1 instead and the result is taken times 0.
+  const divides = trigBlock(`${name}_divides`, TrigonometryBlockOperations.Sign);
+  const zero = new OneMinusBlock(`${name}_zero`);
+  const divisor = new AddBlock(`${name}_divisor`);
+  const signed = new MultiplyBlock(`${name}_signed`);
   const result = new MultiplyBlock(name);
+  link(absB.output, divides.input);
+  link(divides.output, zero.input);
+  link(absB.output, divisor.left);
+  link(zero.output, divisor.right);
   link(absA.output, mod.left);
-  link(absB.output, mod.right);
-  link(sign.output, result.left);
-  link(mod.output, result.right);
+  link(divisor.output, mod.right);
+  link(sign.output, signed.left);
+  link(mod.output, signed.right);
+  link(signed.output, result.left);
+  link(divides.output, result.right);
   return {
-    blocks: [absA, absB, sign, mod, result],
+    blocks: [absA, absB, sign, divides, zero, divisor, mod, signed, result],
     inputs: { a: absA.input, b: absB.input },
     fanIn: { a: [sign.input] },
     outputs: { out: result.output },
