@@ -376,7 +376,7 @@ describe("anim graph evaluator: pose graphs", () => {
       stateGraph: poseGraph("2d", [
         node("flip", "anim.frame.flip", { "default:flipX": true }),
         node("pick", "anim.frame.selectByBool", { "default:active": false }),
-        node("up", "anim.frame.spritePlayer", { assetGuid: "up", durationMs: 400, frameCount: 4, "default:startFrame": 2 }),
+        node("up", "anim.frame.spritePlayer", { assetGuid: "up", durationMs: 400, frameStarts: [0, 0.4, 0.5, 0.9], "default:startFrame": 2 }),
         node("down", "anim.frame.spritePlayer", { assetGuid: "down", durationMs: 400 }),
       ], [wire("pick", "flip", "frame"), wire("up", "pick", "trueFrame"), wire("down", "pick", "falseFrame")]),
     }]);
@@ -822,13 +822,13 @@ describe("resolveAnimGraphClips", () => {
     const resolved = resolveAnimGraphClips(doc, [
       { guid: "walk", type: "Animation", name: "Hero_Walk", clipName: "Walk", durationMs: 800 },
       { guid: "hero-model", type: "Model", name: "Hero" },
-      { guid: "robot", type: "SpriteAnimation", name: "Robot", durationMs: 400, frameCount: 4 },
+      { guid: "robot", type: "SpriteAnimation", name: "Robot", durationMs: 400, frameStarts: [0, 0.25, 0.5, 0.75] },
     ]);
     const [idle, model, robot] = resolved.stateMachine.states.map((row) => singlePlayerOf(row.stateGraph)?.data);
     expect(idle).toMatchObject({ assetGuid: "walk", clipName: "Walk", durationMs: 800 });
     // A guid naming a Model is not an Animation: it stays unresolved and plays nothing.
     expect(model?.clipName).toBeUndefined();
-    expect(robot).toMatchObject({ assetGuid: "robot", clipName: "", durationMs: 400, frameCount: 4 });
+    expect(robot).toMatchObject({ assetGuid: "robot", clipName: "", durationMs: 400, frameStarts: [0, 0.25, 0.5, 0.75] });
     expect(resolveAnimGraphClips(doc, [])).toBe(doc);
   });
 });

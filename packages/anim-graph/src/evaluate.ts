@@ -710,12 +710,13 @@ function playerTiming(node: GraphNode, data: AnimPoseData | undefined): { durati
   return { durationMs: Math.max(1, clip.durationMs), playRate, loop: clip.loop };
 }
 
-/** Where a player starts: its Start Position (3D, 0 to 1) or Start Frame (2D, over its frame count). */
+/** Where a player starts: its Start Position (3D, 0 to 1), or where its Start Frame (2D) begins. */
 function playerStart(node: GraphNode, data: AnimPoseData | undefined, durationMs: number): AnimPlayerClock {
   let start: number;
   if (node.type.startsWith("anim.frame.")) {
-    const frameCount = typeof node.data.frameCount === "number" && node.data.frameCount > 0 ? node.data.frameCount : 0;
-    start = frameCount > 0 ? dataValue(data, node, "startFrame", 0) / frameCount : 0;
+    const starts = Array.isArray(node.data.frameStarts) ? node.data.frameStarts as unknown[] : [];
+    const frame = Math.min(starts.length - 1, Math.max(0, Math.trunc(dataValue(data, node, "startFrame", 0))));
+    start = Number(starts[frame] ?? 0);
   } else {
     start = dataValue(data, node, "startPosition", 0);
   }
