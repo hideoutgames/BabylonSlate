@@ -273,6 +273,9 @@ function discordExtension(enabledByDefault: boolean): ExtensionDescriptor {
   };
 }
 
+/** The control a search result opens: by its id, or by its test id for a PropertyGrid row, whose id is its grid's own. */
+const searchTarget = (targetId: string): HTMLElement | null => document.getElementById(targetId) ?? screen.queryByTestId(targetId);
+
 describe("extension settings categories", () => {
   it("adds an enabled extension's category under the title it writes, in Miscellaneous, and saves its fields in the project", async () => {
     extensionState.entries = [discordExtension(false)];
@@ -859,7 +862,7 @@ describe("SettingsModal sub-categories", () => {
         expect(section, `${categoryId} › ${field.sectionId} for ${field.label}`).not.toBeNull();
         // The section's group is named by its header.
         expect(document.getElementById(section?.getAttribute("aria-labelledby") ?? "")?.textContent).toBe(field.sectionTitle);
-        const control = field.targetId ? document.getElementById(field.targetId) : null;
+        const control = field.targetId ? searchTarget(field.targetId) : null;
         // Controls that show only in some states (Bloom Weight needs Bloom) are absent here.
         if (control) expect(section?.contains(control), `${field.targetId} in ${field.sectionId}`).toBe(true);
       }
@@ -881,7 +884,7 @@ describe("SettingsModal sub-categories", () => {
       }
       // Keybinds rows are the editor's commands, named by the same list.
       for (const field of fields.filter((entry) => entry.categoryId === categoryId && entry.targetId && entry.categoryId !== "keybinds")) {
-        const control = document.getElementById(field.targetId!);
+        const control = searchTarget(field.targetId!);
         // Controls that show only in some states (Bloom Weight needs Bloom) are absent here.
         if (!control) continue;
         const shown = settingsRowLabel(control);
@@ -891,6 +894,13 @@ describe("SettingsModal sub-categories", () => {
     }
     expect(mismatches).toEqual([]);
   }, 60_000);
+});
+
+it("focuses a PropertyGrid row's control from search, by its test id", async () => {
+  render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+  fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "repeat interval" } });
+  fireEvent.click(screen.getByRole("button", { name: /Repeat Interval/ }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("property-settings-focus-repeat-interval")));
 });
 
 describe("SettingsModal Engine Settings Scalability", () => {
@@ -911,8 +921,8 @@ describe("SettingsModal Engine Settings Scalability", () => {
     const found = screen.getByRole("button", { name: result });
     expect(found.textContent).toContain(`Scalability › ${section}`);
     fireEvent.click(found);
-    await waitFor(() => expect(document.getElementById(targetId)).not.toBeNull());
-    const target = document.getElementById(targetId)!;
+    await waitFor(() => expect(searchTarget(targetId)).not.toBeNull());
+    const target = searchTarget(targetId)!;
     // Base UI redirects focus from the checkbox id to the visible switch.
     const control = target.matches('input[type="checkbox"]') ? screen.getByTestId(targetId) : target;
     await waitFor(() => expect(document.activeElement).toBe(control));
@@ -1044,7 +1054,7 @@ describe("SettingsModal project authoring", () => {
     fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: query } });
     fireEvent.click(screen.getByRole("button", { name: result }));
     // Base UI redirects focus from the checkbox id to the visible switch.
-    const target = document.getElementById(targetId);
+    const target = searchTarget(targetId);
     const control = target?.matches('input[type="checkbox"]') ? screen.getByTestId(targetId) : target;
     await waitFor(() => expect(document.activeElement).toBe(control));
     expect(screen.getByRole("button", { name: section }).getAttribute("aria-expanded")).toBe("true");

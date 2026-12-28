@@ -1,6 +1,7 @@
 import {
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -652,11 +653,11 @@ function rowHasLabelTarget(row: PropertyRow): boolean {
  * A number row's field. An edit of a row that follows and comes back to where it began, as Escape and a scrub the
  * platform takes do, leaves it following instead of holding the followed value as its own.
  */
-function NumberRowControl({ row }: { row: Extract<PropertyRow, { kind: "number" }> }) {
+function NumberRowControl({ row, controlId }: { row: Extract<PropertyRow, { kind: "number" }>; controlId: string }) {
   const followedRef = useRef<number | null>(null);
   return (
     <NumericDragField
-      id={`property-${row.id}`}
+      id={controlId}
       value={row.value}
       mixed={row.mixed}
       empty={row.empty}
@@ -690,7 +691,7 @@ function NumberRowControl({ row }: { row: Extract<PropertyRow, { kind: "number" 
   );
 }
 
-function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }) {
+function TextRowControl({ row, controlId }: { row: Extract<PropertyRow, { kind: "text" }>; controlId: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const baselineRef = useRef(row.value);
   // A mixed multi-selection has no one value to restore, nor has a value its host may refuse: the edit applies
@@ -745,7 +746,7 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
   };
   if (row.multiline) {
     return <Textarea
-      id={`property-${row.id}`}
+      id={controlId}
       rows={3}
       className="min-h-16 resize-y px-2 py-1.5"
       value={draft ?? (row.mixed ? "" : row.value)}
@@ -757,7 +758,7 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
     />;
   }
   return <SelectAllInput
-    id={`property-${row.id}`}
+    id={controlId}
     className="h-[var(--chrome-row,28px)] px-2 md:text-xs"
     value={draft ?? (row.mixed ? "" : row.value)}
     placeholder={row.mixed ? MIXED_VALUES_LABEL : undefined}
@@ -960,30 +961,30 @@ function focusPressedSlider(event: ReactPointerEvent<HTMLElement>): void {
   flushSync(() => input?.focus({ preventScroll: true, focusVisible: false }));
 }
 
-function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: string; linkable?: boolean }) {
+function RowControl({ row, controlId, name, linkable = false }: { row: PropertyRow; controlId: string; name: string; linkable?: boolean }) {
   switch (row.kind) {
     case "tag":
-      return <TagPicker mode="single" id={`property-${row.id}`} value={row.value} onChange={row.onChange}
+      return <TagPicker mode="single" id={controlId} value={row.value} onChange={row.onChange}
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "tag-container":
-      return <TagPicker mode="multiple" id={`property-${row.id}`} value={row.value} onChange={row.onChange}
+      return <TagPicker mode="multiple" id={controlId} value={row.value} onChange={row.onChange}
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "palette-color":
-      return <PaletteColorField id={`property-${row.id}`} value={row.value} onChange={row.onChange}
+      return <PaletteColorField id={controlId} value={row.value} onChange={row.onChange}
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "number":
-      return <NumberRowControl row={row} />;
+      return <NumberRowControl row={row} controlId={controlId} />;
     case "vector3":
       return <Vector3RowControl row={row} name={name} linkable={linkable} />;
     case "boolean":
       return (
         <FieldLabel
-          htmlFor={`property-${row.id}`}
+          htmlFor={controlId}
           className="flex min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full items-center gap-2 has-data-checked:bg-transparent dark:has-data-checked:bg-transparent"
         >
           <Checkbox
-            id={`property-${row.id}`}
-            aria-labelledby={`property-${row.id}-caption`}
+            id={controlId}
+            aria-labelledby={`${controlId}-caption`}
             checked={row.mixed ? false : row.value}
             indeterminate={row.mixed}
             disabled={row.disabled}
@@ -997,12 +998,12 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     case "info":
       return (
-        <span id={`property-${row.id}`} className="flex min-h-[var(--property-control-height,var(--chrome-row,28px))] min-w-0 items-center px-2 text-sm text-muted-foreground tabular-nums" data-testid={`property-${row.id}`}>
+        <span id={controlId} className="flex min-h-[var(--property-control-height,var(--chrome-row,28px))] min-w-0 items-center px-2 text-sm text-muted-foreground tabular-nums" data-testid={`property-${row.id}`}>
           <SelectableText className="min-w-0 truncate">{row.value}</SelectableText>
         </span>
       );
     case "text":
-      return <TextRowControl row={row} />;
+      return <TextRowControl row={row} controlId={controlId} />;
     case "enum": {
       const select = (
         <Select
@@ -1011,7 +1012,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           onValueChange={(value) => row.onChange(String(value))}
         >
           <SelectTrigger
-            id={`property-${row.id}`}
+            id={controlId}
             size="sm"
             className="min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full px-2 text-xs"
             disabled={row.disabled}
@@ -1051,7 +1052,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "alignment":
       return (
         <AlignmentControl
-          id={`property-${row.id}`}
+          id={controlId}
           axis={row.axis}
           variant={row.variant}
           options={row.options}
@@ -1067,7 +1068,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "anchor-grid":
       return (
         <AnchorGridControl
-          id={`property-${row.id}`}
+          id={controlId}
           options={row.options}
           columns={row.columns}
           value={row.value}
@@ -1081,7 +1082,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "margin":
       return (
         <MarginField
-          id={`property-${row.id}`}
+          id={controlId}
           aria-label={name}
           value={row.value}
           mixedSides={row.mixedSides ?? (row.mixed ? [true, true, true, true] : undefined)}
@@ -1103,7 +1104,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "color":
       return (
         <ColorField
-          id={`property-${row.id}`}
+          id={controlId}
           aria-label={name}
           value={row.value}
           mixed={row.mixed}
@@ -1144,7 +1145,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           {/* The field joins the grid, so its message (Adjusted to 100…) runs under the slider and the field. */}
           <div className="contents [&>div]:contents [&>div>:nth-child(n+2)]:col-span-2">
             <NumericDragField
-              id={`property-${row.id}`}
+              id={controlId}
               value={row.value}
               mixed={row.mixed}
               itemValues={row.itemValues}
@@ -1176,7 +1177,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "flags":
       return (
         <FlagsField
-          id={`property-${row.id}`}
+          id={controlId}
           value={row.value}
           bitCount={row.bitCount}
           labels={row.labels}
@@ -1191,7 +1192,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       return (
         <AssetPickerControl value={row.openGuid !== undefined ? row.openGuid : row.value}>
           <Button
-            id={`property-${row.id}`}
+            id={controlId}
             variant="outline"
             size="sm"
             className="h-auto min-h-[var(--property-control-height,var(--chrome-row,28px))] w-full justify-start px-2 text-xs font-normal"
@@ -1269,7 +1270,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "curve":
       return (
         <CurveField
-          id={`property-${row.id}`}
+          id={controlId}
           aria-label={name}
           value={row.value}
           valueMin={row.valueMin}
@@ -1286,7 +1287,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "gradient":
       return (
         <GradientField
-          id={`property-${row.id}`}
+          id={controlId}
           aria-label={name}
           value={row.value}
           minStops={row.minStops}
@@ -1302,7 +1303,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       const items = row.onItemValuesChange ? row.itemValues : undefined;
       return (
         <ColorField
-          id={`property-${row.id}`}
+          id={controlId}
           aria-label={name}
           value={[r, g, b]}
           alpha={a}
@@ -1320,7 +1321,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
       );
     }
     case "custom":
-      return row.render({ id: `property-${row.id}`, name, disabled: Boolean(row.disabled) });
+      return row.render({ id: controlId, name, disabled: Boolean(row.disabled) });
   }
 }
 
@@ -1487,6 +1488,8 @@ export function PropertyGrid({
   density = "default",
   "data-testid": testId,
 }: PropertyGridProps) {
+  // Every open tab keeps its Inspector mounted, so a row's id alone would point a label at another tab's control.
+  const gridId = useId();
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const compact = density === "compact";
@@ -1507,12 +1510,13 @@ export function PropertyGrid({
         {rows.map((source) => {
           const row = readOnly ? readOnlyPropertyRow(source) : source;
           const name = rowName(row);
+          const controlId = `${gridId}-property-${row.id}`;
           const onLinkedChange =
             orientation === "vertical" && row.kind === "vector3" ? row.onLinkedChange : undefined;
           const label = (
             <FieldLabel
-              id={`property-${row.id}-caption`}
-              htmlFor={rowHasLabelTarget(row) ? `property-${row.id}` : undefined}
+              id={`${controlId}-caption`}
+              htmlFor={rowHasLabelTarget(row) ? controlId : undefined}
               className={
                 hideLabels
                   ? "sr-only"
@@ -1563,7 +1567,7 @@ export function PropertyGrid({
                 <>
                   {hinted}
                   <FieldContent className="min-w-0">
-                    <RowControl row={row} name={name} />
+                    <RowControl row={row} controlId={controlId} name={name} />
                     {description}
                   </FieldContent>
                 </>
@@ -1578,7 +1582,7 @@ export function PropertyGrid({
                     {rowResetButton(row, name)}
                   </div>
                   <div className="min-w-0">
-                    <RowControl row={row} name={name} linkable />
+                    <RowControl row={row} controlId={controlId} name={name} linkable />
                     {description}
                   </div>
                 </>

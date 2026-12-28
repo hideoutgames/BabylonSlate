@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { MultilineTextField, PropertyGrid, useEditorReadOnly, type PropertyRow } from "@haptic/editor-kit";
 import { Field, FieldError } from "@haptic/ui/components/field";
 import { Textarea } from "@haptic/ui/components/textarea";
@@ -30,6 +31,7 @@ export function MathExpressionDetails({ nodeId, data, formulaField, onPatch }: {
   formulaField: TextField;
   onPatch: (patch: Record<string, unknown>) => void;
 }) {
+  const formulaId = useId();
   const formula = mathExpressionFormula(data);
   const state = mathExpressionNodeState(data);
   const inputs = state.pins?.signature.inputs ?? [];
@@ -59,7 +61,7 @@ export function MathExpressionDetails({ nodeId, data, formulaField, onPatch }: {
       <Field data-invalid={state.error ? true : undefined}>
         <MultilineTextField
           key={nodeId}
-          id="math-expression-formula"
+          id={formulaId}
           label="Formula"
           hint={FORMULA_HINT}
           value={formula}
@@ -68,7 +70,7 @@ export function MathExpressionDetails({ nodeId, data, formulaField, onPatch }: {
           data-testid="math-expression-formula-field"
           renderEditor={(value, onChange) => (
             <Textarea
-              id="math-expression-formula"
+              id={formulaId}
               value={value}
               spellCheck={false}
               autoCapitalize="off"

@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
+import { memo, useId, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import {
   DocumentationOwnerContext,
   InlineRenameInput,
@@ -168,6 +168,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     setShapeEditTarget,
     navBake,
   } = props;
+  const detailsId = useId();
   const startRename = () => setRenamingComponentKey(`${actorId}:${component.id}`);
   /** Writes a property edited outside the rows; `undefined` stores nothing. */
   const setProperty = (property: string, value: unknown) => updateActor((entry) => ({
@@ -243,7 +244,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             className="min-w-0 flex-1 justify-start gap-1.5 px-1 text-sm font-semibold aria-expanded:bg-transparent aria-expanded:hover:bg-accent"
             aria-label={title}
             aria-expanded={expanded}
-            aria-controls={`component-details-${actorId}-${component.id}`}
+            aria-controls={detailsId}
             data-testid={`component-header-${component.id}`}
             {...headerMenu.bind}
             onClick={() => {
@@ -319,7 +320,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
       ) : null}
       {expanded ? (
         <DocumentationOwnerContext.Provider value={documentationOwner}>
-        <div id={`component-details-${actorId}-${component.id}`}>
+        <div id={detailsId}>
           {layoutRows.length ? <PropertyGrid title="Layout" rows={layoutRows} data-testid={`layout-grid-${component.id}`} /> : null}
           <ComponentSectionRows title={ownTitle} rows={rows} data-testid={`own-grid-${component.id}`} inserts={showExtras ? [
             ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (

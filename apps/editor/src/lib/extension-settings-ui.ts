@@ -23,7 +23,7 @@ export function isExtensionSettingsCategoryId(categoryId: string): boolean {
   return categoryId.startsWith(CATEGORY_PREFIX);
 }
 
-/** The PropertyGrid row id of an extension field; its control's HTML id is `property-<row id>`. */
+/** The PropertyGrid row id of an extension field; its control's test id is `property-<row id>`. */
 export function extensionFieldRowId(idPrefix: string, fieldId: string): string {
   return `${idPrefix}-${fieldId}`;
 }

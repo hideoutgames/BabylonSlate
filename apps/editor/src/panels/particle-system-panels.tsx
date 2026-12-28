@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -233,6 +233,7 @@ export function ParticleSystemEditor({
   payload: Record<string, unknown>;
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
+  const listId = useId();
   const system = normalizeParticleSystemPayload(payload);
   const [pick, setPick] = useState<number | "new" | null>(null);
   const { assetRegistry } = useRegistryState();
@@ -323,7 +324,7 @@ export function ParticleSystemEditor({
           countNoun={{ one: "emitter", other: "emitters" }}
           renderItemHeader={({ item, index }) => {
             const asset = emitterAssets.find((entry) => entry.guid === item);
-            const id = `particle-system-emitter-${index}`;
+            const id = `${listId}-emitter-${index}`;
             return (
               <Field className="min-w-0 gap-0">
                 <FieldLabel className="sr-only" htmlFor={id}>
@@ -337,7 +338,7 @@ export function ParticleSystemEditor({
                     size="sm"
                     className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                     onClick={() => setPick(index)}
-                    data-testid={id}
+                    data-testid={`particle-system-emitter-${index}`}
                   >
                     {asset ? (
                       selectedPickerIdentity({ ...assetRowIdentity(asset), displayType: undefined })

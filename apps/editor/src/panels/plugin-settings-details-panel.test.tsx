@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { strayReferences } from "@haptic/editor-kit/test-support/stray-references";
 import {
   ENGINE_CONTENT_PLUGIN_GUID,
   createDefaultPluginSettings,
@@ -169,4 +170,11 @@ describe("Plugin Settings Details", () => {
       ).disabled,
     ).toBe(true);
   });
+});
+
+it("labels its own fields while another plugin's settings are open", () => {
+  harness.content.pluginDependencies = [{ guid: "base", version: "2.3.0" }];
+  const panel = <PluginSettingsDetailsPanel {...({} as IDockviewPanelProps)} />;
+  render(<><div>{panel}</div><div data-testid="shown">{panel}</div></>);
+  expect(strayReferences(screen.getByTestId("shown"))).toEqual([]);
 });
