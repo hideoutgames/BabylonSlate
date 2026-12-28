@@ -428,7 +428,7 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   const rewrite = (payload: Record<string, unknown>) =>
     asset.header.type === "Font"
       ? (mergeFontAttachPayload(payload, result.payload, familyFallback) as unknown as Record<string, unknown>)
-      : { ...payload, ...result.payload };
+      : asset.header.type === "Skeleton" ? withImportedBones(payload, result.payload) : { ...payload, ...result.payload };
   const merged = rewrite(current);
   if (documentChunk) {
     chunksById.set(DOCUMENT_CHUNK_ID, { ...documentChunk, data: textEncoder.encode(stableStringify(merged)) });
@@ -444,6 +444,13 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   const mtime = await host.statMtime(storage, asset.path);
   host.indexHeader(asset.rootId, asset.path, header, false, mtime);
   host.reportOwnWrite({ path: asset.path, previousMtime, mtime, rewrite });
+}
+
+/** A rig joined the Skeleton as it was when its import began: the bones another import added since stay. */
+function withImportedBones(stored: Record<string, unknown>, imported: Record<string, unknown>): Record<string, unknown> {
+  const current = normalizeSkeletonPayload(stored), { bones, kind } = normalizeSkeletonPayload(imported);
+  const names = new Set(bones.map(({ name }) => name));
+  return { ...stored, bones: [...bones, ...current.bones.filter(({ name }) => !names.has(name))], kind: current.kind === "skin" ? "skin" : kind };
 }
 
 /**

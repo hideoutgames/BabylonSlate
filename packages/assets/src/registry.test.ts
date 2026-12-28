@@ -814,6 +814,25 @@ describe("AssetRegistry", () => {
     expect(registry.list({ type: "Skeleton" })).toHaveLength(1);
   });
 
+  it("keeps the bones of both when two imports that overlap add to one Skeleton", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const rig = (extra?: string) => new TextEncoder().encode(JSON.stringify({
+      asset: { version: "2.0" },
+      nodes: [
+        { name: "Hips", children: [1] }, { name: "Spine", translation: [0, 0.5, 0], ...(extra ? { children: [3] } : {}) },
+        { name: "Body", mesh: 0, skin: 0 }, ...(extra ? [{ name: extra, translation: [0, 0.5, 0] }] : []),
+      ],
+      meshes: [{ primitives: [] }],
+      skins: [{ joints: [0, 1, ...(extra ? [3] : [])] }],
+    }));
+    const skeleton = (await registry.importFile("project", "", "knight.gltf", rig())).find((asset) => asset.header.type === "Skeleton")!;
+    await Promise.all(["Head", "Tail"].map((bone) => registry.importFile("project", "", `${bone}.gltf`, rig(bone))));
+    expect((registry.getByGuid(skeleton.header.guid)!.header.payload.bones as Array<{ name: string }>).map(({ name }) => name).sort()).toEqual(["Head", "Hips", "Spine", "Tail"]);
+  });
+
   it("imports nothing from a file that would add to an asset whose file must not be written, such as one a teammate locked", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
