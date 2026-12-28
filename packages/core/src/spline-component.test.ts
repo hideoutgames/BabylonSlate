@@ -83,6 +83,8 @@ describe("Spline travel by distance", () => {
     expect(open.length).toBeCloseTo(30, 10);
     expect(sampleSplineArcPath(open, 99).position).toEqual([0, 0, 10]);
     expect(sampleSplineArcPath(open, -1).position).toEqual([0, 0, 0]);
+    expect(sampleSplineArcPath(open, Infinity).position).toEqual([0, 0, 10]);
+    expect(sampleSplineArcPath(open, -Infinity).position).toEqual([0, 0, 0]);
   });
 
   it("turns the direction smoothly through a corner instead of snapping", () => {
