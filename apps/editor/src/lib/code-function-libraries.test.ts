@@ -207,13 +207,13 @@ describe("a Function Library as a value in Code", () => {
   }
 }
 ` }]);
-    expect(diagnostics.map((d) => [d.severity, d.message])).toEqual([["warning", "Line 3: MathLib has no function ecko. Call a function it has, or check its spelling."]]);
+    expect(diagnostics.map((d) => [d.code, d.severity, d.message])).toEqual([["code.library_function", "warning", "Line 3: MathLib has no function ecko. Call a function it has, or check its spelling."]]);
     const game = await compileCode([{ name: "Game", parent: "Actor", source: "export default class Game extends Actor {\n  override beginPlay() {\n    EditorMath.tidy();\n  }\n}\n" }]);
-    expect(game.diagnostics.map((d) => [d.severity, d.message])).toEqual([
-      ["error", "Line 3: EditorMath is an Editor Function Library: only Editor Utility Objects and Editor Function Libraries call it."],
+    expect(game.diagnostics.map((d) => [d.code, d.severity, d.message])).toEqual([
+      ["code.editor_library", "error", "Line 3: EditorMath is an Editor Function Library: only Editor Utility Objects and Editor Function Libraries call it."],
     ]);
     const tool = await compileCode([{ name: "Tool", parent: "EditorUtilityObject", source: "export default class Tool extends EditorUtilityObject {\n  override editorBeginPlay() {\n    EditorMath.tidy();\n  }\n}\n" }]);
-    expect(tool.diagnostics.filter((d) => d.severity !== "warning")).toEqual([]);
+    expect(tool.diagnostics).toEqual([]);
   });
 });
 

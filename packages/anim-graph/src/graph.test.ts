@@ -468,6 +468,24 @@ describe("validateAnimGraph", () => {
     ]);
   });
 
+  it("reports a state and a State Alias without a name, and a rule with a second Enter State or Exit State", () => {
+    const named = (name: string, alias: string) => {
+      const doc = machineDoc([state("idle"), { ...state("run"), name }], [transition("t", "idle", "run"), transition("back", "run", "idle")]);
+      doc.stateMachine.aliases = [{ id: "any", name: alias, position: { x: 0, y: 0 }, anyState: false, stateIds: ["idle"] }];
+      return doc;
+    };
+    expect(codes(named("  ", ""))).toEqual([["anim.emptyStateName", "run", "machine"], ["anim.emptyStateName", "any", "machine"]]);
+    expect(codes(named("Run", "Any"))).toEqual([]);
+    const doc = machineDoc([state("idle"), state("run")], [transition("t", "idle", "run"), transition("back", "run", "idle")]);
+    expect(codes(doc)).toEqual([]);
+    for (const type of [ANIM_RULE_ENTER_TYPE, ANIM_RULE_EXIT_TYPE]) {
+      const twice = structuredClone(doc);
+      const rule = twice.stateMachine.transitions[0]!.ruleGraph;
+      rule.nodes.push({ ...rule.nodes.find((row) => row.type === type)!, id: "second" });
+      expect(codes(twice), type).toEqual([["anim.duplicateRuleNode", "t", "machine"]]);
+    }
+  });
+
   it("checks that transition ids are unique and each state graph has its output", () => {
     const doc = machineDoc([state("idle"), state("run")], [transition("t", "idle", "run"), transition("t", "run", "idle")]);
     doc.stateMachine.states[0]!.stateGraph = { nodes: [player("p")], edges: [] };

@@ -297,20 +297,23 @@ describe("a Code class implementing a Script Interface", () => {
 
   it("reports an unknown or ambiguous interface, a missing function and extra required parameters", async () => {
     const errorsOf = async (source: string, interfaces = [INTERFACE_ASSET]) =>
-      (await compileCode([{ name: "Box", parent: "Actor", source }], [], interfaces)).diagnostics.map((d) => [d.severity, d.message]);
+      (await compileCode([{ name: "Box", parent: "Actor", source }], [], interfaces)).diagnostics.map((d) => [d.code, d.severity, d.message]);
     expect(await errorsOf("export default class Box extends Actor implements Pushable {\n}\n")).toEqual([
-      ["error", "Line 1: Unknown interface Pushable."],
+      ["code.interface", "error", "Line 1: Unknown interface Pushable."],
     ]);
     const twin = { path: "assets/Other/Interactable.scriptinterface.hasset", header: { ...INTERFACE_ASSET.header, guid: "iface-twin" } };
     expect(await errorsOf(CODE_CRATE.source.replace("CodeCrate", "Box"), [INTERFACE_ASSET, twin])).toEqual([
-      ["error", "Line 1: Interactable is ambiguous: assets/Interactable.scriptinterface.hasset and assets/Other/Interactable.scriptinterface.hasset are both named so. Rename one of them."],
+      ["code.interface", "error", "Line 1: Interactable is ambiguous: assets/Interactable.scriptinterface.hasset and assets/Other/Interactable.scriptinterface.hasset are both named so. Rename one of them."],
     ]);
     expect(await errorsOf(CODE_CRATE.source.replace("CodeCrate", "Box").replace("getWeight(): number", "weight(): number"))).toEqual([
-      ["error", "Line 1: Box implements Interactable but has no getWeight method for its Get Weight function."],
+      ["code.interface_method", "error", "Line 1: Box implements Interactable but has no getWeight method for its Get Weight function."],
     ]);
     expect(await errorsOf(CODE_CRATE.source.replace("CodeCrate", "Box").replace("interact(by: string)", "interact(by: string, times: number)"))).toEqual([
-      ["warning", "Line 2: interact takes 2 required parameters, but Interactable's Interact passes 1: the others are undefined."],
+      ["code.interface_params", "warning", "Line 2: interact takes 2 required parameters, but Interactable's Interact passes 1: the others are undefined."],
     ]);
+    // One of its own, each function implemented and a parameter more that is optional.
+    expect(await errorsOf(CODE_CRATE.source.replace("CodeCrate", "Box"))).toEqual([]);
+    expect(await errorsOf(CODE_CRATE.source.replace("CodeCrate", "Box").replace("interact(by: string)", "interact(by: string, times = 1)"))).toEqual([]);
   });
 });
 
