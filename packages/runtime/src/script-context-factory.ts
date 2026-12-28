@@ -245,6 +245,19 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       services.reportScriptDiagnostic({ severity: "warning", code: "tween.unsupported_target", category: "Script", message, location });
     } else services.log("warning", "Script", message);
   };
+  /** Where a tween's Duration was already reported as no number, by location. */
+  const badDurationReports = new Set<string>();
+  /** A tween whose Duration is not a finite number is cancelled: a warning where the script ran, once per location. */
+  const reportTweenDuration = (duration: unknown): void => {
+    const location = services.locateScriptNode?.() ?? null;
+    const key = location ? `${location.assetGuid}|${location.graphId}|${location.nodeId}|${location.bodyLine ?? ""}` : "";
+    if (badDurationReports.has(key)) return;
+    badDurationReports.add(key);
+    const message = `Tween cancelled: its Duration is ${String(duration)}, not a number of seconds.`;
+    if (services.reportScriptDiagnostic) {
+      services.reportScriptDiagnostic({ severity: "warning", code: "tween.invalid_duration", category: "Script", message, location });
+    } else services.log("warning", "Script", message);
+  };
   /** A spawn's actor: at once when its Class was prepared, else once it is, ending the graph if the caller died meanwhile. */
   const spawned = (owner: EngineObject | null, actor: Actor | null | Promise<Actor | null>): Actor | null | Promise<Actor | null> => {
     if (!(actor instanceof Promise)) return actor;
@@ -759,6 +772,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         tweenValue(reference, type, a, b, duration, curve) {
           const contextOwner = this.#owner;
           if (!reference) return Promise.resolve(false);
+          if (!Number.isFinite(duration)) reportTweenDuration(duration);
           if (!services.tween) return Promise.reject(new Error("Tween actions are unavailable in this script host."));
           return services.tween({ reference, type, a, b, duration, curve, owner: contextOwner }).then(completed =>
             completed && tweenOwnerAlive(contextOwner) && tweenOwnerAlive(reference.owner) && services.isTweenSessionActive?.() !== false);

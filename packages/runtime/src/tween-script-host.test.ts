@@ -11,8 +11,9 @@ function harness() {
   const actor = new Actor({ classId: "Actor", guid: "owner" });
   const refresh = vi.fn(), teleport = vi.fn(), noteRenderTransform = vi.fn();
   const actors = new Map([[actor.guid, actor]]);
+  const logs: string[] = [];
   const services: ScriptHostServices = {
-    log: () => {}, print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
+    log: (_severity, _category, message) => { logs.push(message); }, print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
     delay: async () => {}, reportError: error => { throw error; }, tween: request => tweens.start(request),
     refreshComponent: refresh, teleportActor: teleport, findActor: id => actors.get(id), noteRenderTransform,
   };
@@ -21,7 +22,7 @@ function harness() {
   const component = (classId: string, variables: Record<string, unknown> = {}) => {
     const object = new ActorComponent({ classId, variables }); actor.attachComponent(object); return object;
   };
-  return { actor, actors, component, tweens, ctx, refresh, teleport, noteRenderTransform };
+  return { actor, actors, logs, component, tweens, ctx, refresh, teleport, noteRenderTransform };
 }
 
 describe("Tween script targets", () => {
@@ -37,6 +38,14 @@ describe("Tween script targets", () => {
     tweens.advance(1);
     expect(await scalar).toBe(true); expect(await color).toBe(true);
     expect(ctx.variableReference(component("2DRichTextComponent"), "appearProgress")).toBeNull();
+  });
+
+  it("says once that a tween whose Duration is not a number was cancelled", async () => {
+    const { ctx, logs, actor } = harness();
+    for (const duration of [Number.NaN, Number.NaN, Infinity]) {
+      expect(await ctx.tweenProperty(actor, "actor.position", "vec3", { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, duration, "linear")).toBe(false);
+    }
+    expect(logs).toEqual(["Tween cancelled: its Duration is NaN, not a number of seconds."]);
   });
 
   it("tweens the component a default 2D actor holds, past others the actor has", async () => {
