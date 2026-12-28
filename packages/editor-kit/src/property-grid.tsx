@@ -1510,7 +1510,8 @@ export function PropertyGrid({
         {rows.map((source) => {
           const row = readOnly ? readOnlyPropertyRow(source) : source;
           const name = rowName(row);
-          const controlId = `${gridId}-property-${row.id}`;
+          // A row id may hold a name with spaces, and a space splits an ARIA reference in two.
+          const controlId = `${gridId}-property-${row.id.replace(/\s/g, (space) => `%${space.charCodeAt(0).toString(16)}`)}`;
           const onLinkedChange =
             orientation === "vertical" && row.kind === "vector3" ? row.onLinkedChange : undefined;
           const label = (
