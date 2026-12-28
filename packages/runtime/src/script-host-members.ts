@@ -75,6 +75,7 @@ import {
   ANIMATION_TICK_MODE_PROPERTY,
   parseAnimationTickMode,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
+  clampCameraFieldOfView,
 } from "@haptic/core";
 import { Actor, ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
 import { scriptLayoutBlock, setScriptLayoutBlock, type LayoutBlockName } from "./scene-layer-layout-script";
@@ -975,7 +976,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     getCameraFieldOfView: (target) =>
       Number(cameraComponentOf(target)?.getVariable("fieldOfView") ?? 60),
-    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", Number(fov), "Set Field of View"),
+    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", clampCameraFieldOfView(Number(fov)), "Set Field of View"),
     // The view's half-height as drawn: with pixel-matched cameras, the whole ratio the authored size picks.
     getCameraOrthographicSize: (target) => {
       const size = Number(cameraComponentOf(target)?.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);

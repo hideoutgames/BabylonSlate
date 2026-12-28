@@ -128,6 +128,28 @@ describe("ScriptHost Object receivers", () => {
     expect(ctx.getLightColor(lamp)).toEqual({ x: 1, y: 0.5, z: 0, w: 1 });
   });
 
+  it("holds a camera's field of view to 1 to 179 degrees, set by its node or as the component's variable", () => {
+    const rig = new Actor({ classId: "Rig" });
+    const lens = new ActorComponent({ classId: "CameraComponent" }), other = new ActorComponent({ classId: "Lens" });
+    rig.attachComponent(lens);
+    rig.attachComponent(other);
+    const ctx = new ScriptHost(stubServices()).createContext(rig, 0, 0);
+    const read = (value: unknown) => {
+      ctx.setCameraFieldOfView(rig, value as number);
+      const byNode = lens.getVariable("fieldOfView");
+      lens.setVariable("fieldOfView", 60);
+      ctx.setVariableOn(lens, "fieldOfView", value);
+      const byVariable = lens.getVariable("fieldOfView");
+      lens.setVariable("fieldOfView", 60);
+      return [byNode, byVariable];
+    };
+    expect([-30, 0, 0.5, 1, 90, 179, 180, 400].map(read)).toEqual([[1, 1], [1, 1], [1, 1], [1, 1], [90, 90], [179, 179], [179, 179], [179, 179]]);
+    expect(read(NaN)).toEqual([60, 60]);
+    // A project component's own variable of that name takes any value.
+    ctx.setVariableOn(other, "fieldOfView", 400);
+    expect(other.getVariable("fieldOfView")).toBe(400);
+  });
+
   it("warns once per node and object when a Light, Camera or Anim Graph Variable node gets an object without that component", () => {
     const crate = new Actor({ classId: "Crate" });
     crate.setVariable("name", "Crate");

@@ -1,5 +1,5 @@
 import { runtimeEditWorldTransform } from "./runtime-transform-edit";
-import { MAX_ACTOR_TICK_INTERVAL_SECONDS, normalizeOverlayVisibility, OVERLAY_VISIBILITY_STATES, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "@haptic/core";
+import { MAX_ACTOR_TICK_INTERVAL_SECONDS, normalizeOverlayVisibility, OVERLAY_VISIBILITY_STATES, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform, CAMERA_FIELD_OF_VIEW_RANGE, clampCameraFieldOfView, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "@haptic/core";
 import { RUNTIME_VISIBILITY_TYPE_ID as OVERLAY_VISIBILITY_TYPE_ID } from "@haptic/bridge";
 import type {
   RuntimeIdentityCursor, RuntimeIdentityRow, RuntimeInspectorAction, RuntimeInspectorPayload,
@@ -438,7 +438,7 @@ function validateProperty(target: Target, key: string, value: unknown): void {
     if (["mass", "friction", "restitution", "linearDamping", "angularDamping", "volume", "intensity", "range", "width", "maxSpeed", "acceleration"].includes(key) && typeof value === "number" && value < 0) throw new Error("This property must be nonnegative.");
     if (["nearClip", "farClip", "orthographicSize", "fieldOfView"].includes(key) && (typeof value !== "number" || value <= 0)) throw new Error("This camera property must be positive.");
     if (target.classId === "CameraComponent" && typeof value === "number") {
-      if (key === "fieldOfView" && value >= 180) throw new Error("Field of view must be below 180 degrees.");
+      if (key === "fieldOfView" && value !== clampCameraFieldOfView(value)) throw new Error(`Field of view must be from ${CAMERA_FIELD_OF_VIEW_RANGE.min} to ${CAMERA_FIELD_OF_VIEW_RANGE.max} degrees.`);
       if (key === "nearClip" && value >= Number(target.getVariable("farClip") ?? DEFAULT_CAMERA_FAR_CLIP)) throw new Error("Near clip must be below far clip.");
       if (key === "farClip" && value <= Number(target.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP)) throw new Error("Far clip must exceed near clip.");
     }

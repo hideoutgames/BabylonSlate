@@ -47,7 +47,7 @@ import type { ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
-import { unchangedComponentWrite } from "./runtime-property-writes";
+import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { callOnceSpawned } from "./spawn-calls";
 import { isThenable } from "./tick-wait";
@@ -2009,7 +2009,8 @@ export class ScriptHost {
    * nothing and sends nothing, as Set Visibility and the light setters do, so a graph that writes
    * every tick costs nothing while the value holds.
    */
-  private writeComponentVariable(component: ActorComponent, name: string, value: unknown): void {
+  private writeComponentVariable(component: ActorComponent, name: string, given: unknown): void {
+    const value = storedComponentWrite(component, name, given);
     // A write over a size layout gave the component sets the authored value, even when it equals the laid-out one.
     const sized = component.releaseLayoutSize(name);
     const previous = component.getVariable(name);

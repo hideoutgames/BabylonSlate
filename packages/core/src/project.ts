@@ -1248,6 +1248,13 @@ export const DEFAULT_EDITOR_CAMERA_ORBIT = { alpha: -Math.PI / 2, beta: Math.PI 
 const DEFAULT_SCENE_CAMERA_RADIUS = DEFAULT_EDITOR_CAMERA_ORBIT.radius;
 
 export const DEFAULT_CAMERA_FIELD_OF_VIEW = 60;
+/** The angles, in degrees, a perspective camera can draw with: at 0 or 180 it has no view. */
+export const CAMERA_FIELD_OF_VIEW_RANGE = { min: 1, max: 179 } as const;
+/** `degrees` held to the range a camera draws with; one that is not finite stays as it is. */
+export function clampCameraFieldOfView(degrees: number): number {
+  const { min, max } = CAMERA_FIELD_OF_VIEW_RANGE;
+  return Number.isFinite(degrees) ? Math.min(max, Math.max(min, degrees)) : degrees;
+}
 export const DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE = 5 * UNITS_PER_METRE;
 /** A camera's default near and far clip planes (10 cm and 1 km, the same 1:10,000 depth ratio as any scale). */
 export const DEFAULT_CAMERA_NEAR_CLIP = 0.1 * UNITS_PER_METRE;
