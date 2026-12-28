@@ -2,6 +2,7 @@ import { installMinimalProject } from "@haptic/assets/test-support/minimal-proje
 import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS } from "@haptic/core";
 import { FakeRemote, FakeSync } from "@haptic/source-control/fake-sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createExtensionSettings, writeProjectExtension } from "@haptic/assets";
 import { encodeHasset, readHassetHeader } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
@@ -365,6 +366,48 @@ describe("a read of an asset beside", () => {
       const [document, pixels] = await reading;
       expect(document.usage).toBe("data");
       expect(pixels).toEqual(new Uint8Array([1, 2, 3]));
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("a package whose Texture an encode is writing", () => {
+  async function openWithPackage(kind: "plugin" | "extension") {
+    const { storage, service } = await openProject();
+    let guid: string, folder: string, exported: () => Promise<Uint8Array>;
+    if (kind === "plugin") {
+      const { pluginGuid, folderPath } = await service.createProjectPlugin("Pack");
+      await service.applyPluginOverrides({ [pluginGuid]: { enabled: true } });
+      [guid, folder, exported] = [pluginGuid, folderPath, () => service.exportPlugin(pluginGuid)];
+    } else {
+      const { extensionGuid, folderPath } = await writeProjectExtension(storage, "Pack", { ...createExtensionSettings("Pack"), editorOnly: false }, "export function activate() {}");
+      await storage.writeText(`${folderPath}/game.ts`, "export default {};");
+      await service.extensions.refresh({ [extensionGuid]: { enabled: true } }, true);
+      [guid, folder, exported] = [extensionGuid, folderPath, () => service.extensions.export(extensionGuid)];
+    }
+    const path = `${folder}/assets/a.hasset`;
+    await storage.writeBinary(path, await texture("a", "new"));
+    const incoming = await exported();
+    await storage.writeBinary(path, await texture("a", "old"));
+    await service.remountRegistry();
+    return { storage, service, guid, folder, path, incoming };
+  }
+
+  it.each(["plugin", "extension"] as const)("%s: replacing it keeps the new file, and deleting it leaves none", async (kind) => {
+    for (const change of ["replace", "delete"] as const) {
+      const { storage, service, guid, folder, path, incoming } = await openWithPackage(kind);
+      expect(service.registry!.getByPath(path)?.header.payload.note).toBe("old");
+      const commit = hold(storage, "writeBinary", path);
+      const encoded = service.registry!.setCompressionState("a", "pending");
+      await commit.entered;
+      const changed = change === "delete"
+        ? kind === "plugin" ? service.deleteProjectPlugin(guid) : service.extensions.remove(guid)
+        : kind === "plugin" ? service.importPlugin(incoming, "replace") : service.extensions.import(incoming, true);
+      await tick();
+      commit.release();
+      await Promise.all([encoded, changed]);
+      if (change === "delete") expect(await storage.exists(folder)).toBe(false);
+      else expect(readHassetHeader(await storage.readBinary(path)).payload).toMatchObject({ note: "new", compressionState: "compressed" });
       vi.restoreAllMocks();
     }
   });

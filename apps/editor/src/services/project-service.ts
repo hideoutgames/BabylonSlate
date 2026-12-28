@@ -400,6 +400,7 @@ export class ProjectService {
       log: (id, message) => this.pushDiagnostic(`[Extension ${id}] ${message}`),
     }, {
       runAuthoringWrite: operation => this.writeAdmission.run(operation),
+      betweenAssetWrites: operation => this.assetRegistry?.withFolderWrite(operation) ?? operation(),
       syncContentRoots: async (extensions) => {
         const registry = this.assetRegistry;
         if (!registry) return;

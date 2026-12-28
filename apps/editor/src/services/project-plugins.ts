@@ -249,8 +249,10 @@ export class ProjectPlugins {
     if (plugin.source === "engine") {
       throw new Error("Engine plugins cannot be deleted from the project");
     }
-    this.host.registry()?.unmountRoot(pluginRootId(guid));
-    await this.host.storage.remove(plugin.folderPath);
+    await this.betweenAssetWrites(async () => {
+      this.host.registry()?.unmountRoot(pluginRootId(guid));
+      await this.host.storage.remove(plugin.folderPath);
+    });
     const next = { ...this.pluginOverrides };
     delete next[guid];
     this.pluginOverrides = next;
@@ -303,14 +305,7 @@ export class ProjectPlugins {
       const assets = await executeScriptInPlugin(incoming);
       if (assets.length > 0) return { status: "executeScript", incoming, assets };
     }
-    if (plan.kind === "conflict") {
-      await applyPluginImport(this.host.storage, incoming, {
-        ...plan,
-        replace: true,
-      });
-    } else {
-      await applyPluginImport(this.host.storage, incoming, plan);
-    }
+    await this.betweenAssetWrites(() => applyPluginImport(this.host.storage, incoming, plan.kind === "conflict" ? { ...plan, replace: true } : plan));
     await this.sync();
     this.host.emitRegistryChange();
     const guid =
@@ -322,6 +317,14 @@ export class ProjectPlugins {
       throw new Error("Plugin import did not produce a descriptor");
     }
     return { status: "imported", descriptor };
+  }
+
+  /**
+   * Replaces or removes a plugin's files once the asset writes that run are done, and before later ones: a Texture
+   * encode that read the old file would write it back into the new plugin, or into the folder of a deleted one.
+   */
+  private betweenAssetWrites<T>(work: () => Promise<T>): Promise<T> {
+    return this.host.registry()?.withFolderWrite(work) ?? work();
   }
 
   forPath(path: string): PluginDescriptor | undefined {
