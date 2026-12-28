@@ -5,6 +5,10 @@ import {
   ANIM_CONTROL_LOOK_AT_TYPE,
   ANIM_CONTROL_SPRING_BONES_TYPE,
   ANIM_CONTROL_TWO_BONE_IK_TYPE,
+  ANIM_POSE_BLEND_BY_BOOL_TYPE,
+  ANIM_POSE_BLEND_BY_INT_TYPE,
+  ANIM_POSE_BLEND_TYPE,
+  ANIM_POSE_LAYERED_BLEND_TYPE,
   ANIM_POSE_OUTPUT_NODE_ID,
   ANIM_POSE_SEQUENCE_PLAYER_TYPE,
   animGraphMembersFromVariables,
@@ -168,5 +172,71 @@ describe("A crossfade between states that change bones", () => {
   it("weighs a change only one state makes by its Alpha", () => {
     expect(changes(look(1, 0.5), still)).toEqual([[1, 0.375, undefined]]);
     expect(changes(still, look(2, 0.5))).toEqual([[2, 0.125, undefined]]);
+  });
+});
+
+describe("A blend node whose inputs change bones", () => {
+  const output = node(ANIM_POSE_OUTPUT_NODE_ID, "anim.pose.output", { __protected: true });
+  const look = (id: string, x: number, alpha = 1) => node(id, ANIM_CONTROL_LOOK_AT_TYPE, { bone: "head", "default:target": { x, y: 0, z: 0 }, "default:alpha": alpha });
+  const machine = (graphs: SerializedGraph[]): AnimGraphDocument => ({
+    ...createDefaultAnimGraph("Blend"),
+    stateMachine: {
+      entryStateId: "s0",
+      states: graphs.map((stateGraph, i) => ({ id: `s${i}`, name: `S${i}`, position: { x: 0, y: 0 }, stateGraph })),
+      transitions: graphs.length < 2 ? [] : [{ id: "go", fromStateId: "s0", toStateId: "s1", blendSeconds: 1, priority: 0, ruleGraph: createDefaultTransitionRuleGraph() }],
+    },
+  });
+  const rows = (state: ReturnType<typeof evaluateAnimGraph>) => state.boneModifiers?.map((change) => [
+    (change as { target: number[] }).target[0], change.alpha, change.masks, change.sides?.map((side) => [side.blend, side.side, side.weight, side.masks]),
+  ]);
+  /** Look at 1 and Look at 2 (at Alpha 0.5) into a Blend at Alpha 0.25, into the output. */
+  const blend = (alpha: unknown = 0.25): SerializedGraph => ({
+    nodes: [look("one", 1), look("two", 2, 0.5), node("mix", ANIM_POSE_BLEND_TYPE, { "default:alpha": alpha }), output],
+    edges: [wire("one", "mix", "a"), wire("two", "mix", "b"), wire("mix", ANIM_POSE_OUTPUT_NODE_ID, "pose")],
+  });
+
+  it("marks each change with its input's share", () => {
+    expect(rows(evaluateAnimGraph(machine([blend()]), null, 0, {}))).toEqual([
+      [1, 1, undefined, [[1, 0, 0.75, undefined]]],
+      [2, 0.5, undefined, [[1, 1, 0.25, undefined]]],
+    ]);
+    // An input at no weight adds nothing, so the other plays as it would alone.
+    expect(rows(evaluateAnimGraph(machine([blend(1)]), null, 0, {}))).toEqual([[2, 0.5, undefined, undefined]]);
+  });
+
+  it.each([[ANIM_POSE_BLEND_BY_BOOL_TYPE, "truePose", "falsePose", { "default:active": true }, { "default:active": false }, { trueBlendSeconds: 1, falseBlendSeconds: 1 }],
+    [ANIM_POSE_BLEND_BY_INT_TYPE, "pose0", "pose1", { "default:activeIndex": 0 }, { "default:activeIndex": 1 }, { blendSeconds: 1, count: 2 }]])(
+    "marks the inputs %s blends between", (type, first, second, before, after, data) => {
+      const graph = (selected: Record<string, unknown>) => machine([{
+        nodes: [look("one", 1), look("two", 2), node("mix", type, { ...data, ...selected }), output],
+        edges: [wire("one", "mix", first), wire("two", "mix", second), wire("mix", ANIM_POSE_OUTPUT_NODE_ID, "pose")],
+      }]);
+      const start = evaluateAnimGraph(graph(before), null, 0, {});
+      expect(rows(start)).toEqual([[1, 1, undefined, undefined]]);
+      expect(rows(evaluateAnimGraph(graph(after), start, 0.25, {}))).toEqual([
+        [1, 1, undefined, [[1, 0, 0.75, undefined]]],
+        [2, 1, undefined, [[1, 1, 0.25, undefined]]],
+      ]);
+    });
+
+  it("leaves a Layered Blend's per-bone weight to its sides", () => {
+    const layered = (base: boolean): SerializedGraph => ({
+      nodes: [look("one", 1), look("two", 2), node("layers", ANIM_POSE_LAYERED_BLEND_TYPE, { count: 1, branches0: [{ bone: "spine", blendDepth: 0 }], "default:blendWeight0": 0.5 }), output],
+      edges: [...(base ? [wire("one", "layers", "basePose")] : []), wire("two", "layers", "blendPose0"), wire("layers", ANIM_POSE_OUTPUT_NODE_ID, "pose")],
+    });
+    expect(rows(evaluateAnimGraph(machine([layered(true)]), null, 0, {}))).toEqual([
+      [1, 1, undefined, [[1, 0, 1, [{ blend: 0, input: -1 }]]]],
+      [2, 1, undefined, [[1, 1, 0.5, [{ blend: 0, input: 0 }]]]],
+    ]);
+    expect(rows(evaluateAnimGraph(machine([layered(false)]), null, 0, {}))).toEqual([[2, 0.5, [{ blend: 0, input: 0 }], undefined]]);
+  });
+
+  it("nests in a crossfade: the states' share outside, the inputs' share inside", () => {
+    const doc = machine([blend(), blend(0.5)]);
+    const go = { decideTransition: () => ({ enter: true, exit: true }) };
+    expect(rows(evaluateAnimGraph(doc, evaluateAnimGraph(doc, null, 0, {}), 0.25, go))?.map(([target, alpha, , sides]) => [target, alpha, (sides as unknown[][]).map((side) => side.slice(1, 3))])).toEqual([
+      [1, 1, [[0, 0.75], [0, 0.75]]], [2, 0.5, [[0, 0.75], [1, 0.25]]],
+      [1, 1, [[1, 0.25], [0, 0.5]]], [2, 0.5, [[1, 0.25], [1, 0.5]]],
+    ]);
   });
 });

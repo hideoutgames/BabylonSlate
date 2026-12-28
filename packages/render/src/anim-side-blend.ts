@@ -2,9 +2,9 @@ import type { AnimBoneModifier } from "@haptic/core";
 import { blendTrs, copyTrs, readNodeTrs, ROTATION, TRS_LENGTH, writeNodeTrs, type BoneNode } from "./anim-bone-modifiers";
 
 /**
- * Bone changes from the sides of one blend (`AnimChangeSide`, the two states of a crossfade): each side's
- * changes apply to the same pose, one side at a time, and each bone they touched then mixes the sides' results by
- * their weights. The pose the changes started from takes what the sides that touched the bone leave.
+ * Bone changes from the sides of one blend (`AnimChangeSide`: a crossfade's two states, a blend node's inputs): each
+ * side's changes apply to the same pose, one side at a time, and each bone they touched then mixes the sides' results
+ * by their weights. The pose the changes started from takes what the sides that touched the bone leave.
  */
 interface SideBone {
   /** Null between poses, so a disposed scene's nodes are not kept. */
@@ -45,12 +45,13 @@ export class SideBlend {
     bone.sideChannels |= channels;
   }
 
-  /** Takes the side's results at `weight` and puts the pose back for the next side. */
-  endSide(weight: number): void {
+  /** Takes the side's results at `sideWeight`, times each bone's own share of it, and puts the pose back for the next side. */
+  endSide(sideWeight: number, share?: (node: BoneNode) => number): void {
     for (let i = 0; i < this.count; i++) {
       const bone = this.bones[i]!;
       if (bone.sideChannels === 0) continue;
       readNodeTrs(bone.node!, sideResult);
+      const weight = share ? sideWeight * share(bone.node!) : sideWeight;
       if (weight > 0) {
         if (bone.weight === 0) copyTrs(sideResult, bone.mixed);
         else mixSides(bone.base, bone.mixed, sideResult, weight / (bone.weight + weight));

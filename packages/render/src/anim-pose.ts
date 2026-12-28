@@ -712,7 +712,8 @@ function sameSides(a: readonly AnimChangeSide[] | undefined, b: readonly AnimCha
   if (!a || !b) return a === b;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
-    if (a[i]!.blend !== b[i]!.blend || a[i]!.side !== b[i]!.side || !sameNum(a[i]!.weight, b[i]!.weight)) return false;
+    if (a[i]!.blend !== b[i]!.blend || a[i]!.side !== b[i]!.side || !sameNum(a[i]!.weight, b[i]!.weight) ||
+      !sameMaskRefs(a[i]!.masks, b[i]!.masks)) return false;
   }
   return true;
 }
@@ -752,7 +753,7 @@ function cloneChannel(channel: AnimBoneChannel | undefined): ChannelSnapshot | u
 
 function cloneModifier(modifier: AnimBoneModifier): ModifierSnapshot {
   const masks = cloneMaskRefs(modifier.masks);
-  const sides = modifier.sides?.map((side) => ({ ...side }));
+  const sides = modifier.sides?.map((side) => ({ ...side, masks: cloneMaskRefs(side.masks) }));
   if (modifier.kind === "transform") {
     return {
       kind: "transform",
@@ -1490,7 +1491,8 @@ function applyChanges(
       while (at < blendEnd) {
         const sideEnd = sideRunEnd(modifiers, at, blendEnd, depth, true);
         applyChanges(rig, modifiers, at, sideEnd, depth + 1, blends, generation);
-        blend.endSide(modifiers[at]!.sides![depth]!.weight);
+        const { weight, masks } = modifiers[at]!.sides![depth]!;
+        blend.endSide(weight, masks?.length ? (node) => nodeMaskFactor(node, masks, blends) : undefined);
         at = sideEnd;
       }
     } finally {

@@ -96,6 +96,8 @@ export interface AnimChangeSide {
   blend: number;
   side: number;
   weight: number;
+  /** A Layered Blend per Bone's side: its place there, whose per-bone weight multiplies `weight`. */
+  masks?: AnimLayerMaskRef[];
 }
 
 /** The space a Transform Bone channel works in: the actor's, the bone's parent's, or the bone's own axes. */

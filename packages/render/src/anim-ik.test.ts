@@ -4,7 +4,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
-import type { AnimBoneModifier, AnimLookAtChange, AnimTransformBoneChange, AnimTwoBoneIkChange } from "@haptic/core";
+import { animBranchFilterKey, type AnimBoneModifier, type AnimLookAtChange, type AnimTransformBoneChange, type AnimTwoBoneIkChange } from "@haptic/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { modifiedLocalTrs, readNodeTrs, TRS_LENGTH, turnAbout } from "./anim-bone-modifiers";
 import { applyPose, bindPoseClip, poseRigFor, type PoseClip, type PoseLayering } from "./anim-pose";
@@ -216,6 +216,26 @@ describe("Changes from both states of a crossfade", () => {
       crossfade(t, turned(0.4), turned(-0.8));
       rotations().forEach((rotation, i) => expect(Math.abs(Quaternion.Dot(rotation, Quaternion.Slerp(from[i]!, to[i]!, t)))).toBeCloseTo(1, 6));
     }
+  });
+
+  it("mix a blend inside each state before the states", () => {
+    const at = (x: number, ...sides: [number, number, number][]) => ({ ...lookAt({ target: [x, 4, 0] }), sides: sides.map(([blend, side, weight]) => ({ blend, side, weight })) });
+    // Both states blend the same Look at with itself: the hand holds its aim (0.68 of it when each change took its turn).
+    pose(at(5, [0, 0, 0.5], [1, 0, 0.5]), at(5, [0, 0, 0.5], [1, 1, 0.5]), at(5, [0, 1, 0.5], [2, 0, 0.5]), at(5, [0, 1, 0.5], [2, 1, 0.5]));
+    expect(aim()).toBe(90);
+    // One state halfway between left and right, the other right: a quarter of the way to the first.
+    pose(at(-5, [0, 0, 0.25], [1, 0, 0.5]), at(5, [0, 0, 0.25], [1, 1, 0.5]), at(5, [0, 1, 0.75]));
+    expect(aim()).toBe(67.5);
+  });
+
+  it("mix a Layered Blend's inputs by each bone's own weight", () => {
+    if (!rig) pose();
+    const blends = [{ filters: [animBranchFilterKey([{ bone: "hand", blendDepth: 0 }])], weights: [0.5] }];
+    const lift = (bone: string, y: number, input: number): AnimBoneModifier => ({ kind: "transform", bone, alpha: 1, translation: { value: [0, y, 0], mode: "add", space: "parent" },
+      sides: [{ blend: 1, side: input + 1, weight: input < 0 ? 1 : 0.5, masks: [{ blend: 0, input }] }] });
+    // The hand is half the layer's; the arm, outside its branch, is the Base Pose's alone.
+    applyPose(rig!.rig, 1, rig!.clips, [frame++ % 10], [1], { masks: [], blends, modifiers: [lift("arm", 1, -1), lift("hand", 1, -1), lift("arm", 5, 0), lift("hand", 3, 0)] });
+    expect([nodes.arm.position.y, nodes.hand.position.y]).toEqual([2, 3]);
   });
 
   it("change nothing, to the last bit, when one state alone changes bones", () => {
