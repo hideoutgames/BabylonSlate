@@ -84,7 +84,10 @@ it.each(["play", "simulate"] as const)("stops %s on Escape from the game through
 it("gives resumed Play the keyboard, as after it starts, but leaves it to Step and to the debug tools' panel", async () => {
   const { canvas } = await startOverlay("play");
   const session = vi.mocked(startPlaySession).mock.results.at(-1)!.value as PlaySession;
-  session.setPauseReason = async (_reason, paused) => ({ success: true, paused, pauseReasons: paused ? ["user"] : [] });
+  session.setPauseReason = async (_reason, paused) => ({
+    sessionGeneration: 0, requestId: 1, success: true, paused, pauseReasons: paused ? ["user" as const] : [],
+    tickIndex: 1, sceneAssetGuid: "scene", sceneLoadId: 0, commandRevision: 0,
+  });
   session.step = vi.fn() as never;
   const press = async (testId: string) => {
     const button = screen.getByTestId(testId);
