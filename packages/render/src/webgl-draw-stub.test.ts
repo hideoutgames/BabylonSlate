@@ -65,3 +65,21 @@ it("stubs nothing on an Engine without a context", () => {
   engines.push(headless);
   expect(stubWebGlDraws(headless, true)).toBe(false);
 });
+
+it("gives back a call another layer had put on the context itself, such as the state filter's draws", () => {
+  const { engine } = host();
+  const context = (engine as unknown as { _gl: RecordingContext })._gl;
+  // The state filter stands on the context as own functions: its draws first make the element binding that waits.
+  const filtered = function (this: RecordingContext): void { this.calls.push("flushElement", "drawElements"); };
+  Object.assign(context, { drawElements: filtered });
+  stubWebGlDraws(engine, true);
+  context.calls.length = 0;
+  context.drawElements();
+  expect(context.calls).toEqual([]);
+  stubWebGlDraws(engine, false);
+  context.drawElements();
+  expect(context.calls).toEqual(["flushElement", "drawElements"]);
+  expect(Object.getOwnPropertyDescriptor(context, "drawElements")?.value).toBe(filtered);
+  // A call that was the prototype's own is the prototype's again.
+  expect(Object.hasOwn(context, "clear")).toBe(false);
+});
