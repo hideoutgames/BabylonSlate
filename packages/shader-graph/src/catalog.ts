@@ -51,6 +51,8 @@ export interface MaterialPinDefinition {
   required?: boolean;
   /** Renders the pin with a color swatch and color picker in Details. */
   colorHint?: boolean;
+  /** Legal stages of an output, where they are fewer than its node's. */
+  stages?: readonly MaterialStage[];
 }
 
 export interface MaterialNodeDefinition {
@@ -415,8 +417,8 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
       { id: "offset", name: "Offset", type: VEC3 },
       { id: "height", name: "Wave Height", type: FLOAT },
       { id: "normal", name: "Normal", type: VEC3 },
-      { id: "crestFoam", name: "Crest Foam", type: FLOAT },
-      { id: "subsurface", name: "Subsurface", type: FLOAT },
+      { id: "crestFoam", name: "Crest Foam", type: FLOAT, stages: ["fragment"] },
+      { id: "subsurface", name: "Subsurface", type: FLOAT, stages: ["fragment"] },
       { id: "time", name: "Simulation Time", type: FLOAT },
     ],
     cost: 8,
@@ -1000,6 +1002,7 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     type: "texture.sample",
     title: "Texture Sample",
     category: "Texture",
+    stages: ["fragment"],
     cost: 8,
     samples: 1,
     inputs: [

@@ -35,6 +35,7 @@ Samples a texture at UV and returns its color, its separate channels and the tex
 
 ## Notes
 
+- Fragment stage only, so it cannot feed **World Position Offset**. To displace vertices by a texture, read it in a [**Custom GLSL**](custom-glsl.md) node with a Texture input.
 - Color textures are read as sRGB and converted to linear by default. Set Color Space to Data (Linear) for normal maps and masks.
 - Filter applies to the texture picked here. A texture from a connected **Texture Parameter** is sampled Linear.
 - With **Nearest Texture Filtering** on (**Project Settings > Game > 2D**, with **Pixel-Perfect Mode**), every texture is sampled Nearest, whatever its Filter.

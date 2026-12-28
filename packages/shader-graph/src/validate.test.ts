@@ -675,6 +675,20 @@ describe("material validation", () => {
     expect(validateMaterialDocument(doc).find((row) => row.code === "material.stageMismatch")?.nodeId).toBe("size");
   });
 
+  it.each([
+    ["texture.sample", "rgb", true],
+    ["input.waterWaves", "crestFoam", true],
+    ["input.waterWaves", "subsurface", true],
+    ["input.waterWaves", "offset", false],
+    ["input.waterWaves", "height", false],
+  ] as const)("answers whether %s's %s can feed World Position Offset", (type, pin, flagged) => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "source", type, position: { x: 0, y: 0 }, properties: { textureGuid: "image" } });
+    doc.edges.push({ id: "e", sourceNodeId: "source", sourcePinId: pin, targetNodeId: "output", targetPinId: "worldPositionOffset" });
+    // Unreported, the vertex shader reads a value only the fragment shader has, and does not compile.
+    expect(validateMaterialDocument(doc).filter((row) => row.code === "material.stageMismatch").map((row) => row.nodeId)).toEqual(flagged ? ["source"] : []);
+  });
+
   it("allows Time and Sine to drive World Position Offset", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push(
