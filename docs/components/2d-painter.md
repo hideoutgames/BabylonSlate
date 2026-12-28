@@ -34,7 +34,7 @@ Draw from a graph with the component's functions. Each returns a Success pin tha
 - Paths: Begin Path, Move to, Line to, Quadratic Curve to, Bezier Curve to, Arc, Close Path, Fill Path, Stroke Path.
 - Masks and clearing: Push Mask, Pop Mask, Cut Out Path, Clear.
 
-Positions are in pixels with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area spans −500 to 500 on each axis. The current Fill, Stroke, color, width, cap and join settings are applied when a shape or path is drawn.
+Positions are in pixels with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area spans −500 to 500 on each axis. The current Fill, Stroke, color, width, cap and join settings are applied when a shape or path is drawn. Draw Line and Draw Polyline are always outlined and never filled, whatever **Fill** and **Stroke** say, as Fill Path only fills and Stroke Path only outlines. Arc takes its **Rotation**, **Start Angle** and **End Angle** in radians: 0 points right, and a larger angle turns towards up.
 
 ## Notes
 
