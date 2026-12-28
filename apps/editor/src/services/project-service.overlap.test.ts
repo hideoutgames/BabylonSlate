@@ -383,6 +383,17 @@ describe("operations that overlap", () => {
     });
   });
 
+  it("says that a Class is gone when it is deleted while its rename reads the project", async () => {
+    const CLASS = "00000000-0000-4000-8000-000000000002", { storage, service } = await openFolderProject();
+    const reading = hold(storage, "readBinary", "assets/main.class.hasset");
+    const renaming = service.renameAsset(CLASS, "Hero").then(() => null, (error: unknown) => String(error));
+    await reading.entered;
+    await service.registry!.deleteAsset(CLASS);
+    reading.release();
+    expect(await renaming).toBe('Error: "Main" is no longer in the project.');
+    await expectCatalogMatchesFiles(service, storage);
+  });
+
   it("keeps a Class and what uses it when another Class takes the new name while the rename reads the project", async () => {
     const CLASS = "00000000-0000-4000-8000-000000000002", { storage, service } = await openFolderProject();
     const before = await filesOf(storage), scene = await storage.readBinary("assets/main.scene.hasset");

@@ -309,6 +309,8 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
       }) : null,
       original: await storage.readBinary(path),
     };
+  }).catch((error: unknown) => {
+    throw pathNow(host, guid) === null ? new Error(`"${before.header.name}" is no longer in the project.`, { cause: error }) : error;
   });
   const projectText = await host.storage.readText(PROJECT_FILE);
   const project = JSON.parse(projectText) as ProjectDocument;
