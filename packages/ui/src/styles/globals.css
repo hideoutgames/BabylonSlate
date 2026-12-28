@@ -546,12 +546,13 @@
 /* Matches the editor phone layout, including phones held in landscape. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
   /* Tablet Details retain compact axis fields; touch phones use larger entry
-   * targets. Compact Mode keeps phones compact too. */
+   * targets. Compact Mode keeps phones compact too. Touch Target Size raises their height alone: a wider grip or axis
+   * letter would leave the number no room. */
   :where(.touch-ui) .numeric-drag-field [data-numeric-scrub] {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: var(--touch-target);
+    width: 44px;
     min-height: var(--touch-target);
   }
 
@@ -560,7 +561,7 @@
   }
 
   :where(.touch-ui) .numeric-drag-field[data-scalar] [data-slot="input"] {
-    padding-right: calc(var(--touch-target) + 0.25rem);
+    padding-right: calc(44px + 0.25rem);
   }
 
   :where(.touch-ui) :is(.editor-dialog, .phone-dockview)

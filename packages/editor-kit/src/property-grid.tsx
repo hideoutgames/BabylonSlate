@@ -833,7 +833,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
       data-testid={`property-vector3-${row.id}`}
     >
       {axes.map((axis, index) => (
-        <div key={axis} className="min-w-0 flex-1 max-md:pointer-coarse:basis-[calc(var(--touch-control)+2.75rem)]">
+        <div key={axis} className="min-w-0 flex-1 max-md:pointer-coarse:basis-[5.5rem]">
           <NumericDragField
             label={axis}
             aria-label={`${name} ${axis}`}
