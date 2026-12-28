@@ -471,9 +471,8 @@ function btDecorator(
   classId: string,
   properties: Record<string, unknown> = {},
   abortMode: BtAbortMode = "none",
-  observedKeys: string[] = [],
 ): BtDecorator {
-  return { id, classId, abortMode, observedKeys, properties: { ...defaultPropertiesForClassId(classId), ...properties } };
+  return { id, classId, abortMode, properties: { ...defaultPropertiesForClassId(classId), ...properties } };
 }
 
 /** Zero random deviation keeps the service schedule identical every run. */
@@ -514,7 +513,7 @@ function patrolTreeDocument(classes: AiClassIds, blackboardGuid: string): Behavi
     // Clear first so a failed rally never leaves the alert stuck on.
     btComposite("alert", "sequence", "bt.composite.sequence", ["alert-clear", "alert-rally", "alert-face", "alert-hold"], {
       decorators: [
-        btDecorator("alert-set", "bt.decorator.blackboardIsSet", { key: KEY.alert }, "lowerPriority", [KEY.alert]),
+        btDecorator("alert-set", "bt.decorator.blackboardIsSet", { key: KEY.alert }, "lowerPriority"),
       ],
     }),
     btTask("alert-clear", "bt.task.setBlackboard", { key: KEY.alert, value: false }),
@@ -537,7 +536,6 @@ function patrolTreeDocument(classes: AiClassIds, blackboardGuid: string): Behavi
             "bt.decorator.compareBlackboardValue",
             { key: KEY.phase, op: "neq", value: "blocked" },
             "self",
-            [KEY.phase],
           ),
         ],
         services: [btService("phase-patrol", "bt.service.setBlackboard", 1000, { key: KEY.phase, value: "patrol" })],

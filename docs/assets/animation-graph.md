@@ -70,6 +70,7 @@ The bar ends with the playing state and its time. A 3D graph plays on a floor gr
 | --- | --- |
 | Name | The state's name. Names must be unique in the graph. |
 | Entry State | Turn on to make this the state the graph starts in. |
+| Always Reset on Entry | A state starts from its beginning when the graph enters it. The exception is a state entered again while it still blends out: it carries on from where it is, so the pose does not jump. Turn this on to start it over then too, over what is left of the one that blends out. A one-shot state that can be triggered again while it blends out, such as an attack, needs it: without it, the state stays on its last frame. |
 | Animation | 3D graphs. The [Animation](animation.md) the state plays. The picker lists only Animations on the graph's Skeleton. |
 | Sprite Animation | 2D graphs. The [Sprite Animation](sprite-animation.md) the state plays. |
 | Speed | Playback speed multiplier. At 0 the state holds its clip's first frame. |
@@ -100,7 +101,7 @@ An alias's transitions take their turn among each covered state's own transition
 
 | Setting | Description |
 | --- | --- |
-| Blend Time | How long the old clip blends into the new one. |
+| Blend Time | How long the old state blends into the new one. A transition that starts before the last one has finished blends in over what shows, while the earlier blend goes on. Up to four states blend at once; a fifth drops the oldest. A state entered again while it still blends out carries on from where it is, unless its **Always Reset on Entry** is on. |
 | Priority | When several transitions leave a state, the lower number is checked first. |
 | Direction | **One Way** or **Both Ways**. Both Ways adds the reverse transition on the same two sides, sharing the wire. |
 | Open Rule, Open Reverse Rule | Opens the transition's rule graph, as double-tapping its wire or dot does; **Open Reverse Rule**, on a Both Ways transition, opens the reverse one's. The transition fires when its **Exit State** and **Enter State** nodes are both true. An unconnected one counts as true. **Back to State Machine** returns to the State Machine with the transition selected. |
@@ -124,7 +125,7 @@ Rule and state graphs can also use **Not Equal**, **Select** and the Enum's othe
 
 ## Sync Groups
 
-Give looping players the same **Sync Group** name, in the state's or the player's **Inspector**, to keep them in step: a Sequence Player, a Sprite Animation Player or a Blend Space Player. Every member plays at the group's point of its cycle, and the most heavily weighted member sets the pace, so a 1 s walk and a 0.5 s run stay in step. A state entered with a blend picks up the group's point instead of starting over, so Walk → Run keeps the stride. Players that do not loop ignore their group.
+Give looping players the same **Sync Group** name, in the state's or the player's **Inspector**, to keep them in step: a Sequence Player, a Sprite Animation Player or a Blend Space Player. Every member plays at the group's point of its cycle, and the most heavily weighted member sets the pace, so a 1 s walk and a 0.5 s run stay in step. A state entered with a blend picks up the group's point instead of starting over, so Walk → Run keeps the stride. Two states that play the same Animation each keep their own time, and blend from one point of it to the other as they change; give both players one Sync Group to go on through it without a break. Players that do not loop ignore their group.
 
 ## Layers and cached poses
 
@@ -162,7 +163,7 @@ Each event runs the Animation Object's [Animation Event](../scripting/animation/
 - The **Preview** flashes each event's name as it fires (a window's with Begin and End), so you can check timing without a Simulation. Event actions are not played in the Preview.
 - A clip fires only while it plays at or above the event's **Trigger Weight**, so a clip fading out of a blend does not repeat a footstep.
 - A [Blend Space](blend-space.md) fires the events of its heaviest sample by default; its **Event Mode** can fire every sample's instead, or none. A [Sprite Blend Space](sprite-blend-space.md) fires the events of the sample playing.
-- In one update, events fire in the order they happened: the state being left (its clips' events, then its Exit Event), then the state entered (its Enter Event, then its clips' events), then its Fully Blended Event.
+- In one update, events fire in the order they happened: the clips of states still blending out, the state being left (its clips' events, then its Exit Event), then the state entered (its Enter Event, then its clips' events), then its Fully Blended Event. A state that is left before its own blend has finished fires no Fully Blended Event. A state entered again while it still blends out fires its Enter Event again, whether or not it starts over, and its Fully Blended Event once it plays alone again.
 
 ## Watch the graph run
 
@@ -176,6 +177,7 @@ To stop the game when the graph enters a state, choose **Add Breakpoint** from t
 - Change variables and states from scripts with [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md) and [Jump to State](../scripting/class/jump-to-state.md), and read the active state with [Get Current State](../scripting/class/get-current-state.md).
 - An Animation with [Root Motion](animation.md#root-motion) moves the actor while the graph plays it, by its weight in the pose.
 - A 3D graph blends its clips bone by bone, by weight. Where the weights add up to less than full, the rest pose takes the remainder, so blending a clip toward [Rest Pose](../scripting/animation/rest-pose.md) fades it out smoothly. Bones that no playing clip moves stay in their rest pose.
+- A 2D graph fades from the old state's frame to the new one's. A Sprite shows two frames at a time: while an interrupted transition has more than two states in the blend, it shows the two with the most weight, so a frame can appear or go at once, part-way faded, as another overtakes it. Keep 2D blend times short, or 0, where transitions often interrupt each other.
 - A graph has exactly one State Machine, so it cannot run a second set of states, such as upper-body gestures, beside another. Layer clips within a state with [Layered Blend per Bone](../scripting/animation/layered-blend-per-bone.md) instead.
 
 ## Related

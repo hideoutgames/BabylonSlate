@@ -2308,7 +2308,7 @@ describe("project documents as .hasset", () => {
     const treeGuid = await save("behaviour-tree", "Hunt.bt.hasset", { name: "Hunt", rootId: "root", blackboardGuid, nodes: [
       { id: "root", kind: "sequence", classId: "bt.composite.sequence", children: ["prey", "wave", "ease", "mode"], decorators: [], services: [], properties: {} },
       set("prey", "Prey", "SetByTask", {
-        decorators: [{ id: "d", classId: "bt.decorator.compareBlackboardValue", abortMode: "none", observedKeys: [], properties: { key: "Prey", op: "neq", value: "ComparedTo" } }],
+        decorators: [{ id: "d", classId: "bt.decorator.compareBlackboardValue", abortMode: "none", properties: { key: "Prey", op: "neq", value: "ComparedTo" } }],
         services: [{ id: "s", classId: "bt.service.setBlackboard", intervalMs: 100, randomDeviationMs: 0, properties: { key: "Prey", value: "SetByService" } }],
       }),
       set("wave", "Wave", { "f-boss": "InStructure" }), set("ease", "Ease", named.Curve), set("mode", "Mode", "Patrol"),

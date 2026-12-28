@@ -7,6 +7,7 @@ import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import {
   btEdgeId,
   initialBehaviourTreeState,
+  isBetweenLoopRuns,
   stepBehaviourTree,
   builtinClassId,
   type BehaviourTreeDocument,
@@ -441,7 +442,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
         blackboard,
         extras: {
           btFinish: (result: "success" | "failure") => {
-            if (created.active && !actor.destroyed && !this.host.stopped()) created.result = result;
+            // The first one ends the task; a later one in the same run changes nothing.
+            if (created.active && !actor.destroyed && !this.host.stopped()) created.result ??= result;
           },
           btEvaluate: NOOP,
           getBlackboard: (key: string) => created.blackboard[key],
@@ -476,7 +478,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
         extras,
       );
     }
-    scripts.invokeBtEvent(node.classId, "onBtTick", actor, dtSeconds, extras);
+    // Finish Execute in On Activate, or by a latent step since the last tick, ends the run: On Tick runs no more.
+    if (activation.result === undefined) scripts.invokeBtEvent(node.classId, "onBtTick", actor, dtSeconds, extras);
     const result = activation.result;
     if (result === "success" || result === "failure") {
       activation.active = false;
@@ -995,7 +998,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     if (previous && document) {
       this.assetGuid = treeGuid!;
       for (const node of document.nodes) {
-        if (node.kind === "task" && previous.lastResults[node.id] === "running") {
+        if (node.kind === "task" && previous.lastResults[node.id] === "running" && !isBetweenLoopRuns(previous.nodeMemory[node.id])) {
           this.abortTask(actor, node, previous.blackboard, previous.nodeMemory[node.id] ?? {}, dtSeconds);
         }
       }

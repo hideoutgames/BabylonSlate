@@ -10,7 +10,7 @@ Plays an Animation or Sprite Animation asset once, then succeeds.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| Clip Kind | animation | Whether to play an Animation or a Sprite Animation. Changing it clears **Clip Asset**. |
+| Clip Kind | Animation | Whether to play an Animation or a Sprite Animation. Changing it clears **Clip Asset**. |
 | Clip Asset |  | The clip to play. The list shows assets that match the **Clip Kind**. |
 
 ## Notes

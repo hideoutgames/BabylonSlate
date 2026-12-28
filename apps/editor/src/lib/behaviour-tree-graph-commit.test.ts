@@ -86,7 +86,7 @@ describe("commitBehaviourTreeGraphChange", () => {
     const doc = treeWithSiblings();
     const sequence = doc.nodes.find((node) => node.id === "sequence")!;
     sequence.children = [];
-    sequence.decorators = [{ id: "d", classId: "bt.decorator.loop", abortMode: "none", observedKeys: [], properties: {} }];
+    sequence.decorators = [{ id: "d", classId: "bt.decorator.loop", abortMode: "none", properties: {} }];
     doc.nodes = doc.nodes.filter((node) => node.kind !== "task");
     doc.editorPositions = { root: { x: 200, y: 0 }, sequence: { x: 200, y: 180 } };
     const graph = behaviourTreeToSerialized(doc);
