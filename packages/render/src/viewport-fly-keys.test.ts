@@ -155,6 +155,31 @@ describe("attachViewportFlyKeys", () => {
     expect(distance()).toBeCloseTo(flown[1]!, 3);
   });
 
+  it.each([
+    ["behind", 40],
+    ["ahead of", 90_000],
+  ])("flies from its first frame on when the frames are timed on a clock %s the press's", (_case, frameClock) => {
+    const { controller } = attach("3d", { speed: 800 });
+    controller.camera.getViewMatrix();
+    const start = controller.camera.position.clone();
+    const distance = () => { controller.camera.getViewMatrix(); return controller.camera.position.subtract(start).length(); };
+    const frame = (time: number) => {
+      const callback = frames.shift();
+      if (!callback) throw new Error("no scheduled fly frame");
+      callback(time);
+    };
+    // The press is timed by `performance.now()`; the frames come from a source that counts from elsewhere.
+    nowMs = 5000;
+    target.emit("keydown", key("KeyW"));
+    // The first frame cannot say how long ago the press was, so it flies nothing; each later one flies its own interval.
+    frame(frameClock);
+    expect(distance()).toBeCloseTo(0, 6);
+    frame(frameClock + 20);
+    expect(distance()).toBeCloseTo(16, 3);
+    frame(frameClock + 45);
+    expect(distance()).toBeCloseTo(36, 3);
+  });
+
   it("reads fly speed each tick so Engine Settings apply live", () => {
     let speed = 8;
     const { controller } = attach("3d", { speed: () => speed });

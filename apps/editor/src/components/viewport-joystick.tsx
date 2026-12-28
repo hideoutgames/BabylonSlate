@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { watchPointerRelease } from "@haptic/core/pointer-release";
-import { DEFAULT_FLY_SPEED, flyStepSeconds, type ViewFrameSource } from "@haptic/render";
+import { DEFAULT_FLY_SPEED, FlyClock, type ViewFrameSource } from "@haptic/render";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDisableJoystickIn2D, useViewportJoystickEnabled } from "../context/app-settings-context";
 import { useSceneEditing } from "../context/scene-editing-context";
@@ -68,8 +68,7 @@ export function ViewportJoystick({
   framesRef.current = frames;
   const heldFramesRef = useRef(PAGE_FRAMES);
   const frameRef = useRef(0);
-  /** The press, then each frame: the time the camera has flown up to. */
-  const lastTimeRef = useRef(0);
+  const [clock] = useState(() => new FlyClock());
   /** The pointer that owns the stick until it is released, lost or taken; every other one is ignored meanwhile. */
   const ownerRef = useRef<{ pointerId: number; stopWatching: () => void } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -83,15 +82,13 @@ export function ViewportJoystick({
 
   const tick = useCallback((time: number) => {
     frameRef.current = 0;
-    const dt = flyStepSeconds(lastTimeRef.current, time);
-    // A frame's time may lie before a press handled later in its refresh: the next one still counts from the press.
-    lastTimeRef.current = Math.max(lastTimeRef.current, time);
+    const dt = clock.step(time);
     const { x, y } = valueRef.current;
     if (x !== 0 || y !== 0) {
       onFlyRef.current(y * speedRef.current * dt, x * speedRef.current * dt);
     }
     frameRef.current = heldFramesRef.current.request(tick);
-  }, []);
+  }, [clock]);
 
   const release = useCallback(() => {
     ownerRef.current?.stopWatching();
@@ -125,8 +122,7 @@ export function ViewportJoystick({
     onActiveChangeRef.current?.(true);
     stopLoop();
     heldFramesRef.current = framesRef.current?.() ?? PAGE_FRAMES;
-    // Seeded at the press, so the first frame already flies.
-    lastTimeRef.current = performance.now();
+    clock.press(performance.now());
     frameRef.current = heldFramesRef.current.request(tick);
   };
 

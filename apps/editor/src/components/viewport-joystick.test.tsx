@@ -126,6 +126,29 @@ describe("ViewportJoystickOverlay", () => {
     }
   });
 
+  it("flies from its first frame on when the frames are timed on another clock than the press", () => {
+    try {
+      let queued: FrameRequestCallback | null = null;
+      const frames = { request: (callback: FrameRequestCallback) => { queued = callback; return 7; }, cancel: vi.fn(() => { queued = null; }) };
+      // The press is timed by `performance.now()`, far ahead of the times these frames carry.
+      vi.spyOn(performance, "now").mockReturnValue(5000);
+      const run = (time: number) => { const callback = queued!; queued = null; callback(time); };
+      let forward = 0;
+      renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; }, frames: () => frames });
+      act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
+      // The first frame cannot say how long ago the press was, so it flies nothing; each later one flies its own interval.
+      run(40);
+      expect(forward).toBe(0);
+      run(60);
+      expect(forward).toBeCloseTo(16, 6);
+      run(85);
+      expect(forward).toBeCloseTo(36, 6);
+    } finally {
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
   describe("owns one pointer until it ends", () => {
     const knob = () => (stick()!.firstElementChild as HTMLElement).style.transform;
     const press = (init = {}) => act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -40, ...init }));

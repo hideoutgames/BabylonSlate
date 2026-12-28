@@ -19,6 +19,37 @@ export function flyStepSeconds(previousTime: number, time: number): number {
 }
 
 /**
+ * The clock of a held fly control (the keys, the camera stick): seeded at the press, so the first frame after it
+ * already flies, by the time since the press. A frame whose refresh began just before the press flies nothing, and the
+ * hold goes on counting from the press. A first frame more than a step away from the press, either way, is on another
+ * clock than the press (a host's or a test's frames beside `performance.now()`) or follows a stall: it flies nothing
+ * and the hold counts from it, as every later frame counts from the one before.
+ */
+export class FlyClock {
+  private last = 0;
+  private pressed = false;
+
+  /** The control was pressed at `now`. */
+  press(now: number): void {
+    this.last = now;
+    this.pressed = true;
+  }
+
+  /** Seconds to fly in the frame at `time`. */
+  step(time: number): number {
+    const since = time - this.last, step = MAX_FLY_STEP_SECONDS * 1000;
+    if (!this.pressed) {
+      this.last = time;
+      return Math.min(MAX_FLY_STEP_SECONDS, Math.max(0, since / 1000));
+    }
+    if (since < 0 && since >= -step) return 0;
+    this.pressed = false;
+    this.last = time;
+    return since >= 0 && since <= step ? since / 1000 : 0;
+  }
+}
+
+/**
  * Convert dt-scaled fly units from `ViewportJoystick` into look deltas.
  * Stick-right matches one-finger drag-right (negative yaw); stick-up pitches
  * the same way as dragging up.
@@ -127,8 +158,7 @@ export function attachViewportFlyKeys(
 
   const keys = new Set<string>();
   let frameId = 0;
-  /** The press, then each frame: the time the camera has flown up to. */
-  let lastTime = 0;
+  const clock = new FlyClock();
   let releaseLease: (() => void) | null = null;
 
   const enabled = () => {
@@ -162,9 +192,7 @@ export function attachViewportFlyKeys(
       stopLoop();
       return;
     }
-    const dt = flyStepSeconds(lastTime, time);
-    // A frame's time may lie before a press handled later in its refresh: the next one still counts from the press.
-    lastTime = Math.max(lastTime, time);
+    const dt = clock.step(time);
     const { forward, right } = flyAxis(keys);
     if (forward !== 0 || right !== 0) {
       acquireLease();
@@ -176,8 +204,7 @@ export function attachViewportFlyKeys(
 
   const ensureLoop = () => {
     if (frameId !== 0) return;
-    // Seeded at the press, so the first frame already flies.
-    lastTime = now();
+    clock.press(now());
     frameId = requestFrame(tick);
   };
 
