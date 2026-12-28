@@ -583,6 +583,16 @@ const truncateAdapter: BlockAdapter = ({ name }) => {
   };
 };
 
+/** Round, halves up: `floor(x + 0.5)`. GLSL's `round` may send a half either way, and most devices send it to even. */
+const roundAdapter: BlockAdapter = ({ name }) => {
+  const half = createConstantBlock(`${name}_half`, "float", [0.5]);
+  const raised = new AddBlock(`${name}_raised`);
+  const floor = trigBlock(name, TrigonometryBlockOperations.Floor);
+  link(half.output, raised.right);
+  link(raised.output, floor.input);
+  return { blocks: [half, raised, floor], inputs: { value: raised.left }, outputs: { out: floor.output } };
+};
+
 /**
  * Sphere Mask: `saturate((1 - length(A - B) / max(Radius, 1e-5)) / max(1 - Hardness, 1e-5))`, 1 at B and 0 from
  * Radius out. A Float A and B measure |A - B|, as Distance does.
@@ -800,7 +810,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "math.sign": trigonometry(TrigonometryBlockOperations.Sign),
   "math.floor": trigonometry(TrigonometryBlockOperations.Floor),
   "math.ceil": trigonometry(TrigonometryBlockOperations.Ceiling),
-  "math.round": trigonometry(TrigonometryBlockOperations.Round),
+  "math.round": roundAdapter,
   "math.fract": trigonometry(TrigonometryBlockOperations.Fract),
   "math.truncate": truncateAdapter,
   "math.clamp": clampAdapter,

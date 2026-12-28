@@ -1,6 +1,7 @@
 import { setSceneGameTimePaused } from "./scene-game-time";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { AddBlock } from "@babylonjs/core/Materials/Node/Blocks/addBlock";
 import { ArcTan2Block } from "@babylonjs/core/Materials/Node/Blocks/arcTan2Block";
 import { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBlock";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -62,6 +63,17 @@ describe("material node contracts", () => {
     return { operations, source: block };
   }
   const T = TrigonometryBlockOperations;
+  it("rounds halves up, which GLSL's round leaves to the device", async () => {
+    const doc = createDefaultMaterialDocument();
+    node(doc, "round", "math.round", { "default:value": [2.5] });
+    wire(doc, "round", "out", "output", "roughness");
+    const result = await compile(doc);
+    const { operations, source } = trigChain(result.material.getBlockByName(nodeBlockName(doc, "round")));
+    expect(operations).toEqual([T.Floor]);
+    expect(source).toBeInstanceOf(AddBlock);
+    expect(((source as AddBlock).right.connectedPoint!.ownerBlock as InputBlock).value).toBe(0.5);
+  });
+
   it.each([
     ["math.sinDegrees", [T.Sin, T.Radians]],
     ["math.cosDegrees", [T.Cos, T.Radians]],
