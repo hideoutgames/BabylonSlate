@@ -4,6 +4,7 @@ import {
   createActor, createDefaultScene, createDefaultSceneLayer,
   type SceneLayerCanvasDesign, type SerializedActor, type SerializedSceneLayer,
 } from "@haptic/core";
+import type { Actor } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
 import type { ScriptContext } from "./script-context-types";
@@ -160,6 +161,54 @@ describe("Canvas to Drawn Location and Drawn to Canvas Location", () => {
       run((ctx) => ctx.setActorLocation(actor("corner"), ctx.drawnToCanvasLocation(actor("corner"), { x: 0, y: 0, z: 0 })));
       runtime.tick();
       expectAt(actor("corner").transform.position, { x: 0, y: 0, z: 0 });
+    } finally { runtime.stop(); }
+  });
+
+  it("shifts twice an own location a hit or overlap event reads as physics moves the actor, as that is where it is drawn already; Event Tick reads the canvas place", async () => {
+    const seen: Array<{ event: string; own: number; converted: number; collider: number }> = [];
+    const read = (event: string, ctx: ScriptContext) => {
+      const self = ctx.self as Actor;
+      const collider = ctx.componentTransform(self.components[1], "world")!.position.x, own = ctx.getActorWorldLocation(self);
+      seen.push({ event, own: Math.round(own.x), converted: Math.round(ctx.canvasToDrawnLocation(self, own).x), collider: Math.round(collider) });
+    };
+    const faller = {
+      assetGuid: "faller", classId: "Faller", parentClassId: "SceneLayerActor", anchors: [],
+      source: ["onTick", "onHit", "onBeginOverlap"].map((event) => `export function ${event}(ctx) { ctx.getVariable("read")("${event}", ctx); }`).join("\n"),
+      entryPoints: [
+        { name: "onTick", event: "onTick", isAsync: false },
+        { name: "onHit", event: "onHit", isAsync: false, componentId: "collider" },
+        { name: "onBeginOverlap", event: "onBeginOverlap", isAsync: false, componentId: "collider" },
+      ],
+    };
+    const part = (motionType: string, isTrigger = false) => [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType, mass: 1, gravityScale: 1 } },
+      { id: "collider", classId: "ColliderComponent", properties: { isTrigger, shape: { kind: "box", halfExtents: { x: 20, y: 20, z: 20 } } } },
+    ];
+    const settings = createDefaultSceneLayer().settings;
+    const hud: SerializedSceneLayer = {
+      ...createDefaultSceneLayer(), name: "HUD",
+      settings: { ...settings, physicsEnabled: true, canvas: { ...settings.canvas, sizeMode: "custom", customSizePx: { width: 1600, height: 900 } } },
+      actors: [
+        createActor("faller", "Faller", { classId: "Faller", transform: at(600, 300), canvasSlot: TOP_RIGHT, components: part("dynamic") }),
+        createActor("zone", "Zone", { classId: "SceneLayerActor", transform: at(600, 250), canvasSlot: TOP_RIGHT, components: part("static", true) }),
+        createActor("floor", "Floor", { classId: "SceneLayerActor", transform: at(600, 200), canvasSlot: TOP_RIGHT, components: part("static") }),
+      ],
+    };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud } });
+    try {
+      await runtime.loadScripts([faller]);
+      runtime.realizePlayWorld();
+      runtime.applySceneLayerResize(3200, 900);
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      runtime.getWorld().findActor(`${layer.guid}:faller`)!.setVariable("read", read);
+      runtime.start();
+      for (let tick = 0; tick < 40; tick++) runtime.tick();
+      for (const event of ["onBeginOverlap", "onHit"]) {
+        expect(seen.find((entry) => entry.event === event)).toEqual({ event, own: 1400, converted: 2200, collider: 1400 });
+      }
+      const ticks = seen.filter((entry) => entry.event === "onTick");
+      expect(ticks).toHaveLength(40);
+      for (const entry of ticks) expect(entry).toEqual({ event: "onTick", own: 600, converted: 1400, collider: 1400 });
     } finally { runtime.stop(); }
   });
 
