@@ -7,6 +7,7 @@
  */
 
 import type { SkeletonBone, SkeletonRestChannel } from "../skeleton-payload";
+import { accessorValues, GltfGeometryUnreadableError } from "../glb-geometry";
 import { decomposeMatrix, multiplyMatrices, trsMatrix, type Matrix4 } from "../skeleton-match";
 import {
   formatImportBytes,
@@ -40,9 +41,16 @@ export interface GlbBrowseMaterial {
   albedoImageIndex: number | null;
   /** True when the glTF material uses `KHR_materials_unlit`. */
   unlit: boolean;
+  /** Per glTF texture: how its sampler continues it outside 0 to 1, along U and V. */
+  textureWraps?: Array<readonly [GltfWrap, GltfWrap]>;
+  /** The UV sets whose coordinates stay within 0 to 1 on every mesh that draws with it, where a texture's wrap never shows. */
+  unwrappedUvSets?: ReadonlySet<number>;
   /** A mesh that draws with it has vertex colors (`COLOR_0`), with an alpha or without. */
   vertexColors?: GltfVertexColors;
 }
+
+/** glTF sampler `wrapS` and `wrapT`. */
+export type GltfWrap = "repeat" | "clamp" | "mirror";
 
 export type GltfVertexColors = "rgb" | "rgba";
 
@@ -593,6 +601,10 @@ function textureImage(texture: unknown): number | null {
 
 /** glTF sampler `magFilter` for nearest filtering. */
 const GL_NEAREST = 9728;
+const GL_CLAMP_TO_EDGE = 33071;
+const GL_MIRRORED_REPEAT = 33648;
+
+const wrapOf = (value: unknown): GltfWrap => value === GL_CLAMP_TO_EDGE ? "clamp" : value === GL_MIRRORED_REPEAT ? "mirror" : "repeat";
 
 function browseFromGltfJson(
   json: Record<string, unknown>,
@@ -659,6 +671,13 @@ function browseFromGltfJson(
     const sampler = (texture as Record<string, unknown> | undefined)?.sampler;
     return typeof sampler === "number" && (samplersJson[sampler] as Record<string, unknown> | undefined)?.magFilter === GL_NEAREST;
   });
+  const textureWraps = texturesJson.map((texture) => {
+    const sampler = (texture as Record<string, unknown> | undefined)?.sampler;
+    const entry = typeof sampler === "number" ? samplersJson[sampler] as Record<string, unknown> | undefined : undefined;
+    return [wrapOf(entry?.wrapS), wrapOf(entry?.wrapT)] as const;
+  });
+  // Only a file that wraps otherwise than Haptic does has its coordinates read.
+  const wrappedUvSets = textureWraps.flat().some((wrap) => wrap !== "repeat") ? wrappingUvSets(json, bin ?? new Uint8Array(0)) : null;
   const textureImages = texturesJson.map(textureImage);
   for (const [index, image] of images.entries()) {
     const readers = textureImages.flatMap((source, at) => source === index ? [nearestTextures[at]] : []);
@@ -691,6 +710,7 @@ function browseFromGltfJson(
         (material.extensions as Record<string, unknown> | undefined)
           ?.KHR_materials_unlit,
       ),
+      ...(wrappedUvSets ? { textureWraps, unwrappedUvSets: new Set([0, 1].filter((set) => !wrappedUvSets.has(`${i} ${set}`))) } : {}),
       ...(vertexColors.has(i) ? { vertexColors: vertexColors.get(i)! } : {}),
     };
   });
@@ -709,6 +729,33 @@ function browseFromGltfJson(
 
   const hasMeshes = Array.isArray(json.meshes) && json.meshes.length > 0;
   return { materials, images: images_out, animations, rigKind, bones, hasMeshes, animatesMeshes, ...(bareVertexColors ? { bareVertexColors } : {}) };
+}
+
+/** Coordinates this far outside 0 to 1 are rounding, not a texture that goes on. */
+const UV_ROUNDING = 1e-3;
+
+/** Each `material set` whose meshes have texture coordinates outside 0 to 1, or coordinates that cannot be read. */
+function wrappingUvSets(json: Record<string, unknown>, bin: Uint8Array): Set<string> {
+  const wrapping = new Set<string>();
+  const outside = new Map<number, boolean>();
+  const goesOutside = (accessor: number): boolean => {
+    try {
+      return accessorValues(json, bin, accessor, 2).some((value) => !(value >= -UV_ROUNDING && value <= 1 + UV_ROUNDING));
+    } catch (error) {
+      if (error instanceof GltfGeometryUnreadableError) return true;
+      throw error;
+    }
+  };
+  for (const { attributes, material } of gltfPrimitives(json)) {
+    if (typeof material !== "number") continue;
+    for (const set of [0, 1]) {
+      const accessor = attributes[`TEXCOORD_${set}`];
+      if (typeof accessor !== "number" || wrapping.has(`${material} ${set}`)) continue;
+      if (!outside.has(accessor)) outside.set(accessor, goesOutside(accessor));
+      if (outside.get(accessor)) wrapping.add(`${material} ${set}`);
+    }
+  }
+  return wrapping;
 }
 
 /** Every mesh primitive of the file, with its attributes' accessors. */

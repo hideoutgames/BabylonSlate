@@ -7,7 +7,7 @@ import {
   materialPinTypePropertyKey,
   type MaterialDocument,
 } from "@haptic/shader-graph";
-import type { GlbBrowseMaterial } from "./glb-parse";
+import type { GlbBrowseMaterial, GltfWrap } from "./glb-parse";
 import { trackMoves, type GltfTextureMotion, type GltfTextureTrack } from "./gltf-texture-motion";
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -65,6 +65,8 @@ export function importedGltfMaterial(
   material: GlbBrowseMaterial,
   imageGuids: readonly string[],
   motions?: ReadonlyMap<Record<string, unknown>, GltfTextureMotion>,
+  /** Each image's size in pixels, where its header says. */
+  imageSizes: ReadonlyArray<{ width: number; height: number } | null> = [],
 ) {
   const doc = createDefaultMaterialDocument(name);
   doc.nodes = doc.nodes.filter((node) => node.id === "output");
@@ -137,6 +139,7 @@ export function importedGltfMaterial(
   };
   // One UV source per distinct UV set, transform and motion, shared by the textures that sample with it.
   const uvSources = new Map<string, { node: string; pin: string }>();
+  const transforms = new Set<string>();
   const uvSource = (reference: Record<string, unknown>) => {
     const motion = motions?.get(reference);
     const { texCoord, offset, rotation, scale } = textureCoordinates(reference, motion);
@@ -161,10 +164,52 @@ export function importedGltfMaterial(
       play(motion?.scale, transform, "tiling");
       play(motion?.rotation, transform, "rotation", degrees);
       play(motion?.offset, transform, "offset");
+      transforms.add(transform);
       source = { node: transform, pin: "out" };
     }
     uvSources.set(key, source);
     return source;
+  };
+  /**
+   * The coordinates a sampler that clamps or mirrors reads at, worked out in the graph, since a Texture Sample repeats.
+   * They stop half a texel inside the image, where a smooth sample would blend the far edge in.
+   */
+  const wrapped = (id: string, uv: { node: string; pin: string } | null, wraps: readonly [GltfWrap, GltfWrap], size: { width: number; height: number } | null) => {
+    const vec2 = (input: string, value: number[]) => ({
+      [materialPinDefaultPropertyKey(input)]: value,
+      ...(value.length === 2 ? { [materialPinTypePropertyKey(input)]: "vec2" } : {}),
+    });
+    const source = uv ?? { node: add(`${id}-uv`, "input.uv"), pin: "uv" };
+    const inset = size ? [0.5 / size.width, 0.5 / size.height] : [0, 0];
+    const bounded = (name: string, from: { node: string; pin: string }, wrap: GltfWrap, margin: number[]) => {
+      if (wrap === "mirror") {
+        // 1 - |(uv mod 2) - 1| runs to the edge and back.
+        const chain: Array<[string, string, string, Record<string, unknown>]> = [
+          [`${name}-mod`, "math.mod", "a", vec2("b", margin.map(() => 2))],
+          [`${name}-shift`, "math.subtract", "a", vec2("b", margin.map(() => 1))],
+          [`${name}-abs`, "math.abs", "value", {}],
+          [`${name}-mirror`, "math.oneMinus", "value", {}],
+        ];
+        for (const [node, type, input, properties] of chain) {
+          add(node, type, properties);
+          wire(from.node, from.pin, node, input);
+          from = { node, pin: "out" };
+        }
+      }
+      const clamp = add(`${name}-clamp`, "math.clamp", { ...vec2("min", margin), ...vec2("max", margin.map((value) => 1 - value)) });
+      wire(from.node, from.pin, clamp, "value");
+      return { node: clamp, pin: "out" };
+    };
+    if (wraps[0] === wraps[1]) return bounded(`${id}-wrap`, source, wraps[0], inset);
+    const split = add(`${id}-wrap-axes`, "vector.split");
+    wire(source.node, source.pin, split, "value");
+    const combine = add(`${id}-wrap`, "vector.combine");
+    for (const [index, axis] of (["x", "y"] as const).entries()) {
+      const along = { node: split, pin: axis };
+      const { node, pin } = wraps[index] === "repeat" ? along : bounded(`${id}-wrap-${axis}`, along, wraps[index]!, [inset[index]!]);
+      wire(node, pin, combine, axis);
+    }
+    return { node: combine, pin: "xy" };
   };
   const sample = (id: string, info: unknown, colorSpace: string): string | null => {
     const ref = record(info);
@@ -173,9 +218,14 @@ export function importedGltfMaterial(
     const guid = image === null ? undefined : imageGuids[image];
     // A texture with no image has nothing to sample; its factor still applies.
     if (!guid) return null;
-    if (textureCoordinates(ref).texCoord > 1) leaveSlotEmpty = true;
+    const { texCoord } = textureCoordinates(ref);
+    if (texCoord > 1) leaveSlotEmpty = true;
     const sampleId = add(id, "texture.sample", { textureGuid: guid, colorSpace, ...(material.nearestTextures?.[ref.index] ? { filter: "nearest" } : {}) });
-    const uv = uvSource(ref);
+    const wraps = material.textureWraps?.[ref.index];
+    const plain = uvSource(ref);
+    // A transform can move coordinates out of the image that lie within it.
+    const shows = wraps?.some((wrap) => wrap !== "repeat") && (!material.unwrappedUvSets?.has(texCoord) || (plain && transforms.has(plain.node)));
+    const uv = shows ? wrapped(id, plain, wraps!, imageSizes[image!] ?? null) : plain;
     if (uv) wire(uv.node, uv.pin, sampleId, "uv");
     return sampleId;
   };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lowerMaterialDocument, validateMaterialDocument } from "@haptic/shader-graph";
 import { importedGltfMaterial } from "./gltf-material";
+import type { GltfWrap } from "./glb-parse";
 
 describe("imported glTF material graphs", () => {
   it("preserves factors, packed channels, emission, transparency and sidedness", () => {
@@ -46,6 +47,58 @@ describe("imported glTF material graphs", () => {
     expect(product(imported("rgb", factors, "BLEND"), "output", "opacity")).toEqual(["const.float out"]);
     const opaque = imported("rgba", factors);
     expect([product(opaque, "output", "baseColor"), product(opaque, "output", "opacity")]).toEqual([["const.vec3 out", "input.vertexColor rgb"], []]);
+  });
+
+  describe("sampler wrap", () => {
+    type Result = ReturnType<typeof importedGltfMaterial>;
+    const imported = (wraps: readonly [GltfWrap, GltfWrap], reference: Record<string, unknown> = {}, within: number[] = []) =>
+      importedGltfMaterial("Decal", { name: "Decal", unlit: false, albedoImageIndex: 0, textureImages: [0], textureWraps: [wraps], unwrappedUvSets: new Set(within), source: {
+        pbrMetallicRoughness: { baseColorTexture: { index: 0, ...reference } },
+      } }, ["albedo"], undefined, [{ width: 10, height: 20 }]);
+    /** Where the albedo's Texture Sample reads for the mesh's `uv`: its UV wires followed back, with each node's arithmetic. */
+    const readsAt = ({ document }: Result, uv: [number, number]): number[] => {
+      const input = (nodeId: string, pin: string): number[] => {
+        const edge = document.edges.find((entry) => entry.targetNodeId === nodeId && entry.targetPinId === pin);
+        const node = document.nodes.find((entry) => entry.id === (edge?.sourceNodeId ?? nodeId))!;
+        if (!edge) return node.type === "texture.sample" ? uv : node.properties[`default:${pin}`] as number[];
+        const each = (pins: string[], run: (...values: number[]) => number) => {
+          const values = pins.map((entry) => input(node.id, entry));
+          return values[0]!.map((_, axis) => run(...values.map((value) => value[axis]!)));
+        };
+        switch (node.type) {
+          case "input.uv": return uv;
+          case "math.mod": return each(["a", "b"], (a, b) => a - b * Math.floor(a / b));
+          case "math.subtract": return each(["a", "b"], (a, b) => a - b);
+          case "math.abs": return each(["value"], Math.abs);
+          case "math.oneMinus": return each(["value"], (value) => 1 - value);
+          case "math.clamp": return each(["value", "min", "max"], (value, min, max) => Math.min(Math.max(value, min), max));
+          case "vector.split": return [input(node.id, "value")["xyzw".indexOf(edge.sourcePinId)]!];
+          case "vector.combine": return [input(node.id, "x")[0]!, input(node.id, "y")[0]!];
+          default: throw new Error(node.type);
+        }
+      };
+      return input("albedo", "uv").map((value) => Math.round(value * 1e4) / 1e4);
+    };
+
+    it.each([
+      // Half a texel of the 10 by 20 image is 0.05 across and 0.025 down.
+      ["clamps", ["clamp", "clamp"], [[0.5, 0.25], [1.7, -3]], [[0.5, 0.25], [0.95, 0.025]]],
+      ["mirrors", ["mirror", "mirror"], [[0.3, 0.6], [1.25, -0.25], [2.4, 1]], [[0.3, 0.6], [0.75, 0.25], [0.4, 0.975]]],
+      ["clamps U and repeats V", ["clamp", "repeat"], [[0.4, 0.5], [1.5, 1.5]], [[0.4, 0.5], [0.95, 1.5]]],
+      ["repeats U and mirrors V", ["repeat", "mirror"], [[1.5, 1.25]], [[1.5, 0.75]]],
+      ["repeats", ["repeat", "repeat"], [[1.5, -1.5]], [[1.5, -1.5]]],
+    ] as const)("%s", (_, wraps, given, expected) => {
+      const result = imported(wraps);
+      expect(given.map((uv) => readsAt(result, [...uv]))).toEqual(expected);
+      expect(lowerMaterialDocument(result.document).ok).toBe(true);
+    });
+
+    it("adds nothing where the coordinates stay inside the image, unless a transform moves them", () => {
+      const types = (result: Result) => result.document.nodes.map((node) => node.type);
+      expect(types(imported(["clamp", "mirror"], {}, [0]))).toEqual(types(imported(["repeat", "repeat"])));
+      expect(types(imported(["clamp", "clamp"], { extensions: { KHR_texture_transform: { scale: [2, 2] } } }, [0]))).toContain("math.clamp");
+      expect(types(imported(["clamp", "clamp"], { texCoord: 1 }, [0]))).toContain("math.clamp");
+    });
   });
 
   it("darkens only indirect light by the occlusion texture, at its strength", () => {

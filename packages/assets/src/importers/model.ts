@@ -129,6 +129,7 @@ function importFromBrowse(
 ): ImportResult[] {
   const results: ImportResult[] = [];
   const imageGuids: string[] = [];
+  const imageSizes: Array<ReturnType<typeof sniffSourceImageSize>> = [];
   const usedNames: UsedImportNames = new Map();
 
   for (const image of browse.images) {
@@ -148,6 +149,7 @@ function importFromBrowse(
     // Recorded like an image import's, so Downsample, encode padding and
     // overlay sizes use the source size rather than the encoded one.
     const size = chunks.length > 0 ? sniffSourceImageSize(image.bytes) : null;
+    imageSizes.push(size);
     assertImageSizeWithinLimits(size, `the model's image ${image.name}`);
     // A nearest-filtered image (a pixel-art palette) keeps its exact texels: no compression, mipmaps or LOD.
     const usage = image.nearest ? "pixelArt" : "albedo";
@@ -196,7 +198,7 @@ function importFromBrowse(
         `${name}_${material.name}`,
         usedNames,
       );
-      const imported = importedGltfMaterial(materialName, material, imageGuids, motion.textures);
+      const imported = importedGltfMaterial(materialName, material, imageGuids, motion.textures, imageSizes);
       if (imported.leaveSlotEmpty) emptyMaterialSlots.add(i);
       results.push({
         type: "Material",
