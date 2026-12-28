@@ -10,6 +10,8 @@ const NO_ACTORS: ReadonlySet<Actor> = new Set();
  */
 export class SceneLayerWrites {
   private readonly byLayer = new Map<string, Set<Actor>>();
+  /** Of those, the ones whose transform something other than physics wrote. */
+  private readonly posed = new Set<Actor>();
 
   constructor(world: World) {
     const note = (actor: Actor): void => {
@@ -17,20 +19,40 @@ export class SceneLayerWrites {
       if (layerId === null) return;
       this.byLayer.get(layerId)?.add(actor);
     };
-    world.addChangeObserver({ variableKeys: ACTOR_LAYOUT_VARIABLES, onActorTransformChanged: note, onActorVariableChanged: note, onActorComponentChanged: note });
+    world.addChangeObserver({ variableKeys: ACTOR_LAYOUT_VARIABLES, 
+      onActorTransformChanged: (actor, source) => {
+        note(actor);
+        if (source === "script" && actor.sceneLayerId !== null && this.byLayer.has(actor.sceneLayerId)) this.posed.add(actor);
+      },
+      onActorVariableChanged: note, onActorComponentChanged: note });
   }
 
   written(layerId: string): ReadonlySet<Actor> {
     return this.byLayer.get(layerId) ?? NO_ACTORS;
   }
 
+  /** Whether one of the actors given another pose since, by anything but physics, is one that `matters`; the others are forgotten. */
+  anyPosed(matters: (actor: Actor) => boolean): boolean {
+    for (const actor of this.posed) {
+      if (!actor.destroyed && matters(actor)) return true;
+      this.posed.delete(actor);
+    }
+    return false;
+  }
+
   /** The layer's actors as they are now are known: only later writes count. Before the first call none are noted. */
   take(layerId: string): void {
     const written = this.byLayer.get(layerId);
-    if (written) written.clear();
+    if (written) {
+      for (const actor of written) this.posed.delete(actor);
+      written.clear();
+    }
     else this.byLayer.set(layerId, new Set());
   }
 
-  remove(layerId: string): void { this.byLayer.delete(layerId); }
-  clear(): void { this.byLayer.clear(); }
+  remove(layerId: string): void {
+    for (const actor of this.written(layerId)) this.posed.delete(actor);
+    this.byLayer.delete(layerId);
+  }
+  clear(): void { this.byLayer.clear(); this.posed.clear(); }
 }

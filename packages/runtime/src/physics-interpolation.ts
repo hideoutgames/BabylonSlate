@@ -197,6 +197,22 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
     this.writeShown(actor, base);
   }
 
+  /**
+   * Something other than physics is about to move `actor` to `to` and its body by as much (a Scene Layer's layout, when
+   * the view changes): its step history moves too, so it goes on blending there and never shows a place in between.
+   */
+  shift(actor: Actor, to: readonly [number, number, number]): void {
+    const slot = this.presented ? this.slots.get(actor) : undefined;
+    if (slot === undefined) return;
+    const { poses } = this, base = slot * STRIDE;
+    for (let axis = 0; axis < 3; axis++) {
+      const by = to[axis]! - poses[base + SHOWN + axis]!;
+      poses[base + axis] += by;
+      poses[base + CURR + axis] += by;
+      poses[base + SHOWN + axis] = to[axis]!;
+    }
+  }
+
   /** Stop tracking `actor`; it keeps the pose it holds. */
   drop(actor: Actor): void {
     const slot = this.slots.get(actor);

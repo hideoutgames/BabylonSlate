@@ -172,8 +172,9 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     ...createPhysicsHostBindings({
       world: () => rt.world,
       physics: () => rt.physics.main,
-      layerPhysics: (layerGuid) => rt.physics.layer(layerGuid),
-      physicsFor: (actor) => rt.physics.forActor(actor),
+      layerPhysics: (layerGuid) => { rt.overlay.settlePoses(); return rt.physics.layer(layerGuid); },
+      physicsFor: (actor) => { if (actor.sceneLayerId !== null) rt.overlay.settlePoses(); return rt.physics.forActor(actor); },
+      placedIn: (actor) => rt.physics.forActor(actor),
       ragdolls: rt.ragdolls,
       movement: rt.movement,
       navigation: () => rt.navigation,

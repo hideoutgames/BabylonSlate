@@ -538,6 +538,24 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     for (const layerGuid of this.layerWorlds.keys()) this.layer(layerGuid)?.syncFromWorld(world);
   }
 
+  /**
+   * A Scene Layer's layout moved `actors`: each body among them and under them is placed where its actor now is, keeping
+   * its velocity. Actors without a body get theirs there at the next step.
+   */
+  followLayout(actors: readonly Actor[]): void {
+    const world = this.host.world(), placed = new Set<Actor>();
+    const place = (sync: PhysicsWorldSync, actor: Actor): void => {
+      if (placed.has(actor) || actor.destroyed) return;
+      placed.add(actor);
+      if (sync.bodyMotionType(actor.guid) !== null) sync.teleportActor(actor, world);
+      for (const child of world.getChildren(actor.guid) ?? []) place(sync, child);
+    };
+    for (const actor of actors) {
+      const sync = actor.sceneLayerId === null ? null : this.layerWorlds.get(actor.sceneLayerId)?.sync;
+      if (sync) place(sync, actor);
+    }
+  }
+
   /** Bind the current content to every world. */
   bindAll(): void {
     this.bindContent(this.mainSync);

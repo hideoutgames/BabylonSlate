@@ -20,6 +20,7 @@ import {
   type PixelMatchedContext,
   type SceneLayerRect,
   type OverlaySafeAreaInsets,
+  type SerializedTransform,
   type Vec3Object,
   type Text2DFontMetricsTable, type Text2DLayoutFonts,
 } from "@haptic/core";
@@ -104,6 +105,10 @@ interface SceneLayerOverlayHost {
   removeActor(actor: Actor): void;
   publishSnapshot(): void;
   syncOverlayPhysics(): void;
+  /** A layout is about to move this actor, and its body with it: what shows it between two physics steps moves too. */
+  actorMoving(actor: Actor, to: SerializedTransform): void;
+  /** Layout moved these actors for another reason than physics having moved them: their bodies, and those of all they hold, go with them. */
+  actorsMoved(actors: readonly Actor[]): void;
   emit(command: CommandMessage): void;
 }
 
@@ -119,6 +124,7 @@ export class SceneLayerOverlay {
   /** Actors of a layer being realized whose visuals have not been sent yet (`realizeActors`). */
   private readonly unsent = new WeakSet<Actor>();
   private readonly layout: SceneLayerLayout;
+  private readonly writes: SceneLayerWrites;
   private readonly textLayout: SceneLayerTextLayout;
   private readonly virtualization = new SceneLayerVirtualization();
   /** Layers whose virtualized items are those of their last layout: nothing to spawn or retire until the next one. */
@@ -165,7 +171,8 @@ export class SceneLayerOverlay {
       requestGlyphs: (requests) => host.emit({ type: "requestText2DGlyphs", requests }),
     }, () => deps.textReveals?.());
     const { world, admission, uiControls } = deps;
-    this.layout = new SceneLayerLayout(new SceneLayerWrites(world));
+    this.writes = new SceneLayerWrites(world);
+    this.layout = new SceneLayerLayout(this.writes, (actor, to) => host.actorMoving(actor, to));
     this.structure = new SceneLayerStructureChanges(world);
     this.joysticks = new Joystick2DVectors(world, admission);
     this.postProcessPanels = new SceneLayerPostProcessPanels({
@@ -397,6 +404,14 @@ export class SceneLayerOverlay {
     if (this.layoutRequested && !this.host.stopped()) this.applyLayouts();
   }
 
+  /**
+   * Physics is about to step or to be asked. A write of a pose layout draws elsewhere (an anchored actor's place on the
+   * canvas, a slotted one's) left its body at the pose written: lay it out, so the body is where it is drawn.
+   */
+  settlePoses(): void {
+    if (!this.host.stopped() && !this.applyingLayouts && this.writes.anyPosed((actor) => this.layout.displaces(actor))) this.applyLayouts();
+  }
+
   /** Sends the entries a layer laid out since it last did (by slot; an actor without one waits for it, `noteSlot`) and those it lost. */
   private sendLayout(layerId: string): void {
     const { laid, removed } = this.layout.takeChanges(layerId);
@@ -449,6 +464,9 @@ export class SceneLayerOverlay {
         if (laidOut) this.renderTransforms.noteLayout();
         if (this.layout.hasChanges(layer.guid)) this.sendLayout(layer.guid);
       }
+      // Every actor stands where it is drawn: the bodies of those a layout moved follow.
+      const moved = this.layout.takeMoved();
+      if (moved.length > 0) this.host.actorsMoved(moved);
       // Glyphs this pass estimated: the host measures them once and the layouts run again.
       this.textLayout.flushGlyphRequests();
       // A Fill slot resized a text box, control or panel: send those visuals again with their laid-out size.

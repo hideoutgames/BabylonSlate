@@ -6,7 +6,7 @@ import {
 } from "./overlay-slot";
 import { identitySerializedTransform, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
 import {
-  normalizeOverlayCanvasSlot, overlayCanvasAlignmentOffset, overlayCanvasPlace, resolveOverlayCanvasSlot, sameSceneLayerRect, type OverlayLayoutCanvas,
+  normalizeOverlayCanvasSlot, overlayCanvasAlignmentOffset, overlayCanvasPlace, overlayCanvasShift, overlayRotationAngle, resolveOverlayCanvasSlot, sameSceneLayerRect, type OverlayCanvasPlacement, type OverlayLayoutCanvas,
 } from "./overlay-canvas-slot";
 import {
   isOverlayVisibilityComponentClass, overlayActorVisibility, overlayComponentVisibility, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn,
@@ -113,6 +113,8 @@ export type OverlayLayoutResult = {
   naturalSizes: Map<string, readonly [number, number]>;
   /** The absolute X and Y world scale each element's own scale multiplies: its spatial parent's; 1, 1 at the root and when slotted. */
   inheritedScales: Map<string, readonly [number, number]>;
+  /** How each top-level actor's Canvas slot placed it, by actor id; an actor laid out where its transform has it is not here. */
+  canvasPlacements: ReadonlyMap<string, OverlayCanvasPlacement>;
   /**
    * The elements Size to Content sizes, by `overlayLayoutKey`: those that ask for it and hold content. An element that
    * asks with nothing to hold keeps its own size and is not here. An actor and its root visual are one element, keyed by the actor.
@@ -187,8 +189,7 @@ export function overlayRectContains(rect: OverlayLayoutRect, x: number, y: numbe
 type Pose = { x: number; y: number; angle: number; sx: number; sy: number };
 const origin: Pose = { x: 0, y: 0, angle: 0, sx: 1, sy: 1 };
 function pose(t: SerializedTransform): Pose {
-  const [x, y, z, w] = t.rotation;
-  return { x: t.position[0], y: t.position[1], sx: t.scale[0], sy: t.scale[1], angle: Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) };
+  return { x: t.position[0], y: t.position[1], sx: t.scale[0], sy: t.scale[1], angle: overlayRotationAngle(t.rotation) };
 }
 function compose(a: Pose, b: Pose): Pose {
   const c = Math.cos(a.angle), s = Math.sin(a.angle);
@@ -511,7 +512,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
   const canvas = movingCanvas(options.canvas);
   const { layout: hasLayout, visibility: visibilityStates, textClips, canvas: canvasPlaced } = options.traits ?? traitsOf(source, sourceById, slotted, canvas);
   if (!hasLayout && !visibilityStates && !textClips && !canvasPlaced && !options.includeUnmanagedBounds) return {
-    result: { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set(), textWraps: new Map() },
+    result: { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), canvasPlacements: new Map(), contentSized: new Set(), textWraps: new Map() },
     update: () => null, replace: () => {},
   };
   const actors = source.map(layoutCopy);
@@ -966,6 +967,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
 
   const natural = new Map<Node, Size>(), atWidth = new Map<Node, Map<number, Size>>();
   /** Each text as its properties say now (`resizeComponent` writes them). */
+  const canvasPlacements = new Map<string, OverlayCanvasPlacement>();
   const texts = new Map<Node, MeasuredText>(), textWraps = new Map<string, Set<number>>();
   const textOf = (n: Node): MeasuredText => {
     let text = texts.get(n);
@@ -1349,6 +1351,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     const size: Size = [local[0] * Math.abs(world.sx), local[1] * Math.abs(world.sy)];
     const offset = sized ? overlayCanvasAlignmentOffset(size, slot.alignment, world.angle) : [0, 0];
     const design: [number, number] = [world.x + offset[0], world.y + offset[1]];
+    canvasPlacements.set(n.key, { offset: sized ? overlayCanvasAlignmentOffset(size, slot.alignment) : [0, 0], shift: canvas ? overlayCanvasShift(slot, canvas, sized) : [0, 0] });
     const placed = canvas ? overlayCanvasPlace({ center: design, size }, slot, canvas, sized) : { center: design, size };
     if (Math.abs(placed.size[0] - size[0]) > SAME || Math.abs(placed.size[1] - size[1]) > SAME) {
       // A stretch sizes it as its anchors give it, about its new centre, as a slot would.
@@ -1481,7 +1484,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
   for (const node of nodes.values()) clipText(node);
   for (const node of nodes.values()) write(node);
   const placed = hasLayout || visibilityStates || canvasPlaced;
-  const result: OverlayLayoutResult = { actors: placed ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized, textWraps };
+  const result: OverlayLayoutResult = { actors: placed ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, canvasPlacements, contentSized, textWraps };
 
   // An update holds in a tree of one top-level actor whose elements each have their own id. A Mask clips across the tree, whatever it is in.
   const tops = keep ? [...nodes.values()].filter(node => !node.parent) : [];
