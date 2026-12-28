@@ -163,6 +163,11 @@ const SCENE_ACTOR_ARGS: readonly EventArgPin[] = [
   { id: "actor", name: "Actor", type: objectRef("Actor") },
 ];
 
+const PORTAL_EXIT_ARGS: readonly EventArgPin[] = [
+  { id: "exitPortal", name: "Exit Portal", type: objectRef("PortalComponent") },
+  { id: "yawChange", name: "Yaw Change", type: FLOAT },
+];
+
 /** Scene Subsystem events beyond On Init / Tick / On End. */
 const sceneSubsystemEventNodes: NodeDefinition[] = [
   argsEvent("flow.event.sceneLoaded", "Event On Scene Loaded", [
@@ -211,6 +216,14 @@ export const flowNodes: NodeDefinition[] = [
     { id: "velocity", name: "Velocity", type: VEC3 },
     { id: "speed", name: "Speed", type: FLOAT },
   ])),
+  argsEvent("flow.event.portalActorTraveled", "Event On Actor Traveled", [
+    { id: "actor", name: "Actor", type: objectRef("Actor") },
+    ...PORTAL_EXIT_ARGS,
+  ]),
+  argsEvent("flow.event.portalTraveled", "Event On Portal Traveled", [
+    { id: "portal", name: "Portal", type: objectRef("PortalComponent") },
+    ...PORTAL_EXIT_ARGS,
+  ]),
   ...([ ["focusEnter", "Focus Enter"], ["focusLeave", "Focus Leave"], ["focusActivate", "Focus Activate"] ] as const).map(([id, label]): NodeDefinition => ({
     id: `flow.event.${id}`, title: `Event On ${label}`, category: "flow", pure: true,
     pins: () => [pin("execOut", "then", "out", EXEC)],

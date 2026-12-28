@@ -24,13 +24,14 @@ With no node selected, the **Inspector** shows the Material's settings.
 | **Text** | 2D text in Scene Layers | [Text Output](../scripting/material/text-output.md) |
 | **Decal** | [Decals](../components/decal.md) projected onto surfaces | [Decal Output](../scripting/material/decal-output.md) |
 | **User Interface** | 2D Materials, 2D Panels, 2D Joysticks and 2D controls in Scene Layers | [User Interface Output](../scripting/material/user-interface-output.md) |
+| **Portal** | The shape and glow of a [Portal](../components/portal.md#shape-the-opening) | [Portal Output](../scripting/material/portal-output.md) |
 
 Changing the domain removes nodes the new domain does not support.
 
 | Setting | Description |
 | --- | --- |
 | **Shading Model** | **PBR** (lit) or **Unlit**. Surface, Landscape and Decal only. |
-| **Blend Mode** | **Opaque**, **Masked**, **Translucent**, **Additive** or **Multiply** (darkens what is behind by the color; Surface, Landscape and Decal). User Interface and Text Materials offer **Translucent**, **Additive** and **Multiply** ([Multiply on Scene Layers](../assets/material.md#multiply-on-scene-layers)). Particle emitters set their own blending. |
+| **Blend Mode** | **Opaque**, **Masked**, **Translucent**, **Additive** or **Multiply** (darkens what is behind by the color; Surface, Landscape and Decal). User Interface and Text Materials offer **Translucent**, **Additive** and **Multiply** ([Multiply on Scene Layers](../assets/material.md#multiply-on-scene-layers)). Portal Materials offer **Masked** and **Translucent**. Particle emitters set their own blending. |
 | **Alpha Cutoff** | Masked only. Pixels with lower opacity are cut out. |
 | **Two Sided** | Draws back faces too. Surface and Landscape only. |
 | **Default Normals** | **Model Normals** or **Flat Normals** when the Normal input is unconnected. Flat Normals shade each triangle as a flat face. Surface and Landscape only. |

@@ -14,6 +14,7 @@ describe("nativeEventStubs", () => {
       "flow.event.tick",
       "flow.event.physicsTick",
       "flow.event.destroyed",
+      "flow.event.portalTraveled",
     ]);
     expect(stubs.find((stub) => stub.eventType === "flow.event.physicsTick")?.name).toBe("Event Physics Tick");
   });
@@ -24,6 +25,7 @@ describe("nativeEventStubs", () => {
       "flow.event.tick",
       "flow.event.physicsTick",
       "flow.event.destroyed",
+      "flow.event.portalTraveled",
     ]);
   });
 

@@ -189,10 +189,7 @@ function createSceneLights(scene: Scene): SceneLights {
   });
   // A view with its own sun map (a High or Full Quality capture's, a reflection's) draws with it, a reflection without
   // one with none, and the scene view with its own after.
-  const cameraChanged = scene.onActiveCameraChanged.add(() => {
-    if (!state.sun || sunShadowMap(scene, state.sun) === state.sunWritten) return;
-    if (writeShadowViews(scene, state)) state.buffer.update();
-  });
+  const cameraChanged = scene.onActiveCameraChanged.add(() => followActiveCameraSun(scene));
   const engine = scene.getEngine();
   const restored = engine.onContextRestoredObservable.add(() => {
     state.uboInitialized = false;
@@ -207,6 +204,16 @@ function createSceneLights(scene: Scene): SceneLights {
     releaseLookup();
   });
   return lights;
+}
+
+/**
+ * Has the block hold the sun's cascades the active camera samples. A readiness probe of another view puts its camera in
+ * place and the scene's back unannounced, and its maps report a draw meanwhile: whoever asked for it calls this after.
+ */
+export function followActiveCameraSun(scene: Scene): void {
+  const state = scenes.get(scene);
+  if (!state?.sun || sunShadowMap(scene, state.sun) === state.sunWritten) return;
+  if (writeShadowViews(scene, state)) state.buffer.update();
 }
 
 /** Scenes whose loops visit every admitted light (`setHapticLightCulling`). */

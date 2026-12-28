@@ -6,7 +6,7 @@ import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
-  LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, observeNearestTextures, pixelArtTextureLevelStats, resampleMaterialTexture,
+  LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, nearestTexturesWaiting, observeNearestTextures, pixelArtTextureLevelStats, resampleMaterialTexture,
   retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, setSmoothTextures, trackMaterialTexture,
 } from "./nearest-textures";
 
@@ -349,6 +349,8 @@ describe("Pixel Art's nearest-sampled textures", () => {
     expect(modes()).toEqual([true, true, false, false, false]);
     expect(float.samplingMode).toBe(NEAREST);
     expect(pixelArtTextureLevelStats(value)).toMatchObject({ textures: 2, texels: LEVEL_TEXELS_A_FRAME, waiting: 3 });
+    // Their view asks for every one of the Engine's frames until they have them.
+    expect(nearestTexturesWaiting(value)).toBe(true);
     // Each frame gives two more their levels, and every draw binds again.
     const wrapper = MeshBuilder.CreatePlane("plane", {}, scene).subMeshes[0]!._getDrawWrapper(undefined, true)!;
     value.beginFrame();
@@ -361,6 +363,7 @@ describe("Pixel Art's nearest-sampled textures", () => {
     expect(generated).toHaveLength(5);
     expect(counted).toEqual([0, 1, 2, 3, 4]);
     expect(pixelArtTextureLevelStats(value)).toMatchObject({ textures: 5, waiting: 0 });
+    expect(nearestTexturesWaiting(value)).toBe(false);
     value.endFrame();
     value.beginFrame();
     value.endFrame();

@@ -11,7 +11,7 @@ const FLAT = [
 ];
 const GEOMETRY = [
   "MeshComponent", "DynamicRuntimeMeshComponent", "Text3DComponent", "LandscapeComponent", "FoliageComponent",
-  "CableComponent", "SplineComponent", "MirrorComponent", "SkyboxComponent", "GlobalWaterVolumeComponent",
+  "CableComponent", "SplineComponent", "MirrorComponent", "PortalComponent", "SkyboxComponent", "GlobalWaterVolumeComponent",
   "WaterOceanComponent", "WaterLakeComponent", "WaterRiverComponent", "WaterPuddleComponent",
 ];
 

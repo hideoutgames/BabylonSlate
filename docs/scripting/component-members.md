@@ -1347,6 +1347,27 @@ Class: `PhysicsConstraintComponent`. See [Physics Constraint](../components/phys
 | Distance | `distance` | `Float` |
 | Set Connected Actor | `setConnectedActor(actor: Actor)` | `void` |
 
+## Portal
+
+Class: `PortalComponent`. See [Portal](../components/portal.md).
+
+| In graphs | In code | Type |
+| --- | --- | --- |
+| Enabled | `enabled` | `Bool` |
+| Width | `width` | `Float` |
+| Height | `height` | `Float` |
+| Material | `material` | `Asset<Material>` |
+| Resolution Scale | `resolutionScale` | `Float` |
+| Link to | `linkTo` | `PortalComponent` |
+| Teleport Enabled | `teleportEnabled` | `Bool` |
+| Max Recursion | `maxRecursion` | `Int` |
+| Max View Distance | `maxViewDistance` | `Float` |
+| Enable Portal | `enablePortal()` | `void` |
+| Disable Portal | `disablePortal()` | `void` |
+| Enable Teleport | `enableTeleport()` | `void` |
+| Disable Teleport | `disableTeleport()` | `void` |
+| Link Portal | `linkPortal(linkTo: PortalComponent)` | `Bool` |
+
 ## Post-Processing Panel
 
 Class: `PostProcessingPanel2DComponent`. See [Post-Processing Panel](../components/post-processing-panel.md).

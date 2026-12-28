@@ -10,6 +10,7 @@ import { ThinSSRPostProcess } from "@babylonjs/core/PostProcesses/thinSSRPostPro
 import { ThinSSRBlurPostProcess } from "@babylonjs/core/PostProcesses/thinSSRBlurPostProcess";
 // The stages' vertex shader, from the shader store.
 import "@babylonjs/core/Shaders/postprocess.vertex";
+import { bindViewOpenings, VIEW_OPENING_UNIFORMS } from "./portal-openings";
 import type { SceneEffectsPlan } from "./scene-effects";
 import {
   gpuDebugOff,
@@ -27,8 +28,10 @@ import {
   ambientOcclusionBlurShader,
   ambientOcclusionShader,
   ambientOcclusionSquareBlurShader,
+  OCCLUSION_DEPTH_SLOPE_UNIFORM,
   OCCLUSION_DEPTH_UNIFORM,
   projectionUnprojectParams,
+  sceneDepthSlope,
   sceneDepthTerms,
 } from "./ambient-occlusion-shader";
 import { spatialComposeShader, type SpatialComposeTerms } from "./spatial-compose-shader";
@@ -155,6 +158,8 @@ export function geometryStartsFromSceneDepth(scene: Scene, plan: SceneEffectsPla
 export function bindSceneDepthTerms(effect: Effect, camera: Camera): void {
   const terms = sceneDepthTerms(camera.getProjectionMatrix(), camera.mode === Camera.ORTHOGRAPHIC_CAMERA);
   effect.setFloat4(OCCLUSION_DEPTH_UNIFORM, terms[0], terms[1], terms[2], terms[3]);
+  const slope = sceneDepthSlope(camera.getProjectionMatrix(), camera.mode === Camera.ORTHOGRAPHIC_CAMERA);
+  effect.setFloat3(OCCLUSION_DEPTH_SLOPE_UNIFORM, slope[0], slope[1], slope[2]);
 }
 
 /** The bytes of the plan's MRTs, color/depth and effect targets, reserved before any native allocation.
@@ -345,8 +350,8 @@ export function createSpatialStages(
       const texelWidth = 1 / Math.max(1, Math.round(width * scale)),
         texelHeight = 1 / Math.max(1, Math.round(height * scale));
       const name = "Scene Ambient Occlusion";
-      const depthUniforms = from.sceneDepth ? [OCCLUSION_DEPTH_UNIFORM] : [];
-      const uniforms = ["aoProject", "aoUnproject", "aoView", "aoSettings", "aoCamera", "aoTexelSize", ...depthUniforms];
+      const depthUniforms = from.sceneDepth ? [OCCLUSION_DEPTH_UNIFORM, OCCLUSION_DEPTH_SLOPE_UNIFORM] : [];
+      const uniforms = ["aoProject", "aoUnproject", "aoView", "aoSettings", "aoCamera", "aoTexelSize", ...VIEW_OPENING_UNIFORMS, ...depthUniforms];
       const samplers = from.sceneDepth ? ["depthSampler"] : ["depthSampler", "normalSampler"];
       // The march and blurs write visibility to every colour channel, and each reader (the blurs, the compose) takes
       // red alone: one half-float channel holds it, at a quarter of RGBA16F's bytes and fetch bandwidth.
@@ -377,6 +382,7 @@ export function createSpatialStages(
           if (from.sceneDepth) bindSceneDepthTerms(effect, camera);
           effect.setFloat2("aoCamera", zSign, orthographic ? 1 : 0);
           effect.setFloat2("aoTexelSize", texelWidth, texelHeight);
+          bindViewOpenings(effect, camera);
         },
       });
       // Two separable 9-tap passes, or at reduced detail one 3 × 3 pass (`ambientOcclusionSquareBlurShader`) whose taps

@@ -1,3 +1,4 @@
+import { portalLinkFromId, portalLinkId, portalLinkItems } from "./portal-links";
 import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, parseLandscapeProperties, serializeLandscapeProperties } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
@@ -252,6 +253,47 @@ it("edits capture settings through typed controls and keeps actor filtering opt-
   const manual = rowsFor({ id: "capture", classId: "RenderTargetCaptureComponent",
     properties: { ...defaultPropertiesFor("RenderTargetCaptureComponent"), captureEveryFrame: false } }).rows;
   expect(manual.find((row) => row.label === "Update Rate")).toMatchObject({ kind: "enum", disabled: true });
+});
+
+it("links a Portal to another, to itself or to none, and says when the other is gone", () => {
+  const portal = (linkTo: unknown) => ({ id: "opening", classId: "PortalComponent", properties: { ...defaultPropertiesFor("PortalComponent"), linkTo } });
+  const reference = (actorId: string, componentId = "opening") => ({ $sceneValue: "reference", actorId, componentId });
+  const onPickActor = vi.fn();
+  const context = {
+    onPickActor,
+    actorLabel: (id: string) => ({ "actor-1": "Hall", garden: "Garden", rooms: "Rooms" })[id],
+    actorComponents: (id: string) => id === "garden" ? [portal(null)] : id === "rooms" ? [portal(null), { ...portal(null), id: "second" }] : [],
+  };
+  const linkRow = (linkTo: unknown, given: Parameters<typeof rowsFor>[1] = context) => {
+    const { rows, update } = rowsFor(portal(linkTo), given);
+    const row = rows.find((entry) => entry.label === "Link to");
+    if (row?.kind !== "asset") throw new Error("Missing Portal Link to");
+    return { row, update };
+  };
+  expect(linkRow(reference("garden")).row.displayLabel).toBe("Garden");
+  expect(linkRow(reference("rooms", "second")).row.displayLabel).toBe("Rooms: Portal 2");
+  expect(linkRow(reference("actor-1")).row.displayLabel).toBe("Self");
+  expect(linkRow(reference("garden", "removed")).row.displayLabel).toBe("Missing Portal");
+  const { row, update } = linkRow(null);
+  expect(row.value).toBeNull();
+  row.onPick();
+  expect(onPickActor).toHaveBeenCalledWith("opening");
+  row.onChange(portalLinkId({ actorId: "garden", componentId: "opening" }));
+  expect(update).toHaveBeenLastCalledWith("linkTo", reference("garden"));
+  row.onChange(null);
+  expect(update).toHaveBeenLastCalledWith("linkTo", null);
+  // A Class has no scene to choose from.
+  expect(linkRow(null, {}).row.disabled).toBe(true);
+});
+
+it("offers a Portal every other Portal of the scene, itself and none", () => {
+  const actor = (id: string, portals: number) => ({ id, components: Array.from({ length: portals }, (_, index) => ({ id: `${id}-${index}`, classId: "PortalComponent", properties: {} })) });
+  const names = new Map([["hall", "Hall"], ["rooms", "Rooms"], ["crate", "Crate"]]);
+  const items = portalLinkItems([actor("hall", 1), actor("rooms", 2), actor("crate", 0)], names, { actorId: "rooms", componentId: "rooms-0" });
+  expect(items.map(({ label }) => label)).toEqual(["None", "Self", "Hall", "Rooms: Portal 2"]);
+  expect(items.map(({ id }) => portalLinkFromId(id))).toEqual([
+    null, { actorId: "rooms", componentId: "rooms-0" }, { actorId: "hall", componentId: "hall-0" }, { actorId: "rooms", componentId: "rooms-1" },
+  ]);
 });
 
 it("edits a Mirror's Update Rate", () => {
@@ -2229,7 +2271,7 @@ it("shows no raw Foliage instance data or group id", () => {
 describe("Material slots by domain", () => {
   // One Material of each domain; "inst" is a Material Instance whose root is a Decal Material.
   const domains: Record<string, string> = {
-    surface: "surface", landscape: "landscape", postProcess: "postProcess", particle: "particle", text: "text", decal: "decal", ui: "ui", inst: "decal",
+    surface: "surface", landscape: "landscape", postProcess: "postProcess", particle: "particle", text: "text", decal: "decal", ui: "ui", portal: "portal", inst: "decal",
   };
   const context = { materialDomain: (guid: string) => domains[guid], assetType: () => "Material" };
 
@@ -2238,6 +2280,7 @@ describe("Material slots by domain", () => {
     ["DynamicRuntimeMeshComponent", "materialGuid", "surface"],
     ["CableComponent", "materialGuid", "surface"],
     ["MirrorComponent", "materialGuid", "surface"],
+    ["PortalComponent", "materialGuid", "portal"],
     ["2DMaterialComponent", "materialGuid", "ui"],
     ["2DJoystickComponent", "backgroundMaterialGuid", "ui"],
     ["2DJoystickComponent", "joystickMaterialGuid", "ui"],
@@ -2259,7 +2302,7 @@ describe("Material slots by domain", () => {
 
   // The Simulation Inspector has a running component's class but not its rows: its lookup must name the row's domain.
   it.each([
-    ["MeshComponent", {}], ["DynamicRuntimeMeshComponent", {}], ["CableComponent", {}], ["MirrorComponent", {}],
+    ["MeshComponent", {}], ["DynamicRuntimeMeshComponent", {}], ["CableComponent", {}], ["MirrorComponent", {}], ["PortalComponent", {}],
     ["LandscapeComponent", {}], ["DecalComponent", {}], ["2DTextComponent", {}], ["2DRichTextComponent", {}],
     ["2DMaterialComponent", {}], ["2DPanelComponent", { source: "material" }], ["2DPostProcessingPanelComponent", {}],
   ])("names %s's Material domain for the Simulation Inspector as its Inspector row draws", (classId, properties) => {

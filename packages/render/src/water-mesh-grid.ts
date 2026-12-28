@@ -1,6 +1,7 @@
 /**
  * The water surface's rest grid: graded and uniform axes, river strips, the cell budgets Water Mesh Density scales and
- * Global Water's recentre on whole cells (`updateLayout`).
+ * how Global Water follows the camera (`updateLayout`): its dense cells by whole cells, so near water keeps its vertices
+ * where they are, and its outer lines with the camera itself (`gridFollowShift`), so the water beyond does not step with them.
  */
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
@@ -13,6 +14,7 @@ import { sceneWaterQualityDeviceClamp, sceneWaterQualityRevision } from "./rende
 import { sceneBlends } from "./water-mesh-blend-data";
 import { writeRestPositions } from "./water-mesh-rest-data";
 import { L_BUDGET, L_CX, L_CZ, L_EXTENT, L_STEP, L_VERSION, type Surface } from "./water-mesh-surface";
+import { WATER_BLEND_FOLLOW_SHARE, WATER_FOLLOW_STRETCH } from "./water-shader-defines";
 import { unfittedCameraPlanes } from "./ortho-depth-fit";
 
 /** Dense cells of an axis with `count` cells: the middle half. */
@@ -33,6 +35,51 @@ function denseCentre(min: number, max: number, spacing: number, camera: number, 
   if (uniformFits(min, max, spacing, budget)) return 0;
   const half = denseCells(axisCells(min, max, spacing, budget)) * spacing / 2;
   return Math.max(min + half, Math.min(max - half, Math.round(camera / spacing) * spacing));
+}
+
+/**
+ * How far a Global grid vertex moves along one axis with the camera's `remainder` past the snapped centre, for its place
+ * `line` on that axis (from the centre) and the dense cells' `half` extent, all in local units: not at all on the dense
+ * cells, and by the whole remainder beyond three quarters of a dense cell from their edge. Between, the move is limited to
+ * −2/3 and +2 times the distance `d` from the edge, outward positive. So the moved distance rises between 1/3 and 3 times
+ * as fast as `d`: a gap of any width keeps at least a third of it, and no line crosses or meets another. A limit by
+ * distance, not by line, as the first outer gaps are far narrower than the remainder.
+ *
+ * `beyond` (X only) is how far the vertex's row lies past the dense rows: twice that frees its dense columns too. Far rows
+ * keep only some of those (`thinnedGridIndices`), so moved by a whole cell they would not land on each other. Columns
+ * of one row still keep their order, and as a row stays straight every triangle keeps its winding.
+ */
+export function gridFollowShift(line: number, remainder: number, half: number, beyond = 0): number {
+  const d = Math.max(Math.abs(line) - half, 0), side = line < 0 ? -1 : 1, free = (WATER_FOLLOW_STRETCH - 1) * beyond;
+  return side * Math.min(Math.max(side * remainder, -Math.max((1 - 1 / WATER_FOLLOW_STRETCH) * d, free)), Math.max((WATER_FOLLOW_STRETCH - 1) * d, free));
+}
+
+/**
+ * `gridFollowShift` where vertices that carry blend data stay put beside others that follow: at most
+ * `WATER_BLEND_FOLLOW_SHARE` of the line's smaller gap. Two corners of a cell then move by at most two fifths of it
+ * apart along each axis, whichever of them stay, so no triangle can turn over: its area keeps (1 − 2/5)² − (2/5)² = 1/5
+ * or more. The outer line k lies k³·c from the dense cells and `root` is c's cube root, so the gap before it is
+ * root·(3t² − 3t·root + root²) with t the cube root of its distance.
+ */
+function blendFollowShift(line: number, remainder: number, half: number, root: number): number {
+  const d = Math.max(Math.abs(line) - half, 0), t = Math.cbrt(d);
+  const limit = WATER_BLEND_FOLLOW_SHARE * Math.min(d, root * (3 * t * t - 3 * t * root + root * root));
+  return Math.min(Math.max(remainder, -limit), limit);
+}
+
+/**
+ * How far the Global vertex uploaded at local `x`, `z` moves with the camera (`Surface.follow`), into `out`; the caller
+ * leaves a vertex that carries blend data where it is. In the rows that may hold such vertices, and one either side
+ * (`indexRows`), X lines move by `blendFollowShift` and dense columns stay: those rows keep every column, so a recentre
+ * lands them on each other. Z lines move by it over the whole grid while there are such rows, so the rows keep their
+ * order. In every other row all vertices follow, so rows stay straight and `gridFollowShift` cannot turn a triangle.
+ * The vertex shader computes the same (`vertexWaveSource`).
+ */
+export function gridFollow(follow: ArrayLike<number>, x: number, z: number, out: Float64Array): Float64Array {
+  const fx = follow[0]!, fz = follow[1]!, halfX = follow[2]!, halfZ = follow[3]!, first = follow[6]!, last = follow[7]!;
+  out[0] = z >= first && z <= last ? blendFollowShift(x, fx, halfX, follow[4]!) : gridFollowShift(x, fx, halfX, Math.max(Math.abs(z) - halfZ, 0));
+  out[1] = first <= last ? blendFollowShift(z, fz, halfZ, follow[5]!) : gridFollowShift(z, fz, halfZ);
+  return out;
 }
 
 /** Fixed endpoints, dense world-sized cells around `center` (`denseCentre`), smoothly graded outer cells. */
@@ -154,7 +201,7 @@ export const RECENTRED = 1, REBUILT = 2;
 export type LayoutChange = typeof UNCHANGED | typeof RECENTRED | typeof REBUILT;
 
 /**
- * Keeps the rest grid current. When Global Water's centre only moves by whole cells, the grid is the same one
+ * Keeps the rest grid current, and every frame Global Water's `follow`. When Global Water's centre only moves by whole cells, the grid is the same one
  * translated (its lines are fixed offsets from the snapped centre, and every other rest input is uniform over open
  * water), so only its rest positions move: `RECENTRED`, with no per-vertex rest data, allocation or new buffers (on the
  * GPU path the shader moves the uploaded grid by `gridOffset`: no upload either). An Ocean's grid keeps its cells and
@@ -199,6 +246,11 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     }
     extent = Math.max(256 * UNITS_PER_METRE, (camera ? unfittedCameraPlanes(camera).far : 1000 * UNITS_PER_METRE) * 1.2);
     cx = Math.round(local.x * sx / step) * step / sx; cz = Math.round(local.z * sz / step) * step / sz;
+    const half = denseCells(budget) * step / 2, follow = s.follow;
+    follow[0] = local.x - cx; follow[1] = local.z - cz; follow[2] = half / sx; follow[3] = half / sz;
+    // A uniform axis has no cubic gaps: beside blending water its lines move with the cells alone.
+    const root = uniformFits(-extent, extent, step, budget) ? 0 : Math.cbrt(extent - half) / Math.floor(budget / 4);
+    follow[4] = root / Math.cbrt(sx); follow[5] = root / Math.cbrt(sz);
   }
   // Finite layouts depend only on the body and the volume's rotation/scale, so the camera never reshapes them. A blending
   // finite body extends its grid toward finite neighbours, or past its per-pixel seam (`SurfaceBlend.reach`).
@@ -400,17 +452,33 @@ function thinnedGridIndices(xs: ArrayLike<number>, zs: ArrayLike<number>, whole:
 }
 
 /**
+ * The row next to the dense ones if every row from it to `row` keeps its dense columns by itself (its smaller gap is no
+ * wider than a dense cell), else `row`. `side` is 1 for `row` past the last dense row, −1 before the first. Such rows
+ * beside those with blend data keep still in X with them: one that followed would shear the strip between.
+ */
+function wholeRowsFrom(zs: Float64Array, row: number, side: 1 | -1): number {
+  const count = zs.length - 1, middle = count / 2, dense = middle + side * denseCells(count) / 2, cell = zs[middle + 1]! - zs[middle]!;
+  if ((row - dense) * side <= 0) return row;
+  for (let r = row - side; r !== dense; r -= side) if (Math.abs(zs[r]! - zs[r - side]!) > cell * (1 + 1e-6)) return row;
+  return dense + side;
+}
+
+/**
  * Keeps every column of the grid lines a blending Global Water's blend data vary over: its rows within a neighbour's
  * reach (`blendRows`) and one line either side. The ownership margin and the union shoreline are per-vertex values the
  * fragment discards on, so across a thinned far cell (hundreds of metres wide) a vertex inside a neighbour would cut a
  * triangle of open water away with it. Rebuilds the index buffer only when those lines change: a recentre near a
- * neighbour or a blend refresh moves them; nothing else does.
+ * neighbour or a blend refresh moves them; nothing else does. Also hands those rows to `gridFollow` (`Surface.follow`).
  */
 export function syncGlobalIndices(s: Surface): void {
   if (s.body.kind !== "global" || !s.base.length) return;
   const rows = s.gridZ.length - 1;
   const first = s.blend ? Math.max(0, s.blendRows[0]! - 1) : 1, last = s.blend ? Math.min(rows, s.blendRows[1]! + 1) : 0;
   const empty = first > last, was = s.indexRows[0]! > s.indexRows[1]!;
+  // Half a gap past the rows either side: no row but theirs lies within.
+  const zs = s.gridZ, follow = s.follow, from = empty ? 0 : wholeRowsFrom(zs, first, 1), to = empty ? 0 : wholeRowsFrom(zs, last, -1);
+  follow[6] = empty ? 1 : from > 0 ? (zs[from - 1]! + zs[from]!) / 2 : 2 * zs[0]!;
+  follow[7] = empty ? 0 : to < rows ? (zs[to]! + zs[to + 1]!) / 2 : 2 * zs[rows]!;
   if (empty && was) return;
   if (first === s.indexRows[0] && last === s.indexRows[1]) return;
   s.indexRows[0] = first; s.indexRows[1] = last;

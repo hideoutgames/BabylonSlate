@@ -24,6 +24,7 @@ import {
   type PropertyRow,
   type SearchDialogItem,
 } from "@haptic/editor-kit";
+import { portalLinkFromId, portalLinkId, portalLinkItems } from "../lib/portal-links";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import {
   ACTOR_TAGS_PROPERTY,
@@ -51,6 +52,8 @@ import {
   DEFORMER_COMPONENT_CLASS_ID,
   isClassAssetType,
   variableOverrideKey,
+  PORTAL_CLASS_ID,
+  portalLinkValue,
 } from "@haptic/core";
 import { PlusIcon } from "lucide-react";
 import {
@@ -485,7 +488,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   // Kept while the actors' ids and names are unchanged (a transform edit), so what reads it stays put.
   const [selectActorDisplayNames] = useState(createActorDisplayNamesSelector);
   const actorDisplayNames = selectActorDisplayNames(scene);
-  const pickingCableTarget = actor?.components.find((component) => component.id === constraintTargetPick?.componentId)?.classId === "CableComponent";
+  const pickingClass = actor?.components.find((component) => component.id === constraintTargetPick?.componentId)?.classId;
+  const pickingCableTarget = pickingClass === "CableComponent", pickingPortalLink = pickingClass === PORTAL_CLASS_ID;
   const selectedParticleGuids = useMemo(
     () => particleSystemGuidsOf({ components: selectedComponentOwners.flatMap((entry) => entry.components) }),
     [selectedComponentOwners],
@@ -596,7 +600,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const editTargets = useCallback(
     (
       targets: readonly ComponentTarget[],
-      update: (component: SerializedComponent) => SerializedComponent | null,
+      update: (component: SerializedComponent, ownerId: string) => SerializedComponent | null,
     ) =>
       batchSceneChange(() => {
         for (const { owner, component } of targets) {
@@ -604,7 +608,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             ...entry,
             components: entry.components.flatMap((candidate) => {
               if (candidate.id !== component.id) return [candidate];
-              const next = update(candidate);
+              const next = update(candidate, owner.id);
               return next ? [next] : [];
             }),
           }));
@@ -937,6 +941,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     actor !== null && constraintTargetPick?.actorId === actor.id;
   const openConstraintTargets = useMemo((): SearchDialogItem[] | null => {
     if (!constraintPickerOpen || !scene || !actor) return null;
+    if (pickingPortalLink) return portalLinkItems(scene.actors, actorDisplayNames, constraintTargetPick!);
     const selected = new Set(selectedActors.map((entry) => entry.id));
     return [
       {
@@ -957,7 +962,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             }))
         : physicsConstraintTargets(scene, actor.id).filter((candidate) => !selected.has(candidate.id))),
     ];
-  }, [actor, actorDisplayNames, constraintPickerOpen, pickingCableTarget, scene, selectedActors]);
+  }, [actor, actorDisplayNames, constraintPickerOpen, constraintTargetPick, pickingCableTarget, pickingPortalLink, scene, selectedActors]);
   const constraintTargetItems = useRetainedValue(openConstraintTargets, NO_SEARCH_ITEMS);
 
   if (!scene) {
@@ -1338,22 +1343,26 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       <SearchDialog
         open={constraintPickerOpen}
         onOpenChange={(open) => { if (!open) setConstraintTargetPick(null); }}
-        title="Pick Target Actor"
-        description={pickingCableTarget ? "Choose an actor for the cable end, or Self for a local attachment." : "Choose a physics actor in this scene. Both actors need collision; at least one must be dynamic."}
-        placeholder={pickingCableTarget ? "Search Actors" : "Search Physics Actors"}
-        emptyLabel={pickingCableTarget ? "No Matching Actors" : "No Matching Physics Actors"}
+        title={pickingPortalLink ? "Pick Portal" : "Pick Target Actor"}
+        description={pickingPortalLink ? "Choose the Portal this one shows and leads to." : pickingCableTarget ? "Choose an actor for the cable end, or Self for a local attachment." : "Choose a physics actor in this scene. Both actors need collision; at least one must be dynamic."}
+        placeholder={pickingPortalLink ? "Search Portals" : pickingCableTarget ? "Search Actors" : "Search Physics Actors"}
+        emptyLabel={pickingPortalLink ? "No Matching Portals" : pickingCableTarget ? "No Matching Actors" : "No Matching Physics Actors"}
         items={constraintTargetItems}
         onSelect={(targetActorId) => {
           if (constraintTargetPick?.actorId !== actor.id) return;
-          editTargets(pickTargets(constraintTargetPick.componentId), (component) => ({
+          const pickedSelf = targetActorId === portalLinkId(constraintTargetPick);
+          editTargets(pickTargets(constraintTargetPick.componentId), (component, ownerId) => ({
             ...component,
-            properties: pickingCableTarget
+            // Self is each edited Portal's own.
+            properties: pickingPortalLink
+              ? patchInspectorComponentProperty(component, "linkTo", portalLinkValue(pickedSelf ? { actorId: ownerId, componentId: component.id } : portalLinkFromId(targetActorId)))
+              : pickingCableTarget
               ? patchInspectorComponentProperty(component, "targetActorId", targetActorId || null)
               : { ...component.properties, targetActorId },
           }));
           setConstraintTargetPick(null);
         }}
-        data-testid={pickingCableTarget ? "details-cable-target-picker" : "details-constraint-target-picker"}
+        data-testid={pickingPortalLink ? "details-portal-link-picker" : pickingCableTarget ? "details-cable-target-picker" : "details-constraint-target-picker"}
       />
       <AddComponentMenu
         open={addComponentAnchor !== null}

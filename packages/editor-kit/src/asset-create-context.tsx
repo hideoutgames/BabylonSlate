@@ -8,7 +8,8 @@ export type AssetCreateMaterialDomain =
   | "particle"
   | "text"
   | "decal"
-  | "ui";
+  | "ui"
+  | "portal";
 
 export type AssetCreateRequest = {
   type: string;

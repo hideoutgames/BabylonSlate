@@ -474,7 +474,7 @@ export type FrameStage = (typeof FRAME_STAGES)[number];
 export function frameStageOf(pass: DrawPass | "tail"): FrameStage | null {
   switch (pass) {
     case "shadows": return "shadows";
-    case "captures": case "mirrors": case "probes": return "captures";
+    case "captures": case "mirrors": case "portals": case "probes": return "captures";
     case "objects": case "water": case "outlines": return "main";
     case "geometry": case "post": return "effects";
     case "layers": case "tail": return "tail";
