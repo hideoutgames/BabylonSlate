@@ -241,6 +241,8 @@ export interface RegistryHost extends Pick<
   withCreationWrite<T>(work: () => Promise<T>): Promise<T>;
   /** A creation that reads the asset `guid`, inside that asset's own queue. */
   withCopyWrite<T>(guid: string, work: () => Promise<T>): Promise<T>;
+  /** Several writes that belong together, which `AssetRegistry.close` lets finish. */
+  withOperation<T>(work: () => Promise<T>): Promise<T>;
   indexHeader(
     rootId: string,
     path: string,

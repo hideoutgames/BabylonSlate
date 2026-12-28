@@ -95,50 +95,52 @@ export async function followModelFile(
   }
   if (model) host.assertAssetWritable(model);
 
-  const folder = model ? pathInRoot(host.getRootOrThrow(model.rootId), parentPath(model.path)) : parentPath(path);
-  const { created } = await writeImportResults(host, model?.rootId ?? file.rootId, folder, fileName,
-    results.flatMap(({ result, asset }) => asset ? [] : [result]), { links: createImportLinks([]), signal });
-  try {
-    const updated: IndexedAsset[] = [];
-    // A part that this version leaves out stays known while its asset is there, for a later version that has it again.
-    const parts = Object.fromEntries(Object.entries(known?.parts ?? {}).filter(([, part]) => host.byGuid.has(part.guid)));
-    const note = (result: ImportResult, asset: IndexedAsset, imported?: string) => {
-      parts[modelPartKey(result.type, result.name)] = { guid: asset.header.guid, ...(imported ? { imported } : {}) };
-    };
-    for (const type of WRITE_ORDER) {
-      for (const { result, asset } of results) {
-        if (!asset || result.type !== type) continue;
-        const written = await changes.get(result)?.();
-        if (written) updated.push(written);
-        note(result, asset, written && type === "Material" ? documentDigest(written.header) : digestOf(result));
-      }
-    }
-    for (const { result, asset } of created) if (result.type !== "Model") note(result, asset, result.type === "Material" ? documentDigest(asset.header) : undefined);
-
-    const fresh = normalizeModelPayload(newest.payload), collision = await collisionDigest(fresh);
-    if (!model || !stored) {
-      const made = created.find(({ result }) => result.type === "Model")!.asset;
-      const linked = (await rewriteAsset(host, made.header.guid, ({ payload }) => ({ payload, source: { ...version, collision, parts } })))!;
-      return { model: linked, updated: [], created: created.map(({ asset }) => asset === made ? linked : asset) };
-    }
-    const linked = (await rewriteAsset(host, model.header.guid, async ({ payload, chunks }) => {
-      const current = normalizeModelPayload(payload);
-      const editedCollision = known?.collision !== undefined && known.collision !== await collisionDigest(current) ? known.collision : null;
-      for (const chunk of newest.chunks) chunks.set(chunk.id, chunk);
-      return {
-        payload: { ...updatedModelPayload(current, fresh, editedCollision !== null) },
-        dependencies: results.flatMap(({ result }) => result.type === "Animation" ? [result.guid] : []),
-        source: { ...version, collision: editedCollision ?? collision, parts },
+  return host.withOperation(async () => {
+    const folder = model ? pathInRoot(host.getRootOrThrow(model.rootId), parentPath(model.path)) : parentPath(path);
+    const { created } = await writeImportResults(host, model?.rootId ?? file.rootId, folder, fileName,
+      results.flatMap(({ result, asset }) => asset ? [] : [result]), { links: createImportLinks([]), signal });
+    try {
+      const updated: IndexedAsset[] = [];
+      // A part that this version leaves out stays known while its asset is there, for a later version that has it again.
+      const parts = Object.fromEntries(Object.entries(known?.parts ?? {}).filter(([, part]) => host.byGuid.has(part.guid)));
+      const note = (result: ImportResult, asset: IndexedAsset, imported?: string) => {
+        parts[modelPartKey(result.type, result.name)] = { guid: asset.header.guid, ...(imported ? { imported } : {}) };
       };
-    }))!;
-    return { model: linked, updated: [...updated, linked], created: created.map(({ asset }) => asset) };
-  } catch (error) {
-    // The Model does not name them yet, and the next try makes them again.
-    for (const { asset } of [...created].reverse()) {
-      try { await host.deleteAsset(asset.header.guid); } catch { /* Already gone or unwritable; the update still fails. */ }
+      for (const type of WRITE_ORDER) {
+        for (const { result, asset } of results) {
+          if (!asset || result.type !== type) continue;
+          const written = await changes.get(result)?.();
+          if (written) updated.push(written);
+          note(result, asset, written && type === "Material" ? documentDigest(written.header) : digestOf(result));
+        }
+      }
+      for (const { result, asset } of created) if (result.type !== "Model") note(result, asset, result.type === "Material" ? documentDigest(asset.header) : undefined);
+
+      const fresh = normalizeModelPayload(newest.payload), collision = await collisionDigest(fresh);
+      if (!model || !stored) {
+        const made = created.find(({ result }) => result.type === "Model")!.asset;
+        const linked = (await rewriteAsset(host, made.header.guid, ({ payload }) => ({ payload, source: { ...version, collision, parts } })))!;
+        return { model: linked, updated: [], created: created.map(({ asset }) => asset === made ? linked : asset) };
+      }
+      const linked = (await rewriteAsset(host, model.header.guid, async ({ payload, chunks }) => {
+        const current = normalizeModelPayload(payload);
+        const editedCollision = known?.collision !== undefined && known.collision !== await collisionDigest(current) ? known.collision : null;
+        for (const chunk of newest.chunks) chunks.set(chunk.id, chunk);
+        return {
+          payload: { ...updatedModelPayload(current, fresh, editedCollision !== null) },
+          dependencies: results.flatMap(({ result }) => result.type === "Animation" ? [result.guid] : []),
+          source: { ...version, collision: editedCollision ?? collision, parts },
+        };
+      }))!;
+      return { model: linked, updated: [...updated, linked], created: created.map(({ asset }) => asset) };
+    } catch (error) {
+      // The Model does not name them yet, and the next try makes them again.
+      for (const { asset } of [...created].reverse()) {
+        try { await host.deleteAsset(asset.header.guid); } catch { /* Already gone or unwritable; the update still fails. */ }
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 /** The assets that an earlier version of the file became, by the results that replace them. */

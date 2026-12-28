@@ -82,6 +82,9 @@ export { contentEntryNameError } from "./registry-paths";
 
 const textDecoder = new TextDecoder();
 
+/** Why `AssetRegistry.close` refuses a write. */
+const PROJECT_CLOSED = "The project was closed before this change was written.";
+
 /**
  * Content-root-aware asset registry (.agents/reference/architecture/asset-registry.md).
  * Scanning and browsing only ever call `readHassetHeader`; payload bytes
@@ -142,6 +145,9 @@ export class AssetRegistry {
    */
   private readonly alignmentRequeues: Set<string>;
   private readonly importingGuids = new Set<string>();
+  /** Folder moves and deletes, and what `withOperation` runs: what `close` waits for besides the queues of assets. */
+  private readonly operations = new Set<Promise<void>>();
+  private closed = false;
   private readonly clock: RegistryGenerationClock;
   private readonly runImport: ImportRunner;
   /** This registry as its `registry-*.ts` operation modules reach it (`createHost`). */
@@ -231,6 +237,7 @@ export class AssetRegistry {
       freeAssetName: (...args) => this.freeAssetName(...args),
       withCreationWrite: (work) => this.withCreationWrite(work),
       withCopyWrite: (guid, work) => this.withCopyWrite(guid, work),
+      withOperation: (work) => this.withOperation(work),
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
       indexScannedHeader: (rootId, path, header, mtime, locator, scanned) => this.indexHeader(rootId, path, header, false, mtime, locator, false, scanned),
@@ -962,11 +969,13 @@ export class AssetRegistry {
     // then its references to its source asset (a variable of its own type) are pointed at the copy, as a folder
     // copy's are, with the same member id map so nothing names an original member.
     const memberIds = new Map<string, string>();
-    const duplicate = await this.withCopyWrite(guid, () => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
-    const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
-    await alignCreatedTextures(this.host, [copy!]);
-    options.onCopied?.(guid, copy!.header.guid);
-    return copy!;
+    return this.withOperation(async () => {
+      const duplicate = await this.withCopyWrite(guid, () => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
+      const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
+      await alignCreatedTextures(this.host, [copy!]);
+      options.onCopied?.(guid, copy!.header.guid);
+      return copy!;
+    });
   }
 
   /** Copy into a folder (same as duplicate with an explicit destination folder). */
@@ -989,7 +998,7 @@ export class AssetRegistry {
     targetParentRelative: string,
     options: AssetCopyOptions = {},
   ): Promise<string> {
-    return copyFolder(this.host, rootId, relativeFolder, targetParentRelative, options);
+    return this.withOperation(() => copyFolder(this.host, rootId, relativeFolder, targetParentRelative, options));
   }
 
   async duplicateFolder(
@@ -1196,6 +1205,7 @@ export class AssetRegistry {
 
   /** Serialize read/modify/write with derived chunks, document saves and moves. */
   withAssetWrite<T>(guid: string, work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
     const next = Promise.all([this.textureWriteChain.get(guid), this.folderWriteChain]).then(work);
     const settled = next.then(() => undefined, () => undefined);
     this.textureWriteChain.set(guid, settled);
@@ -1222,6 +1232,7 @@ export class AssetRegistry {
 
   /** New GUIDs are not in the asset queue yet, but their files belong in a pending move. */
   private withCreationWrite<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
     const next = this.folderWriteChain.then(work);
     this.trackCreation(next);
     return next;
@@ -1245,10 +1256,39 @@ export class AssetRegistry {
    * unsaved assets under it too: an asset deleted or moved while its file is written would come back there.
    */
   withFolderWrite<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
     const pending = [this.folderWriteChain, ...this.textureWriteChain.values(), ...this.creationWrites];
     const next = Promise.all(pending).then(work);
     this.folderWriteChain = next.then(() => undefined, () => undefined);
+    this.trackOperation(this.folderWriteChain);
     return next;
+  }
+
+  /** Several writes that belong together (a file's import, a folder's copy), which `close` lets finish. */
+  private withOperation<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
+    const next = work();
+    this.trackOperation(next.then(() => undefined, () => undefined));
+    return next;
+  }
+
+  private trackOperation(settled: Promise<void>): void {
+    this.operations.add(settled);
+    void settled.then(() => this.operations.delete(settled));
+  }
+
+  /**
+   * Ends the registry with its project. What is being written, or waits for that, ends first, an import or a folder
+   * copy as a whole; a write that comes later (an import that was still converting its file) is refused, so nothing
+   * is cut short and nothing reaches the project that the storage holds next.
+   */
+  async close(): Promise<void> {
+    for (;;) {
+      const running = [...this.operations, ...this.creationWrites, ...this.textureWriteChain.values()];
+      if (running.length === 0) break;
+      await Promise.all(running);
+    }
+    this.closed = true;
   }
 
   private storageOf(root: ContentRoot): ProjectStorage {

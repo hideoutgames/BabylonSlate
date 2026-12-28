@@ -7,6 +7,7 @@ import { createVfsBlobStore } from "./blob-store";
 import { projectContentRoot, type ContentRoot } from "./content-root";
 import { encodeGlbJsonBin } from "./importers/glb-parse";
 import { buildMinimalGlbFixture } from "./test-support/glb-fixtures";
+import { importHasset } from "./importers/hasset";
 import { EncodeQueue } from "./encode-queue";
 import { AssetRegistry, createImportLinks, RegistryGenerationClock } from "./registry";
 import { ThumbnailDecodeLru } from "./thumbnails";
@@ -1451,6 +1452,27 @@ describe("AssetRegistry", () => {
     const firstStartOfB = events.findIndex((event) => event === "start assets/b1.hasset");
     const lastEndInSub = events.map((event, index) => event === "end assets/a3-sub/s1.hasset" ? index : -1).reduce((a, b) => Math.max(a, b));
     expect(firstStartOfB).toBeGreaterThan(lastEndInSub);
+  });
+
+  it("writes nothing of an import that is still converting its file when the project closes, and refuses later writes", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/rock.hasset", { guid: "rock", name: "rock", type: "Material" });
+    let converted!: () => void;
+    const conversion = new Promise<void>((resolve) => { converted = resolve; });
+    const registry = new AssetRegistry(storage, {
+      runImport: async (_fileName, bytes, options) => { await conversion; return importHasset(bytes, options); },
+    });
+    await registry.mountRoot(projectContentRoot());
+    const importing = registry.importFile("project", "", "moss.hasset", await storage.readBinary("assets/rock.hasset"));
+    importing.catch(() => {});
+    await registry.close();
+    await storage.openDocumentsProject("NextProject");
+    converted();
+    await expect(importing).rejects.toThrow("The project was closed");
+    await expect(registry.createFolder("project", "late")).rejects.toThrow("The project was closed");
+    await expect(registry.deleteFolder("project", "late")).rejects.toThrow("The project was closed");
+    await expect(registry.renameAsset("rock", "late")).rejects.toThrow("The project was closed");
+    expect(await storage.readdir(".")).toEqual([]);
   });
 
   describe("a rescan of a mounted root", () => {

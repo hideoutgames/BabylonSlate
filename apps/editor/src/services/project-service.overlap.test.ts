@@ -253,3 +253,28 @@ describe("operations that overlap", () => {
     await expectCatalogMatchesFiles(service, storage);
   });
 });
+
+describe("Close Project in the middle of", () => {
+  it.each(Object.keys(OPERATIONS))("%s lets it finish in its own folder", async (name) => {
+    const counted = await openFolderProject(), counter = pauseAfterWrite(counted.storage);
+    await OPERATIONS[name]!(counted.service);
+    const finished = await filesOf(counted.storage), writes = counter.count();
+    vi.restoreAllMocks();
+    for (let at = 1; at <= writes; at++) {
+      const { storage, service } = await openFolderProject(), paused = pauseAfterWrite(storage, at);
+      const operation = OPERATIONS[name]!(service);
+      operation.catch(() => {});
+      await paused.entered;
+      const closed = service.closeProject();
+      await tick();
+      paused.release();
+      await closed;
+      await storage.openDocumentsProject("Next.hproject");
+      await operation;
+      expect(await storage.readdir(".")).toEqual([]);
+      await storage.openDocumentsProject("Overlap.hproject");
+      expect([...(await filesOf(storage)).keys()].sort()).toEqual([...finished.keys()].sort());
+      vi.restoreAllMocks();
+    }
+  });
+});

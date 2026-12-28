@@ -262,15 +262,16 @@ async function importFileBytes(
   const links = extras?.links ?? createImportLinks([fileName]);
   const guids = results.flatMap((result) => result.attachToGuid ? [] : [result.guid]);
   for (const guid of guids) host.importingGuids.add(guid);
-  const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal })
-    .finally(() => { for (const guid of guids) host.importingGuids.delete(guid); });
-  const assets = created.map(({ asset }) => asset);
-  if (!isHassetFile(fileName)) return assets;
-  links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
-  for (const [from, to] of memberIds) links.memberIds.set(from, to);
-  if (extras?.links) return assets;
-  await linkImportedAssets(host, links);
-  return assets.map((asset) => host.byGuid.get(asset.header.guid) ?? asset);
+  return host.withOperation(async () => {
+    const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal });
+    const assets = created.map(({ asset }) => asset);
+    if (!isHassetFile(fileName)) return assets;
+    links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
+    for (const [from, to] of memberIds) links.memberIds.set(from, to);
+    if (extras?.links) return assets;
+    await linkImportedAssets(host, links);
+    return assets.map((asset) => host.byGuid.get(asset.header.guid) ?? asset);
+  }).finally(() => { for (const guid of guids) host.importingGuids.delete(guid); });
 }
 
 /** An asset an import made, with the result it was made from. */

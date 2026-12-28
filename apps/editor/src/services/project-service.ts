@@ -1245,6 +1245,10 @@ export class ProjectService {
     this.textures.dropQueued();
     await this.extensions.close();
     await this.textures.settle();
+    // As must every other write: a rename or an import cut short leaves two files, or half of them, and a late one
+    // would land in the next project's folder.
+    await this.assetRegistry?.close();
+    while (this.unindexedWrites.size > 0) await Promise.all(this.unindexedWrites.values());
     await this.storage.releaseFolder();
     this.projectGuid = null;
     this.assetGuids.clear();
