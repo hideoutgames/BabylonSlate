@@ -31,7 +31,7 @@ describe("propertyFieldsForClassId", () => {
         label: "Clip Kind",
         options: [
           { value: "animation", label: "Animation" },
-          { value: "sprite", label: "Sprite" },
+          { value: "sprite", label: "Sprite Animation" },
         ],
       }),
       expect.objectContaining({

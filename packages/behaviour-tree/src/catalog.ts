@@ -162,7 +162,7 @@ const ROTATE_TO_FACE_FIELDS: readonly BtPropertyField[] = Object.freeze([
 ]);
 const CLIP_KIND_OPTIONS = Object.freeze([
   Object.freeze({ value: "animation", label: "Animation" }),
-  Object.freeze({ value: "sprite", label: "Sprite" }),
+  Object.freeze({ value: "sprite", label: "Sprite Animation" }),
 ]);
 const PLAY_ANIMATION_FIELDS_ANIM: readonly BtPropertyField[] = Object.freeze([
   Object.freeze(field("clipKind", "Clip Kind", "enum", "clipKind", { options: [...CLIP_KIND_OPTIONS] })),
