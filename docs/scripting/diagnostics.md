@@ -163,7 +163,6 @@
 | `data.ambiguous-schema` | Stored values cannot be matched to the Definition's fields. Check the fields, then save the entry again. |
 | `data.unknown-field` | A stored value belongs to a field the Data Definition no longer has; it is kept. Delete it, or add the field back. |
 | `data.missing-field` | A field has no stored value and uses its default. Set a value to keep it. |
-| `data.rename-conflict` | A renamed field's name is already used by a kept value. Resolve the conflict before applying the change. |
 | `data.type-changed` | A field's type changed, so its stored value no longer fits. Set the value again. |
 
 ## Scenes, Scene Layers and Timelines
