@@ -22,5 +22,6 @@ Returns the one-unit direction from one actor's world location toward another's.
 ## Notes
 
 - Measures between world locations, so attached actors count where they really are.
+- Scene Layer actors are measured where they are drawn, their anchors' move included, not from their place on the layer's canvas.
 - Returns 0 on every axis when either actor is missing or destroyed, or when both are at the same location.
 - [Get Distance to](get-distance-to.md) gives the distance between the same two locations.
