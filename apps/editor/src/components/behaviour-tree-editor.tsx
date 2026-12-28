@@ -746,7 +746,6 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
     commit,
     decoratorCatalog,
     serviceCatalog,
-    parentOf,
     blackboardKeys,
     blackboardKeyEntries,
     assets,
@@ -966,7 +965,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
           edit.write(
             patchNode(edit.read(), node.id, {
               classId,
-              kind: kindForCatalogClassId(classId, parentOf),
+              kind: kindForCatalogClassId(classId),
               properties: changedClass(node, classId),
             }),
           ),

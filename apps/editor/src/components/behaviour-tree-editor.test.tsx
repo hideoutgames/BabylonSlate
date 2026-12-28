@@ -948,21 +948,14 @@ describe("BehaviourTreeEditor", () => {
     expect(screen.getByTestId("node-palette-item-BTTask_Custom")).toBeTruthy();
   });
 
-  it("adds a project BTComposite as a sequence rather than a task leaf", async () => {
+  it("offers no Class for a composite, as composites are built in", async () => {
     const { container } = renderTree();
     const pane = container.querySelector(".react-flow__pane");
     expect(pane).not.toBeNull();
     fireEvent.click(pane!);
     fireEvent.click(screen.getByRole("button", { name: "Add Node" }));
     fireEvent.change(screen.getByTestId("node-palette-search"), { target: { value: "brain" } });
-    fireEvent.click(screen.getByTestId("node-palette-item-MyBrain"));
-    await waitFor(() => {
-      expect(
-        (store.getSnapshot() as unknown as BehaviourTreeDocument).nodes.find(
-          (node) => node.classId === "MyBrain",
-        )?.kind,
-      ).toBe("sequence");
-    });
+    expect(screen.queryByTestId("node-palette-item-MyBrain")).toBeNull();
   });
 
   it("lists a project BTDecorator in the attachment catalog", () => {

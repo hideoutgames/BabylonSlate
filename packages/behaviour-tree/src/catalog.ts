@@ -65,7 +65,7 @@ const TITLES: Record<string, string> = {
 
 function titleCaseSegment(raw: string): string {
   const stripped = raw.replace(
-    /^(BTTask_|BTDecorator_|BTService_|BTComposite_)/i,
+    /^(BTTask_|BTDecorator_|BTService_)/i,
     "",
   );
   return lowercaseShortPrepositions(stripped
@@ -297,20 +297,12 @@ export function propertiesForChangedClass(
   return next;
 }
 
-export function kindForCatalogClassId(
-  classId: string,
-  parentOf?: (id: string) => string | null | undefined,
-): BtNodeKind {
-  let current: string | null | undefined = classId;
-  const seen = new Set<string>();
-  while (current && !seen.has(current)) {
-    seen.add(current);
-    const canonical = builtinClassId(current);
-    if (canonical === "bt.composite.selector") return "selector";
-    if (canonical === "bt.composite.sequence") return "sequence";
-    if (canonical === "bt.composite.parallel") return "parallel";
-    if (current === "BTComposite") return "sequence";
-    current = parentOf?.(current) ?? null;
+/** A built-in composite's kind; any other class, custom ones included, is a task. */
+export function kindForCatalogClassId(classId: string): BtNodeKind {
+  switch (classId) {
+    case "bt.composite.selector": return "selector";
+    case "bt.composite.sequence": return "sequence";
+    case "bt.composite.parallel": return "parallel";
+    default: return "task";
   }
-  return "task";
 }

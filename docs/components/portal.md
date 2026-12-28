@@ -55,7 +55,7 @@ A script that keeps a heading of its own, such as a camera's yaw, adds the **Yaw
 
 ## Shape the opening
 
-Give the Portal a Material whose [Domain](../graphics/materials.md#domains-and-settings) is **Portal**. Its [Portal Output](../scripting/material/portal-output.md) has three inputs: **Mask** cuts the shape, **Emissive** adds light, such as a glowing rim, and **Offset** bends the view. [**UV**](../scripting/material/uv.md) runs from 0 to 1 across the opening.
+Give the Portal a Material whose [Domain](../graphics/materials.md#domains-and-settings) is **Portal**. Its [Portal Output](../scripting/material/portal-output.md) has three inputs: **Mask** cuts the shape, **Emissive** adds light, such as a glowing rim, and **Offset** bends the view. [**UV**](../scripting/material/uv.md) runs from 0 to 1 across the opening, [**World Position**](../scripting/material/world-position.md) is the place on the opening itself, and [**Fresnel**](../scripting/material/fresnel.md) grows as it is seen from the side.
 
 - **Masked** cuts sharply at **Alpha Cutoff**, with smooth edges where [anti-aliasing](../graphics/post-processing.md) is on. **Translucent** fades the view by the mask instead.
 - The mask changes only the look: actors still go through the whole rectangle.

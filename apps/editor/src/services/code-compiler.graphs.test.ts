@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { kindForCatalogClassId, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
+import type { BehaviourTreeDocument } from "@haptic/behaviour-tree";
 import { createActor, createDefaultScene, customEasingCurve } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
@@ -130,8 +130,8 @@ describe("a Code Behaviour Tree task and decorator", () => {
   });
 });
 
-describe("a custom Behaviour Tree service, decorator and composite", () => {
-  const PARENTS: Record<string, string> = { Toggle: "BTService", IsOpen: "BTDecorator", Watch: "BTComposite" };
+describe("a custom Behaviour Tree service and decorator", () => {
+  const PARENTS: Record<string, string> = { Toggle: "BTService", IsOpen: "BTDecorator" };
   const graphClass = (name: string, nodes: Array<[id: string, type: string, data?: Record<string, unknown>]>, wires: Array<[from: string, out: string, to: string, into: string]>) => ({
     path: `assets/${name}.class.hasset`, parentClassId: PARENTS[name]!,
     content: {
@@ -147,7 +147,6 @@ describe("a custom Behaviour Tree service, decorator and composite", () => {
         [["tick", "execOut", "bool", "execIn"], ["bool", "execOut", "set", "execIn"], ["get", "out", "bool", "in"], ["bool", "value", "not", "in"], ["not", "out", "set", "value"]]),
       graphClass("IsOpen", [["ask", "bt.event.evaluate"], ["get", "bt.blackboard.get", key], ["bool", "wildcard.to_bool"], ["answer", "bt.returnCondition"]],
         [["ask", "execOut", "bool", "execIn"], ["bool", "execOut", "answer", "execIn"], ["get", "out", "bool", "in"], ["bool", "value", "answer", "condition"]]),
-      graphClass("Watch", [], []),
     ])],
     ["Code", () => compile([
       { name: "Toggle", parent: "BTService", source: `export default class Toggle extends BTService {
@@ -156,17 +155,13 @@ describe("a custom Behaviour Tree service, decorator and composite", () => {
       { name: "IsOpen", parent: "BTDecorator", source: `export default class IsOpen extends BTDecorator {
   override evaluate(): boolean { return this.ctx.getBlackboard("open") === true; }
 }` },
-      { name: "Watch", parent: "BTComposite", source: "export default class Watch extends BTComposite {}" },
     ])],
   ] as const)("written as %s run in a tree: the service on its interval, the decorator's answer aborting both ways", async (_how, build) => {
     const wait = { kind: "task" as const, classId: "bt.task.wait", children: [], decorators: [], services: [], properties: { durationMs: 60_000 } };
     const tree: BehaviourTreeDocument = { name: "Door", rootId: "root", blackboardGuid: null, nodes: [
-      { id: "root", kind: "selector", classId: "bt.composite.selector", children: ["watch", "shut"], decorators: [], properties: {},
+      { id: "root", kind: "selector", classId: "bt.composite.selector", children: ["open", "shut"], decorators: [], properties: {},
         services: [{ id: "toggle", classId: "Toggle", intervalMs: 300, randomDeviationMs: 0, properties: {} }] },
-      { id: "watch", kind: kindForCatalogClassId("Watch", (id) => PARENTS[id]), classId: "Watch", children: ["first", "open"], properties: {}, services: [],
-        decorators: [{ id: "is-open", classId: "IsOpen", abortMode: "both", properties: {} }] },
-      { ...wait, id: "first", properties: { durationMs: 200 } },
-      { ...wait, id: "open" },
+      { ...wait, id: "open", decorators: [{ id: "is-open", classId: "IsOpen", abortMode: "both", properties: {} }] },
       { ...wait, id: "shut" },
     ] };
     const runtime = createInProcessRuntime({
@@ -187,7 +182,7 @@ describe("a custom Behaviour Tree service, decorator and composite", () => {
         running.push(trees.traceStates()[0]!.btNodeId);
       }
       // Toggle runs as the tree starts and every third tick; the tick after it, IsOpen's new answer aborts.
-      expect(running).toEqual(["first", "open", "open", "open", "shut", "shut", "shut", "first", "open"]);
+      expect(running).toEqual(["open", "open", "open", "open", "shut", "shut", "shut", "open", "open"]);
     } finally {
       runtime.stop();
     }

@@ -539,7 +539,7 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     type: "input.worldPosition",
     title: "World Position",
     category: "Input",
-    domains: ["surface", "decal"],
+    domains: ["surface", "decal", "portal"],
     cost: 0,
     inputs: [],
     outputs: [{ id: "position", name: "Position", type: VEC3 }],
@@ -1120,7 +1120,7 @@ const SHADING_NODES: MaterialNodeDefinition[] = [
     type: "shading.fresnel",
     title: "Fresnel",
     category: "Shading",
-    domains: ["surface", "decal"],
+    domains: ["surface", "decal", "portal"],
     cost: 6,
     inputs: [
       { id: "exponent", name: "Exponent", type: FLOAT, defaultValue: [5] },

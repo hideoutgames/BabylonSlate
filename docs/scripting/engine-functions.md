@@ -518,7 +518,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`collectGarbage`](class/collect-garbage.md)`()` | `void` | Collects the objects made by **Create Object** that nothing refers to any more, at the end of the current tick. |
 | [`getClass`](class/get-class.md)`(object: Object)` | `Class<Object>` | Returns the object's Class, or None for a missing object. |
 | [`classIsChildOf`](class/class-is-child-of.md)`(testClass: Class<Object>, parentClass: Class<Object>)` | `Bool` | True when Test Class is Parent Class or one of its child Classes. |
-| [`getDisplayName`](class/get-display-name.md)`(target: Object)` | `String` | Returns an actor's or component's name, or the Class of any other object. Also `this.getDisplayName()` in Code classes of Object, Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor, ActorComponent, GameInstance, GameSubsystem, SceneSubsystem, EditorUtilityObject, BTTask, BTDecorator, BTService, BTComposite, RichText2DAppearMode, RichText2DLetterEffect, RichText2DDecorator, CustomEasingCurve and the [default actors](../scenes/actors.md#default-actors). |
+| [`getDisplayName`](class/get-display-name.md)`(target: Object)` | `String` | Returns an actor's or component's name, or the Class of any other object. Also `this.getDisplayName()` in Code classes of Object, Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor, ActorComponent, GameInstance, GameSubsystem, SceneSubsystem, EditorUtilityObject, BTTask, BTDecorator, BTService, RichText2DAppearMode, RichText2DLetterEffect, RichText2DDecorator, CustomEasingCurve and the [default actors](../scenes/actors.md#default-actors). |
 
 ## Particles
 

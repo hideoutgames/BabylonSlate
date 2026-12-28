@@ -11,7 +11,8 @@ import { m } from "./layout";
  * goes on for two seconds, turns round and walks into the one it came out of, from room to room for ever.
  *
  * Beside them: a Portal Material that cuts a wobbling rift with a glowing rim, a Portal that leads to itself, a window
- * (Teleport Enabled off) to a Portal of another size, a ball that falls from a floor Portal to one in the ceiling for
+ * (Teleport Enabled off) to a Portal of another size, drawn by a Portal Material that fades seen from the side and ends
+ * at a height in the world, a ball that falls from a floor Portal to one in the ceiling for
  * ever, and a Portal whose script closes, opens and links it anew with every Portal node.
  */
 const PORTAL_SCENE = "FT_Portals";
@@ -68,14 +69,11 @@ function surfaceMaterial(name: string, color: readonly [number, number, number])
   return doc;
 }
 
-/**
- * The rift: Mask is how far a pixel lies inside an ellipse whose edge Perlin noise moves with time, cut at Alpha
- * Cutoff; Emissive lights the band just inside the cut and Offset bends the view there.
- */
-function riftMaterial(name: string): MaterialDocument {
-  const doc = { ...createDefaultMaterialDocument(name, "portal"), alphaCutoff: 0.12 };
+/** Empties `doc`'s graph and answers what adds a node to it, each input a value or another node's pin (`node.pin`, `out` if unsaid). */
+function graphBuilder(doc: MaterialDocument) {
+  doc.nodes = [];
   let column = 0;
-  const node = (id: string, type: string, inputs: Readonly<Record<string, string | number[]>> = {}, properties: Record<string, unknown> = {}) => {
+  return (id: string, type: string, inputs: Readonly<Record<string, string | number[]>> = {}, properties: Record<string, unknown> = {}) => {
     for (const [pin, input] of Object.entries(inputs)) {
       if (typeof input !== "string") { properties[`default:${pin}`] = input; continue; }
       const [sourceNodeId, sourcePinId = "out"] = input.split(".") as [string, string?];
@@ -84,7 +82,15 @@ function riftMaterial(name: string): MaterialDocument {
     doc.nodes.push({ id, type, position: { x: (column % 6) * 380, y: Math.floor(column / 6) * 260 }, properties });
     column++;
   };
-  doc.nodes = [];
+}
+
+/**
+ * The rift: Mask is how far a pixel lies inside an ellipse whose edge Perlin noise moves with time, cut at Alpha
+ * Cutoff; Emissive lights the band just inside the cut and Offset bends the view there.
+ */
+function riftMaterial(name: string): MaterialDocument {
+  const doc = { ...createDefaultMaterialDocument(name, "portal"), alphaCutoff: 0.12 };
+  const node = graphBuilder(doc);
   node("uv", "input.uv");
   node("time", "input.time");
   node("fromMiddle", "math.subtract", { a: "uv.uv", b: [0.5, 0.5] });
@@ -105,6 +111,28 @@ function riftMaterial(name: string): MaterialDocument {
   node("bend", "math.multiply", { a: "rim", b: [0.04] });
   node("offset", "math.multiply", { a: "across", b: "bend" });
   node("output", "output.portal", { mask: "inside", emissive: "light", offset: "offset" });
+  return doc;
+}
+
+/**
+ * The window's glass: Mask is 1 less a Fresnel, so the view fades as it is seen from the side, and falls to 0 over 40 cm
+ * below Top, a height in the world.
+ */
+function glassMaterial(name: string): MaterialDocument {
+  const doc: MaterialDocument = { ...createDefaultMaterialDocument(name, "portal"), blendMode: "translucent" };
+  const node = graphBuilder(doc);
+  node("world", "input.worldPosition");
+  node("axes", "vector.split", { value: "world.position" });
+  node("top", "param.float", {}, { name: "Top", value: [m(2.6)] });
+  node("below", "math.subtract", { a: "top", b: "axes.y" });
+  node("level", "math.divide", { a: "below", b: [m(0.4)] });
+  node("filled", "math.saturate", { value: "level" });
+  node("side", "shading.fresnel", { exponent: [2], baseReflectFraction: [0] });
+  node("facing", "math.oneMinus", { value: "side" });
+  node("mask", "math.multiply", { a: "filled", b: "facing" });
+  node("tint", "param.color", {}, { name: "Tint", value: [0.05, 0.35, 0.6, 1] });
+  node("sheen", "math.multiply", { a: "tint.rgb", b: "side" });
+  node("output", "output.portal", { mask: "mask", emissive: "sheen" });
   return doc;
 }
 
@@ -230,6 +258,7 @@ export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<
   for (const [name, color] of wallColors) colors[name] = await save(name, surfaceMaterial(name, color));
   colors.torso = await save("FT_PortalWalkerSuit", surfaceMaterial("FT_PortalWalkerSuit", [0.85, 0.3, 0.03]));
   const rift = await save("FT_PortalRift", riftMaterial("FT_PortalRift"));
+  const glass = await save("FT_PortalGlass", glassMaterial("FT_PortalGlass"));
   const walker = await saveWalker(ctx, colors), toggled = await saveSwitch(ctx);
 
   const scene: SerializedScene = createDefaultScene("3d");
@@ -249,7 +278,7 @@ export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<
   // The rest hang on solid walls, two centimetres before them.
   add(portal("ft-portal-rift", "Rift Portal", [middle(0) - 4, 1.6, -0.02], "ft-portal-three", { properties: { height: m(3), materialGuid: rift } }));
   add(portal("ft-portal-itself", "Self Portal", [middle(2) + 4, half, -0.02], "ft-portal-itself"));
-  add(portal("ft-portal-window", "Window Portal", [middle(1) - 4.5, 1.5, -0.02], "ft-portal-itself", { scale: [1.5, 1.2, 1], properties: { teleportEnabled: false, resolutionScale: 0.5, maxRecursion: 1 } }));
+  add(portal("ft-portal-window", "Window Portal", [middle(1) - 4.5, 1.5, -0.02], "ft-portal-itself", { scale: [1.5, 1.2, 1], properties: { teleportEnabled: false, resolutionScale: 0.5, maxRecursion: 1, materialGuid: glass } }));
   // Out of the floor into the ceiling: a ball that falls for ever. The floor Portal lies in a curb, above the ground.
   const well: Vec3 = [middle(1) + 4.5, 0, -4.5];
   add(portal("ft-portal-floor", "Floor Portal", [well[0], 0.5, well[2]], "ft-portal-ceiling", { rotationDeg: [90, 0, 0], properties: { width: m(2), height: m(2) } }));

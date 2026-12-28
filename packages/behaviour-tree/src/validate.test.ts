@@ -175,6 +175,18 @@ describe("validateBehaviourTree messages", () => {
     expect(messages({ ...doc, blackboardGuid: "keys" })).toEqual([]);
   });
 
+  it("says a composite of a custom Class cannot be one, whether or not that Class exists", () => {
+    const doc = createDefaultBehaviourTree();
+    const root = doc.nodes.find((node) => node.id === doc.rootId)!;
+    root.classId = "MyBrain";
+    const row = ["error", "bt.missing_class", root.id, "My Brain is a custom composite, and composites cannot be custom. Choose Selector, Sequence or Parallel as its Class."];
+    expect(messages(doc)).toEqual([row]);
+    for (const hasClass of [() => true, () => false]) {
+      expect(validateBehaviourTree(doc, { assetGuid: "tree", hasClass }).filter((entry) => entry.nodeId === root.id)
+        .map((entry) => [entry.severity, entry.code, entry.nodeId, entry.message])).toEqual([row]);
+    }
+  });
+
   it("reports a node, decorator and service whose custom Class is gone, never a built-in one", () => {
     const doc = createDefaultBehaviourTree();
     const task = doc.nodes.find((node) => node.id === "task")!;

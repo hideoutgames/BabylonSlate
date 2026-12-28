@@ -85,7 +85,7 @@ function missingAssetRows(node: BtNode): string[] {
 function missingClassRows(node: BtNode, hasClass: (classId: string) => boolean): string[] {
   const gone = (classId: string) => !isBuiltinBehaviourTreeClassId(classId) && !hasClass(classId);
   return [
-    ...(gone(node.classId) ? [titleForBtClassId(node.classId)] : []),
+    ...(node.kind === "task" && gone(node.classId) ? [titleForBtClassId(node.classId)] : []),
     ...node.decorators.filter((row) => gone(row.classId)).map((row) => `${titleForBtClassId(row.classId)} (decorator)`),
     ...node.services.filter((row) => gone(row.classId)).map((row) => `${titleForBtClassId(row.classId)} (service)`),
   ];
@@ -206,6 +206,16 @@ export function validateBehaviourTree(
         severity: "warning",
         code: "bt.missing_asset",
         message: `${nodeTitle(node, node.id)} has no ${label} chosen, so it fails. Choose one in the Inspector.`,
+        assetGuid: ctx.assetGuid,
+        graphId,
+        nodeId: node.id,
+      }));
+    }
+    const customComposite = node.kind !== "task" && !isBuiltinBehaviourTreeClassId(node.classId);
+    if (customComposite) {
+      out.push(diagnostic({
+        code: "bt.missing_class",
+        message: `${titleForBtClassId(node.classId)} is a custom composite, and composites cannot be custom. Choose Selector, Sequence or Parallel as its Class.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: node.id,
