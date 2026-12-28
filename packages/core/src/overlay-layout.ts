@@ -23,6 +23,7 @@ import {
   OVERLAY_WRAP_BOX_CLASS_ID, overlayGridTracks, overlayPanelBoxDefaults, overlayScaleBoxFactor, overlaySizeBoxAspectArea, overlaySizeBoxExtent, overlayWrapLines, parseOverlayGridPanelProperties,
   parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties, parseOverlayWrapBoxProperties,
 } from "./overlay-panel-boxes";
+import type { ValueRange } from "./value-range";
 
 export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", OVERLAY_NAMED_SLOT_CLASS_ID, ...OVERLAY_CONTAINER_CLASSES,
   ...OVERLAY_PANEL_BOX_CLASSES] as const;
@@ -39,6 +40,12 @@ export type OverlayLayoutProperties = {
 const finite = (v: unknown, fallback = 0) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 const positive = (v: unknown, fallback = 0) => Math.max(0, finite(v, fallback));
 const mode = (v: unknown, fallback: OverlayLayoutMode): OverlayLayoutMode => v === "fixed" || v === "content" ? v : fallback;
+/** What the lengths of a box (or Spacer) are held to by the Inspector and by a write while the game runs. */
+export const OVERLAY_LAYOUT_RANGES = {
+  width: { min: 0 }, height: { min: 0 }, gap: { min: 0 },
+  paddingLeft: { min: 0 }, paddingRight: { min: 0 }, paddingTop: { min: 0 }, paddingBottom: { min: 0 },
+  scrollX: { min: 0 }, scrollY: { min: 0 },
+} as const satisfies Record<string, ValueRange>;
 /** A box's (or Spacer's) properties: lengths in layer units, which are design pixels (defaults 400 × 400 for a box, 100 × 100 for a Spacer). */
 export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}, classId = "2DOverlayBoxComponent"): OverlayLayoutProperties {
   const spacer = classId === "2DSpacerComponent";

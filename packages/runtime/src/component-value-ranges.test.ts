@@ -111,6 +111,30 @@ describe("a script's number is held to what the component can use", () => {
     ["NavMeshBlockerComponent", "cost", 0.5, 1.01],
   ]);
 
+  // A control, a Joystick or a text of size 0 used its default size instead.
+  holds([
+    ["2DProgressBarComponent", "width", 0, 0.1],
+    ["2DSliderComponent", "opacity", 2, 1],
+    ["2DTextInputComponent", "fontSize", 0, 0.1],
+    ["2DTextInputComponent", "maxLength", -4, 0],
+    ["2DTextComponent", "size", 0, 1],
+    ["2DTextComponent", "size", 400, 400],
+    ["2DTextComponent", "outline", -1, 0],
+    ["2DRichTextComponent", "appearInterval", -1, 0],
+    ["2DVerticalBoxComponent", "gap", -20, 0],
+    ["2DVerticalBoxComponent", "paddingLeft", -20, 0],
+    ["2DVerticalBoxComponent", "opacity", -1, 0],
+    ["2DVirtualizedListComponent", "overscan", 500, 64],
+    ["2DSafeAreaComponent", "insetTop", -5, 0],
+    ["2DScaleBoxComponent", "userSpecifiedScale", -1, 0],
+    ["2DSizeBoxComponent", "widthOverride", -1, -1],
+    ["2DPanelComponent", "marginLeft", 3, 1],
+    ["2DPainterComponent", "pixelsPerUnit", 100, 16],
+    ["2DJoystickComponent", "radius", 0, 1],
+    ["2DBackgroundBlurComponent", "blurStrength", 500, 100],
+    ["2DPostProcessingPanelComponent", "opacity", 9, 1],
+  ]);
+
   it("a value that is no finite number, on any axis, keeps the current one", async () => {
     expect(await written("FogVolumeComponent", [["size", [5, null, 5]], ["density", null]])).toEqual([[1000, 1000, 1000], 0.001]);
   });

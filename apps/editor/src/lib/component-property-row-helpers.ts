@@ -1,4 +1,4 @@
-import { componentCastsShadows, defaultCastShadows, isOverlayVisibilityComponentClass, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
+import { componentCastsShadows, componentValueRange, defaultCastShadows, isOverlayVisibilityComponentClass, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
 import type { ModelMaterialSlot } from "@haptic/assets";
 import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
@@ -197,6 +197,12 @@ export function shadingModeRow(actorId: string, component: SerializedComponent, 
 
 export function asNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/** A number row's limits: the range a write while the game runs is held to as well. */
+export function rangeLimits(classId: string, key: string): { min?: number; max?: number } {
+  const { min, max } = componentValueRange(classId, key) ?? {};
+  return { min, max };
 }
 
 export function sliderRow(

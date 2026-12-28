@@ -1,6 +1,7 @@
 import {
   customEasingCurveLabel,
   parseText2DAppearProperties,
+  TEXT_2D_APPEAR_RANGES,
   TEXT2D_APPEAR_TRANSITIONS,
   TEXT2D_APPEAR_TRANSITION_LABELS,
   TEXT2D_APPEAR_STARTS,
@@ -55,14 +56,14 @@ export function richTextAppearPropertyRows(
     },
     {
       kind: "number", id: id("appearInterval"), label: "Time Between Characters", unit: "s",
-      value: parsed.appearInterval, defaultValue: defaults.appearInterval, min: 0, precision: 3, sensitivity: 0.01,
+      value: parsed.appearInterval, defaultValue: defaults.appearInterval, ...TEXT_2D_APPEAR_RANGES.appearInterval, precision: 3, sensitivity: 0.01,
       disabled: off,
       description: "0 reveals every character simultaneously. Inline images count as one character; formatting tags do not count.",
       onChange: (next) => update("appearInterval", Math.max(0, next)),
     },
     {
       kind: "number", id: id("appearDuration"), label: "Character Reveal Duration", unit: "s",
-      value: parsed.appearDuration, defaultValue: defaults.appearDuration, min: 0, precision: 3, sensitivity: 0.01,
+      value: parsed.appearDuration, defaultValue: defaults.appearDuration, ...TEXT_2D_APPEAR_RANGES.appearDuration, precision: 3, sensitivity: 0.01,
       disabled: off || instant || parsed.appearTransition === "instant",
       description: "Time for each character's transition. Instant ignores this duration.",
       onChange: (next) => update("appearDuration", Math.max(0, next)),
@@ -91,7 +92,7 @@ export function richTextAppearPropertyRows(
       },
       {
         kind: "number", id: id("appearSoundOffset"), label: "Sound Offset", unit: "s",
-        value: parsed.appearSoundOffset, defaultValue: defaults.appearSoundOffset, min: 0, precision: 3, sensitivity: 0.01,
+        value: parsed.appearSoundOffset, defaultValue: defaults.appearSoundOffset, ...TEXT_2D_APPEAR_RANGES.appearSoundOffset, precision: 3, sensitivity: 0.01,
         disabled: off,
         onChange: (next) => update("appearSoundOffset", Math.max(0, next)),
       },

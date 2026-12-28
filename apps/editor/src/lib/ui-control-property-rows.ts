@@ -3,16 +3,16 @@ import { colorFromHex, colorToHex, humanizePropertyLabel, type PropertyRow } fro
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { focusPropertyRows } from "./focus-property-rows";
 import { overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
-import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
+import { rangeLimits, LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 
 /** Shared, typed control authoring for placed actors and Class prefabs. */
 export function uiControlPropertyRows(actorId: string, component: SerializedComponent, update: (key: string, value: unknown) => void, context: ComponentPropertyContext, asset: (key: string, label: string, types: string[]) => PropertyRow): PropertyRow[] {
   const p = parseUIControl2DProperties(component.classId, component.properties);
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
-  const number = (key: keyof typeof p, min?: number, max?: number): PropertyRow => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value: Number(p[key]), min, max, onChange: value => update(key, value) });
+  const number = (key: keyof typeof p, limits: { min?: number; max?: number } = rangeLimits(component.classId, key)): PropertyRow => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value: Number(p[key]), ...limits, onChange: value => update(key, value) });
   const bool = (key: keyof typeof p): PropertyRow => ({ kind: "boolean", id: id(key), label: humanizePropertyLabel(key), value: Boolean(p[key]), onChange: value => update(key, value) });
   // Width, Height and Font Size are stored in pixels.
-  const pixels = (key: "width" | "height" | "fontSize"): PropertyRow => ({ ...number(key, 0.1), ...LAYOUT_PIXEL_ROW });
+  const pixels = (key: "width" | "height" | "fontSize"): PropertyRow => ({ ...number(key), ...LAYOUT_PIXEL_ROW });
   const text = (key: keyof typeof p): PropertyRow => ({ kind: "text", id: id(key), label: humanizePropertyLabel(key), value: String(p[key]), onChange: value => update(key, value) });
   const rows: PropertyRow[] = [bool("enabled"), pixels("width"), pixels("height")];
   const kind = component.classId;
@@ -22,8 +22,8 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
   const progress = kind === "2DProgressBarComponent";
   if (slider || numeric || progress) {
     rows.push(number("min"), number("max"));
-    if (!progress) rows.push(number("step", 0));
-    rows.push(...(range ? [number("lowerValue", p.min, p.upperValue), number("upperValue", p.lowerValue, p.max)] : [number("value", p.min, p.max)]));
+    if (!progress) rows.push(number("step"));
+    rows.push(...(range ? [number("lowerValue", { min: p.min, max: p.upperValue }), number("upperValue", { min: p.lowerValue, max: p.max })] : [number("value", { min: p.min, max: p.max })]));
   }
   if (slider || progress) rows.push({ kind: "enum", id: id("orientation"), label: "Orientation", value: p.orientation, options: [{ value: "horizontal", label: "Horizontal" }, { value: "vertical", label: "Vertical" }], onChange: value => update("orientation", value) });
   if (["2DCheckboxComponent", "2DRadioButtonComponent", "2DToggleComponent"].includes(kind)) rows.push(bool("checked"));
@@ -32,10 +32,10 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
     rows.push(text("text"), text("placeholder"),
       { kind: "enum", id: id("inputType"), label: "Input Type", value: p.inputType, defaultValue: "text", verbatim: true,
         options: UI_TEXT_INPUT_TYPES.map((value) => ({ value, label: UI_TEXT_INPUT_TYPE_LABELS[value] })), onChange: value => update("inputType", value) },
-      number("maxLength", 0), bool("readOnly"));
+      number("maxLength"), bool("readOnly"));
   }
   if (numeric) rows.push(bool("readOnly"));
-  if (kind === "2DDropdownComponent") rows.push(text("placeholder"), number("selectedIndex", -1, p.options.length - 1));
+  if (kind === "2DDropdownComponent") rows.push(text("placeholder"), number("selectedIndex", { ...rangeLimits(kind, "selectedIndex"), max: p.options.length - 1 }));
   if (kind === "2DTextInputComponent" || numeric || kind === "2DDropdownComponent") {
     rows.push(pixels("fontSize"), { kind: "color", id: id("textColor"), label: "Text Color", value: colorFromHex(p.textColor), defaultValue: colorFromHex(parseUIControl2DProperties(kind, {}).textColor), onChange: value => update("textColor", colorToHex(value)) });
   }

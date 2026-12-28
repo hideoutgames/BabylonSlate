@@ -18,13 +18,13 @@ Make a Class whose parent is **Scene Layer Actor** for one item, then pick it as
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
 | Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
-| Gap | Space between items, in pixels. |
-| Content Padding | Space between the window edge and the items, in pixels. |
+| Gap | Space between items, in pixels. Default 0. |
+| Content Padding | Space between the window edge and the items, in pixels. Default 0. |
 | Scroll Axis | Vertical or Horizontal. Default Vertical. |
 | Scroll X, Scroll Y | Current scroll offset, in pixels. Limited to the scrollable range. |
 | Item Class | The **Scene Layer Actor** Class to create for each item. None by default. |
-| Item Count | How many items the list holds. Default 0. |
-| Item Width, Item Height | Size of every item in pixels. Default 100. |
+| Item Count | How many items the list holds, up to 10,000,000. Default 0. |
+| Item Width, Item Height | Size of every item in pixels, 0.1 or more. Default 100. |
 | Overscan | Extra rows (or columns, when horizontal) kept beyond each edge so items are ready before they scroll in. Default 1, up to 64. |
 | Opacity | Fades the list and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 

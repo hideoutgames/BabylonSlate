@@ -19,6 +19,17 @@ import { WATER_REMOVAL_RANGES } from "./water-removal";
 import { UNITS_PER_METRE } from "./world-units";
 import { MOVEMENT_RANGES } from "./movement";
 import { RAGDOLL_RANGES } from "./ragdoll";
+import { BACKGROUND_BLUR_RANGES } from "./background-blur";
+import { JOYSTICK_2D_RANGES } from "./joystick2d";
+import { OVERLAY_CONTAINER_RANGES } from "./overlay-containers";
+import { OVERLAY_LAYOUT_CLASSES, OVERLAY_LAYOUT_RANGES } from "./overlay-layout";
+import { OVERLAY_PANEL_BOX_RANGES } from "./overlay-panel-boxes";
+import { OVERLAY_OPACITY_RANGE, supportsOverlayOpacity } from "./overlay-visual-style";
+import { PAINTER_2D_RANGES } from "./painter2d";
+import { OVERLAY_PANEL_MARGIN_RANGES } from "./scene-layer";
+import { TEXT_2D_RANGES } from "./text2d";
+import { TEXT_2D_APPEAR_RANGES } from "./text2d-appear";
+import { UI_CONTROL_2D_CLASS_IDS, UI_CONTROL_2D_RANGES } from "./ui-controls2d";
 import type { ValueRange } from "./value-range";
 
 /** A Light's numbers, which the renderer reads. It draws no light at an Intensity of 0 or less, any above, and none at a Range of 0. */
@@ -85,10 +96,19 @@ const COMPONENT_VALUE_RANGES: ReadonlyMap<string, Readonly<Record<string, ValueR
   ["PhysicsConstraintComponent", PHYSICS_CONSTRAINT_RANGES],
   ["RagdollComponent", RAGDOLL_RANGES],
   ["MovementComponent", MOVEMENT_RANGES],
+  ...OVERLAY_LAYOUT_CLASSES.map((classId) => [classId, { ...OVERLAY_LAYOUT_RANGES, ...OVERLAY_CONTAINER_RANGES, ...OVERLAY_PANEL_BOX_RANGES }] as const),
+  ...UI_CONTROL_2D_CLASS_IDS.map((classId) => [classId, UI_CONTROL_2D_RANGES] as const),
+  ["2DTextComponent", TEXT_2D_RANGES],
+  ["2DRichTextComponent", { ...TEXT_2D_RANGES, ...TEXT_2D_APPEAR_RANGES }],
+  ["2DPanelComponent", OVERLAY_PANEL_MARGIN_RANGES],
+  ["2DPainterComponent", PAINTER_2D_RANGES],
+  ["2DJoystickComponent", JOYSTICK_2D_RANGES],
+  ["2DBackgroundBlurComponent", BACKGROUND_BLUR_RANGES],
 ]);
 
 /** The range a write to a component's property is held to while the game runs, on each axis of a size, if it has one. */
 export function componentValueRange(classId: string, propertyKey: string): ValueRange | undefined {
+  if (propertyKey === "opacity" && supportsOverlayOpacity(classId)) return OVERLAY_OPACITY_RANGE;
   const ranges = COMPONENT_VALUE_RANGES.get(classId);
   return ranges && Object.hasOwn(ranges, propertyKey) ? ranges[propertyKey] : undefined;
 }

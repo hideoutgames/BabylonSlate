@@ -1,5 +1,6 @@
 import { parseOverlayVisualStyle, type OverlayVisualStyle } from "./overlay-visual-style";
 import { text2DCharacters } from "./text2d-appear";
+import { numberInRange, type ValueRange } from "./value-range";
 
 export { UI_CONTROL_2D_CLASS_IDS, isUIControl2DClass, isInteractiveUIControl2DClass, type UIControl2DClassId } from "./ui-controls2d-classes";
 
@@ -134,17 +135,25 @@ export function uiControl2DDisplayText(text: string, inputType: UITextInputType)
   return inputType === "password" ? "\u2022".repeat(text2DCharacters(text).length) : text;
 }
 
+/** What a 2D control's numbers are held to by the Inspector and by a write while the game runs; Value and Selected Index also stay within the control's Min and Max or options. */
+export const UI_CONTROL_2D_RANGES = {
+  width: { min: 0.1 }, height: { min: 0.1 }, fontSize: { min: 0.1 },
+  step: { min: 0 },
+  maxLength: { min: 0, whole: true },
+  selectedIndex: { min: -1, whole: true },
+} as const satisfies Record<string, ValueRange>;
+
 export function parseUIControl2DProperties(classId: string, source: Partial<UIControl2DProperties> | Record<string, unknown> = {}): UIControl2DProperties {
   const authoredMin = finite(source.min, 0);
   const authoredMax = finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1);
   const min = Math.min(authoredMin, authoredMax);
   const max = Math.max(authoredMin, authoredMax);
-  const step = Math.max(0, finite(source.step, classId === "2DNumericInputComponent" ? 1 : classId === "2DProgressBarComponent" ? 0 : 0.01));
+  const step = numberInRange(source.step, classId === "2DNumericInputComponent" ? 1 : classId === "2DProgressBarComponent" ? 0 : 0.01, UI_CONTROL_2D_RANGES.step);
   const range = { min, max, step };
   const lower = clampUIControl2DValue(finite(source.lowerValue, min), range);
   const upper = clampUIControl2DValue(finite(source.upperValue, max), range);
   const options = Array.isArray(source.options) ? source.options.filter((option): option is string => typeof option === "string") : [];
-  const maxLength = Math.max(0, Math.floor(finite(source.maxLength, 0)));
+  const maxLength = numberInRange(source.maxLength, 0, UI_CONTROL_2D_RANGES.maxLength);
   const inputType = parseUITextInputType(source.inputType);
   const compact = classId === "2DCheckboxComponent" || classId === "2DRadioButtonComponent";
   const assets = Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.flatMap((part) => ["Material", "Texture"].map((kind) => {

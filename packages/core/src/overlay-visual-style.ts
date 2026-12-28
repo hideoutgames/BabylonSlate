@@ -1,5 +1,6 @@
 import { OVERLAY_SLOT_BOX_CLASS_IDS } from "./overlay-slot";
 import { isUIControl2DClass } from "./ui-controls2d-classes";
+import { numberInRange, type ValueRange } from "./value-range";
 
 /** Multipliers belong to one visual component, never its shared material asset. */
 export type OverlayVisualStyle = { opacity: number; tint: [number, number, number, number] };
@@ -17,9 +18,11 @@ const containerOpacityClasses: ReadonlySet<string> = new Set<string>([...OVERLAY
 /** Whether a 2D class has an Opacity: a visual (`supportsOverlayVisualStyle`) or a container of visuals. It multiplies its descendants'. */
 export function supportsOverlayOpacity(classId: string): boolean { return supportsOverlayVisualStyle(classId) || containerOpacityClasses.has(classId); }
 
+/** What a 2D element's Opacity is held to by the Inspector and by a write while the game runs. */
+export const OVERLAY_OPACITY_RANGE = { min: 0, max: 1 } as const satisfies ValueRange;
 /** An Opacity value as it draws: a finite number clamped to 0–1, else 1. */
 export function overlayOpacityValue(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+  return numberInRange(value, 1, OVERLAY_OPACITY_RANGE);
 }
 
 export function parseOverlayVisualStyle(value: unknown): OverlayVisualStyle {
@@ -28,7 +31,7 @@ export function parseOverlayVisualStyle(value: unknown): OverlayVisualStyle {
   const raw = source.tint as Record<string, unknown> | unknown[] | undefined;
   const tint = Array.isArray(raw) ? raw : raw ? [raw.x ?? raw.r, raw.y ?? raw.g, raw.z ?? raw.b, raw.w ?? raw.a] : [];
   return {
-    opacity: Math.max(0, Math.min(1, finite(source.opacity, 1))),
+    opacity: overlayOpacityValue(source.opacity),
     tint: [Math.max(0, finite(tint[0], 1)), Math.max(0, finite(tint[1], 1)), Math.max(0, finite(tint[2], 1)), Math.max(0, Math.min(1, finite(tint[3], 1)))],
   };
 }

@@ -2,6 +2,8 @@
 
 A component gives an actor one ability: drawing a mesh, simulating a body, casting light, playing a sound. Select an actor and tap **Add Component** to attach one, then change its settings in the **Inspector**. Each page here lists the settings the Inspector shows. Most components work in world scenes, while the 2D Overlay components work only in Scene Layers; lights, cameras, water and other world-only components cannot be added to a layer. See [Actors](../scenes/actors.md) and [Scene Layers](../scenes/scene-layers.md).
 
+A setting's page gives its range. A number that a script, a Timeline track or the Inspector during Play sets past the end of what the component can use becomes the nearest one it can, so reading it back gives what is in use: a light's Range set to 0 becomes 1. A value that is not a finite number keeps the current one. Where only the Inspector's slider ends, a script can go further, as with a light's Intensity or a text's Size.
+
 ## World
 
 | Component | Description |
@@ -82,7 +84,7 @@ A component gives an actor one ability: drawing a mesh, simulating a body, casti
 
 ## 2D Overlay
 
-These components work only in Scene Layers.
+These components work only in Scene Layers. They all have a [Visibility](../scenes/scene-layers.md#visibility), and those that can hold other elements also have **Content Padding**, **Clipping** and size settings, which [Elements inside elements](../scenes/scene-layers.md#elements-inside-elements) explains.
 
 | Component | Description |
 | --- | --- |

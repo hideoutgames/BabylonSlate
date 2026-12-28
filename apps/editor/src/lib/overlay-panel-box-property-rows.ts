@@ -5,7 +5,7 @@ import {
   parseOverlayWrapBoxProperties, type SerializedComponent,
 } from "@haptic/core";
 import { humanizePropertyLabel, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
-import { LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { rangeLimits, LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 import { CONTAINER_PADDING_DESCRIPTION, CONTAINER_PADDING_LABEL } from "./overlay-slot-property-rows";
 
 const PADDING_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] as const;
@@ -21,7 +21,7 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   if (!isOverlayPanelBoxClass(classId)) return null;
   const box = parseOverlayLayoutProperties(properties, classId);
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
-  const number = (key: string, value: number, min = 0): Extract<PropertyRow, { kind: "number" }> => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value, min, onChange: (next) => update(key, next) });
+  const number = (key: string, value: number): Extract<PropertyRow, { kind: "number" }> => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value, ...rangeLimits(classId, key), onChange: (next) => update(key, next) });
   // Sizes, gaps and paddings are stored in pixels.
   const pixels = (key: string, value: number): PropertyRow => ({ ...number(key, value), ...LAYOUT_PIXEL_ROW });
   const select = (key: string, value: string, values: readonly string[]): PropertyRow => ({
