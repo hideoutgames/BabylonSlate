@@ -33,6 +33,7 @@ Choose **Place Actors > Gameplay > NavMesh Blocker**. It is not in the **Add Com
 - A blocker on a hidden actor still blocks. Destroy the actor, or set its scale to 0, to open the ground.
 - A blocker that moves rebuilds the mesh around it. That costs little for doors and vehicles, but a blocker tens of metres wide that moves every frame can take most of the frame.
 - A Cost blocker applies in Play. Agents choose cheaper routes around it when they can.
+- A Cost blocker makes every piece of the NavMesh it touches more expensive, not only the ground inside its volume. Open ground is often one large piece, and then agents walk straight through the blocker. A NavMesh baked with **Support Dynamic Obstacles** has smaller pieces, so agents go around it, though in a wider curve than its volume needs. Press <kbd>Shift</kbd>+<kbd>N</kbd> in the viewport to see the mesh.
 - Scripts can read **Dynamic** and read or set **Kind**, **Area** and **Cost**. A change applies in Play to a Dynamic blocker; a static one keeps what was baked.
 - The editor draws it as an amber dotted volume.
 
