@@ -407,7 +407,8 @@ describe("anim graph document", () => {
     expect(doc.stateMachine.states.map((row) => row.name)).toEqual(["Idle"]);
     expect(singlePlayerOf(doc.stateMachine.states[0]!.stateGraph)?.type).toBe("anim.pose.sequencePlayer");
     expect(animGraphDimension(doc)).toBe("3d");
-    expect(validateAnimGraph(doc)).toEqual([]);
+    // It names no Animation yet.
+    expect(validateAnimGraph(doc).map((row) => [row.severity, row.code, row.nodeId])).toEqual([["warning", "anim.missingClip", "player"]]);
     const twoD = createDefaultAnimGraph("Robot", { dimension: "2d", skeletonGuid: "rig" });
     expect(twoD.skeletonGuid).toBeNull();
     expect(singlePlayerOf(twoD.stateMachine.states[0]!.stateGraph)?.type).toBe("anim.frame.spritePlayer");
@@ -560,12 +561,29 @@ describe("validateAnimGraph", () => {
     expect(codes(playing("2d", "robot-walk", null), catalog, "2d")).toEqual([]);
   });
 
+  it.each([
+    ["anim.pose.sequencePlayer", "Sequence Player plays nothing until it names an Animation."],
+    ["anim.pose.sequenceEvaluator", "Sequence Evaluator plays nothing until it names an Animation."],
+    ["anim.pose.blendSpacePlayer", "Blend Space Player plays nothing until it names a Blend Space."],
+    ["anim.frame.spritePlayer", "Sprite Animation Player plays nothing until it names a Sprite Animation."],
+    ["anim.frame.spriteBlendSpacePlayer", "Sprite Blend Space Player plays nothing until it names a Sprite Blend Space."],
+  ])("warns for a %s with nothing to play, and not once it names an asset", (type, message) => {
+    const rows = (assetGuid?: string) => {
+      const doc = createDefaultAnimGraph();
+      const state = doc.stateMachine.states[0]!;
+      state.stateGraph = { ...state.stateGraph, nodes: state.stateGraph.nodes.map((row) => (row.id === "player" ? { ...row, type, data: { assetGuid } } : row)) };
+      return validateAnimGraph(doc).map((row) => `${row.code}: ${row.message}`);
+    };
+    expect(rows()).toEqual([`anim.missingClip: ${message} Choose one in the Inspector.`]);
+    expect(rows("walk")).toEqual([]);
+  });
+
   it("rejects duplicate variable names", () => {
     const doc: AnimGraphDocument = {
       ...createDefaultAnimGraph(),
       variables: [{ id: "a", name: "Speed", typeId: "float" }, { id: "b", name: "speed", typeId: "float" }],
     };
-    expect(codes(doc)).toEqual([["anim.duplicateVariable", "b", null]]);
+    expect(codes(doc)).toEqual([["anim.duplicateVariable", "b", null], ["anim.missingClip", "player", "state"]]);
   });
 
   it("reports an Enum variable with no Enum, an Enum that is gone and a default its Enum no longer has", () => {
@@ -582,8 +600,9 @@ describe("validateAnimGraph", () => {
       ["error", "type.unbound_enum", "unset"],
       ["error", "ref.unknown_guid", "gone"],
       ["warning", "enum.missing_member", "stale"],
+      ["warning", "anim.missingClip", "player"],
     ]);
-    expect(validateAnimGraph(doc, [], { enums }).at(-1)?.message)
+    expect(validateAnimGraph(doc, [], { enums }).find((row) => row.nodeId === "stale")?.message)
       .toBe('Variable "stale": Stance no longer has the member its default was for, so the game uses its first member, Standing. Choose another member.');
   });
 

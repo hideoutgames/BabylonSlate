@@ -291,6 +291,7 @@
 | `anim.clipSkeleton` | An Animation or Blend Space is not on the graph's Skeleton. Choose one for that Skeleton. |
 | `anim.skeletonMismatch` | An Animation's Skeleton does not match its Model's. Choose an Animation for that Skeleton. |
 | `anim.additiveAsPose` | An additive Animation plays as a pose. Play it through **Apply Additive**'s **Additive** input. |
+| `anim.missingClip` | A player names no Animation, Sprite Animation or Blend Space, so it plays nothing. Choose one. |
 | `anim.notAdditive` | An Animation that is not additive feeds **Apply Additive**'s **Additive** input. Use an additive Animation. |
 | `anim.spriteMissing` | A 2D Animation Graph is on an actor whose Sprite component has no Sprite, so it shows nothing in the game. Choose a Sprite. |
 | `anim.mixedEvent` | An Animation Event has a Duration in some clips but none in others, whose events do not run its node. Give them all a Duration, or rename those without one. |

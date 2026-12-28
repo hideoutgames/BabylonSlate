@@ -602,7 +602,11 @@ export function validateAnimGraph(
     }
     for (const node of graph.nodes) {
       const assetGuid = typeof node.data.assetGuid === "string" ? node.data.assetGuid : "";
-      if (!assetGuid) continue;
+      if (!assetGuid) {
+        const missing = UNSET_PLAYERS[node.type];
+        if (missing) diagnostics.push({ code: "anim.missingClip", message: `${missing[0]} plays nothing until it names ${missing[1]}. Choose one in the Inspector.`, nodeId: node.id, location, severity: "warning" });
+        continue;
+      }
       if (isBlendSpacePlayerType(node.type)) {
         diagnostics.push(...blendSpaceDiagnostics(doc, byGuid, node.id, node.type, assetGuid, location, options.dimension));
         continue;
@@ -661,6 +665,15 @@ function enumVariableDiagnostics(variable: AnimGraphVariable, enums: Readonly<Re
     severity: "warning",
   }];
 }
+
+/** The nodes that play an asset: their titles and what each plays. */
+const UNSET_PLAYERS: Readonly<Record<string, readonly [title: string, asset: string]>> = {
+  "anim.pose.sequencePlayer": ["Sequence Player", "an Animation"],
+  "anim.pose.sequenceEvaluator": ["Sequence Evaluator", "an Animation"],
+  "anim.pose.blendSpacePlayer": ["Blend Space Player", "a Blend Space"],
+  "anim.frame.spritePlayer": ["Sprite Animation Player", "a Sprite Animation"],
+  "anim.frame.spriteBlendSpacePlayer": ["Sprite Blend Space Player", "a Sprite Blend Space"],
+};
 
 const SKELETAL_CONTROL_TITLES: Record<string, string> = {
   [ANIM_CONTROL_LOOK_AT_TYPE]: "Look at",
