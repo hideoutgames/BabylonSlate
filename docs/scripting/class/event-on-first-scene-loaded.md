@@ -11,7 +11,7 @@ Runs once per session when the first scene has finished loading.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Scene Name | String | The scene's display name, not its asset ID. |
+| Scene Name | String | The scene's display name, not its asset ID: the **Name** in its [Scene Settings](../../scenes/index.md), which starts as its asset's name. |
 
 ## Notes
 

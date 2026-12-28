@@ -471,6 +471,15 @@ describe("TilemapDetails", () => {
   });
 });
 
+it("offers Reset on every layer row that differs from what a new layer starts with", async () => {
+  const map = createDefaultTilemapPayload();
+  const onChange = vi.fn();
+  render(<TilemapHarness initial={{ ...map, layers: [{ ...map.layers[0]!, visible: false, collision: false, orderInLayer: 3, parallax: { x: 0.5, y: 1 } }] } as unknown as Record<string, unknown>} onChange={onChange} />);
+  for (const id of ["layer-visible", "layer-collision", "layer-order", "layer-parallax"])
+    fireEvent.click(await screen.findByTestId(`property-${id}-reset`));
+  expect(onChange.mock.lastCall![0].layers[0]).toMatchObject({ visible: true, collision: true, orderInLayer: 0, parallax: { x: 1, y: 1 } });
+});
+
 describe("TilemapPalette", () => {
   it("loads a closed tileset and sets the paint GID from a thumb", async () => {
     const onChange = vi.fn();
@@ -1556,7 +1565,7 @@ describe("Tilemap editor views", () => {
     }
   });
 
-  it("mounts only the Palette tiles in view of a large sheet, and follows the scroll", async () => {
+  it("lays out the Palette as the sheet, mounting only the tiles in view, and follows the scroll both ways", async () => {
     loadAssetDocument.mockImplementation(async (_kind: string, path: string) =>
       path === GROUND_PATH ? ensureTilesetTiles({ ...createDefaultTilesetPayload(), atlasWidth: 2048, atlasHeight: 2048 }) : null,
     );
@@ -1574,7 +1583,7 @@ describe("Tilemap editor views", () => {
         else Reflect.deleteProperty(HTMLElement.prototype, key);
       });
     };
-    stub("clientWidth", (id) => (id === "tilemap-palette-grid-ts-ground" ? 400 : 0));
+    stub("clientWidth", (id) => (id === "tilemap-palette-grid-ts-ground" || id === "tilemap-palette-scroll" ? 400 : 0));
     stub("clientHeight", (id) => (id === "tilemap-palette-scroll" ? 200 : 0));
     stub("offsetTop", (id) => (id === "tilemap-palette-grid-ts-ground" ? 60 : 0));
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -1586,17 +1595,25 @@ describe("Tilemap editor views", () => {
       render(<TilemapHarness initial={map as unknown as Record<string, unknown>} onChange={() => {}} />);
       await screen.findByTestId("tilemap-palette-tile-1");
       const mounted = () => screen.getAllByTestId(/^tilemap-palette-tile-\d+$/).map((tile) => Number(tile.dataset.gid));
-      // 9 columns of 36 px fit 384 px; 200 px of view shows 4 rows, and 4 more each way are kept.
-      expect(mounted().length).toBeLessThanOrEqual(9 * 8);
+      // The sheet is 128 tiles across, each 36 px and a gap: 400 by 200 px of view shows 10 by 4, with 4 more each way kept.
+      expect(mounted().length).toBeLessThanOrEqual(14 * 9);
       expect(mounted()[0]).toBe(1);
+      const at = (gid: number) => screen.getByTestId(`tilemap-palette-tile-${gid}`).style;
+      expect([at(3).gridColumn, at(3).gridRow, at(128 + 3).gridColumn, at(128 + 3).gridRow]).toEqual(["3", "1", "3", "2"]);
+      // A search lists its matches side by side, as many as fit.
+      fireEvent.change(screen.getByLabelText("Search Tiles"), { target: { value: "tile 12" } });
+      expect(mounted().slice(0, 3)).toEqual([12, 120, 121]);
+      expect([at(120).gridColumn, at(120).gridRow]).toEqual(["2", "1"]);
+      fireEvent.change(screen.getByLabelText("Search Tiles"), { target: { value: "" } });
       const scroller = screen.getByTestId("tilemap-palette-scroll");
-      scroller.scrollTop = 60 + 1000 * ((384 - 8 * 4) / 9 + 4);
+      scroller.scrollTop = 60 + 100 * 40;
+      scroller.scrollLeft = 50 * 40;
       act(() => {
         fireEvent.scroll(scroller);
       });
-      expect(mounted()).toContain(1000 * 9 + 1);
+      expect(mounted()).toContain(100 * 128 + 50 + 1);
       expect(mounted()).not.toContain(1);
-      expect(mounted().length).toBeLessThanOrEqual(9 * 14);
+      expect(mounted().length).toBeLessThanOrEqual(19 * 14);
       expect(screen.getByTestId("tilemap-palette-group-ts-ground").textContent).toContain("16384");
     } finally {
       while (restore.length) restore.pop()!();

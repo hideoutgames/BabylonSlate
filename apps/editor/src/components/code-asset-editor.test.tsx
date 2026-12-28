@@ -9,6 +9,7 @@ const harness = vi.hoisted(() => ({
   documents: [] as unknown[],
   registry: { list: () => [] as unknown[] },
   epoch: 0,
+  lock: { readOnly: false, reason: null as string | null, revision: 0 },
 }));
 
 vi.mock("../services/code-compiler", async (importOriginal) => {
@@ -32,6 +33,7 @@ vi.mock("../context/document-context", async () =>
     openDocuments: harness.documents,
     assetRegistry: harness.registry,
     registryEpoch: harness.epoch,
+    getAuthoringLock: () => harness.lock,
   })),
 );
 
@@ -72,6 +74,16 @@ const type = async (value: string) => {
 afterEach(() => {
   cleanup();
   search.current = null;
+  harness.lock = { readOnly: false, reason: null, revision: 0 };
+});
+
+it("says why it cannot be edited while documents are read-only, and nothing otherwise", async () => {
+  await openTab("export default class Hero extends Actor {\n}\n");
+  expect(screen.queryByTestId("code-read-only")).toBeNull();
+  cleanup();
+  harness.lock = { readOnly: true, reason: "Read-only during Simulation Play", revision: 1 };
+  await openTab("export default class Hero extends Actor {\n}\n");
+  expect(screen.getByTestId("code-read-only").textContent).toBe("Read-only during Simulation Play");
 });
 
 it("compiles once for each change to the source, also when its problems change", async () => {

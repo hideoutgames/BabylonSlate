@@ -45,6 +45,8 @@ export const LAYOUT_FILE = "layout.json";
 export const PROJECT_CREATION_MARKER = ".haptic-creating";
 export const MAIN_CLASS_FILE = "assets/main.class.hasset";
 export const MAIN_SCENE_FILE = "assets/main.scene.hasset";
+/** The starter Scene's Name, which its scene events report: its asset's display name, as New Asset gives every other Scene. */
+const MAIN_SCENE_NAME = "main";
 
 export interface ProjectMetadata {
   name: string;
@@ -1314,7 +1316,7 @@ export function createEmptyScene(
   framing?: SceneCameraFraming | null,
 ): SerializedScene {
   return {
-    name: "Main",
+    name: MAIN_SCENE_NAME,
     viewportMode,
     settings: {
       ...createDefaultSceneSettings(viewportMode),
@@ -1347,7 +1349,7 @@ export function createDefaultScene(
           camera,
         ];
   return {
-    name: "Main",
+    name: MAIN_SCENE_NAME,
     viewportMode,
     settings: {
       ...createDefaultSceneSettings(viewportMode),

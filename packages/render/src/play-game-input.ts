@@ -273,10 +273,11 @@ export function createPlayGameInput({
     if (!acceptsGameInput() || !layersTakeInput) return;
     for (const result of applyOverlayPointer(overlayPointerState, "move", [], event.pointerId)) options.onSceneLayerPointer?.(result);
   };
+  /** All that is held lets go; what is focused stays focused (`UIControls2DInput.deactivate`). */
   const resetJoysticks = () => {
     scrollDrag = null;
     joysticks.reset();
-    uiControls.reset();
+    uiControls.deactivate();
     for (const event of releaseOverlayPointers(overlayPointerState)) options.onSceneLayerPointer?.(event);
     const captured = [...activeGamePointers.keys()];
     for (const pointerId of captured) endGamePointer(pointerId);

@@ -393,7 +393,12 @@ export class UIControls2DInput {
       else if (event.key === "Escape") { event.preventDefault(); this.closeEditor(false); this.canvas?.focus({ preventScroll: true }); }
       else if (event.key === "Tab") this.keyDown(event);
     });
-    input.addEventListener("blur", () => { if (this.editor === input) this.focus(null); });
+    input.addEventListener("blur", (event) => {
+      if (this.editor !== input) return;
+      this.deactivate();
+      // Nothing else on the page took the focus (another app or tab, a dismissed on-screen keyboard): the keys are the game's again.
+      if (!event.relatedTarget) this.canvas?.focus({ preventScroll: true });
+    });
     doc.body.append(input);
     input.focus({ preventScroll: true });
     input.select();
@@ -436,6 +441,16 @@ export class UIControls2DInput {
   refresh(): void {
     for (const [id, target] of this.captures) if (!this.usable(target)) this.release(id, true);
     if (this.focused && !this.usable(this.focused)) this.focus(null);
+  }
+
+  /**
+   * The game stopped getting input (another app, tab or part of the page has it, or it is paused): drags let go, an open
+   * list closes and an edit is confirmed, as a tap outside does. The focused control stays focused, so the next key goes on from it.
+   */
+  deactivate(): void {
+    for (const id of this.captures.keys()) this.release(id, true);
+    this.ignoredPointers.clear(); this.closeEditor(true);
+    if (this.focused && !this.focused.visual.mesh.isDisposed()) this.focused.visual.setExpanded(false);
   }
 
   reset(): void {

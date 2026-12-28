@@ -50,7 +50,7 @@ describe("SceneLayer controls", () => {
     expect(input.down(1, hits(), 400, 225)).toBe(true);
     input.move(1, 400, 175); // world +2 Y -> local +1 X; 75% rounds to 8.
     expect(visual.properties.value).toBe(8);
-    expect(visual.surfaces.find(part => part.role === "thumb")!.mesh.position.x).toBeCloseTo(1.2);
+    expect(visual.surfaces.find(part => part.role === "thumb")!.mesh.position.x).toBeCloseTo(1.08); // The thumb is 0.4 of the track's 4, so its center travels 3.6.
     input.move(1, 400, -500);
     input.release(1);
     expect(events.filter(event => event.action === "commit")).toEqual([
@@ -67,6 +67,21 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.value).toBe(6);
   });
 
+  it.each(["2DSliderComponent", "2DRangeSliderComponent"].flatMap((classId) => ["horizontal", "vertical"].map((orientation) => ({ classId, orientation }))))(
+    "keeps the thumbs of a $orientation $classId inside the track, and drags to both ends", ({ classId, orientation }) => {
+    const vertical = orientation === "vertical";
+    const { visual, input, hits } = setup(classId, { orientation, value: 0, lowerValue: 0, upperValue: 10, ...(vertical ? { width: 1, height: 4 } : {}) });
+    const reach = () => visual.surfaces.filter((part) => part.role === "thumb" && part.mesh.isEnabled())
+      .map(({ mesh }) => vertical ? Math.abs(mesh.position.y) + mesh.scaling.y / 2 : Math.abs(mesh.position.x) + mesh.scaling.x / 2);
+    for (const past of [500, -500]) {
+      for (const edge of reach()) expect(edge).toBeCloseTo(2);
+      input.down(1, hits(), 400, 225);
+      input.move(1, vertical ? 400 : 400 + past, vertical ? 225 - past : 225); input.release(1);
+    }
+    expect(visual.properties[classId === "2DSliderComponent" ? "value" : "lowerValue"]).toBe(0);
+    for (const edge of reach()) expect(edge).toBeCloseTo(2);
+  });
+
   it("retains capture across runtime state updates, rejects second-finger stealing and cancels hidden controls", () => {
     const { binding, visual, root, input, hits, events } = setup();
     input.down(1, hits(), 400, 225);
@@ -76,7 +91,7 @@ describe("SceneLayer controls", () => {
     input.move(2, 800, 225); input.release(2);
     expect(visual.properties.value).toBe(8);
     input.move(1, 425, 225);
-    expect(visual.properties.value).toBe(15);
+    expect(visual.properties.value).toBe(16);
     root.setEnabled(false); input.refresh();
     expect(input.owns(1)).toBe(false);
     expect(events.some(event => event.action === "commit")).toBe(false);
@@ -111,8 +126,8 @@ describe("SceneLayer controls", () => {
 
   it.each([
     { value: 0, start: 350, move: 425, expected: [0, 8] },
-    { value: 10, start: 450, move: 375, expected: [3, 10] },
-    { value: 5, start: 400, move: 375, expected: [3, 5] },
+    { value: 10, start: 450, move: 375, expected: [2, 10] },
+    { value: 5, start: 400, move: 375, expected: [2, 5] },
   ])("expands coincident range handles at $value in the first drag direction", ({ value, start, move, expected }) => {
     const { input, visual, hits } = setup("2DRangeSliderComponent", { lowerValue: value, upperValue: value });
     input.down(1, hits(), start, 225);

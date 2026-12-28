@@ -254,6 +254,11 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
   expect(check!.rows.length).toBeGreaterThan(0);
   // An Animation Graph's variable takes its Enum in Variables, wherever a node reads it.
   expect(check!.rows.filter((row) => /has no Enum chosen.*Inspector/.test(row.message))).toEqual([]);
+  if (kind.startsWith("anim-graph")) {
+    // Play checks the graphs its game uses by the same function, so its dialog and lists hold the same rows.
+    const { diagnostics } = await act(() => actions.collectPlayPreviewScripts(new Set([asset.header.guid]), undefined, undefined, { checkAnimGraphs: true }));
+    expect(diagnostics.map(keyOf)).toEqual(check!.rows.map(keyOf));
+  }
   if (finds) expect(check!.rows.map((row) => row.code)).toEqual(expect.arrayContaining(finds));
   // A row of this graph no check finds: the live check has run once it is gone.
   const canary: Diagnostic = { severity: "error", code: "test.canary", message: "Canary", assetGuid: asset.path, graphId: id };
