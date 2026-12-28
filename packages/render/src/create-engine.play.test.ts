@@ -1181,6 +1181,35 @@ describe("Play createEngine view", () => {
       run(3);
       expect(run(40)).toBe(20);
 
+      // Another tab's viewport at 60 wants every frame while it is on, or once it is shown while it loads; its load
+      // waits for it to be shown, so hidden it leaves the Engine to the first.
+      const other = editorView();
+      other.scheduler.setFrameCap(60);
+      run(20);
+      expect(run(40)).toBe(40);
+      other.setRegisterViewEnabled(false);
+      run(3);
+      expect(run(40)).toBe(20);
+      if (queued) run(1);
+      expect(queued).toBeNull();
+      other.setRegisterViewEnabled(true);
+      expect(queued).not.toBeNull();
+      expect(run(40)).toBe(40);
+      other.scheduler.setFrameCap(15);
+      run(3);
+      other.scheduler.setVisible(false);
+      const loading = other.presentFirstFrame().catch(() => {});
+      run(3);
+      expect(run(40)).toBe(20);
+      other.scheduler.setVisible(true);
+      expect(run(40)).toBe(40);
+      other.dispose();
+      await loading;
+      await other.whenReleased();
+      await Promise.resolve();
+      run(60);
+      expect(run(40)).toBe(20);
+
       // Held under a game, it leaves the pace to the game: 15 fps, not its own 30.
       const { handle: play } = playHandle(engine);
       play.attachGameFrames({ beforeSample: () => {}, afterSample: () => {}, paired: () => false, resetClock: () => {} } as unknown as Parameters<typeof play.attachGameFrames>[0]);
