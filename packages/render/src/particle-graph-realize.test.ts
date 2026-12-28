@@ -1,5 +1,6 @@
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { UpdateSizeBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/updateSizeBlock";
@@ -29,6 +30,7 @@ import { PARTICLE_BLOCK_ADAPTERS, type ParticleBlockAdapter } from "./particle-g
 import { realizeParticleGraph, type RealizeParticleGraphResult } from "./particle-graph-realize";
 import { PARTICLE_MAX_EMITTED_STATEMENTS } from "./particle-update-compiler";
 import { GlobalParameterSession, type GlobalParameterValueSource } from "./global-parameter-values";
+import type { ParticleSpawnSink } from "./particle-spawn";
 import { animatedSpriteCell } from "./particle-sprite-sheet";
 import { installParticleGraphEffectScale } from "./particle-effect-scale";
 
@@ -388,6 +390,39 @@ describe("realizeParticleGraph", () => {
     expect(Math.abs(pulled.y)).toBeLessThan(0.01);
     expect(Math.abs(pulled.z)).toBeLessThan(0.01);
   });
+
+  /** Runs `spine` between Create Particle (at `power`, long-lived) and Emitter Output under an emitter turned and moved. */
+  const underTurnedEmitter = (space: ParticleSpace, spine: ParticleGraphNode[], options: {
+    power?: number; frames?: number; edges?: ReturnType<typeof edge>[]; extra?: ParticleGraphNode[]; spawn?: ParticleSpawnSink;
+  } = {}) => {
+    const { scene, emitter } = host();
+    emitter.rotation.set(0.4, 0.3, Math.PI / 2);
+    emitter.position.set(500, 200, -300);
+    emitter.computeWorldMatrix(true);
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -1000), scene);
+    scene.activeCamera = camera;
+    const nodes = [node("create", "particle.create", { "default:lifetime": [9], "default:emitPower": [options.power ?? 100] }), ...spine, node("output", "particle.output")];
+    const doc: ParticleGraphDocument = { ...createDefaultParticleGraphDocument(), nodes: [...nodes, ...options.extra ?? []],
+      edges: [...nodes.slice(1).map((entry, index) => edge(nodes[index]!.id, "out", entry.id, "particle")), ...options.edges ?? []] };
+    const { system } = built(realizeParticleGraph(planOf(doc), { scene, name: "graph", emitter, space, ...(options.spawn ? { spawn: () => options.spawn! } : {}) }));
+    system.start(0);
+    step(system, options.frames ?? 30);
+    expect(system.particles.length).toBeGreaterThan(5);
+    return { system, camera, world: emitter.getWorldMatrix() };
+  };
+
+  it.each((["shape.sphere", "shape.cone", "shape.cylinder"] as const).flatMap((shape) => [[shape, "world"], [shape, "local"]] as const))(
+    "launches %s particles straight outward under a turned emitter in %s Space", (shape, space) => {
+      const { system, world } = underTurnedEmitter(space, [node("shape", shape)]);
+      const inverse = Matrix.Invert(world);
+      for (const particle of system.particles) {
+        // Where it was born in the emitter's own space: nothing moves it here.
+        const outward = Vector3.TransformCoordinates(particle.position, inverse);
+        if (shape === "shape.cylinder") outward.y = 0;
+        const direction = space === "local" ? particle.direction : Vector3.TransformNormal(particle.direction, inverse);
+        expect(Vector3.Dot(outward.normalize(), direction.normalizeToNew())).toBeGreaterThan(0.9999);
+      }
+    });
 
   it("pushes particles with the Noise node's pixels every frame, and not at all until it has them", () => {
     const doc = withSpine([node("noise", "update.noise", { "default:strength": [6, 6, 6] })]);

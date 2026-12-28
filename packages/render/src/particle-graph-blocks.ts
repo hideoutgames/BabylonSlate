@@ -6,11 +6,9 @@ import {
   ParticleConditionBlockTests,
 } from "@babylonjs/core/Particles/Node/Blocks/Conditions/particleConditionBlock";
 import { BoxShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/boxShapeBlock";
-import { ConeShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/coneShapeBlock";
 import { CreateParticleBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/createParticleBlock";
 import { CylinderShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/cylinderShapeBlock";
 import { PointShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/pointShapeBlock";
-import { SphereShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/sphereShapeBlock";
 import { AlignAngleBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/alignAngleBlock";
 import { BasicColorUpdateBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/basicColorUpdateBlock";
 import { BasicPositionUpdateBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/basicPositionUpdateBlock";
@@ -88,6 +86,7 @@ import {
 } from "@haptic/particle-graph";
 import { HapticMeshShapeBlock, type ParticleMeshShapeSource } from "./particle-mesh-shape";
 import { HapticSpriteAnimateBlock, HapticSpriteCellBlock, HapticSpriteSheetBlock } from "./particle-sprite-sheet";
+import { HapticConeShapeBlock, HapticSphereShapeBlock } from "./particle-radial-shape";
 import { HapticSpawnBlock, type ParticleSpawnSink } from "./particle-spawn";
 import { BUILTIN_PARTICLE_NOISE, type ParticleNoiseSource } from "./particle-noise";
 import { particleOwnValues } from "./particle-own-values";
@@ -612,11 +611,11 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
   "shape.box": spine((name) => new BoxShapeBlock(name), (block) => ({
     direction1: block.direction1, direction2: block.direction2, boxMin: block.minEmitBox, boxMax: block.maxEmitBox,
   })),
-  "shape.sphere": spine((name) => new SphereShapeBlock(name), (block) => ({
+  "shape.sphere": spine((name) => new HapticSphereShapeBlock(name), (block) => ({
     radius: block.radius, radiusRange: block.radiusRange, directionRandomizer: block.directionRandomizer,
     direction1: block.direction1, direction2: block.direction2,
   }), (block, operation) => { block.isHemispheric = operation.properties.hemisphere === true; }),
-  "shape.cone": spine((name) => new ConeShapeBlock(name), (block) => ({
+  "shape.cone": spine((name) => new HapticConeShapeBlock(name), (block) => ({
     radius: block.radius, angle: block.angle, radiusRange: block.radiusRange, heightRange: block.heightRange,
     directionRandomizer: block.directionRandomizer, direction1: block.direction1, direction2: block.direction2,
   }), (block, operation) => { block.emitFromSpawnPointOnly = operation.properties.emitFromSpawnPointOnly === true; }),
