@@ -5,7 +5,7 @@ import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
-import { SurfaceTangentBlock } from "./surface-tangent-block";
+import { StoredTangentNormalBlock, SurfaceTangentBlock } from "./surface-tangent-block";
 import { UnitDirectionBlock } from "./unit-direction-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
 import { WaterSurfaceBlock } from "./water-surface-block";
@@ -130,6 +130,8 @@ export interface MaterialPlumbing {
   /** Vector4 for Babylon blocks that register a Vector4 normal. */
   worldNormal4?: NodeMaterialConnectionPoint;
   worldTangent?: NodeMaterialConnectionPoint;
+  /** The mesh's stored tangent in the world with its handedness (`WorldTangentBlock`). */
+  worldTangent4?: NodeMaterialConnectionPoint;
   cameraPosition?: NodeMaterialConnectionPoint;
   /** The unit view vector toward the viewer, per pixel where read in the fragment stage (`ViewVectorBlock`). */
   viewDirection?: NodeMaterialConnectionPoint;
@@ -1297,6 +1299,21 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     const normal = new NormalizeBlock(`${name}_normal`);
     plumbing.worldNormal4?.connectTo(normal.input);
     normal.output.connectTo(block.worldNormal);
+    if (plumbing.worldTangent4) {
+      if (!operation.inputs.uv) plumbing.uv?.connectTo(block.uv);
+      const stored = new StoredTangentNormalBlock(`${name}_stored`);
+      stored.mapUv = block.uv;
+      stored.meshUv = plumbing.uv ?? null;
+      block.output.connectTo(stored.derived);
+      packed.output.connectTo(stored.packed);
+      normal.output.connectTo(stored.worldNormal);
+      plumbing.worldTangent4.connectTo(stored.worldTangent);
+      return {
+        blocks: [packed, normal, block, stored],
+        inputs: { packed: packed.packed, uv: block.uv, strength: packed.strength },
+        outputs: { normal: stored.output },
+      };
+    }
     // Babylon emits a Vector4 normal; the graph pin is a Vector3.
     const split = new VectorSplitterBlock(`${name}_xyz`);
     block.output.connectTo(split.xyzw);
