@@ -5,12 +5,15 @@ import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/ima
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { NormalizeBlock } from "@babylonjs/core/Materials/Node/Blocks/normalizeBlock";
 import { TriPlanarBlock } from "@babylonjs/core/Materials/Node/Blocks/triPlanarBlock";
+import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
+import { BonesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/bonesBlock";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument, type MaterialDomain } from "@haptic/shader-graph";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { compileMaterialPlan } from "./material-compiler";
+import { UnitDirectionBlock } from "./unit-direction-block";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
 const dispose: Array<() => void> = [];
@@ -170,6 +173,31 @@ describe("Material inputs", () => {
     expect(result.material.getBlockByName(nodeBlockName(doc, "origin"))?.getClassName()).toBe("TransformBlock");
     const origin = result.material.getBlockByName("hapticFloatingOrigin") as InputBlock;
     expect(origin.output.endpoints.map((endpoint) => endpoint.ownerBlock.name)).toEqual([`${nodeBlockName(doc, "origin")}_absolute`]);
+  });
+
+  it("places Object Position by the mesh's world matrix, not by each vertex's bones", async () => {
+    const doc = surface();
+    node(doc, "origin", "input.objectPosition");
+    wire(doc, "origin", "position", "output", "emissive");
+    const result = await compile(doc);
+    const transform = result.material.getBlockByName(nodeBlockName(doc, "origin")) as TransformBlock;
+    expect(transform.transform.connectedPoint?.ownerBlock).not.toBeInstanceOf(BonesBlock);
+    const bones = result.material.attachedBlocks.find((block) => block instanceof BonesBlock) as BonesBlock;
+    expect(transform.transform.connectedPoint).toBe(bones.world.connectedPoint);
+  });
+
+  it.each(["baseColor", "worldPositionOffset"])("turns World Tangent with the mesh's own matrix and gives it at unit length into %s", async (pin) => {
+    const doc = surface();
+    doc.edges = [];
+    node(doc, "along", "input.worldTangent");
+    wire(doc, "along", "tangent", "output", pin);
+    const result = await compile(doc);
+    const unit = result.material.getBlockByName(`${nodeBlockName(doc, "along")}_unit`);
+    expect(unit).toBeInstanceOf(UnitDirectionBlock);
+    const transforms = result.material.attachedBlocks.filter((block): block is TransformBlock => block instanceof TransformBlock && /tangent/i.test(block.name) || block.name === `${nodeBlockName(doc, "along")}_world`);
+    expect(transforms.length).toBeGreaterThan(0);
+    // As a direction it would turn by the inverse transpose, as a normal does: wrong on a mesh scaled unevenly.
+    for (const transform of transforms) expect(transform.transformAsDirection).toBe(false);
   });
 
   it("gives World Normal at unit length", async () => {

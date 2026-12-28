@@ -3,6 +3,7 @@ import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality"
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
+import { UnitDirectionBlock } from "./unit-direction-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
 import { WaterSurfaceBlock } from "./water-surface-block";
 import { MirrorReflectionBlock } from "./mirror-reflection-block";
@@ -107,7 +108,10 @@ export interface MaterialPlumbing {
   localNormal?: NodeMaterialConnectionPoint;
   localTangent?: NodeMaterialConnectionPoint;
   position?: NodeMaterialConnectionPoint;
+  /** Each vertex's own matrix to the world: the mesh's, moved by its bones. */
   world?: NodeMaterialConnectionPoint;
+  /** The mesh's (or its instance's) world matrix alone, without its bones. */
+  meshWorld?: NodeMaterialConnectionPoint;
   worldPosition?: NodeMaterialConnectionPoint;
   /** The surface's world position before any displacement: the rest point a Water Waves node evaluates at. */
   restWorldPosition?: NodeMaterialConnectionPoint;
@@ -1450,7 +1454,7 @@ ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
   return { blocks: [block, unit], inputs: {}, outputs: { normal: unit.output } };
 };
 
-/** The mesh's own origin in the scene: the world matrix applied to the local origin, the same for every pixel. */
+/** The mesh's own origin in the scene: its world matrix, without its bones, applied to the local origin, the same for every pixel. */
 ADAPTERS["input.objectPosition"] = ({ name, plumbing }) => {
   if (plumbing.objectPosition) {
     if (!plumbing.worldOrigin) return { blocks: [], inputs: {}, outputs: { position: plumbing.objectPosition } };
@@ -1459,11 +1463,11 @@ ADAPTERS["input.objectPosition"] = ({ name, plumbing }) => {
     plumbing.worldOrigin.connectTo(absolute.right);
     return { blocks: [absolute], inputs: {}, outputs: { position: absolute.output } };
   }
-  if (!plumbing.world) throw new Error("Object Position is only available in a Surface material");
+  if (!plumbing.meshWorld) throw new Error("Object Position is only available in a Surface material");
   const origin = createConstantBlock(`${name}_origin`, "vec3", [0, 0, 0]);
   const world = new TransformBlock(name);
   origin.output.connectTo(world.vector);
-  plumbing.world.connectTo(world.transform);
+  plumbing.meshWorld.connectTo(world.transform);
   if (!plumbing.worldOrigin) return { blocks: [origin, world], inputs: {}, outputs: { position: world.xyz } };
   const absolute = new AddBlock(`${name}_absolute`);
   world.xyz.connectTo(absolute.left);
@@ -1510,7 +1514,12 @@ ADAPTERS["landscape.layers"] = ({ name }) => {
 };
 
 ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
-  if (plumbing.worldTangent) return { blocks: [], inputs: {}, outputs: { tangent: plumbing.worldTangent } };
+  const unit = new UnitDirectionBlock(`${name}_unit`);
+  if (plumbing.worldTangent) {
+    // A mesh's tangent has the length its scale gives it, and shortens between vertices.
+    plumbing.worldTangent.connectTo(unit.input);
+    return single(unit, {}, { tangent: unit.output });
+  }
   const blocks: NodeMaterialBlock[] = [];
   let tangent = plumbing.localTangent;
   if (!tangent) {
@@ -1521,14 +1530,13 @@ ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
   const split = new VectorSplitterBlock(`${name}_xyz`);
   const direction = new VectorMergerBlock(`${name}_direction`);
   const world = new TransformBlock(`${name}_world`);
-  const normal = new NormalizeBlock(`${name}_unit`);
   tangent.connectTo(split.xyzw);
   split.xyzOut.connectTo(direction.xyzIn);
   direction.xyzw.connectTo(world.vector);
   plumbing.world?.connectTo(world.transform);
-  world.xyz.connectTo(normal.input);
-  blocks.push(split, direction, world, normal);
-  return { blocks, inputs: {}, outputs: { tangent: normal.output } };
+  world.xyz.connectTo(unit.input);
+  blocks.push(split, direction, world, unit);
+  return { blocks, inputs: {}, outputs: { tangent: unit.output } };
 };
 
 ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
