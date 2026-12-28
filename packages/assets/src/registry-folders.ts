@@ -55,7 +55,8 @@ export async function deleteFolderUnlocked(host: RegistryHost, rootId: string, r
       await host.deleteAssetUnlocked(asset.header.guid);
     }
   }
-  await storage.remove(folderPath);
+  // Deleted meanwhile, here or by another program: what was asked for is so, as with an asset.
+  if (await storage.exists(folderPath)) await storage.remove(folderPath);
   for (const known of [...host.knownFolders]) {
     if (isWithinFolder(known, folderPath)) {
       host.removeKnownFolder(known);
@@ -125,6 +126,9 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
   if (isWithinFolder(toPath, fromPath)) {
     throw new Error("Cannot move a folder into itself");
   }
+  if (!host.knownFolders.has(fromPath) && !(await storage.exists(fromPath))) {
+    throw new Error(`The folder ${relativeFolder} is no longer in the project. Refresh the Content Browser and try again.`);
+  }
   // Folder names keep their case as typed, but two that differ only by case are one folder on macOS, Windows and iOS.
   const folded = foldNameCase(toPath);
   const holder = folded === foldNameCase(fromPath) ? undefined : [...host.knownFolders].find((folder) => foldNameCase(folder) === folded);
@@ -192,7 +196,7 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
   const sourceStorage = host.storageOf(source);
   const targetStorage = host.storageOf(target);
   if (!host.knownFolders.has(fromPath) && !(await sourceStorage.exists(fromPath))) {
-    throw new Error(`Unknown folder ${relativeFolder}`);
+    throw new Error(`The folder ${relativeFolder} is no longer in the project. Refresh the Content Browser and try again.`);
   }
   if (host.isPathReserved(toPath) || host.knownFolders.has(toPath) || await targetStorage.exists(toPath)) {
     throw new Error(`The folder cannot go to ${toPath}: something of that name is already there. Choose another name or folder.`);

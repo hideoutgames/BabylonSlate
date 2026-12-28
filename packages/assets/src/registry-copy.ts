@@ -206,7 +206,7 @@ export async function copyFolder(
     !host.knownFolders.has(fromPath) &&
     !(await storage.exists(fromPath))
   ) {
-    throw new Error(`Unknown folder ${relativeFolder}`);
+    throw new Error(`The folder ${relativeFolder} is no longer in the project. Refresh the Content Browser and try again.`);
   }
   const folderName = relativeFolder.includes("/")
     ? relativeFolder.slice(relativeFolder.lastIndexOf("/") + 1)
@@ -275,7 +275,7 @@ export async function copyFolder(
     // Every copied Class's member ids, original → copy: one copy's references to another's members follow.
     const memberIds = new Map<string, string>();
     onProgress?.(0, assets.length);
-    for (const asset of assets) {
+    for (const [index, asset] of assets.entries()) {
       const parent = asset.path.includes("/")
         ? asset.path.slice(0, asset.path.lastIndexOf("/"))
         : "";
@@ -284,9 +284,12 @@ export async function copyFolder(
       const destFolder = suffix
         ? joinRelative(destRelative, suffix)
         : destRelative;
-      const copy = await host.withCopyWrite(asset.header.guid, () => duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds));
-      copies.push({ source: asset, copy });
-      onProgress?.(copies.length, assets.length);
+      // One deleted since the copy began is not in the folder any more; a folder deleted with it leaves nothing to copy.
+      const copy = await host.withCopyWrite(asset.header.guid, async () => host.byGuid.has(asset.header.guid)
+        ? duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds) : null);
+      if (!copy && !host.knownFolders.has(fromPath)) throw new Error(`The folder ${relativeFolder} was deleted while it was copied.`);
+      if (copy) copies.push({ source: asset, copy });
+      onProgress?.(index + 1, assets.length);
     }
     signal?.throwIfAborted();
     const remapped = await remapFolderCopyReferences(host, copies, memberIds);

@@ -49,6 +49,7 @@ function hold<K extends "writeBinary" | "readBinaryRange" | "readBinary" | "remo
   return { entered, release };
 }
 
+const edited = (note: string) => ({ usage: "data", compressionState: "compressed", width: 4, height: 4, note });
 const payloadOf = async (service: ProjectService, path: string) => (await service.loadDocument("texture", path)) as unknown as Record<string, unknown>;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -100,7 +101,7 @@ describe("a rescan while the project is written", () => {
     const remounted = service.remountRegistry();
     await scan.entered;
     await tick();
-    if (kind === "save") await service.saveDocument("texture", "assets/a.hasset", { usage: "data", compressionState: "compressed", width: 4, height: 4, note: "edited" });
+    if (kind === "save") await service.saveDocument("texture", "assets/a.hasset", edited("edited"));
     if (kind === "create") await old.duplicateAsset("a", "project");
     if (kind === "delete") await old.deleteAsset("a");
     if (kind === "move") await old.renameAsset("a", "moved");
@@ -135,14 +136,28 @@ function pauseAfterWrite(storage: MemoryStorageAdapter, at?: number) {
   return { entered, release, count: () => count };
 }
 
-/** Every operation on the project's files, over `a` and `b` at the root and `box/c` in a folder. */
+/** Saves as Save All does: a document whose asset has been deleted has no tab any more. */
+async function saveEdit(service: ProjectService, guid: string) {
+  const asset = service.registry!.getByGuid(guid);
+  if (!asset) throw new Error("The asset is no longer in the project.");
+  await service.saveDocument("texture", asset.path, edited("edited"));
+}
+
+/** Every operation on the project's files, over `a` and `b` at the root and `c` in the folder `box`, each on the asset where it is by then. */
 const OPERATIONS: Record<string, (service: ProjectService) => Promise<unknown>> = {
-  save: (service) => service.saveDocument("texture", "assets/a.hasset", { usage: "data", compressionState: "compressed", width: 4, height: 4, note: "edited" }),
-  "encode state": (service) => service.registry!.setCompressionState("a", "pending"),
-  duplicate: (service) => service.registry!.duplicateAsset("a", "project"),
-  delete: (service) => service.registry!.deleteAsset("a"),
-  rename: (service) => service.registry!.renameAsset("a", "renamed"),
-  move: (service) => service.registry!.moveAsset("a", "project", "box/a.hasset"),
+  "save a": (service) => saveEdit(service, "a"),
+  "save c": (service) => saveEdit(service, "c"),
+  "encode a": (service) => service.registry!.setCompressionState("a", "pending"),
+  "encode c": (service) => service.registry!.setCompressionState("c", "pending"),
+  "duplicate a": (service) => service.registry!.duplicateAsset("a", "project"),
+  "duplicate c": (service) => service.registry!.duplicateAsset("c", "project", "box"),
+  "delete a": (service) => service.registry!.deleteAsset("a"),
+  "delete c": (service) => service.registry!.deleteAsset("c"),
+  "rename a": (service) => service.registry!.renameAsset("a", "renamed"),
+  "rename c": (service) => service.registry!.renameAsset("c", "renamed"),
+  "move a": (service) => service.registry!.moveAsset("a", "project", "box/a.hasset"),
+  "move c": (service) => service.registry!.moveAsset("c", "project", "c.hasset"),
+  "import": async (service) => service.registry!.importFile("project", "box", "shared.hasset", await texture("shared")),
   "create folder": (service) => service.registry!.createFolder("project", "new"),
   "move folder": (service) => service.registry!.moveFolder("project", "box", "", "crate"),
   "copy folder": (service) => service.registry!.duplicateFolder("project", "box"),
@@ -190,23 +205,40 @@ const openFolderProject = async () => {
   return opened;
 };
 
-describe("a rescan in the middle of", () => {
-  it.each(Object.keys(OPERATIONS))("%s leaves the catalog as the files are", async (name) => {
+/** What an operation may answer when the other one deleted, moved or made the same thing first. */
+const OVERTAKEN = /is no longer in the project|was closed or deleted before|was deleted while it was copied|already exists/;
+
+describe("two operations that overlap", () => {
+  const beside: typeof OPERATIONS = { ...OPERATIONS, rescan: (service) => service.remountRegistry(), reload: (service) => service.loadCurrentProject() };
+
+  it.each(Object.keys(beside))("%s, stopped after each of its writes, and every other one", async (first) => {
     const counted = await openFolderProject(), counter = pauseAfterWrite(counted.storage);
-    await OPERATIONS[name]!(counted.service);
+    await beside[first]!(counted.service);
     const writes = counter.count();
     await expectCatalogMatchesFiles(counted.service, counted.storage);
     vi.restoreAllMocks();
-    expect(writes).toBeGreaterThan(0);
-    for (let at = 1; at <= writes; at++) {
-      const { storage, service } = await openFolderProject(), paused = pauseAfterWrite(storage, at);
-      const operation = OPERATIONS[name]!(service);
-      operation.catch(() => {});
-      await paused.entered;
-      await service.remountRegistry();
-      paused.release();
-      await operation;
-      await expectCatalogMatchesFiles(service, storage).catch((error: unknown) => { throw new Error(`${name}, rescan after write ${at} of ${writes}`, { cause: error }); });
+    for (const second of Object.keys(beside)) for (let at = Math.min(1, writes); at <= writes; at++) {
+      const { storage, service } = await openFolderProject(), paused = at ? pauseAfterWrite(storage, at) : null;
+      const attempt = async (name: string) => beside[name]!(service).then(() => null, (error: unknown) => String(error));
+      const running = attempt(first);
+      await paused?.entered;
+      const other = attempt(second);
+      for (let turn = 0; turn < 6; turn++) await new Promise((resolve) => setImmediate(resolve));
+      paused?.release();
+      const failed = { [second]: await other, [first]: await running };
+      try {
+        for (const failure of Object.values(failed)) if (failure) expect(failure).toMatch(OVERTAKEN);
+        const done = (name: string) => (name === first || name === second) && failed[name] === null;
+        for (const guid of ["a", "c"]) {
+          const asset = service.registry!.getByGuid(guid);
+          if (done(`delete ${guid}`) || (guid === "c" && done("delete folder") && asset?.path.startsWith("assets/box/"))) expect(asset).toBeUndefined();
+          if (!asset) continue;
+          if (done(`save ${guid}`)) expect(asset.header.payload.note).toBe("edited");
+          if (done(`encode ${guid}`)) expect(asset.header.payload.compressionState).toBe("pending");
+          if (done(`rename ${guid}`)) expect(asset.header.name).toBe("renamed");
+        }
+        await expectCatalogMatchesFiles(service, storage);
+      } catch (error) { throw new Error(`${second} after write ${at} of ${writes} of ${first}`, { cause: error }); }
       vi.restoreAllMocks();
     }
   });
@@ -224,6 +256,22 @@ describe("operations that overlap", () => {
     paused.release();
     await moving;
     await copying;
+    await expectCatalogMatchesFiles(service, storage);
+  });
+
+  it("copies what a folder holds while one of its assets is being deleted", async () => {
+    const { storage, service } = await openFolderProject();
+    await service.registry!.duplicateAsset("c", "project", "box");
+    const paused = pauseAfterWrite(storage, 1);
+    const deleting = service.registry!.deleteAsset("c");
+    await paused.entered;
+    const copying = service.registry!.duplicateFolder("project", "box");
+    copying.catch(() => {});
+    await tick();
+    paused.release();
+    await deleting;
+    expect(await copying).toBe("box_2");
+    expect([...(await filesOf(storage)).keys()].filter((path) => path.startsWith("assets/box"))).toEqual(["assets/box/c_2.hasset", "assets/box_2/c_2.hasset"]);
     await expectCatalogMatchesFiles(service, storage);
   });
 
