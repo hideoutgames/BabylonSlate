@@ -893,44 +893,6 @@ export function onTick(ctx) {
     runtime.stop();
   });
 
-  it("measures Scene Layer actors from the place Get Actor World Location returns, whatever the view's size", async () => {
-    const slot = { anchorMinX: 1, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 };
-    const at = (x: number, y: number) => ({ position: [x, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
-    const hud: SerializedSceneLayer = {
-      ...createDefaultSceneLayer(), name: "HUD",
-      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(1600, 900) },
-      actors: [
-        createActor("corner", "Corner", { classId: "SceneLayerActor", transform: at(600, 300), canvasSlot: slot }),
-        createActor("held", "Held", { classId: "SceneLayerActor", parentId: "corner", transform: at(10, 0) }),
-        createActor("middle", "Middle", { classId: "Hero" }),
-      ],
-    };
-    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: sceneOf([]), sceneLayerLibrary: { hud } });
-    await runtime.loadScripts([script([
-      "export function Measure(ctx, dt, tick, args) {",
-      "  const [corner, held] = ctx.args.others;",
-      "  const near = ctx.findNearestActor({ x: 600, y: 300, z: 0 }, [ctx.self, held, corner]);",
-      "  ctx.setActorWorldLocation(held, { x: 630, y: 300, z: 0 });",
-      "  ctx.args.out.push({ corner: ctx.getActorWorldLocation(corner).x, distance: Math.round(ctx.actorDistance(ctx.self, corner)),",
-      "    direction: Math.round(ctx.directionToActor(corner, ctx.self).x * 1000) / 1000, nearest: near.actor === corner, nearestDistance: near.distance,",
-      "    held: ctx.getActorWorldLocation(held).x, heldDistance: ctx.actorDistance(corner, held), heldLocal: held.transform.position.x });",
-      "}",
-    ].join("\n"), { parentClassId: "SceneLayerActor", entryPoints: [{ name: "Measure", event: "Measure", isAsync: false }] })]);
-    runtime.realizePlayWorld();
-    const layer = runtime.createSceneLayer("hud", 0)!;
-    const find = (id: string) => runtime.getWorld().findActor(`${layer.guid}:${id}`)!;
-    const out: unknown[] = [];
-    for (const width of [1600, 3200]) {
-      runtime.applySceneLayerResize(width, 900);
-      runtime.invokeScriptEvent("Hero", "Measure", find("middle"), { others: [find("corner"), find("held")], out });
-    }
-    const expected = { corner: 600, distance: 671, direction: -0.894, nearest: true, nearestDistance: 0, held: 630, heldDistance: 30, heldLocal: 30 };
-    expect(out).toEqual([expected, expected]);
-    // The wide view did draw the corner elsewhere.
-    expect(find("corner").transform.position.x).toBeCloseTo(1400);
-    runtime.stop();
-  });
-
   it("spawns the bare Scene Layer Actor into the layer of the actor that spawns it", async () => {
     await spawnBare("SceneLayerActor");
   });

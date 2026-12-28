@@ -11,22 +11,12 @@ import type { Actor } from "@haptic/object-model";
 
 export type ActorTransformMap = ReadonlyMap<string, Transform>;
 
-/** The local pose a chain composes for each of its actors. */
-type LocalPose = (actor: Actor) => Transform;
-const placedPose: LocalPose = (actor) => actor.transform;
-/**
- * The pose scripts read and write (`Actor.scriptTransform`): a Scene Layer actor's place on the layer's canvas, wherever
- * its anchors put it for the view's size.
- */
-export const scriptPose: LocalPose = (actor) => actor.scriptTransform;
-
 /** Resolve one current pose without caching transforms changed by this tick's scripts. */
 export function actorWorldTransform(
   actor: Actor,
   actorsByGuid: Pick<ReadonlyMap<string, Actor>, "get">,
-  pose: LocalPose = placedPose,
 ): Transform | null {
-  const chain = [pose(actor)];
+  const chain = [actor.transform];
   let parentId = actorParentGuid(actor);
   const visited = new Set([actor.guid]);
   while (parentId) {
@@ -35,7 +25,7 @@ export function actorWorldTransform(
     const parent = actorsByGuid.get(parentId);
     if (!parent) break;
     if (parent.destroyed) return null;
-    chain.push(pose(parent));
+    chain.push(parent.transform);
     parentId = actorParentGuid(parent);
   }
   return composeTransformChain(chain);
@@ -60,13 +50,11 @@ export function composeTransformChain(chain: readonly Transform[]): Transform {
 
 /**
  * One actor's current pose through a live guid lookup such as `World.findActor`,
- * visiting only its own ancestors. Null on a parent cycle, as `actorWorldTransform`. With `scriptPose`, in the space
- * scripts place actors in.
+ * visiting only its own ancestors. Null on a parent cycle, as `actorWorldTransform`.
  */
 export function actorChainWorldTransform(
   actor: Actor,
   findActor: (guid: string) => Actor | undefined,
-  pose: LocalPose = placedPose,
 ): Transform | null {
   const chain = new Map<string, Actor>();
   for (let current: Actor | undefined = actor; current && !chain.has(current.guid);) {
@@ -74,26 +62,25 @@ export function actorChainWorldTransform(
     const parent = actorParentGuid(current);
     current = parent ? findActor(parent) : undefined;
   }
-  return actorWorldTransform(actor, chain, pose);
+  return actorWorldTransform(actor, chain);
 }
 
 /**
  * The parent-relative pose that places `actor` at the world pose `world`, choosing among equivalent poses by its
  * current one: `world` itself without a parent (or with one no longer in the world), null when its parent is
  * destroyed, its chain is a cycle or the parent's world scale cannot be inverted. Exact where a shear-free pose
- * exists (`relativeTransform`); callers write only the channel they changed. `pose` names the space `world` is in.
+ * exists (`relativeTransform`); callers write only the channel they changed.
  */
 export function actorLocalPoseForWorld(
   actor: Actor,
   world: Transform,
   findActor: (guid: string) => Actor | undefined,
-  pose: LocalPose = placedPose,
 ): Transform | null {
   const parentId = actorParentGuid(actor);
   const parent = parentId ? findActor(parentId) : undefined;
   if (!parent) return world;
   if (parent.destroyed) return null;
-  const parentWorld = actorChainWorldTransform(parent, findActor, pose);
+  const parentWorld = actorChainWorldTransform(parent, findActor);
   return parentWorld ? relativeTransform(parentWorld, world, actor.transform) : null;
 }
 
