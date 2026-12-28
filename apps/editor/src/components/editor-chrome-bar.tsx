@@ -148,6 +148,7 @@ import {
   createDocumentTypeVisualResolver,
   type DocumentTypeVisualResolver,
 } from "../lib/document-type-visual";
+import { KEYBOARD_HOME_ATTRIBUTE, PLAY_LAUNCH_ATTRIBUTE } from "../lib/keep-keyboard-focus";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import "../shell/editor-chrome.css";
 
@@ -205,6 +206,7 @@ function DocumentTabLabel({
       data-testid={active ? "document-tab-active" : "document-tab-select"}
       className="chrome-tab-label"
       aria-current={active ? "page" : undefined}
+      {...{ [KEYBOARD_HOME_ATTRIBUTE]: active ? "" : undefined }}
       title={documentTooltip(doc.ref, lock)}
       onClick={onSelect}
     >
@@ -1163,6 +1165,7 @@ export function EditorChromeBar({
                   <Button
                     size="sm"
                     data-testid="play-preview"
+                    {...{ [PLAY_LAUNCH_ATTRIBUTE]: "" }}
                     className="chrome-action-button chrome-play-button"
                     aria-label={simulating
                       ? simulationUnavailableReason ? `Simulate (${simulationUnavailableReason})` : "Simulate"
