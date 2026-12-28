@@ -19,7 +19,8 @@ import type { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBloc
 import { Effect } from "@babylonjs/core/Materials/effect";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { VectorMergerBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorMergerBlock";
-import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
+import { BonesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/bonesBlock";
+import { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { MorphTargetsBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/morphTargetsBlock";
 import type { Rotate2dBlock } from "@babylonjs/core/Materials/Node/Blocks/rotate2dBlock";
 import { type TrigonometryBlock, TrigonometryBlockOperations } from "@babylonjs/core/Materials/Node/Blocks/trigonometryBlock";
@@ -966,6 +967,63 @@ describe("material compiler", () => {
       codeIsReady.mockRestore();
       build.mockRestore();
     }
+  });
+
+  // Validation keeps these from an authored Material: each plan is broken after lowering, and compiles when it is not.
+  describe("a plan the engine cannot build", () => {
+    const tangled = (change: (plan: ReturnType<typeof planFor>) => void) => {
+      const doc = createDefaultMaterialDocument();
+      doc.nodes.push(
+        { id: "clock", type: "input.time", position: { x: 0, y: 0 }, properties: {} },
+        { id: "facing", type: "vector.normalize", position: { x: 0, y: 0 }, properties: { "pinType:value": "vec3" } },
+        { id: "bend", type: "vector.cross", position: { x: 0, y: 0 }, properties: {} },
+      );
+      doc.edges.push(
+        { id: "clock-facing", sourceNodeId: "clock", sourcePinId: "time", targetNodeId: "facing", targetPinId: "value" },
+        { id: "facing-bend", sourceNodeId: "facing", sourcePinId: "out", targetNodeId: "bend", targetPinId: "a" },
+        { id: "bend-output", sourceNodeId: "bend", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" },
+      );
+      const plan = structuredClone(planFor(doc));
+      change(plan);
+      const result = compileMaterialPlan(plan, { scene: host(), name: "tangled" });
+      if (!result.ok) return result.diagnostics.map(({ code, nodeId }) => [code, nodeId]);
+      disposers.push(result.dispose);
+      return [];
+    };
+    const operation = (plan: ReturnType<typeof planFor>, id: string) => plan.operations.find((entry) => entry.id === id)!;
+
+    it("builds as lowered", () => expect(tangled(() => undefined)).toEqual([]));
+
+    it("reports a node this engine has no block for", () => {
+      expect(tangled((plan) => { operation(plan, "facing").nodeType = "vector.fromNewerEngine"; })).toEqual([["material.compile.unsupportedNode", "facing"]]);
+    });
+
+    it("reports a node whose block cannot be made", () => {
+      // A post-process pass has no surface to look at.
+      expect(tangled((plan) => { plan.domain = "postProcess"; operation(plan, "facing").nodeType = "input.viewDirection"; })).toEqual([["material.compile.blockFailed", "facing"]]);
+    });
+
+    it("reports a value its node cannot take", () => {
+      const connect = NodeMaterialConnectionPoint.prototype.connectTo;
+      const spy = vi.spyOn(NodeMaterialConnectionPoint.prototype, "connectTo").mockImplementation(function (this: NodeMaterialConnectionPoint, point, ignore) {
+        if (point.ownerBlock.getClassName() === "CrossBlock" && point.name === "left") throw new Error("Cannot connect these two connectors");
+        return connect.call(this, point, ignore);
+      });
+      try {
+        expect(tangled(() => undefined)).toEqual([["material.compile.connectionFailed", "bend"]]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("reports a shared vertex setup that cannot be made", () => {
+      const bones = vi.spyOn(BonesBlock.prototype, "matricesIndicesExtra", "get").mockImplementation(() => { throw new Error("no bones"); });
+      try {
+        expect(tangled(() => undefined)).toEqual([["material.compile.plumbingFailed", undefined]]);
+      } finally {
+        bones.mockRestore();
+      }
+    });
   });
 
   it("builds a Normal Map's frame around a unit normal, whatever the mesh's scale", () => {

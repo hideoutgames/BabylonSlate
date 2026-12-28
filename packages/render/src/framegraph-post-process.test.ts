@@ -321,6 +321,17 @@ it("rejects transitive logical depth before compiling or allocating a legacy ren
   expect(build.mock.calls.length).toBeLessThanOrEqual(1);
 });
 
+it("reports a pass value whose parameter the Material lacks or has as another type, and no other", async () => {
+  const { graph, diagnostics } = host([gainDocument()], {}, [], [
+    { Gain: { kind: "float", value: 0.5 }, Missing: { kind: "float", value: 1 } },
+  ]);
+  await graph.buildAsync();
+  expect(diagnostics).toEqual([expect.objectContaining({ code: "material.parameter", message: expect.stringContaining('"Missing"') })]);
+  const typed = host([gainDocument()], {}, [], [{ Gain: { kind: "vec2", value: [1, 1] } }]);
+  await typed.graph.buildAsync();
+  expect(typed.diagnostics).toEqual([expect.objectContaining({ code: "material.parameter", message: expect.stringContaining('"Gain"') })]);
+});
+
 it("hot rebuilds without retaining old apply callbacks and ignores queued updates after disposal", async () => {
   const {
     graph,
