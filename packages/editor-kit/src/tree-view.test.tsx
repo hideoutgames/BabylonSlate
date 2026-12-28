@@ -130,19 +130,19 @@ describe("TreeView", () => {
     const rows = ["a", "b", "c", "d"].map((id): TreeViewNode => ({ id, label: id, depth: 0, hasChildren: false, expanded: false }));
     const without = (...ids: string[]) => rows.filter((row) => !ids.includes(row.id));
     const active = () => document.getElementById(screen.getByRole("tree").getAttribute("aria-activedescendant")!)?.dataset.testid;
-    const view = render(<TreeView nodes={rows} selectedId="b" onSelect={vi.fn()} />);
+    const view = render(<TreeView aria-label="Tree" nodes={rows} selectedId="b" onSelect={vi.fn()} />);
     // The rows and the selection can change in either order.
-    view.rerender(<TreeView nodes={without("b")} selectedId="b" onSelect={vi.fn()} />);
-    view.rerender(<TreeView nodes={without("b")} selectedId={null} onSelect={vi.fn()} />);
+    view.rerender(<TreeView aria-label="Tree" nodes={without("b")} selectedId="b" onSelect={vi.fn()} />);
+    view.rerender(<TreeView aria-label="Tree" nodes={without("b")} selectedId={null} onSelect={vi.fn()} />);
     expect(active()).toBe("tree-row-c");
-    view.rerender(<TreeView nodes={without("b")} selectedId="d" onSelect={vi.fn()} />);
-    view.rerender(<TreeView nodes={without("b", "d")} selectedId={null} onSelect={vi.fn()} />);
+    view.rerender(<TreeView aria-label="Tree" nodes={without("b")} selectedId="d" onSelect={vi.fn()} />);
+    view.rerender(<TreeView aria-label="Tree" nodes={without("b", "d")} selectedId={null} onSelect={vi.fn()} />);
     expect(active()).toBe("tree-row-c");
   });
 
   it("positions its rows, and the window of them it mounts, by Touch Target Size in the touch layout", () => {
     const rows = Array.from({ length: 200 }, (_, index): TreeViewNode => ({ id: `r${index}`, label: `R${index}`, depth: 0, hasChildren: false, expanded: false }));
-    const view = render(<TreeView nodes={rows} />);
+    const view = render(<TreeView aria-label="Tree" nodes={rows} />);
     const top = (id: string) => screen.getByTestId(`tree-row-${id}`).style.top;
     const height = () => screen.getByTestId("tree-row-r1").style.height;
     act(() => setTouchTargetScale(2));
@@ -150,7 +150,7 @@ describe("TreeView", () => {
     expect([top("r3"), height()]).toEqual(["84px", "28px"]);
     act(() => setTouchUi(true));
     expect([top("r3"), height()]).toEqual(["168px", "56px"]);
-    view.rerender(<TreeView nodes={rows} touchRows />);
+    view.rerender(<TreeView aria-label="Tree" nodes={rows} touchRows />);
     expect([top("r3"), height()]).toEqual(["264px", "88px"]);
     act(() => {
       setTouchUi(false);
@@ -159,8 +159,8 @@ describe("TreeView", () => {
   });
 
   it("hands the keyboard to a folder that collapses over the active row", () => {
-    const view = render(<TreeView nodes={nodes} selectedId="child" onSelect={vi.fn()} />);
-    view.rerender(<TreeView nodes={[{ ...nodes[0]!, expanded: false }, nodes[2]!]} selectedId="child" onSelect={vi.fn()} />);
+    const view = render(<TreeView aria-label="Tree" nodes={nodes} selectedId="child" onSelect={vi.fn()} />);
+    view.rerender(<TreeView aria-label="Tree" nodes={[{ ...nodes[0]!, expanded: false }, nodes[2]!]} selectedId="child" onSelect={vi.fn()} />);
     expect(screen.getByRole("tree").getAttribute("aria-activedescendant")).toBe(screen.getByTestId("tree-row-root").id);
   });
 
@@ -361,7 +361,7 @@ describe("TreeView", () => {
   it("keeps keyboard navigation available after clicking a disclosure", () => {
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onSelect={onSelect}
         onToggleExpanded={() => {}}
@@ -379,7 +379,7 @@ describe("TreeView", () => {
   it("selects through a value preview while keeping trailing actions separate", () => {
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={[
           {
             ...nodes[1]!,
@@ -406,7 +406,7 @@ describe("TreeView", () => {
     const onSelect = vi.fn();
     const onToggleExpanded = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onSelect={onSelect}
         onToggleExpanded={onToggleExpanded}
@@ -436,7 +436,7 @@ describe("TreeView", () => {
     const onActivate = vi.fn();
     const onToggleExpanded = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onSelect={onSelect}
         onActivate={onActivate}
@@ -467,13 +467,13 @@ describe("TreeView", () => {
       { ...nodes[0]!, trailing: <button>Action</button> },
       nodes[2]!,
     ];
-    const { rerender } = render(<TreeView nodes={rows} onSelect={onSelect} />);
+    const { rerender } = render(<TreeView aria-label="Tree" nodes={rows} onSelect={onSelect} />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Action" }), {
       key: "Enter",
     });
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByRole("tree"), { key: "End" });
-    rerender(<TreeView nodes={[rows[0]!]} onSelect={onSelect} />);
+    rerender(<TreeView aria-label="Tree" nodes={[rows[0]!]} onSelect={onSelect} />);
     expect(screen.getByRole("tree").getAttribute("aria-activedescendant")).toBe(
       screen.getByTestId("tree-row-root").id,
     );
@@ -490,7 +490,7 @@ describe("TreeView", () => {
   });
 
   it("renders one row per visible node with disclosure state", () => {
-    render(<TreeView nodes={nodes} data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={nodes} data-testid="tree" />);
     expect(
       screen.getByTestId("tree-row-root").getAttribute("aria-expanded"),
     ).toBe("true");
@@ -504,7 +504,7 @@ describe("TreeView", () => {
 
   it("selects a row on tap", () => {
     const onSelect = vi.fn();
-    render(<TreeView nodes={nodes} onSelect={onSelect} data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={nodes} onSelect={onSelect} data-testid="tree" />);
     const row = screen.getByTestId("tree-row-child");
     dispatchPointerEvent(row, "pointerdown", { clientX: 10, clientY: 10 });
     dispatchPointerEvent(row, "pointerup", { clientX: 10, clientY: 10 });
@@ -518,7 +518,7 @@ describe("TreeView", () => {
     ["shiftKey", { range: true }],
   ] as const)("selects with %s click as %o", (modifier, options) => {
     const onSelect = vi.fn();
-    render(<TreeView nodes={nodes} onSelect={onSelect} data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={nodes} onSelect={onSelect} data-testid="tree" />);
     const row = screen.getByTestId("tree-row-other");
     const init = {
       pointerType: "mouse" as const,
@@ -535,7 +535,7 @@ describe("TreeView", () => {
     const onSelect = vi.fn();
     const onReparent = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onSelect={onSelect}
         onReparent={onReparent}
@@ -559,7 +559,7 @@ describe("TreeView", () => {
   it("range-selects from the current row to a two-finger tap", () => {
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         selectedId="root"
         onSelect={onSelect}
@@ -593,7 +593,7 @@ describe("TreeView", () => {
 
   it("highlights every id in selectedIds", () => {
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         selectedIds={["root", "other"]}
         data-testid="tree"
@@ -622,7 +622,7 @@ describe("TreeView", () => {
   it("toggles expansion from the disclosure control", () => {
     const onToggleExpanded = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onToggleExpanded={onToggleExpanded}
         data-testid="tree"
@@ -637,7 +637,7 @@ describe("TreeView", () => {
     const onSelect = vi.fn();
     const onToggleExpanded = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         rowHeight={44}
         onSelect={onSelect}
@@ -659,7 +659,7 @@ describe("TreeView", () => {
     vi.useFakeTimers();
     const onReparent = vi.fn();
     render(
-      <TreeView nodes={nodes} onReparent={onReparent} data-testid="tree" />,
+      <TreeView aria-label="Tree" nodes={nodes} onReparent={onReparent} data-testid="tree" />,
     );
 
     const tree = screen.getByTestId("tree");
@@ -681,7 +681,7 @@ describe("TreeView", () => {
   it("reparents with mouse click-drag", () => {
     const onReparent = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={onReparent}
         data-testid="tree"
@@ -717,7 +717,7 @@ describe("TreeView", () => {
     const onReparent = vi.fn();
     const onContextMenu = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={onReparent}
         onContextMenu={onContextMenu}
@@ -748,7 +748,7 @@ describe("TreeView", () => {
     const onSelect = vi.fn();
     const onContextMenu = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={onReparent}
         onSelect={onSelect}
@@ -780,7 +780,7 @@ describe("TreeView", () => {
     const onSelect = vi.fn();
     const onContextMenu = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={onReparent}
         onSelect={onSelect}
@@ -820,7 +820,7 @@ describe("TreeView", () => {
       const onReparent = vi.fn();
       const onContextMenu = vi.fn();
       const { unmount } = render(
-        <TreeView
+        <TreeView aria-label="Tree"
           nodes={nodes}
           onReparent={onReparent}
           onContextMenu={onContextMenu}
@@ -849,7 +849,7 @@ describe("TreeView", () => {
     const onReparent = vi.fn();
     const onExternalDragEnd = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={onReparent}
         onExternalDragEnd={onExternalDragEnd}
@@ -877,7 +877,7 @@ describe("TreeView", () => {
 
   it("does not capture the pointer on down when reparent uses hold so the list can scroll", () => {
     const capture = vi.fn();
-    render(<TreeView nodes={nodes} onReparent={() => {}} data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={nodes} onReparent={() => {}} data-testid="tree" />);
     const tree = screen.getByTestId("tree");
     tree.setPointerCapture = capture;
     dispatchPointerEvent(screen.getByTestId("tree-row-child"), "pointerdown", {
@@ -891,7 +891,7 @@ describe("TreeView", () => {
   it("captures the pointer after the reparent hold arms", () => {
     vi.useFakeTimers();
     const capture = vi.fn();
-    render(<TreeView nodes={nodes} onReparent={() => {}} data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={nodes} onReparent={() => {}} data-testid="tree" />);
     const tree = screen.getByTestId("tree");
     tree.setPointerCapture = capture;
     dispatchPointerEvent(screen.getByTestId("tree-row-child"), "pointerdown", {
@@ -908,7 +908,7 @@ describe("TreeView", () => {
   });
 
   it("lets rows pan vertically instead of taking touch-action none", () => {
-    render(<TreeView nodes={nodes} data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={nodes} data-testid="tree" />);
     expect(screen.getByTestId("tree-row-child").className).not.toContain(
       "touch-none",
     );
@@ -917,7 +917,7 @@ describe("TreeView", () => {
   it("does not select a row on a short drag that is not a swipe-add", () => {
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onSelect={onSelect}
         onReparent={() => {}}
@@ -935,7 +935,7 @@ describe("TreeView", () => {
     vi.useFakeTimers();
     const onContextMenu = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onContextMenu={onContextMenu}
         data-testid="tree"
@@ -953,7 +953,7 @@ describe("TreeView", () => {
   it("activates a row on double tap", () => {
     const onActivate = vi.fn();
     render(
-      <TreeView nodes={nodes} onActivate={onActivate} data-testid="tree" />,
+      <TreeView aria-label="Tree" nodes={nodes} onActivate={onActivate} data-testid="tree" />,
     );
     const row = screen.getByTestId("tree-row-child");
     dispatchPointerEvent(row, "pointerdown", { clientX: 10, clientY: 10 });
@@ -968,7 +968,7 @@ describe("TreeView", () => {
     setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 800 });
     try {
       const onActivate = vi.fn();
-      render(<TreeView nodes={nodes} onActivate={onActivate} />);
+      render(<TreeView aria-label="Tree" nodes={nodes} onActivate={onActivate} />);
       const row = screen.getByTestId("tree-row-child");
       const tap = () => {
         dispatchPointerEvent(row, "pointerdown", { clientX: 10, clientY: 10 });
@@ -989,7 +989,7 @@ describe("TreeView", () => {
     const onRenameDone = vi.fn();
     const rows = nodes.map((node) => node.id === "child" ? { ...node, renamable: true } : node);
     const { rerender } = render(
-      <TreeView nodes={rows} onActivate={onActivate} onRenameRequest={onRenameRequest} onRenameDone={onRenameDone} />,
+      <TreeView aria-label="Tree" nodes={rows} onActivate={onActivate} onRenameRequest={onRenameRequest} onRenameDone={onRenameDone} />,
     );
     const label = screen.getByText("Child");
     for (let tap = 0; tap < 2; tap++) {
@@ -1005,7 +1005,7 @@ describe("TreeView", () => {
     }
     expect(onActivate).toHaveBeenCalledWith("child");
     rerender(
-      <TreeView nodes={rows} renamingId="child" onActivate={onActivate} onRenameRequest={onRenameRequest} onRenameDone={onRenameDone} />,
+      <TreeView aria-label="Tree" nodes={rows} renamingId="child" onActivate={onActivate} onRenameRequest={onRenameRequest} onRenameDone={onRenameDone} />,
     );
     const input = screen.getByRole("textbox", { name: "Rename Child" }) as HTMLInputElement;
     expect(document.activeElement).toBe(input);
@@ -1018,7 +1018,7 @@ describe("TreeView", () => {
   it("edits only the rename value and keeps the bracketed suffix outside the input", () => {
     const onRenameDone = vi.fn();
     const rows = [{ id: "mesh", label: "Mesh (mannequin)", depth: 0, hasChildren: false, expanded: false, renamable: true, renameValue: "Mesh", renameSuffix: "(mannequin)" }];
-    render(<TreeView nodes={rows} renamingId="mesh" onRenameDone={onRenameDone} />);
+    render(<TreeView aria-label="Tree" nodes={rows} renamingId="mesh" onRenameDone={onRenameDone} />);
     const input = screen.getByRole("textbox", { name: "Rename Mesh (mannequin)" }) as HTMLInputElement;
     expect(input.value).toBe("Mesh");
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, "Mesh".length]);
@@ -1030,7 +1030,7 @@ describe("TreeView", () => {
 
   it("draws only the muted parts of a label muted, as one text and one name", () => {
     const row = { depth: 0, hasChildren: false, expanded: false };
-    render(<TreeView selectedId="arm" nodes={[
+    render(<TreeView aria-label="Tree" selectedId="arm" nodes={[
       { ...row, id: "arm", label: "Arm 2 (Mesh) (arm-2)", tone: "warning", labelParts: [{ text: "Arm 2" }, { text: "(Mesh)", muted: true }, { text: "(arm-2)", muted: true }] },
       { ...row, id: "plain", label: "Wall (Mesh)" },
     ]} />);
@@ -1046,13 +1046,13 @@ describe("TreeView", () => {
     const onRenameRequest = vi.fn();
     const onRenameDone = vi.fn();
     const rows = [{ id: "wall", label: "Wall (Mesh)", labelParts: [{ text: "Wall" }, { text: "(Mesh)", muted: true }], depth: 0, hasChildren: false, expanded: false, renamable: true, renameValue: "Wall", renameSuffix: "(Mesh)" }];
-    const { rerender } = render(<TreeView nodes={rows} onRenameRequest={onRenameRequest} />);
+    const { rerender } = render(<TreeView aria-label="Tree" nodes={rows} onRenameRequest={onRenameRequest} />);
     for (let tap = 0; tap < 2; tap++) {
       dispatchPointerEvent(screen.getByText("(Mesh)"), "pointerdown", { clientX: 10, clientY: 10 });
       dispatchPointerEvent(screen.getByText("(Mesh)"), "pointerup", { clientX: 10, clientY: 10 });
     }
     expect(onRenameRequest).toHaveBeenCalledWith("wall");
-    rerender(<TreeView nodes={rows} renamingId="wall" onRenameDone={onRenameDone} />);
+    rerender(<TreeView aria-label="Tree" nodes={rows} renamingId="wall" onRenameDone={onRenameDone} />);
     const input = screen.getByRole("textbox", { name: "Rename Wall (Mesh)" }) as HTMLInputElement;
     expect(input.value).toBe("Wall");
     expect(screen.getAllByText("(Mesh)")).toHaveLength(1);
@@ -1062,7 +1062,7 @@ describe("TreeView", () => {
   });
 
   it("renders an empty label with no nodes", () => {
-    render(<TreeView nodes={[]} emptyLabel="No actors" data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={[]} emptyLabel="No actors" data-testid="tree" />);
     expect(screen.getByText("No actors")).toBeTruthy();
   });
 
@@ -1070,7 +1070,7 @@ describe("TreeView", () => {
     const onReparent = vi.fn();
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={[
           {
             ...nodes[2]!,
@@ -1098,7 +1098,7 @@ describe("TreeView", () => {
     const onMenu = vi.fn();
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={[{ ...nodes[2]!, trailing: <button type="button" data-testid="row-menu" onMouseDown={onMenu} onClick={onMenu}>…</button> }]}
         onSelect={onSelect}
         data-testid="tree"
@@ -1127,7 +1127,7 @@ describe("TreeView", () => {
     const onExternalDrop = vi.fn();
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onExternalDrop={onExternalDrop}
         onSelect={onSelect}
@@ -1170,7 +1170,7 @@ describe("TreeView", () => {
     const renderTree = (dragOutSideways: boolean) => {
       cleanup();
       render(
-        <TreeView
+        <TreeView aria-label="Tree"
           nodes={nodes}
           onExternalDrop={onExternalDrop}
           onExternalDragMove={onExternalDragMove}
@@ -1213,7 +1213,7 @@ describe("TreeView", () => {
     const onExternalDrop = vi.fn();
     const onExternalDragMove = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes.map((node) =>
           node.id === "child" ? { ...node, draggable: false } : node,
         )}
@@ -1256,7 +1256,7 @@ describe("TreeView", () => {
     const onExternalDrop = vi.fn();
     const onSelect = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onExternalDrop={onExternalDrop}
         onSelect={onSelect}
@@ -1302,7 +1302,7 @@ describe("TreeView", () => {
     vi.useFakeTimers();
     const onExternalDrop = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onExternalDrop={onExternalDrop}
         data-testid="tree"
@@ -1337,7 +1337,7 @@ describe("TreeView", () => {
   it("does not external-drop when the pointer is released inside the tree", () => {
     const onExternalDrop = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onExternalDrop={onExternalDrop}
         data-testid="tree"
@@ -1376,7 +1376,7 @@ describe("TreeView", () => {
     const onExternalDrop = vi.fn();
     const onReparent = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onExternalDrop={onExternalDrop}
         onReparent={onReparent}
@@ -1419,7 +1419,7 @@ describe("TreeView", () => {
     ["beside", 260, 110],
   ])("drops nothing when a row is released %s the tree", (_side, clientX, clientY) => {
     const onReparent = vi.fn();
-    render(<TreeView nodes={nodes} onReparent={onReparent} data-testid="tree" />);
+    render(<TreeView aria-label="Tree" nodes={nodes} onReparent={onReparent} data-testid="tree" />);
     const tree = screen.getByTestId("tree");
     tree.getBoundingClientRect = () =>
       ({ top: 100, left: 0, right: 200, bottom: 184, width: 200, height: 84 }) as DOMRect;
@@ -1439,7 +1439,7 @@ describe("TreeView", () => {
     const onExternalDrop = vi.fn();
     const onReparent = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onExternalDrop={onExternalDrop}
         onReparent={onReparent}
@@ -1478,7 +1478,7 @@ describe("TreeView", () => {
 
   it("shows a before-line on the hovered row without outlining it or the row above", () => {
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={() => {}}
         data-testid="tree"
@@ -1514,7 +1514,7 @@ describe("TreeView", () => {
 
   it("shows an after-line on the hovered row without outlining the next row", () => {
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={() => {}}
         data-testid="tree"
@@ -1550,7 +1550,7 @@ describe("TreeView", () => {
   it("reparents before a row when released in the top edge band", () => {
     const onReparent = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={onReparent}
         data-testid="tree"
@@ -1581,7 +1581,7 @@ describe("TreeView", () => {
   it("reparents after a row when released in the bottom edge band", () => {
     const onReparent = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onReparent={onReparent}
         data-testid="tree"
@@ -1613,7 +1613,7 @@ describe("TreeView", () => {
     const onExternalDragMove = vi.fn();
     const onReparent = vi.fn();
     render(
-      <TreeView
+      <TreeView aria-label="Tree"
         nodes={nodes}
         onExternalDrop={() => {}}
         onExternalDragMove={onExternalDragMove}
@@ -1657,7 +1657,7 @@ describe("TreeView", () => {
       let commits = 0;
       render(
         <Profiler id="tree" onRender={() => { commits += 1; }}>
-          <TreeView nodes={items} data-testid="tree" />
+          <TreeView aria-label="Tree" nodes={items} data-testid="tree" />
         </Profiler>,
       );
       const tree = screen.getByTestId("tree");
@@ -1691,7 +1691,7 @@ describe("TreeView", () => {
     let commits = 0;
     render(
       <Profiler id="tree" onRender={() => { commits += 1; }}>
-        <TreeView nodes={nodes} onReparent={() => {}} data-testid="tree" />
+        <TreeView aria-label="Tree" nodes={nodes} onReparent={() => {}} data-testid="tree" />
       </Profiler>,
     );
     const tree = screen.getByTestId("tree");

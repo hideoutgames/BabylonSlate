@@ -145,6 +145,8 @@ export function ContentBrowserAssetPane({
         ref={attachPane}
         className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain"
         data-testid="content-browser-asset-grid"
+        role="group"
+        aria-label="Assets"
         aria-busy={searchPending || undefined}
         tabIndex={0}
         onClick={() => {

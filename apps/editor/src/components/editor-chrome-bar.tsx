@@ -266,6 +266,9 @@ function SortableDocumentTab({
       )}
       {...attributes}
       {...listeners}
+      // It holds the label and Close buttons, so it is a group: dnd-kit's own "button" would hide them from a reader.
+      role="group"
+      aria-label={`Move ${doc.ref.label}`}
     >
       <DocumentTabLabel doc={doc} icon={icon} active={active} onSelect={onSelect} />
       <Button

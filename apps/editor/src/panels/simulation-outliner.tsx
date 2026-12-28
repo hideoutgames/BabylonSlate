@@ -46,7 +46,7 @@ export function SimulationOutliner({ store, panel }: { store: SimulationInspecti
       <div className="shrink-0 p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Objects" /></div>
       {state.identityError ? <p role="status" className="shrink-0 px-2 text-xs text-destructive">{state.identityError}</p> : null}
       <div className="min-h-0 flex-1">
-        <TreeView nodes={nodes} selectedId={state.selected ? runtimeIdentityKey(state.selected) : null}
+        <TreeView aria-label="Runtime Objects" nodes={nodes} selectedId={state.selected ? runtimeIdentityKey(state.selected) : null}
           onSelect={key => { const row = byId.get(key); if (row) store.select(row.identity); }}
           onToggleExpanded={key => setCollapsed(previous => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next; })}
           emptyLabel={state.connected ? "No Runtime Objects" : "Preparing Simulation…"} />

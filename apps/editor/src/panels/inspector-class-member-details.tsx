@@ -31,6 +31,7 @@ import {
   type PinListRow,
   type VariableTypeFieldsValue,
   type PropertyRow,
+  ValueButton,
 } from "@haptic/editor-kit";
 import { newColorValue } from "../lib/class-member-sections";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
@@ -325,10 +326,11 @@ function ClassMemberRows({
         {isObject || isClass ? (
           <Field>
             <FieldLabel>Class Type</FieldLabel>
-            <Button
+            <ValueButton
               type="button"
               variant="outline"
               className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+              aria-label="Class Type"
               data-testid="inspector-member-class-type"
               onClick={() => setClassPickerOpen(true)}
             >
@@ -338,7 +340,7 @@ function ClassMemberRows({
                   typeClassId,
                 ),
               )}
-            </Button>
+            </ValueButton>
           </Field>
         ) : isStruct || isEnum ? (
           <Field>
@@ -348,6 +350,7 @@ function ClassMemberRows({
                 type="button"
                 variant="outline"
                 className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+                aria-label={isEnum ? "Enum Type" : "Record Type"}
                 data-testid="inspector-member-type-asset"
                 onClick={() => setTypeAssetPickerOpen(true)}
               >
@@ -387,10 +390,11 @@ function ClassMemberRows({
               }}
               data-testid="inspector-member-asset-type-picker"
             >
-              <Button
+              <ValueButton
                 type="button"
                 variant="outline"
                 className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+                aria-label="Asset Type"
                 data-testid="inspector-member-asset-type"
               >
                 {selectedPickerIdentity(
@@ -399,7 +403,7 @@ function ClassMemberRows({
                     : { displayLabel: undefined },
                   "Pick Type",
                 )}
-              </Button>
+              </ValueButton>
             </SearchDropdown>
           </Field>
         ) : null}
@@ -650,14 +654,15 @@ function ClassMemberRows({
             }}
             data-testid="inspector-dispatcher-copy-signature-picker"
           >
-            <Button
+            <ValueButton
               type="button"
               variant="outline"
               className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start text-muted-foreground pointer-coarse:min-h-[var(--touch-control)]"
+              aria-label="Copy Signature From"
               data-testid="inspector-dispatcher-copy-signature"
             >
               Choose…
-            </Button>
+            </ValueButton>
           </SearchDropdown>
         </Field>
         <PinListEditor
@@ -706,6 +711,7 @@ function ClassMemberRows({
             type="button"
             variant="outline"
             className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+            aria-label="Script Interface"
             data-testid="inspector-member-interface-pick"
             onClick={() => setInterfacePickerOpen(true)}
           >

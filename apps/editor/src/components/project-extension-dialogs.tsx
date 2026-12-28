@@ -4,7 +4,7 @@ import {
   resolveExtensionFieldValues,
   type ExtensionCodeFile, type ExtensionDescriptor, type ExtensionFieldValue, type ExtensionFieldValues, type ExtensionSettings,
 } from "@haptic/assets";
-import { LabelHint, NamePromptDialog, SearchDropdown } from "@haptic/editor-kit";
+import { LabelHint, NamePromptDialog, SearchDropdown, ValueButton } from "@haptic/editor-kit";
 import { pickImportFiles } from "@haptic/vfs";
 import { Button } from "@haptic/ui/components/button";
 import { Input } from "@haptic/ui/components/input";
@@ -171,7 +171,7 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
         </Field>)}
         <Field><FieldLabel htmlFor="extension-edit-description">Description</FieldLabel><Textarea id="extension-edit-description" value={settings.description} disabled={busy} onChange={(event) => patch({ description: event.target.value })} /></Field>
         <Field><FieldLabel>Icon</FieldLabel><SearchDropdown modal title="Extension Icon" items={PLUGIN_ICON_OPTIONS.map(({ key, label, icon: Icon }) => ({ id: key, label, leading: <Icon className="size-4" /> }))} onSelect={(iconKey) => patch({ iconKey })}>
-          <Button variant="outline" size="sm" className="w-fit" disabled={busy}>{PLUGIN_ICON_OPTIONS.find((value) => value.key === settings.iconKey)?.label ?? "Choose Icon"}</Button>
+          <ValueButton aria-label="Icon" variant="outline" size="sm" className="w-fit" disabled={busy}>{PLUGIN_ICON_OPTIONS.find((value) => value.key === settings.iconKey)?.label ?? "Choose Icon"}</ValueButton>
         </SearchDropdown></Field>
         {([['experimental', 'Experimental'], ['beta', 'Beta'], ['enabledByDefault', 'Enabled by Default']] as const).map(([key, label]) => <Field key={key} orientation="horizontal">
           <FieldContent><FieldLabel htmlFor={`extension-edit-${key}`}>{label}</FieldLabel></FieldContent><Switch id={`extension-edit-${key}`} checked={settings[key]} disabled={busy} onCheckedChange={(checked) => patch({ [key]: checked === true })} />

@@ -169,6 +169,7 @@ export function ContentBrowserFolderNavigation({
         onPointerCancel={emptyBind.onPointerCancel}
       >
         <TreeView
+          aria-label="Folders"
           nodes={treeNodes}
           selectedId={treeSelectedId}
           selectedIds={treeSelectedIds}

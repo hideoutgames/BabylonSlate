@@ -355,6 +355,7 @@ export {
   type AssetPickerEntry,
   type AssetPickerProps,
 } from "./asset-picker";
+export { ValueButton } from "./value-button";
 export {
   AssetOpenProvider,
   AssetPickerControl,
