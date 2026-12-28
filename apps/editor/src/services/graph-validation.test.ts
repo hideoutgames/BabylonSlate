@@ -4707,6 +4707,20 @@ describe("subsystems", () => {
     );
   });
 
+  it("errors when a Get has no Class chosen or no subsystem of its Class is created", () => {
+    const errors = (classes: typeof subsystemClasses) =>
+      validateSerializedGraph(
+        { nodes: [getNode("empty", ""), getNode("base", "GameSubsystem"), getNode("leaf", "RainWeather")], edges: [] },
+        { assetGuid: "Hero", graphId: "main", classId: "Hero", parentOf, subsystemClasses: classes },
+      ).filter((entry) => entry.severity === "error").map((entry) => [entry.nodeId, entry.code]);
+    // The project's one Game Subsystem is what Get Game Subsystem reads; a project without one has none to read.
+    expect(errors(subsystemClasses)).toEqual([["empty", "subsystem.missing_class"]]);
+    expect(errors(subsystemClasses.filter((entry) => entry.base === "SceneSubsystem"))).toEqual([
+      ["empty", "subsystem.missing_class"],
+      ["base", "subsystem.no_instance"],
+    ]);
+  });
+
   it("errors when a Get matches more than one instantiated subsystem and names them", () => {
     const diagnostics = validateOn("Hero", [
       getNode("base", "Weather"),
