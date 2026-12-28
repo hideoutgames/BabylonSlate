@@ -1238,6 +1238,21 @@ describe("evaluateBehaviourTree", () => {
     );
     const doc = tree([node("root", "selector", "bt.composite.selector", ["patrol"]), patrol], "root");
     const state = initialBehaviourTreeState({ calm: true });
+  it("times out an endless Loop by the node's own Time Limit, which counts across its runs", () => {
+    const wait = node("wait", "task", "bt.task.wait");
+    wait.properties = { durationMs: 250 };
+    wait.decorators.push(
+      { id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } },
+      { id: "limit", classId: "bt.decorator.timeLimit", abortMode: "none", properties: { durationMs: 1000 } },
+    );
+    const doc = tree([node("root", "sequence", "bt.composite.sequence", ["wait"]), wait], "root");
+    const state = initialBehaviourTreeState();
+    const statuses: string[] = [];
+    for (let i = 0; i < 9; i += 1) statuses.push(stepBehaviourTree(doc, state, 0.125).status);
+    // A new run of the tree gives the node its whole limit again.
+    expect(statuses).toEqual([...Array<string>(7).fill("running"), "failure", "running"]);
+  });
+
     for (let i = 0; i < 4; i += 1) stepBehaviourTree(doc, state, 0.1);
     expect(state.status).toBe("running");
     state.blackboard.calm = false;

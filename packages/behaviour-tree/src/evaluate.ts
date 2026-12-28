@@ -739,7 +739,7 @@ function consumeLoop(
 
 /**
  * What survives a memory reset: cooldowns always. A node restarted by its own
- * Loop (`looping`) stays active, so its loop counts and service timers carry on.
+ * Loop (`looping`) stays active, so its loop counts, Time Limits and service timers carry on.
  */
 function cooldownOnlyMemory(
   memory: Record<string, unknown> | undefined,
@@ -748,7 +748,7 @@ function cooldownOnlyMemory(
   if (!memory) return null;
   let keep: Record<string, unknown> | null = null;
   for (const key in memory) {
-    if (key.startsWith("__cd:") || (looping && (key.startsWith("__loop:") || key.startsWith("__svc:")))) {
+    if (key.startsWith("__cd:") || (looping && (key.startsWith("__loop:") || key.startsWith("__tl:") || key.startsWith("__svc:")))) {
       keep ??= {};
       keep[key] = memory[key];
     }
