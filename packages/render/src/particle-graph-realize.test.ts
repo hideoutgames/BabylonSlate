@@ -464,6 +464,26 @@ describe("realizeParticleGraph", () => {
     expect(Math.cos(particle.angle - Math.atan2(travel.y, travel.x))).toBeCloseTo(1, 5);
   });
 
+  it("counts a negative or invalid Emit Rate as 0, so the rate that follows emits at once", () => {
+    const born = (rate: ParticleGraphNode[], edges: ReturnType<typeof edge>[]) => {
+      const doc = withSpine([], [node("time", "input.system.time"), node("shifted", "math.subtract", { "default:b": [0.99] }), ...rate], [
+        edge("time", "out", "shifted", "a"), ...edges]);
+      doc.nodes = doc.nodes.map((entry) => (entry.id === "create" ? { ...entry, properties: { ...entry.properties, "default:lifetime": [9] } } : entry));
+      const { system } = built(realize(planOf(doc)).result);
+      system.start(0);
+      step(system, 59);
+      expect(system.particles.length).toBe(0);
+      step(system, 60);
+      return system.particles.length;
+    };
+    // -30 a second for a second, then 30.
+    expect(born([node("sign", "math.sign"), node("rate", "math.multiply", { "default:b": [30] })],
+      [edge("shifted", "out", "sign", "value"), edge("sign", "out", "rate", "a"), edge("rate", "out", "output", "emitRate")])).toBeGreaterThanOrEqual(29);
+    // The square root of a negative number, then up to 25.5 a second (17 in the first second).
+    expect(born([node("root", "math.sqrt"), node("rate", "math.multiply", { "default:b": [25.5] })],
+      [edge("shifted", "out", "root", "value"), edge("root", "out", "rate", "a"), edge("rate", "out", "output", "emitRate")])).toBeGreaterThanOrEqual(16);
+  });
+
   it("pushes particles with the Noise node's pixels every frame, and not at all until it has them", () => {
     const doc = withSpine([node("noise", "update.noise", { "default:strength": [6, 6, 6] })]);
     let pixels: { width: number; height: number; data: Uint8Array } | null = null;

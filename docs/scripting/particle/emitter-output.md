@@ -11,7 +11,7 @@ Ends the Particle chain and sets how many particles the emitter spawns each seco
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
 | Particle | Particle |  |  |
-| Emit Rate | Float (/s) | 30 | Particles spawned per second. It cannot read particle attributes, [**Emitter Position**](emitter-position.md) or [**Camera Position**](camera-position.md). |
+| Emit Rate | Float (/s) | 30 | Particles spawned per second. A value below 0 counts as 0. It cannot read particle attributes, [**Emitter Position**](emitter-position.md) or [**Camera Position**](camera-position.md). |
 
 ## Settings
 

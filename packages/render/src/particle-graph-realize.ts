@@ -120,6 +120,19 @@ export function pinPortTypes(blocks: readonly NodeParticleBlock[]): void {
   }
 }
 
+/**
+ * An Emit Rate below 0 or not a finite number counts as 0. Babylon carries the fraction of a particle each frame leaves
+ * over: a negative rate would build a debt that keeps later rates from emitting, and an invalid one would never leave.
+ */
+function boundEmitRate(system: ParticleSystem): void {
+  const internals = system as unknown as { _calculateEmitRate(): number };
+  const authored = internals._calculateEmitRate;
+  internals._calculateEmitRate = () => {
+    const rate = authored.call(system);
+    return rate > 0 && Number.isFinite(rate) ? rate : 0;
+  };
+}
+
 export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizeParticleGraphOptions): RealizeParticleGraphResult {
   const { scene } = options;
   const set = new NodeParticleSystemSet(options.name);
@@ -251,6 +264,7 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
     const system = systemBlock.createSystem(state);
     trace.building = null;
     state.emitErrors();
+    boundEmitRate(system);
     pinPortTypes(set.attachedBlocks);
     // After the pin: the compiled reads resolve each port's type once.
     if (options.compileUpdate !== false) queueOwners.compile(system, state);
