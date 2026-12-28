@@ -116,6 +116,9 @@ describe("utility helper nodes", () => {
     ["string.formatFloat", { value: 3.14159, decimals: 2 }, "3.14"],
     ["string.formatFloat", { value: 2, decimals: 0 }, "2"],
     ["string.formatFloat", { value: -0.5, decimals: 1 }, "-0.5"],
+    ["string.formatFloat", { value: -0.001, decimals: 2 }, "0.00"],
+    ["string.formatFloat", { value: -0.4, decimals: 0 }, "0"],
+    ["string.formatFloat", { value: -0.01, decimals: 2 }, "-0.01"],
   ] as const)("%s %j", (id, inputs, expected) => {
     expect(run(id, inputs).out).toEqual(expected);
   });

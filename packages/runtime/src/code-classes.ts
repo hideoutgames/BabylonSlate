@@ -581,7 +581,7 @@ export class CodeClassTable {
     }
     const running = this.asyncContexts.get(instance);
     if (running && running.length > 0) return running[running.length - 1]!;
-    throw new Error(`${className}: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …).`);
+    throw new Error(`${className}: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …). Most often an async method was started without await, or a setTimeout or promise callback ran after the method returned: await or return the async call, and use Engine.Timers for later work.`);
   }
 
   /**

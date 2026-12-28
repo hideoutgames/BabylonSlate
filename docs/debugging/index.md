@@ -87,7 +87,7 @@ While the Simulation is paused, a separate group of debugging controls sits to t
 | **Step Back** / **Step Forward** | Walk through the nodes the watched object ran, one at a time ([Step through a run](#step-through-a-run)). |
 | **Next Frame** | Advances the Simulation by one tick and pauses again. The view shows the new tick. |
 
-The editor camera you move in **Edit** does not change the game camera. Authored documents stay read-only until you stop.
+The editor camera you move in **Edit** does not change the game camera. Authored documents stay read-only until you stop; a Code tab says so above the code.
 
 ### Simulation Inspector
 
