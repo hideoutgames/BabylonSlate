@@ -9,10 +9,11 @@ import { isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost, offersActorN
 import {
   ANIM_NOTIFY_EVENT_TYPE,
   EXTENSION_NODE_TYPE_PREFIX,
+  INPUT_EVENT,
   REROUTE_NODE_TYPE,
   drawsAsLatent,
+  eventNameForEntry,
   isEventEntryNodeType,
-  isTouchEventNodeType,
   type NodeDefinition,
   type NodeRegistry,
   enumTypedNodeTitle,
@@ -40,7 +41,7 @@ import { inputAssetLabels } from "../lib/input-asset-catalog";
 import { saveFieldNodeProperties, saveFieldNodeTitle } from "../lib/save-game-field-nodes";
 import { customEventRows, knownClassIdSet } from "./graph-class-symbols";
 import { defaultNodeRegistry } from "./graph-hydration";
-import { isInputEvent, withSelfClassPins } from "./graph-node-refresh";
+import { withSelfClassPins } from "./graph-node-refresh";
 import {
   callCustomEventPaletteNodes,
   callFunctionPaletteNodes,
@@ -468,13 +469,24 @@ export function scriptCatalogPaletteNode(
   return def ? catalogPaletteRow(def) : undefined;
 }
 
+/**
+ * Node families that act on a running game: its input, view, Scenes, Scene Layers, materials and loaded assets. An
+ * editor tool's script host has none of these, so there they would read defaults and change nothing.
+ */
+const GAME_NODE_PREFIXES = [
+  "assets.", "camera.", "globalParameters.", "input.", "light.", "material.", "render-target.", "render.recapture",
+  "scene-layer.", "scene.", "sceneStreaming.", "sprite.", "tilemap.",
+] as const;
+
 /** Whether the palette of the host's graph lists a catalog node. */
 function catalogNodeListed(def: NodeDefinition, options?: ScriptPaletteOptions): boolean {
   if (def.internal) return false;
   if ((def.id.startsWith("saveGame.") || def.id === "flow.event.gameLoaded" || def.id === "flow.event.saveMigration") && isEditorGraphHost(options ?? {})) return false;
   // Events, custom ones included, belong in the Event Graph; a function runs from its own entry node.
   if (options?.activeFunctionId && isEventEntryNodeType(def.id)) return false;
-  if ((isInputEvent(def.id) || def.id === "input.onAnyKeyPressed" || isTouchEventNodeType(def.id)) &&
+  if (isEditorGraphHost(options ?? {}) && GAME_NODE_PREFIXES.some((prefix) => def.id.startsWith(prefix))) return false;
+  // Input events run in the tick that has the input, so only in graphs whose object ticks.
+  if (eventNameForEntry({ typeId: def.id, properties: {} }) === INPUT_EVENT &&
     (options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick"))) return false;
   if (def.editorOnly && !isEditorGraphHost(options ?? {})) {
     return false;

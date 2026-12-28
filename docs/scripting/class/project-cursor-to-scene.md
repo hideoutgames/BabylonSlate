@@ -34,5 +34,6 @@ Casts a ray from the active camera through the cursor and returns what it hits.
 - Uses the possessed camera, otherwise the main camera set in the Scene; with no camera, the result is a miss.
 - The ray goes through the cursor's point on the view exactly as the last frame showed it, so it lands on what is drawn under the cursor. For a possessed camera that is the view of its first Camera component, wherever that sits: at the end of a Spring Arm (with its lag and Camera Probe), on a bone, under a Camera Shake, or part way through a Possess Camera With Blend.
 - The cursor position is read in the same pixels as [Get Cursor Position](get-cursor-position.md), so the game view's position on the page, the screen's pixel density and the render resolution do not change where the ray goes.
+- In a Scene with 2D physics, it hits the [collider](../../components/collider.md) under the cursor on the 2D plane (Z 0), whichever camera is in view.
 - On a miss, **Hit** is false and **Location** and **Normal** are zero.
 - Called from a Scene Layer, it uses that layer's own view, including its camera's location, rotation and zoom, and finds objects only when the layer has physics enabled.

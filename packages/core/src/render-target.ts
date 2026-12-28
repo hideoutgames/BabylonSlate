@@ -1,5 +1,5 @@
 import { UNITS_PER_METRE } from "./world-units";
-import { DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "./project";
+import { CAMERA_FIELD_OF_VIEW_RANGE, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "./project";
 import { parseMapDefaultEntries } from "./map-default";
 import type { GraphClassMember, SerializedGraph } from "./project";
 import { normalizeUpdateRate, type UpdateRate } from "./update-rate";
@@ -117,7 +117,7 @@ export function normalizeRenderTargetCaptureProperties(value: unknown): RenderTa
     captureOnlyActors: source.captureOnlyActors === true,
     actorIds: [...new Set((Array.isArray(source.actorIds) ? source.actorIds : [])
       .flatMap((entry) => { const id = nullableGuid(entry); return id ? [id] : []; }))],
-    fieldOfView: finite(source.fieldOfView, 60, 1, 179),
+    fieldOfView: finite(source.fieldOfView, 60, CAMERA_FIELD_OF_VIEW_RANGE.min, CAMERA_FIELD_OF_VIEW_RANGE.max),
     nearClip,
     farClip: Math.max(nearClip + 0.001 * UNITS_PER_METRE, finite(source.farClip, DEFAULT_CAMERA_FAR_CLIP, 0.002 * UNITS_PER_METRE, 1000000 * UNITS_PER_METRE)),
     quality: normalizeRenderTargetCaptureQuality(source.quality),

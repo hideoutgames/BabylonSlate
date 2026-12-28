@@ -47,7 +47,7 @@ import type { ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
-import { unchangedComponentWrite } from "./runtime-property-writes";
+import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { callOnceSpawned } from "./spawn-calls";
 import { isThenable } from "./tick-wait";
@@ -2009,7 +2009,8 @@ export class ScriptHost {
    * nothing and sends nothing, as Set Visibility and the light setters do, so a graph that writes
    * every tick costs nothing while the value holds.
    */
-  private writeComponentVariable(component: ActorComponent, name: string, value: unknown): void {
+  private writeComponentVariable(component: ActorComponent, name: string, given: unknown): void {
+    const value = storedComponentWrite(component, name, given);
     // A write over a size layout gave the component sets the authored value, even when it equals the laid-out one.
     const sized = component.releaseLayoutSize(name);
     const previous = component.getVariable(name);
@@ -2028,8 +2029,8 @@ export class ScriptHost {
     // On Text Changed fires only on a change, and a text write from inside
     // that component's own handler applies without firing it again, so a
     // handler that rewrites the text cannot recurse.
-    if (name === "text" && isTextComponent(component) && value !== previous &&
-      !this.textChangeDispatches.has(component)) {
+    if (name !== "text" || !isTextComponent(component) || value === previous || this.textChangeDispatches.has(component)) return;
+    const notify = (): void => {
       this.textChangeDispatches.add(component);
       try {
         this.fireComponentOwnerEvent(component, "onTextChanged", {
@@ -2038,7 +2039,9 @@ export class ScriptHost {
       } finally {
         this.textChangeDispatches.delete(component);
       }
-    }
+    };
+    // An actor spawned in this tick phase hears of it right after its Begin Play, as of what else it was told.
+    if (!this.services.runOnceSpawned?.(component, notify)) notify();
   }
 
   private fireComponentOwnerEvent(

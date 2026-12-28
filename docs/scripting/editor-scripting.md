@@ -42,6 +42,7 @@ These nodes wait until the change finishes, then run **Completed** or **Failed**
 
 ## Notes
 
+- Editor tools run without a game, so their graphs' **Add Node** leaves out the nodes that act on one: input, cameras, lights, materials, sprites, Scenes, Scene Layers and loading assets, and the variables, functions and events of engine components and actors. The Asset Registry nodes, such as [Get Assets by Type](class/get-assets-by-type.md), do work in them.
 - Editor tools cannot use [Get Game Instance](class/get-game-instance.md) or the subsystem Get nodes, because no game is running.
 - Editor tool classes are left out of exported games.
 - For tools written in JavaScript or TypeScript with access to project files, see [Extensions](../projects/extensions.md).

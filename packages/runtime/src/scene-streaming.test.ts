@@ -164,6 +164,21 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("names the Scene a script set as the target, also while its document is not loaded", async () => {
+    const { runtime, left } = await setup({
+      acquireScene: async () => ({ scene: createDefaultScene(), release: () => {} }),
+      assetCatalog: [{ guid: "cave", name: "Cave", path: "assets/Cave.scene.hasset", type: "Scene" }] as RuntimeAssetCatalogEntry[],
+    });
+    try {
+      const stream = left.components.find((component) => component.classId === "SceneStreamingComponent")!;
+      expect(runtime.getTargetSceneName(left)).toBe("Child");
+      stream.setVariable("sceneGuid", "cave");
+      expect(runtime.getTargetSceneName(left)).toBe("Cave");
+      stream.setVariable("sceneGuid", null);
+      expect(runtime.getTargetSceneName(left)).toBe("");
+    } finally { runtime.stop(); }
+  });
+
   it("cancels cold loading before realization and releases an ignored cancellation's late source", async () => {
     let complete!: (value: { scene: SerializedScene; release: () => void }) => void;
     const release = vi.fn();

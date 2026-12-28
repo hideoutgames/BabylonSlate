@@ -7,7 +7,7 @@ export type PainterPathSegment =
   | { kind: "move" | "line"; point: PainterPoint }
   | { kind: "quadratic"; control: PainterPoint; point: PainterPoint }
   | { kind: "bezier"; control1: PainterPoint; control2: PainterPoint; point: PainterPoint }
-  | { kind: "ellipse"; center: PainterPoint; radius: PainterPoint; rotation: number; start: number; end: number; anticlockwise: boolean }
+  | { kind: "ellipse"; center: PainterPoint; radius: PainterPoint; rotation: number; start: number; end: number; clockwise: boolean }
   | { kind: "close" };
 export type PainterStyle = { fillColor: PainterColor; strokeColor: PainterColor; strokeWidth: number; lineCap: "butt" | "round" | "square"; lineJoin: "miter" | "round" | "bevel" };
 export type PainterCommand =
@@ -71,7 +71,7 @@ function parsePainterPath(value: unknown): PainterPathSegment[] {
     else if (s.kind === "ellipse" && painterPoint(s.center) && painterPoint(s.radius)) {
       const radius = painterPoint(s.radius)!;
       if (radius[0] < 0 || radius[1] < 0) return [];
-      path.push({ kind: "ellipse", center: painterPoint(s.center)!, radius, rotation: finite(s.rotation), start: finite(s.start), end: finite(s.end, Math.PI * 2), anticlockwise: s.anticlockwise === true });
+      path.push({ kind: "ellipse", center: painterPoint(s.center)!, radius, rotation: finite(s.rotation), start: finite(s.start), end: finite(s.end, Math.PI * 2), clockwise: s.clockwise === true });
     } else if (s.kind === "close") path.push({ kind: "close" });
     else return [];
   }
