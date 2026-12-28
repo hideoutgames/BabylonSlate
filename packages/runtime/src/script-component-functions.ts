@@ -175,7 +175,13 @@ export function callNativeComponentFunction(
   }
   if (name === "setConstraintTarget" && component.classId === "PhysicsConstraintComponent") {
     const actor = asActor(args.actor);
-    if (args.actor != null && (!actor || actor.destroyed)) return {};
+    if (args.actor != null && (!actor || actor.destroyed)) {
+      if (actor) reportCodeMistake(host.services, {
+        severity: "warning", code: "script.destroyed_input",
+        message: "Set Connected Actor got a destroyed actor, so the Physics Constraint keeps its connection. Check the actor with Is Valid, or give it None to disconnect.",
+      });
+      return {};
+    }
     const targetActorId = actor?.guid ?? "";
     component.setVariable("targetActorId", targetActorId);
     host.applyComponentVariable(component, "targetActorId", targetActorId);
