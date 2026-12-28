@@ -1891,6 +1891,7 @@ export class PhysicsWorldSync {
     actor.transform.rotation.y = localTransform.rotation.y;
     actor.transform.rotation.z = localTransform.rotation.z;
     actor.transform.rotation.w = localTransform.rotation.w;
+    actor.notePhysicsPose();
   }
 
   /** The backend's character solve from `startPose`, whose depth (an actor's Z-Order) a 2D world's result keeps. */

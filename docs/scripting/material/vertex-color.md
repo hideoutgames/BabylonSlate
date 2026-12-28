@@ -16,4 +16,5 @@ Returns the vertex color painted on the mesh, including alpha.
 
 ## Notes
 
+- A mesh without vertex colors gives white, with an alpha of 1.
 - Only in Surface and Landscape materials.

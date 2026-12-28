@@ -1,12 +1,16 @@
 import { diagnostic, type Diagnostic, type TypeContext } from "@haptic/scripting";
+import { isBuiltinBehaviourTreeClassId } from "@haptic/core";
 import type { BehaviourTreeDocument, BlackboardKey, BtNode } from "./types";
 import { propertyFieldsForClassId, titleForBtClassId } from "./catalog";
+import { builtinClassId } from "./builtins";
 
 export type BehaviourTreeValidateContext = Pick<TypeContext, "assetGuid"> & {
   /** The tree's document id, so rows group under its tab; default `tree`. */
   graphId?: string;
   blackboardKeys?: readonly string[];
   blackboardKeyEntries?: readonly BlackboardKey[];
+  /** Whether the project or the engine has a Class, for custom nodes, decorators and services; without it, none is checked. */
+  hasClass?: (classId: string) => boolean;
 };
 
 function byId(doc: BehaviourTreeDocument): Map<string, BtNode> {
@@ -40,10 +44,7 @@ function referencedKeys(node: BtNode): string[] {
     if (typeof value === "string" && value !== "") keys.push(value);
   };
   push(node.properties.key);
-  for (const row of node.decorators) {
-    push(row.properties.key);
-    for (const key of row.observedKeys) push(key);
-  }
+  for (const row of node.decorators) push(row.properties.key);
   for (const row of node.services) push(row.properties.key);
   return [...new Set(keys)];
 }
@@ -53,21 +54,41 @@ function nodeTitle(node: BtNode | undefined, id: string): string {
   return node ? titleForBtClassId(node.classId) : `"${id}"`;
 }
 
-/** Each Blackboard key field left empty on the node, its decorators and its services. */
-function missingKeyRows(node: BtNode): Array<{ title: string; label: string }> {
-  const rows: Array<{ title: string; label: string }> = [];
+/** Each Blackboard key field left empty on the node, its decorators and its services, with what that makes of it. */
+function missingKeyRows(node: BtNode): Array<{ title: string; label: string; effect: string }> {
+  const rows: Array<{ title: string; label: string; effect: string }> = [];
   const check = (classId: string, properties: Record<string, unknown>, suffix: string) => {
+    const effect = suffix === " (decorator)"
+      ? "it keeps its node from running"
+      : builtinClassId(classId) === "bt.task.moveToBlackboardKey" ? "it fails" : "it does nothing";
     for (const field of propertyFieldsForClassId(classId, properties)) {
       if (field.kind !== "blackboardKey") continue;
       const value = properties[field.key];
       if (typeof value === "string" && value.trim() !== "") continue;
-      rows.push({ title: `${titleForBtClassId(classId)}${suffix}`, label: field.label });
+      rows.push({ title: `${titleForBtClassId(classId)}${suffix}`, label: field.label, effect });
     }
   };
   check(node.classId, node.properties, "");
   for (const row of node.decorators) check(row.classId, row.properties, " (decorator)");
   for (const row of node.services) check(row.classId, row.properties, " (service)");
   return rows;
+}
+
+/** Each asset setting (a clip, a sound) a built-in task has left empty. */
+function missingAssetRows(node: BtNode): string[] {
+  return propertyFieldsForClassId(node.classId, node.properties)
+    .filter((field) => field.kind === "asset" && !(typeof node.properties[field.key] === "string" && (node.properties[field.key] as string).trim()))
+    .map((field) => field.label);
+}
+
+/** The node's own Class, its decorators' and its services' that the project no longer has, as the editor titles them. */
+function missingClassRows(node: BtNode, hasClass: (classId: string) => boolean): string[] {
+  const gone = (classId: string) => !isBuiltinBehaviourTreeClassId(classId) && !hasClass(classId);
+  return [
+    ...(node.kind === "task" && gone(node.classId) ? [titleForBtClassId(node.classId)] : []),
+    ...node.decorators.filter((row) => gone(row.classId)).map((row) => `${titleForBtClassId(row.classId)} (decorator)`),
+    ...node.services.filter((row) => gone(row.classId)).map((row) => `${titleForBtClassId(row.classId)} (service)`),
+  ];
 }
 
 export function validateBehaviourTree(
@@ -174,7 +195,46 @@ export function validateBehaviourTree(
       out.push(diagnostic({
         severity: "warning",
         code: "bt.missing_key",
-        message: `${row.title} has no ${row.label} chosen, so it does nothing. Choose a Blackboard key.`,
+        message: `${row.title} has no ${row.label} chosen, so ${row.effect}. Choose a Blackboard key.`,
+        assetGuid: ctx.assetGuid,
+        graphId,
+        nodeId: node.id,
+      }));
+    }
+    for (const label of missingAssetRows(node)) {
+      out.push(diagnostic({
+        severity: "warning",
+        code: "bt.missing_asset",
+        message: `${nodeTitle(node, node.id)} has no ${label} chosen, so it fails. Choose one in the Inspector.`,
+        assetGuid: ctx.assetGuid,
+        graphId,
+        nodeId: node.id,
+      }));
+    }
+    const customComposite = node.kind !== "task" && !isBuiltinBehaviourTreeClassId(node.classId);
+    if (customComposite) {
+      out.push(diagnostic({
+        code: "bt.missing_class",
+        message: `${titleForBtClassId(node.classId)} is a custom composite, and composites cannot be custom. Choose Selector, Sequence or Parallel as its Class.`,
+        assetGuid: ctx.assetGuid,
+        graphId,
+        nodeId: node.id,
+      }));
+    }
+    for (const title of ctx.hasClass ? missingClassRows(node, ctx.hasClass) : []) {
+      out.push(diagnostic({
+        code: "bt.missing_class",
+        message: `The Class of ${title} is no longer in the project. Delete it from the tree, or choose another Class.`,
+        assetGuid: ctx.assetGuid,
+        graphId,
+        nodeId: node.id,
+      }));
+    }
+    if (!knownKeys && doc.blackboardGuid === null && referencedKeys(node).length > 0) {
+      out.push(diagnostic({
+        severity: "warning",
+        code: "bt.no_blackboard",
+        message: `${nodeTitle(node, node.id)} uses Blackboard key "${referencedKeys(node).join('", "')}", but the tree has no Blackboard. Choose one in the Blackboard window.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: node.id,

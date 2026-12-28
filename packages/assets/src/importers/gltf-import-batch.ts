@@ -4,6 +4,7 @@ import {
   ingestGltfForImport,
   sidecarBytesForUri,
 } from "./glb-parse";
+import { unreadTexturesNotice } from "./gltf-left-out";
 import type { ImportFileBytes } from "./obj-import-batch";
 import { fileNameOf } from "./file-name";
 import { extensionOf } from "./util";
@@ -101,6 +102,9 @@ function isGltfSidecar(file: ImportFileBytes): boolean {
   return GLTF_SIDECAR_EXTENSIONS.has(extensionOf(file.name));
 }
 
+/** Textures no import reads: picking them with the model would not help. */
+const UNREAD_IMAGE = /\.(ktx2|basis|avif)$/i;
+
 const MAX_LISTED_TEXTURES = 5;
 
 function missingTexturesWarning(
@@ -153,11 +157,10 @@ export function embedGltfImportBatch(files: ImportFileBytes[]): {
       const ingested = ingestGltfForImport(model.name, model.bytes, map);
       const name = model.name.replace(/\.gltf$/i, ".glb");
       prepared.push({ name, bytes: ingested.bytes });
-      if (ingested.missingImageUris.length > 0) {
-        warnings.push(
-          missingTexturesWarning(model.name, ingested.missingImageUris),
-        );
-      }
+      const unread = ingested.missingImageUris.filter((uri) => UNREAD_IMAGE.test(uri));
+      const missing = ingested.missingImageUris.filter((uri) => !UNREAD_IMAGE.test(uri));
+      if (missing.length > 0) warnings.push(missingTexturesWarning(model.name, missing));
+      if (unread.length > 0) warnings.push(`${model.name}: ${unreadTexturesNotice(unread)}`);
       for (const sidecar of sidecars) embedded.add(sidecar);
       for (const extra of extras) {
         if (resolved.has(extra)) consumedExtras.add(extra);

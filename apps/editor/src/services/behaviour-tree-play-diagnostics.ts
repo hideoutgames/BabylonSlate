@@ -9,11 +9,12 @@ type TreeAsset = { path: string; header: { guid: string; type: string } };
  * Behaviour Tree validation for Play and Compile: every tree among `assets` (Play's closure, or the whole project),
  * each checked against its Blackboard's keys, as the tree's editor checks it. Rows name the tree's asset and document,
  * so they group under it and open it. `read` returns a document's content, open or stored; a tree or Blackboard that
- * cannot be read is left to the loader that reports it.
+ * cannot be read is left to the loader that reports it. `hasClass` knows the whole project's Classes (`knownClassLookup`).
  */
 export async function behaviourTreePlayDiagnostics(
   assets: readonly TreeAsset[],
   read: (kind: "behaviour-tree" | "blackboard", path: string) => Promise<unknown>,
+  hasClass: (classId: string) => boolean,
 ): Promise<Diagnostic[]> {
   const trees = assets.filter((asset) => asset.header.type === "BehaviourTree");
   const pathByGuid = new Map(assets.map((asset) => [asset.header.guid, asset.path]));
@@ -25,6 +26,7 @@ export async function behaviourTreePlayDiagnostics(
     return validateBehaviourTree(tree, {
       assetGuid: asset.path,
       graphId: documentId({ kind: "behaviour-tree", path: asset.path }),
+      hasClass,
       ...(blackboard ? { blackboardKeyEntries: blackboard.keys } : {}),
     });
   }));

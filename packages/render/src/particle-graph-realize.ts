@@ -28,6 +28,7 @@ import { createParticleReadinessTexture } from "./particle-system-factory";
 import type { ParticleMeshShapeSource } from "./particle-mesh-shape";
 import type { ParticleSpawnSink } from "./particle-spawn";
 import type { ParticleNoiseSource } from "./particle-noise";
+import { installNewbornLook } from "./particle-newborn-look";
 import { ParticleUpdateQueueOwners } from "./particle-update-compiler";
 
 /** Render-side Particle Graph build problems, anchored to the graph node (and pin) when known. */
@@ -118,6 +119,19 @@ export function pinPortTypes(blocks: readonly NodeParticleBlock[]): void {
       for (const port of ports) Object.defineProperty(port, "type", { value: port.type, writable: true, configurable: true });
     }
   }
+}
+
+/**
+ * An Emit Rate below 0 or not a finite number counts as 0. Babylon carries the fraction of a particle each frame leaves
+ * over: a negative rate would build a debt that keeps later rates from emitting, and an invalid one would never leave.
+ */
+function boundEmitRate(system: ParticleSystem): void {
+  const internals = system as unknown as { _calculateEmitRate(): number };
+  const authored = internals._calculateEmitRate;
+  internals._calculateEmitRate = () => {
+    const rate = authored.call(system);
+    return rate > 0 && Number.isFinite(rate) ? rate : 0;
+  };
 }
 
 export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizeParticleGraphOptions): RealizeParticleGraphResult {
@@ -251,9 +265,11 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
     const system = systemBlock.createSystem(state);
     trace.building = null;
     state.emitErrors();
+    boundEmitRate(system);
     pinPortTypes(set.attachedBlocks);
     // After the pin: the compiled reads resolve each port's type once.
     if (options.compileUpdate !== false) queueOwners.compile(system, state);
+    installNewbornLook(system);
     // Created only after a successful build, so a failed build never leaks it; the
     // system's default dispose (through the SystemBlock hook) releases it.
     system.particleTexture = createParticleReadinessTexture(scene);

@@ -11,7 +11,7 @@ import type { ChangeLookup } from "../lib/source-control-changes";
 import { guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter } from "./project-write-admission";
 import { SourceControlSyncService, type SyncConfigureInput, type SyncPortFactory, type SyncPortRequest } from "./source-control-sync";
 
-// Commit and Publish with the real Git core (isomorphic-git, Git LFS) under the
+// Commit, Publish and the operations that rewrite files with the real Git core (isomorphic-git, Git LFS) under the
 // project's write lock, against a real Git server (the system `git` over CGI,
 // with an LFS batch API and object store). The storage is wired as the editor
 // wires it: the Git core gets the port request's storage, which is the sync's
@@ -226,5 +226,54 @@ describe("Commit and Publish with the real Git core under the project's write lo
     expect(transfers).toEqual([`PUT ${crate.blobPath}`]);
     expect(server.objects.get(crate.sha)).toEqual(crate.blob);
     expect(new Uint8Array(readFileSync(join(server.teammate().dir, "assets/Crate.texture.hasset")))).toEqual(crate.header);
+  });
+});
+
+describe("Pull, Switch Branch and Revert with the real Git core under the project's write lock", { timeout: 60_000 }, () => {
+  /** `main` of the server open in Integrated mode, as a working copy Clone left or as the project Publish made it from. */
+  async function openCopy(from: "a clone" | "Publish") {
+    const project = await editorProject(), factory = realFactory(), sync = new SourceControlSyncService();
+    const settings = JSON.stringify({ settings: { sourceControl: { mode: "integrated", repositoryUrl: REPOSITORY_URL, branch: "main" } } });
+    const files = { ".gitattributes": RULE, "project.json": settings, "assets/a.txt": "first" };
+    if (from === "a clone") {
+      server.seed(files);
+      await cloneRepository({ storage: project.storage, http: server.http, credential: server.credential(), repositoryUrl: REPOSITORY_URL, branch: "main", now: () => NOW });
+      await sync.configure(syncInput(project, "integrated", factory));
+    } else {
+      for (const [path, text] of Object.entries(files)) await project.publicStorage.writeText(path, text);
+      await sync.publish({
+        input: syncInput(project, "off", factory), repositoryUrl: REPOSITORY_URL, branch: "main", replace: false,
+        beforeCommit: () => sync.configure(syncInput(project, "integrated", factory)),
+      });
+    }
+    return { project, sync };
+  }
+
+  it.each(["a clone", "Publish"] as const)("in the copy of %s, each writes the project's files past the lock", async (from) => {
+    const { project, sync } = await openCopy(from);
+    const read = (path: string) => project.storage.readText(path);
+    const teammate = server.teammate();
+    teammate.write({ "assets/a.txt": "theirs", "notes.txt": "hello" });
+    teammate.commitAndPush("Teammate edit");
+    await project.publicStorage.writeText("assets/a.txt", "mine");
+
+    // One file changed on both sides: nothing changes until a version is chosen, then the rest comes in.
+    expect(await sync.pull()).toMatchObject({ kind: "conflicts" });
+    expect(await sync.pull({ "assets/a.txt": "mine" })).toMatchObject({ kind: "fast-forward", changedPaths: ["notes.txt"] });
+    expect(sync.getSnapshot()).toMatchObject({ problem: null, ahead: 0, behind: 0, rows: [{ id: "assets/a.txt" }] });
+    expect([await read("assets/a.txt"), await read("notes.txt")]).toEqual(["mine", "hello"]);
+    expect(project.lockedWrites.some((write) => write.endsWith(" notes.txt"))).toBe(true);
+
+    await sync.revert("assets/a.txt", sync.getSnapshot().head);
+    expect(await read("assets/a.txt")).toBe("theirs");
+
+    teammate.checkout("art");
+    teammate.write({ "assets/a.txt": "art" });
+    teammate.commitAndPush("Art", "art");
+    await sync.fetch();
+    await sync.switchBranch("art");
+    expect(await read("assets/a.txt")).toBe("art");
+    expect(sync.getSnapshot()).toMatchObject({ problem: null, branch: "art", rows: [] });
+    expect(project.admission.blocked).toBe(false);
   });
 });

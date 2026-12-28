@@ -34,4 +34,4 @@ Plays another emitter at a particle's position when Condition is not 0, for exam
 - A wired value that stays not 0 fires every frame, so Limit and Min Interval decide how often it plays.
 - The spawned emitter plays once, for its **Duration**, then its particles fade out. It keeps playing after the particle that started it has died, and stops when the effect is removed.
 - A spawned Particle Graph can spawn emitters too, up to two levels below the effect. Deeper spawns do not play, and a Particle Graph that spawns itself is an error.
-- Spawned emitters follow pause and time dilation.
+- Spawned emitters follow pause and time dilation. They start with the values the Particle System's parameters have at that moment.

@@ -1,6 +1,6 @@
-import { componentCastsShadows, defaultCastShadows, isOverlayVisibilityComponentClass, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
+import { componentCastsShadows, componentValueOptions, componentValueRange, defaultCastShadows, isOverlayVisibilityComponentClass, OVERLAY_LAYOUT_BLOCK_KEYS, parseSkyboxFaces, parseSurfaceShadingMode, type CollisionPreset, type CustomEasingCurveRef, type SerializedComponent, type SkyboxFaceKey } from "@haptic/core";
 import type { ModelMaterialSlot } from "@haptic/assets";
-import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
+import { assetRowIdentity, humanizePropertyLabel, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
 import { materialSlotRowState, type MaterialDomainLookup } from "./material-asset-filters";
 import type { ComponentLayoutAxes, ElementSizeToContent } from "./overlay-slot-property-rows";
@@ -186,17 +186,24 @@ export function shadingModeRow(actorId: string, component: SerializedComponent, 
     value: parseSurfaceShadingMode(component.properties.shadingMode),
     defaultValue: "2d",
     description: "2D is lit by 2D Lights and unlit while the Scene has none; 3D is lit by 3D lights.",
-    options: [
-      { value: "2d", label: "2D" },
-      { value: "3d", label: "3D" },
-      { value: "unlit", label: "Unlit" },
-    ],
+    options: rowOptions(component.classId, "shadingMode", { "2d": "2D", "3d": "3D" }),
     onChange: (next) => update("shadingMode", next),
   };
 }
 
 export function asNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/** A list row's options, from the values the component takes (`componentValueOptions`); `labels` where the value does not read as its label. */
+export function rowOptions(classId: string, key: string, labels: Readonly<Record<string, string>> = {}): { value: string; label: string }[] {
+  return (componentValueOptions(classId, key) ?? []).map((value) => ({ value, label: labels[value] ?? humanizePropertyLabel(value) }));
+}
+
+/** A number row's limits: the range a write while the game runs is held to as well. */
+export function rangeLimits(classId: string, key: string): { min?: number; max?: number } {
+  const { min, max } = componentValueRange(classId, key) ?? {};
+  return { min, max };
 }
 
 export function sliderRow(

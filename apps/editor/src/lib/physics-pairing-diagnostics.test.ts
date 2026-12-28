@@ -40,6 +40,19 @@ describe("modelSimpleColliderCounter", () => {
   });
 });
 
+it("warns about each component an actor does not use, naming the one it does", () => {
+  const actor = { id: "hero", components: [
+    { id: "eye", classId: "RenderTargetCaptureComponent" }, { id: "eye-2", classId: "RenderTargetCaptureComponent" },
+    { id: "body", classId: "RigidBodyComponent" }, { id: "body-2", classId: "RigidBodyComponent" }, { id: "shape", classId: "ColliderComponent" },
+    { id: "walk", classId: "NavAgentComponent" }, { id: "lamp", classId: "LightComponent" }, { id: "lamp-2", classId: "LightComponent" },
+  ] };
+  const rows = physicsPairingDiagnostics([actor], { assetGuid: "scene", graphId: "scene:main", physicsWorld: "3d" });
+  expect(rows.map(({ code, componentId, message }) => [code, componentId, message])).toEqual([
+    ["component.only_first_used", "eye-2", "Render Target Capture 2 does nothing: an actor uses one Render Target Capture, here Render Target Capture. Remove this one, or put it on a child actor."],
+    ["component.only_first_used", "body-2", "Rigid Body 2 does nothing: an actor uses one Rigid Body, here Rigid Body. Remove this one, or put it on a child actor."],
+  ]);
+});
+
 describe("physicsPairingDiagnostics", () => {
   const options = { assetGuid: "assets/Main.scene.hasset", graphId: "scene:main" };
   const statue = { id: "statue", components: [{ id: "mesh", classId: "MeshComponent", properties: { collisionMode: "simple", assetGuid: "shapeless" } }] };

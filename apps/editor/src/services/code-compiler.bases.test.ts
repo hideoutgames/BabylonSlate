@@ -115,8 +115,8 @@ const runs: Record<string, { methods: string[]; run: Run; expected: string[]; re
     run: async ({ bundles }: { bundles: ScriptBundleEntry[] }) => ({ logs: await play(bundles, { parent: base, drive: (runtime) => runtime.tick() }) }),
     expected: INIT_TICK_END,
   }])),
-  ...Object.fromEntries(["FunctionLibrary", "EditorFunctionLibrary", "BTComposite"].map((base) => [base, {
-    // No engine call: the class is data (a composite) or only what its own functions are.
+  ...Object.fromEntries(["FunctionLibrary", "EditorFunctionLibrary"].map((base) => [base, {
+    // No engine call: the class is only what its own functions are.
     methods: [],
     run: async ({ bundles }: { bundles: ScriptBundleEntry[] }) => ({ logs: [], results: [bundles.length] }),
     expected: [],

@@ -199,7 +199,13 @@ function readPose(chain: SpringChain, root: BoneNode, tipLength: number): void {
     } else {
       const parent = particles[p.parent]!;
       p.anim.subtractToRef(parent.anim, p.animOffset);
-      p.length = p.animOffset.length();
+      const length = p.animOffset.length();
+      if (p.length < EPSILON && length >= EPSILON) {
+        // A bone that had no length sat on its parent: it starts from its pose, or it could balance folded back.
+        parent.pos.addToRef(p.animOffset, p.pos);
+        p.prev.copyFrom(p.pos);
+      }
+      p.length = length;
       p.reach = parent.reach + p.length;
       if (p.reach > longest) longest = p.reach;
     }

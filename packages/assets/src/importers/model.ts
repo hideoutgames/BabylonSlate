@@ -12,25 +12,25 @@ import { normalizeModelPayload, DEFAULT_MODEL_IMPORT_SCALE } from "../model-payl
 import { normalizeSkeletonPayload } from "../skeleton-payload";
 import { findMatchingSkeleton } from "../skeleton-match";
 import { nextCopyName } from "../unique-names";
+import { withoutColorProfile } from "./image-color-profile";
 import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
 import { takeGltfCollision } from "./gltf-collision";
 import { importedGltfMaterial } from "./gltf-material";
 import { readGltfTextureMotion } from "./gltf-texture-motion";
-import { assertImageSizeWithinLimits } from "./image";
+import { gltfLeftOutNotices, relaxRequiredExtensions, takeHiddenMeshes } from "./gltf-left-out";
+import { assertGltfFile, assertGltfParts } from "./gltf-validity";
+import { assertImageSizeWithinLimits, hasImageSignature } from "./image";
 import {
+  assertGltfPrimitiveLimits,
   ingestGltfForImport,
   parseGlbForBrowse,
-  parseGltfJsonForBrowse,
+  encodeGlbJsonBin,
+  splitGlbJsonBin,
   type GlbBrowseParse,
 } from "./glb-parse";
 
 export const MODEL_EXTENSIONS = new Set(["glb", "gltf"]);
-
-const MIME_BY_EXTENSION: Record<string, string> = {
-  glb: "model/gltf-binary",
-  gltf: "model/gltf+json",
-};
 
 const UNSUPPORTED_MODEL_FORMAT =
   "Models must be GLB or glTF. The Content Browser converts FBX, OBJ and STL to GLB on import; other DCC formats are not supported.";
@@ -45,18 +45,25 @@ const UNSUPPORTED_MODEL_FORMAT =
  * an empty settings tab.
  */
 
-/** Material document for an imported glTF material slot. */
+/** The Material of a file without materials: its image if it has one, else plain grey or the meshes' vertex colors. */
 function importedMaterialPayload(
   name: string,
   textureGuid: string | undefined,
-  unlit: boolean,
+  hasVertexColors: boolean,
 ): Record<string, unknown> {
   // With no image there is nothing to sample, and a sampler with no image reads black.
   const document = textureGuid
-    ? createImportedMaterialDocument({ textureGuid, shadingModel: unlit ? "unlit" : "pbr" })
+    ? createImportedMaterialDocument({ textureGuid, shadingModel: "pbr" })
     : createDefaultMaterialDocument(name);
+  if (hasVertexColors && !textureGuid) {
+    const base = document.edges.find((edge) => edge.targetPinId === "baseColor")!;
+    const color = document.nodes.find((node) => node.id === base.sourceNodeId)!;
+    Object.assign(color, { type: "input.vertexColor", properties: {} });
+    base.sourcePinId = "rgb";
+  }
   return { ...document, name } as unknown as Record<string, unknown>;
 }
+
 export async function importModel(
   bytes: Uint8Array,
   options: ImportOptions,
@@ -66,9 +73,8 @@ export async function importModel(
     throw new Error(UNSUPPORTED_MODEL_FORMAT);
   }
   const name = baseName(options.fileName);
+  assertGltfFile(options.fileName, bytes);
   const ingested = ingestGltfForImport(options.fileName, bytes, options.sidecars);
-  const mime =
-    ingested.mime || MIME_BY_EXTENSION[extension] || "application/octet-stream";
 
   const importScale =
     typeof options.modelImportScale === "number" &&
@@ -79,20 +85,22 @@ export async function importModel(
   // The colliders and occluder read the geometry synchronously and decode meshopt data, so the import waits for the
   // decoder first.
   await gltfGeometryDecodersReady();
+  const file = splitGlbJsonBin(ingested.bytes);
+  if (!file) throw new Error(UNSUPPORTED_MODEL_FORMAT);
+  assertGltfPrimitiveLimits(file.json);
+  assertGltfParts(file.json, file.bin);
+  const glb = relaxRequiredExtensions(file.json) ? encodeGlbJsonBin(file.json, file.bin) : ingested.bytes;
   // The file's own collision leaves the source before anything reads what the Model draws.
-  const source = takeGltfCollision(ingested.bytes, importScale);
+  const source = takeGltfCollision(glb, importScale);
 
-  const browse =
-    mime === "model/gltf+json"
-      ? parseGltfJsonForBrowse(new TextDecoder().decode(source.bytes))
-      : parseGlbForBrowse(source.bytes);
-
+  const drawn = splitGlbJsonBin(source.bytes)!;
+  if (takeHiddenMeshes(drawn.json)) source.bytes = encodeGlbJsonBin(drawn.json, drawn.bin);
+  const browse = parseGlbForBrowse(source.bytes);
   if (!browse) {
     throw new Error(UNSUPPORTED_MODEL_FORMAT);
   }
   return importFromBrowse(
     name,
-    mime,
     source.bytes,
     browse,
     importScale,
@@ -113,7 +121,6 @@ function uniqueImportName(type: ImportResult["type"], base: string, usedNames: U
 
 function importFromBrowse(
   name: string,
-  mime: string,
   bytes: Uint8Array,
   browse: GlbBrowseParse,
   importScale: number,
@@ -122,25 +129,23 @@ function importFromBrowse(
 ): ImportResult[] {
   const results: ImportResult[] = [];
   const imageGuids: string[] = [];
+  const imageSizes: Array<ReturnType<typeof sniffSourceImageSize>> = [];
   const usedNames: UsedImportNames = new Map();
 
   for (const image of browse.images) {
+    // One in a format no import reads (KTX2, AVIF) would be a Texture that shows nothing; a notice names it instead.
+    if (!hasImageSignature(image.bytes)) {
+      imageGuids.push("");
+      imageSizes.push(null);
+      continue;
+    }
     const guid = newAssetGuid();
     imageGuids.push(guid);
-    const chunks =
-      image.bytes.byteLength > 0
-        ? [
-            {
-              id: "pixels",
-              kind: "pixels",
-              mime: image.mime,
-              data: image.bytes,
-            },
-          ]
-        : [];
+    const chunks = [{ id: "pixels", kind: "pixels", mime: image.mime, data: withoutColorProfile(image.bytes) }];
     // Recorded like an image import's, so Downsample, encode padding and
     // overlay sizes use the source size rather than the encoded one.
-    const size = chunks.length > 0 ? sniffSourceImageSize(image.bytes) : null;
+    const size = sniffSourceImageSize(image.bytes);
+    imageSizes.push(size);
     assertImageSizeWithinLimits(size, `the model's image ${image.name}`);
     // A nearest-filtered image (a pixel-art palette) keeps its exact texels: no compression, mipmaps or LOD.
     const usage = image.nearest ? "pixelArt" : "albedo";
@@ -154,7 +159,7 @@ function importFromBrowse(
       payload: {
         usage,
         ...(size ? { width: size.width, height: size.height } : {}),
-        ...(chunks.length > 0 && shouldCompressTexture(usage) ? { compressionState: "pending" } : {}),
+        ...(shouldCompressTexture(usage) ? { compressionState: "pending" } : {}),
       },
       chunks,
     });
@@ -166,7 +171,7 @@ function importFromBrowse(
   const motion = readGltfTextureMotion(bytes, browse);
   // The default Material fills a mesh's missing one; a file with nothing to draw (an animation library) gets none.
   if (browse.materials.length === 0 && browse.hasMeshes) {
-    const textureGuid = imageGuids[0];
+    const textureGuid = imageGuids[0] || undefined;
     const materialName = uniqueImportName("Material", `${name}_Material`, usedNames);
     const materialGuid = newAssetGuid();
     materialGuids.push(materialGuid);
@@ -177,7 +182,7 @@ function importFromBrowse(
       version: MATERIAL_PAYLOAD_VERSION,
       dependencies: textureGuid ? [textureGuid] : [],
       parentClass: null,
-      payload: importedMaterialPayload(materialName, textureGuid, false),
+      payload: importedMaterialPayload(materialName, textureGuid, browse.bareVertexColors !== undefined),
       chunks: [],
     });
   } else {
@@ -189,7 +194,7 @@ function importFromBrowse(
         `${name}_${material.name}`,
         usedNames,
       );
-      const imported = importedGltfMaterial(materialName, material, imageGuids, motion.textures);
+      const imported = importedGltfMaterial(materialName, material, imageGuids, motion.textures, imageSizes);
       if (imported.leaveSlotEmpty) emptyMaterialSlots.add(i);
       results.push({
         type: "Material",
@@ -202,7 +207,6 @@ function importFromBrowse(
         // re-imports even when material names change.
         payload: {
           ...imported.document,
-          ...(imported.leaveSlotEmpty ? { importNotice: "The Model's slot is left empty and draws the grey checker: the UV node reads UV sets 0 and 1, and this material samples a texture on a later set." } : {}),
           slotIndex: i,
         },
         chunks: [],
@@ -299,6 +303,8 @@ function importFromBrowse(
           placeholderBounds: read.problem ? readGltfPositionBounds(bytes, importScale) : null,
         })]
       : [];
+  const notices = gltfLeftOutNotices(splitGlbJsonBin(bytes)!.json, browse, motion.clips, emptyMaterialSlots);
+  if (read?.problem && fileColliders.length === 0) notices.push({ message: `Its Generated Collision is a box of the Model's size: ${read.problem}.` });
   const occluder = triangles && !browse.animatesMeshes ? bakeOccluderFromMesh(packGltfTriangles(triangles)) : null;
 
   results.unshift({
@@ -326,7 +332,8 @@ function importFromBrowse(
         occluder,
       }),
     } as Record<string, unknown>,
-    chunks: [{ id: "source", kind: "geometry", mime, data: bytes }],
+    ...(notices.length > 0 ? { notices } : {}),
+    chunks: [{ id: "source", kind: "geometry", mime: "model/gltf-binary", data: bytes }],
   });
 
   return results;

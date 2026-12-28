@@ -1,5 +1,6 @@
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
+import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
@@ -499,6 +500,8 @@ function isolateFoliageGeometry(mesh: Mesh, source: Mesh): void {
   for (const subMesh of source.subMeshes) subMesh.clone(mesh);
 }
 
+const turnedOver = (side: number) => side === Material.ClockWiseSideOrientation ? Material.CounterClockWiseSideOrientation : Material.ClockWiseSideOrientation;
+
 /** One thin-instance draw per model primitive/material/spatial cell; never one actor per plant. */
 export function createFoliageMesh(scene: Scene, name: string, properties: unknown, assets?: MeshAssetContext): Mesh {
   const data = parseFoliageProperties(properties);
@@ -540,10 +543,13 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
       // Instance indices by 32 m spatial cell, read straight from the batch's floats.
       const transforms = batch.transforms;
       // Found by column and row, so an instance names nothing; a cell is named once, in the order cells first appear.
-      const cells = new Map<string, number[]>();
-      const columns = new Map<number, Map<number, number[]>>();
+      const cells = new Map<string, { instances: number[]; mirrored: boolean }>();
+      // Plants under a negative scale wind the other way, which one draw cannot mix: they have cells of their own.
+      const columnsOf = [new Map<number, Map<number, number[]>>(), new Map<number, Map<number, number[]>>()] as const;
       for (let instance = 0, at = 0; at < transforms.length; instance++, at += FOLIAGE_FLOATS_PER_INSTANCE) {
         const cellX = Math.floor(transforms[at]! / FOLIAGE_CELL_SIZE), cellZ = Math.floor(transforms[at + 2]! / FOLIAGE_CELL_SIZE);
+        const mirrored = transforms[at + 7]! * transforms[at + 8]! * transforms[at + 9]! < 0;
+        const columns = columnsOf[mirrored ? 1 : 0];
         let column = columns.get(cellX);
         if (!column) columns.set(cellX, (column = new Map()));
         const cell = column.get(cellZ);
@@ -551,7 +557,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
         else {
           const created = [instance];
           column.set(cellZ, created);
-          cells.set(`${cellX}:${cellZ}`, created);
+          cells.set(`${cellX}:${cellZ}${mirrored ? ":mirrored" : ""}`, { instances: created, mirrored });
         }
       }
       const batchCellRecords: FoliageCellRecord[] = [];
@@ -559,10 +565,14 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
         const geometry = sourceMesh instanceof InstancedMesh ? sourceMesh.sourceMesh : sourceMesh;
         if (!(geometry instanceof Mesh) || !geometry.getTotalVertices()) continue;
         const modelMatrix = sourceMesh.computeWorldMatrix(true).multiply(Matrix.Scaling(scale, scale, scale));
-        for (const [cell, instances] of cells) {
+        // The loader's root mirrors a glTF model, which its meshes' winding counts on; here that mirror is in the matrix of
+        // each instance, where Babylon does not look, so a cell says how its instances wind.
+        const outward = modelMatrix.determinant() < 0 ? turnedOver(geometry.sideOrientation) : geometry.sideOrientation;
+        for (const [cell, { instances, mirrored }] of cells) {
           const mesh = geometry.clone(`${name}:foliage:${batchIndex}:${sourceMesh.uniqueId}:${cell}`, batchRoot, true);
           bundle.ownRenderUser(mesh);
           isolateFoliageGeometry(mesh, geometry);
+          mesh.sideOrientation = mirrored ? turnedOver(outward) : outward;
           mesh.position.setAll(0); mesh.rotation.setAll(0); mesh.rotationQuaternion = Quaternion.Identity(); mesh.scaling.setAll(1);
           mesh.skeleton = null; mesh.morphTargetManager = null;
           mesh.setEnabled(true); mesh.isVisible = true; mesh.visibility = 1;

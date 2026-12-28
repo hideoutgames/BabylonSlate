@@ -33,6 +33,7 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
   const playEventSound = vi.fn();
   const spawnEventParticles = vi.fn();
   const applyRootMotion = vi.fn();
+  const warnActor = vi.fn();
   const emitted: CommandMessage[] = [];
   const runtime = new AnimGraphRuntime({
     world: () => world,
@@ -50,9 +51,10 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
     spawnEventParticles,
     applyRootMotion,
     enumMembers: (guid) => ENUM_MEMBERS[guid],
+    warnActor,
   });
   runtime.register("graph", document);
-  return { actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles };
+  return { actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles, warnActor };
 }
 
 describe("AnimGraphRuntime", () => {
@@ -149,14 +151,14 @@ describe("AnimGraphRuntime", () => {
     const document = createDefaultAnimGraph();
     const machine = document.stateMachine;
     machine.states.push({ ...machine.states[0]!, id: "run", name: "Run" });
-    // A rule that decides nothing passes, so Idle goes to Run on every tick it is in Idle.
     machine.transitions.push({
       id: "go", fromStateId: "idle", toStateId: "run", blendSeconds: 0, priority: 0, ruleGraph: createDefaultTransitionRuleGraph(),
     });
     const hits: BreakpointHit[] = [];
     const breakpoints = new ScriptBreakpoints((hit) => hits.push(hit));
     breakpoints.set(["idle", "go", "run"].map((nodeId) => ({ assetGuid: "graph", graphId: ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, nodeId })));
-    const { actors, runtime } = setup(document, 1, breakpoints);
+    const { actors, invokeAnimRule, runtime } = setup(document, 1, breakpoints);
+    invokeAnimRule.mockReturnValue({ enter: true, exit: true });
     const component = actors[0]!.components[0]!;
     const stops = () => hits.map(({ nodeId, event }) => `${nodeId} ${event}`);
 
@@ -171,6 +173,26 @@ describe("AnimGraphRuntime", () => {
     runtime.control(component)!.jumpToState("Idle");
     runtime.tick(0.1);
     expect(stops()).toEqual(["idle entered", "go taken", "run entered"]);
+  });
+
+  it("keeps a transition shut while its rule is missing or fails, and says so once, naming its states", () => {
+    const document = createDefaultAnimGraph();
+    const machine = document.stateMachine;
+    machine.states.push({ ...machine.states[0]!, id: "run", name: "Run" });
+    machine.transitions.push({
+      id: "go", fromStateId: "idle", toStateId: "run", blendSeconds: 0, priority: 0, ruleGraph: createDefaultTransitionRuleGraph(),
+    });
+    const { actors, invokeAnimRule, runtime, warnActor } = setup(document, 2);
+    const state = () => runtime.control(actors[0]!.components[0]!)!.getCurrentState()?.name;
+    // The script host answers nothing for a rule it lacks and for one that threw.
+    invokeAnimRule.mockReturnValue(undefined);
+    for (let i = 0; i < 3; i += 1) runtime.tick(0.1);
+    expect(state()).toBe("Idle");
+    expect(warnActor.mock.calls.map(([, code]) => code)).toEqual(["anim.rule_failed"]);
+    expect(warnActor.mock.calls[0]![2]).toContain("Idle to Run");
+    invokeAnimRule.mockReturnValue({ enter: true, exit: true });
+    runtime.tick(0.1);
+    expect(state()).toBe("Run");
   });
 
   it.each(["canTick", "playAnimationOwns"] as const)("resumes a graph skipped for one tick (%s) without initializing it again", (skip) => {

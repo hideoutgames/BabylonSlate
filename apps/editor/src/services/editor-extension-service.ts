@@ -151,6 +151,10 @@ export function untrustedExtensionsMessage(names: readonly string[]): string {
 export interface EditorExtensionWriteOptions {
   /** Project owner admission spans queued package operations and guest writes. */
   runAuthoringWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+  /** Replaces or removes a package's files once the asset writes that run are done, and before later ones (`AssetRegistry.withFolderWrite`). */
+  betweenAssetWrites?: <T>(operation: () => Promise<T>) => Promise<T>;
+  /** Reads a package's files between asset writes (`AssetRegistry.withSettledFiles`). */
+  withSettledFiles?: <T>(read: () => Promise<T>) => Promise<T>;
   /**
    * Mounts exactly these gameplay packages' `assets/` roots (dependencies first)
    * and unmounts every other extension root. Called when that set changes and
@@ -206,6 +210,8 @@ export class EditorExtensionService {
   /** Enabled packages of the last refresh, dependencies first. */
   private order: ExtensionDescriptor[] = [];
   private readonly runAuthoringWrite: <T>(operation: () => Promise<T>) => Promise<T>;
+  private readonly betweenAssetWrites: <T>(operation: () => Promise<T>) => Promise<T>;
+  private readonly withSettledFiles: <T>(read: () => Promise<T>) => Promise<T>;
   private readonly syncRoots: (extensions: readonly ExtensionDescriptor[]) => Promise<void>;
   private readonly syncNodeDefinitions: (extensions: readonly ExtensionDescriptor[]) => void;
   /** The gameplay packages whose nodes were last registered. */
@@ -216,6 +222,8 @@ export class EditorExtensionService {
   constructor(storage: ProjectStorage, services: EditorExtensionServices, options: EditorExtensionWriteOptions = {}) {
     this.storage = storage;
     this.runAuthoringWrite = options.runAuthoringWrite ?? (operation => operation());
+    this.betweenAssetWrites = options.betweenAssetWrites ?? (operation => operation());
+    this.withSettledFiles = options.withSettledFiles ?? (read => read());
     this.syncRoots = options.syncContentRoots ?? (async () => {});
     this.syncNodeDefinitions = options.syncNodes ?? (() => {});
     this.services = {
@@ -679,7 +687,7 @@ export class EditorExtensionService {
       this.fingerprint = "";
       await this.releaseContentRoot(guid);
       try {
-        await this.storage.remove(entry.folderPath);
+        await this.betweenAssetWrites(() => this.storage.remove(entry.folderPath));
       } catch (cause) {
         await this.refreshNow(this.overrides);
         throw cause;
@@ -694,7 +702,7 @@ export class EditorExtensionService {
     return this.serialize(async () => {
       const entry = this.entry(guid);
       if (entry.invalid) throw new Error(entry.invalid);
-      return exportExtensionZip(this.storageFor(entry), entry);
+      return this.withSettledFiles(() => exportExtensionZip(this.storageFor(entry), entry));
     });
   }
 
@@ -713,7 +721,7 @@ export class EditorExtensionService {
       if (plan.kind === "update" || plan.kind === "conflict") await this.releaseContentRoot(plan.existingGuid);
       let keptAssets: string[];
       try {
-        ({ keptAssets } = await applyExtensionImport(this.storage, incoming, plan.kind === "conflict" ? { ...plan, replace: true } : plan));
+        ({ keptAssets } = await this.betweenAssetWrites(() => applyExtensionImport(this.storage, incoming, plan.kind === "conflict" ? { ...plan, replace: true } : plan)));
       } catch (cause) {
         await this.refreshNow(this.overrides);
         throw cause;

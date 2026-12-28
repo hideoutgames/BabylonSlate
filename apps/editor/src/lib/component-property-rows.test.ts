@@ -84,6 +84,15 @@ it("ids every component's rows by actor and component, which a multi-selection m
   expect(strays).toEqual([]);
 });
 
+it("stores no Bone Radius a Ragdoll cannot be read with again", () => {
+  const { rows, update } = rowsFor({ id: "ragdoll", classId: "RagdollComponent", properties: {} });
+  const radius = rows.find((row) => row.label === "Bone Radius");
+  if (radius?.kind !== "number") throw new Error("Bone Radius is not a number row");
+  radius.onChange(0.05);
+  expect(update).toHaveBeenLastCalledWith("radius", 0.1);
+  expect(radius.min).toBe(0.1);
+});
+
 describe("NavMesh Plane", () => {
   const navMesh = (properties: Record<string, unknown>, physicsWorld: "2d" | "3d" = "3d") =>
     rowsFor({ id: "nav", classId: "NavMeshComponent", properties }, { physicsWorld });
@@ -1240,11 +1249,11 @@ describe("componentPropertyRows", () => {
     }
     expect(intensityOf("directional")).toMatchObject({ kind: "slider", max: 16 });
     expect(intensityOf("directional")).not.toHaveProperty("fieldMax", expect.anything());
-    // An unset Range reads the engine default, 10 m.
+    // An unset Range reads the engine default, 10 m; one of 0 would light at that default, so the field stops at 1.
     expect(light.rows.find((row) => row.id.endsWith("-range"))).toMatchObject({
       kind: "number",
       value: 1000,
-      min: 0,
+      min: 1,
     });
     expect(light.rows.find((row) => row.id.endsWith("-lightKind"))).toMatchObject({
       kind: "enum",

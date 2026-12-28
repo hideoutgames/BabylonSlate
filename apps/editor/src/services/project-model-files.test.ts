@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStorageAdapter } from "@haptic/vfs";
-import { normalizeModelPayload, storedModelSource } from "@haptic/assets";
+import { encodeGlbJsonBin, normalizeModelPayload, splitGlbJsonBin, storedModelSource } from "@haptic/assets";
 import { boxMesh, sceneGlb } from "@haptic/assets/test-support/collision-glb";
 import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
 import { ProjectService } from "./project-service";
@@ -58,6 +58,19 @@ describe("model files that other apps save into the project", () => {
     expect(size()).not.toBe(before);
     expect(models()).toEqual(["Rock"]);
     expect(log).toEqual(["assets/Props/Rock.glb was imported as Rock.", "Rock was updated from assets/Props/Rock.glb."]);
+  });
+
+  it("says what a file holds that its Model goes without, followed or picked", async () => {
+    const { save, open } = await opened();
+    const { service, comeBack, log } = await open();
+    const { json, bin } = splitGlbJsonBin(rock())!;
+    const bytes = encodeGlbJsonBin({ ...json, cameras: [{ type: "perspective", perspective: { yfov: 1, znear: 0.1 } }] }, bin);
+    await save(ROCK, bytes);
+    await comeBack();
+    expect(log).toEqual(["assets/Props/Rock.glb was imported as Rock.", expect.stringMatching(/^assets\/Props\/Rock\.glb: .*1 camera/)]);
+    const notices: string[] = [];
+    await service.registry!.importFile("project", "", "Boulder.glb", bytes, { onNotice: ({ message, quiet }) => notices.push(`${quiet} ${message}`) });
+    expect(notices).toEqual([expect.stringMatching(/^true .*1 camera/)]);
   });
 
   it("takes over what was saved while the project was closed", async () => {

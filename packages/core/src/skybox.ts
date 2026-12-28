@@ -5,7 +5,8 @@ import {
   type SerializedComponent,
 } from "./scene";
 import type { QuaternionTuple } from "./euler";
-import { DEFAULT_SKY_ATMOSPHERE, parseSkyAtmosphere, type SkyAtmosphereSettings } from "./sky-atmosphere";
+import type { ValueRange } from "./value-range";
+import { DEFAULT_SKY_ATMOSPHERE, parseSkyAtmosphere, SKY_ATMOSPHERE_RANGES, type SkyAtmosphereSettings } from "./sky-atmosphere";
 import { UNITS_PER_METRE } from "./world-units";
 
 /** Babylon CubeTexture face order: +X, +Y, +Z, -X, -Y, -Z. */
@@ -23,6 +24,12 @@ export type SkyboxFaceKey = (typeof SKYBOX_FACE_KEYS)[number];
 export type SkyboxFaces = Record<SkyboxFaceKey, string | null>;
 
 export const DEFAULT_SKYBOX_SIZE = 1000 * UNITS_PER_METRE;
+
+/** What a Skybox's numbers are held to by the Inspector and by a write while the game runs. */
+export const SKYBOX_RANGES = {
+  ...SKY_ATMOSPHERE_RANGES,
+  size: { min: UNITS_PER_METRE },
+} as const satisfies Record<string, ValueRange>;
 
 export function parseSkyboxSize(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0

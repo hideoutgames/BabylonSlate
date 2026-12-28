@@ -16,8 +16,10 @@ interface PhysicsHostDeps {
   physics(): PhysicsWorldSync;
   /** A Scene Layer instance's world; null when that layer has no physics or is gone. */
   layerPhysics(layerGuid: string): PhysicsWorldSync | null;
-  /** The world that simulates an actor (its Scene Layer's own, or main); null for a layer without physics. */
+  /** The world that simulates an actor (its Scene Layer's own, or main), its bodies where their actors are drawn; null for a layer without physics. */
   physicsFor(actor: Actor): PhysicsWorldSync | null;
+  /** The same world for a script that has just written the actor's pose: where layout draws it can wait until something asks. */
+  placedIn(actor: Actor): PhysicsWorldSync | null;
   ragdolls: Pick<RagdollWorldSync, "addImpulse" | "scriptMoved">;
   /** Takes the impulse of an actor whose Movement is moved by its character controller. */
   movement: Pick<MovementWorldSync, "addImpulse">;
@@ -212,7 +214,7 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
     },
     teleportActor: (actor, options) => {
       deps.ragdolls.scriptMoved(actor);
-      deps.physicsFor(actor)?.teleportActor(actor, deps.world(), options);
+      deps.placedIn(actor)?.teleportActor(actor, deps.world(), options);
       deps.navigation().placeAgent(actor);
     },
   };

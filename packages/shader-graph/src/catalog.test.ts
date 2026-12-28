@@ -156,6 +156,12 @@ describe("material node catalog", () => {
     expect(materialPaletteEntries("decal").some((entry) => entry.type === "input.sceneColor")).toBe(false);
   });
 
+  it("offers a Portal Material the opening's World Position and a Fresnel, and none of a mesh's other inputs", () => {
+    const offered = materialPaletteEntries("portal").map((entry) => entry.type);
+    expect(offered).toEqual(expect.arrayContaining(["input.uv", "input.worldPosition", "shading.fresnel"]));
+    for (const type of ["input.worldNormal", "input.viewDirection", "input.cameraPosition", "input.objectPosition", "shading.normalMap"]) expect(offered, type).not.toContain(type);
+  });
+
   it("scopes Particle Color to the particle domain", () => {
     expect(materialNodeDefinition("input.particleColor")?.title).toBe(
       "Particle Color",

@@ -91,7 +91,6 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 | BT Task | `activate(): "success" \| "failure" \| "running"`, `tick(deltaSeconds: number): "success" \| "failure" \| "running"`, `abort()` | |
 | BT Decorator | `evaluate(): boolean` | |
 | BT Service | `tick(deltaSeconds: number)` | |
-| BT Composite | An empty class: the composite's kind comes from its Parent | |
 | Rich Text 2D Appear Mode | `letterAppear(letter: RichText2DLetter, alpha: number)` | |
 | Rich Text 2D Letter Effect | `updateLetters(letters: RichText2DLetter[], deltaSeconds: number, strength: number)`, `getKeys(): string[]` | |
 | Rich Text 2D Decorator | `getTag(): string`, `decorate(value: string, content: string, component: ActorComponent): string` | |

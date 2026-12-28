@@ -5,7 +5,7 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import { codeSourceFileName, documentId, normalizeCodeAsset } from "@haptic/core";
+import { codeSourceFileName, customCompositeError, documentId, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { DefaultSchemas, Diagnostic } from "@haptic/scripting";
 import { codeEngineClassName, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
@@ -115,7 +115,7 @@ export function codeParentError(parentClassId: string, options: CodeCompileOptio
     return `A Code class cannot extend ${codeEngineClassName(parentClassId)}; choose an engine base a Class can extend, or another Code asset.`;
   }
   // A Parent that is no class of the project was deleted (or never existed): choose another.
-  if (options.parentOf(parentClassId) == null) return `Unknown parent ${parentClassId}.`;
+  if (options.parentOf(parentClassId) == null) return customCompositeError(parentClassId) ?? `Unknown parent ${parentClassId}.`;
   return `A Code class extends an engine base or another Code asset, not the Class ${parentClassId}.`;
 }
 

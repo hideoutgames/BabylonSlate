@@ -56,6 +56,7 @@ describe("PendingWriteStorage", () => {
     expect(after.bytes).toEqual(bytes(2, 3));
     expect(after.revision).not.toBe(before);
     await expect(storage.readBinaryRange("assets/New.hasset", 0, 1, before)).rejects.toBeInstanceOf(SourceRevisionChangedError);
+    await expect(storage.readBinaryRange("assets/New.hasset", 0, 9, before)).rejects.toBeInstanceOf(SourceRevisionChangedError);
     expect(await inner.exists("assets/New.hasset")).toBe(false);
     // Writes to other paths go through.
     await storage.writeText("assets/Other.txt", "on disk");

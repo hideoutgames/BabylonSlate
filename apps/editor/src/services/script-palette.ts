@@ -559,14 +559,13 @@ function cachedPoseUsePaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptP
 /**
  * Classes whose graphs never run as a live receiver: they have no instance between calls (Function Library, Debug
  * Command, Rich Text and easing bases, which run on bare instances), or run only while the tree evaluates them
- * (Behaviour Tree Decorators, Services and Composites). They may call a Global Event but not receive one.
+ * (Behaviour Tree Decorators and Services). They may call a Global Event but not receive one.
  */
 const GLOBAL_EVENT_NON_RECEIVER_BASES = [
   "FunctionLibrary",
   "DebugCommand",
   "BTDecorator",
   "BTService",
-  "BTComposite",
   RICH_TEXT_2D_LETTER_CLASS_ID,
   RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,

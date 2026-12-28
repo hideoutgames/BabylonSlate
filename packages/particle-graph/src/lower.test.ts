@@ -147,22 +147,19 @@ describe("particle graph lowering", () => {
     const bounded = plan(wired);
     expect(operation(bounded, "create").inputs.lifetime).toEqual({
       kind: "operation",
-      operationId: "create/lifetime",
+      operationId: "create/lifetime/bound",
       pinId: "out",
     });
-    expect(operation(bounded, "create/lifetime")).toEqual({
-      id: "create/lifetime",
-      nodeType: "math.max",
+    expect(operation(bounded, "create/lifetime/bound")).toEqual({
+      id: "create/lifetime/bound",
+      nodeType: "bound",
       resolvedType: "float",
-      inputs: {
-        a: { kind: "operation", operationId: "zero", pinId: "out" },
-        b: { kind: "constant", type: "float", value: [0.01] },
-      },
-      properties: {},
+      inputs: { value: { kind: "operation", operationId: "zero", pinId: "out" } },
+      properties: { min: 0.01 },
     });
     const ids = bounded.operations.map((entry) => entry.id);
-    expect(ids.indexOf("zero")).toBeLessThan(ids.indexOf("create/lifetime"));
-    expect(ids.indexOf("create/lifetime")).toBeLessThan(ids.indexOf("create"));
+    expect(ids.indexOf("zero")).toBeLessThan(ids.indexOf("create/lifetime/bound"));
+    expect(ids.indexOf("create/lifetime/bound")).toBeLessThan(ids.indexOf("create"));
   });
 
   it("lowers authored shape directions as operands and leaves unset ones out", () => {

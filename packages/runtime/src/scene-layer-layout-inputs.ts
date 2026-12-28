@@ -1,7 +1,7 @@
 import {
   normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY, OVERLAY_PANEL_BOX_LAYOUT_KEYS,
   OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, TEXT2D_LINE_WRAP_KEY, normalizeOverlayVisibility, parseOverlayGridFill, type OverlayLayoutBlocks, type OverlayVisibility,
-  type VirtualizedItem, normalizeOverlayCanvasSlot, type OverlayCanvasSlot,
+  type VirtualizedItem, normalizeOverlayCanvasSlot, type OverlayCanvasSlot, inverseQuat, quatRotateVector, type QuatObject, type Transform, type Vec3Object,
 } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
@@ -105,6 +105,23 @@ function sameGridFill(value: readonly unknown[], read: readonly unknown[]): bool
  * stretched box scaled back to 1 stands where layout had placed it from another scale.
  */
 export const holdsLayoutDesign = (actor: Actor): boolean => actor.scriptTransform !== actor.transform;
+
+const sameQuat = (a: QuatObject, b: QuatObject): boolean => a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w;
+
+/**
+ * `location` moved as if fixed to an actor posed at `from` that goes to `to`. Exactly reversed by swapping the two: an
+ * axis either pose scales to nothing keeps its distance, as its scale could not be taken back.
+ */
+export function moveBetweenPoses(location: Readonly<Vec3Object>, from: Transform, to: Transform): Vec3Object {
+  const ratio = (axis: "x" | "y" | "z") => from.scale[axis] === 0 || to.scale[axis] === 0 ? 1 : to.scale[axis] / from.scale[axis];
+  const x = ratio("x"), y = ratio("y"), z = ratio("z");
+  let offset: Vec3Object = { x: location.x - from.position.x, y: location.y - from.position.y, z: location.z - from.position.z };
+  if (x !== 1 || y !== 1 || z !== 1 || !sameQuat(from.rotation, to.rotation)) {
+    const local = quatRotateVector(inverseQuat(from.rotation), offset);
+    offset = quatRotateVector(to.rotation, { x: local.x * x, y: local.y * y, z: local.z * z });
+  }
+  return { x: to.position.x + offset.x, y: to.position.y + offset.y, z: to.position.z + offset.z };
+}
 
 /**
  * The variables of an actor that the functions below read. `SceneLayerWrites` hears of writes to these alone, so a

@@ -11,6 +11,7 @@ import {
   createMeshComponent,
   documentId,
   isProjectOpenElsewhere,
+  SourceRevisionChangedError,
   StorageNotFoundError,
   type DataDefinitionAsset,
   type DocumentKind,
@@ -1559,6 +1560,43 @@ describe("DocumentProvider actions and route", () => {
     await act(() => actions.confirmExternalChangeReloadDocs([MAIN_SCENE_FILE]));
     expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(moved.actors[0]!.transform.position);
     expect(documents().externalChangePrompt).toBeNull();
+  });
+
+  it("reports a change outside the editor while a file the editor wrote during the rescan is being written again", async () => {
+    const { actions, stats, statsId, hp, sceneOutside } = await openSceneAndStats();
+    await sceneOutside(5);
+    await act(() => actions.applyAssetDocumentChange(statsId, hp(10)));
+    const readdir = OpfsStorageAdapter.prototype.readdir;
+    let scanned!: () => void, scanning = false;
+    const held = new Promise<void>((resolve) => { scanned = resolve; });
+    vi.spyOn(OpfsStorageAdapter.prototype, "readdir").mockImplementation(async function (this: OpfsStorageAdapter, path) {
+      if (path === "assets" && !scanning) { scanning = true; await held; }
+      return readdir.call(this, path);
+    });
+    act(() => { for (const listener of folderWatch) listener(); });
+    await act(() => vi.waitFor(() => expect(scanning).toBe(true)));
+    await act(() => actions.saveAll());
+    const readRange = OpfsStorageAdapter.prototype.readBinaryRange;
+    vi.spyOn(OpfsStorageAdapter.prototype, "readBinaryRange").mockImplementation(async function (this: OpfsStorageAdapter, ...args) {
+      if (args[0] === stats.path) throw new SourceRevisionChangedError(`Source revision changed: ${stats.path}`);
+      return readRange.apply(this, args);
+    });
+    scanned();
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-clean", cleanChangedPaths: [MAIN_SCENE_FILE] }));
+    vi.restoreAllMocks();
+  });
+
+  it("reports a change outside the editor at the next rescan when storage failed the first", async () => {
+    const { sceneOutside } = await openSceneAndStats();
+    await sceneOutside(5);
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = vi.spyOn(OpfsStorageAdapter.prototype, "readdir").mockRejectedValue(new Error("The disk is busy."));
+    act(() => { for (const listener of folderWatch) listener(); });
+    await act(() => vi.waitFor(() => expect(warned).toHaveBeenCalled()));
+    failed.mockRestore();
+    act(() => { for (const listener of folderWatch) listener(); });
+    await waitFor(() => expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-clean", cleanChangedPaths: [MAIN_SCENE_FILE] }));
+    warned.mockRestore();
   });
 
   it("keeps asking about a changed document when a lock that came and went kept it from being reloaded", async () => {

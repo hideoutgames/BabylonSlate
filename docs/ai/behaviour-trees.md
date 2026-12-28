@@ -31,7 +31,7 @@ The tree editor has four windows: **Graph**, **Blackboard**, the **Inspector** f
 
 **Decorators** are conditions on a node: [Blackboard Is Set](../scripting/behaviour-tree/blackboard-is-set.md), [Compare Blackboard Value](../scripting/behaviour-tree/compare-blackboard-value.md), [Cooldown](../scripting/behaviour-tree/cooldown.md), [Loop](../scripting/behaviour-tree/loop.md) and [Time Limit](../scripting/behaviour-tree/time-limit.md).
 
-**Services** run on a timer while their node is active. The built-in [Set Blackboard](../scripting/behaviour-tree/set-blackboard-service.md) service writes a key every **Interval** (default 250 ms), offset by up to **Random Deviation**.
+**Services** run as their node starts, then on a timer while it is active. The built-in [Set Blackboard](../scripting/behaviour-tree/set-blackboard-service.md) service writes a key every **Interval** (default 250 ms), offset by up to **Random Deviation**.
 
 ## Aborts
 
@@ -44,11 +44,11 @@ Each decorator's **Abort Mode** decides what happens when its result changes:
 | Lower Priority | Interrupts a lower-priority branch (one further right under the same Selector) when the condition becomes true. |
 | Both | Self and Lower Priority together. |
 
-**Observed Keys** lists the Blackboard keys that trigger the check.
+A decorator with an Abort Mode other than None has its condition checked on every update.
 
 ## Custom tasks, decorators and services
 
-Create a Class whose parent is **BTTask**, **BTDecorator** or **BTService**. It then appears in **Add Node**, **Add Decorator** or **Add Service**.
+Create a Class whose parent is **BTTask**, **BTDecorator** or **BTService**. It then appears in **Add Node**, **Add Decorator** or **Add Service**. Composites cannot be custom.
 
 | Parent class | Events and nodes |
 | --- | --- |
