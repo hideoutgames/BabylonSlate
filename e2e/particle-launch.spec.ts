@@ -15,11 +15,13 @@ async function launch(page: Page, options: ParticleLaunchOptions) {
 }
 
 for (const kind of ["sphere", "hemisphere", "cone"] as const) {
-  test(`a Basic emitter's ${kind} on the GPU scatters evenly by Direction Randomizer, and launches from its very centre`, async ({ page }) => {
+  test(`a Basic emitter's ${kind} on the GPU launches at the authored Speed, scatters evenly by Direction Randomizer, and launches from its very centre`, async ({ page }) => {
     test.setTimeout(120_000);
     const straight = await launch(page, { kind, randomizer: 0 }), scattered = await launch(page, { kind, randomizer: 1 });
-    for (const { mean, invalid } of [straight, scattered]) {
+    for (const { mean, invalid, speed } of [straight, scattered]) {
       expect(invalid).toBe(0);
+      // The authored Speed, whatever the shape and its Radius.
+      expect(speed).toBeCloseTo(1, 3);
       expect(Math.hypot(mean[0]!, mean[2]!)).toBeLessThan(0.08);
     }
     // Scatter takes from the way out: a cone's mean goes from about 0.99 up to 0.68, a hemisphere's from 0.5 to 0.33.

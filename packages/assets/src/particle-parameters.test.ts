@@ -116,7 +116,7 @@ describe("applyBasicParameters", () => {
     },
     forces: { gravity: { enabled: true, acceleration: [0, -9.81, 0] } },
   });
-  const base = resolveBasicEmitterPlan(emitter.payload, { backend: "compute", space: "world" });
+  const base = resolveBasicEmitterPlan(emitter.payload, { backend: "transformFeedback", space: "world" });
   const values = new Map([["Rate", [2]], ["Burst", [3.4]], ["Life", [0.5]], ["Speed", [1.5]], ["Size", [2]],
     ["Tint", [1, 0.5, 0, 0.5]], ["Gravity", [0, 0, -1]]]);
 
@@ -151,7 +151,7 @@ describe("applyBasicParameters", () => {
       initialize: { speed: { mode: "curve", keys: [{ t: 0, value: 2 * M }, { t: 0.5, value: 6 * M }, { t: 1, value: M }] } },
       overLife: { velocity: { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 0.5 }] } } },
     });
-    const unscaled = resolveBasicEmitterPlan(curved.payload, { backend: "compute", space: "world" });
+    const unscaled = resolveBasicEmitterPlan(curved.payload, { backend: "transformFeedback", space: "world" });
     const plan = applyBasicParameters(unscaled, curved.payload.bindings, new Map([["Speed", [1.5]]]), { gravityEnabled: false });
     expect(plan.emitPower).toEqual({ min: 3 * M, max: 3 * M });
     // The gradient holds the curve relative to its emit power, so scaling the power scales the speed at every age.

@@ -65,11 +65,11 @@ export async function runParticleLaunchProof({ kind, randomizer, randomsAtOne }:
     gl.bindBuffer(gl.COPY_READ_BUFFER, internals._targetBuffer.getBuffer().underlyingResource);
     gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, data);
     gl.bindBuffer(gl.COPY_READ_BUFFER, null);
-    let count = 0, invalid = 0;
+    let count = 0, invalid = 0, speed = 0;
     const sum = [0, 0, 0];
     for (let at = 0; at < data.length; at += stride) {
-      // Position, then age and lifetime; a slot never emitted has no lifetime left.
-      const [x, y, z, age, lifetime] = data.subarray(at, at + 5) as unknown as number[];
+      // Position, age, size (3), lifetime, seed (4), direction (3): a slot never emitted has no lifetime.
+      const [x, y, z, age] = data.subarray(at, at + 4) as unknown as number[], lifetime = data[at + 7];
       if (!(age! > 0 && age! < lifetime!)) continue;
       count += 1;
       const distance = Math.hypot(x!, y!, z!);
@@ -77,9 +77,10 @@ export async function runParticleLaunchProof({ kind, randomizer, randomsAtOne }:
         invalid += 1;
         continue;
       }
+      speed += Math.hypot(data[at + 12]!, data[at + 13]!, data[at + 14]!) / SPEED;
       [x!, y!, z!].forEach((value, axis) => { sum[axis]! += value / distance; });
     }
-    return { count, invalid, mean: sum.map((value) => value / Math.max(1, count - invalid)), glError: gl.getError() };
+    return { count, invalid, speed: speed / Math.max(1, count - invalid), mean: sum.map((value) => value / Math.max(1, count - invalid)), glError: gl.getError() };
   } finally {
     scene.dispose();
     engine.dispose();

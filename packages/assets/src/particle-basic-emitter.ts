@@ -489,11 +489,8 @@ function resolveParticleEmitterCapacity(
   return Math.min(authored, PARTICLE_CPU_CAPACITY_BUDGET);
 }
 
-/**
- * Which simulation a plan is resolved for: the CPU fallback, WebGL2 transform feedback, or `compute`, a GPU simulation
- * without transform feedback's hemisphere correction.
- */
-export type ParticleSimBackend = "cpu" | "transformFeedback" | "compute";
+/** Which simulation a plan is resolved for: the CPU fallback or WebGL2 transform feedback. */
+export type ParticleSimBackend = "cpu" | "transformFeedback";
 export type BasicPlanRange = { min: number; max: number };
 export type BasicPlanFactorKey = { t: number; factor: number };
 /** `color2` is set only for a Random Range colour; each particle then keeps one colour between the two. */
@@ -648,11 +645,7 @@ function curveKeys(value: ParticleScalarValue): ParticleScalarKey[] | null {
   return value.mode === "curve" ? value.keys.map((key) => ({ ...key })) : null;
 }
 
-/**
- * Pure Basic → native mapping. On WebGL2 transform feedback Babylon does not normalize
- * the hemisphere direction, so Speed is divided by the radius there to match the CPU
- * (exact for surface spawns with a small randomizer).
- */
+/** Pure Basic → native mapping. */
 export function resolveBasicEmitterPlan(
   payload: ParticleEmitterPayload,
   options: { backend: ParticleSimBackend; space: ParticleSpace },
@@ -662,10 +655,6 @@ export function resolveBasicEmitterPlan(
     emitter.loop === "infinite" ? emitter.prewarm : 0,
   );
   const speed = resolveSpeed(initialize.speed, overLife.velocity);
-  const speedScale =
-    options.backend === "transformFeedback" && shape.kind === "hemisphere"
-      ? 1 / Math.max(shape.radius, PARTICLE_EMITTER_LIMITS.radius.min)
-      : 1;
   const { scale, rotation } = initialize;
   const angular = rotation.enabled ? rotation.speed : null;
   const capacity = resolveParticleEmitterCapacity(
@@ -681,10 +670,7 @@ export function resolveBasicEmitterPlan(
     emitRate: startRange(spawn.rate).max,
     lifeTime: startRange(initialize.lifetime),
     lifetimeBound: scalarValueBounds(initialize.lifetime).max,
-    emitPower: {
-      min: speed.emitPower.min * speedScale,
-      max: speed.emitPower.max * speedScale,
-    },
+    emitPower: speed.emitPower,
     size: startRange(initialize.size),
     scaleX: scale.enabled ? scalarValueBounds(scale.x) : { ...NEUTRAL },
     scaleY: scale.enabled ? scalarValueBounds(scale.y) : { ...NEUTRAL },
@@ -734,7 +720,7 @@ export function resolveBasicEmitterPlan(
 
 export type ParticleEmitterChangeTier = "none" | "live" | "respawn" | "rebuild";
 
-const TIER_PLAN_OPTIONS = { backend: "compute", space: "world" } as const;
+const TIER_PLAN_OPTIONS = { backend: "transformFeedback", space: "world" } as const;
 
 function gradientSignature(plan: BasicEmitterPlan): string {
   const { color, ...factors } = plan.gradients;
