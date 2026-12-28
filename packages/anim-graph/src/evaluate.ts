@@ -676,7 +676,7 @@ function factsFor(clock: Clock, durationMs: number, loop: boolean, previousTotal
   const durationSeconds = durationMs / 1000;
   const remainingRatio = Math.max(0, 1 - clock.normalised);
   return {
-    elapsedSeconds: clock.timeMs / 1000,
+    elapsedSeconds: clock.normalised * durationSeconds,
     durationSeconds,
     normalisedTime: clock.normalised,
     remainingSeconds: remainingRatio * durationSeconds,

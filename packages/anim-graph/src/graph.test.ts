@@ -337,6 +337,17 @@ describe("anim graph evaluator: pose graphs", () => {
     expect(current.players["move#run"]?.normalised).toBeCloseTo(0.5);
   });
 
+  it.each([0.5, 1, 2])("counts Elapsed in the time of Duration and Remaining at Play Rate %d", (playRate) => {
+    const doc = machineDoc([{ ...state("walk"), stateGraph: poseGraph("3d", [
+      node("walk", "anim.pose.sequencePlayer", { assetGuid: "walk-clip", clipName: "walk", durationMs: 1000, loop: true, "default:playRate": playRate }),
+    ]) }]);
+    let current = evaluateAnimGraph(doc, null, 0, {});
+    for (let tick = 0; tick < 3; tick++) current = evaluateAnimGraph(doc, current, 0.1, {});
+    const { elapsedSeconds, durationSeconds, remainingSeconds } = current.facts;
+    expect([elapsedSeconds, durationSeconds, remainingSeconds]).toEqual([
+      expect.closeTo(0.3, 9), expect.closeTo(1 / playRate, 9), expect.closeTo(1 / playRate - 0.3, 9)]);
+  });
+
   it("hands a state's facts to its data inputs while it blends out, and to a cached pose it saves", () => {
     const seen: Array<[string, number | null, number | null]> = [];
     const inputs: AnimGraphInputs = {
