@@ -60,6 +60,13 @@ export type ViewportTestHost = {
     } | null;
     /** The renderer's presentation diagnostics, read-only: held-frame reasons, renderer work and frame admission. */
     presentationDiagnostics: () => Record<string, unknown> | null;
+    /**
+     * Over `durationMs`: when the viewport drew, how often a due frame waited (for the GPU, or the view held its image),
+     * and the animation frames its Engine and the whole page asked for. A loop of its own runs meanwhile, uncounted: Chromium answers a page that let refreshes pass at once, with the last refresh's time, not at the next.
+     */
+    measureFramePacing: (durationMs: number) => Promise<{
+      ms: number; drawnAt: number[]; waited: number; pageAsked: number; engineAsked: number; pacing: string | null; halfRate: boolean;
+    }>;
     postProcessPassCount: () => number | null;
     /** The editor Scene's decals (`sceneDecalStats`): authored, visible, batches drawn and pending. */
     decalStats: () => import("@haptic/render").SceneDecalStats | null;
@@ -443,9 +450,37 @@ export function installViewportTestHost({
       return diagnostics
         ? {
           presentation: diagnostics.presentation, rendererWork: diagnostics.rendererWork, frameAdmission: diagnostics.frameAdmission,
-          repeatedFrames: diagnostics.repeatedFrames,
+          repeatedFrames: diagnostics.repeatedFrames, engineLoop: diagnostics.engineLoop,
         }
         : null;
+    },
+    measureFramePacing: async (durationMs) => {
+      const handle = engineRef.current;
+      if (!handle) throw new Error("No active viewport for the pacing measurement");
+      const counts = () => {
+        const { engineLoop, presentation, frameBackpressure } = handle.renderDiagnostics();
+        return { asked: engineLoop?.frameRequests?.asked ?? 0, waited: (presentation?.held ?? 0) + (frameBackpressure?.skipped ?? 0) };
+      };
+      const drawnAt: number[] = [];
+      const { scheduler } = handle, previous = scheduler.onDrawn, native = window.requestAnimationFrame;
+      let pageAsked = 0;
+      const counted = (callback: FrameRequestCallback) => { pageAsked += 1; return native.call(window, callback); };
+      const onDrawn = (time: number) => { drawnAt.push(time); previous?.(time); };
+      const before = counts(), started = performance.now();
+      window.requestAnimationFrame = counted;
+      scheduler.onDrawn = onDrawn;
+      let measuring = true;
+      const refresh = () => { if (measuring) native.call(window, refresh); };
+      refresh();
+      await new Promise((resolve) => setTimeout(resolve, durationMs));
+      measuring = false;
+      if (scheduler.onDrawn === onDrawn) scheduler.onDrawn = previous;
+      if (window.requestAnimationFrame === counted) window.requestAnimationFrame = native;
+      const ms = performance.now() - started, after = counts();
+      return {
+        ms, drawnAt, waited: after.waited - before.waited, pageAsked, engineAsked: after.asked - before.asked,
+        pacing: handle.renderDiagnostics().engineLoop?.framePacing ?? null, halfRate: scheduler.gateState().halfRate,
+      };
     },
     editorCameraZoom: () => {
       const camera = engineRef.current?.editor?.camera;
