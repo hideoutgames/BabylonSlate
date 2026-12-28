@@ -335,7 +335,7 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
  * Recast bake input for the arena, or null without a NavMeshComponent on Ground: the
  * same triangles the editor collector gathers there (world meshes of primitive
  * MeshComponents that affect navigation whose AABB meets the bake bounds, the
- * shapes of Colliders that affect navigation, then static unwalkable
+ * shapes of Colliders that affect navigation, then static
  * blockers) and the same settings. The Nav Agent guards, the kinematic crate
  * and the Never rug carve nothing with their Meshes, so guards never carve
  * their own spawn; model meshes are not reproduced, so the arena keeps its

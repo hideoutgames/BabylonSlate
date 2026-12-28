@@ -68,7 +68,7 @@ Choose **Place Actors > Gameplay > NavMesh Blocker** and scale the actor to size
 | Cost | How expensive a Cost area is, above 1. Default 10. |
 | Dynamic | Applies the blocker during Play instead of baking it. A dynamic blocker follows the actor as it moves. A dynamic Unwalkable one needs **Support Dynamic Obstacles**. |
 
-Unwalkable blockers that are not Dynamic are baked into the NavMesh, so rebake after moving them. Cost areas apply when Play starts. From scripts, [Add Obstacle](../scripting/class/add-obstacle.md) and [Remove Obstacle](../scripting/class/remove-obstacle.md) carve temporary holes.
+Blockers that are not Dynamic are baked into the NavMesh, so bake again after moving them. From scripts, [Add Obstacle](../scripting/class/add-obstacle.md) and [Remove Obstacle](../scripting/class/remove-obstacle.md) carve temporary holes.
 
 ## Debug navigation
 

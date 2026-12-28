@@ -1,3 +1,5 @@
+import type { NavBakeCostArea } from "./types";
+
 export type NavBakeVertex = { x: number; y: number; z: number };
 
 export type NavBakeMeshPart = {
@@ -6,6 +8,8 @@ export type NavBakeMeshPart = {
   transform?: (x: number, y: number, z: number) => NavBakeVertex;
   /** No surface but a NavMesh Blocker's volume, the convex hull of `positions`: nobody walks on it or in it. */
   blocker?: true;
+  /** No surface but ground that costs this much to cross: the volume, the convex hull of `positions`, of a Cost blocker. */
+  cost?: number;
 };
 
 export type NavBakeGeometry = {
@@ -13,6 +17,7 @@ export type NavBakeGeometry = {
   indices: number[];
   /** Each blocker's volume as flat x, y, z points (`NavBakeMeshPart.blocker`). */
   blockers: number[][];
+  costAreas: NavBakeCostArea[];
 };
 
 function worldPositions(part: NavBakeMeshPart): number[] {
@@ -34,10 +39,15 @@ export function mergeNavBakeMeshes(
   const positions: number[] = [];
   const indices: number[] = [];
   const blockers: number[][] = [];
+  const costAreas: NavBakeCostArea[] = [];
   for (const part of parts) {
     const points = worldPositions(part);
     if (part.blocker) {
       blockers.push(points);
+      continue;
+    }
+    if (part.cost !== undefined) {
+      costAreas.push({ points, cost: part.cost });
       continue;
     }
     const vertexOffset = positions.length / 3;
@@ -46,5 +56,5 @@ export function mergeNavBakeMeshes(
       indices.push(Number(part.indices[i] ?? 0) + vertexOffset);
     }
   }
-  return { positions, indices, blockers };
+  return { positions, indices, blockers, costAreas };
 }

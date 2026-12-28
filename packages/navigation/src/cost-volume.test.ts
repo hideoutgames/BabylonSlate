@@ -7,7 +7,7 @@ import {
   createNavigationBackend,
   initNavigation,
 } from "./recast-backend";
-import { NAV_UNITS_PER_METRE, type NavPoint } from "./types";
+import { NAV_UNITS_PER_METRE, type NavigationBackend, type NavMeshGenerateSettings, type NavPoint } from "./types";
 
 /** Lengths below are written in metres and scaled to world units (centimetres). */
 const M = NAV_UNITS_PER_METRE;
@@ -220,5 +220,63 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
       expect(pathLength(nav.findPath(from, to))).toBeCloseTo(openLength, 3);
       expect(query.mock.calls.length).toBeLessThanOrEqual(volumes.length);
     } finally { query.mockRestore(); nav.dispose(); }
+  });
+});
+
+describe("a baked cost volume on open ground", () => {
+  const goal = { x: 9 * M, y: 0, z: 0 };
+  const start = { x: -9 * M, y: 0, z: 0 };
+  const mud = { kind: "box" as const, pose: { x: 0, y: M, z: 0 }, size: { x: 6 * M, y: 2 * M, z: 6 * M }, cost: 10 };
+  const bake = (settings: NavMeshGenerateSettings, points = solidBlockerMesh(mud).positions) =>
+    generateNavMesh({ ...groundPrism(), costAreas: [{ points, cost: mud.cost }], settings: { ...recastFine, ...settings } });
+  const widest = (path: NavPoint[]) => Math.max(...path.map((point) => Math.abs(point.z)));
+  const withNav = async (bytes: Promise<Uint8Array>, run: (nav: NavigationBackend) => void) => {
+    const nav = createNavigationBackend();
+    nav.importNavMesh(await bytes);
+    try { run(nav); } finally { nav.dispose(); }
+  };
+
+  beforeAll(async () => { await initNavigation(); });
+
+  it.each<[string, NavMeshGenerateSettings]>([["Solo", {}], ["Tiled", { tiled: true }], ["dynamic obstacles", { supportDynamicObstacles: true }]])(
+    "is gone around along its own edge, %s", async (_name, settings) => {
+      await withNav(bake(settings), (nav) => {
+        // The cut ground itself stays plain ground until it is priced.
+        expect(widest(nav.findPath(start, goal))).toBeLessThan(0.5 * M);
+        nav.applyCostVolume({ ...mud, id: "mud", baked: true });
+        const around = nav.findPath(start, goal);
+        expect(widest(around)).toBeGreaterThan(3 * M - 1);
+        expect(widest(around)).toBeLessThan(4 * M);
+        // Still ground: from inside it, a path leads out.
+        expect(nav.findPath(mud.pose, goal).length).toBeGreaterThan(1);
+        nav.applyCostVolume({ ...mud, id: "mud", cost: 1.05, baked: true });
+        expect(widest(nav.findPath(start, goal))).toBeLessThan(0.5 * M);
+        nav.removeCostVolume("mud");
+        expect(widest(nav.findPath(start, goal))).toBeLessThan(0.5 * M);
+      });
+    });
+
+  it("keeps its edge when an obstacle rebuilds the tiles it is in", async () => {
+    await withNav(bake({ supportDynamicObstacles: true }), (nav) => {
+      nav.applyCostVolume({ ...mud, id: "mud", baked: true });
+      const id = nav.addObstacle("box", { x: 0, y: M, z: 5 * M }, { x: 2 * M, y: 2 * M, z: 4 * M });
+      const past = nav.findPath(start, goal);
+      expect(past.every((point) => point.z < 0.5 * M)).toBe(true);
+      expect(widest(past)).toBeLessThan(4 * M);
+      nav.removeObstacle(id);
+      expect(widest(nav.findPath(start, goal))).toBeLessThan(4 * M);
+    });
+  });
+
+  it("prices the dearer of two volumes that overlap, each on its own ground", async () => {
+    const cheap = { ...mud, size: { ...mud.size, x: 12 * M }, cost: 1.05 };
+    const both = [cheap, mud].map((volume) => ({ points: solidBlockerMesh(volume).positions, cost: volume.cost }));
+    await withNav(generateNavMesh({ ...groundPrism(), costAreas: both.reverse(), settings: recastFine }), (nav) => {
+      nav.applyCostVolume({ ...mud, id: "mud", baked: true });
+      nav.applyCostVolume({ ...cheap, id: "grass", baked: true });
+      const around = nav.findPath(start, goal);
+      expect(widest(around)).toBeGreaterThan(3 * M - 1);
+      expect(widest(around)).toBeLessThan(4 * M);
+    });
   });
 });
