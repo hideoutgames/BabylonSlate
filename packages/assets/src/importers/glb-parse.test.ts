@@ -4,11 +4,13 @@ import {
   encodeGlbJsonBin,
   gltfAnimationClips,
   ingestGltfForImport,
+  MISSING_GLTF_BIN,
   parseGlbForBrowse,
   parseGltfJsonForBrowse,
   splitGlbJsonBin,
   stripUnmatchedGltfImageUris,
 } from "./glb-parse";
+import { accessorValues } from "../glb-geometry";
 import { importModel } from "./model";
 import { buildMinimalGlbFixture, ONE_BY_ONE_PNG } from "../test-support/glb-fixtures";
 import { webpHeader } from "../test-support/image-headers";
@@ -990,6 +992,60 @@ describe("ingestGltfForImport missing BIN", () => {
     expect(split.bin).toEqual(new Uint8Array([1, 2, 3, 4]));
     expect((split.json.buffers as Array<{ uri?: string; byteLength: number }>)[0]).toEqual({ byteLength: 4 });
     expect(() => ingestGltfForImport("Hero.gltf", withUri("https://example.com/Hero.bin"))).toThrow(/not a URL/);
+  });
+});
+
+describe("ingestGltfForImport with several buffers", () => {
+  const bufferUri = (bytes: Uint8Array) => `data:application/octet-stream;base64,${Buffer.from(bytes).toString("base64")}`;
+  const view = (buffer: number, byteOffset: number, byteLength: number) => ({ buffer, byteOffset, byteLength });
+  // Positions, then indices, then an image, each in a buffer of its own; the second starts four bytes in.
+  const positions = new Uint8Array(Float32Array.from([1, 2, 3, 4, 5, 6]).buffer);
+  const indices = Uint8Array.from([9, 9, 9, 9, 1, 0, 1]);
+  const pixels = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const document = (uris: Array<string | undefined>) => ({
+    asset: { version: "2.0" },
+    buffers: [positions, indices, pixels].map((bytes, index) => ({ byteLength: bytes.byteLength, ...(uris[index] ? { uri: uris[index] } : {}) })),
+    bufferViews: [view(0, 0, 24), view(1, 4, 3), view(2, 0, 7)],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 2, type: "VEC3" },
+      { bufferView: 1, componentType: 5121, count: 3, type: "SCALAR" },
+    ],
+    images: [{ name: "Swatch", mimeType: "image/png", bufferView: 2 }],
+  });
+  const contents = (glb: Uint8Array) => {
+    const { json, bin } = splitGlbJsonBin(glb)!;
+    return { buffers: json.buffers, positions: accessorValues(json, bin, 0, 3), indices: accessorValues(json, bin, 1, 1), pixels: [...parseGlbForBrowse(glb)!.images[0]!.bytes] };
+  };
+  const whole = { positions: [1, 2, 3, 4, 5, 6], indices: [1, 0, 1], pixels: [...pixels] };
+
+  it("reads each buffer of a .gltf from its own file or data URI into the one the Model keeps", () => {
+    const json = document(["a.bin", "b.bin", bufferUri(pixels)]);
+    const { bytes } = ingestGltfForImport("Parts.gltf", new TextEncoder().encode(JSON.stringify(json)), { "a.bin": positions, "b.bin": indices });
+    expect(contents(bytes)).toMatchObject({ ...whole, buffers: [{ byteLength: 40 }] });
+  });
+
+  it("brings the other buffers of a .glb in after its own chunk", () => {
+    const json = document([undefined, "b.bin", bufferUri(pixels)]);
+    const { bytes } = ingestGltfForImport("Parts.glb", encodeGlbJsonBin(json, positions), { "b.bin": indices });
+    expect(contents(bytes)).toMatchObject(whole);
+  });
+
+  it("asks for the .bin when only one of two came", () => {
+    const bytes = new TextEncoder().encode(JSON.stringify(document(["a.bin", "b.bin", bufferUri(pixels)])));
+    expect(() => ingestGltfForImport("Parts.gltf", bytes, { "a.bin": positions })).toThrow(MISSING_GLTF_BIN);
+  });
+
+  it("keeps a meshopt fallback buffer apart, and follows the compressed bytes to where they went", () => {
+    const json = {
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: 24, extensions: { EXT_meshopt_compression: { fallback: true } } }, { byteLength: 24, uri: "a.bin" }, { byteLength: 7, uri: "b.bin" }],
+      bufferViews: [{ ...view(0, 0, 24), extensions: { EXT_meshopt_compression: { ...view(2, 4, 3), byteStride: 12, count: 2, mode: "ATTRIBUTES" } } }],
+    };
+    const { bytes } = ingestGltfForImport("Parts.gltf", new TextEncoder().encode(JSON.stringify(json)), { "a.bin": positions, "b.bin": indices });
+    expect(splitGlbJsonBin(bytes)!.json).toMatchObject({
+      buffers: [{ byteLength: 32 }, { byteLength: 24, extensions: { EXT_meshopt_compression: { fallback: true } } }],
+      bufferViews: [{ buffer: 1, byteOffset: 0, extensions: { EXT_meshopt_compression: { buffer: 0, byteOffset: 28 } } }],
+    });
   });
 });
 

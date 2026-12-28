@@ -435,6 +435,67 @@ export function stripUnmatchedGltfImageUris(bytes: Uint8Array): Uint8Array {
   return stripUnmatchedImages(bytes).bytes;
 }
 
+/**
+ * Brings the bytes of every buffer into one, a GLB's binary chunk, and points the buffer views at it: `json` is edited
+ * in place and the chunk returned. `chunk` is the binary chunk of a file that is a GLB already, its buffer 0. The Model
+ * keeps one file, so a buffer it names elsewhere, a sidecar or a `data:` URI, has to come along. A buffer that says it
+ * holds nothing (the `fallback` of a meshopt file) stays one of its own.
+ */
+function gatherGltfBuffers(
+  json: Record<string, unknown>,
+  chunk: Uint8Array | null,
+  sidecars: ReadonlyMap<string, Uint8Array>,
+): Uint8Array {
+  const buffers = Array.isArray(json.buffers) ? json.buffers as Record<string, unknown>[] : [];
+  if (chunk && !buffers.some((buffer) => typeof buffer?.uri === "string")) return chunk;
+  const budget: DataUriBudget = { used: 0 };
+  const parts: Array<{ bytes: Uint8Array; byteOffset: number }> = [];
+  const empty: Record<string, unknown>[] = [];
+  let length = 0;
+  /** Where each buffer's bytes went: into the chunk at `byteOffset`, or, without any, the buffer it is now. */
+  const moved = buffers.map((buffer, index) => {
+    const uri = typeof buffer?.uri === "string" ? buffer.uri : "";
+    const bytes = uri ? gltfBufferBytes(uri, index, budget, sidecars) : index === 0 ? chunk : null;
+    if (!bytes) {
+      empty.push(buffer);
+      return { emptyAt: empty.length - 1 };
+    }
+    const byteOffset = length;
+    parts.push({ bytes, byteOffset });
+    length += bytes.byteLength + pad4(bytes.byteLength);
+    return { byteOffset };
+  });
+  const kept = parts.length > 0 ? 1 : 0;
+  const bin = new Uint8Array(length);
+  for (const { bytes, byteOffset } of parts) bin.set(bytes, byteOffset);
+  for (const view of Array.isArray(json.bufferViews) ? json.bufferViews as Record<string, unknown>[] : []) {
+    // A compressed view names the buffer of its compressed bytes too (`EXT_meshopt_compression`).
+    const extensions = view?.extensions && typeof view.extensions === "object" ? Object.values(view.extensions as object) : [];
+    for (const holder of [view, ...extensions] as Array<Record<string, unknown> | null>) {
+      const to = typeof holder?.buffer === "number" ? moved[holder.buffer] : undefined;
+      if (!holder || !to) continue;
+      holder.buffer = to.byteOffset === undefined ? kept + to.emptyAt! : 0;
+      if (to.byteOffset) holder.byteOffset = Number(holder.byteOffset ?? 0) + to.byteOffset;
+    }
+  }
+  json.buffers = [...(kept ? [{ byteLength: length }] : []), ...empty];
+  if (buffers.length === 0) delete json.buffers;
+  return bin;
+}
+
+/** The bytes buffer `index` names by `uri`; throws when they did not come with the file. */
+function gltfBufferBytes(uri: string, index: number, budget: DataUriBudget, sidecars: ReadonlyMap<string, Uint8Array>): Uint8Array {
+  if (isRelativeResourceUri(uri)) {
+    const bytes = sidecarBytesForUri(uri, sidecars);
+    if (!bytes) throw new Error(MISSING_GLTF_BIN);
+    return bytes;
+  }
+  if (!uri.startsWith("data:")) throw new Error(`glTF import needs buffer ${index} as a .bin file or a data URI, not a URL.`);
+  const bytes = decodeBudgetedDataUri(uri, budget)?.bytes;
+  if (!bytes) throw new Error(`glTF buffer ${index} has an unreadable data URI.`);
+  return bytes;
+}
+
 function gltfJsonToGlb(
   jsonText: string,
   sidecars: ReadonlyMap<string, Uint8Array>,
@@ -445,33 +506,7 @@ function gltfJsonToGlb(
   } catch {
     return null;
   }
-  let bin: Uint8Array = new Uint8Array(0);
-  const buffers = Array.isArray(json.buffers)
-    ? [...(json.buffers as Record<string, unknown>[])]
-    : [];
-  const buffer0 = buffers[0];
-  const bufferUri = typeof buffer0?.uri === "string" ? buffer0.uri : "";
-  if (bufferUri) {
-    // The GLB's BIN chunk becomes buffer 0, so its bytes must come along: a
-    // sidecar file or a data URI. A remote URL would leave the BIN empty.
-    let bytes: Uint8Array | null;
-    if (isRelativeResourceUri(bufferUri)) {
-      bytes = sidecarBytesForUri(bufferUri, sidecars);
-      if (!bytes) throw new Error(MISSING_GLTF_BIN);
-    } else if (bufferUri.startsWith("data:")) {
-      bytes = decodeBudgetedDataUri(bufferUri, { used: 0 })?.bytes ?? null;
-      if (!bytes) throw new Error("glTF buffer 0 has an unreadable data URI.");
-    } else {
-      throw new Error("glTF import needs buffer 0 as a .bin file or a data URI, not a URL.");
-    }
-    bin = bytes;
-    const rest = { ...buffer0 };
-    delete rest.uri;
-    buffers[0] = { ...rest, byteLength: bin.byteLength };
-    json.buffers = buffers;
-  } else if (typeof buffer0?.byteLength === "number" && buffer0.byteLength === 0) {
-    json.buffers = buffers.length > 0 ? buffers : [{ byteLength: 0 }];
-  }
+  const bin = gatherGltfBuffers(json, null, sidecars);
   return encodeGlbJsonBin(json, bin);
 }
 
@@ -498,6 +533,11 @@ export function ingestGltfForImport(
       mime: "model/gltf-binary",
       missingImageUris: stripped.missingUris,
     };
+  }
+  const split = splitGlbJsonBin(bytes);
+  if (split) {
+    const bin = gatherGltfBuffers(split.json, split.bin, map);
+    if (bin !== split.bin) bytes = encodeGlbJsonBin(split.json, bin);
   }
   const stripped = stripUnmatchedImages(embedGlbExternalImages(bytes, map));
   return {
