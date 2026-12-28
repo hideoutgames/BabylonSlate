@@ -661,33 +661,52 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
   };
 }
 
+/** A node to compile as a node function when its text is first read: there are thousands of members, and a project's Code uses few. */
+class NodeFunctionText {
+  readonly params: number;
+  readonly outputs: string[];
+  /** Its parameters and result as the API's functions describe theirs, without the object it acts on (its first input). */
+  readonly signature: Pick<NodeApiFunction, "params" | "returns">;
+  private readonly registry: NodeRegistry;
+  private readonly def: NodeDefinition;
+  private readonly properties: Record<string, unknown>;
+  private readonly label: string;
+  private compiled: Compiled | undefined;
+
+  constructor(registry: NodeRegistry, def: NodeDefinition, properties: Record<string, unknown>, label: string) {
+    this.registry = registry;
+    this.def = def;
+    this.properties = properties;
+    this.label = label;
+    const pins = def.pins(properties);
+    const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
+    this.params = inputs.length;
+    this.outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out").map((pin) => pinFieldName(pin.name));
+    this.signature = pinSignature(pins.filter((pin) => pin !== inputs[0]));
+  }
+
+  private compile(): Compiled {
+    return this.compiled ??= compileNodeFunction(this.registry, this.def, this.properties, this.label, { driver: "" });
+  }
+
+  get source(): string { return this.compile().source; }
+  get async(): boolean { return this.compile().async; }
+  get usesContext(): boolean { return readsContext(this.source); }
+}
+
 /**
  * Compiles one node with the given properties as a node function, as the API's own are: for a Code class's engine
  * catalog members (a Get or Set of an engine class's variable, a Call of its function), which no default-properties
  * node covers. Returns the function's expression and what its wrapper needs.
  */
-export function nodeApiCompiler(source: NodeRegistry): (typeId: string, properties: Record<string, unknown>, label: string) => {
-  source: string; async: boolean; usesContext: boolean; params: number; outputs: string[];
-  /** Its parameters and result as the API's functions describe theirs, without the object it acts on (its first input). */
-  signature: Pick<NodeApiFunction, "params" | "returns">;
-} {
+export function nodeApiCompiler(source: NodeRegistry): (typeId: string, properties: Record<string, unknown>, label: string) => NodeFunctionText {
   const registry = new NodeRegistry();
   registry.registerAll(source.list());
   registry.registerAll(API_NODES);
-  const latent = { driver: "" };
   return (typeId, properties, label) => {
     const def = registry.get(typeId);
     if (!def) throw new Error(`No node ${typeId}.`);
-    const pins = def.pins(properties);
-    const compiled = compileNodeFunction(registry, def, properties, label, latent);
-    return {
-      source: compiled.source,
-      async: compiled.async,
-      usesContext: readsContext(compiled.source),
-      params: pins.filter((pin) => pin.kind === "data" && pin.direction === "in").length,
-      outputs: pins.filter((pin) => pin.kind === "data" && pin.direction === "out").map((pin) => pinFieldName(pin.name)),
-      signature: pinSignature(pins.filter((pin) => pin !== pins.find((entry) => entry.kind === "data" && entry.direction === "in"))),
-    };
+    return new NodeFunctionText(registry, def, properties, label);
   };
 }
 
