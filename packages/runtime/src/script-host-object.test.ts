@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseAreaRectLightProperties, parseMirrorProperties, parsePortalProperties } from "@haptic/core";
 import {
   Actor,
   ActorComponent,
@@ -165,6 +166,47 @@ describe("ScriptHost Object receivers", () => {
     // A project component's own variable of that name takes any value.
     ctx.setVariableOn(other, "fieldOfView", 400);
     expect(other.getVariable("fieldOfView")).toBe(400);
+  });
+
+  // What each value given to Set leaves, over `held`: the Get, and what the component is drawn with.
+  const SIZE_WRITES = [[0, 1], [-20, 1], [40, 40], [1e6, 1e6], [NaN, 300], [Infinity, 300]];
+  const SCALE_WRITES = [[0, 0.1], [-1, 0.1], [0.4, 0.4], [7, 1], [NaN, 0.5]];
+  it.each([
+    ["PortalComponent", "width", 300, parsePortalProperties, SIZE_WRITES],
+    ["PortalComponent", "height", 300, parsePortalProperties, SIZE_WRITES],
+    ["PortalComponent", "maxRecursion", 4, parsePortalProperties, [[0, 0], [-3, 0], [2.6, 3], [99, 6], [NaN, 4]]],
+    ["PortalComponent", "maxViewDistance", 500, parsePortalProperties, [[0, 0], [-1, 0], [1e6, 1e6], [NaN, 500]]],
+    ["PortalComponent", "resolutionScale", 0.5, parsePortalProperties, SCALE_WRITES],
+    ["MirrorComponent", "width", 300, parseMirrorProperties, SIZE_WRITES],
+    ["MirrorComponent", "height", 300, parseMirrorProperties, SIZE_WRITES],
+    ["MirrorComponent", "resolutionScale", 0.5, parseMirrorProperties, SCALE_WRITES],
+    ["AreaRectLightComponent", "width", 300, parseAreaRectLightProperties, [[0, 0.0001], [-20, 0.0001], [1e6, 1e6], [NaN, 300]]],
+    ["AreaRectLightComponent", "height", 300, parseAreaRectLightProperties, [[0, 0.0001], [-20, 0.0001], [1e6, 1e6], [NaN, 300]]],
+    ["AreaRectLightComponent", "intensity", 3, parseAreaRectLightProperties, [[0, 0], [-2, 0], [50, 50], [NaN, 3]]],
+  ] as Array<[string, string, number, (value: unknown) => object, number[][]]>)("holds a %s's %s to what it can draw with", (classId, name, held, parse, writes) => {
+    const door = new Actor({ classId: "Door" });
+    const component = new ActorComponent({ classId });
+    door.attachComponent(component);
+    const ctx = new ScriptHost(stubServices()).createContext(door, 0, 0);
+    const after = (value: number) => {
+      component.setVariable(name, held);
+      ctx.setVariableOn(component, name, value);
+      const read = ctx.getVariableFrom(component, name);
+      return [read, (parse({ [name]: read }) as Record<string, unknown>)[name]];
+    };
+    expect(writes.map(([value]) => after(value!))).toEqual(writes.map(([, kept]) => [kept, kept]));
+    // With no value yet, one that is not finite leaves the default.
+    component.variables.delete(name);
+    ctx.setVariableOn(component, name, NaN);
+    expect(component.getVariable(name)).toBe((parse({}) as Record<string, unknown>)[name]);
+  });
+
+  it("holds an Area Rect Light's Intensity to 0 or more when Set Light Intensity sets it", () => {
+    const lamp = new Actor({ classId: "Lamp" });
+    lamp.attachComponent(new ActorComponent({ classId: "AreaRectLightComponent" }));
+    const ctx = new ScriptHost(stubServices()).createContext(lamp, 0, 0);
+    ctx.setLightIntensity(lamp, -2);
+    expect(ctx.getLightIntensity(lamp)).toBe(0);
   });
 
   it("warns once per node and object when a Light, Camera or Anim Graph Variable node gets an object without that component", () => {

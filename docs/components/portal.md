@@ -17,8 +17,8 @@ Select an actor, then choose **Add Component > Rendering > Portal**. You can als
 | Enabled | Off hides the Portal: it draws no view and nothing goes through. Default on. |
 | Link to | The Portal this one shows and leads to. **None** leads nowhere, and the surface is black. **Self** turns back out of the same opening. Default None. See [Links](#links). |
 | Teleport Enabled | Lets actors through. Off, the Portal still shows its view, like a window. Default on. |
-| Width | Width along local X, in centimetres. Default 200. |
-| Height | Height along local Y, in centimetres. Default 250. |
+| Width | Width along local X, in centimetres, 1 or more. Default 200. |
+| Height | Height along local Y, in centimetres, 1 or more. Default 250. |
 | Material | A [Portal Material](#shape-the-opening) that cuts the opening's shape. Default none (the whole rectangle). |
 | Max Recursion | How many Portals deep the view through this one is drawn, from 0 to 6. Deeper ones show their last image. Default 2. |
 | Max View Distance | How far away the view is still drawn, in centimetres. Farther viewers see its last image. 0 is any distance. Default 0. |
@@ -70,7 +70,7 @@ Call these functions on the Portal component:
 | **Enable Teleport**, **Disable Teleport** | Set **Teleport Enabled**. |
 | **Link Portal** | Sets the Target's **Link to**. Leave its own **Link to** input unconnected to unlink the Target, or connect the Target itself to make it turn back. **Success** is false, and nothing changes, when that Portal no longer exists. |
 
-Every setting is also a variable you can get and set. Changes show in the next frame.
+Every setting is also a variable you can get and set. Changes show in the next frame. A script that sets a number outside the range in [Settings](#settings) sets the nearest one in it, so a **Width** of 0 sets 1: to close a Portal, call **Disable Portal**. A value that is not a finite number keeps the current one.
 
 [Event On Actor Traveled](../scripting/class/event-on-actor-traveled.md) runs on a Portal's actor when something goes into it, and [Event On Portal Traveled](../scripting/class/event-on-portal-traveled.md) on the actor that went. [Teleport](../scripting/class/teleport.md) is no way through: an actor it moves past a Portal stays on this side.
 
