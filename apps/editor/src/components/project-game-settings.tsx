@@ -51,7 +51,7 @@ export function ProjectGameSettings({
     <FieldGroup>
       <SettingsSection id="startup" title="Startup">
         <Field className="settings-field">
-          <LabelHint hint="Exported games start here. Play and Preview use it when Play From Scene is off.">
+          <LabelHint hint="Exported games start here. Play and Preview Build use it when Start in Open Scene is off.">
             <FieldLabel>Startup Scene</FieldLabel>
           </LabelHint>
           <AssetPickerControl
