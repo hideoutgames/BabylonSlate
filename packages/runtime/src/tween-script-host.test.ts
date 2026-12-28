@@ -48,6 +48,25 @@ describe("Tween script targets", () => {
     expect(logs).toEqual(["Tween cancelled: its Duration is NaN, not a number of seconds."]);
   });
 
+  it.each([
+    ["A", { x: Number.NaN, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, "{x: NaN, y: 0, z: 0}"],
+    ["B", { x: 0, y: 0, z: 0 }, { x: 0, y: Infinity, z: 0 }, "{x: 0, y: Infinity, z: 0}"],
+  ])("says once that a tween whose %s is not finite was cancelled", async (name, a, b, shown) => {
+    const { ctx, logs, actor } = harness();
+    for (let i = 0; i < 2; i++) expect(await ctx.tweenProperty(actor, "actor.position", "vec3", a, b, 1, "linear")).toBe(false);
+    expect(logs).toEqual([`Tween cancelled: its ${name} is ${shown}, which it cannot tween.`]);
+  });
+
+  it("setActorTransform stores a rotation of length 1, and none for a quaternion of length 0", () => {
+    const { ctx, logs, actor } = harness();
+    ctx.setActorTransform(actor, { rotation: { x: 0, y: 2, z: 0, w: 2 } } as never);
+    expect(actor.transform.rotation).toEqual({ x: 0, y: expect.closeTo(Math.SQRT1_2, 12), z: 0, w: expect.closeTo(Math.SQRT1_2, 12) });
+    expect(logs).toEqual([]);
+    for (let i = 0; i < 2; i++) ctx.setActorTransform(actor, { rotation: { x: 0, y: 0, z: 0, w: 0 } } as never);
+    expect(actor.transform.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 });
+    expect(logs).toHaveLength(1);
+  });
+
   it("tweens the component a default 2D actor holds, past others the actor has", async () => {
     const { ctx, tweens, refresh } = harness();
     const label = new Actor({ classId: "2DTextActor", guid: "label" });

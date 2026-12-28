@@ -26,6 +26,7 @@ Animates a Quaternion variable from A to B along the shortest rotation.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
-- A and B are normalised first; a quaternion with zero length cancels the tween.
+- When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
+- A and B are normalised first; a quaternion with zero length cancels the tween, with a warning.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - Latent: the node finishes later without pausing the rest of the game.

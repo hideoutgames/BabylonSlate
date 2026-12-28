@@ -26,6 +26,7 @@ Fades the opacity of a 2D component from A to B over Duration seconds. Everythin
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
+- When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
 - Opacity runs from 0 (invisible) to 1 (opaque); values outside that range are clamped.
 - It writes the component's own Opacity. What the component holds draws at its own Opacity times this one ([Opacity](../../scenes/scene-layers.md#opacity)).
 - A new tween on the same property cancels the running one, which then never runs **Completed**.

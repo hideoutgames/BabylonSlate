@@ -26,5 +26,6 @@ Animates a Vector4 variable from A to B over Duration seconds.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
+- When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - Latent: the node finishes later without pausing the rest of the game.

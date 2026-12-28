@@ -27,6 +27,7 @@ Moves, rotates and scales a component from Transform A to Transform B together.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
+- When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
 - It claims position, rotation and scale together, so it also cancels separate tweens on any of them.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - An object this tween cannot change, such as one of another kind, cancels it too, with a warning in the **Output Log** naming the object.

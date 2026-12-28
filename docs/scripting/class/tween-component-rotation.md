@@ -27,6 +27,7 @@ Rotates a component from rotation A to rotation B over Duration seconds.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
+- When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
 - Angles blend as typed, in degrees, so a yaw from 0 to 360 spins one full turn.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - An object this tween cannot change, such as one of another kind, cancels it too, with a warning in the **Output Log** naming the object.

@@ -26,6 +26,7 @@ Scrolls a 2D Scroll Box, 2D Virtualized List or 2D Virtualized Grid from offset 
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
+- When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
 - Offsets are in pixels, as the **Scroll X** and **Scroll Y** settings, and are clamped to the measured content bounds.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - An object this tween cannot change, such as one of another kind, cancels it too, with a warning in the **Output Log** naming the object.
