@@ -29,6 +29,32 @@ function textureCoordinates(reference: Record<string, unknown>, motion?: GltfTex
   };
 }
 
+/** The most a non-metal reflects head on: Haptic's Specular at 1. Its 0.5 is the 4% that glTF gives an index of refraction of 1.5. */
+export const HIGHEST_REFLECTANCE = 0.08;
+
+const specularGlossiness = (source: Record<string, unknown>) =>
+  source.pbrMetallicRoughness === undefined ? record(source.extensions).KHR_materials_pbrSpecularGlossiness : undefined;
+
+/** The one value of a grey color; a tinted one, which the Specular input cannot show, counts as white. */
+const greyOf = (value: unknown) => {
+  const color = vector(value, [1, 1, 1]);
+  return color.every((entry) => entry === color[0]) ? color[0]! : 1;
+};
+
+/**
+ * How much of the light a non-metal of this material reflects head on, before its textures: ((ior - 1) / (ior + 1))²
+ * times the specular strength (KHR_materials_ior, KHR_materials_specular), or the strongest channel of the specular color
+ * (KHR_materials_pbrSpecularGlossiness).
+ */
+export function gltfReflectance(source: Record<string, unknown>): number {
+  const extensions = record(source.extensions);
+  const colors = specularGlossiness(source);
+  if (colors) return Math.max(...vector(record(colors).specularFactor, [1, 1, 1]));
+  const ior = number(record(extensions.KHR_materials_ior).ior, 1.5);
+  const specular = record(extensions.KHR_materials_specular);
+  return Math.min(((ior - 1) / (ior + 1)) ** 2 * greyOf(specular.specularColorFactor), 1) * number(specular.specularFactor, 1);
+}
+
 /** Room for one node in the graph: the widest are about 400 px, a title with its gap 110 px and a row of pins 48 px. */
 const NODE_ROOM = { width: 440, title: 110, pin: 48 };
 
@@ -72,7 +98,11 @@ export function importedGltfMaterial(
   doc.nodes = doc.nodes.filter((node) => node.id === "output");
   doc.edges = [];
   const source = material.source ?? {};
-  const pbr = record(source.pbrMetallicRoughness);
+  const gloss = specularGlossiness(source) === undefined ? null : record(specularGlossiness(source));
+  // The older specular-glossiness colors are those of a non-metal, whose roughness is worked out below.
+  const pbr = gloss
+    ? { baseColorFactor: gloss.diffuseFactor, baseColorTexture: gloss.diffuseTexture, metallicFactor: 0 } as Record<string, unknown>
+    : record(source.pbrMetallicRoughness);
   const extensions = record(source.extensions);
   let leaveSlotEmpty = false;
   doc.shadingModel = material.unlit ? "unlit" : "pbr";
@@ -251,7 +281,38 @@ export function importedGltfMaterial(
   channel("opacity", [number(base[3], 1)], texel(albedo, "a"), material.vertexColors === "rgba" ? texel(vertexColor, "a") : null);
   const metallicRoughness = ignored.has("metallic") ? null : sample("metallic-roughness", pbr.metallicRoughnessTexture, "data");
   channel("metallic", [number(pbr.metallicFactor, 1)], texel(metallicRoughness, "b"));
-  channel("roughness", [number(pbr.roughnessFactor, 1)], texel(metallicRoughness, "g"));
+  const reflectance = gltfReflectance(source);
+  if (gloss) {
+    const colors = ignored.has("roughness") ? null : sample("specular-glossiness", gloss.specularGlossinessTexture, "color");
+    if (!ignored.has("roughness")) {
+      const glossiness = number(gloss.glossinessFactor, 1);
+      if (colors) {
+        const shine = add("glossiness", "math.multiply", { [materialPinDefaultPropertyKey("b")]: [glossiness] });
+        const rough = add("glossiness-roughness", "math.oneMinus");
+        wire(colors, "a", shine, "a");
+        wire(shine, "out", rough, "value");
+        wire(rough, "out", "output", "roughness");
+      } else channel("roughness", [1 - glossiness], null);
+    }
+    if (colors) {
+      // The Specular input takes one value: the strongest channel.
+      const tint = add("specular-color", "math.multiply", { [materialPinDefaultPropertyKey("b")]: vector(gloss.specularFactor, [1, 1, 1]).map((value) => value / HIGHEST_REFLECTANCE), [materialPinTypePropertyKey("b")]: "vec3" });
+      const axes = add("specular-channels", "vector.split");
+      const pair = add("specular-red-green", "math.max"), strongest = add("specular-strongest", "math.max");
+      wire(colors, "rgb", tint, "a");
+      wire(tint, "out", axes, "value");
+      wire(axes, "x", pair, "a");
+      wire(axes, "y", pair, "b");
+      wire(pair, "out", strongest, "a");
+      wire(axes, "z", strongest, "b");
+      wire(strongest, "out", "output", "specular");
+    } else channel("specular", [Math.min(reflectance / HIGHEST_REFLECTANCE, 1)], null);
+  } else {
+    channel("roughness", [number(pbr.roughnessFactor, 1)], texel(metallicRoughness, "g"));
+    const strength = ignored.has("specular") ? null : sample("specular", record(extensions.KHR_materials_specular).specularTexture, "data");
+    // The input's own 0.5 is what glTF gives a material that says nothing.
+    if (strength || Math.abs(reflectance - HIGHEST_REFLECTANCE / 2) > 1e-6) channel("specular", [strength ? reflectance / HIGHEST_REFLECTANCE : Math.min(reflectance / HIGHEST_REFLECTANCE, 1)], texel(strength, "a"));
+  }
   const emission = Array.isArray(source.emissiveFactor) ? source.emissiveFactor : [];
   const strength = number(record(extensions.KHR_materials_emissive_strength).emissiveStrength, 1);
   channel("emissive", [0, 1, 2].map((i) => number(emission[i], 0) * strength), texel(sample("emission", source.emissiveTexture, "color"), "rgb"));

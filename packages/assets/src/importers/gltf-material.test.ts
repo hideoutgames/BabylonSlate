@@ -49,6 +49,66 @@ describe("imported glTF material graphs", () => {
     expect([product(opaque, "output", "baseColor"), product(opaque, "output", "opacity")]).toEqual([["const.vec3 out", "input.vertexColor rgb"], []]);
   });
 
+  describe("reflection", () => {
+    const TEXELS: Record<string, number[]> = { diffuse: [0.5, 0.5, 0.5, 0.8], gloss: [0.01, 0.04, 0.02, 0.75], strength: [1, 1, 1, 0.5] };
+    const imported = (source: Record<string, unknown>) => importedGltfMaterial("Coat", { name: "Coat", unlit: false, albedoImageIndex: null, textureImages: [0, 1, 2], source }, Object.keys(TEXELS)).document;
+    /** What an input of the Material Output comes to with the texels above, by each node's own arithmetic; null where nothing is wired. */
+    const valueOf = (doc: ReturnType<typeof imported>, pin: string) => {
+      const input = (nodeId: string, pinId: string): number[] => {
+        const edge = doc.edges.find((entry) => entry.targetNodeId === nodeId && entry.targetPinId === pinId);
+        const own = doc.nodes.find((entry) => entry.id === nodeId)!;
+        if (!edge) return (own.properties[`default:${pinId}`] as number[] | undefined) ?? [1];
+        const node = doc.nodes.find((entry) => entry.id === edge.sourceNodeId)!;
+        const both = (run: (a: number, b: number) => number) => {
+          const [a, b] = [input(node.id, "a"), input(node.id, "b")];
+          return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => run(a[i] ?? a[0]!, b[i] ?? b[0]!));
+        };
+        switch (node.type) {
+          case "const.float": case "const.vec3": return node.properties.value as number[];
+          case "texture.sample": { const texel = TEXELS[node.properties.textureGuid as string]!; return edge.sourcePinId === "rgb" ? texel.slice(0, 3) : [texel["rgba".indexOf(edge.sourcePinId)]!]; }
+          case "math.multiply": return both((a, b) => a * b);
+          case "math.max": return both(Math.max);
+          case "math.oneMinus": return input(node.id, "value").map((value) => 1 - value);
+          case "vector.split": return [input(node.id, "value")["xyzw".indexOf(edge.sourcePinId)]!];
+          default: throw new Error(node.type);
+        }
+      };
+      return doc.edges.some((edge) => edge.targetNodeId === "output" && edge.targetPinId === pin) ? input("output", pin).map((value) => Math.round(value * 1e4) / 1e4) : null;
+    };
+    const specular = (extensions: Record<string, unknown>) => valueOf(imported({ pbrMetallicRoughness: { metallicFactor: 0 }, extensions }), "specular");
+
+    it("gives Specular what the file says a non-metal reflects, as 0.08 times it", () => {
+      // An index of refraction of 1.5 reflects 4%, Haptic's own 0.5: nothing to set. Water, 1.333, reflects 2.04%.
+      expect(specular({})).toBeNull();
+      expect(specular({ KHR_materials_ior: { ior: 1.333 } })).toEqual([0.2547]);
+      expect(specular({ KHR_materials_specular: { specularFactor: 0.5 } })).toEqual([0.25]);
+      expect(specular({ KHR_materials_specular: { specularFactor: 0 } })).toEqual([0]);
+      expect(specular({ KHR_materials_specular: { specularColorFactor: [1.5, 1.5, 1.5] }, KHR_materials_ior: { ior: 1.5 } })).toEqual([0.75]);
+      expect(specular({ KHR_materials_specular: { specularTexture: { index: 2 } } })).toEqual([0.25]);
+      // More than the input gives stops at its end; a tint, which it cannot show, is left out.
+      expect(specular({ KHR_materials_ior: { ior: 3 } })).toEqual([1]);
+      expect(specular({ KHR_materials_specular: { specularColorFactor: [1, 0, 0] } })).toBeNull();
+    });
+
+    it("reads specular-glossiness colors as those of a non-metal", () => {
+      const doc = imported({ alphaMode: "BLEND", extensions: { KHR_materials_pbrSpecularGlossiness: {
+        diffuseFactor: [0.2, 0.4, 0.6, 0.5], diffuseTexture: { index: 0 }, specularFactor: [1, 1, 1], glossinessFactor: 0.8, specularGlossinessTexture: { index: 1 },
+      } } });
+      expect(["baseColor", "opacity", "metallic", "roughness", "specular"].map((pin) => valueOf(doc, pin)))
+        // Roughness is 1 - 0.8 x 0.75, and Specular the strongest channel, 0.04, of 0.08.
+        .toEqual([[0.1, 0.2, 0.3], [0.4], [0], [0.4], [0.5]]);
+      expect(lowerMaterialDocument(doc).ok).toBe(true);
+      const plain = imported({ extensions: { KHR_materials_pbrSpecularGlossiness: { specularFactor: [0.02, 0.02, 0.02], glossinessFactor: 0.25 } } });
+      expect(["baseColor", "metallic", "roughness", "specular"].map((pin) => valueOf(plain, pin))).toEqual([[1, 1, 1], [0], [0.75], [0.25]]);
+      expect(lowerMaterialDocument(plain).ok).toBe(true);
+    });
+
+    it("keeps the metallic-roughness colors of a file that has both", () => {
+      const doc = imported({ pbrMetallicRoughness: { baseColorFactor: [0.3, 0.3, 0.3, 1], metallicFactor: 1 }, extensions: { KHR_materials_pbrSpecularGlossiness: { diffuseFactor: [1, 0, 0, 1] } } });
+      expect([valueOf(doc, "baseColor"), valueOf(doc, "metallic"), valueOf(doc, "specular")]).toEqual([[0.3, 0.3, 0.3], [1], null]);
+    });
+  });
+
   describe("sampler wrap", () => {
     type Result = ReturnType<typeof importedGltfMaterial>;
     const imported = (wraps: readonly [GltfWrap, GltfWrap], reference: Record<string, unknown> = {}, within: number[] = []) =>
