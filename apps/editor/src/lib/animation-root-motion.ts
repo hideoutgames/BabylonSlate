@@ -1,4 +1,4 @@
-import { extractAnimationRootMotion, type AnimationRootMotion } from "@haptic/assets";
+import { extractAnimationRootMotion, glbRestNodes, retargetTravelRatio, scaledAnimationRootMotion, type AnimationRootMotion } from "@haptic/assets";
 
 /**
  * The root motion an Animation's clip makes on `bone`, or, without one, on the first of its Skeleton's bones that travels
@@ -21,4 +21,19 @@ export function animationRootMotionFrom(
     if (Math.hypot(x[last]!, z[last]!) > 1e-3 || Math.abs(yaw[last]!) > 0.5) return motion;
   }
   return first;
+}
+
+/**
+ * The root motion a clip of one Model's file makes when retargeted onto another's: its travel for the other's size, in
+ * the other file's units, as Play retargets the bone itself.
+ */
+export function retargetedRootMotionFrom(
+  sourceBytes: Uint8Array,
+  targetBytes: Uint8Array,
+  clipName: string,
+  bones: readonly string[],
+  bone?: string,
+): AnimationRootMotion | null {
+  const motion = animationRootMotionFrom(sourceBytes, clipName, bones, bone);
+  return motion && scaledAnimationRootMotion(motion, retargetTravelRatio(glbRestNodes(sourceBytes), glbRestNodes(targetBytes)));
 }

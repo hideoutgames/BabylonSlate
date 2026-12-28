@@ -8,7 +8,8 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
-import { encodeGlbJsonBin, splitGlbJsonBin } from "@haptic/assets";
+import { encodeGlbJsonBin, glbRestNodes, retargetTravelRatio, splitGlbJsonBin } from "@haptic/assets";
+import { readFileSync } from "node:fs";
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
 import { applyPoseClip, poseRigFor } from "./anim-pose";
 import { markInstanceSource } from "./instance-source";
@@ -581,24 +582,48 @@ describe("Animations retargeted from another Model", () => {
     expect(channels(3)).toEqual(channels(1));
   });
 
-  it.each([[100, 100], [2, 50]])("moves a bone as far as its clip moves it on its own Model: source scale %s, target scale %s", async (sourceScale, targetScale) => {
+  it.each([[100, 100], [2, 50]])("moves a bone as far for its Model's size as its clip does on its own Model: source scale %s, target scale %s", async (sourceScale, targetScale) => {
     const { scene, binding, spawn } = host(encodeSkinnedRigGlb([], 0.1), encodeSkinnedRigGlb(CLIPS, 0.1));
     binding.modelPayloads = new Map([["source", normalizeModelPayload({ importScale: sourceScale })], ["model", normalizeModelPayload({ importScale: targetScale })]]);
     const own = createModelActorRoot(scene, "own");
     await beginSlotModelAnimLoad(scene, binding, 9, "source", binding.modelSources!.get("source")!, own);
-    // How far the clip's position keys take the bone from its rest, in world units.
-    const travel = (slot: number, importScale: number) => {
+    // How far the clip's position keys take the bone from its rest, in its Model's file units.
+    const travel = (slot: number) => {
       const clips = binding.slotPoseClips!.get(slot)!;
       const moved = clips[0]!.channels.find((channel) => channel.path[0] === "position")!.binding.target as TransformNode;
       const rest = moved.position.clone();
       applyPoseClip(poseRigFor(clips), clips[0]!, clips[0]!.to);
-      return moved.position.subtract(rest).scale(importScale);
+      return moved.position.subtract(rest);
     };
     await spawn(1);
-    const expected = travel(9, sourceScale);
-    expect(expected.length()).toBeGreaterThan(0.05 * sourceScale);
-    expect(Vector3.Distance(travel(1, targetScale), expected)).toBeLessThan(1e-3 * sourceScale);
+    const expected = travel(9);
+    expect(expected.length()).toBeGreaterThan(0.05);
+    expect(Vector3.Distance(travel(1), expected)).toBeLessThan(1e-4);
   });
+
+  it.each([["the large character", "Adventurers/Rig_Medium_General.glb", "Character Animations/Mannequin_Large.glb", "Death_A"],
+    ["the medium character", "Character Animations/Rig_Large_MovementBasic.glb", "Adventurers/Rig_Medium_General.glb", "Walking_A"]])(
+    "lowers and moves the hips of %s by their own height, as far as its root motion says", async (_name, from, to, clipName) => {
+      const [source, target] = [from, to].map((path) => new Uint8Array(readFileSync(`engine-content/kaykit-assets/${path}`))) as [Uint8Array, Uint8Array];
+      const { scene, binding, spawn } = host(target, source, [clipName]);
+      binding.modelClipAnimationGuids = new Map([["source", new Map([[clipName, "own"]])]]);
+      const own = createModelActorRoot(scene, "own");
+      await beginSlotModelAnimLoad(scene, binding, 9, "source", binding.modelSources!.get("source")!, own);
+      await spawn(1);
+      const travel = (slot: number, guid: string, at: number) => {
+        const clips = binding.slotPoseClips!.get(slot)!;
+        const clip = clips.find((entry) => entry.clipAssetGuid === guid)!;
+        const hips = clip.channels.find((channel) => channel.path[0] === "position" && (channel.binding.target as TransformNode).name === "hips")!.binding.target as TransformNode;
+        const rest = Vector3.FromArray(clip.channels.find((channel) => channel.binding.target === hips && channel.path[0] === "position")!.rest);
+        applyPoseClip(poseRigFor(clips), clip, clip.from + (clip.to - clip.from) * at);
+        return hips.position.subtract(rest);
+      };
+      const ratio = retargetTravelRatio(glbRestNodes(source), glbRestNodes(target));
+      expect(Math.abs(ratio - 1)).toBeGreaterThan(0.4);
+      for (const at of [0.5, 1]) {
+        expect(Vector3.Distance(travel(1, `animation-${clipName}`, at), travel(9, "own", at).scale(ratio))).toBeLessThan(1e-3 * Math.max(1, ratio));
+      }
+    });
 
   it("retargets again for another Import Scale, which positions are relative to", async () => {
     const shared = host();

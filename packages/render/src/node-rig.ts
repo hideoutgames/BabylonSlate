@@ -10,6 +10,8 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { MorphTarget } from "@babylonjs/core/Morph/morphTarget";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { retargetTravelRatio, type RigRestNode } from "@haptic/assets";
+import { LOADER_ROOTS } from "./anim-root-lock";
 import { isRigJointNode } from "./skeleton-preview";
 
 export { attachSkeletonPreview, type SkeletonPreviewHandle } from "./skeleton-preview";
@@ -250,13 +252,30 @@ export function bindAnimationGroupByName(
   return group;
 }
 
-type RetargetOptions = NonNullable<Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1]> & {
-  /**
-   * What the source file's Model is scaled by, when its nodes stand in the file's own units. Retargeting carries each
-   * bone's travel over in world units, so a source left at 1 beside a target at its Import Scale barely moves it.
-   */
-  sourceScale?: number;
-};
+type RetargetOptions = Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1];
+
+/** The rig under `root` as it stands now, from the Model's origin (the root the loader adds, else `root`). */
+function rigRestNodes(root: TransformNode): RigRestNode[] {
+  const nodes = [root, ...root.getChildTransformNodes(false)];
+  const origin = nodes.find((node) => LOADER_ROOTS.has(node.name)) ?? root;
+  root.computeWorldMatrix(true);
+  const indices = new Map<unknown, number>(nodes.map((node, index) => [node, index]));
+  for (const node of nodes) node.computeWorldMatrix(true);
+  const [x, y, z] = origin.getAbsolutePosition().asArray() as [number, number, number];
+  return nodes.map((node) => {
+    const at = node.getAbsolutePosition();
+    // The roots differ in name between a loaded file and an instance of one, and stand at the origin.
+    return { name: node === root || node === origin ? "" : node.name, parent: indices.get(node.parent) ?? -1, position: [at.x - x, at.y - y, at.z - z] };
+  });
+}
+
+/** The topmost node over a clip's targets. */
+function rigRootOf(group: AnimationGroup): TransformNode | null {
+  const first = group.targetedAnimations.find(({ target }) => target instanceof TransformNode)?.target as TransformNode | undefined;
+  let root = first ?? null;
+  while (root?.parent instanceof TransformNode) root = root.parent;
+  return root;
+}
 
 /** Scales how far a retargeted group's position keys take each node from where it rests. */
 function scaleTravel(group: AnimationGroup, scale: number): void {
@@ -287,7 +306,7 @@ export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget 
   avatar.showWarnings = false;
   let disposed = false;
   return {
-    retarget(source, { sourceScale = 1, ...options } = {}) {
+    retarget(source, options) {
       const { group: proxied, dispose } = withTransformNodeAnimationTargets(source);
       try {
         const retargeted = avatar.retargetAnimationGroup(proxied, {
@@ -299,7 +318,10 @@ export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget 
           retargeted.dispose();
           return null;
         }
-        if (sourceScale !== 1) scaleTravel(retargeted, sourceScale);
+        // Retargeting carries each bone's travel over in world units; a rig of another size, or a source that stands in
+        // its file's units beside a target at its Import Scale, travels as far for its own size.
+        const sourceRoot = rigRootOf(source);
+        if (sourceRoot) scaleTravel(retargeted, retargetTravelRatio(rigRestNodes(sourceRoot), rigRestNodes(targetRoot)));
         retargeted.name = source.name;
         retargeted.from = source.from;
         retargeted.to = source.to;

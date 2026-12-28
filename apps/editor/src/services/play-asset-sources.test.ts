@@ -1085,7 +1085,7 @@ describe("Play source ownership", () => {
         payload: { ...normalizeAnimationPayload({ clipName: guid, modelGuid: "model", durationMs: 100, ...(rootMotion ? { rootMotion } : {}) }) },
       });
     }
-    // `fall` retargeted onto a Model of another Import Scale: its clip, and so its travel, is still in `model`'s file.
+    // `fall` retargeted onto a Model of another Import Scale, which its travel follows.
     await registry.createAsset("project", "big.hasset", {
       type: "Model", name: "big", guid: "big", version: currentFormat("Model"), dependencies: [], payload: { importScale: 5 },
       chunks: [{ id: "source", kind: "model", mime: "model/gltf-binary", data: buildBoxGlbFixture() }],
@@ -1125,7 +1125,7 @@ describe("Play source ownership", () => {
     expect(catalog.get("dodge")).toEqual({ bone: "pelvis", track: { durationMs: 100, stepMs: 50, x: [0, 1, 2], z: [0, 0.5, 1], yaw: [0, 10, 20] } });
     expect(catalog.get("turn")).toEqual({ bone: "root", track: { durationMs: 50, stepMs: 50, x: [0, -2], z: [0, 6], yaw: [0, 90] } });
     expect(catalog.get("fall")).toEqual(doubled(fall));
-    expect(catalog.get("bigFall")).toEqual(doubled(fall));
+    expect(catalog.get("bigFall")!.track!.z.at(-1)).toBeCloseTo(fall.track.z.at(-1)! * 5, 5);
     // Outside the closure: listed, with no track until a slot loads it on demand.
     expect(catalog.has("slide")).toBe(true);
     expect(catalog.get("slide")).toBeUndefined();

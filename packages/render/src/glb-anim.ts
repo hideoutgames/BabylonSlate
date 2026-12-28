@@ -619,7 +619,7 @@ function retargetTargets({ wrapper, instance }: PreparedModelInstance): Array<{ 
 
 /**
  * Retargets clips onto a fresh, unposed instance, or binds what an earlier instance of the same file retargeted. The
- * keys depend on both files at rest and on both Models' Import Scales. Dispose it once every clip is bound.
+ * keys depend on both files at rest and on the target's Import Scale. Dispose it once every clip is bound.
  */
 function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: number) {
   const { staging, wrapper, container } = prepared;
@@ -628,10 +628,10 @@ function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: 
   const bySource = retargetedClips.get(container) ?? new WeakMap<AssetContainer, Map<string, RetargetedClip | null>>();
   retargetedClips.set(container, bySource);
   return {
-    retarget(sourceContainer: AssetContainer, source: AnimationGroup, sourceScale: number): AnimationGroup | null {
+    retarget(sourceContainer: AssetContainer, source: AnimationGroup): AnimationGroup | null {
       const clips = bySource.get(sourceContainer) ?? new Map<string, RetargetedClip | null>();
       bySource.set(sourceContainer, clips);
-      const key = `${importScale}:${sourceScale}:${source.name}`;
+      const key = `${importScale}:${source.name}`;
       const known = clips.get(key);
       if (known === null) return null;
       const bound = targets ??= retargetTargets(prepared);
@@ -643,7 +643,7 @@ function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: 
         group.to = known.to;
         return group;
       }
-      const group = (retargetTarget ??= createRetargetTarget(staging)).retarget(source, { sourceScale });
+      const group = (retargetTarget ??= createRetargetTarget(staging)).retarget(source);
       if (!group) {
         clips.set(key, null);
         return null;
@@ -817,8 +817,7 @@ export function beginSlotModelAnimLoad(
               // Another Model's clip on the same Skeleton binds as it is; a clip from another rig is retargeted.
               const retargeted = row.bindByName
                 ? bindAnimationGroupByName(sourceGroup, prepared.staging, sourceContainer.meshes, targetLookup ??= buildAnimationTargetLookup(prepared.staging))
-                : (retargeter ??= createInstanceRetargeter(prepared, importScale)).retarget(sourceContainer, sourceGroup,
-                  normalizeModelImportScale(binding.modelPayloads?.get(row.sourceModelGuid)?.importScale));
+                : (retargeter ??= createInstanceRetargeter(prepared, importScale)).retarget(sourceContainer, sourceGroup);
               if (retargeted) {
                 prepared.bundle.ownRenderUser(retargeted);
                 wrapped.push(bindGameplayAnimationGroup(retargeted, row.animationGuid));
