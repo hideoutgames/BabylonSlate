@@ -16,7 +16,7 @@ import {
 } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
 
-const DOMAINS = ["surface", "landscape", "decal", "postProcess", "particle", "text", "ui"] as const satisfies readonly MaterialDomain[];
+const DOMAINS = ["surface", "landscape", "decal", "postProcess", "particle", "text", "ui", "portal"] as const satisfies readonly MaterialDomain[];
 /** Nodes that hold other nodes' values: the reroute and function cases below compile every node through them. */
 const PLUMBING = /^(output|function|reroute|global)\./;
 type Definition = MaterialNodeDefinition;
@@ -81,7 +81,7 @@ function read(doc: MaterialDocument, domain: MaterialDomain, sources: readonly {
     total = value;
   });
   const output = doc.nodes.find((entry) => entry.type.startsWith("output."))!;
-  wire(doc, ...total!, output.id, domain === "surface" || domain === "landscape" || domain === "decal" ? "baseColor" : "color");
+  wire(doc, ...total!, output.id, domain === "surface" || domain === "landscape" || domain === "decal" ? "baseColor" : domain === "portal" ? "emissive" : "color");
 }
 
 async function shader(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument> = {}): Promise<string> {

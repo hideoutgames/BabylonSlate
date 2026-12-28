@@ -311,7 +311,7 @@ describe("material node contracts", () => {
     expect(result.material.compiledShaders).toContain("color");
   });
 
-  for (const domain of ["surface", "postProcess", "particle"] as const) {
+  for (const domain of ["surface", "postProcess", "particle", "portal"] as const) {
     it.each(["perlin", "voronoi", "worley"])(`compiles every %s noise output in ${domain}`, async (kind) => {
       const doc = createDefaultMaterialDocument("Noise", domain);
       doc.edges = [];
@@ -331,7 +331,8 @@ describe("material node contracts", () => {
           wire(doc, "secondNoise", "out", "channels", "y");
         }
       }
-      wire(doc, "channels", domain === "surface" ? "xyz" : "xyzw", "output", domain === "surface" ? "emissive" : "color");
+      const lit = domain === "surface" || domain === "portal";
+      wire(doc, "channels", lit ? "xyz" : "xyzw", "output", lit ? "emissive" : "color");
       // Noise is legal in the vertex stage too; sharing one operation between
       // displacement and color must not break Babylon's stage realization.
       if (domain === "surface") wire(doc, "channels", "xyz", "output", "worldPositionOffset");
@@ -346,6 +347,23 @@ describe("material node contracts", () => {
       }
     });
   }
+
+  it.each(["masked", "translucent"] as const)("builds a node all three Portal Output pins read once, in the pixel stage, under %s", async (blendMode) => {
+    const doc = { ...createDefaultMaterialDocument("Rift", "portal"), blendMode };
+    doc.edges = [];
+    node(doc, "uv", "input.uv");
+    node(doc, "ripple", "noise.perlin");
+    node(doc, "shift", "vector.combine");
+    wire(doc, "uv", "uv", "ripple", "coordinates");
+    for (const axis of ["x", "y", "z"]) wire(doc, "ripple", "out", "shift", axis);
+    wire(doc, "ripple", "out", "output", "mask");
+    wire(doc, "shift", "xyz", "output", "emissive");
+    wire(doc, "shift", "xy", "output", "offset");
+    const { material } = await compile(doc);
+    const [vertex, fragment] = material.compiledShaders.split("// Fragment shader");
+    const calls = (source: string) => source.slice(source.indexOf("void main")).match(/perlin\w*\(/gi) ?? [];
+    expect([calls(vertex!).length, calls(fragment!).length]).toEqual([0, 1]);
+  });
 
   it.each([
     ["math.atan2", ["y", "x"]],

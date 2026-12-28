@@ -5,6 +5,7 @@ import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
+import { SurfaceTangentBlock } from "./surface-tangent-block";
 import { UnitDirectionBlock } from "./unit-direction-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
 import { WaterSurfaceBlock } from "./water-surface-block";
@@ -1554,10 +1555,18 @@ ADAPTERS["landscape.layers"] = ({ name }) => {
 };
 
 ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
-  const unit = new UnitDirectionBlock(`${name}_unit`);
-  if (plumbing.worldTangent) {
-    // A mesh's tangent has the length its scale gives it, and shortens between vertices.
+  if (plumbing.decal && plumbing.worldTangent) {
+    const unit = new UnitDirectionBlock(`${name}_unit`);
     plumbing.worldTangent.connectTo(unit.input);
+    return single(unit, {}, { tangent: unit.output });
+  }
+  // A mesh's tangent has the length its scale gives it, and shortens between vertices.
+  const unit = new SurfaceTangentBlock(`${name}_unit`);
+  plumbing.worldPosition?.connectTo(unit.worldPosition);
+  plumbing.worldNormal?.connectTo(unit.worldNormal);
+  plumbing.uv?.connectTo(unit.uv);
+  if (plumbing.worldTangent) {
+    plumbing.worldTangent.connectTo(unit.tangent);
     return single(unit, {}, { tangent: unit.output });
   }
   const blocks: NodeMaterialBlock[] = [];
@@ -1574,7 +1583,7 @@ ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
   split.xyzOut.connectTo(direction.xyzIn);
   direction.xyzw.connectTo(world.vector);
   plumbing.world?.connectTo(world.transform);
-  world.xyz.connectTo(unit.input);
+  world.xyz.connectTo(unit.tangent);
   blocks.push(split, direction, world, unit);
   return { blocks, inputs: {}, outputs: { tangent: unit.output } };
 };
