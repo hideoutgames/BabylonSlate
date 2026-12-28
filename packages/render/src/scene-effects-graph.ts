@@ -15,6 +15,7 @@ import { FrameGraphBloomBlurTask } from "./bloom-blur-task";
 import { FrameGraphDisplayColorTask } from "./display-color-task";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { FrameGraphPixelArtOutlineTask, FrameGraphPixelArtPresentTask, FrameGraphPixelArtResolveTask, PixelArtTargets } from "./pixel-art-tasks";
+import { ownFrameGraphTextures } from "./scene-frame-graphs";
 import { FrameGraphPixelArtAnchorTask, FrameGraphPixelArtSlideTask } from "./pixel-art-world-tasks";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import { SHARED_OUTLINE_STROKE_SAMPLERS } from "./shared-outline-stroke";
@@ -147,8 +148,10 @@ export class SceneEffectsGraph {
       const reserved = asked ? PixelArtTargets.reserve(graph.engine, asked.grid, asked.resolve === "final", options.outlines !== undefined,
         // Anchors are 32-bit float targets: a device that cannot draw them shows the picture fixed to the screen.
         asked.style === "world" && asked.resolve === "final" && graph.engine.getCaps().textureFloatRender) : undefined;
-      if (reserved instanceof PixelArtTargets) this.pixelArtTargets = reserved;
-      else if (reserved) this.pixelArtShortfall = { features: ["pixelArt"], ...reserved };
+      if (reserved instanceof PixelArtTargets) {
+        this.pixelArtTargets = reserved;
+        ownFrameGraphTextures(graph, reserved.textures());
+      } else if (reserved) this.pixelArtShortfall = { features: ["pixelArt"], ...reserved };
       const pixelArt = this.pixelArtTargets ? asked : undefined;
       let source: FrameGraphTextureHandle;
       if (options.authoredOutputTexture !== undefined) {
