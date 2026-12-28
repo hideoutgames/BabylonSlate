@@ -15,6 +15,7 @@ import {
   ktx2ChunkId,
   textureEncodeBlockAlign,
   textureEncodePadding,
+  textureHoldsColor,
   type TextureEncodeSettings,
 } from "./texture-compression";
 import { selectTextureChunk } from "./texture-loader";
@@ -202,7 +203,7 @@ export interface TextureEncodeContext {
 
 /**
  * KTX2 encode settings for a Texture payload under `usage`: Compression
- * Quality, the Downsample and project clamp, and block alignment
+ * Quality, the Downsample and project clamp, how mipmaps average, and block alignment
  * ({@link textureEncodePadding}: padded off the 4-texel grid unless an
  * atlas; Particle always). `project` holds the project encode settings
  * (`maxDimension` is the project max). The registry queues every encode with
@@ -230,6 +231,7 @@ export function textureEncodeSettingsFor(
     ...base,
     quality,
     maxDimension,
+    colorMipmaps: textureHoldsColor(usage),
     ...(blockAlign ? { blockAlign } : {}),
   };
 }

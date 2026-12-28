@@ -175,7 +175,7 @@ describe("asset settings payloads", () => {
     });
   });
 
-  it("re-encodes when Usage needs an encode the Texture may lack: from an uncompressed Usage, or into or out of Particle", () => {
+  it("re-encodes when Usage needs an encode the Texture may lack: from an uncompressed Usage, into or out of Particle, or where its mipmaps average otherwise", () => {
     const requeues = (from: string, to: string) =>
       applyTextureUsageChange({ usage: from, compressionState: "compressed" }, to);
     expect(requeues("albedo", "particle")).toEqual({
@@ -188,8 +188,10 @@ describe("asset settings payloads", () => {
     expect(requeues("particle", "pixelArt").shouldRequeue).toBe(false);
     // A Texture that stayed uncompressed until now has no encode to draw.
     expect(requeues("pixelArt", "albedo").shouldRequeue).toBe(true);
-    // Other Usage edits keep their current behaviour.
-    expect(requeues("albedo", "normal").shouldRequeue).toBe(false);
+    // Mipmaps of color and of data are not alike.
+    expect(requeues("albedo", "normal").shouldRequeue).toBe(true);
+    expect(requeues("orm", "albedo").shouldRequeue).toBe(true);
+    expect(requeues("normal", "orm").shouldRequeue).toBe(false);
     expect(requeues("particle", "particle").shouldRequeue).toBe(false);
   });
 

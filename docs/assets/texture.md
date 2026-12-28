@@ -21,19 +21,27 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 
 | Setting | Description |
 | --- | --- |
-| Usage | **Albedo**, **Normal**, **Pixel Art**, **UI**, **Skybox**, **Particle** or **Color Grading LUT**. Changing it can start a new compression. |
+| Usage | What the image holds: **Albedo** for colors, **Normal** for a normal map, **Mask** for amounts such as roughness, metalness and occlusion, or **Pixel Art**, **UI**, **Skybox**, **Particle** or **Color Grading LUT**. It also decides how smaller versions are made ([below](#colors-and-masks)). Changing it can start a new compression. |
 | Downsample | Store the texture at **Full**, **1/2**, **1/4**, **1/8** or **1/16** size. |
 | Wrap U, Wrap V | What Materials draw beyond the image's edges, side to side (U) and up and down (V). **Repeat** starts the image again and is the default. **Clamp** goes on with the color at the edge, for labels and decals. **Mirror** turns every other copy around, which hides the seams of an image that does not tile. |
 | Mipmaps | Whether Materials draw smaller versions of the image at a distance, which keeps far surfaces from shimmering. **Automatic**, the default, does so except where a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** is **Nearest**. **On** does so there too: texels stay hard-edged up close and blend far away. **Off** always draws the full image, which can shimmer. |
-| Smooth Filtering | Off by default. Materials blend this Texture's pixels and, unless **Mipmaps** is **Off**, use smaller versions of it at a distance, even where a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** or the project's **Nearest Texture Filtering** asks for hard-edged ones. Turn it on when an imported model shows lines or blocks that should be smooth. Shown for Albedo, Normal and Pixel Art only; Sprites, tiles and 2D images keep their hard pixels. |
-| Compression Quality | Effort of the GPU compression, from 0 (fastest) to 3 (best); 1 by default. 2 takes three to four times as long as 1 and is only slightly closer to the source. Shown for Albedo, Normal and Particle only. |
+| Smooth Filtering | Off by default. Materials blend this Texture's pixels and, unless **Mipmaps** is **Off**, use smaller versions of it at a distance, even where a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** or the project's **Nearest Texture Filtering** asks for hard-edged ones. Turn it on when an imported model shows lines or blocks that should be smooth. Shown for Albedo, Normal, Mask and Pixel Art only; Sprites, tiles and 2D images keep their hard pixels. |
+| Compression Quality | Effort of the GPU compression, from 0 (fastest) to 3 (best); 1 by default. 2 takes three to four times as long as 1 and is only slightly closer to the source. Shown for Albedo, Normal, Mask and Particle only. |
 | Dependencies | How many assets this Texture depends on. Read-only; shown when there are any. |
 
 **Wrap U**, **Wrap V** and **Mipmaps** apply in every Material that samples the Texture, also on decals, particles and in previews. To draw one image in two ways, import it twice. Sprites, tiles, Tilemaps, 2D Textures and 2D Panels never draw past the image's edge and have hard pixels of their own, so these settings change nothing there. They are not shown for **Skybox** and **Color Grading LUT**.
 
-**Compression** shows a state: **Not Compressed**, **Queued**, **Encoding**, **Compressed** or **Failed**. Albedo, Normal and Particle Textures are compressed in the background. The other usages stay uncompressed so their pixels are exact. If encoding fails, the Inspector shows the error and **Retry Encoding**.
+**Compression** shows a state: **Not Compressed**, **Queued**, **Encoding**, **Compressed** or **Failed**. Albedo, Normal, Mask and Particle Textures are compressed in the background. The other usages stay uncompressed so their pixels are exact. If encoding fails, the Inspector shows the error and **Retry Encoding**.
 
 In a compressed Texture made from a PNG, see-through pixels keep the color they are saved with, so the edges of leaves, decals and particles do not turn dark. Save the PNG with sRGB colors and without interlacing: one with another color profile, an interlaced one, and other formats with transparency, such as WebP, lose the color of fully transparent pixels when they are compressed.
+
+### Colors and masks
+
+Compression also makes the smaller versions of an image that Materials draw at a distance. In an Albedo or Particle Texture they average the light the colors give off, so fine detail keeps its brightness far away. In a Normal or Mask Texture they average the numbers themselves, which is what directions and amounts need.
+
+Set **Mask** on an image that a [Texture Sample](../scripting/material/texture-sample.md) reads as **Data**. An image file imports as Albedo unless its name says otherwise, and a roughness map left on Albedo becomes rougher with distance than it should. A model's metallic-roughness, occlusion and specular strength images import as Mask and its normal maps as Normal. An image that the model also shows as a color stays Albedo.
+
+A Texture that was compressed by an earlier version of Haptic keeps its smaller versions until it is compressed again. To do that, change its **Compression Quality** and change it back.
 
 **Area Light Emission** prepares the Texture for a textured [Rectangular Area Light](../components/area-rect-light.md). Picking the Texture as a light's **Emission Texture** prepares it automatically (the state shows **Preparing**), or choose **Prepare Emission**; **Cancel** stops a preparation you started here. Prepared data is saved with the asset and included in game exports.
 

@@ -1,4 +1,4 @@
-import { DEFAULT_TEXTURE_ENCODE_SETTINGS, memberNameError, nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
+import { DEFAULT_TEXTURE_ENCODE_SETTINGS, memberNameError, nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS, textureHoldsColor } from "@haptic/assets";
 import { jsIdent, newGuid } from "@haptic/core";
 import { ENUM_VALUE_MAX, enumMemberId, structFieldKey } from "@haptic/scripting";
 import type {
@@ -13,6 +13,7 @@ import type {
 export const TEXTURE_USAGE_OPTIONS = [
   "albedo",
   "normal",
+  "orm",
   "pixelArt",
   "ui",
   "skybox",
@@ -253,9 +254,10 @@ export function patchTextureUsage(
 
 /**
  * Usage edit. A Texture whose previous Usage stays uncompressed may have no
- * encode, and entering or leaving Particle changes the chunk id (only
- * Particle keys its block alignment), so a compressible result re-encodes
- * with the new Usage. The size changes only for an atlas, which Particle
+ * encode, entering or leaving Particle changes the chunk id (only
+ * Particle keys its block alignment), and mipmaps of color are averaged
+ * otherwise than those of data, so a compressible result re-encodes with
+ * the new Usage. The size changes only for an atlas, which Particle
  * still aligns.
  */
 export function applyTextureUsageChange(
@@ -270,7 +272,8 @@ export function applyTextureUsageChange(
     payload: patchTextureUsage(payload, usage),
     shouldRequeue:
       shouldCompressTexture(usage) &&
-      (!shouldCompressTexture(previous) || (previous === "particle") !== (usage === "particle")),
+      (!shouldCompressTexture(previous) || (previous === "particle") !== (usage === "particle") ||
+        textureHoldsColor(previous) !== textureHoldsColor(usage)),
   };
 }
 
@@ -329,7 +332,7 @@ export function patchTextureSampler(payload: Record<string, unknown>, key: "wrap
 
 /** Usages a Material samples by its own Filter, where Smooth Filtering has something to say. */
 export function textureOffersSmoothFiltering(usage: string): boolean {
-  return usage === "albedo" || usage === "normal" || usage === "pixelArt";
+  return usage === "albedo" || usage === "normal" || usage === "orm" || usage === "pixelArt";
 }
 
 export function patchTextureSmoothFiltering(payload: Record<string, unknown>, on: boolean): Record<string, unknown> {

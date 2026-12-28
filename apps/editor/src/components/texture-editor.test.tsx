@@ -272,16 +272,16 @@ describe("Texture editor", () => {
     expect(screen.queryByTestId("texture-retry-encode")).toBeNull();
   });
 
-  it("re-encodes with the new Usage when a Texture becomes Particle", () => {
+  it.each([["Particle", "particle"], ["Mask", "orm"]])("re-encodes with the new Usage when a Texture becomes %s", (label, usage) => {
     const onChange = vi.fn();
     render(<TextureDetails guid="tex-spark" dependencies={[]} payload={{ usage: "albedo", compressionState: "compressed" }} onChange={onChange} />);
     fireEvent.click(screen.getByRole("combobox", { name: "Usage" }));
-    const particle = screen.getByRole("option", { name: "Particle" });
-    fireEvent.pointerDown(particle);
-    fireEvent.click(particle);
-    expect(onChange).toHaveBeenCalledWith({ usage: "particle", compressionState: "compressed" });
+    const option = screen.getByRole("option", { name: label });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenCalledWith({ usage, compressionState: "compressed" });
     // The saved header still has the old Usage until the document saves.
-    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-spark", { force: true, payload: { usage: "particle", compressionState: "compressed" } });
+    expect(retryTextureEncoding).toHaveBeenCalledWith("tex-spark", { force: true, payload: { usage, compressionState: "compressed" } });
   });
 
   it("queues the encode an unsaved Downsample, Compression Quality or Usage edit asks for", async () => {

@@ -105,6 +105,23 @@ describe("importing a glTF file", () => {
     });
   });
 
+  it("gives an image its Materials read only as data that Usage, whose mipmaps average numbers, and one they show its color's", async () => {
+    const names = ["Paint", "Bumps", "Packed", "Glow", "Shared", "Sheen", "Palette", "Unread"];
+    const at = (name: string) => ({ index: names.indexOf(name) });
+    const results = await importFile({ ...drawn, images: names.map((name) => image(name, PNG, "image/png")), samplers: [{}, { magFilter: 9728 }],
+      textures: names.map((name, source) => ({ source, sampler: name === "Palette" ? 1 : 0 })),
+      materials: [
+        { name: "Wall", pbrMetallicRoughness: { baseColorTexture: at("Paint"), metallicRoughnessTexture: at("Packed") }, normalTexture: at("Bumps"), occlusionTexture: at("Packed"), emissiveTexture: at("Glow"), extensions: { KHR_materials_specular: { specularTexture: at("Sheen") } } },
+        // One picture as a color here and as roughness there, and a normal map of hard texels.
+        { name: "Floor", pbrMetallicRoughness: { baseColorTexture: at("Shared") }, normalTexture: at("Palette") },
+        { name: "Door", pbrMetallicRoughness: { metallicRoughnessTexture: at("Shared") } },
+      ] }, [TRIANGLE]);
+    expect(Object.fromEntries(results.filter(({ type }) => type === "Texture").map(({ name, payload }) => [name, [payload.usage, payload.compressionState]]))).toEqual({
+      Thing_Paint: ["albedo", "pending"], Thing_Bumps: ["normal", "pending"], Thing_Packed: ["orm", "pending"], Thing_Glow: ["albedo", "pending"], Thing_Sheen: ["orm", "pending"],
+      Thing_Shared: ["albedo", "pending"], Thing_Palette: ["pixelArt", undefined], Thing_Unread: ["albedo", "pending"],
+    });
+  });
+
   it("keeps the texels of an image as the file stores them, without the gamma a browser would apply", async () => {
     const chunk = (type: string) => [0, 0, 0, 0, ...Array.from(type, (character) => character.charCodeAt(0)), 0, 0, 0, 0];
     const results = await importFile({ ...drawn, materials: [{}], images: [image("Bark", [...PNG, ...chunk("gAMA"), ...chunk("IDAT")], "image/png")] }, [TRIANGLE]);

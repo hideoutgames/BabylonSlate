@@ -44,6 +44,7 @@ export function createNodeBasisEncodeFn(
         e.setKTX2UASTCSupercompression(true);
         e.setUASTC(true);
         e.setMipGen(Boolean(workerData.generateMipmaps));
+        e.setMipSRGB(Boolean(workerData.colorMipmaps));
         e.setPerceptual(true);
         if (e.setKTX2SRGBTransferFunc) e.setKTX2SRGBTransferFunc(true);
         const rgba = new Uint8Array(workerData.rgba);
@@ -76,6 +77,7 @@ export function createNodeBasisEncodeFn(
             width,
             height,
             generateMipmaps: settings.generateMipmaps,
+            colorMipmaps: settings.colorMipmaps,
           },
         });
         worker.on("message", (msg: {

@@ -2,7 +2,7 @@ import { bakeOccluderFromMesh } from "../occluder-bake";
 import { packGltfTriangles, readGltfPositionBounds, readGltfTriangles } from "../glb-geometry";
 import { GLTF_MAX_REPEATED_HULL_VERTICES } from "../import-limits";
 import { gltfGeometryDecodersReady } from "../gltf-geometry-decoders";
-import { createDefaultMaterialDocument, createImportedMaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, createImportedMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { normalizeAnimationPayload } from "../animation-payload";
 import { newAssetGuid } from "../guid";
 import { sniffSourceImageSize } from "../image-size";
@@ -132,6 +132,29 @@ function samplerSuffix({ nearest, settings }: GltfTextureSampler): string {
   return [...wraps, nearest && "Nearest", mipmaps && "Mipmaps"].flatMap((word) => word ? [`_${word}`] : []).join("");
 }
 
+/**
+ * Gives a Texture its Materials sample only as Data the Usage of what it holds: Normal where one reads a normal map
+ * from it, else Mask (occlusion, roughness, metalness, specular strength). One that any of them samples as Color stays
+ * Albedo, and Pixel Art stays as it is.
+ */
+function giveDataUsages(results: readonly ImportResult[]): void {
+  const usages = new Map<unknown, string>();
+  for (const { type, payload } of results) {
+    if (type !== "Material") continue;
+    const { nodes, edges } = payload as unknown as MaterialDocument;
+    for (const { id, type, properties } of nodes) {
+      if (type !== "texture.sample") continue;
+      const normal = edges.some((edge) => edge.sourceNodeId === id && edge.targetPinId === "packed");
+      const usage = properties.colorSpace !== "data" ? "albedo" : normal ? "normal" : "orm";
+      const known = usages.get(properties.textureGuid);
+      usages.set(properties.textureGuid, known === "albedo" || (known === "normal" && usage === "orm") ? known : usage);
+    }
+  }
+  for (const result of results) {
+    if (result.type === "Texture" && result.payload.usage === "albedo") result.payload = { ...result.payload, usage: usages.get(result.guid) ?? "albedo" };
+  }
+}
+
 function importFromBrowse(
   name: string,
   bytes: Uint8Array,
@@ -236,6 +259,8 @@ function importFromBrowse(
       });
     }
   }
+
+  giveDataUsages(results);
 
   const modelGuid = newAssetGuid();
   // A skinned rig, or an animation library, joins a Skeleton with the same bones; a rigid node hierarchy keeps its own.

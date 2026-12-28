@@ -116,7 +116,7 @@ Haptic picks a texture's **Usage** from whole words in its file name. Change it 
 | normal, normalmap | Normal |
 | anything else | Albedo, or Pixel Art when the project has **Nearest Texture Filtering** on |
 
-Other usages are **Skybox** and **Particle**.
+Other usages are **Mask**, **Skybox** and **Particle**. Set **Mask** on roughness, metalness and occlusion images ([why](../assets/texture.md#colors-and-masks)). The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
 
 ### Samplers in a glTF file
 
@@ -142,7 +142,7 @@ Large panoramas can take a few seconds to convert, and 512 takes about four time
 
 ### Compression
 
-Albedo, Normal and Particle textures are compressed to GPU formats in the background after import and whenever you change their settings. Pixel Art, UI, Skybox and Color Grading LUT textures stay uncompressed so their pixels are exact.
+Albedo, Normal, Mask and Particle textures are compressed to GPU formats in the background after import and whenever you change their settings. Pixel Art, UI, Skybox and Color Grading LUT textures stay uncompressed so their pixels are exact.
 
 | Setting | Description |
 | --- | --- |

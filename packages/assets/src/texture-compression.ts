@@ -26,6 +26,8 @@ export interface TextureEncodeSettings {
   quality: number;
   maxDimension: number;
   generateMipmaps: boolean;
+  /** The mipmaps average light, not the image's own numbers ({@link textureHoldsColor}). No part of the chunk id. */
+  colorMipmaps?: boolean;
   /**
    * Round each encoded base edge up to a multiple of this after the
    * max-dimension clamp ({@link textureEncodePadding}). Only Particle's
@@ -53,6 +55,14 @@ export function shouldCompressTexture(usage: TextureUsage | string): boolean {
     usage !== "font" &&
     usage !== "skybox"
   );
+}
+
+/**
+ * Whether a compressed Usage holds colors, whose numbers follow the sRGB curve: half black and half white is a gray of
+ * 188, not 128, so its mipmaps average light. A Normal's directions and a Mask's amounts are the numbers themselves.
+ */
+export function textureHoldsColor(usage: TextureUsage | string): boolean {
+  return usage !== "normal" && usage !== "orm";
 }
 
 export function clampDimension(
