@@ -122,6 +122,7 @@ import * as gpuBusyProbe from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import * as snapshotApply from "./snapshot-apply";
 import { engineFramePhase } from "./engine-frame-phase";
+import { engineGpuProbe } from "./gpu-probe-engine";
 import * as frameClock from "./frame-clock";
 import { sceneWaterTime } from "./water-scene-clock";
 import * as presentation from "./presented-frame";
@@ -1173,10 +1174,26 @@ describe("Play createEngine view", () => {
       expect(handle.renderDiagnostics().engineLoop).toMatchObject({ framePacing: "timer", framePhase: "animationFrame" });
       expect(run(40)).toBe(20);
 
+      // A GPU probe polls at each of the Engine's frames.
+      const probe = vi.spyOn(engineGpuProbe(engine), "active", "get").mockReturnValue(true);
+      run(3);
+      expect(run(40)).toBe(40);
+      probe.mockRestore();
+      run(3);
+
+      if (queued) run(1);
+      expect(queued).toBeNull();
       const first = handle.presentFirstFrame().catch(() => {});
+      expect(queued).not.toBeNull();
       expect(run(40)).toBe(40);
       engine.onContextLostObservable.notifyObservers(engine);
       expect(run(40)).toBe(40);
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      run(3);
+      if (queued) run(1);
+      expect(queued).toBeNull();
+      engine.onContextLostObservable.notifyObservers(engine);
+      expect(queued).not.toBeNull();
       engine.onContextRestoredObservable.notifyObservers(engine);
       run(3);
       expect(run(40)).toBe(20);

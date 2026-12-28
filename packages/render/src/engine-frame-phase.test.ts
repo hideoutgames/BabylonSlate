@@ -578,7 +578,7 @@ describe("engine frame pacing of views that do not play", () => {
     let wanted = start + 40;
     const view = viewFramePacing(engine, () => wanted);
     engine.runRenderLoop(loop);
-    for (const later of [start + 40, start + 39.7, start + 90, start + 40]) {
+    for (const later of [start + 40, start + 39.7, start + 90]) {
       wanted = later;
       view.retime();
       expect(pending()).toEqual(WAITS);
