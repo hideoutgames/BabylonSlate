@@ -43,6 +43,7 @@ import { nodeBlockName } from "./test-support/material-node-blocks";
 import { materialProgramCensus } from "./material-program-census";
 import { MATERIAL_RECORD_MAX_SLOTS, MaterialRecordReadBlock } from "./material-record";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { blockAdapterFor } from "./material-block-registry";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
 import { HapticLightingBlock } from "./haptic-lighting-block";
@@ -978,6 +979,22 @@ describe("material compiler", () => {
     expect(normal.getClassName()).toBe("NormalizeBlock");
     expect(normal.getInputByName("input")!.connectedPoint).toBe(transform.output);
     expect(built.blocks).toContain(normal);
+    // glTF's red points toward +U: Babylon's frame points it the other way in a left-handed scene unless told so.
+    expect(perturb).toMatchObject({ invertX: true, invertY: false });
+  });
+
+  it("scales a Normal Map's bend by Strength, where Babylon's own divides the normal by it", async () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "bump", type: "shading.normalMap", position: { x: 0, y: 0 }, properties: { "default:strength": [0] } });
+    doc.edges.push({ id: "bump-output", sourceNodeId: "bump", sourcePinId: "normal", targetNodeId: "output", targetPinId: "normal" });
+    const result = compileMaterialPlan(planFor(doc), { scene: host(), name: "strength" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(result.dispose);
+    expect(await result.ready).toEqual([]);
+    const perturb = result.material.attachedBlocks.find((block) => block.getClassName() === "PerturbNormalBlock")!;
+    // Dividing by a Strength of 0 left no normal at all, and the surface black.
+    expect((perturb.getInputByName("strength")!.connectedPoint!.ownerBlock as InputBlock).value).toBe(1);
+    expect(perturb.getInputByName("normalMapColor")!.connectedPoint!.ownerBlock).toBeInstanceOf(NormalMapStrengthBlock);
   });
   it.each(["pbr", "unlit"] as const)(
     "keeps authored emissive color on the %s fragment path without creating lights",

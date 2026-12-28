@@ -3,6 +3,7 @@ import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality"
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
+import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { UnitDirectionBlock } from "./unit-direction-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
 import { WaterSurfaceBlock } from "./water-surface-block";
@@ -1260,6 +1261,11 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   },
   "shading.normalMap": ({ name, plumbing, operation }) => {
     const block = new PerturbNormalBlock(name);
+    // Red bends toward +U and green toward the image's top, as glTF's maps do: Babylon's frame turns U around in a
+    // left-handed scene, which its own glTF loader undoes the same way.
+    block.invertX = true;
+    const packed = new NormalMapStrengthBlock(`${name}_strength`);
+    packed.output.connectTo(block.normalMapColor);
     plumbing.worldPosition?.connectTo(block.worldPosition);
     // Without tangents Babylon's block builds its frame around the normal as it is: of unit length, the map's
     // strength no longer follows the mesh's scale.
@@ -1279,15 +1285,15 @@ const ADAPTERS: Record<string, BlockAdapter> = {
       flip.output.connectTo(block.uv);
       if (!operation.inputs.uv) plumbing.uv?.connectTo(flip.right);
       return {
-        blocks: [normal, block, split, flip, minusOne],
-        inputs: { packed: block.normalMapColor, uv: flip.right, strength: block.strength },
+        blocks: [packed, normal, block, split, flip, minusOne],
+        inputs: { packed: packed.packed, uv: flip.right, strength: packed.strength },
         outputs: { normal: split.xyzOut },
       };
     }
     if (!operation.inputs.uv) plumbing.uv?.connectTo(block.uv);
     return {
-      blocks: [normal, block, split],
-      inputs: { packed: block.normalMapColor, uv: block.uv, strength: block.strength },
+      blocks: [packed, normal, block, split],
+      inputs: { packed: packed.packed, uv: block.uv, strength: packed.strength },
       outputs: { normal: split.xyzOut },
     };
   },
