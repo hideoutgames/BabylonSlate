@@ -64,7 +64,7 @@ async function view() {
   await renderer.prepare();
   expect(renderer.render()).toMatchObject({ rendered: true });
   const rehearseGizmos = vi.fn();
-  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos });
+  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos, overLimit: () => outlines.selectionOverLimit });
   const readback = vi.spyOn(engine, "_readTexturePixels").mockImplementation(async (_texture, _width, _height, _face, _level, buffer) => buffer!);
   disposers.push(() => { warmUp.dispose(); outlines.dispose(); renderer.dispose(); scene.dispose(); engine.dispose(); });
   const programs = () => new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects));
@@ -85,6 +85,7 @@ async function view() {
       return most;
     },
     async frame() {
+      outlines.refreshSettings();
       if (!renderer.render().rendered) { await renderer.prepare(); renderer.render(); }
     },
   };
@@ -105,6 +106,46 @@ it("leaves nothing for the first tap and selection to compile or draw for the fi
   }
   expect([...f.programs()].filter((effect) => !programs.has(effect)).map((effect) => effect.name)).toEqual([]);
   expect(f.drawn().filter((effect) => !drawn.has(effect)).map((effect) => effect.name)).toEqual([]);
+});
+
+it("prepares nothing in a view whose selection would hold more than the limit, until it fits, by the size the view draws at the time", async () => {
+  const f = await view();
+  const held = () => f.renderer.taskNames().includes("Shared outlines");
+  const bytes = f.renderer.selectionTargetBytes();
+  f.outlines.limitSelectionTargets(bytes - 1);
+  await f.frame();
+  for (let frame = 0; frame < 5; frame += 1) { f.warmUp.step(); f.warmUp.press(32, 32); await f.frame(); }
+  expect(f.warmUp.diagnostics()).toEqual({ settled: false, waiting: 0, prepared: 0, overLimit: true });
+  expect([held(), f.rehearseGizmos.mock.calls.length]).toEqual([false, 0]);
+  // A selection still outlines, with targets of its own while it lasts.
+  f.outlines.setSelection(["front"]);
+  await f.frame();
+  expect(f.renderer.sharedOutlineDiagnostics().drawingPassCount).toBeGreaterThan(0);
+  f.outlines.setSelection([]);
+  await f.frame();
+  expect(held()).toBe(false);
+
+  // At the limit it fits.
+  f.outlines.limitSelectionTargets(bytes);
+  await f.frame();
+  await f.settle();
+  expect([held(), f.warmUp.diagnostics().overLimit]).toEqual([true, false]);
+  expect(f.warmUp.diagnostics().prepared).toBeGreaterThan(0);
+
+  // A larger view holds more: everything goes, and comes back with the smaller size, or without a limit.
+  const width = vi.spyOn(f.engine, "getRenderWidth").mockReturnValue(128);
+  await f.frame();
+  f.warmUp.step();
+  expect([held(), f.warmUp.diagnostics().prepared, f.warmUp.diagnostics().overLimit]).toEqual([false, 0, true]);
+  width.mockReturnValue(64);
+  await f.frame();
+  await f.settle();
+  expect(held()).toBe(true);
+  width.mockReturnValue(128);
+  f.outlines.limitSelectionTargets(null);
+  await f.frame();
+  await f.settle();
+  expect([held(), f.warmUp.diagnostics().overLimit]).toEqual([true, false]);
 });
 
 it("draws at most one program for its first time a step, and nothing at all once it has settled", async () => {

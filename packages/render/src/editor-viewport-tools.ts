@@ -637,6 +637,7 @@ export function createEditorViewportTools({
     outlines: outlineHost.view,
     outlined: () => outlineHost.outlinableMeshes(),
     rehearseGizmos: () => gizmos.rehearse(),
+    overLimit: () => outlineHost.selectionOverLimit,
   });
   onRollback(() => warmUp.dispose());
   const flyKeys =
@@ -711,6 +712,11 @@ export function createEditorViewportTools({
       gizmos.setOverlayFrameVisible(visible);
       syncGuideFrames();
       syncSelectionOutlines(true);
+      scheduler.invalidate("selection");
+    },
+    setSelectionWarmUpLimit: (bytes: number | null) => {
+      outlineHost.limitSelectionTargets(bytes);
+      // Within the limit again, the view draws a frame, after which the warm-up goes on.
       scheduler.invalidate("selection");
     },
     setDrawMeshCollision: (enabled: boolean) => {
