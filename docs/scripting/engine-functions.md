@@ -310,18 +310,18 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`addInputActionBinding`](class/add-input-action-binding.md)`(inputAction: InputType, key: Key, bindingOptions?: InputBinding)` | `Bool` | Adds a key binding to an Input Action while the game runs. |
+| [`addInputActionBinding`](class/add-input-action-binding.md)`(inputAction: String \| InputType, key: Key, bindingOptions?: InputBinding)` | `Bool` | Adds a key binding to an Input Action while the game runs. |
 | [`setInputActionBinding`](class/set-input-action-binding.md)`(inputBinding: InputBinding, key: Key)` | `Bool` | Changes the key of an existing Input Action binding. |
-| [`removeInputActionBinding`](class/remove-input-action-binding.md)`(inputAction: InputType, key: Key)` | `Bool` | Removes every binding of a key from an Input Action. |
-| [`addInputAxisBinding`](class/add-input-axis-binding.md)`(inputAxis: InputType, key: Key, bindingOptions?: InputBinding)` | `Bool` | Adds a key binding to an Input Axis while the game runs. |
+| [`removeInputActionBinding`](class/remove-input-action-binding.md)`(inputAction: String \| InputType, key: Key)` | `Bool` | Removes every binding of a key from an Input Action. |
+| [`addInputAxisBinding`](class/add-input-axis-binding.md)`(inputAxis: String \| InputType, key: Key, bindingOptions?: InputBinding)` | `Bool` | Adds a key binding to an Input Axis while the game runs. |
 | [`setInputAxisBinding`](class/set-input-axis-binding.md)`(inputBinding: InputBinding, key: Key)` | `Bool` | Changes the key of an existing Input Axis binding. |
-| [`removeInputAxisBinding`](class/remove-input-axis-binding.md)`(inputAxis: InputType, key: Key)` | `Bool` | Removes every binding of a key from an Input Axis. |
-| [`getInputBindings`](class/get-input-bindings.md)`(input: InputType)` | `InputBinding[]` | Returns the current bindings of an Input Action or Input Axis. |
-| [`resetInputBindings`](class/reset-input-bindings.md)`(input: InputType)` | `Bool` | Restores one Input Action or Input Axis to its authored bindings. |
+| [`removeInputAxisBinding`](class/remove-input-axis-binding.md)`(inputAxis: String \| InputType, key: Key)` | `Bool` | Removes every binding of a key from an Input Axis. |
+| [`getInputBindings`](class/get-input-bindings.md)`(input: String \| InputType)` | `InputBinding[]` | Returns the current bindings of an Input Action or Input Axis. |
+| [`resetInputBindings`](class/reset-input-bindings.md)`(input: String \| InputType)` | `Bool` | Restores one Input Action or Input Axis to its authored bindings. |
 | [`resetAllInputBindings`](class/reset-all-input-bindings.md)`()` | `void` | Removes all player binding changes and restores every authored binding. |
 | [`exportInputBindings`](class/export-input-bindings.md)`()` | `String` | Returns the player's binding changes as text that can be saved. |
 | [`importInputBindings`](class/import-input-bindings.md)`(data: String)` | `Bool` | Applies binding changes exported earlier, replacing the current changes. |
-| [`isInputActionHeld`](class/is-input-action-held.md)`(inputAction: InputType)` | `Bool` | Returns whether an Input Action is held this tick. |
+| [`isInputActionHeld`](class/is-input-action-held.md)`(inputAction: String \| InputType)` | `Bool` | Returns whether an Input Action is held this tick. |
 | [`get2dJoystickMovementVector`](class/get-2d-joystick-movement-vector.md)`(target: Actor)` | `Vector2` | Returns where a placed 2D Joystick's stick is pushed, read straight from its actor. |
 | [`setGamepadRumble`](class/set-gamepad-rumble.md)`(index: Int, intensity: Float, duration: Float)` | `void` | Vibrates a gamepad for a set time. |
 | [`vibrateDevice`](class/vibrate-device.md)`(duration?: Float)` | `void` | Vibrates the phone or tablet for a set time. |

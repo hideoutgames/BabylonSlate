@@ -8,7 +8,7 @@ While the game runs, a small toolbar at the top right of the game view has these
 
 | Control | Use |
 | --- | --- |
-| **Pause** / **Resume** | Freezes and continues game time, physics and sound. |
+| **Pause** / **Resume** | Freezes and continues game time, physics and sound. The game has the keyboard again once it goes on. |
 | **Step One Tick** | While paused, advances the game by one tick. |
 | **Stats** | Shows or hides [Stats](#stats). They start hidden each time you play; the `showfps` [console](console.md) command does the same as the button. |
 | **Debug Tools** | Opens the [debug tools](#the-debug-tools): the console, the Inspector and the Profiler. |
@@ -191,6 +191,8 @@ The **Blackboard** window lists the current values of the object's Blackboard.
 ### Animation Graph State Machines
 
 The State Machine's canvas lights each state it plays in a tick: the active state, and the state a blend is leaving, whether or not they play a clip. A transition's wire lights up when the transition is taken. A Both Ways pair is one wire, so it lights for either direction. [Jump to State](../scripting/class/jump-to-state.md) changes the active state without a transition. Transition rule graphs and state graphs do not show a run.
+
+**Variables** and **Preview Values** show the current value of each of the graph's variables for the object you picked. The **Preview** window keeps playing on its own values.
 
 ### Watches
 

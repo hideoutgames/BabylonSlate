@@ -16,7 +16,7 @@ import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { FloatingOriginCurrentScene } from "@babylonjs/core/Materials/floatingOriginMatrixOverrides";
 import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
-import { gpuPickMesh, pickPixelProjection } from "./gpu-object-id-picker";
+import { compilePickAhead, gpuPickMesh, pickPixelProjection } from "./gpu-object-id-picker";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 
 const WIDTH = 240;
@@ -705,6 +705,28 @@ describe("gpuPickMesh", () => {
       expect((await f.tap())?.name).toBe("Middle");
       expect(f.livePickPassIds().length).toBeGreaterThan(0);
       expect(f.scene.objectRenderers).toHaveLength(1);
+    });
+
+    it("compiles what a tap at a pressed point draws without drawing, so that the tap compiles nothing", async () => {
+      const f = pickFixture();
+      // Off the pressed point, and its bounds say so: that tap does not draw it.
+      f.place(f.meshes[2]!, 6);
+      const execute = vi.spyOn(FrameGraph.prototype, "execute"), { probedDuring } = probeTracker(f.meshes);
+      const press = async () => {
+        compilePickAhead(f.scene, WIDTH / 2, HEIGHT / 2);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      };
+      expect(await probedDuring(press)).not.toContain("Right");
+      // Babylon asks for one Material after another; a later press finds the first ready.
+      expect(await probedDuring(press)).toEqual(["Left", "Middle"]);
+      expect(execute).not.toHaveBeenCalled();
+      expect(f.readback).not.toHaveBeenCalled();
+      await press();
+      const compiled = vi.spyOn(f.engine, "createEffect"), passes = f.livePickPassIds();
+      f.hit(1);
+      expect((await f.tap())?.name).toBe("Left");
+      expect(compiled).not.toHaveBeenCalled();
+      expect(f.livePickPassIds()).toEqual(passes);
     });
 
     it("releases the pass with the scene", async () => {

@@ -514,6 +514,26 @@ class ScenePicker {
     }
   }
 
+  /**
+   * Has what a tap at this point draws compile before the tap is made: nothing draws, and nothing waits for it. The tap
+   * probes the same meshes itself, whatever moved meanwhile.
+   */
+  compileAhead(x: number, y: number): void {
+    const { scene } = this, tap = this.snapshot(x, y, pickable);
+    if (!("camera" in tap)) return;
+    this.tail = this.tail.then(async () => {
+      if (this.disposed || scene.isDisposed) return;
+      const candidates = pickCandidates(scene, gpuPickableMeshes(scene, tap.eligible), pickFrustumPlanes(tap.view, tap.projection, tap.px, tap.py, tap.width, tap.height));
+      if (candidates.length === 0) return;
+      const pass = this.pass ??= new PickPass(scene, tap.camera, candidates);
+      if (!pass.built) await pass.build();
+      if (this.disposed || this.pass !== pass) return;
+      pass.isReady(tap, candidates);
+      pass.clearObjects();
+    // The tap finds out what failed, and says so.
+    }).catch(() => {});
+  }
+
   /** Lets the pass go, with every program it holds; the next tap or rehearsal builds another. */
   release(): void {
     if (this.taps === 0) this.discard();
@@ -682,6 +702,11 @@ function pickerOf(scene: Scene): ScenePicker {
 /** One step of having `mesh` draw in `scene`'s pick pass before a tap asks for it (`SelectionWarmUp`). */
 export function rehearsePick(scene: Scene, mesh: AbstractMesh, isNew: (effect: Effect) => boolean): Rehearsal {
   return scene.isDisposed ? "ready" : pickerOf(scene).rehearse(mesh, isNew);
+}
+
+/** Has what a tap at the canvas point `x`, `y` draws compile, for a press that may become one. */
+export function compilePickAhead(scene: Scene, x: number, y: number): void {
+  if (!scene.isDisposed) pickerOf(scene).compileAhead(x, y);
 }
 
 /** Lets `scene`'s pick pass go with the programs it holds, unless a tap is using it. */

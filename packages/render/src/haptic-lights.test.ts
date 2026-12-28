@@ -16,7 +16,7 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -27,7 +27,7 @@ import { areaEmissionTexture, setRectLightEmission, syncAreaEmissionLayers } fro
 import { retainAreaLightLookup } from "./area-light-resources";
 import { environmentPlaceholderCube, HapticLightingBlock } from "./haptic-lighting-block";
 import {
-  HAPTIC_LIGHT_MAXIMUM, HAPTIC_SHADOW_VIEW_VEC4S, bindHapticClusters, forceClusterRebuilds, hapticLightBuffer, lightClusterDiagnostics,
+  HAPTIC_LIGHT_MAXIMUM, HAPTIC_SHADOW_VIEW_VEC4S, bindHapticClusters, bindHapticLights, forceClusterRebuilds, hapticLightBuffer, lightClusterDiagnostics,
   setHapticLightCulling, verifyLightClusterSlots,
 } from "./haptic-lights";
 import { CLUSTER_COUNT, CLUSTER_HEADER_FLOATS } from "./light-clusters";
@@ -724,6 +724,51 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     // A camera without its own map samples the scene view's: nothing to write.
     scene.activeCamera = new FreeCamera("other", Vector3.Zero(), scene);
     expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])("keeps lights and shadows in place for every eye that draws (Large World Rendering %s)", (useFloatingOrigin) => {
+    const engine = new NullEngine();
+    engines.push(engine);
+    engine._features.supportCSM = true;
+    const scene = new Scene(engine, { useFloatingOrigin });
+    const main = new FreeCamera("main", new Vector3(1000, 0, 0), scene);
+    const capture = new FreeCamera("capture", new Vector3(0, 0, -50), scene);
+    for (const camera of [main, capture]) camera.computeWorldMatrix();
+    scene.activeCamera = main;
+    new PointLight("lamp", new Vector3(1010, 5, 0), scene);
+    createAtlasCascadedShadowGenerator(new DirectionalLight("sun", new Vector3(0.2, -1, 0.3), scene), EDGE / 4, 2, EDGE);
+    createAtlasShadowGenerator(new SpotLight("spot", new Vector3(1000, 20, 0), new Vector3(0, -1, 0), 1, 1, scene), EDGE / 4, EDGE);
+    syncSceneLighting(scene);
+    const buffer = hapticLightBuffer(scene) as unknown as { _bufferData: Float32Array; _uniformLocations: Record<string, number>; update(): void };
+    const read = (name: string, from: number, length: number) =>
+      [...buffer._bufferData.subarray(buffer._uniformLocations[name]! + from, buffer._uniformLocations[name]! + from + length)];
+    const update = vi.spyOn(buffer, "update");
+    const effect = { bindUniformBuffer: () => {} } as unknown as Effect;
+    /** The lamp, and where the sun's first cascade and the spot light's map put the world's origin, all as `eye` reads them. */
+    const seenFrom = (eye: Vector3) => {
+      const from = scene.floatingOriginMode ? eye : Vector3.Zero();
+      return [
+        ...Vector3.FromArray(read("hapticPoint", 0, 3)).add(from).asArray(),
+        ...[0, 4].flatMap((view) => Vector3.TransformCoordinates(from.negate(), Matrix.FromArray(read("hapticShadowViews", view * VIEW, 16))).asArray()),
+      ].map((value) => Math.round(value * 100) / 100 + 0);
+    };
+    bindHapticLights(scene, effect);
+    const placed = seenFrom(main.globalPosition);
+    expect(placed.slice(0, 3)).toEqual([1010, 5, 0]);
+    // A Fast capture has no sun map of its own.
+    scene.activeCamera = capture;
+    scene.updateTransformMatrix();
+    bindHapticClusters(scene, effect);
+    expect(seenFrom(capture.globalPosition)).toEqual(placed);
+    // A probe's faces draw from its centre, without another active camera.
+    scene._forcedViewPosition = new Vector3(400, 30, 0);
+    bindHapticLights(scene, effect);
+    expect(seenFrom(scene._forcedViewPosition)).toEqual(placed);
+    scene._forcedViewPosition = null;
+    scene.activeCamera = main;
+    bindHapticLights(scene, effect);
+    expect(seenFrom(main.globalPosition)).toEqual(placed);
+    expect(update).toHaveBeenCalledTimes(useFloatingOrigin ? 3 : 0);
   });
 
   it("draws a planar reflection without a sun map of its own with no sun cascades, and keeps its spot shadow", () => {

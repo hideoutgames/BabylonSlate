@@ -521,6 +521,11 @@ export async function exportGame(
         }
       : {}),
   };
+  // Only a web host's files are kept by browsers: the shells serve theirs by path, and a Preview Build runs in the editor's page.
+  if (options.platform === "web" && options.includePreviewDiagnostics !== true) {
+    manifest.buildId = await webBuildId(files, manifest);
+    files.set("index.html", encoder.encode(versionPageFiles(decoder.decode(files.get("index.html")!), files, manifest.buildId)));
+  }
   files.set(GAME_MANIFEST_FILE, encoder.encode(`${JSON.stringify(manifest)}\n`));
 
   const fileCount = files.size;
@@ -533,6 +538,22 @@ export async function exportGame(
   }
 
   return ok({ files, fileCount, warnings, manifest, ...(options.appIcon ? { appIcon: options.appIcon } : {}) });
+}
+
+/** A hash of the package's content: every file's name and bytes, with `game.json` as it is before it holds this. */
+async function webBuildId(files: ReadonlyMap<string, Uint8Array>, manifest: GameManifest): Promise<string> {
+  const paths = [...files.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const lines = await Promise.all(paths.map(async (path) => `${path} ${await sha256Hex(files.get(path)!)}`));
+  return (await sha256Hex(encoder.encode([...lines, JSON.stringify(manifest)].join("\n")))).slice(0, 12);
+}
+
+/**
+ * The page's own files, such as `player.js`, by the build id. The service worker keeps its plain address, which is
+ * what a browser knows a worker by; browsers ask the host for it again by themselves.
+ */
+function versionPageFiles(html: string, files: ReadonlyMap<string, Uint8Array>, buildId: string): string {
+  return html.replace(/(<(?:script|link)\b[^>]*?\s(?:src|href)=["'])\.\/([^"'?#]+)(["'])/gi, (tag, before: string, path: string, quote: string) =>
+    files.has(path) && path !== "coi-serviceworker.js" ? `${before}./${path}?v=${buildId}${quote}` : tag);
 }
 
 export { SAFE_ZIP_MTIME };

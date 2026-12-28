@@ -253,7 +253,8 @@ export function defaultNavMeshBlockerComponentProperties(): NavMeshBlockerProper
   return { dynamic: false, kind: "box", area: "unwalkable", cost: 10 };
 }
 
-function asCost(value: unknown): number {
+/** A Cost blocker's price: above 1, else the default. */
+export function navBlockerCost(value: unknown): number {
   const n = asNumber(value, 10);
   return n > 1 ? n : 10;
 }
@@ -266,7 +267,7 @@ export function parseNavMeshBlockerProperties(
     dynamic: asBoolean(properties.dynamic, defaults.dynamic),
     kind: properties.kind === "cylinder" ? "cylinder" : "box",
     area: properties.area === "cost" ? "cost" : "unwalkable",
-    cost: asCost(properties.cost),
+    cost: navBlockerCost(properties.cost),
   };
 }
 

@@ -229,6 +229,33 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("tells the host that a streamed Scene has begun after its first tick, and not when it unloads before one", async () => {
+    const { runtime, commands, left, right } = await setup();
+    const began = () => commands.flatMap((command) => command.type === "sceneStreamBegan" ? [command.actorGuid] : []);
+    const load = async (actor: Actor) => {
+      const loading = runtime.loadSceneStream(actor);
+      acknowledge(runtime, await realized(commands, actor.guid));
+      await loading;
+    };
+    await load(left);
+    expect(began()).toEqual([]);
+    runtime.tick();
+    runtime.tick();
+    expect(began()).toEqual(["left"]);
+    await load(right);
+    await runtime.unloadSceneStream(right);
+    runtime.tick();
+    expect(began()).toEqual(["left"]);
+    // Paused before its first tick, it shows at once.
+    const again = runtime.loadSceneStream(right);
+    const command = await realized(commands, "right", 2);
+    acknowledge(runtime, command);
+    await again;
+    runtime.pause();
+    expect(began()).toEqual(["left", "right"]);
+    runtime.stop();
+  });
+
   it("retires a stream whose despawn throws so its actor can load the scene again", async () => {
     const { runtime, commands, world, left } = await setup();
     try {

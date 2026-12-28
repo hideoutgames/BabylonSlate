@@ -412,6 +412,27 @@ describe("SaveGameService schema upgrades and portability", () => {
     expect([...storage.files]).toEqual(before);
   });
 
+  it("imports an older save as it is where no migration is registered, so the game's own migrates it on load", async () => {
+    const at = (schemaVersion: number, type: "int" | "string"): SaveGameDefinition => ({
+      id: "versioned", schemaVersion, fields: [{ id: "coins-id", name: "coins", type, defaultValue: type === "int" ? 0 : "" }],
+    });
+    const older = make(new FaultStorage(), { definition: at(1, "int") });
+    older.getSaveData().coins = 3;
+    await older.saveGame();
+    const exported = await older.exportSave();
+    if (!exported.ok) throw new Error("Export failed");
+    // The second definition's Coins is text, which only a migration can make of the saved number.
+    for (const [type, migrated] of [["int", 300], ["string", "300"]] as const) {
+      const storage = new FaultStorage();
+      const manager = make(storage, { definition: at(2, type) });
+      expect(await manager.importSave(exported.value, { slot: "copy" })).toMatchObject({ ok: true, value: { slot: "copy", schemaVersion: 1 } });
+      const game = make(storage, { definition: at(2, type) });
+      game.registerMigration(1, (data) => ({ ...data, fields: { "coins-id": migrated } }));
+      expect(await game.loadGame({ slot: "copy" })).toMatchObject({ ok: true });
+      expect(game.getSaveData().coins).toBe(migrated);
+    }
+  });
+
   it("saves and restores Structure fields, such as a range and a curve, as plain records", async () => {
     const curve = { Keys: [{ Time: 0, Value: 1, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }], Before: "constant", After: "constant" };
     const structured: SaveGameDefinition = {

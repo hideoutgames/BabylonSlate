@@ -460,6 +460,7 @@ export function createTickPipeline(rt: RuntimeComposition, options: RuntimeDrive
     paused: () => rt.paused,
     stopped: () => rt.stopped,
     runTick: () => runTick(rt),
+    tickAborted: () => rt.announceHeld(),
     settlePauseChanges: () => rt.settlePauseChanges(),
     frameId: () => rt.frameId,
     liveActors: () => rt.renderSlots.size,
@@ -552,13 +553,18 @@ export function createRagdolls(rt: RuntimeComposition): RagdollWorldSync {
 }
 
 export function createUIControls(rt: RuntimeComposition): UIControls2DRuntime {
-  return new UIControls2DRuntime({
+  const controls: UIControls2DRuntime = new UIControls2DRuntime({
     actors: () => rt.world.getActors(),
     canRun: (actor) => !rt.stopped && rt.admission.canTickActor(actor),
     update: (component, properties) => {
       const slotId = component.owner ? rt.actorSlot(component.owner) : undefined;
       if (slotId !== undefined) rt.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
         uiControl: { classId: component.classId, properties } });
+    },
+    expand: (component, expanded) => {
+      const slotId = component.owner ? rt.actorSlot(component.owner) : undefined;
+      if (slotId !== undefined) rt.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
+        uiControl: { classId: component.classId, properties: controls.payload(component) }, expanded });
     },
     event: (component, event, args) => {
       const actor = component.owner;
@@ -567,6 +573,7 @@ export function createUIControls(rt: RuntimeComposition): UIControls2DRuntime {
       }
     },
   });
+  return controls;
 }
 
 /** The session's device input, read by the World's tick contexts and by every script call. */
@@ -592,6 +599,7 @@ export function createScriptDebug(rt: RuntimeComposition): ScriptDebugObserver {
       rt.behaviourTrees.setDebugTrace(object, sink);
       rt.animGraphs.setDebugTrace(object, sink);
     },
+    animGraphVariables: (component) => rt.animGraphs.variableNames(component)?.names ?? [],
     breakpoints: () => rt.breakpoints,
   });
 }

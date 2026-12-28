@@ -42,7 +42,9 @@ export function PanelFrame({
           ) : null}
         </header>
       ) : null}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y">
+      {/* `relative` keeps the rows' hidden descriptions (positioned) in this scroll area: outside it they made the dock view
+          scrollable past the panel's end, onto an empty window. */}
+      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y">
         {children}
       </div>
     </section>

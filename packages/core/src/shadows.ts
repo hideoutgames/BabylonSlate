@@ -307,12 +307,12 @@ export function effectiveShadowSettings(
   return { settings, limits };
 }
 
-/** Components drawn unlit (sprites, tilemaps, 3D text): they cast no shadow unless their Cast Shadows is set. */
-const UNLIT_CASTER_CLASS_IDS: ReadonlySet<string> = new Set(["SpriteComponent", "TilemapComponent", "Text3DComponent"]);
+/** Components drawn unlit (sprites, tilemaps, 3D text), and a Light: their Cast Shadows is off unless it is set. */
+const NO_SHADOWS_BY_DEFAULT_CLASS_IDS: ReadonlySet<string> = new Set(["SpriteComponent", "TilemapComponent", "Text3DComponent", "LightComponent"]);
 
-/** Whether a component of `classId` casts shadows when its Cast Shadows is unset: every visual but an unlit one. */
+/** Whether a component of `classId` casts shadows when its Cast Shadows is unset: every visual but an unlit one, and no Light. */
 export function defaultCastShadows(classId: string): boolean {
-  return !UNLIT_CASTER_CLASS_IDS.has(classId);
+  return !NO_SHADOWS_BY_DEFAULT_CLASS_IDS.has(classId);
 }
 
 /** Whether a component casts shadows: its authored Cast Shadows, or else its class default (`defaultCastShadows`). */

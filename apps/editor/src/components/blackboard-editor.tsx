@@ -16,6 +16,7 @@ import {
   PropertySectionTitle,
   TreeView,
   assetRowIdentity,
+  useListRowHeight,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import {
@@ -119,6 +120,8 @@ const commitBoard = (onChange: BlackboardEditorProps["onChange"]) => (next: Blac
 export function BlackboardKeys({ payload, documentPath, onChange, selected, onSelect }: BlackboardEditorProps & { documentPath?: string }) {
   const doc = useMemo(() => asBoard(payload), [payload]);
   const commit = commitBoard(onChange);
+  // The type buttons fill the rows, so a row is as tall as a touch control.
+  const rowHeight = useListRowHeight();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const { assetRegistry, registryEpoch } = useRegistryState();
   const openDocuments = useOpenDocumentsOfKinds(TYPE_KINDS);
@@ -235,6 +238,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
           commit({ ...doc, keys: doc.keys.map((entry, at) => (at === index ? { ...entry, name: name.trim() } : entry)) });
         }}
         emptyLabel="No Keys"
+        rowHeight={rowHeight}
         aria-label="Blackboard Keys"
         data-testid="blackboard-keys-tree"
       />

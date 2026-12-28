@@ -153,8 +153,9 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   private strictDepth: FrameGraphTextureHandle | undefined;
   /** Whether this frame's masks can hold a stroke (`sync`); false keeps every group's stroke unread. */
   private strokesDrawn = false;
-  /** Whether this frame draws the composition's passes for their first draws alone (`SharedOutlineView.rehearsePasses`). */
-  private rehearsing = false;
+  /** The composition's pass this frame draws for its program's first draw alone (`SharedOutlineView.rehearsePasses`). */
+  private rehearsing: "tiles" | "stroke" | undefined;
+  private tilesRehearsed = false;
   private lease: ManagedRenderLease | undefined;
   private width = 0;
   private height = 0;
@@ -201,7 +202,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     return (this.compose?.isReady() ?? true) && tile && stroke;
   }
   /** Whether this frame's composition draws, for its strokes or as a rehearsal: an external one then draws with its `strokeProgram`. */
-  get composes(): boolean { return this.view.active || this.rehearsing; }
+  get composes(): boolean { return this.view.active || this.rehearsing === "stroke"; }
   /** Whether every group the view plans has its targets here; when not, the graph must be built again. */
   coversActiveGroups(): boolean {
     return this.shortfall !== undefined || this.allowed.every((group) => this.groups.includes(group) || !this.view.plansGroup(group));
@@ -386,7 +387,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     pass.addDependencies(this.strokeInputs);
     pass.setInitializeFunc((context) => this.setStrokeSampling(context));
     pass.setExecuteFunc((context) => {
-      if (!this.view.active && !this.rehearsing) return;
+      if (!this.composes) return;
       const compose = this.compose!;
       context.applyFullScreenEffect(compose.drawWrapper, () => {
         // FrameGraph binds the DrawWrapper directly, so EffectWrapper's
@@ -447,8 +448,10 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     const drawn = this.view.active && strokes;
     if (cull) {
       const asked = this.view.rehearsalAsked && this.masks.some((record) => this.view.keepsGroup(record.group));
-      this.rehearsing = asked && !drawn && this.composeReady();
-      if (asked && (drawn || this.rehearsing)) this.view.endRehearsal();
+      this.rehearsing = asked && !drawn && this.composeReady() && this.view.rehearsalDraws
+        ? this.tilesRehearsed ? "stroke" : "tiles" : undefined;
+      if (this.rehearsing !== undefined) { this.tilesRehearsed = true; this.view.noteRehearsalDraw(); }
+      if (asked && (drawn || this.rehearsing === "stroke")) this.view.endRehearsal();
     }
     this.strokesDrawn = strokes;
     for (const record of this.masks) {
@@ -456,8 +459,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
       if (record.drawPass) record.drawPass.disabled = disabled;
     }
     // A rehearsal binds every group inactive (`strokesShow`), so its composition blends nothing onto the image.
-    if (this.tilePass) this.tilePass.disabled = !drawn && !this.rehearsing;
-    if (this.composePass) this.composePass.disabled = !drawn && !this.rehearsing;
+    if (this.tilePass) this.tilePass.disabled = !drawn && this.rehearsing !== "tiles";
+    if (this.composePass) this.composePass.disabled = !drawn && this.rehearsing !== "stroke";
   }
   override isReady(): boolean { return this.probe(false); }
   /**

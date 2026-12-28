@@ -1,3 +1,5 @@
+import { cameraProjectionMode } from "@haptic/core";
+import { meshKindOf } from "./component-assets";
 import type { CommandMessage, PlayLightProperties } from "@haptic/bridge";
 import {
   componentCastsShadows,
@@ -73,7 +75,7 @@ interface RenderCommandEmitterHost {
   world(): World;
   /** The actor belongs to a streamed Scene (its Skybox stays with the main Scene). */
   isStreamActor(actor: Actor): boolean;
-  /** The main Scene, for its default camera. */
+  /** The main Scene, for its default camera and its view. */
   playScene(): SerializedScene | undefined;
   /** The render slot this actor's own commands target. */
   slot(actor: Actor): number | undefined;
@@ -340,10 +342,8 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
   private cameraAssignPayload(
     camera: ActorComponent,
   ): NonNullable<Extract<CommandMessage, { type: "assignMesh" }>["camera"]> {
-    const projection = camera.getVariable("projectionMode");
     return {
-      projectionMode:
-        projection === "orthographic" ? "orthographic" : "perspective",
+      projectionMode: cameraProjectionMode(this.host.playScene()?.viewportMode, camera.getVariable("projectionMode")),
       fieldOfView: Number(camera.getVariable("fieldOfView") ?? 60),
       orthographicSize: Number(camera.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE),
       nearClip: Number(camera.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP),
@@ -945,8 +945,7 @@ function playMeshKindOf(component: ActorComponent): string | null {
   if (component.classId === "AudioComponent") return "audio";
   if (component.classId === "ParticleComponent") return "particle";
   if (component.classId === "RigidBodyComponent") return "rigidbody";
-  const meshKind = component.getVariable("meshKind");
-  return typeof meshKind === "string" ? meshKind : null;
+  return component.classId === "MeshComponent" ? meshKindOf(component) : null;
 }
 
 function isIdentityTransform({ position, rotation, scale }: Transform): boolean {

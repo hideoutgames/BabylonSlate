@@ -994,6 +994,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       pose: this.toNavObstaclePose(aabb.center),
       size: this.toNavObstacleSize(aabb.size),
       cost: props.cost,
+      baked: !props.dynamic,
     });
     // Recorded only once the backend accepted the volume; it throws when out of cost areas.
     const record = applied ?? { actor, kind: props.kind, cost: props.cost, pose: new Float64Array(BLOCKER_POSE_LENGTH) };

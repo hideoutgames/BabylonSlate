@@ -12,6 +12,7 @@ function fixture() {
   const runtime = new UIControls2DRuntime({ actors: () => actors, canRun: () => true,
     event: (component, name, args) => events.push({ id: component.guid, name, args }),
     update: (component, properties) => updates.push({ id: component.guid, properties }),
+    expand: (component, expanded) => events.push({ id: component.guid, name: "expand", args: { expanded } }),
   });
   const add = (classId: string, variables: Record<string, unknown> = {}, layerId: string | null = "layer") => {
     const actor = new Actor({ guid: `actor-${actors.length}`, classId: "SceneLayerActor", sceneLayerId: layerId });

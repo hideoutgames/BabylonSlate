@@ -13,6 +13,7 @@ import { normalizeFontPayload, type IndexedAsset } from "@haptic/assets";
 import { filterAssets } from "../lib/content-browser-filter-sort";
 import type { FileLock } from "@haptic/source-control";
 import {
+  animationRootMotionBone,
   normalizeAnimationPayload,
   normalizeSkeletonPayload,
 } from "@haptic/assets";
@@ -80,7 +81,7 @@ import {
   type DeleteTarget,
 } from "../lib/content-browser-helpers";
 import { revealAssetFromTarget } from "../lib/search-navigation";
-import { writeRetargetedAnimations } from "../lib/animation-retarget";
+import { retargetSkeletons, writeRetargetedAnimations } from "../lib/animation-retarget";
 import { assignableSkeletons, planAssignSkeleton, withOpenDocumentPayloads } from "../lib/assign-skeleton";
 import { asRecord } from "../lib/as-record";
 import {
@@ -340,13 +341,10 @@ function ContentBrowserWorkspaceBody({
       const sources = menuTargetGuidsRef.current.flatMap((guid) => {
         const asset = assetFor(guid);
         if (!asset || asset.header.type !== "Animation") return [];
-        return [
-          {
-            guid,
-            name: asset.header.name,
-            payload: normalizeAnimationPayload(asset.header.payload),
-          },
-        ];
+        const payload = normalizeAnimationPayload(asset.header.payload);
+        // One already on the Skeleton needs no copy.
+        if (payload.skeletonGuid === skeleton.header.guid) return [];
+        return [{ guid, name: asset.header.name, payload, rootMotionBone: animationRootMotionBone(asset.header.payload) }];
       });
       const engine = play?.ensureSharedEngine();
       if (!engine) {
@@ -1055,6 +1053,15 @@ function ContentBrowserWorkspaceBody({
       }))
     : [];
 
+  const retargetChoices = retargetPickerOpen
+    ? retargetSkeletons(withOpenDocumentPayloads(allAssets, getOpenDocuments()), menuTargetGuidsRef.current).map((asset) => ({
+        guid: asset.header.guid,
+        name: asset.header.name,
+        type: asset.header.type,
+        path: asset.path,
+      }))
+    : [];
+
   return (
     <div
       ref={workspaceRef}
@@ -1291,14 +1298,11 @@ function ContentBrowserWorkspaceBody({
       <AssetPicker
         open={retargetPickerOpen}
         onOpenChange={setRetargetPickerOpen}
-        assets={allAssets.map((asset) => ({
-          guid: asset.header.guid,
-          name: asset.header.name,
-          type: asset.header.type,
-          path: asset.path,
-        }))}
+        assets={retargetChoices}
+        {...(retargetChoices.length === 0 ? { emptyLabel: "No Other Skeleton" } : {})}
         allowedTypes={["Skeleton"]}
-        title="Pick Skeleton"
+        title="Retarget to Skeleton"
+        note="Copies keep their Duration, Events and Root Motion, and stay additive relative to their Rest Pose or First Frame."
         allowNone={false}
         onPick={(guid) => {
           void handleRetargetSkeleton(guid);

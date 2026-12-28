@@ -1,4 +1,5 @@
 import { UNITS_PER_METRE } from "@haptic/core";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -65,7 +66,8 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
   let stroke: Stroke | null = null;
   let ring: LinesMesh | null = null;
   let pending = false;
-  const pointers = new Set<number>();
+  /** The fingers and buttons down, each with what stops watching for a release the canvas never hears. */
+  const pointers = new Map<number, () => void>();
   const random = options.random ?? Math.random;
   const enabled = (state: SceneBrushState) => state.enabled && state.mode !== "design" &&
     (state.mode === "landscape" ? state.landscapeTool !== "navigate" : state.foliageTool !== "navigate");
@@ -305,7 +307,8 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
   const down = (event: PointerEvent) => {
     const state = options.getState();
     if (!enabled(state) || (event.pointerType === "mouse" && event.button !== 0)) return;
-    consume(event); pointers.add(event.pointerId);
+    consume(event); pointers.get(event.pointerId)?.();
+    pointers.set(event.pointerId, watchPointerRelease(event, () => release(event.pointerId, true), canvas));
     if (pointers.size > 1) { finish(true); return; }
     if (pending || !state.scene || (state.mode === "foliage" && state.foliageTool === "paint" && !state.group?.models.length)) return;
     const hit = pick(event, state); if (!hit?.pickedPoint) return;
@@ -336,9 +339,14 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     if (count || !stroke.last) stroke.last = hit.pickedPoint.clone();
   };
   const up = (event: PointerEvent) => {
-    if (!pointers.delete(event.pointerId)) return;
-    consume(event);
-    if (stroke?.pointerId === event.pointerId) finish(event.type !== "pointerup");
+    if (release(event.pointerId, event.type !== "pointerup")) consume(event);
+  };
+  const release = (pointerId: number, cancel: boolean) => {
+    const stop = pointers.get(pointerId);
+    if (!stop) return false;
+    stop(); pointers.delete(pointerId);
+    if (stroke?.pointerId === pointerId) finish(cancel);
+    return true;
   };
   const key = (event: KeyboardEvent) => { if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")) finish(true); };
   const leave = () => { if (!stroke) hideRing(); };
@@ -348,6 +356,8 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
   window.addEventListener("keydown", key, true);
   return () => {
     finish(true); hideRing();
+    for (const stop of pointers.values()) stop();
+    pointers.clear();
     canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", move, true);
     canvas.removeEventListener("pointerup", up, true); canvas.removeEventListener("pointercancel", up, true);
     canvas.removeEventListener("lostpointercapture", up, true); canvas.removeEventListener("pointerleave", leave);

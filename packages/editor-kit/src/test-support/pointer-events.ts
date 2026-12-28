@@ -8,6 +8,7 @@
 export interface PointerInit {
   pointerId?: number;
   pointerType?: "touch" | "mouse" | "pen";
+  /** As a browser has it by default: whether no pointer of its type with a lower id is pressed. */
   isPrimary?: boolean;
   clientX?: number;
   clientY?: number;
@@ -16,10 +17,15 @@ export interface PointerInit {
   shiftKey?: boolean;
   altKey?: boolean;
   button?: number;
+  /** As a browser has it by default: the button held from this pointer's press to its release. */
   buttons?: number;
   /** When the event happened, for a gesture that measures between its events; now without it. */
   timeStamp?: number;
 }
+
+/** The pointers pressed now, with the target and `buttons` mask of each press. A target that has gone presses nothing. */
+const pressed = new Map<number, { target: Element; pointerType: string; buttons: number }>();
+const BUTTON_MASKS: readonly number[] = [1, 4, 2];
 
 export function dispatchPointerEvent(
   target: Element,
@@ -29,7 +35,6 @@ export function dispatchPointerEvent(
   const {
     pointerId = 1,
     pointerType = "touch",
-    isPrimary = true,
     clientX = 0,
     clientY = 0,
     ctrlKey = false,
@@ -37,9 +42,15 @@ export function dispatchPointerEvent(
     shiftKey = false,
     altKey = false,
     button = 0,
-    buttons = 0,
     timeStamp,
   } = init;
+  for (const [id, press] of pressed) if (!press.target.isConnected) pressed.delete(id);
+  const {
+    isPrimary = ![...pressed].some(([id, press]) => id < pointerId && press.pointerType === pointerType),
+  } = init;
+  if (type === "pointerdown") pressed.set(pointerId, { target, pointerType, buttons: BUTTON_MASKS[button] ?? 1 });
+  else if (type !== "pointermove") pressed.delete(pointerId);
+  const { buttons = pressed.get(pointerId)?.buttons ?? 0 } = init;
 
   const event = new MouseEvent(type, {
     bubbles: true,

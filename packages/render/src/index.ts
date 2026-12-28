@@ -34,6 +34,7 @@ export type { LayerFrameStats } from "./layer-frame-stats";
 export { verifyRetainedOverlayBatches } from "./overlay-draw-batcher";
 export { drawLayersFullPath, verifyLayerDrawLists } from "./layer-draw-list";
 export type { InstancePoolDiagnostics, InstancingIneligibility } from "./instance-pool";
+export * from "./hosted-file";
 export * from "./ktx2-transcoder";
 export * from "./gltf-mesh-decoders";
 export * from "./scene-loader";

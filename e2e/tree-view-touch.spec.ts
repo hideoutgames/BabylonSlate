@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { IPAD_TEST_TAG } from "./ipad-tag";
+import { enableTouchLayout, openMainScene, openTestProject } from "./open-test-project";
 
 // Headless Chromium hides native scrollbars by default; exercise the real thumb.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -98,3 +99,24 @@ test(
     expect(await tree.evaluate((element) => element.scrollTop)).toBe(0);
   },
 );
+
+test.describe("Outliner", { tag: IPAD_TEST_TAG }, () => {
+  test.use({ hasTouch: true });
+
+  test("a tap where a row's eye button appears selects the actor without hiding it", async ({ page }) => {
+    await enableTouchLayout(page);
+    await openTestProject(page);
+    await openMainScene(page);
+    const rows = page.locator('[data-testid^="tree-row-actor:"]');
+    const eye = (row: Locator) => row.locator('[data-testid^="outliner-visibility-"]');
+    await rows.first().tap({ position: { x: 40, y: 10 } });
+    const place = (await eye(rows.first()).boundingBox())!;
+    const row = (await rows.nth(1).boundingBox())!;
+    await page.touchscreen.tap(place.x + place.width / 2, row.y + row.height / 2);
+    await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(eye(rows.nth(1))).toBeVisible();
+    await expect(eye(rows.nth(1))).toHaveAttribute("aria-pressed", "true");
+    await eye(rows.nth(1)).tap();
+    await expect(eye(rows.nth(1))).toHaveAttribute("aria-pressed", "false");
+  });
+});

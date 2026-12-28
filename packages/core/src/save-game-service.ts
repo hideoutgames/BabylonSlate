@@ -249,18 +249,24 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
   importSave(text: string, options: SaveGameOptions = {}): Promise<SaveGameResult<SaveGameInfo>> {
     return this.run(async () => {
       const imported = await this.decode(text);
-      const migrated = await this.migrate(imported);
-      const data = this.restoreFields(migrated.fields);
-      if (this.options.stageState) {
-        try { await this.options.stageState(migrated.state, data as TData); }
-        catch (error) { throw error instanceof SaveGameError ? error : new SaveGameError("corrupt", "Imported gameplay state could not be staged."); }
+      // The editor's save manager has no game script to migrate with: an older save keeps its schema version and its
+      // values as they are, and the game's migration judges and converts them when it loads.
+      const keepsVersion = imported.schemaVersion < this.definition.schemaVersion && this.migrations.size === 0;
+      if (keepsVersion) this.assertCompatible(imported);
+      const migrated = keepsVersion ? imported : await this.migrate(imported);
+      if (!keepsVersion) {
+        const data = this.restoreFields(migrated.fields);
+        if (this.options.stageState) {
+          try { await this.options.stageState(migrated.state, data as TData); }
+          catch (error) { throw error instanceof SaveGameError ? error : new SaveGameError("corrupt", "Imported gameplay state could not be staged."); }
+        }
       }
       const address = this.address(options);
       const existing = await this.readSlot(address);
       if (existing.latest) this.assertCompatible(existing.latest.body);
       // Keep the imported original if migrating, independently of the destination.
-      if (imported.schemaVersion !== this.definition.schemaVersion) await this.archive(address, imported, text);
-      return this.commit(address, migrated, existing);
+      if (!keepsVersion && imported.schemaVersion !== this.definition.schemaVersion) await this.archive(address, imported, text);
+      return this.commit(address, migrated, existing, keepsVersion ? imported.schemaVersion : undefined);
     });
   }
 
@@ -409,12 +415,12 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
     }
   }
 
-  private async commit(address: Address, captured: Pick<SaveGameMigrationData, "fields" | "state">, existing: SlotRead): Promise<SaveGameInfo> {
+  private async commit(address: Address, captured: Pick<SaveGameMigrationData, "fields" | "state">, existing: SlotRead, schemaVersion = this.definition.schemaVersion): Promise<SaveGameInfo> {
     const last = existing.latest;
     if (last && last.body.schemaVersion < this.definition.schemaVersion) await this.archive(address, last.body, last.text);
     const sequence = (last?.body.sequence ?? 0) + 1;
     if (!Number.isSafeInteger(sequence)) throw new SaveGameError("incompatible", "The save sequence is exhausted.");
-    const body: SaveBody = { projectId: this.projectId, definitionId: this.definition.id, schemaVersion: this.definition.schemaVersion, profile: address.profile, slot: address.slot, sequence, createdAt: new Date().toISOString(), fields: captured.fields, state: captured.state };
+    const body: SaveBody = { projectId: this.projectId, definitionId: this.definition.id, schemaVersion, profile: address.profile, slot: address.slot, sequence, createdAt: new Date().toISOString(), fields: captured.fields, state: captured.state };
     validateSaveGameValue(body);
     // Release the simulation boundary before encoding. Worker hosts already encode
     // off the rendering thread; other hosts may inject an asynchronous codec.

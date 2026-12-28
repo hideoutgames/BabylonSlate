@@ -12,7 +12,7 @@ const TEXT_INPUT_MODES: Record<UITextInputType, string> = {
 
 export type SceneLayerControlEvent = {
   layerId: string; actorGuid: string; componentId: string;
-  action: "change" | "commit" | "focus" | "blur" | "activate";
+  action: "change" | "commit" | "focus" | "blur" | "activate" | "expand" | "collapse";
   value?: number | boolean | string; secondaryValue?: number;
   /** Numbers a text, so the simulation's answer to it can be told from an earlier one. */
   serial?: number;
@@ -69,7 +69,7 @@ export class UIControls2DInput {
   cancelForScroll(pointerId: number): boolean {
     const capture = this.captures.get(pointerId);
     if (!capture || capture.interaction !== "press") return false;
-    if (!capture.visual.mesh.isDisposed()) capture.visual.setExpanded(false);
+    this.expand(capture, false);
     return this.release(pointerId, true);
   }
 
@@ -97,6 +97,13 @@ export class UIControls2DInput {
     this.emit({ layerId: target.layer.layerId, actorGuid: target.actorGuid, componentId: target.componentId, action,
       ...(value !== undefined ? { value } : {}), ...(secondaryValue !== undefined ? { secondaryValue } : {}),
       ...(typeof value === "string" ? { serial: this.serial } : {}) });
+  }
+
+  /** Opens or closes a Dropdown's list, and tells the simulation, whose focus navigation walks an open one. */
+  private expand(target: Target, expanded: boolean): void {
+    if (target.visual.mesh.isDisposed() || target.visual.expanded === expanded) return;
+    target.visual.setExpanded(expanded);
+    this.event(target, expanded ? "expand" : "collapse");
   }
 
   private value(target: Target): { value: number | boolean | string; secondaryValue?: number } {
@@ -214,11 +221,11 @@ export class UIControls2DInput {
       || Math.hypot((x ?? capture.x) - capture.startX, (y ?? capture.y) - capture.startY) < 8;
     if (visual.classId === "2DDropdownComponent" && visual.expanded && Math.abs(local.x) <= p.width / 2 && local.y < -p.height / 2) {
       const index = Math.floor((-local.y - p.height / 2) / p.height);
-      if (index >= 0 && index < p.options.length) { this.change(capture, index); this.commit(capture); visual.setExpanded(false); }
+      if (index >= 0 && index < p.options.length) { this.change(capture, index); this.commit(capture); this.expand(capture, false); }
     } else if (inside) {
       if (visual.classId === "2DCheckboxComponent" || visual.classId === "2DToggleComponent" || visual.classId === "2DRadioButtonComponent") {
         this.change(capture, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(capture);
-      } else if (visual.classId === "2DDropdownComponent") visual.setExpanded(!visual.expanded);
+      } else if (visual.classId === "2DDropdownComponent") this.expand(capture, !visual.expanded);
       else if (visual.classId === "2DNumericInputComponent" && local.x >= p.width * 0.3 && !p.readOnly) {
         this.change(capture, clampUIControl2DValue(p.value + (local.y >= 0 ? 1 : -1) * (p.step || 1), p)); this.commit(capture);
       }
@@ -231,7 +238,7 @@ export class UIControls2DInput {
     this.closeEditor(true);
     if (this.focused) {
       if (!this.focused.visual.mesh.isDisposed()) {
-        this.focused.visual.setExpanded(false); this.focused.visual.setFocused(false);
+        this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
       this.event(this.focused, "blur");
     }
@@ -254,13 +261,18 @@ export class UIControls2DInput {
     try {
       this.closeEditor(true);
       if (this.focused && !this.focused.visual.mesh.isDisposed()) {
-        this.focused.visual.setExpanded(false); this.focused.visual.setFocused(false);
+        this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
       this.focused = focused ? { visual, layer, actorGuid: String(mesh.metadata?.overlayActorGuid ?? ""), componentId: String(mesh.metadata?.overlayControlComponentId ?? "") } : null;
       this.unanswered = null;
       visual.setFocused(focused);
       if (this.focused) this.syncEditing(this.focused, editing);
     } finally { this.synchronizingFocus = false; }
+  }
+
+  /** The simulation opened or closed the focused Dropdown's list. */
+  syncExpanded(mesh: Mesh, expanded: boolean): void {
+    if (this.focused?.visual.mesh === mesh && this.usable(this.focused)) this.focused.visual.setExpanded(expanded);
   }
 
   /** The simulation sent `mesh`'s control state; `answers` is the serial of the text it replies to. */
@@ -312,7 +324,7 @@ export class UIControls2DInput {
       }
       this.closeEditor(true);
       if (this.focused && !this.focused.visual.mesh.isDisposed()) {
-        this.focused.visual.setExpanded(false); this.focused.visual.setFocused(false);
+        this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
       // Keep the simulation's current candidate for ordered navigation, while
       // withholding local edits until its authoritative focus response arrives.
@@ -323,12 +335,12 @@ export class UIControls2DInput {
       const target = this.focused;
       if (!target || !this.usable(target)) return false;
       const { visual } = target; const p = visual.properties;
-      if (event.key === "Escape") { this.closeEditor(false); visual.setExpanded(false); }
+      if (event.key === "Escape") { this.closeEditor(false); this.expand(target, false); }
       else if (this.editor) return false;
       else if (event.key === " " || event.key === "Enter") {
         if (["2DCheckboxComponent", "2DToggleComponent", "2DRadioButtonComponent"].includes(visual.classId)) {
           this.change(target, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(target);
-        } else if (visual.classId === "2DDropdownComponent") visual.setExpanded(!visual.expanded);
+        } else if (visual.classId === "2DDropdownComponent") this.expand(target, !visual.expanded);
         else if (["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(target);
       } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
         const direction = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1;
@@ -450,7 +462,7 @@ export class UIControls2DInput {
   deactivate(): void {
     for (const id of this.captures.keys()) this.release(id, true);
     this.ignoredPointers.clear(); this.closeEditor(true);
-    if (this.focused && !this.focused.visual.mesh.isDisposed()) this.focused.visual.setExpanded(false);
+    if (this.focused) this.expand(this.focused, false);
   }
 
   reset(): void {

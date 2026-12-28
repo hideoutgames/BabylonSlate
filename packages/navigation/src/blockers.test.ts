@@ -1,3 +1,4 @@
+import { mergeNavBakeMeshes } from "./geometry";
 import { describe, expect, it } from "vitest";
 import {
   recastMeshesFromCollider2d,
@@ -99,16 +100,15 @@ describe("staticBlockerBakeParts", () => {
     components: [{ classId: "NavMeshBlockerComponent", properties }],
   });
 
-  it("skips dynamic and cost-area blockers", () => {
-    expect(
-      staticBlockerBakeParts(
-        [
-          blocker({ dynamic: true, kind: "box" }),
-          blocker({ area: "cost", kind: "box" }),
-        ],
-        "xz",
-      ),
-    ).toEqual([]);
+  it("skips dynamic blockers of either area", () => {
+    expect(staticBlockerBakeParts([blocker({ dynamic: true, kind: "box" }), blocker({ dynamic: true, area: "cost", kind: "box" })], "xz")).toEqual([]);
+  });
+
+  it("gives a static Cost blocker's volume with its price, which closes no ground", () => {
+    const scale: [number, number, number] = [2, 2, 2];
+    const [cost, plain] = ["cost", "unwalkable"].map((area) => staticBlockerBakeParts([blocker({ area, kind: "box", cost: 4 }, undefined, scale)], "xz")[0]!);
+    expect(cost).toEqual({ positions: plain!.positions, indices: [], cost: 4 });
+    expect(mergeNavBakeMeshes([cost!])).toEqual({ positions: [], indices: [], blockers: [], costAreas: [{ points: plain!.positions, cost: 4 }] });
   });
 
   it("drops static blockers whose AABB misses bake bounds", () => {

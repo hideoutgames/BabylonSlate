@@ -828,11 +828,12 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
   };
   return (
     <div
-      className="flex min-w-0 flex-nowrap gap-1"
+      // On a phone, whose axis letters are whole press areas, axes wrap once their numbers would no longer show.
+      className="flex min-w-0 flex-nowrap gap-1 max-md:pointer-coarse:flex-wrap"
       data-testid={`property-vector3-${row.id}`}
     >
       {axes.map((axis, index) => (
-        <div key={axis} className="min-w-0 flex-1">
+        <div key={axis} className="min-w-0 flex-1 max-md:pointer-coarse:basis-[5.5rem]">
           <NumericDragField
             label={axis}
             aria-label={`${name} ${axis}`}
@@ -1468,8 +1469,9 @@ export function PropertySectionTitle({
   aside?: ReactNode;
 }) {
   return (
-    <h3 className="flex min-w-0 items-center gap-2 px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+    // An aside that leaves the title no room goes under it.
+    <h3 className="flex min-w-0 flex-wrap items-center gap-x-2 px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">
+      <span className="min-w-0 flex-auto truncate">{children}</span>
       {aside}
     </h3>
   );

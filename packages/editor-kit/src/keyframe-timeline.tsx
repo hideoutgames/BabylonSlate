@@ -41,6 +41,7 @@ import {
   type KeyframeTimelineRow,
   type KeyframeTimelineView,
 } from "./keyframe-timeline-model";
+import { usePressedPointers } from "./use-pressed-pointers";
 
 export interface KeyframeTimelineTrackRow extends KeyframeTimelineRow {
   label: ReactNode;
@@ -241,6 +242,8 @@ export function KeyframeTimeline({
   "data-testid": testId,
 }: KeyframeTimelineProps) {
   const defaultRowHeight = useScaledHeight(24);
+  // The header's field and the ruler share the first row; a taller field (a phone's) stretches both.
+  const rulerHeight = useScaledHeight(RULER_PX);
   const rowHeight = ownRowHeight ?? defaultRowHeight;
   const scrollRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
@@ -254,7 +257,7 @@ export function KeyframeTimeline({
   const [zoomed, setZoomed] = useState<KeyframeTimelineView | null>(null);
   const [marquee, setMarquee] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const press = useRef<Press | null>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pointers = usePressedPointers((pointerId) => cancelLanePointer(pointerId));
   const pinch = useRef<{ distance: number; view: KeyframeTimelineView; centre: number } | null>(null);
   /** The held ruler. The clip's end keeps `grab`, the px from it to the press at `x`, and moves once `moving`. */
   const ruler = useRef<{ pointerId: number; mode: "scrub" | "length"; length: number; x: number; grab: number; moving: boolean } | null>(null);
@@ -470,7 +473,7 @@ export function KeyframeTimeline({
   };
 
   const onLanePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    pointers.current.press(event);
     if (pointers.current.size === 2) {
       // A second finger cancels the press and pinches the time scale.
       endPress("cancel");
@@ -626,9 +629,14 @@ export function KeyframeTimeline({
 
   const onLanePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
     pointers.current.delete(event.pointerId);
-    if (pointers.current.size < 2) pinch.current = null;
-    if (press.current?.pointerId === event.pointerId) endPress("cancel");
+    cancelLanePointer(event.pointerId);
   };
+
+  /** A finger on the lanes was cancelled, or lost without a release. */
+  function cancelLanePointer(pointerId: number) {
+    if (pointers.current.size < 2) pinch.current = null;
+    if (press.current?.pointerId === pointerId) endPress("cancel");
+  }
 
   const rulerX = (event: { clientX: number }) => event.clientX - lanesRef.current!.getBoundingClientRect().left;
   const rulerTime = (event: { clientX: number; altKey?: boolean }) => {
@@ -743,7 +751,7 @@ export function KeyframeTimeline({
 
   return (
     <div className={cn("grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-xs", className)} style={gridStyle} data-testid={testId}>
-      <div className="flex items-center border-r border-b px-1" style={{ height: RULER_PX }}>{header}</div>
+      <div className="flex items-center border-r border-b px-1" style={{ minHeight: rulerHeight }}>{header}</div>
       <div
         role="slider"
         aria-label="Playhead"
@@ -754,7 +762,7 @@ export function KeyframeTimeline({
         tabIndex={0}
         data-testid="keyframe-timeline-ruler"
         className="relative cursor-ew-resize touch-none overflow-hidden border-b outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        style={{ height: RULER_PX }}
+        style={{ minHeight: rulerHeight }}
         onPointerDown={onRulerPointerDown}
         onPointerMove={onRulerPointerMove}
         onPointerUp={(event) => onRulerPointerEnd(event, "end")}
@@ -964,9 +972,11 @@ function TrackListRow({
       aria-level={row.depth + 1}
       aria-selected={selected}
       aria-expanded={row.expanded}
+      // Clicking a row brings the focus here, which its panel's shortcuts need.
+      tabIndex={selected ? 0 : -1}
       data-testid={row.testId}
       className={cn(
-        "group/row flex min-w-0 cursor-default items-center gap-1 border-b pr-1 touch-pan-y select-none",
+        "group/row flex min-w-0 cursor-default items-center gap-1 border-b pr-1 outline-none touch-pan-y select-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
         row.kind === "group" ? "bg-list-stripe font-semibold" : "",
         selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
         row.muted ? "opacity-50" : "",

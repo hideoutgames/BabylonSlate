@@ -9,6 +9,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { effectDrawnOn, trackFirstDraws } from "./first-draw-stats";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+import * as picker from "./gpu-object-id-picker";
 import { gpuPickMesh } from "./gpu-object-id-picker";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { compileMaterialPlan } from "./material-compiler";
@@ -162,4 +163,45 @@ it("holds no variant of a Material that no mesh draws any more, and nothing at a
   expect(f.warmUp.settled).toBe(false);
   await f.settle();
   expect(variants("plain")).toEqual(["plain:objectId", "plain:outlineMask"]);
+});
+
+it("prepares what every tap draws first, then what is in view from the nearest, and what every selection draws after them", async () => {
+  const f = await view();
+  // Out of view, but no bounds say so: every tap draws it. So it does "front", whose Material moves its vertices.
+  const everywhere = MeshBuilder.CreateBox("everywhere", {}, f.scene);
+  everywhere.position.x = 500;
+  everywhere.material = f.plain.material;
+  everywhere.setVerticesData("color", new Array(everywhere.getTotalVertices() * 4).fill(1));
+  everywhere.addLODLevel(100, MeshBuilder.CreateBox("everywhere far", {}, f.scene));
+  const behind = MeshBuilder.CreateBox("behind", {}, f.scene);
+  behind.position.z = -500;
+  behind.material = f.plain.material;
+  behind.setVerticesData("uv2", new Array(behind.getTotalVertices() * 2).fill(0));
+  f.actors([f.front, f.back, f.instance, everywhere, behind]);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await f.frame();
+  // However long a step takes, it looks at every mesh.
+  vi.spyOn(performance, "now").mockReturnValue(1);
+  const order: string[] = [], rehearse = vi.spyOn(picker, "rehearsePick");
+  rehearse.mockImplementation((_scene, mesh) => { order.push(mesh.name); return "ready"; });
+  const compose = vi.spyOn(f.outlines.view, "rehearsePasses").mockImplementation((stage) => { if (stage) order.push(stage); });
+  for (let step = 0; step < 200 && !order.includes("behind"); step += 1) {
+    f.warmUp.step();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  expect(order.filter((name) => name !== "source" && name !== "everywhere far")).toEqual(["front", "everywhere", "back", "instance", "draw", "behind"]);
+  compose.mockRestore();
+});
+
+it("has a press compile what a tap there needs, and draws none of it", async () => {
+  const f = await view();
+  const ahead = vi.spyOn(picker, "compilePickAhead"), drawn = f.drawn().length;
+  f.warmUp.press(32, 32);
+  expect(ahead).toHaveBeenCalledWith(f.scene, 32, 32);
+  for (let frame = 0; frame < 5; frame += 1) { await f.frame(); await new Promise((resolve) => setTimeout(resolve, 5)); }
+  expect(f.outlines.view.rehearsalAsked).toBe(true);
+  expect(f.drawn().length).toBe(drawn);
+  // Left alone, the view prepares the rest and draws it.
+  await f.settle();
+  expect(f.outlines.view.rehearsalAsked).toBe(false);
 });

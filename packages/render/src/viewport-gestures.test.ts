@@ -102,6 +102,20 @@ describe("attachViewportGestures", () => {
     expect(canvas.capturedPointers).toEqual([1]);
   });
 
+  it("tells of a press that may become a tap: not of one the gizmo takes, nor of a second finger", () => {
+    const pressed: Array<[number, number]> = [];
+    let blocked = false;
+    attach("3d", { onPress: (x, y) => pressed.push([x, y]), blockLook: () => blocked });
+    canvas.emit("pointerdown", pointer(1, 120, 90));
+    expect(pressed).toEqual([[120, 90]]);
+    canvas.emit("pointerdown", pointer(2, 300, 90));
+    canvas.emit("pointerup", pointer(2, 300, 90));
+    canvas.emit("pointerup", pointer(1, 120, 90));
+    blocked = true;
+    canvas.emit("pointerdown", pointer(1, 200, 90));
+    expect(pressed).toHaveLength(1);
+  });
+
   // A double-tap is timed by when the person released, not by when a busy page got round to the release.
   it("reports a tap at its release event's time", () => {
     const taps: Array<number | undefined> = [];

@@ -194,6 +194,11 @@ export type GameManifest = {
   smoothTextures?: readonly string[];
   /** The Startup Scene's Physics World; a later Scene brings its own. */
   physicsWorld: "2d" | "3d";
+  /**
+   * A web game's build: a hash of everything in the package, so the same content always gets the same id. Its page
+   * asks by it (`?v=`) for each file whose name stays the same in every version. Other packages have none.
+   */
+  buildId?: string;
   /** The platform the game was packaged for; the player's platform modules for other platforms were left out. */
   platform: import("@haptic/core").BuildPlatform;
   /** Project Collision Presets. */

@@ -89,7 +89,8 @@ function DialogContent({
         aria-modal={modal ? true : undefined}
         className={cn(
           "editor-dialog fixed top-1/2 left-1/2 z-50 flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-clip rounded-[14px] bg-popover shadow-(--popup-shadow) text-sm text-popover-foreground ring-1 ring-input duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none",
-          showCloseButton && "[--dialog-close-inset:--spacing(12)]",
+          // Room for the corner's Close, which Touch Target Size enlarges.
+          showCloseButton && "[--dialog-close-inset:max(3rem,calc(var(--touch-control)_+_0.25rem))] [--dialog-close-height:calc(var(--touch-control)-0.5rem)]",
           className
         )}
         {...props}
@@ -128,7 +129,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex min-h-10 flex-col justify-center gap-1 pr-(--dialog-close-inset)", className)}
+      className={cn("flex min-h-[max(2.5rem,var(--dialog-close-height,0px))] flex-col justify-center gap-1 pr-(--dialog-close-inset)", className)}
       {...props}
     />
   )

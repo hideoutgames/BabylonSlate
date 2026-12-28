@@ -38,6 +38,8 @@ const ROW_CONTROL =
   "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
 /** A name field as tall as the buttons beside it (an Input is 32px on its own). */
 const ROW_FIELD = `${ROW_CONTROL} h-[var(--chrome-row,28px)]`;
+/** A row's name or item; the row's actions go under it in a panel too narrow for both. */
+const ROW_ITEM = "min-w-[min(100%,5rem)] flex-1";
 
 function moveItem(values: readonly string[], index: number, delta: number): string[] {
   const nextIndex = index + delta;
@@ -103,9 +105,9 @@ export function NamedListEditor({
       ) : null}
       {values.map((value, index) => (
         <div key={keys[index]} className="px-1 py-0.5">
-          <div className="flex flex-nowrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {renderItem ? (
-              <div className="min-w-0 flex-1">
+              <div className={ROW_ITEM}>
                 {renderItem({
                   value,
                   index,
@@ -120,7 +122,7 @@ export function NamedListEditor({
               <CommitTextInput
                 id={`${rootId}-${index}-value`}
                 aria-label={`${itemLabel} ${index + 1}`}
-                className={ROW_FIELD}
+                className={`${ROW_FIELD} ${ROW_ITEM}`}
                 value={value}
                 onCommit={(text) => {
                   // An empty name is ignored: only the trash button removes a row.
@@ -134,6 +136,7 @@ export function NamedListEditor({
               />
             )}
             <ListRowActions
+              className="ml-auto"
               index={index}
               count={values.length}
               testIdPrefix={rootId}

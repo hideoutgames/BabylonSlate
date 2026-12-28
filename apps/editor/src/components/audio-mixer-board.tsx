@@ -29,11 +29,11 @@ function MixerStrip({ name, volume, onVolumeChange, volumeRowId, action, childre
   return (
     <section
       aria-labelledby={headingId}
-      className="flex min-h-72 min-w-36 max-w-64 flex-1 flex-col gap-3 rounded-lg bg-card p-2"
+      className="flex min-h-72 min-w-[max(9rem,calc(var(--touch-control)*2+1.5rem))] max-w-64 flex-1 flex-col gap-3 rounded-lg bg-card p-2"
       data-testid={testId}
     >
       <h3 id={headingId} className="sr-only">{name}</h3>
-      <div className="flex h-[var(--chrome-row,28px)] shrink-0 items-center">{children}</div>
+      <div className="flex h-[var(--chrome-row,28px)] shrink-0 items-center max-md:pointer-coarse:h-[var(--touch-control)]">{children}</div>
       <div className="flex min-h-0 flex-1 justify-center gap-3">
         {/* The marks span the fader cap's travel, half a cap short of the track at each end. */}
         <div className="relative my-3.5 w-7 shrink-0" aria-hidden="true">

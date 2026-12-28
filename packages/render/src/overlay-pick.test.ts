@@ -129,12 +129,12 @@ describe("overlay viewport picking", () => {
   });
 
   it("frames and taps a layout box by its own size, whatever the components nested in it draw", () => {
-    const nested = (width: number, height: number) => show([layerActor("menu", [0, 0, 0], [
+    const nested = (width: number, height: number, classId: string) => show([layerActor("menu", [0, 0, 0], [
       { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 400, widthMode: "fixed", heightMode: "fixed" } },
-      { id: "item", classId: "2DSliderComponent", parentId: "box", properties: { width, height } },
+      { id: "item", classId, parentId: "box", properties: { width, height, widthMode: "fixed", heightMode: "fixed" } },
     ])]);
-    for (const [width, height] of [[100, 40], [900, 40]] as const) {
-      nested(width, height);
+    for (const [width, height, classId] of [[100, 40, "2DSliderComponent"], [900, 40, "2DSliderComponent"], [100, 900, "2DHorizontalBoxComponent"]] as const) {
+      nested(width, height, classId);
       expect(overlayBoxLocalBounds(sync.meshForActor("menu")!, sync.selectionMeshesForActor("menu"))).toEqual({ minX: -200, maxX: 200, minY: -200, maxY: 200 });
       expect(tap(-1.8, -1.8, null)).toBe("menu");
       expect(tap(2.5, 0, null)).toBeNull();

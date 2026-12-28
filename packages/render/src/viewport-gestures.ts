@@ -4,6 +4,8 @@ import type { RenderScheduler } from "./render-scheduler";
 import { orthoPanFromCanvasDelta, type CanvasRect } from "./two-d";
 
 export interface ViewportGestureOptions {
+  /** A single-finger press that a release in place makes a tap: it may still become an orbit, a pinch or a drag. */
+  onPress?: (canvasX: number, canvasY: number) => void;
   /** Called for a stationary single-finger tap (selection pick). */
   onTap?: (
     canvasX: number,
@@ -259,6 +261,7 @@ export function attachViewportGestures(
         if (options.onPointer) forwarded = { id: event.pointerId, point };
         options.onPointer?.("down", point.x, point.y, event.pointerId);
       }
+      if (!skipTap) options.onPress?.(point.x, point.y);
     } else {
       const samples = [...pointers.values()];
       recapturePinch(samples);

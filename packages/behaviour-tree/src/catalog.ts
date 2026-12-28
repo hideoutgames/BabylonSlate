@@ -261,6 +261,36 @@ export function defaultPropertiesForClassId(classId: string): Record<string, unk
   }
 }
 
+/**
+ * A node's properties after its Class changes: the new Class's defaults, keeping each setting that both Classes have
+ * under the same name and of the same kind (Accept Radius, Duration, a Key). An asset must be of the type the new
+ * setting takes, and a Blackboard key of a type it takes (`keyKind`); a value set for a key goes with the key.
+ */
+export function propertiesForChangedClass(
+  from: { classId: string; properties: Record<string, unknown> },
+  classId: string,
+  keyKind: (key: string) => PinType["kind"] | undefined,
+): Record<string, unknown> {
+  const next = defaultPropertiesForClassId(classId);
+  const before = new Map(propertyFieldsForClassId(from.classId, from.properties).map((entry) => [entry.key, entry]));
+  const kept = new Set<string>();
+  const fields = propertyFieldsForClassId(classId, next);
+  for (const target of fields) {
+    const source = before.get(target.key);
+    const value = from.properties[target.key];
+    if (!source || value === undefined || source.kind !== target.kind || source.assetType !== target.assetType) continue;
+    if (target.blackboardKeyKinds) {
+      const kind = keyKind(String(value));
+      if (!kind || !target.blackboardKeyKinds.includes(kind)) continue;
+    }
+    if (target.options && !target.options.some((option) => option.value === value)) continue;
+    next[target.key] = value;
+    kept.add(target.key);
+  }
+  if (holdsBlackboardValue(classId) && !kept.has("key")) next.value = defaultPropertiesForClassId(classId).value;
+  return next;
+}
+
 export function kindForCatalogClassId(
   classId: string,
   parentOf?: (id: string) => string | null | undefined,

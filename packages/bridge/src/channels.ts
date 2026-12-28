@@ -531,7 +531,8 @@ export type ControlMessage =
       layerId: string;
       actorGuid: string;
       componentId: string;
-      action: "change" | "commit" | "focus" | "blur" | "activate";
+      /** `expand` and `collapse`: the player opened or closed a Dropdown's list. */
+      action: "change" | "commit" | "focus" | "blur" | "activate" | "expand" | "collapse";
       value?: number | boolean | string;
       /** Range slider's upper value; value carries its lower value. */
       secondaryValue?: number;
@@ -805,6 +806,8 @@ export type CommandMessage =
   | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean;
       /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it (End Editing). */
       editing?: "select" | "caret" | "end";
+      /** Opens or closes a Dropdown's list, as focus navigation's activation does. */
+      expanded?: boolean;
       /** The `sceneLayerControl` serial this is the outcome of. */
       answers?: number }
   | { type: "setPainter2D"; slotId: number; componentId: string; painter: import("@haptic/core").Painter2DProperties }
@@ -1126,6 +1129,12 @@ export type CommandMessage =
   /** A Complex Collision Model had no cooked mesh; the host answers with `loadComplexCollision`. */
   | { type: "requestComplexCollision"; assetGuid: string }
   | { type: "sceneStreamRealized"; actorGuid: string; streamLoadId: number; slotIds: number[] }
+  | {
+      /** The streamed Scene's first tick after its Begin Play ended, behind that tick's pose and commands: its actors may show. */
+      type: "sceneStreamBegan";
+      actorGuid: string;
+      streamLoadId: number;
+    }
   | { type: "sceneStreamRemoved"; actorGuid: string; streamLoadId: number }
   | { type: "sceneSourceRequested"; requestId: number; assetGuid: string; consumer: string; streamActorGuid?: string; streamLoadId?: number }
   | { type: "sceneSourceReleased"; requestId: number }
@@ -1143,6 +1152,15 @@ export type CommandMessage =
   | {
       /** All world/owned-layer resource commands for this load have been emitted. */
       type: "sceneRealized";
+      sceneAssetGuid: string;
+      sceneLoadId: number;
+    }
+  | {
+      /**
+       * The main Scene's first tick after Begin Play ended, behind that tick's pose, camera and animation, or the game
+       * was paused before one: the world may show.
+       */
+      type: "sceneBegan";
       sceneAssetGuid: string;
       sceneLoadId: number;
     }

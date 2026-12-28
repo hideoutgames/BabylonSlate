@@ -1169,11 +1169,12 @@ export class EditorSceneSync {
 
   /**
    * The meshes whose bounds a selected actor is outlined, framed and tapped by: its visuals, except that a layout box is
-   * its own rectangle, not what its nested components draw, which may be smaller or reach past it.
+   * its own rectangle, not what its nested components, boxes included, take up, which may be smaller or reach past it.
    */
   selectionMeshesForActor(actorId: string): AbstractMesh[] {
     const mesh = this.meshes.get(actorId);
-    const boxes = mesh ? visualMeshesOfActorRoot(mesh).filter(isLayoutBoxPlane) : [];
+    const planes = mesh ? visualMeshesOfActorRoot(mesh).filter(isLayoutBoxPlane) : [];
+    const boxes = planes.filter((box) => !planes.some((outer) => box.isDescendantOf(outer)));
     if (boxes.length === 0) return this.visualMeshesForActor(actorId);
     return [...boxes, ...this.visualMeshesForActor(actorId).filter((part) => !boxes.some((box) => part === box || part.isDescendantOf(box)))];
   }

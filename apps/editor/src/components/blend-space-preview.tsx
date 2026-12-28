@@ -17,6 +17,7 @@ import { AnimEventFlashes } from "./anim-event-flashes";
 import { useFiredEventFlashes } from "../lib/anim-event-flashes";
 import { useBlendSpaceDocument, type BlendSpaceEditorPayload } from "./blend-space-editor";
 import { PlaybackSpeedSelect } from "./playback-controls";
+import { PreviewStack } from "./preview-stack";
 
 /** Play or Pause and Speed, with the cycle's position, which changes every frame. */
 function BlendSpacePreviewTransport({ session, children }: { session: BlendSpacePreviewSession; children?: ReactNode }) {
@@ -95,30 +96,31 @@ function BlendSpacePreview3D({ api }: { api: IDockviewPanelProps["api"] }) {
     previewModelGuid: payload.previewModelGuid ?? null,
   });
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <BlendSpacePreviewTransport session={session}>
-        <AnimPreviewModelControls
-          preview={preview}
-          onModelChange={(previewModelGuid) => commit({ ...payload, previewModelGuid })}
-          showBones={showBones}
-          onShowBonesChange={setShowBones}
-          testIdPrefix="blend-space-preview"
-        />
-      </BlendSpacePreviewTransport>
-<div className="relative flex min-h-0 flex-1 flex-col">
-              <AnimPreview3DView
-          preview={preview}
-          showBones={showBones}
-          getState={session.getState}
-          subscribe={session.subscribe}
-          changes={() => session.changes}
-          emptyText={payload.skeletonGuid ? "No Model is on the Blend Space's Skeleton." : "Set the Blend Space's Skeleton to preview it."}
-          active={active}
-          data-testid="blend-space-preview-3d"
-        />
-        <AnimEventFlashes flashes={flashes} data-testid="blend-space-preview-events" />
-      </div>
-    </div>
+    <PreviewStack
+      toolbar={
+        <BlendSpacePreviewTransport session={session}>
+          <AnimPreviewModelControls
+            preview={preview}
+            onModelChange={(previewModelGuid) => commit({ ...payload, previewModelGuid })}
+            showBones={showBones}
+            onShowBonesChange={setShowBones}
+            testIdPrefix="blend-space-preview"
+          />
+        </BlendSpacePreviewTransport>
+      }
+    >
+      <AnimPreview3DView
+        preview={preview}
+        showBones={showBones}
+        getState={session.getState}
+        subscribe={session.subscribe}
+        changes={() => session.changes}
+        emptyText={payload.skeletonGuid ? "No Model is on the Blend Space's Skeleton." : "Set the Blend Space's Skeleton to preview it."}
+        active={active}
+        data-testid="blend-space-preview-3d"
+      />
+      <AnimEventFlashes flashes={flashes} data-testid="blend-space-preview-events" />
+    </PreviewStack>
   );
 }
 
@@ -127,13 +129,10 @@ function BlendSpacePreview2D({ api }: { api: IDockviewPanelProps["api"] }) {
   const { session, animationGuids: spriteAnimationGuids } = usePreviewSession("2d", payload, usePreviewLoopActive(api));
   const flashes = useFiredEventFlashes(session.subscribe, session.firedEvents);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <BlendSpacePreviewTransport session={session} />
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <SpriteFrame session={session} spriteAnimationGuids={spriteAnimationGuids} />
-        <AnimEventFlashes flashes={flashes} data-testid="blend-space-preview-events" />
-      </div>
-    </div>
+    <PreviewStack toolbar={<BlendSpacePreviewTransport session={session} />}>
+      <SpriteFrame session={session} spriteAnimationGuids={spriteAnimationGuids} />
+      <AnimEventFlashes flashes={flashes} data-testid="blend-space-preview-events" />
+    </PreviewStack>
   );
 }
 

@@ -3,6 +3,8 @@
  * (engineplan §3.5). Never point at a CDN — editor and exports must work offline.
  */
 
+import { hostedFileUrl } from "./hosted-file";
+
 interface Ktx2TranscoderUrls {
   jsDecoderModule: string;
   jsMSCTranscoder: string;
@@ -23,16 +25,16 @@ function ktx2TranscoderUrls(
 ): Ktx2TranscoderUrls {
   const base = basePath.endsWith("/") ? basePath : `${basePath}/`;
   return {
-    jsDecoderModule: `${base}babylon.ktx2Decoder.js`,
-    jsMSCTranscoder: `${base}msc_basis_transcoder.js`,
-    wasmMSCTranscoder: `${base}msc_basis_transcoder.wasm`,
-    wasmUASTCToASTC: `${base}uastc_astc.wasm`,
-    wasmUASTCToBC7: `${base}uastc_bc7.wasm`,
-    wasmUASTCToRGBAUnorm: `${base}uastc_rgba8_unorm_v2.wasm`,
-    wasmUASTCToRGBASrgb: `${base}uastc_rgba8_srgb_v2.wasm`,
-    wasmUASTCToR8Unorm: `${base}uastc_r8_unorm.wasm`,
-    wasmUASTCToRG8Unorm: `${base}uastc_rg8_unorm.wasm`,
-    wasmZSTDDecoder: `${base}zstddec.wasm`,
+    jsDecoderModule: hostedFileUrl(`${base}babylon.ktx2Decoder.js`),
+    jsMSCTranscoder: hostedFileUrl(`${base}msc_basis_transcoder.js`),
+    wasmMSCTranscoder: hostedFileUrl(`${base}msc_basis_transcoder.wasm`),
+    wasmUASTCToASTC: hostedFileUrl(`${base}uastc_astc.wasm`),
+    wasmUASTCToBC7: hostedFileUrl(`${base}uastc_bc7.wasm`),
+    wasmUASTCToRGBAUnorm: hostedFileUrl(`${base}uastc_rgba8_unorm_v2.wasm`),
+    wasmUASTCToRGBASrgb: hostedFileUrl(`${base}uastc_rgba8_srgb_v2.wasm`),
+    wasmUASTCToR8Unorm: hostedFileUrl(`${base}uastc_r8_unorm.wasm`),
+    wasmUASTCToRG8Unorm: hostedFileUrl(`${base}uastc_rg8_unorm.wasm`),
+    wasmZSTDDecoder: hostedFileUrl(`${base}zstddec.wasm`),
   };
 }
 

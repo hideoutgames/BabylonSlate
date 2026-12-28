@@ -285,7 +285,8 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
         contentBrowserContextActions({
           assetCount: guids.length,
           folderCount: folders.length,
-          canGenerateThumbnails: Boolean(projectGuid && thumbnailsEnabled) && guids.every((guid) => {
+          // One is enough: the jobs leave out the selected assets that have none.
+          canGenerateThumbnails: Boolean(projectGuid && thumbnailsEnabled) && guids.some((guid) => {
             const asset = assetRegistry?.getByGuid(guid);
             if (!asset) return false;
             const type = asset.header.type;

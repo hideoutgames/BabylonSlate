@@ -79,6 +79,8 @@ export interface SearchDialogProps {
   busy?: boolean;
   /** Shown under the list, such as an error Alert. */
   status?: ReactNode;
+  /** A line or two under the list, in place of a `status`, for what picking a row does. */
+  note?: string;
   /** Popup origin; defaults to just below the control that opened the picker. */
   anchor?: { x: number; y: number } | null;
   "data-testid"?: string;
@@ -87,6 +89,7 @@ export interface SearchDialogProps {
 const POPUP_WIDTH = 400;
 /** Title, search field and padding around the list. */
 const POPUP_CHROME_HEIGHT = 96;
+const POPUP_NOTE_HEIGHT = 52;
 
 let lastTriggerAnchor: { x: number; y: number; time: number } | null = null;
 
@@ -209,6 +212,7 @@ export function SearchDialog({
   emptyLabel = "No Matches",
   busy = false,
   status,
+  note,
   anchor,
   "data-testid": testId,
 }: SearchDialogProps) {
@@ -217,7 +221,7 @@ export function SearchDialog({
   const queryRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const rowHeight = useTwoLineRowHeight();
-  const chromeHeight = useScaledHeight(POPUP_CHROME_HEIGHT);
+  const chromeHeight = useScaledHeight(POPUP_CHROME_HEIGHT + (note ? POPUP_NOTE_HEIGHT : 0));
   const focusesSearch = useSearchFocusOnOpen();
   const listId = useId();
   const filtered = useMemo(
@@ -447,7 +451,9 @@ export function SearchDialog({
               </WindowedList>
             )}
           </div>
-          {status ? <div className="shrink-0">{status}</div> : null}
+          {status ? <div className="shrink-0">{status}</div> : note ? (
+            <p className="shrink-0 border-t px-3 py-2 text-xs text-muted-foreground">{note}</p>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

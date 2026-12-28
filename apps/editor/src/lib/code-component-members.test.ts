@@ -308,6 +308,23 @@ describe("a component reference's members", () => {
     }
   });
 
+  it("read their class defaults on a component the code adds, before anything sets them", async () => {
+    const { bundles, problems } = await compileBody(`    const body = this.addComponent(RigidBodyComponent), light = this.addComponent(LightComponent);
+    this.log(body.mass * 2, body.gravityScale, body.lockRotationX, light.range, light.color.x + light.color.w, light.castShadows);
+    body.mass += 4;
+    this.log(body.mass, this.addComponent(RigidBodyComponent).mass);
+    this.log(this.addComponent(MovementComponent).velocity.x, this.addComponent(MeshComponent).meshKind);`);
+    expect(problems).toEqual([]);
+    const { runtime, logs, reports } = await play(bundles, []);
+    try {
+      await ticks(runtime, 2);
+      expect(reports()).toEqual([]);
+      expect(logs()).toEqual(["2 1 false 1000 2 false", "5 1", "0 box"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("give several outputs as an object, and a Promise for one that waits", async () => {
     const { bundles, problems } = await compileBody(`    const sparks = this.getComponent(ParticleComponent);
     this.log(JSON.stringify(sparks.getFloatParameter("None")), sparks.isPlaying());

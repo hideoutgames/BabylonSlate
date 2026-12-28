@@ -129,6 +129,12 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
   const streams = new Map<string, { loadId: number; loading: boolean }>();
   const heldRoots = new Map<AbstractMesh, boolean>();
   const heldLights = new Map<Light, boolean>();
+  /** Ready streams whose actors have not begun play: what `publish` enabled, off again until `sceneStreamBegan`. */
+  const covered = new Map<string, { loadId: number; roots: Map<AbstractMesh | Light, boolean> }>();
+  const uncover = (actorGuid: string) => {
+    for (const [node, enabled] of covered.get(actorGuid)?.roots ?? []) if (!node.isDisposed()) node.setEnabled(enabled);
+    covered.delete(actorGuid);
+  };
   let syncedMeshes: readonly AbstractMesh[] | undefined;
   let syncedLightCount = -1;
   const ensureScope = (): Scope => {
@@ -199,6 +205,7 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
     }
   };
   const clear = () => {
+    for (const actorGuid of [...covered.keys()]) uncover(actorGuid);
     restore(); streams.clear(); scopes.delete(scene); syncedMeshes = undefined; markSceneReadinessDirty(scene, "streamAdmission");
   };
   return {
@@ -219,6 +226,7 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
           const previous = streams.get(actorGuid);
           if (previous && previous.loadId >= streamLoadId) return;
           streams.set(actorGuid, { loadId: streamLoadId, loading: true });
+          covered.delete(actorGuid);
           ensureScope(); markSceneReadinessDirty(scene, "streamAdmission");
           break;
         }
@@ -226,11 +234,16 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
           const { actorGuid, streamLoadId } = event.identity;
           if (streams.get(actorGuid)?.loadId !== streamLoadId) return;
           streams.delete(actorGuid);
+          // Its actors despawn next, unseen when they never showed.
+          covered.delete(actorGuid);
           const scope = scopes.get(scene);
           if (scope) scope.cached = undefined;
           prune();
           break;
         }
+        case "began":
+          if (covered.get(event.identity.actorGuid)?.loadId === event.identity.streamLoadId) uncover(event.identity.actorGuid);
+          return;
         case "realized":
           break;
       }
@@ -247,6 +260,20 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
         if (scope?.slots.get(command.slotId)?.instanceActorGuid === command.actorGuid)
           scope.slots.delete(command.slotId);
       }
+    },
+    /**
+     * Turns a stream's prepared actors off until `sceneStreamBegan`: Begin Play and the first tick, which follow its
+     * readiness, may move and pose them. The next frame draws the Scene as it was, so no variant changes meanwhile.
+     */
+    cover(slotIds: readonly number[], { actorGuid, streamLoadId }: SceneStreamIdentity): void {
+      if (streams.get(actorGuid)?.loadId !== streamLoadId) return;
+      const roots = new Map<AbstractMesh | Light, boolean>();
+      for (const slot of slotIds) for (const node of [binding.meshes.get(slot), binding.lights.get(slot)]) {
+        if (!node || node.isDisposed()) continue;
+        roots.set(node, node.isEnabled(false));
+        node.setEnabled(false);
+      }
+      covered.set(actorGuid, { loadId: streamLoadId, roots });
     },
     publish(slotIds: readonly number[], identity?: SceneStreamIdentity): boolean {
       if (identity && streams.get(identity.actorGuid)?.loadId !== identity.streamLoadId) return false;

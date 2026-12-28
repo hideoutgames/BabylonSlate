@@ -41,6 +41,8 @@ const WALKABLE_AREA = 63;
 // Detour supports 64 area IDs; 0 and 63 are reserved for walkable polygons.
 const MAX_COST_AREAS = WALKABLE_AREA - 1;
 const WALKABLE_FLAGS = 1;
+/** Beside `WALKABLE_FLAGS`: a polygon the bake cut out along a Cost blocker, which a `baked` volume prices. */
+const COST_CUT_FLAG = 2;
 const DEFAULT_COST_AREA_COST = 10;
 /**
  * Detour takes at most 64 obstacle requests before an update, and lists at most 64 tile layers to rebuild for them. A
@@ -61,7 +63,7 @@ const MAX_OBSTACLE_EXTENT = 1e9;
 /** A hundredth of a cell keeps an obstacle's edge clear of the ground at that cell in single precision. */
 const UNDER_CELL = 0.01;
 /** Recast surfaces sit up to a few cells off the authored floor, so cost volumes reach this far past their box vertically. */
-const COST_VOLUME_SURFACE_MARGIN = 0.5 * NAV_UNITS_PER_METRE;
+export const COST_VOLUME_SURFACE_MARGIN = 0.5 * NAV_UNITS_PER_METRE;
 const COST_VOLUME_QUERY_POLYS = 512;
 /** Recast's crowd defaults that are lengths assume metres: its 2.5 collision query range, here in centimetres. */
 const CROWD_AGENT_LENGTH_DEFAULTS = { collisionQueryRange: 2.5 * NAV_UNITS_PER_METRE } as const;
@@ -133,9 +135,37 @@ export function walkableTileCacheMeshProcess(): TileCacheMeshProcess {
   return new TileCacheMeshProcess((params, polyAreas, polyFlags) => {
     const count = params.polyCount();
     for (let i = 0; i < count; i += 1) {
+      polyFlags.set(i, cutForCost(polyAreas.get(i)) ? WALKABLE_FLAGS | COST_CUT_FLAG : WALKABLE_FLAGS);
       polyAreas.set(i, WALKABLE_AREA);
-      polyFlags.set(i, WALKABLE_FLAGS);
     }
+  });
+}
+
+/** The area a bake marks its `index`th Cost volume with, so that the polygons of two that meet stay apart. */
+export function bakedCostArea(index: number): number {
+  return (index % MAX_COST_AREAS) + 1;
+}
+
+/** Whether a polygon came out of the bake's area marking (`bakedCostArea`). */
+const cutForCost = (area: number) => area > 0 && area < WALKABLE_AREA;
+
+/** Calls `visit` with every polygon of `navMesh`. */
+function eachPoly(navMesh: NavMesh, visit: (ref: number, area: number) => void): void {
+  for (let index = 0; index < navMesh.getMaxTiles(); index += 1) {
+    const tile = navMesh.getTile(index);
+    const count = tile.header()?.polyCount() ?? 0;
+    if (count === 0) continue;
+    const base = navMesh.getPolyRefBase(tile);
+    for (let poly = 0; poly < count; poly += 1) visit(base + poly, navMesh.getPolyArea(base + poly).area);
+  }
+}
+
+/** Makes the polygons a Solo or Tiled bake cut out along Cost volumes walkable: its generator knows no areas but its own. */
+export function openCostPolys(navMesh: NavMesh): void {
+  eachPoly(navMesh, (ref, area) => {
+    if (!cutForCost(area)) return;
+    navMesh.setPolyArea(ref, 0);
+    navMesh.setPolyFlags(ref, WALKABLE_FLAGS | COST_CUT_FLAG);
   });
 }
 
@@ -525,6 +555,7 @@ class RecastNavigationBackend implements NavigationBackend {
       pose: { ...volume.pose },
       size: { ...volume.size },
       cost,
+      baked: volume.baked === true,
     };
     const previous = this.costVolumes.get(id);
     const before = previous?.volume;
@@ -537,7 +568,7 @@ class RecastNavigationBackend implements NavigationBackend {
         throw new RangeError(`Navigation supports at most ${MAX_COST_AREAS} distinct volume costs.`);
       }
     }
-    const changed = !before || before.cost !== record.cost || before.kind !== record.kind ||
+    const changed = !before || before.cost !== record.cost || before.kind !== record.kind || before.baked !== record.baked ||
       before.pose.x !== record.pose.x || before.pose.y !== record.pose.y || before.pose.z !== record.pose.z ||
       before.size.x !== record.size.x || before.size.y !== record.size.y || before.size.z !== record.size.z;
     // Keep the previous polygon refs until the batch restores their old areas.
@@ -830,11 +861,31 @@ class RecastNavigationBackend implements NavigationBackend {
     }
   }
 
-  /** Every polygon overlapping the volume's box, growing the result buffer until none are left out. */
+  /** The polygons a volume prices: for a `baked` one those cut out for a volume whose centre it holds, else all it touches. */
   private costVolumePolys(query: NavMeshQuery, volume: NavCostVolume): number[] {
     const halfExtents = costVolumeHalfExtents(volume);
+    const refs = this.polysInBox(query, volume.pose, halfExtents);
+    return volume.baked ? refs.filter((ref) => this.isCutPolyIn(ref, volume.pose, halfExtents)) : refs;
+  }
+
+  private isCutPolyIn(ref: number, center: NavPoint, half: NavPoint): boolean {
+    const { tile, poly } = this.navMesh!.getTileAndPolyByRefUnsafe(ref);
+    if (!(poly.flags() & COST_CUT_FLAG)) return false;
+    const count = poly.vertCount();
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < count; i += 1) {
+      const vertex = poly.verts(i) * 3;
+      x += tile.verts(vertex) / count;
+      z += tile.verts(vertex + 2) / count;
+    }
+    return Math.abs(x - center.x) <= half.x && Math.abs(z - center.z) <= half.z;
+  }
+
+  /** Every polygon overlapping the box, growing the result buffer until none are left out. */
+  private polysInBox(query: NavMeshQuery, center: NavPoint, halfExtents: NavPoint): number[] {
     for (let maxPolys = COST_VOLUME_QUERY_POLYS; ; maxPolys *= 2) {
-      const result = query.queryPolygons(volume.pose, halfExtents, { maxPolys });
+      const result = query.queryPolygons(center, halfExtents, { maxPolys });
       if (!result.success) return [];
       if (!statusDetail(result.status, Detour.DT_BUFFER_TOO_SMALL)) return result.polyRefs;
     }

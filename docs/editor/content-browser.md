@@ -162,7 +162,7 @@ The thumbnails of a Material, a Model, an Animation and an actor Class seen from
 
 A Material's thumbnail and an actor Class's are drawn again when you save them, so a Material or Class you create gets its thumbnail with its first save. Saving also draws again the Materials and Classes that show a saved asset, such as a Material with a saved Texture, a Class that uses it or a child Class: the nearest first, 16 at most for one save. Any other keeps its type icon until you choose **Generate Thumbnail**.
 
-A Material Instance, and a Material whose **Domain** is Particle or Post-Process, has no thumbnail: it keeps its type icon, and its menu has no **Generate Thumbnail**.
+A Material Instance, and a Material whose **Domain** is Particle or Post-Process, has no thumbnail: it keeps its type icon, and its menu has no **Generate Thumbnail**. With several assets selected, **Generate Thumbnails** draws those that have one.
 
 An actor Class's thumbnail shows its components. A Class whose parent, at any depth, is **Scene Layer Actor** is drawn flat and straight on, as the 2D view shows it, and so is any other Class that draws only 2D elements, such as Sprites, Tilemaps and 2D components. Every other Class is drawn from an angle.
 

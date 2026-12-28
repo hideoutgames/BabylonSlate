@@ -69,7 +69,7 @@ import { countFraction, latentPreparationProgress } from "./scene-resource-progr
 import { prepareSceneStream } from "./scene-stream-preparation";
 import { captureMeshSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
 import { SceneSourceRegistry, type SceneSourceChange } from "./scene-source-registry";
-import { releaseInitialSourceOptions } from "./initial-source-options";
+import { ownInitialSourceOptions, releaseInitialSourceOptions } from "./initial-source-options";
 import { acquireGlbContainer, releaseUnownedGlbSources } from "./glb-anim";
 import { warmSpawnables } from "./spawnable-warm";
 import { bridgeEngineEffects, holdCompiledEffects, keepPlayEffects, releaseBridgedEffects } from "./effect-bridge";
@@ -473,6 +473,7 @@ function initializeEngine(
 ): EngineHandle {
   // This view owns its retained source references independently of the caller.
   options = { ...options };
+  ownInitialSourceOptions(options);
   // Decoder statics are page-global. Overlay Play borrows the editor Engine,
   // so the page's last Play view returns later editor decodes to workers.
   // Retain before the Play configuration so any construction failure restores it.
@@ -619,6 +620,12 @@ function initializeEngine(
   const contextLossGenerations = new Set<number>();
   let worldLoading = false;
   let worldLoadId = 0;
+  /**
+   * Play: the loaded world draws but does not show until its game has begun, so nobody sees it as the load left it (rest
+   * poses, the default camera). `begun` once `sceneBegan` came for this load: the frame that applies the pose sent before
+   * it shows. A newer load covers its own world, a failed one shows none, and closing the view ends it.
+   */
+  let worldCover: { sceneLoadId: number; begun: boolean } | null = null;
   let worldSceneAssetGuid: string | null = null;
   // A world load's model and foliage instances compile in its warm-up, under final lighting, not as they publish.
   // The editor's blocking load holds while its generation is current, Play's while its scene load is.
@@ -3343,6 +3350,12 @@ function initializeEngine(
       // its output and then turned incoherent (readiness changed during the draw) shows that whole frame instead
       // (`registered-view-admission.ts`).
       if (!coherentFrame && !worldDrewOutput && registeredView) holdPresentedImage(engine, registeredView);
+      if (worldCover) {
+        // Under the cover the world only draws: the layers, a loading screen among them, show over the clear colour, as in
+        // the loading frames before.
+        if (worldCover.begun && !worldLoading && appliedSnapshotIdentity) worldCover = null;
+        else if (coherentFrame) engine.clear(scene.clearColor, true, true, true);
+      }
       joysticks.refresh();
       uiControls.refresh();
       if (sceneLayerCompositor && !layersHidden) {
@@ -4012,6 +4025,7 @@ function initializeEngine(
         if (mesh) {
           uiControls.syncText(mesh, command.answers);
           if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.editing);
+          if (command.expanded !== undefined && acceptsGameInput()) uiControls.syncExpanded(mesh, command.expanded);
         }
         scheduler.invalidate("asset");
       }
@@ -4174,6 +4188,7 @@ function initializeEngine(
         worldSceneAssetGuid = command.sceneAssetGuid;
         postProcessParameters.clear();
         worldLoading = true;
+        worldCover = options.playMode ? { sceneLoadId: command.sceneLoadId, begun: false } : null;
         firstDraws?.pause();
         const sceneLoadId = command.sceneLoadId;
         instanceCompileHold = () => worldLoading && sceneLoadId === worldLoadId;
@@ -4187,7 +4202,19 @@ function initializeEngine(
         cancelPresentation(new Error("Scene loading was superseded."), "world", true);
       }
       // A failed load never reaches the warm-up that ends its hold, or the first frame that ends a texture handover.
+      if (command.type === "sceneBegan" && worldCover?.sceneLoadId === command.sceneLoadId) {
+        worldCover.begun = true;
+        // The next frame applies the pose sent before this, also when it has the frame id of the load's own (a paused start).
+        appliedSnapshotIdentity = null;
+        scheduler.requestPausedFrame();
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "sceneStreamBegan") {
+        scheduler.requestPausedFrame();
+        scheduler.invalidate("snapshot");
+      }
       if (command.type === "sceneLoadFailed" && command.sceneLoadId === worldLoadId) {
+        worldCover = null;
         instanceCompileHold = null;
         releaseStaged();
         endTextureHandover();
@@ -5192,6 +5219,7 @@ function initializeEngine(
         assertCurrent(generation);
       }
       particleService?.startPreparedSlots(slotIds);
+      if (owner) streamAdmission?.cover(slotIds, owner);
       appliedSnapshotIdentity = null;
       scheduler.invalidate("snapshot");
     },
