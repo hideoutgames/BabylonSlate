@@ -2,7 +2,7 @@
 node: scene.getOwnedTimelineClip
 ---
 
-# Get Scene Timeline Clip
+# Get Timeline Clip
 
 Returns a Timeline Clip of this Scene or Scene Layer, to play and control from its script.
 

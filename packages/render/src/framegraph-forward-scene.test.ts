@@ -37,6 +37,10 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { createDefaultMaterialDocument } from "@haptic/shader-graph";
+import { GRID_MESH_NAME } from "./helper-mesh";
+import { MaterialLibrary } from "./material-library";
 import type { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
 import { afterEach, expect, it, vi } from "vitest";
 import { normalizeParticleEmitterPayload } from "@haptic/assets";
@@ -2169,6 +2173,43 @@ it("clears the spatial geometry attachments on their own target, never the backb
     expect(farClears).toEqual([true]);
   } finally {
     graph.dispose();
+  }
+});
+
+it("keeps the editor's helpers out of the depth and normals a Post-Process Material reads, in its probes too", async () => {
+  const { engine, scene, camera } = host();
+  Object.assign(engine.getCaps(), {
+    maxDrawBuffers: 4, drawBuffersExtension: true, depthTextureExtension: true,
+    textureHalfFloatRender: true, textureFloatRender: true, texelFetch: true,
+  });
+  const pass = createDefaultMaterialDocument("Depth", "postProcess");
+  pass.nodes.push({ id: "depth", type: "input.sceneDepth", position: { x: 0, y: 0 }, properties: {} });
+  pass.edges = [{ id: "depth-output", sourceNodeId: "depth", sourcePinId: "depth", targetNodeId: "output", targetPinId: "color" }];
+  const library = new MaterialLibrary({ resolveTexture: () => null });
+  const box = MeshBuilder.CreateBox("box", {}, scene);
+  const icon = MeshBuilder.CreatePlane("light icon", {}, scene);
+  icon.metadata = { editorBillboard: true };
+  const grid = MeshBuilder.CreateGround(GRID_MESH_NAME, {}, scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  graph.attachPostProcess({ scene, camera, library, stack: [{ id: "depth", materialGuid: "depth", enabled: true, order: 0 }], documentFor: () => pass }, () => {});
+  type Pass = { objectList: { meshes: AbstractMesh[] } };
+  const internals = graph as unknown as { postProcessGraph: { geometryTask: Pass }; objects: Pass; graphReady(): boolean };
+  const probed: string[][] = [];
+  const graphReady = internals.graphReady.bind(graph);
+  internals.graphReady = () => {
+    probed.push(internals.postProcessGraph.geometryTask.objectList.meshes.map((mesh) => mesh.name));
+    return graphReady();
+  };
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(graph.render(camera)).toMatchObject({ path: "frameGraph", drewOutput: true });
+    expect(internals.objects.objectList.meshes).toEqual(expect.arrayContaining([box, icon, grid]));
+    expect(internals.postProcessGraph.geometryTask.objectList.meshes.map((mesh) => mesh.name)).toEqual(["box"]);
+    expect(probed.length).toBeGreaterThan(0);
+    for (const names of probed) expect(names).toEqual(["box"]);
+  } finally {
+    graph.dispose();
+    library.dispose();
   }
 });
 

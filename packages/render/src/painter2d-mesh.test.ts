@@ -103,7 +103,7 @@ describe("Painter2D mesh", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const circle = (radius: number) => ({ kind: "draw", fill: true, stroke: false,
-      path: [{ kind: "ellipse", center: [0, 0], radius: [radius, radius], rotation: 0, start: 0, end: 6.28, anticlockwise: false }] });
+      path: [{ kind: "ellipse", center: [0, 0], radius: [radius, radius], rotation: 0, start: 0, end: 6.28, clockwise: false }] });
     const painter = (radius: number, size: Record<string, number> = {}) => ({ width: 200, height: 100, pixelsPerUnit: 1, commands: [circle(radius)], ...size });
     const replays = () => canvasCalls.filter((call) => call === "clearRect").length;
     const mesh = createPainter2DMesh(handle.scene, "painter", painter(0.5));
@@ -127,7 +127,7 @@ describe("Painter2D mesh", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const circle = (radius: number) => ({ kind: "draw", fill: true, stroke: false,
-      path: [{ kind: "ellipse", center: [0, 0], radius: [radius, radius], rotation: 0, start: 0, end: 6.28, anticlockwise: false }] });
+      path: [{ kind: "ellipse", center: [0, 0], radius: [radius, radius], rotation: 0, start: 0, end: 6.28, clockwise: false }] });
     const painter = (radius: number, revision?: number, size: Record<string, number> = {}) =>
       ({ width: 200, height: 100, pixelsPerUnit: 1, commands: [circle(radius)], ...(revision === undefined ? {} : { revision }), ...size });
     const replays = () => canvasCalls.filter((call) => call === "clearRect").length;

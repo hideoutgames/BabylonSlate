@@ -59,7 +59,8 @@ export function createSurfacePlumbing(
   world.output.connectTo(instances.world);
   const bones = new BonesBlock(`${name}_bones`);
   // A draw batch's mesh carries its members' world matrices per vertex.
-  drawBatchWorld(name, instances, created).connectTo(bones.world);
+  const meshWorld = drawBatchWorld(name, instances, created);
+  meshWorld.connectTo(bones.world);
   const indicesExtra = new InputBlock(`${name}_indicesExtra`);
   indicesExtra.setAsAttribute("matricesIndicesExtra");
   indicesExtra.output.connectTo(bones.matricesIndicesExtra);
@@ -140,6 +141,7 @@ export function createSurfacePlumbing(
   plumbing.position = localPosition;
   plumbing.localNormal = morph.normalOutput;
   plumbing.world = bones.output;
+  plumbing.meshWorld = meshWorld;
   plumbing.localTangent = morph.tangentOutput;
   plumbing.clipPosition = clipPosition.vector;
   plumbing.worldNormal = worldNormal.xyz;

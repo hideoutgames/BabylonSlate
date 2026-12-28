@@ -63,6 +63,17 @@ describe("script load handles in a running session", () => {
     } finally { runtime.stop(); }
   });
 
+  it("a missing Assets array loads nothing, as an empty one does", async () => {
+    const { runtime, commands, actor } = await start(`export async function begin(ctx) {
+      const results = [await ctx.waitForAssetLoad(ctx.requestAssetLoad(null)), await ctx.waitForAssetLoad(ctx.requestAssetLoad(undefined))];
+      ctx.setVariable("settled", results.map((result) => result.success));
+    }`);
+    try {
+      await vi.waitFor(() => expect(actor.getVariable("settled")).toEqual([true, true]));
+      expect(requests(commands)).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
   it("an asynchronous wait leaves gameplay running and never holds the simulation", async () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
       const result = await ctx.waitForAssetLoad(ctx.requestAssetLoad(["cold"]));

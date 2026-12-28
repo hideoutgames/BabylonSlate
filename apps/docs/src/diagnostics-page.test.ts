@@ -7,8 +7,8 @@ const repoRoot = path.resolve(docsRoot, "..");
 
 /**
  * Every source whose diagnostics reach Compiler Results: the graph validators (and the rules they register), the
- * Code asset checks, the stored-value checks, Play's compile step, extension graphs, and the Material and Particle Graph
- * builders. A new validator file belongs here.
+ * Code asset checks, the stored-value checks, Play's compile step, extension graphs, the Material and Particle Graph
+ * builders, the post-process passes and the GLSL converter. A new validator file belongs here.
  */
 const VALIDATOR_SOURCES = [
   "packages/scripting/src/validate.ts",
@@ -26,6 +26,7 @@ const VALIDATOR_SOURCES = [
   "packages/debugger/src/validation.ts",
   "apps/editor/src/services/graph-validation.ts",
   "apps/editor/src/lib/owned-actor-gets.ts",
+  "apps/editor/src/lib/anim-graph-events.ts",
   "apps/editor/src/lib/timeline-clip-diagnostics.ts",
   "apps/editor/src/lib/timeline-script-catalog.ts",
   "apps/editor/src/lib/actor-transform-diagnostics.ts",
@@ -57,10 +58,19 @@ const VALIDATOR_SOURCES = [
   "packages/render/src/material-compiler.ts",
   "packages/render/src/material-glsl-diagnostics.ts",
   "packages/render/src/particle-graph-realize.ts",
+  "packages/render/src/framegraph-post-process.ts",
+  "packages/render/src/post-process-material.ts",
+  "packages/render/src/scene-post-process-plan.ts",
+  "packages/shader-graph/src/glsl-to-material.ts",
 ];
 
-const CODE = String.raw`[a-z][A-Za-z]*(?:\.[A-Za-z0-9_-]+)+`;
+const CODE = String.raw`[a-z][A-Za-z_]*(?:\.[A-Za-z0-9_-]+)+`;
 const literals = (text: string) => [...text.matchAll(new RegExp(`"(${CODE})"`, "g"))].map((match) => match[1]!);
+
+/** The codes the sources name as constants, which one source may import from another. */
+const CONSTANTS = new Map(VALIDATOR_SOURCES.flatMap((file) =>
+  [...readFileSync(path.join(repoRoot, file), "utf8").matchAll(new RegExp(`const ([A-Z][A-Z0-9_]*) = "(${CODE})"`, "g"))]
+    .map((match) => [match[1]!, match[2]!] as const)));
 
 /**
  * The diagnostic codes a source emits, read from its text (this test reads source as its contract): string literals
@@ -70,14 +80,12 @@ const literals = (text: string) => [...text.matchAll(new RegExp(`"(${CODE})"`, "
  */
 function emittedCodes(file: string): string[] {
   const text = readFileSync(path.join(repoRoot, file), "utf8");
-  const constants = new Map([...text.matchAll(new RegExp(`const ([A-Z][A-Z0-9_]*) = "(${CODE})"`, "g"))]
-    .map((match) => [match[1]!, match[2]!]));
   const codes: string[] = [];
   for (const match of text.matchAll(/\bcode:\s*/g)) {
     const expression = text.slice(match.index + match[0].length, match.index + match[0].length + 300)
       .split(/\bmessage\b|\bseverity\b|\bnodeId\b|\bassetGuid\b|\bpath\b|\bline\b|\}/)[0]!;
     codes.push(...literals(expression));
-    for (const [name, value] of constants) if (new RegExp(`\\b${name}\\b`).test(expression)) codes.push(value);
+    for (const [name, value] of CONSTANTS) if (new RegExp(`\\b${name}\\b`).test(expression)) codes.push(value);
   }
   for (const match of text.matchAll(new RegExp(String.raw`\b(?:report|missing|warn|push\w*|diag\w*)\(\s*(?:\w+,\s*)?"(${CODE})"`, "g"))) {
     codes.push(match[1]!);

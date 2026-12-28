@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { MultilineTextField, type ValueInheritance } from "@haptic/editor-kit";
 import { Field } from "@haptic/ui/components/field";
 import { useTextEditorTab } from "../lib/use-text-editor-tab";
@@ -11,7 +12,7 @@ import type { TextField } from "../services/text-editor-bindings";
 export function ComponentTextField({ field, id, markup = false, value, disabled, inheritance }: {
   /** The component within its document: the inline field and its Text Editor tab both write through it. */
   field: Extract<TextField, { kind: "scene-component" | "prefab-component" }>;
-  /** The inline editor's id; also the field's test id. */
+  /** The field's test id. */
   id: string;
   /** 2D Rich Text: markup completion. */
   markup?: boolean;
@@ -20,6 +21,7 @@ export function ComponentTextField({ field, id, markup = false, value, disabled,
   /** How the text follows its Class's. */
   inheritance?: ValueInheritance;
 }) {
+  const editorId = useId();
   const { openInTab, commit: onChange } = useTextEditorTab({
     field,
     title: "Text",
@@ -30,7 +32,7 @@ export function ComponentTextField({ field, id, markup = false, value, disabled,
   return (
     <Field>
       <MultilineTextField
-        id={id}
+        id={editorId}
         label="Text"
         markup={markup}
         disabled={disabled}

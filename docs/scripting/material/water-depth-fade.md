@@ -12,21 +12,21 @@ Fade rises from 0 at the waterline to 1 in deep water, and Edge Fade shows how t
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Distance | Float |  | Metres of water over which Fade rises toward 1. The asset's **Depth Color Distance** when unconnected. |
+| Distance | Float |  | Centimetres of water over which Fade rises toward 1. The asset's **Depth Color Distance** when unconnected. |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Depth | Float | Metres of water straight down from the surface. |
+| Depth | Float | Centimetres of water straight down from the surface. |
 | Fade | Float | 1 − e^(−Depth / Distance): 0 at the waterline, near 1 at three times Distance. |
 | Transmittance | Vector3 | How much of what lies below reaches the camera, per color channel: near 1 in the shallows, falling with Depth and with a flatter view. The colors Shallow Color lacks fade first. Built-in water uses the same amount. |
-| Edge Fade | Float | 0 to 1: how much water there is at this point near the body's edges. It falls to 0 at a shore over the last few centimetres of depth where the shore is steep, and up to 40 cm where it is gentle. At an edge that meets no land, such as an Ocean's outer edge, it fades over several metres. 1 everywhere else. Built-in water fades the same way. |
+| Edge Fade | Float | 0 to 1: how much water there is at this point near the body's edges. It falls to 0 at a shore over the last few centimetres of depth where the shore is steep, and up to 40 cm where it is gentle (at High [Water Shading Detail](../../graphics/water.md#water-quality) and above, in water with waves). At an edge that meets no land, such as an Ocean's outer edge, it fades over several metres. 1 everywhere else. Built-in water fades the same way. |
 | Shallow Scatter | Float | 0 to 1: how far the light the shallows scatter in **Shallow Color** hides the ground below them. The [Water Style](../../graphics/water.md#water-style) sets it; 0 in very clear water. |
 
 ## Notes
 
-- With the scene behind the water available (see [**Water Scene Color**](water-scene-color.md)), Depth measures whatever lies under the water, such as rocks. Otherwise it uses the terrain under the water, or the body's banks and **Depth**: far from any bank, open water is as deep as **Depth** says.
+- With the scene behind the water available (see [**Water Scene Color**](water-scene-color.md)), Depth also counts what stands under the water, such as rocks, and is never more than the terrain under the water or the body's banks and **Depth** give. Otherwise it uses the terrain, or the banks and **Depth**: far from any bank, open water is as deep as **Depth** says.
 - Beside an object in front of the water, such as one standing in it, Depth measures the scene just next to it, as Water Scene Color shows it there.
 - Use Fade as the blend between Shallow and Deep Color, or as Opacity for soft shorelines.
 - Multiply Opacity by Edge Fade so the water's edges fade out as built-in water's do. The Material has to be Translucent.

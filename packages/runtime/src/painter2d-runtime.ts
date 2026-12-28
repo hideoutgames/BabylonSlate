@@ -60,8 +60,8 @@ export class Painter2DRuntime {
     else if (name === "painterArc") {
       const center = point("center"), radius = point("radius"); if (!center || !radius || radius.some((r) => r < 0)) return false;
       const rotation = scalar("rotation"), start = scalar("startAngle"), end = scalar("endAngle", Math.PI * 2);
-      if (rotation === null || start === null || end === null || Object.hasOwn(args, "anticlockwise") && typeof args.anticlockwise !== "boolean") return false;
-      segment = { kind: "ellipse", center, radius, rotation, start, end, anticlockwise: args.anticlockwise === true };
+      if (rotation === null || start === null || end === null || Object.hasOwn(args, "clockwise") && typeof args.clockwise !== "boolean") return false;
+      segment = { kind: "ellipse", center, radius, rotation, start, end, clockwise: args.clockwise === true };
     }
     if (segment) {
       if (state.path.length >= PAINTER_MAX_PATH_SEGMENTS) return false;
@@ -95,7 +95,7 @@ export class Painter2DRuntime {
       const circleRadius = name === "painterDrawCircle" ? scalar("radius") : null;
       const radius = name === "painterDrawCircle" ? circleRadius === null ? null : [circleRadius, circleRadius] as PainterPoint : point("radius");
       if (!center || !radius || radius.some((r) => r < 0)) return false;
-      path = [{ kind: "ellipse", center, radius, rotation: 0, start: 0, end: Math.PI * 2, anticlockwise: false }, { kind: "close" }];
+      path = [{ kind: "ellipse", center, radius, rotation: 0, start: 0, end: Math.PI * 2, clockwise: false }, { kind: "close" }];
     } else return false;
     if (!path.length || state.commands.length >= PAINTER_MAX_COMMANDS || state.segments + path.length > PAINTER_MAX_TOTAL_SEGMENTS) return false;
     const fillRule = properties.fillRule;

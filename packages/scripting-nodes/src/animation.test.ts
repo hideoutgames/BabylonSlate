@@ -447,3 +447,63 @@ describe("animation nodes", () => {
     expect(compiled.source).toMatch(/ctx\.getAnimGraphCurrentState\([^)]+\)/);
   });
 });
+
+describe("Play Slot Animation's two exec outputs", () => {
+  const registry = createDefaultNodeRegistry();
+  const edge = (source: string, sourcePin: string, target: string, targetPin: string) =>
+    ({ id: `${source}.${sourcePin}>${target}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
+  /** Begin Play → Play Slot Animation; On Blend Out → Delay → log, On Completed → log. */
+  function play(graph: () => { destroyed?: boolean } | null) {
+    const compiled = compileGraph({
+      id: "g", kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.event.beginPlay"), node(registry, "graph", "component.get", { "default:classId": "AnimationGraphComponent" }),
+        node(registry, "slot", "anim.actor.playSlotAnimation"), node(registry, "delay", "timers.delay"),
+        node(registry, "out", "debug.log", { category: "Blended" }), node(registry, "done", "debug.log", { category: "Completed" }),
+      ],
+      edges: [
+        edge("entry", "execOut", "slot", "execIn"), edge("graph", "out", "slot", "target"), edge("slot", "onBlendOut", "delay", "execIn"),
+        edge("delay", "execOut", "out", "execIn"), edge("slot", "onCompleted", "done", "execIn"),
+      ],
+    }, { assetGuid: "a", registry });
+    const onBeginPlay = new Function(`${compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ")}\nreturn onBeginPlay;`)() as (ctx: unknown) => unknown;
+    const logs: string[] = [];
+    const waits = new Map<string, (result: boolean) => void>();
+    const delays: Array<() => void> = [];
+    let plays = 0;
+    let ended = false;
+    const entry = onBeginPlay({
+      self: {}, getComponent: graph,
+      nullAccess: () => logs.push("null"), destroyedAccess: () => logs.push("destroyed"),
+      playSlotAnimation: () => (plays += 1),
+      waitSlotAnimation: (handle: number, phase: string) =>
+        handle > 0 ? { then: (resolve: (value: boolean) => void) => { waits.set(`${handle}:${phase}`, resolve); } } : false,
+      delay: () => ({ then: (resolve: () => void) => { delays.push(resolve); } }),
+      formatValue: (value: unknown) => value,
+      log: (_severity: string, category: string) => logs.push(category),
+    });
+    (entry as PromiseLike<unknown>).then(() => { ended = true; });
+    return { logs, waits, delays, plays: () => plays, ended: () => ended };
+  }
+
+  it("runs On Completed when the play ends, whatever On Blend Out still waits for", () => {
+    const { logs, waits, delays, plays, ended } = play(() => ({}));
+    expect(plays()).toBe(1);
+    waits.get("1:blendOut")!(true);
+    expect(logs).toEqual([]);
+    waits.get("1:completed")!(true);
+    expect([logs, ended()]).toEqual([["Completed"], false]);
+    delays[0]!();
+    expect([logs, ended()]).toEqual([["Completed", "Blended"], true]);
+  });
+
+  it("runs On Blend Out alone for a play that was stopped, and neither without a Target", () => {
+    const stopped = play(() => ({}));
+    stopped.waits.get("1:blendOut")!(true);
+    stopped.delays[0]!();
+    stopped.waits.get("1:completed")!(false);
+    expect([stopped.logs, stopped.ended()]).toEqual([["Blended"], true]);
+    const none = play(() => null);
+    expect([none.logs, none.plays(), none.ended()]).toEqual([["null"], 0, true]);
+  });
+});

@@ -55,6 +55,8 @@ interface SceneStreamsHost {
   physicsWorldKind(): PhysicsWorldKind;
   /** The Scene document a streaming component's `sceneGuid` key names, when loaded. */
   sceneDocument(key: string): SerializedScene | undefined;
+  /** The name of the asset with this guid, whether or not it is loaded. */
+  assetName(guid: string): string | undefined;
   /** The Scene asset guid a `sceneGuid` key resolves to. */
   sceneGuid(key: string): string;
   acquireScene(): AcquireRuntimeScene | undefined;
@@ -230,7 +232,9 @@ export class SceneStreams implements RuntimeSubsystem {
     const component = actor && this.streamingComponent(actor);
     if (!component) return "";
     const guid = String(component.getVariable("sceneGuid") ?? "");
-    return this.host.sceneDocument(guid)?.name ?? String(component.getVariable("sceneName") ?? "");
+    if (!guid) return "";
+    // `sceneName` is the authored target's: a script sets only the target.
+    return this.host.sceneDocument(guid)?.name ?? this.host.assetName(this.host.sceneGuid(guid)) ?? String(component.getVariable("sceneName") ?? "");
   }
 
   state(target: unknown): SceneStreamingState {

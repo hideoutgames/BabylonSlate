@@ -293,7 +293,8 @@ export class RuntimeAssetPreloads {
     shared.refs.add(entry);
     shared.releasing = null;
     entry.hosted = shared;
-    entry.progress = shared.progress;
+    // A loaded set reads 1 once the handle is Loaded, below.
+    if (shared.state !== "Loaded") entry.progress = shared.progress;
     if (shared.state === "Loaded") {
       this.defer(() => {
         if (this.preloads.get(preloadId) === entry && entry.state === "Loading" && entry.hosted === shared) this.settle(preloadId, entry, true);

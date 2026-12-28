@@ -22,7 +22,7 @@ Nodes that only exist in Animation Graphs: in the Animation Object's event graph
 | Node | Description |
 | --- | --- |
 | [Get Duration Seconds](get-duration-seconds.md) | Returns the length in seconds of the current state's clip. |
-| [Get Elapsed Seconds](get-elapsed-seconds.md) | Returns how many seconds the current state's clip has played. |
+| [Get Elapsed Seconds](get-elapsed-seconds.md) | Returns how many seconds the current state has played its clip for. |
 | [Exit Time Reached](exit-time-reached.md) | Returns true in the update where the clip passes a given point in time. |
 | [Is Looping](is-looping.md) | Returns whether the current state's clip loops. |
 | [Just Finished](just-finished.md) | Returns true only in the update where a non-looping clip reaches its end. |

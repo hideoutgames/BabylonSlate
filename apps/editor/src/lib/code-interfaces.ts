@@ -8,7 +8,7 @@
  * An interface's name is also a value in Code (`codeInterfaceValueSource`), which `Engine.Interfaces` takes.
  */
 import type { InterfaceMethod, InterfaceMethodPin } from "@haptic/scripting";
-import { camelCaseName, defaultValueLiteral, jsIdent, pinTypeForVariable } from "@haptic/scripting";
+import { camelCaseName, jsIdent, pinTypeForVariable, typeDefaultLiteral, type DefaultSchemas } from "@haptic/scripting";
 import type { ClassAssetRef } from "./class-asset-lookup";
 import type { CodeMethod, CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
 
@@ -160,12 +160,13 @@ export function codeInterfaceDiagnostics(
 /**
  * The value an interface's name is in Code: what `Engine.Interfaces` reads to call it, as JavaScript. Its `guid` is the
  * asset's; each function, by its camelCase name, has its name, its inputs' names in order and its outputs (each with
- * its camelCase field and its type's default, which Call Interface's outputs read when nothing answers).
+ * its camelCase field and the value it has when nothing answers, as Call Interface's outputs read it: its type's default, with
+ * `schemas` an Enum's first member and a new value of a Structure).
  */
-export function codeInterfaceValueSource(iface: CodeInterfaceAsset): string {
+export function codeInterfaceValueSource(iface: CodeInterfaceAsset, schemas?: DefaultSchemas): string {
   const methods = [...codeInterfaceFunctions([iface]).values()].map((fn) => {
     const outputs = fn.outputs.map((pin) =>
-      `{ field: ${JSON.stringify(camelCaseName(pin.name))}, output: ${JSON.stringify(pin.name)}, fallback: () => ${defaultValueLiteral(pinTypeForVariable(pin))} }`);
+      `{ field: ${JSON.stringify(camelCaseName(pin.name))}, output: ${JSON.stringify(pin.name)}, fallback: () => (${typeDefaultLiteral(pinTypeForVariable(pin), schemas)}) }`);
     return `${JSON.stringify(fn.methodName)}: Object.freeze({ name: ${JSON.stringify(fn.method.name)}, inputs: ${JSON.stringify(fn.inputs.map((pin) => pin.name))}, outputs: [${outputs.join(", ")}] })`;
   });
   return `Object.freeze({ guid: ${JSON.stringify(iface.guid)}, name: ${JSON.stringify(iface.name)}, methods: Object.freeze({ ${methods.join(", ")} }) })`;

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { Actor, ActorComponent } from "@haptic/object-model";
+import { createActor, createDefaultScene } from "@haptic/core";
+import { Actor, ActorComponent, GameInstance } from "@haptic/object-model";
 import { createAudioHostBindings } from "./audio-particle-emitter";
+import { createInProcessRuntime } from "./driver";
 import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeVoices } from "./runtime-voices";
 import { ScriptHost } from "./script-host";
@@ -35,6 +37,23 @@ describe("Sound Handle nodes", () => {
 
     ctx.stopSoundHandle(sound);
     expect([ctx.getSoundVolume(sound), ctx.getSoundVolume({ Id: 0 }), ctx.getSoundVolume(null)]).toEqual([0, 0, 0]);
+  });
+
+  it("plays at full volume, and reads so, when Volume is not a number", () => {
+    const { ctx, commands } = soundContext();
+    const sound = ctx.playSound("clip", Number.NaN);
+    expect(commands[0]).toMatchObject({ type: "playSound", volume: 1 });
+    expect(ctx.getSoundVolume(sound)).toBe(1);
+  });
+
+  it("tells the host when the object that plays the sound has no place in the world", () => {
+    const { host, hero, commands } = soundContext();
+    const helmet = new ActorComponent({ classId: "ActorComponent", guid: "helmet" });
+    hero.attachComponent(helmet);
+    for (const owner of [hero, helmet, new GameInstance({ classId: "GameInstance", guid: "game" })])
+      host.createContext(owner, 0, 0).playSound("clip", 1);
+    expect(commands.map((command) => command.type === "playSound" ? [command.emitterActorGuid, command.unplaced] : null))
+      .toEqual([["hero", undefined], ["hero", undefined], ["game", true]]);
   });
 
   it("names each script voice by its handle and drives it through the handle", () => {
@@ -169,5 +188,39 @@ describe("Sound Handle nodes", () => {
     // The host skips a channel the mixer does not list.
     ctx.setChannelVolume("sfx", 0.1);
     expect([ctx.getGlobalVolume(), ctx.getChannelVolume("music"), ctx.getChannelVolume("sfx")]).toEqual([0.3, 0.2, 1]);
+  });
+});
+
+describe("A fade on a slow device", () => {
+  /** The voice's volume after each frame, for a one-second fade in that Begin Play starts before the first. */
+  const volumes = async (frames: readonly number[]) => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+      playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] } });
+    await runtime.loadScripts([{ assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
+      source: 'export function onBeginPlay(ctx) { ctx.fadeInSound(ctx.playSound("clip", 1), 1, 1); }',
+      entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }] }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    commands.length = 0;
+    const heard = frames.map((seconds) => {
+      runtime.frame(seconds);
+      return commands.flatMap((command) => (command.type === "setVoiceGain" ? [command.volume] : [])).at(-1);
+    });
+    runtime.stop();
+    return heard;
+  };
+
+  it("takes its length in real time, though a frame longer than the physics steps cuts game time", async () => {
+    // Four 60 Hz steps are the longest game frame; these are three times that.
+    const [first, ...rest] = await volumes([0.01, 0.2, 0.2, 0.2, 0.2, 0.2]);
+    expect(first).toBeCloseTo(0.01, 9);
+    [0.21, 0.41, 0.61, 0.81, 1].forEach((volume, i) => expect(rest[i]).toBeCloseTo(volume, 9));
+  });
+
+  it("is not used up by a hitch in the frame it began", async () => {
+    const [first, second] = await volumes([5, 0.2]);
+    expect(first).toBeCloseTo(4 / 60, 9);
+    expect(second).toBeCloseTo(4 / 60 + 0.2, 9);
   });
 });

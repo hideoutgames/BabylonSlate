@@ -138,7 +138,14 @@ export class QualityTextureBlock extends TextureBlock {
   ): this | undefined {
     const start = state.compilationString.length;
     const result = super._buildBlock(state);
-    if (state.target !== NodeMaterialBlockTargets.Fragment) return result;
+    if (state.target !== NodeMaterialBlockTargets.Fragment) {
+      // A vertex has no neighbouring pixels to pick a mip level by: it reads the LOD wired in, else the full-resolution
+      // image, as Unreal does. Babylon writes the fragment stage's calls here too, one of which WebGL 2 has no name for.
+      state.compilationString = state.compilationString.slice(0, start) + state.compilationString.slice(start)
+        .replace(new RegExp(`texture2DLodEXT\\(${this.samplerName},`, "g"), `textureLod(${this.samplerName},`)
+        .replace(new RegExp(`texture2D\\((${this.samplerName},\\s*\\w+)\\)`, "g"), "textureLod($1, 0.0)");
+      return result;
+    }
     state._emitUniformFromString(
       "hapticTextureLodBias",
       NodeMaterialBlockConnectionPointTypes.Float,

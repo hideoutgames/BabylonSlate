@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { CopyPlusIcon, PlusIcon } from "lucide-react";
 import { VALUE_UNITS, assetTypeLabel, humanizePropertyLabel, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
@@ -227,6 +227,8 @@ export function PinListEditor({
   validateName,
   "data-testid": testId = "pin-list-editor",
 }: PinListEditorProps) {
+  // Two lists with the same rows can be mounted at once, one in each open tab.
+  const listId = useId();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
   const effectiveSelectedId = selectedId === undefined ? localSelectedId : selectedId;
@@ -407,7 +409,7 @@ export function PinListEditor({
                 {showOptional ? (
                   <Field orientation="horizontal">
                     <Checkbox
-                      id={`${testIdPrefix}-${row.id}-optional`}
+                      id={`${listId}-${row.id}-optional`}
                       checked={row.optional === true}
                       onCheckedChange={(checked) =>
                         onChange(
@@ -416,7 +418,7 @@ export function PinListEditor({
                       }
                       data-testid={`${testIdPrefix}-${row.id}-optional`}
                     />
-                    <FieldLabel htmlFor={`${testIdPrefix}-${row.id}-optional`}>
+                    <FieldLabel htmlFor={`${listId}-${row.id}-optional`}>
                       Optional
                     </FieldLabel>
                   </Field>
@@ -424,7 +426,7 @@ export function PinListEditor({
                 {showByReference ? (
                   <Field orientation="horizontal" className="w-auto">
                     <Checkbox
-                      id={`${testIdPrefix}-${row.id}-by-reference`}
+                      id={`${listId}-${row.id}-by-reference`}
                       checked={row.byReference === true}
                       onCheckedChange={(checked) =>
                         onChange(patchRow(rows, row.id, { byReference: checked === true }))
@@ -432,7 +434,7 @@ export function PinListEditor({
                       data-testid={`${testIdPrefix}-${row.id}-by-reference`}
                     />
                     <LabelHint hint="The Call takes a variable, and the function's writes change that variable.">
-                      <FieldLabel htmlFor={`${testIdPrefix}-${row.id}-by-reference`}>
+                      <FieldLabel htmlFor={`${listId}-${row.id}-by-reference`}>
                         Pass-By-Reference
                       </FieldLabel>
                     </LabelHint>
@@ -440,7 +442,7 @@ export function PinListEditor({
                 ) : null}
                 {showUnitField ? (
                   <Field orientation="horizontal" className="w-auto">
-                    <FieldLabel htmlFor={`${testIdPrefix}-${row.id}-unit`}>Unit</FieldLabel>
+                    <FieldLabel htmlFor={`${listId}-${row.id}-unit`}>Unit</FieldLabel>
                     <Select
                       value={normalizeValueUnit(row.unit) ?? "none"}
                       onValueChange={(unit) =>
@@ -448,7 +450,7 @@ export function PinListEditor({
                       }
                     >
                       <SelectTrigger
-                        id={`${testIdPrefix}-${row.id}-unit`}
+                        id={`${listId}-${row.id}-unit`}
                         size="sm"
                         className="w-32 text-xs"
                         data-testid={`${testIdPrefix}-${row.id}-unit`}
@@ -468,7 +470,7 @@ export function PinListEditor({
                 ) : null}
                 {showSignature ? (
                   <DelegateSignatureField
-                    id={`${testIdPrefix}-${row.id}-signature`}
+                    id={`${listId}-${row.id}-signature`}
                     entries={delegateSignatures}
                     value={row}
                     onChange={(signature) => onChange(patchRow(rows, row.id, signature))}
@@ -477,11 +479,11 @@ export function PinListEditor({
                 ) : null}
                 {showClassType ? (
                   <Field className="min-w-32 flex-1">
-                    <FieldLabel htmlFor={`${testIdPrefix}-${row.id}-class-type`}>
+                    <FieldLabel htmlFor={`${listId}-${row.id}-class-type`}>
                       Class Type
                     </FieldLabel>
                     <Button
-                      id={`${testIdPrefix}-${row.id}-class-type`}
+                      id={`${listId}-${row.id}-class-type`}
                       type="button"
                       variant="outline"
                       size="sm"
@@ -522,12 +524,12 @@ export function PinListEditor({
                   </Field>
                 ) : showTypeAsset ? (
                   <Field className="min-w-32 flex-1">
-                    <FieldLabel htmlFor={`${testIdPrefix}-${row.id}-type-asset`}>
+                    <FieldLabel htmlFor={`${listId}-${row.id}-type-asset`}>
                       {row.type === "enum" ? "Enum Type" : `${structLabel} Type`}
                     </FieldLabel>
                     <AssetPickerControl value={row.typeClassId}>
                       <Button
-                        id={`${testIdPrefix}-${row.id}-type-asset`}
+                        id={`${listId}-${row.id}-type-asset`}
                         type="button"
                         variant="outline"
                         size="sm"
@@ -545,17 +547,17 @@ export function PinListEditor({
                   </Field>
                 ) : showDefaultField ? (
                   <Field className="min-w-32 flex-1">
-                    <FieldLabel htmlFor={`${testIdPrefix}-${row.id}-default`}>
+                    <FieldLabel htmlFor={`${listId}-${row.id}-default`}>
                       Default
                     </FieldLabel>
                     {row.type === "tag" ? <TagPicker
                       mode="single"
-                      id={`${testIdPrefix}-${row.id}-default`}
+                      id={`${listId}-${row.id}-default`}
                       value={normalizeTag(Number(row.defaultValue ?? 0))}
                       onChange={(tag) => onChange(patchRow(rows, row.id, { defaultValue: String(tag) }))}
                       data-testid={`${testIdPrefix}-${row.id}-default`}
                     /> : <Input
-                      id={`${testIdPrefix}-${row.id}-default`}
+                      id={`${listId}-${row.id}-default`}
                       className="h-7 min-h-7"
                       value={row.defaultValue ?? ""}
                       data-testid={`${testIdPrefix}-${row.id}-default`}

@@ -233,6 +233,8 @@ export interface AnimMachineEvalState {
   /** Crossfade length of the transition that started the active blend. */
   blendSeconds: number;
   loopCount: number;
+  /** The facts of the state it blends from, which keep counting while that state blends out. */
+  blendFromFacts?: AnimStateFacts;
   /** Set only by a jump: the state it left, whose Exit event the next evaluation fires. */
   exitingStateId?: string;
 }
@@ -527,8 +529,8 @@ export interface AnimClipCatalogEntry {
   dependencyGuids?: string[];
   /** Sprite Animation or Animation clip duration. */
   durationMs?: number;
-  /** Sprite Animation frame count, for a player's Start Frame. */
-  frameCount?: number;
+  /** Where each Sprite Animation frame starts, 0 to 1 over the clip, for a player's Start Frame. */
+  frameStarts?: readonly number[];
   skeletonGuid?: string | null;
   modelGuid?: string;
   /** The Animation's events, or a Sprite Animation's frame events at their frames' start times. */
@@ -1271,14 +1273,14 @@ function resolvePoseGraphClips(
     const durationMs = typeof entry.durationMs === "number" && Number.isFinite(entry.durationMs) && entry.durationMs > 0
       ? entry.durationMs
       : undefined;
-    const frameCount = sprite && typeof entry.frameCount === "number" && entry.frameCount > 0 ? entry.frameCount : undefined;
+    const frameStarts = sprite && entry.frameStarts && entry.frameStarts.length > 0 ? entry.frameStarts : undefined;
     const events = entry.events && entry.events.length > 0 ? entry.events : undefined;
     const additive = sprite ? undefined : resolvedClipAdditive(entry, byGuid);
     const rootMotion = sprite ? undefined : entry.rootMotion;
     if (
       node.data.clipName === clipName &&
       node.data.durationMs === durationMs &&
-      node.data.frameCount === frameCount &&
+      sameJsonValue(node.data.frameStarts ?? null, frameStarts ?? null) &&
       sameJsonValue(node.data.events ?? null, events ?? null) &&
       sameJsonValue(node.data.additive ?? null, additive ?? null) &&
       sameJsonValue(node.data.rootMotion ?? null, rootMotion ?? null)
@@ -1286,7 +1288,7 @@ function resolvePoseGraphClips(
     changed = true;
     const data: Record<string, unknown> = { ...node.data, clipName };
     if (durationMs !== undefined) data.durationMs = durationMs; else delete data.durationMs;
-    if (frameCount !== undefined) data.frameCount = frameCount; else delete data.frameCount;
+    if (frameStarts) data.frameStarts = frameStarts; else delete data.frameStarts;
     if (events) data.events = events; else delete data.events;
     if (additive) data.additive = additive; else delete data.additive;
     if (rootMotion) data.rootMotion = rootMotion; else delete data.rootMotion;

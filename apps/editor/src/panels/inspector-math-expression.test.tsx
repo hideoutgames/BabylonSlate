@@ -1,3 +1,4 @@
+import { strayReferences } from "@haptic/editor-kit/test-support/stray-references";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
@@ -96,4 +97,10 @@ describe("commitMathExpressionFormula", () => {
     expect(next.functionGraphs!.fn!.edges.map((edge) => edge.targetHandle)).toEqual(["in_b"]);
     expect(next.nodes).toEqual([]);
   });
+});
+
+it("labels its Formula while another tab shows a Math Expression", () => {
+  const details = <MathExpressionDetails nodeId="mx" data={{ formula: "y = a * 2" }} formulaField={FIELD} onPatch={() => {}} />;
+  render(<><div>{details}</div><div data-testid="shown">{details}</div></>);
+  expect(strayReferences(screen.getByTestId("shown"))).toEqual([]);
 });

@@ -157,6 +157,15 @@ describe("rotator object helpers", () => {
     expect(lerpRotator(from, to, Number.NaN).yaw).toBeCloseTo(0, 5);
   });
 
+  it.each([[1, 90], [3, 10], [3, -10], [0.01, 5000]])("carries a turn of %f degrees on %f times as far", (yaw, alpha) => {
+    const from = { pitch: 0, yaw: 0, roll: 0 };
+    const to = { pitch: 0, yaw, roll: 0 };
+    expect(lerpRotator(from, to, alpha).yaw).toBeCloseTo(yaw * alpha, 3);
+    expect(quatToRotator(slerpQuats(rotatorToQuat(from), rotatorToQuat(to), alpha)).yaw).toBeCloseTo(yaw * alpha, 3);
+    // Between the same two rotations there is no turn to carry on.
+    expect(lerpRotator(to, to, alpha).yaw).toBeCloseTo(yaw, 5);
+  });
+
   it("normalizes a quaternion to unit length", () => {
     const normalized = normalizeQuat({ x: 0, y: 0, z: 0, w: 2 });
     expect(normalized.x).toBeCloseTo(0, 4);

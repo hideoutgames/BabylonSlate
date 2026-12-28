@@ -1,13 +1,13 @@
 import { setSceneGameTimePaused } from "./scene-game-time";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { AddBlock } from "@babylonjs/core/Materials/Node/Blocks/addBlock";
 import { ArcTan2Block } from "@babylonjs/core/Materials/Node/Blocks/arcTan2Block";
 import { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBlock";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { FragmentOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/fragmentOutputBlock";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
-import { ModBlock } from "@babylonjs/core/Materials/Node/Blocks/modBlock";
 import { MultiplyBlock } from "@babylonjs/core/Materials/Node/Blocks/multiplyBlock";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { PrecisionDate } from "@babylonjs/core/Misc/precisionDate";
@@ -62,6 +62,17 @@ describe("material node contracts", () => {
     return { operations, source: block };
   }
   const T = TrigonometryBlockOperations;
+  it("rounds halves up, which GLSL's round leaves to the device", async () => {
+    const doc = createDefaultMaterialDocument();
+    node(doc, "round", "math.round", { "default:value": [2.5] });
+    wire(doc, "round", "out", "output", "roughness");
+    const result = await compile(doc);
+    const { operations, source } = trigChain(result.material.getBlockByName(nodeBlockName(doc, "round")));
+    expect(operations).toEqual([T.Floor]);
+    expect(source).toBeInstanceOf(AddBlock);
+    expect(((source as AddBlock).right.connectedPoint!.ownerBlock as InputBlock).value).toBe(0.5);
+  });
+
   it.each([
     ["math.sinDegrees", [T.Sin, T.Radians]],
     ["math.cosDegrees", [T.Cos, T.Radians]],
@@ -89,27 +100,9 @@ describe("material node contracts", () => {
       block instanceof TrigonometryBlock && block.input.connectedPoint?.ownerBlock instanceof ArcTan2Block);
     expect(conversions.map((block) => block.operation)).toEqual([T.Degrees, T.Degrees, T.Degrees]);
   });
-  it("compiles Modulo over positive operands and restores the sign of A", async () => {
-    const doc = createDefaultMaterialDocument();
-    node(doc, "a", "input.time");
-    node(doc, "mod", "math.mod");
-    wire(doc, "a", "time", "mod", "a");
-    wire(doc, "mod", "out", "output", "emissive");
-    const result = await compile(doc);
-    const mod = result.material.attachedBlocks.find((block): block is ModBlock => block instanceof ModBlock)!;
-    const operation = (point: NodeMaterialConnectionPoint) => {
-      const source = point.connectedPoint?.ownerBlock;
-      return source instanceof TrigonometryBlock ? source.operation : undefined;
-    };
-    // GLSL `mod` takes the sign of B, so the block takes |A| and |B| and the sign of A scales its result.
-    expect([operation(mod.left), operation(mod.right)]).toEqual([T.Abs, T.Abs]);
-    const scaled = mod.output.endpoints.map((point) => point.ownerBlock).find((block): block is MultiplyBlock => block instanceof MultiplyBlock)!;
-    expect(operation(scaled.left)).toBe(T.Sign);
-  });
-
   /**
    * The value at `point`, evaluated over the compiled blocks feeding it with each block's GLSL (componentwise, a Float
-   * operand filling every component). Covers the blocks Truncate and Sphere Mask compose.
+   * operand filling every component). Covers the blocks Truncate, Modulo and Sphere Mask compose.
    */
   function evaluate(point: NodeMaterialConnectionPoint): number[] {
     const block = point.ownerBlock;
@@ -133,6 +126,8 @@ describe("material node contracts", () => {
       case "MultiplyBlock": return each((a, b) => a * b);
       case "DivideBlock": return each((a, b) => a / b);
       case "MaxBlock": return each(Math.max);
+      case "AddBlock": return each((a, b) => a + b);
+      case "ModBlock": return each((a, b) => a - b * Math.floor(a / b));
       case "OneMinusBlock": return input(0).map((value) => 1 - value);
       case "DistanceBlock": return [Math.hypot(...each((a, b) => a - b))];
     }
@@ -155,6 +150,30 @@ describe("material node contracts", () => {
     const result = await compile(doc);
     const block = result.material.getBlockByName(nodeBlockName(doc, "truncate"))!;
     const actual = evaluate(block.outputs[0]!);
+    expect(actual).toHaveLength(expected.length);
+    actual.forEach((component, index) => expect(component).toBeCloseTo(expected[index]!, 12));
+  });
+
+  // As the Class graph's Modulo: the sign of A, and 0 for a B of 0.
+  it.each([
+    [[5], [3], [2]],
+    [[-5], [3], [-2]],
+    [[5], [-3], [2]],
+    [[-5], [-3], [-2]],
+    [[5.5], [2], [1.5]],
+    [[1], [0], [0]],
+    [[0], [0], [0]],
+    [[-5, 5, 5], [3, 0, -3], [-2, 0, 2]],
+  ])("takes %j modulo %j as %j", async (a, b, expected) => {
+    const doc = createDefaultMaterialDocument();
+    for (const [id, value] of [["a", a], ["b", b]] as const) {
+      node(doc, id, value.length === 1 ? "const.float" : "const.vec3", { value });
+      wire(doc, id, "out", "mod", id);
+    }
+    node(doc, "mod", "math.mod");
+    wire(doc, "mod", "out", "output", "emissive");
+    const result = await compile(doc);
+    const actual = evaluate(result.material.getBlockByName(nodeBlockName(doc, "mod"))!.outputs[0]!);
     expect(actual).toHaveLength(expected.length);
     actual.forEach((component, index) => expect(component).toBeCloseTo(expected[index]!, 12));
   });
@@ -292,7 +311,7 @@ describe("material node contracts", () => {
     expect(result.material.compiledShaders).toContain("color");
   });
 
-  for (const domain of ["surface", "postProcess", "particle"] as const) {
+  for (const domain of ["surface", "postProcess", "particle", "portal"] as const) {
     it.each(["perlin", "voronoi", "worley"])(`compiles every %s noise output in ${domain}`, async (kind) => {
       const doc = createDefaultMaterialDocument("Noise", domain);
       doc.edges = [];
@@ -312,7 +331,8 @@ describe("material node contracts", () => {
           wire(doc, "secondNoise", "out", "channels", "y");
         }
       }
-      wire(doc, "channels", domain === "surface" ? "xyz" : "xyzw", "output", domain === "surface" ? "emissive" : "color");
+      const lit = domain === "surface" || domain === "portal";
+      wire(doc, "channels", lit ? "xyz" : "xyzw", "output", lit ? "emissive" : "color");
       // Noise is legal in the vertex stage too; sharing one operation between
       // displacement and color must not break Babylon's stage realization.
       if (domain === "surface") wire(doc, "channels", "xyz", "output", "worldPositionOffset");
@@ -327,6 +347,23 @@ describe("material node contracts", () => {
       }
     });
   }
+
+  it.each(["masked", "translucent"] as const)("builds a node all three Portal Output pins read once, in the pixel stage, under %s", async (blendMode) => {
+    const doc = { ...createDefaultMaterialDocument("Rift", "portal"), blendMode };
+    doc.edges = [];
+    node(doc, "uv", "input.uv");
+    node(doc, "ripple", "noise.perlin");
+    node(doc, "shift", "vector.combine");
+    wire(doc, "uv", "uv", "ripple", "coordinates");
+    for (const axis of ["x", "y", "z"]) wire(doc, "ripple", "out", "shift", axis);
+    wire(doc, "ripple", "out", "output", "mask");
+    wire(doc, "shift", "xyz", "output", "emissive");
+    wire(doc, "shift", "xy", "output", "offset");
+    const { material } = await compile(doc);
+    const [vertex, fragment] = material.compiledShaders.split("// Fragment shader");
+    const calls = (source: string) => source.slice(source.indexOf("void main")).match(/perlin\w*\(/gi) ?? [];
+    expect([calls(vertex!).length, calls(fragment!).length]).toEqual([0, 1]);
+  });
 
   it.each([
     ["math.atan2", ["y", "x"]],

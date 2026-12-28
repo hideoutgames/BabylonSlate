@@ -2,7 +2,7 @@
 node: timeline.getClip
 ---
 
-# Get Timeline Asset Clip
+# Get Timeline Clip
 
 Returns one of a Timeline asset's clips through its Timeline, to play and control from any script.
 

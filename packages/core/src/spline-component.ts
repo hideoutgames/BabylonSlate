@@ -151,7 +151,8 @@ export function sampleSplineArcPath(path: SplineArcPath, distance: number): Spli
   if (points.length < 2 || !(length > 0)) {
     return { position: [...(points[0] ?? [0, 0, 0])], direction: [0, 0, 0] };
   }
-  const travelled = Number.isFinite(distance) ? distance : 0;
+  // An endless distance is past an open path's end; on a loop it is nowhere in particular, so it reads the first point.
+  const travelled = Number.isFinite(distance) || (!path.closed && !Number.isNaN(distance)) ? distance : 0;
   const at = path.closed ? ((travelled % length) + length) % length : Math.max(0, Math.min(length, travelled));
   let low = 0, high = distances.length - 1;
   while (high - low > 1) {

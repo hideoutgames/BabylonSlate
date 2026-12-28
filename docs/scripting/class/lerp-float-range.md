@@ -11,7 +11,7 @@ Returns the value at **Alpha** between **Min** and **Max**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Min | Float | The value at **Alpha** 0. |
-| Max | Float | The value at **Alpha** 1. |
+| Max | Float | The value at **Alpha** 1. Defaults to 1. |
 | Alpha | Float | 0 returns **Min** and 1 returns **Max**. |
 
 ## Outputs

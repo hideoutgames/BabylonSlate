@@ -27,12 +27,13 @@ export function samePlainData(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Copy of the arrays and plain objects inside `value`. Any other object, such as
+ * Copy of the arrays, typed arrays and plain objects inside `value`. Any other object, such as
  * a live actor or component, stays the same reference.
  */
 export function copyPlainData<T>(value: T): T {
   if (Array.isArray(value)) return value.map(copyPlainData) as T;
   if (!value || typeof value !== "object") return value;
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) return (value as unknown as Float32Array).slice() as T;
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, copyPlainData(entry)])) as T;

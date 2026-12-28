@@ -47,6 +47,7 @@ import { AtlasReferrerIndex } from "./registry-atlas";
 import { assetFileSuffix } from "./unique-names";
 import { buildFolderTree, isWithinFolder, joinRelative, joinRootPath, parentPath } from "./registry-paths";
 import {
+  ASSET_WRITE_WAIT_MS,
   RegistryGenerationClock,
   type AreaEmissionProcessor,
   type AssetCopyOptions,
@@ -1146,6 +1147,25 @@ export class AssetRegistry {
       if (this.textureWriteChain.get(guid) === settled) this.textureWriteChain.delete(guid);
     });
     return next;
+  }
+
+  /**
+   * Resolves when the writes now running or queued on these assets have ended, whatever came of them, or after
+   * `ASSET_WRITE_WAIT_MS`, or when `signal` aborts. A write changes the file and then its catalog entry, over a second
+   * or more for a large Texture, and fails every read meanwhile: whoever retries such a read waits here first.
+   */
+  async assetWritesSettled(guids: Iterable<string>, signal?: AbortSignal): Promise<void> {
+    const writes = [...guids].flatMap((guid) => this.textureWriteChain.get(guid) ?? []);
+    if (!writes.length || signal?.aborted) return;
+    let stop!: () => void;
+    const stopped = new Promise<void>((resolve) => { stop = resolve; });
+    const timer = setTimeout(stop, ASSET_WRITE_WAIT_MS);
+    signal?.addEventListener("abort", stop, { once: true });
+    try { await Promise.race([Promise.all(writes), stopped]); }
+    finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   /** New GUIDs are not in the asset queue yet, but their files belong in a pending move. */

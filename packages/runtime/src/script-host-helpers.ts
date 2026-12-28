@@ -58,11 +58,13 @@ export function transformTarget(target: unknown): Actor | null {
   return actor;
 }
 
+/** The smallest collider or query shape size a script gives, as the Collider's Inspector rows allow. */
+export const MIN_COLLIDER_EXTENT = 0.001;
+
 type ScriptNumbers<T extends string> = Partial<Record<T, unknown>> | null | undefined;
 
 // Each component is coerced with `Number`, a missing (null or undefined) one taking its fallback; the
 // result is null when any is not finite.
-
 export function finiteVector(value: ScriptNumbers<"x" | "y" | "z">, fallback: number): Vec3 | null {
   if (!value || typeof value !== "object") return null;
   const x = Number(value.x ?? fallback);

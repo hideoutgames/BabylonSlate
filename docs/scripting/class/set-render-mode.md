@@ -8,10 +8,10 @@ Switches between PBR and CEL rendering for the current session.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Mode | RenderMode |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Mode | RenderMode | Defaults to `pbr`. |
 
 ## Outputs
 

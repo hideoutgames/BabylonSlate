@@ -391,11 +391,11 @@ describe("Material details panel", () => {
     harness.content = doc as unknown as Record<string, unknown>;
     harness.selectedNodeId = "tint";
     const { rerender } = render(<MaterialDetailsPanel {...panelProps} />);
-    fireEvent.click(document.getElementById("property-perInstance")!);
+    fireEvent.click(screen.getByTestId("property-perInstance"));
     expect(lastCommit().nodes.find((node) => node.id === "tint")?.properties.perInstance).toBe(true);
     harness.selectedNodeId = "albedo";
     rerender(<MaterialDetailsPanel {...panelProps} />);
-    expect(document.getElementById("property-perInstance")).toBeNull();
+    expect(screen.queryByTestId("property-perInstance")).toBeNull();
   });
 
   it("shows material settings when no node is selected", () => {
@@ -716,7 +716,7 @@ describe("Material details panel", () => {
     harness.selectedNodeId = "mask";
     render(<MaterialDetailsPanel {...panelProps} />);
     for (const [channel, label] of [["r", "X"], ["g", "Y"], ["b", "Z"], ["a", "W"]]) {
-      expect(document.getElementById(`property-mask-${channel}-caption`)?.textContent).toBe(label);
+      expect(screen.getByRole("checkbox", { name: label })).toBe(screen.getByTestId(`property-mask-${channel}`));
     }
   });
 
@@ -781,7 +781,7 @@ describe("Material details for several selected nodes", () => {
     const value = screen.getByTestId<HTMLInputElement>("property-value");
     expect(value.value).toBe("Mixed Values");
     // Per Instance and Parameter Name belong to the parameter alone.
-    expect(document.getElementById("property-perInstance")).toBeNull();
+    expect(screen.queryByTestId("property-perInstance")).toBeNull();
     expect(screen.queryByTestId("property-name")).toBeNull();
     fireEvent.focus(value);
     fireEvent.change(value, { target: { value: "Mixed Values+4" } });

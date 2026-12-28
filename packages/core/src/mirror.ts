@@ -1,10 +1,16 @@
 import { UNITS_PER_METRE } from "./world-units";
 import { normalizeUpdateRate, type UpdateRate } from "./update-rate";
+import { holdToRange, type ValueRange } from "./value-range";
 
 export const MIRROR_CLASS_ID = "MirrorComponent";
 
-/** Lowest Resolution Scale: below it a reflection is too coarse to read as a mirror. */
-const MIN_MIRROR_RESOLUTION_SCALE = 0.1;
+/** What a mirror's numbers are held to by the Inspector and by a write while the game runs. */
+export const MIRROR_RANGES = {
+  width: { min: 1 },
+  height: { min: 1 },
+  /** Below its least a reflection is too coarse to read as a mirror. */
+  resolutionScale: { min: 0.1, max: 1 },
+} as const satisfies Record<string, ValueRange>;
 
 /**
  * What a Mirror draws live, most first. `movingActors` draws only the actors that can move (every actor a Reflection
@@ -26,7 +32,7 @@ export type MirrorProperties = {
   /** Surface size along the component's local X and Y; actor and component scale also apply. */
   width: number;
   height: number;
-  /** Reflection resolution as a fraction of the view's, from `MIN_MIRROR_RESOLUTION_SCALE` to 1. */
+  /** Reflection resolution as a fraction of the view's, within `MIRROR_RANGES`. */
   resolutionScale: number;
   /** Multiplies the reflection on the built-in surface; a Material override decides its own look. */
   tint: [number, number, number];
@@ -48,9 +54,7 @@ export function parseMirrorProperties(value: unknown): MirrorProperties {
     reflects: MIRROR_REFLECTS.includes(source.reflects as MirrorReflects) ? source.reflects as MirrorReflects : "everything",
     width: positive(source.width, 2 * UNITS_PER_METRE),
     height: positive(source.height, 2 * UNITS_PER_METRE),
-    resolutionScale: finite(source.resolutionScale)
-      ? Math.min(1, Math.max(MIN_MIRROR_RESOLUTION_SCALE, source.resolutionScale))
-      : 1,
+    resolutionScale: finite(source.resolutionScale) ? holdToRange(source.resolutionScale, MIRROR_RANGES.resolutionScale) : 1,
     tint,
     materialGuid: typeof source.materialGuid === "string" && source.materialGuid.trim() ? source.materialGuid.trim() : null,
     updateRate: normalizeUpdateRate(source.updateRate),

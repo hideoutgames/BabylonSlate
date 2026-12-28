@@ -106,4 +106,18 @@ describe("transform nodes", () => {
     transform[field].x = 99;
     expect(read).toEqual([before]);
   });
+
+  it.each(["transform.setScale", "transform.setWorldScale"])("%s keeps the original size until its Scale is set", (typeId) => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g", kind: "event",
+      nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "set", typeId)],
+      edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "set", targetPinId: "execIn" }],
+    };
+    const body = compileGraph(graph, { assetGuid: "a", registry }).source.replace(/export\s+function\s+/g, "function ");
+    const written: unknown[] = [];
+    const write = (_actor: unknown, scale: unknown) => written.push(scale);
+    (new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => void)({ self: {}, setActorScale: write, setActorWorldScale: write });
+    expect(written).toEqual([{ x: 1, y: 1, z: 1 }]);
+  });
 });

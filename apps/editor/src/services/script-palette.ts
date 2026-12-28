@@ -9,10 +9,11 @@ import { isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost, offersActorN
 import {
   ANIM_NOTIFY_EVENT_TYPE,
   EXTENSION_NODE_TYPE_PREFIX,
+  INPUT_EVENT,
   REROUTE_NODE_TYPE,
   drawsAsLatent,
+  eventNameForEntry,
   isEventEntryNodeType,
-  isTouchEventNodeType,
   type NodeDefinition,
   type NodeRegistry,
   enumTypedNodeTitle,
@@ -30,17 +31,18 @@ import {
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
   sceneAssetClassId,
 } from "@haptic/object-model";
-import { GLOBAL_EVENT_NODE_TYPE_IDS, globalEventNodeTitle, isGlobalEventNodeType } from "@haptic/scripting-nodes";
+import { GLOBAL_EVENT_NODE_TYPE_IDS, globalEventNodeTitle } from "@haptic/scripting-nodes";
 import type { PaletteNode, SerializedPin } from "@haptic/graph-ui";
 import { classLineageIncludesAny, isScriptCatalogNodeAllowed, nativeEventStubs } from "../lib/class-members";
 import { newCustomEventName } from "../lib/custom-event-names";
 import { extensionNodesFingerprint } from "./extension-nodes";
 import { DATA_GRAPH_NODES, dataGraphMetadata, dataGraphNodeTitle } from "../lib/data-graph";
+import { nodeWorksInEditorTool } from "../lib/editor-tool-nodes";
 import { inputAssetLabels } from "../lib/input-asset-catalog";
 import { saveFieldNodeProperties, saveFieldNodeTitle } from "../lib/save-game-field-nodes";
 import { customEventRows, knownClassIdSet } from "./graph-class-symbols";
 import { defaultNodeRegistry } from "./graph-hydration";
-import { isInputEvent, withSelfClassPins } from "./graph-node-refresh";
+import { withSelfClassPins } from "./graph-node-refresh";
 import {
   callCustomEventPaletteNodes,
   callFunctionPaletteNodes,
@@ -112,7 +114,7 @@ function structPaletteNodes(
 }
 
 function saveGamePaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPaletteOptions): PaletteNode[] {
-  if (isEditorGraphHost(options ?? {}) || isPureAnimGraphHost(options?.animationGraphHost)) return [];
+  if (isPureAnimGraphHost(options?.animationGraphHost)) return [];
   return (options?.saveGameDefinition?.fields ?? []).flatMap((field) =>
     ["getField", "setField", "migrationGetField", "migrationSetField"].map((operation): PaletteNode => {
       const def = nodeRegistry.get(`saveGame.${operation}`)!;
@@ -471,16 +473,17 @@ export function scriptCatalogPaletteNode(
 /** Whether the palette of the host's graph lists a catalog node. */
 function catalogNodeListed(def: NodeDefinition, options?: ScriptPaletteOptions): boolean {
   if (def.internal) return false;
-  if ((def.id.startsWith("saveGame.") || def.id === "flow.event.gameLoaded" || def.id === "flow.event.saveMigration") && isEditorGraphHost(options ?? {})) return false;
   // Events, custom ones included, belong in the Event Graph; a function runs from its own entry node.
   if (options?.activeFunctionId && isEventEntryNodeType(def.id)) return false;
-  if ((isInputEvent(def.id) || def.id === "input.onAnyKeyPressed" || isTouchEventNodeType(def.id)) &&
+  if (isEditorGraphHost(options ?? {}) && !nodeWorksInEditorTool(def, {}, options)) return false;
+  // Input events run in the tick that has the input, so only in graphs whose object ticks.
+  if (eventNameForEntry({ typeId: def.id, properties: {} }) === INPUT_EVENT &&
     (options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick"))) return false;
   if (def.editorOnly && !isEditorGraphHost(options ?? {})) {
     return false;
   }
-  // Extension nodes call a game library, which editor graphs and Animation Graphs never load.
-  if (def.id.startsWith(EXTENSION_NODE_TYPE_PREFIX) && (isEditorGraphHost(options ?? {}) || options?.animationGraphHost)) {
+  // Extension nodes call a game library, which Animation Graphs never load.
+  if (def.id.startsWith(EXTENSION_NODE_TYPE_PREFIX) && options?.animationGraphHost) {
     return false;
   }
   if (def.hosts?.length && !classLineageIncludesAny(def.hosts, options)) {
@@ -507,8 +510,8 @@ export function scriptGraphTakesNode(
   if (typeId === ANIM_NOTIFY_EVENT_TYPE) return options.animationGraphHost === "object";
   if (typeId === ANIM_POSE_USE_CACHED_TYPE) return options.animationGraphHost === "pose";
   if (!isInjectedScriptNode(typeId)) return catalogNodeListed(def, options);
+  if (isEditorGraphHost(options) && !nodeWorksInEditorTool(def, data, options)) return false;
   if (isOwnedGetNode(typeId)) return options.ownedActors !== undefined;
-  if (isGlobalEventNodeType(typeId)) return !isEditorGraphHost(options);
   return typeof data.classId !== "string" || otherClassAllowedOnHost(data.classId, options);
 }
 
@@ -580,11 +583,11 @@ export function graphReceivesGlobalEvents(options?: ScriptPaletteOptions): boole
 
 /**
  * Call Global <Name> and Add Global <Name> per Global Event. The call goes wherever exec nodes do; the event only
- * where `graphReceivesGlobalEvents`. Editor-only graphs (Editor Utility Objects, Editor Function Libraries) get
- * neither: no game runs there to deliver one.
+ * where `graphReceivesGlobalEvents`. Editor tools' graphs list neither (`nodeWorksInEditorTool`): no game runs there to
+ * deliver one.
  */
 function globalEventPaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPaletteOptions): PaletteNode[] {
-  if (isEditorGraphHost(options ?? {}) || isPureAnimGraphHost(options?.animationGraphHost)) return [];
+  if (isPureAnimGraphHost(options?.animationGraphHost)) return [];
   const callDef = nodeRegistry.get(GLOBAL_EVENT_NODE_TYPE_IDS.call);
   const eventDef = nodeRegistry.get(GLOBAL_EVENT_NODE_TYPE_IDS.event);
   if (!callDef || !eventDef) return [];
@@ -700,8 +703,7 @@ function scriptPaletteInjectorNodes(
       options,
     );
   }
-  return markOutOfContext(
-    [
+  const rows = [
       ...animEventPaletteNodes(nodeRegistry, options),
       ...inputEventPaletteNodes(nodeRegistry, options),
       ...callCustomEventPaletteNodes(nodeRegistry, options),
@@ -720,9 +722,11 @@ function scriptPaletteInjectorNodes(
       ...saveGamePaletteNodes(nodeRegistry, options),
       ...dataPaletteNodes(nodeRegistry, options),
       ...enumPaletteNodes(nodeRegistry, options),
-    ],
-    options,
-  );
+  ];
+  return markOutOfContext(isEditorGraphHost(options ?? {}) ? rows.filter((row) => {
+    const def = nodeRegistry.get(row.nodeType ?? row.id);
+    return !def || nodeWorksInEditorTool(def, row.defaultData, options);
+  }) : rows, options);
 }
 
 /**

@@ -8,10 +8,10 @@ Applies a Low, Medium, High or Ultra quality tier to the current session.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Preset | ScalabilityPreset |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Preset | ScalabilityPreset | Defaults to `medium`. |
 
 ## Outputs
 

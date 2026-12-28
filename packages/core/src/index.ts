@@ -135,6 +135,8 @@ export * from "./fog-volume";
 export * from "./decal";
 export * from "./mirror";
 export * from "./portal";
+export * from "./value-range";
+export * from "./component-value-ranges";
 export * from "./update-rate";
 export * from "./reflection-probe";
 export * from "./outline-component";

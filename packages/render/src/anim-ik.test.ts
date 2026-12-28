@@ -4,7 +4,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
-import type { AnimLookAtChange, AnimTwoBoneIkChange } from "@haptic/core";
+import { animBranchFilterKey, type AnimBoneModifier, type AnimLookAtChange, type AnimTransformBoneChange, type AnimTwoBoneIkChange } from "@haptic/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { modifiedLocalTrs, readNodeTrs, TRS_LENGTH, turnAbout } from "./anim-bone-modifiers";
 import { applyPose, bindPoseClip, poseRigFor, type PoseClip, type PoseLayering } from "./anim-pose";
@@ -162,6 +162,89 @@ describe("Look at", () => {
     nodes.actor.position.set(0, 0, 3);
     pose(lookAt({ target: [5, 4, 3], targetSpace: "world" }));
     expect(actorAxis(nodes.hand, Vector3.Up())).toEqual([1, 0, 0]);
+  });
+});
+
+describe("Changes from both states of a crossfade", () => {
+  type Change = PoseLayering["modifiers"][number];
+  /** `left` and `right` as the states of a crossfade `t` through send them. */
+  const crossfade = (t: number, left: Change[], right: Change[]) => pose(
+    ...[left, right].flatMap((changes, side) => changes.map((change): AnimBoneModifier => ({ ...change, sides: [{ blend: 0, side, weight: side === 0 ? 1 - t : t }] }))),
+  );
+  /** Degrees the hand's aim is turned from the pose, toward +X. */
+  const aim = () => {
+    const [x, y] = actorAxis(nodes.hand, Vector3.Up());
+    return Number(((Math.atan2(x!, y!) * 180) / Math.PI).toFixed(2)) + 0;
+  };
+  const times = [0.25, 0.5, 0.75];
+
+  it("hold a Look at both states have, and turn from one target to the other", () => {
+    const [left, right] = [lookAt({ target: [-5, 4, 0] }), lookAt({ target: [5, 4, 0] })];
+    expect(times.map((t) => { crossfade(t, [right], [right]); return aim(); })).toEqual([90, 90, 90]);
+    expect(times.map((t) => { crossfade(t, [left], [right]); return aim(); })).toEqual([-45, 0, 45]);
+    // Each state's own Alpha still counts: a quarter of the way from the pose's 0 and 90 degrees' half.
+    crossfade(0.5, [{ ...right, alpha: 0.5 }], [right]);
+    expect(aim()).toBe(67.5);
+  });
+
+  it("keep a hand on the effector both states reach for", () => {
+    const reach = ik({ effector: [1, 2, 0] });
+    expect(times.map((t) => { crossfade(t, [reach], [reach]); return actorAt(nodes.hand); })).toEqual([[1, 2, 0], [1, 2, 0], [1, 2, 0]]);
+  });
+
+  it("add what both states add once", () => {
+    const lift = (y: number): AnimTransformBoneChange => ({ kind: "transform", bone: "hand", alpha: 1, translation: { value: [0, y, 0], mode: "add", space: "parent" } });
+    expect(times.map((t) => { crossfade(t, [lift(1)], [lift(1)]); return nodes.hand.position.y; })).toEqual([2, 2, 2]);
+    expect(times.map((t) => { crossfade(t, [lift(1)], [lift(3)]); return nodes.hand.position.y; })).toEqual([2.5, 3, 3.5]);
+    // A bone only one state changes mixes with the pose.
+    expect(times.map((t) => { crossfade(t, [{ ...lift(2), bone: "arm" }], [lift(1)]); return [nodes.arm.position.y, nodes.hand.position.y]; }))
+      .toEqual([[2.5, 1.25], [2, 1.5], [1.5, 1.75]]);
+  });
+
+  it("apply one state's controls on each other, never on the other state's", () => {
+    // The arm turns, then the hand looks at the target from where the arm took it.
+    const turned = (angle: number): Change[] => [
+      { kind: "transform", bone: "arm", alpha: 1, rotation: { value: Quaternion.RotationAxis(Vector3.Forward(), angle).asArray(), mode: "add", space: "actor" } },
+      lookAt({ target: [5, 4, 0] }),
+    ];
+    const rotations = () => [nodes.arm, nodes.hand].map((node) => node.rotationQuaternion!.clone());
+    pose(...turned(0.4));
+    const from = rotations();
+    pose(...turned(-0.8));
+    const to = rotations();
+    for (const t of times) {
+      crossfade(t, turned(0.4), turned(-0.8));
+      rotations().forEach((rotation, i) => expect(Math.abs(Quaternion.Dot(rotation, Quaternion.Slerp(from[i]!, to[i]!, t)))).toBeCloseTo(1, 6));
+    }
+  });
+
+  it("mix a blend inside each state before the states", () => {
+    const at = (x: number, ...sides: [number, number, number][]) => ({ ...lookAt({ target: [x, 4, 0] }), sides: sides.map(([blend, side, weight]) => ({ blend, side, weight })) });
+    // Both states blend the same Look at with itself: the hand holds its aim (0.68 of it when each change took its turn).
+    pose(at(5, [0, 0, 0.5], [1, 0, 0.5]), at(5, [0, 0, 0.5], [1, 1, 0.5]), at(5, [0, 1, 0.5], [2, 0, 0.5]), at(5, [0, 1, 0.5], [2, 1, 0.5]));
+    expect(aim()).toBe(90);
+    // One state halfway between left and right, the other right: a quarter of the way to the first.
+    pose(at(-5, [0, 0, 0.25], [1, 0, 0.5]), at(5, [0, 0, 0.25], [1, 1, 0.5]), at(5, [0, 1, 0.75]));
+    expect(aim()).toBe(67.5);
+  });
+
+  it("mix a Layered Blend's inputs by each bone's own weight", () => {
+    if (!rig) pose();
+    const blends = [{ filters: [animBranchFilterKey([{ bone: "hand", blendDepth: 0 }])], weights: [0.5] }];
+    const lift = (bone: string, y: number, input: number): AnimBoneModifier => ({ kind: "transform", bone, alpha: 1, translation: { value: [0, y, 0], mode: "add", space: "parent" },
+      sides: [{ blend: 1, side: input + 1, weight: input < 0 ? 1 : 0.5, masks: [{ blend: 0, input }] }] });
+    // The hand is half the layer's; the arm, outside its branch, is the Base Pose's alone.
+    applyPose(rig!.rig, 1, rig!.clips, [frame++ % 10], [1], { masks: [], blends, modifiers: [lift("arm", 1, -1), lift("hand", 1, -1), lift("arm", 5, 0), lift("hand", 3, 0)] });
+    expect([nodes.arm.position.y, nodes.hand.position.y]).toEqual([2, 3]);
+  });
+
+  it("change nothing, to the last bit, when one state alone changes bones", () => {
+    const changes = [lookAt({ target: [5, 4, 1], alpha: 0.3 }), ik({ effector: [0.6, 2.2, 0.5], alpha: 0.7 }), lookAt({ target: [-1, 4, 0], alpha: 0.45, limitDegrees: 40 })];
+    const bits = () => [nodes.spine, nodes.arm, nodes.hand].flatMap((node) => [...node.position.asArray(), ...node.rotationQuaternion!.asArray(), ...node.scaling.asArray()]);
+    pose(...changes);
+    const alone = bits();
+    crossfade(0, changes, []);
+    expect(bits()).toEqual(alone);
   });
 });
 

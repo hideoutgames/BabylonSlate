@@ -6,6 +6,7 @@ export * from "./type-context";
 export * from "./validate";
 export * from "./compiled-nodes";
 export * from "./node-registry";
+export * from "./node-context-members";
 export { CONTAINER_REFERENCE_HELPERS, copyExpression, COW_HELPERS, isCopiedByValue, mayBeCowContainer } from "./cow-helpers";
 export * from "./compile";
 export { ENGINE_ONLY_LOOP_BODY_NODES } from "./compile-codegen-state";
@@ -38,6 +39,7 @@ export {
 } from "./asset-registry-types";
 export * from "./member-pin-type";
 export * from "./type-defaults";
+export { structFieldDefaultLiteral, typeDefaultLiteral, type DefaultSchemas } from "./type-default-literal";
 export * from "./data-values";
 export * from "./data-catalog";
 export * from "./enum-switch-pins";

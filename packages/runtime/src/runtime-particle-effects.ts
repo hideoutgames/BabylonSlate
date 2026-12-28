@@ -8,6 +8,7 @@ import {
 import type { Actor, EngineObject } from "@haptic/object-model";
 import { composeActorWorldTransforms } from "./actor-world-transform";
 import type { LogSeverity } from "./log-ring";
+import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { asActor, finiteRotator, finiteVector } from "./script-host-helpers";
 
@@ -31,8 +32,13 @@ interface ParticleEffectsHost {
   findActor(guid: string): Actor | undefined;
   /** Whether the guid names a Particle System the session can play (an empty catalog trusts every guid). */
   knowsParticleSystem(guid: string): boolean;
-  /** An engine-internal actor of the base Actor class holding `components`, realized at once; null when it cannot spawn. */
-  spawnEngineActor(options: { transform: Transform; components: SerializedComponent[]; streamOwner: EngineObject | null }): Actor | null;
+  /**
+   * An engine-internal actor holding `components`, in the Scene Layer instance `sceneLayerId` or in the Scene,
+   * realized at once; null when it cannot spawn.
+   */
+  spawnEngineActor(options: {
+    transform: Transform; components: SerializedComponent[]; streamOwner: EngineObject | null; sceneLayerId: string | null;
+  }): Actor | null;
   destroyActor(actor: Actor): void;
   /** `bone` empty detaches from any bone. */
   attachToBone(actor: Actor, target: Actor | null, bone: string): void;
@@ -51,9 +57,14 @@ type Effect = {
 
 const PARTICLE_COMPONENT_ID = "particles";
 
+/** The effect's Particle component while its System still loads. */
+const loadingComponent = (effect: Effect) => effect.actor.components.find((component) =>
+  component.guid === effect.componentGuid && !component.destroyed && !component.getVariable("particleSystemGuid"));
+
 /**
- * Fire-and-forget particle effects: engine-internal actors of the base Actor class, each with one
- * ParticleComponent that plays on spawn. Auto Destroy removes the actor when the render host
+ * Fire-and-forget particle effects: engine-internal actors, each with one ParticleComponent that plays
+ * on spawn, in the world of the script that spawns it (its Scene Layer, or the Scene) or, attached, of
+ * the actor it is attached to. Auto Destroy removes the actor when the render host
  * reports its playback ended. An attached effect whose parent is destroyed stops emitting,
  * detaches with its world transform, drains and destroys itself. At most
  * `PARTICLE_TRANSIENT_EFFECT_BUDGET` live at once: beyond it the oldest is stopped (it drains,
@@ -98,6 +109,7 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
       transform,
       components: [{ id: PARTICLE_COMPONENT_ID, classId: "ParticleComponent", properties: { particleSystemGuid: request.deferSystem ? "" : guid, playOnStart: true } }],
       streamOwner: owner,
+      sceneLayerId: parent ? parent.sceneLayerId : callerSceneLayerId(owner),
     });
     const component = actor?.components.find((entry) => entry.classId === "ParticleComponent");
     if (!actor || !component) return null;
@@ -134,7 +146,8 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
    */
   private departed(actor: Actor): void {
     if (this.forget(actor)) return;
-    for (const effect of this.effects) {
+    // A copy: one whose System still loads leaves the list as it stops.
+    for (const effect of [...this.effects]) {
       if (effect.actor.destroyed || effect.actor.getVariable("parentId") !== actor.guid) continue;
       // The departing parent may already be out of the World (or flagged destroyed): compose through it directly.
       const lookup = (guid: string) => (guid === actor.guid ? actor : this.host.findActor(guid));
@@ -150,8 +163,10 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     }
   }
 
+  /** The departing Scene took its effects; those of a Scene Layer that stays play on. */
   resetForSceneLoad(): void {
-    this.effects.length = 0;
+    const staying = this.effects.filter(({ actor }) => actor.sceneLayerId !== null && !actor.destroyed);
+    this.effects.splice(0, this.effects.length, ...staying);
   }
 
   dispose(): void {
@@ -166,7 +181,7 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
       this.host.reportLog(`particle.transient_budget: more than ${PARTICLE_TRANSIENT_EFFECT_BUDGET} spawned particle effects at once; the oldest are stopped.`,
         "warning", "particles");
     }
-    for (const effect of this.effects) {
+    for (const effect of [...this.effects]) {
       if (live <= PARTICLE_TRANSIENT_EFFECT_BUDGET) break;
       if (effect.stopping) continue;
       this.stop(effect);
@@ -174,10 +189,27 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     }
   }
 
+  /**
+   * Play or Stop on an effect whose System still loads: nothing plays yet that a command could reach. A stopped one
+   * with Auto Destroy goes at once, having nothing to drain; another waits for a Play once the System is there. False
+   * for every other component.
+   */
+  playWhileLoading(actorGuid: string, componentGuid: string | undefined, playing: boolean): boolean {
+    const effect = this.effects.find((entry) => entry.actor.guid === actorGuid && (!componentGuid || entry.componentGuid === componentGuid));
+    const component = effect && !effect.actor.destroyed ? loadingComponent(effect) : undefined;
+    if (!effect || !component) return false;
+    if (!playing && effect.autoDestroy) {
+      this.forget(effect.actor);
+      this.host.destroyActor(effect.actor);
+    } else component.setVariable("playOnStart", playing);
+    return true;
+  }
+
   /** Stop emitting; the drain's report destroys it. */
   private stop(effect: Effect): void {
     effect.stopping = true;
     effect.autoDestroy = true;
+    if (this.playWhileLoading(effect.actor.guid, effect.componentGuid, false)) return;
     this.host.emit({ type: "setParticlePlaying", actorGuid: effect.actor.guid, componentId: effect.componentGuid, playing: false });
   }
 

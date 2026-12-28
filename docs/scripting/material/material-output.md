@@ -26,4 +26,5 @@ Receives the final surface settings of a material, such as color, roughness and 
 - Every Surface and Landscape material needs exactly one.
 - Shading Model, Blend Mode, Two Sided and Alpha Cutoff are set in the **Inspector** when no node is selected.
 - An input the Blend Mode or Shading Model does not use shows a warning in **Compiler Results** when it is connected or holds a value other than its default: Opacity on an Opaque material (or on a Masked one whose Alpha Clip is set), Alpha Clip outside Masked, and Metallic, Specular, Roughness and Environment Influence on an Unlit material. A Surface material drawn on a Scene Layer still uses Opacity in every Blend Mode.
+- A node that feeds World Position Offset and another input runs twice: for each vertex, and for each pixel. Only [**World Position**](world-position.md) keeps the vertex's value in both: the position before the offset.
 - Displacement from World Position Offset does not enlarge the mesh bounds. Raise Bounds Padding (Local) if the mesh disappears near the screen edge.

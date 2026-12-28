@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createDefaultScene, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
+import { codeNodeApi, codeNodeRegistry } from "./code-api";
+import { codeFunctionWorksInEditorTool } from "./editor-tool-nodes";
 import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
@@ -207,13 +209,44 @@ describe("a Function Library as a value in Code", () => {
   }
 }
 ` }]);
-    expect(diagnostics.map((d) => [d.severity, d.message])).toEqual([["warning", "Line 3: MathLib has no function ecko. Call a function it has, or check its spelling."]]);
+    expect(diagnostics.map((d) => [d.code, d.severity, d.message])).toEqual([["code.library_function", "warning", "Line 3: MathLib has no function ecko. Call a function it has, or check its spelling."]]);
     const game = await compileCode([{ name: "Game", parent: "Actor", source: "export default class Game extends Actor {\n  override beginPlay() {\n    EditorMath.tidy();\n  }\n}\n" }]);
-    expect(game.diagnostics.map((d) => [d.severity, d.message])).toEqual([
-      ["error", "Line 3: EditorMath is an Editor Function Library: only Editor Utility Objects and Editor Function Libraries call it."],
+    expect(game.diagnostics.map((d) => [d.code, d.severity, d.message])).toEqual([
+      ["code.editor_library", "error", "Line 3: EditorMath is an Editor Function Library: only Editor Utility Objects and Editor Function Libraries call it."],
     ]);
     const tool = await compileCode([{ name: "Tool", parent: "EditorUtilityObject", source: "export default class Tool extends EditorUtilityObject {\n  override editorBeginPlay() {\n    EditorMath.tidy();\n  }\n}\n" }]);
-    expect(tool.diagnostics.filter((d) => d.severity !== "warning")).toEqual([]);
+    expect(tool.diagnostics).toEqual([]);
+  });
+});
+
+describe("engine functions in a Code editor tool", () => {
+  it("warns at a call of one that needs a running game, and at no other", async () => {
+    const source = (parent: string, method: string) => `export default class Tool extends ${parent} {
+  override async ${method}() {
+    Engine.Input.setInputMode("UI");
+    await Engine.Timers.delay(1);
+    this.log(Engine.Time.getDeltaSeconds());
+    this.log(Engine.Project.getProjectName());
+    await Engine.Assets.loadAsset("assets/Icon");
+  }
+}
+`;
+    const warnings = async (parent: string, method: string) => (await compileCode([{ name: "Tool", parent, source: source(parent, method) }])).diagnostics
+      .filter((d) => d.code === "code.engine_needs_game").map((d) => [d.severity, d.message]);
+    expect(await warnings("EditorUtilityObject", "editorStartup")).toEqual([
+      ["warning", "Line 3: Engine.Input.setInputMode needs a running game, which an editor tool does not have: it does nothing or fails here. Remove the call."],
+      ["warning", "Line 5: Engine.Time.getDeltaSeconds needs a running game, which an editor tool does not have: it does nothing or fails here. Remove the call."],
+    ]);
+    expect(await warnings("Actor", "beginPlay")).toEqual([]);
+  });
+
+  it("decides every engine function by its node or its own code", () => {
+    const works = (key: string) => codeFunctionWorksInEditorTool(codeNodeApi().functions.find((fn) => `${fn.namespace}.${fn.name}` === key)!, codeNodeRegistry());
+    expect(["Interfaces.call", "SaveGame.getSaveField", "GlobalEvents.bind", "Assets.loadAssetAsync", "Assets.loadAsset", "Random.shuffleArray"].map((key) => [key, works(key)])).toEqual([
+      ["Interfaces.call", false], ["SaveGame.getSaveField", false], ["GlobalEvents.bind", false], ["Assets.loadAssetAsync", false],
+      // It reads the Asset Registry, and loads nothing.
+      ["Assets.loadAsset", true], ["Random.shuffleArray", true],
+    ]);
   });
 });
 

@@ -24,7 +24,7 @@ Runs a console command and waits for it to finish.
 
 ## Notes
 
-- Only works while the game is running; in Editor Utility graphs **Failed** always runs.
+- Only works while the game is running, so it is not available in [editor tools](../editor-scripting.md#nodes-that-need-a-game)' graphs.
 - **Failed** also runs for an unknown command or a failing command.
 - When the game stops before the command finishes, and after a `quit` command, neither **Completed** nor **Failed** runs.
 - Commands that exist only for debugging are not available in exported games without the debugger.

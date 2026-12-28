@@ -73,9 +73,11 @@ function converterCodegen(target: PinType): NodeDefinition["codegen"] {
     const tag = typed === undefined ? runtimeTagExpr("__w") : JSON.stringify(typed);
     const unboxed = typed === undefined ? `(${boxedTest("__w")} ? __w.value : __w)` : "__w";
     // An unboxed `{ x, y, z, w }` value may be a Vec4, Quat or Color.
+    // A typed reference keeps its tag while it is empty, and an empty reference converts to nothing.
     const converts = typed === undefined && XYZW_KINDS.has(target.kind)
       ? `(${tagConvertsExpr(target, "__t")} || (__t === "vec4" && !${boxedTest("__w")}))`
-      : tagConvertsExpr(target, "__t");
+      : target.kind === "objectRef" ? `(${tagConvertsExpr(target, "__t")} && ${unboxed} != null)`
+        : tagConvertsExpr(target, "__t");
     ctx.emit(
       `(() => { const __w = ${input}; const __t = ${tag}; if (${converts}) { ${success} = true; ${value} = ${unboxed}; } else { ${success} = false; ${value} = ${fallback}; } })();`,
     );

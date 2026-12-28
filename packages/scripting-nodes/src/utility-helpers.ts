@@ -13,12 +13,11 @@ import {
   VEC2,
   VEC3,
   VEC4,
-  defaultValueLiteral,
   ENGINE_EASING_CURVE_ENUM_ID,
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
-import { hasValueTypePin, valueIndexOf } from "./map";
-import { arrayMutator } from "./array-map";
+import { missingValue } from "./type-default";
+import { arrayMutator, itemIndexExpr } from "./array-map";
 import { NEARLY_EQUAL_TOLERANCE } from "./math";
 
 type Input = [id: string, name: string, type: PinType, defaultValue?: unknown];
@@ -140,7 +139,7 @@ const MATH_NODES: NodeDefinition[] = [
   helperNode("math.floatInterpTo", "Interp to Float", "math", interpPins(FLOAT), out(FLOAT),
     "__util_finterp", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : c + (t - c) * Math.min(Math.max(dt * s, 0), 1))`, ["finterp", "interp to", "smooth follow"]),
   helperNode("math.floatInterpToConstant", "Interp to Constant Float", "math", interpPins(FLOAT), out(FLOAT),
-    "__util_finterpConst", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : c + Math.min(Math.max(t - c, -dt * s), dt * s))`, ["finterp constant", "move towards"]),
+    "__util_finterpConst", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : dt * s > 0 ? c + Math.min(Math.max(t - c, -dt * s), dt * s) : c)`, ["finterp constant", "move towards"]),
 ];
 
 const VECTOR_NODES: NodeDefinition[] = [
@@ -243,8 +242,7 @@ const ARRAY_NODES: NodeDefinition[] = [
     inputs: [pin("item", "Item", "in", T)],
     outputs: [{ pin: pin("index", "Index", "out", INT), unchanged: "-1" }],
     body: (ctx, input) => {
-      const index = hasValueTypePin(ctx, "item") ? `${valueIndexOf(ctx)}(__c, ${input("item")})` : `__c.indexOf(${input("item")})`;
-      return `{ let __i = ${index}; if (__i < 0) { __i = __c.length; __c.push(${input("item")}); } ${ctx.output("index")} = __i; }`;
+      return `{ let __i = ${itemIndexExpr(ctx, "__c", input("item"))}; if (__i < 0) { __i = __c.length; __c.push(${input("item")}); } ${ctx.output("index")} = __i; }`;
     },
   }),
   arrayMutator({
@@ -265,7 +263,7 @@ const ARRAY_NODES: NodeDefinition[] = [
     inputs: [pin("size", "Size", "in", INT)],
     body: (ctx, input) => {
       const target = ctx.node.pins.find((entry) => entry.id === "target")?.type;
-      const fill = defaultValueLiteral(target?.kind === "array" ? target.element : T);
+      const fill = missingValue(ctx, target?.kind === "array" ? target.element : T);
       return `{ const __n = Math.max(0, Math.min(Math.trunc(Number(${input("size")}) || 0), 100000)); __c.length = Math.min(__c.length, __n); while (__c.length < __n) __c.push(${fill}); }`;
     },
   }),

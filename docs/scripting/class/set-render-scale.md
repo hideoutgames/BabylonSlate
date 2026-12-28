@@ -8,10 +8,10 @@ Sets the render scale of the 3D world.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Scale | Float |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Scale | Float | Defaults to 1. |
 
 ## Outputs
 

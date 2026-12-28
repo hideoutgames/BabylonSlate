@@ -508,6 +508,21 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
+  it("reads the defaults for an object that is no layer element, such as a Scene Layer Script's Self", () => {
+    const session = play(createDefaultSceneLayer());
+    try {
+      for (const target of [session.liveLayer, null, undefined]) {
+        expect(scriptLayoutBlock(session.world, target, "slot")).toEqual({
+          horizontalAlignment: "center", verticalAlignment: "center", padding: { x: 0, y: 0, z: 0, w: 0 }, size: "auto", fillWeight: 1,
+          fillEmptySpace: false, row: 0, column: 0, rowSpan: 1, columnSpan: 1, slotName: "",
+        });
+        expect(scriptLayoutBlock(session.world, target, "container")).toEqual({ padding: { x: 0, y: 0, z: 0, w: 0 }, sizeToContent: false, clipping: "inherit" });
+        expect(scriptLayoutBlock(session.world, target, "size")).toEqual({ minWidth: -1, maxWidth: -1, minHeight: -1, maxHeight: -1 });
+        expect(scriptLayoutBlock(session.world, target, "canvas")).toEqual({ anchorMin: { x: 0.5, y: 0.5 }, anchorMax: { x: 0.5, y: 0.5 }, alignment: { x: 0.5, y: 0.5 } });
+      }
+    } finally { session.runtime.stop(); }
+  });
+
   it("reads a top-level actor's Canvas slot with the Root Anchor for unset anchors, and a child's as the centre", () => {
     const layer = createDefaultSceneLayer();
     layer.settings.canvas = { ...layer.settings.canvas, rootAnchor: "topLeft" };

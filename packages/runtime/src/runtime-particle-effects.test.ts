@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { PARTICLE_TRANSIENT_EFFECT_BUDGET, createActor, createDefaultSceneSettings, type RuntimeAssetCatalogEntry } from "@haptic/core";
+import { PARTICLE_TRANSIENT_EFFECT_BUDGET, createActor, createDefaultSceneLayer, createDefaultSceneSettings, type RuntimeAssetCatalogEntry } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
 
 const catalog: RuntimeAssetCatalogEntry[] = [
@@ -185,6 +185,29 @@ export function ${event}(ctx) {
     } finally { runtime.stop(); }
   });
 
+  it.each([true, false])("obeys a Stop while its Particle System still loads (Auto Destroy %s)", async (autoDestroy) => {
+    const commands: CommandMessage[] = [];
+    const runtime = await session([
+      `const effect = ctx.spawnParticlesAtLocation("sparks", { x: 0, y: 0, z: 0 }, undefined, undefined, ${autoDestroy});`,
+      'ctx.log("log", "effect", effect.guid);',
+      'ctx.callComponentFunction(ctx.getComponent(effect, "ParticleComponent"), "stopParticles", {});',
+    ], commands, { demand: true });
+    try {
+      const [guid] = logged(commands, "effect");
+      const request = commands.find((command): command is Extract<CommandMessage, { type: "assetPreload" }> => command.type === "assetPreload")!;
+      runtime.setAssetLoadStates([{ guid: "sparks", state: "ready" }]);
+      runtime.notifyAssetPreloadResult({ preloadId: request.preloadId, success: true });
+      for (let index = 0; index < 12; index++) await Promise.resolve();
+      runtime.tick();
+      const plays = commands.filter((command) => "actorGuid" in command && command.actorGuid === guid &&
+        ((command.type === "assignParticle" && command.particleSystemGuid !== null && command.play !== false) || (command.type === "setParticlePlaying" && command.playing)));
+      expect(plays).toEqual([]);
+      // With nothing on screen there is no drain to wait for.
+      expect(runtime.getWorld().findActor(guid!) === undefined).toBe(autoDestroy);
+      expect(assignments(commands).some((command) => command.actorGuid === guid && command.particleSystemGuid !== null)).toBe(!autoDestroy);
+    } finally { runtime.stop(); }
+  });
+
   it("ends the effect when its Particle System fails to load", async () => {
     const commands: CommandMessage[] = [];
     const runtime = await session(['ctx.log("log", "effect", ctx.spawnParticlesAtLocation("sparks", { x: 0, y: 0, z: 0 }).guid);'], commands,
@@ -199,5 +222,69 @@ export function ${event}(ctx) {
       expect(commands.some((command) => command.type === "log" && command.severity === "error" &&
         command.message.startsWith('Particle System "Sparks" failed to load'))).toBe(true);
     } finally { runtime.stop(); }
+  });
+
+  it("puts an effect in the Scene Layer of the script that spawns it, or of the actor it is attached to", async () => {
+    const commands: CommandMessage[] = [];
+    const layerActor = (id: string, classId: string) => createActor(id, id, { classId });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, assetCatalog: catalog,
+      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [layerActor("score", "Score"), layerActor("bar", "SceneLayerActor")] } },
+      playScene: { name: "Test", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("hero", "Hero", { classId: "Hero" }),
+      ] },
+      onCommand: (command) => commands.push(command) });
+    const spawns = (classId: string, parentClassId: string, body: string) => ({ assetGuid: `${classId}-script`, classId, parentClassId, anchors: [],
+      source: `export function onTick(ctx) { if (ctx.self.done) return; ctx.self.done = true;\n${body} }`,
+      entryPoints: [{ name: "onTick", event: "onTick" as const, isAsync: false }] });
+    await runtime.loadScripts([
+      spawns("Score", "SceneLayerActor", `
+        ctx.log("log", "loose", ctx.spawnParticlesAtLocation("sparks", { x: 30, y: 40, z: 0 }).guid);
+        ctx.log("log", "on-hero", ctx.spawnParticlesAttached("sparks", ctx.getAllActorsOfClass("Hero")[0], "").guid);`),
+      spawns("Hero", "Actor", `
+        const bar = ctx.getAllActorsOfClass("SceneLayerActor").find((actor) => actor.guid.endsWith(":bar"));
+        ctx.log("log", "on-bar", ctx.spawnParticlesAttached("sparks", bar, "", { x: 5, y: 0, z: 0 }).guid);`),
+    ]);
+    runtime.start();
+    runtime.realizePlayWorld();
+    const layer = runtime.createSceneLayer("hud")!;
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    const effect = (category: string) => runtime.getWorld().findActor(logged(commands, category)[0]!)!;
+    expect(["loose", "on-bar", "on-hero"].map((name) => [effect(name).sceneLayerId, effect(name).classId])).toEqual([
+      [layer.guid, "SceneLayerActor"], [layer.guid, "SceneLayerActor"], [null, "Actor"],
+    ]);
+    const spawned = (guid: string) => commands.find((command): command is Extract<CommandMessage, { type: "spawn" }> => command.type === "spawn" && command.actorGuid === guid);
+    expect(spawned(effect("loose").guid)).toMatchObject({ sceneLayerId: layer.guid });
+    expect(lastPlay(commands, effect("on-bar").guid)).toBeGreaterThan(0);
+    // The layer takes its effects with it.
+    const ended = [effect("loose"), effect("on-bar")];
+    runtime.removeSceneLayer(layer.guid);
+    runtime.tick();
+    expect(ended.map((actor) => runtime.getWorld().findActor(actor.guid))).toEqual([undefined, undefined]);
+    expect(effect("on-hero")).toBeDefined();
+    runtime.stop();
+  });
+
+  it("ends an effect of a Scene Layer that stayed through a Scene change", async () => {
+    const commands: CommandMessage[] = [];
+    const scene = () => ({ name: "Test", viewportMode: "3d" as const, settings: createDefaultSceneSettings(), folders: [], actors: [] });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, assetCatalog: catalog, playSceneGuid: "test",
+      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("score", "Score", { classId: "Score" })] } },
+      playScene: scene(), sceneLibrary: { next: scene() }, onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts([{ assetGuid: "score-script", classId: "Score", parentClassId: "SceneLayerActor", anchors: [],
+      source: 'export function onBeginPlay(ctx) { ctx.log("log", "effect", ctx.spawnParticlesAtLocation("sparks", { x: 0, y: 0, z: 0 }).guid); }',
+      entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }] }]);
+    runtime.start();
+    await runtime.realizePlayWorld();
+    runtime.createSceneLayer("hud");
+    runtime.tick();
+    const [guid] = logged(commands, "effect");
+    await runtime.changeSceneAsync("next");
+    runtime.tick();
+    expect(runtime.getWorld().findActor(guid!)).toBeDefined();
+    runtime.applyParticlePlaybackEnded({ type: "particlePlaybackEnded", actorGuid: guid!, componentId: assignments(commands).find((command) => command.actorGuid === guid)!.componentId,
+      generation: lastPlay(commands, guid!), reason: "finished" });
+    runtime.tick();
+    expect(runtime.getWorld().findActor(guid!)).toBeUndefined();
+    runtime.stop();
   });
 });

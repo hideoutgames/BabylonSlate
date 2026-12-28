@@ -13,6 +13,9 @@ import { readEulerScratch } from "./unboxed-helpers";
 
 type Ctx = Parameters<NodeDefinition["codegen"]>[0];
 
+/** The original size: what a scale input holds until it is set, so a new Set node never shrinks its actor to nothing. */
+const UNIT_SCALE = { x: 1, y: 1, z: 1 };
+
 /**
  * The pose an actor getter reads: `scriptTransform`, which for a top-level Scene Layer actor is its design pose (the
  * space Set Actor Location writes) wherever its anchors placed it, and `transform` for any other object.
@@ -191,7 +194,7 @@ export const transformNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       selfActorPin("target", "Target"),
-      pin("scale", "Scale", "in", VEC3),
+      pin("scale", "Scale", "in", VEC3, "data", false, UNIT_SCALE),
     ],
     codegen: (ctx) => {
       emitActorVec3Setter(ctx, "scale", "setActorScale", "setActorScaleXYZ");
@@ -291,7 +294,7 @@ function worldTransformNodes(): NodeDefinition[] {
   const channels = [
     { id: "Location", pinId: "location", type: VEC3, empty: { x: 0, y: 0, z: 0 } },
     { id: "Rotation", pinId: "rotation", type: ROTATOR, empty: { pitch: 0, yaw: 0, roll: 0 } },
-    { id: "Scale", pinId: "scale", type: VEC3, empty: { x: 1, y: 1, z: 1 } },
+    { id: "Scale", pinId: "scale", type: VEC3, empty: UNIT_SCALE, start: UNIT_SCALE },
   ] as const;
   return channels.flatMap((channel): NodeDefinition[] => [
     {
@@ -311,7 +314,7 @@ function worldTransformNodes(): NodeDefinition[] {
         pin("execIn", "exec", "in", EXEC),
         pin("execOut", "then", "out", EXEC),
         selfActorPin("target", "Target"),
-        pin(channel.pinId, channel.id, "in", channel.type),
+        pin(channel.pinId, channel.id, "in", channel.type, "data", false, "start" in channel ? channel.start : undefined),
       ],
       codegen: (ctx) => {
         ctx.emit(`ctx.setActorWorld${channel.id}(${ctx.input("target")}, ${ctx.input(channel.pinId)});`);

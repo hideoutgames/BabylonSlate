@@ -27,4 +27,4 @@ Returns one of this tick's touches by its place in the list.
 ## Notes
 
 - Touches are listed by finger number, lowest first, so an index is not the same as a finger. Use [Find Touch](find-touch.md) to look up a finger.
-- When **Valid** is false, **Finger** is -1 and the other outputs are zero.
+- When **Valid** is false, **Finger** is -1, **Phase** reads **Ended** and the other outputs are zero. Check **Valid** before you read **Phase**.

@@ -11,7 +11,7 @@ Sets how fast a Timeline Clip plays.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Target | Timeline Clip Reference | The clip, from [Get Scene Timeline Clip](get-scene-timeline-clip.md). |
+| Target | Timeline Clip Reference | The clip, from [Get Timeline Clip](get-scene-timeline-clip.md). |
 | Play Rate | Float | 1 plays at the authored speed, 2 twice as fast, 0 holds still. |
 
 ## Outputs

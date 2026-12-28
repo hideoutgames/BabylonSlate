@@ -79,14 +79,14 @@ describe("a Class variable's Default", () => {
   it("is picked from the classes its Class Type takes", async () => {
     const written = renderMember({ typeId: "class", typeClassId: "Actor", defaultValue: "Hero" }, { classEntries: classes });
     const pick = async (name: string) => {
-      await act(async () => { fireEvent.click(document.getElementById("property-default")!); });
+      await act(async () => { fireEvent.click(screen.getByTestId("property-default")); });
       fireEvent.click(await screen.findByTestId(`search-item-${name}`));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     };
-    expect(document.getElementById("property-default")!.textContent).toContain("Hero");
+    expect(screen.getByTestId("property-default").textContent).toContain("Hero");
     await pick("Goblin");
     expect(written()).toBe("Goblin");
-    await act(async () => { fireEvent.click(document.getElementById("property-default")!); });
+    await act(async () => { fireEvent.click(screen.getByTestId("property-default")); });
     expect(await screen.findByTestId("search-item-Hero")).toBeTruthy();
     expect(screen.queryByTestId("search-item-Object")).toBeNull();
   });

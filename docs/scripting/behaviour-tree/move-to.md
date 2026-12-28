@@ -11,7 +11,7 @@ Moves the actor to a world position along the navigation mesh.
 | Setting | Default | Description |
 | --- | --- | --- |
 | Destination | 0, 0, 0 | The world position to move to. |
-| Accept Radius | 50 | How close to the destination, in world units (centimetres), the actor must get to count as arrived. The default is 50. |
+| Accept Radius | 50 | How close to the destination, in world units (centimetres), the actor must get to count as arrived. The default is 50; a smaller value than 2 counts as 2, as close as an actor comes to rest. |
 
 ## Notes
 

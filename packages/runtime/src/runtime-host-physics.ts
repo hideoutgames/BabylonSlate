@@ -1,11 +1,12 @@
-import { emptyWaterSample } from "@haptic/core";
+import { emptyWaterSample, type Vec3 } from "@haptic/core";
 import { Actor, ActorComponent, SceneLayer, type EngineObject, type World } from "@haptic/object-model";
-import type { HitResult, LineTraceOptions } from "@haptic/physics";
+import type { ColliderShape, HitResult, LineTraceOptions } from "@haptic/physics";
 import type { MovementWorldSync } from "./movement";
 import type { PhysicsWorldSync } from "./physics-sync";
 import type { RagdollWorldSync } from "./ragdoll-sync";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { ScriptHostServices } from "./script-host";
+import { MIN_COLLIDER_EXTENT } from "./script-host-helpers";
 
 type CursorProjection = ReturnType<NonNullable<ScriptHostServices["projectCursorToScene"]>>;
 
@@ -44,6 +45,30 @@ interface PhysicsHostDeps {
 }
 
 const miss = () => ({ hit: false, location: null, normal: null, distance: 0, actorId: null, bodyId: null });
+
+/** Whether a script's point or distance is a place at all: one with a NaN or infinite axis meets nothing and moves nothing. */
+const isPlace = (point: Vec3): boolean => Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z ?? 0);
+
+/**
+ * A query shape as a script sizes it, by the rule Set Collider Box Shape follows: a negative size is its length, and
+ * none is a hair's breadth, so a flat box or a radius that shrank to nothing still asks. Null without a finite size.
+ */
+function queryShape(shape: ColliderShape): ColliderShape | null {
+  const size = (value: number) => Math.max(MIN_COLLIDER_EXTENT, Math.abs(value));
+  switch (shape.kind) {
+    case "box": {
+      const { x, y, z } = shape.halfExtents;
+      return isPlace(shape.halfExtents) ? { kind: "box", halfExtents: { x: size(x), y: size(y), z: size(z) } } : null;
+    }
+    case "sphere":
+      return Number.isFinite(shape.radius) ? { kind: "sphere", radius: size(shape.radius) } : null;
+    case "capsule":
+      return Number.isFinite(shape.radius) && Number.isFinite(shape.halfHeight)
+        ? { kind: "capsule", radius: size(shape.radius), halfHeight: Math.abs(shape.halfHeight) } : null;
+    default:
+      return shape;
+  }
+}
 
 /** Multi traces and shape overlaps stop after this many actors. */
 export const MAX_MULTI_TRACE_HITS = 64;
@@ -127,26 +152,32 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
       return deps.physics().water.query(deps.world().getActors(), deps.waterTime(), position, actorId);
     },
     lineTrace: (start, end, options, caller) =>
-      queryWorld(caller)?.lineTrace(start, end, options) ?? miss(),
+      (isPlace(start) && isPlace(end) ? queryWorld(caller)?.lineTrace(start, end, options) : null) ?? miss(),
     projectCursorToScene: (channel, options, caller) =>
       deps.projectCursorToScene(channel, options, callerSceneLayerId(caller)),
     projectTouchToScene: (finger, channel, options, caller) =>
       deps.projectTouchToScene(finger, channel, options, callerSceneLayerId(caller)),
     sphereOverlap: (center, radius, channel, caller) =>
-      queryWorld(caller)?.sphereOverlap(center, radius, { channel }) ?? { actorIds: [], bodyIds: [] },
-    shapeSweep: (shape, start, end, options, caller) =>
-      queryWorld(caller)?.shapeSweep(shape, start, end, options) ?? miss(),
-    multiTrace: (shape, start, end, options, caller) => {
+      (isPlace(center) && Number.isFinite(radius)
+        ? queryWorld(caller)?.sphereOverlap(center, Math.max(MIN_COLLIDER_EXTENT, Math.abs(radius)), { channel }) : null) ??
+        { actorIds: [], bodyIds: [] },
+    shapeSweep: (given, start, end, options, caller) => {
+      const shape = queryShape(given);
+      return (shape && queryWorld(caller)?.shapeSweep(shape, start, end, options)) ?? miss();
+    },
+    multiTrace: (given, start, end, options, caller) => {
       const world = queryWorld(caller);
-      if (!world) return [];
+      const shape = given && queryShape(given);
+      if (!world || (given && !shape) || !isPlace(start.position) || !isPlace(end.position)) return [];
       return collectHits((query) => shape
         ? world.shapeSweep(shape, start, end, query)
         : world.lineTrace(start.position, end.position, query), options);
     },
-    shapeOverlap: (shape, pose, options, caller) => {
+    shapeOverlap: (given, pose, options, caller) => {
       const world = queryWorld(caller);
+      const shape = queryShape(given);
       // A sweep that does not move reports each shape it starts inside, at distance zero.
-      const hits = world ? collectHits((query) => world.shapeSweep(shape, pose, pose, query), options) : [];
+      const hits = world && shape ? collectHits((query) => world.shapeSweep(shape, pose, pose, query), options) : [];
       return { actorIds: hits.map((hit) => hit.actorId!), bodyIds: hits.map((hit) => hit.bodyId ?? "") };
     },
     addImpulse: (actor, impulse, strength, node) => {
@@ -175,7 +206,7 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
     isActorCollisionEnabled: (actor) => deps.physicsFor(actor)?.isActorCollisionEnabled(actor) ?? true,
     moveCharacter: (actor, translation, dt, offset) => {
       const target = actor;
-      if (!target) return;
+      if (!target || !isPlace(translation)) return;
       deps.physicsFor(target)?.moveCharacter(target, translation, dt, offset);
       deps.navigation().placeAgent(target);
     },

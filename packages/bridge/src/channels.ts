@@ -1551,6 +1551,8 @@ export type CommandMessage =
       volume: number;
       frameId: number;
       emitterActorGuid?: string | null;
+      /** The emitter has no place in the world (a Game Instance, a Scene, a Scene Layer): a spatial sound cannot come from it. */
+      unplaced?: true;
       loop?: boolean;
       voiceId?: string;
       /**

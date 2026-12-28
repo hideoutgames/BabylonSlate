@@ -1,4 +1,4 @@
-import { DEFAULT_LIGHT_RANGE, parseAreaRectLightProperties, parseLight2DProperties, type SerializedComponent } from "@haptic/core";
+import { AREA_RECT_LIGHT_RANGES, DEFAULT_LIGHT_RANGE, parseAreaRectLightProperties, parseLight2DProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
   WORLD_LENGTH_ROW,
@@ -295,9 +295,9 @@ export function areaRectLightPropertyRows(
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: properties.enabled,
       description: "Unshadowed: this light can illuminate through walls. It emits along the component's forward direction (+Z).", onChange: (next) => update("enabled", next) },
-    ...(["width", "height"] as const).map((key): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label: key === "width" ? "Width" : "Height", ...WORLD_LENGTH_ROW, value: properties[key], min: 0.0001, description: "Actor and parent scale apply once. Sheared transforms are unsupported.", onChange: (next) => update(key, next) })),
+    ...(["width", "height"] as const).map((key): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label: key === "width" ? "Width" : "Height", ...WORLD_LENGTH_ROW, value: properties[key], min: AREA_RECT_LIGHT_RANGES[key].min, description: "Actor and parent scale apply once. Sheared transforms are unsupported.", onChange: (next) => update(key, next) })),
     { kind: "color", id: rowId(actorId, component.id, "color"), label: "Color", value: properties.color, onChange: (next) => update("color", next) },
-    { kind: "number", id: rowId(actorId, component.id, "intensity"), label: "Intensity", value: properties.intensity, min: 0, onChange: (next) => update("intensity", next) },
+    { kind: "number", id: rowId(actorId, component.id, "intensity"), label: "Intensity", value: properties.intensity, min: AREA_RECT_LIGHT_RANGES.intensity.min, onChange: (next) => update("intensity", next) },
     { ...assetRow(actorId, component, "textureGuid", "Emission Texture", ["Texture"], update, context, "Choose Emission Texture", "Uniform Emission"),
       status: properties.textureGuid ? context.areaEmissionStatus?.(properties.textureGuid) : undefined },
   ];

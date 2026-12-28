@@ -255,7 +255,7 @@ const FIND_ARRAY_ITEM_BY_FIELD_SOURCE = `(() => {
     if (Array.isArray(array)) {
       for (let index = 0; index < array.length; index++) {
         const item = array[index];
-        if (item !== null && typeof item === "object" && same(item[name], value)) return { item, index, found: true };
+        if (item !== null && typeof item === "object" && (same(item[name], value) || (value !== value && item[name] !== item[name]))) return { item, index, found: true };
       }
     }
     return { item: null, index: -1, found: false };

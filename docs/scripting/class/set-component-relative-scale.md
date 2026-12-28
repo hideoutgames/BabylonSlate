@@ -8,11 +8,11 @@ Sets the component's scale relative to the component it is attached to, or to it
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| In | Exec |
-| Target | ActorComponent Reference |
-| New Scale | Vector3 |
+| Pin | Type | Description |
+| --- | --- | --- |
+| In | Exec |  |
+| Target | ActorComponent Reference |  |
+| New Scale | Vector3 | Defaults to 1, 1, 1. |
 
 ## Outputs
 

@@ -33,6 +33,7 @@ On Blend Out runs as it starts blending out, On Completed once it has played thr
 
 - The Animation Graph shows it where a [Slot](../animation/slot.md) or [Frame Slot](../animation/frame-slot.md) node has the same **Slot Name**, in place of that node's Source.
 - **On Blend Out** runs once it starts blending out: near its end, or when stopped or replaced. **On Completed** runs once it has played through and blended out. A play that is stopped, or replaced by another play on its slot, runs On Blend Out but not On Completed.
+- The two outputs do not wait for each other: On Completed runs on time while something after On Blend Out, such as a [Delay](delay.md), still waits.
 - With **Blend Out Time** 0, it plays at full weight to its last frame, so every Animation Event fires and its whole [Root Motion](../../assets/animation.md#root-motion) counts, at any frame rate. A blend out fades both with the pose.
 - A new play on a slot replaces the one playing there, which blends out under it.
 - It starts on the next animation update. Nothing runs if the Animation is not one the graph can play.

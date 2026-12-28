@@ -189,4 +189,45 @@ describe("default actor wrappers in Play", () => {
     expect(scenario.commands.some((command) => command.type === "assignMesh" && "light" in command && command.light)).toBe(true);
     scenario.stop();
   });
+
+  it("spawns the bare Actor class as an empty actor that takes a component, has a place and can be destroyed", async () => {
+    const graph: LogicGraph = {
+      id: "g", kind: "event",
+      nodes: [
+        graphNode(registry, "begin", "flow.event.beginPlay"),
+        graphNode(registry, "at", "struct.makeTransform", { "default:location": { x: 10, y: 20, z: 30 } }),
+        graphNode(registry, "spawn", "actor.spawn", { "default:classId": "Actor" }),
+        graphNode(registry, "add", "component.add", { "default:classId": "MeshComponent" }),
+        graphNode(registry, "where", "transform.getLocation"),
+        graphNode(registry, "print", "debug.print"),
+        graphNode(registry, "wait", "timers.delay", { "default:duration": 0.05 }),
+        graphNode(registry, "destroy", "actor.destroy"),
+      ],
+      edges: [
+        wire("begin", "execOut", "spawn", "execIn"), wire("at", "out", "spawn", "transform"),
+        wire("spawn", "execOut", "add", "execIn"), wire("spawn", "out", "add", "actor"),
+        wire("add", "execOut", "print", "execIn"), wire("spawn", "out", "where", "target"), wire("where", "out", "print", "value"),
+        wire("print", "execOut", "wait", "execIn"),
+        wire("wait", "execOut", "destroy", "execIn"), wire("spawn", "out", "destroy", "target"),
+      ],
+    };
+    const scenario = await startGraphScenario({ scripts: [director(graph)], actors: [directorActor()] });
+    await scenario.tick();
+    const empty = () => scenario.runtime.getWorld().getActors().filter((actor) => actor.classId === "Actor");
+    expect(empty().map((actor) => actor.components.map((component) => component.classId))).toEqual([["MeshComponent"]]);
+    expect(scenario.commands.flatMap((command) => command.type === "print" ? [command.message] : [])).toEqual(["{x: 10, y: 20, z: 30}"]);
+    expect(scenario.commands.some((command) => command.type === "assignMesh")).toBe(true);
+    await scenario.tick(10);
+    expect(empty()).toEqual([]);
+    expect(scenario.logs("Script")).toEqual([]);
+    scenario.stop();
+  });
+
+  it("spawns nothing for a project Class that did not load, or for an engine class that is no actor", async () => {
+    const scenario = await startGraphScenario({ scripts: [director({ id: "g", kind: "event", nodes: [], edges: [] })], actors: [directorActor()] });
+    for (const classId of ["Missing", "LightComponent", "Scene", "GameInstance"]) {
+      expect(scenario.runtime.spawnScriptedActor({ classId }), classId).toBeNull();
+    }
+    scenario.stop();
+  });
 });

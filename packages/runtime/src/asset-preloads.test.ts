@@ -277,6 +277,11 @@ describe("references to an asset set the host already holds", () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(handles.map(handle => manager.handleState(handle))).toEqual(Array(5).fill("Loaded"));
     expect(await manager.wait(handles[0]!)).toEqual({ preloadId: handles[0], success: true, progress: 1, errorMessage: "" });
+    // Progress reads 1 only with the state Loaded.
+    const next = manager.request(["item-class"], "spawner");
+    expect([manager.handleState(next), manager.handleProgress(next)]).toEqual(["Loading", 0]);
+    await manager.wait(next);
+    expect([manager.handleState(next), manager.handleProgress(next)]).toEqual(["Loaded", 1]);
     const acquired = await consumer;
     expect(acquired).toMatchObject({ success: true, progress: 1 });
     expect(new Set([first, ...handles, acquired.preloadId]).size).toBe(7);

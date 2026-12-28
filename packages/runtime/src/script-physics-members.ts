@@ -1,5 +1,6 @@
 import type { Vec3 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
+import { parseRigidBodyProperties } from "@haptic/physics";
 import type { HostContextMembers } from "./script-context-types";
 import { asActor, finiteVector } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
@@ -101,7 +102,9 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
     },
     getMotionType: (actor) => {
       const body = liveActor(actor)?.components.find((component) => component.classId === "RigidBodyComponent" && !component.destroyed);
-      const value = body?.getVariable("motionType");
+      if (!body) return "Static";
+      // As physics reads it: a Rigid Body without the setting is Dynamic.
+      const value = parseRigidBodyProperties({ motionType: body.getVariable("motionType") }).motionType;
       return Object.keys(MOTION_TYPES).find((member) => MOTION_TYPES[member] === value) ?? "Static";
     },
     setAxisLocks: (actor, group, x, y, z) => {

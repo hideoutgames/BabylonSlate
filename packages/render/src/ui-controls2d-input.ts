@@ -1,7 +1,7 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { UITextInputType } from "@haptic/core";
-import { clampUIControl2DValue, normalizeUIControl2DText, sceneLayerCanvasToLayer, uiControl2DValueAt, type OverlayPointerHit } from "@haptic/core";
+import { clampUIControl2DValue, stepUIControl2DValue, normalizeUIControl2DText, sceneLayerCanvasToLayer, uiControl2DValueAt, type OverlayPointerHit } from "@haptic/core";
 import { uiControl2DMesh, type UIControl2DMesh } from "./ui-controls2d-mesh";
 import type { SceneLayerView } from "./scene-layer-compositor";
 
@@ -227,7 +227,7 @@ export class UIControls2DInput {
         this.change(capture, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(capture);
       } else if (visual.classId === "2DDropdownComponent") this.expand(capture, !visual.expanded);
       else if (visual.classId === "2DNumericInputComponent" && local.x >= p.width * 0.3 && !p.readOnly) {
-        this.change(capture, clampUIControl2DValue(p.value + (local.y >= 0 ? 1 : -1) * (p.step || 1), p)); this.commit(capture);
+        this.change(capture, stepUIControl2DValue(p.value, local.y >= 0 ? 1 : -1, p, p.step || 1)); this.commit(capture);
       }
     }
     return true;
@@ -355,7 +355,7 @@ export class UIControls2DInput {
         } else if (["2DSliderComponent", "2DRangeSliderComponent", "2DNumericInputComponent"].includes(visual.classId) && !p.readOnly) {
           const range = visual.classId === "2DRangeSliderComponent";
           const value = range ? event.shiftKey ? p.upperValue : p.lowerValue : p.value;
-          const next = event.key === "Home" ? p.min : event.key === "End" ? p.max : clampUIControl2DValue(value + direction * (p.step || (p.max - p.min) / 100), p);
+          const next = event.key === "Home" ? p.min : event.key === "End" ? p.max : stepUIControl2DValue(value, direction, p, p.step || (p.max - p.min) / 100);
           this.change(target, range ? event.shiftKey ? p.lowerValue : Math.min(next, p.upperValue) : next,
             range ? event.shiftKey ? Math.max(next, p.lowerValue) : p.upperValue : undefined);
           this.commit(target);

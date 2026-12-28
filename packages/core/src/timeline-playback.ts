@@ -13,6 +13,8 @@ export interface TimelinePlaybackState {
   /** Never negative; Reverse plays backwards. */
   rate: number;
   loopMode: TimelineLoopMode;
+  /** The event keys at `time` have fired already (a Set Position that fires them): moving on does not fire them again. */
+  keysFired?: true;
 }
 
 /**
@@ -58,7 +60,9 @@ export function advanceTimelinePlayback(state: TimelinePlaybackState, length: nu
   let remaining = distance;
   let time = Math.min(length, Math.max(0, state.time));
   let direction = state.direction;
-  let includeFrom = true;
+  let includeFrom = state.keysFired !== true;
+  const moved = { ...state };
+  delete moved.keysFired;
   let cycles = 0;
   for (;;) {
     const boundary = direction > 0 ? length : 0;
@@ -67,12 +71,12 @@ export function advanceTimelinePlayback(state: TimelinePlaybackState, length: nu
     if (remaining < toBoundary || (state.loopMode === "pingPong" && remaining === toBoundary)) {
       const to = time + direction * remaining;
       sweeps.push({ from: time, to, includeFrom, includeTo: false });
-      return { state: { ...state, time: to, direction }, finished: false, cycles, sweeps };
+      return { state: { ...moved, time: to, direction }, finished: false, cycles, sweeps };
     }
     sweeps.push({ from: time, to: boundary, includeFrom, includeTo: true });
     remaining -= toBoundary;
     if (state.loopMode === "once") {
-      return { state: { ...state, time: boundary, direction, playing: false }, finished: true, cycles, sweeps };
+      return { state: { ...moved, time: boundary, direction, playing: false }, finished: true, cycles, sweeps };
     }
     cycles += 1;
     if (state.loopMode === "loop") {
@@ -86,7 +90,7 @@ export function advanceTimelinePlayback(state: TimelinePlaybackState, length: nu
       includeFrom = false;
     }
     if (remaining <= 0 || cycles >= MAX_CYCLES_PER_STEP) {
-      return { state: { ...state, time, direction }, finished: false, cycles, sweeps };
+      return { state: { ...moved, time, direction }, finished: false, cycles, sweeps };
     }
   }
 }

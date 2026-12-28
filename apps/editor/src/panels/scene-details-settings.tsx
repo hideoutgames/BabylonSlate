@@ -1,4 +1,4 @@
-import { memo, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { memo, useId, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { RENDERING_SETTINGS_SECTIONS, type RenderingSceneContext } from "../components/rendering-settings-sections";
 import {
   AssetPicker,
@@ -75,6 +75,7 @@ export interface SceneDetailsSettingsProps {
  * pickers. Hook-free, so the Inspector's state survives a selection change.
  */
 export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
+  const listId = useId();
   const {
     scene,
     overlay,
@@ -121,13 +122,13 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
     const asset = pickerAssets.find((entry) => entry.guid === guid);
     return (
       <Field className="min-w-0 gap-0">
-        <FieldLabel className="sr-only" htmlFor={id}>
+        <FieldLabel className="sr-only" htmlFor={`${listId}-${id}`}>
           {label}
         </FieldLabel>
         <AssetPickerControl value={guid}>
           <Button
             type="button"
-            id={id}
+            id={`${listId}-${id}`}
             variant="outline"
             size="sm"
             className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
@@ -268,14 +269,14 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
                 >
                   <FieldLabel
                     className="sr-only"
-                    htmlFor={`scene-layer-${index}-enabled`}
+                    htmlFor={`${listId}-${index}-enabled`}
                   >
                     Layer {index + 1} Enabled
                   </FieldLabel>
                   <Switch
                     size="sm"
                     className="pointer-coarse:after:-inset-y-[15px]"
-                    id={`scene-layer-${index}-enabled`}
+                    id={`${listId}-${index}-enabled`}
                     data-testid={`scene-layer-${index}-enabled`}
                     title={item.enabled !== false ? "Enabled" : "Disabled"}
                     checked={item.enabled !== false}
@@ -288,11 +289,11 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
                   orientation="horizontal"
                   className="w-auto min-w-0 gap-1"
                 >
-                  <FieldLabel htmlFor={`scene-layer-${index}-z`}>
+                  <FieldLabel htmlFor={`${listId}-${index}-z`}>
                     Z-Order
                   </FieldLabel>
                   <NumberField
-                    id={`scene-layer-${index}-z`}
+                    id={`${listId}-${index}-z`}
                     data-testid={`scene-layer-${index}-z-order`}
                     className="h-7 w-12 px-1.5 pointer-coarse:h-[var(--touch-control)]"
                     aria-label={`Layer ${index + 1} Z-Order`}

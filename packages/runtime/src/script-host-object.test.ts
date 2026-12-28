@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseAreaRectLightProperties, parseMirrorProperties, parsePortalProperties } from "@haptic/core";
 import {
   Actor,
   ActorComponent,
@@ -20,6 +21,23 @@ function stubServices(
 }
 
 describe("ScriptHost Object receivers", () => {
+  it("warns that Set Connected Actor got a destroyed actor, and keeps the connection", () => {
+    const mistakes: string[] = [];
+    const ctx = new ScriptHost(stubServices({ reportCodeMistake: ({ severity, message }) => mistakes.push(`${severity}: ${message}`) }))
+      .createContext(new Actor({ classId: "Hero" }), 0, 0);
+    const joint = new ActorComponent({ classId: "PhysicsConstraintComponent" });
+    const door = new Actor({ classId: "Actor", guid: "door" });
+    const connect = (actor: Actor | null) => ctx.callComponentFunction(joint, "setConstraintTarget", { actor });
+    connect(door);
+    door.destroyed = true;
+    connect(door);
+    expect(joint.getVariable("targetActorId")).toBe("door");
+    expect(mistakes).toEqual([expect.stringMatching(/^warning: Set Connected Actor got a destroyed actor/)]);
+    connect(null);
+    expect(joint.getVariable("targetActorId")).toBe("");
+    expect(mistakes).toHaveLength(1);
+  });
+
   it("still moves an Actor through the narrowed transform API", () => {
     const actor = new Actor({ classId: "Hero" });
     const ctx = new ScriptHost(stubServices()).createContext(actor, 0, 0);
@@ -107,6 +125,89 @@ describe("ScriptHost Object receivers", () => {
     ctx.setAnimGraphVariable(actor, "flag", "ignored");
     expect(first.getVariable("flag")).toBe("a");
     expect(second.getVariable("flag")).toBe("wired");
+  });
+
+  it("keeps a light's and a camera's value when it is set to one that is not a finite number", () => {
+    const lamp = new Actor({ classId: "Lamp" });
+    lamp.attachComponent(new ActorComponent({ classId: "LightComponent" }));
+    lamp.attachComponent(new ActorComponent({ classId: "CameraComponent" }));
+    const ctx = new ScriptHost(stubServices()).createContext(lamp, 0, 0);
+    ctx.setLightIntensity(lamp, 3);
+    ctx.setLightColor(lamp, { x: 1, y: 0.5, z: 0 });
+    ctx.setCameraFieldOfView(lamp, 40);
+    ctx.setCameraOrthographicSize(lamp, 200);
+    for (const value of [NaN, Infinity, undefined as never]) {
+      ctx.setLightIntensity(lamp, value);
+      ctx.setLightColor(lamp, { x: 0, y: value ?? NaN, z: 0 });
+      ctx.setCameraFieldOfView(lamp, value);
+      ctx.setCameraOrthographicSize(lamp, value);
+    }
+    expect([ctx.getLightIntensity(lamp), ctx.getCameraFieldOfView(lamp), ctx.getCameraOrthographicSize(lamp)]).toEqual([3, 40, 200]);
+    expect(ctx.getLightColor(lamp)).toEqual({ x: 1, y: 0.5, z: 0, w: 1 });
+  });
+
+  it("holds a camera's field of view to 1 to 179 degrees, set by its node or as the component's variable", () => {
+    const rig = new Actor({ classId: "Rig" });
+    const lens = new ActorComponent({ classId: "CameraComponent" }), other = new ActorComponent({ classId: "Lens" });
+    rig.attachComponent(lens);
+    rig.attachComponent(other);
+    const ctx = new ScriptHost(stubServices()).createContext(rig, 0, 0);
+    const read = (value: unknown) => {
+      ctx.setCameraFieldOfView(rig, value as number);
+      const byNode = lens.getVariable("fieldOfView");
+      lens.setVariable("fieldOfView", 60);
+      ctx.setVariableOn(lens, "fieldOfView", value);
+      const byVariable = lens.getVariable("fieldOfView");
+      lens.setVariable("fieldOfView", 60);
+      return [byNode, byVariable];
+    };
+    expect([-30, 0, 0.5, 1, 90, 179, 180, 400].map(read)).toEqual([[1, 1], [1, 1], [1, 1], [1, 1], [90, 90], [179, 179], [179, 179], [179, 179]]);
+    expect(read(NaN)).toEqual([60, 60]);
+    // A project component's own variable of that name takes any value.
+    ctx.setVariableOn(other, "fieldOfView", 400);
+    expect(other.getVariable("fieldOfView")).toBe(400);
+  });
+
+  // What each value given to Set leaves, over `held`: the Get, and what the component is drawn with.
+  const SIZE_WRITES = [[0, 1], [-20, 1], [40, 40], [1e6, 1e6], [NaN, 300], [Infinity, 300]];
+  const SCALE_WRITES = [[0, 0.1], [-1, 0.1], [0.4, 0.4], [7, 1], [NaN, 0.5]];
+  it.each([
+    ["PortalComponent", "width", 300, parsePortalProperties, SIZE_WRITES],
+    ["PortalComponent", "height", 300, parsePortalProperties, SIZE_WRITES],
+    ["PortalComponent", "maxRecursion", 4, parsePortalProperties, [[0, 0], [-3, 0], [2.6, 3], [99, 6], [NaN, 4]]],
+    ["PortalComponent", "maxViewDistance", 500, parsePortalProperties, [[0, 0], [-1, 0], [1e6, 1e6], [NaN, 500]]],
+    ["PortalComponent", "resolutionScale", 0.5, parsePortalProperties, SCALE_WRITES],
+    ["MirrorComponent", "width", 300, parseMirrorProperties, SIZE_WRITES],
+    ["MirrorComponent", "height", 300, parseMirrorProperties, SIZE_WRITES],
+    ["MirrorComponent", "resolutionScale", 0.5, parseMirrorProperties, SCALE_WRITES],
+    ["AreaRectLightComponent", "width", 300, parseAreaRectLightProperties, [[0, 0.0001], [-20, 0.0001], [1e6, 1e6], [NaN, 300]]],
+    ["AreaRectLightComponent", "height", 300, parseAreaRectLightProperties, [[0, 0.0001], [-20, 0.0001], [1e6, 1e6], [NaN, 300]]],
+    ["AreaRectLightComponent", "intensity", 3, parseAreaRectLightProperties, [[0, 0], [-2, 0], [50, 50], [NaN, 3]]],
+  ] as Array<[string, string, number, (value: unknown) => object, number[][]]>)("holds a %s's %s to what it can draw with", (classId, name, held, parse, writes) => {
+    const door = new Actor({ classId: "Door" });
+    const component = new ActorComponent({ classId });
+    door.attachComponent(component);
+    const ctx = new ScriptHost(stubServices()).createContext(door, 0, 0);
+    const after = (value: number) => {
+      component.setVariable(name, held);
+      ctx.setVariableOn(component, name, value);
+      const read = ctx.getVariableFrom(component, name);
+      return [read, (parse({ [name]: read }) as Record<string, unknown>)[name]];
+    };
+    expect(writes.map(([value]) => after(value!))).toEqual(writes.map(([, kept]) => [kept, kept]));
+    // With no value yet, one that is not finite leaves the default: the component draws with it, whether the write is
+    // refused before it is stored or stored as the default.
+    component.variables.delete(name);
+    ctx.setVariableOn(component, name, NaN);
+    expect((parse({ [name]: component.getVariable(name) }) as Record<string, unknown>)[name]).toBe((parse({}) as Record<string, unknown>)[name]);
+  });
+
+  it("holds an Area Rect Light's Intensity to 0 or more when Set Light Intensity sets it", () => {
+    const lamp = new Actor({ classId: "Lamp" });
+    lamp.attachComponent(new ActorComponent({ classId: "AreaRectLightComponent" }));
+    const ctx = new ScriptHost(stubServices()).createContext(lamp, 0, 0);
+    ctx.setLightIntensity(lamp, -2);
+    expect(ctx.getLightIntensity(lamp)).toBe(0);
   });
 
   it("warns once per node and object when a Light, Camera or Anim Graph Variable node gets an object without that component", () => {

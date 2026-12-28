@@ -489,7 +489,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.timers = new ScriptTimers(this.admission, (delegate) => this.fireTimer(delegate));
     this.cameraShakes = createCameraShakes(this);
     this.navigation = createNavigation(this);
-    this.streams = createStreams(this);
+    this.streams = createStreams(this, options);
     this.sceneRealizer = createSceneRealizer(this);
     this.boundaries = createBoundaries(this);
     this.animGraphs = createAnimGraphs(this);
@@ -565,6 +565,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       options.inputAssets !== undefined ? inputMappingsFromAssets(options.inputAssets) : createDefaultInputMappings(),
     );
     this.resolver = new InputResolver(mappings);
+    this.resolver.bindings.onChangesSkipped = (count) => this.reportLog(
+      `Import Input Bindings skipped ${count} saved ${count === 1 ? "change: the game no longer has its action, axis or binding" : "changes: the game no longer has their actions, axes or bindings"}.`,
+      "warning", "Input");
     this.inputMode = new RuntimeInputMode(this.resolver);
     this.bindingsUseDeviceMotion = mappingsUseDeviceMotion(mappings);
     if (options.tilemaps || options.tilesets) this.physics.bindAll();

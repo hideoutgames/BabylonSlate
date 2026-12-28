@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { PinListEditor, type PinListEditorProps, type PinListRow } from "./pin-list-editor";
 import { AssetOpenProvider } from "./asset-picker-control";
+import { strayReferences } from "./test-support/stray-references";
 
 if (typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -558,5 +559,31 @@ describe("PinListEditor", () => {
     expect(screen.queryByTestId("pin-duplicate")).toBeNull();
     fireEvent.doubleClick(screen.getByTestId("pin-a-name"));
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("two lists with the same pins", () => {
+  afterEach(cleanup);
+
+  it("labels the fields of its own list while another list with the same pins is mounted", () => {
+    const initial: PinListRow[] = [
+      { id: "a", name: "A", type: "float", defaultValue: "1" },
+      { id: "b", name: "B", type: "class", typeClassId: "Actor" },
+      { id: "c", name: "C", type: "enum" },
+      { id: "d", name: "D", type: "delegate" },
+    ];
+    const list = <StatefulPinList initial={initial} showUnit showPassByReference typeAssets={[]} />;
+    render(<><div>{list}</div><div data-testid="shown">{list}</div></>);
+    const shown = screen.getByTestId("shown");
+    // A list shows the fields of its selected pin.
+    for (const { id } of initial) {
+      for (const row of screen.getAllByTestId(`pin-row-${id}`)) fireEvent.click(row);
+      expect(shown.querySelector("label[for]"), id).toBeTruthy();
+      expect(strayReferences(shown), id).toEqual([]);
+    }
+    for (const row of screen.getAllByTestId("pin-row-a")) fireEvent.click(row);
+    fireEvent.click(within(shown).getByText("Optional"));
+    expect(within(shown).getByTestId("pin-a-optional").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getAllByTestId("pin-a-optional")[0]!.getAttribute("aria-checked")).toBe("false");
   });
 });

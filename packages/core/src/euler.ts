@@ -283,7 +283,9 @@ function slerp(ax: number, ay: number, az: number, aw: number, bx: number, by: n
     aw = -aw;
     dot = -dot;
   }
-  if (dot > 0.9995) {
+  // Between the ends of a small turn a straight blend is the same to the eye. Past either end it falls behind the turn,
+  // so that keeps the arc until the two rotations are too close for one.
+  if (dot > (t >= 0 && t <= 1 ? 0.9995 : 1 - 1e-10)) {
     outX = ax + (bx - ax) * t;
     outY = ay + (by - ay) * t;
     outZ = az + (bz - az) * t;

@@ -129,6 +129,9 @@ describe("pin assignability", () => {
     // Instances plug into Material pins, never the reverse.
     expect(isAssignable(assetRef("MaterialInstance"), assetRef("Material"))).toBe(true);
     expect(isAssignable(assetRef("Material"), assetRef("MaterialInstance"))).toBe(false);
+    // Play Slot Animation plays a Sprite Animation in a 2D graph.
+    expect(isAssignable(assetRef("SpriteAnimation"), assetRef("Animation"))).toBe(true);
+    expect(isAssignable(assetRef("Animation"), assetRef("SpriteAnimation"))).toBe(false);
     expect(isAssignable(assetRef("Audio"), assetRef(""))).toBe(true);
     expect(defaultValueLiteral(assetRef("Audio"))).toBe('""');
     expect(pinTypeTag(assetRef("Audio"))).toBe("assetRef:Audio");

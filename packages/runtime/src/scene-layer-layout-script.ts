@@ -83,9 +83,12 @@ function slottedContentSized(world: World | undefined, target: Actor | ActorComp
   return !!overlaySlotParent(actor, (id) => { const parent = world?.findActor(id); return parent ? overlaySlotActor(parent) : undefined; });
 }
 
-/** `target`'s layout block as scripts read it. */
-export function scriptLayoutBlock(world: World | undefined, target: unknown, block: LayoutBlockName): Record<string, unknown> {
-  if (!(target instanceof Actor) && !(target instanceof ActorComponent)) return {};
+/** What an object that is no layer element reads: an element without the setting. */
+const NO_ELEMENT = new ActorComponent({ classId: "ActorComponent" });
+
+/** `target`'s layout block as scripts read it; any object that is no layer element (a Scene Layer, None) reads the defaults. */
+export function scriptLayoutBlock(world: World | undefined, object: unknown, block: LayoutBlockName): Record<string, unknown> {
+  const target = object instanceof Actor || object instanceof ActorComponent ? object : NO_ELEMENT;
   if (block === "canvas") {
     // Anything but a top-level layer actor reads the canvas's centre and a centred Alignment.
     const rootAnchor = target instanceof Actor && target.sceneLayerId ? world?.findSceneLayer(target.sceneLayerId)?.canvas.rootAnchor : undefined;

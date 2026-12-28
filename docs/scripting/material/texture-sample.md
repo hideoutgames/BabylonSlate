@@ -35,6 +35,7 @@ Samples a texture at UV and returns its color, its separate channels and the tex
 
 ## Notes
 
+- It can feed **World Position Offset**, to move vertices by a texture. It reads the full-resolution image there, once for each vertex, so the mesh needs enough vertices to show the shape. Set Color Space to Data (Linear) for a height map.
 - Color textures are read as sRGB and converted to linear by default. Set Color Space to Data (Linear) for normal maps and masks.
 - Filter applies to the texture picked here. A texture from a connected **Texture Parameter** is sampled Linear.
 - With **Nearest Texture Filtering** on (**Project Settings > Game > 2D**, with **Pixel-Perfect Mode**), every texture is sampled Nearest, whatever its Filter.

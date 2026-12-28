@@ -78,12 +78,18 @@ export class CameraShakes implements RuntimeSubsystem {
     return id;
   }
 
-  /** Blends the shake out over its Blend Out Time, or ends it now when `immediately` (or it has no blend out). */
+  /**
+   * Blends the shake out over its Blend Out Time, a paused one too, or ends it now when `immediately` (or it has no
+   * blend out).
+   */
   stop(id: number, immediately = false): void {
     const active = this.shakes.get(id);
     if (!active) return;
     if (immediately || active.shake.blendOutTime <= 0) this.shakes.delete(id);
-    else if (active.clock.stoppingAt === null) active.clock.stoppingAt = active.clock.time;
+    else {
+      active.paused = false;
+      active.clock.stoppingAt ??= active.clock.time;
+    }
   }
 
   /** Stops every shake of a view (`target` undefined: of every view). */

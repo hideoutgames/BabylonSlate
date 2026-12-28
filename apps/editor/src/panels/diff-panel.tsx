@@ -1,5 +1,5 @@
 import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { ExternalLinkIcon, SettingsIcon, Undo2Icon } from "lucide-react";
 import { assetSummaryGroup, valueRow, type AssetDiff, type GraphDiff, type PropertyDiffGroup, type PropertyDiffRow, type SceneDiff } from "@haptic/assets/asset-diff";
 import { documentKindForAssetType, humanizePropertyLabel, PROJECT_FILE } from "@haptic/core";
@@ -130,6 +130,7 @@ function Toolbar({ children, target, diff }: { children: ReactNode; target: Diff
 }
 
 function LayoutControls({ layout, onLayout, changedOnly, onChangedOnly }: { layout: Layout; onLayout: (layout: Layout) => void; changedOnly: boolean; onChangedOnly: (value: boolean) => void }) {
+  const changedOnlyId = useId();
   return (
     <>
       <ToggleGroup variant="outline" size="sm" spacing={0} aria-label="Layout" value={[layout]} onValueChange={(value) => { if (value[0]) onLayout(value[0] as Layout); }}>
@@ -137,8 +138,8 @@ function LayoutControls({ layout, onLayout, changedOnly, onChangedOnly }: { layo
         <ToggleGroupItem value="inline" data-testid="diff-layout-inline">Inline</ToggleGroupItem>
       </ToggleGroup>
       <div className="flex items-center gap-1.5">
-        <Switch id="diff-changed-only" checked={changedOnly} onCheckedChange={onChangedOnly} data-testid="diff-changed-only" />
-        <Label htmlFor="diff-changed-only" className="text-sm font-normal">Changed Only</Label>
+        <Switch id={changedOnlyId} checked={changedOnly} onCheckedChange={onChangedOnly} data-testid="diff-changed-only" />
+        <Label htmlFor={changedOnlyId} className="text-sm font-normal">Changed Only</Label>
       </div>
     </>
   );
