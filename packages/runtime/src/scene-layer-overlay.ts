@@ -20,6 +20,7 @@ import {
   type PixelMatchedContext,
   type SceneLayerRect,
   type OverlaySafeAreaInsets,
+  type Vec3Object,
   type Text2DFontMetricsTable, type Text2DLayoutFonts,
 } from "@haptic/core";
 import type { InputResolver, RawInputEvent } from "@haptic/input";
@@ -42,6 +43,7 @@ import { SceneLayerButtonStates } from "./scene-layer-button-states";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
 import { SceneLayerLayout } from "./scene-layer-layout";
+import { holdsLayoutDesign, moveBetweenPoses } from "./scene-layer-layout-inputs";
 import { SceneLayerTextLayout, type SceneLayerTextReveals } from "./scene-layer-text-layout";
 import { SceneLayerStructureChanges } from "./scene-layer-structure-changes";
 import { SceneLayerWrites } from "./scene-layer-writes";
@@ -648,6 +650,20 @@ export class SceneLayerOverlay {
     return rect ? { ...rect } : null;
   }
 
+  /**
+   * A place on the design canvas as the view draws it for a live layer actor (`drawn`), or back: the place goes with the
+   * actor, from its design pose to the pose layout gives it, so a stretch that scales the actor scales about it. Laid out
+   * first, a move this frame included. The place itself where layout moved nothing (a child stands where it is drawn
+   * already); null for anything else.
+   */
+  convertCanvasLocation(target: unknown, location: Readonly<Vec3Object>, drawn: boolean): Vec3Object | null {
+    if (!(target instanceof Actor) || target.destroyed || !target.sceneLayerId) return null;
+    if (!this.host.stopped()) this.applyLayouts();
+    return holdsLayoutDesign(target)
+      ? drawn ? moveBetweenPoses(location, target.scriptTransform, target.transform) : moveBetweenPoses(location, target.transform, target.scriptTransform)
+      : { x: location.x, y: location.y, z: location.z };
+  }
+
   /** Where the last layout let a scrolling box stand (Get Scroll X / Y); null before it or for any other component. */
   scrollOffset(component: ActorComponent): { x: number; y: number } | null {
     const owner = component.owner;
@@ -824,11 +840,12 @@ interface SceneLayerOverlayHostDeps {
 
 /** Script focus targets, layout reads and Scene Layer Actor Switcher calls. */
 export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostDeps): Pick<ScriptHostServices,
-  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "beginTextEditing" | "endTextEditing" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "sceneLayerScrollOffset"> {
+  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "beginTextEditing" | "endTextEditing" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "convertCanvasLocation" | "sceneLayerScrollOffset"> {
   const { overlay } = deps;
   return {
     requestSceneLayerLayout: () => { overlay.requestLayouts(); },
     sceneLayerLayoutRect: (target) => overlay.layoutRect(target),
+    convertCanvasLocation: (target, location, drawn) => overlay.convertCanvasLocation(target, location, drawn),
     sceneLayerScrollOffset: (component) => overlay.scrollOffset(component),
     switchSceneLayerActor: (target, index) => overlay.switchActor(target, index),
     getCurrentSceneLayerActor: (target) => overlay.currentActor(target),
