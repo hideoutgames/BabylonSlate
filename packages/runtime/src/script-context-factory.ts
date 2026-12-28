@@ -283,12 +283,20 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
    * with no limit say so with 0. Lists of numbers are not looked through.
    */
   const refusesNumber = (object: EngineObject | null | undefined, name: string, written: unknown): boolean => {
+    // Every Set of a component's variable passes here, so a value with nothing wrong in it leaves before any lookup.
     if (typeof written === "number" ? Number.isFinite(written)
       : !written || typeof written !== "object" || Array.isArray(written) || written instanceof EngineObject) return false;
     if (!(object instanceof ActorComponent)) return false;
+    if (typeof written === "object") {
+      let finite = true;
+      for (const key in written) {
+        const entry = (written as Record<string, unknown>)[key];
+        if (typeof entry === "number" && !Number.isFinite(entry)) { finite = false; break; }
+      }
+      if (finite) return false;
+    }
     const variable = engineScriptApiFor(object.classId)?.variables?.find((entry) => entry.propertyKey === name);
     if (!variable || (variable.container && variable.container !== "single") || !NUMERIC_VARIABLE_TYPES.has(variable.typeId)) return false;
-    if (typeof written === "object" && Object.values(written as object).every((entry) => typeof entry !== "number" || Number.isFinite(entry))) return false;
     reportBadValue("script.invalid_number", `Set ${variable.name} got ${formatValue(written)}, which is not a finite number, so the ${
       objectClassDisplayName(object, host.classDisplayName)} component keeps its value.`);
     return true;
