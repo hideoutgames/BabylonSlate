@@ -14,6 +14,7 @@ import {
 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
+import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import type { CompiledScript } from "./script-host";
 
 /** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
@@ -617,6 +618,42 @@ export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ct
     // 400 on 1 kg and 200 more are 600 units a second: 10 a tick, in the tick that spawned it and the next.
     expect(ball.transform.position.x).toBeCloseTo(20);
     expect(commands.filter((command) => command.type === "playSound")).toMatchObject([{ assetGuid: "beep", emitterActorGuid: ball.guid }]);
+    runtime.stop();
+  });
+
+  it("shapes the Dynamic Mesh and Deformer of an actor Event Tick spawned after its Begin Play too", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60,
+      playScene: sceneOf([createActor("maker", "Maker", { classId: "Maker" })]), onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts([
+      script(`
+let done = false;
+export function onTick(ctx) {
+  if (done) return;
+  done = true;
+  const made = ctx.spawnActor("Shape");
+  const call = (component, name, args) => ctx.callComponentFunction(ctx.getComponent(made, component), name, args);
+  const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+  call("DynamicRuntimeMeshComponent", "setDynamicMeshGeometry", { positions, indices: [0, 1, 2], normals: [], uvs: [] });
+  positions.fill(9);
+  call("DynamicRuntimeMeshComponent", "updateDynamicMeshVertices", { firstVertex: 2, positions: [0, 5, 0], normals: [], uvs: [] });
+  call("DeformerComponent", "setDeformerControlPointOffset", { index: 0, offset: { x: 1, y: 2, z: 3 } });
+  call("DeformerComponent", "resetDeformerControlPoints", {});
+  call("DeformerComponent", "setDeformerControlPointOffset", { index: 1, offset: { x: 4, y: 5, z: 6 } });
+}`, { assetGuid: "maker-script", classId: "Maker", entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }),
+      script("", { assetGuid: "shape-script", classId: "Shape", entryPoints: [], components: [
+        { id: "mesh", classId: "DynamicRuntimeMeshComponent", properties: {} }, { id: "cage", classId: "DeformerComponent", properties: {} },
+      ] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    const made = runtime.getWorld().getActors().find((actor) => actor.classId === "Shape")!;
+    const offsets = made.components.find((component) => component.classId === "DeformerComponent")!.getVariable("offsets") as number[];
+    expect(offsets.slice(0, 6)).toEqual([0, 0, 0, 4, 5, 6]);
+    const geometry = dynamicRuntimeGeometry(made.components.find((component) => component.classId === "DynamicRuntimeMeshComponent")!)!;
+    expect([...geometry.positions]).toEqual([0, 0, 0, 1, 0, 0, 0, 5, 0]);
+    expect(commands.some((command) => command.type === "dynamicMeshUpdate" || command.type === "assignMesh")).toBe(true);
     runtime.stop();
   });
 

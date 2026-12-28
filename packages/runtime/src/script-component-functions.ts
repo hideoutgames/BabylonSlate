@@ -137,12 +137,12 @@ export function callNativeComponentFunction(
   if (name.startsWith("painter")) return { success: host.canInvokeOwner(component) && host.services.paint2D?.(component, name, args) === true };
   if (isUIControl2DClass(component.classId)) return { success: host.canInvokeOwner(component) && host.services.uiControlFunction?.(component, name, args) === true };
   if (component.classId === "DynamicRuntimeMeshComponent") {
-    if (!host.canInvokeOwner(component)) return { success: false };
+    if (!admitted(host, component, name, args)) return { success: false };
     return host.services.dynamicMeshFunction?.(component, name, args) ?? { success: false };
   }
   if (component.classId === "DeformerComponent" &&
     (name === "setDeformerControlPointOffset" || name === "resetDeformerControlPoints")) {
-    if (!host.canInvokeOwner(component)) return { success: false };
+    if (!admitted(host, component, name, args)) return { success: false };
     const properties = parseDeformerProperties({ resolution: component.getVariable("resolution"), offsets: component.getVariable("offsets") });
     if (name === "resetDeformerControlPoints") properties.offsets.fill(0);
     else {
