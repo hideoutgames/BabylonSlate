@@ -124,8 +124,10 @@ export class UIControls2DRuntime {
       return { component: peer, before: current, after: next };
     });
     this.store(component, after);
-    for (const change of changes) this.notify(change.component, change.before, change.after);
-    this.notify(component, before, after);
+    // A handler may select another member meanwhile, which told these their newer state already.
+    for (const change of [...changes, { component, before, after }]) {
+      if (this.previous.get(change.component) === change.after) this.notify(change.component, change.before, change.after);
+    }
   }
 
   /** The other selected Radio Buttons of a selected one's group. */

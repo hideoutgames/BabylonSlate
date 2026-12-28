@@ -54,6 +54,22 @@ describe("SceneLayer control state", () => {
     expect(slider.getVariable("value")).toBe(90);
   });
 
+  it("shows the selection a handler makes while another Radio Button is being selected, not the one it replaced", () => {
+    const f = fixture(), first = f.add("2DRadioButtonComponent", { checked: true }), second = f.add("2DRadioButtonComponent");
+    const heard: Array<[string, unknown]> = [];
+    const push = f.events.push.bind(f.events);
+    f.events.push = (event) => {
+      heard.push([event.id, event.args.checked]);
+      if (event.id === first.guid && event.args.checked === false) f.runtime.invoke(first, "setUIControlChecked", { checked: true });
+      return push(event);
+    };
+    f.runtime.invoke(second, "setUIControlChecked", { checked: true });
+    expect([first.getVariable("checked"), second.getVariable("checked")]).toEqual([true, false]);
+    const shown = (id: string) => f.updates.filter((update) => update.id === id).at(-1)?.properties.checked;
+    expect([shown(first.guid), shown(second.guid)]).toEqual([true, false]);
+    expect(heard.at(-1)).toEqual([first.guid, true]);
+  });
+
   it("keeps radio selections exclusive within a group and layer while preserving other groups", () => {
     const f = fixture(), first = f.add("2DRadioButtonComponent", { group: "difficulty", checked: true });
     const second = f.add("2DRadioButtonComponent", { group: "difficulty" });
