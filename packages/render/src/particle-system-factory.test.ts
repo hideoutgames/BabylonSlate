@@ -110,9 +110,13 @@ describe("particle-system-factory", () => {
   // Upstream adds random numbers from 0 to 1 to a position in world units: only toward +X, +Y and +Z, and next to nothing
   // on a shape some centimetres wide.
   it("rests on the patched GPU emitters, which scatter the unit direction outward to every side alike", () => {
-    const outward = "normalize(newPosition)+directionRandomizer*(2.0*randoms3-1.0)";
     const source = gpuUpdateParticlesVertexShader.shader;
-    expect(source.split(outward).length - 1).toBe(3);
+    const scatter = "+directionRandomizer*(2.0*randoms3-1.0)";
+    // From the unit vector each builds, never the position, which is exactly zero at a shape's centre.
+    for (const outward of ["hemisphereDirection=vec3(randX,abs(randY),randZ)", "newDirection=normalize(vec3(randX,randY,randZ)", "newDirection=normalize(coneOutward"]) {
+      expect(source.split(outward + scatter).length - 1, outward).toBe(1);
+    }
+    expect(source).toContain("vec3 coneOutward=length(newPosition)>0.0 ? normalize(newPosition) : vec3(0.,1.0,0.);");
     expect(source).not.toContain("newPosition+directionRandomizer");
   });
 
