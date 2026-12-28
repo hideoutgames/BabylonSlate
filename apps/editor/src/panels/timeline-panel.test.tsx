@@ -267,6 +267,21 @@ describe("Timeline window", () => {
     expect((keys[1]!.Value as { x: number }).x).toBeCloseTo(4 / 60);
   });
 
+  it("sets a key with K right after a track's label is clicked", () => {
+    harness.scene = sceneWith(animated());
+    renderPanel();
+    const label = screen.getByTestId(`timeline-row-${animated().objects[0]!.tracks[0]!.id}`);
+    fireEvent.click(label);
+    // As a browser focuses what a click lands on, when it can hold the focus.
+    act(() => label.focus());
+    expect(document.activeElement).toBe(label);
+    act(() => screen.getByTestId("keyframe-timeline-ruler").focus());
+    fireEvent.keyDown(screen.getByTestId("keyframe-timeline-ruler"), { key: "ArrowRight" });
+    act(() => label.focus());
+    fireEvent.keyDown(label, { key: "k", code: "KeyK" });
+    expect(lastClip().objects[0]!.tracks[0]!.keys).toHaveLength(3);
+  });
+
   it("adds tracks from the Add Track dialog, with properties the clip has checked", async () => {
     harness.scene = sceneWith({ ...animated(), objects: [...animated().objects, { id: "o-lamp", actorId: "lamp", tracks: [] }] });
     renderPanel();
