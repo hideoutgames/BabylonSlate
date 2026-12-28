@@ -150,6 +150,12 @@ function argumentName(index: number): string {
   return `__arg_${index}`;
 }
 
+const isInputType = (type: PinType | undefined) => type?.kind === "structRef" && type.guid === "engine:InputType";
+
+/** An Input Type from code: the record a pin holds, or the asset's reference or id (what `loadAsset` gives). */
+const INPUT_TYPE_HELPER =
+  'var __inputType=(v)=>typeof v==="string"?{Name:"",Asset:v.slice(v.lastIndexOf("#")+1).trim()}:v;';
+
 /**
  * The three compile roots a node function's graph is built from; registered only for this compile. Code changes the
  * vectors, Structures and containers it holds in place, which no graph does, so where the engine can hold one too
@@ -176,7 +182,11 @@ const API_NODES: readonly NodeDefinition[] = [
       const argument = argumentName(Number(ctx.node.properties.index));
       const copies = ctx.node.properties.copies === true;
       if (copies) ctx.hoist(COW_HELPERS);
-      const given = copies ? copyExpression(ctx.node.pins.find((pin) => pin.id === "value")?.type, argument) : argument;
+      const type = ctx.node.pins.find((pin) => pin.id === "value")?.type;
+      const input = isInputType(type);
+      if (input) ctx.hoist(INPUT_TYPE_HELPER);
+      const value = input ? `__inputType(${argument})` : argument;
+      const given = copies ? copyExpression(type, value) : value;
       return { value: `(${argument} === undefined ? ${ctx.input("fallback")} : ${given})` };
     },
   },
@@ -607,7 +617,7 @@ function pinSignature(pins: readonly GraphPin[]): Pick<NodeApiFunction, "params"
   return {
     params: nodeApiParams(pins.filter((pin) => pin.kind === "data" && pin.direction === "in").map((pin) => ({
       name: pinFieldName(pin.name),
-      type: nodeApiTypeName(pin.type),
+      type: isInputType(pin.type) ? `String | ${nodeApiTypeName(pin.type)}` : nodeApiTypeName(pin.type),
       hasDefault: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
     }))),
     returns: outputs.length === 0
