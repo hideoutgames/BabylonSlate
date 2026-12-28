@@ -1,6 +1,7 @@
 import { diagnostic, type Diagnostic, type TypeContext } from "@haptic/scripting";
 import type { BehaviourTreeDocument, BlackboardKey, BtNode } from "./types";
 import { propertyFieldsForClassId, titleForBtClassId } from "./catalog";
+import { builtinClassId } from "./builtins";
 
 export type BehaviourTreeValidateContext = Pick<TypeContext, "assetGuid"> & {
   /** The tree's document id, so rows group under its tab; default `tree`. */
@@ -50,15 +51,18 @@ function nodeTitle(node: BtNode | undefined, id: string): string {
   return node ? titleForBtClassId(node.classId) : `"${id}"`;
 }
 
-/** Each Blackboard key field left empty on the node, its decorators and its services. */
-function missingKeyRows(node: BtNode): Array<{ title: string; label: string }> {
-  const rows: Array<{ title: string; label: string }> = [];
+/** Each Blackboard key field left empty on the node, its decorators and its services, with what that makes of it. */
+function missingKeyRows(node: BtNode): Array<{ title: string; label: string; effect: string }> {
+  const rows: Array<{ title: string; label: string; effect: string }> = [];
   const check = (classId: string, properties: Record<string, unknown>, suffix: string) => {
+    const effect = suffix === " (decorator)"
+      ? "it keeps its node from running"
+      : builtinClassId(classId) === "bt.task.moveToBlackboardKey" ? "it fails" : "it does nothing";
     for (const field of propertyFieldsForClassId(classId, properties)) {
       if (field.kind !== "blackboardKey") continue;
       const value = properties[field.key];
       if (typeof value === "string" && value.trim() !== "") continue;
-      rows.push({ title: `${titleForBtClassId(classId)}${suffix}`, label: field.label });
+      rows.push({ title: `${titleForBtClassId(classId)}${suffix}`, label: field.label, effect });
     }
   };
   check(node.classId, node.properties, "");
@@ -171,7 +175,7 @@ export function validateBehaviourTree(
       out.push(diagnostic({
         severity: "warning",
         code: "bt.missing_key",
-        message: `${row.title} has no ${row.label} chosen, so it does nothing. Choose a Blackboard key.`,
+        message: `${row.title} has no ${row.label} chosen, so ${row.effect}. Choose a Blackboard key.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: node.id,

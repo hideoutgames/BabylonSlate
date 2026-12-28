@@ -262,7 +262,7 @@
 | `bt.task_has_children` | A task has children. Move them under a Selector, Sequence or Parallel. |
 | `bt.composite_empty` | A composite has no children. Add at least one. |
 | `bt.parallel_too_small` | A Parallel has fewer than two children. Add another child. |
-| `bt.missing_key` | A Blackboard key field is empty, so the node does nothing. Choose a key. |
+| `bt.missing_key` | A Blackboard key field is empty: a Set Blackboard does nothing, a Move to Blackboard Key fails, and a decorator keeps its node from running. Choose a key. |
 | `bt.missing_blackboard_key` | A node uses a key the Blackboard does not declare. Choose another key, or add it to the Blackboard. |
 | `bt.invalid_blackboard_key_type` | A node needs a Vector or Object Reference key and has another. Choose another key. |
 

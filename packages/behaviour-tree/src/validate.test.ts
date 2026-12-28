@@ -133,9 +133,17 @@ describe("validateBehaviourTree messages", () => {
     task.properties = { key: "", value: true };
     task.services.push({ id: "svc", classId: "bt.service.setBlackboard", intervalMs: 500, randomDeviationMs: 0, properties: { key: "" } });
     task.decorators.push({ id: "dec", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "Target" } });
+    task.decorators.push({ id: "cmp", classId: "bt.decorator.compareBlackboardValue", abortMode: "none", properties: { key: "", op: "eq", value: "" } });
     expect(messages(doc, ["Target"])).toEqual([
       ["warning", "bt.missing_key", "task", "Set Blackboard has no Key chosen, so it does nothing. Choose a Blackboard key."],
+      ["warning", "bt.missing_key", "task", "Compare Blackboard Value (decorator) has no Key chosen, so it keeps its node from running. Choose a Blackboard key."],
       ["warning", "bt.missing_key", "task", "Set Blackboard (service) has no Key chosen, so it does nothing. Choose a Blackboard key."],
+    ]);
+    task.classId = "bt.task.moveToBlackboardKey";
+    task.decorators = [];
+    task.services = [];
+    expect(messages(doc, ["Target"])).toEqual([
+      ["warning", "bt.missing_key", "task", "Move to Blackboard Key has no Blackboard Key chosen, so it fails. Choose a Blackboard key."],
     ]);
   });
 });
