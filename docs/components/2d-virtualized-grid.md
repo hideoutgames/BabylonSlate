@@ -18,13 +18,13 @@ Make a Class whose parent is **Scene Layer Actor** for one item, then pick it as
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
 | Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
-| Gap | Space between items, across and down, in pixels. |
-| Content Padding | Space between the window edge and the items, in pixels. |
+| Gap | Space between items, across and down, in pixels. Default 0. |
+| Content Padding | Space between the window edge and the items, in pixels. Default 0. |
 | Scroll Axis | Vertical. A grid scrolls only up and down. |
 | Scroll X, Scroll Y | Current scroll offset, in pixels. Limited to the scrollable range. |
 | Item Class | The **Scene Layer Actor** Class to create for each item. None by default. |
-| Item Count | How many items the grid holds. Default 0. |
-| Item Width, Item Height | Size of every cell in pixels. Default 100. |
+| Item Count | How many items the grid holds, up to 10,000,000. Default 0. |
+| Item Width, Item Height | Size of every cell in pixels, 0.1 or more. Default 100. |
 | Overscan | Extra rows kept beyond the top and bottom so items are ready before they scroll in. Default 1, up to 64. |
 | Columns | Number of columns. 0 fits as many as the window width allows. Default 0. |
 | Opacity | Fades the grid and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |

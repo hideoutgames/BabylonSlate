@@ -158,7 +158,7 @@ export function takeGltfCollision(
     }
   }
   if (!physics && hidden.length === 0) return { bytes, colliders };
-  removeCollisionMeshes(json, hidden);
+  removeNodeMeshes(json, hidden);
   if (physics) removePhysicsExtensions(json);
   return { bytes: encodeGlbJsonBin(json, bin), colliders };
 }
@@ -476,10 +476,10 @@ function fitCapsule(points: readonly Vec3[], axes: readonly Vec3[]): Fit {
 
 /**
  * Takes the nodes' meshes away, and with them what nothing drawn uses: the meshes (one only a physics collider names
- * too), their materials, and those materials' textures and images, which would become assets and Material slots. A node only a collision mesh needed leaves the
+ * too), their materials, and those materials' textures and images, which would become assets and Material slots. A node that is left with nothing leaves the
  * scene; one with children, a joint or an animated node stays, empty. Node indices do not change.
  */
-function removeCollisionMeshes(json: Json, hidden: readonly number[]): void {
+export function removeNodeMeshes(json: Json, hidden: readonly number[]): void {
   const nodes = asList(json.nodes);
   const pinned = new Set<unknown>([
     ...asList(json.skins).flatMap((skin) => [skin.skeleton, ...(Array.isArray(skin.joints) ? skin.joints : [])]),

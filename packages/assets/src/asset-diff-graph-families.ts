@@ -275,6 +275,7 @@ export function animGraphSource(document: Plain): GraphSource | null {
       const id = String(state.id);
       const data: Plain = { name: state.name, entry: id === entryStateId };
       if (state.events !== undefined) data.events = state.events;
+      if (state.alwaysResetOnEntry !== undefined) data.alwaysResetOnEntry = state.alwaysResetOnEntry;
       return { id, type: "anim.state", position: position(state.position), data, title: nameOf.get(id)! };
     }),
     ...aliases.map((alias): ComparedNode => {

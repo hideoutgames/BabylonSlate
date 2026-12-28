@@ -5,6 +5,8 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { createActor, createDefaultScene, identitySerializedTransform, packFoliageTransforms } from "@haptic/core";
 import { installAssetBytes, normalizeModelPayload } from "@haptic/assets";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { compileMaterialPlan } from "./material-compiler";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { createTestEngine } from "./test-support/test-engine";
 import { fragmentCanDiscard, preprocessedFragment } from "./test-support/preprocessed-glsl";
@@ -70,6 +72,32 @@ it("shares model vertices while keeping stroke and cell instance buffers indepen
   expect(bm.getVertexBuffer(VertexBuffer.PositionKind)!.getBuffer()).not.toBeNull();
   expect(Array.from(bm.getVertexBuffer("world3")!.getFloatData(bm.thinInstanceCount)!)).toEqual([1200, 0, 0, 1]);
   expect(scene.materials).toContain(material);
+});
+
+it("draws plants with their outside in front, mirrored ones too, for a Material that culls and one that draws both sides", async () => {
+  const { engine, scene } = createTestEngine();
+  disposers.push(() => { scene.dispose(); engine.dispose(); });
+  const plant = (x: number, scale: [number, number, number]) => ({ ...identitySerializedTransform(), position: [x, 0, 0] as [number, number, number], scale });
+  for (const twoSided of [true, false]) {
+    const lowered = lowerMaterialDocument({ ...createDefaultMaterialDocument("Leaves"), twoSided });
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const leaves = compileMaterialPlan(lowered.plan, { scene, name: `leaves-${twoSided}` });
+    if (!leaves.ok) throw new Error(JSON.stringify(leaves.diagnostics));
+    const root = createFoliageMesh(scene, `forest-${twoSided}`, { batches: [{ modelGuid: "tree", materialGuid: "leaves", transforms: packFoliageTransforms([plant(0, [1, 1, 1]), plant(100, [-1, 2, 1]), plant(200, [-1, -1, 1])]) }] },
+      { modelBytes: new Map([["tree", encodeTranslatedTetrahedronGlb([0, 0, 0])]]), resolveMaterial: () => leaves.material });
+    await foliagePreparation(root);
+    const cells = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances);
+    const drawn = cells.map((mesh) => mesh.thinInstanceGetWorldMatrices().map((matrix) => {
+      // A glTF model's outside winds counter-clockwise once a mirror has turned it, as the loader's root does; another
+      // mirror turns it back. Reversed is what the GPU is told, which decides gl_FrontFacing and what is culled.
+      return { mirrors: matrix.determinant() < 0, reversed: leaves.material._isReverseSide(mesh._getDrawSideOrientation(leaves.material)) };
+    }));
+    // The third plant's two mirrors cancel out, so it shares the first's cell.
+    expect(drawn, `Two Sided ${twoSided}`).toEqual([
+      [{ mirrors: true, reversed: false }, { mirrors: true, reversed: false }],
+      [{ mirrors: false, reversed: true }],
+    ]);
+  }
 });
 
 it("does not adopt a model after its foliage component is deleted", async () => {

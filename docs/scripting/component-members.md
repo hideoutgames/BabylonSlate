@@ -59,14 +59,6 @@ Class: `Checkbox2DComponent`. See [2D Checkbox](../components/2d-checkbox.md).
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
-| Track Material | `trackMaterial` | `Asset<Material>` |
-| Track Texture | `trackTexture` | `Asset<Texture>` |
-| Fill Material | `fillMaterial` | `Asset<Material>` |
-| Fill Texture | `fillTexture` | `Asset<Texture>` |
-| Thumb Material | `thumbMaterial` | `Asset<Material>` |
-| Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -77,6 +69,8 @@ Class: `Checkbox2DComponent`. See [2D Checkbox](../components/2d-checkbox.md).
 | Set Focus | `setFocus()` | `Bool` |
 | Clear Focus | `clearFocus()` | `void` |
 | Checked | `checked` | `Bool` |
+| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
+| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Set Checked | `setChecked(checked: Bool)` | `Bool` |
 
 ## 2D Dropdown
@@ -92,14 +86,6 @@ Class: `Dropdown2DComponent`. See [2D Dropdown](../components/2d-dropdown.md).
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
-| Track Material | `trackMaterial` | `Asset<Material>` |
-| Track Texture | `trackTexture` | `Asset<Texture>` |
-| Fill Material | `fillMaterial` | `Asset<Material>` |
-| Fill Texture | `fillTexture` | `Asset<Texture>` |
-| Thumb Material | `thumbMaterial` | `Asset<Material>` |
-| Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -109,6 +95,8 @@ Class: `Dropdown2DComponent`. See [2D Dropdown](../components/2d-dropdown.md).
 | Focus Right | `focusRight` | `String` |
 | Set Focus | `setFocus()` | `Bool` |
 | Clear Focus | `clearFocus()` | `void` |
+| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
+| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Font Size | `fontSize` | `Float` |
 | Text Color | `textColor` | `String` |
 | Options | `options` | `String[]` |
@@ -163,11 +151,8 @@ Class: `HorizontalBox2DComponent`. See [2D Horizontal Box](../components/2d-hori
 | Padding Right | `paddingRight` | `Float` |
 | Padding Top | `paddingTop` | `Float` |
 | Padding Bottom | `paddingBottom` | `Float` |
-| Scroll X | `scrollX` | `Float` |
-| Scroll Y | `scrollY` | `Float` |
 | Width Mode | `widthMode` | `String` |
 | Height Mode | `heightMode` | `String` |
-| Scroll Axis | `scrollAxis` | `String` |
 
 ## 2D Joystick
 
@@ -211,16 +196,6 @@ Class: `Mask2DComponent`. See [2D Mask](../components/2d-mask.md).
 | --- | --- | --- |
 | Width | `width` | `Float` |
 | Height | `height` | `Float` |
-| Gap | `gap` | `Float` |
-| Padding Left | `paddingLeft` | `Float` |
-| Padding Right | `paddingRight` | `Float` |
-| Padding Top | `paddingTop` | `Float` |
-| Padding Bottom | `paddingBottom` | `Float` |
-| Scroll X | `scrollX` | `Float` |
-| Scroll Y | `scrollY` | `Float` |
-| Width Mode | `widthMode` | `String` |
-| Height Mode | `heightMode` | `String` |
-| Scroll Axis | `scrollAxis` | `String` |
 
 ## 2D Mask Panel
 
@@ -231,16 +206,12 @@ Class: `MaskPanel2DComponent`. See [2D Mask Panel](../components/2d-mask-panel.m
 | Width | `width` | `Float` |
 | Height | `height` | `Float` |
 | Opacity | `opacity` | `Float` |
-| Gap | `gap` | `Float` |
 | Padding Left | `paddingLeft` | `Float` |
 | Padding Right | `paddingRight` | `Float` |
 | Padding Top | `paddingTop` | `Float` |
 | Padding Bottom | `paddingBottom` | `Float` |
-| Scroll X | `scrollX` | `Float` |
-| Scroll Y | `scrollY` | `Float` |
 | Width Mode | `widthMode` | `String` |
 | Height Mode | `heightMode` | `String` |
-| Scroll Axis | `scrollAxis` | `String` |
 
 ## 2D Material
 
@@ -283,14 +254,6 @@ Class: `NumericInput2DComponent`. See [2D Numeric Input](../components/2d-numeri
 | Value | `value` | `Float` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
-| Track Material | `trackMaterial` | `Asset<Material>` |
-| Track Texture | `trackTexture` | `Asset<Texture>` |
-| Fill Material | `fillMaterial` | `Asset<Material>` |
-| Fill Texture | `fillTexture` | `Asset<Texture>` |
-| Thumb Material | `thumbMaterial` | `Asset<Material>` |
-| Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -302,6 +265,8 @@ Class: `NumericInput2DComponent`. See [2D Numeric Input](../components/2d-numeri
 | Increment | `increment(delta: Float)` | `Bool` |
 | Set Focus | `setFocus()` | `Bool` |
 | Clear Focus | `clearFocus()` | `void` |
+| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
+| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Read Only | `readOnly` | `Bool` |
 | Font Size | `fontSize` | `Float` |
 | Text Color | `textColor` | `String` |
@@ -315,16 +280,12 @@ Class: `OverlayBox2DComponent`. See [2D Overlay Box](../components/2d-overlay-bo
 | Width | `width` | `Float` |
 | Height | `height` | `Float` |
 | Opacity | `opacity` | `Float` |
-| Gap | `gap` | `Float` |
 | Padding Left | `paddingLeft` | `Float` |
 | Padding Right | `paddingRight` | `Float` |
 | Padding Top | `paddingTop` | `Float` |
 | Padding Bottom | `paddingBottom` | `Float` |
-| Scroll X | `scrollX` | `Float` |
-| Scroll Y | `scrollY` | `Float` |
 | Width Mode | `widthMode` | `String` |
 | Height Mode | `heightMode` | `String` |
-| Scroll Axis | `scrollAxis` | `String` |
 
 ## 2D Painter
 
@@ -406,10 +367,6 @@ Class: `ProgressBar2DComponent`. See [2D Progress Bar](../components/2d-progress
 | Track Texture | `trackTexture` | `Asset<Texture>` |
 | Fill Material | `fillMaterial` | `Asset<Material>` |
 | Fill Texture | `fillTexture` | `Asset<Texture>` |
-| Thumb Material | `thumbMaterial` | `Asset<Material>` |
-| Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Set Value | `setValue(value: Float)` | `Bool` |
 
 ## 2D Radio Button
@@ -425,14 +382,6 @@ Class: `RadioButton2DComponent`. See [2D Radio Button](../components/2d-radio-bu
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
-| Track Material | `trackMaterial` | `Asset<Material>` |
-| Track Texture | `trackTexture` | `Asset<Texture>` |
-| Fill Material | `fillMaterial` | `Asset<Material>` |
-| Fill Texture | `fillTexture` | `Asset<Texture>` |
-| Thumb Material | `thumbMaterial` | `Asset<Material>` |
-| Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -443,6 +392,8 @@ Class: `RadioButton2DComponent`. See [2D Radio Button](../components/2d-radio-bu
 | Set Focus | `setFocus()` | `Bool` |
 | Clear Focus | `clearFocus()` | `void` |
 | Checked | `checked` | `Bool` |
+| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
+| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Set Checked | `setChecked(checked: Bool)` | `Bool` |
 | Group | `group` | `String` |
 
@@ -469,8 +420,6 @@ Class: `RangeSlider2DComponent`. See [2D Range Slider](../components/2d-range-sl
 | Fill Texture | `fillTexture` | `Asset<Texture>` |
 | Thumb Material | `thumbMaterial` | `Asset<Material>` |
 | Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -541,16 +490,12 @@ Class: `SafeArea2DComponent`. See [2D Safe Area](../components/2d-safe-area.md).
 | Width | `width` | `Float` |
 | Height | `height` | `Float` |
 | Opacity | `opacity` | `Float` |
-| Gap | `gap` | `Float` |
 | Padding Left | `paddingLeft` | `Float` |
 | Padding Right | `paddingRight` | `Float` |
 | Padding Top | `paddingTop` | `Float` |
 | Padding Bottom | `paddingBottom` | `Float` |
-| Scroll X | `scrollX` | `Float` |
-| Scroll Y | `scrollY` | `Float` |
 | Width Mode | `widthMode` | `String` |
 | Height Mode | `heightMode` | `String` |
-| Scroll Axis | `scrollAxis` | `String` |
 | Use Safe Area | `useSafeArea` | `Bool` |
 | Safe Left | `safeLeft` | `Bool` |
 | Safe Right | `safeRight` | `Bool` |
@@ -645,8 +590,6 @@ Class: `Slider2DComponent`. See [2D Slider](../components/2d-slider.md).
 | Fill Texture | `fillTexture` | `Asset<Texture>` |
 | Thumb Material | `thumbMaterial` | `Asset<Material>` |
 | Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -667,16 +610,6 @@ Class: `Spacer2DComponent`. See [2D Spacer](../components/2d-spacer.md).
 | --- | --- | --- |
 | Width | `width` | `Float` |
 | Height | `height` | `Float` |
-| Gap | `gap` | `Float` |
-| Padding Left | `paddingLeft` | `Float` |
-| Padding Right | `paddingRight` | `Float` |
-| Padding Top | `paddingTop` | `Float` |
-| Padding Bottom | `paddingBottom` | `Float` |
-| Scroll X | `scrollX` | `Float` |
-| Scroll Y | `scrollY` | `Float` |
-| Width Mode | `widthMode` | `String` |
-| Height Mode | `heightMode` | `String` |
-| Scroll Axis | `scrollAxis` | `String` |
 
 ## 2D Text
 
@@ -721,14 +654,6 @@ Class: `TextInput2DComponent`. See [2D Text Input](../components/2d-text-input.m
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
-| Track Material | `trackMaterial` | `Asset<Material>` |
-| Track Texture | `trackTexture` | `Asset<Texture>` |
-| Fill Material | `fillMaterial` | `Asset<Material>` |
-| Fill Texture | `fillTexture` | `Asset<Texture>` |
-| Thumb Material | `thumbMaterial` | `Asset<Material>` |
-| Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -738,6 +663,8 @@ Class: `TextInput2DComponent`. See [2D Text Input](../components/2d-text-input.m
 | Focus Right | `focusRight` | `String` |
 | Set Focus | `setFocus()` | `Bool` |
 | Clear Focus | `clearFocus()` | `void` |
+| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
+| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Text | `text` | `String` |
 | Placeholder | `placeholder` | `String` |
 | Maximum Length | `maximumLength` | `Int` |
@@ -779,8 +706,6 @@ Class: `Toggle2DComponent`. See [2D Toggle](../components/2d-toggle.md).
 | Fill Texture | `fillTexture` | `Asset<Texture>` |
 | Thumb Material | `thumbMaterial` | `Asset<Material>` |
 | Thumb Texture | `thumbTexture` | `Asset<Texture>` |
-| Indicator Material | `indicatorMaterial` | `Asset<Material>` |
-| Indicator Texture | `indicatorTexture` | `Asset<Texture>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -829,11 +754,8 @@ Class: `VerticalBox2DComponent`. See [2D Vertical Box](../components/2d-vertical
 | Padding Right | `paddingRight` | `Float` |
 | Padding Top | `paddingTop` | `Float` |
 | Padding Bottom | `paddingBottom` | `Float` |
-| Scroll X | `scrollX` | `Float` |
-| Scroll Y | `scrollY` | `Float` |
 | Width Mode | `widthMode` | `String` |
 | Height Mode | `heightMode` | `String` |
-| Scroll Axis | `scrollAxis` | `String` |
 
 ## 2D Virtualized Grid
 
@@ -856,10 +778,10 @@ Class: `VirtualizedGrid2DComponent`. See [2D Virtualized Grid](../components/2d-
 | Scroll Axis | `scrollAxis` | `String` |
 | Item Class | `itemClass` | `Class<SceneLayerActor>` |
 | Item Count | `itemCount` | `Int` |
-| Columns | `columns` | `Int` |
 | Overscan | `overscan` | `Int` |
 | Item Width | `itemWidth` | `Float` |
 | Item Height | `itemHeight` | `Float` |
+| Columns | `columns` | `Int` |
 
 ## 2D Virtualized List
 
@@ -882,7 +804,6 @@ Class: `VirtualizedList2DComponent`. See [2D Virtualized List](../components/2d-
 | Scroll Axis | `scrollAxis` | `String` |
 | Item Class | `itemClass` | `Class<SceneLayerActor>` |
 | Item Count | `itemCount` | `Int` |
-| Columns | `columns` | `Int` |
 | Overscan | `overscan` | `Int` |
 | Item Width | `itemWidth` | `Float` |
 | Item Height | `itemHeight` | `Float` |
@@ -1109,9 +1030,7 @@ Class: `GlobalWaterVolumeComponent`. See [Global Water Volume](../components/glo
 | In graphs | In code | Type |
 | --- | --- | --- |
 | Enabled | `enabled` | `Bool` |
-| Width | `width` | `Float` |
 | Water | `water` | `Asset<Water>` |
-| Length | `length` | `Float` |
 | Depth | `depth` | `Float` |
 | Wave Scale | `waveScale` | `Float` |
 | Flow Speed | `flowSpeed` | `Float` |
@@ -1569,11 +1488,11 @@ Class: `WaterLakeComponent`. See [Water Lake](../components/water-lake.md).
 | Enabled | `enabled` | `Bool` |
 | Width | `width` | `Float` |
 | Water | `water` | `Asset<Water>` |
-| Length | `length` | `Float` |
 | Depth | `depth` | `Float` |
 | Wave Scale | `waveScale` | `Float` |
 | Flow Speed | `flowSpeed` | `Float` |
 | Flow Direction | `flowDirection` | `Float` |
+| Length | `length` | `Float` |
 
 ## Water Ocean
 
@@ -1584,11 +1503,11 @@ Class: `WaterOceanComponent`. See [Water Ocean](../components/water-ocean.md).
 | Enabled | `enabled` | `Bool` |
 | Width | `width` | `Float` |
 | Water | `water` | `Asset<Water>` |
-| Length | `length` | `Float` |
 | Depth | `depth` | `Float` |
 | Wave Scale | `waveScale` | `Float` |
 | Flow Speed | `flowSpeed` | `Float` |
 | Flow Direction | `flowDirection` | `Float` |
+| Length | `length` | `Float` |
 
 ## Water Puddle
 
@@ -1599,11 +1518,11 @@ Class: `WaterPuddleComponent`. See [Water Puddle](../components/water-puddle.md)
 | Enabled | `enabled` | `Bool` |
 | Width | `width` | `Float` |
 | Water | `water` | `Asset<Water>` |
-| Length | `length` | `Float` |
 | Depth | `depth` | `Float` |
 | Wave Scale | `waveScale` | `Float` |
 | Flow Speed | `flowSpeed` | `Float` |
 | Flow Direction | `flowDirection` | `Float` |
+| Length | `length` | `Float` |
 
 ## Water Removal Volume
 
@@ -1625,11 +1544,9 @@ Class: `WaterRiverComponent`. See [Water River](../components/water-river.md).
 | Enabled | `enabled` | `Bool` |
 | Width | `width` | `Float` |
 | Water | `water` | `Asset<Water>` |
-| Length | `length` | `Float` |
 | Depth | `depth` | `Float` |
 | Wave Scale | `waveScale` | `Float` |
 | Flow Speed | `flowSpeed` | `Float` |
-| Flow Direction | `flowDirection` | `Float` |
 
 ## Layer Camera
 

@@ -53,6 +53,39 @@ function sampleTrackInto(
   out.yaw = y0 + (track.yaw[high]! - y0) * t;
 }
 
+const passEnd = { x: 0, z: 0, yaw: 0 };
+const sweepFrom = { x: 0, z: 0, yaw: 0 };
+const sweepTo = { x: 0, z: 0, yaw: 0 };
+
+/** Adds `x` and `z`, given in axes turned `yaw` degrees about up, to `out`. */
+function addTurned(out: { x: number; z: number }, x: number, z: number, yaw: number): void {
+  const radians = (yaw * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  out.x += x * cos + z * sin;
+  out.z += z * cos - x * sin;
+}
+
+/**
+ * Where a clip has come and turned to at `at` (its passes completed plus its position in the next), from the start of
+ * the first pass. Each pass starts where the one before it ended, turned as that one left it.
+ */
+function placeAt(
+  track: AnimClipRootMotionTrack, at: number, loop: boolean, last: number, invStep: number, out: { x: number; z: number; yaw: number },
+): void {
+  const passes = loop ? Math.floor(at) : 0;
+  out.x = 0;
+  out.z = 0;
+  if (passes > 0) {
+    sampleTrackInto(track, 1, last, invStep, passEnd);
+    for (let pass = 0; pass < passes; pass++) addTurned(out, passEnd.x, passEnd.z, pass * passEnd.yaw);
+  }
+  const turned = passes > 0 ? passes * passEnd.yaw : 0;
+  sampleTrackInto(track, at - passes, last, invStep, rootMotionScratch);
+  addTurned(out, rootMotionScratch.x, rootMotionScratch.z, turned);
+  out.yaw = turned + rootMotionScratch.yaw;
+}
+
 /**
  * The travel and turn a clip made over a tick's sweep: from where it was to where it is, through each pass it
  * completed. A pass's travel turns with the turn the passes before it made, so a clip that turns as it walks curves.
@@ -61,48 +94,12 @@ export function animRootMotionDelta(track: AnimClipRootMotionTrack, sweep: AnimC
   const last = track.x.length - 1;
   if (last < 0) return { x: 0, z: 0, yaw: 0 };
   const invStep = 1 / Math.max(1e-6, track.stepMs);
-  let fromX: number;
-  let fromZ: number;
-  let fromYaw: number;
-  let toX: number;
-  let toZ: number;
-  let toYaw: number;
-  if (!sweep.loop) {
-    sampleTrackInto(track, sweep.from, last, invStep, rootMotionScratch);
-    fromX = rootMotionScratch.x;
-    fromZ = rootMotionScratch.z;
-    fromYaw = rootMotionScratch.yaw;
-    sampleTrackInto(track, sweep.to, last, invStep, rootMotionScratch);
-    toX = rootMotionScratch.x;
-    toZ = rootMotionScratch.z;
-    toYaw = rootMotionScratch.yaw;
-  } else {
-    sampleTrackInto(track, 1, last, invStep, rootMotionScratch);
-    const endX = rootMotionScratch.x;
-    const endZ = rootMotionScratch.z;
-    const endYaw = rootMotionScratch.yaw;
-    const fromPasses = Math.floor(sweep.from);
-    sampleTrackInto(track, sweep.from - fromPasses, last, invStep, rootMotionScratch);
-    fromX = fromPasses * endX + rootMotionScratch.x;
-    fromZ = fromPasses * endZ + rootMotionScratch.z;
-    fromYaw = fromPasses * endYaw + rootMotionScratch.yaw;
-    const toPasses = Math.floor(sweep.to);
-    sampleTrackInto(track, sweep.to - toPasses, last, invStep, rootMotionScratch);
-    toX = toPasses * endX + rootMotionScratch.x;
-    toZ = toPasses * endZ + rootMotionScratch.z;
-    toYaw = toPasses * endYaw + rootMotionScratch.yaw;
-  }
+  placeAt(track, sweep.from, sweep.loop, last, invStep, sweepFrom);
+  placeAt(track, sweep.to, sweep.loop, last, invStep, sweepTo);
   // Travel since the sweep's start, in the actor's axes at its start.
-  const radians = (-fromYaw * Math.PI) / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  const dx = toX - fromX;
-  const dz = toZ - fromZ;
-  return {
-    x: dx * cos + dz * sin,
-    z: -dx * sin + dz * cos,
-    yaw: toYaw - fromYaw,
-  };
+  const delta = { x: 0, z: 0, yaw: sweepTo.yaw - sweepFrom.yaw };
+  addTurned(delta, sweepTo.x - sweepFrom.x, sweepTo.z - sweepFrom.z, -sweepFrom.yaw);
+  return delta;
 }
 
 /** Root motion parts summed by weight; undefined when they move nothing. */

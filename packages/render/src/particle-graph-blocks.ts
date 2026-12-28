@@ -6,11 +6,9 @@ import {
   ParticleConditionBlockTests,
 } from "@babylonjs/core/Particles/Node/Blocks/Conditions/particleConditionBlock";
 import { BoxShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/boxShapeBlock";
-import { ConeShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/coneShapeBlock";
 import { CreateParticleBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/createParticleBlock";
 import { CylinderShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/cylinderShapeBlock";
 import { PointShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/pointShapeBlock";
-import { SphereShapeBlock } from "@babylonjs/core/Particles/Node/Blocks/Emitters/sphereShapeBlock";
 import { AlignAngleBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/alignAngleBlock";
 import { BasicColorUpdateBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/basicColorUpdateBlock";
 import { BasicPositionUpdateBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/basicPositionUpdateBlock";
@@ -42,7 +40,6 @@ import {
   ParticleNumberMathBlockOperations,
 } from "@babylonjs/core/Particles/Node/Blocks/particleNumberMathBlock";
 import {
-  ParticleRandomBlock,
   ParticleRandomBlockLocks,
 } from "@babylonjs/core/Particles/Node/Blocks/particleRandomBlock";
 import { ParticleSmoothStepBlock } from "@babylonjs/core/Particles/Node/Blocks/particleSmoothStepBlock";
@@ -77,6 +74,7 @@ import {
   UNITS_PER_METRE,
 } from "@haptic/core";
 import {
+  PARTICLE_BOUND_OPERATION,
   particleGlobalParameterValueType,
   particleSpriteSheetSettings,
   resizeParticleValue,
@@ -88,9 +86,11 @@ import {
 } from "@haptic/particle-graph";
 import { HapticMeshShapeBlock, type ParticleMeshShapeSource } from "./particle-mesh-shape";
 import { HapticSpriteAnimateBlock, HapticSpriteCellBlock, HapticSpriteSheetBlock } from "./particle-sprite-sheet";
+import { HapticConeShapeBlock, HapticSphereShapeBlock } from "./particle-radial-shape";
 import { HapticSpawnBlock, type ParticleSpawnSink } from "./particle-spawn";
 import { BUILTIN_PARTICLE_NOISE, type ParticleNoiseSource } from "./particle-noise";
 import { particleOwnValues } from "./particle-own-values";
+import { HapticBoundBlock, HapticEmitterSpaceBlock, HapticRandomBlock } from "./particle-value-blocks";
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 
 /**
@@ -158,6 +158,18 @@ type NoiseCoordinates = { a: Vector3; b: Vector3 };
 type QueueItem = { process: (particle: Particle) => void; previousItem: QueueItem | null; nextItem: QueueItem | null };
 type QueueSystem = ParticleSystem & { _updateQueueStart: QueueItem | null; _tempScaledUpdateSpeed: number;
   _fetchR(u: number, v: number, width: number, height: number, pixels: Uint8Array): number };
+
+function appendUpdateItem(system: QueueSystem, process: QueueItem["process"]): void {
+  const item: QueueItem = { process, previousItem: null, nextItem: null };
+  if (!system._updateQueueStart) {
+    system._updateQueueStart = item;
+    return;
+  }
+  let last = system._updateQueueStart;
+  while (last.nextItem) last = last.nextItem;
+  item.previousItem = last;
+  last.nextItem = item;
+}
 
 /**
  * Noise: each particle gets fixed random coordinates in a noise image and is pushed every frame
@@ -235,7 +247,8 @@ export class HapticNoiseBlock extends NodeParticleBlock {
  * Attractor: pulls each particle toward Position by Strength / (d² + 1) per second, with d in metres and the pull in
  * metres per second, as Babylon's `UpdateAttractorBlock` does in a metre-scale scene. World units are centimetres, so
  * the distance is measured and the pull applied in metres: an authored Strength keeps its meaning and its near-field
- * softening (the + 1 m²) at the engine's scale.
+ * softening (the + 1 m²) at the engine's scale. Unlike Babylon's, it reads its inputs for the particle it pulls, and in
+ * Local Space, where directions are the emitter's, it turns the pull toward the world point into the emitter's space.
  */
 export class HapticAttractorBlock extends UpdateAttractorBlock {
   override getClassName(): string {
@@ -247,12 +260,14 @@ export class HapticAttractorBlock extends UpdateAttractorBlock {
     const toward = new Vector3();
     const item: QueueItem = {
       process: (particle) => {
-        // Read without the particle, as Babylon's block reads them.
+        state.particleContext = particle;
+        state.systemContext = system;
         const position = this.attractor.getConnectedValue(state) as Vector3;
         const strength = this.strength.getConnectedValue(state) as number;
         position.subtractToRef(particle.position, toward);
         const metresSquared = toward.lengthSquared() / (UNITS_PER_METRE * UNITS_PER_METRE) + 1;
         toward.normalize().scaleInPlace(strength * UNITS_PER_METRE / metresSquared * system._tempScaledUpdateSpeed);
+        if (system.isLocal) Vector3.TransformNormalToRef(toward, state.emitterInverseWorldMatrix!, toward);
         particle.direction.addInPlace(toward);
       },
       previousItem: null,
@@ -269,6 +284,31 @@ export class HapticAttractorBlock extends UpdateAttractorBlock {
   }
 }
 
+/**
+ * Align Angle: Babylon's `AlignAngleBlock`, which takes the particle's direction for a world one. In Local Space it is
+ * the emitter's, so it is turned into the world before the camera sees it.
+ */
+export class HapticAlignAngleBlock extends AlignAngleBlock {
+  override getClassName(): string {
+    return "HapticAlignAngleBlock";
+  }
+
+  override _build(state: NodeParticleBuildState): void {
+    const system = this.particle.getConnectedValue(state) as QueueSystem;
+    const travel = new Vector3();
+    appendUpdateItem(system, (particle) => {
+      const camera = state.scene.activeCamera;
+      if (!camera) return;
+      state.systemContext = system;
+      travel.copyFrom(particle.direction);
+      if (system.isLocal) Vector3.TransformNormalToRef(travel, state.emitterWorldMatrix!, travel);
+      Vector3.TransformNormalToRef(travel, camera.getViewMatrix(), travel);
+      particle.angle = Math.atan2(travel.y, travel.x) + this.alignment;
+    });
+    this.output._storedValue = system;
+  }
+}
+
 /** Babylon blocks for one plan operation, keyed by IR pin id. */
 export interface ParticleBlockRealization {
   /** Every block the adapter created; the realizer attaches them to the set. */
@@ -281,7 +321,7 @@ export interface ParticleBlockRealization {
   coerce?: ReadonlySet<string>;
   /** The terminal's SystemBlock. */
   system?: HapticSystemBlock;
-  /** Vector3 inputs the owner sets to the slot's effect scale (s, s, s): World Space Gravity's multiplier. */
+  /** Vector3 inputs the owner sets to the slot's effect scale (s, s, s): the multiplier of a world Gravity. */
   effectScale?: ParticleInputBlock[];
 }
 
@@ -527,11 +567,12 @@ const gradientAdapter: ParticleBlockAdapter = ({ name, operation }) => {
 };
 
 /**
- * Babylon's own gravity recipe: Direction + Acceleration × Delta Time into Update Direction. In World Space the
+ * Babylon's own gravity recipe: Direction + Acceleration × Delta Time into Update Direction. The world's
  * acceleration is first multiplied by the slot's effect scale (an input the owner sets), so a scaled actor's effect
- * is an exact enlargement; Local Space directions are local, so the emitter matrix already scales it.
+ * is an exact enlargement. Local Space directions are the emitter's: the world's acceleration is turned into them at
+ * every step, while Local Gravity's is already in them, scaled by the emitter matrix.
  */
-const gravityAdapter: ParticleBlockAdapter = ({ name, space }) => {
+const gravityAdapter: ParticleBlockAdapter = ({ name, space, operation }) => {
   const delta = systemSourceBlock(`${name}/delta`, NodeParticleSystemSources.Delta);
   const scaled = new ParticleMathBlock(`${name}/scaled`);
   scaled.operation = ParticleMathBlockOperations.Multiply;
@@ -543,16 +584,18 @@ const gravityAdapter: ParticleBlockAdapter = ({ name, space }) => {
   direction.output.connectTo(add.left, true);
   scaled.output.connectTo(add.right, true);
   add.output.connectTo(update.direction, true);
-  if (space === "local") {
+  if (space === "local" && operation.properties.local === true) {
     return { blocks: [update, delta, scaled, direction, add], inputs: { particle: update.particle, acceleration: scaled.left }, outputs: { out: update.output } };
   }
   const effectScale = particleConstantBlock(`${name}/effectScale`, "vec3", [1, 1, 1]);
   const enlarged = new ParticleMathBlock(`${name}/enlarged`);
   enlarged.operation = ParticleMathBlockOperations.Multiply;
   effectScale.output.connectTo(enlarged.right, true);
-  enlarged.output.connectTo(scaled.left, true);
+  const turned = space === "local" ? new HapticEmitterSpaceBlock(`${name}/emitterSpace`) : null;
+  if (turned) enlarged.output.connectTo(turned.input, true);
+  (turned ?? enlarged).output.connectTo(scaled.left, true);
   return {
-    blocks: [update, delta, scaled, direction, add, enlarged, effectScale],
+    blocks: [update, delta, scaled, direction, add, enlarged, effectScale, ...(turned ? [turned] : [])],
     inputs: { particle: update.particle, acceleration: enlarged.left },
     outputs: { out: update.output },
     effectScale: [effectScale],
@@ -597,6 +640,11 @@ const outputAdapter: ParticleBlockAdapter = ({ name }) => {
 /** IR node type → Babylon blocks. Blocks are constructed directly: no Parse, snippets or class registry. */
 export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapter>> = {
   "particle.output": outputAdapter,
+  [PARTICLE_BOUND_OPERATION]: ({ name, operation }) => {
+    const { min, max } = operation.properties as { min?: number; max?: number };
+    const block = new HapticBoundBlock(name, min ?? -Number.MAX_VALUE, max ?? Number.MAX_VALUE);
+    return { blocks: [block], inputs: { value: block.value }, outputs: { out: block.output } };
+  },
   "particle.create": ({ name }) => {
     const block = new CreateParticleBlock(name);
     return {
@@ -612,11 +660,11 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
   "shape.box": spine((name) => new BoxShapeBlock(name), (block) => ({
     direction1: block.direction1, direction2: block.direction2, boxMin: block.minEmitBox, boxMax: block.maxEmitBox,
   })),
-  "shape.sphere": spine((name) => new SphereShapeBlock(name), (block) => ({
+  "shape.sphere": spine((name) => new HapticSphereShapeBlock(name), (block) => ({
     radius: block.radius, radiusRange: block.radiusRange, directionRandomizer: block.directionRandomizer,
     direction1: block.direction1, direction2: block.direction2,
   }), (block, operation) => { block.isHemispheric = operation.properties.hemisphere === true; }),
-  "shape.cone": spine((name) => new ConeShapeBlock(name), (block) => ({
+  "shape.cone": spine((name) => new HapticConeShapeBlock(name), (block) => ({
     radius: block.radius, angle: block.angle, radiusRange: block.radiusRange, heightRange: block.heightRange,
     directionRandomizer: block.directionRandomizer, direction1: block.direction1, direction2: block.direction2,
   }), (block, operation) => { block.emitFromSpawnPointOnly = operation.properties.emitFromSpawnPointOnly === true; }),
@@ -639,7 +687,7 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
   },
   "update.basicPosition": applyVelocityAdapter,
   "update.basicColor": spine((name) => new BasicColorUpdateBlock(name)),
-  "update.alignAngle": spine((name) => new AlignAngleBlock(name), undefined, (block, operation) => {
+  "update.alignAngle": spine((name) => new HapticAlignAngleBlock(name), undefined, (block, operation) => {
     const alignment = operation.properties.alignment;
     if (typeof alignment === "number" && Number.isFinite(alignment)) block.alignment = alignment;
   }),
@@ -711,7 +759,7 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
     return { blocks: [block], inputs: {}, outputs: { out: block.output } };
   },
   "random.range": ({ name, operation }) => {
-    const block = new ParticleRandomBlock(name);
+    const block = new HapticRandomBlock(name);
     block.lockMode = operation.properties.lock === "everyRead" ? ParticleRandomBlockLocks.None : ParticleRandomBlockLocks.PerParticle;
     return { blocks: [block], inputs: { min: block.min, max: block.max }, outputs: { out: block.output } };
   },

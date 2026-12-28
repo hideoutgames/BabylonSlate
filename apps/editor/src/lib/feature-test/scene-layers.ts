@@ -1532,7 +1532,8 @@ function overlayPhysicsLayer(refs: LayerRefs): SerializedSceneLayer {
     }));
   }
   add(classInstance(refs.classes.pitCounter, "ft-ui-physics-pit-counter", "Pit Counter", { position: [0, -400] }));
-  add(classInstance(refs.classes.cameraRig, "ft-ui-physics-camera-rig", "Camera Rig"));
+  // Anchored to the top-right corner, so on a screen of another shape its canvas place and its drawn one differ.
+  add(classInstance(refs.classes.cameraRig, "ft-ui-physics-camera-rig", "Camera Rig", { position: [1400, 750], canvas: anchors([1, 0]) }));
   return layer;
 }
 
@@ -1716,12 +1717,26 @@ async function saveCameraRig(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("restore", "scene-layer.setSceneLayerZOrder", 3120, 0),
       gNode("restored-order", "scene-layer.getSceneLayerZOrder", 3360, 200),
       gNode("assert-restored", "debug.assertEqual", 3360, 0, { "default:message": "Get Scene Layer Z-Order did not read back the authored Z-Order" }),
+      // Its own location, its place on the canvas, goes to where the view draws it and back.
+      gNode("own-place", "transform.getWorldLocation", 3600, 200),
+      gNode("drawn-place", "scene-layer.canvasToDrawnLocation", 3840, 200),
+      gNode("canvas-place", "scene-layer.drawnToCanvasLocation", 4080, 200),
+      gNode("place-error", "vector.distance3", 4320, 200),
+      gNode("place-kept", "math.less", 4560, 200, { "default:b": 0.01 }),
+      gNode("assert-place", "debug.assert", 4560, 0, { "default:message": "Drawn to Canvas Location did not return the place Canvas to Drawn Location was given" }),
+      printString("converted", 4800, 0, "FT_UICameraRig converted its canvas place to where it is drawn and back"),
       printString("heard", 3600, 0, "FT_UICameraRig set its layer's Z-Order and read it back"),
     ],
     edges: [
       // First the Z-Order round trip (within the headless gate's three seconds), then the camera moves.
       gExec("begin", "keep-order"),
-      gExec("heard", "pan"),
+      ...gChain("heard", "assert-place", "converted", "pan"),
+      gWire("own-place", "out", "drawn-place", "location"),
+      gWire("drawn-place", "out", "canvas-place", "location"),
+      gWire("own-place", "out", "place-error", "a"),
+      gWire("canvas-place", "out", "place-error", "b"),
+      gWire("place-error", "out", "place-kept", "a"),
+      gWire("place-kept", "out", "assert-place", "condition"),
       ...gChain("pan", "zoom-in", "turn", "reset-rotation", "reset-zoom", "reset-location"),
       gWire("reset-location", "execOut", "offset", "exec"),
       gWire("offset", "then", "layer-shake", "execIn"),

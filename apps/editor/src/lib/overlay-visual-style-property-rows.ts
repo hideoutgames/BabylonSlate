@@ -1,4 +1,4 @@
-import { isUIControl2DClass, parseOverlayVisualStyle, supportsOverlayOpacity, type SerializedComponent } from "@haptic/core";
+import { isUIControl2DClass, OVERLAY_OPACITY_RANGE, parseOverlayVisualStyle, supportsOverlayOpacity, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { rowId } from "./component-property-row-helpers";
 
@@ -32,7 +32,7 @@ export function overlayVisualStylePropertyRows(
     });
   }
   rows.push({
-    kind: "number", id: rowId(actorId, component.id, "opacity"), label: "Opacity", value: style.opacity, defaultValue: 1, min: 0, max: 1,
+    kind: "number", id: rowId(actorId, component.id, "opacity"), label: "Opacity", value: style.opacity, defaultValue: 1, ...OVERLAY_OPACITY_RANGE,
     onChange: (value) => update("opacity", value),
   });
   return rows;

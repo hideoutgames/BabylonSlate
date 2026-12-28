@@ -343,8 +343,7 @@ describe("Play source ownership", () => {
   });
 
   describe("while a background encode writes a Texture the Scene uses", () => {
-    /** The Texture's file reads as changed from its write's start until `finish` lets the write land. */
-    async function busyTextureFixture() {
+    async function textureScene() {
       const storage = new MemoryStorageAdapter(), path = "assets/bricks.hasset";
       await storage.pickProjectFolder();
       await storage.mkdir("assets");
@@ -358,6 +357,14 @@ describe("Play source ownership", () => {
       const registry = new AssetRegistry(storage);
       await registry.mountRoot(projectContentRoot());
       const loading = createRegistryAssetLoadingService(registry, { projectId: "busy" });
+      const host = { registry, project: createEmptyProject("Busy"), createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
+      const acquire = (signal = new AbortController().signal) => acquirePlayAssetSources(host, ["scene"], { consumer: "Play Scene", signal });
+      return { storage, registry, loading, path, acquire };
+    }
+
+    /** The Texture's file reads as changed from its write's start until `finish` lets the write land. */
+    async function busyTextureFixture() {
+      const { storage, registry, loading, path, acquire } = await textureScene();
       const write = storage.writeBinary.bind(storage), read = storage.readBinaryRange.bind(storage);
       let finish!: () => void, writing = false, attempts = 0;
       const held = new Promise<void>((resolve) => { finish = resolve; });
@@ -374,10 +381,25 @@ describe("Play source ownership", () => {
       });
       const written = registry.setCompressionState("bricks", "encode_failed");
       await vi.waitFor(() => expect(writing).toBe(true));
-      const host = { registry, project: createEmptyProject("Busy"), createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
-      const acquire = (signal = new AbortController().signal) => acquirePlayAssetSources(host, ["scene"], { consumer: "Play Scene", signal });
       return { acquire, finish, written, loading, attempts: () => attempts };
     }
+
+    it("prepares with a Texture whose rename has taken the old file away already", async () => {
+      const { storage, registry, loading, acquire } = await textureScene();
+      const remove = storage.remove.bind(storage);
+      let finish!: () => void, removed = false;
+      const held = new Promise<void>((resolve) => { finish = resolve; });
+      vi.spyOn(storage, "remove").mockImplementation(async (...args) => { await remove(...args); removed = true; await held; });
+      const renamed = registry.renameAsset("bricks", "Stones");
+      await vi.waitFor(() => expect(removed).toBe(true));
+      const preparing = acquire();
+      preparing.catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      finish();
+      await renamed;
+      (await preparing).release();
+      loading.dispose();
+    });
 
     it("prepares once the write is done, instead of using up its attempts meanwhile", async () => {
       const { acquire, finish, written, loading, attempts } = await busyTextureFixture();

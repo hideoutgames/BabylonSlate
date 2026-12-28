@@ -27,7 +27,7 @@ export {
   parseBlackboardDocument,
 } from "./tree";
 export { validateBehaviourTree, type BehaviourTreeValidateContext } from "./validate";
-export { evaluateBehaviourTree, initialBehaviourTreeState, stepBehaviourTree } from "./evaluate";
+export { evaluateBehaviourTree, initialBehaviourTreeState, isBetweenLoopRuns, stepBehaviourTree } from "./evaluate";
 export { btNodeStatuses, type BtNodeStatus } from "./status";
 export { builtinClassId, BT_CLASS_ALIASES } from "./builtins";
 export {
@@ -35,6 +35,7 @@ export {
   BT_DECORATOR_CATALOG,
   BT_SERVICE_CATALOG,
   BT_TASK_CATALOG,
+  decoratorTakesAbortMode,
   defaultPropertiesForClassId,
   propertiesForChangedClass,
   holdsBlackboardValue,

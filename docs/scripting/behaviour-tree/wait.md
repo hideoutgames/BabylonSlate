@@ -14,4 +14,5 @@ Waits for a set time, then succeeds.
 
 ## Notes
 
+- The update the task starts in counts, so a Wait shorter than one update ends at once.
 - The task stays running until the time has passed, and the timer restarts each time the task starts.

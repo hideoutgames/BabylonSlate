@@ -124,7 +124,7 @@ function decoratorCondition(
     const key =
       typeof decorator.properties.key === "string"
         ? decorator.properties.key
-        : decorator.observedKeys[0];
+        : "";
     if (!key) return false;
     return isSet(blackboard[key]);
   }
@@ -132,7 +132,7 @@ function decoratorCondition(
     const key =
       typeof decorator.properties.key === "string"
         ? decorator.properties.key
-        : decorator.observedKeys[0];
+        : "";
     if (!key) return false;
     return compareBlackboard(
       blackboard[key],
@@ -409,7 +409,7 @@ function buildEvaluationTree(tree: BehaviourTreeDocument): EvaluationTree {
         const propKey =
           typeof decorator.properties.key === "string"
             ? decorator.properties.key
-            : decorator.observedKeys[0];
+            : undefined;
         observers.push({
           node,
           decorator,
@@ -497,13 +497,21 @@ function nearestSelector(
   return null;
 }
 
+/** Set in a task's memory while its Loop waits to run it again: no run of it is in progress. */
+const BETWEEN_RUNS = "__betweenRuns";
+
+/** Whether a task whose result is `running` only waits for its Loop's next run, so an abort has nothing to tell it. */
+export function isBetweenLoopRuns(memory: Record<string, unknown> | undefined): boolean {
+  return memory?.[BETWEEN_RUNS] === true;
+}
+
 function notifyTaskAbort(
   node: BtNode | undefined,
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
   host?: BtTaskHost,
 ): void {
-  if (!node || node.kind !== "task") return;
+  if (!node || node.kind !== "task" || isBetweenLoopRuns(nodeMemory[node.id])) return;
   host?.abort?.(node, blackboard, nodeMemory[node.id] ?? {});
 }
 
@@ -671,6 +679,7 @@ function advanceTimeLimits(
   return exceeded;
 }
 
+/** Counts the tick on every active node's Time Limits, then fails the nodes whose limit passed, the outermost first. */
 function applyTimeLimits(
   tree: EvaluationTree,
   stack: BtStackFrame[],
@@ -683,24 +692,21 @@ function applyTimeLimits(
 ): void {
   if (tree.timeLimits.size === 0) return;
   const seen = new Set<string>();
-  for (let index = stack.length - 1; index >= 0; index -= 1) {
-    const frame = stack[index]!;
+  let exceeded: string[] | null = null;
+  for (const frame of stack) {
     if (!frame.opened || seen.has(frame.nodeId)) continue;
     seen.add(frame.nodeId);
-    const node = tree.nodes.get(frame.nodeId);
-    if (!node) continue;
-    if (!advanceTimeLimits(node.id, tree.timeLimits, nodeMemory, dtSeconds)) continue;
-    failActiveNode(node, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
-    return;
+    if (advanceTimeLimits(frame.nodeId, tree.timeLimits, nodeMemory, dtSeconds)) (exceeded ??= []).push(frame.nodeId);
   }
   for (const id in lastResults) {
     if (lastResults[id] !== "running" || seen.has(id)) continue;
-    seen.add(id);
-    const node = tree.nodes.get(id);
-    if (!node) continue;
-    if (!advanceTimeLimits(node.id, tree.timeLimits, nodeMemory, dtSeconds)) continue;
-    failActiveNode(node, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
-    return;
+    if (advanceTimeLimits(id, tree.timeLimits, nodeMemory, dtSeconds)) (exceeded ??= []).push(id);
+  }
+  if (!exceeded) return;
+  for (const id of exceeded) {
+    // Failing an outer node already ended the ones inside it.
+    if (!stackContains(stack, id) && lastResults[id] !== "running") continue;
+    failActiveNode(tree.nodes.get(id)!, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
   }
 }
 
@@ -733,7 +739,7 @@ function consumeLoop(
 
 /**
  * What survives a memory reset: cooldowns always. A node restarted by its own
- * Loop (`looping`) stays active, so its loop counts and service timers carry on.
+ * Loop (`looping`) stays active, so its loop counts, Time Limits and service timers carry on.
  */
 function cooldownOnlyMemory(
   memory: Record<string, unknown> | undefined,
@@ -742,12 +748,22 @@ function cooldownOnlyMemory(
   if (!memory) return null;
   let keep: Record<string, unknown> | null = null;
   for (const key in memory) {
-    if (key.startsWith("__cd:") || (looping && (key.startsWith("__loop:") || key.startsWith("__svc:")))) {
+    if (key.startsWith("__cd:") || (looping && (key.startsWith("__loop:") || key.startsWith("__tl:") || key.startsWith("__svc:")))) {
       keep ??= {};
       keep[key] = memory[key];
     }
   }
   return keep;
+}
+
+/** Whether the node's Loop has restarted it in this execution, so a decorator that blocks it now ends a node that ran. */
+function hasLooped(
+  nodeId: string,
+  loopsByNode: EvaluationTree["loopsByNode"],
+  nodeMemory: Record<string, Record<string, unknown>>,
+): boolean {
+  const memory = nodeMemory[nodeId];
+  return memory !== undefined && loopsByNode.get(nodeId)?.some((entry) => typeof memory[entry.key] === "number") === true;
 }
 
 function resetNodeMemory(
@@ -1057,10 +1073,18 @@ function tickNodeServices(
     const service = entry.service;
     const key = entry.key;
     const existing = memory[key] as { elapsedMs?: unknown; nextMs?: unknown; fires?: unknown } | undefined;
-    let elapsed = typeof existing?.elapsedMs === "number" ? existing.elapsedMs : 0;
-    let fires = typeof existing?.fires === "number" ? existing.fires : 0;
+    if (!existing) {
+      // The node starts: its services run at once, then at their intervals.
+      fireService(entry, node, blackboard, dtSeconds, memory, host);
+      memory[key] = { elapsedMs: 0, nextMs: serviceIntervalMs(service, seed, 1), fires: 1 };
+      continue;
+    }
+    // A node its Loop restarts within the tick already had this tick.
+    if (dtMs <= 0) continue;
+    let elapsed = typeof existing.elapsedMs === "number" ? existing.elapsedMs : 0;
+    let fires = typeof existing.fires === "number" ? existing.fires : 0;
     let nextMs =
-      typeof existing?.nextMs === "number" ? existing.nextMs : serviceIntervalMs(service, seed, fires);
+      typeof existing.nextMs === "number" ? existing.nextMs : serviceIntervalMs(service, seed, fires);
     elapsed += dtMs;
     if (elapsed >= nextMs) {
       // At most one fire per tick: a long frame does not replay every missed
@@ -1232,6 +1256,7 @@ export function stepBehaviourTree(
     restarted ??= new Set<string>();
     const again = mode === "infinite" && restarted.has(node.id);
     resetSubtreeForLoop(nodes, lastResults, nodeMemory, node.id);
+    if (node.kind === "task") nodeMemory[node.id]![BETWEEN_RUNS] = true;
     restarted.add(node.id);
     frame.childIndex = 0;
     frame.opened = false;
@@ -1271,6 +1296,7 @@ export function stepBehaviourTree(
       if (!frame.opened) {
         if (decoratorBlocks(node, blackboard, nodeMemory, options?.decoratorHost)) {
           setResult(lastResults, node.id, "failure", breakpoints);
+          if (hasLooped(node.id, loopsByNode, nodeMemory)) startCooldowns(node.id, cooldownsByNode, nodeMemory);
           stack.pop();
           continue;
         }
@@ -1293,6 +1319,7 @@ export function stepBehaviourTree(
         );
       }
       const memory = (nodeMemory[node.id] ??= {});
+      if (isBetweenLoopRuns(memory)) delete memory[BETWEEN_RUNS];
       const result = tickTask(node, blackboard, stepDt(), memory, options?.host);
       setResult(lastResults, node.id, result, breakpoints);
       if (result === "running") {
@@ -1309,6 +1336,7 @@ export function stepBehaviourTree(
     if (!frame.opened) {
       if (decoratorBlocks(node, blackboard, nodeMemory, options?.decoratorHost)) {
         setResult(lastResults, node.id, "failure", breakpoints);
+        if (hasLooped(node.id, loopsByNode, nodeMemory)) startCooldowns(node.id, cooldownsByNode, nodeMemory);
         stack.pop();
         continue;
       }

@@ -1,5 +1,5 @@
 import type { GeometrySurfaceOutputBlock } from "./geometry-surface-output-block";
-import type { PortalViewBlock } from "./portal-view-block";
+import type { PortalOpeningBlock, PortalViewBlock } from "./portal-view-block";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Bone } from "@babylonjs/core/Bones/bone";
 import { Logger } from "@babylonjs/core/Misc/logger";
@@ -394,6 +394,24 @@ describe("a Portal Material", () => {
     expect(material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_alphaClip`)).toBeNull();
     expect(material.needAlphaBlending()).toBe(true);
   });
+
+  it("reads World Position on the opening and a Fresnel against its front, whatever geometry stands in for it", async () => {
+    const doc = portalMaterial("masked", []);
+    doc.nodes.push({ id: "world", type: "input.worldPosition", position: { x: 0, y: 0 }, properties: {} }, { id: "facing", type: "shading.fresnel", position: { x: 0, y: 0 }, properties: {} },
+      { id: "sum", type: "math.add", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges.push(
+      { id: "e-world", sourceNodeId: "world", sourcePinId: "position", targetNodeId: "sum", targetPinId: "a" },
+      { id: "e-facing", sourceNodeId: "facing", sourcePinId: "out", targetNodeId: "sum", targetPinId: "b" },
+      { id: "e-sum", sourceNodeId: "sum", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" });
+    const material = await compiled(doc);
+    const opening = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_portalOpening`) as PortalOpeningBlock;
+    const readers = (point: NodeMaterialConnectionPoint) => point.connectedBlocks.map((block) => block.name);
+    expect(readers(opening.point)).toEqual(expect.arrayContaining([`${nodeBlockName(doc, "world")}_absolute`, `${MATERIAL_BLOCK_PREFIX}_portalView`]));
+    expect(readers(opening.normal)).toEqual([`${nodeBlockName(doc, "facing")}_normal`]);
+    // The opening's own normal is written only for a Fresnel that has none wired.
+    const plain = (await compiled(portalMaterial("masked", []))).getBlockByName(`${MATERIAL_BLOCK_PREFIX}_portalOpening`) as PortalOpeningBlock;
+    expect([opening.meshNormal.isConnected, plain.meshNormal.isConnected]).toEqual([true, false]);
+  });
 });
 
 function planFor(doc: MaterialDocument, functions = {}) {
@@ -405,6 +423,37 @@ function planFor(doc: MaterialDocument, functions = {}) {
   }
   return lowered.plan;
 }
+
+it("reads Vertex Color as white on a mesh that has none", async () => {
+  const doc = createDefaultMaterialDocument("Painted");
+  doc.nodes.push({ id: "paint", type: "input.vertexColor", position: { x: 0, y: 0 }, properties: {} });
+  doc.edges = [{ id: "e", sourceNodeId: "paint", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" }];
+  const result = compileMaterialPlan(planFor(doc), { scene: host(), name: "painted" });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  disposers.push(result.dispose);
+  expect(await result.ready).toEqual([]);
+  // The source is the contract: Babylon compiles the second branch for a mesh without the buffer.
+  const attribute = /#ifdef VERTEXCOLOR_NME\s+attribute vec4 color;\s+#else\s+vec4 color ?= ?(.*?);\s+#endif/.exec(result.material.compiledShaders);
+  expect(attribute?.[1]).toBe("vec4(1.)");
+});
+
+it("turns the winding of a mirrored mesh round for a Material that draws both sides, as for one that culls", () => {
+  const scene = host();
+  for (const twoSided of [false, true]) {
+    const result = compileMaterialPlan(planFor({ ...createDefaultMaterialDocument("Mirrored"), twoSided }), { scene, name: `sides-${twoSided}` });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(result.dispose);
+    const [plain, mirrored] = [MeshBuilder.CreateBox("plain", {}, scene), MeshBuilder.CreateBox("mirrored", {}, scene)];
+    mirrored.scaling.x = -1;
+    // The lighting reads `gl_FrontFacing` to turn the normal of a back face: both must call their outside the front.
+    const drawn = [plain, mirrored].map((mesh) => {
+      mesh.material = result.material;
+      mesh.computeWorldMatrix(true);
+      return mesh._getDrawSideOrientation(result.material);
+    });
+    expect(drawn, `Two Sided ${twoSided}`).toEqual([Material.CounterClockWiseSideOrientation, Material.ClockWiseSideOrientation]);
+  }
+});
 
 it("scales only indirect surface lighting with a live Environment Influence parameter", async () => {
   const scene = host();

@@ -69,6 +69,10 @@ describe("Spawn Emitter", () => {
     expect(codes({ emitterGuid: "me" }, context)).toEqual([["particle.spawnCycle", "error"]]);
     expect(codes({ emitterGuid: "self" }, context)).toEqual([["particle.spawnCycle", "error"]]);
     expect(codes({ emitterGuid: "loopA" }, context)).toEqual([["particle.spawnCycle", "error"]]);
+    const message = (emitterGuid: string) => validateParticleGraphDocument(withSpawn({ emitterGuid }), context).find((entry) => entry.code === "particle.spawnCycle")!.message;
+    // Only a loop through this graph is this graph's.
+    expect(message("self")).toContain("leads back to this Particle Graph");
+    expect(message("loopA")).not.toContain("this Particle Graph");
     expect(codes({ emitterGuid: "chainB" }, context)).toEqual([]);
     expect(codes({ emitterGuid: "chainA" }, context)).toEqual([["particle.spawnDepth", "warning"]]);
   });

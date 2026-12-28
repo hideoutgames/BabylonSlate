@@ -1272,6 +1272,8 @@ describe("FeatureTest starter", () => {
       "FT_PhysStumbler went limp, stood up and walked on",
       // The overlay camera rig sets and reads back its layer's Z-Order.
       "FT_UICameraRig set its layer's Z-Order and read it back",
+      // Canvas to Drawn Location and Drawn to Canvas Location return the rig to its own location.
+      "FT_UICameraRig converted its canvas place to where it is drawn and back",
       // AI: Set and Get Blackboard Value, Is Path Valid, Find Path to and Get Closest Navigable Point on the baked navmesh.
       "FT_AISentryBrain read Reaction Time back and found a path across the arena",
       // Particles: both spawn nodes' handles, and a Particle component's parameter set and read back.

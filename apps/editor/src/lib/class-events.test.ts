@@ -358,10 +358,6 @@ describe("nativeEventStubs", () => {
     expect(isScriptCatalogNodeAllowed(eventType, { parentClass: "FunctionLibrary" })).toBe(false);
   });
 
-  it("lists no Actor or BT leaf events for BTComposite", () => {
-    expect(nativeEventStubs({ parentClass: "BTComposite" })).toEqual([]);
-  });
-
   it("allows collision events only on Actor graphs", () => {
     expect(
       isScriptCatalogNodeAllowed("flow.event.hit", { parentClass: "Actor" }),

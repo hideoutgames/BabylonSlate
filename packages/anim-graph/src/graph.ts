@@ -66,6 +66,11 @@ export interface AnimState {
   stateGraph: SerializedGraph;
   /** Animation Events the state fires itself: as it starts, as it is left, and once it plays alone. */
   events?: AnimStateEvents;
+  /**
+   * Always Reset on Entry: entered while it still blends out, the state starts over beside the one that leaves.
+   * Absent: it carries on from where it is.
+   */
+  alwaysResetOnEntry?: boolean;
 }
 
 export interface AnimGraphVariable {
@@ -221,20 +226,36 @@ export interface AnimClipAdditive {
   timeMs?: number;
 }
 
-/** The State Machine's evaluation: its active state, the state's clock and the blend in progress. */
+/** The most states a State Machine plays at once; when another comes, the oldest leaves the mix. */
+export const ANIM_MAX_MIXED_STATES = 4;
+/** The most transitions still blending at once: going back and forth between two states adds one each time. */
+export const ANIM_MAX_MIXED_BLENDS = 8;
+
+/** A state a transition left, which plays on while the transition blends into the state that came after it. */
+export interface AnimLeavingState {
+  stateId: string;
+  /**
+   * What its players' clocks are filed under: its `animPoseGraphKey`, or a key of its own once the state was entered
+   * again and started over beside it. Rows of one key, and the active state of that key, are one state playing once.
+   */
+  key: string;
+  /** Its facts, which keep counting. */
+  facts: AnimStateFacts;
+  /** How far the transition that left it has blended, and its Blend Time. */
+  elapsedMs: number;
+  blendSeconds: number;
+}
+
+/** The State Machine's evaluation: its active state, the state's clock and the blends in progress. */
 export interface AnimMachineEvalState {
   stateId: string;
   normalisedTime: number;
   blendWeights: Record<string, number>;
   timeMs: number;
   facts: AnimStateFacts;
-  blendFromStateId: string | null;
-  blendElapsedMs: number;
-  /** Crossfade length of the transition that started the active blend. */
-  blendSeconds: number;
+  /** The states still blending out, oldest first: each blends into the next one, the last into the active state. */
+  leaving: readonly AnimLeavingState[];
   loopCount: number;
-  /** The facts of the state it blends from, which keep counting while that state blends out. */
-  blendFromFacts?: AnimStateFacts;
   /** Set only by a jump: the state it left, whose Exit event the next evaluation fires. */
   exitingStateId?: string;
 }
@@ -602,7 +623,11 @@ export function validateAnimGraph(
     }
     for (const node of graph.nodes) {
       const assetGuid = typeof node.data.assetGuid === "string" ? node.data.assetGuid : "";
-      if (!assetGuid) continue;
+      if (!assetGuid) {
+        const missing = UNSET_PLAYERS[node.type];
+        if (missing) diagnostics.push({ code: "anim.missingClip", message: `${missing[0]} plays nothing until it names ${missing[1]}. Choose one in the Inspector.`, nodeId: node.id, location, severity: "warning" });
+        continue;
+      }
       if (isBlendSpacePlayerType(node.type)) {
         diagnostics.push(...blendSpaceDiagnostics(doc, byGuid, node.id, node.type, assetGuid, location, options.dimension));
         continue;
@@ -661,6 +686,15 @@ function enumVariableDiagnostics(variable: AnimGraphVariable, enums: Readonly<Re
     severity: "warning",
   }];
 }
+
+/** The nodes that play an asset: their titles and what each plays. */
+const UNSET_PLAYERS: Readonly<Record<string, readonly [title: string, asset: string]>> = {
+  "anim.pose.sequencePlayer": ["Sequence Player", "an Animation"],
+  "anim.pose.sequenceEvaluator": ["Sequence Evaluator", "an Animation"],
+  "anim.pose.blendSpacePlayer": ["Blend Space Player", "a Blend Space"],
+  "anim.frame.spritePlayer": ["Sprite Animation Player", "a Sprite Animation"],
+  "anim.frame.spriteBlendSpacePlayer": ["Sprite Blend Space Player", "a Sprite Blend Space"],
+};
 
 const SKELETAL_CONTROL_TITLES: Record<string, string> = {
   [ANIM_CONTROL_LOOK_AT_TYPE]: "Look at",
@@ -1159,6 +1193,7 @@ function parseStateMachine(value: unknown, dimension: AnimGraphDimension): AnimS
         position: parsePosition(state.position) ?? defaultAnimStatePosition(states.length),
         stateGraph: parsePoseGraph(state.stateGraph, () => createStateGraph(dimension)),
         ...((events) => (events ? { events } : {}))(parseAnimStateEvents(state.events)),
+        ...(state.alwaysResetOnEntry === true ? { alwaysResetOnEntry: true } : {}),
       });
     }
   }

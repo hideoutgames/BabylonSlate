@@ -43,7 +43,7 @@ The **Inspector** shows the modules in stages. Modules with a switch keep their 
 | Shape | **Shape**: Point, Box, Sphere, Hemisphere, Cylinder or Cone, with Radial or Directed direction; Directed launches each particle in a random direction between **Direction Min** and **Direction Max**, picked separately for each axis |
 | Initialize | **Initialize Particle** (Lifetime, Speed, Size, Color), **Scale**, **Rotation** |
 | Over Life | **Speed Over Life**, **Speed Limit**, **Drag** |
-| Forces | **Gravity** (default 0, −981, 0 cm/s²) |
+| Forces | **Gravity** (Acceleration, default 0, −981, 0 cm/s², and **Local Gravity**) |
 | Render | **Render**: Blend Mode and Billboard |
 
 Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradient** for color). Rate and Lifetime curves run over the emitter's loop; other curves run over each particle's life. Particle curves and gradients use the same editors as [curve values](../scripting/curves-and-ranges.md#edit-curves-in-the-inspector), limited to 2 to 8 Linear keys between 0 and 1 with the first and last key fixed in time.
@@ -60,6 +60,7 @@ Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradie
 | Rotation Speed | Constant, Random Range, Curve | Particle life |
 | Speed Over Life, Speed Limit, Drag | Constant, Curve | Particle life |
 
+- **Gravity** pulls along the world's axes, so particles fall down however the actor stands, in World and in Local Space. Turn on **Local Gravity** to make it turn with the actor in a Local Space Particle System, for example for an effect that belongs to a ship's own floor. It changes nothing in World Space.
 - A **Speed** curve is the particle's speed in centimetres per second at each point of its life. It behaves like a Constant Speed of its first key (its highest key when it starts at 0) with a **Speed Over Life** curve: Gravity, Speed Limit and Drag act the same way, and when Speed Over Life is on as well, the two curves multiply.
 - **Scale X**, **Scale Y** and **Start Rotation** are set when a particle is born and keep that value, so they have no Curve. Use a Size curve to grow or shrink particles, and a Rotation Speed curve to change how fast they turn.
 
@@ -81,7 +82,7 @@ A Particle Graph opens with **Graph**, **Preview**, **Inspector** and **Compiler
 
 | Setting | Description |
 | --- | --- |
-| **Space** | **World** (default): particles stay where they were emitted. **Local**: particles move with the actor. |
+| **Space** | **World** (default): particles stay where they were emitted. **Local**: particles move with the actor, while Gravity still falls down the world unless the emitter turns on **Local Gravity**. |
 | **Preview Skybox** | Shows the default sky behind the System's preview. Editor only. |
 | **Emitters** | Up to 8 emitters, in order. The same emitter can appear more than once. |
 

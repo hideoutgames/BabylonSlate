@@ -36,3 +36,4 @@ Spawns particles inside a cone that opens along the emitter's Y axis and launche
 
 - The cone narrows to a tip at the emitter and widens upwards.
 - Particles launch away from the tip unless both **Direction 1** and **Direction 2** are set.
+- A wired value outside a pin's range is held to it, and an invalid one takes the lowest.

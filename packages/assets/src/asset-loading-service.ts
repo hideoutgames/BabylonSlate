@@ -1,4 +1,4 @@
-import { SourceRevisionChangedError } from "@haptic/core";
+import { isStorageNotFound, SourceRevisionChangedError } from "@haptic/core";
 
 /** Project-scoped source/CPU loading. Engine resources remain in ResourceCache. */
 export type AssetLoadState = "unloaded" | "loading" | "ready" | "failed";
@@ -119,6 +119,16 @@ export function isAssetSourceRevisionChanged(error: unknown): boolean {
     if (cause instanceof SourceRevisionChangedError) changed = true;
   }
   return changed;
+}
+
+/** Whether a load failed because the file it read is not there. */
+export function isAssetSourceMissing(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let cause = error; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
+    seen.add(cause);
+    if (isStorageNotFound(cause)) return true;
+  }
+  return false;
 }
 
 export interface AssetLoadingSnapshot {

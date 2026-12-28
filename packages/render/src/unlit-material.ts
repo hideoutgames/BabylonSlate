@@ -25,6 +25,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { IImageProcessingConfigurationDefines } from "@babylonjs/core/Materials/imageProcessingConfiguration.defines";
 import { PrepareDefinesForPrePass } from "@babylonjs/core/Materials/materialHelper.functions";
 import { MaterialHelperGeometryRendering } from "@babylonjs/core/Materials/materialHelper.geometryrendering";
+import { trackMirroredWinding } from "./mirrored-winding";
 import { AuthoredShadowFragmentOutput, createAuthoredShadowVertexOutput } from "./authored-shadow-output";
 import { createGeometryCaptureOutput } from "./geometry-capture-output";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
@@ -331,6 +332,7 @@ function createNodeMaterial(scene: Scene, name: string): NodeMaterial {
   const material = new NodeMaterial(name, scene, {
     shaderLanguage: ShaderLanguage.GLSL,
   });
+  trackMirroredWinding(material);
   material.allowShaderHotSwapping = false;
   return material;
 }

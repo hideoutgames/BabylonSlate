@@ -183,6 +183,7 @@
 | `timeline.property_unavailable` | A track animates a property its target no longer has, so Play skips it. Choose another property, or delete the track. |
 | `timeline.proxy_kind_mismatch` | A Timeline proxy stands in for the other kind of object. Use the bind node for its kind. |
 | `timeline.proxy_member_missing` | A node names a proxy its clip no longer has, or none. Pick a proxy in the **Inspector**. |
+| `component.only_first_used` | An actor has two components of a kind it uses one of (Render Target Capture, Rigid Body or Nav Agent), so the later one does nothing. Remove it, or put it on a child actor. |
 | `physics.collider_without_body` | A collider has no Rigid Body on its actor, so it is not simulated. Add a Rigid Body, or turn on what the message names. |
 | `physics.body_without_collider` | A Rigid Body has no collider on its actor, so it collides with nothing. Add a collider. |
 | `physics.movement_conflict` | Movement cannot simulate on the actor for the reasons given. Fix what the message names. |
@@ -262,7 +263,10 @@
 | `bt.task_has_children` | A task has children. Move them under a Selector, Sequence or Parallel. |
 | `bt.composite_empty` | A composite has no children. Add at least one. |
 | `bt.parallel_too_small` | A Parallel has fewer than two children. Add another child. |
-| `bt.missing_key` | A Blackboard key field is empty, so the node does nothing. Choose a key. |
+| `bt.missing_key` | A Blackboard key field is empty: a Set Blackboard does nothing, a Move to Blackboard Key fails, and a decorator keeps its node from running. Choose a key. |
+| `bt.missing_asset` | **Play Animation** has no **Clip Asset**, or **Play Sound** no **Audio**, so the task fails. Choose one. |
+| `bt.missing_class` | The Class of a custom task, decorator or service is no longer in the project, or a composite has a custom Class, which composites cannot have. Delete it from the tree, or choose another Class. |
+| `bt.no_blackboard` | A node names a Blackboard key in a tree with no Blackboard. Choose one in the tree's **Blackboard** window. |
 | `bt.missing_blackboard_key` | A node uses a key the Blackboard does not declare. Choose another key, or add it to the Blackboard. |
 | `bt.invalid_blackboard_key_type` | A node needs a Vector or Object Reference key and has another. Choose another key. |
 
@@ -288,6 +292,7 @@
 | `anim.missingCachedPose` | **Use Cached Pose** names a pose nothing saves, or none. Choose a saved pose. |
 | `anim.cachedPoseCycle` | A cached pose uses itself. Remove the **Use Cached Pose** that leads back to it. |
 | `anim.clipKind` | A player holds an asset of the wrong kind for the graph. Choose an Animation, Sprite Animation or Blend Space of the right kind. |
+| `anim.missingClip` | A player names no Animation, Sprite Animation or Blend Space, so it plays nothing. Choose one. |
 | `anim.clipSkeleton` | An Animation or Blend Space is not on the graph's Skeleton. Choose one for that Skeleton. |
 | `anim.skeletonMismatch` | An Animation's Skeleton does not match its Model's. Choose an Animation for that Skeleton. |
 | `anim.additiveAsPose` | An additive Animation plays as a pose. Play it through **Apply Additive**'s **Additive** input. |
@@ -390,7 +395,6 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.multipleSpriteSheets` | A later Sprite Sheet on the spine overrides this one. Delete one of them. |
 | `particle.spriteSheetMissing` | A node needs a Sprite Sheet on the spine. Add one. |
 | `particle.colorOverridden` | A later node overwrites this Color every frame. Read Initial Color or Particle Color there to keep it. |
-| `particle.attractorParticleInput` | A node reads the previous particle where no update has set it. Place it after another update. |
 | `particle.perParticleInEmitRate` | **Emit Rate** reads a per-particle value, so the emitter may never spawn. Use an emitter value. |
 | `particle.noMotion` | Particles never move. Add **Apply Velocity** or **Update Position** to the spine. |
 | `particle.shapeDirectionPair` | A Shape emits radially until both directions are set. Set the other of **Direction 1** and **Direction 2**, or clear both. |
@@ -402,7 +406,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.cpuBudget` | The capacity is above what Particle Graphs simulate cheaply on iPad. Lower **Capacity** on **Emitter Output**. |
 | `particle.spawnEmitterMissing` | **Spawn Emitter** has no Emitter. Choose one in the **Inspector**. |
 | `particle.spawnEmitterUnknown` | **Spawn Emitter**'s Emitter is gone. Choose another one. |
-| `particle.spawnCycle` | **Spawn Emitter** leads back to this graph. Choose another Emitter. |
+| `particle.spawnCycle` | **Spawn Emitter** leads back to this graph, or to graphs that spawn each other. Choose another Emitter. |
 | `particle.spawnDepth` | Spawned emitters nest deeper than play allows, so the deepest do not play. Spawn fewer levels. |
 | `particle.compile.unsupportedNode` | This version of the engine cannot build a node. Delete or replace it. |
 | `particle.compile.typeMismatch` | The engine rejects a wired value. Delete the wire, or convert the value. |

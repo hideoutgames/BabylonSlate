@@ -166,7 +166,7 @@ describe("anim graph evaluator: State Machine", () => {
     const once: AnimGraphInputs = { decideTransition: (row) => ({ enter: row.id === "idle-to-run", exit: true }) };
     const started = evaluateAnimGraph(doc, null, 0.1, once);
     expect(started.stateId).toBe("run");
-    expect(started.blendFromStateId).toBe("idle");
+    expect(started.leaving.map((row) => row.stateId)).toEqual(["idle"]);
     // A later edit to the transition does not change the blend in progress.
     const edited = patchTransition(doc, "idle-to-run", { blendSeconds: 2 });
     const mid = evaluateAnimGraph(edited, started, 0.1, closed);
@@ -176,7 +176,7 @@ describe("anim graph evaluator: State Machine", () => {
     });
     expect(mid.blendWeights).toEqual({ idle: expect.closeTo(0.5), run: expect.closeTo(0.5) });
     const done = run(doc, 0.1, 3, closed, mid);
-    expect(done.blendFromStateId).toBeNull();
+    expect(done.leaving).toEqual([]);
     expect(done.layers).toEqual([expect.objectContaining({ stateId: "run", weight: 1 })]);
   });
 
@@ -206,7 +206,7 @@ describe("anim graph evaluator: State Machine", () => {
     const next = evaluateAnimGraph(doc, animEvalWithJump(doc, settled, "run"), 0.1, closed);
     expect(next.stateId).toBe("run");
     expect(next.normalisedTime).toBeCloseTo(0.1);
-    expect(next.blendFromStateId).toBeNull();
+    expect(next.leaving).toEqual([]);
     expect(animEvalWithJump(doc, settled, "missing")).toBe(settled);
   });
 });
@@ -375,8 +375,7 @@ describe("anim graph evaluator: pose graphs", () => {
     expect(tick()).toEqual([["walk", 0.5, 1], ["walk", 0.5, 1]]);
     expect(tick()).toEqual([["walk", 0.6, 1], ["walk", 0.6, 1]]);
     tick();
-    expect(current.blendFromStateId).toBeNull();
-    expect(current).not.toHaveProperty("blendFromFacts");
+    expect(current.leaving).toEqual([]);
   });
 
   it("shows one 2D frame through Select Frame by Bool and mirrors it with Flip Frame", () => {
@@ -407,7 +406,8 @@ describe("anim graph document", () => {
     expect(doc.stateMachine.states.map((row) => row.name)).toEqual(["Idle"]);
     expect(singlePlayerOf(doc.stateMachine.states[0]!.stateGraph)?.type).toBe("anim.pose.sequencePlayer");
     expect(animGraphDimension(doc)).toBe("3d");
-    expect(validateAnimGraph(doc)).toEqual([]);
+    // It names no Animation yet.
+    expect(validateAnimGraph(doc).map((row) => [row.severity, row.code, row.nodeId])).toEqual([["warning", "anim.missingClip", "player"]]);
     const twoD = createDefaultAnimGraph("Robot", { dimension: "2d", skeletonGuid: "rig" });
     expect(twoD.skeletonGuid).toBeNull();
     expect(singlePlayerOf(twoD.stateMachine.states[0]!.stateGraph)?.type).toBe("anim.frame.spritePlayer");
@@ -560,12 +560,29 @@ describe("validateAnimGraph", () => {
     expect(codes(playing("2d", "robot-walk", null), catalog, "2d")).toEqual([]);
   });
 
+  it.each([
+    ["anim.pose.sequencePlayer", "Sequence Player plays nothing until it names an Animation."],
+    ["anim.pose.sequenceEvaluator", "Sequence Evaluator plays nothing until it names an Animation."],
+    ["anim.pose.blendSpacePlayer", "Blend Space Player plays nothing until it names a Blend Space."],
+    ["anim.frame.spritePlayer", "Sprite Animation Player plays nothing until it names a Sprite Animation."],
+    ["anim.frame.spriteBlendSpacePlayer", "Sprite Blend Space Player plays nothing until it names a Sprite Blend Space."],
+  ])("warns for a %s with nothing to play, and not once it names an asset", (type, message) => {
+    const rows = (assetGuid?: string) => {
+      const doc = createDefaultAnimGraph();
+      const state = doc.stateMachine.states[0]!;
+      state.stateGraph = { ...state.stateGraph, nodes: state.stateGraph.nodes.map((row) => (row.id === "player" ? { ...row, type, data: { assetGuid } } : row)) };
+      return validateAnimGraph(doc).map((row) => `${row.code}: ${row.message}`);
+    };
+    expect(rows()).toEqual([`anim.missingClip: ${message} Choose one in the Inspector.`]);
+    expect(rows("walk")).toEqual([]);
+  });
+
   it("rejects duplicate variable names", () => {
     const doc: AnimGraphDocument = {
       ...createDefaultAnimGraph(),
       variables: [{ id: "a", name: "Speed", typeId: "float" }, { id: "b", name: "speed", typeId: "float" }],
     };
-    expect(codes(doc)).toEqual([["anim.duplicateVariable", "b", null]]);
+    expect(codes(doc)).toEqual([["anim.duplicateVariable", "b", null], ["anim.missingClip", "player", "state"]]);
   });
 
   it("reports an Enum variable with no Enum, an Enum that is gone and a default its Enum no longer has", () => {
@@ -582,8 +599,9 @@ describe("validateAnimGraph", () => {
       ["error", "type.unbound_enum", "unset"],
       ["error", "ref.unknown_guid", "gone"],
       ["warning", "enum.missing_member", "stale"],
+      ["warning", "anim.missingClip", "player"],
     ]);
-    expect(validateAnimGraph(doc, [], { enums }).at(-1)?.message)
+    expect(validateAnimGraph(doc, [], { enums }).find((row) => row.nodeId === "stale")?.message)
       .toBe('Variable "stale": Stance no longer has the member its default was for, so the game uses its first member, Standing. Choose another member.');
   });
 
@@ -611,6 +629,15 @@ describe("State Machine canvas", () => {
     entryStateId: "idle",
     states: [state("idle"), { ...state("run"), position: { x: 300, y: 80 } }],
     transitions: [transition("idle-to-run", "idle", "run", { blendSeconds: 0.25 })],
+  });
+
+  it("keeps a state's Always Reset on Entry only while it is on", () => {
+    const parsed = (value: unknown) => {
+      const doc = machineDoc([state("idle")]);
+      return parseAnimGraphDocument(JSON.parse(JSON.stringify({ ...doc, stateMachine: { ...doc.stateMachine, states: [{ ...state("idle"), alwaysResetOnEntry: value }] } })))!.stateMachine.states[0]!;
+    };
+    expect(parsed(true).alwaysResetOnEntry).toBe(true);
+    for (const value of [false, undefined, "yes"]) expect(parsed(value)).not.toHaveProperty("alwaysResetOnEntry");
   });
 
   it("round-trips positions, the entry state and transition fields, keeping each state's graph", () => {
@@ -644,14 +671,14 @@ describe("State Machine canvas", () => {
         node("save", "anim.pose.saveCachedPose", { name: "Legs" }), node("use", "anim.pose.useCachedPose", { name: "Legs" }),
         node("other", "anim.pose.useCachedPose", { name: "Arms" }), node("output", "anim.pose.output", {}),
       ], edges: [] },
-      events: { enter: "Started" },
+      events: { enter: "Started" }, alwaysResetOnEntry: true,
     };
     const serialized = stateMachineToSerialized(machine);
     serialized.nodes.unshift(node("copy", "anim.state", { title: "Idle", entry: true }));
     const copies = { machine, ids: new Map([["idle", "copy"]]) };
     const next = serializedToStateMachine(serialized, machine, "3d", copies);
     const copy = next.states.find((state) => state.id === "copy")!;
-    expect(copy).toMatchObject({ name: "Idle 2", events: { enter: "Started" } });
+    expect(copy).toMatchObject({ name: "Idle 2", events: { enter: "Started" }, alwaysResetOnEntry: true });
     expect(copy.stateGraph.nodes.map((row) => row.data.name)).toEqual(["Legs 2", "Legs 2", "Arms", undefined]);
     expect(next.entryStateId).toBe("idle");
     expect(next.states.find((state) => state.id === "idle")).toMatchObject({ stateGraph: machine.states[0]!.stateGraph });

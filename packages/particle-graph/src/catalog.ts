@@ -52,8 +52,8 @@ export interface ParticlePinDefinition {
   min?: number;
   max?: number;
   /**
-   * The range also bounds a wired value: lowering routes it through Maximum /
-   * Minimum / Clamp, because Babylon divides by this input (Lifetime).
+   * The range also bounds a wired value, and one that is not a number becomes `min`: lowering adds the bound. For
+   * the Float inputs whose other values break a particle (Babylon divides by Lifetime; an invalid Radius loses it).
    */
   clampWired?: true;
   /** Pin typed by the node's `valueType` property (Random, Gradient). */
@@ -400,7 +400,7 @@ const EMITTER_NODES: ParticleNodeDefinition[] = [
         defaultValue: [1, 1, 1, 1],
       },
       { id: "deadColor", name: "Dead Color", type: COLOR, defaultValue: [0, 0, 0, 0] },
-      { id: "size", name: "Size", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0 },
+      { id: "size", name: "Size", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0, clampWired: true },
       { id: "scale", name: "Scale", type: VEC2, defaultValue: [1, 1] },
       { id: "angle", name: "Angle (Radians)", type: FLOAT, defaultValue: [0], unit: "rad" },
     ],
@@ -412,7 +412,7 @@ const DIRECTION_PAIR: readonly ParticlePinDefinition[] = [
   { id: "direction1", name: "Direction 1", type: VEC3 },
   { id: "direction2", name: "Direction 2", type: VEC3 },
 ];
-const RADIUS: ParticlePinDefinition = { id: "radius", name: "Radius", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0 };
+const RADIUS: ParticlePinDefinition = { id: "radius", name: "Radius", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0, clampWired: true };
 const RADIUS_RANGE: ParticlePinDefinition = {
   id: "radiusRange",
   name: "Radius Range",
@@ -420,6 +420,7 @@ const RADIUS_RANGE: ParticlePinDefinition = {
   defaultValue: [1],
   min: 0,
   max: 1,
+  clampWired: true,
 };
 const DIRECTION_RANDOMIZER: ParticlePinDefinition = {
   id: "directionRandomizer",
@@ -428,6 +429,7 @@ const DIRECTION_RANDOMIZER: ParticlePinDefinition = {
   defaultValue: [0],
   min: 0,
   max: 1,
+  clampWired: true,
 };
 
 const SHAPE_NODES: ParticleNodeDefinition[] = [
@@ -474,10 +476,11 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
         defaultValue: [Math.PI / 6],
         min: 0.01,
         max: Math.PI,
+        clampWired: true,
         unit: "rad",
       },
       RADIUS_RANGE,
-      { id: "heightRange", name: "Height Range", type: FLOAT, defaultValue: [1], min: 0, max: 1 },
+      { id: "heightRange", name: "Height Range", type: FLOAT, defaultValue: [1], min: 0, max: 1, clampWired: true },
       DIRECTION_RANDOMIZER,
       ...DIRECTION_PAIR,
     ],
@@ -487,7 +490,7 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
     "Cylinder Shape",
     [
       RADIUS,
-      { id: "height", name: "Height", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0 },
+      { id: "height", name: "Height", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0, clampWired: true },
       RADIUS_RANGE,
       DIRECTION_RANDOMIZER,
       ...DIRECTION_PAIR,

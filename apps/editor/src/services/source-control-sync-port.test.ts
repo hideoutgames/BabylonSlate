@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ProjectStorage } from "@haptic/core";
+import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type ProjectStorage } from "@haptic/core";
 import type { FileTransferRequest, HttpRequest } from "@haptic/source-control";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { MemorySecrets } from "@haptic/source-control/fake-host";
+import { projectJsonWith } from "../testing/integrated-sync";
+import { guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter } from "./project-write-admission";
 import { SourceControlAccounts, sourceControlAccounts } from "./source-control-accounts";
+import { SourceControlSyncService } from "./source-control-sync";
 import { cloneIntoFolder, monitoredFiles, monitoredHttp, syncPortFactory, testRemote } from "./source-control-sync-port";
 
 vi.mock("./source-control-accounts", async (importOriginal) => ({ ...(await importOriginal<object>()), sourceControlAccounts: vi.fn() }));
@@ -83,5 +86,49 @@ describe("cloneIntoFolder", () => {
       signal: controller.signal,
     });
     await expect(clone).rejects.toMatchObject({ kind: "cancelled" });
+  });
+});
+
+/** A clone keeps its fake working copy for the page, and the project then opens over it with a storage of its own. */
+describe("a cloned project in test mode", () => {
+  let clones = 0;
+  /** `main` cloned through the storage a new project is filled with, then opened in Integrated mode through the one outsiders get, both under the project's write admission. */
+  async function openClone() {
+    const repositoryUrl = `https://github.com/team/opened-clone-${++clones}.git`, remote = await testRemote(repositoryUrl);
+    remote.commit({ "project.json": projectJsonWith({ mode: "integrated", repositoryUrl }), "assets/a.txt": "first" }, "Seed");
+    const raw = new MemoryStorageAdapter("documents"), admission = new ProjectWriteAdmission();
+    const folder = await raw.openDocumentsProject("Clone"), storage = guardProjectStorage(raw, admission);
+    vi.mocked(sourceControlAccounts).mockResolvedValue(new SourceControlAccounts(new MemorySecrets(), vi.fn(), { clientId: () => "client" }));
+    await cloneIntoFolder({ storage: guardProjectStorage(raw, admission, true), folderId: folder.id, repositoryUrl, branch: "main", testMode: true, transfer: { bytes: () => {} } });
+    const sync = new SourceControlSyncService();
+    const open = () => sync.configure({
+      settings: { ...DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, mode: "integrated", repositoryUrl, branch: "main" },
+      folder, storage, platform: "web", testMode: true, lookup: () => null, locks: { theirs: async () => [], releaseOwn: async () => {} },
+      exclusiveWrites: (reason, work, signal, options) => withExclusiveWriter(admission, raw, reason, work, signal, options),
+      backgroundWritesIdle: async () => {}, factory: syncPortFactory,
+    });
+    await open();
+    return { remote, storage, sync, open };
+  }
+
+  it("pulls a change that conflicts once a version is chosen, and has the remote's commit then", async () => {
+    const { remote, storage, sync } = await openClone();
+    remote.commit({ "assets/a.txt": "theirs", "notes.txt": "hello" }, "Teammate");
+    await storage.writeText("assets/a.txt", "mine");
+    expect(await sync.pull()).toMatchObject({ kind: "conflicts" });
+    const pulled = await sync.pull({ "assets/a.txt": "mine" });
+    expect(sync.getSnapshot()).toMatchObject({ problem: null, operation: null, ahead: 0, behind: 0 });
+    expect(pulled).toMatchObject({ kind: "fast-forward", changedPaths: ["notes.txt"] });
+    expect([await storage.readText("assets/a.txt"), await storage.readText("notes.txt")]).toEqual(["mine", "hello"]);
+  });
+
+  it("switches to a branch with other files, also after the project was closed and opened again", async () => {
+    const { remote, storage, sync, open } = await openClone();
+    remote.commit({ "assets/a.txt": "art" }, "Art", "art");
+    sync.stop();
+    await open();
+    await sync.switchBranch("art");
+    expect(await storage.readText("assets/a.txt")).toBe("art");
+    expect(sync.getSnapshot()).toMatchObject({ problem: null, branch: "art", rows: [] });
   });
 });

@@ -1,3 +1,4 @@
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 import type { Quat, Transform, Vec3 } from "./math-rng";
 import type { LandscapeProperties } from "./landscape";
@@ -17,17 +18,21 @@ export interface WaterRemovalProperties {
   length: number;
 }
 
-const finite = (v: unknown, fallback: number, min: number, max: number) =>
-  typeof v === "number" && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+/** What a Water Removal Volume's numbers are held to by the Inspector and by a write while the game runs. */
+export const WATER_REMOVAL_RANGES = {
+  width: { min: 0.01 * UNITS_PER_METRE, max: 10000 * UNITS_PER_METRE },
+  height: { min: 0.01 * UNITS_PER_METRE, max: 10000 * UNITS_PER_METRE },
+  length: { min: 0.01 * UNITS_PER_METRE, max: 10000 * UNITS_PER_METRE },
+} as const satisfies Record<string, ValueRange>;
 
 export function normalizeWaterRemoval(value: unknown): WaterRemovalProperties {
   const v = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   return {
     enabled: v.enabled !== false,
     shape: WATER_REMOVAL_SHAPES.includes(v.shape as WaterRemovalShape) ? v.shape as WaterRemovalShape : "box",
-    width: finite(v.width, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
-    height: finite(v.height, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
-    length: finite(v.length, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
+    width: numberInRange(v.width, 4 * UNITS_PER_METRE, WATER_REMOVAL_RANGES.width),
+    height: numberInRange(v.height, 4 * UNITS_PER_METRE, WATER_REMOVAL_RANGES.height),
+    length: numberInRange(v.length, 4 * UNITS_PER_METRE, WATER_REMOVAL_RANGES.length),
   };
 }
 

@@ -7,6 +7,7 @@ import type { NodeParticleConnectionPoint } from "@babylonjs/core/Particles/Node
 import type { NodeParticleBuildState } from "@babylonjs/core/Particles/Node/nodeParticleBuildState";
 import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import { givesNewbornLook } from "./particle-newborn-look";
 
 /**
  * Where a Spawn Emitter's requests go: the world position and velocity of the particle that
@@ -69,16 +70,15 @@ export class HapticSpawnBlock extends NodeParticleBlock {
       };
       const item: QueueItem = {
         process: (particle) => {
+          // On Spawn's condition holds at birth too: it fires in the particle's first step, once.
+          if (givesNewbornLook(built)) return;
           state.particleContext = particle;
           state.systemContext = built;
           if (Number(this.condition.getConnectedValue(state)) === 0) return;
-          if (system.isLocal && state.emitterWorldMatrix) {
-            Vector3.TransformCoordinatesToRef(particle.position, state.emitterWorldMatrix, position);
-            Vector3.TransformNormalToRef(particle.direction, state.emitterWorldMatrix, velocity);
-          } else {
-            position.copyFrom(particle.position);
-            velocity.copyFrom(particle.direction);
-          }
+          // A live particle's position is in world space in both Spaces; in Local Space its direction is the emitter's.
+          position.copyFrom(particle.position);
+          if (system.isLocal && state.emitterWorldMatrix) Vector3.TransformNormalToRef(particle.direction, state.emitterWorldMatrix, velocity);
+          else velocity.copyFrom(particle.direction);
           sink.fire(position, velocity, now);
         },
         previousItem: null,

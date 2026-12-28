@@ -8,7 +8,6 @@ export interface BtDecorator {
   id: string;
   classId: string;
   abortMode: BtAbortMode;
-  observedKeys: string[];
   properties: Record<string, unknown>;
 }
 

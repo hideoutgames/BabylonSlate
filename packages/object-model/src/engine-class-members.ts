@@ -37,7 +37,6 @@ export const ENGINE_BASE_CLASSES = [
   "BTTask",
   "BTDecorator",
   "BTService",
-  "BTComposite",
   RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
   RICH_TEXT_2D_DECORATOR_CLASS_ID,
@@ -59,7 +58,7 @@ export function codeBaseHasObjects(base: string): boolean {
 }
 
 /** Behaviour Tree node bases: a node's Code instance runs on the actor whose tree runs it and is no object of its own. */
-const BEHAVIOUR_TREE_NODE_BASES: readonly string[] = ["BTTask", "BTDecorator", "BTService", "BTComposite"];
+const BEHAVIOUR_TREE_NODE_BASES: readonly string[] = ["BTTask", "BTDecorator", "BTService"];
 
 /**
  * Whether a Code class of engine base `base` is the class of the object other code holds a reference to (an Actor, a
@@ -184,7 +183,7 @@ export function engineClassEvents(chain: readonly string[]): readonly EngineScri
   if (chain.includes("BTTask")) return BT_TASK_EVENTS;
   if (chain.includes("BTDecorator")) return BT_DECORATOR_EVENTS;
   if (chain.includes("BTService")) return BT_SERVICE_EVENTS;
-  if (chain.includes("BTComposite") || chain.includes("FunctionLibrary") || chain.includes("EditorFunctionLibrary")) return [];
+  if (chain.includes("FunctionLibrary") || chain.includes("EditorFunctionLibrary")) return [];
   const events: EngineScriptEvent[] = [];
   if (chain.includes("Actor") || chain.includes("ActorComponent")) events.push(...ACTOR_LIFECYCLE_EVENTS);
   for (const event of engineNativeEventsFor(chain)) {

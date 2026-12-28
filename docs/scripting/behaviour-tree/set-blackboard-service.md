@@ -18,4 +18,4 @@ Writes a value to a Blackboard key at regular intervals while its node is active
 ## Notes
 
 - Attach it to a node with **Add Service** in the **Inspector**.
-- It runs while that node, or any of its children, is running.
+- It writes as the node starts, before the node's children run, then once every **Interval** while the node, or any of its children, is running.

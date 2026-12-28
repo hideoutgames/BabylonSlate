@@ -5,7 +5,7 @@ import type { StoredValueTypes } from "./class-asset-refs";
 import type { ContentRoot } from "./content-root";
 import type { EncodeQueue } from "./encode-queue";
 import type { HassetHeader } from "./hasset";
-import type { ImportRunner } from "./importers";
+import type { ImportNotice, ImportRunner } from "./importers";
 import type { ModelSourceEntry } from "./model-source-file";
 import type { AccountedPayloadLoader, AssetCatalogRead, AssetSourceLocator } from "./payload-loader";
 import type { AssetRegistry } from "./registry";
@@ -159,10 +159,11 @@ export interface AssetRegistryOptions {
    */
   writeRefusal?: (path: string) => string | null;
   /**
-   * The registry this one replaces (a remount): the next scan of each root takes the catalog of a file the listing shows
-   * unchanged (`FileStamp`) from it instead of reading the file. `releasePrevious` lets it go once the roots are mounted.
+   * The registry this one scans a root for (`AssetRegistry.mountRoot`). The catalog of a file the listing shows unchanged
+   * (`FileStamp`) comes from it instead of the file, unless `reread`, and a file it is writing is waited for. `changed`:
+   * the paths it has changed itself since the scan began.
    */
-  previous?: AssetRegistry;
+  scansFor?: { registry: AssetRegistry; reread: boolean; changed: ReadonlySet<string> };
 }
 
 /** See `AssetRegistryOptions.storedValueTypes`. */
@@ -177,6 +178,8 @@ export interface AssetImportControl {
   signal?: AbortSignal;
   /** Fraction of the file's conversion done, from 0 to 1. */
   onProgress?: (fraction: number) => void;
+  /** Called for each thing the file holds that its import left out, once its assets are written. */
+  onNotice?: (notice: ImportNotice) => void;
 }
 
 /**
@@ -196,7 +199,7 @@ export interface RegistryHost extends Pick<
   | "createAsset"
   | "deleteAsset"
   | "createFolder"
-  | "deleteFolder"
+  | "withFolderWrite"
   | "setCompressionState"
   | "retryTextureEncoding"
   | "reconcileTextureAlignment"
@@ -210,9 +213,13 @@ export interface RegistryHost extends Pick<
   readonly knownFolders: ReadonlySet<string>;
   readonly guidConflicts: Map<string, GuidConflict>;
   readonly unreadableAssets: Map<string, UnreadableAsset>;
+  /** Model files (`.glb`) the scans listed, by path. */
+  readonly modelFiles: Map<string, ModelSourceEntry>;
   /** Code source files (`.ts`) known to exist (`noteCompanion`). */
   readonly sourceFiles: ReadonlySet<string>;
   readonly alignmentRequeues: Set<string>;
+  /** The guids that running imports are giving to assets they have not all written yet. */
+  readonly importingGuids: Set<string>;
   readonly textureWriteChain: ReadonlyMap<string, Promise<void>>;
   readonly loader: AccountedPayloadLoader;
   encodeQueue(): EncodeQueue | null;
@@ -235,6 +242,10 @@ export interface RegistryHost extends Pick<
   /** `own`: the path a rename or move leaves, which may differ from `path` only in letter case. */
   withReservedPath<T>(path: string, conflict: string, work: () => Promise<T>, own?: string): Promise<T>;
   withCreationWrite<T>(work: () => Promise<T>): Promise<T>;
+  /** A creation that reads the asset `guid`, inside that asset's own queue. */
+  withCopyWrite<T>(guid: string, work: () => Promise<T>): Promise<T>;
+  /** Several writes that belong together, which `AssetRegistry.close` lets finish. */
+  withOperation<T>(work: () => Promise<T>): Promise<T>;
   indexHeader(
     rootId: string,
     path: string,
@@ -253,8 +264,15 @@ export interface RegistryHost extends Pick<
     locator: AssetSourceLocator,
     scanned?: FileStamp,
   ): IndexedAsset;
-  /** The catalog the registry this one replaces read of a file still listed as `stamp`, or null (`AssetRegistryOptions.previous`). */
+  /** Drops an entry from the index; `preserveInbound` keeps who refers to it, for an asset that is indexed again. */
+  removeFromIndex(asset: IndexedAsset, preserveInbound?: boolean): void;
+  /** What `AssetRegistryOptions.scansFor` read of a file still listed as `stamp`, or null. */
   previousCatalog(root: ContentRoot, path: string, stamp: FileStamp): AssetCatalogRead | null;
+  /**
+   * Waits, for a bounded time, for the write `AssetRegistryOptions.scansFor` runs on the file at `path`. Whether that
+   * registry has changed the asset there since the scan began.
+   */
+  scannedWriteSettled(path: string): Promise<boolean>;
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
   repathUnlistedFiles(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;

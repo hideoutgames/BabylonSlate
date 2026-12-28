@@ -1030,6 +1030,15 @@ export function ParticleEmitterEditor({
                   defaultValue: [...DEFAULT_GRAVITY],
                   onChange: (value) => edit("forces.gravity.acceleration", vec3(value)),
                 },
+                {
+                  id: "localGravity",
+                  kind: "boolean",
+                  label: "Local Gravity",
+                  description: "In a Local Space Particle System, gravity turns with the actor instead of falling down the world.",
+                  value: forces.gravity.local,
+                  defaultValue: false,
+                  onChange: (local) => edit("forces.gravity.local", local),
+                },
               ], "forces.gravity", ["gravity"])}
             />
           ),

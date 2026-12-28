@@ -1,12 +1,13 @@
 import { UNITS_PER_METRE } from "./world-units";
 import { componentAttachmentTransforms } from "./component-attachment";
 import type { SerializedComponent, SerializedTransform } from "./scene";
-import type { ValueRange } from "./value-range";
+import { COLOR_RANGE, type ValueRange } from "./value-range";
 
 export const AREA_RECT_LIGHT_CLASS_ID = "AreaRectLightComponent";
 
 /** What an Area Rect Light's numbers are held to by the Inspector and by a write while the game runs. */
 export const AREA_RECT_LIGHT_RANGES = {
+  color: COLOR_RANGE,
   width: { min: 0.0001 },
   height: { min: 0.0001 },
   intensity: { min: 0 },

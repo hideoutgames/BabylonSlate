@@ -24,6 +24,7 @@ import {
   type ScriptBodyTransform,
   type SerializedGraph,
   humanizePropertyLabel,
+  customCompositeError,
 } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import {
@@ -440,7 +441,7 @@ function missingParentDiagnostics(options: ValidateSerializedGraphOptions, graph
   if (!parent || parent in classes || isLockedEngineClassId(parent) || engineParentOf(parent) !== undefined) return [];
   return [diagnostic({
     code: "class.missing_parent",
-    message: `This Class's parent Class ${parent} is no longer in the project. Choose another parent Class.`,
+    message: `${customCompositeError(parent) ?? `This Class's parent Class ${parent} is no longer in the project.`} Choose another parent Class.`,
     assetGuid: options.assetGuid,
     graphId,
   })];

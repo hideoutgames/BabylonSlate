@@ -1479,6 +1479,14 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
             if (other) commit(patchStateMachine(doc, (row) => ({ ...row, entryStateId: other.id })));
           },
         },
+        {
+          id: "alwaysResetOnEntry",
+          kind: "boolean",
+          label: "Always Reset on Entry",
+          description: "Starts the state over when it is entered while it still blends out, instead of carrying on from where it is.",
+          value: selected.alwaysResetOnEntry === true,
+          onChange: (value) => commit(patchState(doc, selected.id, { alwaysResetOnEntry: value || undefined })),
+        },
       ]
     : [];
   // A state's own Animation Events, each fired by name to the Animation Object.

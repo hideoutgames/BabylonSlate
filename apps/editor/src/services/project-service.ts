@@ -260,7 +260,8 @@ export class ProjectService {
   private assetRegistry: AssetRegistry | null = null;
   /** The source session `assetRegistry` was mounted in. */
   private assetRegistrySession = -1;
-  private readonly registryMounts = new Set<{ session: number; promise: Promise<AssetRegistry> }>();
+  /** The id of the folder `assetRegistry` was scanned from. */
+  private assetRegistryFolder: string | null = null;
   private sourceLoading: AssetLoadingService | null = null;
   private sourceSession = 0;
   private projectSearchIndex: ProjectSearchIndex | null = null;
@@ -398,6 +399,8 @@ export class ProjectService {
       log: (id, message) => this.pushDiagnostic(`[Extension ${id}] ${message}`),
     }, {
       runAuthoringWrite: operation => this.writeAdmission.run(operation),
+      betweenAssetWrites: operation => this.assetRegistry?.withFolderWrite(operation) ?? operation(),
+      withSettledFiles: read => this.assetRegistry?.withSettledFiles(read) ?? read(),
       syncContentRoots: async (extensions) => {
         const registry = this.assetRegistry;
         if (!registry) return;
@@ -420,7 +423,6 @@ export class ProjectService {
       registry: () => this.assetRegistry,
       encodeRegistry: () => this.encodeRegistry(),
       sourceSession: () => this.sourceSession,
-      registryMounts: () => this.registryMounts,
       plugins: () => this.projectPlugins.descriptors,
       writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
       emitRegistryChange: () => this.emitRegistryChange(),
@@ -949,11 +951,15 @@ export class ProjectService {
     return this.projectPlugins.diagnostics;
   }
 
-  /** Export presets scan their selected plugin roots without changing editor mounts. */
+  /**
+   * Export presets scan their selected plugin roots without changing editor mounts. Listed between writes: an export
+   * reads the assets where this says they are, so a move that is running ends first.
+   */
   async listExportAssets(
     enabledPluginGuids: ReadonlySet<string>,
   ): Promise<IndexedAsset[]> {
-    return this.projectPlugins.listExportAssets(enabledPluginGuids);
+    const list = () => this.projectPlugins.listExportAssets(enabledPluginGuids);
+    return this.assetRegistry?.withSettledFiles(list) ?? list();
   }
 
   setEnginePluginStorage(storage: ProjectStorage | null): void {
@@ -1243,6 +1249,10 @@ export class ProjectService {
     this.textures.dropQueued();
     await this.extensions.close();
     await this.textures.settle();
+    // As must every other write: a rename or an import cut short leaves two files, or half of them, and a late one
+    // would land in the next project's folder.
+    await this.assetRegistry?.close();
+    while (this.unindexedWrites.size > 0) await Promise.all(this.unindexedWrites.values());
     await this.storage.releaseFolder();
     this.projectGuid = null;
     this.assetGuids.clear();
@@ -1284,7 +1294,8 @@ export class ProjectService {
   }
 
   async exportZip(snapshot?: ProjectDocument): Promise<Uint8Array> {
-    return exportProjectZip(this.storage, snapshot);
+    const pack = () => exportProjectZip(this.storage, snapshot);
+    return this.assetRegistry?.withSettledFiles(pack) ?? pack();
   }
 
   async needsReconnect(): Promise<boolean> {
@@ -1353,6 +1364,8 @@ export class ProjectService {
     }
 
     this.resetAssetLoading();
+    // Reload Project keeps the registry, so an encode that ends before it is scanned again, or after a load that fails, still writes.
+    if (this.openFolderRegistry()) this.assetRegistrySession = this.sourceSession;
 
     this.assetGuids.clear();
     this.sceneAudioReverb.clear();
@@ -1450,20 +1463,26 @@ export class ProjectService {
     this.sourceSession++;
   }
 
-  private mountAssetRegistry(previous: AssetRegistry | null = null): Promise<AssetRegistry> {
+  /** Mounts the open folder's assets; one that is open already (Reload Project) is read again into its own registry. */
+  private mountAssetRegistry(): Promise<AssetRegistry> {
+    const open = this.openFolderRegistry();
+    if (open) return this.rescanAssetRegistry(open, { reread: true });
     const session = this.sourceSession;
-    const promise = this.mountAssetRegistryAttempt(session, previous);
-    const mount = { session, promise };
-    this.registryMounts.add(mount);
-    const finished = () => { this.registryMounts.delete(mount); };
-    void promise.then(finished, finished);
-    return promise;
+    return this.mountAssetRegistryAttempt(() => session === this.sourceSession);
   }
 
-  private async mountAssetRegistryAttempt(session: number, previous: AssetRegistry | null): Promise<AssetRegistry> {
-    const maxDimension =
-      this.loadedTextureSettings?.maxTextureDimension ??
-      DEFAULT_TEXTURE_ENCODE_SETTINGS.maxDimension;
+  /** The registry of the folder that is open now, or null while its project is being opened. */
+  private openFolderRegistry(): AssetRegistry | null {
+    return this.assetRegistryFolder === this.storage.getCurrentFolder()?.id ? this.assetRegistry : null;
+  }
+
+  private async rescanAssetRegistry(registry: AssetRegistry, options: { reread?: boolean }): Promise<AssetRegistry> {
+    // Reload Project starts a session of its own but keeps the registry, so it ends no rescan that is running.
+    await registry.rescanning(() => this.scanAssetRoots(() => this.openFolderRegistry() === registry, registry), options);
+    return registry;
+  }
+
+  private async mountAssetRegistryAttempt(current: () => boolean): Promise<AssetRegistry> {
     const registry = new AssetRegistry(this.storage, {
       pendingWrites: this.pendingWrites,
       blobs: this.blobs,
@@ -1472,22 +1491,38 @@ export class ProjectService {
       runImport: runImportOffMainThread,
       storedValueTypes,
       writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
-      ...(previous ? { previous } : {}),
-    });
-    registry.setEncodePipeline(this.textures.queue, {
-      ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
-      maxDimension,
     });
     registry.setOwnWriteListener(this.reportOwnAssetWrite);
     registry.setOwnSetChangeListener(this.reportOwnAssetSetChange);
     registry.setCreatedTextureListener(({ header }) => this.textures.noteCreatedTexture(header));
-    // A remount reports only conflicts and unreadable files the previous catalog did not have.
+    await this.scanAssetRoots(current, registry);
+    // Mounting only builds the catalog: `loadCurrentProject` resumes pending encodes, and re-encoding what is
+    // compressed is an explicit maintenance operation.
+    registry.setAtlasStatusListener((guids) => {
+      this.textures.reconcileInBackground(guids);
+    });
+    return registry;
+  }
+
+  /**
+   * Scans the project's folder into `registry`, for the first time or again, and mounts what its plugins and extensions
+   * add. Rejects once `current` says that the project it scans for is not the open one any more.
+   */
+  private async scanAssetRoots(current: () => boolean, registry: AssetRegistry): Promise<void> {
+    registry.setEncodePipeline(this.textures.queue, {
+      ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
+      maxDimension: this.loadedTextureSettings?.maxTextureDimension ?? DEFAULT_TEXTURE_ENCODE_SETTINGS.maxDimension,
+    });
+    // A rescan reports only conflicts and unreadable files the catalog did not have before.
     const reportedConflicts = new Set((this.assetRegistry?.listGuidConflicts() ?? []).map((conflict) => conflict.path));
     const reportedUnreadable = new Set((this.assetRegistry?.listUnreadableAssets() ?? []).map((file) => `${file.path}\n${file.reason}`));
     await registry.mountRoot(projectContentRoot());
-    if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
+    if (!current()) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.assetRegistry = registry;
-    this.assetRegistrySession = session;
+    this.assetRegistrySession = this.sourceSession;
+    this.assetRegistryFolder = this.storage.getCurrentFolder()?.id ?? null;
+    // A rescanned catalog is handed out as another object, as a new one is: views keyed on it read it again.
+    this.registryViews.delete(registry);
     for (const conflict of registry.listGuidConflicts()) {
       if (reportedConflicts.has(conflict.path)) continue;
       this.pushDiagnostic(`${conflict.path} is hidden: it has the same asset id as ${conflict.indexedPath}. Remove the copy or import it again to give it its own id.`);
@@ -1499,8 +1534,7 @@ export class ProjectService {
     await this.syncPlugins();
     // A fresh registry starts without the gameplay extension roots the service last mounted.
     await this.mountExtensionContent(registry, this.extensions.getGameplayExtensions());
-    registry.releasePrevious();
-    if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
+    if (!current()) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.projectSearchIndex = new ProjectSearchIndex(this.storage, {
       blobs: this.blobs,
       catalogClassIds: SEARCH_CATALOG_CLASS_IDS,
@@ -1510,12 +1544,6 @@ export class ProjectService {
       extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });
     this.bindThumbnailWriter();
-    // Mounting only builds the catalog: `loadCurrentProject` resumes pending encodes, and re-encoding what is
-    // compressed is an explicit maintenance operation.
-    registry.setAtlasStatusListener((guids) => {
-      this.textures.reconcileInBackground(guids);
-    });
-    return registry;
   }
 
   private mountExtensionContent(registry: AssetRegistry, extensions: readonly ExtensionDescriptor[]): Promise<void> {
@@ -1622,7 +1650,10 @@ export class ProjectService {
    * that put files back as they were (a failed rename's restore) or let another writer replace them (a pull).
    */
   async remountRegistry(options: { reread?: boolean } = {}): Promise<AssetRegistry> {
-    await this.mountAssetRegistry(options.reread ? null : this.encodeRegistry());
+    // The registry stays the open project's own, so writes that are running or queued on it go on (`mountRoot`).
+    const registry = this.encodeRegistry();
+    if (!registry) await this.mountAssetRegistry();
+    else await this.rescanAssetRegistry(registry, options);
     return this.registry!;
   }
 
@@ -1642,6 +1673,7 @@ export class ProjectService {
       loadDocument: this.loadDocument.bind(this),
       saveDocument: this.saveDocument.bind(this),
       remountRegistry: this.remountRegistry.bind(this),
+      readAssetFile: (path, read) => this.readSourceSnapshot(`File ${path}`, path, undefined, read),
       readDocumentToRewrite: (kind, path) => this.readDocumentToRewrite(kind, path),
       documentContent: (kind, raw) => this.documentContent(kind, raw),
       backupCodeSource: this.backupCodeSource.bind(this),
@@ -1919,8 +1951,8 @@ export class ProjectService {
   private async readDocumentToRewrite(kind: AssetDocumentKind, path: string): Promise<{ type: string; version: number; payload: Record<string, unknown> }> {
     const indexed = this.assetRegistry?.getByPath(path);
     if (!indexed || indexed.header.type === "Scene") return this.readStoredAssetDocument(kind, path);
-    const document = await this.readSourceSnapshot(`Document ${path}`, path, undefined, () =>
-      readStoredAssetDocument(this.storageForPath(path), path, { blobs: this.blobsForPath(path), sizeHint: indexed.locator?.totalSize }));
+    const document = await this.readSourceSnapshot(`Document ${path}`, path, undefined, (current) =>
+      readStoredAssetDocument(this.storageForPath(current), current, { blobs: this.blobsForPath(current), sizeHint: indexed.locator?.totalSize }));
     if (document.guid !== indexed.header.guid) return this.readStoredAssetDocument(kind, path);
     return { type: document.type || fallbackDocumentType(kind), version: document.version, payload: document.payload };
   }
@@ -1945,7 +1977,7 @@ export class ProjectService {
   }> {
     if (!isAssetDocumentPath(path)) throw new Error(`${path} is not a .hasset document.`);
     const snapshot = await this.readSourceSnapshot(`Document ${path}`, path, options.signal,
-      () => this.readAssetDocumentWithChunksAttempt(path, chunks, options.signal));
+      (current) => this.readAssetDocumentWithChunksAttempt(current, chunks, options.signal));
     const { document } = snapshot;
     this.assetGuids.set(path, document.guid);
     return {
@@ -2056,7 +2088,7 @@ export class ProjectService {
     options: { scope?: AssetLoadScope; signal?: AbortSignal; componentChunks?: boolean } = {},
   ): Promise<{ type: string; version: number; payload: Record<string, unknown> }> {
     const decoded = await this.readSourceSnapshot(`Document ${path}`, path, options.signal,
-      () => this.readAssetDocumentAttempt(path, options));
+      (current) => this.readAssetDocumentAttempt(current, options));
     this.assetGuids.set(path, decoded.guid);
     return {
       type: decoded.type || fallbackType,
@@ -2067,26 +2099,34 @@ export class ProjectService {
 
   /**
    * Retry a complete read, never a mixture of chunk snapshots or project sessions. The next attempt waits for a write
-   * of the file this project is running, such as a background Texture encode's commit.
+   * of the file this project is running, such as a background Texture encode's commit, and reads the asset where a
+   * rename or move of it or its folder has taken it (`read`'s path).
    */
-  private async readSourceSnapshot<T>(label: string, path: string, signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> {
-    const session = this.sourceSession;
+  private async readSourceSnapshot<T>(label: string, path: string, signal: AbortSignal | undefined, read: (path: string) => Promise<T>): Promise<T> {
+    let session = this.sourceSession;
+    const project = this.assetRegistry;
+    const guid = project?.getByPath(path)?.header.guid;
     const check = () => {
       signal?.throwIfAborted();
       if (this.sourceSession !== session) throw new DOMException(`${label}: project changed during reading`, "AbortError");
     };
     for (let attempt = 1; ; attempt++) {
       check();
+      const registry = this.assetRegistry, generation = registry?.generation ?? 0;
       try {
-        const value = await read();
+        const value = await read((guid !== undefined && registry?.getByGuid(guid)?.path) || path);
         check();
         return value;
       } catch (error) {
+        // Reload Project ends the reads of the project it reads again, which start over; Close Project's end for good.
+        if (this.sourceSession !== session && project && project === this.encodeRegistry() && attempt < 3) {
+          session = this.sourceSession;
+          continue;
+        }
         check();
-        if (!isAssetSourceRevisionChanged(error)) throw error;
+        if (!isAssetSourceRevisionChanged(error) && !(guid !== undefined && registry?.isReadWorthRetrying(error, [guid], generation))) throw error;
         if (attempt === 3) throw new Error(`${label} changed during 3 read attempts; wait for saving or processing to finish, then retry.`, { cause: error });
-        const guid = this.assetRegistry?.getByPath(path)?.header.guid;
-        if (guid !== undefined) await this.assetRegistry!.assetWritesSettled([guid], signal);
+        if (guid !== undefined) await registry?.assetWritesSettled([guid], signal);
       }
     }
   }
@@ -2329,6 +2369,10 @@ export class ProjectService {
     this.assertNotGeneratedAsset(path);
     const existing = await this.storedAsset(path);
     const missing = existing === null;
+    // What was imported is in the file alone: a file made anew from the document would be an asset without it.
+    if (missing && (kind === "texture" || kind === "font" || kind === "model")) {
+      throw new Error(`${path} was not saved: its file is gone, and the imported content with it. Put the file back, or close the tab and import it again.`);
+    }
     const type = isExtensionDocumentKind(kind)
       ? extensionAssetTypeForSave(existing?.type ?? options?.type)
       : isAssetDocumentKind(kind)
@@ -2498,7 +2542,7 @@ export class ProjectService {
     options: { scope?: AssetLoadScope; signal?: AbortSignal; priority?: AssetLoadPriority } = {},
   ): Promise<Uint8Array | null> {
     return this.readSourceSnapshot(`Asset chunk ${path}#${chunkId}`, path, options.signal,
-      () => this.readAssetChunkAttempt(path, chunkId, options));
+      (current) => this.readAssetChunkAttempt(current, chunkId, options));
   }
 
   private async readAssetChunkAttempt(
@@ -2510,7 +2554,7 @@ export class ProjectService {
     const indexed = this.assetRegistry?.getByPath(path);
     if (indexed && this.assetRegistry) {
       if (!indexed.header.chunks.some((chunk) => chunk.id === chunkId)) return null;
-      const registry = this.assetRegistry;
+      const registry = this.assetRegistry, generation = registry.generation;
       const guid = indexed.header.guid;
       // The loader resolves the catalog snapshot (the read's one catalog read) before it loads, and the chunk read
       // checks storage against it afterwards. The reservation is sized from the indexed snapshot: a load that
@@ -2534,8 +2578,8 @@ export class ProjectService {
           },
         }, { dependencies: "none", signal: options.signal, priority: options.priority });
       } catch (error) {
-        // A file deleted since it was indexed has no chunk to read.
-        if (!options.signal?.aborted && !isAssetSourceRevisionChanged(error) && !(await storage.exists(path))) return null;
+        // A file deleted since it was indexed has no chunk to read; one that is being renamed or moved is read where it goes.
+        if (!options.signal?.aborted && !registry.isReadWorthRetrying(error, [guid], generation) && !(await storage.exists(path))) return null;
         throw error;
       } finally {
         if (!options.scope) scope.dispose();

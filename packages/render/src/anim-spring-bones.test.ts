@@ -106,6 +106,16 @@ describe("Spring Bones", () => {
     expect(move(1)).toBeCloseTo(0, 6);
   });
 
+  it("unfolds a chain whose bone the pose scaled to nothing and back", () => {
+    pose(springs(), 10);
+    nodes.spine.scaling.setAll(0);
+    pose(springs(), 5);
+    nodes.spine.scaling.setAll(1);
+    pose(springs());
+    // The arm and hand sat on the spine meanwhile: from there the hand would point back at it, and balance there.
+    expect(chain().map((at) => at.asArray().map((v) => Number(v.toFixed(4)) + 0))).toEqual([[0, 2, 0], [1, 2, 0], [2, 2, 0]]);
+  });
+
   it("resets to the pose when the actor teleports", () => {
     const change = springs({ stiffness: 0, damping: 0.01, gravity: [0, -9.8, 0], teleportDistance: 2 });
     pose(change, 30);

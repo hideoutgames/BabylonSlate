@@ -1887,7 +1887,7 @@ describe("scriptPaletteNodes", () => {
     const actorNodes = ["transform.setLocation", "actor.destroy", "actor.getOwner", "component.get", "actor.attachToBone", "camera.possess", "camera.possessWithBlend"];
     for (const parentClass of [
       "Object", "Quest", "GameInstance", "Match", "FunctionLibrary",
-      "BTTask", "Patrol", "BTDecorator", "BTService", "BTComposite",
+      "BTTask", "Patrol", "BTDecorator", "BTService",
     ]) {
       const rows = hidden({ parentClass });
       expect([parentClass, actorNodes.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
