@@ -1379,9 +1379,10 @@ export function compileAnimGraphScripts(
       scripts.push(...compiled);
     } catch (error) {
       if (options.throwOnError) {
-        throw new Error(`Animation Graph ${entry.name ?? entry.guid} could not be compiled:${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        throw new Error(`Animation Graph ${entry.name ?? entry.guid} could not be compiled: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
-      console.error(`[play] failed to compile AnimationGraph ${entry.path}`, error);
+      if (options.onCodegenError) options.onCodegenError(entry, error);
+      else console.error(`[play] failed to compile AnimationGraph ${entry.path}`, error);
     }
   }
   return scripts;

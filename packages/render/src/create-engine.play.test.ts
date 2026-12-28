@@ -5504,13 +5504,14 @@ describe("Play createEngine view", () => {
     // disposal: the confirmed actual release still permits it.
     vi.spyOn(pass, "whenDisposed").mockRejectedValue(new Error("Bounded cleanup report timed out."));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The spy keeps what earlier tests' views said: count this view's reports alone.
+    warn.mockClear();
     handle.dispose();
     expect(handle.scene.isDisposed).toBe(false);
     await handle.whenReleased();
     await vi.waitFor(() => { expect(handle.scene.isDisposed).toBe(true); });
-    expect(
-      warn.mock.calls.filter(([message]) => String(message).includes("uncertain")),
-    ).toHaveLength(1);
+    // The report settles apart from the release it says nothing about.
+    await vi.waitFor(() => { expect(warn.mock.calls.filter(([message]) => String(message).includes("uncertain"))).toHaveLength(1); });
     expect(engine.isDisposed).toBe(false);
   });
 

@@ -465,7 +465,9 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   material.onBuildObservable.addOnce(() => registerCacheableShadowMaterial(material));
   material.build();
   const variants = new Map<AuthoredSurfaceVariant, { material: NodeMaterial; references: number }>();
-  const registration = registerAuthoredVariants(material, (kind): AuthoredMaterialVariant => {
+  const registration = registerAuthoredVariants(material, (kind): AuthoredMaterialVariant | undefined => {
+    // Its own program is as small as a pick variant of it would be: the pick pass draws the Material itself.
+    if (kind === "objectId") return undefined;
     let variant = variants.get(kind);
     if (!variant) variants.set(kind, (variant = { material: createVariant(material, surfaceKind(key), kind), references: 0 }));
     const retained = variant;

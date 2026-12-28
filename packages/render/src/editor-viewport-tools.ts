@@ -86,6 +86,7 @@ import { mapCanvasPointer } from "./pick-coords";
 import { meshNamesInCanvasRect } from "./two-d";
 import { overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
+import { SelectionWarmUp } from "./selection-warm-up";
 import { configureOverlayRenderingGroups, RENDERING_GROUP } from "./sorting";
 
 import type { CreateEngineOptions, EditorTools } from "./create-engine-types";
@@ -143,6 +144,8 @@ export function createEditorViewportTools({
   disposeInput: () => void;
   /** The selected actors, kept so a scene reload or mesh rebuild reselects them. */
   selectedActorIds: () => string[];
+  /** What a selection draws for the first time, prepared while the viewport is left alone. */
+  selectionWarmUp: Pick<SelectionWarmUp, "step" | "release" | "contextRestored" | "diagnostics" | "dispose">;
 } {
   let lastSelectedActorIds: string[] = [];
   let lastSelectedComponentIds: readonly string[] = [];
@@ -358,10 +361,13 @@ export function createEditorViewportTools({
   let showOutlines = true;
   let silhouetteActorIds: readonly string[] = [];
   const outlinedByBounds = (id: string) => outlinesActorBounds(editorSync.lastSceneActor(id), options.overlayTransformBox === true);
+  const outlinedBySilhouette = (id: string) => !outlinedByBounds(id);
+  const syncSelectionTargets = () => outlineHost.keepSelectionTargets(showOutlines ? outlinedBySilhouette : null);
+  syncSelectionTargets();
   /** `force` publishes the silhouettes even when unchanged (a new selection or rebuilt meshes). */
   const syncSelectionOutlines = (force: boolean) => {
     const ids = showOutlines ? lastSelectedActorIds : [];
-    const silhouettes = ids.filter((id) => !outlinedByBounds(id));
+    const silhouettes = ids.filter(outlinedBySilhouette);
     if (force || silhouettes.length !== silhouetteActorIds.length || silhouettes.some((id, index) => id !== silhouetteActorIds[index])) {
       silhouetteActorIds = silhouettes;
       outlineHost.setSelection(silhouettes);
@@ -616,6 +622,13 @@ export function createEditorViewportTools({
     },
   });
   onRollback(() => gestures.dispose());
+  const warmUp = new SelectionWarmUp({
+    scene,
+    outlines: outlineHost.view,
+    outlined: () => outlineHost.outlinableMeshes(),
+    rehearseGizmos: () => gizmos.rehearse(),
+  });
+  onRollback(() => warmUp.dispose());
   const flyKeys =
     typeof window === "undefined"
       ? null
@@ -677,6 +690,9 @@ export function createEditorViewportTools({
     setShowOutlines: (visible: boolean) => {
       if (visible === showOutlines) return;
       showOutlines = visible;
+      syncSelectionTargets();
+      // What a selection draws changed for every mesh: it is prepared anew once the view is idle.
+      warmUp.release();
       gizmos.setOverlayFrameVisible(visible);
       syncGuideFrames();
       syncSelectionOutlines(true);
@@ -883,5 +899,14 @@ export function createEditorViewportTools({
     debugOverlay: debugOverlayInstance,
     disposeInput,
     selectedActorIds: () => lastSelectedActorIds,
+    selectionWarmUp: {
+      // It begins once the view is idle, after what follows a load (its dialog closes, a first orbit), and then goes on in
+      // any frame nothing asks for. A press is about to pick, orbit or drag: its own work goes first.
+      step: () => { if ((warmUp.begun ? scheduler.isUntouched() : scheduler.isIdle()) && !gestures.pressed()) warmUp.step(); },
+      release: () => warmUp.release(),
+      contextRestored: () => warmUp.contextRestored(),
+      diagnostics: () => warmUp.diagnostics(),
+      dispose: () => warmUp.dispose(),
+    },
   };
 }
