@@ -218,6 +218,35 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
     } finally { runtime.stop(); }
   });
 
+  it("runs no On Abort for a looped Task between two runs when the component changes its tree", async () => {
+    const commands: CommandMessage[] = [];
+    const looped = { ...task("looped", "BTTask_Quick"), decorators: [{
+      id: "loop", classId: "bt.decorator.loop", abortMode: "none" as const, observedKeys: [], properties: { numLoops: 0 },
+    }] };
+    const parallel: BtNode = { ...sequence(["looped", "busy"]), kind: "parallel", classId: "bt.composite.parallel" };
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
+      behaviourTrees: { "tree-1": { name: "Both", rootId: "root", blackboardGuid: null, nodes: [parallel, looped, task("busy", "BTTask_Busy")] } },
+      onCommand: (command) => commands.push(command),
+    });
+    const entryPoints = [{ name: "onActivate", event: "onActivate", isAsync: false }, { name: "onAbort", event: "onAbort", isAsync: false }];
+    try {
+      await runtime.loadScripts([
+        { assetGuid: "quick", classId: "BTTask_Quick", anchors: [], entryPoints, source: `export function onActivate(ctx) { ctx.btFinish("success"); }
+export function onAbort(ctx) { ctx.log("log", "Probe", "quick aborted"); }` },
+        { assetGuid: "busy", classId: "BTTask_Busy", anchors: [], entryPoints, source: `export function onActivate(ctx) {}
+export function onAbort(ctx) { ctx.log("log", "Probe", "busy aborted"); }` },
+      ]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      runtime.tick();
+      runtime.tick();
+      runtime.getWorld().findActor("guard")!.components.find((entry) => entry.classId === "BehaviourTreeComponent")!.setVariable("treeGuid", "");
+      runtime.tick();
+      expect(commands.flatMap((command) => command.type === "log" && command.category === "Probe" ? [command.message] : [])).toEqual(["busy aborted"]);
+    } finally { runtime.stop(); }
+  });
+
   it("ends a custom Task's Global Event registration, which holds its actor, when the actor is destroyed", async () => {
     const runtime = createInProcessRuntime({
       seed: 1, maxActors: 4, playScene: guardScene(),

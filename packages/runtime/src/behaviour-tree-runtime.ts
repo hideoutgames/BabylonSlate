@@ -7,6 +7,7 @@ import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import {
   btEdgeId,
   initialBehaviourTreeState,
+  isBetweenLoopRuns,
   stepBehaviourTree,
   builtinClassId,
   type BehaviourTreeDocument,
@@ -995,7 +996,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     if (previous && document) {
       this.assetGuid = treeGuid!;
       for (const node of document.nodes) {
-        if (node.kind === "task" && previous.lastResults[node.id] === "running") {
+        if (node.kind === "task" && previous.lastResults[node.id] === "running" && !isBetweenLoopRuns(previous.nodeMemory[node.id])) {
           this.abortTask(actor, node, previous.blackboard, previous.nodeMemory[node.id] ?? {}, dtSeconds);
         }
       }

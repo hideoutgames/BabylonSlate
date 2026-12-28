@@ -1213,6 +1213,31 @@ describe("evaluateBehaviourTree", () => {
     expect(aborts).toBe(0);
   });
 
+  it.each([false, true])("tells no task of an abort while its infinite Loop waits to restart (under a Parallel: %s)", (parallel) => {
+    const idle = node("idle", "task", "bt.task.custom");
+    idle.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", observedKeys: [], properties: { numLoops: 0 } });
+    const busy = node("busy", "task", "bt.task.custom");
+    const root = node("root", "sequence", "bt.composite.sequence", [parallel ? "both" : "idle"]);
+    root.decorators.push({ id: "go", classId: "bt.decorator.blackboardIsSet", abortMode: "self", observedKeys: ["go"], properties: { key: "go" } });
+    const doc = tree([root, ...(parallel ? [node("both", "parallel", "bt.composite.parallel", ["idle", "busy"]), busy] : []), idle], "root");
+    const aborted: string[] = [];
+    const host = {
+      tick: (task: BtNode) => (task.id === "busy" ? "running" as const : "success" as const),
+      abort: (task: BtNode) => {
+        aborted.push(task.id);
+      },
+    };
+    const state = initialBehaviourTreeState({ go: true });
+    stepBehaviourTree(doc, state, 1 / 60, { host });
+    stepBehaviourTree(doc, state, 1 / 60, { host });
+    expect(state.status).toBe("running");
+    state.blackboard.go = false;
+    stepBehaviourTree(doc, state, 1 / 60, { host });
+    expect(state.status).toBe("failure");
+    // The looped task finished its last run; only a task in the middle of one is aborted.
+    expect(aborted).toEqual(parallel ? ["busy"] : []);
+  });
+
   it("keeps a looped node's service timer across restarts, so a service slower than one iteration still fires", () => {
     const root = node("root", "sequence", "bt.composite.sequence", ["wait"]);
     root.decorators.push({

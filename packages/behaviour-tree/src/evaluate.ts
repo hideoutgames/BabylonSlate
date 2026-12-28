@@ -497,13 +497,21 @@ function nearestSelector(
   return null;
 }
 
+/** Set in a task's memory while its Loop waits to run it again: no run of it is in progress. */
+const BETWEEN_RUNS = "__betweenRuns";
+
+/** Whether a task whose result is `running` only waits for its Loop's next run, so an abort has nothing to tell it. */
+export function isBetweenLoopRuns(memory: Record<string, unknown> | undefined): boolean {
+  return memory?.[BETWEEN_RUNS] === true;
+}
+
 function notifyTaskAbort(
   node: BtNode | undefined,
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
   host?: BtTaskHost,
 ): void {
-  if (!node || node.kind !== "task") return;
+  if (!node || node.kind !== "task" || isBetweenLoopRuns(nodeMemory[node.id])) return;
   host?.abort?.(node, blackboard, nodeMemory[node.id] ?? {});
 }
 
@@ -1240,6 +1248,7 @@ export function stepBehaviourTree(
       yielded = true;
     }
     return true;
+    if (node.kind === "task") nodeMemory[node.id]![BETWEEN_RUNS] = true;
   };
 
   /** Nodes resumed from their `running` result this tick, whose children are walked again from the first. */
@@ -1302,6 +1311,7 @@ export function stepBehaviourTree(
       }
       if (loop(node, frame)) continue;
       startCooldowns(node.id, cooldownsByNode, nodeMemory);
+      if (isBetweenLoopRuns(memory)) delete memory[BETWEEN_RUNS];
       stack.pop();
       continue;
     }
