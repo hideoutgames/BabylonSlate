@@ -1,3 +1,4 @@
+import { meshKindOf } from "./component-assets";
 import {
   parseMeshCollisionLayer,
   parseMeshCollisionMask,
@@ -183,7 +184,7 @@ export class MeshColliders {
     const current = this.meshScratch;
     current[0] = assetGuid;
     current[1] = component.getVariable("collisionMode");
-    current[2] = component.getVariable("meshKind");
+    current[2] = component.classId === "MeshComponent" ? meshKindOf(component) : null;
     current[3] = assetGuid ? this.models.get(assetGuid) : null;
     current[4] = assetGuid ? this.complexMeshes.get(assetGuid) : null;
     const previous = this.meshSources.get(component);

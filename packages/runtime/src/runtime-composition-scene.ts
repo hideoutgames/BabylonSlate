@@ -187,6 +187,7 @@ export function createActorRealization(rt: RuntimeComposition): ActorRealization
     sceneRealizer: () => rt.sceneRealizer,
     boundaries: () => rt.boundaries,
     physicsKind: () => rt.physics.kind,
+    viewportMode: () => rt.playScene?.viewportMode,
     snapshotSerial: () => rt.snapshots.serial,
     renderSlots: () => rt.renderSlots,
     renderEmitter: () => rt.renderEmitter,

@@ -1,3 +1,4 @@
+import { componentVariableDefault } from "./component-authoring";
 import { timelineClipControl, timelineProxyControl } from "./timeline-runtime";
 import type { CommandMessage } from "@haptic/bridge";
 import { createDefaultSceneSettings, DEFAULT_GAME_ENVIRONMENT, resolvePixelsPerUnit } from "@haptic/core";
@@ -304,6 +305,9 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     ...(options.extensionLibraries?.length ? { extensionLibraries: options.extensionLibraries } : {}),
     getViewportSize: () => rt.overlay.reportedCanvasSize(),
     insideFrustum: (component) => rt.insideFrustum.read(component),
+    componentVariableDefault: (component, name) => component.owner?.sceneLayerId
+      ? componentVariableDefault(component.classId, name, "2d")
+      : componentVariableDefault(component.classId, name, rt.physics.kind, rt.playScene?.viewportMode),
     copyToClipboard: (text) => emit({ type: "copyToClipboard", text, frameId: rt.frameId }),
     openUrl: (url) => emit({ type: "openUrl", url, frameId: rt.frameId }),
     ...(getThirdPartyNotices ? { getThirdPartyNotices } : {}),

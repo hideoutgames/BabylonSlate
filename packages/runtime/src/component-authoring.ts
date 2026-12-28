@@ -1,3 +1,8 @@
+import {
+  cameraProjectionMode, defaultCastShadows, isFocusTargetClass, OVERLAY_SIZE_BOX_CLASS_ID, OVERLAY_SIZE_BOX_KEYS, OVERLAY_SIZE_BOX_RATIO_KEYS, OVERLAY_WRAP_BOX_CLASS_ID,
+  parseFocusTargetProperties, parseLayerComponentProperties, supportsOverlayOpacity, supportsOverlayVisualStyle,
+} from "@haptic/core";
+import { engineScriptApiFor } from "@haptic/object-model";
 import { DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP, DEFAULT_LIGHT_RANGE } from "@haptic/core";
 import { OVERLAY_CONTAINER_CLASSES, parseOverlayContainerProperties, isUIControl2DClass, parseUIControl2DProperties } from "@haptic/core";
 import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, waterKindForClass } from "@haptic/core";
@@ -106,7 +111,7 @@ export function defaultComponentAuthoringProperties(
       return {
         fieldOfView: DEFAULT_CAMERA_FIELD_OF_VIEW,
         orthographicSize: DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
-        projectionMode: viewportMode === "2d" ? "orthographic" : "perspective",
+        projectionMode: cameraProjectionMode(viewportMode, undefined),
         nearClip: DEFAULT_CAMERA_NEAR_CLIP,
         farClip: DEFAULT_CAMERA_FAR_CLIP,
         attemptPossessViewTarget: false,
@@ -225,4 +230,66 @@ export function defaultComponentAuthoringProperties(
     default:
       return {};
   }
+}
+
+/**
+ * What an engine component holds where the editor's defaults leave a property unset, and what it reports of itself before
+ * its first tick: the values the engine itself takes for them.
+ */
+function unsetComponentValues(classId: string): Record<string, unknown> {
+  switch (classId) {
+    case "MeshComponent":
+      return { castShadows: defaultCastShadows(classId), receiveShadows: true, materialGuid: null };
+    case "LightComponent":
+      return { shadowPriority: 0 };
+    case "LayerComponent":
+      return { ...parseLayerComponentProperties({}) };
+    case "RigidBodyComponent":
+      return { lockPositionX: false, lockPositionY: false, lockPositionZ: false, lockRotationX: false, lockRotationY: false, lockRotationZ: false };
+    case "MovementComponent":
+      return { velocity: { x: 0, y: 0, z: 0 }, speed: 0, isGrounded: false, isInAir: true, isMoving: false };
+    case "RagdollComponent":
+      return { status: "disabled" };
+    // An optional size that is off reads as scripts turn one off: negative, or an aspect ratio of 0.
+    case OVERLAY_SIZE_BOX_CLASS_ID:
+      return Object.fromEntries([...OVERLAY_SIZE_BOX_KEYS.map((key) => [key, -1]), ...OVERLAY_SIZE_BOX_RATIO_KEYS.map((key) => [key, 0])]);
+    case OVERLAY_WRAP_BOX_CLASS_ID:
+      return { wrapSize: -1 };
+    case "2DButtonComponent":
+      return { hovered: false, pressed: false };
+    default:
+      return {};
+  }
+}
+
+const variableDefaults = new Map<string, ReadonlyMap<string, unknown>>();
+
+/** Every variable an engine component's Get nodes list (`engineScriptApiFor`), by property key, as a new component has it. */
+function componentVariableDefaults(classId: string, world: PhysicsWorldKind, viewportMode: ViewportMode): ReadonlyMap<string, unknown> {
+  const key = `${classId}|${world}|${viewportMode}`;
+  let defaults = variableDefaults.get(key);
+  if (!defaults) {
+    const values: Record<string, unknown> = {
+      ...(isFocusTargetClass(classId) ? { ...parseFocusTargetProperties({}), focused: false } : {}),
+      ...(supportsOverlayOpacity(classId) ? { opacity: 1 } : {}),
+      ...(supportsOverlayVisualStyle(classId) ? { tint: [1, 1, 1, 1] } : {}),
+      ...unsetComponentValues(classId),
+      ...defaultComponentAuthoringProperties(classId, world, viewportMode),
+    };
+    defaults = new Map((engineScriptApiFor(classId)?.variables ?? []).flatMap(({ propertyKey }) =>
+      values[propertyKey] === undefined ? [] : [[propertyKey, values[propertyKey]] as const]));
+    variableDefaults.set(key, defaults);
+  }
+  return defaults;
+}
+
+/**
+ * The value a script reads of an engine component's variable that nothing has set: its class default, as the editor's Add
+ * Component gives it. The component stores nothing, and the engine falls back to the same value. Undefined for a name its
+ * Get nodes do not list. An array or vector is the reader's own.
+ */
+export function componentVariableDefault(classId: string, propertyKey: string, world: PhysicsWorldKind, viewportMode: ViewportMode = world): unknown {
+  const value = componentVariableDefaults(classId, world, viewportMode).get(propertyKey);
+  if (Array.isArray(value)) return [...value];
+  return value !== null && typeof value === "object" ? { ...value } : value;
 }

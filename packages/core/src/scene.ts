@@ -192,6 +192,12 @@ export function depthFromZOrder(order: number): number {
  */
 export const TWO_D_Z_ORDER_LIMIT = 1_000_000;
 
+/** A camera's projection: its Projection Mode, or while that is unset the one a new camera has in a scene of this view. */
+export function cameraProjectionMode(viewportMode: ViewportMode | undefined, projectionMode: unknown): "perspective" | "orthographic" {
+  if (projectionMode === "perspective" || projectionMode === "orthographic") return projectionMode;
+  return viewportMode === "2d" ? "orthographic" : "perspective";
+}
+
 /**
  * Whether a camera fits its near and far planes to its Scene's content (as every orthographic 2D view does) instead of
  * using its Camera component's Near Clip and Far Clip: an orthographic camera in a 2D Scene.
