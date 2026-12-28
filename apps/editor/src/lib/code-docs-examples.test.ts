@@ -317,6 +317,14 @@ const REGISTRY: Record<string, Entry> = {
       }
     },
   },
+  "input/rebinding.md › Rebinding nodes › 1": {
+    project: (text) => ({
+      code: [doc("Runner", "Actor", inClass("Runner", "Actor",
+        `override beginPlay() {\n  ${text.replace("assets/Jump.inputaction.hasset#4b1e…", "assets/Jump.inputaction.hasset#jump")}\n}`))],
+      assets: [JUMP],
+    }),
+    ranBy: "code-input.test.ts",
+  },
   "scripting/code.md › Input in code › 1": {
     project: (text) => ({
       code: [doc("Runner", "Actor", inClass("Runner", "Actor", text

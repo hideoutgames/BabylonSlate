@@ -489,6 +489,41 @@ describe("reading input in Code", () => {
   });
 });
 
+describe("rebinding in Code", () => {
+  it("takes an input by its Asset Reference, as loadAsset gives it and as an Input pin holds it", async () => {
+    const source = `export default class Menu extends Actor {
+  override beginPlay() {
+    this.log(Engine.Input.getInputBindings("${JUMP}").map((binding) => binding.Key).join());
+    this.log(Engine.Input.addInputActionBinding("${JUMP}", "KeyE"));
+    this.log(Engine.Input.addInputAxisBinding({ Name: "Steer", Asset: "steer" }, "KeyL"));
+    this.log(Engine.Input.getInputBindings("jump").map((binding) => binding.Key).join());
+    const saved = Engine.Input.exportInputBindings();
+    this.log(Engine.Input.removeInputActionBinding("${JUMP}", "Space"), Engine.Input.resetInputBindings("${JUMP}"), Engine.Input.getInputBindings("${JUMP}").length);
+    this.log(Engine.Input.importInputBindings(saved), Engine.Input.getInputBindings("${JUMP}").length);
+    this.log(Engine.Input.addInputActionBinding("assets/Gone.input.hasset#gone", "KeyE"));
+  }
+  override tick() { if (Engine.Input.isInputActionHeld("${JUMP}")) this.log("held"); }
+}
+`;
+    expect(codeAssetReferences(source)).toEqual(expect.arrayContaining([{ guid: "jump", required: true }, { guid: "gone", required: true }]));
+    const bundles = (await compileCode([{ name: "Menu", source }])).bundles;
+    expect(await play(bundles, "Menu", [[key("KeyE", "down")], [key("KeyE", "up")]])).toEqual(
+      ["Space", "true", "true", "Space,KeyE", "true true 1", "true 2", "false", "held"]);
+  });
+});
+
+it("the Rebinding page's Code example adds the key to the input", async () => {
+  const text = docsCodeBlock("input/rebinding.md › Rebinding nodes › 1").replace("assets/Jump.inputaction.hasset#4b1e…", JUMP);
+  const [bundle] = await codeBundles([{ name: "Menu", source: `export default class Menu extends Actor {
+  override beginPlay() {
+    ${text}
+    this.log(Engine.Input.getInputBindings("${JUMP}").map((binding) => binding.Key).join());
+  }
+}
+` }]);
+  expect(await play([bundle!], "Menu", [])).toEqual(["Space,KeyE"]);
+});
+
 describe("the input rules in Code", () => {
   it("run in calls written over several lines with a trailing comma", async () => {
     const run = await session(await codeBundles([{ name: "Reader", source: `export default class Reader extends Actor {

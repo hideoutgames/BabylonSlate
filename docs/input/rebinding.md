@@ -18,6 +18,12 @@ Rebinding nodes change the player's copy of the bindings, never the Input assets
 
 Keys are values of the **Key** enum: keyboard keys, five mouse buttons, the mouse's movement (**Mouse X** and **Mouse Y**), and the buttons and sticks of four gamepads. **None** binds nothing. Only an Input Axis takes the mouse's movement, and moving the mouse is no key press, so a "press a key" menu never picks it: offer it as a choice of its own.
 
+In [Code](../scripting/code.md#input-in-code) these are functions of `Engine.Input`. Give the input by its reference (**Copy Asset Reference** in the **Content Browser**), or as `Engine.Assets.loadAsset` gives it:
+
+```ts
+Engine.Input.addInputActionBinding("assets/Jump.inputaction.hasset#4b1e…", "KeyE");
+```
+
 ## Build a "press a key" menu
 
 1. Call **Get Input Bindings** for the input and show one row per binding, using its **Label** and **Key**.

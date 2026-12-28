@@ -15,6 +15,13 @@ export const CODE_ASSET_REFERENCE_CALLS: ReadonlyArray<{ callee: string; require
   { callee: "Engine.Input.bindAxis", required: true },
   { callee: "Engine.Input.getActionValue", required: true },
   { callee: "Engine.Input.getAxisValue", required: true },
+  { callee: "Engine.Input.isInputActionHeld", required: true },
+  { callee: "Engine.Input.getInputBindings", required: true },
+  { callee: "Engine.Input.addInputActionBinding", required: true },
+  { callee: "Engine.Input.removeInputActionBinding", required: true },
+  { callee: "Engine.Input.addInputAxisBinding", required: true },
+  { callee: "Engine.Input.removeInputAxisBinding", required: true },
+  { callee: "Engine.Input.resetInputBindings", required: true },
 ];
 
 /**
