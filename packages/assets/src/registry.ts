@@ -25,7 +25,7 @@ import type { AreaEmissionProgress } from "./area-emission";
 import { buildClassAliasIndex, resolveDependenciesWithClassAliases, type ClassAliasIndex } from "./catalog-class-dependencies";
 import { followModelFile, type FollowedModelFile, type FollowModelFileOptions } from "./registry-model-source";
 import type { ModelSourceEntry } from "./model-source-file";
-import type { MoveNotes, NewMoveNote } from "./move-notes";
+import type { FileMove, MoveNotes } from "./move-notes";
 import { newAssetGuid } from "./guid";
 import { createAssetUnlocked, detachFromExistingAsset, importFile, linkImportedAssets, type CreateAssetOptions, type ImportFileExtras, type ImportLinks } from "./registry-import";
 import { withoutFontMsdfAtlas } from "./font-payload";
@@ -947,12 +947,48 @@ export class AssetRegistry {
     return this.withAssetWrite(guid, () => moveAssetUnlocked(this.host, guid, rootId, typeof to === "string" ? to : this.movedAssetPath(guid, rootId, to.folder)));
   }
 
-  private async notedMove<T>(move: Exclude<NewMoveNote, { kind: "class" }>, storages: readonly ProjectStorage[], work: (id: string) => Promise<T>): Promise<T> {
+  private async notedMove<T>(move: FileMove, storages: readonly ProjectStorage[], work: (id: string) => Promise<T>): Promise<T> {
     const notes = storages.every((storage) => storage === this.storage) ? this.moveNotes?.() : null;
     // Something in the way is refused by the move itself, and is never the move's own to clear up.
     const free = foldNameCase(move.from) === foldNameCase(move.to) || !(await this.storage.exists(move.to));
     if (!notes || !free) return work(newAssetGuid());
     return notes.during(this.storage, move, work);
+  }
+
+  /**
+   * Runs `work`, which moves `items` (assets, and folders by their path in their root) into `folder` of `rootId` one
+   * after another, with one note for all of them where each would write its own (`AssetRegistryOptions.moveNotes`). An
+   * item that goes elsewhere than it would have gone at first, as when another asset took its file name, has its own.
+   * One whose place is taken on disk is in none (`notedMove`): an open would take what is there for the move's own.
+   */
+  async notingSelection<T>(items: ReadonlyArray<{ guid: string } | { rootId: string; folder: string }>, rootId: string, folder: string, work: () => Promise<T>): Promise<T> {
+    const notes = items.length > 1 ? this.moveNotes?.() : null, target = this.roots.get(rootId);
+    if (!notes || !target || this.storageOf(target) !== this.storage) return work();
+    const place = joinRootPath(target, folder), moves: FileMove[] = [];
+    let there: Array<{ name: string }>;
+    try { there = await this.storage.readdir(place); }
+    catch { return work(); }
+    const taken = new Set(there.map(({ name }) => foldNameCase(`${place}/${name}`)));
+    for (const item of items) {
+      const move = this.plannedMove(item, target, folder);
+      if (!move || foldNameCase(move.from) === foldNameCase(move.to) || taken.has(foldNameCase(move.to))) continue;
+      taken.add(foldNameCase(move.to));
+      moves.push(move);
+    }
+    return moves.length > 1 ? notes.duringSelection(moves, work) : work();
+  }
+
+  /** The move of an item into `folder` of `target` as it would be made now; null for one that changes no file or is refused. */
+  private plannedMove(item: { guid: string } | { rootId: string; folder: string }, target: ContentRoot, folder: string): FileMove | null {
+    const asset = "guid" in item ? this.byGuid.get(item.guid) : undefined, source = this.roots.get("guid" in item ? asset?.rootId ?? "" : item.rootId);
+    if (!source || this.storageOf(source) !== this.storage) return null;
+    if (!("guid" in item)) {
+      const name = item.folder.slice(item.folder.lastIndexOf("/") + 1);
+      return { kind: "folder", name, from: joinRootPath(source, item.folder), to: joinRootPath(target, joinRelative(folder, name)) };
+    }
+    if (!asset || asset.placeholder || this.pendingWrites?.isPending(asset.path)) return null;
+    try { return { kind: "asset", guid: item.guid, name: asset.header.name, from: asset.path, to: joinRootPath(target, this.movedAssetPath(item.guid, target.id, folder)) }; }
+    catch { return null; }
   }
 
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */

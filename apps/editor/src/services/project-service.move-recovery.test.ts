@@ -214,3 +214,27 @@ describe("a Class rename that is cut short", () => {
     expect([service.registry!.getByGuid(guid)?.path, service.registry!.listGuidConflicts()]).toEqual(["assets/Arena.scene.hasset", []]);
   });
 });
+
+it("a selection moved together, by a page that goes at any of its changes, is there once after the next open, with one line in the Output Log at most", async () => {
+  const stems = ["Hero", "Door", "HeroChild", "DoorChild"], logs = new Set<string>();
+  for (let last = 0, whole = false; !whole; last++) {
+    const { storage, derived } = await project(), page = new LeavingPage(last);
+    page.counts = false;
+    const { service } = await open(page.uses(storage), page.uses(derived)), registry = service.registry!;
+    await registry.createFolder("project", "Classes");
+    const guids = registry.list().filter(({ path }) => stems.includes(path.slice("assets/".length).split(".")[0]!)).map(({ header }) => header.guid);
+    page.counts = true;
+    const moving = registry.notingSelection(guids.map((guid) => ({ guid })), "project", "Classes", async () => {
+      for (const guid of guids) await registry.moveAsset(guid, "project", { folder: "Classes" });
+    });
+    whole = await Promise.race([moving.then(() => true), page.gone]);
+    const { service: reopened } = await open(storage, derived), files = [...await assetFiles(storage), ...await storage.readdir("assets/Classes").then((entries) => entries.map(({ name }) => name))];
+    expect([reopened.registry!.listGuidConflicts(), reopened.registry!.listUnreadableAssets()]).toEqual([[], []]);
+    expect(files.filter((name) => /^(Hero|Door)/.test(name)).sort(), `after ${last} changes`).toEqual(["Door.code.hasset", "Door.ts", "DoorChild.class.hasset", "Hero.class.hasset", "HeroChild.class.hasset"]);
+    expect(guids.map((guid) => reopened.registry!.getByGuid(guid) !== undefined)).toEqual([true, true, true, true]);
+    expect(reopened.sessionDiagnostics.length).toBeLessThan(2);
+    for (const line of reopened.sessionDiagnostics) logs.add(line);
+    if (whole) expect((await derived.readdir((await derived.readdir("derived")).map(({ name }) => `derived/${name}/moves`)[0]!))).toEqual([]);
+  }
+  expect([...logs]).toContain("Moving 4 items to assets/Classes had been cut short: 2 are there, and 2 are still where they were.");
+});

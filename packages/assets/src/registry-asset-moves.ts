@@ -5,6 +5,7 @@ import { sha256Hex } from "./bytes";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { contentEntryNameError, joinRootPath, parentPath } from "./registry-paths";
 import { assetFileSuffix } from "./unique-names";
+import type { FileMove } from "./move-notes";
 import type { IndexedAsset, RegistryHost } from "./registry-types";
 import { moveStorageFile, removeMovedFile } from "./storage-move";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
@@ -180,11 +181,10 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
   return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, mtime);
 }
 
-async function assetMove(asset: IndexedAsset, to: string, bytes: { from: Uint8Array; to: Uint8Array }) {
-  const from = await sha256Hex(bytes.from);
-  // A move leaves the bytes as they are; only a rename writes another header.
-  const digests = { from, to: bytes.to === bytes.from ? from : await sha256Hex(bytes.to) };
-  return { kind: "asset" as const, guid: asset.header.guid, name: asset.header.name, from: asset.path, to, digests };
+/** What the note of a move says; a rename, which writes another header, says by their digests which bytes it leaves. */
+async function assetMove(asset: IndexedAsset, to: string, bytes: { from: Uint8Array; to: Uint8Array }): Promise<FileMove> {
+  const move = { kind: "asset" as const, guid: asset.header.guid, name: asset.header.name, from: asset.path, to };
+  return bytes.to === bytes.from ? move : { ...move, digests: { from: await sha256Hex(bytes.from), to: await sha256Hex(bytes.to) } };
 }
 
 /** Moves an asset's file, `bytes` as it is and as it becomes, and its companion to `to` in the same root. */
