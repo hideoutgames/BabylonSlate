@@ -256,14 +256,15 @@ function uploadSamplingKey(options: TextureSamplingOptions = {}): string {
 }
 
 /**
- * `options` with `color` only where the device and the upload can take it and it changes something. A cube and a KTX2 keep the plain
- * numbers. So does an image that is never blended (nearest texels, no mip levels): it looks the same either way, and
- * its Color, Data and 2D uses share one upload.
+ * `options` with `color` only where the device and the upload can take it and it changes something. A cube and pixels to
+ * be read back keep the plain numbers. So does an image that is never blended (nearest texels, no mip levels): it looks
+ * the same either way, and its Color, Data and 2D uses share one upload. A block format without an sRGB twin on the
+ * device loses it as it uploads (Babylon clears `_useSRGBBuffer`), and the shader decodes it as before.
  */
-function colorUpload(engine: AbstractEngine, options: TextureSamplingOptions, bytes: Uint8Array | Blob): TextureSamplingOptions {
+function colorUpload(engine: AbstractEngine, options: TextureSamplingOptions): TextureSamplingOptions {
   if (!options.color) return options;
   const blends = !options.noMipmap || options.samplingMode !== Texture.NEAREST_SAMPLINGMODE;
-  return blends && engine.getCaps().supportSRGBBuffers && !options.isCube && !options.readable && !isKtx2Source(bytes) ? options : { ...options, color: false };
+  return blends && engine.getCaps().supportSRGBBuffers && !options.isCube && !options.readable ? options : { ...options, color: false };
 }
 
 function samplingKey(options: TextureSamplingOptions = {}): string {
@@ -447,7 +448,7 @@ export class ResourceCache {
     options: TextureSamplingOptions = {},
   ): boolean {
     const normalized = {
-      ...colorUpload(engine, options, bytes),
+      ...colorUpload(engine, options),
       anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)),
     };
     const existing = cache.entries.get(`${assetGuid}\0${contentKey(bytes)}`);
@@ -467,7 +468,7 @@ export class ResourceCache {
   /** A lease owns one exact generation. Reading its resource never acquires again. */
   acquireTexture(assetGuid: string, engine: AbstractEngine, bytes: Uint8Array | Blob,
     options: TextureSamplingOptions = {}): ResourceLease<Texture | CubeTexture> {
-    options = { ...colorUpload(engine, options, bytes), anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)) };
+    options = { ...colorUpload(engine, options), anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)) };
     const lease = this.lease(this.prepareTexture(assetGuid, engine, bytes, options));
     return { ...lease, key: `${lease.key}\0${samplingKey(options)}` };
   }
