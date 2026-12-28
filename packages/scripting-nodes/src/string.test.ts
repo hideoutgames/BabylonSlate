@@ -181,6 +181,18 @@ describe("string.format node", () => {
     );
   });
 
+  it("Split with an empty Separator keeps a character such as an emoji whole", () => {
+    const split = stringNodes.find((entry) => entry.id === "string.split")!;
+    const pieces = (text: string, separator: string) => {
+      const { out } = split.codegen({ input: (id: string) => JSON.stringify(id === "in" ? text : separator) } as never) as { out: string };
+      return new Function(`return ${out};`)() as string[];
+    };
+    expect(pieces("a😀b", "")).toEqual(["a", "😀", "b"]);
+    expect(pieces("", "")).toEqual([]);
+    expect(pieces("a,b", ",")).toEqual(["a", "b"]);
+    expect(pieces("a", ",")).toEqual(["a"]);
+  });
+
   it("Parse Int and Parse Float expose Success bool outs", () => {
     for (const id of ["string.parseInt", "string.parseFloat"] as const) {
       const pins = stringNodes.find((entry) => entry.id === id)?.pins({}) ?? [];

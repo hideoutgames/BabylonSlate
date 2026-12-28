@@ -239,8 +239,9 @@ export const stringNodes: NodeDefinition[] = [
       pin("separator", "Separator", "in", STRING),
       pin("out", "Out", "out", arrayOf(STRING)),
     ],
+    // `split("")` would cut a character outside the Basic Multilingual Plane, such as an emoji, in two.
     codegen: (ctx) => ({
-      out: `(String(${ctx.input("in")}).split(String(${ctx.input("separator")})))`,
+      out: `((s, p) => (p === "" ? Array.from(s) : s.split(p)))(String(${ctx.input("in")}), String(${ctx.input("separator")}))`,
     }),
   },
   {
