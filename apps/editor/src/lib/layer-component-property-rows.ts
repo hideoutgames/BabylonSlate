@@ -1,4 +1,6 @@
 import {
+  holdToRange,
+  LAYER_COMPONENT_RANGES,
   LAYER_COMPONENT_BLEND_MODE_LABELS,
   LAYER_COMPONENT_BLEND_MODES,
   LAYER_COMPONENT_SPACE_LABELS,
@@ -94,7 +96,7 @@ export function layerComponentPropertyRows(
     {
       kind: "vector3", id: id("drawSize"), label: "Draw Size", unit: "px", axes: ["X", "Y"],
       value: [props.drawSize[0], props.drawSize[1], 0], defaultValue: [defaults.drawSize[0], defaults.drawSize[1], 0], sensitivity: 1,
-      onChange: (next) => update("drawSize", [Math.max(1, Math.round(next[0])), Math.max(1, Math.round(next[1]))]),
+      onChange: (next) => update("drawSize", [holdToRange(next[0], LAYER_COMPONENT_RANGES.drawSize), holdToRange(next[1], LAYER_COMPONENT_RANGES.drawSize)]),
     },
     {
       kind: "vector3", id: id("pivot"), label: "Pivot", axes: ["X", "Y"],
@@ -106,8 +108,8 @@ export function layerComponentPropertyRows(
     rows.push(
       {
         kind: "number", id: id("pixelsPerUnit"), label: "Pixels per Unit", value: props.pixelsPerUnit, defaultValue: defaults.pixelsPerUnit,
-        min: 0.01, sensitivity: 1,
-        onChange: (next) => update("pixelsPerUnit", Math.max(0.01, next)),
+        min: LAYER_COMPONENT_RANGES.pixelsPerUnit.min, sensitivity: 1,
+        onChange: (next) => update("pixelsPerUnit", holdToRange(next, LAYER_COMPONENT_RANGES.pixelsPerUnit)),
       },
       {
         kind: "enum", id: id("blendMode"), label: "Blend Mode", value: props.blendMode, defaultValue: defaults.blendMode,
@@ -137,9 +139,9 @@ export function layerComponentPropertyRows(
       onChange: (next) => update("receiveInput", next),
     },
     {
-      kind: "number", id: id("maxDrawDistance"), label: "Max Draw Distance", value: props.maxDrawDistance, defaultValue: 0, min: 0, sensitivity: 0.5,
+      kind: "number", id: id("maxDrawDistance"), label: "Max Draw Distance", value: props.maxDrawDistance, defaultValue: 0, min: LAYER_COMPONENT_RANGES.maxDrawDistance.min, sensitivity: 0.5,
       description: "0 draws it at any distance.",
-      onChange: (next) => update("maxDrawDistance", Math.max(0, next)),
+      onChange: (next) => update("maxDrawDistance", holdToRange(next, LAYER_COMPONENT_RANGES.maxDrawDistance)),
     },
   );
   if (world) {
@@ -158,7 +160,7 @@ export function layerComponentPropertyRows(
   } else {
     rows.push({
       kind: "number", id: id("zOrder"), label: "Z-Order", value: props.zOrder, defaultValue: defaults.zOrder, sensitivity: 1,
-      onChange: (next) => update("zOrder", Math.trunc(next)),
+      onChange: (next) => update("zOrder", holdToRange(next, LAYER_COMPONENT_RANGES.zOrder)),
     });
   }
   return rows;

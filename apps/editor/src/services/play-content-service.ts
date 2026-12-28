@@ -73,7 +73,7 @@ import {
 import { createAppSettingsStore } from "@haptic/vfs";
 import { collectAreaEmissions } from "../lib/collect-area-emissions";
 import { collectGpuTextureBytes, texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "../lib/collect-gpu-texture-bytes";
-import { registryClassParentLookup } from "../lib/class-asset-lookup";
+import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-lookup";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { calledClassIds, selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
@@ -353,8 +353,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     assets: Parameters<typeof defaultSaveGameDefinition>[1],
     openDocuments: readonly OpenDocument[],
     typeSchemas: ReturnType<typeof collectGraphTypeSchemas>,
+    stored?: ReadonlyMap<string, StoredPlayDocument>,
   ) => loadProjectSaveGameDefinition(project?.settings.saveGame?.definitionGuid, assets, openDocuments, typeSchemas,
-    (kind, path) => projectService.loadDocument(kind, path));
+    (kind, path) => closedDocumentContent(kind, path, project?.settings.saveGame?.definitionGuid ?? undefined, stored));
 
   /** The signature of the open documents as they are now. */
   const graphSignature = (tags: ProjectDocument["settings"]["tags"] | undefined) =>
@@ -431,7 +432,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /** A closed document's content: from `stored` when the caller read it already, else read now. */
   const closedDocumentContent = async (
-    kind: "graph" | "code" | "scene" | "scene-layer" | AnimGraphDocumentKind,
+    kind: "graph" | "code" | "scene" | "scene-layer" | "save-game" | AnimGraphDocumentKind,
     path: string,
     guid: string | undefined,
     stored: ReadonlyMap<string, StoredPlayDocument> | undefined,
@@ -756,7 +757,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Behaviour Trees are checked as their editor checks them. Play checks its closure's trees in `checkPlayContent`:
     // these scripts stay cached while a tree changes.
     const treeDiagnostics = requiredGuids ? [] : await behaviourTreePlayDiagnostics(projectService.registry?.list() ?? [], async (kind, path) =>
-      openDocuments.find((document) => document.id === documentId({ kind, path }))?.content ?? projectService.loadDocument(kind, path));
+      openDocuments.find((document) => document.id === documentId({ kind, path }))?.content ?? projectService.loadDocument(kind, path), knownClassLookup(projectService.registry?.list() ?? []));
     if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
       return { bundles: [], diagnostics: treeDiagnostics };
     }
@@ -787,7 +788,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       classGraphs[doc.classId ?? classIdForGraphPath(doc.path)] = doc.content;
     }
     const typeSchemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
-    const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas);
+    const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas, stored);
     const sceneDocuments = collectSceneDocumentsForPalette({
       assets,
       openDocuments,
@@ -1462,7 +1463,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const key = fnv1a64(contentDiagnosticContextKey(context, assets.flatMap((asset) => asset.header.type === "Timeline" ? [[asset.header.guid, asset.header.name] as const] : [])));
     const payloads = new Map(documents.map((document) => [document.path, document.payload]));
     const treeDiagnostics = await behaviourTreePlayDiagnostics(
-      documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path));
+      documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path), knownClassLookup(assets));
     return [...treeDiagnostics, ...checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
       if (cached && cached.key === `${key}\0${document.path}\0${document.name}`) return [...cached.diagnostics];

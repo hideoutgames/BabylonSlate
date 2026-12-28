@@ -1,4 +1,5 @@
 import { identitySerializedTransform, type SerializedComponent } from "./scene";
+import type { ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 
 const DEFAULT_TEXT3D_TEXT = "Text";
@@ -26,6 +27,9 @@ export type Text3DProperties = {
 export function parseText3DText(value: unknown): string {
   return typeof value === "string" ? value : DEFAULT_TEXT3D_TEXT;
 }
+
+/** What a 3D Text's Size is held to by the Inspector and by a write while the game runs. */
+export const TEXT_3D_RANGES = { size: { min: 0.01 * UNITS_PER_METRE } } as const satisfies Record<string, ValueRange>;
 
 export function parseText3DSize(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0

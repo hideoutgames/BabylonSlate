@@ -10,6 +10,7 @@
  * The CPU computes it, not a shader: the table is the same on every GPU, a unit test can read it, and a load links no
  * program for it. A new sun height recomputes the sky table alone; the air's own tables stay.
  */
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 
 type Rgb = [number, number, number];
 
@@ -23,7 +24,7 @@ export interface SkyAtmosphereSettings {
   groundColor: Rgb;
 }
 
-export const SKY_ATMOSPHERE_LIMITS = { haze: [0, 10], clouds: [0, 1] } as const;
+export const SKY_ATMOSPHERE_RANGES = { groundColor: COLOR_RANGE, haze: { min: 0, max: 10 }, clouds: { min: 0, max: 1 } } as const satisfies Record<string, ValueRange>;
 
 export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.25, 0.3, 0.37] };
 
@@ -343,16 +344,12 @@ export function sampleSkyTable(table: SkyTable, sunSine: number, elevation: numb
   return [0, 1, 2].map((c) => read(0, c) + read(SKY_TABLE_WIDTH * SKY_TABLE_HEIGHT, c) * phase) as Rgb;
 }
 
-function number(value: unknown, fallback: number, [min, max]: readonly [number, number]): number {
-  return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
-}
-
 export function parseSkyAtmosphere(value: unknown): SkyAtmosphereSettings {
   const source = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const ground = Array.isArray(source.groundColor) ? source.groundColor : [];
   return {
-    haze: number(source.haze, DEFAULT_SKY_ATMOSPHERE.haze, SKY_ATMOSPHERE_LIMITS.haze),
-    clouds: number(source.clouds, DEFAULT_SKY_ATMOSPHERE.clouds, SKY_ATMOSPHERE_LIMITS.clouds),
-    groundColor: [0, 1, 2].map((c) => number(ground[c], DEFAULT_SKY_ATMOSPHERE.groundColor[c]!, [0, 1])) as Rgb,
+    haze: numberInRange(source.haze, DEFAULT_SKY_ATMOSPHERE.haze, SKY_ATMOSPHERE_RANGES.haze),
+    clouds: numberInRange(source.clouds, DEFAULT_SKY_ATMOSPHERE.clouds, SKY_ATMOSPHERE_RANGES.clouds),
+    groundColor: [0, 1, 2].map((c) => numberInRange(ground[c], DEFAULT_SKY_ATMOSPHERE.groundColor[c]!, SKY_ATMOSPHERE_RANGES.groundColor)) as Rgb,
   };
 }

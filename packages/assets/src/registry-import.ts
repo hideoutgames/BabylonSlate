@@ -13,6 +13,7 @@ import { animationHeaderSummary } from "./animation-payload";
 import { modelHeaderSummary } from "./model-payload";
 import { remapImportResultGuids, type ImportOptions, type ImportResult } from "./importers";
 import { remapFolderCopyReferences, renewMemberIds, type AssetCopy } from "./registry-copy";
+import { withNewCompanion } from "./registry-companions";
 import { joinRelative, joinRootPath, parentPath } from "./registry-paths";
 import { writtenAssetCatalog } from "./payload-loader";
 import { alignCreatedTextures, maybeEnqueueTextureEncode } from "./registry-texture-encoding";
@@ -95,16 +96,12 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
     chunks: split ? [split.document, ...result.chunks] : result.chunks,
     writeBlob: (sha256, data) => host.blobsOf(root).writeBlob(sha256, data),
   });
-  // The source first, so an interrupted create never leaves a Code asset without it.
-  if (code?.source !== undefined) {
-    const sourcePath = codeSourcePathFor(path);
-    if (pending) pending.stage(sourcePath, encodeCodeSource(code.source));
-    else await storage.writeBinary(sourcePath, encodeCodeSource(code.source));
-  }
-  // The write creates the folder too.
+  // The source first, so an interrupted create never leaves a Code asset without it. The write creates the folder too.
   let written: StorageWriteResult | undefined;
-  if (pending) pending.stage(path, bytes);
-  else written = await storage.writeBinary(path, bytes);
+  await withNewCompanion(host, { storage, pending, assetPath: path }, code?.source === undefined ? null : encodeCodeSource(code.source), async () => {
+    if (pending) pending.stage(path, bytes);
+    else written = await storage.writeBinary(path, bytes);
+  });
   // Located by what the write left only where it says so: the `stat` below may already be of another program's write.
   const catalog = written?.mtime !== undefined ? await writtenAssetCatalog(storage, path, bytes, written) : null;
   // Indexed from the source just written as its `.ts`.
@@ -246,7 +243,8 @@ async function importFileBytes(
   }
   // Nothing is written for an import cancelled during its conversion.
   signal?.throwIfAborted();
-  const results = remapImportResultGuids(rawResults, options.existingGuids).map(
+  // Asked again after the conversion: another import, which may still be writing, can have taken the file's ids meanwhile.
+  const results = remapImportResultGuids(rawResults, new Set([...host.byGuid.keys(), ...host.importingGuids])).map(
     (result) =>
       extras?.attachToGuid
         ? { ...result, attachToGuid: extras.attachToGuid, guid: extras.attachToGuid }
@@ -259,15 +257,19 @@ async function importFileBytes(
   }
 
   const links = extras?.links ?? createImportLinks([fileName]);
-  const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal });
-  for (const notice of results.flatMap((result) => result.notices ?? [])) extras?.onNotice?.(notice);
-  const assets = created.map(({ asset }) => asset);
-  if (!isHassetFile(fileName)) return assets;
-  links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
-  for (const [from, to] of memberIds) links.memberIds.set(from, to);
-  if (extras?.links) return assets;
-  await linkImportedAssets(host, links);
-  return assets.map((asset) => host.byGuid.get(asset.header.guid) ?? asset);
+  const guids = results.flatMap((result) => result.attachToGuid ? [] : [result.guid]);
+  for (const guid of guids) host.importingGuids.add(guid);
+  return host.withOperation(async () => {
+    const { created, memberIds } = await writeImportResults(host, rootId, folderRelative, fileName, results, { links, signal });
+    for (const notice of results.flatMap((result) => result.notices ?? [])) extras?.onNotice?.(notice);
+    const assets = created.map(({ asset }) => asset);
+    if (!isHassetFile(fileName)) return assets;
+    links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
+    for (const [from, to] of memberIds) links.memberIds.set(from, to);
+    if (extras?.links) return assets;
+    await linkImportedAssets(host, links);
+    return assets.map((asset) => host.byGuid.get(asset.header.guid) ?? asset);
+  }).finally(() => { for (const guid of guids) host.importingGuids.delete(guid); });
 }
 
 /** An asset an import made, with the result it was made from. */
@@ -347,7 +349,8 @@ export async function maybeWriteThumbnail(
     pixels.mime,
   );
   if (!thumb) return;
-  await host.writeThumbnail(asset.header.guid, thumb);
+  // Derived data: without it the asset keeps its type icon (Generate Thumbnail makes it), and its import stands.
+  await host.writeThumbnail(asset.header.guid, thumb).catch(() => {});
 }
 
 /**
@@ -424,7 +427,7 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   const rewrite = (payload: Record<string, unknown>) =>
     asset.header.type === "Font"
       ? (mergeFontAttachPayload(payload, result.payload, familyFallback) as unknown as Record<string, unknown>)
-      : { ...payload, ...result.payload };
+      : asset.header.type === "Skeleton" ? withImportedBones(payload, result.payload) : { ...payload, ...result.payload };
   const merged = rewrite(current);
   if (documentChunk) {
     chunksById.set(DOCUMENT_CHUNK_ID, { ...documentChunk, data: textEncoder.encode(stableStringify(merged)) });
@@ -440,6 +443,13 @@ async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, r
   const mtime = await host.statMtime(storage, asset.path);
   host.indexHeader(asset.rootId, asset.path, header, false, mtime);
   host.reportOwnWrite({ path: asset.path, previousMtime, mtime, rewrite });
+}
+
+/** A rig joined the Skeleton as it was when its import began: the bones another import added since stay. */
+function withImportedBones(stored: Record<string, unknown>, imported: Record<string, unknown>): Record<string, unknown> {
+  const current = normalizeSkeletonPayload(stored), { bones, kind } = normalizeSkeletonPayload(imported);
+  const names = new Set(bones.map(({ name }) => name));
+  return { ...stored, bones: [...bones, ...current.bones.filter(({ name }) => !names.has(name))], kind: current.kind === "skin" ? "skin" : kind };
 }
 
 /**

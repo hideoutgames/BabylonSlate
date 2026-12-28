@@ -1394,12 +1394,32 @@ describe("ParticleService", () => {
       }
     });
 
-    it("keeps Speed Limit and Gravity authored in Local Space, where the emitter matrix scales both", () => {
+    it.each([false, true])("keeps Speed Limit and Gravity authored in Local Space, where the emitter matrix scales both (Local Gravity %s)", (local) => {
       const { scene, service, emitterMesh, assign } = host();
       emitterMesh.scaling.setAll(2);
-      service.setLibrary(spaced(library({ "em-1": scaled() }), "local"));
+      const emitter = scaled();
+      if (emitter.kind === "basic") emitter.payload.forces.gravity.local = local;
+      service.setLibrary(spaced(library({ "em-1": emitter }), "local"));
       assign();
       expect(native(scene.particleSystems[0] as ParticleSystem)).toEqual({ ...authored, scale: [3, 3, 1, 4] });
+    });
+
+    it.each([false, true])("turns a Local Space slot's Gravity against its actor, and a Local Gravity edit applies to live particles (GPU %s)", (gpu) => {
+      const { scene, service, emitterMesh, assign } = host({ gpu });
+      emitterMesh.rotation.z = Math.PI / 2;
+      const emitter = (local: boolean) => {
+        const next = scaled();
+        if (next.kind === "basic") next.payload.forces.gravity.local = local;
+        return spaced(library({ "em-1": next }), "local");
+      };
+      service.setLibrary(emitter(false));
+      assign();
+      const system = scene.particleSystems[0] as Native;
+      // The world's down seen by an actor whose Y points along the world's -X.
+      expect(system.gravity.equalsWithEpsilon(new Vector3(-10 * M, 0, 0), 1e-6)).toBe(true);
+      service.updateLibrary(emitter(true));
+      expect(scene.particleSystems[0]).toBe(system);
+      expect(system.gravity.asArray()).toEqual([0, -10 * M, 0]);
     });
 
     it("leaves every native value authored at scale 1, also when rotation makes the decomposed scale inexact", () => {

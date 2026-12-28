@@ -1,5 +1,5 @@
 import type { GeometrySurfaceOutputBlock } from "./geometry-surface-output-block";
-import type { PortalViewBlock } from "./portal-view-block";
+import type { PortalOpeningBlock, PortalViewBlock } from "./portal-view-block";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Bone } from "@babylonjs/core/Bones/bone";
 import { Logger } from "@babylonjs/core/Misc/logger";
@@ -393,6 +393,24 @@ describe("a Portal Material", () => {
     expect(upstream(fragment.a)).toContain(`${MATERIAL_BLOCK_PREFIX}_portalOpening`);
     expect(material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_alphaClip`)).toBeNull();
     expect(material.needAlphaBlending()).toBe(true);
+  });
+
+  it("reads World Position on the opening and a Fresnel against its front, whatever geometry stands in for it", async () => {
+    const doc = portalMaterial("masked", []);
+    doc.nodes.push({ id: "world", type: "input.worldPosition", position: { x: 0, y: 0 }, properties: {} }, { id: "facing", type: "shading.fresnel", position: { x: 0, y: 0 }, properties: {} },
+      { id: "sum", type: "math.add", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges.push(
+      { id: "e-world", sourceNodeId: "world", sourcePinId: "position", targetNodeId: "sum", targetPinId: "a" },
+      { id: "e-facing", sourceNodeId: "facing", sourcePinId: "out", targetNodeId: "sum", targetPinId: "b" },
+      { id: "e-sum", sourceNodeId: "sum", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" });
+    const material = await compiled(doc);
+    const opening = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_portalOpening`) as PortalOpeningBlock;
+    const readers = (point: NodeMaterialConnectionPoint) => point.connectedBlocks.map((block) => block.name);
+    expect(readers(opening.point)).toEqual(expect.arrayContaining([`${nodeBlockName(doc, "world")}_absolute`, `${MATERIAL_BLOCK_PREFIX}_portalView`]));
+    expect(readers(opening.normal)).toEqual([`${nodeBlockName(doc, "facing")}_normal`]);
+    // The opening's own normal is written only for a Fresnel that has none wired.
+    const plain = (await compiled(portalMaterial("masked", []))).getBlockByName(`${MATERIAL_BLOCK_PREFIX}_portalOpening`) as PortalOpeningBlock;
+    expect([opening.meshNormal.isConnected, plain.meshNormal.isConnected]).toEqual([true, false]);
   });
 });
 

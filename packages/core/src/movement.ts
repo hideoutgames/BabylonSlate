@@ -26,6 +26,7 @@ export interface MovementProperties {
   jumpBufferTime: number;
 }
 
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 
 export const DEFAULT_MOVEMENT_PROPERTIES: Readonly<MovementProperties> = {
@@ -53,37 +54,51 @@ export const DEFAULT_MOVEMENT_PROPERTIES: Readonly<MovementProperties> = {
 /** Bound authored magnitudes before squared dimensions and velocity calculations. */
 const MAX_MOVEMENT_MAGNITUDE = 1_000_000 * UNITS_PER_METRE;
 
-function finiteNumber(value: unknown, fallback: number, min = 0, max = MAX_MOVEMENT_MAGNITUDE): number {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.min(max, Math.max(min, value))
-    : fallback;
-}
+/** What a Movement's numbers are held to by the Inspector and by a write while the game runs; Height is also at least twice the Radius. */
+export const MOVEMENT_RANGES = {
+  inputYaw: { min: -MAX_MOVEMENT_MAGNITUDE, max: MAX_MOVEMENT_MAGNITUDE },
+  inputScale: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  deadZone: { min: 0, max: 0.999 },
+  maxSpeed: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  acceleration: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  braking: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  airControl: { min: 0, max: 1 },
+  gravityScale: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  jumpSpeed: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  maxFallSpeed: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  radius: { min: 0.001 * UNITS_PER_METRE, max: MAX_MOVEMENT_MAGNITUDE / 2 },
+  height: { min: 0.002 * UNITS_PER_METRE, max: MAX_MOVEMENT_MAGNITUDE },
+  maxSlopeAngle: { min: 0, max: 89.9 },
+  groundSnapDistance: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  coyoteTime: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+  jumpBufferTime: { min: 0, max: MAX_MOVEMENT_MAGNITUDE },
+} as const satisfies Record<string, ValueRange>;
 
 /** Normalize saved values and script edits before they reach the movement solver. */
 export function parseMovementProperties(value?: unknown): MovementProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const defaults = DEFAULT_MOVEMENT_PROPERTIES;
-  const radius = finiteNumber(source.radius, defaults.radius, 0.001 * UNITS_PER_METRE, MAX_MOVEMENT_MAGNITUDE / 2);
+  const radius = numberInRange(source.radius, defaults.radius, MOVEMENT_RANGES.radius);
   return {
     enabled: source.enabled !== false,
     inputSpace: typeof source.inputSpace === "string" && source.inputSpace.trim().toLowerCase() === "actor" ? "actor" : "world",
-    inputYaw: finiteNumber(source.inputYaw, defaults.inputYaw, -MAX_MOVEMENT_MAGNITUDE),
-    inputScale: finiteNumber(source.inputScale, defaults.inputScale),
-    deadZone: finiteNumber(source.deadZone, defaults.deadZone, 0, 0.999),
-    maxSpeed: finiteNumber(source.maxSpeed, defaults.maxSpeed),
-    acceleration: finiteNumber(source.acceleration, defaults.acceleration),
-    braking: finiteNumber(source.braking, defaults.braking),
-    airControl: finiteNumber(source.airControl, defaults.airControl, 0, 1),
-    gravityScale: finiteNumber(source.gravityScale, defaults.gravityScale),
-    jumpSpeed: finiteNumber(source.jumpSpeed, defaults.jumpSpeed),
-    maxFallSpeed: finiteNumber(source.maxFallSpeed, defaults.maxFallSpeed),
+    inputYaw: numberInRange(source.inputYaw, defaults.inputYaw, MOVEMENT_RANGES.inputYaw),
+    inputScale: numberInRange(source.inputScale, defaults.inputScale, MOVEMENT_RANGES.inputScale),
+    deadZone: numberInRange(source.deadZone, defaults.deadZone, MOVEMENT_RANGES.deadZone),
+    maxSpeed: numberInRange(source.maxSpeed, defaults.maxSpeed, MOVEMENT_RANGES.maxSpeed),
+    acceleration: numberInRange(source.acceleration, defaults.acceleration, MOVEMENT_RANGES.acceleration),
+    braking: numberInRange(source.braking, defaults.braking, MOVEMENT_RANGES.braking),
+    airControl: numberInRange(source.airControl, defaults.airControl, MOVEMENT_RANGES.airControl),
+    gravityScale: numberInRange(source.gravityScale, defaults.gravityScale, MOVEMENT_RANGES.gravityScale),
+    jumpSpeed: numberInRange(source.jumpSpeed, defaults.jumpSpeed, MOVEMENT_RANGES.jumpSpeed),
+    maxFallSpeed: numberInRange(source.maxFallSpeed, defaults.maxFallSpeed, MOVEMENT_RANGES.maxFallSpeed),
     radius,
-    height: Math.max(radius * 2, finiteNumber(source.height, defaults.height)),
+    height: Math.max(radius * 2, numberInRange(source.height, defaults.height, MOVEMENT_RANGES.height)),
     colliderComponentId: typeof source.colliderComponentId === "string" && source.colliderComponentId ? source.colliderComponentId : null,
-    maxSlopeAngle: finiteNumber(source.maxSlopeAngle, defaults.maxSlopeAngle, 0, 89.9),
-    groundSnapDistance: finiteNumber(source.groundSnapDistance, defaults.groundSnapDistance),
-    coyoteTime: finiteNumber(source.coyoteTime, defaults.coyoteTime),
-    jumpBufferTime: finiteNumber(source.jumpBufferTime, defaults.jumpBufferTime),
+    maxSlopeAngle: numberInRange(source.maxSlopeAngle, defaults.maxSlopeAngle, MOVEMENT_RANGES.maxSlopeAngle),
+    groundSnapDistance: numberInRange(source.groundSnapDistance, defaults.groundSnapDistance, MOVEMENT_RANGES.groundSnapDistance),
+    coyoteTime: numberInRange(source.coyoteTime, defaults.coyoteTime, MOVEMENT_RANGES.coyoteTime),
+    jumpBufferTime: numberInRange(source.jumpBufferTime, defaults.jumpBufferTime, MOVEMENT_RANGES.jumpBufferTime),
   };
 }
 

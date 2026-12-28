@@ -23,7 +23,7 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 
 | Setting | Description |
 | --- | --- |
-| Space | **World** (default): particles stay where they were emitted. **Local**: particles move with the actor. |
+| Space | **World** (default): particles stay where they were emitted. **Local**: particles move with the actor, while Gravity still falls down the world unless the emitter turns on **Local Gravity**. |
 | Preview Skybox | Shows the default sky behind the preview. Editor only. |
 | Emitters | Up to 8 emitters, in order. The same emitter can appear more than once. An emitter that was deleted shows **Missing Emitter**. |
 | Parameters | The emitters' parameters, joined by name. Each starts at the default of the first emitter that declares it; edit it to give the System its own default, or reset it to go back. Shown only when an emitter has parameters. |

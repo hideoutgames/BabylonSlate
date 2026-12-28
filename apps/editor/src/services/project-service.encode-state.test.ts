@@ -172,6 +172,101 @@ describe("texture encode state writes", () => {
     expect(saved.header.payload).toMatchObject({ compressionState: "encode_failed", encodeError: "BasisEncoder.encode returned 0" });
   });
 
+  it.each(["asset", "folder"] as const)("encodes the copy of one %s whose Texture was not encoded yet", async (kind) => {
+    const { encode, calls } = gatedEncode();
+    const { service } = await openService(encode);
+    const registry = service.registry!;
+    await registry.createFolder("project", "box");
+    const [texture] = await registry.importFile("project", "box", "odd.png", pngHeader(1, 1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    if (kind === "asset") await registry.duplicateAsset(texture!.header.guid, "project", "box");
+    else await registry.duplicateFolder("project", "box");
+    calls[0]!.finish();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    calls[1]!.finish();
+    await writesSettled(service);
+    expect(registry.list({ type: "Texture" }).map(({ header }) => header.payload.compressionState)).toEqual(["compressed", "compressed"]);
+  });
+
+  it("keeps an import whose thumbnail cannot be written, and encodes it", async () => {
+    const { service } = await openService(standInEncode);
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));
+    vi.stubGlobal("OffscreenCanvas", class { getContext = () => ({ drawImage: () => {} }); convertToBlob = async () => new Blob([new Uint8Array(4)]); });
+    try {
+      const derived = new MemoryStorageAdapter("opfs");
+      await derived.openDocumentsProject("Derived");
+      vi.spyOn(derived, "writeBinary").mockRejectedValue(new Error("The disk is full."));
+      service.setDerivedStorage(derived);
+      const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
+      await writesSettled(service);
+      expect(derived.writeBinary).toHaveBeenCalled();
+      expect(service.registry!.getByGuid(texture!.header.guid)!.header.payload.compressionState).toBe("compressed");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("starts no further encode once a commit or a pull waits for the ones that run", async () => {
+    vi.stubGlobal("Worker", class {});
+    vi.stubGlobal("navigator", { hardwareConcurrency: 4 });
+    const { encode, calls } = gatedEncode();
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("EncodeState.hproject");
+    await installMinimalProject(storage);
+    const service = new ProjectService(storage, { createWorkerEncode: () => Object.assign(encode, { dispose: () => {}, recycleCount: () => 0 }) });
+    try {
+      service.initialize();
+      await service.loadCurrentProject();
+      for (let index = 0; index < 4; index++) await service.registry!.importFile("project", "", `odd${index}.png`, pngHeader(1, 1));
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      const exclusive = service.withExclusiveWrites("Read-only while pulling", async () => calls.length, undefined, { queueWrites: true });
+      calls[0]!.finish();
+      await vi.waitFor(() => expect(service.textureEncodingGuids.size).toBe(1));
+      calls[1]!.finish();
+      expect(await exclusive).toBe(2);
+      await vi.waitFor(() => expect(calls).toHaveLength(4));
+      for (const { finish } of calls) finish();
+      await writesSettled(service);
+      expect(service.registry!.list({ type: "Texture" }).map(({ header }) => header.payload.compressionState)).toEqual(new Array(4).fill("compressed"));
+    } finally {
+      service.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("commits an encode that ends after a Reload Project that could not read the project", async () => {
+    const { encode, calls } = gatedEncode();
+    const { storage, service } = await openService(encode);
+    const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const manifest = await storage.readText(PROJECT_FILE);
+    await storage.writeText(PROJECT_FILE, "{");
+    await expect(service.loadCurrentProject()).rejects.toThrow();
+    await storage.writeText(PROJECT_FILE, manifest);
+    calls[0]!.finish();
+    await writesSettled(service);
+    expect(readAssetDocumentHeader(await storage.readBinary(texture!.path)).payload.compressionState).toBe("compressed");
+  });
+
+  it("reports no failed encode when one is saved while a rescan follows another", async () => {
+    const { encode, calls } = gatedEncode();
+    const { storage, service } = await openService(encode);
+    const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const readdir = storage.readdir.bind(storage);
+    vi.spyOn(storage, "readdir").mockImplementation((path) => new Promise((resolve) => setImmediate(() => resolve(readdir(path)))));
+    let saved = false;
+    // Two at a time, so one is always running.
+    const rescan = async (): Promise<void> => { while (!saved) await service.remountRegistry(); };
+    const rescans = Promise.all([rescan(), rescan()]);
+    calls[0]!.finish();
+    await vi.waitFor(() => expect(service.textureEncodingGuids.size).toBe(0));
+    saved = true;
+    await rescans;
+    expect(service.registry!.getByGuid(texture!.header.guid)!.header.payload.compressionState).toBe("compressed");
+    expect(service.sessionDiagnostics.filter((line) => /^Texture/.test(line))).toEqual([]);
+  });
+
   it("encodes once when a retry repeats the request an encode already has", async () => {
     const { encode, calls } = gatedEncode();
     const { service } = await openService(encode);

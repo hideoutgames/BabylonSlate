@@ -28,7 +28,7 @@ describe("ClassRegistry", () => {
     expect(registry.isA("BTTask", "Object")).toBe(true);
     expect(registry.isA("BTDecorator", "Object")).toBe(true);
     expect(registry.isA("BTService", "Object")).toBe(true);
-    expect(registry.isA("BTComposite", "Object")).toBe(true);
+    expect(registry.has("BTComposite")).toBe(false);
     expect(registry.isA("BTTask_Wait", "BTTask")).toBe(true);
     expect(registry.isA("BTTask_MoveTo", "BTTask")).toBe(true);
     expect(registry.isA("BTDecorator_BlackboardIsSet", "BTDecorator")).toBe(true);

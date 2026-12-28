@@ -20,9 +20,9 @@ Select an actor, then choose **Add Component > Rendering > Light**. You can also
 | Light Kind | **Point**, **Spot** or **Directional**. Default Point. |
 | Cast Shadows | Casts shadows. Default off. |
 | Shadow Priority | Which lights keep their shadows when the shadow budget is full. Default 0. |
-| Range | Distance the light reaches, in centimetres. Not for Directional. Default 1000 (10 m). |
-| Inner Angle | Spot only. Full-strength cone, in degrees. Default 30. |
-| Outer Angle | Spot only. Edge of the cone, in degrees. Default 45. |
+| Range | Distance the light reaches, in centimetres. 1 or more. Not for Directional. Default 1000 (10 m). |
+| Inner Angle | Spot only. Full-strength cone, in degrees, 0 to 179. Default 30. |
+| Outer Angle | Spot only. Edge of the cone, in degrees, 1 to 179. Default 45. |
 
 ## Notes
 

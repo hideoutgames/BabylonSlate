@@ -10,6 +10,7 @@ import {
   Actor, ActorComponent, EngineObject, LIVE_SCALAR_TYPE_IDS, MaterialObject, engineComponentPropertyCapability, engineScriptApiFor, type World,
 } from "@haptic/object-model";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
+import { storedComponentWrite } from "./runtime-property-writes";
 import { tweenStorageValue } from "./tween-targets";
 
 const MAX_BATCH_BYTES = 64 * 1024;
@@ -279,7 +280,7 @@ export class RuntimeInspector {
       const domain = target instanceof ActorComponent && target.classId === POST_PROCESSING_PANEL_CLASS_ID ? "postProcess" : "surface";
       if (descriptor.typeId === "asset" && (value !== null && (typeof value !== "string" || !this.host.materials.acceptsAssignment(value, domain))))
         throw new Error(domain === "postProcess" ? "The material is unavailable or is not a post-process material." : "The material is unavailable or is not a surface material.");
-      this.host.applyProperty(target, descriptor.key, value);
+      this.host.applyProperty(target, descriptor.key, target instanceof ActorComponent ? storedComponentWrite(target, descriptor.key, value) : value);
       effective = this.shown(target, descriptor);
     } else if (action.kind === "setTransform") {
       const restriction = this.transformRestriction(target);

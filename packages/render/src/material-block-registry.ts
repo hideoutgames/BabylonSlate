@@ -139,6 +139,8 @@ export interface MaterialPlumbing {
   screenUv?: NodeMaterialConnectionPoint;
   /** The point of a Portal's opening under the pixel (`createPortalOpening`). */
   portalPoint?: NodeMaterialConnectionPoint;
+  /** The front of a Portal's opening in the world, where its Material has a Fresnel. */
+  portalNormal?: NodeMaterialConnectionPoint;
   /** A User Interface Material's element values, made once by the first node that reads them (`userInterfaceElement`). */
   userInterfaceElement?: { uv: NodeMaterialConnectionPoint; size: NodeMaterialConnectionPoint; position: NodeMaterialConnectionPoint };
   /** Clip-space transform vector input; connected after World Position Offset. */
@@ -1260,7 +1262,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
    */
   "shading.fresnel": ({ name, plumbing, operation }) => {
     const normal = new NormalizeBlock(`${name}_normal`);
-    if (!operation.inputs.normal) plumbing.worldNormal?.connectTo(normal.input);
+    if (!operation.inputs.normal) (plumbing.portalNormal ?? plumbing.worldNormal)?.connectTo(normal.input);
     const facing = new DotBlock(`${name}_facing`);
     normal.output.connectTo(facing.left);
     plumbing.viewDirection?.connectTo(facing.right);
@@ -1460,6 +1462,13 @@ ADAPTERS["input.worldPosition"] = ({ name, plumbing }) => {
   if (!plumbing.worldPosition) {
     const block = attributeVector(name, "position", 3);
     return single(block, {}, { position: block.output });
+  }
+  // A Portal's is the place on the opening itself, whatever geometry stands in for it nearer the eye.
+  if (plumbing.portalPoint) {
+    const absolute = new AddBlock(`${name}_absolute`);
+    plumbing.portalPoint.connectTo(absolute.left);
+    plumbing.worldOrigin!.connectTo(absolute.right);
+    return single(absolute, {}, { position: absolute.output });
   }
   // The plumbed world position is a Vector4; the graph pin is a Vector3.
   const split = new VectorSplitterBlock(`${name}_xyz`);

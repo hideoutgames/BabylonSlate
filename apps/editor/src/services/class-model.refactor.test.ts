@@ -222,6 +222,10 @@ describe("Class member references by id", () => {
     expect(errors(validateDoc(orphan, [orphan]))).toEqual([
       "class.missing_parent: This Class's parent Class Ghost is no longer in the project. Choose another parent Class.",
     ]);
+    const brain: ClassDoc = { name: "Brain", parent: "BTComposite", graph: { nodes: [], edges: [] } };
+    expect(errors(validateDoc(brain, [brain]))).toEqual([
+      "class.missing_parent: Behaviour Tree composites cannot be custom. Choose another parent Class.",
+    ]);
   });
 
   it("retyping a variable resets its default", () => {

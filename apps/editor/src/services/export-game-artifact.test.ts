@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { collectAssetDependencyMetadata, createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
+import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
@@ -194,9 +195,10 @@ describe("exportProjectGameArtifact content checks", () => {
     return { dependencies, requiredDependencies };
   };
   /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum and the documents `others`. */
-  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, fetchPlayer = false, material, others = [] }: {
+  async function exportScene(eventTracks: unknown[], { navmesh = null, actors, defaultFontGuid, fetchPlayer = false, material, others = [], headers = [] }: {
     navmesh?: Uint8Array | null; actors?: SerializedActor[]; defaultFontGuid?: string; fetchPlayer?: boolean; material?: unknown;
     others?: Array<{ guid: string; type: string; name: string; payload: object }>;
+    headers?: IndexedAsset[];
   } = {}) {
     const project = createEmptyProject("Content Checks");
     project.settings.startupSceneGuid = "scene";
@@ -208,6 +210,7 @@ describe("exportProjectGameArtifact content checks", () => {
       indexedAsset("team", "Enum", "Team", "assets/Team.enum.hasset", { payload: team }),
       ...(material ? [indexedAsset("rock", "Material", "Rock", "assets/Rock.material.hasset")] : []),
       ...others.map(({ guid, type, name, payload }) => indexedAsset(guid, type, name, `assets/${name}.hasset`, dependenciesOf(type, payload))),
+      ...headers,
     ];
     if (material) assets[0]!.header.dependencies = ["rock"];
     const read = async (_kind: string, path: string) => path === "assets/Team.enum.hasset" ? team
@@ -330,6 +333,35 @@ describe("exportProjectGameArtifact content checks", () => {
     expect(await warnings(guard({ key: "" }, "board"))).toEqual([expect.stringContaining("Blackboard")]);
     expect(await warnings(guard({ key: "Goal" }, "board"))).toEqual([]);
     expect(await exportTree(guard({ key: "Gone" }, "board"))).toEqual({ ok: false, error: expect.stringMatching(/^Guard: .*Gone/) });
+  });
+
+  it("compiles an Animation Event node as its event is now, as Play does", async () => {
+    const at = { position: { x: 0, y: 0 } };
+    const graph = { ...createDefaultAnimGraph("Loco", { dimension: "3d" }), skeletonGuid: "rig", animationObject: {
+      nodes: [
+        { id: "step", type: "anim.event.notify", ...at, data: { eventName: "Step", window: false } },
+        { id: "log", type: "debug.log", ...at, data: { "default:message": "stepped" } },
+      ],
+      edges: [{ id: "e", source: "step", sourceHandle: "begin", target: "log", targetHandle: "execIn" }],
+    } };
+    const phases = async (durationMs: number) => {
+      const walk = { skeletonGuid: "rig", clipName: "Walk", durationMs: 1000, events: [{ name: "Step", timeMs: 100, durationMs }] };
+      const result = await exportScene([], {
+        actors: [createActor("npc", "Npc", { components: [{ id: "anim", classId: "AnimationComponent", properties: { animationMode: "graph", animGraphGuid: "loco" } }] })],
+        others: [
+          { guid: "loco", type: "AnimationGraph3D", name: "Loco", payload: graph },
+          { guid: "rig", type: "Skeleton", name: "Rig", payload: { modelGuid: null, kind: "hierarchy", bones: [] } },
+        ],
+        // The clip is not in the game; its header alone says what the event is.
+        headers: [indexedAsset("walk", "Animation", "Walk", "assets/Walk.anim.hasset", { payload: walk })],
+      });
+      if (!result.ok) throw new Error(result.error);
+      const scripts = result.value.manifest.assets.filter((entry) => entry.type === "CompiledScript")
+        .map((entry) => new TextDecoder().decode(result.value.files.get(entry.path!))).join("\n");
+      return ["event", "begin", "end"].filter((phase) => scripts.includes(`ctx.args.phase === \\"${phase}\\"`));
+    };
+    expect(await phases(0)).toEqual(["event"]);
+    expect(await phases(200)).toEqual(["begin", "end"]);
   });
 });
 

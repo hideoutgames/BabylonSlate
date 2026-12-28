@@ -21,7 +21,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Input Type | What the field accepts: **Text** (the default), **Number**, **Integer**, **Email**, **Password**, **URL** or **Phone**. See [Input types](#input-types). |
 | Max Length | Most characters allowed. 0 means no limit. Default 0. |
 | Read Only | The player can focus the field but not edit it. Default off. |
-| Font Size | Size of the text in pixels. Default 32. |
+| Font Size | Size of the text in pixels, 0.1 or more. Default 32. |
 | Text Color | Color of the text. Default white. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Color and alpha multiplied into every part. Default white. |

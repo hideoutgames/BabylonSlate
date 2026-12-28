@@ -1,9 +1,11 @@
 import {
-  BACKGROUND_BLUR_MAX_STRENGTH,
+  BACKGROUND_BLUR_RANGES,
   DEFAULT_BACKGROUND_BLUR_STRENGTH,
+  JOYSTICK_2D_RANGES,
   OVERLAY_BUTTON_MATERIAL_KEYS,
   OVERLAY_BUTTON_STATE_LABELS,
   OVERLAY_BUTTON_STATES,
+  OVERLAY_PANEL_MARGIN_RANGES,
   parseBackgroundBlurProperties,
   parseJoystick2DProperties,
   parseOverlayPanelProperties,
@@ -35,8 +37,8 @@ export function joystick2DPropertyRows(
   context: ComponentPropertyContext,
 ): PropertyRow[] {
   const joystick = parseJoystick2DProperties(component.properties);
-  const numeric = (property: "radius" | "joystickRadius" | "deadZone", label: string, min: number, max?: number): PropertyRow => ({
-    kind: "number", id: rowId(actorId, component.id, property), label, value: joystick[property], min, max,
+  const numeric = (property: "radius" | "joystickRadius" | "deadZone", label: string, max?: number): PropertyRow => ({
+    kind: "number", id: rowId(actorId, component.id, property), label, value: joystick[property], ...JOYSTICK_2D_RANGES[property], ...(max === undefined ? {} : { max }),
     // The radii are stored in pixels.
     ...(property === "deadZone" ? {} : LAYOUT_PIXEL_ROW),
     onChange: value => update(property, value),
@@ -54,10 +56,10 @@ export function joystick2DPropertyRows(
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: joystick.enabled, onChange: value => update("enabled", value) },
     assetRow(actorId, component, "backgroundMaterialGuid", "Background Material", ["Material", "MaterialInstance"], update, context, "Pick Background Material", "None", "ui"),
     assetRow(actorId, component, "joystickMaterialGuid", "Joystick Material", ["Material", "MaterialInstance"], update, context, "Pick Joystick Material", "None", "ui"),
-    numeric("radius", "Background Radius", 1),
-    numeric("joystickRadius", "Joystick Radius", 1, joystick.radius * 0.95),
+    numeric("radius", "Background Radius"),
+    numeric("joystickRadius", "Joystick Radius", joystick.radius * 0.95),
     ...overlayVisualStylePropertyRows(actorId, component, update),
-    numeric("deadZone", "Dead Zone", 0, 0.99),
+    numeric("deadZone", "Dead Zone"),
     axis("horizontalControl", "Horizontal Axis"), axis("verticalControl", "Vertical Axis"),
   ];
 }
@@ -148,11 +150,11 @@ export function backgroundBlurPropertyRows(
 ): PropertyRow[] {
   const parsed = parseBackgroundBlurProperties(component.properties);
   return [
-    sliderRow(actorId, component.id, "blurStrength", "Blur Strength", parsed.blurStrength, 0, BACKGROUND_BLUR_MAX_STRENGTH, update, 1,
+    sliderRow(actorId, component.id, "blurStrength", "Blur Strength", parsed.blurStrength, BACKGROUND_BLUR_RANGES.blurStrength.min, BACKGROUND_BLUR_RANGES.blurStrength.max, update, 1,
       DEFAULT_BACKGROUND_BLUR_STRENGTH),
     ...overlayVisualStylePropertyRows(actorId, component, update),
     {
-      kind: "number", id: rowId(actorId, component.id, "cornerRadius"), label: "Corner Radius", value: parsed.cornerRadius, min: 0, defaultValue: 0,
+      kind: "number", id: rowId(actorId, component.id, "cornerRadius"), label: "Corner Radius", value: parsed.cornerRadius, ...BACKGROUND_BLUR_RANGES.cornerRadius, defaultValue: 0,
       onChange: (value) => update("cornerRadius", value),
     },
     {
@@ -237,7 +239,7 @@ export function panel2DPropertyRows(
       NINE_SLICE_MARGIN_KEYS,
       NINE_SLICE_MARGIN_KEYS.map((key) => parsed[key]) as MarginValue,
       update,
-      { min: 0, max: 1, defaultValue: [0, 0, 0, 0] },
+      { ...OVERLAY_PANEL_MARGIN_RANGES.marginLeft, defaultValue: [0, 0, 0, 0] },
     ),
     ...overlayVisualStylePropertyRows(actorId, component, update),
     {

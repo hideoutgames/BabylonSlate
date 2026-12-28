@@ -10,12 +10,12 @@ import { newAssetGuid } from "./guid";
 import { withoutModelSource } from "./model-source-file";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { applyImportGuidRemap, type ImportResult } from "./importers";
-import { portableSubtreeError, writeCreatedFolder } from "./registry-folders";
+import { deleteFolderUnlocked, portableSubtreeError, writeCreatedFolder } from "./registry-folders";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
-import { alignCreatedTextures } from "./registry-texture-encoding";
+import { encodeCopiedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, stripAssetFileSuffix } from "./unique-names";
-import { companionPathFor, companionSource, copyCompanion, readCompanion, withStoredCodeReferences } from "./registry-companions";
+import { companionPathFor, companionSource, readCompanion, withNewCompanion, withStoredCodeReferences } from "./registry-companions";
 import { MISSING_ASSET } from "./registry-asset-moves";
 
 const textEncoder = new TextEncoder();
@@ -109,9 +109,10 @@ export async function duplicateAssetUnlocked(
     const destPending = host.pendingOf(root);
     const unsaved = !!destPending && !!sourceRoot && host.pendingOf(sourceRoot)?.isPending(asset.path) === true;
     // The copy's source first, as a create writes it.
-    await copyCompanion(host, { storage: destStorage, pending: unsaved ? destPending : null, assetPath: candidate }, companion);
-    if (unsaved) destPending!.stage(candidate, encoded);
-    else await destStorage.writeBinary(candidate, encoded);
+    await withNewCompanion(host, { storage: destStorage, pending: unsaved ? destPending : null, assetPath: candidate }, companion, async () => {
+      if (unsaved) destPending!.stage(candidate, encoded);
+      else await destStorage.writeBinary(candidate, encoded);
+    });
     return host.indexCreatedHeader(rootId, candidate, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), await host.statMtime(destStorage, candidate));
   } finally {
     release();
@@ -206,7 +207,7 @@ export async function copyFolder(
     !host.knownFolders.has(fromPath) &&
     !(await storage.exists(fromPath))
   ) {
-    throw new Error(`Unknown folder ${relativeFolder}`);
+    throw new Error(`The folder ${relativeFolder} is no longer in the project. Refresh the Content Browser and try again.`);
   }
   const folderName = relativeFolder.includes("/")
     ? relativeFolder.slice(relativeFolder.lastIndexOf("/") + 1)
@@ -260,6 +261,8 @@ export async function copyFolder(
     (asset) =>
       asset.rootId === rootId && isWithinFolder(asset.path, fromPath),
   );
+  const copies: Array<{ source: IndexedAsset; copy: IndexedAsset }> = [];
+  const folders = new Set([destPath]);
   try {
     const nested = [...host.knownFolders].filter(
       (folder) => folder !== fromPath && isWithinFolder(folder, fromPath),
@@ -269,13 +272,13 @@ export async function copyFolder(
       signal?.throwIfAborted();
       const suffix = folder.slice(fromPath.length + 1);
       await host.createFolder(rootId, joinRelative(destRelative, suffix));
+      folders.add(`${destPath}/${suffix}`);
     }
 
-    const copies: Array<{ source: IndexedAsset; copy: IndexedAsset }> = [];
     // Every copied Class's member ids, original → copy: one copy's references to another's members follow.
     const memberIds = new Map<string, string>();
     onProgress?.(0, assets.length);
-    for (const asset of assets) {
+    for (const [index, asset] of assets.entries()) {
       const parent = asset.path.includes("/")
         ? asset.path.slice(0, asset.path.lastIndexOf("/"))
         : "";
@@ -284,19 +287,26 @@ export async function copyFolder(
       const destFolder = suffix
         ? joinRelative(destRelative, suffix)
         : destRelative;
-      const copy = await host.withCreationWrite(() => duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds));
-      copies.push({ source: asset, copy });
-      onProgress?.(copies.length, assets.length);
+      // One deleted since the copy began is not in the folder any more; a folder deleted with it leaves nothing to copy.
+      const copy = await host.withCopyWrite(asset.header.guid, async () => host.byGuid.has(asset.header.guid)
+        ? duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds) : null);
+      if (!copy && !host.knownFolders.has(fromPath)) throw new Error(`The folder ${relativeFolder} was deleted while it was copied.`);
+      if (copy) copies.push({ source: asset, copy });
+      onProgress?.(index + 1, assets.length);
     }
     signal?.throwIfAborted();
     const remapped = await remapFolderCopyReferences(host, copies, memberIds);
     // After the remap, so a copied Sprite or Tileset already samples its copied Texture.
-    await alignCreatedTextures(host, remapped);
+    await encodeCopiedTextures(host, remapped);
     for (const { source, copy } of copies) onCopied?.(source.header.guid, copy.header.guid);
   } catch (error) {
     // Canceled or failed, nothing of the copy stays: its references are pointed at its own assets last, so a part of
-    // it would still use the originals.
-    const left = await host.deleteFolder(rootId, destRelative).then(() => null, (reason: unknown) => ({ reason }));
+    // it would still use the originals. What was put into it meanwhile does stay, with the folder.
+    const left = await host.withFolderWrite(async () => {
+      for (const { copy } of copies) await host.deleteAssetUnlocked(copy.header.guid);
+      if ([...host.byPath.keys(), ...host.knownFolders].some((path) => isWithinFolder(path, destPath) && !folders.has(path))) return;
+      await deleteFolderUnlocked(host, rootId, destRelative);
+    }).then(() => null, (reason: unknown) => ({ reason }));
     if (!left) throw error;
     const text = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
     throw new Error(`${text(error)} The unfinished copy in ${destPath} could not be removed: ${text(left.reason)}`, { cause: error });

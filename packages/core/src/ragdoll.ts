@@ -1,4 +1,6 @@
+import type { ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
+
 /** Serializable skeletal pose shared by the render host and worker physics. */
 export interface RagdollBonePose {
   name: string;
@@ -23,8 +25,19 @@ export interface RagdollProperties {
   overlapMask: number;
 }
 
+/** What a Ragdoll's numbers are held to by the Inspector and by a write while the game runs. */
+export const RAGDOLL_RANGES = {
+  totalMass: { min: 0.001 },
+  radius: { min: 0.001 * UNITS_PER_METRE },
+  angularLimit: { min: 0, max: 180 },
+  linearDamping: { min: 0 },
+  angularDamping: { min: 0 },
+  friction: { min: 0 },
+  restitution: { min: 0, max: 1 },
+} as const satisfies Record<string, ValueRange>;
+
 export function parseRagdollProperties(properties: Record<string, unknown>): RagdollProperties {
-  const number = (key: string, fallback: number, min: number, max = Number.MAX_VALUE) => {
+  const number = (key: string, fallback: number, { min = 0, max = Number.MAX_VALUE }: ValueRange) => {
     const value = properties[key] ?? fallback;
     if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) {
       throw new Error(`Ragdoll ${key} must be between ${min} and ${max}.`);
@@ -39,20 +52,20 @@ export function parseRagdollProperties(properties: Record<string, unknown>): Rag
     throw new Error("Ragdoll Bone Names must be unique and contain at most 128 bones.");
   }
   const mask = (key: string, fallback: number) => {
-    const value = number(key, fallback, 0, 0xffffffff);
+    const value = number(key, fallback, { min: 0, max: 0xffffffff });
     if (!Number.isInteger(value)) throw new Error(`Ragdoll ${key} must be an integer bit mask.`);
     return value >>> 0;
   };
   return {
     enabled: properties.enabled === true,
     boneNames: [...names] as string[],
-    totalMass: number("totalMass", 60, 0.001),
-    radius: number("radius", 0.08 * UNITS_PER_METRE, 0.001 * UNITS_PER_METRE),
-    angularLimit: number("angularLimit", 45, 0, 180),
-    linearDamping: number("linearDamping", 0.05, 0),
-    angularDamping: number("angularDamping", 0.3, 0),
-    friction: number("friction", 0.5, 0),
-    restitution: number("restitution", 0, 0, 1),
+    totalMass: number("totalMass", 60, RAGDOLL_RANGES.totalMass),
+    radius: number("radius", 0.08 * UNITS_PER_METRE, RAGDOLL_RANGES.radius),
+    angularLimit: number("angularLimit", 45, RAGDOLL_RANGES.angularLimit),
+    linearDamping: number("linearDamping", 0.05, RAGDOLL_RANGES.linearDamping),
+    angularDamping: number("angularDamping", 0.3, RAGDOLL_RANGES.angularDamping),
+    friction: number("friction", 0.5, RAGDOLL_RANGES.friction),
+    restitution: number("restitution", 0, RAGDOLL_RANGES.restitution),
     layer: mask("layer", 1),
     mask: mask("mask", 0xffffffff),
     overlapMask: mask("overlapMask", 0),
