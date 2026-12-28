@@ -197,8 +197,6 @@ export async function runSharedLodProof(models: SharedLodModels, { pictures = fa
     // A carpet 30 m square of 1,600 plants, as the stress scene's: the Models in turn, turned and scaled apart.
     const carpet = world();
     worlds.push(carpet);
-    // The plants' matrices mirror, as a glTF model's do, and this Material does not turn with them: draw both sides.
-    carpet.material.backFaceCulling = false;
     const SIDE = 40, STEP = 75;
     const plants = models.foliage.map((): Array<{ position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] }> => []);
     for (let index = 0; index < SIDE * SIDE; index++) {
@@ -246,6 +244,76 @@ export async function runSharedLodProof(models: SharedLodModels, { pictures = fa
     return { foliage, spheres };
   } finally {
     for (const each of worlds) each.scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}
+
+/**
+ * One plant as Foliage draws it and as a placed Model of the same transform does, for a Material that culls and one that
+ * draws both sides, upright and mirrored: how many pixels it covers, how many differ, and how bright each picture is.
+ */
+export async function runFoliageWindingProof(model: string) {
+  const SIZE = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(SIZE, SIZE);
+  const draw = async (twoSided: boolean, mirrored: boolean, foliage: boolean) => {
+    const scene = new Scene(engine);
+    try {
+      scene.clearColor = new Color4(0, 0, 0, 1);
+      const camera = new FreeCamera("camera", new Vector3(150, 220, -350), scene);
+      camera.setTarget(new Vector3(0, 60, 0));
+      camera.minZ = 10;
+      camera.maxZ = 10_000;
+      scene.activeCamera = camera;
+      new DirectionalLight("sun", new Vector3(-0.3, -0.8, 0.6).normalize(), scene).intensity = 2;
+      const lowered = lowerMaterialDocument({ ...createDefaultMaterialDocument("Leaves"), twoSided });
+      if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+      const leaves = compileMaterialPlan(lowered.plan, { scene, name: "leaves" });
+      if (!leaves.ok) throw new Error(JSON.stringify(leaves.diagnostics));
+      await leaves.ready;
+      const scale: [number, number, number] = [mirrored ? -1 : 1, 1, 1];
+      if (foliage) {
+        await foliagePreparation(createFoliageMesh(scene, "plant", {
+          batches: [{ modelGuid: "model", materialGuid: "leaves", cullDistance: 0, fadeRange: 0, shadowDistance: 0, transforms: packFoliageTransforms([{ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale }]) }],
+        }, { modelSources: new Map([["model", installAssetBytes(bytesOf(model), "model/gltf-binary")]]), resolveMaterial: () => leaves.material }));
+      } else {
+        const root = new Mesh("plant", scene);
+        const container = await loadModelContainer(scene, bytesOf(model), "plant.glb");
+        for (const node of container.instantiateModelsToScene((source) => source, false, { doNotInstantiate: true }).rootNodes) node.parent = root;
+        for (const mesh of root.getChildMeshes()) mesh.material = leaves.material;
+        root.scaling.set(scale[0] * 100, scale[1] * 100, scale[2] * 100);
+      }
+      await scene.whenReadyAsync();
+      engine.beginFrame();
+      scene.render();
+      engine.endFrame();
+      const read = await engine.readPixels(0, 0, SIZE, SIZE);
+      return new Uint8Array(read.buffer, read.byteOffset, read.byteLength).slice();
+    } finally {
+      scene.dispose();
+    }
+  };
+  try {
+    const rows = [];
+    for (const twoSided of [true, false]) for (const mirrored of [false, true]) {
+      const plant = await draw(twoSided, mirrored, true), placed = await draw(twoSided, mirrored, false);
+      let covered = 0, differing = 0, bright = 0, placedBright = 0;
+      for (let at = 0; at < plant.length; at += 4) {
+        const [a, b] = [plant, placed].map((pixels) => pixels[at]! + pixels[at + 1]! + pixels[at + 2]!) as [number, number];
+        if (a || b) covered++;
+        // A few steps of rounding between a thin instance's matrix and a placed mesh's are not another picture.
+        if (Math.abs(a - b) > 12) differing++;
+        bright += a;
+        placedBright += b;
+      }
+      rows.push({ twoSided, mirrored, covered, differing, brightness: bright / covered / 3, placedBrightness: placedBright / covered / 3 });
+    }
+    return rows;
+  } finally {
     engine.dispose();
     canvas.remove();
   }
