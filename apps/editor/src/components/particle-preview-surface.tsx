@@ -103,11 +103,12 @@ const DEFAULT_BACKEND_HINT: Partial<Record<ParticlePreviewStats["backend"], stri
 
 const count = (value: number) => value.toLocaleString("en-US");
 
-function BadgeHint({ hint, children }: { hint?: string; children: ReactNode }) {
+/** A readout that explains itself: a Tab stop, so its hint is reached without a pointer, read as a note with its text. */
+function BadgeHint({ hint, label, children }: { hint?: string; label: string; children: ReactNode }) {
   if (!hint) return <>{children}</>;
   return (
     <Tooltip>
-      <TooltipTrigger render={<span tabIndex={0} className="inline-flex rounded-md" />}>
+      <TooltipTrigger render={<span tabIndex={0} role="note" aria-label={label} aria-description={hint} className="inline-flex rounded-md" />}>
         {children}
       </TooltipTrigger>
       <TooltipContent>{hint}</TooltipContent>
@@ -148,6 +149,7 @@ export function ParticlePreviewSurface({
 
   const shown = stats && stats.backend !== "none" ? { ...stats, backend: stats.backend } : null;
   const activeOf = shown ? `${count(shown.active)} of ${count(shown.capacity)}` : "";
+  const activeLabel = `${shown?.approximate ? "About " : ""}${activeOf} particles active`;
   return (
     <div className="relative h-full min-h-0 w-full" data-testid={testId}>
       {children}
@@ -179,7 +181,8 @@ export function ParticlePreviewSurface({
               label={paused ? "Play" : "Pause"}
               variant="ghost"
               className="toolbar-island-tool"
-              aria-pressed={paused}
+              // Its name says what it does next, so the chip that marks a paused preview is drawn without a pressed state.
+              data-on={paused || undefined}
               onClick={() => onPausedChange(!paused)}
               data-testid="particle-preview-play"
             >
@@ -188,12 +191,13 @@ export function ParticlePreviewSurface({
             {shown ? (
               <>
                 <Separator orientation="vertical" />
-                <BadgeHint hint={backendHint ?? DEFAULT_BACKEND_HINT[shown.backend]}>
+                <BadgeHint label={BACKEND_LABEL[shown.backend]} hint={backendHint ?? DEFAULT_BACKEND_HINT[shown.backend]}>
                   <span className="toolbar-island-readout" data-testid="particle-preview-backend">
                     {BACKEND_LABEL[shown.backend]}
                   </span>
                 </BadgeHint>
                 <BadgeHint
+                  label={activeLabel}
                   hint={
                     shown.approximate
                       ? "GPU counts include particle slots waiting to respawn."
@@ -202,7 +206,7 @@ export function ParticlePreviewSurface({
                 >
                   <span
                     className="toolbar-island-readout"
-                    aria-label={`${shown.approximate ? "About " : ""}${activeOf} particles active`}
+                    aria-label={activeLabel}
                     data-testid="particle-preview-count"
                   >
                     {`${shown.approximate ? "~" : ""}${count(shown.active)} / ${count(shown.capacity)}`}

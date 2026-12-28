@@ -678,8 +678,8 @@
   color: var(--foreground);
 }
 
-.toolbar-island button[aria-pressed="true"],
-.toolbar-island button[aria-pressed="true"]:hover:not(:disabled) {
+.toolbar-island button:is([aria-pressed="true"], [data-on]),
+.toolbar-island button:is([aria-pressed="true"], [data-on]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--selection) 20%, transparent);
   color: var(--selection);
   box-shadow: none;
@@ -693,7 +693,7 @@
   isolation: isolate;
 }
 
-.toolbar-island button.toolbar-island-tool[aria-pressed="true"]::before {
+.toolbar-island button.toolbar-island-tool:is([aria-pressed="true"], [data-on])::before {
   position: absolute;
   inset: 2px;
   z-index: -10;
