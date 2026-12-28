@@ -227,6 +227,19 @@ describe("wildcard conversions", () => {
     });
   });
 
+  it("fails an empty object reference, whatever type its source has", () => {
+    const toObject = wildcardConverterNodeId(objectRef("Object"));
+    expect(convert(node(registry, "src", "select.object"), toObject)).toMatchObject({
+      success: false,
+      value: null,
+      typeOf: "objectRef:Object",
+    });
+    expect(convert(blackboard(), toObject, { blackboard: { slot: null } })).toMatchObject({ success: false, value: null });
+    expect(
+      convert(blackboard(), toObject, { blackboard: { slot: { tag: "objectRef:Actor", value: null } } }),
+    ).toMatchObject({ success: false, value: null });
+  });
+
   it("reports a typed source's static tag from Type Of and Is", () => {
     // A whole Float stays `float`: the static type wins over the runtime value.
     expect(

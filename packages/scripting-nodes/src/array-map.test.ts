@@ -92,6 +92,39 @@ const MUTATORS: ReadonlyArray<[id: string, target: string]> = [
 ];
 
 describe("array-map nodes", () => {
+  it("Has Array Item, Find Array Item, Add Unique and Remove Array Item all find NaN", () => {
+    const registry = createDefaultNodeRegistry();
+    const variable = (id: string, name: string, container?: string) =>
+      node(registry, id, "variables.get", { variableName: name, typeId: "float", implicitSelf: true, ...(container ? { container } : {}) });
+    const items = [1, Number.NaN];
+    const graph: LogicGraph = {
+      id: "g", kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"), variable("items", "Items", "array"), variable("nan", "Nothing"),
+        node(registry, "has", "array.contains"), node(registry, "find", "array.find"),
+        node(registry, "add", "array.addUnique"), node(registry, "remove", "array.removeItem"),
+        ...["has", "find", "add", "remove"].map((id) => node(registry, `${id}Log`, "debug.log")),
+      ],
+      edges: [
+        edge("x1", "entry", "execOut", "hasLog", "execIn"), edge("x2", "hasLog", "execOut", "findLog", "execIn"),
+        edge("x3", "findLog", "execOut", "add", "execIn"), edge("x4", "add", "execOut", "addLog", "execIn"),
+        edge("x5", "addLog", "execOut", "remove", "execIn"), edge("x6", "remove", "execOut", "removeLog", "execIn"),
+        ...["has", "find"].map((id) => edge(`${id}a`, "items", "value", id, "array")),
+        ...["add", "remove"].map((id) => edge(`${id}a`, "items", "value", id, "target")),
+        ...["has", "find", "add", "remove"].map((id) => edge(`${id}n`, "nan", "value", id, "item")),
+        edge("r1", "has", "out", "hasLog", "message"), edge("r2", "find", "out", "findLog", "message"),
+        edge("r3", "add", "index", "addLog", "message"), edge("r4", "remove", "success", "removeLog", "message"),
+      ],
+    };
+    let stored: unknown = items;
+    const logs = runLog(compileGraph(graph, { assetGuid: "a", registry }).source, {
+      getVariable: (name: string) => name === "Items" ? stored : Number.NaN,
+      variableReference: () => ({ get: () => stored, peek: () => stored, set: (value: unknown) => { stored = value; } }),
+    });
+    expect(logs).toEqual(["true", "1", "1", "true"]);
+    expect(stored).toEqual([1]);
+  });
+
   it("Make Array exposes dynamic shared-T item pins from count", () => {
     const def = createDefaultNodeRegistry().get("array.make")!;
     const pins = def.pins({ count: 3 });

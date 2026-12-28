@@ -59,7 +59,7 @@ const VALIDATOR_SOURCES = [
   "packages/render/src/particle-graph-realize.ts",
 ];
 
-const CODE = String.raw`[a-z][A-Za-z]*(?:\.[A-Za-z0-9_-]+)+`;
+const CODE = String.raw`[a-z][A-Za-z_]*(?:\.[A-Za-z0-9_-]+)+`;
 const literals = (text: string) => [...text.matchAll(new RegExp(`"(${CODE})"`, "g"))].map((match) => match[1]!);
 
 /**

@@ -23,8 +23,25 @@ describe("analyzeCodeSource diagnostics", () => {
     ["a constructor with a required parameter", "export default class A extends Actor {\n  constructor(speed: number) { super(); }\n}\n", [["code.constructor_params", 2, 15]]],
     ["a member named like the base API", "export default class A extends Actor {\n  ctx = 1;\n  log() {}\n}\n", [["code.reserved_member", 2, 3], ["code.reserved_member", 3, 3]]],
     ["two fields shown under one name", "export default class A extends Actor {\n  moveSpeed = 1;\n  move_speed = 2;\n}\n", [["code.variable_name", 3, 3]]],
+    ["two methods shown under one name", "export default class A extends Actor {\n  doThing() {}\n  do_thing() {}\n}\n", [["code.function_name", 3, 3]]],
+    ["a generator method", "export default class A extends Actor {\n  *steps() { yield 1; }\n}\n", [["code.generator", 2, 4]]],
+    ["a class without a name", "export default class extends Actor {\n}\n", [["code.class_name", 1, 16]]],
+    ["a class that extends an expression", "const Base = Actor;\nexport default class A extends (Base ?? Actor) {\n}\n", [["code.extends_expression", 2, 33]]],
   ])("reports %s", async (_label, source, expected) => {
     expect(await diagnose(source)).toEqual(expected);
+  });
+
+  it("accepts methods with names of their own, and generators and like-named methods graphs do not see", async () => {
+    expect(await diagnose(`export default class A extends (Actor) {
+  doThing() {}
+  doThings() {}
+  async wait() {}
+  #doThing() {}
+  *#steps() { yield 1; }
+  static do_thing() {}
+  static *all() { yield 1; }
+}
+`)).toEqual([]);
   });
 
   it("reads columns from the authored line where a stripped type stood before them", async () => {

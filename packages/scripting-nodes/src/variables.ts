@@ -6,12 +6,12 @@ import {
   RESOLVING_WILDCARD,
   objectRef,
   pinTypeForVariable,
-  defaultValueLiteral,
   mayBeCowContainer,
 } from "@haptic/scripting";
 import { declaredValueUnit } from "@haptic/core";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
+import { missingValue } from "./type-default";
 import { forwardComponentClassId, forwardedTargetExpr, localVariableIdent } from "./member-pins";
 import { subject } from "./self-pin";
 
@@ -127,7 +127,7 @@ function storedMemberExpr(
     const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
     const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
     // A missing component reads the value's type default, as an empty Target does.
-    return `(ctx.getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? defaultValueLiteral(valueType) : "null"})`;
+    return `(ctx.getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? missingValue(ctx, valueType) : "null"})`;
   }
   const componentId = ctx.node.properties.componentId;
   const target = usesImplicitSelf(ctx) ? "ctx.self" : ctx.input("target");

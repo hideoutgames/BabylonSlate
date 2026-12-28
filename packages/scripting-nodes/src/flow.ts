@@ -24,6 +24,7 @@ import {
   ENGINE_PARTICLES_FINISHED_REASON_ENUM_ID,
   pinTypeForVariable,
   byReferenceArgumentValue,
+  readPinDefaultForPin,
   isByReferenceFunctionInput,
   type VariableTypeSpec,
   EVENT_BY_TYPE_ID,
@@ -45,6 +46,7 @@ import {
   signatureParameterNames,
 } from "./dispatchers";
 import { shareIfContainerType } from "./cow-helpers";
+import { missingValue } from "./type-default";
 
 /**
  * Fixed pins of Event Custom: its exec pins plus the title-bar Output Delegate.
@@ -830,8 +832,11 @@ export const flowNodes: NodeDefinition[] = [
       const fields: string[] = [];
       for (const pinDef of ctx.node.pins) {
         if (pinDef.direction !== "in" || pinDef.kind === "exec") continue;
+        // An output nothing sets is a missing value: a Structure's is a new one (an Enum input always holds a member).
+        const unset = pinDef.type.kind === "structRef" && !ctx.isWired(pinDef.id) && pinDef.defaultValue === undefined &&
+          readPinDefaultForPin(ctx.node.properties, pinDef) === undefined;
         fields.push(
-          `${objectLiteralKey(pinDef.name)}: ${shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`,
+          `${objectLiteralKey(pinDef.name)}: ${unset ? missingValue(ctx, pinDef.type) : shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`,
         );
       }
       const outputs = `{ ${fields.join(", ")} }`;

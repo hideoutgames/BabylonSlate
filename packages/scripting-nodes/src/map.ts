@@ -6,10 +6,10 @@ import {
   arrayOf,
   mapOf,
   type PinType,
-  defaultValueLiteral,
 } from "@haptic/scripting";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
+import { missingValue } from "./type-default";
 import { MAKE_MAP_KEY_TYPE, MAKE_MAP_VALUE_TYPE, readContainerItemType } from "./container-item-type";
 import { containerMutator, type ContainerMutatorSpec } from "./container-mutator";
 
@@ -135,7 +135,7 @@ export function hoistPlainValueTest(ctx: Codegen, pinId: string): boolean {
 
 function valueFallback(ctx: Parameters<NodeDefinition["codegen"]>[0]) {
   const outPin = ctx.node.pins.find((entry) => entry.id === "out");
-  return defaultValueLiteral(outPin?.type ?? V);
+  return missingValue(ctx, outPin?.type ?? V);
 }
 
 /** A node that changes the Map held by the variable wired to its Target Map (`containerMutator`). */

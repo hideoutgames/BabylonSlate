@@ -22,4 +22,4 @@ Returns the item at an index, and whether that index exists.
 
 ## Notes
 
-- Indexes start at 0. A negative or out-of-range **Index** returns the type's default value, such as 0, an empty string or false.
+- Indexes start at 0. A negative or out-of-range **Index** returns the type's default value, such as 0, an empty string, false, an Enum's first member or a new [Structure](../structures-and-enums.md#missing-values) value.

@@ -22,4 +22,4 @@ Converts text such as 42 into an Int and reports whether it worked.
 ## Notes
 
 - Accepts an optional minus sign followed by digits, ignoring spaces at either end.
-- Decimals, letters and empty text give 0 on **Out** and false on **Success**.
+- Decimals, letters, empty text and numbers too large for an Int (beyond 9007199254740991 either way) give 0 on **Out** and false on **Success**.

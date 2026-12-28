@@ -13,7 +13,7 @@ Changes the values of an existing Data Tree entry.
 | Exec | Exec |  |
 | Data Tree | DataTree Asset |  |
 | Entry Path | String | The entry's exact, case-sensitive name path from the tree root. |
-| Values | Structure | The values to change. Fields you leave out keep their current values. |
+| Values | Structure | The new values, every field of them. To change some fields only, read the entry with [Read Editable Data Entry](read-editable-data-entry.md) and set those with [Set Structure Members](set-structure-members.md). |
 
 ## Outputs
 

@@ -25,7 +25,7 @@ Returns the first Structure in an array whose field, picked on the node, equals 
 
 - Connect an Array of a Structure to **Array**, then pick the field to compare from the dropdown on the node. It lists the Structure's fields by name; until an Array of a Structure is connected it stays disabled.
 - Compares the way [Find Array Item](find-array-item.md) does: vectors, rotators, colors, transforms and Structures by their values, objects by which object they are.
-- When no item matches, **Item** is an empty value of the Structure, **Index** is -1 and **Found** is false.
+- When no item matches, **Item** is a new value of the Structure, each field at its default, **Index** is -1 and **Found** is false.
 - An Array or a Map field cannot be compared, which is an error, as are an Array of something other than a Structure, no field picked, and a field the Structure no longer has.
 - The node keeps the field you picked when you rename it in the Structure, and shows the new name. When you delete the field, the dropdown reads **Missing Field** until you pick another. When you change the field's type, **Value** changes with it, and a wire into it that no longer fits shows an error.
 - In [Code](../code.md), `Engine.Array.findArrayItemByField(array, field, value)` takes the field's name and returns `{ item, index, found }`, with `item` null when no item matches.

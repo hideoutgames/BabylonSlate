@@ -5,10 +5,10 @@ import {
   BOOL,
   RESOLVING_WILDCARD,
   arrayOf,
-  defaultValueLiteral,
 } from "@haptic/scripting";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
+import { missingValue } from "./type-default";
 import { hasValueTypePin, hoistPlainValueTest, MAKE_CONTAINER_MAX_COUNT, valueIndexOf } from "./map";
 import { MAKE_ARRAY_ITEM_TYPE, readContainerItemType } from "./container-item-type";
 import { containerMutator, type ContainerMutatorSpec } from "./container-mutator";
@@ -18,20 +18,24 @@ const ARR_MISS_SENTINEL = "var __ARR_MISS={};";
 
 type Ctx = Parameters<NodeDefinition["codegen"]>[0];
 
+/** Module helper: `a.indexOf(v)` that also finds NaN, as `includes` does, so every node that looks for an item agrees. */
+const INDEX_OF = "var __arr_indexOf = (a, v) => v === v ? a.indexOf(v) : a.findIndex((e) => e !== e);";
+
 /**
  * Index of `item` in `array`. Vector, rotator, color, transform and struct
  * reads are new objects each time, so those items match by value.
  */
-function itemIndexExpr(ctx: Ctx, array: string, item: string): string {
+export function itemIndexExpr(ctx: Ctx, array: string, item: string): string {
   if (hasValueTypePin(ctx, "item")) return `${valueIndexOf(ctx)}(${array},${item})`;
+  ctx.hoist(INDEX_OF);
   return hoistPlainValueTest(ctx, "item")
-    ? hoistedCall(ctx, "__arr_find_any", "a, v", "(a == null ? -1 : __plainValue(v) ? __valueIndexOf(a, v) : a.indexOf(v))", [array, item])
-    : hoistedCall(ctx, "__arr_find", "a, v", "(a != null ? a.indexOf(v) : -1)", [array, item]);
+    ? hoistedCall(ctx, "__arr_find_any", "a, v", "(a == null ? -1 : __plainValue(v) ? __valueIndexOf(a, v) : __arr_indexOf(a, v))", [array, item])
+    : hoistedCall(ctx, "__arr_find", "a, v", "(a != null ? __arr_indexOf(a, v) : -1)", [array, item]);
 }
 
 function outFallback(ctx: Ctx, pinId = "out"): string {
   const outPin = ctx.node.pins.find((entry) => entry.id === pinId);
-  return defaultValueLiteral(outPin?.type ?? RESOLVING_WILDCARD);
+  return missingValue(ctx, outPin?.type ?? RESOLVING_WILDCARD);
 }
 
 function lazyOrFallback(ctx: Ctx, lookupExpr: string, fallback: string): string {
