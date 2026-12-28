@@ -228,6 +228,8 @@ export interface AnimClipAdditive {
 
 /** The most states a State Machine plays at once; when another comes, the oldest leaves the mix. */
 export const ANIM_MAX_MIXED_STATES = 4;
+/** The most transitions still blending at once: going back and forth between two states adds one each time. */
+export const ANIM_MAX_MIXED_BLENDS = 8;
 
 /** A state a transition left, which plays on while the transition blends into the state that came after it. */
 export interface AnimLeavingState {

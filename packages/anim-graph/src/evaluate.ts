@@ -15,6 +15,7 @@ import {
   type AnimLayerMaskRef,
 } from "@haptic/core";
 import {
+  ANIM_MAX_MIXED_BLENDS,
   ANIM_MAX_MIXED_STATES,
   animAliasStates,
   animPoseGraphKey,
@@ -1589,6 +1590,31 @@ interface PlayedState {
   visit: PoseVisit;
 }
 
+/** How far through its blend a row of the mix is, from 0 to 1. */
+const throughOf = (row: AnimLeavingState): number => Math.min(1, row.elapsedMs / (row.blendSeconds * 1000));
+
+/**
+ * Takes the row with the smallest share out of the mix; the state after it takes that share, and every other share
+ * stays. Not the oldest: where transitions follow each other at once, that one still holds about half of the mix.
+ */
+function dropSmallest(leaving: AnimLeavingState[]): void {
+  let smallest = 0;
+  let share = Infinity;
+  let rest = 1;
+  for (let i = leaving.length - 1; i >= 0; i--) {
+    rest *= 1 - throughOf(leaving[i]!);
+    const own = i === 0 ? rest : rest * throughOf(leaving[i - 1]!);
+    if (own < share) [smallest, share] = [i, own];
+  }
+  if (smallest > 0) {
+    // The row before now blends into the state after, as far through as the two blends were together.
+    const before = leaving[smallest - 1]!;
+    const through = 1 - (1 - throughOf(before)) * (1 - throughOf(leaving[smallest]!));
+    leaving[smallest - 1] = { ...before, elapsedMs: through * before.blendSeconds * 1000 };
+  }
+  leaving.splice(smallest, 1);
+}
+
 /** The rows of `carried` that go on: a state that is gone, or that a transition to itself restarted, ends its blend and those before it. */
 function rowsGoingOn(states: ReadonlyMap<string, AnimState>, carried: readonly AnimLeavingState[], currentKey: string): readonly AnimLeavingState[] {
   let first = 0;
@@ -1619,6 +1645,7 @@ function mixStates(
   if (startedBlend) {
     leaving.push({ stateId: left.stateId, key: left.key, facts: left.facts, elapsedMs: 0, blendSeconds: startedBlend.blendSeconds });
     while (new Set([...leaving.map((row) => row.key), active.key]).size > ANIM_MAX_MIXED_STATES) leaving.shift();
+    if (leaving.length > ANIM_MAX_MIXED_BLENDS) dropSmallest(leaving);
   }
   const played = new Map<string, PlayedState>([[left.key, left], [active.key, active]]);
   // The newest first, as the state blended into is visited before the one it blends from.

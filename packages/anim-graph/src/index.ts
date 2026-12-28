@@ -24,6 +24,7 @@ export {
   defaultAnimVariableValue,
   animGraphMembersFromVariables,
   animExitTimeReached,
+  ANIM_MAX_MIXED_BLENDS,
   ANIM_MAX_MIXED_STATES,
   animAliasStates,
   parseAnimGraphDocument,

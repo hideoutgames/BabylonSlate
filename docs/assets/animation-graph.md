@@ -70,7 +70,7 @@ The bar ends with the playing state and its time. A 3D graph plays on a floor gr
 | --- | --- |
 | Name | The state's name. Names must be unique in the graph. |
 | Entry State | Turn on to make this the state the graph starts in. |
-| Always Reset on Entry | A state starts from its beginning when the graph enters it. The exception is a state entered again while it still blends out: it carries on from where it is, so the pose does not jump. Turn this on to start it over then too, over what is left of the one that blends out. Use it for a one-shot such as an attack, which would otherwise go on from its last frame when it is triggered again at once. |
+| Always Reset on Entry | A state starts from its beginning when the graph enters it. The exception is a state entered again while it still blends out: it carries on from where it is, so the pose does not jump. Turn this on to start it over then too, over what is left of the one that blends out. A one-shot state that can be triggered again while it blends out, such as an attack, needs it: without it, the state stays on its last frame. |
 | Animation | 3D graphs. The [Animation](animation.md) the state plays. The picker lists only Animations on the graph's Skeleton. |
 | Sprite Animation | 2D graphs. The [Sprite Animation](sprite-animation.md) the state plays. |
 | Speed | Playback speed multiplier. At 0 the state holds its clip's first frame. |

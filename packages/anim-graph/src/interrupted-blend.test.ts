@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import {
   ANIM_CONTROL_LOOK_AT_TYPE,
+  ANIM_MAX_MIXED_BLENDS,
   ANIM_MAX_MIXED_STATES,
   ANIM_POSE_BLEND_TYPE,
   ANIM_POSE_OUTPUT_NODE_ID,
@@ -163,6 +164,23 @@ describe("A transition that starts while another still blends", () => {
     for (const state of states) expect(weights(state).reduce((sum, weight) => sum + weight, 0)).toBeCloseTo(1, 6);
     expect(largestStep(states)).toBeLessThanOrEqual(0.3);
     expect(states.at(-1)!.leaving).toEqual([]);
+  });
+
+  it.each([[2], [3], [4]])("keeps the blends of a rule that changes state every tick to a few, with no jump, among %i states", (count) => {
+    const doc = machine();
+    let state: AnimEvalState | null = null;
+    let largest = 0;
+    for (let tick = 0; tick <= 200; tick++) {
+      const before: AnimEvalState | null = state;
+      const flips = tick > 0 && tick <= 120;
+      state = evaluateAnimGraph(doc, before, 1 / 60, { decideTransition: (row) => ({ enter: flips && row.toStateId === ids[tick % count], exit: true }) });
+      expect(state.leaving.length).toBeLessThanOrEqual(ANIM_MAX_MIXED_BLENDS);
+      expect(Object.values(state.blendWeights).reduce((sum, weight) => sum + weight, 0)).toBeCloseTo(1, 9);
+      if (before) largest = Math.max(largest, largestStep([before, state]));
+    }
+    // Dropping the oldest blend instead would move about half of the mix every tick.
+    expect(largest).toBeLessThan(0.1);
+    expect(state!.leaving).toEqual([]);
   });
 
   it("carries on through an instant transition too, alone at once", () => {
