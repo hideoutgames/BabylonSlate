@@ -82,25 +82,47 @@ export function LabelHint({
   const element = useRef<Element | null>(null);
   const hintId = useId();
   const described = typeof hint === "string" ? hint : undefined;
-  // The control is the row's own, drawn elsewhere, so each render joins the hint to what describes it by then.
+  const link = useRef<{ label: Element; target: Element | null; text: string; said: boolean; unlink: () => void } | null>(null);
+  // The control is the row's own, drawn elsewhere. A render looks for it again only when the label, the hint or the
+  // control changed, or the control was given another description, which dropped this one.
   useEffect(() => {
-    const target = described ? describedBy(element.current) : null;
-    if (!target) return undefined;
-    const ids = (target.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
-    const said = ids.some((id) => document.getElementById(id)?.textContent?.includes(described!));
-    if (!said && !ids.includes(hintId)) target.setAttribute("aria-describedby", [...ids, hintId].join(" "));
+    const label = element.current;
+    const last = link.current;
+    if (last && last.label === label && last.text === described &&
+      (last.target ? last.target.isConnected && (last.said || last.target.getAttribute("aria-describedby")?.includes(hintId)) : !(label instanceof HTMLLabelElement))) return;
+    if (!label || !described) {
+      last?.unlink();
+      link.current = null;
+      return;
+    }
+    const target = describedBy(label);
+    const ids = (target?.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((id) => id && id !== hintId);
+    const said = ids.some((id) => document.getElementById(id)?.textContent?.includes(described));
+    if (target && !said) target.setAttribute("aria-describedby", [...ids, hintId].join(" "));
+    if (last && last.target === target) {
+      link.current = { ...last, label, text: described, said };
+      return;
+    }
+    last?.unlink();
     // Tab's release lands on the control it reached; a click into a field opens nothing.
     const onKeyUp = (event: Event) => {
       if ((event as KeyboardEvent).key === "Tab") setOpen(true);
     };
     const onFocusOut = () => setOpen(false);
-    target.addEventListener("keyup", onKeyUp);
-    target.addEventListener("focusout", onFocusOut);
-    return () => {
-      target.removeEventListener("keyup", onKeyUp);
-      target.removeEventListener("focusout", onFocusOut);
+    target?.addEventListener("keyup", onKeyUp);
+    target?.addEventListener("focusout", onFocusOut);
+    link.current = {
+      label, target, text: described, said,
+      unlink: () => {
+        target?.removeEventListener("keyup", onKeyUp);
+        target?.removeEventListener("focusout", onFocusOut);
+      },
     };
   });
+  useEffect(() => () => {
+    link.current?.unlink();
+    link.current = null;
+  }, []);
   const anchor = useMemo(() => ({
     getBoundingClientRect: () => textBounds(element.current),
     get contextElement() {

@@ -100,4 +100,25 @@ describe("PropertyGrid row descriptions", () => {
     act(() => loop.blur());
     await waitFor(() => expect(tooltip()).toBeNull());
   });
+
+  it("listen once per row however often the grid renders, and follow a control that is replaced or described anew", () => {
+    const rows = (kind: "number" | "boolean", value: number): PropertyRow[] => Array.from({ length: 100 }, (_, index) => ({
+      id: `r${index}`, label: `Row ${index}`, description: `Hint ${index}.`, onChange: vi.fn(),
+      ...(kind === "number" ? { kind, value } : { kind, value: value > 0 }),
+    }) as PropertyRow);
+    const page = (kind: "number" | "boolean", value: number) => <TooltipProvider><PropertyGrid rows={rows(kind, value)} /></TooltipProvider>;
+    const added = vi.spyOn(Element.prototype, "addEventListener");
+    const listeners = () => added.mock.calls.filter(([type], call) => type === "keyup" && (added.mock.contexts[call] as Element).closest('[data-slot="field"]')).length;
+    const { rerender } = render(page("number", 0));
+    for (let value = 1; value <= 10; value++) rerender(page("number", value));
+    expect(listeners()).toBe(100);
+    added.mockClear();
+    rerender(page("boolean", 1));
+    expect(listeners()).toBe(100);
+    expect(description(screen.getByRole("checkbox", { name: "Row 7" }))).toBe("Hint 7.");
+    added.mockRestore();
+    screen.getByRole("checkbox", { name: "Row 7" }).setAttribute("aria-describedby", "error");
+    rerender(page("boolean", 0));
+    expect(screen.getByRole("checkbox", { name: "Row 7" }).getAttribute("aria-describedby")).toMatch(/^error /);
+  });
 });
