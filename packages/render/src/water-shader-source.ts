@@ -10,7 +10,7 @@ import {
 } from "./water-shader-chunks";
 import {
   EDGE_FOAM_CALM, f, fm, FFT_CASCADE_UNIFORMS, FFT_UNIFORMS, HOST_FFT_UNIFORMS, SPECTRUM_FOAM_SCALE, WATER_BLEND_DEFINE, WATER_GPU_WAVES_DEFINE,
-  WATER_FOLLOW_STRETCH, WATER_HOST_FOAM_UNIFORM, WATER_HOST_SAMPLER, WATER_HOST_WAVES_DEFINE,
+  WATER_BLEND_FOLLOW_SHARE, WATER_FOLLOW_STRETCH, WATER_HOST_FOAM_UNIFORM, WATER_HOST_SAMPLER, WATER_HOST_WAVES_DEFINE,
 } from "./water-shader-defines";
 
 /**
@@ -22,7 +22,7 @@ import {
  * height. `hapticWaterGridOffset` (xyz) is the world-space translation of the rest grid since its positions were uploaded
  * (Global Water's recentre, `waterGridOffset`): it is added before the rest point is taken, so the spectrum and bank terms
  * all see the translated grid. So is what the vertex's grid lines follow the camera by (`hapticWaterGridFollow`,
- * `gridFollowShift`), from its uploaded local X/Z `swvLocal` through the world matrix `swvWorld` (the block declares both);
+ * `gridFollow`), from its uploaded local X/Z `swvLocal` through the world matrix `swvWorld` (the block declares both);
  * a vertex carrying a neighbour's blend data (its margin below the cap every open one has) stays where they were
  * evaluated. GLSL-shaped: `A.` attributes and `U.` uniforms are bound by `bindVertexSource`. It also
  * leaves `swvNormal` (`spectrumNormalSource`); `distance` is the eye-distance expression the spectrum's LOD reads.
@@ -36,7 +36,11 @@ vec2 swvSide = step(vec2(0.0), swvLocal) * 2.0 - 1.0;
 vec2 swvFree = vec2(swvOut.y * ${f(WATER_FOLLOW_STRETCH - 1)}, 0.0);
 vec2 swvShift = swvSide * clamp(swvSide * U.hapticWaterGridFollow.xy, -max(swvOut * ${f(1 - 1 / WATER_FOLLOW_STRETCH)}, swvFree), max(swvOut * ${f(WATER_FOLLOW_STRETCH - 1)}, swvFree));
 #ifdef ${WATER_BLEND_DEFINE}
-swvShift = swvShift * step(${f(MAX_WATER_BLEND_DISTANCE)}, A.hapticWaterBlend.z);
+vec4 swvRows = U.hapticWaterGridBlend;
+vec2 swvRoot = pow(swvOut, vec2(${f(1 / 3)}));
+vec2 swvLimit = min(swvOut, swvRows.xy * (swvRoot * swvRoot * 3.0 - swvRoot * swvRows.xy * 3.0 + swvRows.xy * swvRows.xy)) * ${f(WATER_BLEND_FOLLOW_SHARE)};
+vec2 swvNear = clamp(U.hapticWaterGridFollow.xy, -swvLimit, swvLimit);
+swvShift = mix(swvShift, swvNear, vec2(step(swvRows.z, swvLocal.y) * step(swvLocal.y, swvRows.w), step(swvRows.z, swvRows.w))) * step(${f(MAX_WATER_BLEND_DISTANCE)}, A.hapticWaterBlend.z);
 #endif
 ${WATER_FOLLOW_HANDOFF} = (swvWorld * vec4(swvShift.x, 0.0, swvShift.y, 0.0)).xyz;
 worldPos = vec4(worldPos.xyz + U.hapticWaterGridOffset.xyz + ${WATER_FOLLOW_HANDOFF}, worldPos.w);
@@ -98,7 +102,7 @@ function bindVertexSource(code: string): string {
  * Uniforms the vertex displacement reads (`bindWaterVertexUniforms` sets them, with `WATER_FFT_SAMPLER`): the bank fade
  * (`hapticWaterSwellInfo.x`), the grid offset, what its outer lines follow the camera by and the spectrum's.
  */
-export const WATER_VERTEX_WAVE_UNIFORMS: readonly string[] = ["hapticWaterSwellInfo", "hapticWaterGridOffset", "hapticWaterGridFollow", ...FFT_UNIFORMS];
+export const WATER_VERTEX_WAVE_UNIFORMS: readonly string[] = ["hapticWaterSwellInfo", "hapticWaterGridOffset", "hapticWaterGridFollow", "hapticWaterGridBlend", ...FFT_UNIFORMS];
 /**
  * The surface's water clock in seconds (x) and its foam drift in world units per second (yz, `waterFoamDrift`), for a Custom
  * Material's Water Waves and Water Foam nodes (`WaterVertexWaves.bind`).

@@ -16,7 +16,7 @@ import { updateSceneRenderingSettings } from "./render-settings";
 import { waterFftCycle, waterFftSynthesize, waterSpectrumInitial, waterSpectrumLayout } from "./water-fft-spectrum";
 import { WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_VERTEX_WAVE_UNIFORMS, waterFoamDrift, waterWaveBlockSource } from "./water-material";
 import { createWaterMesh, setSceneWaterTime, updateSceneWater } from "./water-mesh";
-import { gridFollowShift } from "./water-mesh-grid";
+import { gridFollow } from "./water-mesh-grid";
 import { materialHasWaterWaves } from "./water-waves-block";
 
 const disposers: Array<() => void> = [];
@@ -134,18 +134,27 @@ describe("Water Waves node", () => {
     const flat = { displacement: new Float64Array(64), surface: new Float64Array(64) }, terms = { scale: 1, lambda: 1, patch: 400, fade: 0 };
     // Dense cells to 100 and 50 local units; the volume is turned a quarter (local X along world -Z, local Z along world X), three times as wide in X.
     const world = [0, 0, -3, 0, 0, 1, 0, 0, 1, 0, 0, 0, 7, 8, 9, 1], half = [100, 50] as const;
-    for (const [fx, fz] of [[6, -4], [-6, 4], [0, 0]] as const) for (const [x, z] of [[0, 0], [100, 50], [-60, 51], [102, -20], [-102, 49], [-101, -52], [400, 900], [0, -900]] as const) {
-      const shiftX = gridFollowShift(x, fx, half[0], Math.max(Math.abs(z) - half[1], 0)), shiftZ = gridFollowShift(z, fz, half[1]);
-      for (const margin of [undefined, MAX_WATER_BLEND_DISTANCE, MAX_WATER_BLEND_DISTANCE - 1, -40]) {
-        const moves = margin === undefined || margin === MAX_WATER_BLEND_DISTANCE;
-        const { position, follow } = shaderSample(flat, 4, terms, 1000, 2000, 1, 30, [0, 1, 0], waterWaveBlockSource(), { local: [x, z], world, follow: [fx, fz, ...half], margin });
-        const label = `${x}, ${z} by ${fx}, ${fz}, margin ${margin}`;
-        expect(follow[0], label).toBeCloseTo(moves ? shiftZ : 0, 4);
-        expect(follow[2], label).toBeCloseTo(moves ? -3 * shiftX : 0, 4);
-        expect(position[0], label).toBeCloseTo(1000 + (moves ? shiftZ : 0), 4);
-        expect(position[2], label).toBeCloseTo(2000 + (moves ? -3 * shiftX : 0), 4);
+    const out = new Float64Array(2);
+    // First outer gaps of 8 and 1 unit; no rows with blend data, some, and all from far below to 55.
+    for (const rows of [[1, 0], [-51.5, 51.5], [-1000, 55]] as const) for (const [fx, fz] of [[6, -4], [-6, 4], [0, 0]] as const) {
+      for (const [x, z] of [[0, 0], [100, 50], [-60, 51], [102, -20], [108, 58], [-102, 49], [-164, -52], [400, 900], [0, -900]] as const) {
+        const follow = [fx, fz, ...half, 2, 1, ...rows];
+        for (const margin of [undefined, MAX_WATER_BLEND_DISTANCE, MAX_WATER_BLEND_DISTANCE - 1, -40]) {
+          // Only a program that blends reads the rows; without neighbours there are none.
+          if (margin === undefined && rows[0] < rows[1]) continue;
+          const moves = margin === undefined || margin === MAX_WATER_BLEND_DISTANCE, [shiftX, shiftZ] = gridFollow(follow, x, z, out) as unknown as [number, number];
+          const { position, follow: moved } = shaderSample(flat, 4, terms, 1000, 2000, 1, 30, [0, 1, 0], waterWaveBlockSource(), { local: [x, z], world, follow, margin });
+          const label = `${x}, ${z} by ${fx}, ${fz}, rows ${rows.join(" to ")}, margin ${margin}`;
+          expect(moved[0], label).toBeCloseTo(moves ? shiftZ : 0, 4);
+          expect(moved[2], label).toBeCloseTo(moves ? -3 * shiftX : 0, 4);
+          expect(position[0], label).toBeCloseTo(1000 + (moves ? shiftZ : 0), 4);
+          expect(position[2], label).toBeCloseTo(2000 + (moves ? -3 * shiftX : 0), 4);
+        }
       }
     }
+    // Hand-derived: line 2 lies 64 past the dense cells, 56 past line 1, and may move a fifth of that; line 1 a fifth of 8; a dense column of such a row stays.
+    for (const [x, moved] of [[164, 9], [108, 8 / 5], [40, 0]] as const) expect(gridFollow([9, 0, 100, 50, 2, 1, -1000, 1000], x, 700, out)[0], `${x}`).toBeCloseTo(moved, 9);
+    expect(gridFollow([20, 0, 100, 50, 2, 1, -1000, 1000], 164, 700, out)[0]).toBeCloseTo(56 / 5, 9);
   });
 
   it("compiles out for meshes that are not water displaced by the node", async () => {
@@ -259,16 +268,17 @@ function packed(layers: Float64Array[], lambda: number): { displacement: Float64
  * spectrum `fields` (`packed` `size`-grids, sampled bilinearly with wrapping, as the GPU's repeating textures are), the spectrum's
  * uniforms (Wave Scale, λ, its patch, no floating origin) and bank fade, a rest grid of the given `spacing`, `bank`
  * distance and `baseNormal`, and the rest point (x, 0, z), the eye overhead. `grid` places the vertex on a Global grid: its
- * uploaded local X/Z, the world matrix (as Babylon stores it), `hapticWaterGridFollow` and, on a blending one, its margin.
+ * uploaded local X/Z, the world matrix (as Babylon stores it), `hapticWaterGridFollow` with `hapticWaterGridBlend` and, on a blending one, its margin.
  */
 function shaderSample(
   fields: { displacement: Float64Array; surface: Float64Array }, size: number, terms: { scale: number; lambda: number; patch: number; fade: number }, x: number, z: number, spacing: number, bank: number,
   baseNormal: number[] = [0, 1, 0], source = waterWaveBlockSource(),
-  grid: { local: number[]; world: number[]; follow: number[]; margin?: number } = { local: [0, 0], world: Array.from(Matrix.Identity().m), follow: [0, 0, 0, 0] },
+  grid: { local: number[]; world: number[]; follow: number[]; margin?: number } = { local: [0, 0], world: Array.from(Matrix.Identity().m), follow: [0, 0, 0, 0, 0, 0, 1, 0] },
 ) {
   const variables = new Map<string, Value>();
   variables.set("hapticWaterGridOffset", [0, 0, 0, 0]);
-  variables.set("hapticWaterGridFollow", grid.follow);
+  variables.set("hapticWaterGridFollow", grid.follow.slice(0, 4));
+  variables.set("hapticWaterGridBlend", grid.follow.slice(4));
   variables.set("swvLocal", grid.local);
   variables.set("swvWorld", grid.world);
   if (grid.margin !== undefined) { variables.set("hapticWaterBlend", [1, 1, grid.margin, 0]); variables.set("hapticWaterBlendWaves", [1, 0]); }
@@ -306,7 +316,7 @@ const FUNCTIONS: Record<string, (...args: Value[]) => Value> = {
   clamp: (x: Value, low: Value, high: Value) => combine(combine(x, low, Math.max), high, Math.min),
   mix: (a: Value, b: Value, t: Value) => combine(combine(a, combine(1, t, (one, k) => one - k), (p, q) => p * q), combine(b, t, (p, q) => p * q), (p, q) => p + q),
   dot: (a: Value, b: Value) => lanes(combine(a, b, (x, y) => x * y)).reduce((sum, x) => sum + x, 0),
-  max: (a: Value, b: Value) => combine(a, b, Math.max), min: (a: Value, b: Value) => combine(a, b, Math.min),
+  max: (a: Value, b: Value) => combine(a, b, Math.max), pow: (a: Value, b: Value) => combine(a, b, Math.pow), min: (a: Value, b: Value) => combine(a, b, Math.min),
   step: (edge: Value, x: Value) => combine(edge, x, (e, v) => (v < e ? 0 : 1)),
   normalize: (v: Value) => { const length = Math.hypot(...lanes(v)); return each(v, (x) => x / length); },
   abs: (x: Value) => each(x, Math.abs), log2: (x: Value) => each(x, Math.log2),

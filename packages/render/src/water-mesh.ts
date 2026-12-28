@@ -28,7 +28,7 @@ import { materialHasWaterWaves } from "./water-waves-block";
 import { builtInWaterMaterial, isBuiltInWaterMaterial } from "./water-template";
 import { advanceBlendRebuild, markBlendDirty, syncSceneBlend } from "./water-mesh-blend";
 import { blendNormals, globalReachRows, liveBlendInputs, placeBlend, placeGlobalBlend, sceneBlends } from "./water-mesh-blend-data";
-import { gridFollowShift, REBUILT, RECENTRED, syncGlobalIndices, syncQuality, updateLayout } from "./water-mesh-grid";
+import { gridFollow, REBUILT, RECENTRED, syncGlobalIndices, syncQuality, updateLayout } from "./water-mesh-grid";
 import { centredGrid, placeOceanRestData, restDataRange, uploadRestData } from "./water-mesh-rest-data";
 import { noteDrawn } from "./reveal-pending";
 import { sceneBindsPreviousEffects } from "./variant-swaps";
@@ -224,7 +224,7 @@ export function settleSceneWater(scene: Scene, force = false): void {
   if (force || waterUnsettled(scene)) updateSceneWater(scene, true, force);
 }
 
-const waveOut = createWaterWaveOutput(), slopeOut = new Float64Array(2);
+const waveOut = createWaterWaveOutput(), slopeOut = new Float64Array(2), followOut = new Float64Array(2);
 const toLocalNormal = new Matrix();
 const up = new Vector3(), across = new Vector3(), along = new Vector3(), boundsMin = new Vector3(), boundsMax = new Vector3(), boundsPad = new Vector3();
 const point = new Vector3(), localNormal = new Vector3();
@@ -354,7 +354,7 @@ function placeRestData(s: Surface): void {
 
 /**
  * CPU path only: displaces the rest grid with `evaluateWaterVertex` at the simulation time and uploads it. A Global grid's
- * outer lines take the camera's place past the snapped centre here (`gridFollowShift`), so a camera that moves within a
+ * outer lines take the camera's place past the snapped centre here (`gridFollow`), so a camera that moves within a
  * cell costs nothing of its own; while the clock is paused they follow at the next recentre.
  */
 function animateSurface(s: Surface, time: number): void {
@@ -374,8 +374,8 @@ function animateSurface(s: Surface, time: number): void {
     const y = s.base[i + 1]!, d = i / 3 * 4, v = i / 3 * 2;
     // Vertices that carry a neighbour's blend data stay where those were evaluated, as in the vertex shader.
     if (follow && !(blend && blend[d + 2]! < MAX_WATER_BLEND_DISTANCE)) {
-      const n = i / 3, col = n % stride, line = s.gridZ[(n - col) / stride]!;
-      const shiftX = gridFollowShift(s.gridX[col]!, follow[0]!, follow[2]!, Math.max(Math.abs(line) - follow[3]!, 0)), shiftZ = gridFollowShift(line, follow[1]!, follow[3]!);
+      const n = i / 3, col = n % stride, shift = gridFollow(follow, s.gridX[col]!, s.gridZ[(n - col) / stride]!, followOut);
+      const shiftX = shift[0]!, shiftZ = shift[1]!;
       x += shiftX; z += shiftZ;
       worldX += shiftX * m[0]! + shiftZ * m[8]!; worldZ += shiftX * m[2]! + shiftZ * m[10]!;
     }
@@ -750,7 +750,7 @@ export function createWaterMesh(scene: Scene, name: string, input: WaterBodyProp
     mesh, water, asset, body, field: null, contacts: null, world: Matrix.Identity(), inverse: Matrix.Identity(), gpu: waves !== null,
     waves, material: null, variant: null,
     layoutState: new Float64Array(LAYOUT_STATE).fill(NaN), gridX: new Float64Array(), gridZ: new Float64Array(),
-    restMin: new Vector3(), restMax: new Vector3(), shift: new Float64Array(2), gridOffset, follow: new Float64Array(4), placed: new Float64Array(16).fill(NaN), time: null, version: 0,
+    restMin: new Vector3(), restMax: new Vector3(), shift: new Float64Array(2), gridOffset, follow: new Float64Array(8), placed: new Float64Array(16).fill(NaN), time: null, version: 0,
     qualityRevision: NaN, density: 1, drawn: true,
     base: empty, worldBase: empty, positions: empty, normals: empty, baseNormals: empty, data: empty, flow: empty, spacing: empty,
     bankGradient: empty, boundedSubMeshes: -1, boundedFirst: null, boundsDirty: false,

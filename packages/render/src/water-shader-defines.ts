@@ -62,6 +62,11 @@ export const WATER_NODE_BLEND_DEFINE = "HAPTIC_WATER_NODE_BLEND";
 export const WATER_BLEND_ATTRIBUTE_CONDITION = `defined(${WATER_BLEND_DEFINE}) || defined(${WATER_NODE_BLEND_DEFINE})`;
 /** A gap between Global Water's outer lines keeps between a third and three times its width as they follow the camera (`gridFollowShift`). */
 export const WATER_FOLLOW_STRETCH = 3;
+/**
+ * Beside water that blends, a Global grid line follows the camera by at most this share of its smaller gap: whichever
+ * vertices stay with their blend data, every triangle keeps at least 1 − 4 times it of its area (`blendFollowShift`).
+ */
+export const WATER_BLEND_FOLLOW_SHARE = 1 / 5;
 /** The reflection march's step count define (Reflection Steps, a compile-time loop bound). */
 export const SSR_STEPS = "HAPTIC_WATER_SSR_STEPS";
 /**

@@ -71,8 +71,10 @@ export type Surface = {
    */
   gridOffset: Float64Array;
   /**
-   * Global Water's outer lines follow the camera between recentres (`gridFollowShift`): the camera's local X/Z past the
-   * snapped centre, at most half a dense cell either way, then the dense cells' local half extent in X and Z. Zero for
+   * Global Water's outer lines follow the camera between recentres (`gridFollow`): the camera's local X/Z past the
+   * snapped centre, at most half a dense cell either way; the dense cells' local half extent in X and Z; the cube root of
+   * the first outer gap in X and Z; and the local Z between which rows may hold vertices with blend data (first > last
+   * when none, `syncGlobalIndices`). Zero for
    * every other surface. No rest array holds the shift: the vertex shader and the CPU path add it as they displace.
    */
   follow: Float64Array;

@@ -52,7 +52,7 @@ export function waterGridOffset(mesh: AbstractMesh | null | undefined): Float64A
 }
 
 /** A grid that does not follow the camera. */
-const NO_FOLLOW: ArrayLike<number> = new Float64Array(4);
+const NO_FOLLOW: ArrayLike<number> = new Float64Array(8);
 
 /** Where a pass's vertex uniforms and the spectrum's texture go: an `Effect`, or whatever records what a pass receives. */
 export interface WaterUniformSink extends UniformValueSink {
@@ -100,6 +100,7 @@ function bindWaterVertexUniforms(
   const v = uniformValues;
   v[0] = grid[0]!; v[1] = grid[1]!; v[2] = grid[2]!; v[3] = band ? ripples : 0; bindUniformValues(sink, "hapticWaterGridOffset");
   v[0] = follow[0]!; v[1] = follow[1]!; v[2] = follow[2]!; v[3] = follow[3]!; bindUniformValues(sink, "hapticWaterGridFollow");
+  v[0] = follow[4]!; v[1] = follow[5]!; v[2] = follow[6]!; v[3] = follow[7]!; bindUniformValues(sink, "hapticWaterGridBlend");
   v[0] = bankFade; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(sink, "hapticWaterSwellInfo");
   for (let i = 0; i < 1 + WATER_FFT_CASCADES_MAX; i++) {
     v[0] = spectrum[i * 4]!; v[1] = spectrum[i * 4 + 1]!; v[2] = spectrum[i * 4 + 2]!; v[3] = spectrum[i * 4 + 3]!; bindUniformValues(sink, FFT_UNIFORMS[i]!);
