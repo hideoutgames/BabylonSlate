@@ -4,7 +4,7 @@ import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import { Bone } from "@babylonjs/core/Bones/bone";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, type Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
@@ -250,12 +250,26 @@ export function bindAnimationGroupByName(
   return group;
 }
 
+type RetargetOptions = NonNullable<Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1]> & {
+  /**
+   * What the source file's Model is scaled by, when its nodes stand in the file's own units. Retargeting carries each
+   * bone's travel over in world units, so a source left at 1 beside a target at its Import Scale barely moves it.
+   */
+  sourceScale?: number;
+};
+
+/** Scales how far a retargeted group's position keys take each node from where it rests. */
+function scaleTravel(group: AnimationGroup, scale: number): void {
+  for (const { animation, target } of group.targetedAnimations) {
+    if (animation.targetProperty !== "position") continue;
+    const rest = (target as { position: Vector3 }).position;
+    for (const key of animation.getKeys()) (key.value as Vector3).subtractInPlace(rest).scaleInPlace(scale).addInPlace(rest);
+  }
+}
+
 /** Reusable retargeting target holding one `AnimatorAvatar` (and synthetic linked skeleton if unskinned) across a batch of clips. */
 export interface RetargetTarget {
-  retarget(
-    source: AnimationGroup,
-    options?: Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1],
-  ): AnimationGroup | null;
+  retarget(source: AnimationGroup, options?: RetargetOptions): AnimationGroup | null;
   dispose(): void;
 }
 
@@ -273,7 +287,7 @@ export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget 
   avatar.showWarnings = false;
   let disposed = false;
   return {
-    retarget(source, options) {
+    retarget(source, { sourceScale = 1, ...options } = {}) {
       const { group: proxied, dispose } = withTransformNodeAnimationTargets(source);
       try {
         const retargeted = avatar.retargetAnimationGroup(proxied, {
@@ -285,6 +299,7 @@ export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget 
           retargeted.dispose();
           return null;
         }
+        if (sourceScale !== 1) scaleTravel(retargeted, sourceScale);
         retargeted.name = source.name;
         retargeted.from = source.from;
         retargeted.to = source.to;
@@ -316,7 +331,7 @@ export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget 
 export function retargetAnimationGroupWithMeshProxy(
   source: AnimationGroup,
   targetRoot: TransformNode,
-  options?: Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1],
+  options?: RetargetOptions,
 ): AnimationGroup | null {
   const target = createRetargetTarget(targetRoot);
   try {

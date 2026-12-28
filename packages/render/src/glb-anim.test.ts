@@ -581,6 +581,25 @@ describe("Animations retargeted from another Model", () => {
     expect(channels(3)).toEqual(channels(1));
   });
 
+  it.each([[100, 100], [2, 50]])("moves a bone as far as its clip moves it on its own Model: source scale %s, target scale %s", async (sourceScale, targetScale) => {
+    const { scene, binding, spawn } = host(encodeSkinnedRigGlb([], 0.1), encodeSkinnedRigGlb(CLIPS, 0.1));
+    binding.modelPayloads = new Map([["source", normalizeModelPayload({ importScale: sourceScale })], ["model", normalizeModelPayload({ importScale: targetScale })]]);
+    const own = createModelActorRoot(scene, "own");
+    await beginSlotModelAnimLoad(scene, binding, 9, "source", binding.modelSources!.get("source")!, own);
+    // How far the clip's position keys take the bone from its rest, in world units.
+    const travel = (slot: number, importScale: number) => {
+      const clips = binding.slotPoseClips!.get(slot)!;
+      const moved = clips[0]!.channels.find((channel) => channel.path[0] === "position")!.binding.target as TransformNode;
+      const rest = moved.position.clone();
+      applyPoseClip(poseRigFor(clips), clips[0]!, clips[0]!.to);
+      return moved.position.subtract(rest).scale(importScale);
+    };
+    await spawn(1);
+    const expected = travel(9, sourceScale);
+    expect(expected.length()).toBeGreaterThan(0.05 * sourceScale);
+    expect(Vector3.Distance(travel(1, targetScale), expected)).toBeLessThan(1e-3 * sourceScale);
+  });
+
   it("retargets again for another Import Scale, which positions are relative to", async () => {
     const shared = host();
     await shared.spawn(1);
