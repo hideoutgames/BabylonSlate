@@ -125,6 +125,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/world-tangent-proof").then(({ runWorldTangentProof }) => Object.assign(window, { __worldTangentProof: runWorldTangentProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("twoSidedProof")) {
   void import("./testing/two-sided-proof").then(({ runTwoSidedProof }) => Object.assign(window, { __twoSidedProof: runTwoSidedProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("normalMapTangentProof")) {
+  void import("./testing/normal-map-tangent-proof").then(({ runNormalMapTangentProof }) => Object.assign(window, { __normalMapTangentProof: runNormalMapTangentProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("particleLaunchProof")) {
   void import("./testing/particle-launch-proof").then(({ runParticleGravityProof, runParticleLaunchProof }) => Object.assign(window, { __particleLaunchProof: runParticleLaunchProof, __particleGravityProof: runParticleGravityProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterDepthProof")) {
