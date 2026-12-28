@@ -311,7 +311,10 @@ test.describe("P5 visual scripting acceptance", () => {
     // Its row opens the graph with the rule showing, at the node.
     await page.getByTestId("play-preview").click();
     await dialog.getByTestId("play-blocked-row").click();
-    await expect(page.locator('.react-flow__node.selected[data-id="enter"]')).toBeVisible({ timeout: 15_000 });
+    const opened = page.locator('.react-flow__node.selected[data-id="enter"]');
+    await expect(opened).toBeVisible({ timeout: 15_000 });
+    // Opened after Play found it, the node shows its problem without another compile.
+    await expect(opened.getByRole("button", { name: "1 Error" })).toBeVisible();
   });
 
   test("a Timeline content error blocks Preview under Content Errors with the check's own message", async ({ page }) => {
