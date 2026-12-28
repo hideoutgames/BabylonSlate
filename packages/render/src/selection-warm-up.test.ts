@@ -13,6 +13,7 @@ import * as picker from "./gpu-object-id-picker";
 import { gpuPickMesh } from "./gpu-object-id-picker";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { compileMaterialPlan } from "./material-compiler";
+import { openRenderChangeReader, RenderChange, renderChangeJournalStats } from "./render-change-journal";
 import { SceneOutlineHost } from "./scene-outline-host";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SelectionWarmUp } from "./selection-warm-up";
@@ -245,4 +246,28 @@ it("has a press compile what a tap there needs, and draws none of it", async () 
   // Left alone, the view prepares the rest and draws it.
   await f.settle();
   expect(f.outlines.view.rehearsalAsked).toBe(false);
+});
+
+it("keeps nothing a load disposed while it waits for its first step, nor after a release", async () => {
+  const f = await view();
+  const passes = () => {
+    for (let index = 0; index < 5; index += 1) {
+      const passing = MeshBuilder.CreateBox("passing", {}, f.scene);
+      passing.isVisible = false;
+      passing.dispose();
+    }
+  };
+  // The view's own reader, which its frames drain.
+  const reader = openRenderChangeReader(f.scene, RenderChange.Visibility);
+  const kept = () => { reader.drain(() => {}); return renderChangeJournalStats(f.scene)!.entries; };
+  await f.frame();
+  passes();
+  await f.frame();
+  expect(kept()).toBe(0);
+  await f.settle();
+  f.warmUp.release();
+  passes();
+  await f.frame();
+  expect(kept()).toBe(0);
+  await f.settle();
 });

@@ -67,7 +67,8 @@ export interface SelectionWarmUpContext {
  */
 export class SelectionWarmUp {
   private readonly context: SelectionWarmUpContext;
-  private readonly changes: RenderChangeReader;
+  /** Open from the first step, which looks at every mesh, to a release: one nobody drains keeps what a load disposed. */
+  private changes: RenderChangeReader | undefined;
   /** Meshes to look at: new ones, and ones whose Material, geometry or visibility changed. */
   private readonly unseen = new Set<AbstractMesh>();
   private readonly standIns = new Map<string, AbstractMesh>();
@@ -91,7 +92,6 @@ export class SelectionWarmUp {
   constructor(context: SelectionWarmUpContext) {
     this.context = context;
     const { scene } = context;
-    this.changes = openRenderChangeReader(scene, RenderChange.Material | RenderChange.Geometry | RenderChange.Visibility | RenderChange.Enabled);
     const added = scene.onNewMeshAddedObservable.add((mesh) => { this.unseen.add(mesh); });
     const removed = scene.onMeshRemovedObservable.add((mesh) => this.forget(mesh));
     this.detach = () => {
@@ -102,7 +102,7 @@ export class SelectionWarmUp {
 
   /** Whether nothing is left to prepare. */
   get settled(): boolean {
-    return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes.pending() && !this.context.outlines.rehearsalAsked;
+    return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes?.pending() && !this.context.outlines.rehearsalAsked;
   }
 
   /** How far it is: `settled`, the programs still waited for, the Material and vertex layout pairs prepared, and `overLimit`. */
@@ -120,7 +120,7 @@ export class SelectionWarmUp {
     }
     if (this.settled || !camera) return;
     if (!this.started) this.start();
-    if (!this.changes.drain((node) => { if (node instanceof AbstractMesh) this.unseen.add(node); })) this.again = true;
+    if (!this.changes!.drain((node) => { if (node instanceof AbstractMesh) this.unseen.add(node); })) this.again = true;
     if (this.again) this.lookAgain(camera);
     const engine = scene.getEngine(), budget = Math.max(STEP_BUDGET_MS, engine.getDeltaTime() * STEP_BUDGET_SHARE);
     this.look(performance.now() + budget);
@@ -129,6 +129,8 @@ export class SelectionWarmUp {
 
   /** Lets go of everything prepared, for a view whose resources go (a game takes the Engine); later steps prepare it again. */
   release(): void {
+    this.changes?.dispose();
+    this.changes = undefined;
     this.mask?.dispose();
     this.mask = undefined;
     releasePick(this.context.scene);
@@ -154,7 +156,6 @@ export class SelectionWarmUp {
     this.release();
     this.disposed = true;
     this.detach();
-    this.changes.dispose();
   }
 
   /**
@@ -169,6 +170,7 @@ export class SelectionWarmUp {
 
   private start(): void {
     this.started = true;
+    this.changes = openRenderChangeReader(this.context.scene, RenderChange.Material | RenderChange.Geometry | RenderChange.Visibility | RenderChange.Enabled);
     this.queue({ rank: RANK.composition, pass: "composition", steps: 0 });
     this.again = true;
   }
