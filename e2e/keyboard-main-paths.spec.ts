@@ -74,14 +74,22 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
     await expect(page.locator("body")).not.toBeFocused();
   });
 
-  await test.step("save, and open and close Settings", async () => {
+  await test.step("save, and open, search and close Settings", async () => {
     await page.keyboard.press("ControlOrMeta+s");
     await expect(page.getByTestId("editor-status-bar")).toContainText("All Changes Saved");
     await tabTo(page, page.getByTestId("settings-menu"), { back: true });
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("project-settings")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog", { name: "Project Settings" })).toBeVisible();
+    const settings = page.getByRole("dialog", { name: "Project Settings" });
+    const search = settings.getByRole("textbox", { name: "Search settings" });
+    await tabTo(page, search, { back: true });
+    await page.keyboard.type("Infinite Loop");
+    await tabTo(page, settings.getByRole("button", { name: /^Infinite Loop Detection/ }));
+    await page.keyboard.press("Enter");
+    const loops = settings.getByRole("switch", { name: "Infinite Loop Detection" });
+    await tabTo(page, loops);
+    await expect(loops).toHaveAccessibleDescription(/runaway scripts/);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("settings-menu")).toBeFocused();
   });
