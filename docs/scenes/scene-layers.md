@@ -409,6 +409,7 @@ Scene Layers share one list of post-process passes, made from post-process Mater
 - A layer combines its elements into fewer draw calls without changing how it looks: elements that draw the same texture or the same Material share a draw call when nothing drawn between them overlaps them, whatever their position, rotation, scale, color, tint and opacity. Images up to 256 pixels on each side count as one texture, so icons, panels and sprites of different small images share a draw call too. The characters of a text share one as well, also when the text uses a Text Material. A mirrored element (a negative scale on one axis), an element whose Material moves its vertices and a 2D Background Blur always draw on their own, and nothing drawn after a blur shares a draw call with anything drawn before it. The [Profiler](../debugging/profiler.md) can show far fewer draw calls for a layer than it has elements.
 - With **Enable Physics** off, Rigid Bodies stay where scripts put them and no hit or overlap events fire. With it on, bodies in different layers, or in a layer and the world, never collide.
 - Physics queries from a layer's scripts, such as [Line Trace](../scripting/class/line-trace.md), only see that layer.
+- Bodies are where their actors are drawn. A location a script reads on an anchored actor is its place on the canvas, so a trace started from it may start away from the actor's body. See [Canvas and anchors](#canvas-and-anchors).
 
 ## Related
 

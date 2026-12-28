@@ -37,3 +37,4 @@ Casts a ray from a start point to an end point and reports the first thing it hi
 - With **Ignore Self** off, a trace that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.
 - From [**Event Begin Play**](event-begin-play.md) the trace already finds every collider placed in the scene.
 - Debug lines are not drawn in release exports.
+- In a [Scene Layer](../../scenes/scene-layers.md#canvas-and-anchors), bodies are where their actors are drawn. [Get Actor Location](get-actor-location.md) reads an anchored actor's place on the canvas instead, so a trace started from it may be away from the actor's body.
