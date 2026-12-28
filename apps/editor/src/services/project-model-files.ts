@@ -83,7 +83,6 @@ export class ProjectModelFiles {
             result.updated.push(...followed.updated);
             const { name } = followed.model.header;
             this.host.pushDiagnostic(followed.updated.length > 0 ? `${name} was updated from ${file.path}.` : `${file.path} was imported as ${name}.`);
-            stopped = await this.reindexAfterRemount(registry, [...followed.created, ...followed.updated]);
           }
         } catch (error) {
           // The project takes no writes right now, or another one is open.
@@ -104,14 +103,6 @@ export class ProjectModelFiles {
       await storage.writeText(seenFilesPath(projectGuid), JSON.stringify(Object.fromEntries(seen)));
     }
     return result;
-  }
-
-  /** A scan that replaced the registry meanwhile may have read the files as they were before; it goes on with what is left. */
-  private async reindexAfterRemount(registry: AssetRegistry, assets: readonly IndexedAsset[]): Promise<boolean> {
-    const current = this.host.registry();
-    if (!current || current === registry) return false;
-    for (const { path } of assets) await current.reindexPath(path);
-    return true;
   }
 }
 
