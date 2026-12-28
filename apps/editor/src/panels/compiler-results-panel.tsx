@@ -104,8 +104,10 @@ function useDiagnosticLocations(
   const [loaded, setLoaded] = useState<ReadonlyMap<string, { name: string; type: string; content: unknown }>>(new Map());
   const ownerOf = useCallback((d: Diagnostic) => {
     const ref = diagnosticAssetRef(d);
-    return openDocuments.find((entry) => entry.id === d.graphId) ??
-      (ref ? openDocuments.find((entry) => entry.ref.path === ref || entry.id === ref) : undefined);
+    // A restored tab not shown yet has no content: its asset is read as a closed one's.
+    const loadedDocuments = openDocuments.filter((entry) => entry.content);
+    return loadedDocuments.find((entry) => entry.id === d.graphId) ??
+      (ref ? loadedDocuments.find((entry) => entry.ref.path === ref || entry.id === ref) : undefined);
   }, [openDocuments]);
   useEffect(() => {
     if (!sources) return;
@@ -422,8 +424,9 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     if (parsed && named && isAssetDocumentKind(parsed.kind)) return `${named} ${documentKindLabel(parsed.kind)}`;
     // A function's rows are grouped under the function's id.
     const owner = openDocuments.find((entry) => entry.ref.path === assetGuid || entry.id === assetGuid);
-    if (!owner) {
-      // A closed Animation Graph Play checked: its rule's or state's name once the asset is read.
+    if (!owner || (!owner.content && isAnimGraphDocumentKind(owner.ref.kind))) {
+      // An Animation Graph Play checked that is closed, or in a restored tab not shown yet: its rule's or state's name
+      // once the asset is read.
       const asset = assetRegistry?.getByPath?.(assetGuid);
       const kind = asset ? documentKindForAssetType(asset.header.type) : undefined;
       if (!asset || !kind || !isAnimGraphDocumentKind(kind)) return graphId;

@@ -406,6 +406,20 @@ describe("createPlayContentService", () => {
       expect(checks).toHaveBeenCalledTimes(2);
     });
 
+    it("keeps the rows of the last closure's graphs only", async () => {
+      const checks = vi.mocked(openGraphDiagnostics).mockClear();
+      const { playContent } = createPlayContent([...assets(loco(true)), { guid: "other", type: "AnimationGraph3D", name: "Other", path: "Other.hasset", content: loco(false) }]);
+      const checked = async (...guids: string[]) => {
+        checks.mockClear();
+        await playContent.collectPlayPreviewScripts(new Set(guids), undefined, undefined, { checkAnimGraphs: true });
+        return checks.mock.calls.flatMap(([documents]) => documents.map((doc) => doc.ref.path));
+      };
+      expect(await checked("loco", "other")).toEqual(["Loco.hasset", "Other.hasset"]);
+      expect(await checked("loco")).toEqual([]);
+      // Other left the closure, so its rows were dropped: it is checked when a Play uses it again.
+      expect(await checked("loco", "other")).toEqual(["Other.hasset"]);
+    });
+
     it("blocks on a graph whose code generation fails, as on a Class's", async () => {
       const graph = loco(false);
       graph.animationObject = {

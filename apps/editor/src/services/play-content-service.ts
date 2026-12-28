@@ -291,7 +291,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   // Memoize graph validation per SerializedGraph object & validation catalog fingerprint so
   // repeat Play starts with unchanged graphs skip re-running validateSerializedGraph.
   const validationCache = new WeakMap<SerializedGraph, { key: string; diagnostics: readonly Diagnostic[] }>();
-  /** Per Animation Graph path: the content its rows were checked in, what else the check read, and the rows. */
+  /**
+   * Per Animation Graph path of the last closure Play compiled: the content its rows were checked in, what else the check
+   * read, and the rows.
+   */
   const animGraphChecks = new Map<string, { document: unknown; hash: string; key: string; rows: readonly Diagnostic[] }>();
   const classGraphContentIds = new WeakMap<object, number>();
   let nextClassGraphContentId = 0;
@@ -634,6 +637,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         found.set(path, rows);
       }
     }
+    // Only this closure's graphs stay: one deleted, renamed or no longer used holds its document for nothing.
+    const used = new Set(animDocuments.map(({ path }) => path));
+    for (const path of animGraphChecks.keys()) if (!used.has(path)) animGraphChecks.delete(path);
     return animDocuments.flatMap(({ path }) => found.get(path) ?? []);
   };
 

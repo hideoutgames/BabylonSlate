@@ -64,6 +64,7 @@ import { ProjectTrustBanner } from "./project-trust-banner";
 import { SourceControlPublishNotice } from "./source-control-publish-notice";
 import { TabRegistryState } from "./tab-registry-state";
 import { UndoHistoryNotice } from "./undo-history-notice";
+import { useReportedDiagnostics } from "../lib/use-reported-diagnostics";
 import { WorkspaceErrorBoundary } from "./workspace-error-boundary";
 import { DockviewShell } from "../shell/dockview-shell";
 import {
@@ -164,6 +165,12 @@ function DiagnosticSelection({ documentId, path, kind }: { documentId: string; p
   const selectedMembers = useMemo(() => (selectedMemberId ? [selectedMemberId] : []), [selectedMemberId]);
   const endFocus = useCallback(() => setFocusDiagnostic?.(null), [setFocusDiagnostic]);
   useEndFocusOnDeselect(memberId, selectedMembers, endFocus);
+  return null;
+}
+
+/** The active document's list takes what Play reported of it before it opened. */
+function ReportedDiagnostics() {
+  useReportedDiagnostics();
   return null;
 }
 
@@ -382,6 +389,7 @@ export function DocumentWorkspace() {
   return (
     <AudioReverbBakeProvider>
     <div className="flex min-h-0 flex-1 flex-col">
+      <ReportedDiagnostics />
       <ProjectTrustBanner />
       <SourceControlSignInBanner />
       <SourceControlLockPrompt />
