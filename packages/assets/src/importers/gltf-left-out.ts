@@ -1,5 +1,8 @@
+import { gltfReflectance, HIGHEST_REFLECTANCE } from "./gltf-material";
 import { hasImageSignature } from "./image";
+import { removeNodeMeshes } from "./gltf-collision";
 import type { GlbBrowseParse } from "./glb-parse";
+import type { ImportNotice } from "./types";
 
 type Json = Record<string, unknown>;
 
@@ -7,10 +10,8 @@ const asRecord = (value: unknown): Json => value && typeof value === "object" ? 
 const asList = (value: unknown): Json[] => Array.isArray(value) ? value.map(asRecord) : [];
 const number = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
 const isOn = (field: string) => (extension: Json) => number(extension[field], 0) > 0;
+const isGrey = (value: unknown) => !Array.isArray(value) || value.every((entry) => entry === value[0]);
 const colorIs = (value: unknown, rest: number) => !Array.isArray(value) || value.every((entry) => entry === rest);
-
-/** How much light a surface of this index of refraction reflects head on. Haptic's surfaces reflect 0.04, as 1.5 does. */
-const reflectance = (ior: number) => ((ior - 1) / (ior + 1)) ** 2;
 
 /**
  * The material extensions Haptic's Materials do not draw, by what a person calls them, and whether an extension's
@@ -23,20 +24,18 @@ const MATERIAL_FEATURES: Readonly<Record<string, readonly [name: string, shows: 
   KHR_materials_volume: ["volume", isOn("thicknessFactor")],
   KHR_materials_scatter: ["scattering", () => true],
   KHR_materials_volume_scatter: ["scattering", () => true],
-  KHR_materials_ior: ["index of refraction", ({ ior }) => Math.abs(reflectance(number(ior, 1.5)) - reflectance(1.5)) > 0.01],
-  KHR_materials_specular: ["specular color and strength", ({ specularFactor, specularColorFactor, specularTexture, specularColorTexture }) =>
-    number(specularFactor, 1) !== 1 || !colorIs(specularColorFactor, 1) || specularTexture !== undefined || specularColorTexture !== undefined],
+  KHR_materials_specular: ["specular color", ({ specularColorFactor, specularColorTexture }) => !isGrey(specularColorFactor) || specularColorTexture !== undefined],
   KHR_materials_sheen: ["sheen", ({ sheenColorFactor }) => !colorIs(sheenColorFactor, 0)],
   KHR_materials_iridescence: ["iridescence", isOn("iridescenceFactor")],
   KHR_materials_anisotropy: ["anisotropy", isOn("anisotropyStrength")],
   KHR_materials_dispersion: ["dispersion", isOn("dispersion")],
   KHR_materials_diffuse_roughness: ["diffuse roughness", isOn("diffuseRoughnessFactor")],
-  KHR_materials_pbrSpecularGlossiness: ["specular-glossiness colors", () => true],
+  KHR_materials_pbrSpecularGlossiness: ["specular color", ({ specularFactor, specularGlossinessTexture }) => !isGrey(specularFactor) || specularGlossinessTexture !== undefined],
 };
 
 /** Read by the loader or by the import, or data about the file that draws nothing. */
 const READ_EXTENSIONS: ReadonlySet<string> = new Set([
-  "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_mesh_quantization",
+  "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_texture_transform", "KHR_mesh_quantization",
   "KHR_draco_mesh_compression", "EXT_meshopt_compression", "EXT_texture_webp",
   "KHR_physics_rigid_bodies", "KHR_implicit_shapes", "KHR_xmp", "KHR_xmp_json_ld",
 ]);
@@ -72,6 +71,36 @@ export function relaxRequiredExtensions(json: Json): boolean {
   return true;
 }
 
+/** The nodes whose visibility an animation changes (KHR_animation_pointer). */
+function shownByClips(json: Json): Set<number> {
+  return new Set(asList(json.animations).flatMap((animation) => asList(animation.channels)).flatMap(({ target }) => {
+    const { pointer } = asRecord(asRecord(asRecord(target).extensions).KHR_animation_pointer);
+    const [, index] = /^\/nodes\/(\d+)\/extensions\/KHR_node_visibility\/visible$/.exec(String(pointer)) ?? [];
+    return index === undefined ? [] : [Number(index)];
+  }));
+}
+
+/**
+ * Takes the meshes of the nodes that the file hides (KHR_node_visibility) out of it, theirs and those under them, so that
+ * nothing draws them or collides with them; true when there were any. A node that an animation shows keeps its mesh.
+ */
+export function takeHiddenMeshes(json: Json): boolean {
+  const nodes = asList(json.nodes), animated = shownByClips(json);
+  const hidden = new Set<number>();
+  const hide = (index: number) => {
+    if (hidden.has(index) || !nodes[index]) return;
+    hidden.add(index);
+    const { children } = nodes[index];
+    if (Array.isArray(children)) for (const child of children) hide(Number(child));
+  };
+  for (const [index, node] of nodes.entries()) {
+    if (asRecord(asRecord(node.extensions).KHR_node_visibility).visible === false && !animated.has(index)) hide(index);
+  }
+  const drawn = [...hidden].filter((index) => typeof nodes[index]!.mesh === "number");
+  if (drawn.length > 0) removeNodeMeshes(json, drawn);
+  return drawn.length > 0;
+}
+
 const MAX_NAMES = 5;
 
 /** `a, b and c`, with a count in place of the names after the fifth. */
@@ -83,8 +112,8 @@ function listed(names: readonly string[]): string {
 const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** What `json` holds that its Model, as `browse` reads it, goes without: a sentence or two for each kind of thing. */
-export function gltfLeftOutNotices(json: Json, browse: GlbBrowseParse, playedClips: ReadonlySet<number>): string[] {
-  const notices: string[] = [];
+export function gltfLeftOutNotices(json: Json, browse: GlbBrowseParse, playedClips: ReadonlySet<number>, emptySlots: ReadonlySet<number>): ImportNotice[] {
+  const messages: string[] = [];
   const nodes = asList(json.nodes), extensionsOf = (entry: Json) => asRecord(entry.extensions);
 
   const objects = [
@@ -92,46 +121,55 @@ export function gltfLeftOutNotices(json: Json, browse: GlbBrowseParse, playedCli
     counted(nodes.filter((node) => extensionsOf(node).KHR_lights_punctual).length, "light"),
     counted(Math.max(asList(json.scenes).length - 1, 0), "other scene"),
   ].filter((entry) => !entry.startsWith("0 "));
-  if (objects.length > 0) notices.push(`Imported without ${listed(objects)}: a Model holds the meshes of one scene.`);
+  const aside: ImportNotice[] = objects.length > 0 ? [{ quiet: true, message: `Imported without ${listed(objects)}: a Model holds the meshes of one scene.` }] : [];
 
   const parts = asList(json.meshes).flatMap((mesh) => asList(mesh.primitives));
   const undrawn = parts.filter(({ mode }) => typeof mode === "number" && mode < 4).length;
-  if (undrawn > 0) notices.push(`Imported without ${counted(undrawn, "mesh part")} made of points or lines, which Haptic does not draw.`);
+  if (undrawn > 0) messages.push(`Imported without ${counted(undrawn, "mesh part")} made of points or lines, which Haptic does not draw.`);
 
   const materials = asList(json.materials);
   // A file without any material gets one for all its meshes.
   const bare = materials.length > 0 ? parts.filter(({ mode, material }) => material === undefined && !(typeof mode === "number" && mode < 4)).length : 0;
-  if (bare > 0) notices.push(`${counted(bare, "mesh part")} ${bare === 1 ? "has" : "have"} no material in the file and ${bare === 1 ? "draws" : "draw"} the grey checker.`);
+  if (bare > 0) messages.push(`${counted(bare, "mesh part")} ${bare === 1 ? "has" : "have"} no material in the file and ${bare === 1 ? "draws" : "draw"} the grey checker.`);
   const features = new Set<string>(), plain = new Set<string>();
   for (const [index, material] of materials.entries()) {
-    for (const [name, extension] of Object.entries(extensionsOf(material))) {
+    const { metallicFactor, metallicRoughnessTexture } = asRecord(material.pbrMetallicRoughness);
+    // A metal reflects its base color, whatever else the file says of its reflection.
+    const isMetal = metallicRoughnessTexture === undefined && number(metallicFactor, 1) === 1 && material.pbrMetallicRoughness !== undefined;
+    const missing = Object.entries(extensionsOf(material)).flatMap(([name, extension]) => {
+      // A material with both colors draws with its metallic-roughness ones, and nothing of these is missing.
+      if (name === "KHR_materials_pbrSpecularGlossiness" && material.pbrMetallicRoughness !== undefined) return [];
+      if (name === "KHR_materials_specular" && isMetal) return [];
       const feature = MATERIAL_FEATURES[name];
-      if (!feature?.[1](asRecord(extension))) continue;
-      features.add(feature[0]);
+      return feature?.[1](asRecord(extension)) ? [feature[0]] : [];
+    });
+    if (!isMetal && gltfReflectance(material) > HIGHEST_REFLECTANCE) missing.push(`reflection of more than ${HIGHEST_REFLECTANCE * 100}% on a non-metal`);
+    for (const name of missing) {
+      features.add(name);
       plain.add(browse.materials[index]!.name);
     }
   }
-  if (features.size > 0) notices.push(`Haptic's Materials have no ${listed([...features]).replace(/ and ([^,]*)$/, " or $1")}: ${listed([...plain])} ${plain.size === 1 ? "draws" : "draw"} without.`);
+  if (features.size > 0) messages.push(`Haptic's Materials have no ${listed([...features]).replace(/ and ([^,]*)$/, " or $1")}: ${listed([...plain])} ${plain.size === 1 ? "draws" : "draw"} without.`);
   const variants = asList(asRecord(extensionsOf(json).KHR_materials_variants).variants).length;
-  if (variants > 0) notices.push(`Imported without its ${counted(variants, "material variant")}: each mesh has its default material.`);
+  if (variants > 0) messages.push(`Imported without its ${counted(variants, "material variant")}: each mesh has its default material.`);
 
   const unread = unreadTextures(json, browse);
-  if (unread.length > 0) notices.push(unreadTexturesNotice(unread));
-  const farUvs = browse.materials.filter(({ source }) => readsFarUvs(source)).map(({ name }) => name);
-  if (farUvs.length > 0) notices.push(`${listed(farUvs)} ${farUvs.length === 1 ? "reads" : "read"} a texture on a third or later UV set, which Haptic does not have. The material slot is left empty.`);
+  if (unread.length > 0) messages.push(unreadTexturesNotice(unread));
+  const farUvs = browse.materials.flatMap(({ name }, index) => emptySlots.has(index) ? [name] : []);
+  if (farUvs.length > 0) messages.push(`${listed(farUvs)} ${farUvs.length === 1 ? "reads" : "read"} a texture on a third or later UV set, which Haptic does not have. The material slot is left empty.`);
 
-  const hidden = nodes.filter((node) => asRecord(extensionsOf(node).KHR_node_visibility).visible === false).length;
-  if (hidden > 0) notices.push(`${counted(hidden, "object")} that the file hides ${hidden === 1 ? "is" : "are"} drawn: Haptic does not read KHR_node_visibility.`);
+  const shown = [...shownByClips(json)].filter((index) => asRecord(extensionsOf(nodes[index] ?? {}).KHR_node_visibility).visible === false).length;
+  if (shown > 0) messages.push(`${counted(shown, "object")} that an animation shows and hides ${shown === 1 ? "is" : "are"} always drawn.`);
   const instanced = nodes.filter((node) => extensionsOf(node).EXT_mesh_gpu_instancing).length;
-  if (instanced > 0) notices.push(`${counted(instanced, "object")} that the file repeats with EXT_mesh_gpu_instancing ${instanced === 1 ? "is" : "are"} drawn once.`);
+  if (instanced > 0) messages.push(`${counted(instanced, "object")} that the file repeats with EXT_mesh_gpu_instancing ${instanced === 1 ? "is" : "are"} drawn once.`);
 
   const still = asList(json.animations).flatMap((animation, index) => !playedClips.has(index) &&
     asList(animation.channels).some(({ target }) => extensionsOf(asRecord(target)).KHR_animation_pointer) ? [browse.animations[index]!.name] : []);
-  if (still.length > 0) notices.push(`${listed(still)} ${still.length === 1 ? "animates" : "animate"} more than the objects and bones an Animation moves (KHR_animation_pointer). The rest stands still.`);
+  if (still.length > 0) messages.push(`${listed(still)} ${still.length === 1 ? "animates" : "animate"} more than the objects and bones an Animation moves (KHR_animation_pointer). The rest stands still.`);
 
   const others = (Array.isArray(json.extensionsUsed) ? json.extensionsUsed.map(String) : []).filter((name) => !READ_EXTENSIONS.has(name) && !REPORTED_EXTENSIONS.has(name));
-  if (others.length > 0) notices.push(`Imported without what ${listed(others)} ${others.length === 1 ? "adds" : "add"} to the file, which Haptic does not read.`);
-  return notices;
+  if (others.length > 0) messages.push(`Imported without what ${listed(others)} ${others.length === 1 ? "adds" : "add"} to the file, which Haptic does not read.`);
+  return [...messages.map((message) => ({ message })), ...aside];
 }
 
 /** The message for textures in a format no import reads, by name. */
@@ -149,12 +187,4 @@ function unreadTextures(json: Json, browse: GlbBrowseParse): string[] {
     names.add(browse.images[Number(source)]?.name ?? `Texture ${index}`);
   }
   return [...names];
-}
-
-/** Whether a material samples a UV set the UV node does not read. */
-function readsFarUvs(source: Json | undefined): boolean {
-  const { normalTexture, occlusionTexture, emissiveTexture, pbrMetallicRoughness } = source ?? {};
-  const { baseColorTexture, metallicRoughnessTexture } = asRecord(pbrMetallicRoughness);
-  return [normalTexture, occlusionTexture, emissiveTexture, baseColorTexture, metallicRoughnessTexture].map(asRecord).some((reference) =>
-    number(asRecord(asRecord(reference.extensions).KHR_texture_transform).texCoord, number(reference.texCoord, 0)) > 1);
 }

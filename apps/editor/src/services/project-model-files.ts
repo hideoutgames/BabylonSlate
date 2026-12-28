@@ -79,7 +79,7 @@ export class ProjectModelFiles {
           // One that is still being written changes again, and is looked at then.
           const notices: string[] = [];
           const followed = isWholeGlb(bytes)
-            ? await registry.followModelFile(file, model?.header.guid ?? null, bytes, { ...options, onNotice: (notice) => notices.push(notice) })
+            ? await registry.followModelFile(file, model?.header.guid ?? null, bytes, { ...options, onNotice: ({ message }) => notices.push(message) })
             : null;
           if (followed) {
             result.created.push(...followed.created);

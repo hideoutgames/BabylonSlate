@@ -47,7 +47,7 @@ export interface ContentBrowserImportFlowDeps extends Pick<
   selectedRoot: ReturnType<typeof contentBrowserFolderOps>;
   /** Every folder the Content Browser lists, so a ZIP's folder takes a free name. */
   existingFolderPaths: readonly string[];
-  /** Its shared Engine converts OBJ and STL models. */
+  /** Its shared Engine converts OBJ and STL models, and its log takes what an import left out without a loss. */
   play: ReturnType<typeof useOptionalPlay>;
   /** The project draws with Nearest Texture Filtering: images whose names name no Usage import as Pixel Art. */
   nearestTextures: boolean;
@@ -391,7 +391,11 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                       links,
                       signal,
                       onProgress: (fraction) => updateImportProgress(signal, { fraction }),
-                      onNotice: (notice) => errors.push(`${path}: ${notice}`),
+                      onNotice: ({ message, quiet }) => {
+                        // Only what changes the asset interrupts: a camera or light is in most files some apps write.
+                        if (quiet) play?.appendLog(`${path}: ${message}`);
+                        else errors.push(`${path}: ${message}`);
+                      },
                     },
                   );
                   importedCount += 1;

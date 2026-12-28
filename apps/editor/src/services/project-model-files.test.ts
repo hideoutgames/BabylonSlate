@@ -69,8 +69,8 @@ describe("model files that other apps save into the project", () => {
     await comeBack();
     expect(log).toEqual(["assets/Props/Rock.glb was imported as Rock.", expect.stringMatching(/^assets\/Props\/Rock\.glb: .*1 camera/)]);
     const notices: string[] = [];
-    await service.registry!.importFile("project", "", "Boulder.glb", bytes, { onNotice: (notice) => notices.push(notice) });
-    expect(notices).toEqual([expect.stringContaining("1 camera")]);
+    await service.registry!.importFile("project", "", "Boulder.glb", bytes, { onNotice: ({ message, quiet }) => notices.push(`${quiet} ${message}`) });
+    expect(notices).toEqual([expect.stringMatching(/^true .*1 camera/)]);
   });
 
   it("takes over what was saved while the project was closed", async () => {

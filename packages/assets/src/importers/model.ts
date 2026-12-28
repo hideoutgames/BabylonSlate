@@ -18,7 +18,7 @@ import { baseName, extensionOf } from "./util";
 import { takeGltfCollision } from "./gltf-collision";
 import { importedGltfMaterial } from "./gltf-material";
 import { readGltfTextureMotion } from "./gltf-texture-motion";
-import { gltfLeftOutNotices, relaxRequiredExtensions } from "./gltf-left-out";
+import { gltfLeftOutNotices, relaxRequiredExtensions, takeHiddenMeshes } from "./gltf-left-out";
 import { assertGltfFile, assertGltfParts } from "./gltf-validity";
 import { assertImageSizeWithinLimits, hasImageSignature } from "./image";
 import {
@@ -93,6 +93,8 @@ export async function importModel(
   // The file's own collision leaves the source before anything reads what the Model draws.
   const source = takeGltfCollision(glb, importScale);
 
+  const drawn = splitGlbJsonBin(source.bytes)!;
+  if (takeHiddenMeshes(drawn.json)) source.bytes = encodeGlbJsonBin(drawn.json, drawn.bin);
   const browse = parseGlbForBrowse(source.bytes);
   if (!browse) {
     throw new Error(UNSUPPORTED_MODEL_FORMAT);
@@ -301,8 +303,8 @@ function importFromBrowse(
           placeholderBounds: read.problem ? readGltfPositionBounds(bytes, importScale) : null,
         })]
       : [];
-  const notices = gltfLeftOutNotices(splitGlbJsonBin(bytes)!.json, browse, motion.clips);
-  if (read?.problem && fileColliders.length === 0) notices.push(`Its Generated Collision is a box of the Model's size: ${read.problem}.`);
+  const notices = gltfLeftOutNotices(splitGlbJsonBin(bytes)!.json, browse, motion.clips, emptyMaterialSlots);
+  if (read?.problem && fileColliders.length === 0) notices.push({ message: `Its Generated Collision is a box of the Model's size: ${read.problem}.` });
   const occluder = triangles && !browse.animatesMeshes ? bakeOccluderFromMesh(packGltfTriangles(triangles)) : null;
 
   results.unshift({

@@ -5,6 +5,16 @@ export interface ImportResultChunk {
   data: Uint8Array;
 }
 
+/** One thing a file holds that the import left out. */
+export interface ImportNotice {
+  message: string;
+  /**
+   * It changes neither how the asset looks nor how it moves, such as the camera and light that some apps write into every
+   * file. It goes to the Output Log and does not interrupt.
+   */
+  quiet?: true;
+}
+
 export interface ImportResult {
   /** Texture, Model, Material, Animation, Audio, Font, etc. */
   type: string;
@@ -20,8 +30,8 @@ export interface ImportResult {
   dependencyMetadataVersion?: number;
   parentClass?: string | null;
   payload: Record<string, unknown>;
-  /** What its file holds that the import left out, a message each. */
-  notices?: string[];
+  /** What its file holds that the import left out. */
+  notices?: ImportNotice[];
   chunks: ImportResultChunk[];
   /** If set, attach to existing Font guid instead of creating new asset. */
   attachToGuid?: string;
