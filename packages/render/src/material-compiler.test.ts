@@ -406,6 +406,24 @@ function planFor(doc: MaterialDocument, functions = {}) {
   return lowered.plan;
 }
 
+it("turns the winding of a mirrored mesh round for a Material that draws both sides, as for one that culls", () => {
+  const scene = host();
+  for (const twoSided of [false, true]) {
+    const result = compileMaterialPlan(planFor({ ...createDefaultMaterialDocument("Mirrored"), twoSided }), { scene, name: `sides-${twoSided}` });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(result.dispose);
+    const [plain, mirrored] = [MeshBuilder.CreateBox("plain", {}, scene), MeshBuilder.CreateBox("mirrored", {}, scene)];
+    mirrored.scaling.x = -1;
+    // The lighting reads `gl_FrontFacing` to turn the normal of a back face: both must call their outside the front.
+    const drawn = [plain, mirrored].map((mesh) => {
+      mesh.material = result.material;
+      mesh.computeWorldMatrix(true);
+      return mesh._getDrawSideOrientation(result.material);
+    });
+    expect(drawn, `Two Sided ${twoSided}`).toEqual([Material.CounterClockWiseSideOrientation, Material.ClockWiseSideOrientation]);
+  }
+});
+
 it("scales only indirect surface lighting with a live Environment Influence parameter", async () => {
   const scene = host();
   const doc = createDefaultMaterialDocument();
