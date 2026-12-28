@@ -48,7 +48,7 @@ export function runTick(rt: RuntimeComposition): void {
   if (!gamePaused) rt.waterClock.advance(simDt);
   // Voices play in real time, so their age follows the frame's real length. The frame since a fade began holds the work
   // of the tick that began it, which the host heard nothing of yet: a hitch there must not use the fade up.
-  for (const command of rt.voices.advance(realDt, rt.ticks.frameDeltaSeconds)) rt.emit(command);
+  for (const command of rt.voices.advance(realDt, rt.ticks.frameDeltaSeconds, (voiceId) => rt.gamePauseVoices.holds(voiceId))) rt.emit(command);
   const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
   tickWorld(rt, simDt);

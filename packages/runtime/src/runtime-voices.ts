@@ -59,15 +59,16 @@ export class RuntimeVoices {
 
   /**
    * A tick starts: voices started from now on are that many seconds younger. Returns the commands that move each
-   * fading voice's volume on by `dtSeconds`, and stop a voice whose fade out has finished.
+   * fading voice's volume on by `dtSeconds`, and stop a voice whose fade out has finished. `held`: voices the game
+   * pause holds.
    */
-  advance(dtSeconds: number, firstDtSeconds: number = dtSeconds): CommandMessage[] {
+  advance(dtSeconds: number, firstDtSeconds: number = dtSeconds, held: (voiceId: string) => boolean = () => false): CommandMessage[] {
     this.clockSeconds += dtSeconds;
     if (!this.fades.size) return [];
     const commands: CommandMessage[] = [];
     for (const [voiceId, fade] of [...this.fades]) {
-      // A paused sound's fade waits with it.
-      if (this.paused.has(voiceId)) continue;
+      // The fade of a sound that Pause Sound or the game pause holds waits with it.
+      if (this.paused.has(voiceId) || held(voiceId)) continue;
       fade.elapsed += fade.begun ? dtSeconds : firstDtSeconds;
       fade.begun = true;
       commands.push(...this.fadeCommands(voiceId, fade));

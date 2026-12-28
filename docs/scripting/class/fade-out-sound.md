@@ -23,5 +23,6 @@ Lowers a sound to silent over time, then stops it.
 ## Notes
 
 - A duration of 0 or below stops the sound at once.
+- The fade waits while [Pause Sound](pause-sound.md) or a [paused game](set-game-paused.md) holds the sound, and goes on when it plays again.
 - Fades count real time, so slow motion does not slow them.
 - A handle whose sound has ended or stopped does nothing.
