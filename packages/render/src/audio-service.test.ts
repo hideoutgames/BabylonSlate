@@ -751,7 +751,10 @@ describe("AudioService", () => {
     });
   });
 
-  it("plays attenuated sounds without an actor as non-spatial and diagnoses once", async () => {
+  it.each([
+    ["no emitter", {}],
+    ["a Game Instance, Scene or Scene Layer", { emitterActorGuid: "game", unplaced: true as const }],
+  ])("plays attenuated sounds of %s as non-spatial and diagnoses once", async (_from, emitter) => {
     const backend = new FakeAudioPlaybackBackend();
     const diagnostics: Array<{ code: string }> = [];
     const service = new AudioService({
@@ -788,6 +791,7 @@ describe("AudioService", () => {
       volume: 1,
       frameId: 1,
       voiceId: "v1",
+      ...emitter,
     });
     await service.flush();
     expect(backend.plays[0]?.spatial).toBeNull();

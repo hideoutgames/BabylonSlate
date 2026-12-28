@@ -23,4 +23,5 @@ Stops a playing camera shake.
 ## Notes
 
 - Without **Immediately** the shake fades over its asset's **Blend Out Time**.
+- A [paused](pause-camera-shake.md) shake goes on to fade out.
 - A handle whose shake has ended does nothing.

@@ -25,6 +25,6 @@ Returns the actors whose colliders overlap a sphere at a given point.
 
 ## Notes
 
-- **Radius** must be greater than 0, in world units.
+- **Radius** is in world units. **Compiler Results** shows an error when 0 or less is typed on the pin. A wired value is at least 0.001, and a negative one counts as its length.
 - Each overlapping actor is listed once in **Actors**, and **Count** is the number of actors returned.
 - In a [Scene Layer](../../scenes/scene-layers.md#canvas-and-anchors), bodies are where their actors are drawn. [Get Actor Location](get-actor-location.md) reads the canvas place of an actor directly on the layer instead, so an overlap placed at it may be away from the actor's body. The world locations of its child actors and components are where they are drawn.

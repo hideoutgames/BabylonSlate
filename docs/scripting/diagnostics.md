@@ -277,6 +277,7 @@
 | `anim.duplicateTransitionId` | Two transitions share one identity. Delete one and add it again. |
 | `anim.missingRuleNode` | A transition rule lacks its Enter State or Exit State node. Add it. |
 | `anim.duplicateRuleNode` | A transition rule has more than one Enter State or Exit State node. Delete the extra one. |
+| `anim.eventWires` | An Animation Event gained or lost its Duration, so its node's pins changed and a wire from an old pin does nothing. Wire the new pins. |
 | `anim.ignoredExitState` | A one-way transition's Exit State is not used, so its condition is ignored. Wire it into Enter State. |
 | `anim.missingOutput` | A state graph has no Output Pose or Output Frame, or more than one. Keep exactly one. |
 | `anim.duplicateVariable` | Two variables share a name. Rename one of them. |
@@ -290,6 +291,7 @@
 | `anim.additiveAsPose` | An additive Animation plays as a pose. Play it through **Apply Additive**'s **Additive** input. |
 | `anim.notAdditive` | An Animation that is not additive feeds **Apply Additive**'s **Additive** input. Use an additive Animation. |
 | `anim.spriteMissing` | A 2D Animation Graph is on an actor whose Sprite component has no Sprite, so it shows nothing in the game. Choose a Sprite. |
+| `anim.mixedEvent` | An Animation Event has a Duration in some clips but none in others, whose events do not run its node. Give them all a Duration, or rename those without one. |
 | `anim.missingBone` | A node names no bone, so it changes nothing. Choose a bone. |
 | `anim.missingBranch` | A **Blend Pose** of **Layered Blend per Bone** has no branch, so it plays on no bone. Use **Add Branch** and pick a bone. |
 

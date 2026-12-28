@@ -55,9 +55,9 @@ import {
   pinDefaultAsString,
   pinDefaultAsVec3Tuple,
   pinDefaultAsVec4Tuple,
-  assetTypesForPicker,
   pinDefaultPropertyKey,
   pinTypeForMember,
+  assetTypeStandIns,
   pinTypeForVariable,
   pinTypeKey,
   structFieldKey,
@@ -377,12 +377,13 @@ function flattenStructFieldRows(
 
 /**
  * Content Browser types an asset pin's picker offers: the pin's asset type
- * plus the types that stand in for it. The empty asset type accepts any
+ * plus the types that work in its place. The empty asset type accepts any
  * asset, so it lists them all (no type filter).
  */
 export function assetPickerAllowedTypes(pinAssetType: string): string[] {
   const type = pinAssetType.trim();
-  return type ? assetTypesForPicker(type) : [];
+  if (!type) return [];
+  return [type, ...assetTypeStandIns(type)];
 }
 
 /** Asset Variable Default picker kinds: the pre-cast Asset Type, or the catalog list. */

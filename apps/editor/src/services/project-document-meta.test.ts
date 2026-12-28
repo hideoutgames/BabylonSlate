@@ -87,7 +87,7 @@ describe("headerMetaForSave", () => {
       ],
     })!;
     const [clip] = animClipCatalogFromAssets([{ header: { guid: "walk", type: "SpriteAnimation", name: "Walk", payload } }]);
-    expect(clip).toMatchObject({ durationMs: 450, frameCount: 3, events: [{ name: "Step", timeMs: 100 }] });
+    expect(clip).toMatchObject({ durationMs: 450, frameStarts: [0, 100 / 450, 200 / 450], events: [{ name: "Step", timeMs: 100 }] });
     expect(payload.atlasTextures).toEqual(["step-1", "step-2", "step-3"]);
     expect(JSON.stringify(payload)).not.toContain("collision");
   });
@@ -103,7 +103,7 @@ describe("headerMetaForSave", () => {
       source: "frames",
       frames: [{ textureGuid: "step-1" }, { textureGuid: "step-2", events: [{ name: "Step", triggerWeight: 0 }] }, { textureGuid: "step-3", durationMs: 250, durationMsOverride: true }],
     })!;
-    expect(animGraphEventEntries(createDefaultAnimGraph("Robot", { dimension: "2d" }), "2d", [{ header: { type: "SpriteAnimation", payload } }]))
+    expect(animGraphEventEntries(createDefaultAnimGraph("Robot", { dimension: "2d" }), "2d", [{ header: { type: "SpriteAnimation", name: "Walk", payload } }]))
       .toEqual([{ name: "Step", window: false }]);
     const space = normalizeSpriteBlendSpacePayload({ samples: [{ animationGuid: "walk", x: 0 }] });
     const [clip] = animClipCatalogFromAssets([{ header: { guid: "walk", type: "SpriteAnimation", name: "Walk", payload } }]);

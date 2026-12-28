@@ -20,6 +20,23 @@ function stubServices(
 }
 
 describe("ScriptHost Object receivers", () => {
+  it("warns that Set Connected Actor got a destroyed actor, and keeps the connection", () => {
+    const mistakes: string[] = [];
+    const ctx = new ScriptHost(stubServices({ reportCodeMistake: ({ severity, message }) => mistakes.push(`${severity}: ${message}`) }))
+      .createContext(new Actor({ classId: "Hero" }), 0, 0);
+    const joint = new ActorComponent({ classId: "PhysicsConstraintComponent" });
+    const door = new Actor({ classId: "Actor", guid: "door" });
+    const connect = (actor: Actor | null) => ctx.callComponentFunction(joint, "setConstraintTarget", { actor });
+    connect(door);
+    door.destroyed = true;
+    connect(door);
+    expect(joint.getVariable("targetActorId")).toBe("door");
+    expect(mistakes).toEqual([expect.stringMatching(/^warning: Set Connected Actor got a destroyed actor/)]);
+    connect(null);
+    expect(joint.getVariable("targetActorId")).toBe("");
+    expect(mistakes).toHaveLength(1);
+  });
+
   it("still moves an Actor through the narrowed transform API", () => {
     const actor = new Actor({ classId: "Hero" });
     const ctx = new ScriptHost(stubServices()).createContext(actor, 0, 0);

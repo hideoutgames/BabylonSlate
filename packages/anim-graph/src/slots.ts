@@ -118,6 +118,18 @@ function beginBlendOut(playback: AnimSlotPlayback, durationMs: number, stopped: 
   return { ...playback, blendOut: { elapsedMs: 0, durationMs: Math.max(0, durationMs), stopped } };
 }
 
+/**
+ * Stop Slot Animation: blends the play out over `durationMs`. One that already blends out by itself is stopped too,
+ * from the weight it has.
+ */
+function stopPlayback(playback: AnimSlotPlayback, durationMs: number, events: AnimSlotEvent[]): AnimSlotPlayback {
+  const out = playback.blendOut;
+  if (!out) return beginBlendOut(playback, durationMs, true, events);
+  if (out.stopped) return playback;
+  const faded = out.durationMs > 0 ? Math.min(1, out.elapsedMs / out.durationMs) : 1;
+  return { ...playback, blendOut: { elapsedMs: durationMs * faded, durationMs, stopped: true } };
+}
+
 /** Ends a play at once: its blend out begins (if it had not) and it is interrupted. */
 function interrupt(playback: AnimSlotPlayback, events: AnimSlotEvent[]): void {
   if (!playback.blendOut) events.push({ id: playback.id, phase: "blendOut" });
@@ -177,7 +189,7 @@ export function advanceAnimSlots(
     const name = request.slot.trim() || ANIM_DEFAULT_SLOT;
     const state = slots[name] ?? {};
     if (request.kind === "stop") {
-      if (state.active) slots[name] = { ...state, active: beginBlendOut(state.active, seconds(request.blendOutSeconds, 0), true, events) };
+      if (state.active) slots[name] = { ...state, active: stopPlayback(state.active, seconds(request.blendOutSeconds, 0), events) };
       continue;
     }
     const blendInMs = seconds(request.blendInSeconds, 0);

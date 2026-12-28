@@ -12,8 +12,8 @@ import type { StructField } from "./type-assets";
 import { defaultValueForMember, mergeEngineTypeSchemas, structInstanceDefaultWithSchema, type StructSchema, type TypeSchemas } from "./type-defaults";
 import { ENGINE_STRUCTS, isCustomEasingCurveEnumValue } from "./engine-types";
 import { enumMemberId, isEngineEnumGuid, structFieldKey } from "./type-member-values";
-import { assetTypesForPicker } from "./types";
 import { projectStoredDataDefault } from "./data-default-projection";
+import { assetTypeFits } from "./types";
 
 /**
  * Data values are records keyed by `structFieldKey`: a Data Definition field's id (an engine Structure's field by name),
@@ -319,7 +319,7 @@ function validateFieldValue(
       if (valid && value && options.assetTypeForGuid) {
         const actual = options.assetTypeForGuid(value as string);
         if (!actual) issue(issues, "missing-asset", path, "Referenced asset no longer exists.");
-        else if (field.typeClassId && !assetTypesForPicker(field.typeClassId).includes(actual)) {
+        else if (!assetTypeFits(actual, field.typeClassId ?? "")) {
           issue(issues, "asset-type", path, `Expected a ${field.typeClassId} asset; found ${actual}.`);
         }
       }

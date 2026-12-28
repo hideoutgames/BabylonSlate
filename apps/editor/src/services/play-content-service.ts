@@ -77,6 +77,7 @@ import { collectDataGraphAssets } from "../lib/data-graph";
 import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
+import { refreshAnimGraphEvents } from "../lib/anim-graph-events";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
@@ -592,8 +593,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     });
     const entries = loaded.filter((entry): entry is PlayAnimGraphEntry => entry !== null);
     const pathByGuid = new Map(assets.map((asset) => [asset.header.guid, asset.path]));
+    // Each Animation Event node compiles as its event is now, whatever it was when the node was placed.
+    const registered = projectService.registry?.list() ?? [];
+    const typeByGuid = new Map(assets.map((asset) => [asset.header.guid, asset.header.type]));
     return collectAnimGraphCompileDocuments(
-      entries,
+      entries.map((entry) => {
+        const dimension = typeByGuid.get(entry.guid) === "AnimationGraph2D" ? "2d" : "3d";
+        return { ...entry, document: refreshAnimGraphEvents(entry.document, dimension, registered) };
+      }),
       (guid) => pathByGuid.get(guid) ?? null,
     );
   };

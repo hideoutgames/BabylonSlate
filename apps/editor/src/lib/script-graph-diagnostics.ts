@@ -10,6 +10,7 @@ import {
 } from "../services/graph-validation";
 import { classIdForGraphPath } from "../services/script-compiler";
 import type { OpenDocument } from "../services/document-service";
+import { animEventDiagnostics, refreshAnimEventNodes, type AnimGraphEventEntry } from "./anim-graph-events";
 import { animScriptRows, withoutVariableDefaults } from "./anim-graph-variables";
 import { assetLocations } from "./asset-locations";
 import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "./class-variable-value-diagnostics";
@@ -41,6 +42,8 @@ export interface ScriptGraphCatalogs extends Pick<ValidationOptions,
   sceneLayerNames: Readonly<Record<string, string>>;
   timelineAssets: TimelineScriptAsset[];
   typeSchemas: ReturnType<typeof typeSchemasFromGraphAssets>;
+  /** An Animation Object's own: the Animation Events its graph can fire. */
+  animEvents?: readonly AnimGraphEventEntry[];
 }
 
 /** The members a script's nodes can name: every Class's, its owner's Timeline Clips' and the Timeline Assets'. */
@@ -132,7 +135,7 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
   const { content, classId, parentClass, assetGuid, documentId, documentKind, assetRegistry, catalogs } = check;
   // An Animation Object's variables are the graph's, which `animGraphDocumentDiagnostics` checks once.
   const animationObject = isAnimGraphDocumentKind(documentKind);
-  const graph = animationObject ? withoutVariableDefaults(check.graph) : check.graph;
+  const graph = animationObject ? refreshAnimEventNodes(withoutVariableDefaults(check.graph), catalogs.animEvents) : check.graph;
   const { parentOf, otherClassGraphs, scriptInterfaces, typeSchemas, timelineAssets } = catalogs;
   const anchor = { assetGuid, graphId: documentId };
   const classValues = (): Diagnostic[] => {
@@ -182,6 +185,7 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
   });
   return [
     ...(animationObject ? animScriptRows(scriptRows) : scriptRows),
+    ...(animationObject ? animEventDiagnostics(graph, catalogs.animEvents, anchor) : []),
     ...(check.ownedActors
       ? ownedGetDiagnostics(graph, check.ownedActors, anchor, documentKind === "scene" ? "Scene" : "Scene Layer", check.ownedTimelineClips)
       : []),

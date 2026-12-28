@@ -322,6 +322,12 @@ export function spriteAnimationDurationMs(
   );
 }
 
+/** Where each frame starts, 0 to 1 over the clip. */
+export function spriteAnimationFrameStarts(payload: SpriteAnimationPayload): number[] {
+  const total = spriteAnimationDurationMs(payload);
+  return payload.frames.map((_, index) => spriteAnimationFrameStartMs(payload, index) / total);
+}
+
 /** Pick the frame at normalised time in `[0, 1]` (inclusive of the last frame). */
 export function spriteAnimationFrameAt(
   payload: SpriteAnimationPayload,
@@ -336,7 +342,8 @@ export function spriteAnimationFrameAt(
   let cursor = t * total;
   for (const frame of payload.frames) {
     cursor -= spriteAnimationFrameDurationMs(payload, frame);
-    if (cursor < 0) return frame;
+    // A time at a frame's start is that frame's, also when rounding puts it a hair before.
+    if (cursor < -1e-6) return frame;
   }
   return payload.frames[payload.frames.length - 1]!;
 }

@@ -34,6 +34,7 @@ Sweeps a box from a start point to an end point and reports the first hit.
 ## Notes
 
 - The box keeps **Orientation** for the whole sweep.
+- A side of **Half Size** is at least 0.001, so 0 makes a flat box, and a negative one counts as its length.
 - A box that already overlaps something at **Start** hits with a Distance of 0.
 - A miss reports the same empty values as [**Line Trace**](line-trace.md).
 - With **Ignore Self** off, a query that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.

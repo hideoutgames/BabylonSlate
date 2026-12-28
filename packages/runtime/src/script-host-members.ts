@@ -104,6 +104,7 @@ import {
   clamp01,
   componentsOfType,
   finiteVector,
+  MIN_COLLIDER_EXTENT,
   lightComponentOf,
   spriteComponentOf,
   tilemapComponentOf,
@@ -206,9 +207,6 @@ function handleId(handle: unknown): number {
   const id = handle && typeof handle === "object" ? Number((handle as { Id?: unknown }).Id) : NaN;
   return Number.isInteger(id) && id > 0 ? id : 0;
 }
-
-/** The smallest collider size a script sets, as the Collider's Inspector rows allow. */
-const MIN_COLLIDER_EXTENT = 0.001;
 
 /** A Sound Handle's voice id, `script:<Id>`; null for Id 0 or a value that is no handle. */
 function soundVoiceId(handle: unknown): string | null {
@@ -823,7 +821,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       const key = String(name ?? "");
       undeclaredAnimVariable("Get Anim Graph Variable", component, key);
-      return component.getVariable(key);
+      return services.animGraphs?.readVariable ? services.animGraphs.readVariable(component, key) : component.getVariable(key);
     },
     setAnimGraphVariable: (target, name, value) => {
       const component = animationGraphComponentOf(target);

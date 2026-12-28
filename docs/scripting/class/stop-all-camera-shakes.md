@@ -21,4 +21,5 @@ Stops every playing camera shake.
 
 ## Notes
 
+- [Paused](pause-camera-shake.md) shakes go on to fade out.
 - This includes shakes on Scene Layer views.

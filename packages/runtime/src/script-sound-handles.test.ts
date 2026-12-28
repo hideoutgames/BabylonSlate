@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { Actor, ActorComponent } from "@haptic/object-model";
+import { Actor, ActorComponent, GameInstance } from "@haptic/object-model";
 import { createAudioHostBindings } from "./audio-particle-emitter";
 import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeVoices } from "./runtime-voices";
@@ -35,6 +35,23 @@ describe("Sound Handle nodes", () => {
 
     ctx.stopSoundHandle(sound);
     expect([ctx.getSoundVolume(sound), ctx.getSoundVolume({ Id: 0 }), ctx.getSoundVolume(null)]).toEqual([0, 0, 0]);
+  });
+
+  it("plays at full volume, and reads so, when Volume is not a number", () => {
+    const { ctx, commands } = soundContext();
+    const sound = ctx.playSound("clip", Number.NaN);
+    expect(commands[0]).toMatchObject({ type: "playSound", volume: 1 });
+    expect(ctx.getSoundVolume(sound)).toBe(1);
+  });
+
+  it("tells the host when the object that plays the sound has no place in the world", () => {
+    const { host, hero, commands } = soundContext();
+    const helmet = new ActorComponent({ classId: "ActorComponent", guid: "helmet" });
+    hero.attachComponent(helmet);
+    for (const owner of [hero, helmet, new GameInstance({ classId: "GameInstance", guid: "game" })])
+      host.createContext(owner, 0, 0).playSound("clip", 1);
+    expect(commands.map((command) => command.type === "playSound" ? [command.emitterActorGuid, command.unplaced] : null))
+      .toEqual([["hero", undefined], ["hero", undefined], ["game", true]]);
   });
 
   it("names each script voice by its handle and drives it through the handle", () => {

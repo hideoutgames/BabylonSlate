@@ -26,6 +26,7 @@ const VALIDATOR_SOURCES = [
   "packages/debugger/src/validation.ts",
   "apps/editor/src/services/graph-validation.ts",
   "apps/editor/src/lib/owned-actor-gets.ts",
+  "apps/editor/src/lib/anim-graph-events.ts",
   "apps/editor/src/lib/timeline-clip-diagnostics.ts",
   "apps/editor/src/lib/timeline-script-catalog.ts",
   "apps/editor/src/lib/actor-transform-diagnostics.ts",

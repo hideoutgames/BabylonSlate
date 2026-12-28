@@ -574,7 +574,10 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     if (requests) {
       for (let i = requests.length - 1; i >= 0; i--) {
         const request = requests[i]!;
-        if (request.slot === name) return request.kind === "play";
+        if (request.slot !== name) continue;
+        if (request.kind === "play") return true;
+        // A stop with a blend out leaves what it stops playing until that has run.
+        if (!(request.blendOutSeconds > 0)) return false;
       }
     }
     const evalState = resolved.guid && this.graphByComponent.get(evalKey) === resolved.guid
@@ -644,6 +647,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     const requests = this.slotRequestsByComponent.get(componentGuid);
     if (requests) requests.push(request);
     else this.slotRequestsByComponent.set(componentGuid, [request]);
+  }
+
+  /** A graph variable as a script reads it: its default until something sets it, also before the graph first runs. */
+  readVariable(component: ActorComponent, name: string): unknown {
+    const guid = animGraphGuidOf(component);
+    const document = guid ? this.documents.get(guid)?.document : undefined;
+    if (document && component.getVariable(name) === undefined) this.seedVariables(component, document);
+    return component.getVariable(name);
   }
 
   /**
