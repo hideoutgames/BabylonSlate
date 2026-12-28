@@ -1,3 +1,4 @@
+import { scriptGraphTakesNode } from "./script-palette";
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import { createText3DComponent } from "@haptic/core";
@@ -1889,7 +1890,9 @@ describe("scriptPaletteNodes", () => {
       "BTTask", "Patrol", "BTDecorator", "BTService", "BTComposite",
     ]) {
       const rows = hidden({ parentClass });
-      expect([parentClass, actorNodes.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
+      // Editor tools have no camera to possess, so those nodes are not listed there at all.
+      const listed = parentClass.startsWith("Editor") ? actorNodes.filter((id) => !id.startsWith("camera.")) : actorNodes;
+      expect([parentClass, listed.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
       expect([parentClass, ["debug.print", "actor.spawn"].filter((id) => rows.has(id))]).toEqual([parentClass, []]);
     }
     // From an exec wire none is listed there either, from an actor each is, and one placed keeps the error for an empty Target.
@@ -2018,6 +2021,30 @@ describe("scriptPaletteNodes", () => {
     expect(nodes.some((node) => node.id === "bt.event.activate")).toBe(true);
     expect(nodes.some((node) => node.id === "bt.returnCondition")).toBe(false);
     expect(nodes.some((node) => node.id === "flow.event.beginPlay")).toBe(false);
+  });
+
+  it("lists no node in an editor tool's graph that acts on a running game's input, view, Scenes or loaded assets", () => {
+    const game = [
+      "input.setInputMode", "input.isActionHeld", "input.exportBindings", "sprite.setTint", "tilemap.getTile", "scene-layer.create", "scene.change",
+      "sceneStreaming.loadSceneAsync", "assets.asyncLoad", "assets.isLoaded", "render-target.getMode", "render.recaptureReflectionProbes",
+      "camera.getSceneCameraManager", "light.setIntensity", "material.setMaterialInstance", "globalParameters.setFloatParameter",
+      "variables.set:2DSliderComponent:Value", "functions.call:2DPainterComponent:Arc", "flow.dispatcher.bind:2DSliderActor:On Value Changed",
+    ];
+    // What the editor has: the project's assets by their registry, and a texture as a Sprite value.
+    const editor = ["assetRegistry.getAssetsByType", "render.convertToSprite", "debug.print", "editorData.listTrees"];
+    const listed = (parentClass: string) => {
+      const rows = scriptPaletteNodes(registry, { parentClass });
+      return (id: string) => rows.some((node) => node.id === id);
+    };
+    const actor = listed("Actor");
+    expect(game.filter((id) => !actor(id))).toEqual([]);
+    for (const parentClass of ["EditorUtilityObject", "EditorFunctionLibrary"]) {
+      const tool = listed(parentClass);
+      expect([parentClass, game.filter(tool)]).toEqual([parentClass, []]);
+      expect([parentClass, editor.filter((id) => !tool(id))]).toEqual([parentClass, []]);
+    }
+    const paste = (id: string, data = {}) => scriptGraphTakesNode(id, data, { parentClass: "EditorUtilityObject" });
+    expect([paste("scene-layer.create"), paste("functions.call", { classId: "2DPainterComponent" }), paste("assetRegistry.getAssetsByType")]).toEqual([false, false, true]);
   });
 
   it("shows editor lifecycle events and hides Begin Play on EditorUtilityObject graphs", () => {

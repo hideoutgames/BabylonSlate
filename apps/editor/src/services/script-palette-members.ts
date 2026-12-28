@@ -164,11 +164,18 @@ export type PaletteSceneDocument = {
   }>;
 };
 
+/** The engine classes with members of their own: objects of a running game, all of them. */
+const ENGINE_MEMBER_CLASS_IDS: ReadonlySet<string> = new Set(ENGINE_CLASS_SCRIPT_APIS.map((api) => api.classId));
+
+/**
+ * Whether the host's graph lists the members of `classId`. A game graph has no editor tool to reach; an editor tool's
+ * graph runs without a game, so it never holds an engine component, actor, Scene or Scene Layer.
+ */
 export function otherClassAllowedOnHost(
   classId: string,
   options?: ScriptPaletteOptions,
 ): boolean {
-  if (isEditorGraphHost(options ?? {})) return true;
+  if (isEditorGraphHost(options ?? {})) return !ENGINE_MEMBER_CLASS_IDS.has(classId);
   const parentOf =
     options?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
   return !isEditorGraphClass(classId, parentOf);
@@ -1104,6 +1111,7 @@ function dispatcherRows(options?: ScriptPaletteOptions): DispatcherRow[] {
  * Timeline Asset that holds one.
  */
 function engineDispatchersReachable(classId: string, options?: ScriptPaletteOptions): boolean {
+  if (!otherClassAllowedOnHost(classId, options)) return false;
   if (classId === "TimelineClip") {
     return (options?.ownedTimelineClips?.length ?? 0) > 0 || (options?.timelineAssets ?? []).some((asset) => asset.clips.length > 0);
   }

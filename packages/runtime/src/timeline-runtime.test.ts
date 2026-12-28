@@ -112,6 +112,16 @@ describe("TimelineRuntime", () => {
     expect(refreshComponent).toHaveBeenCalledTimes(2);
   });
 
+  it("holds a camera's field of view to 1 to 179 degrees, whatever a track gives it", () => {
+    const { runtime, owner, light, clip } = setup({ length: 4, objects: [{ id: "o", actorId: "door", tracks: [
+      { id: "fov", target: { kind: "component", componentId: "light", property: "fieldOfView" }, valueType: "float", keys: [key("f0", 0, -20), key("f1", 2, 220)] },
+    ] }] });
+    (light as { classId: string }).classId = "CameraComponent";
+    runtime.play(clip);
+    const seen = [0.1, 0.9, 1].map((step) => { runtime.advance(step, [owner], () => true); return light.getVariable("fieldOfView"); });
+    expect(seen).toEqual([1, 100, 179]);
+  });
+
   it("auto plays once its owner can run, and waits while it cannot", () => {
     const { runtime, owner, clip, door } = setup({ autoPlay: true });
     runtime.advance(0.5, [owner], () => false);

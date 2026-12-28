@@ -35,7 +35,7 @@ import {
 } from "@haptic/object-model";
 import { defaultValueForMember, jsIdent } from "@haptic/scripting";
 import { copyTransform } from "./actor-world-transform";
-import { unchangedComponentWrite } from "./runtime-property-writes";
+import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import { applyTweenTransform } from "./tween-transforms";
 import { hasLayerVisibility } from "./scene-layer-visibility";
 
@@ -502,11 +502,12 @@ export class TimelineRuntime {
   }
 
   /** Stores a key's value; a component refreshes unless the property already held it (a held key sends nothing). */
-  private store(object: Actor | ActorComponent, name: string, stored: unknown): void {
+  private store(object: Actor | ActorComponent, name: string, value: unknown): void {
     if (!(object instanceof ActorComponent)) {
-      object.setVariable(name, stored);
+      object.setVariable(name, value);
       return;
     }
+    const stored = storedComponentWrite(object, name, value);
     // Over a size layout gave the component, a key writes the authored value.
     const sized = object.releaseLayoutSize(name);
     if (!sized && unchangedComponentWrite(object, name, object.getVariable(name), stored)) return;

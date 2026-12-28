@@ -1098,7 +1098,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         // without load handles hands out "" too and fails every wait and state read.
         requestAssetLoad(assets, options) {
           const { self } = this;
-          return self?.destroyed ? "" : services.requestAssetLoad?.(assets, self, options) ?? "";
+          return self?.destroyed ? "" : services.requestAssetLoad?.(Array.isArray(assets) ? assets : [], self, options) ?? "";
         },
         requestClassLoad(classId, options) {
           const { self } = this;

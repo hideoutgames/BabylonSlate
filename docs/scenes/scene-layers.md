@@ -386,7 +386,7 @@ To keep taps and keys away from the game while a menu is open, or away from the 
 
 Focus stays where it is while the player is in another app or window, or in the Debug Tools: a drag lets go, an open Dropdown list closes and a text edit is confirmed, and the next key goes on from the same element. An element that is hidden or destroyed meanwhile loses the focus.
 
-Respond with [Event On Focus Enter](../scripting/class/event-on-focus-enter.md), [Event On Focus Leave](../scripting/class/event-on-focus-leave.md) and [Event On Focus Activate](../scripting/class/event-on-focus-activate.md). The **Set Focus** and **Clear Focus** functions move focus from a script, also to an element the same graph has just shown. Focus alone does not start typing in a [2D Text Input](../components/2d-text-input.md): its **Begin Editing** function does.
+Respond with [Event On Focus Enter](../scripting/class/event-on-focus-enter.md), [Event On Focus Leave](../scripting/class/event-on-focus-leave.md) and [Event On Focus Activate](../scripting/class/event-on-focus-activate.md). The **Set Focus** and **Clear Focus** functions move focus from a script, also to an element the same graph has just shown; with **Focus Navigation** off, nothing takes focus. Focus alone does not start typing in a [2D Text Input](../components/2d-text-input.md): its **Begin Editing** function does.
 
 ## Scene Layer post-processing
 

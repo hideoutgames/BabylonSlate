@@ -66,6 +66,20 @@ export function clampUIControl2DValue(value: number, properties: Pick<UIControl2
   return Math.max(min, Math.min(max, clamped - lower < upper - clamped ? lower : upper));
 }
 
+/**
+ * `value` moved by `steps` of `unit` (the Step, or what a control without one moves by). A value past the last whole
+ * step, at the end of a range the Step does not divide, first moves to the whole step in its direction.
+ */
+export function stepUIControl2DValue(value: number, steps: number, properties: Pick<UIControl2DProperties, "min" | "max" | "step">, unit: number): number {
+  const { min, max, step } = properties;
+  let from = value;
+  if (step > 0 && steps !== 0) {
+    const at = (value - min) / step, whole = Math.round(at);
+    if (Number.isFinite(at) && Math.abs(at - whole) > 1e-6) from = min + (steps > 0 ? Math.floor(at) : Math.ceil(at)) * step;
+  }
+  return clampUIControl2DValue(Math.max(min, Math.min(max, from + steps * unit)), properties);
+}
+
 export function uiControl2DFraction(value: number, properties: Pick<UIControl2DProperties, "min" | "max">): number {
   if (properties.max <= properties.min) return 0;
   // Scaling the range first avoids overflow when min and max have opposite signs.

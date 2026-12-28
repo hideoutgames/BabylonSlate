@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampUIControl2DValue, normalizeUIControl2DText, parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, uiControl2DValueAt } from "./ui-controls2d";
+import { clampUIControl2DValue, stepUIControl2DValue, normalizeUIControl2DText, parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, uiControl2DValueAt } from "./ui-controls2d";
 
 describe("SceneLayer controls", () => {
   it("snaps to steps relative to the minimum without losing the final partial step", () => {
@@ -11,6 +11,21 @@ describe("SceneLayer controls", () => {
     expect(clampUIControl2DValue(5, properties)).toBe(1);
     expect(clampUIControl2DValue(-3, properties)).toBe(0.2);
     expect(clampUIControl2DValue(NaN, properties)).toBe(0.2);
+  });
+
+  it("steps from the end of a partial last step to the next whole step, never past it", () => {
+    const properties = { min: 0, max: 100, step: 30 };
+    expect(stepUIControl2DValue(100, -1, properties, 30)).toBe(90);
+    expect(stepUIControl2DValue(100, -2, properties, 30)).toBe(60);
+    expect(stepUIControl2DValue(90, 1, properties, 30)).toBe(100);
+    expect(stepUIControl2DValue(60, 1, properties, 30)).toBe(90);
+    expect(stepUIControl2DValue(60, -1, properties, 30)).toBe(30);
+    expect(stepUIControl2DValue(0.7, 1, { min: 0, max: 1, step: 0.1 }, 0.1)).toBe(0.8);
+    expect(stepUIControl2DValue(60, 0, properties, 30)).toBe(60);
+    // Without a Step the unit is plain, and an endless count stops at the end it runs towards.
+    expect(stepUIControl2DValue(2.5, 1, { min: 0, max: 10, step: 0 }, 1)).toBe(3.5);
+    expect(stepUIControl2DValue(50, 1e308, properties, 30)).toBe(100);
+    expect(stepUIControl2DValue(50, -1e308, properties, 30)).toBe(0);
   });
 
   it("repairs invalid dimensions and range state before pointer interaction", () => {

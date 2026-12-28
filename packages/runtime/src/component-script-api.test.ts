@@ -596,6 +596,78 @@ export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ct
     runtime.stop();
   });
 
+  it("tells the 2D components of an actor Event Tick spawned after its Begin Play too", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("menu", "Menu", { classId: "Menu" })];
+    const painted: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playScene: sceneOf([]),
+      sceneLayerLibrary: { menu: layer }, onCommand: (command) => { if (command.type === "setPainter2D") painted.push(command); } });
+    await runtime.loadScripts([
+      script(`
+let done = false;
+export function onTick(ctx) {
+  if (done) return;
+  done = true;
+  const row = ctx.spawnActor("Row");
+  const call = (component, name, args) => ctx.callComponentFunction(ctx.getComponent(row, component), name, args);
+  call("2DSliderComponent", "setUIControlValue", { value: 0.5 });
+  call("2DSliderComponent", "incrementUIControl", { delta: 1 });
+  call("2DSliderComponent", "setFocusTarget", {});
+  call("2DPainterComponent", "painterDrawCircle", { center: { x: 0, y: 0 }, radius: 5 });
+}`, { assetGuid: "menu-script", classId: "Menu", parentClassId: "SceneLayerActor", entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }),
+      script("", { assetGuid: "row-script", classId: "Row", parentClassId: "SceneLayerActor", entryPoints: [], components: [
+        { id: "volume", classId: "2DSliderComponent", properties: { step: 0.25 } },
+        { id: "ink", classId: "2DPainterComponent", properties: { clearEachFrame: false } },
+      ] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.createSceneLayer("menu");
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    const slider = runtime.getWorld().getActors().find((actor) => actor.classId === "Row")!.components.find((component) => component.classId === "2DSliderComponent")!;
+    expect(slider.getVariable("value")).toBe(0.75);
+    expect(slider.getVariable("focused")).toBe(true);
+    expect(painted.at(-1)).toMatchObject({ painter: { commands: [{ kind: "draw" }] } });
+    runtime.stop();
+  });
+
+  it("runs On Text Changed of an actor Event Tick spawned after its Begin Play, once for each text it was given", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60,
+      playScene: sceneOf([createActor("hero", "Hero", { classId: "Hero" })]), onCommand: (command) => commands.push(command) });
+    const event = (name: string, componentId?: string) => ({ name, event: name, isAsync: false, ...(componentId ? { componentId } : {}) });
+    await runtime.loadScripts([
+      script(`
+export function onTick(ctx) {
+  if (ctx.tickIndex !== 1) return;
+  const sign = ctx.spawnActor("Sign"), lost = ctx.spawnActor("Sign"), text = ctx.getComponent(sign, "Text3DComponent");
+  ctx.callComponentFunction(text, "setText", { text: "One" });
+  ctx.setVariableOn(text, "text", "Two");
+  ctx.invokeCustomEvent(sign, "Told", {});
+  ctx.log("log", "saw", "reads " + text.getVariable("text"));
+  ctx.callComponentFunction(ctx.getComponent(lost, "Text3DComponent"), "setText", { text: "Lost" });
+  ctx.destroyActor(lost);
+}`, { entryPoints: [event("onTick")] }),
+      script(`
+export function onBeginPlay(ctx) { ctx.log("log", "saw", "begins"); }
+export function onTextChanged(ctx) {
+  ctx.log("log", "saw", "changed to " + ctx.args.text);
+  ctx.callComponentFunction(ctx.getComponentById(ctx.self, "label"), "setText", { text: "Two!" });
+}
+export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
+        assetGuid: "sign-script", classId: "Sign",
+        entryPoints: [event("onBeginPlay"), event("onTextChanged", "label"), event("Told")],
+        components: [{ id: "label", classId: "Text3DComponent", properties: { text: "" } }] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    runtime.stop();
+    const log = commands.flatMap((command) => command.type === "log" && command.category === "saw" ? [command.message] : []);
+    // Its own handler's text applies without running it again.
+    expect(log).toEqual(["reads Two", "begins", "begins", "changed to One", "changed to Two", "told"]);
+  });
+
   it("Set RigidBody mass updates the physics backend, not only the Map", async () => {
     const runtime = createInProcessRuntime({
       seed: 1,
