@@ -25,6 +25,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { IImageProcessingConfigurationDefines } from "@babylonjs/core/Materials/imageProcessingConfiguration.defines";
 import { PrepareDefinesForPrePass } from "@babylonjs/core/Materials/materialHelper.functions";
 import { MaterialHelperGeometryRendering } from "@babylonjs/core/Materials/materialHelper.geometryrendering";
+import { tellFrontFromBack } from "./material-facing";
 import { AuthoredShadowFragmentOutput, createAuthoredShadowVertexOutput } from "./authored-shadow-output";
 import { createGeometryCaptureOutput } from "./geometry-capture-output";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
@@ -332,6 +333,7 @@ function createNodeMaterial(scene: Scene, name: string): NodeMaterial {
     shaderLanguage: ShaderLanguage.GLSL,
   });
   material.allowShaderHotSwapping = false;
+  tellFrontFromBack(material);
   return material;
 }
 
