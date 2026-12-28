@@ -71,7 +71,7 @@ export function ContentBrowserFolderTile({
         data-testid={`content-folder-${path}`}
         data-folder-path={path}
         data-selected={selected ? "true" : "false"}
-        aria-pressed={selecting ? selected : undefined}
+        aria-pressed={selecting || selected ? selected : undefined}
         className="flex h-full w-full flex-col rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={(event) => {
           event.stopPropagation();

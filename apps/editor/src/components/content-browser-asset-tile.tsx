@@ -104,7 +104,7 @@ export function ContentBrowserAssetTile({
         data-asset-path={asset.path}
         data-asset-guid={asset.header.guid}
         data-selected={selected ? "true" : "false"}
-        aria-pressed={selecting ? selected : undefined}
+        aria-pressed={selecting || selected ? selected : undefined}
         className="flex h-full w-full flex-col rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={(event) => {
           event.stopPropagation();
