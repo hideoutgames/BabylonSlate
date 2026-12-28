@@ -159,6 +159,18 @@ export function acceptsObjectReference(
     accepts?.some((type) => type.kind === "objectRef" && isAssignable(from, type, options)) === true;
 }
 
+/** Asset types that stand in for another: a Render Target Texture for a Texture, a Sprite Animation for an Animation (2D graphs play them). */
+const ASSET_TYPE_STAND_INS: Readonly<Record<string, readonly string[]>> = {
+  Texture: ["RenderTargetTexture"],
+  Material: ["MaterialInstance"],
+  Animation: ["SpriteAnimation"],
+};
+
+/** The asset types a picker offers for `assetType`, and a stored asset of that type may have: itself and its stand-ins. */
+export function assetTypesForPicker(assetType: string): string[] {
+  return [assetType, ...(ASSET_TYPE_STAND_INS[assetType] ?? [])];
+}
+
 /**
  * Can a value of `from` be wired into a pin of type `to`?
  */
