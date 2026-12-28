@@ -3,7 +3,7 @@ import {
   compileGraph, validateGraphs, pin, objectRef,
   type GraphNode, type LogicGraph, type NodeRegistry,
 } from "@haptic/scripting";
-import { createDefaultNodeRegistry } from "./index";
+import { createDefaultNodeRegistry, tweenNodes } from "./index";
 
 function node(registry: NodeRegistry, id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode {
   return { id, typeId, properties, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties) };
@@ -188,5 +188,11 @@ describe("Tween writable targets", () => {
     const validate = (getOnly: boolean) => validateGraphs([graph], { assetGuid: "a", members: [{ ...member, getOnly }] }, { registry });
     expect(validate(false).filter((entry) => entry.code === "pin.invalid_reference")).toEqual([]);
     expect(validate(true).some((entry) => entry.code === "pin.invalid_reference")).toBe(true);
+  });
+
+  it.each(["tween.actorScale", "tween.componentScale"])("%s starts at the original size", (typeId) => {
+    const pins = tweenNodes.find((entry) => entry.id === typeId)!.pins({});
+    expect(pins.filter((entry) => entry.id === "a" || entry.id === "b").map((entry) => entry.defaultValue))
+      .toEqual([{ x: 1, y: 1, z: 1 }, { x: 1, y: 1, z: 1 }]);
   });
 });
