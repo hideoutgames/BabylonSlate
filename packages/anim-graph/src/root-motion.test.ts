@@ -115,4 +115,17 @@ describe("root motion", () => {
     expect(delta.z).toBeCloseTo(0.5 * Math.SQRT1_2, 9);
     expect(delta.x).toBeCloseTo(-0.5 * Math.SQRT1_2, 9);
   });
+
+  it("walks on along the turn a pass ended with when the clip wraps", () => {
+    // Forward along its own heading for a unit, then a quarter turn on the spot: laps of a square.
+    const corner = { durationMs: 1000, stepMs: 500, x: [0, 0, 0], z: [0, 1, 1], yaw: [0, 0, 90] };
+    // From the turn's middle (facing 45°) into the next pass's first quarter, which walks half a unit facing 90°.
+    const wrap = animRootMotionDelta(corner, { from: 0.75, to: 1.25, inclusive: false, loop: true });
+    expect(wrap.yaw).toBeCloseTo(45, 9);
+    expect(wrap.x).toBeCloseTo(0.5 * Math.SQRT1_2, 9);
+    expect(wrap.z).toBeCloseTo(0.5 * Math.SQRT1_2, 9);
+    // Two whole passes: one side ahead, one side to the right, and half a turn.
+    const laps = animRootMotionDelta(corner, { from: 0, to: 2, inclusive: false, loop: true });
+    expect([laps.x, laps.z, laps.yaw]).toEqual([expect.closeTo(1, 9), expect.closeTo(1, 9), 180]);
+  });
 });
