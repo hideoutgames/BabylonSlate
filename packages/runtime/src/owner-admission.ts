@@ -29,7 +29,7 @@ interface OwnerAdmissionHost {
   sceneLoading(): boolean;
   streams(): Pick<SceneStreams, "actorReady" | "sceneReady" | "loading" | "actorLoading" | "actorInstance">;
   blocks(): Pick<SimulationBlocks, "active">;
-  layers(): Pick<SceneLayers, "get" | "anyReady">;
+  layers(): Pick<SceneLayers, "get" | "running" | "anyReady">;
   releaseAssets(ownerGuid: string): void;
   /** A destroyed owner's script state goes: its dispatcher bindings and flow state (`ScriptHost.releaseObject`). */
   releaseScriptState(owner: EngineObject): void;
@@ -118,7 +118,7 @@ export class OwnerAdmission {
     const streams = this.host.streams();
     if ((!ignorePause && this.host.paused()) || this.host.stopped() || actor.destroyed || this.host.blocks().active || !streams.actorReady(actor)) return false;
     if (!actor.sceneLayerId) return this.canTickScene();
-    return this.host.layers().get(actor.sceneLayerId)?.ready === true;
+    return this.host.layers().running(actor.sceneLayerId);
   }
 
   /**
@@ -153,8 +153,8 @@ export class OwnerAdmission {
     const actor = actorOf(owner);
     if (actor) return actor.world === world && this.canTickActor(actor);
     if (owner instanceof SceneLayer) {
-      const load = this.host.layers().get(owner.guid);
-      return load?.layer === owner && load.ready === true;
+      const layers = this.host.layers();
+      return layers.get(owner.guid)?.layer === owner && layers.running(owner.guid);
     }
     if (owner instanceof Scene) {
       return (owner === world.currentScene || (!this.host.paused() && streams.sceneReady(owner))) && this.canTickScene();
@@ -377,7 +377,7 @@ export class OwnerAdmission {
   private groupMayRun({ actor, spawned }: WaitingGroup): boolean {
     if (!actor) return true;
     if (spawned !== null) return this.host.world().spawnedActors !== spawned;
-    if (actor.sceneLayerId) return this.host.layers().get(actor.sceneLayerId)?.ready === true;
+    if (actor.sceneLayerId) return this.host.layers().running(actor.sceneLayerId);
     return this.canTickScene() && this.host.streams().actorReady(actor);
   }
 

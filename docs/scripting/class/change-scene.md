@@ -29,7 +29,7 @@ Leaves the current Scene and loads another one.
 
 - Turn **Preload Scene** off in a Scene that shows first, such as a logo or a title screen. With it on, that Scene appears only once the next Scene's files are loaded too.
 - The current Scene stays, and keeps running, while the new Scene's files load. [**Get Scene Loading Progress**](get-scene-loading-progress.md) moves from the moment the node runs, so a Scene Layer created before the change can show it.
-- Actors in the current Scene are removed and the new Scene loads in their place.
+- Then the current Scene stops: its actors and the Scene Layers it opened with stop ticking and are removed, and the new Scene loads in their place. Their **Event On Actor Destroyed** still runs.
 - What those actors spawn as they are removed, such as an explosion or loot from [**Event On Actor Destroyed**](event-on-actor-destroyed.md), is not created: **Spawn Actor** returns an empty reference there.
 - The Game Instance carries over.
 - Scene Layers made with [**Create Scene Layer**](create-scene-layer.md) stay too. A scene that creates its HUD in Event Begin Play adds another one each time you come back to it: remove the old one first with [**Remove Scene Layer**](remove-scene-layer.md) or [**Clear Scene Layer**](clear-scene-layer.md), or create it once in the Game Instance.
