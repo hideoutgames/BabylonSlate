@@ -1,0 +1,170 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { Scene } from "@babylonjs/core/scene";
+import {
+  MATERIAL_CATALOG,
+  createDefaultMaterialDocument,
+  createDefaultMaterialFunctionDocument,
+  lowerMaterialDocument,
+  materialPaletteNodes,
+  newCustomGlslProperties,
+  type MaterialDocument,
+  type MaterialDomain,
+  type MaterialFunctionDocument,
+  type MaterialNodeDefinition,
+} from "@haptic/shader-graph";
+import { compileMaterialPlan } from "./material-compiler";
+
+const DOMAINS = ["surface", "landscape", "decal", "postProcess", "particle", "text", "ui"] as const satisfies readonly MaterialDomain[];
+/** Nodes that hold other nodes' values: the reroute and function cases below compile every node through them. */
+const PLUMBING = /^(output|function|reroute|global)\./;
+type Definition = MaterialNodeDefinition;
+type Graph = Pick<MaterialDocument, "nodes" | "edges">;
+
+let engine: NullEngine, scene: Scene, image: Texture;
+beforeAll(() => {
+  engine = new NullEngine();
+  engine.getCaps().textureLOD = true;
+  scene = new Scene(engine);
+  image = new Texture(null, scene);
+  vi.spyOn(image, "isReady").mockReturnValue(true);
+});
+afterAll(() => { scene.dispose(); engine.dispose(); });
+
+function node(graph: Graph, id: string, type: string, properties: Record<string, unknown> = {}) {
+  graph.nodes.push({ id, type, position: { x: 0, y: 0 }, properties });
+}
+function wire(graph: Graph, source: string, sourcePin: string, target: string, targetPin: string) {
+  graph.edges.push({ id: `${source}-${sourcePin}-${target}-${targetPin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
+}
+
+/** The first output's pin id and type; Custom GLSL's come from its own interface. */
+function outputs(definition: Definition): { id: string; type: "float" | "vec2" | "vec3" | "vec4" | "texture" }[] {
+  if (definition.type === "custom.glsl") return [{ id: "out", type: "float" }];
+  // A generic output of unwired inputs is as narrow as their defaults: a Float.
+  return definition.outputs.map(({ id, type }) => ({ id, type: type.kind === "generic" || type.kind === "wildcard" ? "float" : type.kind }));
+}
+
+/** The node with its inputs unwired, but for a Texture it cannot pick itself. */
+function place(graph: Graph, definition: Definition): void {
+  const texture = definition.inputs.find((pin) => pin.type.kind === "texture");
+  node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe" });
+  if (!texture) return;
+  node(graph, "image", "param.texture", { name: "Image", textureGuid: "image" });
+  wire(graph, "image", "out", "probe", texture.id);
+}
+
+function empty(domain: MaterialDomain): MaterialDocument {
+  const doc = createDefaultMaterialDocument("Node", domain);
+  doc.nodes = doc.nodes.filter((entry) => entry.type.startsWith("output."));
+  doc.edges = [];
+  return doc;
+}
+
+/** Sums `sources` into the output's colour, so each is read; a Texture is sampled first. */
+function read(doc: MaterialDocument, domain: MaterialDomain, sources: readonly { node: string; pin: string; type: string }[]): void {
+  let total: [string, string] | null = null;
+  sources.forEach(({ node: source, pin, type }, index) => {
+    let value: [string, string] = [source, pin];
+    if (type === "texture") {
+      node(doc, `sample${index}`, "texture.sample");
+      wire(doc, source, pin, `sample${index}`, "texture");
+      value = [`sample${index}`, "rgb"];
+    }
+    if (total) {
+      node(doc, `sum${index}`, "math.add");
+      wire(doc, ...total, `sum${index}`, "a");
+      wire(doc, ...value, `sum${index}`, "b");
+      value = [`sum${index}`, "out"];
+    }
+    total = value;
+  });
+  const output = doc.nodes.find((entry) => entry.type.startsWith("output."))!;
+  wire(doc, ...total!, output.id, domain === "surface" || domain === "landscape" || domain === "decal" ? "baseColor" : "color");
+}
+
+async function shader(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument> = {}): Promise<string> {
+  const lowered = lowerMaterialDocument(doc, { functions });
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "node", resolveTexture: () => image });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  try {
+    const errors = await compiled.ready;
+    if (errors.length) throw new Error(JSON.stringify(errors));
+    return compiled.material.compiledShaders;
+  } finally {
+    compiled.dispose();
+  }
+}
+
+/** Each entry's error by node type, so one run names every node that fails. */
+async function failures(definitions: readonly Definition[], check: (definition: Definition) => Promise<string | null>): Promise<Record<string, string>> {
+  const failed: Record<string, string> = {};
+  for (const definition of definitions) {
+    const message = await check(definition).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+    if (message) failed[definition.type] = message;
+  }
+  return failed;
+}
+
+const offered = (domain: MaterialDomain): Definition[] => {
+  const types = new Set(materialPaletteNodes(domain).map(({ id }) => id));
+  return MATERIAL_CATALOG.filter(({ type }) => types.has(type) && !PLUMBING.test(type));
+};
+
+describe("every Material node", () => {
+  it.each(DOMAINS)("compiles in the %s domain, where the Add Node menu offers it", async (domain) => {
+    const definitions = offered(domain);
+    expect(definitions.length).toBeGreaterThan(90);
+    expect(await failures(definitions, async (definition) => {
+      const doc = empty(domain);
+      place(doc, definition);
+      read(doc, domain, outputs(definition).map(({ id, type }) => ({ node: "probe", pin: id, type })));
+      await shader(doc);
+      return null;
+    })).toEqual({});
+  });
+
+  // Every node, once: in the first domain that offers it.
+  const once = [...new Map(DOMAINS.flatMap((domain) => offered(domain).map((definition) => [definition.type, { definition, domain }] as const)).reverse()).values()];
+  const domainOf = new Map(once.map(({ definition, domain }) => [definition.type, domain]));
+
+  it("compiles to the same shader inside a Material Function and through a Named Reroute", async () => {
+    expect(await failures(once.map(({ definition }) => definition), async (definition) => {
+      const domain = domainOf.get(definition.type)!;
+      const pins = outputs(definition).filter(({ type }) => type !== "texture");
+      if (!pins.length) return null;
+      const direct = empty(domain);
+      place(direct, definition);
+      read(direct, domain, pins.map(({ id, type }) => ({ node: "probe", pin: id, type })));
+
+      const rerouted = empty(domain);
+      place(rerouted, definition);
+      for (const { id } of pins) {
+        node(rerouted, `declare_${id}`, "reroute.declaration", { name: `Named ${id}` });
+        node(rerouted, `use_${id}`, "reroute.usage", { declarationId: `declare_${id}` });
+        wire(rerouted, "probe", id, `declare_${id}`, "in");
+      }
+      read(rerouted, domain, pins.map(({ id, type }) => ({ node: `use_${id}`, pin: "out", type })));
+
+      const body: MaterialFunctionDocument = {
+        ...createDefaultMaterialFunctionDocument("Body"),
+        inputs: [], outputs: pins.map(({ id, type }) => ({ id, name: id, type })), nodes: [], edges: [],
+      };
+      place(body, definition);
+      node(body, "result", "function.output");
+      for (const { id } of pins) wire(body, "probe", id, "result", id);
+      const called = empty(domain);
+      node(called, "call", "function.call", { functionGuid: "body" });
+      read(called, domain, pins.map(({ id, type }) => ({ node: "call", pin: id, type })));
+
+      // Names carry the path of the node they came from; the code does not differ.
+      const code = (source: string) => source.replace(/\w*(?:probe|image|sum|call|sample|material|custom_)\w*/gi, "name").replace(/\/\/.*$/gm, "");
+      const expected = code(await shader(direct));
+      if (code(await shader(rerouted)) !== expected) return "differs through a Named Reroute";
+      if (code(await shader(called, { body })) !== expected) return "differs inside a Material Function";
+      return null;
+    })).toEqual({});
+  });
+});
