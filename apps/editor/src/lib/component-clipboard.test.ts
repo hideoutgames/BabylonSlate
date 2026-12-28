@@ -42,6 +42,13 @@ describe("pasteComponentData", () => {
     expect(pasteComponentData(pasted, copyComponentData({ classId: "Gauge", properties: {} }))).not.toHaveProperty("variables");
   });
 
+  it("keeps the actors the target's Object variables hold: the copy's belong to the Scene it came from", () => {
+    const actor = (actorId: string) => ({ $sceneValue: "reference", actorId });
+    const turret: SerializedComponent = { id: "turret", classId: "Turret", properties: {}, variables: { aim: actor("here"), speed: 1 } };
+    const copied = copyComponentData({ classId: "Turret", properties: {}, variables: { aim: actor("there"), allies: [actor("there")], speed: 4 } });
+    expect(pasteComponentData(turret, copied).variables).toEqual({ aim: actor("here"), speed: 4 });
+  });
+
   it("keeps no slot the target never had, and leaves a component of another class unchanged", () => {
     const unslotted = { ...target, properties: { text: "Old" } };
     expect(pasteComponentData(unslotted, { classId: "2DRichTextComponent", properties: { text: "New", layoutSlot: { padding: [2, 2, 2, 2] } } }).properties)

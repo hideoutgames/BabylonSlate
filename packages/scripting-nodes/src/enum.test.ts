@@ -40,8 +40,9 @@ const team = {
 describe("enum nodes", () => {
   it("types Make/Equal/Switch from the bound enum guid and members", () => {
     const registry = createDefaultNodeRegistry();
-    const makePins = registry.get("enum.make")!.pins({ ...team, value: "Red" });
+    const makePins = registry.get("enum.make")!.pins({ ...team, "default:value": "Red" });
     expect(makePins).toEqual([
+      expect.objectContaining({ id: "value", type: enumRef("enum-team"), direction: "in" }),
       expect.objectContaining({
         id: "out",
         type: enumRef("enum-team"),
@@ -72,7 +73,7 @@ describe("enum nodes", () => {
     };
     const idlePins = registry.get("enum.switch")!.pins(idleTeam);
     expect(idlePins.find((pin) => pin.id === enumSwitchCasePinId("idle"))?.name).toBe(
-      "Idle",
+      "idle",
     );
   });
 
@@ -92,7 +93,7 @@ describe("enum nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "make", "enum.make", { ...team, value: "Blue" }),
+        node(registry, "make", "enum.make", { ...team, "default:value": "Blue" }),
         node(registry, "log", "debug.log"),
       ],
       edges: [
@@ -123,7 +124,7 @@ describe("enum nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "make", "enum.make", { ...team, value: "Red" }),
+        node(registry, "make", "enum.make", { ...team, "default:value": "Red" }),
         node(registry, "sw", "enum.switch", team),
         node(registry, "red", "debug.log", { "default:message": "red" }),
         node(registry, "fallback", "debug.log", { "default:message": "other" }),
@@ -166,7 +167,19 @@ describe("enum nodes", () => {
     expect(compiled.source).toContain('"other"');
   });
 
-  it("compares Switch cases against the member name, not the Title Case pin label", () => {
+  it("names Switch and Select pins as a project Enum's members are typed, and an engine Enum's in Title Case", () => {
+    const registry = createDefaultNodeRegistry();
+    const labels = (typeId: string, enumGuid: string, names: string[]) =>
+      registry.get(typeId)!.pins({ enumGuid, members: names.map((name, value) => ({ id: `m${value}`, name, value })) })
+        .filter((pin) => names.some((_, value) => pin.id.endsWith(`m${value}`)) || pin.literalLabel)
+        .map((pin) => [pin.name, pin.literalLabel === true]);
+    for (const typeId of ["enum.switch", "enum.select"]) {
+      expect(labels(typeId, "enum-weapon", ["Sword_1", "maxHP"])).toEqual([["Sword_1", true], ["maxHP", true]]);
+      expect(labels(typeId, "engine:InputMode", ["gameOnly"])).toEqual([["Game Only", false]]);
+    }
+  });
+
+  it("compares Switch cases against the member name", () => {
     const registry = createDefaultNodeRegistry();
     const idle = {
       enumGuid: "enum-idle",
@@ -177,7 +190,7 @@ describe("enum nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "make", "enum.make", { ...idle, value: "idle" }),
+        node(registry, "make", "enum.make", { ...idle, "default:value": "idle" }),
         node(registry, "sw", "enum.switch", idle),
         node(registry, "log", "debug.log", { "default:message": "hit" }),
       ],

@@ -16,7 +16,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { ENUM_VALUE_MAX, enumMemberId, structFieldKey } from "@haptic/scripting";
+import { ENUM_VALUE_MAX, enumMemberId, structFieldKey, type StructField } from "@haptic/scripting";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useDeleteTypeMember } from "./use-delete-type-member";
@@ -45,6 +45,10 @@ import {
   memberKey,
   parseMemberIndex,
 } from "../lib/type-asset-payload";
+
+/** A TagContainer is stored as its built-in Structure but is a type of its own in every picker. */
+const fieldPickerType = (field: StructField) =>
+  field.typeId === "struct" && field.typeClassId === "engine:TagContainer" ? "tagContainer" : field.typeId;
 
 export function TypeMembersPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -282,9 +286,9 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
               expanded: false,
               renamable: true,
               draggable: false,
-              icon: <TypeColorMark colorVar={pinPickerColorVar(field.typeId)} />,
+              icon: <TypeColorMark colorVar={pinPickerColorVar(fieldPickerType(field))} />,
               preview: (
-                <span className="text-xs text-muted-foreground">{pinPickerLabel(field.typeId)}</span>
+                <span className="text-xs text-muted-foreground">{pinPickerLabel(fieldPickerType(field))}</span>
               ),
               trailing: (
                 <MoveButtons

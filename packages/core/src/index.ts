@@ -99,6 +99,7 @@ export * from "./asset-catalog";
 export * from "./asset-file-name";
 export * from "./asset-folders";
 export * from "./asset-queries";
+export * from "./search-words";
 export * from "./material-parameter-assets";
 export * from "./material-parameter-value";
 export * from "./play-preview-aspect";
@@ -187,7 +188,7 @@ export * from "./save-game-service";
 export * from "./session-save-storage";
 export * from "./actor-property-references";
 
-export { clearScenePropertyReferences, remapScenePropertyReferences } from "./scene-property-references";
+export { clearScenePropertyReferences, holdsScenePropertyReference, remapScenePropertyReferences } from "./scene-property-references";
 export * from "./console-command";
 export * from "./extension-library";
 export * from "./platform-directives";

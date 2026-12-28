@@ -45,6 +45,8 @@ export interface AssetPickerProps {
    * Materials alone.
    */
   createTypes?: readonly string[];
+  /** Said when no row is listed; a host that narrows `assets` by more than their type says why. */
+  emptyLabel?: string;
   "data-testid"?: string;
 }
 
@@ -65,6 +67,7 @@ export function AssetPicker({
   createOptions,
   opensCreated = true,
   createTypes,
+  emptyLabel = "No Assets of This Type",
   "data-testid": testId,
 }: AssetPickerProps) {
   const api = useAssetCreate();
@@ -146,7 +149,7 @@ export function AssetPicker({
       title={title}
       items={items}
       placeholder="Search Assets"
-      emptyLabel="No Assets of This Type"
+      emptyLabel={emptyLabel}
       busy={creatingId !== null}
       status={
         error ? (

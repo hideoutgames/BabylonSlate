@@ -43,7 +43,8 @@ beforeAll(async () => {
   for (const guid of ["tex-other", "tex-active"]) {
     await assetRegistry.createAsset("project", `${guid}.hasset`, {
       guid, type: "Texture", name: guid, version: 1,
-      dependencies: [], payload: {}, chunks: [],
+      dependencies: [], chunks: [],
+      payload: guid === "tex-active" ? { usage: "albedo", compressionState: "encode_failed", encodeError: "Encoding failed" } : {},
     });
   }
   await assetRegistry.createAsset("project", "env-hdr.hasset", {
@@ -71,7 +72,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     {
       id: "active",
       ref: { path: "assets/tex-active.hasset" },
-      content: { usage: "albedo", compressionState: "encode_failed", encodeError: "Encoding failed" },
+      // Opened before its encode ran.
+      content: { usage: "albedo", compressionState: "none" },
     },
   ],
 })));
@@ -92,12 +94,13 @@ afterEach(() => {
 });
 
 describe("Texture editor", () => {
-  it("retries encoding for the asset at the active document path", () => {
+  it("shows what an encode wrote to the file while the Texture was open, and retries it for the active document", () => {
     render(
       <DocumentWorkspaceProvider documentId="active">
         <TextureDetailsPanel {...({} as IDockviewPanelProps)} />
       </DocumentWorkspaceProvider>,
     );
+    expect(screen.getByTestId("texture-compression-state").textContent).toBe("Failed");
     fireEvent.click(screen.getByTestId("texture-retry-encode"));
     expect(retryTextureEncoding).toHaveBeenCalledWith("tex-active", { force: true, payload: expect.objectContaining({ usage: "albedo" }) });
   });
@@ -310,22 +313,24 @@ describe("Texture editor", () => {
     await waitFor(() => expect(queued()).toEqual([["albedo", 512, 2]]));
     const quality = screen.getByLabelText("Compression Quality");
     fireEvent.focus(quality);
-    fireEvent.change(quality, { target: { value: "4" } });
+    fireEvent.change(quality, { target: { value: "9" } });
     fireEvent.blur(quality);
-    await waitFor(() => expect(queued().at(-1)).toEqual(["albedo", 512, 4]));
+    // The scale ends at 3.
+    await waitFor(() => expect(queued().at(-1)).toEqual(["albedo", 512, 3]));
     pick("Usage", "Particle");
-    await waitFor(() => expect(queued().at(-1)).toEqual(["particle", 512, 4]));
+    await waitFor(() => expect(queued().at(-1)).toEqual(["particle", 512, 3]));
     // The default the edit returns to is not the saved value either.
     pick("Downsample", "Full");
-    await waitFor(() => expect(queued().at(-1)).toEqual(["particle", 2048, 4]));
+    await waitFor(() => expect(queued().at(-1)).toEqual(["particle", 2048, 3]));
     expect(registry.getByGuid("tex")!.header.payload).toMatchObject({ usage: "albedo", compressionQuality: 2 });
   });
 
-  it("keeps Pixel Art Textures free of compression quality", () => {
-    render(<TextureDetails guid="tex-sprite" dependencies={[]} payload={{ usage: "pixelArt", compressionState: "none" }} onChange={vi.fn()} />);
+  it("keeps Pixel Art Textures free of compression quality, and of the state of an encode kept from another Usage", () => {
+    render(<TextureDetails guid="tex-sprite" dependencies={[]} payload={{ usage: "pixelArt", compressionState: "compressed" }} onChange={vi.fn()} />);
     expect(screen.getByTestId("property-usage")).toBeTruthy();
     expect(screen.getByTestId("property-downsample")).toBeTruthy();
     expect(screen.queryByTestId("property-compressionQuality")).toBeNull();
+    expect(screen.getByTestId("texture-compression-state").textContent).toBe("Not Compressed");
   });
 
   it("previews the decoded pixels", async () => {

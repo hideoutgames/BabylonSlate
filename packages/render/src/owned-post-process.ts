@@ -2,7 +2,7 @@ import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { PostProcess } from "@babylonjs/core/PostProcesses/postProcess";
-import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
+import { retireOwnedEffect, retireReplacedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 
 const guardedEffects = new WeakSet<Effect>();
 function guardDisposedEffectPolling(effect: Effect): void {
@@ -73,18 +73,15 @@ export class OwnedPostProcess extends PostProcess {
         holdersOf(store, key).add(this);
       }
     }
-    const previous = this.getEffect();
-    const references = previous?._refCount;
-    try {
-      super.updateEffect(...args);
-    } finally {
-      const current = this.getEffect();
-      if (current) guardDisposedEffectPolling(current);
-      // EffectWrapper overwrites its DrawWrapper without releasing the prior
-      // reference. A cached same-Effect update also acquires another reference.
-      if (previous && (previous !== current || previous._refCount > references!))
-        this.track(retireOwnedEffect(previous, () => previous.dispose()));
-    }
+    const retirement = retireReplacedEffect(() => this.getEffect(), () => {
+      try {
+        super.updateEffect(...args);
+      } finally {
+        const current = this.getEffect();
+        if (current) guardDisposedEffectPolling(current);
+      }
+    });
+    if (retirement) this.track(retirement);
   }
 
   private track(retirement: OwnedEffectRetirement): void {

@@ -195,7 +195,7 @@ export function renderTargetCapturePropertyRows(
       kind: "enum", id: rowId(actorId, component.id, "quality"), label: "Quality", value: capture.quality,
       defaultValue: "fast",
       options: RENDER_TARGET_CAPTURE_QUALITIES.map((value) => ({ value, label: RENDER_TARGET_CAPTURE_QUALITY_LABELS[value] })),
-      description: "Fast draws a lightweight pass. High Quality renders like a camera here, with its own sun shadows, water refraction, ambient occlusion and outlines, and leaves tone mapping, bloom, vignette, color grading and post-processing to the view that shows the image, so a monitor in the world matches the scene around it. Full Quality also applies them, as a camera's own image does. Both differ from a camera only in planar water mirrors, and in which lights shine and which point and spot lights cast shadows when more ask than the device allows. Both cost about a second camera, including their own sun shadow maps each captured frame: keep their Render Target at 512 × 512 or smaller, and turn off Capture Every Frame for images that rarely change. Scene Color targets only.",
+      description: "High and Full Quality cost about as much as a second camera; Full Quality also applies the screen effects.",
       onChange: (value) => update("quality", value),
     },
     ...(["enabled", "captureEveryFrame", "captureOnlyActors"] as const).flatMap((key): PropertyRow[] => [{

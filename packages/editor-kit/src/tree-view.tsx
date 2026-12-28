@@ -926,7 +926,7 @@ export function TreeView({
                     ? "bg-accent/50 outline outline-1 -outline-offset-1 outline-ring"
                     : "",
                   index === activeIndex &&
-                    "group-focus-visible/tree:outline group-focus-visible/tree:outline-1 group-focus-visible/tree:outline-inset group-focus-visible/tree:outline-ring",
+                    "group-focus-visible/tree:outline group-focus-visible/tree:outline-1 group-focus-visible/tree:-outline-offset-1 group-focus-visible/tree:outline-ring",
                 )}
                 style={{
                   top,

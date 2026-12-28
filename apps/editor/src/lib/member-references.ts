@@ -305,7 +305,6 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     }
     case "enumMember": {
       if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
-      if (node.type === "enum.make") return node.data.enumGuid === target.enumGuid && node.data.value === target.memberId;
       return usesMemberPin(node, target, ctx.slice);
     }
     case "interfaceMethod":
@@ -754,10 +753,6 @@ export function rewriteTypeMemberValues(
           const next = walkSlot(slot, node.data[key], target, fieldsOf, visit);
           if (next === node.data[key]) continue;
           node.data[key] = next;
-          changed.add(node);
-        }
-        if (target.kind === "enumMember" && node.type === "enum.make" && node.data.enumGuid === target.enumGuid && node.data.value === target.memberId) {
-          node.data.value = replacement;
           changed.add(node);
         }
         // The pin goes with its member: hydration drops it, and a wire left on it would show nowhere.

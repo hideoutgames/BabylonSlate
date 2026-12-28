@@ -422,6 +422,73 @@ describe("AnimGraphEditor", () => {
     ]);
   });
 
+  it("edits every variable type's default value", () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [
+      { id: "b", name: "Grounded", typeId: "bool", defaultValue: false },
+      { id: "i", name: "Combo", typeId: "int", defaultValue: 0 },
+      { id: "f", name: "Speed", typeId: "float", defaultValue: 0 },
+      { id: "s", name: "Weapon", typeId: "string", defaultValue: "" },
+    ];
+    renderAnimGraph(doc);
+    const defaults = (id: string) => within(screen.getByTestId(`anim-graph-variable-default-${id}`));
+    fireEvent.click(defaults("b").getByRole("checkbox"));
+    for (const [id, text] of [["i", "3"], ["f", "1.5"], ["s", "Bow"]] as const) {
+      const field = defaults(id).getByRole("textbox");
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value: text } });
+      act(() => field.blur());
+    }
+    expect(lastCommit().variables.map((row) => row.defaultValue)).toEqual([true, 3, 1.5, "Bow"]);
+  });
+
+  it("refuses a variable name another variable has, with the reason, whatever its capitals", () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [
+      { id: "var-1", name: "Speed", typeId: "float", defaultValue: 0 },
+      { id: "var-2", name: "Turn", typeId: "float", defaultValue: 0 },
+    ];
+    renderAnimGraph(doc);
+    const name = screen.getByTestId("anim-graph-variable-name-var-2") as HTMLInputElement;
+    act(() => name.focus());
+    fireEvent.change(name, { target: { value: "speed" } });
+    act(() => name.blur());
+    expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(name.value).toBe("Turn");
+    expect(screen.getByText('A variable named "speed" already exists.')).toBeTruthy();
+    act(() => name.focus());
+    fireEvent.change(name, { target: { value: "Turn Rate" } });
+    expect(screen.queryByText('A variable named "speed" already exists.')).toBeNull();
+    act(() => name.blur());
+    expect(lastCommit().variables[1]!.name).toBe("Turn Rate");
+  });
+
+  it("keeps a state's graph and events when it is duplicated, and as they were copied when it is pasted", async () => {
+    const doc = locoGraph();
+    const run = machineOf(doc).states.find((state) => state.id === "run")!;
+    run.events = { enter: "RunStarted" };
+    const { container } = renderAnimGraph(doc);
+    const card = () => container.querySelector('.react-flow__node[data-id="run"]');
+    await waitFor(() => expect(card()).not.toBeNull());
+    fireEvent.click(card()!);
+    fireEvent.click(screen.getByTestId("graph-copy"));
+    fireEvent.click(screen.getByTestId("graph-duplicate"));
+    await waitFor(() => expect(machineOf(lastCommit()).states).toHaveLength(3));
+    const stored = machineOf(lastCommit()).states.find((state) => state.id === "run")!;
+    expect(playerData(lastCommit(), "run")).toMatchObject({ assetGuid: "anim-1" });
+    expect(machineOf(lastCommit()).states[2]).toMatchObject({ stateGraph: stored.stateGraph, events: run.events });
+
+    const edited = structuredClone(doc);
+    machineOf(edited).states = machineOf(edited).states.filter((state) => state.id !== "run");
+    machineOf(edited).transitions = [];
+    act(() => store.reset(edited as unknown as Record<string, unknown>));
+    await waitFor(() => expect(card()).toBeNull());
+    fireEvent.click(screen.getByTestId("graph-paste"));
+    await waitFor(() => expect(machineOf(lastCommit()).states).toHaveLength(2));
+    expect(machineOf(lastCommit()).states[1]).toMatchObject({ stateGraph: stored.stateGraph, events: run.events });
+    expect(machineOf(lastCommit()).entryStateId).toBe("idle");
+  });
+
   it("asks before removing a variable a transition rule reads, then removes it", () => {
     const doc = locoGraph();
     doc.variables = [{ id: "var-speed", name: "Speed", typeId: "float", defaultValue: 0 }];
@@ -501,6 +568,18 @@ describe("AnimGraphEditor", () => {
           ],
         },
       },
+      {
+        id: "cached",
+        name: "Cached",
+        position: { x: 1100, y: 80 },
+        stateGraph: {
+          nodes: [
+            { id: "use", type: "anim.pose.useCachedPose", position: { x: 0, y: 0 }, data: { name: "Locomotion" } },
+            { id: "output", type: "anim.pose.output", position: { x: 0, y: 0 }, data: { __protected: true } },
+          ],
+          edges: [{ id: "1", source: "use", sourceHandle: "pose", target: "output", targetHandle: "pose" }],
+        },
+      },
     );
     renderAnimGraph(doc);
     await waitFor(() => {
@@ -513,6 +592,8 @@ describe("AnimGraphEditor", () => {
     );
     // A state whose graph is more than one player shows that it plays a State Graph.
     expect(screen.getByTestId("anim-state-node-clip-mixed").textContent).toBe("State Graph");
+    // So does one that plays a pose cached in another state.
+    expect(screen.getByTestId("anim-state-node-clip-cached").textContent).toBe("State Graph");
     // A state that plays a Blend Space names it.
     expect(screen.getByTestId("anim-state-node-clip-moving").textContent).toBe("BS_Locomotion");
   });
@@ -587,6 +668,19 @@ describe("AnimGraphEditor", () => {
     // Cover Run too.
     fireEvent.click(within(screen.getByTestId("property-row-aliasState-run")).getByRole("checkbox").parentElement!.querySelector("input")!);
     expect(machineOf(lastCommit()).aliases).toEqual([{ id: "struck", name: "Struck", position: { x: 0, y: 400 }, anyState: false, stateIds: ["idle", "run"] }]);
+  });
+
+  it("keeps a selected State Alias in the Inspector when the canvas changes", async () => {
+    const doc = locoGraph();
+    machineOf(doc).aliases = [{ id: "struck", name: "Struck", position: { x: 0, y: 400 }, anyState: true, stateIds: [] }];
+    const { container } = renderAnimGraph(doc);
+    await waitFor(() => expect(screen.getByTestId("anim-alias-node-struck")).toBeTruthy());
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="struck"]')!);
+    await waitFor(() => expect(screen.getByTestId("anim-graph-alias")).toBeTruthy());
+    const before = store.applyAssetDocumentChange.mock.calls.length;
+    fireEvent.click(screen.getByTestId("graph-format"));
+    await waitFor(() => expect(store.applyAssetDocumentChange.mock.calls.length).toBe(before + 1));
+    expect(screen.getByTestId("anim-graph-alias")).toBeTruthy();
   });
 
   it("formats the State Machine in layers from the entry state in one change", async () => {

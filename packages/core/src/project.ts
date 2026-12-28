@@ -1,6 +1,7 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
 import { normalizeColorPalettes, type ColorPalette } from "./color-palettes";
 import { normalizePlayFrameCap, type PlayFrameCap } from "./play-frame-cap";
+import { MAX_RENDER_SIZE } from "./play-preview-aspect";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, UNITS_PER_METRE } from "./world-units";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
@@ -249,7 +250,7 @@ export interface ProjectSettings {
   touchMinTargetPx: number;
   /**
    * Play / Preview / exported game frame cap, which also paces game logic: `PLAY_FRAME_CAP_AUTOMATIC` (the default)
-   * leaves it to the device the game runs on (`resolvePlayFrameCap`); `PLAY_FRAME_CAP_DISPLAY` (0) runs at the display's
+   * leaves it to the engine (`resolvePlayFrameCap`: the display's refresh rate); `PLAY_FRAME_CAP_DISPLAY` (0) runs at the display's
    * refresh rate; a cap in fps paces at the largest even division of the measured refresh rate at or below it
    * (`RenderScheduler`). Editor viewports use Engine Settings.
    */
@@ -901,8 +902,8 @@ export function normalizeRenderProjectSettings(input: unknown): RenderProjectSet
     effects: normalizeRenderEffectsSettings(value?.effects),
     water: normalizeWaterProjectSettings(value?.water),
     customResolution: value?.customResolution === true,
-    width: normalizePositiveInt(value?.width, DEFAULT_RENDER_WIDTH),
-    height: normalizePositiveInt(value?.height, DEFAULT_RENDER_HEIGHT),
+    width: Math.min(normalizePositiveInt(value?.width, DEFAULT_RENDER_WIDTH), MAX_RENDER_SIZE),
+    height: Math.min(normalizePositiveInt(value?.height, DEFAULT_RENDER_HEIGHT), MAX_RENDER_SIZE),
     blackBars: value?.blackBars === true,
     upscaling: value?.upscaling === "pixelated" ? "pixelated" : "smooth",
     nativeResolutionSceneLayers: value?.nativeResolutionSceneLayers === true,

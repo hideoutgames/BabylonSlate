@@ -338,7 +338,7 @@ describe("p20-editor-scene-freeze", () => {
     const editor = handle.editor!;
     const mesh = editor.sync.meshForActor("hero")!;
     editor.camera.camera.radius = 0.5;
-    editor.frameActor("hero");
+    editor.frameActors(["hero"]);
     editor.camera.camera.getViewMatrix();
 
     expect(editor.camera.camera.target).not.toBe(mesh.getAbsolutePosition());
@@ -366,9 +366,9 @@ describe("p20-editor-scene-freeze", () => {
       ],
     });
     const editor = handle.editor!;
-    editor.frameActor("hero");
+    editor.frameActors(["hero"]);
     editor.camera.camera.radius = 0.5;
-    editor.frameActor("hero");
+    editor.frameActors(["hero"]);
     editor.camera.camera.getViewMatrix();
     expect(editor.camera.camera.radius).toBeGreaterThanOrEqual(ACTOR_FRAMING_MIN_RADIUS);
   });

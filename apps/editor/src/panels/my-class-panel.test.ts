@@ -687,7 +687,7 @@ describe("Class tree kind icons", () => {
 
   it("shows each member's node-header kind", () => {
     const graph: SerializedGraph = {
-      nodes: [node("begin", "flow.event.beginPlay"), node("jump", "input.actionEvent", { title: "Event Jump" })],
+      nodes: [node("begin", "flow.event.beginPlay"), node("jump", "input.actionEvent", { title: "Event Jump" }), node("global", "globalEvent.event")],
       edges: [],
       members: [
         { id: "fn", kind: "function", name: "Move", pins: [] },
@@ -699,8 +699,8 @@ describe("Class tree kind icons", () => {
       ],
       functionGraphs: { wait: { nodes: [node("delay", "timers.delay")], edges: [] } },
     };
-    expect(["begin", "jump", "fn", "pure", "wait", "impl", "dispatcher", "iface"].map((id) => iconKind(graph, id, { classId: "Hero" })))
-      .toEqual(["event", "input-event", "function", "pure", "latent", "interface", "dispatcher", "interface"]);
+    expect(["begin", "jump", "global", "fn", "pure", "wait", "impl", "dispatcher", "iface"].map((id) => iconKind(graph, id, { classId: "Hero" })))
+      .toEqual(["event", "input-event", "global-event", "function", "pure", "latent", "interface", "dispatcher", "interface"]);
   });
 
   it("shows an inherited function's kind from the parent Class", () => {

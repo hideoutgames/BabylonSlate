@@ -13,10 +13,11 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
  *   so a binding replaced before that is never made.
  *
  * What it holds starts unknown, and is unknown again after a lost context (`reset`) and after Babylon's own brute force
- * reset, `wipeCaches(true)`: an unknown value equals nothing, so the next call is made. Vertex arrays other than the
- * default one are recorded once and never compared. It stands as functions of the context's own, below any measurement or
- * follower put before it later (`webgl-call-timer.ts`, `repeated-frames.ts`): those see the calls Babylon makes, and
- * `skipped` says how many of them stopped here.
+ * reset, `wipeCaches(true)`: an unknown value equals nothing, so the next call is made. Bindings that wait outlive that
+ * reset: they are made first, and the default vertex array's own, which can only be made while it is bound, goes on
+ * waiting for its return. Vertex arrays other than the default one are recorded once and never compared. It stands as
+ * functions of the context's own, below any measurement or follower put before it later (`webgl-call-timer.ts`,
+ * `repeated-frames.ts`): those see the calls Babylon makes, and `skipped` says how many of them stopped here.
  */
 
 type Gl = WebGL2RenderingContext;
@@ -151,7 +152,11 @@ export function installGlStateFilter(gl: Gl): GlStateFilter & { reset(keepPendin
     },
 
     bindBuffer(target: number, buffer: WebGLBuffer | null) {
-      if (!enabled) { if (target === TRANSFORM_FEEDBACK_BUFFER) flush(); }
+      if (!enabled) {
+        if (target === TRANSFORM_FEEDBACK_BUFFER) flush();
+        // Off, one binding can still wait: the default vertex array's, from before the switch. This one replaces it.
+        else if (target === ELEMENT_ARRAY_BUFFER) element = elementHeld = buffer;
+      }
       else if (target === ARRAY_BUFFER) { unmade(array !== arrayHeld, buffer === arrayHeld); array = buffer; return; }
       else if (target === ELEMENT_ARRAY_BUFFER) { unmade(element !== elementHeld, buffer === elementHeld); element = buffer; return; }
       else if (target === UNIFORM_BUFFER) { unmade(uniform !== uniformHeld, buffer === uniformHeld); uniform = buffer; return; }
@@ -278,14 +283,29 @@ export function installGlStateFilter(gl: Gl): GlStateFilter & { reset(keepPendin
       flush();
       enabled = next;
       // Off, bindings go past what is held here, so nothing of it stands.
-      forget();
+      forgetHeld();
     },
     /** Everything is unknown from now on; `keepPending` first makes the bindings that still wait (a lost context has none). */
     reset(keepPending) {
-      if (keepPending) flush();
-      forget();
+      if (!keepPending) return forget();
+      flush();
+      forgetHeld();
     },
   };
+
+  /**
+   * Forgets what the context holds while its bindings stand. A vertex array other than the default one stays the bound
+   * one, as nothing is held about it, and a binding of the default one that waits for its return goes on waiting: it can
+   * only be made there.
+   */
+  function forgetHeld(): void {
+    const bound = vertexArray;
+    const waiting = defaultElement !== defaultElementHeld ? defaultElement : UNKNOWN;
+    forget();
+    if (bound === null || bound === UNKNOWN) return;
+    vertexArray = bound;
+    defaultElement = waiting;
+  }
 
   function forget(): void {
     viewX = red = depth = stencil = NaN;

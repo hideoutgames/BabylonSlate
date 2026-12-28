@@ -558,6 +558,20 @@ describe("EngineSettingsForm focus", () => {
     });
   });
 
+  it("lists the Feature Test starter under Templates only in Debug Mode, as the project creator does", async () => {
+    const page = (debugMode: boolean) => {
+      const settings = { ...defaultEngineSettings(), debugMode };
+      return <AppSettingsProvider key={String(debugMode)} store={{ load: async () => settings, save: async () => {}, update: async () => settings }}>
+        <EngineSettingsForm settings={settings} onChange={vi.fn()} categoryId="templates" />
+      </AppSettingsProvider>;
+    };
+    const view = render(page(true));
+    expect(await view.findByText("Feature Test")).toBeTruthy();
+    view.rerender(page(false));
+    expect(await view.findAllByText("Built-in")).toHaveLength(3);
+    expect(view.queryByText("Feature Test")).toBeNull();
+  });
+
   it("adds a Material Preview tab from the keep dropdown", () => {
     const onChange = vi.fn();
     const { getByTestId } = render(

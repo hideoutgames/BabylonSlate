@@ -35,6 +35,7 @@ import {
   ensureTilesetTiles,
   tilesetTerrainById,
   tilesetTileRect,
+  tilesetAtlasTileCount,
   DEFAULT_TILE_ANIMATION_FRAME_DURATION_MS,
   normalizeTilesetPayload,
   fullCollision2DBlocks,
@@ -55,6 +56,8 @@ import { TileSwatch } from "./tileset-autotiles-window";
 
 /** The Autotiles window's dock id, opened from the Inspector. */
 const AUTOTILES_WINDOW = "tileset-autotiles";
+/** An atlas is cut at whole pixels, so a scrub moves by one of them at a time. */
+const WHOLE_PIXELS = { precision: 0, sensitivity: 1 } as const;
 
 const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 
@@ -413,7 +416,8 @@ export function TilesetEditor({
       label: "Tile Width",
       value: tileSize.width,
       min: 1,
-      onChange: (width) => setTileSize((current) => ({ ...current, width })),
+      ...WHOLE_PIXELS,
+      onChange: (width) => setTileSize((current) => ({ ...current, width: Math.floor(width) })),
     },
     {
       id: "tileHeight",
@@ -421,7 +425,8 @@ export function TilesetEditor({
       label: "Tile Height",
       value: tileSize.height,
       min: 1,
-      onChange: (height) => setTileSize((current) => ({ ...current, height })),
+      ...WHOLE_PIXELS,
+      onChange: (height) => setTileSize((current) => ({ ...current, height: Math.floor(height) })),
     },
   ];
   const layoutRows: PropertyRow[] = [
@@ -430,19 +435,24 @@ export function TilesetEditor({
       kind: "number",
       label: "Margin",
       value: tileset.margin,
+      min: 0,
+      ...WHOLE_PIXELS,
       // Fewer tiles fit a wider margin or spacing, and those past the last lose what was set on them.
       commitOnEnd: true,
-      onChange: (value) => commit({ ...tileset, margin: value }, "margin"),
+      onChange: (value) => commit({ ...tileset, margin: Math.floor(value) }, "margin"),
     },
     {
       id: "spacing",
       kind: "number",
       label: "Spacing",
       value: tileset.spacing,
+      min: 0,
+      ...WHOLE_PIXELS,
       commitOnEnd: true,
-      onChange: (value) => commit({ ...tileset, spacing: value }, "spacing"),
+      onChange: (value) => commit({ ...tileset, spacing: Math.floor(value) }, "spacing"),
     },
   ];
+  const missingFrames = [...new Set((selected?.animation ?? []).filter((id) => id > tilesetAtlasTileCount(tileset)))];
   const tileRows: PropertyRow[] = [
     {
       id: "flags",
@@ -457,6 +467,9 @@ export function TilesetEditor({
       kind: "text",
       label: "Animation Frames",
       value: (selected?.animation ?? []).join(", "),
+      error: missingFrames.length === 0 ? undefined
+        : missingFrames.length === 1 ? `Tile ${missingFrames[0]} is not in this Tileset.`
+          : `Tiles ${missingFrames.join(", ")} are not in this Tileset.`,
       onChange: (value) =>
         patchTile({
           animation: value
@@ -472,9 +485,11 @@ export function TilesetEditor({
       unit: "ms",
       value: selected?.animationFrameDurationMs ?? DEFAULT_TILE_ANIMATION_FRAME_DURATION_MS,
       min: 1,
+      precision: 0,
+      sensitivity: 1,
       onChange: (value) =>
         patchTile(
-          { animationFrameDurationMs: Math.max(1, Math.floor(value)) },
+          { animationFrameDurationMs: Math.floor(value) },
           "animationFrameDurationMs",
         ),
     },
@@ -494,8 +509,8 @@ export function TilesetEditor({
           onClick={() =>
             commit({
               ...tileset,
-              tileWidth: Math.max(1, Math.floor(tileSize.width)),
-              tileHeight: Math.max(1, Math.floor(tileSize.height)),
+              tileWidth: tileSize.width,
+              tileHeight: tileSize.height,
             })
           }
           data-testid="tileset-confirm-tile-size"
@@ -547,7 +562,7 @@ export function TilesetEditor({
           </Badge>
         ) : null}
       </div>
-      <FieldSet className="gap-1 px-3 py-2" data-testid="tileset-collision-section">
+      <FieldSet className="gap-1 p-2" data-testid="tileset-collision-section">
         <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
         {/* The tile drawn large with its shapes, edited as the Sprite Preview edits a Sprite's. */}
         <div

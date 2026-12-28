@@ -1,5 +1,4 @@
 import {
-  assetFileSuffix,
   contentEntryNameError,
   EXTENSION_ASSET_FORMAT_VERSION,
   newAssetGuid,
@@ -146,7 +145,7 @@ export async function createProjectAsset(options: {
 /**
  * Where New Asset writes an asset named `name`: the file-name rule's path (`AssetRegistry.newAssetPath`:
  * safe ASCII stem, numbered on a collision in any letter case, a Class's class id unique among the
- * project's and engine classes). Refuses a name another asset of the type's suffix in the folder shows.
+ * project's and engine classes). Refuses a name another asset of the type in the folder shows.
  * A registry without those reads (a test double) gets the unnumbered `newAssetFileName`.
  */
 function newAssetRelativePath(
@@ -157,7 +156,7 @@ function newAssetRelativePath(
   name: string,
 ): string {
   const suffix = newAssetFileSuffix(type);
-  if (registry.isAssetNameTaken?.(rootId, folderRelative, name, suffix)) {
+  if (registry.isAssetNameTaken?.(rootId, folderRelative, name, type)) {
     throw new Error(`An asset named "${name}" already exists in this folder.`);
   }
   return registry.newAssetPath
@@ -211,7 +210,7 @@ function newAssetName(requested: string): string {
 
 /**
  * Display name for a picker-created asset: the requested name (or `New<Type>`) when no asset of the
- * type's suffix in `folderPath` shows it (letter case ignored), else `Name 2`, `Name 3`. The file name
+ * type in `folderPath` shows it (letter case ignored), else `Name 2`, `Name 3`. The file name
  * and a Class's class id are numbered separately by the file-name rule when they collide.
  */
 export function uniqueNewAssetName(options: {
@@ -219,15 +218,14 @@ export function uniqueNewAssetName(options: {
   preferred?: string;
   /** Full folder path (`assets/Levels`). */
   folderPath: string;
-  assets: Iterable<{ path: string; header: { name: string } }>;
+  assets: Iterable<{ path: string; header: { name: string; type: string } }>;
 }): string {
   const requested = options.preferred?.trim() || `New${options.type}`;
-  const suffix = newAssetFileSuffix(options.type);
   const prefix = `${options.folderPath.replace(/\/+$/, "")}/`;
   const shown = new Set<string>();
   for (const asset of options.assets) {
     if (!asset.path.startsWith(prefix) || asset.path.slice(prefix.length).includes("/")) continue;
-    if (assetFileSuffix(asset.path.slice(prefix.length)) !== suffix) continue;
+    if (asset.header.type !== options.type) continue;
     shown.add(foldNameCase(asset.header.name.trim()));
   }
   return nextAssetCopyName(requested, (candidate) => shown.has(foldNameCase(candidate)));

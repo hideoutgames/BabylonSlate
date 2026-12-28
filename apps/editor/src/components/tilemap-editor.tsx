@@ -1527,7 +1527,7 @@ export function TilemapPaint({
     return cellAt((rect?.left ?? 0) + (rect?.width || cssSize.width) / 2, (rect?.top ?? 0) + (rect?.height || cssSize.height) / 2)
       ?? { x: 0, y: 0 };
   };
-  /** Keys go to the canvas after a toolbar action, so arrows nudge and Escape deselects. */
+  /** Keys go to the canvas after a toolbar action or a shortcut pressed on the toolbar, so arrows nudge and Escape deselects. */
   const focusCanvas = () => canvasRef.current?.focus({ preventScroll: true });
   /** **Paste** in the Select tool, at `at` (a menu's press), the hovering mouse or the middle of the view. */
   const pasteAt = (at?: { x: number; y: number }) => {
@@ -1537,6 +1537,7 @@ export function TilemapPaint({
   const selectAll = () => {
     if (tool !== "select") changeTool("select");
     select.selectAll();
+    focusCanvas();
   };
 
   const paintKeys = { focusWithinRef: rootRef };
@@ -1554,7 +1555,7 @@ export function TilemapPaint({
   useKeybindCommand("edit.copy", select.copy, selectionKeys);
   useKeybindCommand("edit.cut", select.cut, selectionKeys);
   useKeybindCommand("edit.delete", select.remove, selectionKeys);
-  useKeybindCommand("edit.paste", () => pasteAt(), { ...paintKeys, enabled: () => select.canPaste });
+  useKeybindCommand("edit.paste", () => { pasteAt(); focusCanvas(); }, { ...paintKeys, enabled: () => select.canPaste });
 
   /** The Select tool's actions, for the selection as it is now; Paste lands at `at`, else the middle of the view. */
   const selectActionItems = (at?: { x: number; y: number }): ContextMenuItem[] => {

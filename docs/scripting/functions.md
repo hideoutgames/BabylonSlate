@@ -19,7 +19,7 @@ Select the function in the **Class** window, or click an empty part of its graph
 | Setting | Description |
 | --- | --- |
 | Name | The function's name, shown on its Call nodes. |
-| Overridable | Lets child classes replace this function. Off by default. |
+| Overridable | Lets child classes replace this function. Off by default. A [Function Library](#function-libraries) has none: its functions are called on the library itself. |
 | Pure | Makes the function [Pure](#pure-functions): its Call nodes have no exec pins. Off by default. |
 | Category | Groups functions into folders in the **Class** window. |
 | Inputs | Values passed in. They appear as outputs of the **Input** node and as inputs of each Call node. Select an Int, Float or Vector input to give it a **Unit**; the Call node's value field then shows it, such as 250 ms. Select any input to make it [Pass-By-Reference](#pass-by-reference). |

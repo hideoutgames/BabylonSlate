@@ -70,6 +70,9 @@ type EditorFramingSnapshot = {
   pixelZoom: number;
 };
 
+/** How much larger than the framed box a 2D view is, so the box does not touch the edges. */
+export const FRAMED_AREA_MARGIN = 1.25;
+
 export interface EditorCameraController {
   readonly camera: ArcRotateCamera;
   readonly mode: ViewportMode;
@@ -121,6 +124,11 @@ export interface EditorCameraController {
   captureFraming: () => EditorFramingSnapshot;
   restoreFraming: (snapshot: EditorFramingSnapshot) => void;
   frame: (target: Vector3, radius?: number) => void;
+  /**
+   * 2D: centre a box and zoom so it fills the view up to `FRAMED_AREA_MARGIN`, within the zoom limits. A box without
+   * a size only centres.
+   */
+  frameArea: (center: Vector3, width: number, height: number) => void;
   /**
    * Back to the pose a new viewport opens with, in both mode slots: 3D orbits the origin at the default yaw, pitch
    * and distance; 2D centres the origin at the default zoom (pixel-perfect 100%).
@@ -409,6 +417,21 @@ export function createEditorCamera(
         camera.target.x += before[0] - after[0];
         camera.target.y += before[1] - after[1];
         camera.target.z += before[2] - after[2];
+      }
+      invalidate();
+    },
+    frameArea: (center: Vector3, width: number, height: number) => {
+      camera.target.copyFrom(center);
+      const half = Math.max(height, width / aspect) / 2 * FRAMED_AREA_MARGIN;
+      if (half > 0) {
+        if (pixelPerfect && canvasHeightPx > 0) {
+          // The zoom whose view is `half` high: `pixelPerfectOrthoHalfHeight` is inversely proportional to it.
+          const atOne = pixelPerfectOrthoHalfHeight(canvasHeightPx, pixelPerfect.pixelsPerUnit, pixelPerfect.pixelRatio ?? 1);
+          pixelZoom = Math.max(MIN_PIXEL_ZOOM, atOne / half);
+        } else {
+          orthoHalfHeight = Math.max(MIN_ORTHO_HALF_HEIGHT, half);
+        }
+        applyOrthoBounds();
       }
       invalidate();
     },

@@ -664,6 +664,7 @@ export class World {
     classId?: string;
     guid?: Guid;
     assetGuid: string;
+    assetName?: string;
     zOrder: number;
     ownerSceneGuid?: string | null;
     canvas?: import("@haptic/core").SceneLayerCanvasDesign;

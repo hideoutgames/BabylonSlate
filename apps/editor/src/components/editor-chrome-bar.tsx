@@ -2,6 +2,7 @@ import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
 import { useBreakpointStop, useErrorStop } from "../lib/breakpoint-stop";
 import type { GraphDebugStepPosition } from "../services/graph-debug-store";
 import { SceneModeSelect } from "./scene-mode-select";
+import type { SceneMode } from "../shell/scene-document-layout";
 import { SourceControlDiffPickers } from "./source-control-diff-pickers";
 import {
   DndContext,
@@ -376,6 +377,7 @@ export function EditorChromeBar({
   const { projectName } = useProjectState();
   const {
     activeDocumentId,
+    sceneMode: activeSceneMode,
     canUndoActiveDocument,
     canRedoActiveDocument,
     isLayoutFocused,
@@ -486,18 +488,21 @@ export function EditorChromeBar({
   const activeKind = visibleDocuments.find((doc) => doc.id === activeDocumentId)
     ?.ref.kind;
   // A running Simulation, or stopped Play, debugs the focused graph against the live objects that run
-  // it: a Class's instances, or the components that run a Behaviour Tree or Animation Graph. Play that
+  // it: a Class's instances, a Scene Script's Scenes, or the components that run a Behaviour Tree or Animation Graph. Play that
   // runs behind its view observes nothing.
   const activeRef = visibleDocuments.find((doc) => doc.id === activeDocumentId)?.ref;
   const activeRefKind = activeRef?.kind;
   const activeRefPath = activeRef?.path;
   const graphDebugging = simulationRunning || playBreakControls !== null;
+  // The view a Scene was last in: while a session runs, Script and that view are the two it can show.
+  const sceneViews = useRef(new Map<string, SceneMode>());
+  if (activeDocumentId && activeSceneMode !== "script") sceneViews.current.set(activeDocumentId, activeSceneMode);
   const debugTarget = useMemo(() => {
     void registryEpoch;
     return graphDebugging && activeRefKind !== undefined && activeRefPath !== undefined
-      ? documentGraphDebugTarget({ kind: activeRefKind, path: activeRefPath }, assetRegistry)
+      ? documentGraphDebugTarget({ kind: activeRefKind, path: activeRefPath, sceneMode: activeSceneMode }, assetRegistry)
       : null;
-  }, [graphDebugging, activeRefKind, activeRefPath, assetRegistry, registryEpoch]);
+  }, [graphDebugging, activeRefKind, activeRefPath, activeSceneMode, assetRegistry, registryEpoch]);
   useEffect(() => {
     graphDebug?.setTarget(debugTarget, graphDebugging ? activeRefPath : null);
   }, [graphDebug, debugTarget, graphDebugging, activeRefPath]);
@@ -1002,7 +1007,11 @@ export function EditorChromeBar({
           </ToolbarOverflowItem>
           {activeKind === "scene" || activeKind === "scene-layer" ? (
             <ToolbarOverflowItem id="scene-mode">
-              <SceneModeSelect kind={activeKind} disabled={playing || preparing} />
+              <SceneModeSelect
+                kind={activeKind}
+                disabled={(playing || preparing) && !graphDebugging}
+                only={graphDebugging ? [sceneViews.current.get(activeDocumentId ?? "") ?? "design", "script"] : undefined}
+              />
             </ToolbarOverflowItem>
           ) : null}
           {/* On a phone the Diff window holds them. */}

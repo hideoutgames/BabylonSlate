@@ -18,6 +18,7 @@ import { ThinTexture } from "@babylonjs/core/Materials/Textures/thinTexture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
+import { registerEngineSharedTextures } from "./engine-shared-textures";
 import { patternHelpers, stripShaderComments, WATER_ORIGIN_UNIFORM, WATER_PATTERN_SAMPLER, WATER_PATTERN_TEXELS as SIZE } from "./water-material";
 import { WATER_SURFACE_DEFINE } from "./water-surface-block";
 
@@ -120,6 +121,7 @@ export function waterPatternTexture(engine: AbstractEngine): ThinTexture {
     texture.wrapU = texture.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE;
     texture.anisotropicFilteringLevel = 2;
     textures.set(engine, texture);
+    registerEngineSharedTextures(engine, () => [textures.get(engine)]);
     engine.onDisposeObservable.addOnce(() => { textures.get(engine)?.dispose(); textures.delete(engine); });
   }
   return texture;

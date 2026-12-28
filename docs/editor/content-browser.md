@@ -18,7 +18,7 @@ The toolbar above the grid has:
 | --- | --- |
 | New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset opens in a tab at once, and is selected here; if **Filter** or the search would hide it, they are cleared so you can see it. The new asset is unsaved until you choose **Save All** or auto-save runs. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
-| Search assets… | Filter the grid by name, path or asset type, such as `scene layer`. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
+| Search assets… | Filter the grid by name, path or asset type, such as `scene layer`; several words match in any order. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. It lists each type in the project by name, in alphabetical order. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**, in the grid and the folder tree. |
 | Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **New Asset**. |
@@ -42,7 +42,7 @@ On a phone, **Open**, **Select All** and **Delete (N)** sit below the grid.
 
 ## Asset menu
 
-Hold or right-click an asset to open its menu. Items depend on the selection:
+Hold or right-click an asset or folder, in the grid or the folder tree, to open its menu. Items depend on the selection:
 
 | Item | Description |
 | --- | --- |
@@ -140,7 +140,7 @@ An asset has two names: the name you type, which the editor shows everywhere (it
 - a name another asset of the same type in the folder already shows, in any letter case, such as `hero` beside `Hero`
 - a name whose file would make a path inside the project longer than 160 characters, so the project would not work on Windows (see [Names that work on Windows](../projects/storage.md#names-that-work-on-windows))
 
-Assets of different types may share a name, such as a Material and a Float Curve both named `Rock`. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. Class names in scripts use only plain letters, digits and `_`: a Class whose file name keeps other letters gets a class name from its plain part, or `Class`, and a short code, such as `Level_c477a4` for `日本 Level`. A new Code asset's code declares that class name. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
+Assets of different types may share a name, such as an Enum and a Structure both named `Rock`; when their files would clash, the later one is numbered. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. Class names in scripts use only plain letters, digits and `_`: a Class whose file name keeps other letters gets a class name from its plain part, or `Class`, and a short code, such as `Level_c477a4` for `日本 Level`. A new Code asset's code declares that class name. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
 
 A file named some other way, such as one added outside the editor, keeps its file name until you rename it.
 
@@ -175,6 +175,8 @@ A heavy asset can take a long time to draw on a slow device. A thumbnail that ta
 - Or choose **Move…** and pick the destination.
 
 You stay in the folder you have open, whatever you move out of it.
+
+A move is refused where another asset of the same type already shows the name. Where only an asset of another type does, both keep the name and the moved file is numbered if the two would clash.
 
 References to moved and renamed assets stay connected. [Code](../scripting/code.md#classes-as-values) that names a renamed graph Class is rewritten to the new name; a rename that code cannot follow is refused with the reason.
 

@@ -1,5 +1,5 @@
 import { actorCameraComponent, type SerializedScene } from "@haptic/core";
-import type { SceneActorPickerEntry } from "@haptic/editor-kit";
+import { walkAncestry, type SceneActorPickerEntry } from "@haptic/editor-kit";
 import { sceneActorDisplayNames } from "./scene-actor-names";
 
 /**
@@ -21,4 +21,21 @@ export function sceneDefaultCameraEntries(scene: SerializedScene): SceneActorPic
 export function sceneActorDisplayLabel(scene: SerializedScene, actorId: string | null): string | undefined {
   if (!actorId || !scene.actors.some((actor) => actor.id === actorId)) return undefined;
   return sceneActorDisplayNames(scene).get(actorId);
+}
+
+/**
+ * The placed actors an Object variable of `classId` can hold (any actor for Object or no Class), or null when `classId`
+ * is a Class no actor is of, such as a component's.
+ */
+export function sceneActorEntriesOf(
+  actors: readonly Pick<SerializedScene["actors"][number], "id" | "name" | "classId">[],
+  classId: string | undefined,
+  names: ReadonlyMap<string, string>,
+  parentOf: (id: string) => string | null | undefined,
+): SceneActorPickerEntry[] | null {
+  const any = !classId || classId === "Object";
+  if (!any && !walkAncestry(classId, parentOf).includes("Actor")) return null;
+  return actors
+    .filter((actor) => any || walkAncestry(actor.classId, parentOf).includes(classId))
+    .map((actor) => ({ actorId: actor.id, actorName: names.get(actor.id) ?? actor.name, classId: actor.classId }));
 }

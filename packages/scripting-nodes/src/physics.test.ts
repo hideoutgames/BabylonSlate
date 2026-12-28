@@ -257,14 +257,14 @@ describe("physics nodes", () => {
         node("unset", "physics.lineTrace"),
         node("empty", "physics.lineTrace", { "default:channel": "" }),
         node("wired", "physics.lineTrace", { "default:channel": "Pawn" }),
-        node("source", "enum.make", { enumGuid: "engine:CollisionChannel", value: "Solid" }),
+        node("source", "enum.make", { enumGuid: "engine:CollisionChannel", "default:value": "Solid" }),
       ], [{ id: "e", sourceNodeId: "source", sourcePinId: "out", targetNodeId: "wired", targetPinId: "channel" }])).toEqual([]);
     });
 
     it("warns about a Make Enum that names a channel that does not exist, and ignores other enums", () => {
       const found = channelDiagnostics([
-        node("stale", "enum.make", { enumGuid: "engine:CollisionChannel", value: "Visibility" }),
-        node("other", "enum.make", { enumGuid: "engine:Key", value: "Visibility" }),
+        node("stale", "enum.make", { enumGuid: "engine:CollisionChannel", "default:value": "Visibility" }),
+        node("other", "enum.make", { enumGuid: "engine:Key", "default:value": "Visibility" }),
         node("log-stale", "debug.log"),
         node("log-other", "debug.log"),
       ], [

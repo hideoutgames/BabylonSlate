@@ -37,6 +37,15 @@ describe("documentGraphDebugTarget", () => {
       .toEqual({ kind: "animationGraph", assetGuid: "guid:assets/Guard.anim3d.hasset" });
   });
 
+  it("debugs a Scene or Scene Layer in Script mode against the copies that run its script", () => {
+    expect(documentGraphDebugTarget({ kind: "scene", path: "assets/Guard.scene.hasset", sceneMode: "script" }, registry))
+      .toEqual({ kind: "class", classId: "Scene:guid:assets/Guard.scene.hasset" });
+    expect(documentGraphDebugTarget({ kind: "scene-layer", path: "assets/Guard.scenelayer.hasset", sceneMode: "script" }, registry))
+      .toEqual({ kind: "class", classId: "SceneLayer:guid:assets/Guard.scenelayer.hasset" });
+    expect(documentGraphDebugTarget({ kind: "scene", path: "assets/Guard.scene.hasset", sceneMode: "design" }, registry)).toBeNull();
+    expect(documentGraphDebugTarget({ kind: "scene", path: "assets/Missing.scene.hasset", sceneMode: "script" }, registry)).toBeNull();
+  });
+
   it("offers nothing for another document, an asset the registry does not know, or no document", () => {
     expect(documentGraphDebugTarget({ kind: "scene", path: "assets/Main.scene.hasset" }, registry)).toBeNull();
     expect(documentGraphDebugTarget({ kind: "blackboard", path: "assets/Guard.blackboard.hasset" }, registry)).toBeNull();

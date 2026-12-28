@@ -574,12 +574,13 @@ describe("Auto-Save in Engine Settings", () => {
       fireEvent.change(field, { target: { value: "5" } });
       fireEvent.blur(field);
       await waitFor(async () => expect((await store.load()).autoSaveIntervalMinutes).toBe(5));
-      for (const outOfRange of ["0", "61"]) {
-        fireEvent.change(field, { target: { value: outOfRange } });
+      // Beyond the range ends on the nearest limit.
+      for (const [typed, limit] of [["0", 1], ["61", 60]] as const) {
+        fireEvent.change(field, { target: { value: typed } });
         fireEvent.blur(field);
+        await waitFor(async () => expect((await store.load()).autoSaveIntervalMinutes).toBe(limit));
+        await waitFor(() => expect(field.value).toBe(`${limit} min`));
       }
-      await waitFor(() => expect(field.value).toBe("5 min"));
-      expect((await store.load()).autoSaveIntervalMinutes).toBe(5);
     });
   });
 
@@ -607,10 +608,10 @@ it("finds the Garbage Collection Interval and saves seconds within its range", (
   fireEvent.blur(field);
   expect(updateProjectSettings).toHaveBeenLastCalledWith({ garbageCollectionIntervalSeconds: 2.5 });
   updateProjectSettings.mockClear();
-  // Beyond 60 s is refused, not saved.
+  // Beyond 60 s ends on 60.
   fireEvent.change(field, { target: { value: "90" } });
   fireEvent.blur(field);
-  expect(updateProjectSettings).not.toHaveBeenCalled();
+  expect(updateProjectSettings).toHaveBeenCalledExactlyOnceWith({ garbageCollectionIntervalSeconds: 60 });
 });
 
 it("finds Physics Rate and Max Physics Steps per Frame under Physics › Simulation and saves whole values in range", () => {
@@ -625,7 +626,7 @@ it("finds Physics Rate and Max Physics Steps per Frame under Physics › Simulat
   updateProjectSettings.mockClear();
   fireEvent.change(rate, { target: { value: "500" } });
   fireEvent.blur(rate);
-  expect(updateProjectSettings).not.toHaveBeenCalled();
+  expect(updateProjectSettings).toHaveBeenCalledExactlyOnceWith({ physics: expect.objectContaining({ physicsRate: 240 }) });
 
   const steps = screen.getByTestId("settings-max-physics-steps") as HTMLInputElement;
   expect(steps.value).toBe("4");
@@ -635,7 +636,7 @@ it("finds Physics Rate and Max Physics Steps per Frame under Physics › Simulat
   updateProjectSettings.mockClear();
   fireEvent.change(steps, { target: { value: "9" } });
   fireEvent.blur(steps);
-  expect(updateProjectSettings).not.toHaveBeenCalled();
+  expect(updateProjectSettings).toHaveBeenCalledExactlyOnceWith({ physics: expect.objectContaining({ maxPhysicsStepsPerFrame: 8 }) });
 });
 
 it("disables Project Settings and says why while the project is read-only, and never Engine Settings or Export", () => {
@@ -659,7 +660,7 @@ it("disables Project Settings and says why while the project is read-only, and n
   expect(screen.queryByText("Read-only during Simulation Play")).toBeNull();
 });
 
-it("starts Play Frame Cap on Automatic, with what that is on a computer, and stages another choice until Done", async () => {
+it("starts Play Frame Cap on Automatic, with what that is, and stages another choice until Done", async () => {
   showRenderingSections("playPreview");
   render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
   fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
@@ -698,7 +699,7 @@ it("keeps Display Refresh Rate apart from Automatic, and Reset returns Play Fram
   await waitFor(() => expect(mode.textContent).toMatch(/^Automatic/));
 });
 
-it("shows 30 FPS for Automatic where the editor runs on an iPad", () => {
+it("shows the display's refresh rate for Automatic where the editor runs on an iPad too", () => {
   vi.stubGlobal("navigator", Object.create(navigator, {
     userAgent: { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15" }, maxTouchPoints: { value: 5 },
   }));
@@ -706,7 +707,7 @@ it("shows 30 FPS for Automatic where the editor runs on an iPad", () => {
     showRenderingSections("playPreview");
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
-    expect(screen.getByTestId("setting-play-frame-cap").textContent).toContain("Automatic (30 FPS)");
+    expect(screen.getByTestId("setting-play-frame-cap").textContent).toContain("Automatic (Display Refresh Rate)");
   } finally {
     vi.unstubAllGlobals();
   }

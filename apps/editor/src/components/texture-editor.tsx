@@ -3,6 +3,7 @@ import { areaEmissionPreparation, areaEmissionPreparationsRevision, subscribeAre
 import type { IDockviewPanelProps } from "dockview-react";
 import { BoxIcon, ImageIcon, Maximize2Icon, ScanIcon } from "lucide-react";
 import {
+  LabelHint,
   PanelFrame,
   PropertyGrid,
   PropertySectionTitle,
@@ -58,6 +59,7 @@ import {
 import { shownCompressionState } from "../lib/texture-encode-state";
 import { ImportProgressDialog, type ImportProgress } from "./import-progress-dialog";
 import { asRecord } from "../lib/as-record";
+import { withSavedTextureEncodeState } from "../services/project-document-meta";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { usePanZoomDrive } from "../lib/use-pan-zoom-drive";
 
@@ -106,11 +108,12 @@ function useTextureDocument() {
   const path = doc?.ref.path ?? "";
   const indexed = assetRegistry?.getByPath(path);
   const header = indexed?.header;
-  // A Face Size change rewrites an environment cube in the file, not the
-  // document, so its cube fields are read from the index.
+  // An encode, or a Face Size change of an environment cube, writes the file and not the
+  // document, so the fields they own are read from the index.
   const payload = useMemo(() => {
     const content = asRecord(doc?.content);
-    return header && isEnvironmentTexturePayload(header.payload) ? { ...content, ...header.payload } : content;
+    if (!header) return content;
+    return isEnvironmentTexturePayload(header.payload) ? { ...content, ...header.payload } : withSavedTextureEncodeState(content, header.payload);
   }, [doc?.content, header]);
   return {
     path,
@@ -277,7 +280,7 @@ export const TexturePreview = memo(function TexturePreview({
           <TexturePreviewEmpty
             icon={<BoxIcon />}
             title="Environment Cube"
-            description="Cube faces are not previewed here. Assign this Texture in Scene Defaults to see it."
+            description="Cube faces are not previewed here. To see it, pick it as a scene's Environment Texture."
           />
         ) : status === "missing" ? (
           <TexturePreviewEmpty
@@ -511,9 +514,10 @@ export function TextureDetails({
 
   const usage = typeof payload.usage === "string" ? payload.usage : "albedo";
   // A running encode is known only to memory; the earlier failure it replaces is stale.
-  const compression = shownCompressionState(payload.compressionState, guid !== undefined && encodingTextures.has(guid)) ?? "none";
-  const encodeError = compression !== "encoding" && typeof payload.encodeError === "string" ? payload.encodeError : "";
   const compressed = shouldCompressTexture(usage);
+  // An encode kept from another Usage is not what this one draws.
+  const compression = (compressed && shownCompressionState(payload.compressionState, guid !== undefined && encodingTextures.has(guid))) || "none";
+  const encodeError = compression !== "encoding" && typeof payload.encodeError === "string" ? payload.encodeError : "";
   const importRows: PropertyRow[] = [
     {
       id: "usage",
@@ -556,6 +560,9 @@ export function TextureDetails({
       kind: "number",
       label: "Compression Quality",
       value: typeof payload.compressionQuality === "number" ? payload.compressionQuality : DEFAULT_TEXTURE_ENCODE_SETTINGS.quality,
+      min: 0,
+      max: 3,
+      precision: 0,
       onChange: (value) => {
         const { payload: next, shouldRequeue } = applyTextureCompressionQualityChange(payload, value);
         onChange(next, "texture:compressionQuality");
@@ -580,13 +587,19 @@ export function TextureDetails({
   return (
     <div className="flex flex-col" data-testid="texture-details">
       <PropertyGrid title="Import" rows={importRows} />
-      <PropertySectionTitle aside={compressionBadge(compression)}>Compression</PropertySectionTitle>
-      <div className="flex flex-col gap-2 px-2 py-2">
-        <p className="text-xs text-muted-foreground">
-          {compressed
-            ? `Encoded to GPU formats in the background after import or when settings change. ${usage === "particle" ? "Particle Textures always encode at a size rounded up to a multiple of 4." : "Compressed Textures encode at a size rounded up to a multiple of 4, except Textures used by a Tileset, Sprite or Sprite Animation, which keep their size."}`
-            : `${usageLabel(usage)} Textures stay uncompressed to keep exact pixels.`}
-        </p>
+      <PropertySectionTitle aside={compressionBadge(compression)}>
+        <LabelHint
+          underline={false}
+          hint={!compressed
+            ? `${usageLabel(usage)} Textures stay uncompressed to keep exact pixels.`
+            : usage === "particle"
+              ? "Encodes in the background at a size rounded up to a multiple of 4."
+              : "Encodes in the background at a size rounded up to a multiple of 4, except for a Tileset, Sprite or Sprite Animation."}
+        >
+          <span>Compression</span>
+        </LabelHint>
+      </PropertySectionTitle>
+      <div className="flex flex-col gap-2 px-2 py-2 empty:hidden">
         {encodeError ? (
           <Alert variant="destructive" data-testid="texture-encode-error">
             <AlertTitle>Encoding Failed</AlertTitle>
@@ -621,12 +634,11 @@ export function TextureDetails({
               </Badge>
             }
           >
-            Area Light Emission
+            <LabelHint hint="Assigning this Texture to a Rectangular Area Light prepares it automatically." underline={false}>
+              <span>Area Light Emission</span>
+            </LabelHint>
           </PropertySectionTitle>
           <div className="flex flex-col gap-2 px-2 py-2">
-            <p className="text-xs text-muted-foreground">
-              Prepare this Texture for rectangular lights. Assigning it to a Rectangular Area Light prepares it automatically. The original image stays available for materials. Prepared data is saved with the asset and included in game exports.
-            </p>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="outline" disabled={emissionProgress !== null || encodeBlocked} onClick={() => void prepareEmission()}>
                 {emissionReady ? "Check Emission Data" : "Prepare Emission"}

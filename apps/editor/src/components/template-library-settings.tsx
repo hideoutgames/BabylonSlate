@@ -6,18 +6,18 @@ import {
   FieldDescription,
   FieldError,
 } from "@haptic/ui/components/field";
+import { useDebugMode } from "../context/app-settings-context";
 import { useDocumentActions, useEditorShellState } from "../context/document-context";
 import { importTemplateArchive } from "../services/template-service";
 import { homepageTemplates } from "./homepage-template-browser";
 import { SettingsSection } from "./settings-section";
 
-/** Built-in starters, in project creator order. */
-const BUILT_IN_TEMPLATE_NAMES = homepageTemplates([], { debugMode: true }).map((template) => template.name);
-
 /** The launcher and Engine Settings edit the same installed template library. */
 export function TemplateLibrarySettings() {
   const { refreshTemplates } = useDocumentActions();
   const { templates } = useEditorShellState();
+  // The built-in starters the project creator lists, in its order.
+  const builtInNames = homepageTemplates([], { debugMode: useDebugMode() }).map((template) => template.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const importTemplate = async () => {
@@ -45,7 +45,7 @@ export function TemplateLibrarySettings() {
         Shown in the project creator. Add an exported Haptic project to create one.
       </FieldDescription>
       <div className="divide-y rounded-lg border px-3">
-        {BUILT_IN_TEMPLATE_NAMES.map((name) => (
+        {builtInNames.map((name) => (
           <div
             key={name}
             className="flex min-h-[var(--chrome-row,28px)] items-center justify-between gap-3 text-sm pointer-coarse:min-h-[var(--touch-control)]"

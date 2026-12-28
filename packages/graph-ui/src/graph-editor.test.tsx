@@ -3639,7 +3639,8 @@ describe("GraphEditor", () => {
         />
       </PinDefaultsPreference>,
     );
-    await waitFor(() => expect(preview()?.textContent).toBe("Run Fast"));
+    // A project Enum's member reads as typed.
+    await waitFor(() => expect(preview()?.textContent).toBe("runFast"));
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -4959,6 +4960,38 @@ describe("GraphEditor", () => {
     } finally {
       globalThis.ResizeObserver = Observer;
       restoreLayout();
+    }
+  });
+
+  it("frames a node focused as its hidden tab shows again without an animation that has no size", async () => {
+    const { frame, restore } = stubTabLayout();
+    const drawn = new Set<string | null>();
+    let watch: MutationObserver | undefined;
+    try {
+      const view = (hidden: boolean, focusedNodeId?: string) => (
+        <div data-hidden-tab={hidden ? "" : undefined}>
+          <GraphEditor initialGraph={graphWithPins()} focusedNodeId={focusedNodeId} />
+        </div>
+      );
+      const { container, rerender } = render(view(false));
+      await frame();
+      await frame();
+      const transform = () => (container.querySelector(".react-flow__viewport") as HTMLElement).style.transform;
+      const before = transform();
+      rerender(view(true));
+      await frame();
+      const dot = container.querySelector(".react-flow__background circle")!;
+      watch = new MutationObserver(() => drawn.add(dot.getAttribute("cx")));
+      watch.observe(dot, { attributes: true });
+      // A breakpoint stop shows the tab and focuses the node before the browser has told anyone the pane's new size.
+      rerender(view(false, "log-a"));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+      await frame();
+      await waitFor(() => expect(transform()).not.toBe(before));
+      expect([...drawn]).not.toContain("NaN");
+    } finally {
+      watch?.disconnect();
+      restore();
     }
   });
 
@@ -6925,7 +6958,7 @@ describe("GraphEditor", () => {
     }
   });
 
-  it("does not open a transition when the animation badge is clicked or double-clicked", async () => {
+  it("opens a transition when the animation badge is double-clicked, not when it is clicked", async () => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {
       const onEdgeDoubleClick = vi.fn();
@@ -6950,8 +6983,9 @@ describe("GraphEditor", () => {
         return found!;
       });
       fireEvent.click(badge);
-      fireEvent.doubleClick(badge);
       expect(onEdgeDoubleClick).not.toHaveBeenCalled();
+      fireEvent.doubleClick(badge);
+      expect(onEdgeDoubleClick).toHaveBeenCalledExactlyOnceWith("e:log-a:execOut:log-b:execIn", expect.anything());
       expect(badge.getAttribute("aria-label")).toBe("Select Transition");
     } finally {
       restoreLayout();

@@ -1,5 +1,6 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, parseUIControl2DProperties, walkOverlayPointerHits } from "@haptic/core";
@@ -14,6 +15,7 @@ import type { TextureResources } from "./resource-cache";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
+import { text2DMeshLayout } from "./text2d-mesh";
 
 describe("SceneLayer controls", () => {
   const engines: NullEngine[] = [];
@@ -146,6 +148,13 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.checked).toBe(classId === "2DRadioButtonComponent");
   });
 
+  it("keeps a Toggle's knob inside a Toggle that is taller than wide", () => {
+    const { visual } = setup("2DToggleComponent", { width: 0.4 });
+    const [track, thumb] = ["track", "thumb"].map((role) => visual.surfaces.find((part) => part.role === role)!.mesh);
+    expect(thumb!.scaling.x).toBeLessThan(track!.scaling.x);
+    expect(thumb!.scaling.y).toBe(thumb!.scaling.x);
+  });
+
   it("keeps a Toggle's knob as far from the end of its track when a slot stretches it", () => {
     const gap = (width: number, checked: boolean) => {
       const { visual } = setup("2DToggleComponent", { width, checked });
@@ -169,6 +178,24 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.selectedIndex).toBe(1);
     expect(visual.expanded).toBe(false);
     expect(events.filter(event => event.action === "change").at(-1)?.value).toBe(1);
+  });
+
+  it("cuts a long Dropdown option, and the one selected, to one line with an ellipsis inside the control", () => {
+    const long = "A Very Long Option Name That Will Not Fit In The Control";
+    const { input, visual, hits } = setup("2DDropdownComponent", { width: 200, options: ["Low", long], selectedIndex: 1 });
+    input.down(1, hits(), 400, 225); input.release(1);
+    const texts = visual.mesh.getScene().meshes.flatMap((mesh) => {
+      const layout = text2DMeshLayout(mesh as Mesh);
+      return layout ? [{ text: layout.items.flatMap((item) => (item.kind === "glyph" ? [item.ch] : [])).join(""), lines: layout.lines.length, width: layout.width }] : [];
+    });
+    const cut = texts.filter(({ text }) => text.startsWith("A"));
+    expect(cut).toHaveLength(2);
+    for (const { text, lines, width } of cut) {
+      expect(text).toMatch(/^A V.*…$/);
+      expect(lines).toBe(1);
+      expect(width).toBeLessThanOrEqual(200);
+    }
+    expect(texts.some(({ text }) => text === "Low")).toBe(true);
   });
 
   it("reports that Escape closes something only while the focused Dropdown is open", () => {

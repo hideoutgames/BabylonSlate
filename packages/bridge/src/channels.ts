@@ -1,4 +1,4 @@
-import type { FramePhase } from "./frame-signal";
+import type { FramePacing, FramePhase } from "./frame-signal";
 import type { ScalabilityTransaction, ScalabilityAcknowledgement, RenderSettings, ScenePostProcessEntry, MaterialParameterCatalog, MaterialParameterValue, LayerCameraState, GpuDebugPart, ShadowDebugPart, WaterDebugPart, WorldDebugPart } from "@haptic/core";
 /** Reliable ordered channel message types (never through the snapshot buffer). */
 
@@ -714,9 +714,9 @@ export type DebugObserveTarget =
 
 /** One live object a graph can be debugged against. */
 export type DebugInstance = {
-  /** Guid of the actor, component, Game Instance or subsystem. */
+  /** Guid of the actor, component, Game Instance, subsystem, Scene or Scene Layer. */
   id: string;
-  kind: "actor" | "component" | "gameInstance" | "subsystem";
+  kind: "actor" | "component" | "gameInstance" | "subsystem" | "scene" | "sceneLayer";
   /** The object's name, else its class id. */
   label: string;
   /** A component's owning actor, by the same rule. */
@@ -1181,6 +1181,8 @@ export type CommandMessage =
       stack?: string;
       frameId: number;
       severity: "error" | "warning";
+      /** Its message reached the log as a `log` command, now or the first time it happened: hosts print it no more. */
+      logged?: true;
     }
   | {
       type: "stats";
@@ -1642,6 +1644,8 @@ export type CommandMessage =
   | { type: "setGpuProbeDebug"; action: "on" | "off" | "serial" | "timers" | "burst" }
   /** Debug: when the playing view's Engine runs its frames; null: as Play does by itself (the `framephase` console command). */
   | { type: "setFramePhaseDebug"; phase: FramePhase | null }
+  /** Debug: how the playing view waits for its next frame under a frame cap; null: as Play does by itself (the `framepacing` console command). */
+  | { type: "setFramePacingDebug"; pacing: FramePacing | null }
   /** Debug: units of a fixed GPU load drawn in every rendered frame, 0 for none (the `gpuload` console command). */
   | { type: "setGpuLoadDebug"; units: number }
   /** Debug: how many rendered frames the Engine may queue on the GPU (the `framesinflight` console command; default 2). */

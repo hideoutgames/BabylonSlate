@@ -56,10 +56,11 @@ describe("material instance overrides", () => {
     const document = { ...createDefaultMaterialInstanceDocument("Rock", "root"), overrides: { Tiling: { kind: "vec2", value: [3, 3] } } } as
       ReturnType<typeof createDefaultMaterialInstanceDocument>;
     const commits: ReturnType<typeof createDefaultMaterialInstanceDocument>[] = [];
+    const keys: (string | undefined)[] = [];
     const rows = materialInstanceParameterRows(document, [
       { name: "Tiling", inherited: { kind: "vec2", value: [1, 1] } },
       { name: "Glow", inherited: { kind: "vec3", value: [0, 0.5, 1] } },
-    ], { commit: (next) => commits.push(next), textureIdentity: () => ({}) as never, onPickTexture: () => undefined });
+    ], { commit: (next, mergeKey) => { commits.push(next); keys.push(mergeKey); }, textureIdentity: () => ({}) as never, onPickTexture: () => undefined });
     const [tiling, glow] = rows as Array<Extract<(typeof rows)[number], { kind: "vector3" }>>;
     expect([tiling!.kind, tiling!.axes, tiling!.value, tiling!.overridden]).toEqual(["vector3", ["X", "Y"], [3, 3, 0], true]);
     expect([glow!.axes, glow!.value, glow!.inherits, glow!.overridden]).toEqual([undefined, [0, 0.5, 1], true, false]);
@@ -71,5 +72,8 @@ describe("material instance overrides", () => {
     expect(commits[1]!.overrides).toEqual({});
     tiling!.onReset!();
     expect(commits[2]!.overrides).toEqual({});
+    // Escape in a row that followed its parent resets it, in the Undo step its typing made.
+    expect(keys[1]).toBeTruthy();
+    expect(keys[2]).toBe(keys[1]);
   });
 });

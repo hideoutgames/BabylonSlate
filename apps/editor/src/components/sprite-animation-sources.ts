@@ -94,7 +94,8 @@ export function resolveSpriteAnimationViews(
   const views = resolved.frames.map((frame): SpriteAnimationFrameView => {
     if (animation.source === "sheet") {
       const rect = sheetAtlas ? spriteAnimationSheetCellRect(animation.sheet, sheetAtlas, frame.cell ?? 1) : null;
-      return { textureGuid: frame.textureGuid, atlas: sheetAtlas, rect };
+      // A cell past the sheet's last one shows nothing, never the whole sheet.
+      return { textureGuid: sheetAtlas && !rect ? "" : frame.textureGuid, atlas: sheetAtlas, rect };
     }
     const atlas = textureSize(frame.textureGuid);
     return { textureGuid: frame.textureGuid, atlas, rect: atlas ? { x: 0, y: 0, ...atlas } : null };

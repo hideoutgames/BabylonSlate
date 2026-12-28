@@ -1,9 +1,39 @@
+import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 
 import { cn } from "#lib/utils"
 import { ChevronDownIcon, CheckIcon } from "lucide-react"
 
-const Select = SelectPrimitive.Root
+/** Whether a key is being typed on the closed trigger, which picks the item it matches. */
+const SelectTypingContext = React.createContext<React.RefObject<boolean> | null>(null)
+
+/**
+ * `onValueChange` reports picks only. Base UI (1.9) also resets the value itself, to the one it first had or null, as
+ * its items change while the current value is not among them: a host whose list follows the value would store that.
+ */
+function Select<Value, Multiple extends boolean | undefined = false>({
+  onValueChange,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) {
+  const typing = React.useRef(false)
+  return (
+    <SelectTypingContext value={typing}>
+      <SelectPrimitive.Root
+        {...props}
+        onValueChange={(value, details) => {
+          // The reset has no event of its own; a typed match has none either, an autofill has the input's.
+          if (details.reason === "none" && details.event.type === "base-ui" && !typing.current) {
+            details.cancel()
+            return
+          }
+          // One typed match per key, so the reset its new value can cause is not taken for another.
+          typing.current = false
+          onValueChange?.(value, details)
+        }}
+      />
+    </SelectTypingContext>
+  )
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (
@@ -29,12 +59,21 @@ function SelectTrigger({
   className,
   size = "default",
   children,
+  onKeyDownCapture,
   ...props
 }: SelectPrimitive.Trigger.Props & {
   size?: "sm" | "default"
 }) {
+  const typing = React.useContext(SelectTypingContext)
   return (
     <SelectPrimitive.Trigger
+      onKeyDownCapture={(event) => {
+        onKeyDownCapture?.(event)
+        if (!typing) return
+        typing.current = true
+        // A browser runs microtasks between the handlers of one key press.
+        setTimeout(() => { typing.current = false })
+      }}
       data-slot="select-trigger"
       data-size={size}
       className={cn(

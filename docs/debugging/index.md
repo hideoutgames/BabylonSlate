@@ -13,7 +13,7 @@ While the game runs, a small toolbar at the top right of the game view has these
 | **Stats** | Shows or hides [Stats](#stats). They start hidden each time you play; the `showfps` [console](console.md) command does the same as the button. |
 | **Debug Tools** | Opens the [debug tools](#the-debug-tools): the console, the Inspector and the Profiler. |
 | A red button with a time | Shows while the [Profiler](profiler.md) records. It stops the recording or the trace and opens the result. |
-| **Stop** | Ends Play and returns to the editor, which loads its open Scenes again: Play releases them while it runs to leave the device's graphics memory to the game. |
+| **Stop** | Ends Play and returns to the editor at once: its open Scenes stay in memory, paused, while the game runs. With **Drop Editor World During Simulation and Play** on in **Engine Settings > Viewport**, Play frees them to leave the device's graphics memory to the game, and Stop loads them again. |
 
 ### Hide the toolbar
 
@@ -93,7 +93,7 @@ The editor camera you move in **Edit** does not change the game camera. Authored
 While a Simulation runs, the simulated scene's **Inspector** shows the runtime object you select in the **Outliner** or, in **Edit**, in the viewport: its **Local Transform**, then its properties and variables, and for a component the parameters of its Material or particle system. **Search Runtime Properties** filters them; a long list shows one page at a time.
 
 - An edit changes the running game at once. The line under the field reads **Pending…**, then **Applied**, or says why it failed.
-- Numbers, text, checkboxes, vectors and colors can be edited. Lists, maps and objects only show their value.
+- Numbers, text, checkboxes, vectors and colors can be edited. Lists, maps and objects only show their value, an object its class or the asset it comes from.
 - A property marked **Restart Required** only takes a new value in a new session, and a **Read-only** one cannot be changed.
 - Pause before placing a moving actor, so gameplay does not overwrite its pose.
 - **Inspect Value** shows the items of an array or map as they were when you chose it.
@@ -108,7 +108,7 @@ Each node pauses the game only the first time: later errors from the same node a
 
 ### Breakpoints
 
-A breakpoint stops a Simulation or Play when a node runs. You can set one on any node that execution reaches, such as an event, a function's entry or a node in an exec chain, in a Class's event graph or functions, on any node of a [Behaviour Tree](../assets/behaviour-tree.md), and on any state or transition of an [Animation Graph](../assets/animation-graph.md)'s State Machine. Set one in any of these ways:
+A breakpoint stops a Simulation or Play when a node runs. You can set one on any node that execution reaches, such as an event, a function's entry or a node in an exec chain, in the event graph or functions of a Class, a [Scene Script or a Scene Layer Script](../scripting/scene-scripts.md), on any node of a [Behaviour Tree](../assets/behaviour-tree.md), and on any state or transition of an [Animation Graph](../assets/animation-graph.md)'s State Machine. Set one in any of these ways:
 
 - Choose **Add Breakpoint** from the node's menu (right-click, or press and hold on touch).
 - Select the node and press <kbd>F9</kbd>.
@@ -152,13 +152,14 @@ The **Debug** menu stays available. Documents are read-only until you choose **R
 
 ## Watch a graph run
 
-While a Simulation runs, open a Class, a Behaviour Tree or an Animation Graph to see it run for one object, the way a debugger would.
+While a Simulation runs, open a Class, a Scene or Scene Layer in Script mode, a Behaviour Tree or an Animation Graph to see it run for one object, the way a debugger would.
 
 **Debug Instance** lists the live objects that run the open document:
 
 | Open | Lists |
 | --- | --- |
 | Class | Every live object whose class is exactly the open Class: actors, components, the Game Instance and subsystems. An object of a subclass is not listed here; open the subclass instead. |
+| Scene or [Scene Layer](../scenes/scene-layers.md) in Script mode | The loaded copies that run its script: the Scene itself and each copy a [Scene Streaming](../scenes/streaming.md) actor loaded, or each copy of the layer. |
 | [Behaviour Tree](../assets/behaviour-tree.md) | The actors that run the tree through a [Behaviour Tree component](../components/behaviour-tree.md). An actor with several Behaviour Tree components runs only the first, so only that one counts. |
 | [Animation Graph](../assets/animation-graph.md) | The actors that run the graph through an [Animation Graph component](../components/animation-graph.md), once for each such component. |
 
@@ -192,14 +193,14 @@ The State Machine's canvas lights each state it plays in a tick: the active stat
 
 ### Watches
 
-The **Watches** window, opened from a Class's **Windows** menu, keeps chosen values of the object you picked in view:
+The **Watches** window, opened from the **Windows** menu of a Class or of a Scene or Scene Layer in Script mode, keeps chosen values of the object you picked in view:
 
-- To watch a pin, choose **Watch Pin** in a Class graph node's menu, then the pin. It lists the node's outputs and the inputs that have a wire. Choose the pin again to stop watching it. You can also right-click the pin itself (hold it on touch) and check **Watch Pin** in its menu; both menus show the same watches.
-- To watch a variable, choose **Add Watch** in the variable's menu in the **Class** panel. Inherited variables work too. A function's local variables and a component's variables can't be watched.
+- To watch a pin, choose **Watch Pin** in the menu of a node in a Class or script graph, then the pin. It lists the node's outputs and the inputs that have a wire. Choose the pin again to stop watching it. You can also right-click the pin itself (hold it on touch) and check **Watch Pin** in its menu; both menus show the same watches.
+- To watch a variable, choose **Add Watch** in the variable's menu in the **Class** panel (the **Script** panel in Script mode). Inherited variables work too. A function's local variables and a component's variables can't be watched.
 
 Each row shows the latest value, as text with the same limits as a pin's tip. A variable updates whenever it changes, even when another object's script changes it. While the Simulation is paused, values hold, and **Next Frame** updates them. While you [step through a run](#step-through-a-run), pin watches show the value at that step; variables keep their latest value. Instead of a value, a row shows:
 
-- **Not Debugged** when no Simulation, or Play stopped in the editor, is showing that Class. Watches update only for the Class you have open, and running Play updates none until it stops at a breakpoint or an error.
+- **Not Debugged** when no Simulation, or Play stopped in the editor, is showing that Class or script. Watches update only for the one you have open, and running Play updates none until it stops at a breakpoint or an error.
 - **No Object** when **Debug Instance** is **None**.
 - **No Value Yet** before the node has run for the object.
 

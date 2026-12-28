@@ -49,7 +49,7 @@ test.describe("P2 acceptance proofs", () => {
     const albedo = page.locator('[data-asset-path="assets/albedo.hasset"]');
     await expect(async () => {
       await expect(albedo.getByText("Encoding")).toHaveCount(0);
-      await expect(albedo.getByText("Compress pending")).toHaveCount(0);
+      await expect(albedo.getByText("Compress Pending")).toHaveCount(0);
       const readable = await page.evaluate(async () => {
         const api = (
           globalThis as {

@@ -23,6 +23,10 @@ describe("Add Component catalog", () => {
     expect(["2DTextActor", "Light2DActor", "Text3D", "Level2Door", "SceneLayerActor"].map(componentTypeLabel)).toEqual(["2D Text Actor", "Light 2D Actor", "Text 3D", "Level2 Door", "Scene Layer Actor"]);
   });
 
+  it("names an engine component it does not list as its default Actor does, never by its class id", () => {
+    expect(["NavMeshComponent", "NavMeshBlockerComponent", "LandscapeComponent"].map(componentTypeLabel)).toEqual(["NavMesh", "NavMesh Blocker", "Landscape"]);
+  });
+
   it("lists RigidBody and Collider alongside render components", () => {
     const ids = ADDABLE_COMPONENT_CLASSES.map((entry) => entry.id);
     expect(ids).toContain("SpriteComponent");
@@ -318,7 +322,7 @@ describe("Add Component 2D groups", () => {
     expect(byId.get("2DButtonComponent")?.category).toBe("Input");
     expect(byId.get("2DVerticalBoxComponent")?.category).toBe("Layout");
     expect(byId.get("2DSliderComponent")?.category).toBe("Form Controls");
-    expect(byId.get("2DMaskComponent")?.category).toBe("Clip And Repeat");
+    expect(byId.get("2DMaskComponent")?.category).toBe("Clip and Repeat");
     expect(byId.get("2DPainterComponent")?.category).toBe("Helpers");
     expect(overlay.some((entry) => entry.category === "Overlay")).toBe(false);
     const twoD = overlay.filter((entry) => entry.id.startsWith("2D") || entry.id === "2DPostProcessingPanelComponent");

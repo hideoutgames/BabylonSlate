@@ -731,7 +731,8 @@ export interface EditorTools {
     audioLibrary?: AudioSelectionLibrary;
   }) => void;
   setPreviewCanvas: (canvas: HTMLCanvasElement | null) => void;
-  frameActor: (actorId: string) => void;
+  /** Frame the box around all of `actorIds`: centre it and zoom to fit it. */
+  frameActors: (actorIds: readonly string[]) => void;
   /** XY world bounds of the drawn visuals of `actorIds`; null when none draw. */
   visualBounds2D: (actorIds: readonly string[]) => { minX: number; minY: number; maxX: number; maxY: number } | null;
   /** Live local TRS of each selection-root mesh after a gizmo drag. */

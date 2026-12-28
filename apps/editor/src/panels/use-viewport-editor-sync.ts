@@ -1,4 +1,4 @@
-import { resolvePixelsPerUnit } from "@haptic/core";
+import { resolvePixelsPerUnit, sceneDefaultCameraActor } from "@haptic/core";
 import { useEffect, useState, type RefObject } from "react";
 import {
   normalizeSceneLayerCanvasDesign,
@@ -143,9 +143,11 @@ export function useViewportEditorSync({
     engineRef.current?.editor?.setOcclusionCulling(occlusionCulling);
   }, [occlusionCulling, engineEpoch, engineRef]);
 
+  // Without a Default Camera the preview shows the editor camera but stops it moving.
+  const gameCameraShown = previewGameCamera && !!scene && sceneDefaultCameraActor(scene) !== null;
   useEffect(() => {
-    engineRef.current?.editor?.setPreviewGameCamera(previewGameCamera);
-  }, [previewGameCamera, engineEpoch, engineRef]);
+    engineRef.current?.editor?.setPreviewGameCamera(gameCameraShown);
+  }, [gameCameraShown, engineEpoch, engineRef]);
 
   useEffect(() => {
     engineRef.current?.editor?.camera.setPivotAroundCenter(pivotAroundCenter);

@@ -10,6 +10,7 @@ import {
 } from "@haptic/ui/components/dialog";
 import { useCloseOnDocumentationOpened } from "./documentation";
 import { stopPlainKeyPropagation } from "./field-keys";
+import { useSearchFocusOnOpen } from "./use-search-focus-on-open";
 import { SearchInput } from "./search-input";
 import {
   Select,
@@ -54,6 +55,8 @@ export interface CatalogDialogProps {
    * one sheet that holds the open category, its heading and **Done**.
    */
   size?: "large" | "medium";
+  /** A list to add from: opening it focuses the search as Add Node does (`useSearchFocusOnOpen`), not only from the keyboard. */
+  focusSearch?: boolean;
   /** `large` only: the sheet's heading row, before Done; the open category's name by default. */
   heading?: ReactNode;
   /** Receives the scrolling body while the dialog is mounted, for a host that reads or sets its scroll offset. Pass a stable function. */
@@ -106,6 +109,7 @@ export function CatalogDialog({
   footer,
   heading,
   size = "large",
+  focusSearch = false,
   bodyRef: hostBodyRef,
   "data-testid": testId,
   className,
@@ -115,6 +119,7 @@ export function CatalogDialog({
     [categories, groups],
   );
   const sheet = size === "large";
+  const focusesSearch = useSearchFocusOnOpen();
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const attachBody = useCallback((element: HTMLDivElement | null) => {
@@ -289,7 +294,7 @@ export function CatalogDialog({
         data-testid={testId}
         showCloseButton={!sheet}
         initialFocus={(interaction) => {
-          if (interaction !== "keyboard") return bodyRef.current;
+          if (!(focusSearch ? focusesSearch(interaction) : interaction === "keyboard")) return bodyRef.current;
           // Typing replaces a search the host kept from the last time.
           searchRef.current?.select();
           return searchRef.current;

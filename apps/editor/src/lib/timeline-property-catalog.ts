@@ -17,7 +17,7 @@ import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
 import { engineScriptApiFor, isTimelineAnimatableComponentProperty } from "@haptic/object-model";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { componentTypeLabel } from "../panels/add-component-catalog";
-import { componentPropertyRows, type ComponentPropertyContext } from "./component-property-rows";
+import { componentChoiceRows } from "./component-choice-rows";
 
 /**
  * What Add Track offers for one actor: its transform and visibility, its
@@ -101,19 +101,6 @@ export function timelineComponentLabel(component: Pick<SerializedComponent, "cla
   return component.name?.trim() || componentTypeLabel(component.classId);
 }
 
-/** Only what the row builders need to tell a choice list apart; no asset or layer names. */
-const CHOICE_ROWS_CONTEXT: ComponentPropertyContext = {
-  sortingLayers: [], collisionLayers: [], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {},
-};
-
-/** The component's properties its Inspector rows edit as a choice list (an enum row whose id ends with the key). */
-function inspectorChoiceProperties(actorId: string, component: SerializedComponent): Set<string> {
-  const prefix = `${actorId}-${component.id}-`;
-  return new Set(componentPropertyRows(actorId, component, () => {}, CHOICE_ROWS_CONTEXT)
-    .filter((row) => row.kind === "enum" && row.id.startsWith(prefix))
-    .map((row) => row.id.slice(prefix.length)));
-}
-
 export function timelinePropertyGroups(actor: SerializedActor, context: TimelinePropertyContext): TimelinePropertyGroup[] {
   const groups: TimelinePropertyGroup[] = [{ id: "actor", kind: "actor", label: "Actor", entries: [...ACTOR_ENTRIES] }];
   const variables = classVariables(actor.classId, context);
@@ -131,7 +118,7 @@ export function timelinePropertyGroups(actor: SerializedActor, context: Timeline
     });
   }
   for (const component of actor.components) {
-    const choices = inspectorChoiceProperties(actor.id, component);
+    const choices = componentChoiceRows(actor.id, component);
     const entries = (engineScriptApiFor(component.classId)?.variables ?? [])
       .filter((variable) => isTimelineAnimatableComponentProperty(component.classId, variable))
       .map((variable): TimelinePropertyEntry => {

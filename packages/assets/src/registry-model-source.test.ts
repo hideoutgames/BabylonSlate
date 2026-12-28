@@ -73,7 +73,7 @@ describe("a model file among the assets", () => {
     const first = await save(PROP, prop());
     expect(first.model).toBeNull();
     expect(first.followed!.model.path).toBe("assets/Props/Rock.hasset");
-    expect(Object.keys(named(first.registry)).sort()).toEqual(["Material Rock_Grass_1", "Model Rock", "Texture Rock_Grass"]);
+    expect(Object.keys(named(first.registry)).sort()).toEqual(["Material Rock_Grass", "Model Rock", "Texture Rock_Grass"]);
     expect(storedModelSource(first.followed!.model.header)).toMatchObject({ path: "Props/Rock.glb", size: prop().byteLength });
 
     const writes = vi.spyOn(storage, "writeBinary");
@@ -96,7 +96,7 @@ describe("a model file among the assets", () => {
     expect(followed!.created.map(({ header }) => header.type).sort()).toEqual(["Material", "Texture"]);
     expect(pixels(named(registry)["Texture Rock_Grass"]!)).not.toBe(pixels(named(before)["Texture Rock_Grass"]!));
     const slots = normalizeModelPayload(followed!.model.header.payload).materialSlots;
-    expect(slots.map(({ name, materialGuid }) => [name, registry.getByGuid(materialGuid!)!.header.name])).toEqual([["Grass", "Rock_Grass_1"], ["Stone", "Rock_Stone_1"]]);
+    expect(slots.map(({ name, materialGuid }) => [name, registry.getByGuid(materialGuid!)!.header.name])).toEqual([["Grass", "Rock_Grass"], ["Stone", "Rock_Stone"]]);
     expect(await colliders(followed!.model)).not.toBe(old);
     // It holds after a remount too.
     expect(guids(await mount())).toEqual(guids(registry));
@@ -126,7 +126,7 @@ describe("a model file among the assets", () => {
   it("takes a Material's newer version only while nobody has edited it", async () => {
     const { save, storage, document } = await project();
     const { registry } = await save(PROP, prop({ sheets: { Grass: 40, Stone: 10 } }));
-    const [grass, stone] = [named(registry)["Material Rock_Grass_1"]!, named(registry)["Material Rock_Stone_1"]!];
+    const [grass, stone] = [named(registry)["Material Rock_Grass"]!, named(registry)["Material Rock_Stone"]!];
     await rewriteDocument(storage, registry, stone, { ...await document(stone), roughnessOfMine: 0.3 });
 
     const { registry: after } = await save(PROP, prop({ sheets: { Grass: 40, Stone: 10 }, alphaMode: "BLEND" }));

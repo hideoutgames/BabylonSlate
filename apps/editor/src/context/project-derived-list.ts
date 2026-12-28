@@ -5,17 +5,20 @@ import { useDocumentActions, useRegistryState } from "./document-context";
 /** Changing several entries in a row writes the file once. */
 const SAVE_DELAY_MS = 500;
 
+/** The documents that hold a script, which breakpoints and watches name by asset path. */
+const SCRIPT_ASSET_KINDS: ReadonlySet<string> = new Set(["graph", "scene", "scene-layer"]);
+
 /** A store of editor state kept per project: breakpoints, watches. */
 export type ProjectDerivedListStore<T> = {
   hydrate(entries: readonly T[]): void;
   onChange(listener: (entries: readonly T[]) => void): () => void;
-  /** A Class asset moved or was renamed. */
+  /** A Class, Scene or Scene Layer asset moved or was renamed. */
   renameAsset(fromPath: string, toPath: string): void;
 };
 
 /**
  * Loads `store` from the open project's app-private derived data when the project opens, saves it after
- * each change, and moves its entries with a Class asset that is renamed or moved.
+ * each change, and moves its entries with an asset holding a script that is renamed or moved.
  */
 export function useProjectDerivedList<T>(
   store: ProjectDerivedListStore<T>,
@@ -58,7 +61,7 @@ export function useProjectDerivedList<T>(
       if (event.type !== "repathed") return;
       const from = parseDocumentId(event.oldId);
       const to = parseDocumentId(event.newId);
-      if (from?.kind === "graph" && to?.kind === "graph") store.renameAsset(from.path, to.path);
+      if (from && to && SCRIPT_ASSET_KINDS.has(from.kind) && from.kind === to.kind) store.renameAsset(from.path, to.path);
     }),
     [store, subscribeDocumentIdentity],
   );

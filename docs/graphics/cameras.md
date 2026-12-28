@@ -63,7 +63,7 @@ With **Pixel-Perfect Mode** and **Nearest Texture Filtering** both on (**Project
 
 ## Preview the game camera
 
-In the viewport toolbar, turn on **Game Camera** (<kbd>Shift</kbd>+<kbd>C</kbd>). The viewport shows the Default Camera's view, and the button stays highlighted. While it is on, the viewport's look, fly (<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and the joystick), pan and zoom inputs move the Default Camera's actor instead of the editor camera. Each pause in input saves the new transform as one undoable change. When the Default Camera's actor is locked, has no Camera component, or the scene has none, those inputs do nothing. Turning Game Camera off returns you to your editor view, which is unchanged.
+In the viewport toolbar, turn on **Game Camera** (<kbd>Shift</kbd>+<kbd>C</kbd>). The viewport shows the Default Camera's view, and the button stays highlighted. While it is on, the viewport's look, fly (<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and the joystick), pan and zoom inputs move the Default Camera's actor instead of the editor camera. Each pause in input saves the new transform as one undoable change. When the Default Camera's actor is locked, those inputs do nothing. **Game Camera** is disabled while the scene has no Default Camera with a Camera component. Turning Game Camera off returns you to your editor view, which is unchanged.
 
 ## Follow an actor with a Spring Arm
 

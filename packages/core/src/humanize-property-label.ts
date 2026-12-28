@@ -23,6 +23,7 @@ const ACRONYMS: Record<string, string> = {
   fft: "FFT",
   js: "JS",
   msdf: "MSDF",
+  lut: "LUT",
 };
 
 function titleCaseWord(word: string): string {

@@ -313,6 +313,22 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(["phase:animationFrame", "phase:null", "phase:afterUpdate"]);
   });
 
+  it("says how Play waits under a frame cap, sets it and returns to Play's own, in debug registries only", () => {
+    const host = recordingHost();
+    let forced: "timer" | "everyFrame" | null = null;
+    host.setFramePacing = (pacing) => { forced = pacing; host.calls.push(`pacing:${pacing}`); };
+    host.getFramePacing = () => forced ?? "timer";
+    const debug = createCommandRegistry({ includeDebug: true });
+    expect(debug.execute("framepacing", host)).toEqual({ success: true, output: "framepacing timer" });
+    expect(debug.execute("framepacing everyframe", host)).toEqual({ success: true, output: "framepacing everyframe" });
+    expect(debug.execute("framepacing", host)).toEqual({ success: true, output: "framepacing everyframe" });
+    expect(debug.execute("framepacing default", host)).toEqual({ success: true, output: "framepacing timer" });
+    expect(debug.execute("framepacing timer", host)).toEqual({ success: true, output: "framepacing timer" });
+    expect(debug.execute("framepacing late", host).success).toBe(false);
+    expect(createCommandRegistry({ includeDebug: false }).execute("framepacing", host).success).toBe(false);
+    expect(host.calls).toEqual(["pacing:everyFrame", "pacing:null", "pacing:timer"]);
+  });
+
   it("hides Play's Scene Layers and shows them again, in debug registries only", () => {
     const host = recordingHost();
     host.setSceneLayers = (enabled) => host.calls.push(`layers:${enabled}`);

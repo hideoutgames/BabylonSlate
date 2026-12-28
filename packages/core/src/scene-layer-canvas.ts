@@ -1,3 +1,4 @@
+import { MAX_RENDER_SIZE } from "./play-preview-aspect";
 import type { OverlayLayoutCanvas } from "./overlay-canvas-slot";
 
 /**
@@ -144,7 +145,7 @@ export function sceneLayerDesignResolution(
 ): { width: number; height: number } {
   if (!render?.customResolution) return { ...SCENE_LAYER_FALLBACK_RESOLUTION };
   const side = (value: unknown, fallback: number) =>
-    typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.min(Math.round(value), 8192) : fallback;
+    typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.min(Math.round(value), MAX_RENDER_SIZE) : fallback;
   return {
     width: side(render.width, SCENE_LAYER_FALLBACK_RESOLUTION.width),
     height: side(render.height, SCENE_LAYER_FALLBACK_RESOLUTION.height),

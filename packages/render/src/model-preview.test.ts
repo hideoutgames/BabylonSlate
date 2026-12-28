@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Logger } from "@babylonjs/core/Misc/logger";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -179,7 +180,11 @@ describe("loadModelPreviewSource", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const host = createModelPreviewScene(handle.engine);
+    const warn = vi.spyOn(Logger, "Warn").mockImplementation(() => {});
     const loaded = await loadModelPreviewSource(host, encodeTriangleGlb());
+    // Babylon warns about a container whose nodes hang under one outside it.
+    expect(warn.mock.calls.flat().filter((line) => /hierarchy|not in the container/.test(String(line)))).toEqual([]);
+    warn.mockRestore();
     expect(loaded).not.toBeNull();
     expect(host.mesh.visibility).toBe(0);
     expect(host.mesh.getChildMeshes().length).toBeGreaterThan(0);

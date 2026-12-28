@@ -817,6 +817,16 @@ export class AssetRegistry {
   }
 
   /**
+   * Whether `asset` is gone once the writes queued on it finish. A delete closes the asset's tab and removes its file
+   * before the index drops it, so whoever read the closed tab's file meanwhile fails on an asset that is no more.
+   */
+  async isDeletedAfterWrites(asset: IndexedAsset): Promise<boolean> {
+    const { guid } = asset.header;
+    await this.withAssetWrite(guid, async () => {});
+    return !this.byGuid.has(guid);
+  }
+
+  /**
    * Why `deleteFolder(rootId, relativeFolder)` would refuse now (the folder holds a file the index does not list), or
    * null. Delete checks it before it closes a tab or rewrites a reference.
    */
@@ -1280,29 +1290,51 @@ export class AssetRegistry {
   }
 
   /**
-   * Whether another asset in `folderRelative` whose file has `suffix` is shown as `name` (letter case
-   * ignored): New Asset and Rename refuse a second asset of one name and kind in a folder.
+   * Whether another asset of `type` in `folderRelative` is shown as `name` (letter case ignored): New Asset,
+   * Rename and Move refuse a second asset of one name and type in a folder. Assets of different types share a
+   * name; `newAssetPath` numbers their files.
    */
-  isAssetNameTaken(rootId: string, folderRelative: string, name: string, suffix: string, exceptGuid?: string): boolean {
-    return this.assetNamesIn(rootId, folderRelative, suffix, exceptGuid).has(foldNameCase(name.trim()));
+  isAssetNameTaken(rootId: string, folderRelative: string, name: string, type: string, exceptGuid?: string): boolean {
+    return this.assetNamesIn(rootId, folderRelative, type, exceptGuid).has(foldNameCase(name.trim()));
   }
 
   /**
    * What a copy or import named `name` is shown as in `folderRelative`: that name, or the first numbered one (`Rock 2`)
-   * no other asset whose file has `suffix` is shown as there.
+   * no other asset of `type` is shown as there.
    */
-  freeAssetName(rootId: string, folderRelative: string, name: string, suffix: string): string {
-    const taken = this.assetNamesIn(rootId, folderRelative, suffix);
+  freeAssetName(rootId: string, folderRelative: string, name: string, type: string): string {
+    const taken = this.assetNamesIn(rootId, folderRelative, type);
     return nextAssetCopyName(name, (candidate) => taken.has(foldNameCase(candidate)));
   }
 
-  /** The names assets in `folderRelative` whose files have `suffix` are shown as, letter case folded. */
-  private assetNamesIn(rootId: string, folderRelative: string, suffix: string, exceptGuid?: string): Set<string> {
+  /**
+   * The root-relative path `moveAsset` gives an asset in `folderRelative`: its own file name, or, where another
+   * asset, folder or reservation has that, the one `newAssetPath` numbers for its shown name. Refuses a folder
+   * where another asset of its type shows its name. A Class or Code asset always keeps its file name, which is
+   * its class id, so the move itself refuses a taken one.
+   */
+  movedAssetPath(guid: string, rootId: string, folderRelative: string): string {
+    const asset = this.byGuid.get(guid);
+    if (!asset) throw new Error(MISSING_ASSET);
+    const fileName = asset.path.slice(asset.path.lastIndexOf("/") + 1);
+    const kept = joinRelative(folderRelative, fileName);
+    const path = joinRootPath(this.getRootOrThrow(rootId), kept);
+    if (path === asset.path) return kept;
+    const { name, type } = asset.header;
+    if (this.isAssetNameTaken(rootId, folderRelative, name, type, guid)) {
+      throw new Error(`An asset named "${name}" already exists in this folder.`);
+    }
+    if (isClassAssetType(type) || !this.isPathReserved(path)) return kept;
+    return this.newAssetPath(rootId, folderRelative, name, assetFileSuffix(fileName));
+  }
+
+  /** The names assets of `type` in `folderRelative` are shown as, letter case folded. */
+  private assetNamesIn(rootId: string, folderRelative: string, type: string, exceptGuid?: string): Set<string> {
     const folder = joinRootPath(this.getRootOrThrow(rootId), folderRelative);
     const names = new Set<string>();
     for (const asset of this.byGuid.values()) {
       if (asset.placeholder || asset.header.guid === exceptGuid || parentPath(asset.path) !== folder) continue;
-      if (assetFileSuffix(asset.path.slice(folder.length + 1)) === suffix) names.add(foldNameCase(asset.header.name.trim()));
+      if (asset.header.type === type) names.add(foldNameCase(asset.header.name.trim()));
     }
     return names;
   }

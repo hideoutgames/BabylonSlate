@@ -10,7 +10,7 @@ import { useMaterialParameterNames } from "../lib/use-material-parameter-names";
  * node's type that the Class's mesh components' Materials declare. A name the list lacks stays
  * selected and is marked; without any known parameter the pin is free text.
  */
-export function MaterialParameterNamePin({ request }: { request: PinDefaultEditorRequest }) {
+export function MaterialParameterNamePin({ request }: { request: Omit<PinDefaultEditorRequest, "preview"> }) {
   const materials = useContext(ClassMaterialsContext);
   const parameters = useMaterialParameterNames(materials);
   const types = materialParameterPinTypes(request) ?? [];

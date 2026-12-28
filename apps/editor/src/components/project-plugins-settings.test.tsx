@@ -100,6 +100,15 @@ describe("Plugin version warnings", () => {
   });
 });
 
+describe("Opening a plugin's settings", () => {
+  it("reports the opened document, so the settings screen can uncover it", async () => {
+    const onDocumentOpened = vi.fn();
+    render(<ProjectPluginsSettings onDocumentOpened={onDocumentOpened} />);
+    fireEvent.click(screen.getByTestId("settings-plugin-open-pack"));
+    await waitFor(() => expect(onDocumentOpened).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe("Plugin toggles while the project is read-only", () => {
   it("mounts nothing it could not save, says why, and Retry enables the plugin once the project can change", async () => {
     harness.lock = { readOnly: true, reason: "Read-only while Play is stopped" };

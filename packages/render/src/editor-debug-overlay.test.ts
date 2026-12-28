@@ -31,6 +31,7 @@ import {
 } from "@haptic/core";
 import type { ImageProcessingPostProcess } from "@babylonjs/core/PostProcesses/imageProcessingPostProcess";
 import { createTestEngine } from "./test-support/test-engine";
+import { setSceneTwoD } from "./ortho-depth-fit";
 import { updateSceneRenderingSettings } from "./render-settings";
 import {
   CAMERA_PREVIEW_HEIGHT,
@@ -508,6 +509,47 @@ describe("EditorDebugOverlay", () => {
       CAMERA_PREVIEW_WIDTH / CAMERA_PREVIEW_HEIGHT,
       5,
     );
+    overlay.dispose();
+  });
+
+  it("fits an orthographic camera's preview in a 2D Scene to the Scene's content, as Play does", () => {
+    const { scene } = createHandle();
+    const overlay = new EditorDebugOverlay(scene);
+    // The camera stands at the content's depth, in front of which its Near Clip would cut everything.
+    const flat = MeshBuilder.CreatePlane("flat", { size: 100 }, scene);
+    const actor = cameraActor({ properties: { projectionMode: "orthographic", orthographicSize: 500, nearClip: 10, farClip: 1000 } });
+    const planes = () => {
+      overlay.sync({ sceneData: sceneWith([actor]), selectedActorIds: ["cam"] });
+      const camera = previewCamera(overlay);
+      return [camera.minZ, camera.maxZ];
+    };
+    expect(planes()).toEqual([10, 1000]);
+    setSceneTwoD(scene, true);
+    const [near, far] = planes();
+    expect(near).toBeLessThan(flat.position.z);
+    expect(far).toBeGreaterThan(1000);
+    setSceneTwoD(scene, false);
+    expect(planes()).toEqual([10, 1000]);
+    overlay.dispose();
+  });
+
+  it("draws a camera preview's cut-out visuals in the view's order, not in the order of its list", () => {
+    const { scene } = createHandle();
+    const cutout = new StandardMaterial("cutout", scene);
+    cutout.transparencyMode = StandardMaterial.MATERIAL_ALPHATEST;
+    // The later mesh sorts behind the earlier one.
+    const [front, behind] = ["front", "behind"].map((name, index) => {
+      const mesh = MeshBuilder.CreatePlane(name, { size: 100 }, scene);
+      mesh.position.z = 100;
+      mesh.material = cutout;
+      mesh.alphaIndex = 10 - index;
+      return mesh;
+    });
+    const drawn: string[] = [];
+    for (const mesh of [front!, behind!]) mesh.onBeforeRenderObservable.add(() => { drawn.push(mesh.name); });
+    const overlay = new EditorDebugOverlay(scene);
+    overlay.sync({ sceneData: sceneWith([cameraActor()]), selectedActorIds: ["cam"] });
+    expect(drawn).toEqual(["behind", "front"]);
     overlay.dispose();
   });
 

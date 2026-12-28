@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { EnumMemberChoices } from "../lib/graph-inspector";
+import { transformSummary } from "../lib/transform-value-rows";
+import { enumMemberLabel, type EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
-import { createDataEntryForDefinition, customEasingCurveEnumLabel, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
+import { createDataEntryForDefinition, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
 import { normalizePaletteColorValue, normalizeTag, type ColorPalette, type PaletteRgba, type TagContainer, type TagDefinition } from "@haptic/core";
 import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, MISSING_PALETTE_COLOR_LABEL, NestedMenu, NumberField, PanelFrame, PropertyGrid, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, paletteColorSummary, resolveTypeVisual, swatchHex, tagDisplayName, primeSoftKeyboard, useColorPalettes, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight } from "@haptic/editor-kit";
 import { ArrowUpIcon, BetweenHorizontalStartIcon, ChevronDownIcon, DatabaseIcon, ListPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
@@ -24,9 +25,9 @@ import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { useHeldRows } from "../lib/use-held-rows";
 import { useRetainedValue } from "../lib/use-retained-value";
 
-/** An Enum cell value as the grid shows it: a custom easing curve as `<Class> (Custom)`, else Title Case. */
+/** An Enum cell value as the grid shows it, the name its list has (`enumMemberLabel`). */
 function dataEnumLabel(field: Pick<StructField, "typeClassId">, name: string): string {
-  return customEasingCurveEnumLabel(field.typeClassId, name) ?? humanizePropertyLabel(name);
+  return enumMemberLabel(field.typeClassId ?? "", name);
 }
 
 const TOUCH_ACTION = "pointer-coarse:min-h-[var(--touch-control)]";
@@ -86,6 +87,7 @@ function previewValue(field: StructField, value: unknown, { enums, palettes, ass
   if (value === undefined || value === null) return "—";
   if (field.container !== "array" && field.container !== "map") {
     if (field.typeId === "enum") return value === "" ? "—" : enumCellLabel(field, value, enums) ?? "Missing Member";
+    if (field.typeId === "transform") return transformSummary(value);
     const color = colorCellText(field, value, palettes);
     if (color) return color;
     // Two decimals, as ranges and the Inspector's fields.
@@ -188,7 +190,8 @@ function compareCellSortKeys(left: CellSortKey, right: CellSortKey): number {
   return 0;
 }
 function DataEntryCell({ field, value, label, editable, enums, onChange, preview }: {
-  field: StructField; value: unknown; label: string; editable: boolean;
+  /** A Data Definition's field also holds its limits. */
+  field: StructField & { min?: number; max?: number }; value: unknown; label: string; editable: boolean;
   enums: EnumMemberChoices; onChange: (value: unknown) => void; preview: string;
 }) {
   const { entries: tags } = useTags();
@@ -218,7 +221,7 @@ function DataEntryCell({ field, value, label, editable, enums, onChange, preview
     return <span title={`${curve.Keys.length} ${curve.Keys.length === 1 ? "Key" : "Keys"}`} className="flex h-full items-center px-1" data-testid="data-curve-cell"><CurvePreview kind={curveKind} value={curve} /></span>;
   }
   if (!editable || collection) return <span title={preview} className="block truncate px-1 text-muted-foreground">{preview}</span>;
-  if (field.typeId === "float" || field.typeId === "int") return <NumberField aria-label={label} className={cn(GRID_CONTROL, "tabular-nums")} value={typeof value === "number" ? value : 0} onChange={(next) => onChange(field.typeId === "int" ? Math.trunc(next) : next)} />;
+  if (field.typeId === "float" || field.typeId === "int") return <NumberField aria-label={label} className={cn(GRID_CONTROL, "tabular-nums")} value={typeof value === "number" ? value : 0} min={field.min} max={field.max} onChange={(next) => onChange(field.typeId === "int" ? Math.trunc(next) : next)} />;
   if (field.typeId === "bool") return <span className="flex px-1"><Checkbox aria-label={label} checked={value === true} onCheckedChange={(checked) => onChange(checked === true)} /></span>;
   if (field.typeId === "string") return <CommitTextInput aria-label={label} className={GRID_CONTROL} value={typeof value === "string" ? value : ""} onCommit={onChange} />;
   if (field.typeId === "enum") {

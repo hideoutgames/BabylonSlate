@@ -5,6 +5,7 @@ import {
   AssetLoadingField,
   AssetPicker,
   AssetPickerControl,
+  ClassPicker,
   PanelFrame,
   PinTypePicker,
   PropertyGrid,
@@ -26,6 +27,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { DataValueEditor } from "../components/data-value-editor";
 import { useDataCatalog } from "../lib/use-data-catalog";
+import { subclassClassEntries } from "../lib/component-property-rows";
 import { enumMemberNameError, patchEnumMember, patchStructureField, structureFieldNameError } from "../lib/asset-settings";
 import {
   collectEnumMembers,
@@ -57,6 +59,8 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
   const [typeAssetPickerOpen, setTypeAssetPickerOpen] = useState(false);
   /** The Default row the asset picker fills: the whole value or one Structure field. */
   const [defaultAssetPick, setDefaultAssetPick] = useState<{ rowId: string; assetType: string } | null>(null);
+  /** The same for a Class row: the base Class it accepts filters the picker. */
+  const [defaultClassPick, setDefaultClassPick] = useState<{ rowId: string; base: string } | null>(null);
   const dataCatalog = useDataCatalog();
   const doc = useOpenDocument(documentId);
   const payload = (doc?.content ?? {}) as Record<string, unknown>;
@@ -182,6 +186,8 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
           type: entry.type,
         })),
         onPickAsset: (rowId, assetType) => setDefaultAssetPick({ rowId, assetType }),
+        classEntries: dataCatalog.classEntries,
+        onPickClass: (rowId, base) => setDefaultClassPick({ rowId, base }),
         unit: field.unit,
         container,
       },
@@ -349,6 +355,21 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
               setDefaultAssetPick(null);
             }}
             data-testid="structure-field-default-asset-picker"
+          />
+          <ClassPicker
+            open={defaultClassPick !== null}
+            onOpenChange={(open) => {
+              if (!open) setDefaultClassPick(null);
+            }}
+            classes={subclassClassEntries(defaultClassPick?.base ?? "", dataCatalog.assets)}
+            allowNone
+            title="Pick Class"
+            onPick={(classId) => {
+              const row = defaultRows.find((entry) => entry.id === defaultClassPick?.rowId);
+              if (row?.kind === "asset") row.onChange(classId ?? "");
+              setDefaultClassPick(null);
+            }}
+            data-testid="structure-field-default-class-picker"
           />
         </div>
       </PanelFrame>

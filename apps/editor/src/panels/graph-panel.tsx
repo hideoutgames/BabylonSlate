@@ -74,6 +74,8 @@ import {
   functionLibraryShowsEventGraphEmpty,
   superNodeAvailability,
   variableGetConversion,
+  EVENT_COLUMN_X,
+  nextEventRowY,
 } from "../lib/class-members";
 import { createEventCandidates, createEventPickData } from "../lib/create-event-members";
 import { CreateEventMemberPicker } from "../components/create-event-member-picker";
@@ -102,7 +104,7 @@ import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
 import { mathExpressionMenuItems } from "../lib/math-expression-menu";
 import { nodeStateToggle, stateNodes, toggleNodeEnabledState, type NodeStateToggle } from "../lib/graph-node-states";
 import { classIdForGraphPath, functionGraphExportName } from "../services/script-compiler";
-import { logicGraphHostClass } from "../lib/embedded-script";
+import { embeddedScriptHost, logicGraphHostClass } from "../lib/embedded-script";
 import { ownedActorsOfScene, ownedGetDiagnostics, ownedTimelineClipDispatcherSymbols, ownedTimelineClipsOfScene, refreshOwnedGetNodes } from "../lib/owned-actor-gets";
 import { refreshTimelineClipNodes, timelineGraphDiagnostics, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
 import { useAnimObjectGraphRunTrace, useClassGraphRunTrace } from "../context/graph-debug-context";
@@ -134,10 +136,7 @@ import {
 } from "../shell/function-graph-panels";
 import { claimFocusRouting, graphOwningNode } from "../lib/function-graph-focus";
 import { useEndFocusOnDeselect } from "../lib/use-end-focus-on-deselect";
-import { ClassParticleSystemsContext } from "../context/class-particle-systems-context";
-import { particleSystemGuidsOf } from "../lib/use-particle-system-parameters";
-import { meshMaterialGuidsOf } from "../lib/use-material-parameter-names";
-import { ClassMaterialsContext } from "../context/class-materials-context";
+import { ClassEffectSources } from "../components/class-effect-sources";
 import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 const VALIDATION_DEBOUNCE_MS = 250;
@@ -192,6 +191,9 @@ export function GraphPanel(
   }, [assetRegistry, registryEpoch, docPath]);
   // A Scene or Scene Layer edits its embedded script as `Scene:<guid>` / `SceneLayer:<guid>`.
   const { classId, parentClass } = logicGraphHostClass(doc?.ref.kind, doc?.ref.path, indexed, classIdForGraphPath);
+  const embeddedScript = embeddedScriptHost(doc?.ref.kind, indexed);
+  /** The asset a Scene or Scene Layer script is named by; a Class goes by its class id. */
+  const scriptName = embeddedScript?.className;
   const {
     parentOf,
     otherClassGraphs,
@@ -248,7 +250,9 @@ export function GraphPanel(
         name: graphContent?.members?.find((member) => member.id === activeFunctionId)?.name,
       })
     : "event-graph";
-  const classRunTrace = useClassGraphRunTrace(doc?.ref.kind === "graph" ? doc.ref.path : undefined, classId, runGraphId);
+  // What a Simulation debugs by asset path: a Class graph, or a Scene's or Scene Layer's script.
+  const debugAsset = doc?.ref.kind === "graph" || embeddedScript ? doc?.ref.path : undefined;
+  const classRunTrace = useClassGraphRunTrace(debugAsset, classId, runGraphId);
   // An Animation Graph's Animation Object graph is compiled like a Class graph, under its own id.
   const animObjectRunTrace = useAnimObjectGraphRunTrace(
     isAnimGraphDocumentKind(doc?.ref.kind) ? doc.ref.path : undefined,
@@ -294,12 +298,16 @@ export function GraphPanel(
     for (const [guid, schema] of Object.entries(typeSchemas.enums)) {
       names[guid] = schema.name;
     }
-    // A Scene's, Scene Layer's or Timeline Asset's Class reads as its asset's name in a pin menu's type header.
+    // The Class of a Scene, Scene Layer, Timeline Asset or Timeline Clip reads as its name on a pin and in its menu.
     for (const scene of sceneDocuments) names[sceneAssetClassId(scene.guid)] = scene.name;
-    for (const asset of timelineAssets ?? []) names[asset.classId] = asset.name;
+    for (const asset of timelineAssets ?? []) {
+      names[asset.classId] = asset.name;
+      for (const clip of [...asset.clips, ...asset.clipAssets]) names[clip.classId] = clip.name;
+    }
+    for (const clip of ownedTimelineClips ?? []) names[clip.classId] = clip.name;
     Object.assign(names, sceneLayerNames);
     return names;
-  }, [sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas]);
+  }, [ownedTimelineClips, sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas]);
   const hydrateOptions = useMemo((): HydrateGraphOptions => ({
     parentOf,
     inputAssets,
@@ -375,12 +383,13 @@ export function GraphPanel(
 
   const assetGuid = doc?.ref.path ?? documentId;
 
-  // Breakpoints use the compiler's terms: the Class path and the graph's run id.
+  // Breakpoints use the compiler's terms: the path of the script's asset (a Class, Scene or Scene Layer) and the
+  // graph's run id.
   const breakpointStore = useBreakpointStore();
-  const breakpointAsset = breakpointStore && doc?.ref.kind === "graph" ? doc.ref.path : undefined;
+  const breakpointAsset = breakpointStore ? debugAsset : undefined;
   // Pin watches use the same terms.
   const watchStore = useWatchStore();
-  const watchAsset = watchStore && doc?.ref.kind === "graph" ? doc.ref.path : undefined;
+  const watchAsset = watchStore ? debugAsset : undefined;
   const graphName = activeFunctionId
     ? graphContent?.members?.find((member) => member.id === activeFunctionId)?.name ?? activeFunctionId
     : "Event Graph";
@@ -389,11 +398,11 @@ export function GraphPanel(
   const breakpointLabel = useCallback((nodeId: string) => {
     const node = latestGraph.current.nodes.find((candidate) => candidate.id === nodeId);
     return {
-      className: classId ?? breakpointAsset ?? "",
+      className: scriptName ?? classId ?? breakpointAsset ?? "",
       graphName,
       nodeTitle: node ? canvasNodeTitle(node.data, node.type) : nodeId,
     };
-  }, [breakpointAsset, classId, graphName]);
+  }, [breakpointAsset, classId, graphName, scriptName]);
   const { edit: editBreakpoint, dialog: breakpointSettingsDialog } = useBreakpointSettingsEditor(breakpointStore);
   // Edit Breakpoint… offers the node's condition pins as the graph has them now.
   const breakpoints = useMemo(() => {
@@ -820,7 +829,7 @@ export function GraphPanel(
                   {
                     id: eventNodeId,
                     type: "flow.event.custom",
-                    position: { x: 80, y: 80 + graphContent.nodes.length * 80 },
+                    position: { x: EVENT_COLUMN_X, y: nextEventRowY(graphContent) },
                     data: dispatcherEventNodeData({ pins: rows }, name),
                   },
                 ],
@@ -931,7 +940,7 @@ export function GraphPanel(
   const pinWatch = useCallback(
     (nodeId: string, pin: WatchablePin): PinWatch => ({
       kind: "pin", assetGuid: watchAsset ?? "", graphId: runGraphId, nodeId, pinId: pin.id, direction: pin.direction,
-      label: { ...breakpointLabel(nodeId), className: classId ?? watchAsset ?? "", pinName: pin.name },
+      label: { ...breakpointLabel(nodeId), pinName: pin.name },
     }),
     [breakpointLabel, classId, runGraphId, watchAsset],
   );
@@ -1140,27 +1149,6 @@ export function GraphPanel(
     [activeFunctionId, graphContent],
   );
 
-  // Own and inherited Particle components, for the particle parameter nodes' Name lists.
-  const classParticleSystems = useMemo(() => {
-    const components = [...(graphContent?.components ?? [])];
-    const seen = new Set<string>();
-    for (let ancestor = parentClass; ancestor && !seen.has(ancestor); ancestor = parentOf(ancestor) ?? "") {
-      seen.add(ancestor);
-      components.push(...(otherClassGraphs[ancestor]?.components ?? []));
-    }
-    return particleSystemGuidsOf({ components });
-  }, [graphContent, otherClassGraphs, parentClass, parentOf]);
-  // Own and inherited mesh components' Materials, for the Material parameter nodes' Name lists.
-  const classMaterials = useMemo(() => {
-    const components = [...(graphContent?.components ?? [])];
-    const seen = new Set<string>();
-    for (let ancestor = parentClass; ancestor && !seen.has(ancestor); ancestor = parentOf(ancestor) ?? "") {
-      seen.add(ancestor);
-      components.push(...(otherClassGraphs[ancestor]?.components ?? []));
-    }
-    return meshMaterialGuidsOf({ components });
-  }, [graphContent, otherClassGraphs, parentClass, parentOf]);
-
   // A canvas edit (or a pin action's whole next graph) into the open slice: Event Graph or function.
   const commitCanvasGraph = useCallback((next: SerializedGraph) => {
     // With a document, `graphContent` is its graph or the seeded default the canvas shows.
@@ -1276,8 +1264,7 @@ export function GraphPanel(
           </EmptyHeader>
         </Empty>
       ) : (
-        <ClassParticleSystemsContext.Provider value={classParticleSystems}>
-        <ClassMaterialsContext.Provider value={classMaterials}>
+        <ClassEffectSources graph={graphContent} parentClass={parentClass} parentOf={parentOf} otherClassGraphs={otherClassGraphs}>
         <GraphPinDefaultHostContext.Provider value={isEditorGraphHost({ parentClass, parentOf, assetType: indexed?.header.type })}>
           <div ref={canvasRef} className="h-full min-h-0">
           <GraphEditor
@@ -1329,8 +1316,7 @@ export function GraphPanel(
           />
           </div>
         </GraphPinDefaultHostContext.Provider>
-        </ClassMaterialsContext.Provider>
-        </ClassParticleSystemsContext.Provider>
+        </ClassEffectSources>
       )}
       {breakpointSettingsDialog}
       {containerRetype.dialog}
