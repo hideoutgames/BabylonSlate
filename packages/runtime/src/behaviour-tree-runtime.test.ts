@@ -218,6 +218,40 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
     } finally { runtime.stop(); }
   });
 
+  it("runs a custom Task's On Tick only until the task finishes, whether On Activate or a later step finished it", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
+      behaviourTrees: { "tree-1": { name: "Finish", rootId: "root", blackboardGuid: null, nodes: [
+        sequence(["now", "later", "wait"]), task("now", "BTTask_Now"), task("later", "BTTask_Later"), task("wait", "bt.task.wait", { durationMs: 60_000 }),
+      ] } },
+      onCommand: (command) => commands.push(command),
+    });
+    const entryPoints = [{ name: "onActivate", event: "onActivate", isAsync: false }, { name: "onBtTick", event: "onBtTick", isAsync: false }];
+    try {
+      await runtime.loadScripts([
+        // On Tick would turn the finished task into a failure, which ends the Sequence.
+        { assetGuid: "now", classId: "BTTask_Now", anchors: [], entryPoints, source: `export function onActivate(ctx) { ctx.btFinish("success"); }
+export function onBtTick(ctx) { ctx.log("log", "Probe", "now ticks"); ctx.btFinish("failure"); }` },
+        { assetGuid: "later", classId: "BTTask_Later", anchors: [], entryPoints: [{ ...entryPoints[0]!, isAsync: true }, entryPoints[1]!],
+          source: `export async function onActivate(ctx) { await ctx.delay(0.15); ctx.log("log", "Probe", "later finishes"); ctx.btFinish("success"); }
+export function onBtTick(ctx) { ctx.log("log", "Probe", "later ticks"); }` },
+      ]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      followBehaviourTree(runtime, commands, "tree-1");
+      for (let i = 0; i < 6; i += 1) {
+        runtime.tick();
+        await Promise.resolve();
+      }
+      const probes = commands.flatMap((command) => command.type === "log" && command.category === "Probe" ? [command.message] : []);
+      expect(probes).toContain("later ticks");
+      expect(probes).not.toContain("now ticks");
+      expect(probes.at(-1)).toBe("later finishes");
+      expect(btStates(commands).at(-1)).toMatchObject({ btNodeId: "wait" });
+    } finally { runtime.stop(); }
+  });
+
   it("runs no On Abort for a looped Task between two runs when the component changes its tree", async () => {
     const commands: CommandMessage[] = [];
     const looped = { ...task("looped", "BTTask_Quick"), decorators: [{

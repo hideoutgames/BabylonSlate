@@ -477,7 +477,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
         extras,
       );
     }
-    scripts.invokeBtEvent(node.classId, "onBtTick", actor, dtSeconds, extras);
+    // Finish Execute in On Activate, or by a latent step since the last tick, ends the run: On Tick runs no more.
+    if (activation.result === undefined) scripts.invokeBtEvent(node.classId, "onBtTick", actor, dtSeconds, extras);
     const result = activation.result;
     if (result === "success" || result === "failure") {
       activation.active = false;
