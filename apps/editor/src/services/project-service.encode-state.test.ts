@@ -172,6 +172,20 @@ describe("texture encode state writes", () => {
     expect(saved.header.payload).toMatchObject({ compressionState: "encode_failed", encodeError: "BasisEncoder.encode returned 0" });
   });
 
+  it("commits an encode that ends after a Reload Project that could not read the project", async () => {
+    const { encode, calls } = gatedEncode();
+    const { storage, service } = await openService(encode);
+    const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const manifest = await storage.readText(PROJECT_FILE);
+    await storage.writeText(PROJECT_FILE, "{");
+    await expect(service.loadCurrentProject()).rejects.toThrow();
+    await storage.writeText(PROJECT_FILE, manifest);
+    calls[0]!.finish();
+    await writesSettled(service);
+    expect(readAssetDocumentHeader(await storage.readBinary(texture!.path)).payload.compressionState).toBe("compressed");
+  });
+
   it("encodes once when a retry repeats the request an encode already has", async () => {
     const { encode, calls } = gatedEncode();
     const { service } = await openService(encode);

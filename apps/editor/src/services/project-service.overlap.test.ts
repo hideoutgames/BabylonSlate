@@ -234,4 +234,22 @@ describe("operations that overlap", () => {
     expect(new Set(imported.map(([asset]) => asset!.header.guid)).size).toBe(2);
     await expectCatalogMatchesFiles(service, storage);
   });
+
+  it("keeps an encode's write and a save on both sides of Reload Project", async () => {
+    const { storage, service } = await openProject("a");
+    const before = await payloadOf(service, "assets/a.hasset");
+    const commit = hold(storage, "writeBinary", "assets/a.hasset");
+    const encoded = service.registry!.setCompressionState("a", "pending");
+    await commit.entered;
+    const reloading = service.loadCurrentProject();
+    await tick();
+    const saved = service.saveDocument("texture", "assets/a.hasset", { ...before, note: "edited" }).catch((error: unknown) => error);
+    await tick();
+    commit.release();
+    await Promise.all([encoded, reloading]);
+    const refused = await saved;
+    if (refused instanceof Error) await service.saveDocument("texture", "assets/a.hasset", { ...before, note: "edited" });
+    expect(await payloadOf(service, "assets/a.hasset")).toMatchObject({ note: "edited", compressionState: "pending" });
+    await expectCatalogMatchesFiles(service, storage);
+  });
 });

@@ -260,6 +260,8 @@ export class ProjectService {
   private assetRegistry: AssetRegistry | null = null;
   /** The source session `assetRegistry` was mounted in. */
   private assetRegistrySession = -1;
+  /** The id of the folder `assetRegistry` was scanned from. */
+  private assetRegistryFolder: string | null = null;
   private readonly registryMounts = new Set<{ session: number; promise: Promise<AssetRegistry> }>();
   private sourceLoading: AssetLoadingService | null = null;
   private sourceSession = 0;
@@ -1353,6 +1355,8 @@ export class ProjectService {
     }
 
     this.resetAssetLoading();
+    // Reload Project keeps the registry, so an encode that ends before it is scanned again, or after a load that fails, still writes.
+    if (this.openFolderRegistry()) this.assetRegistrySession = this.sourceSession;
 
     this.assetGuids.clear();
     this.sceneAudioReverb.clear();
@@ -1450,8 +1454,23 @@ export class ProjectService {
     this.sourceSession++;
   }
 
+  /** Mounts the open folder's assets; one that is open already (Reload Project) is read again into its own registry. */
   private mountAssetRegistry(): Promise<AssetRegistry> {
+    const open = this.openFolderRegistry();
+    if (open) return this.rescanAssetRegistry(open, { reread: true });
     return this.trackMount((session) => this.mountAssetRegistryAttempt(session));
+  }
+
+  /** The registry of the folder that is open now, or null while its project is being opened. */
+  private openFolderRegistry(): AssetRegistry | null {
+    return this.assetRegistryFolder === this.storage.getCurrentFolder()?.id ? this.assetRegistry : null;
+  }
+
+  private rescanAssetRegistry(registry: AssetRegistry, options: { reread?: boolean }): Promise<AssetRegistry> {
+    return this.trackMount(async (session) => {
+      await registry.rescanning(() => this.scanAssetRoots(session, registry), options);
+      return registry;
+    });
   }
 
   /** Counts a mount or rescan as running (`registryMounts`) for the session it was started in. */
@@ -1498,6 +1517,7 @@ export class ProjectService {
     if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.assetRegistry = registry;
     this.assetRegistrySession = session;
+    this.assetRegistryFolder = this.storage.getCurrentFolder()?.id ?? null;
     // A rescanned catalog is handed out as another object, as a new one is: views keyed on it read it again.
     this.registryViews.delete(registry);
     for (const conflict of registry.listGuidConflicts()) {
@@ -1630,10 +1650,7 @@ export class ProjectService {
     // The registry stays the open project's own, so writes that are running or queued on it go on (`mountRoot`).
     const registry = this.encodeRegistry();
     if (!registry) await this.mountAssetRegistry();
-    else await this.trackMount(async (session) => {
-      await registry.rescanning(() => this.scanAssetRoots(session, registry), options);
-      return registry;
-    });
+    else await this.rescanAssetRegistry(registry, options);
     return this.registry!;
   }
 
