@@ -41,9 +41,9 @@ export type GraphPin = {
    */
   whenEmpty?: string;
   /**
-   * An empty pick is a value to set (Set Material Instance's None clears the Material), so an unwired, unset input
-   * reports nothing (`missingInputReport`). Validation only: unlike `optional`, the Code API keeps the parameter
-   * required, so an argument left out in Code never clears anything by accident.
+   * An empty pick is a value to set (Set Material Instance's None clears the Material, Link Portal's unlinks it), so
+   * an unwired, unset input reports nothing (`missingInputReport`). Validation only: unlike `optional`, the Code API
+   * keeps the parameter required, so an argument left out in Code never clears anything by accident.
    */
   emptyIsValue?: boolean;
   /** Display unit of a number or vector literal (`VALUE_UNITS`); values are never converted. */

@@ -256,6 +256,7 @@ export function classMemberSymbolsFromGraphs(
           direction: pin.direction,
           ...(pin.typeClassId ? { typeClassId: pin.typeClassId } : {}),
           ...(pin.container ? { container: pin.container } : {}),
+          ...(pin.emptyIsValue ? { emptyIsValue: true } : {}),
         })),
       });
     }

@@ -37,6 +37,8 @@ export type MemberPinRow = {
   unit?: string;
   /** Function inputs: Pass-By-Reference (`GraphClassMemberPin.byReference`). */
   byReference?: boolean;
+  /** Engine function inputs: None is a value to pass (`EngineScriptPin.emptyIsValue`). */
+  emptyIsValue?: boolean;
 };
 
 /** A function input row passed by reference. */
