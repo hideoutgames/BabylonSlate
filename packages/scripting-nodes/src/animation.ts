@@ -273,8 +273,19 @@ export const animationNodes: NodeDefinition[] = [
       const handle = `__slotPlay_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
       const args = ["target", "animation", "slotName", "blendInTime", "blendOutTime", "playRate", "loopCount", "startTime"]
         .map((name) => ctx.input(name)).join(", ");
+      const both = ctx.hasOutputConsumer?.("onBlendOut") && ctx.hasOutputConsumer("onCompleted");
+      const started = both && ctx.forkOutputIf && ctx.joinOutput ? ctx.allocTemp?.() : undefined;
+      if (started !== undefined) {
+        // On Blend Out starts the play and waits on its own, so whatever it waits for does not hold On Completed back.
+        const blendOut = ctx.forkOutputIf!(`(yield ctx.waitSlotAnimation(${started} = ctx.playSlotAnimation(${args}), "blendOut"))`, "onBlendOut");
+        // Taken at once: the node can run again before On Completed, and without a Target it starts nothing.
+        ctx.emit(`const ${handle} = ${started} || 0; ${started} = 0;`);
+        ctx.runOutputIf?.(`(yield ctx.waitSlotAnimation(${handle}, "completed"))`, "onCompleted");
+        ctx.joinOutput!(blendOut);
+        return;
+      }
       ctx.emit(`const ${handle} = ctx.playSlotAnimation(${args});`);
-      // Each output runs as the play reaches it: its blend out, then its end (only when it played through).
+      // An output runs as the play reaches it: its blend out, or its end (only when it played through).
       ctx.runOutputIf?.(`(yield ctx.waitSlotAnimation(${handle}, "blendOut"))`, "onBlendOut");
       ctx.runOutputIf?.(`(yield ctx.waitSlotAnimation(${handle}, "completed"))`, "onCompleted");
     },
