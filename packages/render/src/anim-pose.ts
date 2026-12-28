@@ -5,6 +5,7 @@ import {
   type AnimBoneChannel,
   type AnimBoneModifier,
   type AnimLayerBlend,
+  type AnimChangeSide,
   type AnimLayerMaskRef,
 } from "@haptic/core";
 import {
@@ -23,6 +24,7 @@ import {
   writeNodeTrs,
   type BoneNode,
 } from "./anim-bone-modifiers";
+import { sideRunEnd, SideBlend } from "./anim-side-blend";
 import { applySpringBones } from "./anim-spring-bones";
 import { holdRoot, rootLocksOf } from "./anim-root-lock";
 import { applyFootPlacement, sceneOfNode } from "./anim-foot-placement";
@@ -648,6 +650,7 @@ type ModifierSnapshot =
     rotation?: ChannelSnapshot;
     scale?: ChannelSnapshot;
     masks?: AnimLayerMaskRef[];
+    sides?: AnimChangeSide[];
   }
   | {
     kind: "lookAt";
@@ -659,6 +662,7 @@ type ModifierSnapshot =
     upAxis?: number[];
     limitDegrees: number;
     masks?: AnimLayerMaskRef[];
+    sides?: AnimChangeSide[];
   }
   | {
     kind: "twoBoneIk";
@@ -671,6 +675,7 @@ type ModifierSnapshot =
     maxStretch: number;
     keepEffectorRotation: boolean;
     masks?: AnimLayerMaskRef[];
+    sides?: AnimChangeSide[];
   };
 
 /** Value snapshot of the last non-forced layering applied to a rig, immune to in-place command mutations. */
@@ -703,13 +708,22 @@ function sameMaskRefs(a: readonly AnimLayerMaskRef[] | undefined, b: readonly An
   return true;
 }
 
+function sameSides(a: readonly AnimChangeSide[] | undefined, b: readonly AnimChangeSide[] | undefined): boolean {
+  if (!a || !b) return a === b;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.blend !== b[i]!.blend || a[i]!.side !== b[i]!.side || !sameNum(a[i]!.weight, b[i]!.weight)) return false;
+  }
+  return true;
+}
+
 function sameChannel(a: AnimBoneChannel | undefined, b: ChannelSnapshot | undefined): boolean {
   if (!a || !b) return a === b;
   return a.mode === b.mode && a.space === b.space && sameNumberList(a.value, b.value);
 }
 
 function sameModifier(a: AnimBoneModifier, b: ModifierSnapshot): boolean {
-  if (a.kind !== b.kind || a.bone !== b.bone || !sameNum(a.alpha, b.alpha) || !sameMaskRefs(a.masks, b.masks)) return false;
+  if (a.kind !== b.kind || a.bone !== b.bone || !sameNum(a.alpha, b.alpha) || !sameMaskRefs(a.masks, b.masks) || !sameSides(a.sides, b.sides)) return false;
   if (a.kind === "transform" && b.kind === "transform") {
     return sameChannel(a.translation, b.translation) && sameChannel(a.rotation, b.rotation) && sameChannel(a.scale, b.scale);
   }
@@ -738,6 +752,7 @@ function cloneChannel(channel: AnimBoneChannel | undefined): ChannelSnapshot | u
 
 function cloneModifier(modifier: AnimBoneModifier): ModifierSnapshot {
   const masks = cloneMaskRefs(modifier.masks);
+  const sides = modifier.sides?.map((side) => ({ ...side }));
   if (modifier.kind === "transform") {
     return {
       kind: "transform",
@@ -747,6 +762,7 @@ function cloneModifier(modifier: AnimBoneModifier): ModifierSnapshot {
       rotation: cloneChannel(modifier.rotation),
       scale: cloneChannel(modifier.scale),
       masks,
+      sides,
     };
   }
   if (modifier.kind === "lookAt") {
@@ -760,6 +776,7 @@ function cloneModifier(modifier: AnimBoneModifier): ModifierSnapshot {
       upAxis: modifier.upAxis?.slice(),
       limitDegrees: modifier.limitDegrees,
       masks,
+      sides,
     };
   }
   if (modifier.kind === "twoBoneIk") {
@@ -774,6 +791,7 @@ function cloneModifier(modifier: AnimBoneModifier): ModifierSnapshot {
       maxStretch: modifier.maxStretch,
       keepEffectorRotation: modifier.keepEffectorRotation,
       masks,
+      sides,
     };
   }
   throw new Error(`Unexpected non-forced modifier kind: ${modifier.kind}`);
@@ -1428,6 +1446,7 @@ function writeBoneChange(
     rig.changed.set(node, changed);
   }
   changed.generation = generation;
+  sideBlend?.touch(node, channels);
   blendTrs(base, solved, alpha, trsOut);
   writeNodeTrs(node, trsOut, channels);
   changed.touched |= channels;
@@ -1441,8 +1460,80 @@ function writeBoneChange(
   }
 }
 
+/** The blend whose sides' changes apply now, and one for each depth of nesting, reused. */
+let sideBlend: SideBlend | null = null;
+const sideBlends: SideBlend[] = [];
+
 function changeAlpha(node: BoneNode, change: AnimBoneModifier, blends: readonly AnimLayerBlend[]): number {
   return Math.min(1, change.alpha) * (change.masks?.length ? nodeMaskFactor(node, change.masks, blends) : 1);
+}
+
+/**
+ * Applies changes `start` to `end` in order. Those under one blend at `depth` of their `sides` apply side by side:
+ * each side to the same pose, then every bone they touched takes the mix of the results.
+ */
+function applyChanges(
+  rig: PoseRig, modifiers: readonly AnimBoneModifier[], start: number, end: number, depth: number,
+  blends: readonly AnimLayerBlend[], generation: number,
+): void {
+  for (let at = start; at < end;) {
+    if (!modifiers[at]!.sides?.[depth]) {
+      applyChange(rig, modifiers[at++]!, blends, generation);
+      continue;
+    }
+    const blendEnd = sideRunEnd(modifiers, at, end, depth, false);
+    const outer = sideBlend;
+    const blend = sideBlends[depth] ??= new SideBlend();
+    blend.begin();
+    sideBlend = blend;
+    try {
+      while (at < blendEnd) {
+        const sideEnd = sideRunEnd(modifiers, at, blendEnd, depth, true);
+        applyChanges(rig, modifiers, at, sideEnd, depth + 1, blends, generation);
+        blend.endSide(modifiers[at]!.sides![depth]!.weight);
+        at = sideEnd;
+      }
+    } finally {
+      sideBlend = outer;
+    }
+    blend.end((node, result, channels) => writeBoneChange(rig, node, result, result, 1, channels, generation));
+  }
+}
+
+function applyChange(rig: PoseRig, modifier: AnimBoneModifier, blends: readonly AnimLayerBlend[], generation: number): void {
+  const node = boneNodeOf(rig, modifier.bone);
+  if (!node) return;
+  if (modifier.kind === "footPlacement") {
+    const scene = sceneOfNode(node);
+    if (scene) {
+      applyFootPlacement(scene, modifier, (name) => boneNodeOf(rig, name), (bone, base, solved, channels) =>
+        writeBoneChange(rig, bone, base, solved, changeAlpha(bone, modifier, blends), channels, generation));
+    }
+    return;
+  }
+  if (modifier.kind === "springBones") {
+    applySpringBones(rig, node, modifier, generation, (name) => boneNodeOf(rig, name), (bone, base, solved) =>
+      writeBoneChange(rig, bone, base, solved, changeAlpha(bone, modifier, blends), WRITE_ROTATION, generation));
+    return;
+  }
+  if (modifier.kind === "twoBoneIk") {
+    const chain = ikChainOf(node);
+    if (!chain) return;
+    const bones = [chain.root, chain.joint, chain.end] as const;
+    bones.forEach((bone, i) => readNodeTrs(bone, ikBases[i]!));
+    const writes = twoBoneIkLocalTrs(chain, modifier, ikBases, ikSolved);
+    if (!writes) return;
+    bones.forEach((bone, i) => writeBoneChange(rig, bone, ikBases[i]!, ikSolved[i]!, changeAlpha(bone, modifier, blends), writes[i]!, generation));
+    return;
+  }
+  readNodeTrs(node, trsBase);
+  if (modifier.kind === "lookAt") {
+    lookAtLocalTrs(node, modifier, trsBase, trsChanged);
+    writeBoneChange(rig, node, trsBase, trsChanged, changeAlpha(node, modifier, blends), WRITE_ROTATION, generation);
+    return;
+  }
+  modifiedLocalTrs(node, modifier, trsBase, trsChanged);
+  writeBoneChange(rig, node, trsBase, trsChanged, changeAlpha(node, modifier, blends), modifierChannels(modifier), generation);
 }
 
 /**
@@ -1468,41 +1559,7 @@ function applyBoneModifiers(
     if (restore) writeNodeTrs(node, changed.rest, restore);
     changed.touched = 0;
   }
-  for (const modifier of modifiers) {
-    const node = boneNodeOf(rig, modifier.bone);
-    if (!node) continue;
-    if (modifier.kind === "footPlacement") {
-      const scene = sceneOfNode(node);
-      if (scene) {
-        applyFootPlacement(scene, modifier, (name) => boneNodeOf(rig, name), (bone, base, solved, channels) =>
-          writeBoneChange(rig, bone, base, solved, changeAlpha(bone, modifier, blends), channels, generation));
-      }
-      continue;
-    }
-    if (modifier.kind === "springBones") {
-      applySpringBones(rig, node, modifier, generation, (name) => boneNodeOf(rig, name), (bone, base, solved) =>
-        writeBoneChange(rig, bone, base, solved, changeAlpha(bone, modifier, blends), WRITE_ROTATION, generation));
-      continue;
-    }
-    if (modifier.kind === "twoBoneIk") {
-      const chain = ikChainOf(node);
-      if (!chain) continue;
-      const bones = [chain.root, chain.joint, chain.end] as const;
-      bones.forEach((bone, i) => readNodeTrs(bone, ikBases[i]!));
-      const writes = twoBoneIkLocalTrs(chain, modifier, ikBases, ikSolved);
-      if (!writes) continue;
-      bones.forEach((bone, i) => writeBoneChange(rig, bone, ikBases[i]!, ikSolved[i]!, changeAlpha(bone, modifier, blends), writes[i]!, generation));
-      continue;
-    }
-    readNodeTrs(node, trsBase);
-    if (modifier.kind === "lookAt") {
-      lookAtLocalTrs(node, modifier, trsBase, trsChanged);
-      writeBoneChange(rig, node, trsBase, trsChanged, changeAlpha(node, modifier, blends), WRITE_ROTATION, generation);
-      continue;
-    }
-    modifiedLocalTrs(node, modifier, trsBase, trsChanged);
-    writeBoneChange(rig, node, trsBase, trsChanged, changeAlpha(node, modifier, blends), modifierChannels(modifier), generation);
-  }
+  applyChanges(rig, modifiers, 0, modifiers.length, 0, blends, generation);
   for (const [node, changed] of rig.changed) {
     if (changed.generation !== generation) rig.changed.delete(node);
   }

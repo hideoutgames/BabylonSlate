@@ -6,7 +6,7 @@ import { UNITS_PER_METRE } from "./world-units";
  * degrees, and forces in units per second squared.
  */
 
-import { ANIM_BONE_AXES, type AnimBoneAxis, type AnimLayerMaskRef } from "./anim-bone-pose";
+import { ANIM_BONE_AXES, type AnimBoneAxis, type AnimChangeSide, type AnimLayerMaskRef } from "./anim-bone-pose";
 
 /** One key of a multiplier along the chain: `t` 0 at the Root Bone, 1 at the tip. */
 export interface AnimChainCurveKey {
@@ -110,6 +110,7 @@ export interface AnimSpringBonesChange {
   dtSeconds: number;
   settings: AnimSpringBoneSettings;
   masks?: AnimLayerMaskRef[];
+  sides?: AnimChangeSide[];
 }
 
 function finite(value: unknown, fallback: number): number {

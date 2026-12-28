@@ -9,6 +9,7 @@ import {
   ANIM_POSE_SEQUENCE_PLAYER_TYPE,
   animGraphMembersFromVariables,
   createDefaultAnimGraph,
+  createDefaultTransitionRuleGraph,
   defaultAnimVariableValue,
   evaluateAnimGraph,
   parseAnimGraphDocument,
@@ -142,5 +143,30 @@ describe("Vector and Rotator variables", () => {
       ["rotator", { pitch: 0, yaw: 25, roll: 0 }],
     ]);
     expect(animGraphMembersFromVariables(doc?.variables ?? []).map((member) => member.typeId)).toEqual(["vec3", "rotator"]);
+  });
+});
+
+describe("A crossfade between states that change bones", () => {
+  const look = (x: number, alpha = 1) => controlled(ANIM_CONTROL_LOOK_AT_TYPE, { bone: "head", "default:target": { x, y: 0, z: 0 }, "default:alpha": alpha }).stateMachine.states[0]!;
+  /** 0.25 seconds into a one-second blend from `from` to `to`. */
+  const changes = (from: ReturnType<typeof look>, to: ReturnType<typeof look>) => {
+    const doc = { ...createDefaultAnimGraph("Blend"), stateMachine: { entryStateId: "a", states: [{ ...from, id: "a" }, { ...to, id: "b" }],
+      transitions: [{ id: "a-b", fromStateId: "a", toStateId: "b", blendSeconds: 1, priority: 0, ruleGraph: createDefaultTransitionRuleGraph() }] } };
+    const inputs = { decideTransition: () => ({ enter: true, exit: true }) };
+    return evaluateAnimGraph(doc, evaluateAnimGraph(doc, null, 0, {}), 0.25, inputs).boneModifiers
+      ?.map((change) => [(change as { target: number[] }).target[0], change.alpha, change.sides]);
+  };
+  const still = { ...look(0), stateGraph: { nodes: [player("idle"), node(ANIM_POSE_OUTPUT_NODE_ID, "anim.pose.output", { __protected: true })], edges: [wire("idle", ANIM_POSE_OUTPUT_NODE_ID, "pose")] } };
+
+  it("marks each change with its state's share, and keeps its own Alpha", () => {
+    expect(changes(look(1, 0.5), look(2))).toEqual([
+      [1, 0.5, [{ blend: 0, side: 0, weight: 0.75 }]],
+      [2, 1, [{ blend: 0, side: 1, weight: 0.25 }]],
+    ]);
+  });
+
+  it("weighs a change only one state makes by its Alpha", () => {
+    expect(changes(look(1, 0.5), still)).toEqual([[1, 0.375, undefined]]);
+    expect(changes(still, look(2, 0.5))).toEqual([[2, 0.125, undefined]]);
   });
 });

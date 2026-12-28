@@ -87,6 +87,17 @@ export interface AnimLayerMaskRef {
   input: number;
 }
 
+/**
+ * The side of a blend a bone change comes from, when more than one side changes bones: the blend (unique in the
+ * evaluation), the side and its weight. Render applies each side's changes to the same pose at their own alpha, then
+ * mixes the results by weight. A list holds the enclosing blends, outermost first.
+ */
+export interface AnimChangeSide {
+  blend: number;
+  side: number;
+  weight: number;
+}
+
 /** The space a Transform Bone channel works in: the actor's, the bone's parent's, or the bone's own axes. */
 export const ANIM_BONE_SPACES = ["actor", "parent", "bone"] as const;
 export type AnimBoneSpace = (typeof ANIM_BONE_SPACES)[number];
@@ -133,6 +144,7 @@ export interface AnimTransformBoneChange {
   rotation?: AnimBoneChannel;
   scale?: AnimBoneChannel;
   masks?: AnimLayerMaskRef[];
+  sides?: AnimChangeSide[];
 }
 
 /** Where an IK target is given: relative to the actor, or in the world. */
@@ -157,6 +169,7 @@ export interface AnimLookAtChange {
   upAxis?: number[];
   limitDegrees: number;
   masks?: AnimLayerMaskRef[];
+  sides?: AnimChangeSide[];
 }
 
 /**
@@ -176,6 +189,7 @@ export interface AnimTwoBoneIkChange {
   maxStretch: number;
   keepEffectorRotation: boolean;
   masks?: AnimLayerMaskRef[];
+  sides?: AnimChangeSide[];
 }
 
 /**
@@ -194,6 +208,7 @@ export interface AnimFootPlacementChange {
   traceDown: number;
   alignToGround: boolean;
   masks?: AnimLayerMaskRef[];
+  sides?: AnimChangeSide[];
 }
 
 /** A Foot Placement node's settings as stored on it, cleaned and with defaults filled. */

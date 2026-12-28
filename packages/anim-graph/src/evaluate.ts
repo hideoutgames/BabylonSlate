@@ -185,6 +185,14 @@ function scaleVisit(visit: PoseVisit, weight: number): PoseVisit {
   };
 }
 
+/** The State Machine's crossfade among an evaluation's blends of bone changes. */
+const CROSSFADE_BLEND = 0;
+
+/** Bone changes as one side of a blend whose other sides change bones too. */
+function onSide(modifiers: readonly AnimBoneModifier[], blend: number, side: number, weight: number): AnimBoneModifier[] {
+  return modifiers.map((modifier) => ({ ...modifier, sides: [{ blend, side, weight }] }));
+}
+
 /** A state's own event (Enter, Exit, Fully Blended), which always fires. */
 function pushStateEvent(pending: Pending[], name: string | undefined, stateId: string): void {
   if (!name) return;
@@ -1586,7 +1594,11 @@ function evaluateMachine(
   const steadyToOnly = from === EMPTY_VISIT;
   const layers = steadyToOnly ? to.layers : [...from.layers, ...to.layers];
   const sources = steadyToOnly ? to.sources : [...from.sources, ...to.sources];
-  const modifiers = steadyToOnly ? to.modifiers : [...from.modifiers, ...to.modifiers];
+  // Both states change bones: each state's changes keep their own alpha, and render mixes the two results by weight.
+  const modifiers = steadyToOnly ? to.modifiers
+    : from.modifiers.length > 0 && to.modifiers.length > 0
+      ? [...onSide(fromVisit.modifiers, CROSSFADE_BLEND, 0, fromWeight), ...onSide(nextVisit.modifiers, CROSSFADE_BLEND, 1, toWeight)]
+      : [...from.modifiers, ...to.modifiers];
   const motion = steadyToOnly ? to.motion : [...from.motion, ...to.motion];
 
   // Events in the order they happened: the state left (its own crossings, then Exit), the state entered (Enter, then
