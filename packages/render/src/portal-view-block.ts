@@ -16,7 +16,10 @@ import { existingPortalFallbackTexture, portalSurfaceBinding, portalViewer } fro
 const scratchOffset = new Matrix();
 const scratchMatrix = new Matrix();
 
-/** The opening's own UV under a pixel, whatever geometry covers it: where the view ray meets the opening's plane. */
+/**
+ * The opening's own UV, point and front normal under a pixel, whatever geometry covers it: where the view ray meets the
+ * opening's plane. The normal is written where something reads it.
+ */
 export class PortalOpeningBlock extends NodeMaterialBlock {
   private define = "";
   private readonly names: Record<"eye" | "center" | "normal" | "across" | "up", string> = { eye: "", center: "", normal: "", across: "", up: "" };
@@ -25,16 +28,22 @@ export class PortalOpeningBlock extends NodeMaterialBlock {
     super(name, NodeMaterialBlockTargets.Fragment);
     this.registerInput("worldPosition", Types.Vector4);
     this.registerInput("meshUv", Types.Vector2);
+    this.registerInput("meshNormal", Types.Vector3, true);
     this.registerOutput("uv", Types.Vector2);
     this.registerOutput("point", Types.Vector3);
+    this.registerOutput("normal", Types.Vector3);
   }
 
   get worldPosition() { return this._inputs[0]!; }
   get meshUv() { return this._inputs[1]!; }
+  /** The mesh's world normal, which one that is no Portal's (a preview) keeps. Wired when `normal` is read. */
+  get meshNormal() { return this._inputs[2]!; }
   /** V is 0 at the opening's top, as on a Plane mesh. */
   get uv() { return this._outputs[0]!; }
   /** The point of the opening, relative to the pass's floating origin. */
   get point() { return this._outputs[1]!; }
+  /** The opening's front in the world: what stands in for it nearer the eye faces the eye instead. */
+  get normal() { return this._outputs[2]!; }
 
   override getClassName(): string { return "PortalOpeningBlock"; }
 
@@ -79,6 +88,10 @@ export class PortalOpeningBlock extends NodeMaterialBlock {
       + `if (${along} < -1e-6) ${point} = ${n.eye} + ${ray} * (dot(${n.center} - ${n.eye}, ${n.normal}) / ${along});\n`
       + `${uv} = vec2(0.5 + 0.5 * dot(${point} - ${n.center}, ${n.across}), 0.5 - 0.5 * dot(${point} - ${n.center}, ${n.up}));\n`
       + "#endif\n";
+    if (this.meshNormal.isConnected) {
+      const normal = state._declareOutput(this.normal);
+      state.compilationString += `#ifdef ${this.define}\n${normal} = ${n.normal};\n#else\n${normal} = ${this.meshNormal.associatedVariableName};\n#endif\n`;
+    }
     return this;
   }
 }

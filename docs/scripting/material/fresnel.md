@@ -28,4 +28,5 @@ Returns how much a surface reflects at this angle: low where it faces the camera
 - With an orthographic camera, such as the 2D viewport's or a 2D camera's, every pixel looks along the same direction, so a flat face takes one even tone, as in Unreal.
 - For a rim glow, multiply the result by a color with [**Multiply**](multiply.md) and connect it to **Emissive** on the [**Material Output**](material-output.md).
 - Subtract the result from 1 with [**Subtract**](subtract.md) for a value that is brightest where the surface faces the camera.
-- Only in Surface, Landscape and Decal materials.
+- Only in Surface, Landscape, Decal and Portal materials.
+- In a Portal material, the angle is between the front of the opening and whoever looks at it: through another [Portal](../../components/portal.md) that is the camera carried through it, and in a [Mirror](../../components/mirror.md) the reflected one, not the main camera's place. An opening is flat, so it changes with where you stand more than across the opening.
