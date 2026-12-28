@@ -320,9 +320,10 @@ export const stringNodes: NodeDefinition[] = [
     ],
     codegen: (ctx) => {
       const raw = `String(${ctx.input("in")}).trim()`;
+      // An Int holds a safe integer: a longer number would change its digits, or become infinity.
       return {
-        success: `((s => /^-?\\d+$/.test(s))(${raw}))`,
-        out: `((s => (/^-?\\d+$/.test(s) ? Number.parseInt(s, 10) : 0))(${raw}))`,
+        success: `((s => /^-?\\d+$/.test(s) && Number.isSafeInteger(Number.parseInt(s, 10)))(${raw}))`,
+        out: `((s => { const n = Number.parseInt(s, 10); return /^-?\\d+$/.test(s) && Number.isSafeInteger(n) ? n : 0; })(${raw}))`,
       };
     },
   },
