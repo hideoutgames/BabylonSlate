@@ -216,11 +216,11 @@ describe("pinDefaultPreview", () => {
       defaultValue: "walk",
     };
     expect(pinDefaultPreview(enumPin, { "default:mode-id": "runFast", "default:mode": "Idle" }, false, { e1: "Movement Mode" }))
-      .toEqual({ kind: "enumRef", text: "Run Fast" });
+      .toEqual({ kind: "enumRef", text: "runFast" });
     expect(pinDefaultPreview(enumPin, { "default:mode": "Idle" }, false))
-      .toEqual({ kind: "enumRef", text: "Walk" });
+      .toEqual({ kind: "enumRef", text: "walk" });
     expect(pinDefaultPreview(enumPin, {}, false))
-      .toEqual({ kind: "enumRef", text: "Walk" });
+      .toEqual({ kind: "enumRef", text: "walk" });
     expect(pinDefaultPreview(enumPin, { "default:mode-id": "" }, false))
       .toEqual({ kind: "enumRef", text: "" });
     expect(pinDefaultPreview({ ...enumPin, defaultValue: undefined }, {}, false, { e1: "Movement Mode" }))
@@ -320,6 +320,13 @@ describe("pinDefaultPreview", () => {
     expect(pinDefaultPreview(actorPin, {}, false)).toEqual({
       kind: "objectRef",
       text: "Actor",
+      placeholder: true,
+    });
+    // A Timeline Asset's class id holds its guid: the host names it.
+    const timelinePin = { ...objectPin, type: { kind: "objectRef" as const, classId: "Timeline:1f" } };
+    expect(pinDefaultPreview(timelinePin, {}, false, { "Timeline:1f": "Door Swing Timeline" })).toEqual({
+      kind: "objectRef",
+      text: "Door Swing Timeline",
       placeholder: true,
     });
     // A pin that reads Self while unwired names Self in place of its class.

@@ -125,6 +125,8 @@ import {
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { useValueRowEditors } from "../lib/use-value-row-editors";
+import type { ValueRowEditors } from "../lib/typed-value-rows";
+import { sceneActorEntriesOf } from "../lib/scene-actor-entries";
 import { ValueRowPickers } from "../components/value-row-pickers";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { layerComponentRowContext } from "../lib/layer-component-property-rows";
@@ -495,7 +497,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const particleParameters = useParticleSystemParameters(selectedParticleGuids);
   const classSaveGraphs = useClassGraphs();
   // Class variable values are edited with the project's types, assets and Classes, and name a Class by its asset's name.
-  const { editors: valueRowEditors, picks: valuePicks } = useValueRowEditors();
+  const { editors: valueEditors, picks: valuePicks } = useValueRowEditors();
+  // An Object variable of an Actor Class can hold one of the Scene's actors.
+  const valueRowEditors = useMemo((): ValueRowEditors => ({
+    ...valueEditors,
+    sceneActors: (classId) => sceneActorEntriesOf(sceneRef.current?.actors ?? [], classId, actorDisplayNames, parentOf),
+  }), [actorDisplayNames, parentOf, valueEditors]);
   const pickEachValue = valuePicks.pickEach;
   const { classLabel } = useTimelinePropertyContext();
   const layerRows = useMemo(() => {

@@ -1214,6 +1214,7 @@ describe("componentPropertyRows", () => {
       value: 1,
       min: 0,
       max: 16,
+      step: 0.05,
     });
     // A point or spot lamp falls off with the square of the distance, so its field goes far past the track; the
     // sun does not fall off and keeps the track's end as its limit.

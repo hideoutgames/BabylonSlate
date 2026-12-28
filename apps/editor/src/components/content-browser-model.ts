@@ -9,7 +9,7 @@ import {
 import { resolveDescriptorEnabled, type ExtensionDescriptor, type IndexedAsset } from "@haptic/assets";
 import type { TypeVisual } from "@haptic/editor-kit";
 import type { useProjectState, useRegistryState } from "../context/document-context";
-import { assetTypeLabel } from "@haptic/core";
+import { assetTypeLabel, holdsSearchWords, searchWords } from "@haptic/core";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
 import { findExtensionAssetType } from "../lib/extension-asset-types";
 import { resolvePluginIcon } from "../lib/plugin-icons";
@@ -257,10 +257,10 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
   }, [folderTrees, searchesSubfolders, selectedFolderPath, sortMode]);
 
   const childFolders = useMemo(() => {
-    const needle = gridSearch.trim().toLowerCase();
-    if (!needle) return sortedChildFolders;
+    const words = searchWords(gridSearch);
+    if (words.length === 0) return sortedChildFolders;
     return sortedChildFolders.filter((folder) =>
-      folder.name.toLowerCase().includes(needle),
+      holdsSearchWords(folder.name.toLowerCase(), words),
     );
   }, [gridSearch, sortedChildFolders]);
 

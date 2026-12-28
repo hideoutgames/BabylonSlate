@@ -44,9 +44,13 @@ export function memberNameError(name: string, siblings: readonly string[], rules
     return rules.caseInsensitive ? keyed.toLowerCase() : keyed;
   };
   const wanted = key(trimmed);
-  return siblings.some((sibling) => key(sibling) === wanted)
-    ? `A ${rules.noun} named "${trimmed}" already exists.`
-    : null;
+  const clash = siblings.find((sibling) => key(sibling) === wanted);
+  if (clash === undefined) return null;
+  // Two names that differ on screen but not in the script, such as Hit/Me and Hit_Me.
+  if (rules.key && rules.key(clash.trim()) === rules.key(trimmed) && clash.trim() !== trimmed) {
+    return `"${trimmed}" and "${clash.trim()}" are both ${rules.key(trimmed)} in scripts. Use a different name.`;
+  }
+  return `A ${rules.noun} named "${trimmed}" already exists.`;
 }
 
 /**

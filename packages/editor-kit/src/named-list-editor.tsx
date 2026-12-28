@@ -36,6 +36,8 @@ export interface NamedListEditorProps {
 
 const ROW_CONTROL =
   "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
+/** A name field as tall as the buttons beside it (an Input is 32px on its own). */
+const ROW_FIELD = `${ROW_CONTROL} h-[var(--chrome-row,28px)]`;
 
 function moveItem(values: readonly string[], index: number, delta: number): string[] {
   const nextIndex = index + delta;
@@ -57,7 +59,7 @@ export function NamedListEditor({
   title,
   inheritance,
   itemLabel = "Name",
-  addPlaceholder = "name",
+  addPlaceholder = "Name",
   addLabel = "Add",
   uniqueNames = false,
   checkName,
@@ -94,7 +96,7 @@ export function NamedListEditor({
   return (
     <div className="flex flex-col gap-1" data-testid={rootId} {...inheritedEditorProps(inheritance)}>
       {title ? (
-        <div className="flex min-w-0 items-center gap-1 text-sm font-medium" {...inheritedLabelProps}>
+        <div className="flex min-w-0 items-center gap-1 px-1 text-sm font-medium" {...inheritedLabelProps}>
           <span className="min-w-0 flex-1">{title}</span>
           <InheritanceReset name={title} inheritance={inheritance} />
         </div>
@@ -118,7 +120,7 @@ export function NamedListEditor({
               <CommitTextInput
                 id={`${rootId}-${index}-value`}
                 aria-label={`${itemLabel} ${index + 1}`}
-                className={ROW_CONTROL}
+                className={ROW_FIELD}
                 value={value}
                 onCommit={(text) => {
                   // An empty name is ignored: only the trash button removes a row.
@@ -170,7 +172,7 @@ export function NamedListEditor({
           <Input
             id={`${rootId}-add-value`}
             aria-label={addLabel}
-            className={`${ROW_CONTROL} min-w-0 flex-1`}
+            className={`${ROW_FIELD} min-w-0 flex-1`}
             value={draft}
             placeholder={addPlaceholder}
             aria-invalid={error !== undefined}

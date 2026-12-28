@@ -1021,6 +1021,8 @@ describe("importModel sidecar GLB", () => {
     const pixels = texture.chunks.find((chunk) => chunk.kind === "pixels");
     expect(pixels?.data).toEqual(ONE_BY_ONE_PNG);
     expect(texture.payload.compressionState).toBe("pending");
+    // The file calls its image and its material `colormap`: assets of different types share the name.
+    expect([texture.name, results.find((result) => result.type === "Material")!.name]).toEqual(["tree_colormap", "tree_colormap"]);
   });
 
   it("does not leave Compress pending when a Kenney-style URI has no sidecar", async () => {

@@ -31,10 +31,9 @@ export class DisplayConversion {
       this.retire();
       // A dedicated configuration: the thin pass owns the one it is given (it sets and resets `applyByPostProcess`).
       const wrapper = new ThinImageProcessingPostProcess("Display conversion", this.engine, { imageProcessingConfiguration: new ImageProcessingConfiguration() });
-      // The constructor compiles its linear form first; the other form orphans that Effect, released once it settles.
-      const first = wrapper.effect;
+      // The constructor compiles its linear form first; Babylon releases that Effect as the other form replaces it. A
+      // second release here would take a reference another holder has (`bridgeEngineEffects`, another capture's pass).
       wrapper.fromLinearSpace = linear;
-      if (first && first !== wrapper.effect) retireOwnedEffect(first, () => first.dispose());
       this.pass = { linear, wrapper };
     }
     return this.pass.wrapper.isReady();

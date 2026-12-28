@@ -529,6 +529,22 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().assetRegistry?.getByGuid(asset.header.guid)?.path).toBe("assets/Champion.class.hasset");
   });
 
+  it("reads nothing, and reports no failure, for an asset deleted while it is read", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const asset = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero" }));
+    act(() => actions.noteAssetsCreated());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deleted = registry.deleteAsset(asset.header.guid);
+    expect(await actions.loadAssetDocument("graph", asset.path)).toBeNull();
+    await deleted;
+    expect(errors).not.toHaveBeenCalled();
+    // A file that is not there for any other reason still says so.
+    expect(await actions.loadAssetDocument("graph", asset.path)).toBeNull();
+    expect(errors).toHaveBeenCalledWith(`[editor] failed to load graph ${asset.path}`, expect.anything());
+    errors.mockRestore();
+  });
+
   it("renames a Class in an open Code tab's unsaved source without Undo bringing the old name back, and refuses a rename that source cannot follow", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
@@ -692,6 +708,20 @@ describe("DocumentProvider actions and route", () => {
       { guid: material.header.guid, type: "Material", revision: true, projectGuid: documents().projectGuid },
       { guid: "crate", type: "Class", revision: true, projectGuid: documents().projectGuid },
     ]);
+  });
+
+  it("queues a new Material's thumbnail with its first save, though its tab was never edited", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const material = await act(() => createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Material", name: "Fresh" }));
+    act(() => actions.noteAssetsCreated());
+    const jobs = vi.fn();
+    const unsubscribe = subscribeModelThumbnailJobs(jobs);
+    try {
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      await waitFor(() => expect(jobs.mock.calls.flat(1).flat().length).toBeGreaterThan(0));
+    } finally { unsubscribe(); }
+    expect((jobs.mock.calls.flat(1).flat() as Array<{ guid: string }>).map(({ guid }) => guid)).toEqual([material.header.guid]);
   });
 
   it("retitles an open Material's tab and payload name when its asset is renamed, and Undo keeps the new name", async () => {

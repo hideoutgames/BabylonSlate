@@ -58,6 +58,24 @@ describe("ProjectService web import", () => {
     expect(await storage.readText(".gitignore")).toBe("layout.json\n");
   });
 
+  it("numbers an imported project past the names the project list shows, not only past folder names", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(storage);
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const pick = (name: string) => { picker.files = [{ name: `${name}/project.json`, bytes: encode(JSON.stringify(createEmptyProject(name))) }]; };
+    pick("Shell");
+    await service.openProject("folder");
+    // Renamed: the list shows `Voyage`, the folder stays `Shell`.
+    const renamed = JSON.parse(await storage.readText("project.json"));
+    renamed.metadata.name = "Voyage";
+    await storage.writeText("project.json", JSON.stringify(renamed));
+    await service.closeProject();
+
+    pick("voyage");
+    const { document } = (await service.openProject("folder"))!;
+    expect([storage.getCurrentFolder()?.name, document.metadata.name]).toEqual(["voyage 2", "voyage 2"]);
+  });
+
   it("refuses a picked file that is not a ZIP by name, as an iOS picker offers any file", async () => {
     const service = new ProjectService(new MemoryStorageAdapter("documents"));
     picker.files = [{ name: "cover.png", bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) }];

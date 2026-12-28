@@ -35,7 +35,8 @@ const scratchBatchedFrame: {
 
 /**
  * Bind a Sprite Animation asset frame (texture, region, size, pivot) onto the sprite quad; a sheet cell shows its
- * UVs, other frames the whole texture. `flipX` / `flipY` mirror it about its pivot (Flip Frame).
+ * UVs, other frames the whole texture. A sheet frame without UVs names a cell the sheet lacks and draws nothing.
+ * `flipX` / `flipY` mirror it about its pivot (Flip Frame).
  */
 export function applySpriteAnimationAssetFrame(
   mesh: Mesh,
@@ -79,8 +80,9 @@ export function applySpriteAnimationAssetFrame(
     options?.pixelsPerUnit && options.pixelsPerUnit > 0
       ? options.pixelsPerUnit
       : 100;
-  const width = (authored.width ?? 100) / ppu;
-  const height = (authored.height ?? 100) / ppu;
+  const offSheet = payload.source === "sheet" && !authored.uv;
+  const width = offSheet ? 0 : (authored.width ?? 100) / ppu;
+  const height = offSheet ? 0 : (authored.height ?? 100) / ppu;
   const textureGuid = authored.textureGuid || null;
   const batched = batchedSpriteOf(mesh);
   if (batched) {

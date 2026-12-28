@@ -2,6 +2,7 @@ import {
   ANTI_ALIASING_METHODS,
   DEFAULT_ANTI_ALIASING_METHOD,
   isAntiAliasingMethod,
+  MAX_RENDER_SIZE,
   normalizeRenderEffectsSettings,
   pixelatedUpscaling,
   PLAY_FRAME_CAP_AUTOMATIC,
@@ -50,11 +51,11 @@ const LARGE_WORLD_HINT = "Keeps worlds that reach kilometres from the origin ste
 const NATIVE_LAYERS_HINT = "With Pixelated Upscaling, Scene Layers draw at the screen's full resolution so text and menus stay sharp, while the world keeps its game pixels.";
 const UPSCALING_HINT = "Smooth draws the world no larger than the screen shows it. Pixelated enlarges the design size by the largest whole multiple that fits, with sharp square pixels, at full resolution. Without Black Bars the view extends to fill the window.";
 
-const PLAY_FRAME_CAP_HINT = "Automatic runs the game at 30 frames per second on phones and tablets, which keeps them cooler, and at the display's refresh rate on computers.";
+const PLAY_FRAME_CAP_HINT = "Automatic follows the display's refresh rate on every device; a lower cap keeps a phone or tablet cooler.";
 /** The cap a switch to Frames per Second starts at. */
 const DEFAULT_CUSTOM_FRAME_CAP = 60;
 
-/** Automatic, with what it is on the device the editor runs on: why Play runs at 30 on an iPad. */
+/** Automatic, with what it runs at. */
 function automaticFrameCapLabel(): string {
   const { frameCap } = resolvePlayFrameCap(PLAY_FRAME_CAP_AUTOMATIC);
   return `Automatic (${frameCap > 0 ? `${frameCap} FPS` : "Display Refresh Rate"})`;
@@ -102,7 +103,6 @@ export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pi
           <NumberField
             id="setting-play-frame-cap-fps"
             min={1}
-            rejectOutOfRange
             className="min-h-[var(--chrome-row,28px)]"
             data-testid="setting-play-frame-cap-fps"
             value={cap}
@@ -242,6 +242,7 @@ export function ResolutionFields(context: RenderingProjectContext) {
           <NumberField
             id="setting-render-width"
             min={1}
+            max={MAX_RENDER_SIZE}
             step={1}
             disabled={!render.customResolution}
             className="min-h-[var(--chrome-row,28px)]"
@@ -254,6 +255,7 @@ export function ResolutionFields(context: RenderingProjectContext) {
           <NumberField
             id="setting-render-height"
             min={1}
+            max={MAX_RENDER_SIZE}
             step={1}
             disabled={!render.customResolution}
             className="min-h-[var(--chrome-row,28px)]"

@@ -705,6 +705,8 @@ export function AtlasTileGrid({
     <img
       src={imageUrl}
       alt=""
+      // The browser's own image drag would cancel the pointer that pans or selects.
+      draggable={false}
       className="absolute inset-0 size-full object-contain"
       style={{ imageRendering: "pixelated" }}
       onLoad={(event) => {
@@ -800,6 +802,8 @@ export function AtlasTileGrid({
           <Empty
             className="absolute inset-0 z-20 rounded-none border-0 bg-sidebar"
             data-testid={`${testId}-empty`}
+            // The surface captures a press for its gestures, which would take the click from the action here.
+            onPointerDown={(event) => event.stopPropagation()}
           >
             <EmptyHeader>
               <EmptyMedia variant="icon">

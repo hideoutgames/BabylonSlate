@@ -168,7 +168,8 @@ describe("Water buoyancy's kept supports", () => {
       }
     }
     expect(Math.min(pushed, dry, partly)).toBeGreaterThan(200);
-  });
+    // The coverage run on a CI runner takes many times longer over these loops than a plain run does.
+  }, 30_000);
 
   it("answers a query with a sample of its own, which later queries and buoyancy leave alone", () => {
     const lake = new Actor({ guid: "lake", classId: "Actor" });

@@ -184,6 +184,9 @@ function graphNodeLocation(
   nodeId: string,
   pinId?: string,
 ): { title: string; pin?: string } | null {
+  // A Scene or Scene Layer keeps its script's graphs in `script`.
+  const script = record(content.script);
+  if (script) return graphNodeLocation(script, nodeId, pinId);
   for (const slice of graphSlices(content)) {
     const node = slice.nodes.find((candidate) => candidate?.id === nodeId);
     if (!node) continue;

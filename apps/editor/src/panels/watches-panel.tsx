@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { Trash2Icon } from "lucide-react";
 import {
   PanelFrame,
@@ -11,7 +11,9 @@ import { ScrollArea } from "@haptic/ui/components/scroll-area";
 import { cn } from "@haptic/ui/lib/utils";
 import { IconActionButton } from "../components/icon-action-button";
 import { useGraphDebugStore } from "../context/graph-debug-context";
+import { useRegistryState } from "../context/document-context";
 import { useWatchStore } from "../context/watch-store-context";
+import { scriptClassIdForPath } from "../lib/graph-debug-target";
 import { useWatchReadings, watchReadingText } from "../lib/watch-readings";
 import type { WatchEntry } from "../services/watch-store";
 
@@ -33,7 +35,12 @@ export function WatchesPanel() {
   const store = useWatchStore();
   const debug = useGraphDebugStore();
   const watches = useSyncExternalStore(store?.subscribe ?? unsubscribed, store?.list ?? noWatches);
-  const readings = useWatchReadings(watches, debug);
+  const { assetRegistry, registryEpoch } = useRegistryState();
+  const classIdOf = useCallback((path: string) => {
+    void registryEpoch; // Registry headers mutate without replacing the registry.
+    return scriptClassIdForPath(path, assetRegistry);
+  }, [assetRegistry, registryEpoch]);
+  const readings = useWatchReadings(watches, debug, classIdOf);
   const rowHeight = useListRowHeight();
 
   return (
@@ -49,8 +56,8 @@ export function WatchesPanel() {
         <Empty>
           <EmptyTitle>No Watches</EmptyTitle>
           <EmptyDescription>
-            Choose Watch Pin in a Class graph node&apos;s menu, or Add Watch in a variable&apos;s menu in the Class
-            panel. Values show while a Simulation, or Play stopped in the editor, debugs that Class.
+            Choose Watch Pin in a Class or Scene Script node&apos;s menu, or Add Watch in a variable&apos;s menu in the Class
+            or Script panel. Values show while a Simulation, or Play stopped in the editor, debugs that script.
           </EmptyDescription>
         </Empty>
       ) : (

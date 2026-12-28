@@ -1,5 +1,5 @@
 import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError, stripRepositoryUrlCredentials } from "@haptic/core";
-import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, codeSourcePathFor, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, codeSourcePathFor, isCodeAssetPath, foldNameCase, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
 import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, NewProjectStorage, PendingWriteStorage, pickImportFiles, saveFile, type PendingFlushResult } from "@haptic/vfs";
@@ -1040,11 +1040,14 @@ export class ProjectService {
         ) || "Imported Project";
       let name = base;
       let owned: OwnedFolder | null = null;
-      // Existing browser projects remain untouched, even when display names
-      // match. The probe that creates the folder owns it, so a failed import
+      // A renamed project keeps its folder, so the names the project list shows are taken as well as the folders'.
+      const listed = await Promise.all((await this.listProjects()).map((folder) => this.describeStoredProject(folder)));
+      const shown = new Set(listed.flatMap((project) => project ? [foldNameCase(project.label.trim())] : []));
+      // Existing browser projects remain untouched. The probe that creates the folder owns it, so a failed import
       // removes that folder instead of leaving it listed and its name taken.
       for (let attempt = 1; !owned; attempt++) {
         name = attempt === 1 ? base : `${base} ${attempt}`;
+        if (shown.has(foldNameCase(name))) continue;
         try {
           owned = await openOwnedDocumentsProject(this.storage, name);
         } catch (error) {

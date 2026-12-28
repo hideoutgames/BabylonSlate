@@ -1153,7 +1153,8 @@ export class ResourceCache {
     for (const cancel of [...entry.preparations ?? []]) cancel("Texture preparation cancelled during cache retirement");
     disposeEntryTextures(entry);
     revokeEntryBlobUrls(entry);
-    console.info(`[resource-cache] evict ${assetGuid} (${reason})`);
+    // The key joins the asset's guid and its content with a NUL, which a console shows as an unreadable mark.
+    console.info(`[resource-cache] evict ${assetGuid.replaceAll("\0", " ")} (${reason})`);
   }
 
   dispose(): void {

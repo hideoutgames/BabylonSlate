@@ -1,6 +1,7 @@
 import { DEFAULT_CABLE_PROPERTIES, parseCableProperties, UNITS_PER_METRE, type SerializedComponent } from "@haptic/core";
-import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
+import type { PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
+import { componentScriptNames } from "./component-graph-members";
 import { FINE_LENGTH_ROW, WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 function isZeroOffset(value: readonly number[]): boolean {
@@ -55,11 +56,13 @@ export function cablePropertyRows(
     kind: "boolean", id: id(key), label, value: properties[key], defaultValue: defaults[key], description,
     onChange: (value) => update(key, value),
   });
-  const targetComponents = (context.actorComponents?.(properties.targetActorId ?? actorId) ?? [])
+  const actorComponents = context.actorComponents?.(properties.targetActorId ?? actorId) ?? [];
+  const componentNames = componentScriptNames(actorComponents, context.assetLabel);
+  const targetComponents = actorComponents
     .filter((entry) => entry.id !== component.id || properties.targetActorId && properties.targetActorId !== actorId);
   const targetComponentOptions = targetComponents.map((entry) => ({
     value: entry.id,
-    label: `${humanizePropertyLabel(entry.classId.replace(/Component$/, ""))} (${entry.id})`,
+    label: componentNames.get(entry.id)!,
   }));
   if (properties.targetComponentId && !targetComponents.some((entry) => entry.id === properties.targetComponentId || entry.sourceId === properties.targetComponentId)) {
     targetComponentOptions.push({ value: properties.targetComponentId, label: "Missing Component" });

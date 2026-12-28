@@ -618,6 +618,7 @@ export function createRuntimeInput(rt: RuntimeComposition): WorldInputProvider {
 export function createScriptDebug(rt: RuntimeComposition): ScriptDebugObserver {
   return new ScriptDebugObserver({
     world: () => rt.world,
+    streamedScenes: () => rt.streams.liveScenes(),
     emit: (command) => rt.emit(command),
     setDebugTrace: (object, sink) => {
       rt.scriptHost.setDebugTrace(object, sink);

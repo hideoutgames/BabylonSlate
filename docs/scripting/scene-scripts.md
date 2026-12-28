@@ -49,6 +49,10 @@ A button's click or a slider's change is an event of the placed actor. To run pa
 
 The same reference has the component's functions and variables, such as **Set Value**, so you need no second node for them. Drag from the actor, not from its component: **Get 2D Slider (Volume Slider)** has the functions and variables, but not the events. This works for a [default actor](../scenes/actors.md#default-actors), as **Place Actors** makes them. A Class of your own handles its components' events in its own graph.
 
+## Debug the script
+
+Breakpoints, **Watch Pin**, **Add Watch** and the highlight of a running graph work as they do in a Class ([Debugging](../debugging/index.md#breakpoints)); **Debug Instance** lists the loaded copies of the Scene or layer. **Breakpoints** and **Watches** are in the **Windows** menu of Script mode. While a Simulation runs, **Scene Mode** switches between the view and **Script** only; a breakpoint that stops in the script opens it for you, and the view goes on when you switch back and choose **Resume**.
+
 ## Reach a Scene Layer Script from another graph
 
 Another graph reaches a Scene Layer Script's variables and functions through a reference to that layer:

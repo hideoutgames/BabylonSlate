@@ -65,6 +65,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
       stack: diag.stack,
       frameId: deps.frameId(),
       severity,
+      logged: true,
     });
   };
   /**
@@ -94,7 +95,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
     deps.recordDiagnostic(diag);
     deps.emit({
       type: "diagnostic", code, message, assetGuid: diag.assetGuid, graphId: diag.graphId, nodeId: diag.nodeId,
-      bodyLine: diag.bodyLine, frameId: diag.frameId, severity: "error",
+      bodyLine: diag.bodyLine, frameId: diag.frameId, severity: "error", logged: true,
     });
   };
   return {

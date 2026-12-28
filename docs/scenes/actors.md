@@ -9,11 +9,11 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
    - **Actors** lists every built-in actor at once, in groups: Basic, Shapes, Lights, Environment, 2D, Water and Gameplay. The ones you placed last come first, under **Recently Used**. **Empty Actor** has no components, to add your own to or to use as a parent for others.
    - **Project** lists your project's Classes, Code, Prefabs, Models, Sprites, Tilemaps, Particle Systems, sounds and Water by folder. The buttons above them show one type at a time.
    - In a [Scene Layer](scene-layers.md#create-and-edit-a-layer), **Elements** comes first, with every built-in 2D element.
-3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. Where there is no surface, it stands on the grid. With neither within **Placement Trace Distance**, such as when you look at the sky, it is placed that far in front of the camera.
+3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. Water keeps its surface at that spot. Where there is no surface, it stands on the grid. With neither within **Placement Trace Distance**, such as when you look at the sky, it is placed that far in front of the camera.
 
 To choose the spot yourself, drag an entry into the viewport: **Place Actors** steps aside, and the actor lands where you let go. Letting go outside the viewport places nothing. On a touch screen, where the list scrolls, drag sideways or hold the entry first.
 
-Type to search everything at once. <kbd>Enter</kbd> places the highlighted entry, the best match until the arrow keys pick another. Search matches names, groups, descriptions and other common names (**floor** finds Ground), and for assets the type and folder.
+Type to search everything at once. <kbd>Enter</kbd> places the highlighted entry, the best match until the arrow keys pick another. Type several words in any order. Search matches names, groups, descriptions and other common names (**floor** finds Ground), and for assets the type and folder.
 
 **Place Actors** closes once you place something; turn on **Keep Open** (the pin) to place several in a row. Tap outside it or press <kbd>Esc</kbd> to close it. Until you close the project it reopens on the page you left it on, with the same asset type and **Keep Open**; Scenes and Scene Layers each keep their own.
 
@@ -23,7 +23,7 @@ To place a copy of an existing actor at a spot, drag its row from the **Outliner
 
 In **Design** mode, the **Assets** window below the **Outliner** lists the Models, Actor Classes and Prefabs in your project and its plugins, as cards with thumbnails or as a list. In a [Scene Layer](scene-layers.md) it lists the built-in 2D elements first, under the same group headings as **Place Actors** (the list names each one's group), then Classes whose parent is **Scene Layer Actor**, then Models. Sprites and Tilemaps are listed once you turn them on.
 
-- Search by name, type, folder or plugin.
+- Search by name, type, folder or plugin, with several words in any order.
 - **Filter > Asset Types** chooses which types are listed: turn off any of them, or turn on **Sprites** and **Tilemaps**. The window keeps your choice until you close the project.
 - **Filter > Folder** shows one folder; turn off **Show Plugin Content** to hide plugin assets, which carry a puzzle-piece mark.
 - Each filter you change shows as a tag under the search field. Tap a tag to undo it, or **Clear Filters** when nothing matches.
@@ -64,7 +64,7 @@ The keys act on the selected actors while the **Outliner** or the viewport has k
 
 Right-click or hold a row for its menu, or use **⋯** on the row. Opening it with a right-click or a hold on a row that isn't selected selects that row; on a selected row the selection stays, and **Copy**, **Duplicate** and **Delete** cover all of it. **Select** adds the row to the selection you had before, which is how you select several rows on touch, and **Deselect** takes the row out of the selection.
 
-The row menu also has **Frame Selection** and, for actors made from one of your Classes, **Open Actor**.
+The row menu also has **Frame Selection**, which on a selected row shows every selected actor together, and, for actors made from one of your Classes, **Open Actor**.
 
 An actor you have renamed shows its type after the name, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
 

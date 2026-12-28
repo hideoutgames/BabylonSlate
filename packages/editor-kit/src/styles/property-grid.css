@@ -88,7 +88,7 @@
 @container property-grid (min-width: 16rem) {
   [data-slot="property-grid"]:not([data-hide-labels="true"]):not([data-density="compact"])
     > [data-slot="field-group"]
-    > [data-slot="field"][data-orientation="vertical"]:not([data-kind="vector3"], [data-kind="asset"], [data-kind="range"], [data-kind="curve"], [data-kind="gradient"], [data-kind="color4"], [data-kind="collision-responses"]) {
+    > [data-slot="field"][data-orientation="vertical"]:not([data-full-width], [data-kind="vector3"], [data-kind="asset"], [data-kind="range"], [data-kind="curve"], [data-kind="gradient"], [data-kind="color4"], [data-kind="collision-responses"]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
@@ -97,19 +97,26 @@
 
   [data-slot="property-grid"]:not([data-hide-labels="true"]):not([data-density="compact"])
     > [data-slot="field-group"]
-    > [data-slot="field"][data-orientation="vertical"]:not([data-kind="vector3"], [data-kind="asset"], [data-kind="range"], [data-kind="curve"], [data-kind="gradient"], [data-kind="color4"], [data-kind="collision-responses"])
+    > [data-slot="field"][data-orientation="vertical"]:not([data-full-width], [data-kind="vector3"], [data-kind="asset"], [data-kind="range"], [data-kind="curve"], [data-kind="gradient"], [data-kind="color4"], [data-kind="collision-responses"])
     > :first-child {
     min-height: var(--property-control-height, var(--chrome-row, 28px));
   }
 
   [data-slot="property-grid"]:not([data-hide-labels="true"]):not([data-density="compact"])
     > [data-slot="field-group"]
-    > [data-slot="field"][data-orientation="vertical"]:not([data-kind="vector3"], [data-kind="asset"], [data-kind="range"], [data-kind="curve"], [data-kind="gradient"], [data-kind="color4"], [data-kind="collision-responses"])
+    > [data-slot="field"][data-orientation="vertical"]:not([data-full-width], [data-kind="vector3"], [data-kind="asset"], [data-kind="range"], [data-kind="curve"], [data-kind="gradient"], [data-kind="color4"], [data-kind="collision-responses"])
     [data-slot="field-label"] {
     overflow: visible;
     white-space: normal;
     overflow-wrap: break-word;
     line-height: 1.2;
+  }
+}
+
+/* Three axes share a narrow side panel (Animation Graph variables): less padding leaves room for `-1000`. */
+@container property-grid (max-width: 14rem) {
+  [data-slot="property-grid"] [data-kind="vector3"] .numeric-drag-field [data-slot="input"] {
+    padding-inline: 0.25rem;
   }
 }
 

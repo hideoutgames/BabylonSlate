@@ -556,6 +556,25 @@ describe("AtlasTileGrid", () => {
     expect(screen.getByText("No Texture")).toBeTruthy();
   });
 
+  it("leaves a press on the empty state's action to that button", () => {
+    render(
+      <AtlasTileGrid
+        tileset={twoTileSet()}
+        imageUrl={null}
+        selectedId={1}
+        onSelect={() => {}}
+        panZoom
+        emptyAction={<button type="button">Pick Texture</button>}
+        data-testid="atlas"
+      />,
+    );
+    // A captured pointer sends its click to the surface, so the button would never get it.
+    const capture = vi.fn();
+    screen.getByTestId("atlas-surface").setPointerCapture = capture;
+    fireEvent.pointerDown(screen.getByText("Pick Texture"), { pointerId: 1, button: 0 });
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   it("zooms the atlas surface from the wheel", () => {
     render(
       <AtlasTileGrid

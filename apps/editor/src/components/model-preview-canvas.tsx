@@ -18,6 +18,7 @@ import {
   installPreviewEnvironment,
   isColliderVisualMesh,
   loadModelPreviewSource,
+  mapCanvasPointer,
   reportGlbLoadFailure,
   type GizmoHost,
   type MaterialPreviewPresenter,
@@ -220,7 +221,9 @@ export function ModelPreviewCanvas({
             if (type !== "move") presenter?.present({ force: true });
           },
           onTap: (x, y) => {
-            const pick = host?.scene.pick(x, y);
+            if (!host) return;
+            const point = mapCanvasPointer(host.scene, x, y, pointerCanvas());
+            const pick = host.scene.pick(point.x, point.y);
             let node = pick?.pickedMesh ?? null;
             while (node) {
               if (node instanceof Mesh && isColliderVisualMesh(node)) {

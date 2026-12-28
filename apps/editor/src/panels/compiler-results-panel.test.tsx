@@ -97,6 +97,17 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
         members: [{ id: "jump", name: "Jump", kind: "function" }],
       },
     },
+    {
+      id: "anim-graph-3d:assets/Move.anim3d.hasset",
+      ref: { kind: "anim-graph-3d", path: "assets/Move.anim3d.hasset", label: "Move" },
+      content: {
+        stateMachine: {
+          entryStateId: "idle",
+          states: [{ id: "idle", name: "Idle" }, { id: "state-1", name: "Run" }],
+          transitions: [{ id: "start", fromStateId: "idle", toStateId: "state-1" }],
+        },
+      },
+    },
   ],
   setActiveDocument,
   setSceneMode,
@@ -288,6 +299,14 @@ describe("CompilerResultsPanel", () => {
     expect(panel.getByText("Hero Class")).toBeTruthy();
     // An asset the project no longer has keeps its id.
     expect(panel.getByText("graph:assets/Gone.class.hasset")).toBeTruthy();
+  });
+
+  it("names an Animation Graph's groups by its State Machine, state and transition", () => {
+    const move = "anim-graph-3d:assets/Move.anim3d.hasset";
+    diagnostics.current = [`${move}:anim`, `${move}:pose-state:state-1`, `${move}:start`].map((graphId) => ({ ...graphDiagnostic, assetGuid: move, graphId }));
+    render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
+    const panel = within(screen.getByTestId("compiler-results"));
+    for (const name of ["State Machine", "Run", "Idle to Run"]) expect(panel.getByText(`Move › ${name}`)).toBeTruthy();
   });
 
   it("names a row's location by its document, node and pin display names, and copies it in that form", async () => {

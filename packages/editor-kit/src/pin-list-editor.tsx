@@ -576,7 +576,7 @@ export function PinListEditor({
                       onChange(patchRow(rows, row.id, { enumValues }))
                     }
                     title="Enum Values"
-                    addPlaceholder="value"
+                    addPlaceholder="Value"
                     addLabel="Add Value"
                     data-testid={`${testIdPrefix}-${row.id}-enum-values`}
                   />
@@ -586,7 +586,8 @@ export function PinListEditor({
             </div>
             {readOnly ? null : (
               <ListRowActions
-                className="ml-auto"
+                // Beside the row itself: a selected row's settings below it must not move them.
+                className="ml-auto self-start"
                 index={index}
                 count={rows.length}
                 name={pinRowLabel(row)}

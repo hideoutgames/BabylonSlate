@@ -917,6 +917,8 @@ export class SceneCameraManager extends EngineObject {
 
 export class SceneLayer extends EngineObject {
   assetGuid: string;
+  /** Its asset's name, for the debugger; none on a layer without an asset. */
+  readonly assetName: string | undefined;
   zOrder: number;
   /**
    * Its place in the session's Scene Layer creations (World.createSceneLayer), -1 until created: at an equal Z-Order
@@ -941,6 +943,7 @@ export class SceneLayer extends EngineObject {
     guid?: Guid;
     guidFactory?: GuidFactory;
     assetGuid: string;
+    assetName?: string;
     zOrder: number;
     ownerSceneGuid?: string | null;
     canvas?: SceneLayerCanvasDesign;
@@ -958,6 +961,7 @@ export class SceneLayer extends EngineObject {
       hooks: options.hooks,
     });
     this.assetGuid = options.assetGuid;
+    this.assetName = options.assetName;
     this.zOrder = options.zOrder;
     this.ownerSceneGuid = options.ownerSceneGuid ?? null;
     this.tickOnPause = options.tickOnPause === true;

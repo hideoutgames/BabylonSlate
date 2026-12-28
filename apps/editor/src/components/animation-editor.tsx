@@ -505,7 +505,11 @@ export function AnimationEditor({
         if (request !== rootMotionRequest.current) return;
         const motion = bytes ? animationRootMotionFrom(bytes, animation.clipName, skeletonBones, bone) : null;
         if (!motion) {
-          setRootMotionError(bytes ? "The clip has no keys on that bone." : "The Animation's Model file could not be read.");
+          setRootMotionError(
+            !bytes ? "The Animation's Model file could not be read."
+              : skeletonBones.length === 0 ? "The Animation has no Skeleton to take a Root Bone from."
+                : "The clip has no keys on that bone.",
+          );
           return;
         }
         setRootMotionError(null);

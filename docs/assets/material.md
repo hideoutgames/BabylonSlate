@@ -35,7 +35,7 @@ While a node is previewed:
 
 - The Preview shows that output alone, unlit, instead of the Material. A Float is grey, a Vector2 shows X as red and Y as green, and a Vector4 or RGBA output shows its first three channels.
 - An amber bar above the Preview reads **Previewing Node:** and the node's name, and an amber frame surrounds the shape. The node has an amber outline and a **Previewing** tag in the graph.
-- The Preview keeps following your edits to the graph. The Inspector's cost is still the whole Material's.
+- Starting or stopping a node preview draws it at once, even for a graph that otherwise waits for **Render**. After that, the Preview follows your edits as it does for the Material. The Inspector's cost is still the whole Material's.
 
 To return to the Material, choose **Stop Previewing** in the bar, or **Stop Previewing Node** from the menu of the previewed node or the output node. Deleting the previewed node also stops it. Previewing a node does not change the Material: it is not saved and is not an undo step. Texture outputs cannot be previewed, and Material Functions, which have no Preview, do not offer **Preview Node**.
 

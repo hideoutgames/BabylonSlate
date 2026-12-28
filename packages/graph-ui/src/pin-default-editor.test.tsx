@@ -95,15 +95,20 @@ describe("inline default editing sessions", () => {
     expect((screen.getByRole("textbox", { name: field }) as HTMLInputElement).value).toBe(typed);
   });
 
-  it("stores the last valid number when a typed edit ends on an invalid expression", () => {
+  it("puts back the value from before a typed edit that ends on an invalid expression, and follows the pin afterwards", () => {
     const initial = request("float", 5);
-    render(<PinDefaultEditor {...initial} />);
+    const { rerender } = render(<PinDefaultEditor {...initial} />);
     const input = screen.getByRole("textbox", { name: "Value" });
     act(() => input.focus());
     fireEvent.change(input, { target: { value: "12" } });
     fireEvent.change(input, { target: { value: "12+" } });
     fireEvent.blur(input);
-    expect(initial.onChange).toHaveBeenCalledExactlyOnceWith(12);
+    // Nothing of what was typed is stored, not the 12 it passed on the way.
+    expect(initial.onChange).not.toHaveBeenCalled();
+    expect((screen.getByRole("textbox", { name: "Value" }) as HTMLInputElement).value).toBe("5");
+    // The field holds no draft of its own after that: a value set elsewhere (an Undo) shows.
+    rerender(<PinDefaultEditor {...initial} value={7} />);
+    expect((screen.getByRole("textbox", { name: "Value" }) as HTMLInputElement).value).toBe("7");
   });
 
   it("ends a numeric scrub with one bounded commit without changing the graph during the gesture", () => {

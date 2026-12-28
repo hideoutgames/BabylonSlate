@@ -468,7 +468,7 @@ export function BlendSpaceAnimationsPanel(_props: IDockviewPanelProps) {
                   event.dataTransfer.effectAllowed = "copy";
                 }}
               >
-                <span className="min-w-0 flex-1 truncate">{animation.name}</span>
+                <span className="min-w-0 flex-1 truncate" title={animation.name}>{animation.name}</span>
                 {placed > 0 ? <span className="text-xs tabular-nums text-muted-foreground">{placed}</span> : null}
                 <IconActionButton
                   label="Add at Preview Point"
@@ -501,8 +501,8 @@ function axisRows(
     commit(patchBlendSpaceAxis(payload, index, { [field]: value }), `blend-space:axis:${index}:${field}`);
   return [
     { kind: "text", id: `${prefix}-name`, label: "Name", value: axis.name, onChange: (value) => patch("name")(value.trim() || axis.name) },
-    { kind: "number", id: `${prefix}-min`, label: "Minimum", value: axis.min, max: axis.max, onChange: patch("min") },
-    { kind: "number", id: `${prefix}-max`, label: "Maximum", value: axis.max, min: axis.min, onChange: patch("max") },
+    { kind: "number", id: `${prefix}-min`, label: "Minimum", value: axis.min, validate: (next) => next > axis.max ? "Minimum cannot be greater than Maximum." : undefined, onChange: patch("min") },
+    { kind: "number", id: `${prefix}-max`, label: "Maximum", value: axis.max, validate: (next) => next < axis.min ? "Maximum cannot be less than Minimum." : undefined, onChange: patch("max") },
     { kind: "number", id: `${prefix}-divisions`, label: "Grid Divisions", value: axis.gridDivisions, min: 1, max: 64, precision: 0, onChange: patch("gridDivisions") },
     {
       kind: "number",

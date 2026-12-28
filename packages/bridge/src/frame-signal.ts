@@ -19,6 +19,15 @@ export type FramePhase = "animationFrame" | "afterUpdate";
 /** The phase of an Engine a game plays on. */
 export const PLAY_FRAME_PHASE: FramePhase = "afterUpdate";
 
+/**
+ * How a playing Engine under a frame cap of two or more refresh intervals waits for its next frame: on a timer, asking
+ * for one animation frame just before it, or by asking for every animation frame and sitting out those in between.
+ */
+export type FramePacing = "timer" | "everyFrame";
+
+/** The pacing of an Engine a game plays on. */
+export const PLAY_FRAME_PACING: FramePacing = "timer";
+
 /** A delta within this fraction of a whole number of refresh intervals is that many intervals exactly. */
 const SNAP_TOLERANCE = 0.15;
 /** Frames the refresh interval is measured over, at most. */

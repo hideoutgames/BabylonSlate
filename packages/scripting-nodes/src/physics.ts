@@ -26,7 +26,6 @@ import {
   type LogicGraph,
 } from "@haptic/scripting";
 import { componentTargetPin, selfActorPin } from "./self-pin";
-import { enumGuidOf, enumValueOf } from "./enum";
 
 const HIT_RESULT = structRef(ENGINE_HIT_RESULT_STRUCT_ID);
 const COLLISION_CHANNEL = enumRef(ENGINE_COLLISION_CHANNEL_ENUM_ID);
@@ -301,10 +300,6 @@ function validateCollisionChannels(
   for (const graph of graphs) {
     const wired = new Set(graph.edges.map((edge) => `${edge.targetNodeId}\t${edge.targetPinId}`));
     for (const node of graph.nodes) {
-      if (node.typeId === "enum.make" && enumGuidOf(node.properties) === ENGINE_COLLISION_CHANNEL_ENUM_ID) {
-        report(graph, node.id, undefined, enumValueOf(node.properties));
-        continue;
-      }
       for (const pin of node.pins) {
         if (
           pin.direction !== "in" || pin.kind !== "data" || pin.type.kind !== "enumRef" ||

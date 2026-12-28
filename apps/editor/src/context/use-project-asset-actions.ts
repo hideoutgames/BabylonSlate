@@ -300,11 +300,14 @@ export function useProjectAssetActions({
         .getState()
         .openDocuments.get(documentId({ kind, path }));
       if (openDoc?.content) return openDoc.content;
+      const { registry } = projectService;
+      const asset = registry?.getByPath(path);
       try {
         return await projectService.loadDocument(kind, path, {
           scope: documentService.getAssetLoadScope(documentService.getState().activeDocumentId ?? ""),
         });
       } catch (error) {
+        if (asset && await registry?.isDeletedAfterWrites(asset)) return null;
         console.error(`[editor] failed to load ${kind} ${path}`, error);
         return null;
       }

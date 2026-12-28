@@ -290,6 +290,7 @@ export function SpriteEditor({
       kind: "number",
       label: "Pixels per Unit",
       value: sprite.pixelsPerUnit,
+      min: 0.01,
       onChange: (value) => edit({ ...sprite, pixelsPerUnit: value }, "pixelsPerUnit"),
     },
     {
@@ -304,7 +305,7 @@ export function SpriteEditor({
   return (
     <div data-testid="sprite-editor">
       <PropertyGrid rows={rows} />
-      <FieldSet className="gap-1 px-3 py-2" data-testid="sprite-collision-section">
+      <FieldSet className="gap-1 p-2" data-testid="sprite-collision-section">
         <FieldLegend variant="label" className="mb-0 text-xs">Collision</FieldLegend>
         <Collision2DShapeList
           shapes={sprite.collision}

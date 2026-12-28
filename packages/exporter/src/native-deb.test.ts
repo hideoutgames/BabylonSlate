@@ -18,6 +18,7 @@ function input(overrides: Partial<DesktopGamePackageInput> = {}): DesktopGamePac
     host: strToU8("host();"),
     game: new Map([["index.html", strToU8("<html>")], [`assets/${"deep/".repeat(30)}level.json`, strToU8("{}")]]),
     name: "Space Game",
+    displayName: "Space Game",
     version: "1.2.0",
     gameId: "project-guid",
     appId: "com.example.spacegame",
@@ -113,11 +114,11 @@ describe("Linux Debian packages", () => {
 
   it("install the App Icon in the hicolor theme at every size and name it in the menu entry", () => {
     const icon = appIconImages();
-    const data = tarRecords(gunzipSync(arMembers(packageLinuxDeb(input({ name: "X", appId: "com.Studio.X", icon })).bytes).get("data.tar.gz")!));
+    const data = tarRecords(gunzipSync(arMembers(packageLinuxDeb(input({ name: "X", displayName: "X Deluxe", appId: "com.Studio.X", icon })).bytes).get("data.tar.gz")!));
     const icons = [...data.keys()].filter((path) => path.startsWith("./usr/share/icons/hicolor/") && path.endsWith(".png"));
     expect(icons).toEqual([16, 24, 32, 48, 64, 128, 256, 512].map((size) => `./usr/share/icons/hicolor/${size}x${size}/apps/com.studio.x.png`));
     expect(data.get("./usr/share/icons/hicolor/512x512/apps/com.studio.x.png")).toMatchObject({ mode: 0o644, data: icon.get(512) });
-    expect(strFromU8(data.get("./usr/share/applications/com.studio.x.desktop")!.data)).toContain("Exec=/opt/com.studio.x/x %U\nIcon=com.studio.x\n");
+    expect(strFromU8(data.get("./usr/share/applications/com.studio.x.desktop")!.data)).toContain("Name=X Deluxe\nExec=/opt/com.studio.x/x %U\nIcon=com.studio.x\n");
     expect(JSON.parse(strFromU8(data.get("./opt/com.studio.x/resources/app/package.json")!.data)).desktopName).toBe("com.studio.x.desktop");
   });
 

@@ -320,6 +320,17 @@ describe("FeatureTest starter", () => {
     expect({ spriteFrames: spriteFrames.length > 0, sheets: sheets.length > 0 }).toEqual({ spriteFrames: true, sheets: true });
   });
 
+  it("keeps the Walking Robot on the ground through every pose of its 2D Animation Graph", async () => {
+    const path = FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "FT_2D")!.path;
+    const heights: number[] = [];
+    // Two seconds hold the whole Idle, Walk, Jump and Fall cycle, about 1.7 s long.
+    await runProjectScene({ project: reopened, document, scenePath: path, ticks: 120, observe: {
+      ticked: (_tick, _elapsedMs, runtime) => heights.push(runtime.getWorld().findActor("ft-2d-anim-body")!.transform.position.y),
+    } });
+    // It is placed 30 units above the plateau, whose top puts its feet at height 0; a frame's box may end a pixel higher.
+    expect(Math.min(...heights)).toBeGreaterThan(-3);
+  }, 120_000);
+
   it("reads a placed Mesh component's Inside Frustum from a Class graph", async () => {
     const registry = reopened.registry!;
     const readers: string[] = [];
@@ -580,6 +591,11 @@ describe("FeatureTest starter", () => {
     const designed = resolveOverlayLayout(layer.actors, {});
     expect(layout.entries.get(bar.id)!.rect.width).toBeCloseTo(designed.entries.get(bar.id)!.rect.width + 600);
     expect(layout.entries.get("ft-ui-joystick")!.rect.x).toBeCloseTo(designed.entries.get("ft-ui-joystick")!.rect.x - 300);
+    // At 16:10 it grows by 120 pixels in height: the title and the rich text under it rise with the bar.
+    const tall = resolveOverlayLayout(layer.actors, { canvas: { design, view: { width: 1920, height: 1200, center: [0, 0] } } });
+    const rise = (id: string) => tall.entries.get(id)!.rect.y - designed.entries.get(id)!.rect.y;
+    expect(rise(bar.id)).not.toBe(0);
+    for (const id of ["ft-ui-title", "ft-ui-rich-text"]) expect(rise(id)).toBeCloseTo(rise(bar.id));
   });
 
   it("routes each Named Slot card's own content into its 2D Named Slot, under the Class's header", async () => {

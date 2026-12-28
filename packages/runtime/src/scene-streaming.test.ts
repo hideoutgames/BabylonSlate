@@ -589,6 +589,20 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("reports no error for a Load Scene (Async) that is still loading when its stream goes away or the session stops", async () => {
+    const loader: CompiledScript = { classId: "Parent", parentClassId: "Actor", assetGuid: "loader", anchors: [],
+      source: `export function begin(ctx) { for (const stream of ctx.getAllActorsOfClass("SceneStreamingActor")) ctx.loadSceneAsync(stream); }`,
+      entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] };
+    const { runtime, commands, world } = await setup({ scripts: [loader] });
+    await realized(commands, "left");
+    await realized(commands, "right");
+    world.destroyActor("left");
+    runtime.stop();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(runtime.getDiagnostics().entries()).toEqual([]);
+    expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+  });
+
   it("releases a blocking lease and rolls back only the stream when native physics admission fails", async () => {
     const { runtime, commands, world, left } = await setup();
     try {

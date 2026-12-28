@@ -59,7 +59,7 @@ export interface NumericDragFieldProps {
   precision?: number;
   min?: number;
   max?: number;
-  /** Additional constraints; invalid typed values are retained as drafts only. */
+  /** Additional constraints: a typed edit that ends on a value one refuses puts back the value from before it. */
   validate?: (value: number) => string | undefined;
   disabled?: boolean;
   /**
@@ -72,14 +72,14 @@ export interface NumericDragFieldProps {
   onChange: (value: number) => void;
   /**
    * Fired once per scrub and once per submitted typed edit, so callers can
-   * commit one undo entry. A draft that ends invalid ends on the last value it
-   * sent through `onChange`; Escape never fires it. `source` says whether a
-   * scrub or a typed edit ended.
+   * commit one undo entry. An edit that is cancelled or ends refused does not
+   * fire it. `source` says whether a scrub or a typed edit ended.
    */
   onDragEnd?: (value: number, source: "drag" | "typed") => void;
   /**
-   * Fired instead when an edit is cancelled (Escape, a mixed draft that ends
-   * invalid, a scrub the platform took), in place of the `onChange` that sends
+   * Fired instead when an edit is cancelled (Escape, a draft that ends on text
+   * that is no number or a value `validate` refuses, a scrub the platform took),
+   * in place of the `onChange` that sends
    * the starting value back. A caller that keeps where the edit began, or a
    * draft of its own, restores and drops it here; every edit ends in exactly
    * one of `onDragEnd`, `onItemsEnd` and this, or sent nothing. Never with
@@ -220,7 +220,7 @@ export function NumericDragField({
         onItemsChange(values);
         onItemsEnd?.(values, "typed");
       } else {
-        setError("Invalid expression. Restored the values.");
+        setError("Invalid expression. Restored the previous values.");
         restoreTyped();
       }
       setDraft(null);
@@ -229,24 +229,20 @@ export function NumericDragField({
     const parsed = evaluate(draft, baselineRef.current);
     const next = parsed === undefined ? undefined : clamp(parsed, min, max);
     const validationError = next === undefined ? undefined : validate?.(next);
-    // An edit that ends invalid still ends on the last value it sent, which the field shows.
     const live = liveRef.current;
-    liveRef.current = undefined;
-    let ended: number | undefined;
-    if (next === undefined) {
-      setError("Invalid expression. Restored the last valid value.");
-      ended = live;
-    } else if (validationError) {
-      setError(`${validationError} Restored the last valid value.`);
-      ended = live;
-    } else {
-      if (parsed !== next) setNotice({ message: `Adjusted to ${next} to stay within the allowed range.`, value: next });
-      if (next !== value || (startedEmptyRef.current && live === undefined)) onChange(next);
-      ended = next;
-    }
-    if (ended !== undefined) onDragEnd?.(ended, "typed");
     setDraft(null);
-    return ended !== undefined;
+    // Typing sends each value on the way: one that ends refused takes them back, never keeping part of what was typed.
+    if (next === undefined || validationError) {
+      setError(validationError ? `${validationError} Restored the previous value.` : "Invalid expression. Restored the previous value.");
+      if (live !== undefined || onCancel) restoreTyped();
+      liveRef.current = undefined;
+      return false;
+    }
+    liveRef.current = undefined;
+    if (parsed !== next) setNotice({ message: `Adjusted to ${next} to stay within the allowed range.`, value: next });
+    if (next !== value || (startedEmptyRef.current && live === undefined)) onChange(next);
+    onDragEnd?.(next, "typed");
+    return true;
   };
   // Save All ends a value still being typed as leaving the field does (hosts commit it in `onDragEnd`).
   useDraftFlush(finishTyped);
@@ -368,7 +364,8 @@ export function NumericDragField({
       >
         <span
           className={cn(
-            "shrink-0 cursor-ew-resize touch-none select-none text-[10px] font-semibold",
+            "shrink-0 touch-none select-none text-[10px] font-semibold",
+            disabled ? "cursor-not-allowed opacity-[var(--label-disabled-control-opacity,50%)]" : "cursor-ew-resize",
             label
               ? label.length <= 1
                 ? "w-3"
@@ -382,7 +379,7 @@ export function NumericDragField({
           )}
           data-testid={testId ? `${testId}-scrub` : undefined}
           data-numeric-scrub=""
-          title="Drag to Adjust"
+          title={disabled ? undefined : "Drag to Adjust"}
           aria-hidden="true"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -401,7 +398,7 @@ export function NumericDragField({
           id={id}
           className={cn(
             // A narrow axis cuts Mixed Values with an ellipsis rather than mid-word.
-            "h-[var(--chrome-row,28px)] min-h-[var(--chrome-row,28px)] w-full min-w-0 text-ellipsis rounded-md border border-input bg-control px-2 py-0 text-xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
+            "h-[var(--chrome-row,28px)] min-h-[var(--chrome-row,28px)] w-full min-w-0 text-ellipsis rounded-md border border-input bg-control px-2 py-0 text-xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-[var(--label-disabled-control-opacity,50%)]",
             !label && "pr-6",
           )}
           aria-label={ariaLabel ?? (label || undefined)}

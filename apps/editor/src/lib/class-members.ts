@@ -32,6 +32,7 @@ import { delegateSignatureSource } from "@haptic/scripting";
 import { signatureOfPins } from "./delegate-signatures";
 import { wiredTargets } from "./reroute-wires";
 import { freeCustomEventName, takenCustomEventNames } from "./custom-event-names";
+import { EVENT_COLUMN_X, nextEventRowY } from "./class-event-nodes";
 
 export {
   COLLISION_EVENT_TYPE_IDS,
@@ -368,10 +369,7 @@ export function addClassMember(
         {
           id: member.id,
           type: "flow.event.custom",
-          position: {
-            x: 80,
-            y: 80 + graph.nodes.length * 80,
-          },
+          position: { x: EVENT_COLUMN_X, y: nextEventRowY(graph) },
           data: {
             title: formatEventTitle(displayName),
             name: displayName,

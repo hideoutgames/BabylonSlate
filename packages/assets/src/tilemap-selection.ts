@@ -7,6 +7,7 @@ import {
   localIndex,
   setTiles,
   TILEMAP_CELL_LIMIT,
+  getTile,
   tileInBounds,
   tilemapCellKey,
   tilemapLayerPaintedExtent,
@@ -313,6 +314,33 @@ function surroundedInClip(map: TilemapPayload, read: (x: number, y: number) => n
 }
 
 /**
+ * Whether a cell moved to map cell (x, y) by `offset` kept its surroundings:
+ * each of its 8 neighbours moved with it, or is an empty map cell both beside
+ * where the tile was (`before`) and beside where it is (`after`).
+ */
+function surroundedByMove(
+  map: TilemapPayload,
+  moved: (x: number, y: number) => number,
+  before: (x: number, y: number) => number,
+  after: (x: number, y: number) => number,
+  offset: { x: number; y: number },
+) {
+  return (x: number, y: number) => {
+    if (!tileInBounds(map, x, y)) return false;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const to = { x: x + dx, y: y + dy };
+        const from = { x: to.x - offset.x, y: to.y - offset.y };
+        if (!tileInBounds(map, to.x, to.y) || !tileInBounds(map, from.x, from.y)) return false;
+        if (!moved(from.x, from.y) && (before(from.x, from.y) || after(to.x, to.y))) return false;
+      }
+    }
+    return true;
+  };
+}
+
+/**
  * Write a clip's non-empty cells with its bottom-left at `origin`, each clip
  * layer into the map layer it names (`retargetTilemapClip`), over what is
  * there; a clip of every layer skips layers hidden on the map. Empty clip
@@ -372,9 +400,9 @@ export function eraseTilemapCells(
  * tiles overwrite what lies at the destination; empty cells of the rect erase
  * nothing there. Tiles moved past the map's edge are cut off. With
  * `tilesets`, the autotile tiles around the vacated cells and around the
- * destination re-pick their variants, while moved tiles whose neighbours all
- * moved with them keep theirs. Returns `map` itself for a zero offset or an
- * empty rect.
+ * destination re-pick their variants, while moved tiles keep theirs when every
+ * neighbour moved with them or is empty before and after the move. Returns
+ * `map` itself for a zero offset or an empty rect.
  */
 export function moveTilemapCells(
   map: TilemapPayload,
@@ -398,7 +426,9 @@ export function moveTilemapCells(
     forEachClipTile(layer, clip.chunkSize, (x, y, gid) => writes.push({ x: origin.x + x, y: origin.y + y, id: gid }));
     next = setTiles(next, layer.layerId, writes);
     if (tilesets) {
-      const keep = surroundedInClip(base, clipLayerReader(layer, clip.chunkSize), origin);
+      const read = clipLayerReader(layer, clip.chunkSize);
+      const cellsOf = (from: TilemapPayload) => (x: number, y: number) => getTile(from, layer.layerId, x, y);
+      const keep = surroundedByMove(base, (x, y) => read(x - rect.minX, y - rect.minY), cellsOf(base), cellsOf(next), { x: dx, y: dy });
       next = resolveTilemapTerrainAround(next, { layerId: layer.layerId, cells: writes, keep, tilesets });
     }
   }

@@ -51,6 +51,14 @@ describe("Audio Mixer window", () => {
     expect(harness.commit).toHaveBeenLastCalledWith("mixer", expect.objectContaining({ channels: [{ channelGuid: "steps", volume: 0.5 }] }), undefined);
   });
 
+  it("offers only channels no other strip has", async () => {
+    harness.content = { globalVolume: 1, channels: [{ channelGuid: "music", volume: 1 }] };
+    board();
+    fireEvent.click(screen.getByTestId("audio-mixer-add-channel"));
+    await screen.findByRole("option", { name: /Footsteps/ });
+    expect(screen.queryByRole("option", { name: /Music/ })).toBeNull();
+  });
+
   it("says what channels are for while there are none, and adds the picked one", async () => {
     harness.content = { globalVolume: 1, channels: [] };
     board();

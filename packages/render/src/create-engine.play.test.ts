@@ -1088,6 +1088,56 @@ describe("Play createEngine view", () => {
     expect(editor.renderDiagnostics().engineLoop?.framePhase).toBe("animationFrame");
   });
 
+  it("waits for a capped game's next frame on a timer, and asks at once after a change of cap, a lost context or framepacing", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const engine = sharedEngine();
+      let queued: FrameRequestCallback | null = null;
+      engine.customAnimationFrameRequester = {
+        requestAnimationFrame: (callback: FrameRequestCallback) => { queued = callback; return 1; },
+        cancelAnimationFrame: () => { queued = null; },
+      };
+      const { handle } = playHandle(engine);
+      handle.attachGameFrames({ beforeSample: () => {}, afterSample: () => {}, paired: () => false, resetClock: () => {} } as unknown as Parameters<typeof handle.attachGameFrames>[0]);
+      // In the animation frame, so the test needs no message tasks.
+      handle.applyCommand({ type: "setFramePhaseDebug", phase: "animationFrame" });
+      handle.scheduler.setPaused(true);
+      handle.scheduler.setFrameCap(30);
+      const run = (refreshes: number) => {
+        let ran = 0;
+        for (let index = 0; index < refreshes; index++) {
+          vi.advanceTimersByTime(1000 / 60);
+          const callback = queued;
+          queued = null;
+          if (callback) { ran += 1; callback(performance.now()); }
+        }
+        return ran;
+      };
+      run(30);
+      const pacing = () => handle.renderDiagnostics().engineLoop?.framePacing;
+      expect(pacing()).toBe("timer");
+      expect(run(40)).toBe(20);
+      expect(queued).toBeNull();
+      handle.applyCommand({ type: "setFramePacingDebug", pacing: "everyFrame" });
+      expect(queued).not.toBeNull();
+      expect(pacing()).toBe("everyFrame");
+      expect(run(40)).toBe(40);
+      handle.applyCommand({ type: "setFramePacingDebug", pacing: null });
+      run(3);
+      expect(run(40)).toBe(20);
+      if (queued) run(1);
+      expect(queued).toBeNull();
+      engine.onContextLostObservable.notifyObservers(engine);
+      expect(queued).not.toBeNull();
+      expect(run(10)).toBe(10);
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      run(3);
+      expect(run(40)).toBe(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports the lightsdebug switch without reading diagnostics", () => {
     const { handle } = playHandle(sharedEngine());
     expect(handle.lightsDebugEnabled()).toBe(false);
@@ -2746,6 +2796,28 @@ describe("Play createEngine view", () => {
     expect(aspectAtDraw).toBeCloseTo(2);
   });
 
+  it("fits Play's camera and Scene Layers to its own aspect when another view sized the Engine as they were made", async () => {
+    const engine = sharedEngine();
+    // The headless Engine draws at one size whatever it is set to.
+    const drawn = { width: 400, height: 200 };
+    vi.spyOn(engine, "getRenderWidth").mockImplementation(() => drawn.width);
+    vi.spyOn(engine, "getRenderHeight").mockImplementation(() => drawn.height);
+    vi.spyOn(engine, "setSize").mockImplementation((width, height) => { Object.assign(drawn, { width, height }); return true; });
+    const canvas = Object.assign(new FakeCanvas(), { clientWidth: 400, clientHeight: 200 }) as unknown as HTMLCanvasElement;
+    const play = createEngine(canvas, { sharedEngine: engine, playMode: true });
+    handles.push(play);
+    await play.prewarmSceneMaterials();
+    play.resize();
+    // The editor viewport's last frame, before Play's first.
+    engine.setSize(120, 100);
+    play.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "camera", meshAssetGuid: null, camera: { projectionMode: "orthographic", orthographicSize: 5 } });
+    play.applyCommand({ type: "possessCamera", slotId: 1 });
+    play.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(400, 200) });
+    engine.onBeginFrameObservable.notifyObservers(engine);
+    const aspect = (camera: Camera) => (camera.orthoRight! - camera.orthoLeft!) / (camera.orthoTop! - camera.orthoBottom!);
+    expect({ camera: aspect(play.scene.activeCamera!), layer: aspect(play.sceneLayerScenes()[0]!.scene.activeCamera!) }).toEqual({ camera: 2, layer: 2 });
+  });
+
   // Software GL can take longer than the shader stall budget to produce a heavy scene's first valid frame.
   it("holds a first frame's budget while its view is hidden, and gives it a full one once shown", async () => {
     const engine = sharedEngine();
@@ -2783,6 +2855,31 @@ describe("Play createEngine view", () => {
       await presented;
       vi.useRealTimers();
     }
+  });
+
+  it("readies a Scene Layer created while its view is behind another tab without a drawn frame", async () => {
+    const engine = sharedEngine();
+    const { handle, canvas } = playHandle(engine);
+    await handle.prewarmSceneMaterials();
+    const frame = () => {
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    const world = handle.presentFirstFrame();
+    frame();
+    await world;
+    const owner = { layerId: "hud", layerLoadId: 1 };
+    handle.applyCommand({ type: "sceneLayerLoading", ...owner, assetGuid: "hud-asset" });
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(256, 256) });
+    await handle.prewarmSceneMaterials(owner);
+    let ready = false;
+    Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+    const presented = handle.presentFirstFrame(owner).then(() => { ready = true; });
+    await Promise.resolve();
+    expect(ready).toBe(false);
+    frame();
+    await presented;
+    expect(ready).toBe(true);
   });
 
   it.each(["validates", "never validates"] as const)("gives a first frame that %s the first-frame budget", async (outcome) => {

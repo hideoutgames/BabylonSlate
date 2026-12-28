@@ -438,6 +438,19 @@ describe("AssetRegistry", () => {
       expect(storage.pendingPaths()).toEqual([`assets/Moved/${copy.path.split("/").at(-1)}`]);
     });
 
+    it("tells a reader that lost a race with a delete, of the asset or its folder, from one whose asset stays", async () => {
+      const registry = new AssetRegistry(await createStorage());
+      await registry.mountRoot(projectContentRoot());
+      const [rock, stone, moss] = [
+        await registry.createAsset("project", "Rock.hasset", material("rock")),
+        await registry.createAsset("project", "Group/Stone.hasset", material("stone")),
+        await registry.createAsset("project", "Moss.hasset", material("moss")),
+      ];
+      const deletes = [registry.deleteAsset("rock"), registry.deleteFolder("project", "Group")];
+      expect(await Promise.all([rock, stone, moss].map((asset) => registry.isDeletedAfterWrites(asset)))).toEqual([true, true, false]);
+      await Promise.all(deletes);
+    });
+
     it("refuses a pending creation where the storage holds no pending writes", async () => {
       const storage = await createStorage();
       const registry = new AssetRegistry(storage);
@@ -1807,6 +1820,36 @@ describe("AssetRegistry", () => {
       "assets/Player_Sprite_3.sprite.hasset", "Player Sprite 3",
       "assets/My_Hero_2_2.class.hasset", "My Hero 2",
     ]);
+  });
+
+  it("lets assets of different types share a name and numbers their files, whichever way they arrive", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Rock.hasset", { guid: "enum", type: "Enum", name: "Rock" });
+    await writeAsset(storage, "assets/Stone.hasset", { guid: "structure", type: "Structure", name: "Stone" });
+    await writeAsset(storage, "assets/b/Rock.hasset", { guid: "model", type: "Model", name: "Rock" });
+    await writeAsset(storage, "assets/b/Other.hasset", { guid: "enum-b", type: "Enum", name: "rock" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const bytes = await storage.readBinary("assets/Rock.hasset");
+
+    const renamed = await registry.renameAsset("structure", "Rock");
+    const [imported] = await registry.importFile("project", "", "Rock.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    const path = registry.newAssetPath("project", "", "Rock", ".hasset");
+    expect(registry.isAssetNameTaken("project", "", "Rock", "ScriptInterface")).toBe(false);
+    const created = await registry.createAsset("project", path, { type: "ScriptInterface", name: "Rock", guid: "interface", version: 1, dependencies: [], payload: {}, chunks: [] });
+    const moved = await registry.moveAsset("model", "project", registry.movedAssetPath("model", "project", ""));
+    const copy = await registry.copyAsset("enum", "project", "b");
+    const duplicate = await registry.duplicateAsset("enum", "project", "");
+    expect([renamed, imported!, created, moved, copy, duplicate].map((asset) => [asset.path, asset.header.name])).toEqual([
+      ["assets/Rock_2.hasset", "Rock"], ["assets/Rock_3.hasset", "Rock"], ["assets/Rock_4.hasset", "Rock"],
+      ["assets/Rock_5.hasset", "Rock"], ["assets/b/Rock_2.hasset", "Rock 2"], ["assets/Rock_2_2.hasset", "Rock 2"],
+    ]);
+    // Nothing was written over the first Rock, and every asset kept a file of its own.
+    expect(await storage.readBinary("assets/Rock.hasset")).toEqual(bytes);
+    expect(new Set(registry.list().map((asset) => asset.path)).size).toBe(registry.list().length);
+    // A second one of the type is still refused.
+    expect(() => registry.movedAssetPath("enum-b", "project", "")).toThrow('An asset named "rock" already exists in this folder.');
+    await expect(registry.renameAsset("structure", "Rock")).resolves.toMatchObject({ path: "assets/Rock_2.hasset" });
   });
 
   it("refuses a new path that differs from an existing asset's only by case, as macOS, Windows and iOS disks do", async () => {

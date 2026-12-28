@@ -38,6 +38,8 @@ describe("actorLabelParts", () => {
     ["a default light", createActor("l", "Point Light", { components: [{ id: "l", classId: "LightComponent", properties: {} }] }), "Point Light"],
     ["a Light Actor's Place Actors name", createActor("l", "Point Light", { classId: "LightActor", components: [{ id: "l", classId: "LightComponent", properties: {} }] }), "Point Light"],
     ["a copy's name", cube("Box Copy 2"), "Box Copy 2"],
+    ["a numbered actor's copy", cube("Box 2 Copy"), "Box 2 Copy"],
+    ["a numbered actor's later copy", cube("Box 2 Copy 3"), "Box 2 Copy 3"],
     ["the type label in another case", cube("MESH"), "MESH"],
     ["a Class asset name", createActor("h", "Hero 2", { classId: "class-hero" }), "Hero 2"],
     ["the asset it was made from", createActor("a", "Explosion", { components: [{ id: "a", classId: "AudioComponent", properties: { audioAssetGuid: "sound-boom" } }] }), "Explosion"],
@@ -51,6 +53,7 @@ describe("actorLabelParts", () => {
     ["a renamed Scene Layer actor", panel("Title Bar"), "Title Bar (2D Panel)"],
     ["a renamed Class instance", createActor("h", "Bob", { classId: "class-hero" }), "Bob (Hero)"],
     ["a numbered custom name", cube("Wall 2"), "Wall 2 (Mesh)"],
+    ["a custom name's numbered copy", cube("Wall 2 Copy"), "Wall 2 Copy (Mesh)"],
   ])("follows %s with its type", (_label, actor, expected) => {
     expect(label(actor)).toBe(expected);
     expect(actorLabelParts(actor, names).name).toBe(actor.name);

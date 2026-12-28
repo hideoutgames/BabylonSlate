@@ -4,6 +4,7 @@
  * hidden search keywords. Common is a curated shortcut group: its members also belong to a home group (2D Button
  * to Input), or have none but Common. A page listing every group shows each element once, in its first group.
  */
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { MAX_RECENTLY_USED_ENTRIES } from "@haptic/vfs";
 
 export type UIGroupId = "common" | "layout" | "input" | "formControls" | "clipAndRepeat" | "helpers";
@@ -19,7 +20,7 @@ export const UI_GROUPS: readonly UIGroup[] = [
   { id: "layout", label: "Layout" },
   { id: "input", label: "Input" },
   { id: "formControls", label: "Form Controls" },
-  { id: "clipAndRepeat", label: "Clip And Repeat" },
+  { id: "clipAndRepeat", label: "Clip and Repeat" },
   { id: "helpers", label: "Helpers" },
 ];
 
@@ -139,7 +140,8 @@ export function uiPaletteSections(surface: UIPaletteSurface): Array<{ group: UIG
 /**
  * How well `query` (lower case, trimmed) matches an entry: 0 when its title starts with it (ignoring a leading
  * `2D `), 1 when a word of the title does, 2 for any other title match, 3 for a match in its group, description,
- * keywords or `extra` text, and null for none.
+ * keywords or `extra` text, and null for none. Several words match in any order: 1 when each starts a title word, 2
+ * when the title holds them all, 3 when the title and the other text do.
  */
 export function uiSearchRank(
   query: string,
@@ -150,10 +152,12 @@ export function uiSearchRank(
   const title = entry.title.toLowerCase();
   const bare = title.replace(/^2d /, "");
   if (title.startsWith(query) || bare.startsWith(query)) return 0;
-  if (title.split(/\s+/).some((word) => word.startsWith(query))) return 1;
-  if (title.includes(query)) return 2;
+  const titleWords = title.split(/\s+/);
+  const words = searchWords(query);
+  if (words.every((word) => titleWords.some((candidate) => candidate.startsWith(word)))) return 1;
+  if (holdsSearchWords(title, words)) return 2;
   const rest = [entry.description ?? "", ...(entry.keywords ?? []), ...extra].join(" ").toLowerCase();
-  return rest.includes(query) ? 3 : null;
+  return holdsSearchWords(`${title} ${rest}`, words) ? 3 : null;
 }
 
 export const RECENTLY_USED_LABEL = "Recently Used";

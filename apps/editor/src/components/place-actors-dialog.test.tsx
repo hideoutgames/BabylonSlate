@@ -223,7 +223,7 @@ describe("dragging an entry out of PlaceActorsDialog", () => {
 describe("PlaceActorsDialog in a Scene Layer", () => {
   it("opens on every 2D element by group, with the other actors and the project on their own pages", () => {
     render(<Harness overlay />);
-    expect(headings()).toEqual(["Common", "Layout", "Form Controls", "Input", "Clip And Repeat", "Helpers"]);
+    expect(headings()).toEqual(["Common", "Layout", "Form Controls", "Input", "Clip and Repeat", "Helpers"]);
     expect(screen.getAllByTestId("place-actors-item-2d-button")).toHaveLength(1);
     expect(screen.queryByTestId("place-actors-item-shape-box")).toBeNull();
     fireEvent.click(screen.getByTestId("place-actors-page-actors"));

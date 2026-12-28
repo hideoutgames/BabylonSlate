@@ -117,6 +117,8 @@ export async function loadModelPreviewSource(
     const scale = normalizeModelImportScale(importScale);
     wrapper.scaling.set(scale, scale, scale);
     wrapper.setEnabled(false);
+    // Into the scene first: a container whose roots hang under a node it does not hold is not a valid hierarchy.
+    container.addAllToScene();
     parentContainerRoots(wrapper, container);
     host.mesh.visibility = 0;
     host.mesh.computeWorldMatrix(true);
@@ -142,7 +144,6 @@ export async function loadModelPreviewSource(
       const upper = host.camera.upperRadiusLimit ?? MODEL_PREVIEW_MAX_RADIUS;
       host.camera.radius = Math.min(upper, Math.max(lower, size * 1.2));
     }
-    container.addAllToScene();
     wrapper.parent = host.mesh;
     wrapper.setEnabled(true);
     previewBundles.set(host, bundle);

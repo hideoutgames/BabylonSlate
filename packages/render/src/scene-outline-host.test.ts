@@ -16,6 +16,7 @@ import { GRID_MESH_NAME } from "./editor-grid";
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { SHARED_OUTLINE_ATTRIBUTE, STRICT_SPLIT_CHECK_INTERVAL, verifySharedOutlineCulls } from "./shared-outline";
 import { markWaterSurfaceMesh } from "./water-mesh-surface";
+import { ViewportShadingOverlay } from "./viewport-shading-mode";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const dispose of cleanups.splice(0)) dispose(); });
@@ -110,6 +111,21 @@ describe("authored scene outline host", () => {
     // A wall that turns to glass joins the frame's occluders at once.
     wall.material = glass;
     expect(host.view.strictOccludersFor(camera, 512, 256, true)).toEqual([outlined, wall, pane]);
+  });
+  it("keeps the selection outline of a solid mesh the Wireframe viewport mode draws as wires", () => {
+    const { scene, host } = setup();
+    const mode = new ViewportShadingOverlay(scene);
+    const solid = MeshBuilder.CreateBox("solid", {}, scene);
+    solid.material = new StandardMaterial("solid", scene);
+    const wire = MeshBuilder.CreateBox("wire", {}, scene);
+    wire.material = new StandardMaterial("wire", scene);
+    wire.material.wireframe = true;
+    mode.setMode("wireframe");
+    host.replaceActors([{ id: "actor", meshes: [solid, wire], bindings: [] }]);
+    host.setSelection(["actor"]);
+    expect(host.selection.selected()).toEqual([solid]);
+    mode.setMode("pbr");
+    expect(host.selection.selected()).toEqual([solid]);
   });
   it("selects triangle visuals without admitting line or wireframe topology", () => {
     const { scene, host } = setup();

@@ -249,6 +249,8 @@ export type PropertyRow =
       multiline?: boolean;
       /** Never blank, such as an actor's name: a field left blank takes back the text it had, as an inline rename does. */
       required?: boolean;
+      /** One `onChange` when the edit ends, as a number row's, for a value the host may refuse. */
+      commitOnEnd?: boolean;
       value: string;
       defaultValue?: string;
       onChange: (value: string) => void;
@@ -447,6 +449,8 @@ export type PropertyRow =
       kind: "custom";
       value: unknown;
       defaultValue?: unknown;
+      /** The control takes the row's whole width, under the label, as a vector does: a list. */
+      fullWidth?: boolean;
       /** Reset only; the rendered control writes its own changes. */
       onChange?: (value: unknown) => void;
       render: (control: { id: string; name: string; disabled: boolean }) => ReactNode;
@@ -689,7 +693,7 @@ function NumberRowControl({ row }: { row: Extract<PropertyRow, { kind: "number" 
 function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const baselineRef = useRef(row.value);
-  // A mixed multi-selection has no one value to restore: its edit applies
+  // A mixed multi-selection has no one value to restore, nor has a value its host may refuse: the edit applies
   // only when it finishes, so Escape leaves every item's own text.
   const deferredRef = useRef(false);
   const cancelledRef = useRef(false);
@@ -715,7 +719,7 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
       if (row.readOnly) return;
       if (draft === null) {
         baselineRef.current = row.value;
-        deferredRef.current = row.mixed === true;
+        deferredRef.current = row.mixed === true || row.commitOnEnd === true;
       }
       setDraft(event.target.value);
       if (!deferredRef.current && !refused(event.target.value)) row.onChange(event.target.value);
@@ -1547,6 +1551,7 @@ export function PropertyGrid({
               data-invalid={row.error ? true : undefined}
               data-inherited={(row.inherits && !hasOwnValue(row)) || undefined}
               data-kind={row.kind}
+              data-full-width={(row.kind === "custom" && row.fullWidth) || undefined}
               className={
                 compact
                   ? "gap-0.5 px-0 py-0"

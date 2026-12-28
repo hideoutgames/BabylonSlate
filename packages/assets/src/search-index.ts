@@ -82,6 +82,8 @@ export interface ProjectSearchOpenDocument {
 export interface ProjectSearchRebuildOptions {
   signal?: AbortSignal;
   openDocuments?: readonly ProjectSearchOpenDocument[];
+  /** A script with the members its nodes name as they are called now, whatever its document stored; the document's own without this. */
+  currentScript?: (asset: IndexedAsset, script: Record<string, unknown>) => Record<string, unknown>;
 }
 
 /**
@@ -101,6 +103,7 @@ export class ProjectSearchIndex {
   private readonly limit: number;
   private records: SearchRecord[] = [];
   private rebuildRevision = 0;
+  private currentScript: ProjectSearchRebuildOptions["currentScript"];
 
   constructor(storage: ProjectStorage, options: ProjectSearchIndexOptions = {}) {
     this.storage = storage;
@@ -137,6 +140,7 @@ export class ProjectSearchIndex {
       extensionAssetTypeTitle: this.extensionAssetTypeTitle,
       limit: this.limit,
     });
+    snapshot.currentScript = options.currentScript;
     const checkCurrent = () => {
       throwIfAborted(options.signal);
       if (revision !== this.rebuildRevision) {
@@ -441,8 +445,9 @@ export class ProjectSearchIndex {
    * A script's members, the nodes of its Event Graph and those of every function graph (`functionGraphs`), each
    * naming the graph it is in; the editor opens a node's own tab.
    */
-  private addScriptEntries(asset: IndexedAsset, host: SearchScriptHost, script: Record<string, unknown>): void {
+  private addScriptEntries(asset: IndexedAsset, host: SearchScriptHost, stored: Record<string, unknown>): void {
     const { header: { guid }, path } = asset;
+    const script = this.currentScript?.(asset, stored) ?? stored;
     const functionGraphs = isRecord(script.functionGraphs) ? script.functionGraphs : {};
     const nodesOf = (graph: unknown) => (isRecord(graph) ? records(graph.nodes) : []);
     const names = new Map<string, string>();

@@ -23,13 +23,21 @@ Variables store values on each object of a class, such as health, a score or a t
 | Enum Type, Record Type | Enum and structure variables: the [Enum, Structure](structures-and-enums.md) or [Data Definition](data.md) to use. |
 | Unit | Int, Float and Vector variables: shows a unit after the value in number fields, such as 90° for **Degrees** or 16 px for **Pixels**. The value itself is unchanged. The default value, array and map items, and the value input of Set nodes show it. |
 | Loading | Asset and Class variables: **Hard (Load With Owner)**, the default, loads with the object; **Soft (Load on Demand)** loads on first use or through the load nodes. See [Soft and Hard assets](#soft-and-hard-assets). |
-| Default | The starting value. Arrays use **Add Item** and maps use **Add Entry**. Object variables start empty. A Class variable starts with its **Class Type**; pick any class below it, or **None**. A Palette Color picks a palette, then one of its colors (see [Palette colors](pin-types.md#palette-colors)). |
+| Default | The starting value. Arrays use **Add Item** and maps use **Add Entry**. A map keeps one value per key: a key another entry has is not taken, and its row says so. A Transform has **Location**, **Rotation** (in degrees) and **Scale**. Object variables start empty. A Class variable starts with its **Class Type**; pick any class below it, or **None**. A Palette Color picks a palette, then one of its colors (see [Palette colors](pin-types.md#palette-colors)). |
 
 Changing the type or container resets the default.
 
 ## Values per Class and per actor
 
 A variable's **Default** is where its value starts. A child class can give an inherited variable its own starting value: with nothing selected in the **Class** window, the **Inspector** lists the inherited variables under **Class Defaults**. A placed actor, and a component of a Class of yours, can hold its own value too: the **Inspector** lists every variable of its class under the actor or the component, and keeps a value only where it differs from the class's (**Reset** returns to it, or, for a component that came from a Prefab or a parent class, to the value set there). An actor uses its own value first, then its class's **Class Defaults**, then the nearest parent's, then the **Default**.
+
+These lists show each variable by its type:
+
+- A single value has the same rows as a variable's **Default**. A Structure shows a row for each field that holds one value; its Array and Map fields are not listed.
+- An Array or Map is edited item by item with **Add Item** or **Add Entry**, and a map refuses a repeated key as the **Default** does. Changing one item keeps the whole list as the actor's own, so later changes to the class's **Default** no longer reach it. **Reset** returns to the class's list.
+- An Object variable is listed for a placed actor and its components when its class is **Object**, **Actor** or a class below Actor. Pick one of the scene's actors, or **None**. The value is that actor when the scene starts. Deleting the actor empties the value.
+
+Object variables under **Class Defaults** or of any other class, such as a component's, and Delegate and Wildcard variables are not listed, nor are arrays and maps of them.
 
 These values stay with the variable when you rename it, as do a [Scene Layer Actor Switcher](../scenes/scene-layers.md#scene-layer-actor-switcher) entry's starting values and the [Timeline](../scenes/timeline.md) tracks that animate it. When you delete a variable, the **Delete** dialog counts the values placed actors, child classes and Switcher entries hold for it and the tracks that animate it. A value whose variable is gone is kept and shows as **Unknown Variable** in the **Inspector**: choose **Remove Value** to clear it. A value that no longer fits its variable's type (after you change the type) is flagged in red, and the game uses the default instead. **Compiler Results** lists both as warnings, for the open Scene and when you Play; select one to open the actor.
 

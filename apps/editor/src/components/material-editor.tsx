@@ -30,6 +30,7 @@ import {
   type PinListRow,
   type PropertyRow,
 } from "@haptic/editor-kit";
+import { memberNameError } from "@haptic/assets";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
@@ -1012,7 +1013,9 @@ function MaterialDocumentDetails() {
       onChange: (value) => commit({ ...document, defaultNormals: value === "flat" ? "flat" : "model" }),
     },
   ];
-  if ((document.domain === "surface" || document.domain === "landscape")) rows.push({ id: "boundsPadding", kind: "number", label: "Bounds Padding (Local)", value: document.boundsPadding ?? 0, min: 0, onChange: (boundsPadding) => commit({ ...document, boundsPadding }, "material:boundsPadding") });
+  if ((document.domain === "surface" || document.domain === "landscape")) rows.push({ id: "boundsPadding", kind: "number", label: "Bounds Padding (Local)", value: document.boundsPadding ?? 0, min: 0, 
+    // None is stored as none (`normalizeMaterialDocument`), so a value taken back leaves the document as it was.
+    onChange: (boundsPadding) => commit({ ...document, boundsPadding: boundsPadding || undefined }, "material:boundsPadding") });
   if ((document.domain !== "surface" && document.domain !== "landscape")) {
     // Particle emitters own blending (their Render module) and a post-process pass replaces the image, so neither has
     // Blend Mode. A decal draws a box's far faces over the surfaces in it, and its normal is the surface's: no Two
@@ -1530,6 +1533,13 @@ const MATERIAL_FUNCTION_PIN_TYPES = [
   "vec3",
   "vec4",
 ] as const;
+/** Textures go in only: a function samples one and returns numbers. */
+const MATERIAL_FUNCTION_INPUT_TYPES = [...MATERIAL_FUNCTION_PIN_TYPES, "texture"] as const;
+
+/** Inputs and outputs are separate lists, so a name is unique within its own. */
+function validatePinName(name: string, others: readonly PinListRow[]): string | null {
+  return memberNameError(name, others.map((row) => row.name), { noun: "pin" });
+}
 
 function toPinRows(pins: readonly MaterialFunctionPin[]): PinListRow[] {
   return pins.map((pin) => ({ id: pin.id, name: pin.name, type: pin.type }));
@@ -1575,10 +1585,11 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           onSelect={selectInput}
           showDefault={false}
           showOptional={false}
-          types={MATERIAL_FUNCTION_PIN_TYPES}
+          types={MATERIAL_FUNCTION_INPUT_TYPES}
           onChange={(rows) =>
             commit({ ...document, inputs: fromPinRows(rows, "in", document.inputs) })
           }
+          validateName={validatePinName}
           itemLabel="Input"
           testIdPrefix="material-function-input"
           data-testid="material-function-inputs"
@@ -1599,6 +1610,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           onChange={(rows) =>
             commit({ ...document, outputs: fromPinRows(rows, "out", document.outputs) })
           }
+          validateName={validatePinName}
           itemLabel="Output"
           testIdPrefix="material-function-output"
           data-testid="material-function-outputs"
@@ -1625,8 +1637,12 @@ function materialDiagnosticLocation(
   const node = row.nodeId ? nodes.find((entry) => entry.id === row.nodeId) : undefined;
   if (!node) return diagnosticLocation(assetName);
   const definition = materialNodeDefinition(node.type);
+  // A call's pins are its function's.
+  const guid = node.properties.functionGuid;
+  const called = node.type === "function.call" && typeof guid === "string" ? context.functions?.[guid] : undefined;
+  const { inputs, outputs } = called ?? { inputs: definition?.inputs ?? [], outputs: definition?.outputs ?? [] };
   const pin = row.pinId
-    ? [...(definition?.inputs ?? []), ...(definition?.outputs ?? [])].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
+    ? [...inputs, ...outputs].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
     : undefined;
   // A node whose properties its definition cannot shape (an invalid Swizzle) titles itself by its type: name it by its
   // catalog title instead, never its type id.
@@ -1666,7 +1682,7 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
       {rows.length === 0 ? (
         <Empty>
           <EmptyTitle>No Issues</EmptyTitle>
-          <EmptyDescription>This material compiles cleanly.</EmptyDescription>
+          <EmptyDescription>{`This ${isFunction ? "Material Function" : isInstance ? "Material Instance" : "Material"} compiles cleanly.`}</EmptyDescription>
         </Empty>
       ) : (
         <ScrollArea className="min-h-0 flex-1 py-1">

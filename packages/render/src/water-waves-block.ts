@@ -21,6 +21,8 @@ import { WATER_DEBUG_NO_WAVES_DEFINE, waterDebugOff } from "./water-debug";
 /** Varyings of the rest point and world normal the fragment stage samples the spectrum at. */
 const WATER_NODE_REST_VARYING = "vHapticWaterRest";
 const WATER_NODE_NORMAL_VARYING = "vHapticWaterRestNormal";
+/** Varying of the vertex stage's Offset, for a graph that also reads it per pixel. */
+const WATER_NODE_OFFSET_VARYING = "vHapticWaterOffset";
 
 /** Declares a 2D-array sampler once per stage, under `HAPTIC_WATER_GPU_WAVES` (high precision: GLSL ES has no default). */
 function declareArraySampler(state: NodeMaterialBuildState, name: string, define = WATER_GPU_WAVES_DEFINE): void {
@@ -202,6 +204,13 @@ export class WaterWavesBlock extends NodeMaterialBlock {
       + `#ifndef ${WATER_DEPTH_PRE_PASS_DEFINE}\n#ifndef ${WATER_DEBUG_NO_WAVES_DEFINE}\n${sources.fragment(rest, base, WATER_NODE_VARYING)}\n#endif\n#endif\n`
       + declare(this.height, "swnHeight") + declare(this.normal, "swnNormal") + declare(this.crestFoam, "swnFoam") + declare(this.subsurface, "swnSubsurface") + declare(this.edgeTurbulence, "swnEdgeTurbulence") + declare(this.slopeVariance, "swnSpread") + declare(this.mirrorNormal, "swnMirrorNormal")
       + declare(this.time, `${WATER_CLOCK_UNIFORM}.x`);
+    if (this.offset.isConnectedInFragmentShader) {
+      if (vertex._emitVaryingFromString(WATER_NODE_OFFSET_VARYING, Types.Vector3)) {
+        vertex.compilationString += `${WATER_NODE_OFFSET_VARYING} = ${this.offset.associatedVariableName};\n`;
+      }
+      state._emitVaryingFromString(WATER_NODE_OFFSET_VARYING, Types.Vector3);
+      state.compilationString += `${state._declareOutput(this.offset)} = ${WATER_NODE_OFFSET_VARYING};\n`;
+    }
   }
 }
 RegisterClass("BABYLON.WaterWavesBlock", WaterWavesBlock);

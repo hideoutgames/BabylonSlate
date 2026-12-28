@@ -84,7 +84,9 @@ export function useSceneActorCommands({
     if (copies.length === 0) return;
     const stack = getAppSettingsSnapshot().settings.viewportStackNewActors2D;
     const applied = await applySceneChange(documentId, addNewSceneActors(currentScene, copies, { copies: true, stack }));
-    if (applied) setSelectedActorIds(copies.map((copy) => copy.id));
+    // As Duplicate does: a copy attached to another copy moves and deletes with it.
+    const pasted = new Set(copies.map((copy) => copy.id));
+    if (applied) setSelectedActorIds(copies.filter((copy) => !copy.parentId || !pasted.has(copy.parentId)).map((copy) => copy.id));
   }, [sessionState, overlay, applySceneChange, documentId, setSelectedActorIds]);
 
   const duplicateActors = useCallback((ids: readonly string[]) => {

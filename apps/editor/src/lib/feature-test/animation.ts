@@ -484,7 +484,7 @@ async function authorAdventurerGripSocket(ctx: FeatureTestContext): Promise<void
   if (!bone) return;
   await ctx.host.saveDocument("skeleton", asset.path, {
     ...skeleton,
-    sockets: [{ name: GRIP_SOCKET, bone, position: [0, 0.1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }],
+    sockets: [{ name: GRIP_SOCKET, bone, position: [0, 10, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }],
   });
 }
 

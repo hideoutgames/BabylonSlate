@@ -63,6 +63,19 @@ describe("runtime Inspector on a Post-Processing Panel", () => {
   });
 });
 
+describe("runtime Inspector on a variable that holds an object", () => {
+  it("shows the class of one that is neither an actor nor a component", async () => {
+    const { runtime, request, actor } = await fixture();
+    try {
+      const world = runtime.getWorld();
+      world.findActor("hero")!.setVariable("target", world.createObject({ classId: "Object" }));
+      const { payload } = await request({ kind: "selection", target: actor });
+      expect(payload?.kind === "selection" && payload.properties.find((property) => property.key === "target")!.value)
+        .toEqual({ $runtime: "object", classId: "Object" });
+    } finally { runtime.stop(); }
+  });
+});
+
 describe("runtime Inspector on a Scene Layer actor", () => {
   it("shows and sets its Visibility in place of Visible, storing nothing at Visible", async () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate",
@@ -144,6 +157,22 @@ describe("bounded runtime Inspector", () => {
       expect((await request({ kind: "setProperty", target: actor, sequence: 3, property: "parentId", value: "other" })).success).toBe(false);
       expect(runtime.getWorld().clock.tickIndex).toBe(0);
     } finally { runtime.stop(); }
+  });
+
+  it("lists a component's variables on the component only, not on the engine actor class that forwards them", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate", playSceneGuid: "root",
+      playScene: { ...createDefaultScene(), actors: [createActor("box", "Box", { classId: "MeshActor", components: [createMeshComponent("mesh", "box")] })] } });
+    runtime.realizePlayWorld(); runtime.start();
+    let requestId = 0;
+    const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
+    const tree = await request({ kind: "identities" });
+    const rows = tree.payload?.kind === "identities" ? tree.payload.rows : [];
+    const names = async (kind: "actor" | "component") => {
+      const page = await request({ kind: "selection", target: rows.find(row => row.kind === kind)!.identity });
+      return page.payload?.kind === "selection" ? page.payload.properties.map(property => property.name) : [];
+    };
+    expect(await names("component")).toContain("Mesh Kind");
+    expect(await names("actor")).not.toContain("Mesh Kind");
   });
 
   it("reads and writes vectors and colors as X, Y, Z, W records, keeping how each is stored", async () => {

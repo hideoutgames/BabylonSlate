@@ -95,6 +95,59 @@ test("a breakpoint set from a node's menu stops a Simulation, opens the node and
   await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveCount(0);
 });
 
+/** A Scene Script whose Event Tick counts in its own `wave`. */
+const SCENE_SCRIPT = {
+  nodes: [
+    node("tick", "flow.event.tick", {}, 0, 0),
+    node("count", "flow.doN", { "default:n": 100000 }, 420, 0),
+  ],
+  edges: [{ id: "tick.execOut>count.execIn", source: "tick", sourceHandle: "execOut", target: "count", targetHandle: "execIn" }],
+  members: [{ id: "var-wave", kind: "variable", name: "wave", typeId: "int", defaultValue: 3 }],
+} as unknown as SerializedGraph;
+
+test("a Scene Script's breakpoint stops a Simulation in Script mode, its watches read, and the view comes back", async ({ page }) => {
+  test.setTimeout(240_000);
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  await setPreviewScene(page, { ...createDefaultScene(), script: SCENE_SCRIPT });
+  const sceneMode = page.getByTestId("scene-mode-select");
+  const showMode = async (name: string) => {
+    await sceneMode.click();
+    await page.getByRole("option", { name, exact: true }).click();
+    await expect(sceneMode).toContainText(name);
+  };
+  await showMode("Script");
+  const count = graphPanel(page).locator('.react-flow__node[data-id="count"]');
+  await expect(count).toBeVisible({ timeout: 15_000 });
+  await count.locator("[data-node-title]").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Add Breakpoint" }).click();
+  await expect(count.locator('[data-breakpoint="enabled"]')).toHaveCount(1);
+  await page.getByRole("treeitem", { name: /wave/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Add Watch" }).click();
+  await page.getByTestId("windows-menu").click();
+  await page.getByTestId("windows-menu-watches").click({ force: true });
+  const watch = page.getByTestId("watch-row").getByTestId("watch-value");
+  await expect(watch).toHaveText("Not Debugged");
+  await showMode("Design");
+
+  await page.evaluate(() => (globalThis as TestHost).__hapticSimulationTest.start());
+  await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
+  // The stop opens the script at the node, for the Scene that ran it.
+  await expect(page.getByTestId("simulation-step")).toBeVisible({ timeout: 60_000 });
+  await expect(sceneMode).toContainText("Script");
+  await expect(count).toBeVisible();
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", /› Event Tick › Do N on /);
+  await expect(watch).toHaveText("3", { timeout: 15_000 });
+  await expect.poll(() => heldNodes(page), { timeout: 15_000 }).toEqual(["count", "tick"]);
+
+  // Only the view and the script are offered while the Simulation runs; the view shows it again.
+  await sceneMode.click();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await page.getByRole("option", { name: "Design", exact: true }).click();
+  await expect(page.getByTestId("play-overlay")).toBeVisible();
+  await expect(count).toBeHidden();
+});
+
 /** Event Tick runs Do N, whose Counter output counts its earlier runs (0, 1, 2, ...), then prints. */
 const COUNTER_GRAPH = {
   nodes: [

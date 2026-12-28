@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, DebugGraphTrace } from "@haptic/bridge";
-import { createActor, createDefaultSceneSettings, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, normalizeSceneLayer, type SerializedScene, type SerializedSceneLayer } from "@haptic/core";
 import { FLOAT, compileGraph, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { EngineObject } from "@haptic/object-model";
@@ -47,11 +47,11 @@ function sceneWith(actors: SerializedScene["actors"]): SerializedScene {
   return { name: "Level", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors };
 }
 
-async function startSimulation(actors: SerializedScene["actors"], scripts: CompiledScript[]) {
+async function startSimulation(actors: SerializedScene["actors"], scripts: CompiledScript[], sceneLayerLibrary?: Record<string, SerializedSceneLayer>) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
     seed: 1, preferSoftwarePhysics: true,
-    playScene: sceneWith(actors), playSceneGuid: "scene-1",
+    playScene: sceneWith(actors), playSceneGuid: "scene-1", sceneLayerLibrary,
     onCommand: (command) => commands.push(command),
   });
   await runtime.loadScripts(scripts);
@@ -367,6 +367,30 @@ describe("runtime graph debugging", () => {
     expect(await roster("Hinge")).toEqual([{ id: "c1", kind: "component", label: "Hinge", ownerLabel: "Front" }]);
     expect((await roster("GameInstance")).map((entry) => entry.kind)).toEqual(["gameInstance"]);
     expect((await roster("Saves")).map((entry) => [entry.kind, entry.label])).toEqual([["subsystem", "Saves"]]);
+  });
+
+  it("lists a Scene's copy and each copy of a Scene Layer for their scripts, by the asset's name, and traces one", async () => {
+    const scene = "Scene:scene-1", layer = "SceneLayer:hud";
+    const { runtime, rosters, traces } = await startSimulation([createActor("d1", "Front", { classId: "Door" })],
+      [emptyScript("Door", "Actor"), tickScript(scene, "Scene"), tickScript(layer, "SceneLayer")],
+      { hud: { ...normalizeSceneLayer({}), name: "Hud" } });
+    runtime.tick();
+    runtime.applyDebugObserve({ kind: "class", classId: scene }, null);
+    const [level] = rosters().at(-1)!.added;
+    expect(rosters().at(-1)!.added).toEqual([{ id: level!.id, kind: "scene", label: "Level" }]);
+    runtime.applyDebugObserve({ kind: "class", classId: scene }, level!.id);
+    runtime.tick();
+    expect(traces().at(-1)).toMatchObject({ instanceId: level!.id, graphs: [{ assetGuid: `${scene}.class`, nodes: ["tick", "js"] }] });
+
+    // A layer made while its script is watched joins the list, and leaves it when removed.
+    runtime.applyDebugObserve({ kind: "class", classId: layer }, null);
+    expect(rosters().at(-1)!.added).toEqual([]);
+    const hud = runtime.createSceneLayer("hud");
+    runtime.tick();
+    expect(rosters().at(-1)).toMatchObject({ reset: false, added: [{ id: hud!.guid, kind: "sceneLayer", label: "Hud" }] });
+    runtime.removeSceneLayer(hud!.guid);
+    runtime.tick();
+    expect(rosters().at(-1)).toMatchObject({ reset: false, added: [], removed: [hud!.guid] });
   });
 
   it("caps the roster at the first instances in world order", async () => {

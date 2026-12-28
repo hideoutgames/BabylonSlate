@@ -299,7 +299,7 @@ export async function writeImportResults(
       // The imported name is the display name (a second `Rock` in the folder is `Rock 2`); the file takes its
       // safe stem by the rule New Asset uses (`newAssetPath`). A Code asset's suffix names its `.ts` and class id.
       const suffix = result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset";
-      const name = host.freeAssetName(rootId, folderRelative, result.name.trim() || "Asset", suffix);
+      const name = host.freeAssetName(rootId, folderRelative, result.name.trim() || "Asset", result.type);
       const relativePath = host.newAssetPath(rootId, folderRelative, name, suffix, { classAsset: isClassAssetType(result.type) });
       // An asset nested in the file has no file name of its own to take its class id from.
       const sourcePath = index === 0 ? fileName : `${safeAssetFileStem(result.name)}${suffix}`;

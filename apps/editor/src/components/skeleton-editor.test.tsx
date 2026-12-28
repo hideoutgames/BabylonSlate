@@ -188,6 +188,34 @@ describe("Skeleton editor", () => {
     expect(canvas.getAttribute("data-selected-socket")).toBeNull();
   });
 
+  it("applies a socket's typed name when the edit ends and says why it refuses a taken one", () => {
+    const socket = { name: "Grip", bone: "spine", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    documents.open = [{ id: "rig", ref: { path: "assets/Hero_Skeleton.hasset" }, content: { ...HERO_SKELETON, sockets: [socket] } }];
+    documents.assets = [skeletonAsset, model("hero", "Hero", "rig-guid")];
+    render(
+      <DocumentWorkspaceProvider documentId="rig">
+        <SkeletonEditingProvider>
+          <SkeletonDetailsPanel {...panelProps} />
+        </SkeletonEditingProvider>
+      </DocumentWorkspaceProvider>,
+    );
+    tapRow("socket:Grip");
+    const field = () => screen.getByTestId<HTMLInputElement>("property-socket-name");
+    fireEvent.change(field(), { target: { value: "head" } });
+    fireEvent.blur(field());
+    expect(documents.applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("head");
+
+    // The first letter of a longer name renames nothing: the row would close on the socket it no longer finds.
+    fireEvent.change(field(), { target: { value: "W" } });
+    expect(documents.applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(field(), { target: { value: "Weapon" } });
+    fireEvent.blur(field());
+    expect(documents.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    expect(documents.applyAssetDocumentChange.mock.calls[0]![1]).toMatchObject({ sockets: [{ name: "Weapon", bone: "spine" }] });
+  });
+
   it("turns a socket only on the axis typed, past 90 degrees", () => {
     const socket = { name: "Grip", bone: "spine", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
     const show = (content: Record<string, unknown>) => {

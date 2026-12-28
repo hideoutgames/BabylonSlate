@@ -214,7 +214,7 @@ export function packageLinuxDeb(input: DesktopGamePackageInput): { fileName: str
   const profileTarget = `/etc/apparmor.d/${packageName}`;
   const runtime = readZipEntries(input.runtime);
   const executable = runtimeExecutable(input.target, runtime);
-  const title = input.name.trim() || "Game";
+  const title = input.displayName.trim() || "Game";
 
   // A runtime file's bytes are read from `source` only when it is written.
   const files: (TarEntry & { source?: ZipEntry })[] = [];

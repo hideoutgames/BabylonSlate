@@ -1,3 +1,6 @@
+/** The most pixels Render Size takes on a side, and the most Play and Scene Layers lay out. */
+export const MAX_RENDER_SIZE = 8192;
+
 export function fitContainedRect(
   containerWidth: number,
   containerHeight: number,
@@ -229,5 +232,5 @@ export function nativeSceneLayerScale(
 
 export function clampRenderResolution(value: number): number {
   if (!Number.isFinite(value) || value < 1) return 1;
-  return Math.min(Math.round(value), 8192);
+  return Math.min(Math.round(value), MAX_RENDER_SIZE);
 }

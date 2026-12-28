@@ -11,7 +11,7 @@ import { useParticleSystemParameters } from "../lib/use-particle-system-paramete
  * Class's own and inherited Particle components' Systems declare with a matching type. A name the list lacks stays selected
  * and is marked; without any known parameter the pin is free text.
  */
-export function ParticleParameterNamePin({ request }: { request: PinDefaultEditorRequest }) {
+export function ParticleParameterNamePin({ request }: { request: Omit<PinDefaultEditorRequest, "preview"> }) {
   const systems = useContext(ClassParticleSystemsContext);
   const parameters = useParticleSystemParameters(systems);
   const types = particleParameterNameTypes(request.nodeType, request.nodeData);

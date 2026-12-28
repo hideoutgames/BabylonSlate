@@ -1,9 +1,10 @@
-import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreatePolyhedron } from "@babylonjs/core/Meshes/Builders/polyhedronBuilder";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import type { SkeletonSocket } from "@haptic/assets";
+import { axisScale, socketPositionInBone } from "./bone-attachment";
 import { isRigJointNode } from "./skeleton-preview";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
@@ -23,7 +24,7 @@ export interface SkeletonSocketPreviewHandle {
   marker(name: string): Mesh | null;
   /** The socket a marker belongs to, for picking. */
   socketOf(mesh: unknown): string | null;
-  /** Where the marker sits in its bone's space: the socket's offset after a gizmo moved it. */
+  /** The socket's offset after a gizmo moved its marker, in centimetres along its bone's axes. */
   offsetOf(name: string): { position: [number, number, number]; rotation: [number, number, number, number] } | null;
   dispose(): void;
 }
@@ -52,7 +53,8 @@ export function attachSkeletonSocketPreview(
   const owners = new WeakMap<object, string>();
   const size = rigExtent(root) * MARKER_SHARE;
   let selected: string | null = null;
-  const scratch = new Vector3();
+  /** The bone's scale with the previewed Model at rest, which it always is here. */
+  const restScale = (bone: TransformNode) => axisScale(bone.computeWorldMatrix(true));
 
   const colour = (name: string) => {
     const mesh = markers.get(name);
@@ -74,12 +76,11 @@ export function attachSkeletonSocketPreview(
       if (!parent) continue;
       const mesh = CreatePolyhedron(`socket_${socket.name}`, { type: 1, size: 1 }, scene);
       mesh.parent = parent;
-      mesh.position.set(...socket.position);
+      const rest = restScale(parent);
+      mesh.position.copyFrom(socketPositionInBone(socket.position, rest));
       mesh.rotationQuaternion = new Quaternion(...socket.rotation);
       // The same size on screen whatever the bone's scale.
-      parent.computeWorldMatrix(true).decompose(scratch);
-      const unit = Math.max(Math.abs(scratch.x), Math.abs(scratch.y), Math.abs(scratch.z)) || 1;
-      mesh.scaling.setAll(size / unit);
+      mesh.scaling.setAll(size / Math.max(...rest));
       mesh.isPickable = true;
       mesh.alwaysSelectAsActiveMesh = true;
       owners.set(mesh, socket.name);
@@ -103,7 +104,8 @@ export function attachSkeletonSocketPreview(
       const mesh = markers.get(name);
       if (!mesh) return null;
       const q = mesh.rotationQuaternion ?? Quaternion.Identity();
-      return { position: [mesh.position.x, mesh.position.y, mesh.position.z], rotation: [q.x, q.y, q.z, q.w] };
+      const [x, y, z] = restScale(mesh.parent as TransformNode);
+      return { position: [mesh.position.x * x, mesh.position.y * y, mesh.position.z * z], rotation: [q.x, q.y, q.z, q.w] };
     },
     dispose: clear,
   };

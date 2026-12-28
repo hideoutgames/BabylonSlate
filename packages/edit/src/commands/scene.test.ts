@@ -202,6 +202,28 @@ describe("scene commands", () => {
     expect(first.mergeKey).toBe(second.mergeKey);
   });
 
+  it.each([
+    ["one actor", (from: SerializedTransform, to: SerializedTransform) => new SetActorTransformCommand("a", from, to)],
+    ["several actors", (from: SerializedTransform, to: SerializedTransform) => new SetActorsTransformsCommand([
+      { actorId: "a", from, to },
+      { actorId: "b", from, to },
+    ])],
+    ["a component", (from: SerializedTransform, to: SerializedTransform) => new SetComponentTransformCommand("a", "c1", from, to)],
+  ])("a transform edit of %s leaves no Undo step when it is taken back in the same gesture", (_, command) => {
+    const from = createActor("a", "A").transform;
+    const to = { ...from, position: [12, 0, 0] as [number, number, number] };
+    const session = new EditSession();
+    const typed = session.apply("scene", baseScene(), command(from, to));
+    session.apply("scene", typed.doc, command(to, structuredClone(from)));
+    session.getStack("scene").endGesture();
+    expect(session.canUndo("scene")).toBe(false);
+
+    const kept = session.apply("scene", baseScene(), command(from, to));
+    session.apply("scene", kept.doc, command(to, { ...to, position: [13, 0, 0] }));
+    session.getStack("scene").endGesture();
+    expect(session.canUndo("scene")).toBe(true);
+  });
+
   it("RenameActorCommand apply-then-invert restores the document", () => {
     const scene = baseScene();
     expectRoundTrip(scene, new RenameActorCommand("a", "A", "Renamed"));

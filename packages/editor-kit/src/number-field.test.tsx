@@ -13,10 +13,12 @@ import { dispatchPointerEvent } from "./test-support/pointer-events";
 function StatefulField({
   initial,
   min,
+  max,
   onChange,
 }: {
   initial: number;
   min?: number;
+  max?: number;
   onChange: (value: number) => void;
 }) {
   const [value, setValue] = useState(initial);
@@ -24,6 +26,7 @@ function StatefulField({
     <NumberField
       value={value}
       min={min}
+      max={max}
       onChange={(next) => {
         setValue(next);
         onChange(next);
@@ -79,16 +82,28 @@ describe("NumberField", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
   });
 
-  it("rejects invalid intervals without changing the saved value", () => {
+  it("puts back the value from before the edit when a draft that sent values ends as no number", () => {
     const onChange = vi.fn();
-    render(<NumberField value={120} min={1} rejectOutOfRange onChange={onChange} data-testid="field" />);
+    render(<StatefulField initial={120} onChange={onChange} />);
     const input = screen.getByTestId("field") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "0" } });
+    input.focus();
+    fireEvent.change(input, { target: { value: "9" } });
+    fireEvent.change(input, { target: { value: "9x" } });
     fireEvent.blur(input);
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(120);
     expect(input.value).toBe("120");
     expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByRole("alert").textContent).toContain("1");
+  });
+
+  it("ends on the nearest limit, not on the part of a number typed on the way past it", () => {
+    const onChange = vi.fn();
+    render(<StatefulField initial={60} min={1} max={240} onChange={onChange} />);
+    const input = screen.getByTestId("field") as HTMLInputElement;
+    input.focus();
+    for (const typed of ["9", "99", "999"]) fireEvent.change(input, { target: { value: typed } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenLastCalledWith(240);
+    expect(input.value).toBe("240");
   });
 
   it("restores the pre-edit value when Escape cancels a live edit", () => {

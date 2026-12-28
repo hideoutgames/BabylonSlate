@@ -51,7 +51,7 @@ export function ContentBrowserResultDialogs({
         descriptionTestId="import-result-summary"
         description={<>
           {importedFileCount > 0 ? `${importedFileCount} file${importedFileCount === 1 ? "" : "s"} imported successfully. ` : ""}
-          {importErrors?.length} issue{importErrors?.length === 1 ? "" : "s"} need attention. Successfully imported assets remain in the project.
+          {importErrors?.length} {importErrors?.length === 1 ? "issue needs" : "issues need"} attention. Successfully imported assets remain in the project.
         </>}
       />
       <DocumentOpenErrorDialog

@@ -87,6 +87,7 @@ describe("filterSceneAssets", () => {
       titles(filterSceneAssets(all, { search: text, shownKinds: allKinds, showPluginContent: true, folder: "" }));
     expect(search("door")).toEqual(["Door", "Locked Door"]);
     expect(search("actor class")).toEqual(["Door", "Locked Door"]);
+    expect(search("class locked")).toEqual(["Locked Door"]);
     expect(search("GAMEPLAY")).toEqual(["Door", "Locked Door"]);
     expect(search("props kit")).toEqual(["Cone"]);
     expect(search("tilemap")).toEqual(["Level"]);

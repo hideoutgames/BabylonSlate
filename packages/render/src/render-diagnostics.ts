@@ -17,7 +17,8 @@ import type { SceneReadinessDirtyReason } from "./scene-readiness-signal";
 import type { FirstDrawStats, ProgramInventory } from "./first-draw-stats";
 import type { GpuBusyStats } from "./gpu-busy-probe";
 import type { FrameBackpressureStats } from "./frame-backpressure";
-import type { FramePhase } from "@haptic/bridge";
+import type { FrameRequests } from "./engine-frame-phase";
+import type { FramePacing, FramePhase } from "@haptic/bridge";
 import type { GpuProbeSnapshot } from "./gpu-probe-engine";
 import type { DrawPassCounts } from "./draw-passes";
 import type { OverlayBatchStats, OverlayBatchWork } from "./overlay-draw-batcher";
@@ -251,6 +252,13 @@ export type RenderDiagnostics = {
     maxFPS: number | null;
     /** When the Engine runs its frames (`engine-frame-phase.ts`): Play's run right after the browser's rendering update. */
     framePhase: FramePhase;
+    /** How the view waits for its next frame now: `timer` only under a measured cap of two or more refresh intervals. */
+    framePacing: FramePacing;
+    /** The refresh interval a cap paces on, ms (0 until measured), and how often it was replaced by another. */
+    refreshIntervalMs: number;
+    refreshReplacements: number;
+    /** Animation frames asked for and the timers before them, since a game first played on the Engine; null before. */
+    frameRequests: FrameRequests | null;
     sourceSize: [number, number] | null;
     now: number;
   };

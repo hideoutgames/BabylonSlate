@@ -194,10 +194,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   }, []);
 
   const frameSelection = () => {
-    const actorId = selectedActorIds[0];
-    if (actorId) {
-      engineRef.current?.editor?.frameActor(actorId);
-    }
+    engineRef.current?.editor?.frameActors(selectedActorIds);
   };
   const frameChord = useKeybindChord("viewport.frameSelection");
   useKeybindCommand("viewport.frameSelection", frameSelection, {
@@ -523,8 +520,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   });
 
   useEffect(() => {
-    setFrameActorHandler((actorId) => {
-      engineRef.current?.editor?.frameActor(actorId);
+    setFrameActorHandler((actorIds) => {
+      engineRef.current?.editor?.frameActors(actorIds);
     });
     return () => setFrameActorHandler(null);
   }, [setFrameActorHandler]);
