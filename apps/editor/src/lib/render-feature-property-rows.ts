@@ -1,7 +1,9 @@
 import {
+  DECAL_RANGES,
+  FOG_VOLUME_RANGES,
   holdToRange,
   MIRROR_RANGES,
-  OUTLINE_WIDTH_LIMITS,
+  OUTLINE_RANGES,
   parseDecalProperties,
   parseFogVolumeProperties,
   parseMirrorProperties,
@@ -13,7 +15,8 @@ import {
   parseReflectionProbeProperties,
   parseSkyboxProperties,
   DEFAULT_SKY_ATMOSPHERE,
-  SKY_ATMOSPHERE_LIMITS,
+  SKYBOX_RANGES,
+  REFLECTION_PROBE_RANGES,
   REFLECTION_PROBE_RESOLUTIONS,
   SKYBOX_FACE_KEYS,
   type SerializedComponent,
@@ -59,8 +62,8 @@ export function skyboxPropertyRows(
   if (sky === "atmosphere") {
     return [
       kind,
-      sliderRow(actorId, component.id, "haze", "Haze", atmosphere.haze, ...SKY_ATMOSPHERE_LIMITS.haze, update, 0.01, DEFAULT_SKY_ATMOSPHERE.haze),
-      sliderRow(actorId, component.id, "clouds", "Clouds", atmosphere.clouds, ...SKY_ATMOSPHERE_LIMITS.clouds, update, 0.01, DEFAULT_SKY_ATMOSPHERE.clouds),
+      sliderRow(actorId, component.id, "haze", "Haze", atmosphere.haze, SKYBOX_RANGES.haze.min, SKYBOX_RANGES.haze.max, update, 0.01, DEFAULT_SKY_ATMOSPHERE.haze),
+      sliderRow(actorId, component.id, "clouds", "Clouds", atmosphere.clouds, SKYBOX_RANGES.clouds.min, SKYBOX_RANGES.clouds.max, update, 0.01, DEFAULT_SKY_ATMOSPHERE.clouds),
       {
         kind: "color", id: rowId(actorId, component.id, "groundColor"), label: "Ground Color", value: atmosphere.groundColor,
         defaultValue: [...DEFAULT_SKY_ATMOSPHERE.groundColor], description: "Shows below the horizon and tints the light bounced up from the ground.",
@@ -71,7 +74,7 @@ export function skyboxPropertyRows(
   }
   return [
     kind,
-    sliderRow(actorId, component.id, "size", "Size", size, UNITS_PER_METRE, 10_000 * UNITS_PER_METRE, update),
+    sliderRow(actorId, component.id, "size", "Size", size, SKYBOX_RANGES.size.min, 10_000 * UNITS_PER_METRE, update),
     // A face defaults to none: the engine's own face shows.
     ...SKYBOX_FACE_KEYS.map((key): PropertyRow => ({
       ...assetRow(
@@ -102,7 +105,7 @@ export function outlinePropertyRows(
       description: "Outline this actor's geometry. Disabling reveals any applicable global CEL outline.", onChange: (next) => update("enabled", next) },
     { kind: "color", id: rowId(actorId, component.id, "color"), label: "Color", value: properties.color, onChange: (next) => update("color", next) },
     { kind: "number", id: rowId(actorId, component.id, "width"), label: "Width", unit: "px", value: properties.width,
-      min: OUTLINE_WIDTH_LIMITS[0], max: OUTLINE_WIDTH_LIMITS[1], sensitivity: 0.025,
+      ...OUTLINE_RANGES.width, sensitivity: 0.025,
       description: "In output pixels, independent of the actor's scale.", onChange: (next) => update("width", next) },
     { kind: "boolean", id: rowId(actorId, component.id, "throughMeshes"), label: "Render Through Meshes", value: properties.throughMeshes,
       description: "Show this outline through other geometry. Global CEL outlines remain occluded.", onChange: (next) => update("throughMeshes", next) },
@@ -130,15 +133,15 @@ export function fogVolumePropertyRows(
       description: properties.shape === "sphere"
         ? "Full diameters along local X, Y and Z. Different values stretch the sphere. Actor and component scale also apply."
         : "Full width, height and depth along local X, Y and Z. Actor and component scale also apply.",
-      onChange: (next) => update("size", next.slice(0, 3).map((value) => Math.max(0.01, value))) },
+      onChange: (next) => update("size", next.slice(0, 3).map((value) => holdToRange(value, FOG_VOLUME_RANGES.size))) },
     { kind: "number", id: rowId(actorId, component.id, "density"), label: "Density",
-      value: properties.density, defaultValue: defaults.density, min: 0, precision: 6, sensitivity: 0.0001,
+      value: properties.density, defaultValue: defaults.density, min: FOG_VOLUME_RANGES.density.min, precision: 6, sensitivity: 0.0001,
       description: "Additional fog inside this volume. Zero contributes no fog; overlapping volumes add density.",
-      onChange: (next) => update("density", Math.max(0, next)) },
+      onChange: (next) => update("density", holdToRange(next, FOG_VOLUME_RANGES.density)) },
     { kind: "slider", id: rowId(actorId, component.id, "edgeFalloff"), label: "Edge Falloff",
-      value: properties.edgeFalloff, defaultValue: defaults.edgeFalloff, min: 0, max: 1, step: 0.01,
+      value: properties.edgeFalloff, defaultValue: defaults.edgeFalloff, ...FOG_VOLUME_RANGES.edgeFalloff, step: 0.01,
       description: "Fraction of the half-size used for soft edges. Zero gives a hard boundary; one fades from the center.",
-      onChange: (next) => update("edgeFalloff", Math.min(1, Math.max(0, next))) },
+      onChange: (next) => update("edgeFalloff", holdToRange(next, FOG_VOLUME_RANGES.edgeFalloff)) },
   ];
 }
 
@@ -160,25 +163,25 @@ export function decalPropertyRows(
       description: "Multiplies the Material's Base Color and Emissive for this decal.",
       onChange: (next) => update("tint", next) },
     { kind: "slider", id: rowId(actorId, component.id, "opacity"), label: "Opacity",
-      value: properties.opacity, defaultValue: defaults.opacity, min: 0, max: 1, step: 0.01,
+      value: properties.opacity, defaultValue: defaults.opacity, ...DECAL_RANGES.opacity, step: 0.01,
       description: "Multiplies the Material's Opacity for this decal.",
-      onChange: (next) => update("opacity", Math.min(1, Math.max(0, next))) },
+      onChange: (next) => update("opacity", holdToRange(next, DECAL_RANGES.opacity)) },
     { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size",
       value: properties.size, defaultValue: defaults.size, sensitivity: 1,
       description: "Y is the projection depth: the decal projects along local -Y.",
-      onChange: (next) => update("size", next.slice(0, 3).map((value) => Math.max(0.01, value))) },
+      onChange: (next) => update("size", next.slice(0, 3).map((value) => holdToRange(value, DECAL_RANGES.size))) },
     { kind: "slider", id: rowId(actorId, component.id, "fadeAngle"), label: "Fade Angle",
-      value: properties.fadeAngle, defaultValue: defaults.fadeAngle, min: 1, max: 180, step: 1,
+      value: properties.fadeAngle, defaultValue: defaults.fadeAngle, ...DECAL_RANGES.fadeAngle, step: 1,
       description: "Fades the decal where a surface turns further than this from local +Y.",
-      onChange: (next) => update("fadeAngle", Math.min(180, Math.max(1, next))) },
+      onChange: (next) => update("fadeAngle", holdToRange(next, DECAL_RANGES.fadeAngle)) },
     { kind: "number", id: rowId(actorId, component.id, "sortOrder"), label: "Sort Order",
       value: properties.sortOrder, defaultValue: defaults.sortOrder, sensitivity: 1, precision: 0,
       description: "Higher values draw on top of overlapping decals.",
-      onChange: (next) => update("sortOrder", Math.round(next)) },
+      onChange: (next) => update("sortOrder", holdToRange(next, DECAL_RANGES.sortOrder)) },
     { kind: "number", id: rowId(actorId, component.id, "cullDistance"), label: "Cull Distance",
-      value: properties.cullDistance, defaultValue: defaults.cullDistance, min: 0, sensitivity: 1,
+      value: properties.cullDistance, defaultValue: defaults.cullDistance, ...DECAL_RANGES.cullDistance, sensitivity: 1,
       description: "Scaled by Geometry quality. 0 never culls by distance.",
-      onChange: (next) => update("cullDistance", Math.max(0, next)) },
+      onChange: (next) => update("cullDistance", holdToRange(next, DECAL_RANGES.cullDistance)) },
   ];
 }
 
@@ -289,7 +292,7 @@ export function reflectionProbePropertyRows(
     { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size",
       value: properties.size, defaultValue: defaults.size, sensitivity: 1,
       description: "Fit it to the room. Surfaces whose center is inside reflect this probe, projected onto this box; the smallest probe wins where boxes overlap. Rotation is ignored.",
-      onChange: (next) => update("size", next.slice(0, 3).map((value) => Math.max(0.01, value))) },
+      onChange: (next) => update("size", next.slice(0, 3).map((value) => holdToRange(value, REFLECTION_PROBE_RANGES.size))) },
     { kind: "enum", id: rowId(actorId, component.id, "resolution"), label: "Resolution",
       value: String(properties.resolution), defaultValue: String(defaults.resolution),
       options: REFLECTION_PROBE_RESOLUTIONS.map((size) => ({ value: String(size), label: `${size} px` })),

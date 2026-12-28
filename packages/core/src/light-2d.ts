@@ -1,6 +1,7 @@
 import { UNITS_PER_METRE } from "./world-units";
 import { componentAttachmentTransforms } from "./component-attachment";
 import type { SerializedComponent, SerializedTransform } from "./scene";
+import { numberInRange, type ValueRange } from "./value-range";
 
 export const LIGHT_2D_CLASS_ID = "Light2DComponent";
 
@@ -26,6 +27,15 @@ export type Light2DProperties = {
   castShadows: boolean;
 };
 
+/** What a 2D Light's numbers are held to by the Inspector and by a write while the game runs; Inner Radius and Inner Angle also stay within the outer ones. */
+export const LIGHT_2D_RANGES = {
+  intensity: { min: 0 },
+  radius: { min: 0.01 },
+  innerRadius: { min: 0 },
+  outerAngle: { min: 1, max: 360 },
+  innerAngle: { min: 0, max: 360 },
+} as const satisfies Record<string, ValueRange>;
+
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
@@ -40,7 +50,7 @@ export function parseLight2DProperties(value: unknown): Light2DProperties {
     enabled: source.enabled !== false,
     lightKind: source.lightKind === "global" ? "global" : "point",
     color,
-    intensity: finite(source.intensity) ? Math.max(0, source.intensity) : 1,
+    intensity: numberInRange(source.intensity, 1, LIGHT_2D_RANGES.intensity),
     radius,
     innerRadius: finite(source.innerRadius) ? clamp(source.innerRadius, 0, radius) : 0,
     outerAngle,

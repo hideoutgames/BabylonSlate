@@ -75,10 +75,12 @@ interface RuntimePropertyWritesHost {
 /**
  * What writing `next` to a component's variable stores, for a script and a timeline track alike: a number with a range
  * (`componentValueRange`) is held to it, so Get reads what is drawn, and a value that is no finite number leaves it as it is.
+ * A size is held on each axis.
  */
 export function storedComponentWrite(component: ActorComponent, name: string, next: unknown): unknown {
   const range = componentValueRange(component.classId, name);
   if (!range) return next;
+  if (Array.isArray(next) && next.length > 0 && next.every(Number.isFinite)) return next.map((axis: number) => holdToRange(axis, range));
   return Number.isFinite(next) ? holdToRange(next as number, range) : component.getVariable(name) ?? componentVariableDefault(component.classId, name, "3d");
 }
 

@@ -1,14 +1,18 @@
 import { normalizeQuat, slerpQuats } from "./euler";
 import type { SerializedComponent } from "./scene";
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 
 export const SPRING_ARM_COMPONENT_CLASS_ID = "SpringArmComponent";
-export const SPRING_ARM_LENGTH_LIMITS = [0, 1000 * UNITS_PER_METRE] as const;
-export const SPRING_ARM_LAG_SPEED_LIMITS = [0.1, 100] as const;
-/** Camera Probe sphere radius, in world units. */
-export const SPRING_ARM_PROBE_SIZE_LIMITS = [0.01 * UNITS_PER_METRE, 5 * UNITS_PER_METRE] as const;
-/** Camera Probe return speed; 0 returns at once. */
-export const SPRING_ARM_PROBE_RETURN_SPEED_LIMITS = [0, 100] as const;
+/** What a Spring Arm's numbers are held to by the Inspector and by a write while the game runs. Lag and return speeds are 1/s. */
+export const SPRING_ARM_RANGES = {
+  armLength: { min: 0, max: 1000 * UNITS_PER_METRE },
+  locationLagSpeed: { min: 0.1, max: 100 },
+  maxLocationLagDistance: { min: 0 },
+  rotationLagSpeed: { min: 0.1, max: 100 },
+  probeSize: { min: 0.01 * UNITS_PER_METRE, max: 5 * UNITS_PER_METRE },
+  probeReturnSpeed: { min: 0, max: 100 },
+} as const satisfies Record<string, ValueRange>;
 /**
  * Query channels the Camera Probe can use (the script trace channels without
  * All and Triggers: the probe never hits triggers, so All would equal Solid).
@@ -54,28 +58,23 @@ export const DEFAULT_SPRING_ARM_PROPERTIES: Readonly<SpringArmProperties> = {
   probeReturnSpeed: 10,
 };
 
-function finiteNumber(value: unknown, fallback: number, min: number, max: number): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, value));
-}
-
 export function parseSpringArmProperties(value: unknown): SpringArmProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const defaults = DEFAULT_SPRING_ARM_PROPERTIES;
   return {
-    armLength: finiteNumber(source.armLength, defaults.armLength, ...SPRING_ARM_LENGTH_LIMITS),
+    armLength: numberInRange(source.armLength, defaults.armLength, SPRING_ARM_RANGES.armLength),
     enableLocationLag: source.enableLocationLag === true,
-    locationLagSpeed: finiteNumber(source.locationLagSpeed, defaults.locationLagSpeed, ...SPRING_ARM_LAG_SPEED_LIMITS),
-    maxLocationLagDistance: finiteNumber(source.maxLocationLagDistance, defaults.maxLocationLagDistance, 0, Number.MAX_VALUE),
+    locationLagSpeed: numberInRange(source.locationLagSpeed, defaults.locationLagSpeed, SPRING_ARM_RANGES.locationLagSpeed),
+    maxLocationLagDistance: numberInRange(source.maxLocationLagDistance, defaults.maxLocationLagDistance, SPRING_ARM_RANGES.maxLocationLagDistance),
     enableRotationLag: source.enableRotationLag === true,
-    rotationLagSpeed: finiteNumber(source.rotationLagSpeed, defaults.rotationLagSpeed, ...SPRING_ARM_LAG_SPEED_LIMITS),
+    rotationLagSpeed: numberInRange(source.rotationLagSpeed, defaults.rotationLagSpeed, SPRING_ARM_RANGES.rotationLagSpeed),
     drawDebugLag: source.drawDebugLag === true,
     cameraProbe: source.cameraProbe === true,
-    probeSize: finiteNumber(source.probeSize, defaults.probeSize, ...SPRING_ARM_PROBE_SIZE_LIMITS),
+    probeSize: numberInRange(source.probeSize, defaults.probeSize, SPRING_ARM_RANGES.probeSize),
     probeChannel: SPRING_ARM_PROBE_CHANNELS.includes(source.probeChannel as SpringArmProbeChannel)
       ? source.probeChannel as SpringArmProbeChannel
       : defaults.probeChannel,
-    probeReturnSpeed: finiteNumber(source.probeReturnSpeed, defaults.probeReturnSpeed, ...SPRING_ARM_PROBE_RETURN_SPEED_LIMITS),
+    probeReturnSpeed: numberInRange(source.probeReturnSpeed, defaults.probeReturnSpeed, SPRING_ARM_RANGES.probeReturnSpeed),
   };
 }
 

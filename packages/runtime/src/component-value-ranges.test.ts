@@ -69,4 +69,49 @@ describe("a script's number is held to what the component can use", () => {
     ["MovementComponent", "maxSlopeAngle", 120, 89.9],
     ["MovementComponent", "radius", 0, 0.1],
   ]);
+
+  // A light, a Fog Volume, a Decal or a text shrunk to nothing used its default size instead: it popped to full size.
+  holds([
+    ["LightComponent", "range", 0, 1],
+    ["LightComponent", "intensity", -2, 0],
+    ["LightComponent", "intensity", 50, 50],
+    ["LightComponent", "outerAngle", 200, 179],
+    ["HemisphericFillLightComponent", "intensity", -1, 0],
+    ["Light2DComponent", "radius", 0, 0.01],
+    ["Light2DComponent", "outerAngle", 0, 1],
+    ["FogVolumeComponent", "size", [0, 500, -3], [0.01, 500, 0.01]],
+    ["FogVolumeComponent", "edgeFalloff", 3, 1],
+    ["DecalComponent", "size", [0, 0, 0], [0.01, 0.01, 0.01]],
+    ["DecalComponent", "opacity", 1.5, 1],
+    ["DecalComponent", "sortOrder", 1.6, 2],
+    ["ReflectionProbeComponent", "size", [-1, 10, 10], [0.01, 10, 10]],
+    ["OutlineComponent", "width", 100, 8],
+    ["DeformerComponent", "strength", 2, 1],
+    ["SkyboxComponent", "size", 0, 100],
+    ["SkyboxComponent", "haze", 40, 10],
+    ["Text3DComponent", "size", 0, 1],
+    ["LayerComponent", "pixelsPerUnit", 0, 0.01],
+    ["LayerComponent", "drawSize", [0, 300.4], [1, 300]],
+    ["CameraComponent", "orthographicSize", 0, 10],
+    ["CameraComponent", "nearClip", -5, 0.1],
+    ["RenderTargetCaptureComponent", "fieldOfView", 0, 1],
+    ["SpringArmComponent", "armLength", -50, 0],
+    ["CableComponent", "numSegments", 1000, 64],
+    ["CableComponent", "numSegments", 7.6, 8],
+  ]);
+
+  holds([
+    ["GlobalWaterVolumeComponent", "waveScale", 50, 10],
+    ["WaterRiverComponent", "width", 0, 10],
+    ["WaterLakeComponent", "flowDirection", 500, 360],
+    ["WaterRemovalVolumeComponent", "height", 0, 1],
+    ["WaterBuoyancyComponent", "drag", 400, 50],
+    ["AudioComponent", "volume", 3, 1],
+    ["NavAgentComponent", "radius", 0, 5],
+    ["NavMeshBlockerComponent", "cost", 0.5, 1.01],
+  ]);
+
+  it("a value that is no finite number, on any axis, keeps the current one", async () => {
+    expect(await written("FogVolumeComponent", [["size", [5, null, 5]], ["density", null]])).toEqual([[1000, 1000, 1000], 0.001]);
+  });
 });

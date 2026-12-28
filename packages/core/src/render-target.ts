@@ -1,4 +1,5 @@
 import { UNITS_PER_METRE } from "./world-units";
+import { numberInRange, type ValueRange } from "./value-range";
 import { CAMERA_FIELD_OF_VIEW_RANGE, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "./project";
 import { parseMapDefaultEntries } from "./map-default";
 import type { GraphClassMember, SerializedGraph } from "./project";
@@ -107,9 +108,16 @@ function normalizeRenderTargetCaptureQuality(value: unknown): RenderTargetCaptur
   return (RENDER_TARGET_CAPTURE_QUALITIES as readonly unknown[]).includes(value)
     ? value as RenderTargetCaptureQuality : "fast";
 }
+/** What a Render Target Capture's numbers are held to by the Inspector and by a write while the game runs.; Far Clip also stays behind Near Clip. */
+export const RENDER_TARGET_CAPTURE_RANGES = {
+  fieldOfView: CAMERA_FIELD_OF_VIEW_RANGE,
+  nearClip: { min: 0.001 * UNITS_PER_METRE, max: 999999 * UNITS_PER_METRE },
+  farClip: { min: 0.002 * UNITS_PER_METRE, max: 1000000 * UNITS_PER_METRE },
+} as const satisfies Record<string, ValueRange>;
+
 export function normalizeRenderTargetCaptureProperties(value: unknown): RenderTargetCaptureProperties {
   const source = record(value);
-  const nearClip = finite(source.nearClip, DEFAULT_CAMERA_NEAR_CLIP, 0.001 * UNITS_PER_METRE, 999999 * UNITS_PER_METRE);
+  const nearClip = numberInRange(source.nearClip, DEFAULT_CAMERA_NEAR_CLIP, RENDER_TARGET_CAPTURE_RANGES.nearClip);
   return {
     renderTargetGuid: nullableGuid(source.renderTargetGuid),
     enabled: source.enabled !== false,
@@ -117,9 +125,9 @@ export function normalizeRenderTargetCaptureProperties(value: unknown): RenderTa
     captureOnlyActors: source.captureOnlyActors === true,
     actorIds: [...new Set((Array.isArray(source.actorIds) ? source.actorIds : [])
       .flatMap((entry) => { const id = nullableGuid(entry); return id ? [id] : []; }))],
-    fieldOfView: finite(source.fieldOfView, 60, CAMERA_FIELD_OF_VIEW_RANGE.min, CAMERA_FIELD_OF_VIEW_RANGE.max),
+    fieldOfView: numberInRange(source.fieldOfView, 60, RENDER_TARGET_CAPTURE_RANGES.fieldOfView),
     nearClip,
-    farClip: Math.max(nearClip + 0.001 * UNITS_PER_METRE, finite(source.farClip, DEFAULT_CAMERA_FAR_CLIP, 0.002 * UNITS_PER_METRE, 1000000 * UNITS_PER_METRE)),
+    farClip: Math.max(nearClip + 0.001 * UNITS_PER_METRE, numberInRange(source.farClip, DEFAULT_CAMERA_FAR_CLIP, RENDER_TARGET_CAPTURE_RANGES.farClip)),
     quality: normalizeRenderTargetCaptureQuality(source.quality),
     updateRate: normalizeUpdateRate(source.updateRate),
   };

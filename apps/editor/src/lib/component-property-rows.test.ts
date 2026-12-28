@@ -1249,11 +1249,11 @@ describe("componentPropertyRows", () => {
     }
     expect(intensityOf("directional")).toMatchObject({ kind: "slider", max: 16 });
     expect(intensityOf("directional")).not.toHaveProperty("fieldMax", expect.anything());
-    // An unset Range reads the engine default, 10 m.
+    // An unset Range reads the engine default, 10 m; one of 0 would light at that default, so the field stops at 1.
     expect(light.rows.find((row) => row.id.endsWith("-range"))).toMatchObject({
       kind: "number",
       value: 1000,
-      min: 0,
+      min: 1,
     });
     expect(light.rows.find((row) => row.id.endsWith("-lightKind"))).toMatchObject({
       kind: "enum",

@@ -1,4 +1,5 @@
 import {
+  AUDIO_COMPONENT_RANGES,
   CODE_ASSET_TYPE,
   CODE_COMPONENT_CODE_PROPERTY,
   ANIMATION_TICK_MODE_LABELS,
@@ -285,8 +286,7 @@ export function audioPropertyRows(
       id: rowId(actorId, component.id, "volume"),
       label: "Volume",
       value: asNumber(component.properties.volume, 1),
-      min: 0,
-      max: 1,
+      ...AUDIO_COMPONENT_RANGES.volume,
       onChange: (next) => update("volume", next),
     },
     ...genericRows(

@@ -1,4 +1,4 @@
-import { AREA_RECT_LIGHT_RANGES, DEFAULT_LIGHT_RANGE, parseAreaRectLightProperties, parseLight2DProperties, type SerializedComponent } from "@haptic/core";
+import { AREA_RECT_LIGHT_RANGES, DEFAULT_LIGHT_RANGE, LIGHT_2D_RANGES, LIGHT_RANGES, parseAreaRectLightProperties, parseLight2DProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
   WORLD_LENGTH_ROW,
@@ -58,7 +58,7 @@ export function lightPropertyRows(
       onChange: (next) => update("color", next),
     },
     {
-      ...sliderRow(actorId, component.id, "intensity", "Intensity", asNumber(component.properties.intensity, 1), 0, 16, update, INTENSITY_SLIDER_STEP),
+      ...sliderRow(actorId, component.id, "intensity", "Intensity", asNumber(component.properties.intensity, 1), LIGHT_RANGES.intensity.min, 16, update, INTENSITY_SLIDER_STEP),
       ...(lightKind === "directional" ? {} : { fieldMax: MAX_LAMP_INTENSITY }),
     },
     {
@@ -96,7 +96,7 @@ export function lightPropertyRows(
       label: "Range",
       ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.range, DEFAULT_LIGHT_RANGE),
-      min: 0,
+      min: LIGHT_RANGES.range.min,
       onChange: (next) => update("range", next),
     });
   }
@@ -108,8 +108,7 @@ export function lightPropertyRows(
         label: "Inner Angle",
         unit: "deg",
         value: asNumber(component.properties.innerAngle, 30),
-        min: 0,
-        max: 179,
+        ...LIGHT_RANGES.innerAngle,
         onChange: (next) => update("innerAngle", next),
       },
       {
@@ -118,8 +117,7 @@ export function lightPropertyRows(
         label: "Outer Angle",
         unit: "deg",
         value: asNumber(component.properties.outerAngle, 45),
-        min: 1,
-        max: 179,
+        ...LIGHT_RANGES.outerAngle,
         onChange: (next) => update("outerAngle", next),
       },
     );
@@ -177,7 +175,7 @@ export function light2DPropertyRows(
       value: properties.color,
       onChange: (next) => update("color", next),
     },
-    sliderRow(actorId, component.id, "intensity", "Intensity", properties.intensity, 0, 16, update, INTENSITY_SLIDER_STEP),
+    sliderRow(actorId, component.id, "intensity", "Intensity", properties.intensity, LIGHT_2D_RANGES.intensity.min, 16, update, INTENSITY_SLIDER_STEP),
   ];
   if (properties.lightKind === "point") {
     rows.push(
@@ -187,7 +185,7 @@ export function light2DPropertyRows(
         label: "Radius",
         ...WORLD_LENGTH_ROW,
         value: properties.radius,
-        min: 0.01,
+        min: LIGHT_2D_RANGES.radius.min,
         onChange: (next) => update("radius", next),
       },
       {
@@ -196,7 +194,7 @@ export function light2DPropertyRows(
         label: "Inner Radius",
         ...WORLD_LENGTH_ROW,
         value: properties.innerRadius,
-        min: 0,
+        min: LIGHT_2D_RANGES.innerRadius.min,
         max: properties.radius,
         onChange: (next) => update("innerRadius", next),
       },
@@ -207,8 +205,7 @@ export function light2DPropertyRows(
         description: "The cone points along the actor's up (+Y); 360 lights every direction.",
         unit: "deg",
         value: properties.outerAngle,
-        min: 1,
-        max: 360,
+        ...LIGHT_2D_RANGES.outerAngle,
         onChange: (next) => update("outerAngle", next),
       },
       {
@@ -217,7 +214,7 @@ export function light2DPropertyRows(
         label: "Inner Angle",
         unit: "deg",
         value: properties.innerAngle,
-        min: 0,
+        min: LIGHT_2D_RANGES.innerAngle.min,
         max: properties.outerAngle,
         onChange: (next) => update("innerAngle", next),
       },
@@ -271,7 +268,7 @@ export function hemisphericFillLightPropertyRows(
       "intensity",
       "Intensity",
       asNumber(component.properties.intensity, 0.9),
-      0,
+      LIGHT_RANGES.intensity.min,
       16,
       update,
       INTENSITY_SLIDER_STEP,

@@ -1,4 +1,5 @@
 import type { Transform, Vec3 } from "./math-rng";
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 import { identityTransform } from "./math-rng";
 import { inverseQuat, quatRotateVector, quatRotateVectorInto, type QuatObject } from "./euler";
@@ -178,6 +179,18 @@ export function waterKindForClass(classId: string): WaterKind | null {
   }
 }
 
+/** What a water body's numbers are held to by the Inspector and by a write while the game runs. */
+export const WATER_BODY_RANGES = {
+  width: { min: 0.1 * M, max: 10000 * M },
+  length: { min: 0.1 * M, max: 10000 * M },
+  depth: { min: 0.01 * M, max: 10000 * M },
+  waveScale: { min: 0, max: 10 },
+  flowSpeed: { min: -100 * M, max: 100 * M },
+  flowDirection: { min: -360, max: 360 },
+  curvature: { min: 0, max: 1 },
+  resolution: { min: 8, max: 128, whole: true },
+} as const satisfies Record<string, ValueRange>;
+
 export function normalizeWaterBody(value: unknown, kind: WaterKind = "lake"): WaterBodyProperties {
   const v = record(value);
   const openWater = kind === "ocean" || kind === "global";
@@ -188,30 +201,40 @@ export function normalizeWaterBody(value: unknown, kind: WaterKind = "lake"): Wa
   const scales = Array.isArray(v.widthScales) ? v.widthScales : [];
   return {
     kind, assetGuid: guid(v.assetGuid), enabled: v.enabled !== false,
-    width: number(v.width, (openWater ? 256 : kind === "river" ? 6 : kind === "puddle" ? 3 : 30) * M, 0.1 * M, 10000 * M),
-    length: number(v.length, (openWater ? 256 : kind === "puddle" ? 2 : 30) * M, 0.1 * M, 10000 * M),
-    depth: number(v.depth, (kind === "puddle" ? 0.1 : openWater ? 1000 : 5) * M, 0.01 * M, 10000 * M),
-    waveScale: number(v.waveScale, kind === "puddle" ? 0.03 : kind === "lake" ? 0.35 : kind === "river" ? 0.15 : 1, 0, 10),
-    flowSpeed: number(v.flowSpeed, kind === "river" ? 1.5 * M : 0, -100 * M, 100 * M),
-    flowDirection: number(v.flowDirection, 0, -360, 360),
+    width: numberInRange(v.width, (openWater ? 256 : kind === "river" ? 6 : kind === "puddle" ? 3 : 30) * M, WATER_BODY_RANGES.width),
+    length: numberInRange(v.length, (openWater ? 256 : kind === "puddle" ? 2 : 30) * M, WATER_BODY_RANGES.length),
+    depth: numberInRange(v.depth, (kind === "puddle" ? 0.1 : openWater ? 1000 : 5) * M, WATER_BODY_RANGES.depth),
+    waveScale: numberInRange(v.waveScale, kind === "puddle" ? 0.03 : kind === "lake" ? 0.35 : kind === "river" ? 0.15 : 1, WATER_BODY_RANGES.waveScale),
+    flowSpeed: numberInRange(v.flowSpeed, kind === "river" ? 1.5 * M : 0, WATER_BODY_RANGES.flowSpeed),
+    flowDirection: numberInRange(v.flowDirection, 0, WATER_BODY_RANGES.flowDirection),
     points: riverPoints,
     widthScales: riverPoints.map((_, i) => number(scales[i], 1, 0.05, 20)),
-    curvature: number(v.curvature, 1, 0, 1),
-    resolution: Math.round(number(v.resolution, openWater ? 96 : 48, 8, 128)),
+    curvature: numberInRange(v.curvature, 1, WATER_BODY_RANGES.curvature),
+    resolution: numberInRange(v.resolution, openWater ? 96 : 48, WATER_BODY_RANGES.resolution),
   };
 }
+
+/** What a Water Buoyancy's numbers are held to by the Inspector and by a write while the game runs. */
+export const WATER_BUOYANCY_RANGES = {
+  volume: { min: 0, max: 100000 },
+  width: { min: 0.01 * M, max: 10000 * M },
+  length: { min: 0.01 * M, max: 10000 * M },
+  height: { min: 0.01 * M, max: 10000 * M },
+  drag: { min: 0, max: 50 },
+  angularDrag: { min: 0, max: 50 },
+} as const satisfies Record<string, ValueRange>;
 
 export function normalizeWaterBuoyancy(value: unknown): WaterBuoyancyProperties {
   const v = record(value);
   return {
     enabled: v.enabled !== false,
-    volume: number(v.volume, 0, 0, 100000),
-    width: number(v.width, M, 0.01 * M, 10000 * M),
-    length: number(v.length, M, 0.01 * M, 10000 * M),
-    height: number(v.height, M, 0.01 * M, 10000 * M),
+    volume: numberInRange(v.volume, 0, WATER_BUOYANCY_RANGES.volume),
+    width: numberInRange(v.width, M, WATER_BUOYANCY_RANGES.width),
+    length: numberInRange(v.length, M, WATER_BUOYANCY_RANGES.length),
+    height: numberInRange(v.height, M, WATER_BUOYANCY_RANGES.height),
     offset: tuple(v.offset, [0, 0, 0], -10000 * M, 10000 * M),
-    drag: number(v.drag, 2.5, 0, 50),
-    angularDrag: number(v.angularDrag, 1, 0, 50),
+    drag: numberInRange(v.drag, 2.5, WATER_BUOYANCY_RANGES.drag),
+    angularDrag: numberInRange(v.angularDrag, 1, WATER_BUOYANCY_RANGES.angularDrag),
     waterActorId: guid(v.waterActorId),
   };
 }

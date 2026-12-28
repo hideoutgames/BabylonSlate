@@ -84,15 +84,15 @@ describe("a component a script adds", () => {
         const [body, other] = ["RigidBodyComponent", "RigidBodyComponent"].map((name) => ctx.addComponent(ctx.self, name));
         ctx.setVariableOn(body, "mass", 4);
         ctx.setVariableOn(body, "motionType", null);
-        ctx.setVariableOn(body, "linearDamping", undefined);
-        ctx.setVariable("read", [untouched, ["mass", "motionType", "linearDamping"].map((name) => [read(body, name), read(other, name)])]);
+        ctx.setVariableOn(body, "gravityScale", undefined);
+        ctx.setVariable("read", [untouched, ["mass", "motionType", "gravityScale"].map((name) => [read(body, name), read(other, name)])]);
       }`,
       entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
     }], "Adder");
     try {
       runtime.tick();
       const adder = runtime.getWorld().getActors().find((actor) => actor.classId === "Adder")!;
-      expect(adder.getVariable("read")).toEqual([[0, 0], [[4, 1], [null, "dynamic"], [undefined, 0]]]);
+      expect(adder.getVariable("read")).toEqual([[0, 0], [[4, 1], [null, "dynamic"], [undefined, 1]]]);
     } finally {
       runtime.stop();
     }

@@ -22,8 +22,8 @@ Select an actor, then choose **Add Component > Camera > Render Target Capture**.
 | Capture Only Actors | Captures only the actors in **Capture Actors**. Default off. |
 | Capture Actors | The actors to capture. Shown when Capture Only Actors is on. An empty list captures nothing. On a component in a Class, pick the actors from the **Source Scene** shown above the list: it follows the open Scene until you pick one. |
 | Field of View | Lens angle in degrees, 1 to 179. Default 60. |
-| Near Clip | Nothing closer is captured, in centimetres. Default 10. |
-| Far Clip | Nothing farther is captured, in centimetres. Default 100,000 (1 km). |
+| Near Clip | Nothing closer is captured, in centimetres, 0.1 or more. Default 10. |
+| Far Clip | Nothing farther is captured, in centimetres, 0.2 or more. Default 100,000 (1 km). |
 
 ## Update rate
 

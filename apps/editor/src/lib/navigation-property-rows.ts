@@ -1,4 +1,4 @@
-import type { SerializedComponent } from "@haptic/core";
+import { NAV_AGENT_RANGES, NAV_MESH_BLOCKER_RANGES, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
   DEFAULT_NAV_AGENT_PARAMS,
@@ -278,7 +278,7 @@ export function navAgentPropertyRows(
       label: "Radius",
       ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.radius, defaults.radius),
-      min: 0.05 * NAV_UNITS_PER_METRE,
+      min: NAV_AGENT_RANGES.radius.min,
       onChange: (next) => update("radius", next),
     },
     {
@@ -287,7 +287,7 @@ export function navAgentPropertyRows(
       label: "Height",
       ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.height, defaults.height),
-      min: 0.1 * NAV_UNITS_PER_METRE,
+      min: NAV_AGENT_RANGES.height.min,
       onChange: (next) => update("height", next),
     },
     {
@@ -296,7 +296,7 @@ export function navAgentPropertyRows(
       label: "Max Speed",
       ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.maxSpeed, defaults.maxSpeed),
-      min: 0,
+      min: NAV_AGENT_RANGES.maxSpeed.min,
       onChange: (next) => update("maxSpeed", next),
     },
     {
@@ -305,7 +305,7 @@ export function navAgentPropertyRows(
       label: "Max Acceleration",
       ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.maxAcceleration, defaults.maxAcceleration),
-      min: 0,
+      min: NAV_AGENT_RANGES.maxAcceleration.min,
       onChange: (next) => update("maxAcceleration", next),
     },
   ];
@@ -354,7 +354,7 @@ export function navMeshBlockerPropertyRows(
             id: rowId(actorId, component.id, "cost"),
             label: "Cost",
             value: asNumber(component.properties.cost, 10),
-            min: 1.01,
+            min: NAV_MESH_BLOCKER_RANGES.cost.min,
             onChange: (next: number) => update("cost", next),
           },
         ]

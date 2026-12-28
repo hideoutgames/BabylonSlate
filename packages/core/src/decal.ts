@@ -1,5 +1,6 @@
 import { UNITS_PER_METRE } from "./world-units";
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
+import { numberInRange, type ValueRange } from "./value-range";
 import type { MaterialInstanceOverrides } from "./material-parameter-value";
 
 export const DECAL_CLASS_ID = "DecalComponent";
@@ -33,6 +34,15 @@ export const DEFAULT_DECAL_PROPERTIES: DecalProperties = {
   sortOrder: 0,
   cullDistance: 0,
 };
+
+/** What a Decal's numbers are held to by the Inspector and by a write while the game runs. */
+export const DECAL_RANGES = {
+  opacity: { min: 0, max: 1 },
+  size: { min: 0.01 },
+  fadeAngle: { min: 1, max: 180 },
+  sortOrder: { whole: true },
+  cullDistance: { min: 0 },
+} as const satisfies Record<string, ValueRange>;
 
 function finite(entry: unknown, fallback: number): number {
   return typeof entry === "number" && Number.isFinite(entry) ? entry : fallback;
@@ -86,11 +96,11 @@ export function parseDecalProperties(value: unknown): DecalProperties {
     enabled: source.enabled !== false,
     materialGuid: normalizeGuid(source.materialGuid),
     tint: normalizeTint(source.tint),
-    opacity: clamp(finite(source.opacity, DEFAULT_DECAL_PROPERTIES.opacity), 0, 1),
+    opacity: numberInRange(source.opacity, DEFAULT_DECAL_PROPERTIES.opacity, DECAL_RANGES.opacity),
     size: normalizeSize(source.size),
-    fadeAngle: clamp(finite(source.fadeAngle, DEFAULT_DECAL_PROPERTIES.fadeAngle), 1, 180),
-    sortOrder: Math.round(finite(source.sortOrder, DEFAULT_DECAL_PROPERTIES.sortOrder)),
-    cullDistance: Math.max(0, finite(source.cullDistance, DEFAULT_DECAL_PROPERTIES.cullDistance)),
+    fadeAngle: numberInRange(source.fadeAngle, DEFAULT_DECAL_PROPERTIES.fadeAngle, DECAL_RANGES.fadeAngle),
+    sortOrder: numberInRange(source.sortOrder, DEFAULT_DECAL_PROPERTIES.sortOrder, DECAL_RANGES.sortOrder),
+    cullDistance: numberInRange(source.cullDistance, DEFAULT_DECAL_PROPERTIES.cullDistance, DECAL_RANGES.cullDistance),
   };
 }
 

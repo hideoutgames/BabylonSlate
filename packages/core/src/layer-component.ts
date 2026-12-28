@@ -14,6 +14,7 @@ import {
   type SceneLayerRect,
 } from "./scene-layer-canvas";
 import { normalizeUpdateRate, type UpdateRate } from "./update-rate";
+import { holdToRange, numberInRange, type ValueRange } from "./value-range";
 import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit } from "./world-units";
 
 export const LAYER_COMPONENT_CLASS_ID = "LayerComponent";
@@ -87,9 +88,17 @@ function pair(value: unknown): [unknown, unknown] {
   return [source.x, source.y];
 }
 
+/** What a Layer Component's numbers are held to by the Inspector and by a write while the game runs. */
+export const LAYER_COMPONENT_RANGES = {
+  drawSize: { min: 1, max: 16384, whole: true },
+  pixelsPerUnit: { min: 0.01 },
+  maxDrawDistance: { min: 0 },
+  zOrder: { whole: true },
+} as const satisfies Record<string, ValueRange>;
+
 function parseDrawSize(value: unknown): [number, number] {
   const [x, y] = pair(value);
-  const side = (entry: unknown, fallback: number) => finite(entry) && entry >= 1 ? Math.min(Math.round(entry), 16384) : fallback;
+  const side = (entry: unknown, fallback: number) => finite(entry) && entry >= 1 ? holdToRange(entry, LAYER_COMPONENT_RANGES.drawSize) : fallback;
   return [side(x, LAYER_COMPONENT_DEFAULT_DRAW_SIZE[0]), side(y, LAYER_COMPONENT_DEFAULT_DRAW_SIZE[1])];
 }
 
@@ -119,8 +128,8 @@ export function parseLayerComponentProperties(value: unknown): LayerComponentPro
     updateRate: normalizeUpdateRate(v.updateRate),
     manualRedraw: v.manualRedraw === true,
     receiveInput: v.receiveInput !== false,
-    maxDrawDistance: finite(v.maxDrawDistance) && v.maxDrawDistance > 0 ? v.maxDrawDistance : 0,
-    zOrder: finite(v.zOrder) ? Math.trunc(v.zOrder) : 0,
+    maxDrawDistance: numberInRange(v.maxDrawDistance, 0, LAYER_COMPONENT_RANGES.maxDrawDistance),
+    zOrder: numberInRange(v.zOrder, 0, LAYER_COMPONENT_RANGES.zOrder),
   };
 }
 
