@@ -348,7 +348,8 @@ export async function maybeWriteThumbnail(
     pixels.mime,
   );
   if (!thumb) return;
-  await host.writeThumbnail(asset.header.guid, thumb);
+  // Derived data: without it the asset keeps its type icon (Generate Thumbnail makes it), and its import stands.
+  await host.writeThumbnail(asset.header.guid, thumb).catch(() => {});
 }
 
 /**

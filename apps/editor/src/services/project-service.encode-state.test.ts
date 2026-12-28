@@ -172,6 +172,24 @@ describe("texture encode state writes", () => {
     expect(saved.header.payload).toMatchObject({ compressionState: "encode_failed", encodeError: "BasisEncoder.encode returned 0" });
   });
 
+  it("keeps an import whose thumbnail cannot be written, and encodes it", async () => {
+    const { service } = await openService(standInEncode);
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));
+    vi.stubGlobal("OffscreenCanvas", class { getContext = () => ({ drawImage: () => {} }); convertToBlob = async () => new Blob([new Uint8Array(4)]); });
+    try {
+      const derived = new MemoryStorageAdapter("opfs");
+      await derived.openDocumentsProject("Derived");
+      vi.spyOn(derived, "writeBinary").mockRejectedValue(new Error("The disk is full."));
+      service.setDerivedStorage(derived);
+      const [texture] = await service.registry!.importFile("project", "", "odd.png", pngHeader(1, 1));
+      await writesSettled(service);
+      expect(derived.writeBinary).toHaveBeenCalled();
+      expect(service.registry!.getByGuid(texture!.header.guid)!.header.payload.compressionState).toBe("compressed");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("starts no further encode once a commit or a pull waits for the ones that run", async () => {
     vi.stubGlobal("Worker", class {});
     vi.stubGlobal("navigator", { hardwareConcurrency: 4 });
