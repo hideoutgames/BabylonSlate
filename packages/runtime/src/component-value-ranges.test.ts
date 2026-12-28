@@ -100,6 +100,15 @@ describe("a script's number is held to what the component can use", () => {
     ["CableComponent", "numSegments", 7.6, 8],
   ]);
 
+  // Each channel of a colour that takes nothing brighter than white; a Light's own takes any.
+  holds([
+    ["AreaRectLightComponent", "color", [2, 0.5, -1], [1, 0.5, 0]],
+    ["Light2DComponent", "color", [2, 0.5, -1], [1, 0.5, 0]],
+    ["MirrorComponent", "tint", [2, 0.5, -1], [1, 0.5, 0]],
+    ["2DPainterComponent", "fillColor", [2, 0.5, -1, 3], [1, 0.5, 0, 1]],
+    ["LightComponent", "color", [2, 0.5, 0], [2, 0.5, 0]],
+  ]);
+
   holds([
     ["GlobalWaterVolumeComponent", "waveScale", 50, 10],
     ["WaterRiverComponent", "width", 0, 10],
@@ -134,6 +143,13 @@ describe("a script's number is held to what the component can use", () => {
     ["2DBackgroundBlurComponent", "blurStrength", 500, 100],
     ["2DPostProcessingPanelComponent", "opacity", 9, 1],
   ]);
+
+  it("a vector set on a component that has none yet is stored as the component reads it", async () => {
+    const size = { x: 40, y: 0, z: 20 };
+    expect(await written("DecalComponent", [["size", size]])).toEqual([[40, 0.01, 20]]);
+    expect(await written("CableComponent", [["endPosition", { x: 1, y: 2, z: 3 }]])).toEqual([[1, 2, 3]]);
+    expect(await written("WaterBuoyancyComponent", [["offset", { x: 1, y: 2, z: 3 }]])).toEqual([[1, 2, 3]]);
+  });
 
   it("a value that is no finite number, on any axis, keeps the current one", async () => {
     expect(await written("FogVolumeComponent", [["size", [5, null, 5]], ["density", null]])).toEqual([[1000, 1000, 1000], 0.001]);
