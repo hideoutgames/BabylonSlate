@@ -3,7 +3,7 @@ import { colorFromHex, colorToHex, humanizePropertyLabel, type PropertyRow } fro
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { focusPropertyRows } from "./focus-property-rows";
 import { overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
-import { rangeLimits, LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
+import { rowOptions, rangeLimits, LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 
 /** Shared, typed control authoring for placed actors and Class prefabs. */
 export function uiControlPropertyRows(actorId: string, component: SerializedComponent, update: (key: string, value: unknown) => void, context: ComponentPropertyContext, asset: (key: string, label: string, types: string[]) => PropertyRow): PropertyRow[] {
@@ -22,10 +22,10 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
   const progress = kind === "2DProgressBarComponent";
   if (slider || numeric || progress) {
     rows.push(number("min"), number("max"));
-    if (!progress) rows.push(number("step"));
+    rows.push(number("step"));
     rows.push(...(range ? [number("lowerValue", { min: p.min, max: p.upperValue }), number("upperValue", { min: p.lowerValue, max: p.max })] : [number("value", { min: p.min, max: p.max })]));
   }
-  if (slider || progress) rows.push({ kind: "enum", id: id("orientation"), label: "Orientation", value: p.orientation, options: [{ value: "horizontal", label: "Horizontal" }, { value: "vertical", label: "Vertical" }], onChange: value => update("orientation", value) });
+  if (slider || progress) rows.push({ kind: "enum", id: id("orientation"), label: "Orientation", value: p.orientation, options: rowOptions(kind, "orientation"), onChange: value => update("orientation", value) });
   if (["2DCheckboxComponent", "2DRadioButtonComponent", "2DToggleComponent"].includes(kind)) rows.push(bool("checked"));
   if (kind === "2DRadioButtonComponent") rows.push(text("group"));
   if (kind === "2DTextInputComponent") {

@@ -1,6 +1,7 @@
 import { AREA_RECT_LIGHT_RANGES, DEFAULT_LIGHT_RANGE, LIGHT_2D_RANGES, LIGHT_RANGES, parseAreaRectLightProperties, parseLight2DProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
+  rowOptions,
   WORLD_LENGTH_ROW,
   asNumber,
   assetRow,
@@ -66,11 +67,7 @@ export function lightPropertyRows(
       id: rowId(actorId, component.id, "lightKind"),
       label: "Light Kind",
       value: lightKind,
-      options: [
-        { value: "point", label: "Point" },
-        { value: "spot", label: "Spot" },
-        { value: "directional", label: "Directional" },
-      ],
+      options: rowOptions(component.classId, "lightKind"),
       onChange: (next) => update("lightKind", next),
     },
     {
@@ -162,10 +159,7 @@ export function light2DPropertyRows(
       id: rowId(actorId, component.id, "lightKind"),
       label: "Light Kind",
       value: properties.lightKind,
-      options: [
-        { value: "point", label: "Point" },
-        { value: "global", label: "Global" },
-      ],
+      options: rowOptions(component.classId, "lightKind"),
       onChange: (next) => update("lightKind", next),
     },
     {

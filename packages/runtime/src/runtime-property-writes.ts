@@ -2,8 +2,11 @@ import type { LayerComponents } from "./layer-components";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   BACKGROUND_BLUR_CLASS_ID,
+  componentValueOptions,
   componentValueRange,
+  isComponentValueOption,
   CUSTOM_COLLISION_PRESET,
+  holdEachToRange,
   holdToRange,
   parseBackgroundBlurProperties,
   isOverlayScrollClass,
@@ -75,12 +78,16 @@ interface RuntimePropertyWritesHost {
 /**
  * What writing `next` to a component's variable stores, for a script and a timeline track alike: a number with a range
  * (`componentValueRange`) is held to it, so Get reads what is drawn, and a value that is no finite number leaves it as it is.
- * A size is held on each axis.
+ * A size is held on each axis. A list property (`componentValueOptions`) keeps its value where `next` is none of its options.
  */
 export function storedComponentWrite(component: ActorComponent, name: string, next: unknown): unknown {
   const range = componentValueRange(component.classId, name);
-  if (!range) return next;
-  if (Array.isArray(next) && next.length > 0 && next.every(Number.isFinite)) return next.map((axis: number) => holdToRange(axis, range));
+  if (!range) {
+    const options = componentValueOptions(component.classId, name);
+    return !options || isComponentValueOption(options, name, next) ? next
+      : component.getVariable(name) ?? componentVariableDefault(component.classId, name, "3d");
+  }
+  if (Array.isArray(next) && next.length > 0 && next.every(Number.isFinite)) return holdEachToRange(next, range);
   return Number.isFinite(next) ? holdToRange(next as number, range) : component.getVariable(name) ?? componentVariableDefault(component.classId, name, "3d");
 }
 

@@ -10,6 +10,7 @@ import {
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { prefabComponentLabel } from "../panels/add-component-catalog";
+import { rowOptions } from "./component-property-row-helpers";
 import type { ComponentPropertyContext } from "./component-property-rows";
 
 /** Shared Movement controls for Scene Details and the Class/Prefab Inspector. */
@@ -59,7 +60,7 @@ export function movementPropertyRows(
     lengthRow(number("maxFallSpeed", "Max Fall Speed", "Maximum downward speed.")),
     ...(context.physicsWorld === "3d" ? [{
       kind: "enum" as const, id: id("inputSpace"), label: "Input Space", value: properties.inputSpace, defaultValue: defaults.inputSpace,
-      options: [{ value: "world", label: "World" }, { value: "actor", label: "Actor" }],
+      options: rowOptions(component.classId, "inputSpace"),
       description: "Convert Input uses fixed world directions or directions relative to the actor.",
       onChange: (value: string) => update("inputSpace", value),
     }, number("inputYaw", "Input Yaw", "Convert Input turns directions around world Y. Set this from a graph for camera-relative controls.", "°")] : []),

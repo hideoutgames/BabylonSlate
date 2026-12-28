@@ -20,6 +20,8 @@ export function supportsOverlayOpacity(classId: string): boolean { return suppor
 
 /** What a 2D element's Opacity is held to by the Inspector and by a write while the game runs. */
 export const OVERLAY_OPACITY_RANGE = { min: 0, max: 1 } as const satisfies ValueRange;
+/** What a Tint is held to: a colour can be brighter than white, its alpha ends at 1. */
+export const TINT_RANGE = { min: 0, alpha: { min: 0, max: 1 } } as const satisfies ValueRange;
 /** An Opacity value as it draws: a finite number clamped to 0–1, else 1. */
 export function overlayOpacityValue(value: unknown): number {
   return numberInRange(value, 1, OVERLAY_OPACITY_RANGE);

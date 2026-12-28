@@ -73,7 +73,7 @@ describe("a component a script adds", () => {
     expect(objects).toBeGreaterThan(20);
   });
 
-  it("reads back what a script wrote, null and undefined included, and another component's stays its default", async () => {
+  it("reads back what a script wrote, undefined included, but for a list property given none of its options, and another component's stays its default", async () => {
     const { runtime } = await play("RigidBodyComponent", "3d", [], [{
       classId: "Adder", parentClassId: "Actor", assetGuid: "adder-script", anchors: [],
       source: `export function begin(ctx) {
@@ -92,7 +92,7 @@ describe("a component a script adds", () => {
     try {
       runtime.tick();
       const adder = runtime.getWorld().getActors().find((actor) => actor.classId === "Adder")!;
-      expect(adder.getVariable("read")).toEqual([[0, 0], [[4, 1], [null, "dynamic"], [undefined, 1]]]);
+      expect(adder.getVariable("read")).toEqual([[0, 0], [[4, 1], ["dynamic", "dynamic"], [undefined, 1]]]);
     } finally {
       runtime.stop();
     }

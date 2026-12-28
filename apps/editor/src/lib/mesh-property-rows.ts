@@ -5,6 +5,7 @@ import { assetRowIdentity, type PropertyRow } from "@haptic/editor-kit";
 import { cablePropertyRows } from "./cable-property-rows";
 import { collisionRows } from "./collision-property-rows";
 import {
+  rowOptions,
   assetRow,
   genericRows,
   guidValue,
@@ -15,7 +16,6 @@ import {
 import { MODEL_MATERIALS_PICKER_VALUE } from "./mesh-material-properties";
 import { materialSlotRowState } from "./material-asset-filters";
 
-const MESH_KINDS = ["box", "sphere", "cylinder", "plane", "ground"];
 const AFFECTS_NAVIGATION_LABELS: Readonly<Record<ColliderAffectsNavigation, string>> = { auto: "Auto", always: "Always", never: "Never" };
 
 function meshCollisionRows(
@@ -32,11 +32,7 @@ function meshCollisionRows(
       id: rowId(actorId, component.id, "collisionMode"),
       label: "Collision",
       value: mode,
-      options: [
-        { value: "simple", label: "Use Simple Collision" },
-        { value: "complex", label: "Use Complex Collision" },
-        { value: "none", label: "No Collision" },
-      ],
+      options: rowOptions(component.classId, "collisionMode", { simple: "Use Simple Collision", complex: "Use Complex Collision", none: "No Collision" }),
       onChange: (next) => update("collisionMode", next),
     },
   ];
@@ -65,7 +61,7 @@ export function meshPropertyRows(
           id: rowId(actorId, component.id, "meshKind"),
           label: "Mesh Kind",
           value: String(component.properties.meshKind ?? "box"),
-          options: MESH_KINDS.map((kind) => ({ value: kind, label: kind })),
+          options: rowOptions(component.classId, "meshKind"),
           onChange: (next) => update("meshKind", next),
         },
       ];

@@ -27,6 +27,7 @@ import {
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
+  rowOptions,
   assetRow,
   genericRows,
   rowId,
@@ -126,7 +127,7 @@ export function fogVolumePropertyRows(
       onChange: (next) => update("enabled", next) },
     { kind: "enum", id: rowId(actorId, component.id, "shape"), label: "Shape",
       value: properties.shape, defaultValue: defaults.shape,
-      options: [{ value: "box", label: "Box" }, { value: "sphere", label: "Sphere" }],
+      options: rowOptions(component.classId, "shape"),
       onChange: (next) => update("shape", next === "sphere" ? "sphere" : "box") },
     { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size",
       value: properties.size, defaultValue: defaults.size, sensitivity: 1,

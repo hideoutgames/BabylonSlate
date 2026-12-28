@@ -24,7 +24,7 @@ import { JOYSTICK_2D_RANGES } from "./joystick2d";
 import { OVERLAY_CONTAINER_RANGES } from "./overlay-containers";
 import { OVERLAY_LAYOUT_CLASSES, OVERLAY_LAYOUT_RANGES } from "./overlay-layout";
 import { OVERLAY_PANEL_BOX_RANGES } from "./overlay-panel-boxes";
-import { OVERLAY_OPACITY_RANGE, supportsOverlayOpacity } from "./overlay-visual-style";
+import { OVERLAY_OPACITY_RANGE, supportsOverlayOpacity, supportsOverlayVisualStyle, TINT_RANGE } from "./overlay-visual-style";
 import { PAINTER_2D_RANGES } from "./painter2d";
 import { OVERLAY_PANEL_MARGIN_RANGES } from "./scene-layer";
 import { TEXT_2D_RANGES } from "./text2d";
@@ -109,6 +109,7 @@ const COMPONENT_VALUE_RANGES: ReadonlyMap<string, Readonly<Record<string, ValueR
 /** The range a write to a component's property is held to while the game runs, on each axis of a size, if it has one. */
 export function componentValueRange(classId: string, propertyKey: string): ValueRange | undefined {
   if (propertyKey === "opacity" && supportsOverlayOpacity(classId)) return OVERLAY_OPACITY_RANGE;
+  if (propertyKey === "tint" && (classId === "SpriteComponent" || supportsOverlayVisualStyle(classId))) return TINT_RANGE;
   const ranges = COMPONENT_VALUE_RANGES.get(classId);
   return ranges && Object.hasOwn(ranges, propertyKey) ? ranges[propertyKey] : undefined;
 }

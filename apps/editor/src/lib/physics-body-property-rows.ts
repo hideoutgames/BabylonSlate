@@ -23,6 +23,7 @@ import {
 const AFFECTS_NAVIGATION_LABELS: Readonly<Record<ColliderAffectsNavigation, string>> = { auto: "Auto", always: "Always", never: "Never" };
 import { collisionRows } from "./collision-property-rows";
 import {
+  rowOptions,
   FINE_LENGTH_ROW,
   WORLD_LENGTH_ROW,
   asNumber,
@@ -36,7 +37,6 @@ import {
 } from "./component-property-row-helpers";
 import { fittedColliderShape } from "./fitted-collider";
 
-const MOTION_TYPES = ["static", "kinematic", "dynamic"] as const;
 const SHAPE_KINDS_3D = ["box", "sphere", "capsule", "cylinder"] as const;
 const SHAPE_KINDS_2D = ["box2d", "circle", "capsule2d", "sprite"] as const;
 const SHAPE_KIND_LABELS: Readonly<Record<string, string>> = { sprite: "Sprite Collision" };
@@ -346,7 +346,7 @@ export function rigidBodyPropertyRows(
     id: rowId(actorId, component.id, "motionType"),
     label: "Motion Type",
     value: motionType,
-    options: MOTION_TYPES.map((type) => ({ value: type, label: type })),
+    options: rowOptions(component.classId, "motionType"),
     onChange: (next) => update("motionType", next),
   };
   const skip = new Set([

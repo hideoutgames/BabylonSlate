@@ -5,7 +5,7 @@ import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } 
 import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forwarding";
 import { RENDER_TRANSFORM_CHANNEL_TYPES, renderTransformTarget, writeRenderTransform, type RenderTransformChannel } from "./render-transform-writes";
 import { componentVariableDefault } from "./component-authoring";
-import { unchangedComponentWrite } from "./runtime-property-writes";
+import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import type { ScriptHostServices } from "./script-host";
 import type { TweenReference } from "./tween-runtime";
 import { applyTweenTransform, tweenWorldTransformDepth, type TweenTransformChannel } from "./tween-transforms";
@@ -171,7 +171,8 @@ export function propertyTweenReference(
         const normalized = key === "opacity" ? Math.min(1, Math.max(0, value as number)) :
           key === "size" ? Math.max(Number.EPSILON, value as number) :
           key === "outline" ? Math.max(0, value as number) : value;
-        store(key, tweenStorageValue(target, key, normalized));
+        const stored = tweenStorageValue(target, key, normalized);
+        store(key, key === "tint" ? storedComponentWrite(target, key, stored) : stored);
       }
       if (changed) services.refreshComponent?.(target, keys.length === 1 ? keys[0] : property);
     },

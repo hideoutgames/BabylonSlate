@@ -20,6 +20,7 @@ import {
 } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import {
+  rowOptions,
   FINE_LENGTH_ROW,
   WORLD_LENGTH_ROW,
   asNumber,
@@ -52,10 +53,7 @@ export function cameraPropertyRows(
       id: rowId(actorId, component.id, "projectionMode"),
       label: "Projection Mode",
       value: projectionMode,
-      options: [
-        { value: "perspective", label: "Perspective" },
-        { value: "orthographic", label: "Orthographic" },
-      ],
+      options: rowOptions(component.classId, "projectionMode"),
       onChange: (next) => update("projectionMode", next),
     },
     ...(projectionMode === "perspective" ? [{ ...sliderRow(

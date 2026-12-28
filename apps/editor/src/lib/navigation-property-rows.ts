@@ -14,6 +14,7 @@ import {
   type NavMeshPlane,
 } from "@haptic/navigation";
 import {
+  rowOptions,
   asNumber, FINE_LENGTH_ROW, rowId, WORLD_LENGTH_ROW, type ComponentPropertyContext, type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
 
@@ -330,10 +331,7 @@ export function navMeshBlockerPropertyRows(
       label: "Kind",
       value:
         component.properties.kind === "cylinder" ? "cylinder" : "box",
-      options: [
-        { value: "box", label: "Box" },
-        { value: "cylinder", label: "Cylinder" },
-      ],
+      options: rowOptions(component.classId, "kind"),
       onChange: (next) => update("kind", next),
     },
     {
@@ -341,10 +339,7 @@ export function navMeshBlockerPropertyRows(
       id: rowId(actorId, component.id, "area"),
       label: "Area",
       value: component.properties.area === "cost" ? "cost" : "unwalkable",
-      options: [
-        { value: "unwalkable", label: "Unwalkable" },
-        { value: "cost", label: "Cost" },
-      ],
+      options: rowOptions(component.classId, "area"),
       onChange: (next) => update("area", next),
     },
     ...(component.properties.area === "cost"

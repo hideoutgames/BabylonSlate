@@ -4,7 +4,7 @@
  *
  * It cannot see what a page says, what the renderer, physics or audio does with a value, or a property without a row.
  */
-import { componentValueRange, ENGINE_COMPONENT_CLASS_IDS, holdToRange, type SerializedComponent } from "@haptic/core";
+import { componentValueOptions, componentValueRange, ENGINE_COMPONENT_CLASS_IDS, holdEachToRange, holdToRange, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { engineScriptApiFor, isSceneLayerExclusiveComponent } from "@haptic/object-model";
 import { componentVariableDefault, defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
@@ -68,20 +68,23 @@ const USED_AS_GIVEN: ReadonlySet<string> = new Set([
 const BY_ANOTHER: ReadonlySet<string> = new Set([
   "CameraComponent.nearClip", "CameraComponent.farClip", "RenderTargetCaptureComponent.farClip", "Light2DComponent.innerRadius", "Light2DComponent.innerAngle",
   "MovementComponent.radius", "MovementComponent.height", "PhysicsConstraintComponent.minAngle", "PhysicsConstraintComponent.maxAngle",
-  // A Tint can be brighter than white, but its alpha ends at 1.
-  "SpriteComponent.tint", ...["Slider", "RangeSlider", "Checkbox", "RadioButton", "Toggle", "TextInput", "NumericInput", "Dropdown", "ProgressBar", "Texture", "Material", "Panel", "BackgroundBlur"].map((name) => `2D${name}Component.tint`),
   "DeformerComponent.boundsMin", "DeformerComponent.boundsMax", "2DJoystickComponent.joystickRadius", "2DDropdownComponent.selectedIndex", "2DRangeSliderComponent.lowerValue", "2DRangeSliderComponent.upperValue",
   ...["2DSliderComponent", "2DRangeSliderComponent", "2DNumericInputComponent", "2DProgressBarComponent"].flatMap((classId) => ["min", "max", "value"].map((key) => `${classId}.${key}`)),
 ]);
 
 const AXES_ROWS: ReadonlySet<string> = new Set(["vector3", "color", "color4"]);
+/** Lists of what the project, the actor or the input assets hold, not of the component's own options. */
+const PROJECT_LISTS: ReadonlySet<string> = new Set([
+  "sortingLayer", "layer", "targetComponentId", "targetMeshComponentId", "colliderComponentId", "layerActorClassId", "itemClassId", "collisionPreset",
+  "focusUp", "focusDown", "focusLeft", "focusRight", "horizontalControl", "verticalControl",
+]);
 /** One side of a Padding, Inset or Nine Slice Margin row, or one toggle of a Lock row, which write only what an edit changes. */
 const SIDES = /^(padding|inset|slotPadding|margin)(Left|Top|Right|Bottom)$|^lock(Position|Rotation)[XYZ]$/;
 /** Used, but edited by a field of its own, together with another property, or by scripts only. */
 const EDITED_ELSEWHERE: ReadonlySet<string> = new Set([
   "overlapMask", "Text3DComponent.text", "2DTextComponent.text", "2DRichTextComponent.text", "2DRichTextComponent.appearModes", "2DDropdownComponent.options",
   "2DGridPanelComponent.columnFill", "2DGridPanelComponent.rowFill", "RenderTargetCaptureComponent.actorIds", "LayerComponent.layerAssetGuid",
-  "PhysicsConstraintComponent.minAngle", "PhysicsConstraintComponent.maxAngle", "2DProgressBarComponent.step",
+  "PhysicsConstraintComponent.minAngle", "PhysicsConstraintComponent.maxAngle",
   ...["2DPainterComponent", "2DJoystickComponent", "2DTextComponent", "2DRichTextComponent"].map((classId) => `${classId}.tint`),
 ]);
 
@@ -118,10 +121,29 @@ describe("every engine component", () => {
       }
       if (BY_ANOTHER.has(name)) continue;
       for (const given of [-1e6, -1, 0, 0.004, 0.5, 1.5, 300, 1e6]) {
-        const held = holdToRange(given, range), stored = axes ? Array<number>(axes).fill(held) : held;
+        const stored = axes ? holdEachToRange(Array<number>(axes).fill(given), range) : holdToRange(given, range);
         const after = rowsOf(classId, { ...properties, [key]: stored }).edited.find((entry) => entry.row.id === row.id);
         const value = (after?.row as { value?: number | number[] } | undefined)?.value, shown = axes ? (value as number[]).slice(0, axes) : value;
         if (JSON.stringify(shown) !== JSON.stringify(stored)) wrong.push(`${row.label} stores ${JSON.stringify(stored)} and shows ${JSON.stringify(shown)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(ENGINE_COMPONENT_CLASS_IDS)("%s takes from a script the options its row lists, and shows each", (classId) => {
+    const set = settable(classId);
+    const wrong: string[] = [];
+    for (const { key, row, properties } of allRows(classId)) {
+      if (!set.has(key) || PROJECT_LISTS.has(key) || (row.kind !== "enum" && row.kind !== "alignment")) continue;
+      const listed = row.options.map((option) => option.value), options = componentValueOptions(classId, key);
+      // A list of numbers is a range of its own.
+      const taken = options ?? componentValueRange(classId, key)?.oneOf?.map(String);
+      if (JSON.stringify(listed) !== JSON.stringify(taken)) wrong.push(`${row.label} lists ${listed.join()}, a script takes ${taken?.join()}`);
+      // Without a Font that has an atlas, a text's Renderer row shows Bitmap whatever is stored.
+      for (const option of key === "renderer" ? [] : options ?? []) {
+        const after = rowsOf(classId, { ...properties, [key]: option }).edited.find((entry) => entry.row.id === row.id);
+        const value = (after?.row as { value?: unknown } | undefined)?.value;
+        if (value !== option) wrong.push(`${row.label} stores ${option} and shows ${String(value)}`);
       }
     }
     expect(wrong).toEqual([]);

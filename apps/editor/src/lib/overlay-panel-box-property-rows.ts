@@ -1,11 +1,11 @@
 import {
-  isOverlayPanelBoxClass, OVERLAY_SCALE_BOX_CLASS_ID, OVERLAY_SCALE_BOX_STRETCH_DIRECTIONS, OVERLAY_SCALE_BOX_STRETCHES, OVERLAY_SIZE_BOX_CLASS_ID,
-  OVERLAY_SIZE_BOX_KEYS, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_UNIFORM_GRID_SLOT_PADDING_KEYS, OVERLAY_WRAP_BOX_CLASS_ID, OVERLAY_WRAP_BOX_ORIENTATIONS,
+  isOverlayPanelBoxClass, OVERLAY_SCALE_BOX_CLASS_ID, OVERLAY_SIZE_BOX_CLASS_ID,
+  OVERLAY_SIZE_BOX_KEYS, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_UNIFORM_GRID_SLOT_PADDING_KEYS, OVERLAY_WRAP_BOX_CLASS_ID,
   parseOverlayLayoutProperties, parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties,
   parseOverlayWrapBoxProperties, type SerializedComponent,
 } from "@haptic/core";
 import { humanizePropertyLabel, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
-import { rangeLimits, LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { rowOptions, rangeLimits, LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 import { CONTAINER_PADDING_DESCRIPTION, CONTAINER_PADDING_LABEL } from "./overlay-slot-property-rows";
 
 const PADDING_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] as const;
@@ -24,8 +24,8 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   const number = (key: string, value: number): Extract<PropertyRow, { kind: "number" }> => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value, ...rangeLimits(classId, key), onChange: (next) => update(key, next) });
   // Sizes, gaps and paddings are stored in pixels.
   const pixels = (key: string, value: number): PropertyRow => ({ ...number(key, value), ...LAYOUT_PIXEL_ROW });
-  const select = (key: string, value: string, values: readonly string[]): PropertyRow => ({
-    kind: "enum", id: id(key), label: humanizePropertyLabel(key), value, options: values.map((option) => ({ value: option, label: humanizePropertyLabel(option) })),
+  const select = (key: string, value: string): PropertyRow => ({
+    kind: "enum", id: id(key), label: humanizePropertyLabel(key), value, options: rowOptions(classId, key),
     onChange: (next) => update(key, next),
   });
   // An optional size: a number, or empty for none (stored as no value).
@@ -60,18 +60,18 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   }
   // A box's own size: its Width and Height, or its children's (Content). Fill is its slot's, like any element's.
   const rows: PropertyRow[] = [
-    select("widthMode", box.widthMode, ["fixed", "content"]), ...(box.widthMode === "fixed" ? [pixels("width", box.width)] : []),
-    select("heightMode", box.heightMode, ["fixed", "content"]), ...(box.heightMode === "fixed" ? [pixels("height", box.height)] : []),
+    select("widthMode", box.widthMode), ...(box.widthMode === "fixed" ? [pixels("width", box.width)] : []),
+    select("heightMode", box.heightMode), ...(box.heightMode === "fixed" ? [pixels("height", box.height)] : []),
   ];
   if (classId === OVERLAY_WRAP_BOX_CLASS_ID) {
     const wrap = parseOverlayWrapBoxProperties(properties);
-    rows.push(select("orientation", wrap.orientation, OVERLAY_WRAP_BOX_ORIENTATIONS), pixels("gap", box.gap), pixels("lineGap", wrap.lineGap), optional("wrapSize", wrap.wrapSize));
+    rows.push(select("orientation", wrap.orientation), pixels("gap", box.gap), pixels("lineGap", wrap.lineGap), optional("wrapSize", wrap.wrapSize));
   }
   rows.push(padding);
   if (classId === OVERLAY_SCALE_BOX_CLASS_ID) {
     const scale = parseOverlayScaleBoxProperties(properties);
     const user = scale.stretch === "userSpecified";
-    rows.push(select("stretch", scale.stretch, OVERLAY_SCALE_BOX_STRETCHES), select("stretchDirection", scale.stretchDirection, OVERLAY_SCALE_BOX_STRETCH_DIRECTIONS), {
+    rows.push(select("stretch", scale.stretch), select("stretchDirection", scale.stretchDirection), {
       ...number("userSpecifiedScale", scale.userSpecifiedScale), defaultValue: 1, precision: 2, disabled: !user, ...(user ? {} : { status: "Used when Stretch is User Specified" }),
     });
   }

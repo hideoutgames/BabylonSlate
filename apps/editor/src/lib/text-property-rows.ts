@@ -25,6 +25,7 @@ import {
 } from "@haptic/core";
 import type { AlignmentGlyph, AlignmentOption, PropertyRow } from "@haptic/editor-kit";
 import {
+  rowOptions,
   assetRow,
   genericRows,
   rowId,
@@ -217,7 +218,7 @@ export function text2DPropertyRows(
       label: "Material UV",
       value: parsed.materialUv,
       defaultValue: "text",
-      options: [{ value: "text", label: "Text Box" }, { value: "glyph", label: "Each Glyph" }],
+      options: rowOptions(component.classId, "materialUv", { text: "Text Box", glyph: "Each Glyph" }),
       onChange: (next) => update("materialUv", next),
     },
     ...(pixelSize > 0 ? [] : [rendererRow]),

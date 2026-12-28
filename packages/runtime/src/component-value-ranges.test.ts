@@ -1,17 +1,18 @@
 /** What a script stores in a component's ranged number is what the component uses: held to `componentValueRange`. */
 import { describe, expect, it } from "vitest";
+import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
 import { isSceneLayerExclusiveComponent } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
 
 /** What each of `writes`, set in turn by a script on a component it added, reads as right after. */
-async function written(classId: string, writes: ReadonlyArray<readonly [string, unknown]>): Promise<unknown[]> {
+async function written(classId: string, writes: ReadonlyArray<readonly [string, unknown]>, commands: CommandMessage[] = []): Promise<unknown[]> {
   const overlay = isSceneLayerExclusiveComponent(classId);
   const actors = [createActor("host", "Host", { classId: "Writer", components: [] })];
   const scene = createDefaultScene(overlay ? "2d" : "3d");
   if (overlay) scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
   const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, playSceneGuid: "scene", physicsWorld: overlay ? "2d" : "3d", onCommand: () => {},
+    seed: 1, preferSoftwarePhysics: true, playSceneGuid: "scene", physicsWorld: overlay ? "2d" : "3d", onCommand: (command) => commands.push(command),
     playScene: { ...scene, actors: overlay ? [] : actors },
     ...(overlay ? { sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors } } } : {}),
   });
@@ -149,6 +150,27 @@ describe("a script's number is held to what the component can use", () => {
     expect(await written("DecalComponent", [["size", size]])).toEqual([[40, 0.01, 20]]);
     expect(await written("CableComponent", [["endPosition", { x: 1, y: 2, z: 3 }]])).toEqual([[1, 2, 3]]);
     expect(await written("WaterBuoyancyComponent", [["offset", { x: 1, y: 2, z: 3 }]])).toEqual([[1, 2, 3]]);
+  });
+
+  // A list property keeps its value for a text that is none of its options, a list of numbers takes the nearest.
+  holds([
+    ["LightComponent", "lightKind", "spot", "spot"],
+    ["LightComponent", "lightKind", "abc", "spot"],
+    ["RigidBodyComponent", "motionType", "", "dynamic"],
+    ["MovementComponent", "inputSpace", "Actor", "Actor"],
+    ["2DRichTextComponent", "appearTransition", "class:MyCurve", "class:MyCurve"],
+    ["2DVirtualizedListComponent", "scrollAxis", "both", "vertical"],
+    ["ReflectionProbeComponent", "resolution", 200, 256],
+    ["ReflectionProbeComponent", "resolution", 1, 64],
+    ["2DTextureComponent", "tint", [3, -1, 1, 2], [3, 0, 1, 1]],
+    ["SpriteComponent", "tint", { x: 3, y: 1, z: 1, w: 2 }, [3, 1, 1, 1]],
+  ]);
+
+  it("says once per component and property which options a list takes", async () => {
+    const commands: CommandMessage[] = [];
+    await written("LightComponent", [["lightKind", "abc"], ["lightKind", "xyz"]], commands);
+    const said = commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []);
+    expect(said).toEqual(["Set Kind got abc, which is not one of its options, so the Light component keeps its value. It takes: point, spot, directional."]);
   });
 
   it("a value that is no finite number, on any axis, keeps the current one", async () => {
