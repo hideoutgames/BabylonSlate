@@ -440,6 +440,23 @@ describe("realizeParticleGraph", () => {
     expect(last.length).toBeGreaterThan(3);
   });
 
+  it.each(["world", "local"] as const)("pulls particles toward the Attractor's world point under a turned emitter in %s Space", (space) => {
+    const point = new Vector3(500, 200, 99_700);
+    const { system } = underTurnedEmitter(space, [node("shape", "shape.point"),
+      node("pull", "force.attractor", { "default:position": point.asArray(), "default:strength": [1_000_001] }), node("move", "update.basicPosition")], { power: 0, frames: 60 });
+    // 1 km away at that Strength: 100 cm/s², about 48 cm in the oldest particle's 58 frames.
+    const moved = system.particles[0]!.position.subtract(new Vector3(500, 200, -300));
+    expect(moved.z).toBeGreaterThan(40);
+    expect(Math.hypot(moved.x, moved.y)).toBeLessThan(0.1);
+  });
+
+  it("reads the Attractor's inputs for the particle it pulls, with no update before it", () => {
+    // Pulled toward its own position: not at all. Toward another particle's: some way.
+    const { system } = underTurnedEmitter("world", [node("shape", "shape.sphere"), node("pull", "force.attractor", { "default:strength": [1000] })],
+      { power: 0, extra: [node("own", "input.contextual.position")], edges: [edge("own", "out", "pull", "position")] });
+    for (const particle of system.particles) expect(particle.direction.length()).toBe(0);
+  });
+
   it("pushes particles with the Noise node's pixels every frame, and not at all until it has them", () => {
     const doc = withSpine([node("noise", "update.noise", { "default:strength": [6, 6, 6] })]);
     let pixels: { width: number; height: number; data: Uint8Array } | null = null;

@@ -390,7 +390,6 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.multipleSpriteSheets` | A later Sprite Sheet on the spine overrides this one. Delete one of them. |
 | `particle.spriteSheetMissing` | A node needs a Sprite Sheet on the spine. Add one. |
 | `particle.colorOverridden` | A later node overwrites this Color every frame. Read Initial Color or Particle Color there to keep it. |
-| `particle.attractorParticleInput` | A node reads the previous particle where no update has set it. Place it after another update. |
 | `particle.perParticleInEmitRate` | **Emit Rate** reads a per-particle value, so the emitter may never spawn. Use an emitter value. |
 | `particle.noMotion` | Particles never move. Add **Apply Velocity** or **Update Position** to the spine. |
 | `particle.shapeDirectionPair` | A Shape emits radially until both directions are set. Set the other of **Direction 1** and **Direction 2**, or clear both. |

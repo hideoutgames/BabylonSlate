@@ -234,7 +234,8 @@ export class HapticNoiseBlock extends NodeParticleBlock {
  * Attractor: pulls each particle toward Position by Strength / (d² + 1) per second, with d in metres and the pull in
  * metres per second, as Babylon's `UpdateAttractorBlock` does in a metre-scale scene. World units are centimetres, so
  * the distance is measured and the pull applied in metres: an authored Strength keeps its meaning and its near-field
- * softening (the + 1 m²) at the engine's scale.
+ * softening (the + 1 m²) at the engine's scale. Unlike Babylon's, it reads its inputs for the particle it pulls, and in
+ * Local Space, where directions are the emitter's, it turns the pull toward the world point into the emitter's space.
  */
 export class HapticAttractorBlock extends UpdateAttractorBlock {
   override getClassName(): string {
@@ -246,12 +247,14 @@ export class HapticAttractorBlock extends UpdateAttractorBlock {
     const toward = new Vector3();
     const item: QueueItem = {
       process: (particle) => {
-        // Read without the particle, as Babylon's block reads them.
+        state.particleContext = particle;
+        state.systemContext = system;
         const position = this.attractor.getConnectedValue(state) as Vector3;
         const strength = this.strength.getConnectedValue(state) as number;
         position.subtractToRef(particle.position, toward);
         const metresSquared = toward.lengthSquared() / (UNITS_PER_METRE * UNITS_PER_METRE) + 1;
         toward.normalize().scaleInPlace(strength * UNITS_PER_METRE / metresSquared * system._tempScaledUpdateSpeed);
+        if (system.isLocal) Vector3.TransformNormalToRef(toward, state.emitterInverseWorldMatrix!, toward);
         particle.direction.addInPlace(toward);
       },
       previousItem: null,
