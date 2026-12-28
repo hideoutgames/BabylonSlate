@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectSamePicture, takePicture } from "./canvas-pixels";
 import { openMinimalTestProject } from "./minimal-project";
 import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
@@ -43,11 +44,11 @@ test("a game at rest runs every frame and submits none that repeats the last, wi
 
   // The probe has every frame submitted: the same picture as the one held.
   const canvas = page.getByTestId("play-canvas");
-  const held = await canvas.screenshot();
+  const held = await takePicture(canvas, () => read(page));
   await runConsoleCommand(page, "gpuprobe on");
   await expect.poll(async () => (await read(page)).holding).toBe(false);
   expect(await submitted(page, 1500)).toBeGreaterThan(0);
-  expect((await canvas.screenshot()).equals(held)).toBe(true);
+  await expectSamePicture(canvas, held, await takePicture(canvas, () => read(page)));
   await runConsoleCommand(page, "gpuprobe off");
   await waitForHold(page);
 
@@ -57,7 +58,7 @@ test("a game at rest runs every frame and submits none that repeats the last, wi
   const off = await read(page);
   expect(await submitted(page, 5000)).toBeGreaterThan(0);
   expect((await read(page)).repeated).toBe(off.repeated);
-  expect((await canvas.screenshot()).equals(held)).toBe(true);
+  await expectSamePicture(canvas, held, await takePicture(canvas, () => read(page)));
   await runConsoleCommand(page, "holdframes on");
   await waitForHold(page);
 });
@@ -110,13 +111,13 @@ test("a playing game draws each frame once after the browser's update, or in the
   await expect.poll(async () => (await read(page)).drawn).toBeGreaterThan(before.drawn + 5);
   await expect.poll(async () => (await read(page)).ticks).toBeGreaterThan(before.ticks + 5);
   const canvas = page.getByTestId("play-canvas");
-  const picture = await canvas.screenshot();
+  const picture = await takePicture(canvas, () => read(page));
 
   await runConsoleCommand(page, "framephase animationframe");
   await expect.poll(async () => (await framePhases(page, 5)).inside).toBe(5);
   const drawn = (await read(page)).drawn;
   await expect.poll(async () => (await read(page)).drawn).toBeGreaterThan(drawn + 5);
-  expect((await canvas.screenshot()).equals(picture)).toBe(true);
+  await expectSamePicture(canvas, picture, await takePicture(canvas, () => read(page)));
   await runConsoleCommand(page, "framephase default");
   await expect.poll(async () => (await framePhases(page, 5)).outside).toBe(5);
 });
