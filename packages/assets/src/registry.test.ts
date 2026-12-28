@@ -1219,6 +1219,17 @@ describe("AssetRegistry", () => {
     expect(registry.getByGuid("mat-1")?.path).toBe("assets/fx-extra/material.hasset");
   });
 
+  it("keeps showing a folder that an asset was written into once that asset is deleted, as the folder is still there", async () => {
+    const storage = await createStorage();
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    await registry.createAsset("project", "new/inner/Rock.hasset", { type: "Material", name: "Rock", guid: "rock", version: 1, dependencies: [], payload: {}, chunks: [] });
+    await registry.deleteAsset("rock");
+    const [folder] = registry.folderTree("project").children;
+    expect([folder?.path, ...folder?.children.map(({ path }) => path) ?? []]).toEqual(["assets/new", "assets/new/inner"]);
+    expect(await storage.exists("assets/new/inner")).toBe(true);
+  });
+
   it("fails the mount, leaving nothing of the root, when a folder cannot be listed", async () => {
     const storage = await createStorage();
     await writeAsset(storage, "assets/top.hasset", { guid: "top", type: "Material", name: "Top" });

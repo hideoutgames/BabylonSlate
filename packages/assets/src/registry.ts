@@ -287,10 +287,13 @@ export class AssetRegistry {
   }
 
   /** What the index holds of a path besides its asset, once it has one. */
-  private assetEntered(path: string, { placeholder }: IndexedAsset): void {
+  private assetEntered(path: string, { rootId, placeholder }: IndexedAsset): void {
     if (placeholder) return;
     // A scan met the file while a move was making it, and took it for a second one of its asset.
     if (this.guidConflicts.delete(path)) this.changed();
+    // A write makes the folders it needs, also again after they were deleted, and they stay when the asset leaves.
+    const prefix = this.roots.get(rootId)?.pathPrefix;
+    for (let folder = parentPath(path); prefix !== undefined && folder.length > prefix.length && !this.knownFolders.has(folder); folder = parentPath(folder)) this.addKnownFolder(folder);
   }
 
   private addKnownFolder(path: string): void {
