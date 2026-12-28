@@ -8,6 +8,9 @@ import {
 import { createText3DComponent } from "./text3d";
 import { UNITS_PER_METRE } from "./world-units";
 
+/** What the editor label of a Scene Streaming actor without a target says. */
+export const UNASSIGNED_SCENE_LABEL = "Unassigned Scene";
+
 /** A reference and editor marker only; child content is instantiated by runtime streaming. */
 export function createSceneStreamingActor(
   id: string,
@@ -21,7 +24,7 @@ export function createSceneStreamingActor(
   text.transform = { ...identitySerializedTransform(), position: [0, 0.8 * UNITS_PER_METRE, 0] };
   text.properties = {
     ...text.properties,
-    text: sceneName || "No Scene",
+    text: sceneName || UNASSIGNED_SCENE_LABEL,
     size: 0.25 * UNITS_PER_METRE,
     alignment: "center",
     editorOnly: true,
@@ -60,7 +63,7 @@ export function setSceneStreamingTarget<T extends SerializedComponent>(
       };
     }
     if (component.classId === "Text3DComponent" && component.parentId === componentId && component.properties.editorOnly === true) {
-      return { ...component, properties: { ...component.properties, text: sceneGuid ? sceneName || "No Scene" : "No Scene" } };
+      return { ...component, properties: { ...component.properties, text: (sceneGuid && sceneName) || UNASSIGNED_SCENE_LABEL } };
     }
     return component;
   });

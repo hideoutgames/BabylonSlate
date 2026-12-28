@@ -94,7 +94,7 @@ export function HomepageDeleteProjectsDialog({
         data-testid="homepage-delete-projects-dialog"
       >
         <AlertDialogHeader className="flex shrink-0 items-start gap-3 px-4 pt-4 pb-1">
-          <AlertDialogMedia className="mb-0 size-8 shrink-0">
+          <AlertDialogMedia className="mb-0 size-[2rem] shrink-0">
             <Trash2Icon className="size-4" />
           </AlertDialogMedia>
           <div className="flex min-w-0 flex-col gap-1">

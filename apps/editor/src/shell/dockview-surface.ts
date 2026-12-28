@@ -1,3 +1,5 @@
+import type { DockFocusPlace } from "./dock-focus-place";
+
 export type DockviewSurface =
   | "default"
   | "design"
@@ -9,6 +11,9 @@ export type DockviewSurface =
 export type PreFocusSnapshot = {
   layout: Record<string, unknown>;
   surface: DockviewSurface;
+  /** Where the keyboard focus was before Focus, and what has it instead while its window is closed. */
+  place?: DockFocusPlace | null;
+  standIn?: HTMLElement;
 };
 
 export function dockviewApiKey(

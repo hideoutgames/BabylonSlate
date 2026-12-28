@@ -16,7 +16,7 @@ export interface NullAccess {
   location?: { assetGuid: string; graphId: string; nodeId: string };
 }
 
-/** The diagnostic code of a write to a component that set nothing: it has no such property, or no Code method runs. */
+/** The diagnostic code of a write to an engine object that set nothing: it has no such property, or no Code method runs. */
 export const LOST_WRITE_DIAGNOSTIC_CODE = "runtime.lostWrite";
 
 /** The diagnostic code of `ctx.callComponentFunction` with a name the component has no function of. */

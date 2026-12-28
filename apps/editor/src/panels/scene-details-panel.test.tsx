@@ -1550,7 +1550,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(harness.applySceneChange).toHaveBeenCalledTimes(2);
     const cleared = harness.applySceneChange.mock.calls[1]![1];
     expect(cleared.actors[0]?.components[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
-    expect(cleared.actors[0]?.components[1]?.properties.text).toBe("No Scene");
+    expect(cleared.actors[0]?.components[1]?.properties.text).toBe("Unassigned Scene");
   });
 
   it("shows a Bake NavMesh action on NavMeshComponent details", () => {

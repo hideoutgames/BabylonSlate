@@ -66,6 +66,27 @@ describe("Time nodes", () => {
     expect(printed(scenario)).toEqual(["0.02", "0", "0.02", "1", "0.01", "2"]);
   });
 
+  it("reads the same frame count after a Delay of 0 in a graph, and one more after an await in Code", async () => {
+    const graph = graphOf(chain("t", "flow.event.tick", [
+      { print: ["frames", "frameCount"] },
+      { node: graphNode(registry, "wait", "timers.delay", { "default:duration": 0 }) },
+      { print: ["frames", "frameCount"] },
+    ], [graphNode(registry, "frames", "time.getCurrentFrameCount")]));
+    const code = {
+      assetGuid: "code", classId: "CodeClock", parentClassId: "Actor", anchors: [],
+      source: `export async function onTick(ctx) { ctx.print(ctx.getFrameCount()); await ctx.delay(0); ctx.print(ctx.getFrameCount()); }`,
+      entryPoints: [{ name: "onTick", event: "onTick", isAsync: true }],
+    };
+    const counts = async (script: Parameters<typeof startGraphScenario>[0]["scripts"][number]) => {
+      const scenario = await startGraphScenario({ scripts: [script], actors: [createActor("clock", "Clock", { classId: script.classId })] });
+      await scenario.tick(2);
+      scenario.stop();
+      return printed(scenario).map(String);
+    };
+    expect(await counts(compileClassScript({ registry, classId: "Clock", graph }))).toEqual(["0", "0", "1", "1"]);
+    expect(await counts(code)).toEqual(["0", "1", "1", "2"]);
+  });
+
   it("set time dilation within 0 to 8 from the next step, and add up game time with it and real time without", async () => {
     const scenario = await play(graphOf(
       chain("b", "flow.event.beginPlay", [

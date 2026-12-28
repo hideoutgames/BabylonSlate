@@ -1044,7 +1044,7 @@ export function CurveEditor({
         ref={(element) => { keyRefs.current.set(`${index}:${channel}`, element); }}
         type="button"
         className={cn(
-          "absolute flex size-7 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default pointer-coarse:h-11 pointer-coarse:w-[min(44px,var(--curve-key-hit))]",
+          "absolute flex size-[1.75rem] -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default pointer-coarse:h-11 pointer-coarse:w-[min(44px,var(--curve-key-hit))]",
           isSelected && "z-10",
         )}
         style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, "--curve-key-hit": `${hitFraction(index, channel) * 100}%` } as CSSProperties}
@@ -1146,7 +1146,7 @@ export function CurveEditor({
                     key={index}
                     type="button"
                     className={cn(
-                      "absolute top-1/2 flex h-7 w-[min(28px,var(--curve-key-hit))] -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default pointer-coarse:h-11 pointer-coarse:w-[min(44px,var(--curve-key-hit))]",
+                      "absolute top-1/2 flex h-[1.75rem] w-[min(28px,var(--curve-key-hit))] -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default pointer-coarse:h-11 pointer-coarse:w-[min(44px,var(--curve-key-hit))]",
                       isSelected && "z-10",
                     )}
                     style={{ left: `${fx * 100}%`, "--curve-key-hit": `${(trackWidth ? hitFraction(index, activeChannel) * trackWidth : 28)}px` } as CSSProperties}
@@ -1271,7 +1271,7 @@ export function CurveEditor({
               <button
                 key={side}
                 type="button"
-                className="absolute z-20 flex size-6 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:size-11"
+                className="absolute z-20 flex size-[1.5rem] -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:size-11"
                 style={{ left: `${fx * 100}%`, top: `${fy * 100}%` }}
                 aria-label={`${side === "leave" ? "Leave" : "Arrive"} Tangent`}
                 onPointerDown={(event) => {

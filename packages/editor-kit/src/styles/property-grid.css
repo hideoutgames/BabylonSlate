@@ -113,6 +113,15 @@
   }
 }
 
+/* A list's field grows past its half of the row, up to 65%, to show the chosen label in full. */
+@container property-grid (min-width: 16rem) {
+  [data-slot="property-grid"]:not([data-hide-labels="true"]):not([data-density="compact"])
+    > [data-slot="field-group"]
+    > [data-slot="field"][data-orientation="vertical"][data-kind="enum"]:not([data-full-width]) {
+    grid-template-columns: minmax(calc(35% - 0.5rem), 1fr) minmax(calc(50% - 0.25rem), max-content);
+  }
+}
+
 /* Three axes share a narrow side panel (Animation Graph variables): less padding leaves room for `-1000`. */
 @container property-grid (max-width: 14rem) {
   [data-slot="property-grid"] [data-kind="vector3"] .numeric-drag-field [data-slot="input"] {
