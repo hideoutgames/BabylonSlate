@@ -27,4 +27,4 @@ Returns the actors whose colliders overlap a box at a given point.
 ## Notes
 
 - Each overlapping actor is listed once in **Actors**, nearest first, and **Count** is the number of actors returned.
-- In a [Scene Layer](../../scenes/scene-layers.md#canvas-and-anchors), bodies are where their actors are drawn. [Get Actor Location](get-actor-location.md) reads an anchored actor's place on the canvas instead, so an overlap placed at it may be away from the actor's body.
+- In a [Scene Layer](../../scenes/scene-layers.md#canvas-and-anchors), bodies are where their actors are drawn. [Get Actor Location](get-actor-location.md) reads the canvas place of an actor directly on the layer instead, so an overlap placed at it may be away from the actor's body. The world locations of its child actors and components are where they are drawn.
