@@ -8,11 +8,11 @@ Sets an actor's size in the world on each axis, even when it is attached to a pa
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| In | Exec |
-| Target | Actor Reference |
-| Scale | Vector3 |
+| Pin | Type | Description |
+| --- | --- | --- |
+| In | Exec |  |
+| Target | Actor Reference |  |
+| Scale | Vector3 | Defaults to 1 on every axis, the original size. |
 
 ## Outputs
 
