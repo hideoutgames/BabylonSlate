@@ -552,10 +552,11 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       return (target.getVariable("materialObject") as MaterialObject | null) ?? null;
     },
-    getMaterialAsset: (material) =>
-      (material instanceof MaterialObject || material instanceof PostProcessMaterialObject) && !material.destroyed
-        ? material.materialAssetGuid
-        : null,
+    getMaterialAsset: (material) => {
+      // A post-process pass's object is valid while its pass is there.
+      if (material instanceof PostProcessMaterialObject) return material.isCurrent() ? material.materialAssetGuid : null;
+      return material instanceof MaterialObject && !material.destroyed ? material.materialAssetGuid : null;
+    },
     setMaterialFloatParameter: (material, name, value) => {
       if (typeof value !== "number" || !Number.isFinite(value)) return;
       host.materials.setMaterialParameter(material, name, { kind: "float", value });
