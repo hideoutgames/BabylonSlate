@@ -57,6 +57,23 @@ describe("Tween script targets", () => {
     expect(logs).toEqual([`Tween cancelled: its ${name} is ${shown}, which it cannot tween.`]);
   });
 
+  it("keeps an engine component's numbers when Set gets one that is not finite, and says so once", () => {
+    const { ctx, logs, component } = harness();
+    const text = component("2DTextComponent", { size: 24, color: [1, 1, 1], text: "Hi" });
+    for (const value of [Number.NaN, Infinity]) {
+      ctx.setVariableOn(text, "size", value);
+      ctx.setVariableOn(text, "color", { x: 0, y: value, z: 0, w: 1 });
+    }
+    expect([text.getVariable("size"), text.getVariable("color")]).toEqual([24, [1, 1, 1]]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/^Set .* got NaN, which is not a finite number, so the 2D Text component keeps its value\.$/);
+    ctx.setVariableOn(text, "size", 30);
+    ctx.setVariableOn(text, "text", "Bye");
+    // A project's own variable takes any number.
+    ctx.setVariableOn(text, "mine", Infinity);
+    expect([text.getVariable("size"), text.getVariable("text"), text.getVariable("mine")]).toEqual([30, "Bye", Infinity]);
+  });
+
   it("setActorTransform stores a rotation of length 1, and none for a quaternion of length 0", () => {
     const { ctx, logs, actor } = harness();
     ctx.setActorTransform(actor, { rotation: { x: 0, y: 2, z: 0, w: 2 } } as never);
