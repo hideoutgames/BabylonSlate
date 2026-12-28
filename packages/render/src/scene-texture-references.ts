@@ -4,7 +4,7 @@ import type { InternalTexture } from "@babylonjs/core/Materials/Textures/interna
 import type { Scene } from "@babylonjs/core/scene";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { areaLightLtcTexture } from "./area-light-resources";
-import { ownedSceneFrameGraphs } from "./scene-frame-graphs";
+import { ownedFrameGraphTextures, ownedSceneFrameGraphs } from "./scene-frame-graphs";
 
 /**
  * The native textures a Scene still references: every texture registered with it, every texture
@@ -15,7 +15,8 @@ import { ownedSceneFrameGraphs } from "./scene-frame-graphs";
  * the Engine caches, so they are held with it. The rect area-light LTC tables are built once per Engine and
  * shared by reference count (`retainAreaLightLookup`); a Scene holds them, the native pair and the light block's
  * stacked copy, while it retains them. The targets its frame graphs allocated are its own too, the renderer's
- * explicitly owned ones included (`ownSceneFrameGraph`): a paused editor view rebuilds its graph while a Play session
+ * explicitly owned ones included (`ownSceneFrameGraph`), with those a graph keeps outside its pool
+ * (`ownFrameGraphTextures`): a paused editor view rebuilds its graph while a Play session
  * ends. Reading never creates a texture.
  */
 export function internalTexturesHeldByScene(scene: Scene): Set<InternalTexture> {
@@ -53,7 +54,7 @@ type GraphTextureStorage = {
 
 function frameGraphTargets(graph: FrameGraph): InternalTexture[] {
   const storage = graph.textureManager as unknown as GraphTextureStorage;
-  const targets: InternalTexture[] = [];
+  const targets: InternalTexture[] = [...ownedFrameGraphTextures(graph)];
   for (const entry of storage._textures?.values() ?? []) if (entry.texture) targets.push(entry.texture);
   for (const entry of storage._historyTextures?.values() ?? []) for (const texture of entry.textures) if (texture) targets.push(texture);
   return targets;

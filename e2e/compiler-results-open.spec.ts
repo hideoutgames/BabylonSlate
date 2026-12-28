@@ -212,6 +212,45 @@ test.describe("Compiler Results", () => {
     await expect(workspace.getByTestId("compiler-result-row").first()).toBeVisible();
   });
 
+  test("a window docked beside the graph offers no arrow and stays open when it is moved back below it", async ({ page }) => {
+    await openTestProject(page);
+    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    const workspace = page.getByTestId("document-workspace-graph");
+    const toggle = workspace.getByTestId("results-drawer-toggle");
+    const tab = workspace.locator(".dv-tab", { hasText: "Compiler Results" });
+    const graph = workspace.locator(".dv-groupview", { has: page.locator(".dv-tab", { hasText: "Event Graph" }) });
+    const results = workspace.locator(".dv-groupview", { has: page.locator(".dv-tab", { hasText: "Compiler Results" }) });
+    const box = async (locator: typeof graph) => (await locator.boundingBox())!;
+    /** Drops the results tab at a place of the graph's group, given as fractions of its size. */
+    const dropOnGraph = async (x: number, y: number) => {
+      const from = await box(tab), to = await box(graph);
+      await page.mouse.move(from.x + 20, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y + from.height / 2 - 20, { steps: 4 });
+      await page.mouse.move(to.x + to.width * x, to.y + to.height * y, { steps: 12 });
+      await page.mouse.up();
+    };
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // Minimised by hand.
+    await toggle.click();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await dropOnGraph(0.97, 0.5);
+    await expect(toggle).toHaveCount(0);
+    await expect.poll(async () => Math.abs((await box(results)).height - (await box(graph)).height)).toBeLessThan(2);
+    await tab.click();
+    await expect.poll(async () => (await box(results)).height).toBeGreaterThan(300);
+
+    await dropOnGraph(0.5, 0.97);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(async () => (await box(results)).y).toBeGreaterThan((await box(graph)).y + 100);
+    await expect.poll(async () => (await box(results)).height).toBeGreaterThan(80);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => (await box(results)).height).toBeLessThan(40);
+  });
+
   test("Open on a result Play reported for a Class opens that Class, and the Scene keeps its results", async ({ page }) => {
     await openTestProject(page);
     await setMannequinGraph(page, UNWIRED_ASSERT);

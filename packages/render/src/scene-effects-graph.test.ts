@@ -1,3 +1,4 @@
+import { internalTexturesHeldByScene } from "./scene-texture-references";
 import { afterEach, expect, it, vi } from "vitest";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -496,7 +497,7 @@ it("draws a Pixel Art picture's outlines from masks of the world's samples, and 
     "Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Outlines", "Scene Effects Pixel Art Present"]);
   // The masks are asked for alone: the picture's own pass draws the lines, after the resolve, in game pixels.
   expect(tasks.map((task) => task.externalCompose)).toEqual([true]);
-  expect(chain.displayColorComposesOutlines).toBe(false);
+  expect([...chain.displayColorPrograms.keys()]).toEqual([false]);
   expect(fragments(DISPLAY_COLOR_SHADER)[0]!.defines).not.toContain("OUTLINE");
   expect(fragments(SHARED_OUTLINE_COMPOSE_SHADER)).toEqual([]);
   expect(fragments(PIXEL_ART_OUTLINE_SHADER).map((effect) => effect.defines)).toEqual(["#define PIXEL_ART_SAMPLES 2\n"]);
@@ -505,5 +506,22 @@ it("draws a Pixel Art picture's outlines from masks of the world's samples, and 
   expect(masks.length).toBeGreaterThan(0);
   for (const mask of masks) expect(mask!.creationOptions.size).toEqual({ width: 128, height: 64 });
   expect(chain.pixelArtWorldEnd).toBe(chain.tasks[3]);
+  chain.disposeTasks();
+});
+
+it("counts Pixel Art's own targets as the Scene's while the graph still builds", async () => {
+  const { graph } = host();
+  graph.engine.getCaps().textureFloatRender = true;
+  const plan = planSceneEffects(DEFAULT_RENDER_EFFECTS, "pbr", true, { pixelArt: { height: 48, samples: 2, resolve: "final", style: "world" } })!;
+  const made = vi.spyOn(graph.engine, "createRenderTargetTexture");
+  const chain = new SceneEffectsGraph({
+    frameGraph: graph, plan, effects: DEFAULT_RENDER_EFFECTS, width: 128, height: 64, outputWidth: 64, outputHeight: 32,
+    outputTarget: backbufferColorTextureHandle, pixelArt: { grid: pixelArtGrid({ width: 64, height: 32 }, 48, 2) },
+  });
+  // The picture, its memory, the anchors, the last ones and the objects: an editor view builds them again as Play stops.
+  const held = internalTexturesHeldByScene(graph.scene);
+  expect(made.mock.results.map(({ value }) => held.has(value.texture))).toEqual([true, true, true, true, true]);
+  for (const task of chain.tasks) graph.addTask(task);
+  await graph.buildAsync();
   chain.disposeTasks();
 });

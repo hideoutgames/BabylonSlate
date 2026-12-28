@@ -15,7 +15,7 @@ import { ensureLatticeShadowAdapter, releaseLatticeShadowAdapter } from "./latti
 const engines: NullEngine[] = [];
 afterEach(() => { for (const engine of engines.splice(0)) engine.dispose(); });
 
-it.each(["outlineMask", "captureDepth", "captureNormal"] as const)("shares authored %s coverage and keeps parameter edits and reset synchronized until the last consumer releases", async (kind) => {
+it.each(["outlineMask", "captureDepth", "captureNormal", "objectId"] as const)("shares authored %s coverage and keeps parameter edits and reset synchronized until the last consumer releases", async (kind) => {
   const engine = new NullEngine(); engines.push(engine);
   const scene = new Scene(engine);
   const doc = createDefaultMaterialDocument();
@@ -48,7 +48,52 @@ it.each(["outlineMask", "captureDepth", "captureNormal"] as const)("shares autho
   expect(acquireAuthoredOutlineVariant(source.material)).toBeUndefined();
 });
 
-it("retains an independent shadow variant through source disposal while a pass still borrows it", async () => {
+/** The fragment code of the pick variant of the default Material as `edit` leaves it, or null where a pick draws the Material itself. */
+async function objectIdCode(edit: (doc: ReturnType<typeof createDefaultMaterialDocument>) => void, options: { overlay?: boolean } = {}) {
+  const engine = new NullEngine(); engines.push(engine);
+  const scene = new Scene(engine), doc = createDefaultMaterialDocument();
+  edit(doc);
+  const lowered = lowerMaterialDocument(doc);
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const source = compileMaterialPlan(lowered.plan, { scene, name: "picked", ...options });
+  if (!source.ok) throw new Error(JSON.stringify(source.diagnostics));
+  expect(await source.ready).toEqual([]);
+  const variant = acquireAuthoredMaterialVariant(source.material, "objectId");
+  if (!variant) return null;
+  expect(await variant.compiled.ready).toEqual([]);
+  const { _fragmentCompilationState: fragment } = variant.compiled.material as unknown as { _fragmentCompilationState: { compilationString: string } };
+  return { fragment: fragment.compilationString, material: variant.compiled.material, source: source.material };
+}
+
+it("picks through the Material's own opacity, clip, vertices and blending, without its lighting", async () => {
+  const translucent = (await objectIdCode((doc) => {
+    doc.blendMode = "translucent";
+    const output = doc.nodes.find((node) => node.type === "output.surface")!;
+    output.properties = { ...output.properties, "default:worldPositionOffset": [0, 1, 0] };
+    doc.nodes.push({ id: "fade", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Fade", value: [0.3] } });
+    doc.edges.push({ id: "fade-output", sourceNodeId: "fade", sourcePinId: "out", targetNodeId: output.id, targetPinId: "opacity" });
+  }))!;
+  // The object id is written by the alpha, so a pick must read the Opacity the surface draws with.
+  const alpha = /gl_FragColor\s*= vec4\([^,]+, (\w+)\)/.exec(translucent.fragment)?.[1];
+  expect(translucent.fragment).toMatch(new RegExp(`float ${alpha} = hapticMaterial`));
+  expect(translucent.fragment).toContain("PREPASS_OBJECT_ID");
+  expect(translucent.fragment).not.toContain("HapticLights");
+  // The pass sorts and tests its draws as the Material's own.
+  expect(translucent.material.needAlphaBlending()).toBe(true);
+  expect(translucent.material.alphaMode).toBe(translucent.source.alphaMode);
+  const masked = (await objectIdCode((doc) => { doc.blendMode = "masked"; }))!;
+  expect(masked.fragment).toContain("discard");
+  const opaque = (await objectIdCode(() => {}))!;
+  expect(opaque.fragment).not.toContain("discard");
+  expect(opaque.material.needAlphaBlending()).toBe(false);
+});
+
+it("lets a pick draw a Scene Layer's Multiply Material itself, whose alpha follows its colour", async () => {
+  expect(await objectIdCode((doc) => { doc.blendMode = "multiply"; doc.shadingModel = "unlit"; }, { overlay: true })).toBeNull();
+  expect(await objectIdCode((doc) => { doc.blendMode = "translucent"; doc.shadingModel = "unlit"; }, { overlay: true })).not.toBeNull();
+});
+
+it("retains an independent shadow variant while a pass still borrows it", async () => {
   const engine = new NullEngine(); engines.push(engine);
   const scene = new Scene(engine);
   const lowered = lowerMaterialDocument(createDefaultMaterialDocument());
