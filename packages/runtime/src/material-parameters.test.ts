@@ -86,6 +86,31 @@ describe("runtime material parameters", () => {
       expect(commands.some(command => command.type === "setMaterialParameter")).toBe(false);
     } finally { runtime.stop(); }
   });
+  it("resets a parameter on an actor spawned in the same tick in the order it was told", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: { name: "Materials", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [createActor("maker", "Maker", { classId: "Maker" })] },
+      materialParameterCatalog: { mat: { domain: "surface", planHash: "mat", parameters: { Gain: { kind: "float", value: 1 } } } } });
+    const mesh = createMeshComponent("body", "box");
+    mesh.properties.materialGuid = "mat";
+    try {
+      await runtime.loadScripts([
+        { classId: "Maker", parentClassId: "Actor", assetGuid: "maker", anchors: [], entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+          source: `let prop;
+export function tick(ctx) {
+            const material = () => ctx.getVariableFrom(ctx.getComponent(prop, "MeshComponent"), "materialObject");
+            if (prop) { ctx.setVariable("gain", ctx.getMaterialFloatParameter(material(), "Gain").value); return; }
+            prop = ctx.spawnActor("Prop");
+            ctx.setMaterialFloatParameter(material(), "Gain", 0.25);
+            ctx.resetMaterialFloatParameter(material(), "Gain");
+          }` },
+        { classId: "Prop", parentClassId: "Actor", assetGuid: "prop", anchors: [], entryPoints: [], source: "", components: [mesh] },
+      ]);
+      runtime.realizePlayWorld(); runtime.start();
+      runtime.tick(); runtime.tick();
+      expect(runtime.getWorld().findActor("maker")!.getVariable("gain")).toBe(1);
+    } finally { runtime.stop(); }
+  });
+
   it("sends a parameter write once while the value holds, and again after a change or a new assignment", async () => {
     const commands: CommandMessage[] = [];
     const mesh = createMeshComponent("mesh-1", "box");

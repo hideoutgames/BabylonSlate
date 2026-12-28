@@ -106,7 +106,12 @@ export class ScriptMaterialOwnership {
   }
 
   resetMaterialParameter(material: unknown, name: string, kind: MaterialParameterValue["kind"]): boolean {
-    if (!this.materialAvailable(material) || typeof name !== "string" || !name.trim()) return false;
+    if (typeof name !== "string" || !name.trim()) return false;
+    if (!this.materialAvailable(material)) {
+      // As Set Material Parameter's: what an actor spawned this tick is told runs in order after its Begin Play.
+      if (material instanceof MaterialObject) this.host.services.runOnceSpawned?.(material, () => { this.resetMaterialParameter(material, name, kind); });
+      return false;
+    }
     return this.host.services.resetMaterialParameter?.(material, name.trim(), kind) ?? false;
   }
 }
