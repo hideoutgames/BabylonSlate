@@ -309,6 +309,8 @@ type LiveComponent = {
   /** Emitters its Spawn Emitter nodes started, at any depth. */
   spawned: Spawned[];
   source: BundleSource | null;
+  /** Emit Bursts asked for while it prepared to play: they go off as it starts. */
+  earlyBursts: Array<{ count: number; slot: number | null }>;
   cancel: Array<() => void>;
   building: boolean;
   /** Stops the bound on a preparation that waits for its Materials (`boundParticlePreparation`). */
@@ -462,6 +464,16 @@ function endUnstartedDraw({ system, speed, paused, prewarm, emit }: UnstartedDra
   system.updateSpeed = speed;
   system.paused = paused;
   system.preWarmCycles = prewarm;
+}
+
+/** `count` more particles from each running slot of a playing bundle (`slot` null: every one), at most its capacity. */
+function burstSlots(entry: LiveComponent, count: number, slot: number | null): void {
+  for (const record of entry.systems) {
+    if (record.stopped || (slot !== null && record.index !== slot)) continue;
+    const capped = Math.min(count, record.system.getCapacity());
+    if (record.kind === "basic") record.driver.burst(capped);
+    else record.requestedBurst += capped;
+  }
 }
 
 /** Main-thread owner. Each component incarnation and preparation generation owns its callbacks and native bundle. */
@@ -786,8 +798,8 @@ export class ParticleService {
   /**
    * Emit Particle Burst: `count` more particles from each matching slot of a playing bundle
    * (every slot, or the one at `slot`), capped at the slot's running capacity and emitted one
-   * frame late like an authored burst. A component that is not playing ignores it with a
-   * debug-level note: bursts never start systems.
+   * frame late like an authored burst. One that is still preparing to play keeps it until it starts.
+   * A component that is not playing ignores it with a debug-level note: bursts never start systems.
    */
   private burst(command: Extract<CommandMessage, { type: "emitParticleBurst" }>): void {
     const count = Math.floor(command.count);
@@ -796,14 +808,10 @@ export class ParticleService {
     let playing = false;
     for (const entry of this.live.values()) {
       if (entry.warm || entry.command.actorGuid !== command.actorGuid || (command.componentId && entry.command.componentId !== command.componentId)) continue;
-      if (entry.state !== "playing") continue;
+      if (entry.state === "preparing" && entry.desiredPlaying) entry.earlyBursts.push({ count, slot });
+      else if (entry.state === "playing") burstSlots(entry, count, slot);
+      else continue;
       playing = true;
-      for (const record of entry.systems) {
-        if (record.stopped || (slot !== null && record.index !== slot)) continue;
-        const capped = Math.min(count, record.system.getCapacity());
-        if (record.kind === "basic") record.driver.burst(capped);
-        else record.requestedBurst += capped;
-      }
     }
     if (!playing && this.statsScope === "global") {
       this.onDiagnostic?.({ code: "particle.burst_not_playing", severity: "verbose",
@@ -927,7 +935,7 @@ export class ParticleService {
     const command: Assignment = { type: "assignParticle", slotId: this.nextWarmSlot--, actorGuid: WARM_ACTOR, componentId: guid, particleSystemGuid: guid, play: true };
     const entry: LiveComponent = { key: liveKey(WARM_ACTOR, guid), command, desiredPlaying: true, playGeneration: 0,
       parameterValues: new Map(), parametersDirty: false, state: "preparing", generation: 0,
-      scene: null, node: null, systems: [], ghosts: [], spawned: [], source: null, cancel: [], building: false, warm: true, latentWarm: latent };
+      scene: null, node: null, systems: [], ghosts: [], spawned: [], source: null, earlyBursts: [], cancel: [], building: false, warm: true, latentWarm: latent };
     warm.entry = entry;
     this.live.set(entry.key, entry);
     this.prepare(entry);
@@ -1405,7 +1413,7 @@ export class ParticleService {
       playGeneration: command.generation ?? 0,
       parameterValues: new Map(Object.entries(command.parameters ?? {}).map(([name, value]) => [name.trim(), [...value]])),
       parametersDirty: false, state: "preparing", generation: 0, scene: null, node: null, systems: [], ghosts: [], spawned: [],
-      source: null, cancel: [], building: false };
+      source: null, earlyBursts: [], cancel: [], building: false };
     this.live.set(key, entry);
     this.prepare(entry);
     this.publishStats();
@@ -1766,7 +1774,10 @@ export class ParticleService {
     entry.stopBound?.(); entry.stopBound = undefined;
     entry.preparationCheck?.(); entry.preparationCheck = undefined;
     entry.state = entry.desiredPlaying ? "playing" : "ready-stopped";
-    if (entry.desiredPlaying) this.startSystems(entry);
+    if (entry.desiredPlaying) {
+      for (const { count, slot } of entry.earlyBursts.splice(0)) burstSlots(entry, count, slot);
+      this.startSystems(entry);
+    }
     this.publishStats();
   }
 
@@ -1859,6 +1870,7 @@ export class ParticleService {
   private play(entry: LiveComponent, retrigger: "overlap" | "restart", force: boolean): void {
     const onScreen = entry.state === "playing" || entry.state === "draining";
     if (force || (retrigger === "restart" && onScreen)) {
+      entry.earlyBursts.length = 0;
       this.disposeGhosts(entry);
       this.disposeAllSpawned(entry);
       entry.desiredPlaying = true;
@@ -1929,6 +1941,7 @@ export class ParticleService {
   private stop(entry: LiveComponent): void {
     const wasPlaying = entry.desiredPlaying;
     entry.desiredPlaying = false;
+    entry.earlyBursts.length = 0;
     if (entry.state === "preparing" || entry.state === "failed") {
       const failed = entry.state === "failed";
       this.releaseBundle(entry);
