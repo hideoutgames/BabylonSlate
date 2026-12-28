@@ -163,8 +163,10 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     }
   }
 
+  /** The departing Scene took its effects; those of a Scene Layer that stays play on. */
   resetForSceneLoad(): void {
-    this.effects.length = 0;
+    const staying = this.effects.filter(({ actor }) => actor.sceneLayerId !== null && !actor.destroyed);
+    this.effects.splice(0, this.effects.length, ...staying);
   }
 
   dispose(): void {
