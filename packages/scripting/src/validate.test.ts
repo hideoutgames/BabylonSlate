@@ -225,6 +225,20 @@ describe("validateGraphs", () => {
       expect(hidden(body)).toEqual([{ severity: "error", code: "execute_script.hidden_name", message: OUTPUT, nodeId: "js" }]);
     });
 
+    it("names an output of a node without inputs", () => {
+      const graph = (body: string): LogicGraph => ({
+        id: "g", kind: "function",
+        nodes: [
+          { id: "in", typeId: "flow.function.input", position: { x: 0, y: 0 }, pins: [pin("execOut", "then", "out", EXEC)], properties: {} },
+          { id: "js", typeId: "debug.executeScript", position: { x: 200, y: 0 }, pins: [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
+            properties: { body, outputs: [{ name: "doubled", type: FLOAT }] } },
+        ],
+        edges: [execThen("in", "js")],
+      });
+      expect(validateGraphs([graph("let doubled = 2;")], { assetGuid: "a" }).map((d) => d.code)).toEqual(["execute_script.hidden_name"]);
+      expect(validateGraphs([graph("doubled = 2;")], { assetGuid: "a" })).toEqual([]);
+    });
+
     it("names an input and ctx, which a var or function declaration hides without any parse error", () => {
       expect(hidden("var speed = speed * 2;\ndoubled = speed;")).toEqual([{ severity: "error", code: "execute_script.hidden_name", message: INPUT, nodeId: "js" }]);
       expect(hidden("function ctx() {}\ndoubled = speed;")).toEqual([{ severity: "error", code: "execute_script.hidden_name", message: CONTEXT, nodeId: "js" }]);
@@ -3090,5 +3104,74 @@ describe("input events with no Input chosen", () => {
         ["warning", "held", "input", "Is Input Action Held has no Input Action chosen, so it always reads false. Choose one on its Input Action pin."],
         ["warning", "axis", "input", "Get Input Axis Value has no Input Axis chosen, so it always reads 0. Choose one on its Input Axis pin."],
       ]);
+  });
+});
+
+describe("rules on types, names and ids of a Class", () => {
+  const EXEC_ROWS = [
+    { id: "i", name: "exec", typeId: "exec", direction: "in" as const },
+    { id: "o", name: "then", typeId: "exec", direction: "out" as const },
+  ];
+  const fn = (id: string, name: string, extra: Partial<ClassMemberSymbol> = {}): ClassMemberSymbol =>
+    ({ id, kind: "function", name, classId: "Hero", pins: EXEC_ROWS, ...extra });
+  const variable = (extra: Partial<ClassMemberSymbol>): ClassMemberSymbol => ({ id: "v", kind: "variable", name: "Items", classId: "Hero", ...extra });
+  const base: Record<string, string> = { Hero: "Unit", Unit: "Actor", Rock: "Actor", Actor: "Object" };
+  const hierarchy = {
+    isSubclassOf: (child: string, parent: string) => {
+      for (let current: string | undefined = child; current; current = base[current]) if (current === parent) return true;
+      return false;
+    },
+  };
+  const graph = (id: string, nodes: GraphNode[] = [], edges: GraphEdge[] = []): LogicGraph => ({ id, kind: id === "g" ? "event" : "function", nodes, edges });
+  const codes = (members: ClassMemberSymbol[], graphs: LogicGraph[] = [graph("g")]) => validateGraphs(graphs, {
+    assetGuid: "a", classId: "Hero", hierarchy, members, knownGuids: new Set(["known"]), knownClassIds: new Set(["Hero", "Actor", "Object"]),
+  }).map((d) => d.code);
+
+  it("reports two functions that compile to one name", () => {
+    expect(codes([fn("1", "Do Thing"), fn("2", "Do_Thing")])).toEqual(["function.name_collision"]);
+    expect(codes([fn("1", "Do Thing"), fn("2", "Do Other")])).toEqual([]);
+  });
+
+  it("reports a member that shares its id with one of its Class or a parent", () => {
+    expect(codes([fn("1", "Jump"), fn("1", "Run")])).toEqual(["member.duplicate_id"]);
+    expect(codes([fn("1", "Jump"), fn("1", "Run", { classId: "Unit" })])).toEqual(["member.duplicate_id"]);
+    expect(codes([fn("1", "Jump"), fn("1", "Run", { classId: "Rock" })])).toEqual([]);
+  });
+
+  const entry = (): GraphNode => ({ id: "in", typeId: "flow.function.input", position: { x: 0, y: 0 }, pins: [pin("exec", "then", "out", EXEC)], properties: {} });
+  const step = (typeId: string, properties: Record<string, unknown>, ...pins: GraphPin[]): GraphNode =>
+    ({ id: "step", typeId, position: { x: 200, y: 0 }, pins: [pin("exec", "exec", "in", EXEC), ...pins], properties });
+  const running = (id: string, node: GraphNode) => graph(id, [entry(), node],
+    [{ id: "w", sourceNodeId: "in", sourcePinId: "exec", targetNodeId: "step", targetPinId: "exec" }]);
+
+  it("reports a parent call outside an override of its function", () => {
+    const parentCall = running("f", step("functions.callParent", { functionName: "Jump", memberId: "p" }));
+    expect(codes([fn("f", "Jump")], [graph("g"), parentCall])).toEqual(["function.call_parent_invalid"]);
+    expect(codes([fn("f", "Jump", { overrides: { classId: "Unit", memberId: "p" } })], [graph("g"), parentCall])).toEqual([]);
+  });
+
+  it("reports a Set of a variable the Class no longer has, also when it has no member left", () => {
+    const set = running("g", step("variables.set", { variableName: "Items", variableId: "v", implicitSelf: true, classId: "Hero" }));
+    expect(codes([], [set])).toEqual(["member.missing_variable"]);
+    expect(codes([variable({ typeId: "float" })], [set])).toEqual([]);
+  });
+
+  it.each(["single", "array", "map"] as const)("reports a missing Structure or Class that a pin holds (%s)", (container) => {
+    const wrap = (type: GraphPin["type"]): GraphPin["type"] =>
+      container === "single" ? type : container === "array" ? arrayOf(type) : { kind: "map", key: STRING, value: type };
+    const withPin = (type: GraphPin["type"]) => codes([], [running("g", step("flow.function.output", {}, pin("x", "X", "in", wrap(type), "data", true)))]);
+    expect(withPin(structRef("gone"))).toEqual(["ref.unknown_guid"]);
+    expect(withPin(structRef("known"))).toEqual([]);
+    expect(withPin(objectRef("Gone"))).toEqual(["member.unknown_class"]);
+    expect(withPin(objectRef("Actor"))).toEqual([]);
+  });
+
+  it("reports the missing Enum, or none chosen, and the missing Class of a Map variable's keys", () => {
+    const map = (extra: Partial<ClassMemberSymbol>) => codes([variable({ typeId: "int", container: "map", ...extra })]);
+    expect(map({ keyTypeId: "enum", keyTypeClassId: "gone" })).toEqual(["ref.unknown_guid"]);
+    expect(map({ keyTypeId: "enum" })).toEqual(["type.unbound_enum"]);
+    expect(map({ keyTypeId: "enum", keyTypeClassId: "known" })).toEqual([]);
+    expect(map({ keyTypeId: "object", keyTypeClassId: "Gone" })).toEqual(["member.unknown_class"]);
+    expect(map({ keyTypeId: "object", keyTypeClassId: "Actor" })).toEqual([]);
   });
 });
