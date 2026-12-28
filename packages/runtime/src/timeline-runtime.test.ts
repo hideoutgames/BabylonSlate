@@ -331,6 +331,32 @@ describe("TimelineRuntime", () => {
     expect(clip.playback).toMatchObject({ playing: false, time: 0 });
   });
 
+  it("fires a key at the time Set Position moves to once, playing or not", () => {
+    const { runtime, owner, clip, fired } = setup({
+      eventTracks: [{ id: "e", name: "Beat", inputs: [], keys: [{ id: "a", time: 0, values: {} }, { id: "b", time: 1, values: {} }, { id: "c", time: 2, values: {} }] }],
+    });
+    const move = (time: number) => {
+      fired.length = 0;
+      timelineClipControl(runtime, clip, "setPosition", { time, fireEvents: true });
+      return fired.length;
+    };
+    // Its start, then 1 and the end; back from the end, whose key has fired, to 1 and to 0.
+    expect([move(0), move(0), move(2), move(2), move(1), move(0)]).toEqual([1, 0, 2, 0, 1, 1]);
+    runtime.setPosition(clip, 0.5);
+    runtime.play(clip);
+    expect(move(1)).toBe(1);
+    fired.length = 0;
+    // Playing on from there does not fire it again, and reaches the end's.
+    runtime.advance(0.5, [owner], () => true);
+    expect(fired).toEqual([]);
+    runtime.advance(0.5, [owner], () => true);
+    expect(fired.map(([name]) => name)).toEqual(["Beat", "On_Finished"]);
+    fired.length = 0;
+    runtime.play(clip);
+    runtime.advance(0.5, [owner], () => true);
+    expect(fired.map(([name]) => name)).toEqual(["Beat"]);
+  });
+
   it("fires the keys passed over only when Set Position asks", () => {
     const { runtime, clip, fired } = setup({
       eventTracks: [{ id: "e", name: "Beat", inputs: [], keys: [{ id: "a", time: 0.5, values: {} }, { id: "b", time: 1.5, values: {} }] }],

@@ -3,6 +3,7 @@ import {
   storedOverlayVisibility,
   TIMELINE_CLIP_ASSET_CLIP_ID,
   advanceTimelinePlayback,
+  type TimelinePlaybackState,
   evaluateTimelineTrack,
   multiplyQuats,
   quatRotateVector,
@@ -79,6 +80,11 @@ const boundTargetGone = ({ target }: TimelineProxyBinding): boolean =>
   target.destroyed || (target instanceof ActorComponent && target.owner?.destroyed === true);
 
 const CHANNEL = { location: "position", rotation: "rotation", scale: "scale" } as const;
+
+/** The playback at another time, whose event keys have not fired. */
+function at({ keysFired: _fired, ...playback }: TimelinePlaybackState, time: number): TimelinePlaybackState {
+  return { ...playback, time };
+}
 
 /**
  * Plays the Timeline Clips of every loaded Scene and Scene Layer copy, and
@@ -328,13 +334,13 @@ export class TimelineRuntime {
     const length = clip.clip.length;
     const atEnd = reverse ? playback.time <= 0 : playback.time >= length;
     const time = playback.loopMode === "once" && atEnd ? (reverse ? length : 0) : playback.time;
-    clip.playback = { ...playback, time, direction, playing: true };
+    clip.playback = { ...(time === playback.time ? playback : at(playback, time)), direction, playing: true };
     this.apply(clip);
   }
 
   playFromStart(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
-    clip.playback = { ...clip.playback, time: 0 };
+    clip.playback = at(clip.playback, 0);
     this.play(clip);
   }
 
@@ -351,23 +357,25 @@ export class TimelineRuntime {
     clip.generation += 1;
     clip.started = true;
     const time = clip.playback.playing && clip.playback.direction < 0 ? clip.clip.length : 0;
-    clip.playback = { ...clip.playback, playing: false, time };
+    clip.playback = { ...at(clip.playback, time), playing: false };
     this.apply(clip);
   }
 
   /**
    * Moves to `time` and applies the values there. With `fireEvents`, the event
-   * keys passed over fire in that direction, the start included.
+   * keys passed over fire in that direction, both ends included, each once:
+   * those where it was unless they have fired, and those there not again.
    */
   setPosition(clip: TimelineClipObject, time: number, fireEvents = false): void {
     if (clip.destroyed || !Number.isFinite(time)) return;
     if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
-    const from = clip.playback.time;
+    const { time: from, keysFired } = clip.playback;
     const to = Math.min(clip.clip.length, Math.max(0, time));
-    clip.playback = { ...clip.playback, time: to };
+    const fired = fireEvents || (to === from && keysFired);
+    clip.playback = { ...at(clip.playback, to), ...(fired ? { keysFired: true } : {}) };
     this.apply(clip);
-    if (fireEvents && to !== from) this.fireStep(clip, [{ from, to, includeFrom: true, includeTo: false }], 0, false);
+    if (fireEvents && (to !== from || !keysFired)) this.fireStep(clip, [{ from, to, includeFrom: !keysFired, includeTo: true }], 0, false);
   }
 
   /** Never below 0: Reverse plays backwards. */
