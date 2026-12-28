@@ -332,6 +332,14 @@ it("reports a pass value whose parameter the Material lacks or has as another ty
   expect(typed.diagnostics).toEqual([expect.objectContaining({ code: "material.parameter", message: expect.stringContaining('"Gain"') })]);
 });
 
+it("names the domain rule when a pass's Material is changed to another domain", async () => {
+  const { graph, tasks, diagnostics } = host([gainDocument()]);
+  await graph.buildAsync();
+  expect(diagnostics).toEqual([]);
+  await tasks[0]!.replaceDocument(createDefaultMaterialDocument("Surface"));
+  expect(diagnostics).toEqual([expect.objectContaining({ code: "material.framegraph.domain" })]);
+});
+
 it("hot rebuilds without retaining old apply callbacks and ignores queued updates after disposal", async () => {
   const {
     graph,
