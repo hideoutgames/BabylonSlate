@@ -909,7 +909,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getSceneLayerZOrder: (layer) => layer instanceof SceneLayer && !layer.destroyed ? layer.zOrder : 0,
     setSceneLayerZOrder: (layer, zOrder) => {
       const guid = sceneLayerGuidOf(layer);
-      if (guid) services.setSceneLayerZOrder?.(guid, Number(zOrder));
+      const order = Number(zOrder);
+      if (guid && Number.isFinite(order)) services.setSceneLayerZOrder?.(guid, order);
     },
     getLayoutBlock: (target, block) => scriptLayoutBlock(services.getWorld?.(), target, layoutBlockName(block)),
     getCanvasPosition: (target) => {
