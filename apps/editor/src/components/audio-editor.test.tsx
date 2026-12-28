@@ -1,3 +1,4 @@
+import { strayReferences } from "@haptic/editor-kit/test-support/stray-references";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { setEditorQuiet } from "../lib/editor-quiet";
@@ -252,4 +253,10 @@ describe("Audio editor docks", () => {
     }
     expect(decodeAudioData).toHaveBeenCalledTimes(1);
   });
+});
+
+it("labels a clip's Weight in its own window while another sound is open", () => {
+  const clips = <AudioClips path="assets/Jump.hasset" assetName="Jump" payload={{ clips: [{ chunkId: "source", name: "Jump", weight: 1 }] }} onChange={vi.fn()} />;
+  render(<><div>{clips}</div><div data-testid="shown">{clips}</div></>);
+  expect(strayReferences(screen.getByTestId("shown"))).toEqual([]);
 });

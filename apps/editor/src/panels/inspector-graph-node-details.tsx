@@ -1,4 +1,4 @@
-import { useMemo, useRef, type Dispatch, type SetStateAction } from "react";
+import { useId, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { assetTypeLabel, type SerializedGraph } from "@haptic/core";
 import {
   AssetPicker,
@@ -186,6 +186,7 @@ export function GraphNodeDetails({
   delegateSignatures = [],
   animClipGraph = null,
 }: GraphNodeDetailsProps) {
+  const fieldsId = useId();
   const { dataAssets, objectClassEntries, typeAssets } = catalogs;
   const { assetRegistry, registryEpoch } = useRegistryState();
   const extensionAssetTypes = useExtensionAssetTypes();
@@ -457,9 +458,9 @@ export function GraphNodeDetails({
                   ) || undefined
                 }
               >
-                <FieldLabel htmlFor="command-name">Command Name</FieldLabel>
+                <FieldLabel htmlFor={`${fieldsId}-name`}>Command Name</FieldLabel>
                 <Input
-                  id="command-name"
+                  id={`${fieldsId}-name`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.commandName ?? "")}
                   data-testid="command-name"
@@ -478,11 +479,11 @@ export function GraphNodeDetails({
                 ) : null}
               </Field>
               <Field>
-                <FieldLabel htmlFor="command-description">
+                <FieldLabel htmlFor={`${fieldsId}-description`}>
                   Description
                 </FieldLabel>
                 <Input
-                  id="command-description"
+                  id={`${fieldsId}-description`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.description ?? "")}
                   data-testid="command-description"
@@ -492,9 +493,9 @@ export function GraphNodeDetails({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="command-category">Category</FieldLabel>
+                <FieldLabel htmlFor={`${fieldsId}-category`}>Category</FieldLabel>
                 <Input
-                  id="command-category"
+                  id={`${fieldsId}-category`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.category ?? "game")}
                   data-testid="command-category"

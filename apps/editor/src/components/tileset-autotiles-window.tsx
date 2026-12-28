@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -307,6 +308,7 @@ export function TilesetAutotiles({
   /** Every edit is one undo step; `mergeKey` names it. */
   onChange: (next: Record<string, unknown>, mergeKey: string) => void;
 }) {
+  const layoutLabelId = useId();
   const tileset = useMemo(() => ensureTilesetTiles(normalizeTilesetPayload(payload)), [payload]);
   const terrains = useMemo(() => tileset.terrains ?? [], [tileset]);
   const terrainName = (id: string) => terrains.find((terrain) => terrain.id === id)?.name ?? id;
@@ -869,7 +871,7 @@ export function TilesetAutotiles({
           >
             {border === undefined ? (
               <>
-                <span className="text-xs text-muted-foreground" id="tileset-autotiles-layout-label">Layout</span>
+                <span className="text-xs text-muted-foreground" id={layoutLabelId}>Layout</span>
                 <ToggleGroup
                   variant="outline"
                   size="touch"
@@ -879,7 +881,7 @@ export function TilesetAutotiles({
                     const next = value[0] as TilesetTerrainStyle | undefined;
                     if (next) requestLayout(next);
                   }}
-                  aria-labelledby="tileset-autotiles-layout-label"
+                  aria-labelledby={layoutLabelId}
                 >
                   <ToggleGroupItem value="sides" className="text-xs" data-testid="tileset-autotiles-layout-sides">
                     4 Sides

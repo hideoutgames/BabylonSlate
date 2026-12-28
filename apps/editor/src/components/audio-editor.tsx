@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -516,6 +516,7 @@ export function AudioClips({
   /** A Weight scrub passes one merge key per clip so it is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
+  const listId = useId();
   const { writeAudioClipChunk, removeAudioClipChunk } = useDocumentActions();
   const audio = fillEmptySourceClipName(payload, assetName);
   // Clip writes await storage; their follow-up commit must start from the
@@ -569,12 +570,12 @@ export function AudioClips({
                   {share}%
                 </span>
               ) : null}
-              <Label htmlFor={`audio-clip-${index}-weight`} className="shrink-0 text-xs font-normal text-muted-foreground">
+              <Label htmlFor={`${listId}-${index}-weight`} className="shrink-0 text-xs font-normal text-muted-foreground">
                 Weight
               </Label>
               <div className="w-20 shrink-0">
                 <NumericDragField
-                  id={`audio-clip-${index}-weight`}
+                  id={`${listId}-${index}-weight`}
                   disabled={busy}
                   value={clip.weight}
                   min={0}

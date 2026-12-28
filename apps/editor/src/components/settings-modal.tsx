@@ -324,8 +324,10 @@ export function SettingsModal({
     const frame = requestAnimationFrame(() => {
       // A setting that shows only while another is on (Local Shadow Light Budget) opens at its sub-category's first.
       const { targetId, sectionId } = pendingFocus;
-      const target = !targetId ? null : document.getElementById(targetId) ?? settingsBodyRef.current?.querySelector<HTMLElement>(
-        `[data-testid="settings-section-${sectionId}"] [data-slot="disclosure-section-content"]`) ?? null;
+      const find = (selector: string) => settingsBodyRef.current?.querySelector<HTMLElement>(selector);
+      // A PropertyGrid row's control has an id of its grid's own, so it is found by its test id.
+      const target = !targetId ? null : find(`[id=${JSON.stringify(targetId)}]`) ?? find(`[data-testid=${JSON.stringify(targetId)}]`)
+        ?? find(`[data-testid="settings-section-${sectionId}"] [data-slot="disclosure-section-content"]`) ?? null;
       const control = target?.matches("input, button, select, textarea, [tabindex]")
         ? target
         : target?.querySelector<HTMLElement>("input, button, select, textarea, [tabindex]");

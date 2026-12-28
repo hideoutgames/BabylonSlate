@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   AssetPicker,
   AssetPickerControl,
@@ -102,6 +102,7 @@ export function PostProcessPassList({
   pick: controlledPick,
   onPickChange,
 }: PostProcessPassListProps) {
+  const listId = useId();
   const [ownPick, setOwnPick] = useState<PostProcessPassPick>(null);
   const pick = controlledPick === undefined ? ownPick : controlledPick;
   const setPick = (next: PostProcessPassPick) => {
@@ -123,7 +124,7 @@ export function PostProcessPassList({
           onChange={onChange}
           renderItemHeader={({ item, index }) => {
             const asset = assets.find((entry) => entry.guid === item.materialGuid);
-            const id = `${idPrefix}-${index}-material`;
+            const id = `${listId}-${index}-material`;
             return (
               <div className="flex items-center gap-1">
                 <Field className="min-w-0 flex-1 gap-0">
@@ -138,7 +139,7 @@ export function PostProcessPassList({
                       size="sm"
                       className="w-full min-w-0 justify-start pointer-coarse:min-h-[var(--touch-control)]"
                       title={asset ? `${asset.name} — ${asset.path}` : `Missing Asset: ${item.materialGuid}`}
-                      data-testid={id}
+                      data-testid={`${idPrefix}-${index}-material`}
                       onClick={() => setPick({ id: item.id })}
                     >
                       {selectedPickerIdentity({ ...assetRowIdentity(asset), displayType: undefined }, "Missing Asset")}
@@ -152,11 +153,11 @@ export function PostProcessPassList({
           renderItem={({ item, index, onChange: change }) => (
             <div className="flex items-center justify-between gap-2 px-2 pointer-coarse:flex-wrap">
               <Field orientation="horizontal" className="w-fit min-h-7 gap-1 pointer-coarse:min-h-[var(--touch-control)]">
-                <FieldLabel htmlFor={`${idPrefix}-${index}-enabled`}>Enabled</FieldLabel>
+                <FieldLabel htmlFor={`${listId}-${index}-enabled`}>Enabled</FieldLabel>
                 <Switch
                   size="sm"
                   className="pointer-coarse:after:-inset-y-[15px]"
-                  id={`${idPrefix}-${index}-enabled`}
+                  id={`${listId}-${index}-enabled`}
                   data-testid={`${idPrefix}-${index}-enabled`}
                   aria-label={`Pass ${index + 1} Enabled`}
                   checked={item.enabled !== false}
@@ -166,12 +167,12 @@ export function PostProcessPassList({
               {scalable ? (
                 <Field orientation="horizontal" className="w-fit min-h-7 gap-1 pointer-coarse:min-h-[var(--touch-control)]">
                   <LabelHint hint="Quality settings may draw this pass at a lower resolution.">
-                    <FieldLabel htmlFor={`${idPrefix}-${index}-scalable`}>Scalable</FieldLabel>
+                    <FieldLabel htmlFor={`${listId}-${index}-scalable`}>Scalable</FieldLabel>
                   </LabelHint>
                   <Switch
                     size="sm"
                     className="pointer-coarse:after:-inset-y-[15px]"
-                    id={`${idPrefix}-${index}-scalable`}
+                    id={`${listId}-${index}-scalable`}
                     aria-label={`Pass ${index + 1} Scalable Resolution`}
                     checked={item.scalable === true}
                     onCheckedChange={(next) => change({ ...item, scalable: next })}
