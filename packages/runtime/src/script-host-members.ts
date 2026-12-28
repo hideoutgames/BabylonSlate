@@ -347,6 +347,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       reportMissingComponent(target, `${node} has no effect on "{name}": it has no ${node.includes("Light") ? "Light" : "Camera"} component.`);
       return;
     }
+    // A value that is not a finite number keeps the current one.
+    if (typeof value !== "boolean" && ![value].flat().every(Number.isFinite)) return;
     const current = component.getVariable(name);
     const unchanged = Array.isArray(value)
       ? Array.isArray(current) && current.length === value.length && value.every((entry, index) => current[index] === entry)
