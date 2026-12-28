@@ -12,6 +12,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { GLTFLoaderAnimationStartMode } from "@babylonjs/loaders/glTF/glTFFileLoader";
 import {
   gltfAnimationClips,
+  gltfNodeName,
   type GlbBrowseAnimation,
 } from "@haptic/assets";
 import { gltfLoaderExtension, packedGltfBytes } from "./model-mesh";
@@ -166,6 +167,9 @@ export async function loadModelContainer(
               [];
             for (const [index, animation] of animations.entries())
               animation.name = clips[index]!.name;
+            // Under the names the import gives their bones, which Skeletons, sockets and retargeting look them up by.
+            for (const [index, node] of ((data.json as { nodes?: { name?: string }[] }).nodes ?? []).entries())
+              node.name = gltfNodeName(node, index);
           },
         },
       },

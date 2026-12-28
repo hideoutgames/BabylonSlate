@@ -853,11 +853,13 @@ function isCatalogBoneName(name: string): boolean {
   return !LOADER_ROOT_NAMES.has(name);
 }
 
-function nodeName(nodes: unknown[], index: number): string {
-  const node = nodes[index] as Record<string, unknown> | undefined;
-  if (typeof node?.name === "string" && node.name.length > 0) return node.name;
-  return `Node_${index}`;
+/** What node `index` is called, as a bone too: its own name, or one from its place in the file. */
+export function gltfNodeName(node: unknown, index: number): string {
+  const name = (node as { name?: unknown } | null | undefined)?.name;
+  return typeof name === "string" && name.length > 0 ? name : `Node_${index}`;
 }
+
+const nodeName = (nodes: unknown[], index: number): string => gltfNodeName(nodes[index], index);
 
 function clipTimeRange(
   animation: Record<string, unknown>,
