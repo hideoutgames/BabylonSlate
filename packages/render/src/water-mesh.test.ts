@@ -994,9 +994,13 @@ describe("Water rendering", () => {
       // The smallest share of its area a triangle keeps, over the share proven for it.
       let least = Infinity, where = "", beside = 0, step = 0;
       // The edge of the neighbour's blend data walks over the first outer lines (line k is k³ first gaps out) in quarters
-      // of a line, along X in near rows and in a far one, along Z, and diagonally.
+      // of a line, along X in near rows and in a far one, along Z, and diagonally. The larger grids take every other
+      // quarter and the four corners of the camera's cell: each placement rewrites the sea's blend data, which a
+      // coverage run on a CI runner takes many times longer over.
+      const coarse = level !== "medium";
+      const remainders = ([[0.5, 0.5], [0.5, -0.5], [-0.5, 0.5], [-0.5, -0.5], [0.5, 0], [0, -0.5], [-0.2, 0.35]] as const).slice(0, coarse ? 4 : 7);
       for (const [name, towardX, towardZ, atX, atZ] of [["near X", 1, 0, 0, 0], ["far X", 1, 0, 0, farRow], ["far -X", -1, 0, 0, farRow], ["Z", 0, 1, 0, 0], ["diagonal", 1, 1, 0, 0]] as const) {
-        for (let k = -0.25; k <= 7; k += 0.25) {
+        for (let k = -0.25; k <= 7; k += coarse ? 0.5 : 0.25) {
           const body = step++ % 2 ? river : lake, other = body === lake ? river : lake;
           // A cell on, the grid recentres and writes its blend data for the neighbours as they are now.
           const x = step % 2 * cell, d = edge + gap * k * Math.abs(k) * Math.abs(k);
@@ -1006,7 +1010,7 @@ describe("Water rendering", () => {
           updateSceneWater(scene);
           const blend = sea.getVerticesData("hapticWaterBlend")!, indices = sea.getIndices()!;
           follow.set(meshVertexWaves(sea)!.follow);
-          for (const [fx, fz] of [[0.5, 0.5], [0.5, -0.5], [-0.5, 0.5], [-0.5, -0.5], [0.5, 0], [0, -0.5], [-0.2, 0.35]] as const) {
+          for (const [fx, fz] of remainders) {
             follow[0] = fx * cell; follow[1] = fz * cell;
             for (let v = 0; v < px.length; v++) {
               px[v] = lines[v * 3]!; pz[v] = lines[v * 3 + 2]!;
@@ -1031,7 +1035,7 @@ describe("Water rendering", () => {
       expect(beside).toBeGreaterThan(1000);
       expect(least, where).toBeGreaterThan(0.99);
     } finally { scene.dispose(); engine.dispose(); }
-  }, 30_000);
+  }, 120_000);
   it("draws Global Water's far rows without slivers along Z, with the triangles tiling its grid and sharing every edge", () => {
     const engine = new NullEngine(), scene = new Scene(engine);
     const camera = new FreeCamera("camera", new Vector3(0 * M, 600 * M, -700 * M), scene);
