@@ -15,6 +15,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument, type MaterialDomain } from "@haptic/shader-graph";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { compileMaterialPlan } from "./material-compiler";
+import { SceneNormalBlock } from "./scene-normal-block";
 import { UnitDirectionBlock } from "./unit-direction-block";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
@@ -200,6 +201,19 @@ describe("Material inputs", () => {
     expect(transforms.length).toBeGreaterThan(0);
     // As a direction it would turn by the inverse transpose, as a normal does: wrong on a mesh scaled unevenly.
     for (const transform of transforms) expect(transform.transformAsDirection).toBe(false);
+  });
+
+  it("unpacks Scene Normal, which the scene's geometry buffer stores from 0 to 1", async () => {
+    const doc = surface("postProcess");
+    doc.edges = [];
+    node(doc, "facing", "input.sceneNormal");
+    wire(doc, "facing", "normal", "output", "color");
+    const result = await compile(doc);
+    const block = result.material.getBlockByName(`${nodeBlockName(doc, "facing")}_normal`) as SceneNormalBlock;
+    expect(block).toBeInstanceOf(SceneNormalBlock);
+    expect(block.normal.hasEndpoints).toBe(true);
+    const code = fragment(result.material.compiledShaders);
+    expect(code).toMatch(/vec3 (\w+) = \w+ \* 2\.0 - 1\.0;\s*vec3 \w+ = .* \? normalize\(\1\) : vec3\(0\.0\);/);
   });
 
   it("gives World Normal at unit length", async () => {

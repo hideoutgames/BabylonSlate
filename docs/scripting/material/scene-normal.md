@@ -20,5 +20,6 @@ Returns the world-space normal of the scene geometry at a position on the screen
 
 ## Notes
 
+- The length is 1. (0, 0, 0) where there is only sky, and on water.
 - Needs the scene's normal buffer. If it is unavailable, the pass is skipped and an error appears on this node.
 - Only in Post-Process materials, in the fragment stage.

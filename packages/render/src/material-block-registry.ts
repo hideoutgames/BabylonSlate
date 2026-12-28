@@ -4,6 +4,7 @@ import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
+import { SceneNormalBlock } from "./scene-normal-block";
 import { UnitDirectionBlock } from "./unit-direction-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
 import { WaterSurfaceBlock } from "./water-surface-block";
@@ -1644,15 +1645,19 @@ ADAPTERS["input.sceneDepth"] = ({ name, operation, plumbing }) => {
 };
 
 ADAPTERS["input.sceneNormal"] = ({ name, plumbing }) => {
+  const unpack = new SceneNormalBlock(`${name}_normal`);
   if (plumbing.logicalSceneBuffers) {
     const block = new LogicalSceneTextureBlock(name, "sceneNormal");
-    return sceneBufferSample(name, block, { normal: block.rgb });
+    block.rgb.connectTo(unpack.packed);
+    const sampled = sceneBufferSample(name, block, { normal: unpack.normal });
+    return { ...sampled, blocks: [...sampled.blocks, unpack] };
   }
   const prepass = new PrePassTextureBlock(name);
   const sample = new TextureBlock(`${name}_sample`, true);
   prepass.worldNormal.connectTo(sample.source);
-  const sampled = sceneBufferSample(name, sample, { normal: sample.rgb });
-  return { ...sampled, blocks: [prepass, ...sampled.blocks] };
+  sample.rgb.connectTo(unpack.packed);
+  const sampled = sceneBufferSample(name, sample, { normal: unpack.normal });
+  return { ...sampled, blocks: [prepass, ...sampled.blocks, unpack] };
 };
 
 ADAPTERS["custom.glsl"] = ({ name, operation }) => {
