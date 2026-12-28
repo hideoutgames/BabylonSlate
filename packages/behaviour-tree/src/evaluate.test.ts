@@ -1259,6 +1259,28 @@ describe("evaluateBehaviourTree", () => {
     expect(ticks).toBe(8);
   });
 
+  it("starts a Cooldown when a decorator ends the node's Loop", () => {
+    const patrol = node("patrol", "task", "bt.task.wait");
+    patrol.properties = { durationMs: 100 };
+    patrol.decorators.push(
+      { id: "loop", classId: "bt.decorator.loop", abortMode: "none", observedKeys: [], properties: { numLoops: 0 } },
+      { id: "calm", classId: "bt.decorator.blackboardIsSet", abortMode: "none", observedKeys: ["calm"], properties: { key: "calm" } },
+      { id: "rest", classId: "bt.decorator.cooldown", abortMode: "none", observedKeys: [], properties: { durationMs: 1000 } },
+    );
+    const doc = tree([node("root", "selector", "bt.composite.selector", ["patrol"]), patrol], "root");
+    const state = initialBehaviourTreeState({ calm: true });
+    for (let i = 0; i < 4; i += 1) stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("running");
+    state.blackboard.calm = false;
+    for (let i = 0; i < 2; i += 1) stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("failure");
+    state.blackboard.calm = true;
+    stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("failure");
+    for (let i = 0; i < 10; i += 1) stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("running");
+  });
+
   it("keeps a looped node's service timer across restarts, so a service slower than one iteration still fires", () => {
     const root = node("root", "sequence", "bt.composite.sequence", ["wait"]);
     root.decorators.push({

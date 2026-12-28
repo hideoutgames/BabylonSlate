@@ -756,6 +756,16 @@ function cooldownOnlyMemory(
   return keep;
 }
 
+/** Whether the node's Loop has restarted it in this execution, so a decorator that blocks it now ends a node that ran. */
+function hasLooped(
+  nodeId: string,
+  loopsByNode: EvaluationTree["loopsByNode"],
+  nodeMemory: Record<string, Record<string, unknown>>,
+): boolean {
+  const memory = nodeMemory[nodeId];
+  return memory !== undefined && loopsByNode.get(nodeId)?.some((entry) => typeof memory[entry.key] === "number") === true;
+}
+
 function resetNodeMemory(
   nodeMemory: Record<string, Record<string, unknown>>,
   id: string,
@@ -1238,6 +1248,7 @@ export function stepBehaviourTree(
     restarted ??= new Set<string>();
     const again = mode === "infinite" && restarted.has(node.id);
     resetSubtreeForLoop(nodes, lastResults, nodeMemory, node.id);
+    if (node.kind === "task") nodeMemory[node.id]![BETWEEN_RUNS] = true;
     restarted.add(node.id);
     frame.childIndex = 0;
     frame.opened = false;
@@ -1246,7 +1257,6 @@ export function stepBehaviourTree(
       yielded = true;
     }
     return true;
-    if (node.kind === "task") nodeMemory[node.id]![BETWEEN_RUNS] = true;
   };
 
   /** Nodes resumed from their `running` result this tick, whose children are walked again from the first. */
@@ -1278,6 +1288,7 @@ export function stepBehaviourTree(
       if (!frame.opened) {
         if (decoratorBlocks(node, blackboard, nodeMemory, options?.decoratorHost)) {
           setResult(lastResults, node.id, "failure", breakpoints);
+          if (hasLooped(node.id, loopsByNode, nodeMemory)) startCooldowns(node.id, cooldownsByNode, nodeMemory);
           stack.pop();
           continue;
         }
@@ -1300,6 +1311,7 @@ export function stepBehaviourTree(
         );
       }
       const memory = (nodeMemory[node.id] ??= {});
+      if (isBetweenLoopRuns(memory)) delete memory[BETWEEN_RUNS];
       const result = tickTask(node, blackboard, stepDt(), memory, options?.host);
       setResult(lastResults, node.id, result, breakpoints);
       if (result === "running") {
@@ -1309,7 +1321,6 @@ export function stepBehaviourTree(
       }
       if (loop(node, frame)) continue;
       startCooldowns(node.id, cooldownsByNode, nodeMemory);
-      if (isBetweenLoopRuns(memory)) delete memory[BETWEEN_RUNS];
       stack.pop();
       continue;
     }
@@ -1317,6 +1328,7 @@ export function stepBehaviourTree(
     if (!frame.opened) {
       if (decoratorBlocks(node, blackboard, nodeMemory, options?.decoratorHost)) {
         setResult(lastResults, node.id, "failure", breakpoints);
+        if (hasLooped(node.id, loopsByNode, nodeMemory)) startCooldowns(node.id, cooldownsByNode, nodeMemory);
         stack.pop();
         continue;
       }
