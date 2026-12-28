@@ -713,7 +713,7 @@ describe("P11 §18 acceptance", () => {
               properties: { key: "ok" },
             },
           ],
-          // Clears `ok` on the second tick, while the Hold task runs.
+          // Clears `ok` as the root starts, past its own check: the next tick aborts the Hold task.
           services: [{
             id: "clear", classId: "bt.service.setBlackboard", intervalMs: 100, randomDeviationMs: 0,
             properties: { key: "ok", value: false },
