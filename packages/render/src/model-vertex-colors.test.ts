@@ -8,7 +8,7 @@ import { loadModelContainer, modelMaterialIndexOf } from "./model-container";
 const RED_TO_BLUE = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 describe("glTF vertex colors", () => {
-  it("gives every mesh of a colored Material four components, white where the file has none", async () => {
+  it("gives a mesh's colors four components, and leaves a mesh without any as it is", async () => {
     // One Material draws a mesh with VEC3 colors, one with normalized VEC4 bytes and one with none; another draws no color at all.
     const primitive = (material: number, color?: number) => ({ material, attributes: { POSITION: 0, NORMAL: 1, ...(color === undefined ? {} : { COLOR_0: color }) } });
     const bytes = gltfByNumbers({
@@ -31,13 +31,13 @@ describe("glTF vertex colors", () => {
       expect(colors.map((entry) => entry && Array.from(entry))).toEqual([
         [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1],
         close([1, 0, 0, 0.2, 0, 1, 0, 0.2, 0, 0, 1, 0.2]),
-        Array(12).fill(1),
+        null,
         null,
       ]);
       // The Material's graph says what alpha does: an opaque one ignores it.
       expect(drawn.some((mesh) => mesh.hasVertexAlpha)).toBe(false);
       // Play rebuilds a static Model from the editor's copy, which reads colors four at a time.
-      expect(captureGlbBlueprint(container)!.geometries.map(({ colors: kept }) => kept?.length)).toEqual([12, 12, 12, undefined]);
+      expect(captureGlbBlueprint(container)!.geometries.map(({ colors: kept }) => kept?.length)).toEqual([12, 12, undefined, undefined]);
       container.dispose();
     } finally {
       scene.dispose();

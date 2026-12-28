@@ -89,21 +89,17 @@ function triangleList(mode: number, order: ArrayLike<number> | null, count: numb
 }
 
 /**
- * Every mesh of a Material that reads vertex colors needs them: a missing buffer reads as zero, which draws black, where
- * glTF takes white. The colors get four components, as the engine's own meshes have, and the Material alone says what
- * their alpha does, where Babylon would blend an opaque mesh by it.
+ * Gives vertex colors four components, as the engine's own meshes have, and leaves it to the Material what their alpha
+ * does, where Babylon would blend an opaque mesh by it.
  */
-function completeVertexColors(container: Pick<AssetContainer, "meshes">): void {
-  const meshes = container.meshes.filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.getTotalVertices() > 0);
-  const colored = new Set(meshes.filter((mesh) => mesh.isVerticesDataPresent(VertexBuffer.ColorKind)).map(modelMaterialIndexOf));
-  for (const mesh of meshes) {
-    if (!colored.has(modelMaterialIndexOf(mesh))) continue;
+function widenVertexColors(container: Pick<AssetContainer, "meshes">): void {
+  for (const mesh of container.meshes) {
+    if (!(mesh instanceof Mesh)) continue;
     mesh.hasVertexAlpha = false;
-    const buffer = mesh.getVertexBuffer(VertexBuffer.ColorKind);
-    if (buffer?.getSize() === 4) continue;
+    if (mesh.getVertexBuffer(VertexBuffer.ColorKind)?.getSize() !== 3) continue;
+    const rgb = mesh.getVerticesData(VertexBuffer.ColorKind)!;
     const colors = new Float32Array(mesh.getTotalVertices() * 4).fill(1);
-    const rgb = buffer && mesh.getVerticesData(VertexBuffer.ColorKind);
-    if (rgb) for (let vertex = 0; vertex * 4 < colors.length; vertex++) for (let c = 0; c < 3; c++) colors[vertex * 4 + c] = rgb[vertex * 3 + c]!;
+    for (let vertex = 0; vertex * 4 < colors.length; vertex++) for (let c = 0; c < 3; c++) colors[vertex * 4 + c] = rgb[vertex * 3 + c]!;
     mesh.setVerticesData(VertexBuffer.ColorKind, colors, false, 4);
   }
 }
@@ -176,7 +172,7 @@ export async function loadModelContainer(
     },
   );
   notePrimitives(container, json);
-  completeVertexColors(container);
+  widenVertexColors(container);
   addMissingFlatNormals(container);
   // glTF normalizes groups to frame zero, inserting a leading hold for DCC takes.
   // Keep source keys intact but play/seek only the authored range of each take.

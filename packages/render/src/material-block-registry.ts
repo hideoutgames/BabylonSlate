@@ -1,3 +1,4 @@
+import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
@@ -984,8 +985,8 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     return single(block, {}, { uv: block.output });
   },
   "input.vertexColor": (context) => {
-    const color = attributeInput("color", NodeMaterialBlockConnectionPointTypes.Color4, "color")(context);
-    return colorOutputs(context.name, color.outputs.color!, color.blocks);
+    const color = new VertexColorInputBlock(context.name);
+    return colorOutputs(context.name, color.output, [color]);
   },
   "input.particleColor": (context) => {
     // The emitter's colour is a display colour: decoded to linear where it enters the graph, as every graph colour
