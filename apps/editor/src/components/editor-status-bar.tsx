@@ -223,7 +223,10 @@ export function EditorStatusBar() {
         <p className="editor-status-summary">
           {errors}
           {problem ? (
-            <span role="status" title={problem === JOURNAL_PAUSED_LABEL ? JOURNAL_PAUSED_DETAIL : autoSaveStatus?.message}>{problem}</span>
+            <span role="status" title={problem === JOURNAL_PAUSED_LABEL ? JOURNAL_PAUSED_DETAIL : autoSaveStatus?.message}>
+              {problem}
+              {autoSaveStatus?.state === "error" ? <span className="sr-only">: {autoSaveStatus.message}</span> : null}
+            </span>
           ) : (
             <span role="status" className="editor-status-saved" title="All Changes Saved">
               <CheckIcon aria-hidden="true" />
@@ -247,6 +250,7 @@ export function EditorStatusBar() {
               : journalPaused
                 ? JOURNAL_PAUSED_LABEL
                 : saveStateLabel(dirtyDocuments.length, assets, projectDirty, recoveryAvailable)}
+          {autoSaveStatus?.state === "error" ? <span className="sr-only">: {autoSaveStatus.message}</span> : null}
         </span>
         {errors}
       </p>

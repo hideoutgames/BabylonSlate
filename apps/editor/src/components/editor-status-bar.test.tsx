@@ -215,7 +215,7 @@ describe("EditorStatusBar", () => {
       state.sync = service;
       state.autoSaveStatus = { state: "error", message: "Disk full" };
       renderIntegrated();
-      expect(screen.getByRole("status").textContent).toBe("Auto-Save Failed — Use Save All");
+      expect(screen.getByRole("status").textContent).toBe("Auto-Save Failed — Use Save All: Disk full");
     });
 
     it("replaces Pull and Push with the running transfer", async () => {

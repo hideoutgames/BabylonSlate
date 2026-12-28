@@ -1,4 +1,4 @@
-import { cloneElement, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
+import { cloneElement, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
 
@@ -43,9 +43,20 @@ function textBounds(element: Element | null): DOMRect {
   return text && text.width > 0 ? text : element.getBoundingClientRect();
 }
 
+/** What a label's hint also describes: the control it names, else the row's group (a vector's three fields). */
+function describedBy(label: Element | null): Element | null {
+  if (!label) return null;
+  const field = label.closest('[data-slot="field"]');
+  const control = label instanceof HTMLLabelElement ? label.control : null;
+  // A checkbox, switch or select keeps a hidden input for its form; the control is the element with the role.
+  if (control) return control.getAttribute("aria-hidden") === "true" ? field?.querySelector("[role=checkbox], [role=switch], [role=combobox]") ?? null : control;
+  return (label.id ? field?.querySelector(`[aria-labelledby~=${JSON.stringify(label.id)}]`) : null) ?? field;
+}
+
 /**
  * A label that explains itself in a tooltip instead of visible text: a row label or a graph node
- * title (graph pins use `GraphPinHint`). Hover or keyboard focus shows it; on touch a tap toggles it (long-press
+ * title (graph pins use `GraphPinHint`). Hover shows it, and so does Tab reaching the control the label names, which
+ * the hint describes for a screen reader; on touch a tap toggles it (long-press
  * stays the context menu) and does not focus or toggle the control. A dotted underline marks a
  * label that has one. The tooltip points at the label's text, never takes a press, and closes
  * when the pointer leaves the label.
@@ -69,6 +80,27 @@ export function LabelHint({
   const [open, setOpen] = useState(false);
   const touch = useRef(false);
   const element = useRef<Element | null>(null);
+  const hintId = useId();
+  const described = typeof hint === "string" ? hint : undefined;
+  // The control is the row's own, drawn elsewhere, so each render joins the hint to what describes it by then.
+  useEffect(() => {
+    const target = described ? describedBy(element.current) : null;
+    if (!target) return undefined;
+    const ids = (target.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+    const said = ids.some((id) => document.getElementById(id)?.textContent?.includes(described!));
+    if (!said && !ids.includes(hintId)) target.setAttribute("aria-describedby", [...ids, hintId].join(" "));
+    // Tab's release lands on the control it reached; a click into a field opens nothing.
+    const onKeyUp = (event: Event) => {
+      if ((event as KeyboardEvent).key === "Tab") setOpen(true);
+    };
+    const onFocusOut = () => setOpen(false);
+    target.addEventListener("keyup", onKeyUp);
+    target.addEventListener("focusout", onFocusOut);
+    return () => {
+      target.removeEventListener("keyup", onKeyUp);
+      target.removeEventListener("focusout", onFocusOut);
+    };
+  });
   const anchor = useMemo(() => ({
     getBoundingClientRect: () => textBounds(element.current),
     get contextElement() {
@@ -114,6 +146,7 @@ export function LabelHint({
           setOpen((current) => !current);
         }}
       />
+      {described ? <span id={hintId} hidden aria-label={described} /> : null}
       <TooltipContent anchor={anchor} className="max-w-64 whitespace-normal">{hint}</TooltipContent>
     </Tooltip>
   );
