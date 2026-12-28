@@ -1453,7 +1453,7 @@ describe("AssetRegistry", () => {
     expect(firstStartOfB).toBeGreaterThan(lastEndInSub);
   });
 
-  describe("a remount over the registry it replaces", () => {
+  describe("a rescan of a mounted root", () => {
     const DAY = 86_400_000;
     /** Files last written a day ago, as the clock then says, and a scan of them now. */
     async function openedProject() {
@@ -1466,51 +1466,103 @@ describe("AssetRegistry", () => {
       vi.setSystemTime(2 * DAY);
       const opened = new AssetRegistry(storage);
       await opened.mountRoot(projectContentRoot());
-      const reads = vi.spyOn(storage, "readBinaryRange");
-      const remount = async (previous: AssetRegistry) => {
+      const read = storage.readBinaryRange.bind(storage), reads = vi.spyOn(storage, "readBinaryRange");
+      /** Scans again; the files it read. */
+      const rescan = async (reread = false) => {
         reads.mockClear();
-        const registry = new AssetRegistry(storage, { previous });
-        await registry.mountRoot(projectContentRoot());
-        registry.releasePrevious();
-        return { registry, read: [...new Set(reads.mock.calls.map(([path]) => path))].sort() };
+        await opened.rescanning(() => opened.mountRoot(projectContentRoot()), { reread });
+        return [...new Set(reads.mock.calls.map(([path]) => path))].sort();
       };
-      return { storage, opened, remount };
+      return { storage, registry: opened, rescan, read, reads };
     }
 
     it("reads only the files whose size or mtime changed, and indexes what is on disk now", async () => {
-      const { storage, opened, remount } = await openedProject();
+      const { storage, registry, rescan } = await openedProject();
       // The same length as before: only the mtime tells.
       await writeAsset(storage, "assets/fx/edited.hasset", { guid: "edited", type: "Material", name: "After!" });
       await writeAsset(storage, "assets/fx/added.hasset", { guid: "added", type: "Material", name: "Added" });
       await storage.remove("assets/fx/removed.hasset");
 
-      const { registry, read } = await remount(opened);
-      expect(read).toEqual(["assets/fx/added.hasset", "assets/fx/edited.hasset"]);
+      expect(await rescan()).toEqual(["assets/fx/added.hasset", "assets/fx/edited.hasset"]);
       expect(registry.list().map(({ path, header }) => [path, header.name]).sort()).toEqual([
         ["assets/fx/added.hasset", "Added"], ["assets/fx/edited.hasset", "After!"], ["assets/kept.hasset", "Kept"],
       ]);
       // Its payload reads check storage, as ever: the kept locator is one a chunk read accepts.
       expect((await registry.getAssetLocator("kept")).path).toBe("assets/kept.hasset");
+      expect(await rescan(true)).toHaveLength(3);
     });
 
     it("reads a file changed just before the last scan again, since a second write may share its mtime", async () => {
-      const { storage, opened, remount } = await openedProject();
+      const { storage, registry, rescan } = await openedProject();
       await writeAsset(storage, "assets/kept.hasset", { guid: "kept", type: "Material", name: "One." });
-      const { registry: second } = await remount(opened);
+      await rescan();
       // Within the clock's tick and of the same length.
       await writeAsset(storage, "assets/kept.hasset", { guid: "kept", type: "Material", name: "Two." });
       vi.setSystemTime(3 * DAY);
 
-      const { registry: third, read } = await remount(second);
-      expect(read).toEqual(["assets/kept.hasset"]);
-      expect(third.getByGuid("kept")?.header.name).toBe("Two.");
-      expect((await remount(third)).read).toEqual([]);
+      expect(await rescan()).toEqual(["assets/kept.hasset"]);
+      expect(registry.getByGuid("kept")?.header.name).toBe("Two.");
+      expect(await rescan()).toEqual([]);
     });
 
     it("reads every file on storage whose revisions cannot tell writes apart", async () => {
-      const { storage, opened, remount } = await openedProject();
+      const { storage, rescan } = await openedProject();
       Object.defineProperty(storage, "hasStrongSourceRevisions", { value: undefined });
-      expect((await remount(opened)).read).toHaveLength(3);
+      expect(await rescan()).toHaveLength(3);
+    });
+
+    it("leaves out a file deleted between the folder's listing and its own read", async () => {
+      const { storage, registry, rescan, read, reads } = await openedProject();
+      await writeAsset(storage, "assets/kept.hasset", { guid: "kept", type: "Material", name: "Again" });
+      reads.mockImplementation(async (path, ...rest) => {
+        if (path === "assets/kept.hasset" && await storage.exists(path)) await storage.remove(path);
+        return read(path, ...rest);
+      });
+      await rescan();
+      expect(registry.list().map(({ path }) => path).sort()).toEqual(["assets/fx/edited.hasset", "assets/fx/removed.hasset"]);
+    });
+
+    it("waits for the write of a file it finds changing instead of failing", async () => {
+      const { storage, registry, rescan, read, reads } = await openedProject();
+      let finish!: () => void, writing = true, attempts = 0;
+      const held = new Promise<void>((resolve) => { finish = resolve; });
+      const written = registry.withAssetWrite("kept", async () => {
+        await held;
+        await writeAsset(storage, "assets/kept.hasset", { guid: "kept", type: "Material", name: "Written" });
+        writing = false;
+        await registry.reindexPath("assets/kept.hasset");
+      });
+      reads.mockImplementation(async (path, ...rest) => {
+        if (path !== "assets/kept.hasset" || !writing) return read(path, ...rest);
+        attempts++;
+        throw new SourceRevisionChangedError(`Source revision changed: ${path}`);
+      });
+      const scan = rescan(true);
+      scan.catch(() => {});
+      await vi.waitFor(() => expect(attempts).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(attempts).toBe(1);
+      finish();
+      await Promise.all([scan, written]);
+      expect(registry.getByGuid("kept")?.header.name).toBe("Written");
+    });
+
+    it("keeps an asset id with the root mounted first when both hold it", async () => {
+      const { storage, registry, rescan } = await openedProject();
+      await writeAsset(storage, "plugin/assets/own.hasset", { guid: "shared", type: "Material", name: "Plugin" });
+      const plugin = { id: "plugin:p", kind: "plugin" as const, pathPrefix: "plugin/assets" };
+      await registry.mountRoot(plugin);
+      await writeAsset(storage, "assets/copy.hasset", { guid: "shared", type: "Material", name: "Project" });
+      await rescan();
+      await registry.mountRoot(plugin);
+      expect(registry.getByGuid("shared")?.path).toBe("assets/copy.hasset");
+      expect(registry.listGuidConflicts()).toEqual([{ rootId: "plugin:p", path: "plugin/assets/own.hasset", guid: "shared", indexedPath: "assets/copy.hasset" }]);
+      // Once the copy is gone, the plugin's own is found again.
+      await storage.remove("assets/copy.hasset");
+      await rescan();
+      await registry.mountRoot(plugin);
+      expect(registry.getByGuid("shared")?.path).toBe("plugin/assets/own.hasset");
+      expect(registry.listGuidConflicts()).toEqual([]);
     });
   });
 

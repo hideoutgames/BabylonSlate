@@ -43,6 +43,7 @@ import {
 } from "./registry-texture-encoding";
 import { commitCompressedTexture, prepareAreaEmission, reconvertHdrEnvironment, setCompressionState } from "./registry-texture-rewrite";
 import { walkRoot } from "./registry-scan";
+import { adoptRootScan, rootCatalog } from "./registry-rescan";
 import { AtlasReferrerIndex } from "./registry-atlas";
 import { assetFileSuffix } from "./unique-names";
 import { buildFolderTree, isWithinFolder, joinRelative, joinRootPath, parentPath } from "./registry-paths";
@@ -155,7 +156,14 @@ export class AssetRegistry {
   private readonly pendingWrites: PendingWrites | null;
   private readonly storedValueTypes: AssetRegistryOptions["storedValueTypes"];
   private readonly writeRefusal: AssetRegistryOptions["writeRefusal"];
-  private previous: AssetRegistry | null;
+  private readonly scansFor: AssetRegistryOptions["scansFor"];
+  /** The roots whose scan has finished, each with the mount it belongs to: unmounting ends it. */
+  private readonly mounts = new Map<string, symbol>();
+  /** The last rescan asked for of each root: one runs at a time, or an older one's result could land last. */
+  private readonly rescans = new Map<string, Promise<void>>();
+  /** Running `rescanning` calls, and those that read every file. */
+  private quietRescans = 0;
+  private rereads = 0;
 
   constructor(storage: ProjectStorage, options: AssetRegistryOptions = {}) {
     this.storage = storage;
@@ -168,7 +176,7 @@ export class AssetRegistry {
     this.pendingWrites = options.pendingWrites ?? null;
     this.storedValueTypes = options.storedValueTypes;
     this.writeRefusal = options.writeRefusal;
-    this.previous = options.previous ?? null;
+    this.scansFor = options.scansFor;
     this.host = this.createHost();
   }
 
@@ -185,6 +193,7 @@ export class AssetRegistry {
       knownFolders: this.knownFolders,
       guidConflicts: this.guidConflicts,
       unreadableAssets: this.unreadableAssets,
+      modelFiles: this.modelFiles,
       sourceFiles: this.sourceFiles,
       alignmentRequeues: this.alignmentRequeues,
       textureWriteChain: this.textureWriteChain,
@@ -222,7 +231,9 @@ export class AssetRegistry {
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
       indexScannedHeader: (rootId, path, header, mtime, locator, scanned) => this.indexHeader(rootId, path, header, false, mtime, locator, false, scanned),
+      removeFromIndex: (asset, preserveInbound) => this.removeFromIndex(asset, preserveInbound),
       previousCatalog: (root, path, stamp) => this.previousCatalog(root, path, stamp),
+      scannedWriteSettled: async (path) => this.scansFor?.registry.pathWritesSettled(path),
       repathUnlistedFiles: (map) => this.repathUnlistedFiles(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
@@ -507,41 +518,81 @@ export class AssetRegistry {
   }
 
   /**
-   * What the replaced registry read of a file its listing still shows as `stamp`. Only on storage whose revisions tell
-   * every write apart: each payload read then checks the locator, and reads the catalog again if a write kept both.
+   * What the registry this one scans for read of a file its listing still shows as `stamp`. Only on storage whose
+   * revisions tell every write apart: each payload read then checks the locator, and reads the catalog again if a write
+   * kept both.
    */
   private previousCatalog(root: ContentRoot, path: string, stamp: FileStamp): AssetCatalogRead | null {
-    const known = this.previous?.byPath.get(path);
-    const storage = this.storageOf(root);
+    if (!this.scansFor || this.scansFor.reread) return null;
+    const { registry } = this.scansFor, known = registry.byPath.get(path), storage = this.storageOf(root);
     if (!known?.locator || known.placeholder || !known.scanned || !storage.hasStrongSourceRevisions) return null;
-    if (known.scanned.size !== stamp.size || known.scanned.mtime !== stamp.mtime || this.previous!.storageForAsset(known) !== storage) return null;
+    if (known.scanned.size !== stamp.size || known.scanned.mtime !== stamp.mtime || registry.storageForAsset(known) !== storage) return null;
     return { header: known.header, locator: known.locator };
   }
 
-  /** The remount is over: later scans read every file, and the replaced registry can be collected. */
-  releasePrevious(): void {
-    this.previous = null;
-  }
-
   /**
-   * Scan a root into the index, replacing what an earlier mount of the same
-   * id indexed. A folder that cannot be listed fails the mount and leaves the
-   * root unmounted: a partial index would hide the folder's assets, and
-   * deleting that folder would remove them unseen.
+   * Scan a root into the index. A folder that cannot be listed fails the mount and leaves the root unmounted: a
+   * partial index would hide the folder's assets, and deleting that folder would remove them unseen. A root that is
+   * mounted already is scanned again in place (`rescanRoot`).
    */
   async mountRoot(root: ContentRoot): Promise<void> {
-    if (this.roots.has(root.id)) this.unmountRoot(root.id);
+    const mounted = this.roots.get(root.id);
+    if (mounted && this.mounts.has(root.id) && mounted.pathPrefix === root.pathPrefix && this.storageOf(mounted) === this.storageOf(root)) return this.rescanRoot(root);
+    if (mounted) this.unmountRoot(root.id);
     this.roots.set(root.id, root);
     this.changed();
-    const storage = this.storageOf(root);
     try {
-      if (storage.withReadScope) {
-        await storage.withReadScope((reader) => walkRoot(this.host, root, root.pathPrefix, reader));
-      } else await walkRoot(this.host, root, root.pathPrefix, storage);
+      await this.walk(root);
     } catch (error) {
       // A remount of this id meanwhile owns the root now.
       if (this.roots.get(root.id) === root) this.unmountRoot(root.id);
       throw error;
+    }
+    if (this.roots.get(root.id) === root) this.mounts.set(root.id, Symbol());
+  }
+
+  private async walk(root: ContentRoot): Promise<void> {
+    const storage = this.storageOf(root);
+    if (storage.withReadScope) await storage.withReadScope((reader) => walkRoot(this.host, root, root.pathPrefix, reader));
+    else await walkRoot(this.host, root, root.pathPrefix, storage);
+  }
+
+  /**
+   * Scans a mounted root again. The registry goes on reading and writing meanwhile: the scan fills a registry of its
+   * own, whose result is taken over in one step (`adoptRootScan`), so running and queued writes keep their order and
+   * what they change is not lost to an older read. A scan that fails leaves the index as it was.
+   */
+  private rescanRoot(root: ContentRoot): Promise<void> {
+    const mount = this.mounts.get(root.id), scansFor = { registry: this as AssetRegistry, reread: this.rereads > 0 };
+    const rescan = (this.rescans.get(root.id) ?? Promise.resolve()).then(async () => {
+      if (this.mounts.get(root.id) !== mount) return;
+      const before = rootCatalog(this.host, root);
+      const scan = new AssetRegistry(this.storage, { blobs: this.blobs, scansFor });
+      await scan.mountRoot(root);
+      if (this.mounts.get(root.id) !== mount) return;
+      this.roots.set(root.id, root);
+      const adopt = () => adoptRootScan(this.host, root, rootCatalog(scan.host, root), before);
+      if (this.quietRescans > 0) this.atlas.quietly(adopt);
+      else adopt();
+    });
+    const settled = rescan.then(() => undefined, () => undefined);
+    this.rescans.set(root.id, settled);
+    void settled.then(() => { if (this.rescans.get(root.id) === settled) this.rescans.delete(root.id); });
+    return rescan;
+  }
+
+  /**
+   * Runs `work`, a rescan of the roots after something outside may have changed them. What it finds is on disk already,
+   * so the atlas status listener is not told of it. `reread` reads every file, not only those the listing shows changed.
+   */
+  async rescanning<T>(work: () => Promise<T>, options: { reread?: boolean } = {}): Promise<T> {
+    const reread = Number(options.reread === true);
+    this.quietRescans += 1;
+    this.rereads += reread;
+    try { return await work(); }
+    finally {
+      this.quietRescans -= 1;
+      this.rereads -= reread;
     }
   }
 
@@ -565,6 +616,7 @@ export class AssetRegistry {
 
   unmountRoot(rootId: string): void {
     const root = this.roots.get(rootId);
+    this.mounts.delete(rootId);
     if (this.roots.delete(rootId)) this.changed();
     for (const asset of [...this.byGuid.values()]) {
       if (asset.rootId === rootId) {
@@ -857,7 +909,8 @@ export class AssetRegistry {
       const next = { ...conflict, path: map(conflict.path), indexedPath: map(conflict.indexedPath) };
       if (next.path === conflict.path && next.indexedPath === conflict.indexedPath) continue;
       this.guidConflicts.delete(path);
-      this.guidConflicts.set(next.path, next);
+      // A rescan in the middle of the move met the file in both places: it is one file now.
+      if (next.path !== next.indexedPath) this.guidConflicts.set(next.path, next);
     }
     for (const [path, unreadable] of [...this.unreadableAssets]) {
       const next = { ...unreadable, path: map(unreadable.path) };
@@ -1155,17 +1208,13 @@ export class AssetRegistry {
    * or more for a large Texture, and fails every read meanwhile: whoever retries such a read waits here first.
    */
   async assetWritesSettled(guids: Iterable<string>, signal?: AbortSignal): Promise<void> {
-    const writes = [...guids].flatMap((guid) => this.textureWriteChain.get(guid) ?? []);
-    if (!writes.length || signal?.aborted) return;
-    let stop!: () => void;
-    const stopped = new Promise<void>((resolve) => { stop = resolve; });
-    const timer = setTimeout(stop, ASSET_WRITE_WAIT_MS);
-    signal?.addEventListener("abort", stop, { once: true });
-    try { await Promise.race([Promise.all(writes), stopped]); }
-    finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", stop);
-    }
+    await settled([...guids].flatMap((guid) => this.textureWriteChain.get(guid) ?? []), signal);
+  }
+
+  /** `assetWritesSettled` for whatever asset is at `path`; where there is none yet, for the files being created. */
+  private async pathWritesSettled(path: string): Promise<void> {
+    const guid = this.byPath.get(path)?.header.guid;
+    await (guid === undefined ? settled([...this.creationWrites]) : this.assetWritesSettled([guid]));
   }
 
   /** New GUIDs are not in the asset queue yet, but their files belong in a pending move. */
@@ -1422,9 +1471,8 @@ export class AssetRegistry {
 
   private removeFromIndex(asset: IndexedAsset, preserveInbound = false): void {
     this.byGuid.delete(asset.header.guid);
-    if (this.byPath.get(asset.path) === asset) {
-      this.byPath.delete(asset.path);
-    }
+    // By asset id: a rescan may have indexed the same file again while an operation held on to `asset`.
+    if (this.byPath.get(asset.path)?.header.guid === asset.header.guid) this.byPath.delete(asset.path);
     this.changed();
     this.atlas.setReferrer(asset.header.guid, []);
     for (const dep of asset.header.dependencies) {
@@ -1441,4 +1489,18 @@ export class AssetRegistry {
 
 function sameList(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   return a === b || (!!a && !!b && a.length === b.length && a.every((entry, index) => entry === b[index]));
+}
+
+/** Resolves when `writes`, none of which rejects, have ended, or after `ASSET_WRITE_WAIT_MS`, or when `signal` aborts. */
+async function settled(writes: readonly Promise<void>[], signal?: AbortSignal): Promise<void> {
+  if (!writes.length || signal?.aborted) return;
+  let stop!: () => void;
+  const stopped = new Promise<void>((resolve) => { stop = resolve; });
+  const timer = setTimeout(stop, ASSET_WRITE_WAIT_MS);
+  signal?.addEventListener("abort", stop, { once: true });
+  try { await Promise.race([Promise.all(writes), stopped]); }
+  finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
 }

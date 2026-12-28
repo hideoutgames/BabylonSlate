@@ -44,9 +44,7 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
     // The moved file's own time, which the next scan reads too.
     const mtime = await host.statMtime(storage, newPath);
     // Keep inbound refs: guid identity is unchanged, only the storage path moves.
-    if (host.byPath.get(asset.path) === asset) {
-      host.byPath.delete(asset.path);
-    }
+    if (host.byPath.get(asset.path)?.header.guid === guid) host.byPath.delete(asset.path);
     // A locator names the old path; the next read resolves the moved file.
     const moved: IndexedAsset = { ...asset, path: newPath, locator: undefined, scanned: undefined, mtime };
     host.byGuid.set(guid, moved);

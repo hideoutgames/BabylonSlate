@@ -32,6 +32,14 @@ export class AtlasReferrerIndex {
     this.atlasStatusBefore.clear();
   }
 
+  /** Runs `change` without telling the listener what it changes. */
+  quietly(change: () => void): void {
+    const listener = this.atlasStatusListener;
+    this.atlasStatusListener = null;
+    try { change(); }
+    finally { this.atlasStatusListener = listener; }
+  }
+
   /** Record the textures a header just indexed (not a placeholder) samples, if its type is an atlas referrer. */
   indexReferrer(header: HassetHeader): void {
     if (!ATLAS_REFERRER_TYPES.has(header.type)) return;

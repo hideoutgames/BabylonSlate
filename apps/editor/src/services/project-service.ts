@@ -1450,20 +1450,20 @@ export class ProjectService {
     this.sourceSession++;
   }
 
-  private mountAssetRegistry(previous: AssetRegistry | null = null): Promise<AssetRegistry> {
-    const session = this.sourceSession;
-    const promise = this.mountAssetRegistryAttempt(session, previous);
-    const mount = { session, promise };
-    this.registryMounts.add(mount);
-    const finished = () => { this.registryMounts.delete(mount); };
+  private mountAssetRegistry(): Promise<AssetRegistry> {
+    return this.trackMount((session) => this.mountAssetRegistryAttempt(session));
+  }
+
+  /** Counts a mount or rescan as running (`registryMounts`) for the session it was started in. */
+  private trackMount(mount: (session: number) => Promise<AssetRegistry>): Promise<AssetRegistry> {
+    const session = this.sourceSession, promise = mount(session), entry = { session, promise };
+    this.registryMounts.add(entry);
+    const finished = () => { this.registryMounts.delete(entry); };
     void promise.then(finished, finished);
     return promise;
   }
 
-  private async mountAssetRegistryAttempt(session: number, previous: AssetRegistry | null): Promise<AssetRegistry> {
-    const maxDimension =
-      this.loadedTextureSettings?.maxTextureDimension ??
-      DEFAULT_TEXTURE_ENCODE_SETTINGS.maxDimension;
+  private async mountAssetRegistryAttempt(session: number): Promise<AssetRegistry> {
     const registry = new AssetRegistry(this.storage, {
       pendingWrites: this.pendingWrites,
       blobs: this.blobs,
@@ -1472,22 +1472,34 @@ export class ProjectService {
       runImport: runImportOffMainThread,
       storedValueTypes,
       writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
-      ...(previous ? { previous } : {}),
-    });
-    registry.setEncodePipeline(this.textures.queue, {
-      ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
-      maxDimension,
     });
     registry.setOwnWriteListener(this.reportOwnAssetWrite);
     registry.setOwnSetChangeListener(this.reportOwnAssetSetChange);
     registry.setCreatedTextureListener(({ header }) => this.textures.noteCreatedTexture(header));
-    // A remount reports only conflicts and unreadable files the previous catalog did not have.
+    await this.scanAssetRoots(session, registry);
+    // Mounting only builds the catalog: `loadCurrentProject` resumes pending encodes, and re-encoding what is
+    // compressed is an explicit maintenance operation.
+    registry.setAtlasStatusListener((guids) => {
+      this.textures.reconcileInBackground(guids);
+    });
+    return registry;
+  }
+
+  /** Scans the project's folder into `registry`, for the first time or again, and mounts what its plugins and extensions add. */
+  private async scanAssetRoots(session: number, registry: AssetRegistry): Promise<void> {
+    registry.setEncodePipeline(this.textures.queue, {
+      ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
+      maxDimension: this.loadedTextureSettings?.maxTextureDimension ?? DEFAULT_TEXTURE_ENCODE_SETTINGS.maxDimension,
+    });
+    // A rescan reports only conflicts and unreadable files the catalog did not have before.
     const reportedConflicts = new Set((this.assetRegistry?.listGuidConflicts() ?? []).map((conflict) => conflict.path));
     const reportedUnreadable = new Set((this.assetRegistry?.listUnreadableAssets() ?? []).map((file) => `${file.path}\n${file.reason}`));
     await registry.mountRoot(projectContentRoot());
     if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.assetRegistry = registry;
     this.assetRegistrySession = session;
+    // A rescanned catalog is handed out as another object, as a new one is: views keyed on it read it again.
+    this.registryViews.delete(registry);
     for (const conflict of registry.listGuidConflicts()) {
       if (reportedConflicts.has(conflict.path)) continue;
       this.pushDiagnostic(`${conflict.path} is hidden: it has the same asset id as ${conflict.indexedPath}. Remove the copy or import it again to give it its own id.`);
@@ -1499,7 +1511,6 @@ export class ProjectService {
     await this.syncPlugins();
     // A fresh registry starts without the gameplay extension roots the service last mounted.
     await this.mountExtensionContent(registry, this.extensions.getGameplayExtensions());
-    registry.releasePrevious();
     if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.projectSearchIndex = new ProjectSearchIndex(this.storage, {
       blobs: this.blobs,
@@ -1510,12 +1521,6 @@ export class ProjectService {
       extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });
     this.bindThumbnailWriter();
-    // Mounting only builds the catalog: `loadCurrentProject` resumes pending encodes, and re-encoding what is
-    // compressed is an explicit maintenance operation.
-    registry.setAtlasStatusListener((guids) => {
-      this.textures.reconcileInBackground(guids);
-    });
-    return registry;
   }
 
   private mountExtensionContent(registry: AssetRegistry, extensions: readonly ExtensionDescriptor[]): Promise<void> {
@@ -1622,7 +1627,13 @@ export class ProjectService {
    * that put files back as they were (a failed rename's restore) or let another writer replace them (a pull).
    */
   async remountRegistry(options: { reread?: boolean } = {}): Promise<AssetRegistry> {
-    await this.mountAssetRegistry(options.reread ? null : this.encodeRegistry());
+    // The registry stays the open project's own, so writes that are running or queued on it go on (`mountRoot`).
+    const registry = this.encodeRegistry();
+    if (!registry) await this.mountAssetRegistry();
+    else await this.trackMount(async (session) => {
+      await registry.rescanning(() => this.scanAssetRoots(session, registry), options);
+      return registry;
+    });
     return this.registry!;
   }
 

@@ -159,10 +159,10 @@ export interface AssetRegistryOptions {
    */
   writeRefusal?: (path: string) => string | null;
   /**
-   * The registry this one replaces (a remount): the next scan of each root takes the catalog of a file the listing shows
-   * unchanged (`FileStamp`) from it instead of reading the file. `releasePrevious` lets it go once the roots are mounted.
+   * The registry this one scans a root for (`AssetRegistry.mountRoot`). The catalog of a file the listing shows unchanged
+   * (`FileStamp`) comes from it instead of the file, unless `reread`, and a file it is writing is waited for.
    */
-  previous?: AssetRegistry;
+  scansFor?: { registry: AssetRegistry; reread: boolean };
 }
 
 /** See `AssetRegistryOptions.storedValueTypes`. */
@@ -210,6 +210,8 @@ export interface RegistryHost extends Pick<
   readonly knownFolders: ReadonlySet<string>;
   readonly guidConflicts: Map<string, GuidConflict>;
   readonly unreadableAssets: Map<string, UnreadableAsset>;
+  /** Model files (`.glb`) the scans listed, by path. */
+  readonly modelFiles: Map<string, ModelSourceEntry>;
   /** Code source files (`.ts`) known to exist (`noteCompanion`). */
   readonly sourceFiles: ReadonlySet<string>;
   readonly alignmentRequeues: Set<string>;
@@ -253,8 +255,12 @@ export interface RegistryHost extends Pick<
     locator: AssetSourceLocator,
     scanned?: FileStamp,
   ): IndexedAsset;
-  /** The catalog the registry this one replaces read of a file still listed as `stamp`, or null (`AssetRegistryOptions.previous`). */
+  /** Drops an entry from the index; `preserveInbound` keeps who refers to it, for an asset that is indexed again. */
+  removeFromIndex(asset: IndexedAsset, preserveInbound?: boolean): void;
+  /** What `AssetRegistryOptions.scansFor` read of a file still listed as `stamp`, or null. */
   previousCatalog(root: ContentRoot, path: string, stamp: FileStamp): AssetCatalogRead | null;
+  /** Waits, for a bounded time, for the write `AssetRegistryOptions.scansFor` runs on the file at `path`. */
+  scannedWriteSettled(path: string): Promise<void>;
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
   repathUnlistedFiles(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;

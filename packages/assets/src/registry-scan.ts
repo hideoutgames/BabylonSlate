@@ -73,7 +73,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
   }
   const readCatalog = createReadAhead(SCAN_CATALOG_READS, async (path: string) => {
     const stamp = stamps.get(path);
-    return (stamp && host.previousCatalog(root, path, stamp)) ?? readScannedCatalog(storage, path, sizes.get(path));
+    return (stamp && host.previousCatalog(root, path, stamp)) ?? readScannedCatalog(host, storage, path, sizes.get(path));
   });
   let nextSlot = 0;
   try {
@@ -97,6 +97,8 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
       try {
         catalog = await readCatalog(slot.run, slot.index);
       } catch (error) {
+        // Deleted or moved since its folder was listed. Some hosts also report a file they cannot open as not found.
+        if (isStorageNotFound(error) && !(await storage.exists(path))) continue;
         if (!(error instanceof UnreadableAssetError)) throw error;
         if (host.roots.get(root.id) !== root) break;
         // One broken file (empty, cut short, a Git LFS pointer) must not hide the rest of the project.
@@ -122,8 +124,8 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
   }
 }
 
-/** A save can land between a scan's bounded header reads; read that file again. */
-async function readScannedCatalog(storage: ProjectStorageReader, path: string, sizeHint: number | null | undefined) {
+/** A save can land between a scan's bounded header reads; read that file again once it is done. */
+async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageReader, path: string, sizeHint: number | null | undefined) {
   for (let attempt = 1; ; attempt++) {
     // The listing's size is a hint for the first attempt only: a retry follows a change.
     try {
@@ -132,6 +134,7 @@ async function readScannedCatalog(storage: ProjectStorageReader, path: string, s
     }
     catch (error) {
       if (!(error instanceof SourceRevisionChangedError) || attempt === 3) throw error;
+      await host.scannedWriteSettled(path);
     }
   }
 }

@@ -1,0 +1,213 @@
+import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { encodeHasset, readHassetHeader } from "@haptic/assets/hasset";
+import { MemoryStorageAdapter } from "@haptic/vfs";
+import { ProjectService } from "./project-service";
+import { pauseTextureEncodes } from "../testing/texture-encode-queue";
+
+const services: ProjectService[] = [];
+afterEach(() => {
+  for (const service of services.splice(0)) service.dispose();
+  vi.restoreAllMocks();
+});
+
+/** A compressed Texture whose Usage a tab edits; its state and encode belong to the encode pipeline. */
+const texture = (guid: string) => encodeHasset({
+  header: {
+    dependencyMetadataVersion: 1, requiredDependencies: [], guid, type: "Texture", name: guid, engineVersion: "0.0.0", version: 1, mode: "thin", dependencies: [], parentClass: null,
+    payload: { usage: "data", compressionState: "compressed", width: 4, height: 4, note: "before" },
+  },
+  chunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1, 2, 3]) }],
+});
+
+async function openProject(...guids: string[]) {
+  const storage = new MemoryStorageAdapter("documents");
+  await storage.openDocumentsProject("Overlap.hproject");
+  await installMinimalProject(storage);
+  for (const guid of guids) await storage.writeBinary(`assets/${guid}.hasset`, await texture(guid));
+  const service = new ProjectService(storage);
+  services.push(service);
+  await service.loadCurrentProject();
+  pauseTextureEncodes(service);
+  return { storage, service };
+}
+
+/** Holds the first call of `method` on `path` before (or, with `after`, once) it has run, until `release`. */
+function hold<K extends "writeBinary" | "readBinaryRange" | "readBinary" | "remove" | "readdir" | "stat">(storage: MemoryStorageAdapter, method: K, path: string, after = false) {
+  const original = storage[method].bind(storage) as (...args: unknown[]) => Promise<unknown>;
+  let release!: () => void, reached!: () => void, used = false;
+  const released = new Promise<void>((resolve) => { release = resolve; }), entered = new Promise<void>((resolve) => { reached = resolve; });
+  vi.spyOn(storage, method).mockImplementation((async (...args: unknown[]) => {
+    if (used || args[0] !== path) return original(...args);
+    used = true;
+    if (!after) { reached(); await released; return original(...args); }
+    const result = await original(...args);
+    reached();
+    await released;
+    return result;
+  }) as never);
+  return { entered, release };
+}
+
+const payloadOf = async (service: ProjectService, path: string) => (await service.loadDocument("texture", path)) as unknown as Record<string, unknown>;
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+describe("a rescan while the project is written", () => {
+  it("saves a document queued behind another write of its asset when the catalog is replaced", async () => {
+    const { storage, service } = await openProject("a");
+    const commit = hold(storage, "writeBinary", "assets/a.hasset");
+    const encoded = service.registry!.setCompressionState("a", "pending");
+    await commit.entered;
+    const saved = service.saveDocument("texture", "assets/a.hasset", { ...(await payloadOf(service, "assets/a.hasset")), note: "edited" });
+    saved.catch(() => {});
+    await service.remountRegistry();
+    commit.release();
+    await encoded;
+    await saved;
+    expect(await payloadOf(service, "assets/a.hasset")).toMatchObject({ note: "edited", compressionState: "pending" });
+  });
+
+  it("keeps both a save and an encode's write that overlap across the replaced catalog", async () => {
+    const { storage, service } = await openProject("a");
+    const before = await payloadOf(service, "assets/a.hasset");
+    const commit = hold(storage, "writeBinary", "assets/a.hasset");
+    const encoded = service.registry!.setCompressionState("a", "pending");
+    await commit.entered;
+    await service.remountRegistry();
+    const saved = service.saveDocument("texture", "assets/a.hasset", { ...before, note: "edited" });
+    saved.catch(() => {});
+    await tick();
+    commit.release();
+    await Promise.all([encoded, saved]);
+    expect(await payloadOf(service, "assets/a.hasset")).toMatchObject({ note: "edited", compressionState: "pending" });
+  });
+
+  it("a write that ends after the catalog was replaced shows in the new one", async () => {
+    const { storage, service } = await openProject("a");
+    const commit = hold(storage, "writeBinary", "assets/a.hasset");
+    const encoded = service.registry!.setCompressionState("a", "pending");
+    await commit.entered;
+    await service.remountRegistry();
+    commit.release();
+    await encoded;
+    expect(service.registry!.getByGuid("a")?.header.payload.compressionState).toBe("pending");
+  });
+
+  it.each(["save", "create", "delete", "move", "folder"] as const)("shows a %s made while the scan ran", async (kind) => {
+    const { storage, service } = await openProject("a", "b", "zz");
+    const scan = hold(storage, "readBinaryRange", "assets/zz.hasset");
+    const old = service.registry!;
+    const remounted = service.remountRegistry();
+    await scan.entered;
+    await tick();
+    if (kind === "save") await service.saveDocument("texture", "assets/a.hasset", { usage: "data", compressionState: "compressed", width: 4, height: 4, note: "edited" });
+    if (kind === "create") await old.duplicateAsset("a", "project");
+    if (kind === "delete") await old.deleteAsset("a");
+    if (kind === "move") await old.renameAsset("a", "moved");
+    if (kind === "folder") await old.createFolder("project", "new");
+    scan.release();
+    await remounted;
+    const registry = service.registry!, files = (await storage.readdir("assets")).map(({ name }) => name).filter((name) => name.endsWith(".hasset")).map((name) => `assets/${name}`).sort();
+    expect(registry.list({ rootId: "project" }).map(({ path }) => path).filter((path) => !path.slice(7).includes("/")).sort()).toEqual(files);
+    if (kind === "save") expect(registry.getByGuid("a")?.header.payload.note).toBe("edited");
+    if (kind === "folder") expect(registry.folderTree("project").children.map(({ name }) => name)).toContain("new");
+  });
+});
+
+const MUTATIONS = ["writeBinary", "writeText", "mkdir", "remove"] as const;
+
+/** Stops the storage after its `at`-th write from now on, until `release`; without `at` it only counts them. */
+function pauseAfterWrite(storage: MemoryStorageAdapter, at?: number) {
+  let count = 0, release!: () => void, reached!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; }), entered = new Promise<void>((resolve) => { reached = resolve; });
+  for (const method of MUTATIONS) {
+    const original = storage[method].bind(storage) as (...args: unknown[]) => Promise<unknown>;
+    let nested = 0;
+    vi.spyOn(storage, method).mockImplementation((async (...args: unknown[]) => {
+      if (nested) return original(...args);
+      nested++;
+      let result: unknown;
+      try { result = await original(...args); } finally { nested--; }
+      if (++count === at) { reached(); await released; }
+      return result;
+    }) as never);
+  }
+  return { entered, release, count: () => count };
+}
+
+/** Every operation on the project's files, over `a` and `b` at the root and `box/c` in a folder. */
+const OPERATIONS: Record<string, (service: ProjectService) => Promise<unknown>> = {
+  save: (service) => service.saveDocument("texture", "assets/a.hasset", { usage: "data", compressionState: "compressed", width: 4, height: 4, note: "edited" }),
+  "encode state": (service) => service.registry!.setCompressionState("a", "pending"),
+  duplicate: (service) => service.registry!.duplicateAsset("a", "project"),
+  delete: (service) => service.registry!.deleteAsset("a"),
+  rename: (service) => service.registry!.renameAsset("a", "renamed"),
+  move: (service) => service.registry!.moveAsset("a", "project", "box/a.hasset"),
+  "create folder": (service) => service.registry!.createFolder("project", "new"),
+  "move folder": (service) => service.registry!.moveFolder("project", "box", "", "crate"),
+  "copy folder": (service) => service.registry!.duplicateFolder("project", "box"),
+  "delete folder": (service) => service.registry!.deleteFolder("project", "box"),
+};
+
+/** The project's `.hasset` files on disk, by path, with their guid. */
+async function filesOf(storage: MemoryStorageAdapter, dir = "assets"): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  for (const { name, isDir } of await storage.readdir(dir)) {
+    const path = `${dir}/${name}`;
+    if (isDir) for (const [inner, guid] of await filesOf(storage, path)) files.set(inner, guid);
+    else if (name.endsWith(".hasset")) files.set(path, readHassetHeader(await storage.readBinary(path)).guid);
+  }
+  return files;
+}
+
+async function foldersOf(storage: MemoryStorageAdapter, dir = "assets"): Promise<string[]> {
+  const inner = await Promise.all((await storage.readdir(dir)).filter(({ name, isDir }) => isDir && name !== ".blobs").map(({ name }) => foldersOf(storage, `${dir}/${name}`)));
+  return [dir, ...inner.flat()];
+}
+
+/** The catalog lists every file once, as it is, and nothing else. */
+async function expectCatalogMatchesFiles(service: ProjectService, storage: MemoryStorageAdapter) {
+  const registry = service.registry!, files = await filesOf(storage);
+  const assets = registry.list({ rootId: "project" });
+  expect(new Map(assets.map(({ path, header }) => [path, header.guid] as const).sort())).toEqual(new Map([...files].sort()));
+  expect(new Set(files.values()).size).toBe(files.size);
+  for (const [path, guid] of files) {
+    expect(registry.getByPath(path)?.header.guid).toBe(guid);
+    expect(registry.getByGuid(guid)?.path).toBe(path);
+    expect(registry.getByPath(path)?.header).toEqual(readHassetHeader(await storage.readBinary(path)));
+  }
+  expect(registry.listGuidConflicts()).toEqual([]);
+  expect(registry.listUnreadableAssets()).toEqual([]);
+  const listed: string[] = [], collect = (nodes: Array<{ path: string; children: never[] }>) => nodes.forEach((node) => { listed.push(node.path); collect(node.children); });
+  collect([registry.folderTree("project") as never]);
+  expect(listed.sort()).toEqual((await foldersOf(storage)).sort());
+}
+
+const openFolderProject = async () => {
+  const opened = await openProject("a", "b");
+  await opened.storage.writeBinary("assets/box/c.hasset", await texture("c"));
+  await opened.service.remountRegistry();
+  return opened;
+};
+
+describe("a rescan in the middle of", () => {
+  it.each(Object.keys(OPERATIONS))("%s leaves the catalog as the files are", async (name) => {
+    const counted = await openFolderProject(), counter = pauseAfterWrite(counted.storage);
+    await OPERATIONS[name]!(counted.service);
+    const writes = counter.count();
+    await expectCatalogMatchesFiles(counted.service, counted.storage);
+    vi.restoreAllMocks();
+    expect(writes).toBeGreaterThan(0);
+    for (let at = 1; at <= writes; at++) {
+      const { storage, service } = await openFolderProject(), paused = pauseAfterWrite(storage, at);
+      const operation = OPERATIONS[name]!(service);
+      operation.catch(() => {});
+      await paused.entered;
+      await service.remountRegistry();
+      paused.release();
+      await operation;
+      await expectCatalogMatchesFiles(service, storage).catch((error: unknown) => { throw new Error(`${name}, rescan after write ${at} of ${writes}`, { cause: error }); });
+      vi.restoreAllMocks();
+    }
+  });
+});
