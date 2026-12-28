@@ -33,6 +33,7 @@ import {
 import { dueAtUpdateRate, sceneHonoursUpdateRates, takeUpdateRatePhase, updateRateTick } from "./update-rate-gate";
 import { authoredActorMatrices, authoredComponentActorTransform, authoredTransformMatrix } from "./authored-transform-matrices";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
+import { followActiveCameraSun } from "./haptic-lights";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { onContextRestored } from "./context-restore";
 import { DisplayConversion } from "./display-conversion";
@@ -1468,6 +1469,8 @@ export function drawOutsideSceneView(scene: Scene, run: () => boolean): boolean 
       FloatingOriginCurrentScene.eyeAtCamera = true;
       scene.setSceneUniformBuffer(ubo);
       if (view && projection) scene.setTransformMatrix(view, projection);
+      // A readiness probe inside `run` leaves the camera restored but the light block on the probed view's sun.
+      followActiveCameraSun(scene);
       engine.currentRenderPassId = renderPass;
       engine.setColorWrite(colorWrite);
       scene.resetCachedMaterial();

@@ -502,7 +502,7 @@ class ScenePortals {
   }
 
   private drawPicture(view: View, viewCamera: Camera, projection: Matrix, renderer: Renderer, picture: Picture): boolean {
-    const scene = this.scene, { camera } = renderer, target = view.surface.target!;
+    const scene = this.scene, target = view.surface.target!;
     this.aim(renderer, viewCamera, projection, view.eye, picture);
     // The far portal's plane in view space, its front positive: the near plane.
     const { normal: n, center } = target.binding, { right, up, forward } = view.eye;
@@ -514,10 +514,12 @@ class ScenePortals {
     renderer.picture = picture;
     this.list(view, viewCamera, projection, renderer);
     this.counts.meshes += renderer.objects.meshes.length;
-    renderer.shadows ??= findSceneShadowController(scene)?.attachView(camera) ?? null;
+    this.attachShadows(renderer);
     renderer.usedAt = this.render;
     try {
-      return withPortalViewer(scene, view, () => drawOutsideSceneView(scene, () => renderer.coordinator.render(false).rendered));
+      const drawn = withPortalViewer(scene, view, () => drawOutsideSceneView(scene, () => renderer.coordinator.render(false).rendered));
+      if (drawn) renderer.preparedFor = sizeKey(renderer);
+      return drawn;
     } finally {
       renderer.picture = null;
     }
@@ -581,9 +583,9 @@ class ScenePortals {
     // One frame prepares one: scenes mostly draw every portal at one scale. Also for one that leads nowhere yet, or is
     // disabled: a script may link or enable it in sight.
     const scales = new Set(this.surfaces.map((surface) => pictureScale(surface.properties)));
-    const key = `${width}x${height}:${type}`;
-    const renderer = [...scales].map((scale) => this.rendererFor(SCENE_VIEWER, scale, { width, height, type })).find(({ preparedFor }) => preparedFor !== key);
+    const renderer = [...scales].map((scale) => this.rendererFor(SCENE_VIEWER, scale, { width, height, type })).find((entry) => entry.preparedFor !== sizeKey(entry));
     if (!renderer) return;
+    const key = sizeKey(renderer);
     const picture = this.acquire(renderer);
     if (!picture) return;
     try {
@@ -591,6 +593,8 @@ class ScenePortals {
       this.collect(camera.layerMask);
       renderer.objects.meshes.length = 0;
       renderer.objects.meshes.push(...this.candidates);
+      // With its own sun maps, as it will draw.
+      this.attachShadows(renderer);
       if (drawOutsideSceneView(this.scene, () => renderer.coordinator.isReady())) renderer.preparedFor = key;
     } catch (error) {
       // A preparation that failed tries again when a view draws; the surface shows its last picture meanwhile.
@@ -599,6 +603,10 @@ class ScenePortals {
     } finally {
       this.release(picture);
     }
+  }
+
+  private attachShadows(renderer: Renderer): void {
+    renderer.shadows ??= findSceneShadowController(this.scene)?.attachView(renderer.camera) ?? null;
   }
 
   /** Points `renderer`'s camera from `eye`, with the viewer's lens, into `picture`. */
@@ -868,6 +876,9 @@ function coveredRect(viewProjection: Matrix, corners: readonly Vector3[], beyond
   right = Math.min(right, within[2]); top = Math.min(top, within[3]);
   return right > left && top > bottom ? [left, bottom, right, top] : null;
 }
+
+/** What a renderer's graph is prepared for. */
+const sizeKey = ({ width, height, type }: Pick<Renderer, "width" | "height" | "type">): string => `${width}x${height}:${type}`;
 
 /** The pixels of a `width` × `height` picture an opening's rectangle touches, with room for a filtered read. */
 function areaOf(rect: Rect, width: number, height: number, out: TargetArea): void {

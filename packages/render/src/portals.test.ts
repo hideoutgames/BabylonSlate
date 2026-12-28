@@ -19,10 +19,11 @@ import {
   scenePortalOpenings, setPortalLinks,
 } from "./portals";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
+import { sceneShadowController, type ViewShadows } from "./shadow-controller";
 
 /** NullEngine has no GPU: the real owner plans and places; each view it would draw is recorded instead. */
 type Drawn = { eye: number[]; forward: number[]; meshes: string[]; preparedOnly?: true };
-const drawn = vi.hoisted(() => ({ views: [] as Drawn[], ready: true }));
+const drawn = vi.hoisted(() => ({ views: [] as Drawn[], ready: true, asked: [] as string[] }));
 vi.mock("./scene-render-coordinator", () => ({
   SceneRenderCoordinator: class {
     preparing = false;
@@ -33,14 +34,14 @@ vi.mock("./scene-render-coordinator", () => ({
       if (drawn.ready) drawn.views.push({ eye: [p.x, p.y, p.z], forward: [m[2]!, m[6]!, m[10]!], meshes: objects.meshes.map((mesh) => mesh.name) });
       return { rendered: drawn.ready };
     }
-    isReady() { this.preparing = !drawn.ready; return drawn.ready; }
+    isReady() { drawn.asked.push("ready"); this.preparing = !drawn.ready; return drawn.ready; }
     dispose() {}
     whenReleased() { return Promise.resolve(); }
   },
 }));
 
 const engines: NullEngine[] = [];
-afterEach(() => { for (const engine of engines.splice(0)) engine.dispose(); drawn.views.length = 0; drawn.ready = true; });
+afterEach(() => { for (const engine of engines.splice(0)) engine.dispose(); drawn.views.length = drawn.asked.length = 0; drawn.ready = true; });
 
 function host(eye: [number, number, number] = [0, 0, -500]) {
   const engine = new NullEngine({ renderWidth: 800, renderHeight: 600, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1 });
@@ -176,6 +177,25 @@ describe("what a portal does not draw", () => {
     camera.rotation.y = 0;
     drawn.ready = false;
     expect(frame().stats).toMatchObject({ views: 0, held: 1 });
+  });
+
+  it("prepares with sun maps of its own, as it will draw, and not again once it has drawn", () => {
+    const { portal, frame, scene, camera } = host();
+    const attach = vi.spyOn(sceneShadowController(scene), "attachView").mockImplementation(() => { drawn.asked.push("maps"); return {} as ViewShadows; });
+    camera.rotation.y = Math.PI;
+    portal("a", "b", [0, 0, 0]);
+    portal("b", null, [5000, 0, 0]);
+    drawn.ready = false;
+    frame();
+    expect(drawn.asked).toEqual(["maps", "ready"]);
+    expect(attach.mock.calls[0]![0]).not.toBe(camera);
+    // It draws, and goes out of sight again: nothing is left to prepare.
+    drawn.ready = true;
+    camera.rotation.y = 0;
+    expect(frame().stats.views).toBe(1);
+    camera.rotation.y = Math.PI;
+    frame();
+    expect(drawn.asked).toEqual(["maps", "ready"]);
   });
 
   it("prepares for a portal that leads nowhere yet, so linking it in sight shows at once", () => {
