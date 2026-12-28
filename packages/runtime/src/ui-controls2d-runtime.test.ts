@@ -70,6 +70,35 @@ describe("SceneLayer control state", () => {
     expect(heard.at(-1)).toEqual([first.guid, true]);
   });
 
+  it("runs a handler once for a click whose value the handler replaces, though the view says the value again as it ends", () => {
+    const f = fixture(), box = f.add("2DCheckboxComponent"), first = f.add("2DRadioButtonComponent"), second = f.add("2DRadioButtonComponent", { checked: true });
+    const slider = f.add("2DSliderComponent", { min: 0, max: 10, step: 1 }), text = f.add("2DTextInputComponent");
+    const push = f.events.push.bind(f.events);
+    f.events.push = (event) => {
+      push(event);
+      if (event.id === box.guid && event.args.checked === true) f.runtime.invoke(box, "setUIControlChecked", { checked: false });
+      if (event.id === first.guid && event.args.checked === true) f.runtime.invoke(second, "setUIControlChecked", { checked: true });
+      if (event.id === slider.guid && Number(event.args.value) > 5) f.runtime.invoke(slider, "setUIControlValue", { value: 5 });
+      if (event.id === text.guid && event.name === "onUITextChanged") f.runtime.invoke(text, "setUIControlText", { text: String(event.args.text).toUpperCase() });
+      return f.events.length;
+    };
+    const player = (component: ActorComponent, value: string | number | boolean) => {
+      const from = f.events.length;
+      f.input(component, { value });
+      f.input(component, { value, action: "commit" });
+      return f.events.slice(from).map((event) => Object.values(event.args)[0]);
+    };
+    expect([player(box, true), player(box, true)]).toEqual([[true, false], [true, false]]);
+    expect(player(first, true)).toEqual([false, true, false, true]);
+    expect([first.getVariable("checked"), second.getVariable("checked")]).toEqual([false, true]);
+    expect(player(slider, 8)).toEqual([8, 5]);
+    // Confirming a text still submits it, as the handler left it.
+    expect(player(text, "ab")).toEqual(["ab", "AB", "AB"]);
+    // A value the view only confirms is taken as before.
+    f.input(slider, { value: 2, action: "commit" });
+    expect(slider.getVariable("value")).toBe(2);
+  });
+
   it("keeps radio selections exclusive within a group and layer while preserving other groups", () => {
     const f = fixture(), first = f.add("2DRadioButtonComponent", { group: "difficulty", checked: true });
     const second = f.add("2DRadioButtonComponent", { group: "difficulty" });

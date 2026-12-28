@@ -32,6 +32,8 @@ export class UIControls2DRuntime {
   private readonly host: ControlHost;
   /** The focused Dropdown whose list is open. The view draws it, and says when the player opens or closes it there. */
   private openList: ActorComponent | null = null;
+  /** The value each control's view last proposed, until the view confirms it (`confirms`). */
+  private readonly proposals = new WeakMap<ActorComponent, Pick<ControlInput, "value" | "secondaryValue">>();
 
   constructor(host: ControlHost) { this.host = host; }
 
@@ -238,11 +240,21 @@ export class UIControls2DRuntime {
     else if (this.openList === component) this.openList = null;
   }
 
+  /** Whether the message ends an interaction with the value it proposed last. The view sends each value as it changes and again at the end. */
+  private confirms(component: ActorComponent, { action, value, secondaryValue }: ControlInput): boolean {
+    const proposed = this.proposals.get(component);
+    if (action === "change") this.proposals.set(component, { value, secondaryValue });
+    else this.proposals.delete(component);
+    return action === "commit" && !!proposed && proposed.value === value && proposed.secondaryValue === secondaryValue;
+  }
+
   input(component: ActorComponent, message: ControlInput): void {
     if (!this.interactive(component)) return;
     if (message.action === "activate") { this.activate(component); return; }
     if (message.action !== "change" && message.action !== "commit") return;
-    if (numericClasses.has(component.classId)) this.invoke(component, "setUIControlValue", { value: message.value }, true);
+    if (this.confirms(component, message)) {
+      // Taken as it was proposed; a handler that replaced it since must not hear it again.
+    } else if (numericClasses.has(component.classId)) this.invoke(component, "setUIControlValue", { value: message.value }, true);
     else if (component.classId === "2DRangeSliderComponent") this.invoke(component, "setUIControlRange", { lowerValue: message.value, upperValue: message.secondaryValue }, true);
     else if (checkedClasses.has(component.classId)) this.invoke(component, "setUIControlChecked", { checked: component.classId === "2DRadioButtonComponent" ? true : message.value }, true);
     else if (component.classId === "2DTextInputComponent") this.invoke(component, "setUIControlText", { text: message.value }, true);
