@@ -205,6 +205,29 @@ describe("a model file among the assets", () => {
     expect((await save(PROP, newer)).followed!.created).toHaveLength(2);
   });
 
+  it("keeps an edit of the Model, a Material or an Animation that is saved while the newer version is written", async () => {
+    const { save, storage, document } = await project();
+    const { registry } = await save(PROP, prop({ swings: true }));
+    const [model, material, texture, animation] = ["Model Rock", "Material Rock_Grass", "Texture Rock_Grass"].map((name) => named(registry)[name]!)
+      .concat(registry.list({ type: "Animation" }));
+    const writeBinary = storage.writeBinary.bind(storage);
+    let edited = false;
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, bytes, options) => {
+      if (path === texture!.path && !edited) {
+        edited = true;
+        await rewriteDocument(storage, registry, model!, { ...await document(model!), importScale: 20 });
+        await rewriteDocument(storage, registry, material!, { ...await document(material!), roughnessOfMine: 0.3 });
+        await rewriteDocument(storage, registry, animation!, { ...await document(animation!), durationMs: 250 });
+      }
+      return writeBinary(path, bytes, options);
+    });
+    const { registry: after } = await save(PROP, prop({ swings: true, half: 2, sheets: { Grass: 90 }, alphaMode: "BLEND" }));
+    expect(edited).toBe(true);
+    expect(await document(after.getByGuid(model!.header.guid)!)).toMatchObject({ importScale: 20 });
+    expect(await document(after.getByGuid(material!.header.guid)!)).toMatchObject({ roughnessOfMine: 0.3 });
+    expect(await document(after.getByGuid(animation!.header.guid)!)).toMatchObject({ durationMs: 250 });
+  });
+
   it("keeps an Animation's own Duration, and its Skeleton with the sockets somebody put on it", async () => {
     const rig = (reach: number, seconds: number): Uint8Array => new TextEncoder().encode(JSON.stringify({
       asset: { version: "2.0" },

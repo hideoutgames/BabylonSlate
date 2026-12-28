@@ -86,7 +86,7 @@ export async function followModelFile(
   const digestOf = (result: ImportResult) => known?.parts[modelPartKey(result.type, result.name)]?.imported;
 
   // What changes is known before anything is written, so a teammate's lock on one of the files leaves all of them alone.
-  const changes = new Map<ImportResult, () => Promise<IndexedAsset>>();
+  const changes = new Map<ImportResult, () => Promise<IndexedAsset | null>>();
   for (const { result, asset } of results) {
     const change = asset && result !== newest ? await partChange(host, asset, result, digestOf(result)) : null;
     if (!change) continue;
@@ -118,18 +118,19 @@ export async function followModelFile(
     const fresh = normalizeModelPayload(newest.payload), collision = await collisionDigest(fresh);
     if (!model || !stored) {
       const made = created.find(({ result }) => result.type === "Model")!.asset;
-      const linked = await rewriteAsset(host, made.header.guid, ({ payload }) => ({ payload, source: { ...version, collision, parts } }));
+      const linked = (await rewriteAsset(host, made.header.guid, ({ payload }) => ({ payload, source: { ...version, collision, parts } })))!;
       return { model: linked, updated: [], created: created.map(({ asset }) => asset === made ? linked : asset) };
     }
-    const editedCollision = known?.collision !== undefined && known.collision !== await collisionDigest(stored) ? known.collision : null;
-    const linked = await rewriteAsset(host, model.header.guid, ({ chunks }) => {
+    const linked = (await rewriteAsset(host, model.header.guid, async ({ payload, chunks }) => {
+      const current = normalizeModelPayload(payload);
+      const editedCollision = known?.collision !== undefined && known.collision !== await collisionDigest(current) ? known.collision : null;
       for (const chunk of newest.chunks) chunks.set(chunk.id, chunk);
       return {
-        payload: { ...updatedModelPayload(stored, fresh, editedCollision !== null) },
+        payload: { ...updatedModelPayload(current, fresh, editedCollision !== null) },
         dependencies: results.flatMap(({ result }) => result.type === "Animation" ? [result.guid] : []),
         source: { ...version, collision: editedCollision ?? collision, parts },
       };
-    });
+    }))!;
     return { model: linked, updated: [...updated, linked], created: created.map(({ asset }) => asset) };
   } catch (error) {
     // The Model does not name them yet, and the next try makes them again.
@@ -171,36 +172,42 @@ function replacedAssets(
 const isSharedSkeleton = (host: RegistryHost, guid: string, model: IndexedAsset): boolean =>
   host.list().some((asset) => asset.header.type === "Model" && asset !== model && asset.header.payload.skeletonGuid === guid);
 
-/** Writes what the newer version of its file holds into an asset, and keeps what people set on it. Null when nothing is new. */
-async function partChange(host: RegistryHost, asset: IndexedAsset, result: ImportResult, importedDigest: string | undefined): Promise<(() => Promise<IndexedAsset>) | null> {
+/**
+ * Writes what the newer version of its file holds into an asset, and keeps what people set on it. Null when nothing is
+ * new, which is asked again of what is stored when the write's turn comes: an edit saved until then stays too.
+ */
+async function partChange(host: RegistryHost, asset: IndexedAsset, result: ImportResult, importedDigest: string | undefined): Promise<(() => Promise<IndexedAsset | null>) | null> {
   const { guid } = asset.header;
   if (result.type === "Texture") return textureChange(host, asset, result);
   if (result.type === "Material") {
     // One that was edited here keeps its graph; its Textures are updated all the same.
-    if (importedDigest === undefined || documentDigest(asset.header) !== importedDigest) return null;
+    const edited = (header: HassetHeader) => importedDigest === undefined || documentDigest(header) !== importedDigest;
+    if (edited(asset.header)) return null;
     if (await sha256Hex(importedHeaderSplit(result.type, result.payload)!.document.data) === importedDigest) return null;
-    return () => rewriteAsset(host, guid, () => ({ payload: result.payload, dependencies: result.dependencies }));
+    return () => rewriteAsset(host, guid, ({ header }) => edited(header) ? null : { payload: result.payload, dependencies: result.dependencies });
   }
-  const document = await storedDocument(host, asset);
-  let stored: object, next: object;
-  if (result.type === "Animation") {
-    const old = normalizeAnimationPayload(document), { clipDurationMs, durationMs, skeletonGuid } = normalizeAnimationPayload(result.payload);
-    // A Duration that somebody set stays; one that follows the clip goes on doing so.
-    const follows = old.durationMs === old.clipDurationMs;
-    stored = old;
-    next = normalizeAnimationPayload({ ...old, clipDurationMs, durationMs: follows ? durationMs : old.durationMs, skeletonGuid });
-  } else {
-    // Sockets stay, also one on a bone that is gone, which the Skeleton editor shows.
-    const { bones, kind } = normalizeSkeletonPayload(result.payload);
-    stored = normalizeSkeletonPayload(document);
-    next = { ...stored, bones, kind };
-  }
-  if (stableStringify(next) === stableStringify(stored)) return null;
-  return () => rewriteAsset(host, guid, () => ({ payload: { ...next }, dependencies: [] }));
+  const change = (document: Record<string, unknown>): AssetRewrite | null => {
+    let stored: object, next: object;
+    if (result.type === "Animation") {
+      const old = normalizeAnimationPayload(document), { clipDurationMs, durationMs, skeletonGuid } = normalizeAnimationPayload(result.payload);
+      // A Duration that somebody set stays; one that follows the clip goes on doing so.
+      const follows = old.durationMs === old.clipDurationMs;
+      stored = old;
+      next = normalizeAnimationPayload({ ...old, clipDurationMs, durationMs: follows ? durationMs : old.durationMs, skeletonGuid });
+    } else {
+      // Sockets stay, also one on a bone that is gone, which the Skeleton editor shows.
+      const { bones, kind } = normalizeSkeletonPayload(result.payload);
+      stored = normalizeSkeletonPayload(document);
+      next = { ...stored, bones, kind };
+    }
+    return stableStringify(next) === stableStringify(stored) ? null : { payload: { ...next }, dependencies: [] };
+  };
+  if (!change(await storedDocument(host, asset))) return null;
+  return () => rewriteAsset(host, guid, ({ payload }) => change(payload));
 }
 
 /** New pixels under the Texture's own settings. Encodes and other data made from the old ones go, and it is encoded again. */
-async function textureChange(host: RegistryHost, asset: IndexedAsset, result: ImportResult): Promise<(() => Promise<IndexedAsset>) | null> {
+async function textureChange(host: RegistryHost, asset: IndexedAsset, result: ImportResult): Promise<(() => Promise<IndexedAsset | null>) | null> {
   const pixels = result.chunks.find((chunk) => chunk.id === "pixels");
   if (!pixels || asset.header.chunks.find((chunk) => chunk.id === "pixels")?.sha256 === await sha256Hex(pixels.data)) return null;
   return async () => {
@@ -212,6 +219,7 @@ async function textureChange(host: RegistryHost, asset: IndexedAsset, result: Im
       if (shouldCompressTexture(String(next.usage ?? "albedo"))) next.compressionState = "pending";
       return { payload: next };
     });
+    if (!written) return null;
     await maybeWriteThumbnail(host, written, result);
     await maybeEnqueueTextureEncode(host, written);
     return written;
@@ -252,12 +260,12 @@ interface AssetRewrite {
   source?: ModelSourceFile;
 }
 
-/** Read-modify-write of an asset's file: chunks that `change` does not touch are carried over unread. */
+/** Read-modify-write of an asset's file: chunks that `change` does not touch are carried over unread. Null, and nothing written, where it returns null. */
 function rewriteAsset(
   host: RegistryHost,
   guid: string,
-  change: (stored: { payload: Record<string, unknown>; chunks: Map<string, EncodableChunk> }) => AssetRewrite,
-): Promise<IndexedAsset> {
+  change: (stored: { header: HassetHeader; payload: Record<string, unknown>; chunks: Map<string, EncodableChunk> }) => AssetRewrite | null | Promise<AssetRewrite | null>,
+): Promise<IndexedAsset | null> {
   return host.withAssetWrite(guid, async () => {
     const asset = host.byGuid.get(guid);
     if (!asset || asset.placeholder) throw new Error("An asset that came from this file is no longer in the project.");
@@ -269,7 +277,8 @@ function rewriteAsset(
     void _table;
     const document = chunks.get(DOCUMENT_CHUNK_ID);
     const payload = document && !isCarriedChunk(document) ? JSON.parse(textDecoder.decode(document.data)) as Record<string, unknown> : header.payload;
-    const next = change({ payload, chunks });
+    const next = await change({ header, payload, chunks });
+    if (!next) return null;
     const split = importedHeaderSplit(header.type, next.payload);
     // Types that keep their payload in the header have a document chunk only once their editor has saved them.
     if (split) chunks.set(DOCUMENT_CHUNK_ID, split.document);
