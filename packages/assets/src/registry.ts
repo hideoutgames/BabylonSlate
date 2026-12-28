@@ -44,7 +44,7 @@ import {
 } from "./registry-texture-encoding";
 import { commitCompressedTexture, prepareAreaEmission, reconvertHdrEnvironment, setCompressionState } from "./registry-texture-rewrite";
 import { walkRoot } from "./registry-scan";
-import { adoptRootScan, rootCatalog } from "./registry-rescan";
+import { adoptRootScan, ChangedPaths, NotedMap, NotedSet, rootCatalog } from "./registry-rescan";
 import { AtlasReferrerIndex } from "./registry-atlas";
 import { assetFileSuffix } from "./unique-names";
 import { buildFolderTree, isWithinFolder, joinRelative, joinRootPath, parentPath } from "./registry-paths";
@@ -103,10 +103,11 @@ export class AssetRegistry {
   private readonly loader: AccountedPayloadLoader;
   private readonly roots = new Map<string, ContentRoot>();
   private readonly byGuid = new Map<string, IndexedAsset>();
-  private readonly byPath = new Map<string, IndexedAsset>();
+  private readonly indexChanges = new ChangedPaths();
+  private readonly byPath = new NotedMap<IndexedAsset>(this.indexChanges);
   private readonly locatorRequests = new Map<string, { asset: IndexedAsset; promise: Promise<AssetSourceLocator> }>();
   /** Empty (or marker-backed) folders discovered during scan, keyed by storage path. */
-  private readonly knownFolders = new Set<string>();
+  private readonly knownFolders = new NotedSet(this.indexChanges);
   /** Scanned files left unindexed because another file has their guid, by path. */
   private readonly guidConflicts = new Map<string, GuidConflict>();
   private readonly unreadableAssets = new Map<string, UnreadableAsset>();
@@ -114,7 +115,7 @@ export class AssetRegistry {
    * Code source files (`.ts`) the scans found and the registry's own operations wrote, by path: a Code
    * asset whose `.ts` is not here is broken, and a `.ts` here takes its name from a new Code asset.
    */
-  private readonly sourceFiles = new Set<string>();
+  private readonly sourceFiles = new NotedSet(this.indexChanges);
   /** Model files (`.glb`) the scans listed, by path. */
   private readonly modelFiles = new Map<string, ModelSourceEntry>();
   /** guid -> guids of assets whose header `dependencies[]` names it. */
@@ -248,9 +249,9 @@ export class AssetRegistry {
       previousCatalog: (root, path, stamp) => this.previousCatalog(root, path, stamp),
       scannedWriteSettled: async (path) => {
         if (!this.scansFor) return false;
-        const { registry, assets } = this.scansFor;
+        const { registry, changed } = this.scansFor;
         await registry.pathWritesSettled(path);
-        return registry.byPath.get(path) !== assets.get(path);
+        return changed.has(path);
       },
       repathUnlistedFiles: (map) => this.repathUnlistedFiles(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
@@ -584,14 +585,18 @@ export class AssetRegistry {
     const mount = this.mounts.get(root.id), reread = this.rereads > 0;
     const rescan = (this.rescans.get(root.id) ?? Promise.resolve()).then(async () => {
       if (this.mounts.get(root.id) !== mount) return;
-      const before = rootCatalog(this.host, root);
-      const scan = new AssetRegistry(this.storage, { blobs: this.blobs, scansFor: { registry: this, reread, assets: before.assets } });
-      await scan.mountRoot(root);
-      if (this.mounts.get(root.id) !== mount) return;
-      this.roots.set(root.id, root);
-      const adopt = () => adoptRootScan(this.host, root, rootCatalog(scan.host, root), before);
-      if (this.quietRescans > 0) this.atlas.quietly(adopt);
-      else adopt();
+      const { paths: changed, stop } = this.indexChanges.watch();
+      try {
+        const scan = new AssetRegistry(this.storage, { blobs: this.blobs, scansFor: { registry: this, reread, changed } });
+        await scan.mountRoot(root);
+        if (this.mounts.get(root.id) !== mount) return;
+        this.roots.set(root.id, root);
+        const adopt = () => adoptRootScan(this.host, root, rootCatalog(scan.host, root), new Set(changed));
+        if (this.quietRescans > 0) this.atlas.quietly(adopt);
+        else adopt();
+      } finally {
+        stop();
+      }
     });
     const settled = rescan.then(() => undefined, () => undefined);
     this.rescans.set(root.id, settled);

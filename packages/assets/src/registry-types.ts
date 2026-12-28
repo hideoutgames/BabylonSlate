@@ -160,10 +160,10 @@ export interface AssetRegistryOptions {
   writeRefusal?: (path: string) => string | null;
   /**
    * The registry this one scans a root for (`AssetRegistry.mountRoot`). The catalog of a file the listing shows unchanged
-   * (`FileStamp`) comes from it instead of the file, unless `reread`, and a file it is writing is waited for. `assets`:
-   * what it held of the root when the scan began.
+   * (`FileStamp`) comes from it instead of the file, unless `reread`, and a file it is writing is waited for. `changed`:
+   * the paths it has changed itself since the scan began.
    */
-  scansFor?: { registry: AssetRegistry; reread: boolean; assets: ReadonlyMap<string, IndexedAsset> };
+  scansFor?: { registry: AssetRegistry; reread: boolean; changed: ReadonlySet<string> };
 }
 
 /** See `AssetRegistryOptions.storedValueTypes`. */

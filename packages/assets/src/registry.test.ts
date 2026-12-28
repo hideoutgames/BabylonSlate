@@ -1611,6 +1611,31 @@ describe("AssetRegistry", () => {
       expect(registry.getByPath(path)?.header.guid).toBe("new");
     });
 
+    it("leaves out what came and went again while it read the folders", async () => {
+      const { storage, registry, rescan } = await openedProject();
+      await registry.createFolder("project", "zz");
+      const readdir = storage.readdir.bind(storage), met: string[] = [];
+      vi.spyOn(storage, "readdir").mockImplementation(async (path) => {
+        if (met.includes(path)) return readdir(path);
+        met.push(path);
+        if (path === "assets") {
+          await registry.createFolder("project", "brief");
+          await registry.duplicateAsset("kept", "project", "brief");
+          await registry.moveAsset("edited", "project", "brief/edited.hasset");
+        }
+        if (path === "assets/zz") {
+          await registry.moveAsset("edited", "project", "fx/edited.hasset");
+          await registry.deleteFolder("project", "brief");
+        }
+        return readdir(path);
+      });
+      await rescan();
+      expect(met).toContain("assets/brief");
+      expect(registry.list().map(({ path }) => path).sort()).toEqual(["assets/fx/edited.hasset", "assets/fx/removed.hasset", "assets/kept.hasset"]);
+      expect(registry.folderTree("project").children.map(({ name }) => name)).toEqual(["fx", "zz"]);
+      expect(registry.listGuidConflicts()).toEqual([]);
+    });
+
     it("keeps an asset id with the root mounted first when both hold it", async () => {
       const { storage, registry, rescan } = await openedProject();
       await writeAsset(storage, "plugin/assets/own.hasset", { guid: "shared", type: "Material", name: "Plugin" });
