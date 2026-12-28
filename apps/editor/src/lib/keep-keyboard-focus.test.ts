@@ -8,7 +8,7 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
   document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init }));
 /** Focus as Tab moves it: the key first, then the focus. */
 const tabTo = (id: string) => { press("Tab"); byId(id).focus(); };
-const settle = () => vi.advanceTimersByTime(200);
+const settle = () => vi.advanceTimersByTime(600);
 
 describe("keepKeyboardFocus", () => {
   let detach: () => void;
@@ -102,5 +102,37 @@ describe("keepKeyboardFocus", () => {
     byId("two").remove();
     settle();
     expect(focused()).toBe("field");
+  });
+
+  it("looks for a second after a key press that changes nothing, and again when the focus is taken later", () => {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    tabTo("remove-one");
+    press("Enter");
+    vi.advanceTimersByTime(1100);
+    const looks = timers.mock.calls.length;
+    expect(looks).toBeLessThan(20);
+    vi.advanceTimersByTime(60_000);
+    expect(timers.mock.calls.length).toBe(looks);
+    // The document opened at last: the browser takes the focus from what it hid.
+    byId("remove-one").blur();
+    byId("doc").remove();
+    settle();
+    expect(focused()).toBe("tab");
+    timers.mockRestore();
+  });
+
+  it("does nothing for editing chords in a field, and reads only the panel of the focused control", () => {
+    const query = vi.spyOn(document, "querySelectorAll");
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    tabTo("field");
+    press("z", { ctrlKey: true });
+    press("a");
+    expect(timers).not.toHaveBeenCalled();
+    tabTo("remove-one");
+    press("Enter");
+    expect(timers).toHaveBeenCalledTimes(1);
+    expect(query).not.toHaveBeenCalled();
+    timers.mockRestore();
+    query.mockRestore();
   });
 });
