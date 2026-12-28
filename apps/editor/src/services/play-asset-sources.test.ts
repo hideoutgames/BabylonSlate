@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import v8 from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { createActor, createDocumentRef, createEmptyProject, documentId, normalizeSceneLayer, SCENE_SCHEMA_VERSION, type TrustGatedNode } from "@haptic/core";
+import { createActor, createDocumentRef, createEmptyProject, documentId, normalizeSceneLayer, SCENE_SCHEMA_VERSION, SourceRevisionChangedError, type TrustGatedNode } from "@haptic/core";
 import { createDefaultBehaviourTree, createDefaultBlackboard, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
@@ -339,6 +339,76 @@ describe("Play source ownership", () => {
     expect(new Set(priorities)).toEqual(new Set(["background"]));
     prepared.release();
     fixture.loading.dispose();
+  });
+
+  describe("while a background encode writes a Texture the Scene uses", () => {
+    /** The Texture's file reads as changed from its write's start until `finish` lets the write land. */
+    async function busyTextureFixture() {
+      const storage = new MemoryStorageAdapter(), path = "assets/bricks.hasset";
+      await storage.pickProjectFolder();
+      await storage.mkdir("assets");
+      const header = { engineVersion: "0.0.0", mode: "thin" as const, dependencyMetadataVersion: 1 };
+      await storage.writeBinary("assets/scene.hasset", await encodeHasset({ header: {
+        ...header, guid: "scene", name: "Scene", type: "Scene", version: SCENE_SCHEMA_VERSION, payload: { name: "Scene", actors: [] }, dependencies: ["bricks"], requiredDependencies: ["bricks"],
+      }, chunks: [] }));
+      await storage.writeBinary(path, await encodeHasset({ header: {
+        ...header, guid: "bricks", name: "Bricks", type: "Texture", version: currentFormat("Texture"), payload: { usage: "albedo", compressionState: "pending" }, dependencies: [], requiredDependencies: [],
+      }, chunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1]) }] }));
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      const loading = createRegistryAssetLoadingService(registry, { projectId: "busy" });
+      const write = storage.writeBinary.bind(storage), read = storage.readBinaryRange.bind(storage);
+      let finish!: () => void, writing = false, attempts = 0;
+      const held = new Promise<void>((resolve) => { finish = resolve; });
+      vi.spyOn(storage, "writeBinary").mockImplementation(async (...args) => {
+        writing = true;
+        await held;
+        writing = false;
+        return write(...args);
+      });
+      vi.spyOn(storage, "readBinaryRange").mockImplementation(async (...args) => {
+        if (args[0] !== path || !writing) return read(...args);
+        attempts++;
+        throw new SourceRevisionChangedError(`Source revision changed: ${path}`);
+      });
+      const written = registry.setCompressionState("bricks", "encode_failed");
+      await vi.waitFor(() => expect(writing).toBe(true));
+      const host = { registry, project: createEmptyProject("Busy"), createScope: (owner: string) => loading.createScope(owner), compile: async () => ({ bundles: [], diagnostics: [] }) };
+      const acquire = (signal = new AbortController().signal) => acquirePlayAssetSources(host, ["scene"], { consumer: "Play Scene", signal });
+      return { acquire, finish, written, loading, attempts: () => attempts };
+    }
+
+    it("prepares once the write is done, instead of using up its attempts meanwhile", async () => {
+      const { acquire, finish, written, loading, attempts } = await busyTextureFixture();
+      const preparing = acquire();
+      preparing.catch(() => {});
+      await vi.waitFor(() => expect(attempts()).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(attempts()).toBe(1);
+      finish();
+      const prepared = await preparing;
+      expect(prepared.game.scenes.get("scene")?.name).toBe("Scene");
+      prepared.release();
+      await written;
+      loading.dispose();
+    });
+
+    it("gives up with its message when the write does not end, and at once when Play is stopped", async () => {
+      const { acquire, finish, written, loading } = await busyTextureFixture();
+      vi.useFakeTimers();
+      try {
+        const controller = new AbortController();
+        const outcomes = [expect(acquire(controller.signal)).rejects.toThrow(/abort/i), expect(acquire()).rejects.toThrow("could not stabilize after 3 attempts")] as const;
+        await vi.advanceTimersByTimeAsync(100);
+        controller.abort();
+        await outcomes[0];
+        await vi.advanceTimersByTimeAsync(60_000);
+        await outcomes[1];
+      } finally { vi.useRealTimers(); }
+      finish();
+      await written;
+      loading.dispose();
+    });
   });
 
   it.each(["continuous save", "cancelled save", "decode failure"] as const)("bounds retries for %s and releases every failed scope", async (mode) => {
