@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edge, Node } from "@xyflow/react";
+import * as graphNodes from "./graph-nodes";
 import { createNameSourcesSelector, nameCanvasEdges, nameCanvasNodes } from "./graph-names";
+
+const titles = vi.hoisted(() => ({ count: 0 }));
+vi.mock("./graph-nodes", async (load) => {
+  const actual = await load<typeof graphNodes>();
+  return { ...actual, canvasNodeTitle: (...args: Parameters<typeof actual.canvasNodeTitle>) => { titles.count++; return actual.canvasNodeTitle(...args); } };
+});
+beforeEach(() => { titles.count = 0; });
 
 const pin = (id: string, name: string, direction: "in" | "out") => ({ id, name, direction, type: { kind: "exec" } });
 const node = (id: string, title: string, pins: unknown[]): Node =>
@@ -31,5 +39,26 @@ describe("graph names", () => {
     const first = select(nodes);
     expect(select(nodes.map((entry) => ({ ...entry, position: { x: 5, y: 5 } })))).toBe(first);
     expect(select([nodes[0]!])).not.toBe(first);
+  });
+
+  it("names only the dragged node in a graph of 500 nodes and 800 links, and only its links once it is renamed", () => {
+    const many = Array.from({ length: 500 }, (_, index) => node(`n${index}`, `Node ${index}`, [pin("in", "exec", "in"), pin("out", "then", "out")]));
+    const links: Edge[] = Array.from({ length: 800 }, (_, index) =>
+      ({ id: `e${index}`, source: `n${index % 500}`, target: `n${(index * 7 + 1) % 500}`, sourceHandle: "out", targetHandle: "in" }));
+    const select = createNameSourcesSelector();
+    const draw = (nodes: Node[]) => ({ nodes: nameCanvasNodes(nodes), edges: nameCanvasEdges(links, select(nodes)) });
+    const first = draw(many);
+    titles.count = 0;
+    let dragged = many;
+    for (let frame = 1; frame <= 10; frame++) {
+      dragged = dragged.map((entry) => (entry.id === "n3" ? { ...entry, position: { x: frame, y: 0 } } : entry));
+      const next = draw(dragged);
+      expect(next.nodes.filter((entry, index) => entry !== first.nodes[index])).toHaveLength(1);
+      expect(next.edges.every((edge, index) => edge === first.edges[index])).toBe(true);
+    }
+    expect(titles.count).toBe(10);
+    const renamed = draw(dragged.map((entry) => (entry.id === "n3" ? { ...entry, data: { ...entry.data, title: "Start" } } : entry)));
+    const changed = renamed.edges.filter((edge, index) => edge !== first.edges[index]);
+    expect(changed.map((edge) => edge.id)).toEqual(links.filter((edge) => edge.source === "n3" || edge.target === "n3").map((edge) => edge.id));
   });
 });
