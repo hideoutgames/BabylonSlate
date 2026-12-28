@@ -185,6 +185,29 @@ export function ${event}(ctx) {
     } finally { runtime.stop(); }
   });
 
+  it.each([true, false])("obeys a Stop while its Particle System still loads (Auto Destroy %s)", async (autoDestroy) => {
+    const commands: CommandMessage[] = [];
+    const runtime = await session([
+      `const effect = ctx.spawnParticlesAtLocation("sparks", { x: 0, y: 0, z: 0 }, undefined, undefined, ${autoDestroy});`,
+      'ctx.log("log", "effect", effect.guid);',
+      'ctx.callComponentFunction(ctx.getComponent(effect, "ParticleComponent"), "stopParticles", {});',
+    ], commands, { demand: true });
+    try {
+      const [guid] = logged(commands, "effect");
+      const request = commands.find((command): command is Extract<CommandMessage, { type: "assetPreload" }> => command.type === "assetPreload")!;
+      runtime.setAssetLoadStates([{ guid: "sparks", state: "ready" }]);
+      runtime.notifyAssetPreloadResult({ preloadId: request.preloadId, success: true });
+      for (let index = 0; index < 12; index++) await Promise.resolve();
+      runtime.tick();
+      const plays = commands.filter((command) => "actorGuid" in command && command.actorGuid === guid &&
+        ((command.type === "assignParticle" && command.particleSystemGuid !== null && command.play !== false) || (command.type === "setParticlePlaying" && command.playing)));
+      expect(plays).toEqual([]);
+      // With nothing on screen there is no drain to wait for.
+      expect(runtime.getWorld().findActor(guid!) === undefined).toBe(autoDestroy);
+      expect(assignments(commands).some((command) => command.actorGuid === guid && command.particleSystemGuid !== null)).toBe(!autoDestroy);
+    } finally { runtime.stop(); }
+  });
+
   it("ends the effect when its Particle System fails to load", async () => {
     const commands: CommandMessage[] = [];
     const runtime = await session(['ctx.log("log", "effect", ctx.spawnParticlesAtLocation("sparks", { x: 0, y: 0, z: 0 }).guid);'], commands,

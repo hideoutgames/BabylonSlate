@@ -51,6 +51,10 @@ type Effect = {
 
 const PARTICLE_COMPONENT_ID = "particles";
 
+/** The effect's Particle component while its System still loads. */
+const loadingComponent = (effect: Effect) => effect.actor.components.find((component) =>
+  component.guid === effect.componentGuid && !component.destroyed && !component.getVariable("particleSystemGuid"));
+
 /**
  * Fire-and-forget particle effects: engine-internal actors of the base Actor class, each with one
  * ParticleComponent that plays on spawn. Auto Destroy removes the actor when the render host
@@ -134,7 +138,8 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
    */
   private departed(actor: Actor): void {
     if (this.forget(actor)) return;
-    for (const effect of this.effects) {
+    // A copy: one whose System still loads leaves the list as it stops.
+    for (const effect of [...this.effects]) {
       if (effect.actor.destroyed || effect.actor.getVariable("parentId") !== actor.guid) continue;
       // The departing parent may already be out of the World (or flagged destroyed): compose through it directly.
       const lookup = (guid: string) => (guid === actor.guid ? actor : this.host.findActor(guid));
@@ -166,7 +171,7 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
       this.host.reportLog(`particle.transient_budget: more than ${PARTICLE_TRANSIENT_EFFECT_BUDGET} spawned particle effects at once; the oldest are stopped.`,
         "warning", "particles");
     }
-    for (const effect of this.effects) {
+    for (const effect of [...this.effects]) {
       if (live <= PARTICLE_TRANSIENT_EFFECT_BUDGET) break;
       if (effect.stopping) continue;
       this.stop(effect);
@@ -174,10 +179,27 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     }
   }
 
+  /**
+   * Play or Stop on an effect whose System still loads: nothing plays yet that a command could reach. A stopped one
+   * with Auto Destroy goes at once, having nothing to drain; another waits for a Play once the System is there. False
+   * for every other component.
+   */
+  playWhileLoading(actorGuid: string, componentGuid: string | undefined, playing: boolean): boolean {
+    const effect = this.effects.find((entry) => entry.actor.guid === actorGuid && (!componentGuid || entry.componentGuid === componentGuid));
+    const component = effect && !effect.actor.destroyed ? loadingComponent(effect) : undefined;
+    if (!effect || !component) return false;
+    if (!playing && effect.autoDestroy) {
+      this.forget(effect.actor);
+      this.host.destroyActor(effect.actor);
+    } else component.setVariable("playOnStart", playing);
+    return true;
+  }
+
   /** Stop emitting; the drain's report destroys it. */
   private stop(effect: Effect): void {
     effect.stopping = true;
     effect.autoDestroy = true;
+    if (this.playWhileLoading(effect.actor.guid, effect.componentGuid, false)) return;
     this.host.emit({ type: "setParticlePlaying", actorGuid: effect.actor.guid, componentId: effect.componentGuid, playing: false });
   }
 
