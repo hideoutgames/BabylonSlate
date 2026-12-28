@@ -236,6 +236,15 @@ describe("ranges", () => {
     expect(randomInRange("int", 0, 2 ** 33 - 1, sequence([0.5]))).toBe(2 ** 32);
   });
 
+  it("holds a value past every number at the end it passes, not at 0", () => {
+    expect(isInRange("float", Infinity, 0, 1)).toBe(false);
+    expect(isInRange("float", -Infinity, 0, 1)).toBe(false);
+    expect(clampToRange("vec3", { x: Infinity, y: -Infinity, z: 0.5 }, { x: 0, y: -1, z: 0 }, { x: 1, y: 1, z: 1 }))
+      .toEqual({ x: 1, y: -1, z: 0.5 });
+    expect(mapFloatRange(Infinity, 0, 100, 1, 5, true)).toBe(5);
+    expect(mapFloatRange(-Infinity, 0, 100, 1, 5, true)).toBe(1);
+  });
+
   it("clamps, tests membership with both ends included, and maps between ranges", () => {
     expect(clampToRange("vec3", { x: -3, y: 0.5, z: 9 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }))
       .toEqual({ x: 0, y: 0.5, z: 1 });

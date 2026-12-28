@@ -31,3 +31,4 @@ Sweeps a sphere from a start point to an end point and reports every actor it to
 - **Radius** must be greater than 0, in world units.
 - Each actor appears once, at the first point the sphere touches it; at most 64 actors are reported.
 - With **Ignore Self** off, a query that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.
+- In a [Scene Layer](../../scenes/scene-layers.md#canvas-and-anchors), bodies are where their actors are drawn. [Get Actor Location](get-actor-location.md) reads the canvas place of an actor directly on the layer instead, so a trace started from it may be away from the actor's body. The world locations of its child actors and components are where they are drawn.

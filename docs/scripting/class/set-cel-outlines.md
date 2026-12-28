@@ -8,12 +8,12 @@ Turns global CEL outlines on or off and sets their color and width.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Enabled | Bool |
-| Color | Color |
-| Width | Float |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Enabled | Bool | Defaults to on. |
+| Color | Color | Defaults to 0.03, 0.03, 0.03, 1. |
+| Width | Float | Defaults to 1. |
 
 ## Outputs
 

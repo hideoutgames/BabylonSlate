@@ -12,9 +12,9 @@ Maps **Value** from **In Min** – **In Max** to **Out Min** – **Out Max**.
 | --- | --- | --- |
 | Value | Float |  |
 | In Min | Float | Where the range **Value** is measured in starts. |
-| In Max | Float | Where the range **Value** is measured in ends. |
+| In Max | Float | Where the range **Value** is measured in ends. Defaults to 1. |
 | Out Min | Float | Where the range to map into starts: the result for a value at **In Min**. |
-| Out Max | Float | Where the range to map into ends: the result for a value at **In Max**. |
+| Out Max | Float | Where the range to map into ends: the result for a value at **In Max**. Defaults to 1. |
 | Clamp | Bool | When on, the result stays between **Out Min** and **Out Max**. |
 
 ## Outputs

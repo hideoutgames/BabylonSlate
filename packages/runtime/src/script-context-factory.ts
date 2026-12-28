@@ -23,6 +23,10 @@ import {
   type SaveGameValue,
   type InputKey,
   type TouchInput,
+  cloneTweenValue,
+  formatValue,
+  normalizeQuat,
+  type TweenValueType,
 } from "@haptic/core";
 import {
   Actor,
@@ -34,6 +38,7 @@ import {
   SceneCameraManager,
   SceneLayer,
   dispatchInterface,
+  engineScriptApiFor,
   isSceneLayerExclusiveComponent,
   writeObservedPose,
   writeObservedPosition,
@@ -51,7 +56,7 @@ import { RuntimeDataCatalog } from "./data-catalog";
 import { JOYSTICK_2D_VECTOR_KEY } from "./joystick2d-runtime";
 import { copyPlainData } from "./plain-data";
 import { captureActorReferences, setCaptureProperty } from "./render-targets";
-import { callNativeComponentFunction, type ComponentFunctionHost } from "./script-component-functions";
+import { callNativeComponentFunction, objectClassDisplayName, type ComponentFunctionHost } from "./script-component-functions";
 import type {
   CallerFrame,
   CompiledScript,
@@ -202,6 +207,9 @@ function migrationData(extras: ScriptExtras | undefined, commandArgs: Record<str
   return data;
 }
 
+/** The variable types whose values are numbers (`refusesNumber`). */
+const NUMERIC_VARIABLE_TYPES: ReadonlySet<string> = new Set(["int", "float", "vec2", "vec3", "vec4", "quat", "rotator", "color"]);
+
 /**
  * The class of a host's contexts, built once per host. A context is one small object per script call: its own
  * values, and the call's state in private fields. Everything that acts on that state is a method on the class's
@@ -244,6 +252,46 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     if (services.reportScriptDiagnostic) {
       services.reportScriptDiagnostic({ severity: "warning", code: "tween.unsupported_target", category: "Script", message, location });
     } else services.log("warning", "Script", message);
+  };
+  /** Values already reported as ones the call cannot use, by code and location. */
+  const badValueReports = new Set<string>();
+  /** A warning where the script ran, once per location and code. */
+  const reportBadValue = (code: string, message: string): void => {
+    const location = services.locateScriptNode?.() ?? null;
+    const key = `${code}|${location ? `${location.assetGuid}|${location.graphId}|${location.nodeId}|${location.bodyLine ?? ""}` : ""}`;
+    if (badValueReports.has(key)) return;
+    badValueReports.add(key);
+    if (services.reportScriptDiagnostic) {
+      services.reportScriptDiagnostic({ severity: "warning", code, category: "Script", message, location });
+    } else services.log("warning", "Script", message);
+  };
+  /** Reports the value that keeps a tween from starting: a Duration that is no number, else an A or B it cannot tween. */
+  const reportTweenValues = (type: TweenValueType, a: unknown, b: unknown, duration: unknown): void => {
+    if (!Number.isFinite(duration)) {
+      reportBadValue("tween.invalid_value", `Tween cancelled: its Duration is ${String(duration)}, not a number of seconds.`);
+      return;
+    }
+    for (const [name, value] of [["A", a], ["B", b]] as const) {
+      if (cloneTweenValue(type, value) !== null) continue;
+      reportBadValue("tween.invalid_value", `Tween cancelled: its ${name} is ${formatValue(value)}, which it cannot tween.`);
+      return;
+    }
+  };
+  /**
+   * Whether `written` puts a number that is not finite into a number, vector, rotator or color variable of an engine
+   * component, which then keeps its value: a warning where the script ran. No such variable takes Infinity; the ones
+   * with no limit say so with 0. Lists of numbers are not looked through.
+   */
+  const refusesNumber = (object: EngineObject | null | undefined, name: string, written: unknown): boolean => {
+    if (typeof written === "number" ? Number.isFinite(written)
+      : !written || typeof written !== "object" || Array.isArray(written) || written instanceof EngineObject) return false;
+    if (!(object instanceof ActorComponent)) return false;
+    const variable = engineScriptApiFor(object.classId)?.variables?.find((entry) => entry.propertyKey === name);
+    if (!variable || (variable.container && variable.container !== "single") || !NUMERIC_VARIABLE_TYPES.has(variable.typeId)) return false;
+    if (typeof written === "object" && Object.values(written as object).every((entry) => typeof entry !== "number" || Number.isFinite(entry))) return false;
+    reportBadValue("script.invalid_number", `Set ${variable.name} got ${formatValue(written)}, which is not a finite number, so the ${
+      objectClassDisplayName(object, host.classDisplayName)} component keeps its value.`);
+    return true;
   };
   /** A spawn's actor: at once when its Class was prepared, else once it is, ending the graph if the caller died meanwhile. */
   const spawned = (owner: EngineObject | null, actor: Actor | null | Promise<Actor | null>): Actor | null | Promise<Actor | null> => {
@@ -641,6 +689,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
           return;
         }
+        if (refusesNumber(object, name, written)) return;
         // A graph colour is `{x, y, z, w}`; a native property stored as an array keeps that storage (2D Text Color).
         const value = object ? tweenStorageValue(object, name, written) : written;
         // An asset its owner did not load: the component keeps its value until the asset loads (`ScriptAssetLoads`).
@@ -759,6 +808,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         tweenValue(reference, type, a, b, duration, curve) {
           const contextOwner = this.#owner;
           if (!reference) return Promise.resolve(false);
+          reportTweenValues(type, a, b, duration);
           if (!services.tween) return Promise.reject(new Error("Tween actions are unavailable in this script host."));
           return services.tween({ reference, type, a, b, duration, curve, owner: contextOwner }).then(completed =>
             completed && tweenOwnerAlive(contextOwner) && tweenOwnerAlive(reference.owner) && services.isTweenSessionActive?.() !== false);
@@ -920,9 +970,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (!target || !transform) return;
           // Every supplied part is checked first, so a non-finite part changes nothing.
           const position = transform.position ? finiteVector(transform.position, 0) : undefined;
-          const rotation = transform.rotation ? finiteQuat(transform.rotation) : undefined;
+          let rotation = transform.rotation ? finiteQuat(transform.rotation) : undefined;
           const scale = transform.scale ? finiteVector(transform.scale, 1) : undefined;
           if (position === null || rotation === null || scale === null) return;
+          // Make Transform gives a rotation of length 1; Code can hand over any length.
+          if (rotation) {
+            const length = Math.hypot(rotation.x, rotation.y, rotation.z, rotation.w);
+            if (length === 0) reportBadValue("script.zero_rotation", "Set Actor Transform got a quaternion of length 0, which is no rotation, so it used (0, 0, 0, 1).");
+            if (Math.abs(length - 1) > 1e-9) rotation = normalizeQuat(rotation);
+          }
           if (position && rotation && scale) {
             writeObservedTransform(target.transform, { position, rotation, scale });
           } else if (position && rotation) {

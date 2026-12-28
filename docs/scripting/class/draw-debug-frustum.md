@@ -13,10 +13,10 @@ Draws a camera view frustum from a position and rotation.
 | In | Exec |  |
 | Origin | Vector3 |  |
 | Rotation | Rotator | Orientation in degrees (pitch, yaw, roll). |
-| FOV | Float | Vertical field of view in degrees. Limited to 1 to 179. |
+| FOV | Float | Vertical field of view in degrees. Limited to 1 to 179. Defaults to 90. |
 | Aspect | Float | Width divided by height. Defaults to 16:9. |
-| Near | Float | Distance from Origin to the near plane, in world units. |
-| Far | Float | Distance from Origin to the far plane, in world units. |
+| Near | Float | Distance from Origin to the near plane, in world units. Defaults to 10. |
+| Far | Float | Distance from Origin to the far plane, in world units. Defaults to 1000. |
 | Color | Color | Line color. Alpha is ignored. Defaults to white. |
 | Duration | Float | Seconds the shape stays visible. 0 shows it for one frame, so call the node every frame to keep it on screen. |
 

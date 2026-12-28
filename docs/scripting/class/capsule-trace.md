@@ -38,3 +38,4 @@ Sweeps a capsule from a start point to an end point and reports the first hit.
 - The capsule stands upright unless **Orientation** turns it, and keeps that turn for the whole sweep.
 - A capsule that already overlaps something at **Start** hits with a Distance of 0.
 - With **Ignore Self** off, a query that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.
+- In a [Scene Layer](../../scenes/scene-layers.md#canvas-and-anchors), bodies are where their actors are drawn. [Get Actor Location](get-actor-location.md) reads the canvas place of an actor directly on the layer instead, so a trace started from it may be away from the actor's body. The world locations of its child actors and components are where they are drawn.

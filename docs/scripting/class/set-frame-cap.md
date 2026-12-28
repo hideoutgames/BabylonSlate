@@ -11,7 +11,7 @@ Limits how many frames per second the game runs and presents.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Frames per Second | Float | Highest number of frames each second. 0 follows the display's refresh rate. |
+| Frames per Second | Float | Highest number of frames each second. 0 follows the display's refresh rate. Defaults to 60. |
 
 ## Outputs
 

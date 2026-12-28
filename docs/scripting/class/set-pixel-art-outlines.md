@@ -11,9 +11,9 @@ Turns Pixel Art's outlines on or off and sets their color and width in game pixe
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Enabled | Bool |  |
-| Color | Color |  |
-| Width | Int | Game pixels, 1 to 4. |
+| Enabled | Bool | Defaults to on. |
+| Color | Color | Defaults to 0.03, 0.03, 0.03, 1. |
+| Width | Int | Game pixels, 1 to 4. Defaults to 1. |
 
 ## Outputs
 
