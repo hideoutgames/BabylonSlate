@@ -65,6 +65,7 @@ import {
   fogVolumePropertyRows,
   decalPropertyRows,
   mirrorPropertyRows,
+  portalPropertyRows,
   outlinePropertyRows,
   reflectionProbePropertyRows,
   skyboxPropertyRows,
@@ -152,6 +153,7 @@ const COMPONENT_ROW_BUILDERS = {
   FogVolumeComponent: fogVolumePropertyRows,
   DecalComponent: decalPropertyRows,
   MirrorComponent: mirrorPropertyRows,
+  PortalComponent: portalPropertyRows,
   ReflectionProbeComponent: reflectionProbePropertyRows,
 
   SplineComponent: splinePropertyRows,

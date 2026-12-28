@@ -128,6 +128,8 @@ export const NATIVE_EVENT_TITLES: Record<string, string> = {
   "flow.event.movementJumped": "Event On Movement Jumped",
   "flow.event.movementLeftGround": "Event On Movement Left Ground",
   "flow.event.movementLanded": "Event On Movement Landed",
+  "flow.event.portalActorTraveled": "Event On Actor Traveled",
+  "flow.event.portalTraveled": "Event On Portal Traveled",
   "flow.event.commandRun": "Event On Command Run",
   "flow.event.editorBeginPlay": "Event On Editor Begin Play",
   "flow.event.editorStartup": "Event On Editor Startup",
@@ -174,6 +176,7 @@ const ACTOR_EVENT_TYPE_IDS = [
   "flow.event.movementJumped",
   "flow.event.movementLeftGround",
   "flow.event.movementLanded",
+  "flow.event.portalActorTraveled",
   ...OVERLAY_MOUSE_EVENT_TYPE_IDS,
 ] as const;
 

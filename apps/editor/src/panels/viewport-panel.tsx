@@ -815,6 +815,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       </div>
       <ViewportJoystickOverlay
         speed={flySpeed}
+        frames={() => engineRef.current?.editor?.frames}
         onFly={(forward, right) => {
           const navigation = engineRef.current?.editor?.navigation;
           if (navigation) applyViewportJoystickSteer(navigation, forward, right);

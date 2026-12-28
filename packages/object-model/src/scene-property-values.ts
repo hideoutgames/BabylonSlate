@@ -1,3 +1,4 @@
+import { PORTAL_CLASS_ID } from "@haptic/core";
 import { Actor, ActorComponent } from "./objects";
 
 /**
@@ -63,11 +64,18 @@ export function hydrateScenePropertyReferences(actors: readonly Actor[]): void {
     }
     return changed ?? row;
   };
+  /** Whether a typed reference names an actor or component that is not there. */
+  const missing = (value: unknown): boolean => {
+    const row = value as { $sceneValue?: unknown; actorId?: unknown; componentId?: unknown } | null | undefined;
+    if (typeof row !== "object" || row?.$sceneValue !== "reference") return false;
+    return !byId.get(String(row.actorId))?.components.some((entry) => entry.guid === row.componentId && !entry.destroyed);
+  };
   // Stage all values before changing any object; malformed references fail atomically.
   const staged: Array<[Actor | ActorComponent, string, unknown]> = [];
   for (const actor of actors) for (const object of [actor, ...actor.components]) {
     for (const [name, value] of object.variables) {
-      const decoded = decode(value);
+      // A Portal whose other end is gone leads nowhere; any other object asked for one that must be there.
+      const decoded = object.classId === PORTAL_CLASS_ID && name === "linkTo" && missing(value) ? null : decode(value);
       if (decoded !== value) staged.push([object, name, decoded]);
     }
   }

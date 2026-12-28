@@ -4,14 +4,15 @@ import { isNumericType, type MaterialValueType } from "./types";
 /**
  * Surface shades a mesh; post-process shades a camera pass; particle shades GPUParticleSystem quads; text shades
  * 2D Text glyphs; decal shades the scene's opaque surfaces inside a Decal component's box, projected along its local
- * -Y; ui (User Interface) shades the quads of Scene Layer 2D components.
+ * -Y; ui (User Interface) shades the quads of Scene Layer 2D components; portal cuts the opening of a Portal component,
+ * which shows what lies through it.
  */
-export type MaterialDomain = "surface" | "landscape" | "postProcess" | "particle" | "text" | "decal" | "ui";
+export type MaterialDomain = "surface" | "landscape" | "postProcess" | "particle" | "text" | "decal" | "ui" | "portal";
 
 export function parseMaterialDomain(value: unknown): MaterialDomain {
   if (
     value === "postProcess" || value === "particle" || value === "landscape" || value === "text" || value === "decal" ||
-    value === "ui"
+    value === "ui" || value === "portal"
   ) {
     return value;
   }
@@ -372,7 +373,7 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     type: "input.uv",
     title: "UV",
     category: "Input",
-    domains: ["surface", "particle", "text", "decal", "ui"],
+    domains: ["surface", "particle", "text", "decal", "ui", "portal"],
     cost: 0,
     inputs: [],
     outputs: [{ id: "uv", name: "UV", type: VEC2 }],
@@ -1439,6 +1440,26 @@ const DECAL_OUTPUT_NODE: MaterialNodeDefinition = {
   outputs: [],
 };
 
+/**
+ * The Portal domain's output. The view through the portal is always drawn; Mask cuts the opening's shape out of it (by
+ * Alpha Cutoff under Masked, as coverage under Translucent), Emissive adds light over it, and Offset shifts where each
+ * pixel reads it, as a share of the screen.
+ */
+const PORTAL_OUTPUT_NODE: MaterialNodeDefinition = {
+  type: "output.portal",
+  title: "Portal Output",
+  category: "Output",
+  domains: ["portal"],
+  terminal: "portal",
+  cost: 1,
+  inputs: [
+    { id: "mask", name: "Mask", type: FLOAT, defaultValue: [1] },
+    { id: "emissive", name: "Emissive", type: VEC3, colorHint: true, defaultValue: [0, 0, 0] },
+    { id: "offset", name: "Offset", type: VEC2, defaultValue: [0, 0] },
+  ],
+  outputs: [],
+};
+
 const LANDSCAPE_NODES: MaterialNodeDefinition[] = [
   { type: "landscape.uv", title: "Landscape Coordinates", category: "Landscape", domains: ["landscape"], cost: 1,
     // Repeats per world unit: once every 10 metres.
@@ -1655,6 +1676,7 @@ export const MATERIAL_CATALOG: readonly MaterialNodeDefinition[] = [
   ...REROUTE_NODES,
   ...OUTPUT_NODES,
   DECAL_OUTPUT_NODE,
+  PORTAL_OUTPUT_NODE,
 ].map(withSearchAliases);
 
 const BY_TYPE = new Map(
@@ -1730,5 +1752,6 @@ export function terminalNodeTypeFor(domain: MaterialDomain): string {
   if (domain === "postProcess") return "output.postProcess";
   if (domain === "particle") return "output.particle";
   if (domain === "decal") return "output.decal";
+  if (domain === "portal") return "output.portal";
   return "output.surface";
 }

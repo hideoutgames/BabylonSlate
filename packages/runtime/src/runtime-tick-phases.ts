@@ -189,6 +189,7 @@ function flushComponentCommands(rt: RuntimeComposition): void {
 /** Tick phase 5, after the frame id advanced. */
 function publishTick(rt: RuntimeComposition): void {
   if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) {
+    rt.portalTravel.announce();
     rt.snapshots.publish();
     rt.sceneRealizer.announceBegan();
     rt.streams.announceBegan();

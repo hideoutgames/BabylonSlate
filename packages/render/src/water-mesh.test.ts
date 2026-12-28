@@ -12,15 +12,16 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import {
-  createDefaultWaterDefinition, createWaterBlendSample, createWaterWaveOutput, DEFAULT_WATER_BLEND_DISTANCE, evaluateWaterBlend, evaluateWaterVertex,
+  createDefaultWaterDefinition, createWaterBlendSample, createWaterWaveOutput, DEFAULT_WATER_BLEND_DISTANCE, MAX_WATER_BLEND_DISTANCE, evaluateWaterBlend, evaluateWaterVertex,
   normalizeRenderingQuality, normalizeWaterBody, qualityPresetPatch, WaterBlendIndex,
-  RENDER_QUALITY_PROFILES, sampleWaterSurface, sampleWaterWaves, waterBankFadeLength, waterHorizontalEnvelope, waterSpectrum,
+  RENDER_QUALITY_PROFILES, sampleWaterSurface, sampleWaterWaves, waterBankFadeLength, waterBlendReach, waterHorizontalEnvelope, waterSpectrum,
   type QualityLevel, type WaterBodyProperties, type WaterDefinition, UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   createWaterMesh, sceneWaterSamplesSceneCopy, setSceneWaterTime, settleSceneWater, updateSceneWater, updateWaterMeshBody, updateWaterMeshDefinition,
   waterMeshBody, WATER_BLEND_REFRESH_MS, WATER_FINITE_CELL_BUDGET, WATER_GLOBAL_CELL_BUDGET, WATER_OCEAN_CELL_BUDGET, WATER_RESTORES_PER_FRAME,
 } from "./water-mesh";
+import { gridFollow, gridFollowShift } from "./water-mesh-grid";
 import { sceneRenderingSettings, sceneWaterQualityDeviceClamp, updateSceneRenderingSettings } from "./render-settings";
 import { meshVertexWaves, waterFoamThresholdOf, waterGridOffset } from "./water-material";
 import { meshWaterNodeSurface } from "./water-node-blocks";
@@ -48,7 +49,7 @@ function centreVertex(mesh: Mesh): number {
 function gpuVertex(mesh: Mesh, water: WaterDefinition, body: WaterBodyProperties, index: number, time: number): Vector3 {
   const positions = mesh.getVerticesData(VertexBuffer.PositionKind)!, data = mesh.getVerticesData("hapticWaterData")!;
   const rest = Vector3.TransformCoordinates(Vector3.FromArray(positions, index * 3), mesh.computeWorldMatrix(true));
-  if (body.kind === "global") rest.addInPlace(gridOffset(mesh));
+  if (body.kind === "global") rest.addInPlace(gridOffset(mesh)).addInPlace(followShift(mesh, index));
   const out = createWaterWaveOutput(), fade = body.kind === "global" ? 0 : waterBankFadeLength(water, body.waveScale);
   evaluateWaterVertex(waterSpectrum(water), rest.x, rest.z, time, body.waveScale, data[index * 4 + 1]!, fade, 0, 0, out);
   return new Vector3(rest.x + out[1]!, rest.y + out[0]!, rest.z + out[2]!);
@@ -90,6 +91,13 @@ const noBlending = (scene: Scene) => {
  * relative to its snapped centre, so its rest points are the positions plus this (the tests' Global meshes are untransformed).
  */
 const gridOffset = (mesh: Mesh) => Vector3.FromArray(waterGridOffset(mesh));
+
+/** World-space move of a Global vertex with the camera past the grid's snapped centre, from the uniforms its vertex shader reads. */
+function followShift(mesh: Mesh, index: number): Vector3 {
+  const positions = mesh.getVerticesData(VertexBuffer.PositionKind)!;
+  const [x, z] = gridFollow(meshVertexWaves(mesh)!.follow, positions[index * 3]!, positions[index * 3 + 2]!, new Float64Array(2)) as unknown as [number, number];
+  return Vector3.TransformNormal(new Vector3(x, 0, z), mesh.computeWorldMatrix(true));
+}
 
 /** The vertex uniforms the surface's Water Waves node binds (`WaterVertexWaves.bind`), as recorded vectors. */
 function bindWaves(mesh: Mesh): Map<string, number[]> {
@@ -211,8 +219,10 @@ describe("Water rendering", () => {
       expect(global.getTotalVertices()).toBeLessThan(20000);
       camera.maxZ = 3000 * M; updateSceneWater(scene);
       const expanded = global.getBoundingInfo().boundingBox;
-      expect(expanded.maximum.x - expanded.minimum.x).toBeCloseTo(7200 * M, 1);
-      expect(expanded.maximum.z - expanded.minimum.z).toBeCloseTo(7200 * M, 1);
+      // Half a dense cell more on each side: the edges follow the camera that far between recentres.
+      const width = 7200 * M + globalCell("medium");
+      expect(expanded.maximum.x - expanded.minimum.x).toBeCloseTo(width, 1);
+      expect(expanded.maximum.z - expanded.minimum.z).toBeCloseTo(width, 1);
     } finally { scene.dispose(); engine.dispose(); }
   });
   it("pads a finite body's culling bounds by the horizontal wave envelope on both paths and at every quality", () => {
@@ -849,6 +859,183 @@ describe("Water rendering", () => {
       expect(created[1]).toHaveBeenCalled();
     } finally { scene.dispose(); engine.dispose(); vi.restoreAllMocks(); }
   });
+  it("moves Global Water's outer grid lines with the camera, never its dense ones, and keeps every gap at least a third as wide", () => {
+    // Dense cells of 12 units to 100 either side of the centre: the camera is at most 6 past it.
+    for (const [line, remainder, beyond, moved] of [
+      // The dense cells and their edge stay.
+      [48, 6, 0, 0], [100, 6, 0, 0], [-100, -6, 0, 0],
+      // Close to the edge: twice the distance outward, two thirds of it inward.
+      [102, 6, 0, 4], [102, -6, 0, -4 / 3], [-102, -6, 0, -4], [-102, 6, 0, 4 / 3],
+      // From three quarters of a cell on, the camera's whole move.
+      [109, 6, 0, 6], [109, -6, 0, -6], [-109, 6, 0, 6], [5000, -3.5, 0, -3.5],
+      // A far row moves whole, its dense columns too; a row 1 past the dense ones moves them by at most 2.
+      [48, 6, 1, 2], [0, -6, 1, -2], [48, 6, 3, 6], [-48, -6, 900, -6], [0, 6, 900, 6],
+    ] as const) expect(gridFollowShift(line, remainder, 100, beyond), `${line} by ${remainder}, ${beyond} beyond`).toBeCloseTo(moved, 9);
+    const right = [0, 12, 88, 100, 100.05, 100.4, 101.4, 103.2, 106.3, 110.8, 150, 9000], lines = [...right.slice(1).reverse().map((x) => -x), ...right];
+    for (const beyond of [0, 0.3, 2, 40]) for (let remainder = -6; remainder <= 6; remainder += 0.25) {
+      for (let i = 1; i < lines.length; i++) {
+        const gap = lines[i]! - lines[i - 1]!;
+        const drawn = gap + gridFollowShift(lines[i]!, remainder, 100, beyond) - gridFollowShift(lines[i - 1]!, remainder, 100, beyond);
+        expect(drawn, `${lines[i - 1]} to ${lines[i]} by ${remainder}`).toBeGreaterThanOrEqual(gap / 3 - 1e-9);
+        expect(drawn).toBeLessThanOrEqual(gap * 3 + 1e-9);
+      }
+    }
+  });
+  it("keeps far water on the camera across a recentre, near water on the world, and uploads nothing for either", () => {
+    const engine = new NullEngine(), scene = new Scene(engine), cell = globalCell("medium");
+    const camera = new FreeCamera("camera", new Vector3(0, 4 * M, 0), scene);
+    try {
+      const global = createWaterMesh(scene, "global", normalizeWaterBody({}, "global"), undefined, builtInWaterMaterial(scene));
+      updateSceneWater(scene);
+      const spies = [vi.spyOn(global, "updateVerticesData"), vi.spyOn(engine, "updateDynamicVertexBuffer"), vi.spyOn(engine, "createDynamicVertexBuffer"), vi.spyOn(engine, "updateDynamicIndexBuffer")];
+      const lines = global.getVerticesData(VertexBuffer.PositionKind)!, edge = Math.max(...rowXs(global).filter((x, i, xs) => i > 0 && Math.abs(x - xs[i - 1]! - cell) < 0.01));
+      const centres: number[] = [];
+      // 1 mm either side of where the centre moves a cell on: past half a cell in X, and the other way in Z.
+      for (const at of [-0.1, 0.1]) {
+        camera.position.x = 10.5 * cell + at; camera.position.z = -4.5 * cell - at;
+        updateSceneWater(scene);
+        const offset = gridOffset(global);
+        centres.push(Math.round(offset.x / cell), Math.round(offset.z / cell));
+        let far = 0, dense = 0;
+        for (let v = 0; v < lines.length / 3; v++) {
+          const x = lines[v * 3]!, z = lines[v * 3 + 2]!, drawn = offset.add(followShift(global, v)).addInPlaceFromFloats(x, 0, z);
+          const farX = Math.abs(x) > edge + 0.75 * cell, farZ = Math.abs(z) > edge + 0.75 * cell;
+          // Far lines keep their place from the camera itself, whatever cell the centre is on, so no recentre moves them; a far row takes its dense columns along.
+          if (farX || farZ) { far++; expect(Math.abs(drawn.x - camera.position.x - x)).toBeLessThan(0.02); }
+          if (farZ) expect(Math.abs(drawn.z - camera.position.z - z)).toBeLessThan(0.02);
+          // Dense vertices stay on the world's cells.
+          if (Math.abs(x) < edge + 0.01 && Math.abs(z) < edge + 0.01) {
+            dense++;
+            for (const value of [drawn.x, drawn.z]) expect(Math.abs(value / cell - Math.round(value / cell))).toBeLessThan(1e-3);
+          }
+        }
+        // 24 dense cells a side of the 48.
+        expect(dense).toBe(25 * 25);
+        expect(far).toBeGreaterThan(1000);
+      }
+      expect(centres).toEqual([10, -4, 11, -5]);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    } finally { scene.dispose(); engine.dispose(); vi.restoreAllMocks(); }
+  });
+  it("draws CPU-displaced Global Water where the vertex shader does, for a camera between two cells and a turned, scaled volume", () => {
+    const engine = new NullEngine(), scene = new Scene(engine);
+    const camera = new FreeCamera("camera", new Vector3(0, 4 * M, 0), scene);
+    try {
+      setSceneWaterTime(scene, 1.7);
+      const water = createDefaultWaterDefinition(), body = normalizeWaterBody({}, "global");
+      const global = createWaterMesh(scene, "global", body, water, builtInWaterMaterial(scene));
+      global.position.set(10 * M, 1 * M, -5 * M); global.rotation.y = Math.PI / 3; global.scaling.set(2, 1, 3);
+      camera.position.set(7.4 * M, 4 * M, -3.3 * M);
+      updateSceneWater(scene);
+      const expected = new Map<number, Vector3>();
+      let shifted = 0;
+      for (let v = 0; v < global.getTotalVertices(); v += 7) {
+        const point = gpuVertex(global, water, body, v, 1.7);
+        if (Vector3.Distance(point, camera.position) > 300 * M) continue;
+        expected.set(v, point);
+        if (followShift(global, v).length() > 0.05 * M) shifted++;
+      }
+      expect(shifted).toBeGreaterThan(20);
+      cpuPath(global);
+      const positions = global.getVerticesData(VertexBuffer.PositionKind)!, world = global.computeWorldMatrix(true);
+      for (const [v, point] of expected) expect(Vector3.Distance(Vector3.TransformCoordinates(Vector3.FromArray(positions, v * 3), world), point), `${v}`).toBeLessThan(0.05);
+    } finally { scene.dispose(); engine.dispose(); }
+  });
+  it("leaves the vertices carrying a neighbour's blend data where it was evaluated while the sea's others follow the camera", () => {
+    const engine = new NullEngine(), scene = new Scene(engine);
+    const camera = new FreeCamera("camera", new Vector3(0, 10 * M, 0), scene);
+    try {
+      setQuality(scene, "high");
+      const cell = globalCell("high");
+      const sea = createWaterMesh(scene, "sea", normalizeWaterBody({ waveScale: 0 }, "global"), undefined, builtInWaterMaterial(scene));
+      // Across the edge of the dense cells, 24 of them from the camera.
+      const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 10 * M, length: 10 * M, resolution: 16, waveScale: 0 }), undefined, builtInWaterMaterial(scene));
+      lake.position.set(24 * cell + 4 * M, 0.2 * M, 24 * cell + 4 * M);
+      camera.position.x = 0.45 * cell; camera.position.z = -0.45 * cell;
+      updateSceneWater(scene);
+      const lines = Array.from(sea.getVerticesData(VertexBuffer.PositionKind)!), blend = Array.from(sea.getVerticesData("hapticWaterBlend")!), indices = sea.getIndices()!;
+      const shifts = Array.from({ length: lines.length / 3 }, (_, v) => followShift(sea, v));
+      cpuPath(sea);
+      const positions = sea.getVerticesData(VertexBuffer.PositionKind)!;
+      let still = 0, moved = 0;
+      for (let v = 0; v < shifts.length; v++) {
+        const shift = shifts[v]!, blends = blend[v * 4 + 2]! < MAX_WATER_BLEND_DISTANCE;
+        expect(Math.abs(positions[v * 3]! - lines[v * 3]! - (blends ? 0 : shift.x)), `x of ${v}`).toBeLessThan(0.02);
+        expect(Math.abs(positions[v * 3 + 2]! - lines[v * 3 + 2]! - (blends ? 0 : shift.z)), `z of ${v}`).toBeLessThan(0.02);
+        if (shift.length() > 0) { if (blends) still++; else moved++; }
+      }
+      expect(still).toBeGreaterThan(20);
+      expect(moved).toBeGreaterThan(1000);
+      // No triangle turns over where the two meet.
+      for (let t = 0; t < indices.length; t += 3) {
+        const [a, b, c] = [indices[t]! * 3, indices[t + 1]! * 3, indices[t + 2]! * 3];
+        expect((positions[b]! - positions[a]!) * (positions[c + 2]! - positions[a + 2]!) - (positions[b + 2]! - positions[a + 2]!) * (positions[c]! - positions[a]!)).toBeGreaterThan(0);
+      }
+    } finally { scene.dispose(); engine.dispose(); }
+  });
+  it.each([
+    // Surface Resolution, tier, view distance in metres: 48, 96 and 192 cells a side, out to 1200 m and to the shortest extent, 256 m.
+    [96, "medium", 1000], [96, "medium", 100], [96, "high", 1000], [96, "high", 100], [128, "ultra", 1000], [128, "ultra", 100],
+  ] as const)("turns no triangle over beside a neighbour's still vertices (resolution %i, %s, %i m)", (resolution, level, far) => {
+    const engine = new NullEngine(), scene = new Scene(engine);
+    const camera = new FreeCamera("camera", new Vector3(0, 10 * M, 0), scene);
+    camera.maxZ = far * M;
+    try {
+      setQuality(scene, level);
+      const sea = createWaterMesh(scene, "sea", normalizeWaterBody({ waveScale: 0, resolution }, "global"), undefined, builtInWaterMaterial(scene));
+      const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 20 * M, length: 16 * M, resolution: 8 }), undefined, builtInWaterMaterial(scene));
+      const river = createWaterMesh(scene, "river", normalizeWaterBody({ width: 20 * M, points: [[0, 0, -8 * M], [0, 0, 8 * M]], widthScales: [1, 1] }, "river"), undefined, builtInWaterMaterial(scene));
+      updateSceneWater(scene);
+      const lines = sea.getVerticesData(VertexBuffer.PositionKind)!, side = Math.round(Math.sqrt(lines.length / 3)), outer = (side - 1) / 4;
+      const line = (k: number) => lines[(side - 1 - outer + k) * 3]!, edge = line(0), gap = line(1) - edge, cell = edge - line(-1);
+      const follow = Float64Array.from(meshVertexWaves(sea)!.follow), out = new Float64Array(2);
+      const px = new Float64Array(lines.length / 3), pz = new Float64Array(px.length);
+      const reach = waterBlendReach(DEFAULT_WATER_BLEND_DISTANCE), farRow = line(Math.ceil(outer * 0.7));
+      // The smallest share of its area a triangle keeps, over the share proven for it.
+      let least = Infinity, where = "", beside = 0, step = 0;
+      // The edge of the neighbour's blend data walks over the first outer lines (line k is k³ first gaps out) in quarters
+      // of a line, along X in near rows and in a far one, along Z, and diagonally. The larger grids take every other
+      // quarter and the four corners of the camera's cell: each placement rewrites the sea's blend data, which a
+      // coverage run on a CI runner takes many times longer over.
+      const coarse = level !== "medium";
+      const remainders = ([[0.5, 0.5], [0.5, -0.5], [-0.5, 0.5], [-0.5, -0.5], [0.5, 0], [0, -0.5], [-0.2, 0.35]] as const).slice(0, coarse ? 4 : 7);
+      for (const [name, towardX, towardZ, atX, atZ] of [["near X", 1, 0, 0, 0], ["far X", 1, 0, 0, farRow], ["far -X", -1, 0, 0, farRow], ["Z", 0, 1, 0, 0], ["diagonal", 1, 1, 0, 0]] as const) {
+        for (let k = -0.25; k <= 7; k += coarse ? 0.5 : 0.25) {
+          const body = step++ % 2 ? river : lake, other = body === lake ? river : lake;
+          // A cell on, the grid recentres and writes its blend data for the neighbours as they are now.
+          const x = step % 2 * cell, d = edge + gap * k * Math.abs(k) * Math.abs(k);
+          camera.position.x = x;
+          body.position.set(x + atX + towardX * (d + reach + 10 * M), 0.2 * M, atZ + towardZ * (d + reach + 8 * M));
+          other.position.set(0, 0.2 * M, -1e7);
+          updateSceneWater(scene);
+          const blend = sea.getVerticesData("hapticWaterBlend")!, indices = sea.getIndices()!;
+          follow.set(meshVertexWaves(sea)!.follow);
+          for (const [fx, fz] of remainders) {
+            follow[0] = fx * cell; follow[1] = fz * cell;
+            for (let v = 0; v < px.length; v++) {
+              px[v] = lines[v * 3]!; pz[v] = lines[v * 3 + 2]!;
+              if (blend[v * 4 + 2]! < MAX_WATER_BLEND_DISTANCE) continue;
+              gridFollow(follow, px[v]!, pz[v]!, out);
+              px[v]! += out[0]!; pz[v]! += out[1]!;
+            }
+            for (let t = 0; t < indices.length; t += 3) {
+              const a = indices[t]!, b = indices[t + 1]!, c = indices[t + 2]!;
+              const rest = (lines[b * 3]! - lines[a * 3]!) * (lines[c * 3 + 2]! - lines[a * 3 + 2]!) - (lines[b * 3 + 2]! - lines[a * 3 + 2]!) * (lines[c * 3]! - lines[a * 3]!);
+              const share = ((px[b]! - px[a]!) * (pz[c]! - pz[a]!) - (pz[b]! - pz[a]!) * (px[c]! - px[a]!)) / rest;
+              const still = (blend[a * 4 + 2]! < MAX_WATER_BLEND_DISTANCE ? 1 : 0) + (blend[b * 4 + 2]! < MAX_WATER_BLEND_DISTANCE ? 1 : 0) + (blend[c * 4 + 2]! < MAX_WATER_BLEND_DISTANCE ? 1 : 0);
+              if (still % 3 && share !== 1) beside++;
+              // Beside a still corner a fifth of the area is left, and as much elsewhere: three fifths of a gap between Z
+              // lines that may move a fifth of it by a third of one between X lines. With no such rows in reach, a third by a third.
+              const bound = follow[6]! <= follow[7]! ? 1 / 5 : 1 / 9;
+              if (share / bound < least) { least = share / bound; where = `${name}, line ${k}, by ${fx}, ${fz} cells`; }
+            }
+          }
+        }
+      }
+      expect(beside).toBeGreaterThan(1000);
+      expect(least, where).toBeGreaterThan(0.99);
+    } finally { scene.dispose(); engine.dispose(); }
+  }, 120_000);
   it("draws Global Water's far rows without slivers along Z, with the triangles tiling its grid and sharing every edge", () => {
     const engine = new NullEngine(), scene = new Scene(engine);
     const camera = new FreeCamera("camera", new Vector3(0 * M, 600 * M, -700 * M), scene);

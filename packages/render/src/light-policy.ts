@@ -8,6 +8,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { NodeTable } from "./node-table";
+import { portalEyes } from "./portal-surface-state";
 
 
 const authoredEnabled = new WeakMap<
@@ -228,9 +229,12 @@ function isGlobalLight(light: Light): boolean {
   return light instanceof DirectionalLight || light instanceof HemisphericLight;
 }
 
-/** A light's squared distance to the camera as the Forward ranking sees it. */
-function rankingDistanceSquared(light: Light, camera: { globalPosition: Vector3 }): number {
-  return Vector3.DistanceSquared(admissionPosition(light), camera.globalPosition);
+/** A light's squared distance to the camera as the Forward ranking sees it, or through a Portal to where that looks from. */
+function rankingDistanceSquared(light: Light, camera: { globalPosition: Vector3 }, eyes: ReturnType<typeof portalEyes>): number {
+  const at = admissionPosition(light);
+  let nearest = Vector3.DistanceSquared(at, camera.globalPosition);
+  for (const eye of eyes) nearest = Math.min(nearest, (at.x - eye.x) ** 2 + (at.y - eye.y) ** 2 + (at.z - eye.z) ** 2);
+  return nearest;
 }
 
 /** Area lights inherit Light.getAbsolutePosition(), which is the origin. Rank
@@ -257,6 +261,7 @@ export function sortLightsByAdmission(
 ): void {
   const camera = scene.activeCamera;
   camera?.getViewMatrix();
+  const eyes = camera ? portalEyes(scene, camera.globalPosition) : [];
   const distances = scratchDistances;
   distances.clear();
   try {
@@ -277,7 +282,7 @@ export function sortLightsByAdmission(
       }
       const squared =
         camera && !isGlobalLight(light)
-          ? rankingDistanceSquared(light, camera)
+          ? rankingDistanceSquared(light, camera, eyes)
           : 0;
       distances.set(
         light,

@@ -32,6 +32,9 @@ export type ConstraintBase = {
 };
 
 /** World-space velocity at the body's center of mass, with angular velocity in radians/second. */
+/** A rectangle in its local X-Y plane, its front toward local -Z; open to every character, or to the controllers in `only`. */
+export type CharacterOpening = { position: Vec3; rotation: Quat; halfWidth: number; halfHeight: number; only?: ReadonlySet<string> };
+
 export type BodyVelocity = { linear: Vec3; angular: Vec3; centerOfMass: Vec3 };
 
 export type ConstraintDesc = ConstraintBase & (

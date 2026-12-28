@@ -6,7 +6,7 @@
 import {
   BACKGROUND_BLUR_CLASS_ID,
   parseBackgroundBlurProperties,
-  isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, overlayPanelDest, parseCableProperties,
+  isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, PORTAL_CLASS_ID, parsePortalProperties, parseSurfaceShadingMode, overlayPanelDest, parseCableProperties,
   isDefaultSpriteLook, parseSpriteLook,
   POST_PROCESSING_PANEL_CLASS_ID,
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
@@ -59,6 +59,7 @@ function componentVisualKind(
   if (component.classId === "DynamicRuntimeMeshComponent") return "dynamicRuntimeMesh";
   // Every property but the Material rebuilds the surface; editor material binding applies the override.
   if (component.classId === MIRROR_CLASS_ID) return `mirror:${JSON.stringify({ ...parseMirrorProperties(component.properties), materialGuid: null })}`;
+  if (component.classId === PORTAL_CLASS_ID) return `portal:${JSON.stringify({ ...parsePortalProperties(component.properties), materialGuid: null })}`;
   if (component.classId === "SplineComponent") return `spline:${JSON.stringify(component.properties)}`;
   if (waterKindForClass(component.classId)) return `water:${component.classId}:${JSON.stringify(component.properties)}`;
   if (component.classId === "WaterRemovalVolumeComponent") return `waterRemoval:${JSON.stringify(component.properties)}`;

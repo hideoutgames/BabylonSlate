@@ -113,6 +113,7 @@ const ILLUMINATION_POSE_COMPONENTS = new Set([
   "CameraComponent",
   "ReflectionProbeComponent",
   "MirrorComponent",
+  "PortalComponent",
   "RenderTargetCaptureComponent",
   "SpriteComponent",
   "ColliderComponent",
@@ -1644,7 +1645,7 @@ export class EditorSceneSync {
     root: Mesh,
   ): void {
     for (const component of actor.components) {
-      if (component.classId !== "MeshComponent" && component.classId !== "CableComponent" && component.classId !== "MirrorComponent") continue;
+      if (component.classId !== "MeshComponent" && component.classId !== "CableComponent" && component.classId !== "MirrorComponent" && component.classId !== "PortalComponent") continue;
       if (meshKindOf(component) === "pivot") continue;
       if (authoredMaterialGuid(component.properties.materialGuid)) continue;
       const visual = visualForMeshComponent(root, actor.id, component.id);
@@ -1690,7 +1691,7 @@ export class EditorSceneSync {
         );
         continue;
       }
-      if (component.classId !== "MeshComponent" && component.classId !== "CableComponent" && component.classId !== "MirrorComponent") continue;
+      if (component.classId !== "MeshComponent" && component.classId !== "CableComponent" && component.classId !== "MirrorComponent" && component.classId !== "PortalComponent") continue;
       if (meshKindOf(component) === "pivot") continue;
       const visual = visualForMeshComponent(root, actor.id, component.id);
       if (!visual) continue;

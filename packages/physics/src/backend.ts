@@ -1,5 +1,6 @@
 import type {
   CharacterControllerDesc,
+  CharacterOpening,
   CharacterMovementResult,
   BodyVelocity,
   ConstraintDesc,
@@ -134,6 +135,12 @@ export interface PhysicsBackend {
   /** A character controller on an existing body: one collide-and-slide solve (`CharacterSolver`) on Havok and Rapier, an AABB slide in software. */
   createCharacterController(desc: CharacterControllerDesc): void;
   destroyCharacterController(id: string): void;
+  /**
+   * Openings characters walk into (Portals): what stands behind one, seen from its front, blocks no character in front
+   * of it, so a Portal on a solid wall is a way through. Replaces the last list. Native 3D only; elsewhere, and for
+   * every other body, a wall behind a Portal needs a hole of its own.
+   */
+  setCharacterOpenings?(openings: readonly CharacterOpening[]): void;
   /**
    * Optional authored start pose repositions the solve without adding motor
    * velocity; the result keeps its rotation. A kinematic body moves to the

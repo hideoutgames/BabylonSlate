@@ -14,6 +14,7 @@ import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
   CharacterControllerDesc,
+  CharacterOpening,
   CharacterMovementResult,
   ColliderChanges,
   ColliderDesc,
@@ -1035,6 +1036,10 @@ export class HavokPhysicsBackend implements PhysicsBackend {
 
   createSphereSweep(radius: number): SphereSweepQuery {
     return this.queries.createSphereSweep(radius);
+  }
+
+  setCharacterOpenings(openings: readonly CharacterOpening[]): void {
+    this.characterControllers.openings = openings;
   }
 
   createCharacterController(desc: CharacterControllerDesc): void {

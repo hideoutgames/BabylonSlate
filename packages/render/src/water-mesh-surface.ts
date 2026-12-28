@@ -70,6 +70,14 @@ export type Surface = {
    * for every other surface, whose `positions` are the rest points themselves.
    */
   gridOffset: Float64Array;
+  /**
+   * Global Water's outer lines follow the camera between recentres (`gridFollow`): the camera's local X/Z past the
+   * snapped centre, at most half a dense cell either way; the dense cells' local half extent in X and Z; the cube root of
+   * the first outer gap in X and Z; and the local Z between which rows may hold vertices with blend data (first > last
+   * when none, `syncGlobalIndices`). Zero for
+   * every other surface. No rest array holds the shift: the vertex shader and the CPU path add it as they displace.
+   */
+  follow: Float64Array;
   /** World matrix the per-vertex rest data was computed for; NaN forces a recompute. */
   placed: Float64Array;
   time: number | null; version: number;
@@ -80,8 +88,8 @@ export type Surface = {
   /**
    * Rest grid (local) and its world rest points. Every other per-vertex rest input (spacing, normals, current, bank
    * distance, depth) depends only on the volume's rotation and scale; `worldBase` is the CPU path's input and goes stale
-   * on the GPU path while the volume only translates. `base` always holds the true local rest points (the CPU path,
-   * bounds and blend rows read it); `positions` is what is uploaded: `base`, or on a GPU Global grid `base` minus the
+   * on the GPU path while the volume only translates. `base` always holds the local rest points (the CPU path, bounds and
+   * blend rows read it) of the grid at its snapped centre, without `follow`; `positions` is what is uploaded: `base`, or on a GPU Global grid `base` minus the
    * snapped centre (`gridOffset`), which a recentre leaves unchanged (`writeRestPositions`).
    */
   base: Float32Array; worldBase: Float32Array; positions: Float32Array; normals: Float32Array;

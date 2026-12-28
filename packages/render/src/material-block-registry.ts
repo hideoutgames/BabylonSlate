@@ -130,6 +130,8 @@ export interface MaterialPlumbing {
   uv?: NodeMaterialConnectionPoint;
   uv2?: NodeMaterialConnectionPoint;
   screenUv?: NodeMaterialConnectionPoint;
+  /** The point of a Portal's opening under the pixel (`createPortalOpening`). */
+  portalPoint?: NodeMaterialConnectionPoint;
   /** A User Interface Material's element values, made once by the first node that reads them (`userInterfaceElement`). */
   userInterfaceElement?: { uv: NodeMaterialConnectionPoint; size: NodeMaterialConnectionPoint; position: NodeMaterialConnectionPoint };
   /** Clip-space transform vector input; connected after World Position Offset. */

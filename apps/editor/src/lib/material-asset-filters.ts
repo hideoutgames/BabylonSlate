@@ -136,6 +136,7 @@ const COMPONENT_MATERIAL_DOMAINS: ReadonlyMap<string, MaterialDomain> = new Map<
   ["DynamicRuntimeMeshComponent", "surface"],
   ["CableComponent", "surface"],
   ["MirrorComponent", "surface"],
+  ["PortalComponent", "portal"],
   ["LandscapeComponent", "landscape"],
   ["DecalComponent", "decal"],
   ["2DTextComponent", "text"],

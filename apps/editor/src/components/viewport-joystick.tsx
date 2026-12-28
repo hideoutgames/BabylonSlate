@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { watchPointerRelease } from "@haptic/core/pointer-release";
-import { DEFAULT_FLY_SPEED, flyStepSeconds } from "@haptic/render";
+import { DEFAULT_FLY_SPEED, FlyClock, type ViewFrameSource } from "@haptic/render";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDisableJoystickIn2D, useViewportJoystickEnabled } from "../context/app-settings-context";
 import { useSceneEditing } from "../context/scene-editing-context";
@@ -11,12 +11,19 @@ import {
 } from "./viewport-joystick-math";
 
 export interface ViewportJoystickProps {
-  /** Called every animation frame while the stick is held, already dt-scaled. */
+  /** Called every frame of `frames` while the stick is held, already dt-scaled. */
   onFly: (forward: number, right: number) => void;
   /** True while a pointer is down on the stick (for a render lease). */
   onActiveChange?: (active: boolean) => void;
   speed?: number;
+  /** The frames a hold steps in, read as it begins: an editor view's own (`EditorTools.frames`), else the page's animation frames. */
+  frames?: () => ViewFrameSource | null | undefined;
 }
+
+const PAGE_FRAMES: ViewFrameSource = {
+  request: (callback) => requestAnimationFrame(callback),
+  cancel: (id) => cancelAnimationFrame(id),
+};
 
 /**
  * The editor camera stick in its viewport corner, while the Joystick Engine
@@ -47,6 +54,7 @@ export function ViewportJoystick({
   onFly,
   onActiveChange,
   speed = DEFAULT_FLY_SPEED,
+  frames,
 }: ViewportJoystickProps) {
   const baseRef = useRef<HTMLDivElement>(null);
   const valueRef = useRef<JoystickValue>({ x: 0, y: 0 });
@@ -56,30 +64,31 @@ export function ViewportJoystick({
   onActiveChangeRef.current = onActiveChange;
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
+  const heldFramesRef = useRef(PAGE_FRAMES);
   const frameRef = useRef(0);
-  const lastTimeRef = useRef<number | null>(null);
+  const [clock] = useState(() => new FlyClock());
   /** The pointer that owns the stick until it is released, lost or taken; every other one is ignored meanwhile. */
   const ownerRef = useRef<{ pointerId: number; stopWatching: () => void } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
   const stopLoop = useCallback(() => {
     if (frameRef.current !== 0) {
-      cancelAnimationFrame(frameRef.current);
+      heldFramesRef.current.cancel(frameRef.current);
       frameRef.current = 0;
     }
-    lastTimeRef.current = null;
   }, []);
 
   const tick = useCallback((time: number) => {
     frameRef.current = 0;
-    const dt = flyStepSeconds(lastTimeRef.current, time);
-    lastTimeRef.current = time;
+    const dt = clock.step(time);
     const { x, y } = valueRef.current;
     if (x !== 0 || y !== 0) {
       onFlyRef.current(y * speedRef.current * dt, x * speedRef.current * dt);
     }
-    frameRef.current = requestAnimationFrame(tick);
-  }, []);
+    frameRef.current = heldFramesRef.current.request(tick);
+  }, [clock]);
 
   const release = useCallback(() => {
     ownerRef.current?.stopWatching();
@@ -112,7 +121,9 @@ export function ViewportJoystick({
     setKnob({ x: value.x, y: value.y });
     onActiveChangeRef.current?.(true);
     stopLoop();
-    frameRef.current = requestAnimationFrame(tick);
+    heldFramesRef.current = framesRef.current?.() ?? PAGE_FRAMES;
+    clock.press(performance.now());
+    frameRef.current = heldFramesRef.current.request(tick);
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {

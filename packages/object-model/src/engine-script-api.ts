@@ -353,6 +353,29 @@ const MOVEMENT_EVENTS: readonly EngineScriptEvent[] = [
   { name: "On Movement Landed", eventType: "flow.event.movementLanded", exportName: "onMovementLanded", params: MOVEMENT_ARGS },
 ];
 
+/** Yaw Change is what a script that keeps its own heading adds to it; the actor itself has turned already. */
+const PORTAL_EXIT_ARGS: readonly EngineScriptPin[] = [
+  { name: "exitPortal", typeId: "object", typeClassId: "PortalComponent", direction: "out" },
+  { name: "yawChange", typeId: "float", direction: "out" },
+];
+const PORTAL_EVENTS: readonly EngineScriptEvent[] = [
+  {
+    name: "On Actor Traveled",
+    eventType: "flow.event.portalActorTraveled",
+    exportName: "onPortalActorTraveled",
+    params: [{ name: "actor", typeId: "object", typeClassId: "Actor", direction: "out" }, ...PORTAL_EXIT_ARGS],
+  },
+];
+/** What the actor that went through a portal hears, whatever moves it. */
+const ACTOR_EVENTS: readonly EngineScriptEvent[] = [
+  {
+    name: "On Portal Traveled",
+    eventType: "flow.event.portalTraveled",
+    exportName: "onPortalTraveled",
+    params: [{ name: "portal", typeId: "object", typeClassId: "PortalComponent", direction: "out" }, ...PORTAL_EXIT_ARGS],
+  },
+];
+
 const SCENE_NAME_ARG: EngineScriptPin = { name: "sceneName", typeId: "string", direction: "out" };
 const STREAMED_SCENE_ARGS: readonly EngineScriptPin[] = [
   { name: "streamingActor", typeId: "object", typeClassId: "SceneStreamingActor", direction: "out" },
@@ -510,6 +533,7 @@ const PARTICLE_PARAMETER_FUNCTIONS: EngineScriptFunction[] = [
 ];
 
 const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
+  { classId: "Actor", nativeEvents: ACTOR_EVENTS },
   ...UI_CONTROL_2D_SCRIPT_APIS,
   SCENE_LAYER_SCRIPT_API,
   SCENE_LAYER_ACTOR_SCRIPT_API,
@@ -1017,6 +1041,32 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Tint", typeId: "color", propertyKey: "tint" },
       { name: "Material", typeId: "asset", typeClassId: "Material", propertyKey: "materialGuid" },
     ],
+  },
+  {
+    classId: "PortalComponent",
+    variables: [
+      { name: "Enabled", typeId: "bool", propertyKey: "enabled" },
+      { name: "Link to", typeId: "object", typeClassId: "PortalComponent", propertyKey: "linkTo" },
+      { name: "Width", typeId: "float", propertyKey: "width" },
+      { name: "Height", typeId: "float", propertyKey: "height" },
+      { name: "Material", typeId: "asset", typeClassId: "Material", propertyKey: "materialGuid" },
+      { name: "Teleport Enabled", typeId: "bool", propertyKey: "teleportEnabled" },
+      { name: "Max Recursion", typeId: "int", propertyKey: "maxRecursion" },
+      { name: "Max View Distance", typeId: "float", propertyKey: "maxViewDistance" },
+      { name: "Resolution Scale", typeId: "float", propertyKey: "resolutionScale" },
+    ],
+    functions: [
+      { name: "Enable Portal", runtime: "enablePortal", searchAliases: ["open", "turn on"], description: "Show and lead through this portal again.", pins: [EXEC_IN, EXEC_OUT] },
+      { name: "Disable Portal", runtime: "disablePortal", searchAliases: ["close", "turn off"], description: "Hide this portal: it draws no view and nothing goes through.", pins: [EXEC_IN, EXEC_OUT] },
+      { name: "Enable Teleport", runtime: "enablePortalTeleport", searchAliases: ["portal", "travel"], description: "Let actors through this portal again.", pins: [EXEC_IN, EXEC_OUT] },
+      { name: "Disable Teleport", runtime: "disablePortalTeleport", searchAliases: ["portal", "travel", "window"], description: "Keep actors from going through; the portal still shows its view.", pins: [EXEC_IN, EXEC_OUT] },
+      {
+        name: "Link Portal", runtime: "linkPortal", searchAliases: ["connect", "link to", "unlink"],
+        description: "Set the portal this one shows and leads to. Nothing connected unlinks it; its own portal makes it turn back.",
+        pins: [EXEC_IN, EXEC_OUT, { name: "linkTo", typeId: "object", typeClassId: "PortalComponent", direction: "in" }, { name: "success", typeId: "bool", direction: "out" }],
+      },
+    ],
+    events: PORTAL_EVENTS,
   },
   {
     classId: "ReflectionProbeComponent",

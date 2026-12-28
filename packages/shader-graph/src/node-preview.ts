@@ -76,7 +76,7 @@ export function materialNodePreviewDocument(
       edge(split, "y", combine, "y"),
       // Split widens a Vector2 as every wire does, to (X, Y, 0, 1), so its blue is 0.
       edge(split, "z", combine, "z"),
-      edge(combine, "xyz", terminal.id, surface ? "baseColor" : "color"),
+      edge(combine, "xyz", terminal.id, surface ? "baseColor" : document.domain === "portal" ? "emissive" : "color"),
     ],
   };
 }

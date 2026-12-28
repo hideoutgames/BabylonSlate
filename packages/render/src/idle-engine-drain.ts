@@ -1,4 +1,5 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { enginePlays, viewFramePacing } from "./engine-frame-phase";
 
 /**
  * End frames to run once the release settles: `DrawWrapper.dispose(false)`
@@ -22,7 +23,8 @@ const SETTLE_DEADLINE_MS = 1_000;
  * otherwise stay allocated until the next client's first frame, so switching
  * scenes would peak at the old and the new one together. The loop's own
  * function draws nothing, and it is the only loop this removes: a client that
- * starts mid-drain keeps its loop, and its frames count toward the end.
+ * starts mid-drain keeps its loop, and its frames count toward the end. The drain wants every animation frame, also of
+ * an Engine whose views wait on timers for theirs; under a game it takes the game's.
  */
 export function drainEngineAfterRelease(engine: AbstractEngine, released: Promise<unknown>): void {
   if (engine.isDisposed) return;
@@ -36,6 +38,7 @@ export function drainEngineAfterRelease(engine: AbstractEngine, released: Promis
     engine.onEndFrameObservable.remove(counter);
     engine.onDisposeObservable.remove(disposed);
     engine.stopRenderLoop(frame);
+    pacing.release();
   };
   const counter = engine.onEndFrameObservable.add(() => {
     if (settledFrames >= 0 && ++settledFrames >= SETTLE_FRAMES) stop();
@@ -48,5 +51,6 @@ export function drainEngineAfterRelease(engine: AbstractEngine, released: Promis
     clearTimeout(deadline);
     deadline = setTimeout(stop, SETTLE_DEADLINE_MS);
   }, stop);
+  const pacing = viewFramePacing(engine, () => enginePlays(engine) ? Number.POSITIVE_INFINITY : 0);
   engine.runRenderLoop(frame);
 }

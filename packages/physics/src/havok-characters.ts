@@ -9,7 +9,7 @@ import type {
 import { UNITS_PER_METRE } from "@haptic/core";
 import {
   DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
-  type CharacterControllerDesc, type CharacterMovementResult, type PhysicsTransform, type Vec3,
+  type CharacterControllerDesc, type CharacterMovementResult, type CharacterOpening, type PhysicsTransform, type Vec3,
 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 import { rotateQuatVec } from "./collider-bake";
@@ -94,6 +94,9 @@ export interface HavokCharacterHost {
   readonly fixedStepSeconds: number;
 }
 
+/** How far before an opening's plane, and in from its edges, what it is set in still counts as behind it (1 cm). */
+const OPENING_SKIN = 1;
+
 /**
  * Direct Havok WASM character controllers: owns one native capsule `HP_ShapeId` per controller (zero extra bodies or
  * Babylon `TransformNode`s) and answers `CharacterSolver`'s queries through `HP_World_ShapeProximityWithCollector` and
@@ -102,6 +105,8 @@ export interface HavokCharacterHost {
  */
 export class HavokCharacters implements CharacterQueries {
   readonly surfaces: CharacterSurface[] = [];
+  /** Where a character walks into what stands there (`PhysicsBackend.setCharacterOpenings`). */
+  openings: readonly CharacterOpening[] = [];
   private readonly host: HavokCharacterHost;
   private readonly characters = new Map<string, CharacterRecord>();
   private readonly solver = new CharacterSolver();
@@ -119,6 +124,7 @@ export class HavokCharacters implements CharacterQueries {
   /** The character being moved. */
   private shape!: HP_ShapeId;
   private body!: HP_BodyId;
+  private moving = "";
 
   constructor(host: HavokCharacterHost) {
     this.host = host;
@@ -292,6 +298,7 @@ export class HavokCharacters implements CharacterQueries {
     capsule.radius = character.radius;
     this.shape = character.shape;
     this.body = body.hpBodyId;
+    this.moving = character.desc.id;
 
     try {
       for (const collider of body.colliders.values()) {
@@ -373,6 +380,7 @@ export class HavokCharacters implements CharacterQueries {
     let count = 0;
     for (let i = 0; i < hits; i++) {
       if (this.surfaces[i]!.distance < 0 && this.reversed(i, hits)) continue;
+      if (this.openings.length && this.behindOpening(this.surfaces[i]!, x, y, z)) continue;
       if (i > count) {
         [this.surfaces[count], this.surfaces[i]] = [this.surfaces[i]!, this.surfaces[count]!];
         [this.points[count], this.points[i]] = [this.points[i]!, this.points[count]!];
@@ -423,9 +431,24 @@ export class HavokCharacters implements CharacterQueries {
         "character cast result",
       );
       this.keep(count, point, fraction * length);
+      if (this.openings.length && this.behindOpening(this.surfaces[count]!, x, y, z)) continue;
       if (!known?.(this.surfaces[count]!)) count++;
     }
     return count;
+  }
+
+  /** Whether a surface lies in an opening or behind it, for a capsule whose centre (`x`, `y`, `z`) is before it. */
+  private behindOpening({ px, py, pz }: CharacterSurface, x: number, y: number, z: number): boolean {
+    for (const { position, rotation, halfWidth, halfHeight, only } of this.openings) {
+      if (only && !only.has(this.moving)) continue;
+      const turned = conjugateQuat(rotation);
+      const at = rotateQuatVec(turned, { x: px - position.x, y: py - position.y, z: pz - position.z });
+      // The floor a portal stands on ends at its bottom edge.
+      if (at.z < -OPENING_SKIN || Math.abs(at.x) > halfWidth || Math.abs(at.y) > halfHeight - OPENING_SKIN) continue;
+      const centre = rotateQuatVec(turned, { x: x - position.x, y: y - position.y, z: z - position.z });
+      if (centre.z <= OPENING_SKIN && Math.abs(centre.x) <= halfWidth && Math.abs(centre.y) <= halfHeight) return true;
+    }
+    return false;
   }
 
   private keep(index: number, point: ContactPoint, distance: number): void {
