@@ -1,5 +1,6 @@
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { UpdateSizeBlock } from "@babylonjs/core/Particles/Node/Blocks/Update/updateSizeBlock";
@@ -29,6 +30,7 @@ import { PARTICLE_BLOCK_ADAPTERS, type ParticleBlockAdapter } from "./particle-g
 import { realizeParticleGraph, type RealizeParticleGraphResult } from "./particle-graph-realize";
 import { PARTICLE_MAX_EMITTED_STATEMENTS } from "./particle-update-compiler";
 import { GlobalParameterSession, type GlobalParameterValueSource } from "./global-parameter-values";
+import type { ParticleSpawnSink } from "./particle-spawn";
 import { animatedSpriteCell } from "./particle-sprite-sheet";
 import { installParticleGraphEffectScale } from "./particle-effect-scale";
 
@@ -89,15 +91,15 @@ function step(system: ParticleSystem, frames = 1): void {
 }
 
 describe("realizeParticleGraph", () => {
-  it.each(["world", "local"] as const)("plays a Gravity graph under an actor scaled 2 as an exact enlargement in %s Space", (space) => {
+  it.each([["world", false], ["local", false], ["local", true]] as const)("plays a Gravity graph under an actor scaled 2 as an exact enlargement in %s Space (Local Gravity %s)", (space, local) => {
     const M = UNITS_PER_METRE;
-    const plan = planOf(withSpine([node("gravity", "force.gravity", { "default:acceleration": [0, -9.81 * M, 0] })]));
+    const plan = planOf(withSpine([node("gravity", "force.gravity", { local, "default:acceleration": [0, -9.81 * M, 0] })]));
     /** Positions about the emitter after 10, 30 and 60 seeded steps at emitter scale `scale`. */
     const run = (scale: number) => {
       const { emitter, result } = realize(plan, space);
       const { system } = built(result);
-      // World Space Gravity carries its own effect-scale multiplier; Local Space directions are scaled by the emitter matrix.
-      expect(result.ok && result.effectScaleBlocks.length).toBe(space === "world" ? 1 : 0);
+      // The world's Gravity carries its own effect-scale multiplier; Local Gravity is scaled by the emitter matrix.
+      expect(result.ok && result.effectScaleBlocks.length).toBe(local ? 0 : 1);
       emitter.scaling.setAll(scale);
       emitter.computeWorldMatrix(true);
       installParticleGraphEffectScale(system, scale, result.ok ? result.effectScaleBlocks : []);
@@ -387,6 +389,255 @@ describe("realizeParticleGraph", () => {
     expect(pulled.x / (100 / 60)).toBeCloseTo(1, 1);
     expect(Math.abs(pulled.y)).toBeLessThan(0.01);
     expect(Math.abs(pulled.z)).toBeLessThan(0.01);
+  });
+
+  /** Runs `spine` between Create Particle (at `power`, long-lived) and Emitter Output under an emitter turned and moved. */
+  const underTurnedEmitter = (space: ParticleSpace, spine: ParticleGraphNode[], options: {
+    power?: number; frames?: number; edges?: ReturnType<typeof edge>[]; extra?: ParticleGraphNode[]; spawn?: ParticleSpawnSink;
+  } = {}) => {
+    const { scene, emitter } = host();
+    emitter.rotation.set(0.4, 0.3, Math.PI / 2);
+    emitter.position.set(500, 200, -300);
+    emitter.computeWorldMatrix(true);
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -1000), scene);
+    scene.activeCamera = camera;
+    const nodes = [node("create", "particle.create", { "default:lifetime": [9], "default:emitPower": [options.power ?? 100] }), ...spine, node("output", "particle.output")];
+    const doc: ParticleGraphDocument = { ...createDefaultParticleGraphDocument(), nodes: [...nodes, ...options.extra ?? []],
+      edges: [...nodes.slice(1).map((entry, index) => edge(nodes[index]!.id, "out", entry.id, "particle")), ...options.edges ?? []] };
+    const { system } = built(realizeParticleGraph(planOf(doc), { scene, name: "graph", emitter, space, ...(options.spawn ? { spawn: () => options.spawn! } : {}) }));
+    system.start(0);
+    step(system, options.frames ?? 30);
+    expect(system.particles.length).toBeGreaterThan(5);
+    return { system, camera, world: emitter.getWorldMatrix() };
+  };
+
+  it.each((["shape.sphere", "shape.cone", "shape.cylinder"] as const).flatMap((shape) => [[shape, "world"], [shape, "local"]] as const))(
+    "launches %s particles straight outward under a turned emitter in %s Space", (shape, space) => {
+      const { system, world } = underTurnedEmitter(space, [node("shape", shape)]);
+      const inverse = Matrix.Invert(world);
+      for (const particle of system.particles) {
+        // Where it was born in the emitter's own space: nothing moves it here.
+        const outward = Vector3.TransformCoordinates(particle.position, inverse);
+        if (shape === "shape.cylinder") outward.y = 0;
+        const direction = space === "local" ? particle.direction : Vector3.TransformNormal(particle.direction, inverse);
+        expect(Vector3.Dot(outward.normalize(), direction.normalizeToNew())).toBeGreaterThan(0.9999);
+      }
+    });
+
+  /** The mean of the directions `count` or more particles launch in, each of length 1. */
+  const meanLaunch = (shape: ParticleGraphNode) => {
+    const nodes = [node("create", "particle.create", { "default:lifetime": [9], "default:emitPower": [1] }), shape, node("output", "particle.output", { "default:emitRate": [2000] })];
+    const doc: ParticleGraphDocument = { ...createDefaultParticleGraphDocument(), nodes, edges: [edge("create", "out", shape.id, "particle"), edge(shape.id, "out", "output", "particle")] };
+    const { system } = built(realize(planOf(doc, { capacity: 4096 })).result);
+    system.start(0);
+    step(system, 60);
+    expect(system.particles.length).toBeGreaterThan(1900);
+    for (const particle of system.particles) expect(particle.direction.length()).toBeCloseTo(1, 6);
+    return { mean: system.particles.reduce((sum, particle) => sum.addInPlace(particle.direction), new Vector3()).scaleInPlace(1 / system.particles.length), system };
+  };
+
+  it("scatters Sphere and Cone launches to every side alike", () => {
+    // 2,000 even directions average within about 0.05 of nothing; toward +X, +Y and +Z alone they averaged 0.33 on each.
+    const sphere = meanLaunch(node("shape", "shape.sphere", { "default:directionRandomizer": [1] })).mean;
+    expect(sphere.length()).toBeLessThan(0.08);
+    const cone = meanLaunch(node("shape", "shape.cone", { "default:directionRandomizer": [1] })).mean;
+    expect(Math.hypot(cone.x, cone.z)).toBeLessThan(0.08);
+  });
+
+  it("launches particles in every direction from a Sphere Shape of Radius 0, within the half of a hemispheric one", () => {
+    expect(meanLaunch(node("shape", "shape.sphere", { "default:radius": [0] })).mean.length()).toBeLessThan(0.08);
+    const { mean, system } = meanLaunch(node("shape", "shape.sphere", { "default:radius": [0], hemisphere: true }));
+    expect(mean.y).toBeCloseTo(0.5, 1);
+    for (const particle of system.particles) expect(particle.direction.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([
+    ["particle.create", "size"], ["particle.create", "lifetime"], ["shape.sphere", "radius"], ["shape.sphere", "radiusRange"], ["shape.sphere", "directionRandomizer"],
+    ["shape.cone", "radius"], ["shape.cone", "angle"], ["shape.cone", "radiusRange"], ["shape.cone", "heightRange"], ["shape.cone", "directionRandomizer"],
+    ["shape.cylinder", "radius"], ["shape.cylinder", "height"], ["shape.cylinder", "radiusRange"], ["shape.cylinder", "directionRandomizer"],
+  ] as const)("holds a value wired into %s's %s to the pin's range, and an invalid one to its lowest", (type, pinId) => {
+    const pin = particleNodeDefinitionFor({ type, properties: { angleUnit: "degrees" } })!.inputs.find((entry) => entry.id === pinId)!;
+    const shape = type === "particle.create" ? "shape.sphere" : type;
+    /** The particles of a seeded second with the pin at `value`, wired or typed. */
+    const run = (value: number, wired: boolean) => {
+      const authored = (nodeType: string, properties: Record<string, unknown>) =>
+        nodeType === type && !wired ? { ...properties, [`default:${pinId}`]: [value] } : properties;
+      const nodes = [node("create", "particle.create", authored("particle.create", { "default:lifetime": [0.5] })), node("shape", shape, authored(shape, {})),
+        node("move", "update.basicPosition"), node("output", "particle.output")];
+      // The square root of a negative number is not a number.
+      const source = Number.isNaN(value) ? [node("minus", "const.float", { value: [-1] }), node("source", "math.sqrt")] : [node("source", "const.float", { value: [value] })];
+      const doc: ParticleGraphDocument = { ...createDefaultParticleGraphDocument(), nodes: [...nodes, ...(wired ? source : [])],
+        edges: [...nodes.slice(1).map((entry, index) => edge(nodes[index]!.id, "out", entry.id, "particle")),
+          ...(wired ? [edge("source", "out", type === "particle.create" ? "create" : "shape", pinId)] : []), ...(wired && Number.isNaN(value) ? [edge("minus", "out", "source", "value")] : [])] };
+      let seed = 7;
+      const random = vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+      try {
+        const { system } = built(realize(planOf(doc)).result);
+        system.start(0);
+        step(system, 60);
+        return system.particles.map((particle) => [...particle.position.asArray(), ...particle.direction.asArray(), particle.size, particle.lifeTime]);
+      } finally {
+        random.mockRestore();
+      }
+    };
+    const lowest = run(pin.min!, false);
+    expect(lowest.flat().every(Number.isFinite)).toBe(true);
+    expect(run(Number.NaN, true)).toEqual(lowest);
+    expect(run(pin.min! - 5, true)).toEqual(lowest);
+    if (pin.max !== undefined) expect(run(pin.max + 5, true)).toEqual(run(pin.max, false));
+  });
+
+  it("keeps a Per Particle Random's value for the particle's life in an Update node, and rolls an Every Read one each frame", () => {
+    for (const [lock, rate, lifetime] of [["perParticle", 30, 9], ["perParticle", 3, 0.3], ["everyRead", 30, 9]] as const) {
+      const doc = withSpine([node("size", "update.size")], [node("random", "random.range", { lock })], [edge("random", "out", "size", "size")]);
+      doc.nodes = doc.nodes.map((entry) => entry.id === "create" ? { ...entry, properties: { ...entry.properties, "default:lifetime": [lifetime] } }
+        : entry.id === "output" ? { ...entry, properties: { "default:emitRate": [rate] } } : entry);
+      const { system } = built(realize(planOf(doc)).result);
+      system.start(0);
+      /** Every size each particle, by Babylon's id for one life, was drawn with. */
+      const seen = new Map<number, Set<number>>();
+      for (let frame = 0; frame < 90; frame += 1) {
+        step(system);
+        for (const particle of system.particles) if (particle.age > 0) seen.set(particle.id, (seen.get(particle.id) ?? new Set()).add(particle.size));
+      }
+      const lives = [...seen.values()];
+      expect(lives.length).toBeGreaterThan(3);
+      if (lock === "perParticle") {
+        for (const sizes of lives) expect(sizes.size).toBe(1);
+        expect(new Set(lives.map((sizes) => [...sizes][0])).size).toBe(lives.length);
+      } else expect(lives[0]!.size).toBeGreaterThan(80);
+    }
+  });
+
+  it.each(["world", "local"] as const)("hands Spawn Emitter each particle's world position and velocity in %s Space", (space) => {
+    const fired: { position: Vector3; velocity: Vector3 }[] = [];
+    const { system, world } = underTurnedEmitter(space, [node("shape", "shape.point"), node("move", "update.basicPosition"),
+      node("spawn", "trigger.spawn", { emitterGuid: "spark", "default:condition": [1] })],
+    { spawn: { fire: (position, velocity) => fired.push({ position: position.clone(), velocity: velocity.clone() }) } });
+    // The last update fired once for every particle that was alive in it, oldest first.
+    const last = fired.slice(-system.particles.filter((particle) => particle.age > 0).length);
+    last.forEach(({ position, velocity }, index) => {
+      const particle = system.particles[index]!;
+      const expected = space === "local" ? Vector3.TransformNormal(particle.direction, world) : particle.direction;
+      expect(Vector3.Distance(position, particle.position)).toBeLessThan(0.01);
+      expect(Vector3.Distance(velocity, expected)).toBeLessThan(0.01);
+    });
+    expect(last.length).toBeGreaterThan(3);
+  });
+
+  it.each([true, false])("falls down the world in Local Space as the actor turns, or down the actor with Local Gravity (compiled: %s)", (compileUpdate) => {
+    for (const [space, local] of [["local", false], ["local", true], ["world", false], ["world", true]] as const) {
+      const doc = createDefaultParticleGraphDocument();
+      doc.nodes = doc.nodes.map((entry) => entry.id === "create" ? { ...entry, properties: { ...entry.properties, "default:lifetime": [10] } } : entry);
+      const gravity = node("gravity", "force.gravity", { local, "default:acceleration": [0, -981, 0] });
+      doc.nodes.push(gravity);
+      doc.edges = doc.edges.map((entry) => entry.id === "e-velocity-color" ? { ...entry, targetNodeId: "gravity", targetPinId: "particle" } : entry);
+      doc.edges.push(edge("gravity", "out", "updateColor", "particle"));
+      const { emitter, result } = realize(planOf(doc), space, undefined, undefined, compileUpdate);
+      const { system } = built(result);
+      system.start(0);
+      // On its side for half a second, then upside down: gained speed per second, in the world as the actor stands.
+      for (const angle of [Math.PI / 2, Math.PI]) {
+        emitter.rotation.z = angle;
+        const world = emitter.computeWorldMatrix(true);
+        step(system, 5);
+        const kept = system.particles.map((particle) => ({ particle, direction: particle.direction.clone() }));
+        expect(kept.length).toBeGreaterThan(0);
+        step(system, 30);
+        const down = space === "local" && local ? Vector3.TransformNormal(new Vector3(0, -981, 0), world) : new Vector3(0, -981, 0);
+        for (const { particle, direction } of kept) {
+          const gained = particle.direction.subtract(direction).scaleInPlace(2);
+          expect((space === "local" ? Vector3.TransformNormal(gained, world) : gained).equalsWithEpsilon(down, 1e-3)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it.each(["world", "local"] as const)("pulls particles toward the Attractor's world point under a turned emitter in %s Space", (space) => {
+    const point = new Vector3(500, 200, 99_700);
+    const { system } = underTurnedEmitter(space, [node("shape", "shape.point"),
+      node("pull", "force.attractor", { "default:position": point.asArray(), "default:strength": [1_000_001] }), node("move", "update.basicPosition")], { power: 0, frames: 60 });
+    // 1 km away at that Strength: 100 cm/s², about 48 cm in the oldest particle's 58 frames.
+    const moved = system.particles[0]!.position.subtract(new Vector3(500, 200, -300));
+    expect(moved.z).toBeGreaterThan(40);
+    expect(Math.hypot(moved.x, moved.y)).toBeLessThan(0.1);
+  });
+
+  it("reads the Attractor's inputs for the particle it pulls, with no update before it", () => {
+    // Pulled toward its own position: not at all. Toward another particle's: some way.
+    const { system } = underTurnedEmitter("world", [node("shape", "shape.sphere"), node("pull", "force.attractor", { "default:strength": [1000] })],
+      { power: 0, extra: [node("own", "input.contextual.position")], edges: [edge("own", "out", "pull", "position")] });
+    for (const particle of system.particles) expect(particle.direction.length()).toBe(0);
+  });
+
+  it.each(["world", "local"] as const)("turns Align Angle's particles along their travel on screen under a turned emitter in %s Space", (space) => {
+    const { system, camera } = underTurnedEmitter(space, [node("shape", "shape.point"), node("align", "update.alignAngle", { alignment: 0 }), node("move", "update.basicPosition")]);
+    const particle = system.particles[0]!;
+    const travel = Vector3.TransformNormal(particle.position.subtract(new Vector3(500, 200, -300)), camera.getViewMatrix());
+    expect(Math.cos(particle.angle - Math.atan2(travel.y, travel.x))).toBeCloseTo(1, 5);
+  });
+
+  it("draws a newborn as its update nodes make it, before any step of its life", () => {
+    const { system, camera } = underTurnedEmitter("world", [node("shape", "shape.cone"), node("align", "update.alignAngle", { alignment: 0 }),
+      node("tint", "update.color"), node("move", "update.basicPosition")], { frames: 30,
+      extra: [node("age", "input.contextual.normalizedAge"), node("gradient", "gradient.sample", { stops: [{ position: 0, value: [0, 1, 0, 1] }, { position: 1, value: [1, 0, 0, 1] }] })],
+      edges: [edge("age", "out", "gradient", "ratio"), edge("gradient", "out", "tint", "color")] });
+    const newborns: Particle[] = [];
+    for (let frame = 0; frame < 4 && !newborns.length; frame += 1) {
+      step(system);
+      newborns.push(...system.particles.filter((particle) => particle.age === 0));
+    }
+    expect(newborns.length).toBeGreaterThan(0);
+    for (const particle of newborns) {
+      const travel = Vector3.TransformNormal(particle.direction, camera.getViewMatrix());
+      expect(Math.cos(particle.angle - Math.atan2(travel.y, travel.x))).toBeCloseTo(1, 5);
+      expect(particle.color.asArray()).toEqual([0, 1, 0, 1]);
+    }
+  });
+
+  it.each(["world", "local"] as const)("steps a newborn's life from its birth, no update counted twice, in %s Space", (space) => {
+    const fired: number[] = [];
+    // Each update multiplies Size by 1.5 and Direction by 0.5 whatever its seconds, and On Spawn's condition holds at birth.
+    const { system, world } = underTurnedEmitter(space, [node("shape", "shape.point"), node("grow", "update.size"), node("slow", "update.direction"), node("move", "update.basicPosition"),
+      node("spawn", "trigger.spawn", { emitterGuid: "spark" })], { frames: 60, power: 60,
+      extra: [node("size", "input.contextual.size"), node("larger", "math.multiply", { "default:b": [1.5] }), node("direction", "input.contextual.direction"), node("slower", "math.multiply", { "default:b": [0.5] }),
+        node("age", "input.contextual.age"), node("delta", "input.system.deltaTime"), node("first", "logic.condition", { test: "lessOrEqual" })],
+      edges: [edge("size", "out", "larger", "a"), edge("larger", "out", "grow", "size"), edge("direction", "out", "slower", "a"), edge("slower", "out", "slow", "direction"),
+        edge("age", "out", "first", "a"), edge("delta", "out", "first", "b"), edge("first", "out", "spawn", "condition")],
+      spawn: { fire: (_position, _velocity, now) => fired.push(now) } });
+    expect((system as unknown as { _actualFrame: number })._actualFrame).toBeCloseTo(1, 9);
+    const stepped = system.particles.filter((particle) => particle.age > 0);
+    expect(fired).toHaveLength(stepped.length);
+    const up = Vector3.TransformNormal(Vector3.Up(), world);
+    for (const particle of stepped.filter((entry) => entry.age < 0.2)) {
+      const steps = Math.round(particle.age * 60);
+      expect(particle.age).toBeCloseTo(steps / 60, 9);
+      expect(particle.size / 1.5 ** steps).toBeCloseTo(100, 6);
+      expect(particle.direction.length()).toBeCloseTo(60 * 0.5 ** steps, 6);
+      // 60 cm/s over sixtieths of a second, halved before each: 0.5 + 0.25 + ...
+      const travelled = particle.position.subtract(new Vector3(500, 200, -300));
+      expect(Vector3.Distance(travelled, up.scale(1 - 0.5 ** steps))).toBeLessThan(1e-3);
+    }
+  });
+
+  it("counts a negative or invalid Emit Rate as 0, so the rate that follows emits at once", () => {
+    const born = (rate: ParticleGraphNode[], edges: ReturnType<typeof edge>[]) => {
+      const doc = withSpine([], [node("time", "input.system.time"), node("shifted", "math.subtract", { "default:b": [0.99] }), ...rate], [
+        edge("time", "out", "shifted", "a"), ...edges]);
+      doc.nodes = doc.nodes.map((entry) => (entry.id === "create" ? { ...entry, properties: { ...entry.properties, "default:lifetime": [9] } } : entry));
+      const { system } = built(realize(planOf(doc)).result);
+      system.start(0);
+      step(system, 59);
+      expect(system.particles.length).toBe(0);
+      step(system, 60);
+      return system.particles.length;
+    };
+    // -30 a second for a second, then 30.
+    expect(born([node("sign", "math.sign"), node("rate", "math.multiply", { "default:b": [30] })],
+      [edge("shifted", "out", "sign", "value"), edge("sign", "out", "rate", "a"), edge("rate", "out", "output", "emitRate")])).toBeGreaterThanOrEqual(29);
+    // The square root of a negative number, then up to 25.5 a second (17 in the first second).
+    expect(born([node("root", "math.sqrt"), node("rate", "math.multiply", { "default:b": [25.5] })],
+      [edge("shifted", "out", "root", "value"), edge("root", "out", "rate", "a"), edge("rate", "out", "output", "emitRate")])).toBeGreaterThanOrEqual(16);
   });
 
   it("pushes particles with the Noise node's pixels every frame, and not at all until it has them", () => {

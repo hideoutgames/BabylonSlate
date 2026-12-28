@@ -21,4 +21,5 @@ Sets the velocity of every particle each frame.
 
 ## Notes
 
+- In a **Local** Space Particle System it is along the emitter's axes, which turn with the actor.
 - Pair it with [**Apply Velocity**](apply-velocity.md), which moves particles along their direction.

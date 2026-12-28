@@ -395,7 +395,6 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.multipleSpriteSheets` | A later Sprite Sheet on the spine overrides this one. Delete one of them. |
 | `particle.spriteSheetMissing` | A node needs a Sprite Sheet on the spine. Add one. |
 | `particle.colorOverridden` | A later node overwrites this Color every frame. Read Initial Color or Particle Color there to keep it. |
-| `particle.attractorParticleInput` | A node reads the previous particle where no update has set it. Place it after another update. |
 | `particle.perParticleInEmitRate` | **Emit Rate** reads a per-particle value, so the emitter may never spawn. Use an emitter value. |
 | `particle.noMotion` | Particles never move. Add **Apply Velocity** or **Update Position** to the spine. |
 | `particle.shapeDirectionPair` | A Shape emits radially until both directions are set. Set the other of **Direction 1** and **Direction 2**, or clear both. |
@@ -407,7 +406,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.cpuBudget` | The capacity is above what Particle Graphs simulate cheaply on iPad. Lower **Capacity** on **Emitter Output**. |
 | `particle.spawnEmitterMissing` | **Spawn Emitter** has no Emitter. Choose one in the **Inspector**. |
 | `particle.spawnEmitterUnknown` | **Spawn Emitter**'s Emitter is gone. Choose another one. |
-| `particle.spawnCycle` | **Spawn Emitter** leads back to this graph. Choose another Emitter. |
+| `particle.spawnCycle` | **Spawn Emitter** leads back to this graph, or to graphs that spawn each other. Choose another Emitter. |
 | `particle.spawnDepth` | Spawned emitters nest deeper than play allows, so the deepest do not play. Spawn fewer levels. |
 | `particle.compile.unsupportedNode` | This version of the engine cannot build a node. Delete or replace it. |
 | `particle.compile.typeMismatch` | The engine rejects a wired value. Delete the wire, or convert the value. |
