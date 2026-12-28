@@ -46,6 +46,11 @@ test("stubbing the game view's draws, as a Check's measurement does, leaves its 
   const after = (await image())!;
   expect(Math.abs(after.meanLevel - before.meanLevel)).toBeLessThan(2);
   expect(Math.abs(after.blackShare - before.blackShare)).toBeLessThan(0.01);
+  // And goes on drawing: a binding the context was left without shows only once the next index buffer changes.
+  await page.waitForTimeout(3_000);
+  const later = (await image())!;
+  expect(Math.abs(later.meanLevel - before.meanLevel)).toBeLessThan(2);
+  expect(Math.abs(later.blackShare - before.blackShare)).toBeLessThan(0.01);
   // Nothing left to end.
   expect(await stub(false)).toBe(false);
   expect(errors).toEqual([]);
