@@ -159,6 +159,24 @@ describe("script physics members", () => {
     }
   });
 
+  it("reads the Motion Type of a Rigid Body added without one as the Dynamic it is simulated with", async () => {
+    const sync = new PhysicsWorldSync(await backendFor("havok"));
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+    try {
+      const actor = world.createActor({ classId: "Actor", guid: "bare", transform: identityTransform() });
+      actor.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: {} }));
+      actor.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: box(50) } }));
+      world.spawnActorNow(actor);
+      sync.syncFromWorld(world);
+      const ctx = physicsContext(world, sync);
+      ctx.addImpulse(actor, { x: 5, y: 0, z: 0 }, 1);
+      expect(ctx.physicsVelocity(actor, false).x).toBeCloseTo(5, 4);
+      expect(ctx.getMotionType(actor)).toBe("Dynamic");
+    } finally {
+      sync.dispose();
+    }
+  });
+
   it("collides with an actor spawned under the guid of one destroyed with its collision off, as a restarted Scene does", async () => {
     const sync = new PhysicsWorldSync(await backendFor("havok"));
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
