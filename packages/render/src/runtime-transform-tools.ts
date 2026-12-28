@@ -62,8 +62,7 @@ type Host = {
   resolve: (identity: RuntimeObjectIdentity, slotId: number | undefined) => RuntimeTransformBinding | null;
   /** What is drawn under a tap, seen as the camera was when it was made. */
   pick: (x: number, y: number) => Promise<RuntimeTapTarget>;
-  /** Outlines the selection's visuals; null once editing ends, which `[]` does not: another selection may follow it. */
-  selectVisuals: (meshes: AbstractMesh[] | null) => void;
+  selectVisuals: (meshes: AbstractMesh[]) => void;
   registerOverlay: (draw: (camera: Camera) => void) => () => void;
   forwardPointers: boolean;
 };
@@ -177,7 +176,7 @@ export function createRuntimeTransformTools(
   const attach = () => {
     gizmos.setTool(tool);
     gizmos.attachTo(enabled && writable && current() ? proxy : null);
-    host.selectVisuals(!enabled ? null : current() ? binding!.visuals : []);
+    host.selectVisuals(enabled && current() ? binding!.visuals : []);
     host.requestRedraw();
   };
   function loseSelection(reason: string) {
@@ -304,7 +303,7 @@ export function createRuntimeTransformTools(
       disposed = true;
       revision++;
       taps++;
-      host.selectVisuals(null);
+      host.selectVisuals([]);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);

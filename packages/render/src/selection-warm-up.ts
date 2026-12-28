@@ -32,10 +32,10 @@ const MOST_WAITING_STEPS = 1200;
 /**
  * What is prepared first to last: the picks of what every tap draws (`drawnByEveryPick`) and of what is in view, which a
  * tap waits for before anything shows it; what every selection draws (the outline's composition, the gizmos); the
- * outlines of what is in view; the rest; and the preview a selected Camera shows.
+ * outlines of what is in view; and the rest.
  */
-const RANK = { everyPick: 0, pickInView: 1, composition: 2, outlineInView: 3, rest: 4, lens: 5 } as const;
-type Entry = { rank: number; steps: number } & ({ pass: "pick" | "outline"; mesh: AbstractMesh } | { pass: "composition" | "lens"; mesh?: undefined });
+const RANK = { everyPick: 0, pickInView: 1, composition: 2, outlineInView: 3, rest: 4 } as const;
+type Entry = { rank: number; steps: number } & ({ pass: "pick" | "outline"; mesh: AbstractMesh } | { pass: "composition"; mesh?: undefined });
 
 export interface SelectionWarmUpDiagnostics { settled: boolean; waiting: number; prepared: number }
 
@@ -47,14 +47,6 @@ export interface SelectionWarmUpContext {
   outlined: () => ReadonlySet<AbstractMesh>;
   /** Has the gizmos' programs draw once in the view's next frames, at no size. */
   rehearseGizmos: () => void;
-  /** What the preview of a selected Camera draws; nothing while the Scene has no Camera. */
-  lensMeshes: () => readonly AbstractMesh[];
-  /** One step of making that preview. */
-  prepareLens: () => Rehearsal;
-  /** Draws `mesh` in that preview. */
-  rehearseLens: (mesh: AbstractMesh) => void;
-  /** Lets go of a preview no selected Camera shows. */
-  releaseLens: () => void;
 }
 
 /**
@@ -82,9 +74,6 @@ export class SelectionWarmUp {
   private readonly waiting: Entry[] = [];
   /** What the camera saw as every mesh was last looked at, until each has been. */
   private inView: ReadonlySet<AbstractMesh> = new Set();
-  private lensQueued = false;
-  /** One mesh of each kind the Camera preview draws, still to be drawn there. */
-  private readonly lens: AbstractMesh[] = [];
   /** Whether the outline's composition and the gizmos were asked for. */
   private composing = false;
   private mask: OutlineMaskRehearsal | undefined;
@@ -109,7 +98,7 @@ export class SelectionWarmUp {
     };
   }
 
-  /** Whether nothing is left to prepare, but for the draws of a Camera's preview that wait for a still view (`step`). */
+  /** Whether nothing is left to prepare. */
   get settled(): boolean {
     return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes.pending() && !this.context.outlines.rehearsalAsked;
   }
@@ -119,20 +108,10 @@ export class SelectionWarmUp {
     return { settled: this.settled, waiting: this.waiting.length, prepared: this.standIns.size };
   }
 
-  /**
-   * `still`: the view shows no motion. Each kind of mesh takes one draw in a Camera's preview, and each may hold a frame:
-   * a dozen that a view with water or particles would show, for a selection most sessions make late, so they wait for a
-   * picture that stands still.
-   */
-  step(still: boolean): void {
+  step(): void {
     const { scene } = this.context;
     const camera = scene.activeCamera;
-    if (this.disposed || !camera || scene.isDisposed) return;
-    if (this.settled) {
-      const mesh = still ? this.lens.pop() : undefined;
-      if (mesh) this.context.rehearseLens(mesh);
-      return;
-    }
+    if (this.disposed || this.settled || !camera || scene.isDisposed) return;
     if (!this.started) this.start();
     if (!this.changes.drain((node) => { if (node instanceof AbstractMesh) this.unseen.add(node); })) this.again = true;
     if (this.again) this.lookAgain(camera);
@@ -147,9 +126,7 @@ export class SelectionWarmUp {
     this.mask = undefined;
     releasePick(this.context.scene);
     this.context.outlines.rehearsePasses(null);
-    this.context.releaseLens();
-    this.lensQueued = this.composing = false;
-    this.lens.length = 0;
+    this.composing = false;
     this.inView = new Set();
     this.standIns.clear();
     this.keys.clear();
@@ -238,29 +215,11 @@ export class SelectionWarmUp {
     }
     // It holds no mesh once each has its rank.
     this.inView = new Set();
-    if (!this.lensQueued) this.queueLens();
-  }
-
-  /** The preview, and one mesh of each kind it draws, once: it holds nothing of what it drew. */
-  private queueLens(): void {
-    const kinds = new Set<string>();
-    for (const mesh of this.context.lensMeshes()) {
-      this.lensQueued = true;
-      const drawn = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
-      if (!(drawn instanceof Mesh)) continue;
-      const key = programKey(drawn, mesh !== drawn);
-      if (kinds.has(key)) continue;
-      kinds.add(key);
-      this.lens.push(mesh);
-    }
-    if (this.lensQueued) this.queue({ rank: RANK.lens, pass: "lens", steps: 0 });
   }
 
   /** Another mesh with `mesh`'s programs has to hold them now. */
   private forget(mesh: AbstractMesh): void {
     this.unseen.delete(mesh);
-    const drawn = this.lens.indexOf(mesh);
-    if (drawn >= 0) this.lens.splice(drawn, 1);
     const key = this.keys.get(mesh);
     if (key === undefined) return;
     this.keys.delete(mesh);
@@ -280,8 +239,7 @@ export class SelectionWarmUp {
       // nor in the frames in which a loading dialog closes.
       if (entry.pass === "composition" && !this.composing && index > 0) return;
       const outcome = entry.pass === "pick" ? rehearsePick(this.context.scene, entry.mesh, isNew)
-        : entry.pass === "outline" ? this.rehearseOutline(entry.mesh, camera, isNew)
-        : entry.pass === "lens" ? this.context.prepareLens() : this.rehearseComposition();
+        : entry.pass === "outline" ? this.rehearseOutline(entry.mesh, camera, isNew) : this.rehearseComposition();
       if (outcome !== "waiting" || (entry.steps += 1) > MOST_WAITING_STEPS) this.waiting.splice(index, 1);
       else index += 1;
       if (outcome === "drew" || performance.now() > until) return;

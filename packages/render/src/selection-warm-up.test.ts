@@ -64,21 +64,19 @@ async function view() {
   await renderer.prepare();
   expect(renderer.render()).toMatchObject({ rendered: true });
   const rehearseGizmos = vi.fn();
-  const lens = { meshes: [] as AbstractMesh[], prepare: vi.fn(() => "ready" as const), rehearse: vi.fn<(mesh: AbstractMesh) => void>(), release: vi.fn() };
-  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos,
-    lensMeshes: () => lens.meshes, prepareLens: lens.prepare, rehearseLens: lens.rehearse, releaseLens: lens.release });
+  const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos });
   const readback = vi.spyOn(engine, "_readTexturePixels").mockImplementation(async (_texture, _width, _height, _face, _level, buffer) => buffer!);
   disposers.push(() => { warmUp.dispose(); outlines.dispose(); renderer.dispose(); scene.dispose(); engine.dispose(); });
   const programs = () => new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects));
   const drawn = () => [...programs()].filter((effect) => effectDrawnOn(engine, effect));
   return {
-    engine, scene, plain, raised, front, back, instance, renderer, outlines, actors, warmUp, rehearseGizmos, lens, readback, programs, drawn,
+    engine, scene, plain, raised, front, back, instance, renderer, outlines, actors, warmUp, rehearseGizmos, readback, programs, drawn,
     /** Steps after each frame, as the view does, until nothing is left; the most programs one step drew for the first time. */
     async settle(): Promise<number> {
       let most = 0;
       for (let frame = 0; frame < 400 && !warmUp.settled; frame += 1) {
         const before = drawn().length;
-        warmUp.step(false);
+        warmUp.step();
         most = Math.max(most, drawn().length - before);
         await this.frame();
         await new Promise((resolve) => setTimeout(resolve, 1));
@@ -113,7 +111,7 @@ it("draws at most one program for its first time a step, and nothing at all once
   const f = await view();
   expect(await f.settle()).toBe(1);
   const execute = vi.spyOn(f.engine, "drawElementsType"), isReady = vi.spyOn(f.front, "isReady");
-  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step(false);
+  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step();
   expect(execute).not.toHaveBeenCalled();
   expect(isReady).not.toHaveBeenCalled();
 });
@@ -188,7 +186,7 @@ it("prepares what every tap draws first, then what is in view from the nearest, 
   rehearse.mockImplementation((_scene, mesh) => { order.push(mesh.name); return "ready"; });
   const compose = vi.spyOn(f.outlines.view, "rehearsePasses").mockImplementation((stage) => { if (stage) order.push(stage); });
   for (let step = 0; step < 200 && !order.includes("behind"); step += 1) {
-    f.warmUp.step(false);
+    f.warmUp.step();
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
   expect(order.filter((name) => name !== "source" && name !== "everywhere far")).toEqual(["front", "everywhere", "back", "instance", "draw", "behind"]);
@@ -206,22 +204,4 @@ it("has a press compile what a tap there needs, and draws none of it", async () 
   // Left alone, the view prepares the rest and draws it.
   await f.settle();
   expect(f.outlines.view.rehearsalAsked).toBe(false);
-});
-
-it("draws one mesh of each kind in a Camera's preview, one a step, only while the view stands still", async () => {
-  const f = await view();
-  f.lens.meshes.push(f.front, f.back, f.instance, f.back.clone("another of its kind"));
-  await f.settle();
-  expect(f.lens.prepare).toHaveBeenCalled();
-  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step(false);
-  expect(f.lens.rehearse).not.toHaveBeenCalled();
-  f.warmUp.step(true);
-  expect(f.lens.rehearse).toHaveBeenCalledOnce();
-  // One that goes meanwhile is not drawn, nor held.
-  const [first] = f.lens.rehearse.mock.calls[0]!, gone = [f.front, f.back].find((mesh) => mesh !== first)!;
-  gone.dispose();
-  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step(true);
-  expect(f.lens.rehearse.mock.calls.map(([mesh]) => mesh.name).sort()).toEqual(["back", "front", "instance"].filter((name) => name !== gone.name));
-  f.warmUp.release();
-  expect(f.lens.release).toHaveBeenCalled();
 });

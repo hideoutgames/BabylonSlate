@@ -3514,7 +3514,7 @@ function initializeEngine(
       lastPresentedAt = presentedAt;
       if (!registeredView) syncLockedViewSize();
       // After the loaded Scene's first frame has presented: what it waits for goes first.
-      if (!worldLoading && pendingPresentations.size === 0) selectionWarmUp?.step(repeatedFrames?.stats().holding === true);
+      if (!worldLoading && pendingPresentations.size === 0) selectionWarmUp?.step();
     }
     previousFramePresented = framePresented;
     framePresented = false;
@@ -4677,12 +4677,7 @@ function initializeEngine(
         cameraGestureActive: () => playFreeCamInput?.isInteracting() ?? false,
         forwardPointers: !!options.sharedEngine || presentRtt,
         registerOverlay: (draw) => worldRenderer.attachEditorOverlay(draw),
-        selectVisuals: (meshes) => {
-          // From the first selection until editing ends the graph keeps what draws it: no later one builds it again.
-          if (meshes?.length) outlineHost.keepSelectionTargets(() => true);
-          outlineHost.selection.set(meshes ?? []);
-          if (!meshes) outlineHost.keepSelectionTargets(null);
-        },
+        selectVisuals: (meshes) => outlineHost.selection.set(meshes),
         resolve: (identity, slotId) => {
           if (slotId === undefined || !Number.isSafeInteger(slotId) || binding.isOverlaySlot?.(slotId)) return null;
           const slot = slotId;

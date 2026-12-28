@@ -30,13 +30,12 @@ function fixture({ pick = () => Promise.resolve(null), ...pose }: {
   const created = vi.spyOn(gizmoModule, "createGizmoHost"); // Retains the real Babylon gizmos.
   const writes: RuntimeTransformChange[] = [];
   const lost = vi.fn();
-  const outlined: Array<string[] | null> = [];
   const tapped: Promise<Picked | undefined>[] = [];
   let finishCommit: (() => void) | undefined;
   const owner = createRuntimeTransformTools(scene, canvas, {
     mode: "3d", scheduler: { acquireContinuous: () => () => {} }, requestRedraw: () => {},
     pointerCanvas: () => ({ width: 800, height: 600 }), cameraGestureActive: () => false,
-    forwardPointers: true, pick, selectVisuals: (meshes) => { outlined.push(meshes && meshes.map((mesh) => mesh.name)); }, registerOverlay: () => () => {},
+    forwardPointers: true, pick, selectVisuals: () => {}, registerOverlay: () => () => {},
     resolve: (selection, slot) => {
       const resolved = liveTarget;
       return selection.actorToken === liveToken && selection.sceneInstanceId === identity.sceneInstanceId && slot === 3
@@ -61,7 +60,7 @@ function fixture({ pick = () => Promise.resolve(null), ...pose }: {
   };
   const press = (type: "pointerdown" | "pointerup") =>
     canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, pointerId: 1, clientX: 300, clientY: 30 }));
-  return { scene, target, identity, owner, gizmos, writes, lost, outlined, drag, start, press, tapped,
+  return { scene, target, identity, owner, gizmos, writes, lost, drag, start, press, tapped,
     replaceVisual: (newActor = false) => {
       const next = MeshBuilder.CreateBox("replacement", {}, scene);
       next.position.set(10, 20, 30);
@@ -72,17 +71,6 @@ function fixture({ pick = () => Promise.resolve(null), ...pose }: {
     },
     finishCommit: () => finishCommit?.() };
 }
-
-it("says apart that nothing is selected, which another selection may follow, and that editing ended", () => {
-  const { owner, identity, outlined } = fixture();
-  expect(outlined.at(-1)).toEqual(["actor"]);
-  owner.setSelection(null);
-  expect(outlined.at(-1)).toEqual([]);
-  owner.setSelection(identity, { slotId: 3 });
-  expect(outlined.at(-1)).toEqual(["actor"]);
-  owner.setEnabled(false);
-  expect(outlined.at(-1)).toBeNull();
-});
 
 it("moves a draft with absolute world coordinates and waits for the runtime acknowledgement", async () => {
   const { target, identity, gizmos, writes, drag, start, finishCommit } = fixture();

@@ -633,11 +633,6 @@ export function createEditorViewportTools({
     outlines: outlineHost.view,
     outlined: () => outlineHost.outlinableMeshes(),
     rehearseGizmos: () => gizmos.rehearse(),
-    lensMeshes: () => editorSync.serializedScene()?.actors.some((actor) => actor.components.some((component) => component.classId === "CameraComponent"))
-      ? debugOverlayInstance.cameraPreviewMeshes() : [],
-    prepareLens: () => debugOverlayInstance.prepareLens(),
-    rehearseLens: (mesh) => debugOverlayInstance.rehearseLens(mesh),
-    releaseLens: () => debugOverlayInstance.releaseIdleLens(),
   });
   onRollback(() => warmUp.dispose());
   const flyKeys =
@@ -913,9 +908,9 @@ export function createEditorViewportTools({
     selectionWarmUp: {
       // From the first frame nothing asks for: a loaded view draws none before its loading dialog closes. A press is about
       // to pick, orbit or drag, and more may follow: their own work goes first, until the view is idle again.
-      step: (still) => {
+      step: () => {
         if (gestures.pressed()) pressed = true;
-        else if (pressed ? scheduler.isIdle() : scheduler.isUntouched()) { pressed = false; warmUp.step(still); }
+        else if (pressed ? scheduler.isIdle() : scheduler.isUntouched()) { pressed = false; warmUp.step(); }
       },
       release: () => warmUp.release(),
       contextRestored: () => warmUp.contextRestored(),
