@@ -564,11 +564,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   { classId: RICH_TEXT_2D_DECORATOR_CLASS_ID, overridableFunctions: [RICH_TEXT_GET_TAG_FUNCTION, RICH_TEXT_DECORATE_FUNCTION] },
   { classId: CUSTOM_EASING_CURVE_CLASS_ID, overridableFunctions: [CUSTOM_EASING_CURVE_EVALUATE_FUNCTION] },
   SCENE_CAMERA_MANAGER_SCRIPT_API,
-  ...OVERLAY_LAYOUT_CLASSES.map((classId): EngineClassScriptApi => ({ classId, variables: overlayPanelBoxScriptVariables(classId) ?? [
-    ...overlayContainerScriptVariables(classId),
-    ...["width", "height", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom", "scrollX", "scrollY"].map(propertyKey => ({ name: propertyKey.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase()), typeId: "float", propertyKey })),
-    ...["widthMode", "heightMode", "scrollAxis"].map(propertyKey => ({ name: propertyKey.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase()), typeId: "string", propertyKey })),
-  ] })),
+  ...OVERLAY_LAYOUT_CLASSES.map((classId): EngineClassScriptApi => ({ classId, variables: overlayPanelBoxScriptVariables(classId) ?? overlayContainerScriptVariables(classId) })),
   {
     classId: "2DPainterComponent",
     variables: [
@@ -664,7 +660,11 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     variables: [
       { name: "Water", typeId: "asset", typeClassId: "Water", propertyKey: "assetGuid" },
       { name: "Enabled", typeId: "bool", propertyKey: "enabled" },
-      ...[["Width", "width"], ["Length", "length"], ["Depth", "depth"], ["Wave Scale", "waveScale"], ["Flow Speed", "flowSpeed"], ["Flow Direction", "flowDirection"]].map(([name, propertyKey]) => ({ name: name!, propertyKey: propertyKey!, typeId: "float" })),
+      // A Global Water Volume has no size, and a River's points give its length and the way it flows.
+      ...[...(classId === "GlobalWaterVolumeComponent" ? [] : [["Width", "width"]]),
+        ...(classId === "GlobalWaterVolumeComponent" || classId === "WaterRiverComponent" ? [] : [["Length", "length"]]),
+        ["Depth", "depth"], ["Wave Scale", "waveScale"], ["Flow Speed", "flowSpeed"],
+        ...(classId === "WaterRiverComponent" ? [] : [["Flow Direction", "flowDirection"]])].map(([name, propertyKey]) => ({ name: name!, propertyKey: propertyKey!, typeId: "float" })),
     ],
   })),
   { classId: "WaterRemovalVolumeComponent", variables: [

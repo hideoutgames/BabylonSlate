@@ -72,6 +72,16 @@ const BY_ANOTHER: ReadonlySet<string> = new Set([
   ...["2DSliderComponent", "2DRangeSliderComponent", "2DNumericInputComponent", "2DProgressBarComponent"].flatMap((classId) => ["min", "max", "value"].map((key) => `${classId}.${key}`)),
 ]);
 
+/** One side of a Padding, Inset or Nine Slice Margin row, or one toggle of a Lock row, which write only what an edit changes. */
+const SIDES = /^(padding|inset|slotPadding|margin)(Left|Top|Right|Bottom)$|^lock(Position|Rotation)[XYZ]$/;
+/** Used, but edited by a field of its own, together with another property, or by scripts only. */
+const EDITED_ELSEWHERE: ReadonlySet<string> = new Set([
+  "overlapMask", "Text3DComponent.text", "2DTextComponent.text", "2DRichTextComponent.text", "2DRichTextComponent.appearModes", "2DDropdownComponent.options",
+  "2DGridPanelComponent.columnFill", "2DGridPanelComponent.rowFill", "RenderTargetCaptureComponent.actorIds", "LayerComponent.layerAssetGuid",
+  "PhysicsConstraintComponent.minAngle", "PhysicsConstraintComponent.maxAngle", "2DProgressBarComponent.step",
+  ...["2DPainterComponent", "2DJoystickComponent", "2DTextComponent", "2DRichTextComponent"].map((classId) => `${classId}.tint`),
+]);
+
 describe("every engine component", () => {
   it.each(ENGINE_COMPONENT_CLASS_IDS)("%s starts with, shows, Resets to and reads one default", (classId) => {
     const world = worldOf(classId);
@@ -112,5 +122,11 @@ describe("every engine component", () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+
+  it.each(ENGINE_COMPONENT_CLASS_IDS)("%s has no Set for a property it does not use: a row shows each, or it is listed", (classId) => {
+    const shown = new Set(allRows(classId).map(({ key }) => key));
+    const unseen = [...settable(classId)].filter((key) => !shown.has(key) && !SIDES.test(key) && !EDITED_ELSEWHERE.has(key) && !EDITED_ELSEWHERE.has(`${classId}.${key}`));
+    expect(unseen).toEqual([]);
   });
 });

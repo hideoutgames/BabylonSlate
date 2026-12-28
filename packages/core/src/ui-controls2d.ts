@@ -6,6 +6,14 @@ export { UI_CONTROL_2D_CLASS_IDS, isUIControl2DClass, isInteractiveUIControl2DCl
 
 export const UI_CONTROL_2D_VISUAL_PARTS = ["background", "track", "fill", "thumb", "indicator"] as const;
 type UIControl2DVisualPart = (typeof UI_CONTROL_2D_VISUAL_PARTS)[number];
+/** The parts a control draws with a Material or a Texture of its own. */
+export function uiControl2DVisualParts(classId: string): readonly UIControl2DVisualPart[] {
+  switch (classId) {
+    case "2DSliderComponent": case "2DRangeSliderComponent": case "2DToggleComponent": return ["background", "track", "fill", "thumb"];
+    case "2DProgressBarComponent": return ["background", "track", "fill"];
+    default: return ["background", "indicator"];
+  }
+}
 type VisualAssets = Record<`${UIControl2DVisualPart}${"Material" | "Texture"}Guid`, string | null>;
 
 /** What a 2D Text Input accepts: the on-screen keyboard it asks for, the characters it keeps and how it shows them. */
