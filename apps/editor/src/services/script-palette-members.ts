@@ -426,6 +426,7 @@ export function callFunctionPaletteNodes(
             direction: pin.direction,
             ...(pin.typeClassId ? { typeClassId: pin.typeClassId } : {}),
             ...(pin.container ? { container: pin.container } : {}),
+            ...(pin.emptyIsValue ? { emptyIsValue: true } : {}),
           })),
           runtime: fn.runtime,
           defaults: engineScalarInputDefaults(fn.pins),

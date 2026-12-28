@@ -74,6 +74,7 @@ export const functionCallNodes: NodeDefinition[] = [
               row.typeId === "exec" ? EXEC : pinTypeForVariable(row),
             ),
             ...(direction === "in" ? memberPinUnit(row) : {}),
+            ...(direction === "in" && row.emptyIsValue === true ? { emptyIsValue: true } : {}),
             // A Pass-By-Reference input takes a writable variable, as Assign Tag's Target does.
             ...(direction === "in" && isByReferenceRow(row) ? { reference: "required" as const } : {}),
           }));

@@ -4499,6 +4499,30 @@ describe("hydrate component event bindings", () => {
     expect(diags.some((d) => d.code === "event.missing_component")).toBe(true);
   });
 
+  it("names a component event by its title when the Class has no such component", () => {
+    const diags = validateSerializedGraph(
+      { nodes: [{ id: "travel", type: "flow.event.portalActorTraveled", position: { x: 0, y: 0 }, data: {} }], edges: [], components: [] },
+      { assetGuid: "hero", graphId: "hero", classId: "Hero", parentOf: (id) => (id === "Hero" ? "Actor" : null) },
+    );
+    expect(diags.map((d) => [d.code, d.message])).toEqual([["event.missing_component",
+      "Event On Actor Traveled needs a component this Class does not have. Add a component that has this event, or delete the event."]]);
+  });
+
+  it.each(["PortalComponent", "PortalActor"])("reports nothing for a Link Portal on %s with no Link to: that unlinks the Portal", (owner) => {
+    const parentOf = (id: string) => (id === "Hero" ? "Actor" : null);
+    const row = scriptPaletteNodes(registry, { parentClass: "Actor", classId: "Hero", parentOf })
+      .find((entry) => entry.id === `functions.call:${owner}:Link Portal`)!;
+    const diags = validateSerializedGraph({
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "link", type: row.nodeType!, position: { x: 200, y: 0 }, data: { ...row.defaultData } },
+      ],
+      edges: [{ id: "x", source: "begin", sourceHandle: "execOut", target: "link", targetHandle: "exec" }],
+    }, { assetGuid: "hero", graphId: "hero", classId: "Hero", parentOf });
+    // Its Target is still needed.
+    expect(diags.map((d) => [d.code, d.pinId])).toEqual([["pin.missing_input", "target"]]);
+  });
+
   it("errors event.missing_inherited when the parent custom event is gone", () => {
     const diags = validateSerializedGraph(
       {

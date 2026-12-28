@@ -25,6 +25,8 @@ export type EngineScriptPin = {
   container?: "single" | "array" | "map";
   /** Literal a new Call starts with on this input; scalar inputs otherwise start at zero / false. */
   defaultValue?: number | boolean | string;
+  /** None is a value to pass on this input, so leaving it unconnected reports nothing (`GraphPin.emptyIsValue`). */
+  emptyIsValue?: boolean;
 };
 
 export type EngineScriptVariable = {
@@ -1063,7 +1065,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       {
         name: "Link Portal", runtime: "linkPortal", searchAliases: ["connect", "link to", "unlink"],
         description: "Set the portal this one shows and leads to. Nothing connected unlinks it; its own portal makes it turn back.",
-        pins: [EXEC_IN, EXEC_OUT, { name: "linkTo", typeId: "object", typeClassId: "PortalComponent", direction: "in" }, { name: "success", typeId: "bool", direction: "out" }],
+        pins: [EXEC_IN, EXEC_OUT, { name: "linkTo", typeId: "object", typeClassId: "PortalComponent", direction: "in", emptyIsValue: true }, { name: "success", typeId: "bool", direction: "out" }],
       },
     ],
     events: PORTAL_EVENTS,
