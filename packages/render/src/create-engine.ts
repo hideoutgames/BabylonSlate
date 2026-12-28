@@ -80,7 +80,8 @@ import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-sa
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
-import { engineFramePhase, engineFrameRequests, playFramePhase } from "./engine-frame-phase";
+import { engineFramePhase, engineFrameRequests, playFramePhase, viewFramePacing } from "./engine-frame-phase";
+import { ViewFrames } from "./view-frames";
 import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
@@ -250,7 +251,7 @@ import {
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
-import { nearestTexturesEnabled, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures, setSmoothTextures, smoothTexture } from "./nearest-textures";
+import { nearestTexturesEnabled, nearestTexturesWaiting, noteSceneMaterialTextures, observeNearestTextures, setNearestTextures, setPixelArtTextures, setSmoothTextures, smoothTexture } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClipHandler } from "./anim-apply";
 import { AnimVisibilityGate } from "./anim-visibility";
@@ -1123,6 +1124,7 @@ function initializeEngine(
   // activity. Play holds a render lease and never halves.
   const editorActivity = options.editor === true && !options.playMode;
   const cameraMoved = editorActivity ? createCameraMotionProbe() : null;
+  const viewFrames = editorActivity ? new ViewFrames(() => scheduler.noteActivity()) : null;
   const releaseViewInput = editorActivity ? observeViewInput(canvas, () => scheduler.noteActivity()) : null;
   onRollback(() => releaseViewInput?.());
   if (options.frameCap !== undefined) {
@@ -2433,6 +2435,7 @@ function initializeEngine(
       editorSync,
       layerPreviews,
       scheduler,
+      viewFrames,
       outlineHost,
       worldRenderer,
       binding,
@@ -2695,7 +2698,7 @@ function initializeEngine(
         disposed: engine.isDisposed, contextLost: native._contextWasLost,
         windowIsBackground: engine._windowIsBackground, renderEvenInBackground: engine.renderEvenInBackground,
         skipFrameRender: engine.skipFrameRender, maxFPS: engine.maxFPS ?? null,
-        framePhase: engineFramePhase(engine), framePacing: options.playMode ? scheduler.activeFramePacing() : "everyFrame",
+        framePhase: engineFramePhase(engine), framePacing: scheduler.activeFramePacing(),
         refreshIntervalMs: scheduler.displayRefreshIntervalMs, refreshReplacements: scheduler.refreshReplacements,
         frameRequests: ((requests) => requests && { ...requests })(engineFrameRequests(engine)),
         sourceSize: source ? [source.width, source.height] as [number, number] : null,
@@ -3197,6 +3200,8 @@ function initializeEngine(
     // A layer whose effects still compile is left out of a frame, which the next one mends: a paused view has no next one.
     const everyLayerDraws = restoredSettling === null || layersDrawable();
     try {
+      // Held camera controls step here, before anything reads the camera; one that throws holds the frame, as below.
+      viewFrames?.run(frameStart);
       let presentingLayers = NO_PRESENTING_LAYERS;
       if (pendingPresentations.size) {
         const presenting = new Set<string>();
@@ -3507,13 +3512,37 @@ function initializeEngine(
     pendingFrameReportReceipt = null;
   });
   onRollback(() => engine.onEndFrameObservable.remove(presentationObserver));
+  // Without a game: a view paces its cap on the display as Play does, measured first among the Engine's frame-start
+  // observers, since views are admitted by later ones.
+  const viewFrameStart = editorActivity
+    ? engine.onBeginFrameObservable.add(() => { if (!disposed) scheduler.noteViewFrame(frameClockMs()); }, undefined, true) : null;
+  onRollback(() => engine.onBeginFrameObservable.remove(viewFrameStart));
   // While a game plays on the Engine, its frames run right after the browser's rendering update. The editor's Play shares
   // the project Engine, whose own viewports it holds meanwhile: they are back in the animation frame once it is released.
   const framePhase = options.playMode ? playFramePhase(engine) : null;
   onRollback(() => framePhase?.release());
   // Under a cap that leaves refreshes out, the next animation frame is asked for just before its slot. A load goes by
   // Engine frames, so it keeps every one, as does a lost context.
-  framePhase?.pace(() => disposed || contextLost || pendingPresentations.size > 0 || hasPendingOwners() ? 0 : scheduler.nextAnimationFrameAt(gameFrames !== null));
+  framePhase?.pace(() => {
+    if (disposed || contextLost || pendingPresentations.size > 0 || hasPendingOwners()) return 0;
+    const at = scheduler.nextAnimationFrameAt(gameFrames !== null);
+    return at === Number.POSITIVE_INFINITY ? 0 : at;
+  });
+  /** Work that goes by the Engine's frames, not by the view's own: its probes poll at each, textures get their mip levels in turn. */
+  const countsEngineFrames = () => existingGpuProbe(engine)?.active === true || existingGpuBusyProbe(engine)?.measuring === true ||
+    nearestTexturesWaiting(engine);
+  // Any other view: an editor view's next slot, or every animation frame while it loads or is no editor's; none while it
+  // draws nothing, so an editor view held under Play leaves the game's pace alone. A load that waits for its view to be
+  // shown needs no frames until then.
+  const framePacing = options.playMode ? null : viewFramePacing(engine, () => {
+    if (registeredView && !registeredViewIsEnabled(registeredView)) return Number.POSITIVE_INFINITY;
+    if (contextLost || ((pendingPresentations.size > 0 || hasPendingOwners()) && scheduler.canPresentLoadingFrame())) return 0;
+    const at = scheduler.nextAnimationFrameAt(false);
+    if (at === Number.POSITIVE_INFINITY) return at;
+    return !editorActivity || countsEngineFrames() ? 0 : at;
+  });
+  onRollback(() => framePacing?.release());
+  if (framePacing) scheduler.onPacingChanged = framePacing.retime;
   onRollback(() => engine.stopRenderLoop(renderLoop));
   engine.runRenderLoop(renderLoop);
 
@@ -3560,6 +3589,7 @@ function initializeEngine(
     if (disposed) return;
     contextLost = true;
     framePhase?.wake();
+    framePacing?.retime();
     stubWebGlDraws(engine, false);
     timeWebGlCalls(engine, false);
     finalAuthoringDrain?.abort(new Error("The graphics context was lost during final scene capture."));
@@ -3734,6 +3764,7 @@ function initializeEngine(
       engine.onContextRestoredObservable.remove(contextRestoredObserver);
       engine.onEndFrameObservable.remove(presentationObserver);
       engine.onBeginFrameObservable.remove(gameFrameStart);
+      engine.onBeginFrameObservable.remove(viewFrameStart);
       engine.onEndFrameObservable.remove(gameFrameEnd);
       if (options.playMode) restoreGlCallSavings(engine);
       gameFrames = null;
@@ -3749,6 +3780,8 @@ function initializeEngine(
       releaseMainThreadDecoding?.();
       engine.stopRenderLoop(renderLoop);
       framePhase?.release();
+      scheduler.onPacingChanged = null;
+      framePacing?.release();
       // Bounded cleanup reporting (`bounded`) stays separate from confirmed
       // actual native release (`actual`): an uncertain report never proves a
       // shared owner stopped being used.
@@ -4580,7 +4613,9 @@ function initializeEngine(
       applyPause();
     },
     setRegisterViewEnabled: (enabled: boolean) => {
-      if (registeredView) setRegisteredViewEnabled(registeredView, enabled);
+      if (!registeredView) return;
+      setRegisteredViewEnabled(registeredView, enabled);
+      framePacing?.retime();
     },
     releaseViewResources: () => {
       // The shadow maps go with the graph that draws them; the atlas is parked for Play's Scene to take.
@@ -4610,7 +4645,7 @@ function initializeEngine(
     },
     samplePresentedImage: () => disposed || contextLost
       ? Promise.resolve(null)
-      : new Promise<PresentedImageSample | null>((resolve) => { presentedImageRequests.push(resolve); }),
+      : new Promise<PresentedImageSample | null>((resolve) => { presentedImageRequests.push(resolve); scheduler.noteActivity(); }),
     presentedPicture: () => disposed || contextLost
       ? Promise.resolve(null)
       : new Promise<Blob | null>((resolve) => { pictureRequests.push(resolve); }),
@@ -5092,6 +5127,7 @@ function initializeEngine(
         pending.timer.restart();
       };
       pendingPresentations.set(key, pending);
+      framePacing?.retime();
       return promise;
     }),
     unlockAudio: () => audioService?.unlockAsync() ?? Promise.resolve(),

@@ -1,7 +1,7 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { engineFramePhase, engineFrameRequests, observeFrameTasks, playFramePhase } from "./engine-frame-phase";
+import { engineFramePhase, engineFrameRequests, observeFrameTasks, playFramePhase, viewFramePacing } from "./engine-frame-phase";
 import { frameClockMs } from "./frame-clock";
 import { RenderScheduler } from "./render-scheduler";
 
@@ -521,5 +521,265 @@ describe("engine frame pacing under a frame cap", () => {
     // Babylon's own clean-up of its observers takes a timer of 0 ms; none of the Engine's is left to ask for a frame.
     vi.advanceTimersByTime(1);
     expect(pending()).toEqual({ timers: 0, requests: 0 });
+  });
+});
+
+/** Views that do not play, on a clock run by hand: `at` milliseconds after the test began. */
+describe("engine frame pacing of views that do not play", () => {
+  let start: number;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    vi.advanceTimersByTime(1000);
+    start = performance.now();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const pending = () => ({ timers: vi.getTimerCount(), requests: animationFrames.size });
+  const WAITS = { timers: 1, requests: 0 }, ASKED = { timers: 0, requests: 1 };
+  /** Runs the queued frame, so the Engine asks its views again. */
+  const next = () => { frame(performance.now()); runTasks(); };
+
+  it("leave the phase and its port to the playing views", () => {
+    const view = viewFramePacing(engine, () => 0);
+    engine.runRenderLoop(loop);
+    expect(engineFramePhase(engine)).toBe("animationFrame");
+    frame(1000);
+    expect(ran).toEqual([1000]);
+    const play = playFramePhase(engine);
+    expect(engineFramePhase(engine)).toBe("afterUpdate");
+    frame(1016);
+    expect(ran).toEqual([1000]);
+    runTasks();
+    expect(openPorts).toBe(1);
+    play.release();
+    expect(engineFramePhase(engine)).toBe("animationFrame");
+    expect(openPorts).toBe(0);
+    frame(1033);
+    expect(ran).toEqual([1000, 1016, 1033]);
+    view.release();
+  });
+
+  it.each([
+    { name: "the earliest of two", times: [40, 25], waits: 25 },
+    { name: "the one that wants any", times: [Infinity, 30], waits: 30 },
+    { name: "none while one wants the next", times: [0, 30], waits: 0 },
+    { name: "none when none wants any", times: [Infinity, Infinity], waits: 0 },
+  ])("wait for $name", ({ times, waits }) => {
+    for (const time of times) viewFramePacing(engine, () => time > 0 && Number.isFinite(time) ? start + time : time);
+    engine.runRenderLoop(loop);
+    if (waits === 0) { expect(pending()).toEqual(ASKED); return; }
+    expect(pending()).toEqual(WAITS);
+    vi.advanceTimersByTime(waits - 1);
+    expect(pending()).toEqual(WAITS);
+    vi.advanceTimersByTime(1);
+    expect(pending()).toEqual(ASKED);
+  });
+
+  it("keep a wait that still fits, and end one early only for a time that is earlier", () => {
+    let wanted = start + 40;
+    const view = viewFramePacing(engine, () => wanted);
+    engine.runRenderLoop(loop);
+    for (const later of [start + 40, start + 39.7, start + 90, start + 40]) {
+      wanted = later;
+      view.retime();
+      expect(pending()).toEqual(WAITS);
+    }
+    vi.advanceTimersByTime(39);
+    expect(pending()).toEqual(WAITS);
+    vi.advanceTimersByTime(1);
+    expect(pending()).toEqual(ASKED);
+    // Asked for already: nothing to change.
+    view.retime();
+    expect(pending()).toEqual(ASKED);
+
+    wanted = start + 80;
+    next();
+    expect(pending()).toEqual(WAITS);
+    wanted = start + 60;
+    view.retime();
+    expect(pending()).toEqual(WAITS);
+    vi.advanceTimersByTime(20);
+    expect(pending()).toEqual(ASKED);
+
+    for (const now of [0, start + 1, Infinity]) {
+      wanted = performance.now() + 50;
+      next();
+      expect(pending()).toEqual(WAITS);
+      wanted = now;
+      view.retime();
+      expect(pending()).toEqual(ASKED);
+    }
+  });
+
+  it("change nothing of a game's wait while they want no frames, and bring it forward when they do", () => {
+    const play = playFramePhase(engine);
+    play.pace(() => start + 30);
+    let wanted = Infinity;
+    const view = viewFramePacing(engine, () => wanted);
+    engine.runRenderLoop(loop);
+    expect(pending()).toEqual(WAITS);
+    view.retime();
+    viewFramePacing(engine, () => Infinity).release();
+    expect(pending()).toEqual(WAITS);
+    vi.advanceTimersByTime(29);
+    expect(pending()).toEqual(WAITS);
+    wanted = 0;
+    view.retime();
+    expect(pending()).toEqual(ASKED);
+  });
+
+  it("are asked no more once released, and end the wait only they wanted", () => {
+    const asked = vi.fn(() => start + 40);
+    const first = viewFramePacing(engine, asked), second = viewFramePacing(engine, () => start + 60);
+    engine.runRenderLoop(loop);
+    first.release();
+    expect(pending()).toEqual(WAITS);
+    asked.mockClear();
+    // Made again, as React's development mode does, and released twice.
+    const again = viewFramePacing(engine, () => start + 60);
+    again.release();
+    again.release();
+    first.release();
+    second.release();
+    expect(asked).not.toHaveBeenCalled();
+    expect(pending()).toEqual(ASKED);
+    next();
+    expect(pending()).toEqual(ASKED);
+    viewFramePacing(engine, () => performance.now() + 40);
+    next();
+    expect(pending()).toEqual(WAITS);
+    engine.stopRenderLoop();
+    expect(pending()).toEqual({ timers: 0, requests: 0 });
+  });
+});
+
+/** Editor viewports on one Engine: each its own scheduler, always rendering, on a display run by hand. */
+describe("engine frame pacing of editor viewports", () => {
+  let asked: number, update: number, vsync: number, refresh: number;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    vi.advanceTimersByTime(1000);
+    asked = update = 0;
+    vsync = performance.now();
+    const source = (engine as unknown as { customAnimationFrameRequester: { requestAnimationFrame(callback: FrameRequestCallback): number } }).customAnimationFrameRequester;
+    const request = source.requestAnimationFrame;
+    source.requestAnimationFrame = (callback) => { asked += 1; return request(callback); };
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const step = () => {
+    vsync += refresh;
+    update += 1;
+    vi.advanceTimersByTime(Math.max(0, vsync - performance.now()));
+    frame(vsync);
+    runTasks();
+  };
+  const run = (refreshes: number) => { for (let index = 0; index < refreshes; index++) step(); };
+  /** A viewport; `drawn` are the display updates it drew in. */
+  const viewport = (cap: number, idleHalfRate = false) => {
+    const scheduler = new RenderScheduler(), drawn: number[] = [];
+    scheduler.setAlwaysRender(true);
+    scheduler.setFrameCap(cap);
+    scheduler.setIdleHalfRate(idleHalfRate);
+    const lease = viewFramePacing(engine, () => scheduler.nextAnimationFrameAt(false));
+    scheduler.onPacingChanged = lease.retime;
+    engine.onBeginFrameObservable.add(() => scheduler.noteViewFrame(frameClockMs()));
+    engine.runRenderLoop(() => {
+      const now = frameClockMs();
+      if (!scheduler.shouldRender(now)) return;
+      scheduler.noteRendered(now);
+      drawn.push(update);
+    });
+    return { scheduler, drawn, lease };
+  };
+  const gaps = (drawn: number[], from: number) => new Set(drawn.filter((at) => at > from).map((at, index, all) => at - (all[index - 1] ?? at)).slice(1));
+
+  it.each([
+    { cap: 30, hz: 60, half: false, every: 2 },
+    { cap: 60, hz: 120, half: false, every: 2 },
+    // Not two and three in turn: 48 fps.
+    { cap: 60, hz: 144, half: false, every: 3 },
+    { cap: 60, hz: 60, half: true, every: 2 },
+    { cap: 60, hz: 120, half: true, every: 4 },
+    { cap: 30, hz: 60, half: true, every: 4 },
+    { cap: 60, hz: 144, half: true, every: 6 },
+  ])("draws a cap of $cap on $hz Hz (idle at half rate: $half) every $every refreshes, asking for those frames alone", ({ cap, hz, half, every }) => {
+    refresh = 1000 / hz;
+    const { scheduler, drawn } = viewport(cap, half);
+    run(hz * 3);
+    const from = update, before = asked;
+    run(every * 50);
+    expect(gaps(drawn, from)).toEqual(new Set([every]));
+    expect(drawn.filter((at) => at > from)).toHaveLength(50);
+    expect(asked - before).toBe(50);
+    expect(scheduler.activeFramePacing()).toBe("timer");
+  });
+
+  it("draws every animation frame at a cap the display does not exceed, before it is measured and after", () => {
+    refresh = 1000 / 60;
+    for (const cap of [60, 240]) {
+      const { drawn, lease } = viewport(cap);
+      const from = update;
+      run(100);
+      expect(drawn.filter((at) => at > from + 1)).toHaveLength(99);
+      lease.release();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("answers activity over an idle viewport at the next refresh, and asks for no frame early while it is active", () => {
+    refresh = 1000 / 60;
+    const idle = viewport(60, true);
+    run(181);
+    if (idle.drawn.at(-1) !== update) run(1);
+    const from = update;
+    expect(idle.drawn.at(-1)).toBe(from);
+    idle.scheduler.noteActivity();
+    run(3);
+    expect(idle.drawn.filter((at) => at > from)).toEqual([from + 1, from + 2, from + 3]);
+
+    // A drag at a cap of 30: signals between frames move nothing.
+    idle.scheduler.setFrameCap(30);
+    run(4);
+    const drag = update, before = asked;
+    for (let at = 0; at < 100; at++) {
+      idle.scheduler.noteActivity();
+      idle.scheduler.invalidate("camera");
+      run(1);
+    }
+    expect(gaps(idle.drawn, drag)).toEqual(new Set([2]));
+    expect(asked - before).toBe(50);
+  });
+
+  it("keeps each viewport's cadence while two with different caps share the Engine", () => {
+    refresh = 1000 / 60;
+    const slow = viewport(15), fast = viewport(30);
+    run(60);
+    const from = update, before = asked;
+    run(120);
+    expect(gaps(slow.drawn, from)).toEqual(new Set([4]));
+    expect(gaps(fast.drawn, from)).toEqual(new Set([2]));
+    // At most one frame for each viewport's slot.
+    expect(asked - before).toBeLessThanOrEqual(90);
+    // Closed: the other waits for its own frames alone.
+    fast.lease.release();
+    fast.scheduler.setAlwaysRender(false);
+    run(8);
+    const alone = asked;
+    run(40);
+    expect(asked - alone).toBe(10);
+  });
+
+  it("measures the display itself when it is first shown, not the pace of the viewport it was hidden beside", () => {
+    refresh = 1000 / 60;
+    viewport(30);
+    const hidden = viewport(60);
+    hidden.scheduler.setVisible(false);
+    run(200);
+    expect(hidden.scheduler.displayRefreshIntervalMs).toBe(0);
+    hidden.scheduler.setVisible(true);
+    run(20);
+    expect(hidden.scheduler.displayRefreshIntervalMs).toBeCloseTo(1000 / 60, 9);
+    const from = update;
+    run(40);
+    expect(gaps(hidden.drawn, from)).toEqual(new Set([1]));
   });
 });

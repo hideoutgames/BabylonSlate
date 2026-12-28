@@ -70,6 +70,7 @@ export * from "./overlay-transform-box";
 export * from "./viewport-gestures";
 export * from "./viewport-fly-keys";
 export * from "./viewport-zoom-drive";
+export type { ViewFrameSource } from "./view-frames";
 export * from "./two-d";
 export * from "./sorting";
 export * from "./pixel-perfect";

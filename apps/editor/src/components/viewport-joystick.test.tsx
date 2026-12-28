@@ -96,6 +96,30 @@ describe("ViewportJoystickOverlay", () => {
     }
   });
 
+  it("steps in the frames of the viewport it flies, asks the page for none, and stops at once when let go", () => {
+    const page = vi.fn(() => 1);
+    vi.stubGlobal("requestAnimationFrame", page);
+    try {
+      let queued: FrameRequestCallback | null = null;
+      const frames = { request: (callback: FrameRequestCallback) => { queued = callback; return 7; }, cancel: vi.fn(() => { queued = null; }) };
+      const run = (time: number) => { const callback = queued!; queued = null; callback(time); };
+      let forward = 0;
+      renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; }, frames: () => frames });
+      page.mockClear();
+      act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
+      // Drawn at 30 fps: 100 ms at 800 units a second.
+      for (const time of [5000, 5033, 5067, 5100]) run(time);
+      expect(forward).toBeCloseTo(80, 6);
+      act(() => dispatchPointerEvent(stick()!, "pointerup", { clientX: 0, clientY: -200 }));
+      expect(queued).toBeNull();
+      expect(frames.cancel).toHaveBeenLastCalledWith(7);
+      expect(page).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
   // A full push flies one second's distance in each second of holding it, however few frames the device draws.
   it.each([
     ["60 fps", Array<number>(120).fill(1000 / 60), 1600],
