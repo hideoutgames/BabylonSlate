@@ -24,7 +24,7 @@ import { packRawRgbaTexture } from "@haptic/assets";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { applyAlbedoTexture, installTextureBytes } from "./mesh-assets";
 import { encodeRgbaPng } from "./png-encode";
-import { ktx2HeaderBytes } from "./texture-test-fixtures";
+import { ktx2HeaderBytes, takeColorUploads } from "./texture-test-fixtures";
 import { pickAtCanvas } from "./picking";
 import { Scene } from "@babylonjs/core/scene";
 
@@ -78,6 +78,37 @@ describe("a Material's sampling of a Texture with settings of its own", () => {
       expect(assetTextureSampling(engine, "bark", nearest)).toEqual(MATERIAL_TEXTURE_SAMPLING);
       expect(assetTextureSampling(engine, "bark", { readable: true })).toEqual({ ...MATERIAL_TEXTURE_SAMPLING, readable: true });
     } finally {
+      engine.dispose();
+    }
+  });
+});
+
+describe("a texture read as Color", () => {
+  it("has an upload of its own whose texels the GPU makes linear, where it blends them", () => {
+    const engine = textureEngine(), cache = new ResourceCache();
+    takeColorUploads(engine);
+    try {
+      const take = (guid: string, bytes: Uint8Array, read: Parameters<typeof materialTextureSampling>[0]) => acquireMaterialTexture(cache, guid, engine, bytes, materialTextureSampling(read))!.resource;
+      const png = new Uint8Array([1, 2, 3]), raw = packRawRgbaTexture(2, 2, new Uint8Array(16));
+      for (const [guid, bytes] of [["png", png], ["raw", raw]] as const) {
+        const color = take(guid, bytes, "linearColor"), data = take(guid, bytes, "linear");
+        expect([color.gammaSpace, data.gammaSpace], guid).toEqual([false, true]);
+        expect(color.getInternalTexture(), guid).not.toBe(data.getInternalTexture());
+        expect(take(guid, bytes, "linearColor"), guid).toBe(color);
+        // Hard texels without mip levels are never blended: Color, Data and Sprites share the plain upload.
+        const hard = take(guid, bytes, "nearestColor");
+        expect([hard.gammaSpace, hard === take(guid, bytes, "nearest")], guid).toEqual([true, true]);
+        expect(hard, guid).toBe(cache.acquireTexture(guid, engine, bytes, PIXEL_ART_TEXTURE_SAMPLING).resource);
+        // A variant of the picture keeps its colors.
+        expect(acquireTextureVariant(color, { anisotropicFilteringLevel: 8 })!.resource.gammaSpace, guid).toBe(false);
+      }
+      // Hard texels with mip levels blend those.
+      setTextureSamplers(engine, new Map([["png", { mipmaps: "on" }]]));
+      expect(take("png", png, "nearestColor").gammaSpace).toBe(false);
+      // A KTX2 stays as it was.
+      expect(take("ktx2", ktx2HeaderBytes(4, 4), "linearColor").gammaSpace).toBe(true);
+    } finally {
+      cache.dispose();
       engine.dispose();
     }
   });

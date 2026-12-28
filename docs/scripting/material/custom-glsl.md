@@ -18,6 +18,7 @@ Runs your own GLSL function body, with the inputs and outputs you define in the 
 
 ## Notes
 
+- A Texture input gives the image's stored values, which `texture2D` does not convert: the colors of a picture are sRGB. To work with them in linear light, as the rest of the graph does, convert them in the body, for example with `pow(color, vec3(2.2))`, or sample the picture with a [**Texture Sample**](texture-sample.md) and pass its RGB in.
 - Return the primary output, and assign any additional outputs by name before returning.
 - Changes compile when you press **Render**.
 - Using derivatives such as dFdx, or discard, limits the node to the fragment stage.

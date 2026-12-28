@@ -430,6 +430,44 @@ describe("material lowering", () => {
     expect(plan(surfaceWithMultiply()).programHash).not.toBe(plan(createDefaultMaterialDocument()).programHash);
   });
 
+  it("gives a texture's Color readers and its Data and Custom GLSL readers each their own upload, wired to its source", () => {
+    const GLSL = { inputs: [{ id: "map", name: "Map", type: "texture" }], outputs: [{ id: "out", name: "Result", type: "float" }], body: "return texture2D(Map, vec2(0.5)).r;" };
+    /** Readers of one Texture Parameter, or of the texture picked on the first of them, as `<colorSpace>` samples or `glsl`; each `chained` one is wired to the one before. */
+    const read = (readers: string[], { parameter = true, chained = false, filter = "linear" } = {}) => {
+      const doc = createDefaultMaterialDocument();
+      doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
+      if (parameter) doc.nodes.push({ id: "map", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Map", textureGuid: "stone" } });
+      readers.forEach((kind, index) => {
+        const id = `r${index}`;
+        doc.nodes.push(kind === "glsl"
+          ? { id, type: "custom.glsl", position: { x: 0, y: 0 }, properties: GLSL }
+          : { id, type: "texture.sample", position: { x: 0, y: 0 }, properties: { colorSpace: kind, ...(parameter || index ? {} : { textureGuid: "stone", filter }) } });
+        const from = index && (chained || !parameter) ? `r${chained ? index - 1 : 0}` : parameter ? "map" : null;
+        if (from) doc.edges.push({ id: `t${index}`, sourceNodeId: from, sourcePinId: from === "map" ? "out" : "textureOut", targetNodeId: id, targetPinId: kind === "glsl" ? "map" : "texture" });
+        doc.edges.push({ id: `o${index}`, sourceNodeId: id, sourcePinId: kind === "glsl" ? "out" : "r", targetNodeId: "output", targetPinId: ["roughness", "metallic", "opacity"][index]! });
+      });
+      const lowered = lowerMaterialDocument(doc);
+      if (!lowered.ok) throw new Error(lowered.diagnostics.map((row) => `${row.code} ${row.message}`).join(", "));
+      const { operations, textures } = lowered.plan;
+      return {
+        uploads: textures.map(({ operationId, read: way = "linear" }) => `${operationId} ${way}`),
+        reads: operations.filter(({ id }) => id.startsWith("r")).map(({ id, inputs }) => {
+          const wired = inputs.texture ?? inputs.map;
+          return `${id} ${wired?.kind === "operation" ? `${wired.operationId}.${wired.pinId}` : "own"}`;
+        }).sort(),
+      };
+    };
+    expect(read(["color"])).toEqual({ uploads: ["map linearColor"], reads: ["r0 map.out"] });
+    expect(read(["data"])).toEqual({ uploads: ["map linear"], reads: ["r0 map.out"] });
+    expect(read(["glsl"])).toEqual({ uploads: ["map linear"], reads: ["r0 map.out"] });
+    expect(read(["color", "data", "color"])).toEqual({ uploads: ["map linear", "map linearColor"], reads: ["r0 map.out:color", "r1 map.out", "r2 map.out:color"] });
+    // A sample that hands its texture on is no reader's source: the parameter is.
+    expect(read(["color", "glsl"], { chained: true })).toEqual({ uploads: ["map linear", "map linearColor"], reads: ["r0 map.out:color", "r1 map.out"] });
+    // A texture picked on a sample.
+    expect(read(["color"], { parameter: false, filter: "nearest" })).toEqual({ uploads: ["r0 nearestColor"], reads: ["r0 own"] });
+    expect(read(["data", "color"], { parameter: false })).toEqual({ uploads: ["r0 linear", "r0 linearColor"], reads: ["r0 own", "r1 r0.textureOut:color"] });
+  });
+
   it("hoists the literals that meet a runtime value and keeps those that decide structure or compile-time choices", () => {
     const plan = (doc: MaterialDocument) => {
       const lowered = lowerMaterialDocument(doc);
@@ -681,7 +719,7 @@ describe("material lowering", () => {
     expect(result.plan.cost.textureSamples).toBe(1);
     expect(result.plan.cost.operations).toBeGreaterThan(0);
     expect(result.plan.textures).toEqual([
-      { operationId: "tex", textureGuid: "tex-1" },
+      { operationId: "tex", textureGuid: "tex-1", read: "linearColor" },
     ]);
   });
 
@@ -717,7 +755,7 @@ describe("material lowering", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.plan.textures).toEqual([
-      { operationId: "sample", textureGuid: "tex-inline" },
+      { operationId: "sample", textureGuid: "tex-inline", read: "linearColor" },
     ]);
     expect(result.plan.dependencies.textures).toEqual(["tex-inline"]);
   });
@@ -748,7 +786,7 @@ describe("material lowering", () => {
     expect(sample?.inputs.uv).toBeUndefined();
     expect(sample?.inputs.texture).toBeUndefined();
     expect(result.plan.textures).toEqual([
-      { operationId: "sample", textureGuid: "tex-inline" },
+      { operationId: "sample", textureGuid: "tex-inline", read: "linearColor" },
     ]);
   });
 
@@ -766,7 +804,7 @@ describe("material lowering", () => {
     const result = lowerMaterialDocument(doc);
     if (!result.ok) throw new Error(result.diagnostics.map((row) => row.code).join(", "));
 
-    expect(result.plan.textures).toEqual([{ operationId: "albedo", textureGuid: "tex-wired" }]);
+    expect(result.plan.textures).toEqual([{ operationId: "albedo", textureGuid: "tex-wired", read: "linearColor" }]);
     expect(result.plan.dependencies.textures).toEqual(["tex-wired"]);
   });
 
@@ -1145,7 +1183,7 @@ describe("Named Reroute lowering", () => {
 
     const plan = build(true);
     expect(plan).toEqual(build(false));
-    expect(plan.textures).toEqual([{ operationId: "albedo", textureGuid: "tex-albedo" }]);
+    expect(plan.textures).toEqual([{ operationId: "albedo", textureGuid: "tex-albedo", read: "linearColor" }]);
     expect(plan.operations.find((operation) => operation.id === "sample")?.inputs.texture).toEqual({ kind: "operation", operationId: "albedo", pinId: "out" });
   });
 
