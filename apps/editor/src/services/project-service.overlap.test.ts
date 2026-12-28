@@ -1,10 +1,11 @@
 import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
-import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type SerializedScene } from "@haptic/core";
+import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, defaultScalabilitySettings, type SerializedScene } from "@haptic/core";
 import { FakeRemote, FakeSync } from "@haptic/source-control/fake-sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createExtensionSettings, decodeProjectZip, writeProjectExtension } from "@haptic/assets";
 import { encodeHasset, readHassetHeader } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import { exportProjectGameArtifact } from "./export-game-artifact";
 import { ProjectService } from "./project-service";
 import { SourceControlSyncService } from "./source-control-sync";
 import { INTEGRATED_REPOSITORY, projectJsonWith } from "../testing/integrated-sync";
@@ -463,6 +464,30 @@ describe("Export Project beside", () => {
       await operation;
       const paths = (entries: string[]) => entries.map((entry) => entry.split(" ")[0]);
       expect([paths(before), paths(after)]).toContainEqual(paths(await guidsIn(await exporting)));
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("a game export beside", () => {
+  it.each(["the rename", "the move of the folder"])("%s of an asset it packs", async (name) => {
+    const SCENE = "00000000-0000-4000-8000-000000000001";
+    // However far the export has come when the asset is at its new place.
+    for (let turns = 0; turns < 24; turns += 2) {
+      const { storage, service } = await openFolderProject(), registry = service.registry!;
+      await registry.moveAsset(SCENE, "project", "box/main.scene.hasset");
+      const { document } = await service.loadCurrentProject();
+      const paused = pauseAfterWrite(storage, 1);
+      const changing = name === "the rename" ? registry.renameAsset(SCENE, "Start") : registry.moveFolder("project", "box", "", "crate");
+      await paused.entered;
+      const exporting = exportProjectGameArtifact(service, document, {
+        platform: "web", scalability: defaultScalabilitySettings(), playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new Uint8Array()]]),
+      });
+      for (let turn = 0; turn < turns; turn++) await new Promise((resolve) => setImmediate(resolve));
+      paused.release();
+      await changing;
+      const result = await exporting;
+      expect(result.ok ? null : `${turns}: ${result.error}`).toBeNull();
       vi.restoreAllMocks();
     }
   });

@@ -953,11 +953,15 @@ export class ProjectService {
     return this.projectPlugins.diagnostics;
   }
 
-  /** Export presets scan their selected plugin roots without changing editor mounts. */
+  /**
+   * Export presets scan their selected plugin roots without changing editor mounts. Listed between writes: an export
+   * reads the assets where this says they are, so a move that is running ends first.
+   */
   async listExportAssets(
     enabledPluginGuids: ReadonlySet<string>,
   ): Promise<IndexedAsset[]> {
-    return this.projectPlugins.listExportAssets(enabledPluginGuids);
+    const list = () => this.projectPlugins.listExportAssets(enabledPluginGuids);
+    return this.assetRegistry?.withSettledFiles(list) ?? list();
   }
 
   setEnginePluginStorage(storage: ProjectStorage | null): void {
