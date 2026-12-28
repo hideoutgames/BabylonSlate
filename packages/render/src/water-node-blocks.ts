@@ -586,8 +586,8 @@ RegisterClass("BABYLON.WaterFoamBlock", WaterFoamBlock);
  * Transmittance built-in water sees through that depth: per channel, how much of what lies below reaches the eye
  * (`transmittanceSource`, with the asset's absorption, at the Water Waves block's normal; none where the copy holds
  * nothing behind the water). Where the pass has the view's scene copy, Depth is what the copy holds behind the surface
- * (any geometry under the water), measured straight down; elsewhere the terrain the water mesh knows, else the body's
- * shelving bank and Depth. Beside a silhouette of something in front of the water, the neighbouring copy texel behind
+ * (any geometry under the water), measured straight down and at most down to the terrain the water mesh knows; where it
+ * holds nothing, and elsewhere, that terrain, else the body's shelving bank and Depth. Beside a silhouette of something in front of the water, the neighbouring copy texel behind
  * the water stands in, as for Water Scene Color (from the fragment's copy neighbourhood, which this block loads anyway).
  */
 export class WaterDepthFadeBlock extends WaterNodeBlock {
@@ -659,8 +659,11 @@ vec4 swnNear = swCopyNear(swnUv);
 if (swnSceneZ < swnWaterZ) { swnSceneZ = swCopyBehind(swnUv, swnWaterZ, swnSceneZ).z; }
 float swnOrtho = U.${LOOK_UNIFORM}.w;
 float swnDrop = mix(abs(${eye}.y - ${position}.y) / max(swnWaterZ, ${fm(0.001)}), abs(${view}[1][2]), swnOrtho);
-float swnBehind = step(swnWaterZ, swnSceneZ);
-swnDepth = mix(swnDepth, min(swnDepth, max(swnSceneZ - swnWaterZ, 0.0) * swnDrop), swnBehind);
+// What is seen behind the water is measured, whatever the bank estimates there; terrain known under the water still
+// caps it, where a flat view sees farther out over a falling bed. Over open sky nothing is measured.
+float swnKnown = step(swnWaterZ, swnSceneZ) * step(swnSceneZ, ${f(copySky() * 0.9)});
+float swnMeasured = max(swnSceneZ - swnWaterZ, 0.0) * swnDrop;
+swnDepth = mix(swnDepth, mix(swnMeasured, min(swnMeasured, swnDepth), swnEdge.w), swnKnown);
 // No geometry behind the water in the copy (its sky depth): open water lets nothing through, as built-in water. Nor
 // beside it, one copy texel in: a silhouette there against open sky (an underwater landscape's border) has its colour
 // blended with the background by the view's multisampled resolve, while its depth is one sample's, the surface's.
