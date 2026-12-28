@@ -6,6 +6,7 @@ import {
   clearMinimisedResults,
   DRAWER_OPEN_DELAY_MS,
   drawerCollapsed,
+  drawerCollapsible,
   openDrawer,
   toggleDrawer,
   useResultsDrawer,
@@ -40,7 +41,16 @@ function createGroup(height = 160, gap = 0) {
   dockElement.className = "dv-dockview";
   const sash = dockElement.appendChild(document.createElement("div"));
   sash.className = "dv-sash";
-  const element = dockElement.appendChild(document.createElement("div"));
+  // The dock's nesting: a split of views, the group in one and another window in the next.
+  const split = dockElement.appendChild(document.createElement("div"));
+  split.className = "dv-split-view-container dv-vertical";
+  const views = split.appendChild(document.createElement("div"));
+  const [view, neighbor] = [views, views].map((parent) => {
+    const entry = parent.appendChild(document.createElement("div"));
+    entry.className = "dv-view visible";
+    return entry;
+  }) as unknown as [HTMLElement, HTMLElement];
+  const element = view.appendChild(document.createElement("div"));
   element.querySelector = (() => ({ clientHeight: TABS_HEIGHT })) as unknown as HTMLElement["querySelector"];
   Object.defineProperty(element, "clientHeight", { get: () => group.height - gap });
   const group = {
@@ -48,6 +58,11 @@ function createGroup(height = 160, gap = 0) {
     element,
     /** A divider of the group's dock. */
     sash,
+    /** Puts the other window above or below the group, at its side, or nowhere. */
+    place: (where: "column" | "row" | "alone") => {
+      split.className = `dv-split-view-container ${where === "row" ? "dv-horizontal" : "dv-vertical"}`;
+      neighbor.classList.toggle("visible", where !== "alone");
+    },
     limits: { minimumHeight: 100, maximumHeight: Number.MAX_SAFE_INTEGER },
     api: {
       get height() {
@@ -89,11 +104,11 @@ function setup({ empty, group = createGroup(), front = true, beside = true, docu
 }) {
   const moved = emitter<void>(), layout = emitter<void>();
   group.activePanel = { id: front ? RESULTS : "output-log" };
-  const state = { group, beside };
+  group.place(beside ? "column" : "row");
+  const state = { group, maximized: false };
   const dock = {
     groups: [group] as FakeGroup[],
-    hasMaximizedGroup: () => false,
-    adjacentGroupInDirection: () => (state.beside ? {} : undefined),
+    hasMaximizedGroup: () => state.maximized,
     onDidLayoutChange: layout.on,
     getPanel: (id: string) => ({ id }),
   };
@@ -134,14 +149,25 @@ function setup({ empty, group = createGroup(), front = true, beside = true, docu
     /** Something shows the results window without the user asking for it. */
     activate: () => act(() => state.group.show(RESULTS)),
     /** Relays the dock: the panel lands in a new group at the default height. */
-    relay: () => act(() => {
+    relay: (where: "column" | "row" = "column") => act(() => {
       state.group = createGroup();
+      state.group.place(where);
       state.group.activePanel = { id: RESULTS };
       dock.groups = [state.group];
       moved.fire();
+      layout.fire();
     }),
-    moveAlone: () => act(() => {
-      state.beside = false;
+    /** The dock changes around the group, which stays where it is. */
+    place: (where: "column" | "row" | "alone") => act(() => {
+      state.group.place(where);
+      layout.fire();
+    }),
+    float: () => act(() => {
+      state.group.api.location.type = "floating";
+      layout.fire();
+    }),
+    maximize: () => act(() => {
+      state.maximized = true;
       layout.fire();
     }),
   };
@@ -438,9 +464,61 @@ describe("useResultsDrawer", () => {
     expect(drawerCollapsed(onPhone.group())).toBeUndefined();
   });
 
+  it.each([
+    ["at the side of the graph", (drawer: Drawer) => drawer.place("row")],
+    ["as the dock's only window", (drawer: Drawer) => drawer.place("alone")],
+    ["floating", (drawer: Drawer) => drawer.float()],
+    ["maximized", (drawer: Drawer) => drawer.maximize()],
+  ])("offers no button, collapses for none and is not minimised %s", (_name, move) => {
+    const drawer = setup({ empty: false });
+    expect(drawerCollapsible(drawer.group())).toBe(true);
+    act(() => toggleDrawer(drawer.dock, drawer.group()));
+    move(drawer);
+    expect(drawerCollapsible(drawer.group())).toBe(false);
+    expect(drawer.group().height).toBe(160);
+    act(() => toggleDrawer(drawer.dock, drawer.group()));
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+    // Not minimised: problems bring it in front of the window that covers it.
+    drawer.chooseSibling();
+    drawer.arrive();
+    settle();
+    expect(drawer.front()).toBe(RESULTS);
+  });
+
+  it("stays open when it is moved back to where it was minimised, there and when its windows mount again", () => {
+    const drawer = setup({ empty: false, documentId: "graph:Hero" });
+    act(() => toggleDrawer(drawer.dock, drawer.group()));
+    drawer.relay("row");
+    expect(drawerCollapsed(drawer.group())).toBe(false);
+    drawer.relay("column");
+    expect(drawerCollapsible(drawer.group())).toBe(true);
+    expect(drawer.group().height).toBe(160);
+    drawer.unmount();
+    expect(drawerCollapsed(setup({ empty: false, documentId: "graph:Hero" }).group())).toBe(false);
+  });
+
+  it("leaves a document minimised in one dock when another of its docks shows the window at full height", () => {
+    const design = setup({ empty: false, documentId: "scene:Main" });
+    act(() => toggleDrawer(design.dock, design.group()));
+    design.unmount();
+    const script = setup({ empty: false, documentId: "scene:Main", beside: false });
+    script.place("row");
+    script.unmount();
+    expect(drawerCollapsed(setup({ empty: false, documentId: "scene:Main" }).group())).toBe(true);
+  });
+
+  it("stays minimised while its dock changes behind another document", () => {
+    const drawer = setup({ empty: false });
+    act(() => toggleDrawer(drawer.dock, drawer.group()));
+    // A hidden dock measures nothing.
+    drawer.group().element.querySelector = (() => ({ clientHeight: 0 })) as unknown as HTMLElement["querySelector"];
+    drawer.place("column");
+    expect(drawerCollapsed(drawer.group())).toBe(true);
+  });
+
   it("gets its height back when it is moved to a place of its own, and when its window closes", () => {
     const alone = setup({ empty: true });
-    alone.moveAlone();
+    alone.place("row");
     expect(alone.group().height).toBe(160);
     const closed = setup({ empty: true });
     closed.unmount();
