@@ -32,6 +32,8 @@ export interface ContentBrowserFolderTileProps {
   selecting?: boolean;
   /** Shows the name as a focused inline rename (New Folder or Rename). */
   renaming?: boolean;
+  /** The grid's one Tab stop; arrow keys reach the other tiles. */
+  tabStop?: boolean;
   /** The trimmed new name, or null when cancelled or unchanged. */
   onRenameDone?: (name: string | null) => void;
 }
@@ -46,6 +48,7 @@ export function ContentBrowserFolderTile({
   onLongPressMenu,
   selecting = false,
   renaming = false,
+  tabStop = true,
   onRenameDone,
 }: ContentBrowserFolderTileProps) {
   const editing = renaming && Boolean(onRenameDone);
@@ -67,7 +70,7 @@ export function ContentBrowserFolderTile({
       className={cn("content-tile relative h-full w-full gap-0 py-0 ring-0", selected && "content-tile-selected")}
     >
       <Root
-        {...(editing ? {} : { type: "button" as const })}
+        {...(editing ? {} : { type: "button" as const, tabIndex: tabStop ? 0 : -1, "data-grid-key": path })}
         data-testid={`content-folder-${path}`}
         data-folder-path={path}
         data-selected={selected ? "true" : "false"}

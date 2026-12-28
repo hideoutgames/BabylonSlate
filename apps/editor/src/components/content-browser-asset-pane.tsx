@@ -8,6 +8,7 @@ import { isContentBrowserEmptyGridDoubleClickTarget } from "../lib/content-brows
 import { ASSETS_ROOT_LABEL } from "../lib/content-browser-tree";
 import { PROJECT_CONTENT_ROOT_ID, type ContentBrowserRoot } from "../lib/plugin-ui";
 import type { useContentBrowserGridWindow } from "../lib/use-content-browser-grid-window";
+import { useGridTabStop } from "../lib/use-grid-tab-stop";
 import { useDragOutGestures } from "../lib/use-drag-out-gestures";
 import {
   ContentBrowserGridTiles,
@@ -106,6 +107,13 @@ export function ContentBrowserAssetPane({
     paneRef.current = element;
     return attachScroller(element);
   }, [attachScroller]);
+  const paths = useMemo(() => gridItems.map((item) => (item.kind === "folder" ? item.path : item.asset.path)), [gridItems]);
+  const mounted = useMemo(() => paths.slice(slice.firstIndex, slice.lastIndex), [paths, slice.firstIndex, slice.lastIndex]);
+  const itemAt = useMemo(() => new Map(gridItems.map((item, index) => [paths[index]!, item])), [gridItems, paths]);
+  const grid = useGridTabStop(paneRef, paths, mounted, (path) => {
+    const item = itemAt.get(path);
+    return item?.kind === "asset" ? selectedGuids.has(item.asset.header.guid) : selectedFolderPaths.has(path);
+  });
   const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
   const { pointerDown, cancelPending } = useDragOutGestures(paneRef, {
     dragEnabled: tileDrag.enabled,
@@ -148,11 +156,14 @@ export function ContentBrowserAssetPane({
         role="group"
         aria-label="Assets"
         aria-busy={searchPending || undefined}
-        tabIndex={0}
+        // The tiles hold the Tab stop; the grid itself takes the focus only from a rename, or with no tile to give it to.
+        tabIndex={paths.length > 0 ? -1 : 0}
+        onFocus={grid.onFocus}
         onClick={() => {
           if (!selecting) onClearSelection();
         }}
         onKeyDown={(event) => {
+          grid.onKeyDown(event);
           if (event.key !== "Enter" || event.defaultPrevented) return;
           const target = event.target;
           if (
@@ -218,6 +229,7 @@ export function ContentBrowserAssetPane({
             changes={changeStatuses}
             renaming={renaming}
             selecting={selecting}
+            tabStop={grid.stop}
             actions={tileActions}
           />
         )}
