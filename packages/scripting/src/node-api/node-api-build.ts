@@ -253,11 +253,12 @@ function recordingProperties(properties: Record<string, unknown>, reads: Set<str
  * arrives as an argument), the node's authored title (null-access messages), its enabled state
  * (a function is the node enabled; a release export swaps in `strippedSource`), and the Expose On
  * Spawn rows of Spawn Actor and Spawn Actor Deferred, which only add inputs a graph's picked Class
- * gives them (without the rows the node is the plain call).
+ * gives them (without the rows the node is the plain call), and the Enum of the variable an Anim Graph Variable node
+ * names, which only types its Value.
  */
 function isNeutralProperty(key: string): boolean {
   return key.startsWith("default:") || key === "title" || key === ENABLED_STATE_PROPERTY || key === AUTO_DISABLED_PROPERTY ||
-    key === "spawnVariables";
+    key === "spawnVariables" || key === "variableEnumGuid";
 }
 
 /**
@@ -600,13 +601,24 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
   return { functions, excluded, latentDriver: latent.driver };
 }
 
-function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: string, name: string, compiled: Compiled): NodeApiFunction {
-  const params = nodeApiParams(pins.filter((pin) => pin.kind === "data" && pin.direction === "in")
-    .map((pin) => ({
+/** A node function's parameters and result type, from its data pins in order. */
+function pinSignature(pins: readonly GraphPin[]): Pick<NodeApiFunction, "params" | "returns"> {
+  const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
+  return {
+    params: nodeApiParams(pins.filter((pin) => pin.kind === "data" && pin.direction === "in").map((pin) => ({
       name: pinFieldName(pin.name),
       type: nodeApiTypeName(pin.type),
       hasDefault: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
-    })));
+    }))),
+    returns: outputs.length === 0
+      ? "void"
+      : outputs.length === 1
+        ? nodeApiTypeName(outputs[0]!.type)
+        : `{ ${outputs.map((pin) => `${pinFieldName(pin.name)}: ${nodeApiTypeName(pin.type)}`).join(", ")} }`,
+  };
+}
+
+function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: string, name: string, compiled: Compiled): NodeApiFunction {
   const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
   // The object a node acts on: its pin that reads Self when unwired, else its first input when that is the object it
   // reads, writes, calls or moves (a subject object reference, such as a component node's Target).
@@ -618,11 +630,7 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
   }
   const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
   const fields = outputs.length > 1 ? outputs.map((pin) => pinFieldName(pin.name)) : [];
-  const returns = outputs.length === 0
-    ? "void"
-    : outputs.length === 1
-      ? nodeApiTypeName(outputs[0]!.type)
-      : `{ ${outputs.map((pin) => `${pinFieldName(pin.name)}: ${nodeApiTypeName(pin.type)}`).join(", ")} }`;
+  const { params, returns } = pinSignature(pins);
   return {
     id: def.id,
     title: def.title,
@@ -650,6 +658,8 @@ function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: str
  */
 export function nodeApiCompiler(source: NodeRegistry): (typeId: string, properties: Record<string, unknown>, label: string) => {
   source: string; async: boolean; usesContext: boolean; params: number; outputs: string[];
+  /** Its parameters and result as the API's functions describe theirs, without the object it acts on (its first input). */
+  signature: Pick<NodeApiFunction, "params" | "returns">;
 } {
   const registry = new NodeRegistry();
   registry.registerAll(source.list());
@@ -666,6 +676,7 @@ export function nodeApiCompiler(source: NodeRegistry): (typeId: string, properti
       usesContext: readsContext(compiled.source),
       params: pins.filter((pin) => pin.kind === "data" && pin.direction === "in").length,
       outputs: pins.filter((pin) => pin.kind === "data" && pin.direction === "out").map((pin) => pinFieldName(pin.name)),
+      signature: pinSignature(pins.filter((pin) => pin !== pins.find((entry) => entry.kind === "data" && entry.direction === "in"))),
     };
   };
 }

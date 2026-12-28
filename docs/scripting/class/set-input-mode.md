@@ -35,6 +35,7 @@ Chooses whether the game, its Scene Layers or both receive pointer, key, touch a
 - After **Scene Only**, no control has focus until the player navigates or presses one. A menu that was hidden meanwhile gives its **Initial Focus** again when it shows.
 - A finger held across the switch starts nothing on the side that regains input: no touch event, tap, swipe, pinch, 2D Joystick, scroll or button press. A second finger put down meanwhile is the first and only finger that side sees, so it taps and touches as usual.
 - While **Layers Only** lasts, [**Event On Gamepad Connected**](event-on-gamepad-connected.md) and [**Event On Gamepad Disconnected**](event-on-gamepad-disconnected.md) run only for Scene Layers. When the game gets input back, they run once for each gamepad whose connection changed meanwhile, as it stands then: a gamepad that connected and disconnected again reports nothing.
+- **Layers Only** lets a [locked mouse](../../input/index.md#mouse-lock) go; the other modes let it lock.
 - The mode lasts for the whole Play session: [**Change Scene**](change-scene.md) keeps it. Every Play session starts in **Scene & Layers**.
 - The editor's own keys are not affected: **Escape** still stops Play, and the editor's toolbar and debugger keep working.
 - A typical pause menu sets **Layers Only** when it opens and **Scene & Layers** when it closes.

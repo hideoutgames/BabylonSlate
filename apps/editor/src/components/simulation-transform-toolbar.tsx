@@ -16,7 +16,7 @@ export function SimulationTransformToolbar({ tool, onToolChange }: { tool: Gizmo
       onValueChange={values => { const next = values[0]; if (next === "translate" || next === "rotate" || next === "scale") onToolChange(next); }}>
       {TOOLS.map(({ id, label, icon: Icon }) => (
         <Tooltip key={id}>
-          <TooltipTrigger render={<ToggleGroupItem value={id} aria-label={label} data-testid={`simulation-transform-${id}`}><Icon /></ToggleGroupItem>} />
+          <TooltipTrigger render={<ToggleGroupItem value={id} className="toolbar-island-tool" aria-label={label} data-testid={`simulation-transform-${id}`}><Icon /></ToggleGroupItem>} />
           <TooltipContent side="bottom">{label}</TooltipContent>
         </Tooltip>
       ))}

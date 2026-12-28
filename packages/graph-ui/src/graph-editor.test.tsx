@@ -4553,6 +4553,7 @@ describe("GraphEditor", () => {
     const close = getByTestId("graph-add-node");
     expect(close.getAttribute("aria-label")).toBe("Close Add Node");
     expect(close.getAttribute("aria-pressed")).toBe("true");
+    expect(close.classList).toContain("toolbar-island-tool");
     // The rail and the zoom island stay, dimmed and inactive.
     for (const id of ["graph-tool-pointer", "graph-tool-drag-select", "graph-tool-pan", "graph-cut-links"]) {
       expect(getByTestId(id)).toHaveProperty("disabled", true);
@@ -4586,6 +4587,13 @@ describe("GraphEditor", () => {
     expect(queryByTestId("graph-zoom-level")).toBeNull();
     expect(queryByText(/\d+%/)).toBeNull();
     expect(getByTestId("graph-tool-pointer").getAttribute("aria-pressed")).toBe("true");
+    // Whichever tool is chosen has the look every editor tool rail shares (`toolbar-island-tool` in globals.css).
+    for (const tool of ["graph-tool-pointer", "graph-tool-drag-select", "graph-tool-pan", "graph-cut-links"]) {
+      fireEvent.click(getByTestId(tool));
+      const pressed = [...getByTestId("graph-tool-rail").querySelectorAll('[aria-pressed="true"]')];
+      expect(pressed).toEqual([getByTestId(tool)]);
+      expect(pressed[0]!.classList).toContain("toolbar-island-tool");
+    }
   });
 
   it("notifies the host when Add Node opens and closes", () => {

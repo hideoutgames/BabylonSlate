@@ -19,7 +19,7 @@ import {
   type Vec3,
   type TeleportOptions,
 } from "@haptic/physics";
-import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
+import { writeObservedPosition, type Actor, type ActorComponent, type World, type WorldChangeObserver } from "@haptic/object-model";
 import {
   PhysicsChainComposer,
   PhysicsCompositionScratch,
@@ -45,6 +45,7 @@ import { PhysicsHosting, unitQuaternion, type BodyMotion } from "./physics-hosti
 import type { ModelContent } from "./physics-mesh-colliders";
 import { PhysicsQueryChannels } from "./physics-query-channels";
 import { PhysicsReadback, actorLocalPhysicsTransform } from "./physics-readback";
+import { standingPlace, type StandingShape } from "./standing-place";
 import { componentOwners } from "./world-component-index";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { SpriteClipPlayback, SpriteContent, TileContent } from "./physics-sprite-tile-colliders";
@@ -524,6 +525,40 @@ export class PhysicsWorldSync {
       if (this.ragdollActors.get(actor.guid) === actor) this.ragdollActors.delete(actor.guid);
       this.contactReporting.delete(actor.guid);
     }
+  }
+
+  /** Whether an articulated ragdoll stands in for the actor's body now, so Movement leaves the actor to it. */
+  isActorBodySuppressed(actor: Actor): boolean {
+    return this.suppressedActors.has(actor);
+  }
+
+  /**
+   * A ragdoll let go of an actor that Movement moves: stands it upright, with the facing it has, where `body` (the
+   * ragdoll's root bone) lies (`standingPlace`), at rest. An actor without a Movement that can move it stays as it is.
+   */
+  standActor(actor: Actor, world: World, body: Readonly<Vec3>): void {
+    if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) || !this.classifier.movementDrive(actor)) return;
+    // Its body, whose shapes are those it stands on: Movement's capsule, or its own Colliders beside a Rigid Body.
+    this.teleportActor(actor, world, { velocity: "reset" });
+    const colliders = this.colliders.publishedColliders(actor);
+    const transforms = this.liveTransforms(actor);
+    const pose = transforms.get(actor.guid);
+    if (!colliders || !pose) return;
+    const shapes: StandingShape[] = [];
+    for (const collider of colliders.values()) {
+      if (collider.isTrigger) continue;
+      shapes.push({
+        shape: collider.shape,
+        offset: collider.translation ? rotateQuatVec(pose.rotation, collider.translation) : { x: 0, y: 0, z: 0 },
+        rotation: collider.rotation ? multiplyQuat(pose.rotation, collider.rotation) : { ...pose.rotation },
+      });
+    }
+    const ignore = [actor.guid, ...(this.hosting.hostedChildren(actor.guid)?.map((child) => child.guid) ?? [])];
+    const local = actorLocalPhysicsTransform(
+      { position: standingPlace(this.backend, shapes, body, pose.position.y, ignore), rotation: pose.rotation }, actor, transforms);
+    // As a script's write: shown there at once, with no blend from where the body lay.
+    writeObservedPosition(actor.transform, local.position.x, local.position.y, local.position.z);
+    this.teleportActor(actor, world, { velocity: "reset" });
   }
 
   setTileContent(options: TileContent): void {
@@ -1984,7 +2019,7 @@ export class PhysicsWorldSync {
   /**
    * How Movement moves the actor, as `PhysicsBodyClassifier.classify` resolves
    * it; undefined when there is no Movement or another motion owner (Nav Agent,
-   * Ragdoll, Water Buoyancy, a second Movement or a static Rigid Body) stops it.
+   * Water Buoyancy, a second Movement or a static Rigid Body) stops it.
    */
   movementDrive(actor: Actor): MovementDrive | undefined {
     return this.classifier.movementDrive(actor);

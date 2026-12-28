@@ -14,6 +14,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureAssetThumbnailPng } from "./asset-thumbnail";
 import { createEditorBillboard } from "./editor-billboard";
 import { CAPTURE_EFFECT_LINGER_MS } from "./effect-bridge";
+import { isEnvironmentLightingReady } from "./environment-lighting";
+import { lightThumbnailFromSky } from "./thumbnail-sky";
 import { unlitBinding } from "./unlit-material-blocks";
 import { createTestEngine as createNullTestEngine } from "./test-support/test-engine";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
@@ -425,7 +427,10 @@ describe("asset thumbnail capture", () => {
     });
 
     it("gives up on a mesh that never becomes ready at the shader warm bound and keeps its icon", async () => {
-      const { engine } = fixture();
+      const { engine, scene } = fixture();
+      // The shared sky's own shader finishing would start the bound again.
+      lightThumbnailFromSky(scene);
+      await vi.waitFor(() => expect(isEnvironmentLightingReady(scene)).toBe(true));
       clock = installVirtualClock();
       probeSphere(() => POLL_MS, () => false);
       const read = vi.spyOn(RenderTargetTexture.prototype, "readPixels");

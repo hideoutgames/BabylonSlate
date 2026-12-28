@@ -177,15 +177,19 @@ export class SharedOutlineMaskRenderer {
     requestCompilesAhead(scene.getEngine(), meshes, head, this.requestedAhead,
       (mesh) => outsideReadinessProbeScope(mesh) || this.probeMesh(mesh));
   }
-  /** Drop removed geometry without recompiling or rebuilding unchanged programs. */
-  prune(): void {
+  /**
+   * Drop removed geometry without recompiling or rebuilding unchanged programs. A group that draws (`drawing`) finds a
+   * replaced Material as it probes its meshes; one that does not would keep the retired one's variant, and with it the
+   * whole retired Material, for as long as nothing is outlined.
+   */
+  prune(drawing = true): void {
     let variants: AuthoredOutlineVariant[] | undefined;
     for (const [subMesh, program] of this.programs)
       // Regular instances own cloned submeshes but borrow source geometry.
       // Testing source membership retires their live asynchronous programs on
       // every readiness probe, preventing native WebGL compilation from settling.
       if (subMesh.getMesh().isDisposed() || subMesh.getRenderingMesh().isDisposed() ||
-        !subMesh.getMesh().subMeshes?.includes(subMesh)) {
+        !subMesh.getMesh().subMeshes?.includes(subMesh) || !drawing && program.source !== this.source(subMesh)) {
         this.retireWrapper(subMesh, program); this.programs.delete(subMesh);
         if (program.variant) (variants ??= []).push(program.variant);
       }

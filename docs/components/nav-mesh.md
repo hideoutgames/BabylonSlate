@@ -24,7 +24,7 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 | --- | --- |
 | Plane | The plane characters walk on: **Ground (X/Z)**, with Y up, or **2D (X/Y)**. A new NavMesh takes the plane of the Scene's **Physics World**; after that only you change it. The Scene's **Viewport** and Physics World do not. |
 | Cell Size | Grid cell width, in world units. Smaller is more precise and slower. Default 20. |
-| Cell Height | Ground only. Grid cell height, in world units. Default 20. |
+| Cell Height | Ground only. Grid cell height, in world units. Default 20. The baked ground is rounded up to whole cells, so agents stand up to this much above the real ground: a smaller value brings them closer and bakes more slowly. |
 | Walkable Slope Angle | Ground only. Steepest walkable slope, 0 to 90 degrees. Default 60. At 0, only flat ground is walkable. |
 | Walkable Height | Ground only. Least headroom an agent needs, in world units. Default 200. |
 | Walkable Climb | Ground only. Tallest step an agent can climb, in world units. Default 40. |

@@ -503,6 +503,8 @@ export function spawnPlacedActor(
   const kind = item.kind;
   const transform = placedTransform(position);
   const overlay = options?.overlay === true;
+  // Mesh collision is 3D only.
+  const solid = !overlay && scene.settings.physicsWorld === "3d";
   // An engine item is its primary component's default actor class (a 2D Text is a 2D Text Actor); a Prefab instance
   // stays a plain Actor, and an Empty Actor has no component.
   const finish = (actor: SerializedActor): SerializedActor => applyOverlayPlace({
@@ -520,7 +522,7 @@ export function spawnPlacedActor(
       transform: floor
         ? { ...transform, position: [transform.position[0], 0, transform.position[2]] }
         : transform,
-      components: [createMeshComponent(`${id}-mesh`, kind.meshKind)],
+      components: [createMeshComponent(`${id}-mesh`, kind.meshKind, solid ? "simple" : "none")],
     }));
   }
   if (kind.type === "light") {
@@ -822,8 +824,7 @@ export function spawnPlacedActor(
         ],
       }));
     }
-    const collides = kind.startsWithCollision && !overlay && scene.settings.physicsWorld === "3d";
-    const component = createMeshComponent(`${id}-mesh`, "box", collides ? "simple" : "none");
+    const component = createMeshComponent(`${id}-mesh`, "box", solid && kind.startsWithCollision ? "simple" : "none");
     component.properties.assetGuid = kind.guid;
     return finish(createActor(id, kind.name, { transform, components: [component] }));
   }

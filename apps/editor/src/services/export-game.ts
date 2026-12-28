@@ -75,6 +75,7 @@ const COMPILED_SCRIPT_EXPORT_TYPE = "CompiledScript";
 import { projectSaveGameDefinitionFrom, requireSaveGameDefinition, runtimeSaveGameDefinition } from "../lib/save-game-catalog";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
 import { classGraphFromHeaderPayload, collectScriptInterfacesForPalette } from "../lib/logic-graph-document";
+import { animGraphEnumVariables } from "../lib/anim-graph-catalog";
 import { documentValuesForRuntime, runtimeValueContextFromAssets, RUNTIME_VALUE_CONTEXT_TYPES, RUNTIME_VALUE_DOCUMENT_TYPES, type RuntimeValueContext } from "../lib/runtime-document-values";
 
 /** A JSON document's bytes as the game reads them (`documentValuesForRuntime`); the same bytes when nothing changes. */
@@ -756,6 +757,9 @@ export async function collectAndExportGame(
     const payload = normalizeGlobalEventPayload(stored, asset.name);
     return [{ guid: asset.guid, name: payload.name, fields: payload.fields }];
   });
+  // Anim Graph Variable nodes compile with the Enum of the variable they name.
+  const animGraphs = params.assets.flatMap((asset) => isAnimGraphAssetType(asset.type)
+    ? [{ guid: asset.guid, enums: animGraphEnumVariables(params.payloadByGuid?.(asset.guid)) }] : []);
   const dataCatalog: DataAssetCatalogEntry[] = params.assets.flatMap((asset) => {
     const type = asset.type;
     if (type !== "DataDefinition" && type !== "DataTree" && type !== "Structure" && type !== "Enum") return [];
@@ -846,6 +850,7 @@ export async function collectAndExportGame(
       stripDevelopmentOnly: !bundleDebugger,
       inputAssets,
       globalEvents,
+      animGraphs,
       saveGameDefinition,
       dataAssets,
       ...typeSchemas,

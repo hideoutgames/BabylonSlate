@@ -1,4 +1,3 @@
-import { assetLocations } from "../lib/asset-locations";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPositionFreeGraphSelector } from "../lib/position-free-graph";
 import { useTypeScriptStripper } from "../lib/use-typescript-stripper";
@@ -16,7 +15,7 @@ import {
   type PaletteNode,
 } from "@haptic/graph-ui";
 import { formatEventMemberName, PanelFrame, useColorPalettes, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
-import { isClassAssetType, isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
+import { isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import { STRUCT_FIELD_NODE_IDS, variableTypeFromPinType, type PinType } from "@haptic/scripting";
 import { parseAnimGraphDocument } from "@haptic/anim-graph";
 import { animGraphEventEntries } from "../lib/anim-graph-events";
@@ -82,9 +81,7 @@ import { CreateEventMemberPicker } from "../components/create-event-member-picke
 import { StructFieldPicker } from "../components/struct-field-picker";
 import { CREATE_EVENT_NODE_TYPE_ID, isDispatcherNodeType } from "@haptic/scripting-nodes";
 import {
-  classMemberSymbolsFromGraphs,
   hydrateSerializedGraphForEditor,
-  knownClassIdSet,
   newCustomEventPaletteNode,
   ScriptPaletteCache,
   scriptPaletteInjectorKey,
@@ -92,8 +89,6 @@ import {
   scriptClassesRelated,
   scriptPinCompatibility,
   scriptReroutePaletteNode,
-  uniqueMemberSymbols,
-  validateSerializedGraph,
   defaultNodeRegistry,
 } from "../services/graph-validation";
 import { stampDerivedFunctions } from "../services/member-reference-stamp";
@@ -105,30 +100,23 @@ import { mathExpressionMenuItems } from "../lib/math-expression-menu";
 import { nodeStateToggle, stateNodes, toggleNodeEnabledState, type NodeStateToggle } from "../lib/graph-node-states";
 import { classIdForGraphPath, functionGraphExportName } from "../services/script-compiler";
 import { embeddedScriptHost, logicGraphHostClass } from "../lib/embedded-script";
-import { ownedActorsOfScene, ownedGetDiagnostics, ownedTimelineClipDispatcherSymbols, ownedTimelineClipsOfScene, refreshOwnedGetNodes } from "../lib/owned-actor-gets";
-import { refreshTimelineClipNodes, timelineGraphDiagnostics, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
+import { ownedActorsOfScene, ownedTimelineClipsOfScene, refreshOwnedGetNodes } from "../lib/owned-actor-gets";
+import { refreshTimelineClipNodes } from "../lib/timeline-script-catalog";
 import { useAnimObjectGraphRunTrace, useClassGraphRunTrace } from "../context/graph-debug-context";
 import { useExtensionMenuItems } from "../components/use-extension-menu-items";
 import { sceneAssetClassId } from "@haptic/object-model";
 import { belongsToDocument, shouldPublishGraphDiagnostics } from "../lib/graph-diagnostics-scope";
-import {
-  MODEL_DOCUMENT_KINDS,
-  modelSimpleColliderCounter,
-  classPhysicsDiagnostics,
-} from "../lib/physics-pairing-diagnostics";
+import { scriptGraphDiagnostics, scriptKnownClassIds, scriptMemberSymbols, scriptPinTypeNames, type ScriptGraphCatalogs } from "../lib/script-graph-diagnostics";
+import { MODEL_DOCUMENT_KINDS } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
-import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
-import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import {
   applyLogicGraphCommit,
   commitLogicGraph,
 } from "../lib/logic-graph-document";
 import { defaultLogicGraphForHost, logicGraphOrDefault } from "../lib/logic-graph-or-default";
+import { resultsShowing } from "../shell/results-drawer";
+import { isDockviewDocumentKind, resultsDockPanel } from "../shell/window-catalog";
 import { useGraphPanelCatalogs } from "./graph-panel-catalogs";
-import {
-  collectImplementedInterfaceContexts,
-  collectParentFunctionSignatures,
-} from "../lib/overridable-functions";
 import {
   EVENT_GRAPH_PANEL_ID,
   openFunctionGraphPanel,
@@ -210,6 +198,7 @@ export function GraphPanel(
     dataAssets,
     timelineAssets,
     globalEvents,
+    animGraphs,
     sceneLayerNames,
   } = useGraphPanelCatalogs();
   // A script never edited has no saved graph: the canvas, and every edit made from it, starts from the seeded
@@ -259,30 +248,15 @@ export function GraphPanel(
     indexed?.header.guid,
   );
   const runTrace = classRunTrace ?? animObjectRunTrace;
-  const memberSymbols = useMemo(() => {
-    const graphs = { ...otherClassGraphs };
-    if (classId && positionFreeContent) graphs[classId] = positionFreeContent;
-    return uniqueMemberSymbols([
-      ...classMemberSymbolsFromGraphs(graphs, { parentOf }),
-      ...ownedTimelineClipDispatcherSymbols(ownedTimelineClips ?? []),
-      // Timeline Assets' re-fired events, and the dispatchers of the clips they hold.
-      ...timelineScriptSymbols(timelineAssets),
-    ]);
-  }, [classId, positionFreeContent, otherClassGraphs, ownedTimelineClips, parentOf, timelineAssets]);
+  const memberSymbols = useMemo(
+    () => scriptMemberSymbols({ otherClassGraphs, parentOf, timelineAssets }, classId, positionFreeContent, ownedTimelineClips),
+    [classId, positionFreeContent, otherClassGraphs, ownedTimelineClips, parentOf, timelineAssets],
+  );
   // Keyed on the Scene class ids alone: Scene content edits never change them.
   const sceneClassIdsKey = sceneDocuments.map((scene) => sceneAssetClassId(scene.guid)).join("\n");
   const knownClassIds = useMemo(
-    () =>
-      knownClassIdSet(parentOf, [
-        ...Object.keys(otherClassGraphs),
-        ...(sceneClassIdsKey ? sceneClassIdsKey.split("\n") : []),
-        // A Scene Layer script's own `SceneLayer:<guid>` class.
-        ...(classId ? [classId] : []),
-        // ... and its Timeline Clips' `TimelineClip:<guid>:<clip>` classes.
-        ...(ownedTimelineClips ?? []).map((clip) => clip.classId),
-        // Each Timeline Asset's `Timeline:<guid>` and its clips' classes.
-        ...timelineScriptClassIds(timelineAssets),
-      ]),
+    () => scriptKnownClassIds({ otherClassGraphs, parentOf, timelineAssets }, sceneClassIdsKey ? sceneClassIdsKey.split("\n") : [],
+      classId, ownedTimelineClips),
     [classId, otherClassGraphs, ownedTimelineClips, parentOf, sceneClassIdsKey, timelineAssets],
   );
   const pinCompatibility = useMemo(
@@ -290,24 +264,10 @@ export function GraphPanel(
     [hierarchy],
   );
   const classesRelated = useMemo(() => scriptClassesRelated(hierarchy), [hierarchy]);
-  const pinTypeNames = useMemo(() => {
-    const names: Record<string, string> = {};
-    for (const [guid, schema] of Object.entries(typeSchemas.structs)) {
-      names[guid] = schema.name;
-    }
-    for (const [guid, schema] of Object.entries(typeSchemas.enums)) {
-      names[guid] = schema.name;
-    }
-    // The Class of a Scene, Scene Layer, Timeline Asset or Timeline Clip reads as its name on a pin and in its menu.
-    for (const scene of sceneDocuments) names[sceneAssetClassId(scene.guid)] = scene.name;
-    for (const asset of timelineAssets ?? []) {
-      names[asset.classId] = asset.name;
-      for (const clip of [...asset.clips, ...asset.clipAssets]) names[clip.classId] = clip.name;
-    }
-    for (const clip of ownedTimelineClips ?? []) names[clip.classId] = clip.name;
-    Object.assign(names, sceneLayerNames);
-    return names;
-  }, [ownedTimelineClips, sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas]);
+  const pinTypeNames = useMemo(
+    () => scriptPinTypeNames({ typeSchemas, sceneDocuments, timelineAssets, sceneLayerNames }, ownedTimelineClips),
+    [ownedTimelineClips, sceneDocuments, sceneLayerNames, timelineAssets, typeSchemas],
+  );
   const hydrateOptions = useMemo((): HydrateGraphOptions => ({
     parentOf,
     inputAssets,
@@ -321,9 +281,11 @@ export function GraphPanel(
     functionId: activeFunctionId ?? undefined,
     scriptInterfaces,
     globalEvents,
+    animGraphs,
     saveGameDefinition,
   }), [
     activeFunctionId,
+    animGraphs,
     classId,
     dataAssets,
     globalEvents,
@@ -524,8 +486,15 @@ export function GraphPanel(
   const validationGraph = positionFreeContent ?? graph;
   const colorPalettes = useColorPalettes()?.palettes;
   const transformScriptBody = useTypeScriptStripper(validationGraph);
-  // Edit-time validation is debounced so typing in a node does not re-run the
-  // whole pass on every keystroke; save and pre-Preview sweeps are immediate.
+  const checkCatalogs = useMemo((): ScriptGraphCatalogs => ({
+    parentOf, hierarchy, otherClassGraphs, subsystemClasses, scriptInterfaces, sceneDocuments, sceneLayerNames,
+    timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents, animGraphs,
+  }), [
+    animGraphs, dataAssets, globalEvents, hierarchy, inputAssets, materialDomains, otherClassGraphs, parentOf, saveGameDefinition,
+    sceneDocuments, sceneLayerNames, scriptInterfaces, subsystemClasses, timelineAssets, typeSchemas,
+  ]);
+  // The live check clears what an edit fixed; what it newly finds shows at the next compile. It is debounced so typing
+  // in a node does not re-run the whole pass on every keystroke; a compile checks at once (`openGraphDiagnostics`).
   useEffect(() => {
     if (
       !focused ||
@@ -539,79 +508,34 @@ export function GraphPanel(
       return;
     }
     const handle = window.setTimeout(() => {
-      const graphPayload = validationGraph;
-      setDiagnostics([
-        ...validateSerializedGraph(graphPayload, {
-          assetGuid,
-          graphId: documentId,
-          hierarchy,
-          classId,
-          members: memberSymbols,
-          knownClassIds,
-          implementedInterfaces: collectImplementedInterfaceContexts({
-            graph: positionFreeContent ?? undefined,
-            classId,
-            parentOf,
-            parentGraphs: otherClassGraphs,
-            scriptInterfaces,
-          }),
-          parentFunctionSignatures: collectParentFunctionSignatures({
-            classId,
-            parentOf,
-            parentGraphs: otherClassGraphs,
-          }),
-          scriptInterfaces,
-          enums: typeSchemas.enums,
-          inputAssets,
-          dataAssets,
-          structs: typeSchemas.structs,
-          dataDefinitions: typeSchemas.dataDefinitions,
-          materialDomains,
-          parentOf,
-          otherClassGraphs,
-          subsystemClasses,
-          globalEvents,
-          saveGameDefinition,
-          transformScriptBody,
-          colorPalettes,
-          assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
-          classNames: pinTypeNames,
-        }),
-        ...(ownedActors
-          ? ownedGetDiagnostics(graphPayload, ownedActors, { assetGuid, graphId: documentId },
-            doc?.ref.kind === "scene" ? "Scene" : "Scene Layer", ownedTimelineClips)
-          : []),
-        ...timelineGraphDiagnostics(graphPayload, timelineAssets, { assetGuid, graphId: documentId }),
-        // A Class's Class Defaults and its own Actor Switcher entries, as Play checks them: a value whose variable is
-        // gone or no longer takes it, or that names a deleted Enum member.
-        ...(doc?.ref.kind === "graph" && classId && positionFreeContent ? (() => {
-          // Messages name a project Class by its asset's name.
-          const classNames = new Map((assetRegistry?.list() ?? []).flatMap((asset) =>
-            isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
-          const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas, classLabel: (id: string) => classNames.get(id) };
-          const name = indexed?.header.name ?? classId;
-          const anchor = { assetGuid, graphId: documentId };
-          return [
-            ...classDefaultsDiagnostics(positionFreeContent, name, parentClass ?? parentOf(classId), values, anchor),
-            ...switcherEntryValueDiagnostics(positionFreeContent.actorDefaults?.properties, name, values, anchor),
-          ];
-        })() : []),
-        ...classPhysicsDiagnostics(
-          positionFreeContent?.components,
-          mergedPrefabViewsForGraph({ graph: positionFreeContent, classId, parentClass, parentOf, parentGraphs: otherClassGraphs }),
-          {
-            assetGuid,
-            graphId: documentId,
-            modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
-          },
-        ),
+      setDiagnostics(scriptGraphDiagnostics({
+        graph: validationGraph,
+        content: positionFreeContent,
+        documentKind: doc?.ref.kind ?? "",
+        documentId,
+        assetGuid,
+        asset: indexed,
+        classId,
+        parentClass,
+        catalogs: checkCatalogs,
+        members: memberSymbols,
+        knownClassIds,
+        classNames: pinTypeNames,
+        ownedActors,
+        ownedTimelineClips,
+        transformScriptBody,
+        colorPalettes,
+        assetRegistry,
+        modelDocuments,
+      }), {
         // This document's graph rows only: Play and Compile rows for other assets stay, and so do those that these
         // checks do not make (`Diagnostic.source`): a Scene's content rows, and what only Play or a compile finds.
-        // Play validates this document's graphs with the same checks under the same asset and graph ids, so a row of
-        // those it no longer reports is fixed and leaves other documents' Play results too.
-      ], {
-        replaces: (d) => !d.source && (d.assetGuid === assetGuid || d.graphId === documentId),
+        // Play and a compile check this document's graphs the same way under the same asset and graph ids, so a row of
+        // those it no longer reports is fixed and leaves every list. A problem it newly finds waits for a compile.
+        // An Animation Graph's State Machine, rules and state graphs, under ids of their own, are its provider's to check.
+        replaces: (d) => !d.source && !d.graphId.startsWith(`${documentId}:`) && (d.assetGuid === assetGuid || d.graphId === documentId),
         settles: true,
+        live: true,
       });
     }, VALIDATION_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
@@ -619,6 +543,7 @@ export function GraphPanel(
     activeDocumentId,
     assetGuid,
     assetRegistry,
+    checkCatalogs,
     registryEpoch,
     modelDocuments,
     classId,
@@ -627,26 +552,14 @@ export function GraphPanel(
     positionFreeContent,
     validationGraph,
     transformScriptBody,
-    hierarchy,
     knownClassIds,
     memberSymbols,
-    otherClassGraphs,
-    parentOf,
     pinTypeNames,
-    scriptInterfaces,
     setDiagnostics,
-    inputAssets,
-    dataAssets,
-    typeSchemas,
     sceneMode,
     focused,
-    materialDomains,
-    subsystemClasses,
     ownedActors,
     ownedTimelineClips,
-    timelineAssets,
-    globalEvents,
-    saveGameDefinition,
     colorPalettes,
     indexed,
     parentClass,
@@ -738,6 +651,22 @@ export function GraphPanel(
     clearFocusedNode();
     setFocusDiagnostic(null);
   }, [clearFocusedNode, setFocusDiagnostic]);
+  // An error badge selects its node's first error in Compiler Results while its rows are on screen, and never opens,
+  // expands or brings that window forward.
+  const chooseBadge = useCallback(({ nodeId }: { nodeId?: string }) => {
+    const panelId = docKind && isDockviewDocumentKind(docKind) ? resultsDockPanel(docKind) : undefined;
+    const row = panelId && resultsShowing(containerApi?.getPanel(panelId))
+      ? diagnostics.find((d) => d.nodeId === nodeId && d.severity === "error" && belongsToDocument(d, documentId, assetGuid))
+      : undefined;
+    if (!row) {
+      endFocus();
+      return;
+    }
+    // The node is on this canvas already.
+    claimFocusRouting(row);
+    clearFocusedNode();
+    setFocusDiagnostic(row);
+  }, [assetGuid, clearFocusedNode, containerApi, diagnostics, docKind, documentId, endFocus, setFocusDiagnostic]);
   const heldFocusId = focusNodeId && documentId === activeDocumentId && nodeTypeById.has(focusNodeId) ? focusNodeId : undefined;
   // The selection is the focused tab's, and ends the focus this graph holds; any other open tab does not read it, so a
   // tap renders one graph and not all of them.
@@ -1300,7 +1229,7 @@ export function GraphPanel(
             addNodeHistoryScope="script"
             pinTypeNames={pinTypeNames}
             onCanvasApi={setCanvasApi}
-            onNavigateRequest={endFocus}
+            onNavigateRequest={chooseBadge}
             onSelectionChange={setSelectedNodeIds}
             // An empty click in a function's tab selects the function itself.
             onEmptyCanvasClick={functionMember ? () => setSelectedMemberId(functionMember.id) : undefined}

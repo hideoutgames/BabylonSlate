@@ -80,7 +80,9 @@ const createGalleryTreeNodes = (): TreeViewNode[] => [
   },
   {
     id: "stone-arch",
-    label: "Stone Arch",
+    // A type after a name, muted, as the Outliner's and Components' rows.
+    label: "Stone Arch (Mesh)",
+    labelParts: [{ text: "Stone Arch" }, { text: "(Mesh)", muted: true }],
     depth: 2,
     hasChildren: false,
     expanded: false,
@@ -219,7 +221,7 @@ export function GalleryTreeExample({ touch = false }: { touch?: boolean }) {
         <TreeView
           aria-label={touch ? "Touch Component Gallery Tree" : "Component Gallery Tree"}
           nodes={nodes}
-          rowHeight={touch ? 44 : undefined}
+          touchRows={touch}
           selectedId={`${prefix}${selectedId}`}
           onSelect={(id) => setSelectedId(id.slice(prefix.length))}
           onReparent={(dragId, targetId, placement = "into") => {

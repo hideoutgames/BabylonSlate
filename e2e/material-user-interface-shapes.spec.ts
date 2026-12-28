@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { MATERIAL_PAYLOAD_VERSION } from "../packages/assets/src/migration";
@@ -101,6 +102,7 @@ async function openShape(page: Page, shape: ShapeCase): Promise<Locator> {
   // Every open Material keeps its tab mounted; the shown one is the visible one.
   const graph = page.getByTestId("material-graph-editor").filter({ visible: true });
   await expect(graph.locator('.react-flow__node[data-id="shape"]')).toBeVisible({ timeout: 15_000 });
+  await compileGraph(page);
   await expect(graph.getByRole("button", { name: /\d+ Errors?/ })).toHaveCount(0);
   const canvas = page.getByTestId("material-preview-canvas").filter({ visible: true });
   await expect(canvas).toHaveAttribute("data-status", "ready", { timeout: 30_000 });

@@ -6,6 +6,7 @@ import {
   WINDOWED_SLICE_OVERSCAN,
 } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
+import { animStateGraphPanelId } from "../shell/function-graph-panels";
 import { CompilerResultsPanel } from "./compiler-results-panel";
 
 const selectActor = vi.hoisted(() => vi.fn());
@@ -40,7 +41,7 @@ const registry = vi.hoisted(() => ({
   // A Class that is not open, which Play reported.
   getByPath: (path: string) => path === "assets/Arena.class.hasset"
     ? { guid: "arena", path, header: { type: "Class", name: "Arena" } }
-    : undefined,
+    : path === "assets/Closed.anim3d.hasset" ? { path, header: { guid: "closed", type: "AnimationGraph3D", name: "Closed" } } : undefined,
   // Timeline Asset clip names are checked across the project's Scenes.
   list: () => [],
   // No project content root: no project file paths to check.
@@ -119,6 +120,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 vi.mock("../context/validation-context", async () => {
   const { useState } = await import("react");
   return {
+    useOptionalValidation: () => ({ problemArrivalsOf: () => 0 }),
     useValidation: () => {
       const [focusDiagnostic, setFocus] = useState<Diagnostic | null>(null);
       return {
@@ -136,9 +138,14 @@ vi.mock("../context/validation-context", async () => {
 
 // The Arena Class is not open: its document is read to name its nodes.
 const reportLocationSources = vi.hoisted(() => ({
-  findAsset: (ref: string) => ref === "assets/Arena.class.hasset" ? { guid: "arena", path: ref, name: "Arena", type: "Class" } : undefined,
+  findAsset: (ref: string) => ref === "assets/Arena.class.hasset" ? { guid: "arena", path: ref, name: "Arena", type: "Class" }
+    : ref === "assets/Closed.anim3d.hasset" ? { guid: "closed", path: ref, name: "Closed", type: "AnimationGraph3D" } : undefined,
   openContent: () => undefined,
-  readContent: async () => ({ nodes: [{ id: "far", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} }], edges: [] }),
+  readContent: async (asset: { guid: string }): Promise<Record<string, unknown>> => asset.guid === "closed" ? { stateMachine: {
+    entryStateId: "idle",
+    states: [{ id: "idle", name: "Idle" }, { id: "run", name: "Run" }],
+    transitions: [{ id: "start", fromStateId: "idle", toStateId: "run" }],
+  } } : ({ nodes: [{ id: "far", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} }], edges: [] }),
 }));
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({ clearFocusedNode, openSessionSource, reportLocationSources }),
@@ -309,6 +316,15 @@ describe("CompilerResultsPanel", () => {
     for (const name of ["State Machine", "Run", "Idle to Run"]) expect(panel.getByText(`Move › ${name}`)).toBeTruthy();
   });
 
+  it("names a closed Animation Graph's groups by the asset, then by its rule once it is read", async () => {
+    const closed = "assets/Closed.anim3d.hasset";
+    diagnostics.current = [{ ...graphDiagnostic, assetGuid: closed, graphId: `anim-graph-3d:${closed}:start` }];
+    render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
+    const panel = within(screen.getByTestId("compiler-results"));
+    expect(panel.getByText("Closed 3D Animation Graph")).toBeTruthy();
+    expect(await panel.findByText("Closed › Idle to Run")).toBeTruthy();
+  });
+
   it("names a row's location by its document, node and pin display names, and copies it in that form", async () => {
     diagnostics.current = [
       { ...graphDiagnostic, code: "type.mismatch", pinId: "deltaSeconds" },
@@ -450,6 +466,24 @@ describe("CompilerResultsPanel", () => {
     fireEvent.click(row, { detail: 0 });
     fireEvent.click(row, { detail: 0 });
     expect(setActive.mock.calls).toEqual([["function-graph:jump"], ["function-graph:jump"]]);
+  });
+
+  it("brings the state graph or the State Machine that holds an Animation Graph's row forward", () => {
+    const move = workspace.documentId = "anim-graph-3d:assets/Move.anim3d.hasset";
+    const row = (graphId: string) => ({ ...graphDiagnostic, assetGuid: move, graphId, nodeId: "player" });
+    const shown = (graphId: string) => {
+      diagnostics.current = [row(graphId)];
+      const { props, setActive } = dockProps({
+        "anim-graph-graph": { group: "main", visible: false }, [animStateGraphPanelId("state-1")]: { group: "main", visible: false },
+      });
+      render(<CompilerResultsPanel {...props} />);
+      fireEvent.click(screen.getByTestId("compiler-result-row"), { detail: 0 });
+      cleanup();
+      return setActive.mock.calls;
+    };
+    expect(shown(`${move}:pose-state:state-1`)).toEqual([[animStateGraphPanelId("state-1")]]);
+    // A rule opens in the State Machine's window.
+    expect(shown(`${move}:start`)).toEqual([["anim-graph-graph"]]);
   });
 
   it("frames an Actor's row in the viewport only on Open", async () => {

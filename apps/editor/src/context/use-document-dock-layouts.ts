@@ -10,6 +10,7 @@ import {
   sceneModesForKind,
   type SceneMode,
 } from "../shell/scene-document-layout";
+import { dockFocusPlace, returnDockFocus } from "../shell/dock-focus-place";
 import { applyFocusLayout, focusKeepPanelIds } from "../shell/layout-ops";
 import { rebuildDefaultLayout } from "../shell/default-layout";
 import {
@@ -20,10 +21,12 @@ import {
   type DockWindowApi,
 } from "../shell/dock-window-ops";
 import { isGraphContentPanelId } from "../shell/function-graph-panels";
+import { clearMinimisedResults, forgetMinimisedResults, moveMinimisedResults, openDrawer, type DrawerDock, type DrawerGroup } from "../shell/results-drawer";
 import type { DockGrid } from "../shell/dock-grid-placement";
 import {
   isDockviewDocumentKind,
   listDockWindows,
+  resultsDockPanel,
   type DockWindowOptions,
 } from "../shell/window-catalog";
 import {
@@ -187,6 +190,7 @@ export function useDocumentDockLayouts({
     preFocusLayoutsRef.current.clear();
     focusedLayoutsRef.current.clear();
     setFocusedLayoutIds(new Set());
+    clearMinimisedResults();
   }, [disposeDockSubscriptions]);
 
   /** A repathed document's Focus state follows it to `newId`. */
@@ -198,6 +202,7 @@ export function useDocumentDockLayouts({
       dockviewApisRef.current.delete(key);
     }
     disposeDockSubscriptions(oldId);
+    moveMinimisedResults(oldId, newId);
     const pairs = dockviewApiKeyPairs(oldId, newId);
     for (const [from, to] of pairs) {
       moveKeyedEntry(preFocusLayoutsRef.current, from, to);
@@ -367,6 +372,11 @@ export function useDocumentDockLayouts({
         result.placement,
       );
     }
+    if (result.open) {
+      if (resultsDockPanel(doc.ref.kind) === panelId) forgetMinimisedResults(activeDocumentId);
+      const group = api.getPanel(panelId)?.group;
+      if (group) openDrawer(api as unknown as DrawerDock, group as unknown as DrawerGroup);
+    }
     bumpDockWindows();
   }, [activeDockApi, bumpDockWindows, documentService, projectService]);
 
@@ -375,8 +385,13 @@ export function useDocumentDockLayouts({
     const api = activeDockApi();
     if (!api) return;
     const panel = api.getPanel(panelId);
-    if (panel) panel.api.setActive();
-    else toggleDockWindow(panelId);
+    if (!panel) {
+      toggleDockWindow(panelId);
+      return;
+    }
+    panel.api.setActive();
+    // Every caller shows a window the user asked for: a minimised Compiler Results in its group opens too.
+    openDrawer(api as unknown as DrawerDock, panel.group as unknown as DrawerGroup);
   }, [activeDockApi, toggleDockWindow]);
 
   const resetDockLayout = useCallback(() => {
@@ -434,6 +449,8 @@ export function useDocumentDockLayouts({
 
     const sceneMode = documentSceneMode(doc.ref.kind, doc.layout);
     const focusKey = sceneMode ? dockviewApiKey(activeDocumentId, sceneMode) : activeDocumentId;
+    // Laying the windows out again drops the keyboard focus.
+    const place = dockFocusPlace(api);
     if (preFocusLayoutsRef.current.has(focusKey)) {
       const snapshot = preFocusLayoutsRef.current.get(focusKey);
       preFocusLayoutsRef.current.delete(focusKey);
@@ -444,6 +461,9 @@ export function useDocumentDockLayouts({
           snapshot,
           dockviewApisRef.current,
         );
+        // Back to the window Focus closed, unless the focus went elsewhere since.
+        const back = snapshot.standIn && (!place || place.element === snapshot.standIn) ? snapshot.place : place;
+        if (back) returnDockFocus(api, back);
       }
       setFocusedLayoutIds((current) => {
         const next = new Set(current);
@@ -471,6 +491,7 @@ export function useDocumentDockLayouts({
     preFocusLayoutsRef.current.set(focusKey, {
       layout: dock.toJSON() as unknown as Record<string, unknown>,
       surface: sceneMode ?? "default",
+      place,
     });
     applyFocusLayout(
       doc.ref.kind,
@@ -478,6 +499,12 @@ export function useDocumentDockLayouts({
       focusKeepPanelIds(settings, doc.ref.kind, dockOptions),
       dockOptions,
     );
+    if (place) {
+      returnDockFocus(api, place, (element) => {
+        const snapshot = preFocusLayoutsRef.current.get(focusKey);
+        if (snapshot && element !== place.element) snapshot.standIn = element;
+      });
+    }
     setFocusedLayoutIds((current) => {
       const next = new Set(current);
       next.add(focusKey);

@@ -183,6 +183,7 @@ function ContentBrowserWorkspaceBody({
     getAuthoringLock,
     setActiveDocument,
     loadAssetThumbnail,
+    writeAssetThumbnail,
     readAssetChunk,
     ensureAssetDocument,
     applyAssetDocumentChange,
@@ -633,6 +634,8 @@ function ContentBrowserWorkspaceBody({
     refuseTheirsAssetPaths,
     getAuthoringLock,
     getOpenDocuments,
+    loadAssetThumbnail,
+    writeAssetThumbnail,
     repairDocumentPath,
     transferFolderLocks,
     repathProjectFolder,
@@ -642,6 +645,7 @@ function ContentBrowserWorkspaceBody({
   });
 
   const treeDropHandle = useRef<TreeViewDropHandle | null>(null);
+  const folderTreeRef = useRef<HTMLDivElement>(null);
   const tileDrag = useContentBrowserTileDrag({
     // On a phone the tree is in a sheet over the grid: there is nothing to drop on.
     enabled: !phone && !busy,
@@ -736,6 +740,7 @@ function ContentBrowserWorkspaceBody({
     dialogProps: newAssetDialogProps,
   } = useContentBrowserNewAssetFlow({
     sceneCameraFraming: projectDocument ? projectSceneCameraFraming(projectDocument.settings) : null,
+    startupSceneGuid: projectDocument?.settings.startupSceneGuid,
     pixelsPerUnit: projectDocument?.settings.twoD?.pixelsPerUnit,
     waterShading: waterStyleDefinition(resolveWaterStyling(projectDocument?.settings.render?.water).style).shading,
     newAssetOpen,
@@ -876,6 +881,8 @@ function ContentBrowserWorkspaceBody({
     setReferenceGuid,
     requestDeleteSnapshot,
     selectedRootWritable,
+    setSelectedFolderPath,
+    folderTreeFocused: () => folderTreeRef.current?.contains(document.activeElement) ?? false,
     classParentOf,
     getOpenDocuments,
     selectedGuids,
@@ -941,6 +948,10 @@ function ContentBrowserWorkspaceBody({
   useKeybindCommand("edit.rename", () => runSelectionAction("rename"), selectionKeys);
   useKeybindCommand("edit.delete", () => runSelectionAction("delete"), selectionKeys);
   useKeybindCommand("browser.references", () => runSelectionAction("show-references"), selectionKeys);
+  useKeybindCommand("edit.selectAll", () => {
+    setSelectedGuids(new Set(orderedTileHits.flatMap((hit) => hit.kind === "asset" ? [hit.guid] : [])));
+    setSelectedFolderPaths(new Set(orderedTileHits.flatMap((hit) => hit.kind === "folder" ? [hit.path] : [])));
+  }, selectionKeys);
   useKeybindCommand("edit.find", () => {
     searchRef.current?.focus();
     searchRef.current?.select();
@@ -1024,6 +1035,7 @@ function ContentBrowserWorkspaceBody({
       onToggleExpanded={toggleFolderExpanded}
       onReparent={handleTreeReparent}
       dropHandle={treeDropHandle}
+      areaRef={folderTreeRef}
       renamingId={treeRenamingId}
       onRenameRequest={setTreeRenamingId}
       onRenameDone={finishTreeRename}

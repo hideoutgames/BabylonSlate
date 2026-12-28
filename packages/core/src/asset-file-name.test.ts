@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { classIdForAssetPath } from "./asset-catalog";
 import {
   caseOnlyNameMessage, exportFileStem, foldNameCase, nextAssetCopyName, portableNameProblem, portablePathError, portablePathProblem,
-  safeAssetFileStem, safeFolderName, uniqueAssetFileStem,
+  safeAssetFileStem, safeFolderName, safeProjectFolderName, uniqueAssetFileStem,
 } from "./asset-file-name";
 
 describe("exportFileStem", () => {
@@ -219,5 +219,43 @@ describe("portable (Windows) name and path rule", () => {
     expect(foldNameCase("Ärger")).toBe(foldNameCase("a\u0308rger".toUpperCase()));
     expect(foldNameCase("ΣΟΦΙΑ")).toBe(foldNameCase("σοφια"));
     expect(foldNameCase("Ամառ")).toBe(foldNameCase("ամառ"));
+  });
+});
+
+describe("safeProjectFolderName", () => {
+  it.each([
+    // What a project's folder keeps as typed.
+    ["My Game", "My Game"],
+    ["  Hero  ", "Hero"],
+    ["Café 日本 🤖", "Café 日本 🤖"],
+    ["COMPASS", "COMPASS"],
+    ["v1.2", "v1.2"],
+    // Characters Windows refuses, periods and spaces at the end.
+    ["Who?", "Who"],
+    ["A/B: C", "A_B_C"],
+    ["Ends. . ", "Ends"],
+    ["..", "Project"],
+    ["???", "Project"],
+    ["   ", ""],
+    // Device names, in any letter case and with any extension.
+    ["CON", "CON_"], ["prn", "prn_"], ["Aux", "Aux_"], ["NUL", "NUL_"], ["com1", "com1_"], ["COM9", "COM9_"], ["LPT1", "LPT1_"], ["lpt9", "lpt9_"],
+    ["nul.game", "nul_.game"],
+    ["Con?", "Con_"],
+  ])("%j gives %j", (name, folder) => {
+    expect(safeProjectFolderName(name)).toBe(folder);
+    if (folder) expect(portableNameProblem(folder)).toBeNull();
+  });
+
+  it("stays within the longest name a disk keeps", () => {
+    expect(new TextEncoder().encode(safeProjectFolderName("日".repeat(300))).byteLength).toBeLessThanOrEqual(255);
+  });
+
+  it("gives every reserved name a file stem and an export name Windows can hold", () => {
+    const names = ["CON", "PRN", "AUX", "NUL", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((index) => [`COM${index}`, `LPT${index}`])];
+    for (const name of names.flatMap((entry) => [entry, entry.toLowerCase(), `${entry} `, `${entry}.`, `${entry}.png`])) {
+      expect(portableNameProblem(`${safeAssetFileStem(name)}.class.hasset`), name).toBeNull();
+      expect(portableNameProblem(safeFolderName(name)), name).toBeNull();
+      expect(portableNameProblem(`${exportFileStem(name, ".zip")}.zip`), name).toBeNull();
+    }
   });
 });

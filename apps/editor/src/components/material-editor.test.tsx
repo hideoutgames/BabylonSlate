@@ -179,6 +179,7 @@ function lastCommit(): MaterialDocument {
 describe("Material preview panel", () => {
   it("stores the chosen primitive on the document", () => {
     render(<MaterialPreviewPanel {...panelProps} />);
+    expect(screen.getByTestId("material-preview-mesh").querySelector('[aria-pressed="true"]')!.classList).toContain("toolbar-island-tool");
     fireEvent.click(screen.getByTestId("material-preview-mesh-cylinder"));
     expect(lastCommit().preview.mesh).toBe("cylinder");
   });
@@ -842,6 +843,16 @@ describe("Material compiler results", () => {
     harness.functions = { "function-1": { ...createDefaultMaterialFunctionDocument("Blend"), inputs: [{ id: "p_1f3a", name: "Picture", type: "texture" }] } };
     render(<MaterialCompilerResultsPanel {...panelProps} />);
     expect(screen.getByTestId("material-diagnostic-material.missingInput").textContent).toMatch(/Rock › Blend › Picture$/);
+  });
+
+  it("names an open function's own unwired output by its name", () => {
+    const fn = createDefaultMaterialFunctionDocument("Blend");
+    fn.outputs[0]!.name = "Mask";
+    fn.edges = [];
+    harness.kind = "material-function";
+    harness.content = fn as unknown as Record<string, unknown>;
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    expect(screen.getByTestId("material-diagnostic-material.function.unboundOutput").textContent).toMatch(/ › Function Outputs › Mask$/);
   });
 
   it("frames the node again and brings the Graph forward when a row is opened", () => {

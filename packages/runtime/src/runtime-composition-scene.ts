@@ -9,6 +9,7 @@ import { setWorldGravity, type RuntimeComposition } from "./runtime-composition"
 import { SceneLayerOverlay } from "./scene-layer-overlay";
 import { SceneLayers } from "./scene-layers";
 import { SceneRealizer } from "./scene-realizer";
+import type { AcquireRuntimeScene } from "./scene-source";
 import { SceneStreams } from "./scene-streams";
 import { SessionBoundaries } from "./session-boundaries";
 import { SimulationSession } from "./simulation-session";
@@ -33,6 +34,14 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
   });
 }
 
+/** The host's Scene loader; a Scene it gives releases its sources once no actor's load relies on them any more. */
+function sceneAcquisition(rt: RuntimeComposition): AcquireRuntimeScene | undefined {
+  const acquire = rt.acquireScene;
+  return acquire && ((guid, options) => acquire(guid, options).then((source) => ({
+    scene: source.scene, release: () => rt.assetPreloads.releaseAfterReliant(() => source.release()),
+  })));
+}
+
 export function createStreams(rt: RuntimeComposition): SceneStreams {
   return new SceneStreams(rt.admission, {
     world: () => rt.world,
@@ -40,7 +49,7 @@ export function createStreams(rt: RuntimeComposition): SceneStreams {
     physicsWorldKind: () => rt.physics.kind,
     sceneDocument: (key) => rt.sceneLibrary.get(key),
     sceneGuid: (key) => rt.sceneGuidByKey.get(key) ?? key,
-    acquireScene: () => rt.acquireScene,
+    acquireScene: () => sceneAcquisition(rt),
     cooperativeLoading: () => rt.cooperativeSceneLoading ?? {},
     deferModelsReady: () => rt.deferSceneModelsReady,
     scripts: () => rt.scriptHost,
@@ -78,7 +87,7 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     sceneLibrary: () => rt.sceneLibrary,
     sceneGuid: (key) => rt.sceneGuidByKey.get(key) ?? key,
     knowsScene: (key) => rt.sceneGuidByKey.has(key),
-    acquireScene: () => rt.acquireScene,
+    acquireScene: () => sceneAcquisition(rt),
     cooperativeLoading: () => rt.cooperativeSceneLoading,
     bootLoading: () => rt.bootLoading,
     deferModelsReady: () => rt.deferSceneModelsReady,

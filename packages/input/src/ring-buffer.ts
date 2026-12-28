@@ -65,6 +65,19 @@ export type RawInputEvent =
       rotationX: number;
       rotationY: number;
       rotationZ: number;
+    }
+  | {
+      /** How far the mouse moved, in CSS pixels, right and up positive. Movements add up: none may be dropped or repeated. */
+      kind: "mouseMove";
+      tick: number;
+      dx: number;
+      dy: number;
+    }
+  | {
+      /** The mouse was locked to the game view, or let go. Sent when it changes. */
+      kind: "mouseLock";
+      tick: number;
+      locked: boolean;
     };
 
 // Bytes 3 and 5 belonged to retired raw kinds; never reuse or renumber them.
@@ -75,6 +88,8 @@ const KIND = {
   touchAxis: 6,
   gamepadDisconnect: 7,
   motion: 8,
+  mouseMove: 9,
+  mouseLock: 10,
 } as const;
 const PHASE = { down: 1, move: 2, up: 3, cancel: 4 } as const;
 const PHASE_NAME = ["", "down", "move", "up", "cancel"] as const;
@@ -191,6 +206,16 @@ export function encodeInputEvents(events: readonly RawInputEvent[]): ArrayBuffer
         view.setFloat32(o, event[MOTION_FIELDS[m]!], true);
         o += 4;
       }
+    } else if (event.kind === "mouseMove") {
+      ensureEncodeScratch(o + 8);
+      encodeScratchView.setFloat32(o, event.dx, true);
+      o += 4;
+      encodeScratchView.setFloat32(o, event.dy, true);
+      o += 4;
+    } else if (event.kind === "mouseLock") {
+      ensureEncodeScratch(o + 1);
+      encodeScratchView.setUint8(o, event.locked ? 1 : 0);
+      o += 1;
     } else {
       ensureEncodeScratch(o + 1);
       encodeScratchView.setUint8(o, event.gamepadIndex);
@@ -281,6 +306,16 @@ export function decodeInputEvents(
         o += 4;
       }
       events.push(motion);
+    } else if (kindByte === KIND.mouseMove) {
+      const dx = view.getFloat32(o, true);
+      o += 4;
+      const dy = view.getFloat32(o, true);
+      o += 4;
+      events.push({ kind: "mouseMove", tick, dx, dy });
+    } else if (kindByte === KIND.mouseLock) {
+      const locked = view.getUint8(o) !== 0;
+      o += 1;
+      events.push({ kind: "mouseLock", tick, locked });
     } else if (kindByte === KIND.gamepadDisconnect) {
       const gamepadIndex = view.getUint8(o);
       o += 1;
@@ -301,6 +336,9 @@ export function isInputReleaseEvent(event: RawInputEvent): boolean {
     case "gamepad": return event.axes.every(value => value === 0) && event.buttons.every(value => value === 0);
     // A reading of the device's pose, not a press; the next sample replaces it.
     case "motion": return false;
+    // A movement holds nothing.
+    case "mouseMove": return false;
+    case "mouseLock": return !event.locked;
     default: return true;
   }
 }
@@ -312,13 +350,14 @@ function controlKey(event: RawInputEvent): string | undefined {
     case "gamepad": case "gamepadDisconnect": return `g${event.gamepadIndex}`;
     case "touchAxis": return `t${event.controlId}`;
     case "motion": return "m";
+    case "mouseLock": return "l";
     default: return undefined;
   }
 }
 
-/** A whole control's state (a pad, a touch axis), which its writer sends only when it changes: the newest one must arrive. */
+/** A whole control's state (a pad, a touch axis, the mouse lock), which its writer sends only when it changes: the newest one must arrive. */
 function isStateSample(event: RawInputEvent): boolean {
-  return event.kind === "gamepad" || event.kind === "touchAxis";
+  return event.kind === "gamepad" || event.kind === "touchAxis" || event.kind === "mouseLock";
 }
 
 /** Resolver thresholds: zero (input started/released) and 0.5 (actions and pressed keys). */
@@ -332,6 +371,7 @@ function supersededBy(sample: RawInputEvent, next: RawInputEvent): boolean {
   if (sample.kind === "pointer") return sample.phase === "move";
   if (sample.kind === "touchAxis" && next.kind === "touchAxis") return level(sample.value) === level(next.value);
   if (sample.kind === "motion") return next.kind === "motion";
+  if (sample.kind === "mouseLock") return next.kind === "mouseLock";
   if (sample.kind !== "gamepad" || next.kind !== "gamepad") return false;
   return sameLevels(sample.axes, next.axes) && sameLevels(sample.buttons, next.buttons);
 }
@@ -365,7 +405,8 @@ function releasedControl(event: RawInputEvent): string | undefined {
  * or a button held. An incoming state sample replaces an older one of its
  * control instead. A queue holding only releases and newest state drops only
  * a release that a later release of the same control repeats, so it grows at
- * most by one release and one state sample per control.
+ * most by one release and one state sample per control. Mouse movements add up
+ * in one queued event, which is never dropped: they are distances, not samples.
  */
 export class InputRingBuffer {
   private readonly capacity: number;
@@ -373,12 +414,23 @@ export class InputRingBuffer {
   /** `controlKey` of each queued event, kept aligned with `events` so a saturated push builds no strings per queued event. */
   private readonly keys: (string | undefined)[] = [];
   private readonly nextScratch = new Map<string, RawInputEvent>();
+  /** The queued sum of the mouse movements since the last drain. */
+  private movement: Extract<RawInputEvent, { kind: "mouseMove" }> | null = null;
 
   constructor(capacity = 256) {
     this.capacity = capacity;
   }
 
   push(event: RawInputEvent): void {
+    if (event.kind === "mouseMove") {
+      if (this.movement) {
+        this.movement.dx += event.dx;
+        this.movement.dy += event.dy;
+        return;
+      }
+      // The queue's own copy, which later movements add to.
+      event = this.movement = { ...event };
+    }
     const key = controlKey(event);
     if (this.events.length >= this.capacity) {
       let victim = this.supersededIndex(event, key);
@@ -387,7 +439,7 @@ export class InputRingBuffer {
         if (victim < 0) {
           // A state sample is the control's latest state: it takes an older sample's place, or joins the queue.
           if (isStateSample(event)) victim = this.olderSampleIndex(event, key!);
-          else if (!isInputReleaseEvent(event)) return;
+          else if (event.kind !== "mouseMove" && !isInputReleaseEvent(event)) return;
           else victim = this.repeatedReleaseIndex(event);
         }
       }
@@ -402,14 +454,15 @@ export class InputRingBuffer {
 
   drain(): RawInputEvent[] {
     this.keys.length = 0;
+    this.movement = null;
     return this.events.splice(0, this.events.length);
   }
 
   /**
-   * Oldest queued press or sample that may go, or -1: never a release, and
-   * never a control's newest state sample (no later event for its control is
-   * queued or incoming), since writers send pad and touch-axis state only
-   * when it changes and would not send it again.
+   * Oldest queued press or sample that may go, or -1: never a release, the
+   * mouse's summed movement, or a control's newest state sample (no later
+   * event for its control is queued or incoming), since writers send pad and
+   * touch-axis state only when it changes and would not send it again.
    */
   private droppablePressIndex(incoming: RawInputEvent, incomingKey: string | undefined): number {
     const later = this.nextScratch;
@@ -421,7 +474,7 @@ export class InputRingBuffer {
       const key = this.keys[index];
       const newestState = isStateSample(event) && !later.has(key!);
       if (key) later.set(key, event);
-      if (!newestState && !isInputReleaseEvent(event)) victim = index;
+      if (!newestState && event.kind !== "mouseMove" && !isInputReleaseEvent(event)) victim = index;
     }
     return victim;
   }

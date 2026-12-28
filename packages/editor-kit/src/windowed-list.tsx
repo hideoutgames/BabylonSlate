@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useScaledHeight } from "./touch-ui";
 import {
   HIDDEN_VIEWPORT_HEIGHT,
   WINDOWED_SLICE_OVERSCAN,
@@ -12,15 +13,20 @@ import {
 /** Two-line catalog and Compiler Results rows, on every device. */
 export const WINDOWED_LIST_TOUCH_ROW_HEIGHT = 44;
 
+/** `WINDOWED_LIST_TOUCH_ROW_HEIGHT` at the current Touch Target Size. */
+export function useTwoLineRowHeight(): number {
+  return useScaledHeight(WINDOWED_LIST_TOUCH_ROW_HEIGHT);
+}
+
 /** 16rem — Tailwind `h-64`. Content-sized dialogs cannot grow `h-0 flex-1`. */
 export const PICKER_LIST_MAX_HEIGHT_PX = 256;
 
 /** Definite list height for SearchDialog pickers. */
-export function pickerListHeightPx(itemCount: number): number {
-  if (itemCount <= 0) return WINDOWED_LIST_TOUCH_ROW_HEIGHT;
+export function pickerListHeightPx(itemCount: number, rowHeight = WINDOWED_LIST_TOUCH_ROW_HEIGHT): number {
+  if (itemCount <= 0) return rowHeight;
   return Math.min(
     PICKER_LIST_MAX_HEIGHT_PX,
-    itemCount * WINDOWED_LIST_TOUCH_ROW_HEIGHT,
+    itemCount * rowHeight,
   );
 }
 

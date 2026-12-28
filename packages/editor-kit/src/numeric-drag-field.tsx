@@ -173,7 +173,10 @@ export function NumericDragField({
     // The exact text replaced what the activation selected.
     if (focused && inputRef.current) selectInputContents(inputRef.current);
   }, [focused]);
-  const [error, setError] = useState<string | null>(null);
+  // It describes the value put back, so it goes once that value is changed from elsewhere.
+  const [storedError, setStoredError] = useState<{ message: string; value: number } | null>(null);
+  const error = storedError && Object.is(storedError.value, value) ? storedError.message : null;
+  const setError = (message: string | null) => setStoredError(message === null ? null : { message, value: baselineRef.current });
   // The clamping note describes the value its commit produced, so it shows only
   // while the field still shows that value (an Undo or a new selection drops it).
   const [notice, setNotice] = useState<{ message: string; value: number } | null>(null);

@@ -1,6 +1,6 @@
 # Diagnostics
 
-**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph, a Behaviour Tree or an extension's graph such as a Dialogue. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**, except `ref.missing_pin`, which stays an error here but lets Play start; a warning never does. **Play** and **Export** also check every Scene, Scene Layer, Timeline Clip and stored value the game includes, with the same codes the open document shows; an error there stops Play (the dialog is titled **Content Errors**, or **Compile and Content Errors** when scripts fail to compile too) and fails Export, and a warning is listed with Play's results and the export's warnings. **Play** checks the Behaviour Trees the game uses in the same way. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
+**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph, a Behaviour Tree or an extension's graph such as a Dialogue. A graph's problems appear when it is [compiled](index.md#compile-and-play), and go as you fix them; a Code asset's appear as you type. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**, except `ref.missing_pin`, which stays an error here but lets Play start; a warning never does. **Play** and **Export** also check every Scene, Scene Layer, Timeline Clip and stored value the game includes, with the same codes the open document shows; an error there stops Play (the dialog is titled **Content Errors**, or **Compile and Content Errors** when scripts fail to compile too) and fails Export, and a warning is listed with Play's results and the export's warnings. **Play** checks the Behaviour Trees the game uses in the same way. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
 
 ## Wires and pins
 
@@ -50,6 +50,7 @@
 | `physics.channel` | A trace names a collision channel that does not exist, so it treats it as All. Choose one of the listed channels. |
 | `physics.radius` | A shape trace's **Radius** is not above 0. Give it a positive Radius. |
 | `sceneLayer.unknown_option` | A Scene Layer node holds an option it does not know, so it changes nothing. Choose one of the listed options. |
+| `actor.bone_name` | **Attach to Bone** has no **Bone Name**, so it attaches nothing. Pick a bone or socket. |
 | `anim.variable_name` | **Get** or **Set Anim Graph Variable** has no **Name**. Type the name of a variable of the Animation Graph. |
 | `bt.blackboard_value_key` | **Get** or **Set Blackboard Value** has no **Key**. Type the name of a key of the tree's Blackboard. |
 | `material.pinDomain` | A Material pin holds a Material of the wrong domain. Choose a Material with the domain it names. |
@@ -107,12 +108,12 @@
 | Code | What it means and what to do |
 | --- | --- |
 | `type.unbound_struct` | No Structure is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
-| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**. When a variable has none, the message names it and choosing the row selects it. |
+| `type.unbound_enum` | No Enum is chosen. Choose one in the **Inspector**, or for an Animation Graph's variable under **Enum Type** in **Variables**. When a variable has none, the message names it and choosing the row selects it. |
 | `ref.unknown_guid` | The Structure or Enum used is no longer in the project. Choose another one, or delete what uses it. When a variable uses it, the message names the variable and choosing the row selects it. |
 | `object.create_invalid_class` | **Create Object** names a Class that is not a plain Object Class. Choose a Class whose parent is Object. |
 | `saveGame.missing_field` | A Save Game node names a field the default Save Game no longer has. Choose another field, or delete the node. |
 | `assetRegistry.missing_path` | An Asset Registry node names a folder or asset that does not exist. Choose an existing one. |
-| `enum.missing_member` | A stored value names a member its Enum no longer has, so the game uses the Enum's first member. The message names where the value is: a node, a variable, field or key default, a Class Default, a placed actor's or Actor Switcher entry's value, a Timeline key or event-track value, or a Data entry. Choose another member. |
+| `enum.missing_member` | A stored value names a member its Enum no longer has, so the game uses the Enum's first member. The message names where the value is: a node, a variable, field or key default (an Animation Graph variable's too), a Class Default, a placed actor's or Actor Switcher entry's value, a Timeline key or event-track value, or a Data entry. Choose another member. |
 | `struct.missing_field` | A stored Structure value holds a field its Structure no longer has, so the game ignores it. Set the value again to clear it. |
 | `struct.value_type_mismatch` | A stored Structure value no longer fits its field, whose type changed, so the game uses the field's default. Set the value again. |
 
@@ -288,7 +289,9 @@
 | `anim.skeletonMismatch` | An Animation's Skeleton does not match its Model's. Choose an Animation for that Skeleton. |
 | `anim.additiveAsPose` | An additive Animation plays as a pose. Play it through **Apply Additive**'s **Additive** input. |
 | `anim.notAdditive` | An Animation that is not additive feeds **Apply Additive**'s **Additive** input. Use an additive Animation. |
+| `anim.spriteMissing` | A 2D Animation Graph is on an actor whose Sprite component has no Sprite, so it shows nothing in the game. Choose a Sprite. |
 | `anim.missingBone` | A node names no bone, so it changes nothing. Choose a bone. |
+| `anim.missingBranch` | A **Blend Pose** of **Layered Blend per Bone** has no branch, so it plays on no bone. Use **Add Branch** and pick a bone. |
 
 ## Extension graphs
 
@@ -353,7 +356,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.compile.buildFailed` | The Material failed to build. Fix the node the message names, or reopen the Material. |
 | `material.compile.failed` | The shader failed to compile. Fix what the message names, usually in a Custom GLSL node. |
 | `material.compile.glsl` | A Custom GLSL node's code does not compile; the message gives the driver's error and, when it can, the line in the node's **Function Body**. Fix the code there. |
-| `material.compile.stalled` | The shader took too long to compile. Simplify the Material, or reopen it. |
+| `material.compile.stalled` | The shader, or a Particle Graph's Preview, took too long to build. Simplify the Material or Particle Graph, or reopen it. |
 | `material.compile.cancelled` | A build was cancelled because the Material changed or closed. Nothing to do. |
 
 ## Particle Graphs

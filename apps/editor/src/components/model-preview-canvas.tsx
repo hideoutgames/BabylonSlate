@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import {
   normalizeModelPayload,
@@ -11,12 +12,12 @@ import type { ColliderShape } from "@haptic/physics";
 import {
   ViewportShadingOverlay,
   attachMaterialPreviewGestures,
+  createColliderPickMesh,
   createColliderVisualMesh,
   createGizmoHost,
   createModelPreviewScene,
   setSceneRenderSettings,
   installPreviewEnvironment,
-  isColliderVisualMesh,
   loadModelPreviewSource,
   mapCanvasPointer,
   reportGlbLoadFailure,
@@ -106,6 +107,8 @@ export function ModelPreviewCanvas({
   const shadingRef = useRef<ViewportShadingOverlay | null>(null);
   const gizmoHostRef = useRef<GizmoHost | null>(null);
   const colliderVisualsRef = useRef(new Map<string, Mesh>());
+  /** The solid of each collider shown, by which a tap picks it: its collider's id. */
+  const colliderSolidsRef = useRef(new Map<AbstractMesh, string>());
   const model = normalizeModelPayload(payload);
   const modelRef = useRef(model);
   modelRef.current = model;
@@ -152,6 +155,7 @@ export function ModelPreviewCanvas({
     let loaded: { dispose: () => void } | null = null;
     let loop: PreviewFrameLoop | null = null;
     const visuals = colliderVisualsRef.current;
+    const solids = colliderSolidsRef.current;
     const overlay = watchBlockingEditorOverlay();
     void (async () => {
       try {
@@ -223,21 +227,10 @@ export function ModelPreviewCanvas({
           onTap: (x, y) => {
             if (!host) return;
             const point = mapCanvasPointer(host.scene, x, y, pointerCanvas());
-            const pick = host.scene.pick(point.x, point.y);
-            let node = pick?.pickedMesh ?? null;
-            while (node) {
-              if (node instanceof Mesh && isColliderVisualMesh(node)) {
-                const id = (
-                  node.metadata as { modelColliderId?: string } | null
-                )?.modelColliderId;
-                if (id) {
-                  setSelectedColliderId(id);
-                  return;
-                }
-              }
-              node = node.parent as typeof node;
-            }
-            setSelectedColliderId(null);
+            // The nearest collider under the pointer, wherever on its shape, also where the model covers it.
+            const colliders = colliderSolidsRef.current;
+            const picked = host.scene.pick(point.x, point.y, (mesh) => colliders.has(mesh))?.pickedMesh;
+            setSelectedColliderId((picked && colliders.get(picked)) ?? null);
           },
         });
         try {
@@ -300,6 +293,7 @@ export function ModelPreviewCanvas({
       gizmoHostRef.current = null;
       visuals.forEach((visual) => visual.dispose());
       visuals.clear();
+      solids.clear();
     };
   }, [engine, sourceBytes, model.importScale, setSelectedColliderId, releaseMaterials]);
 
@@ -316,24 +310,25 @@ export function ModelPreviewCanvas({
   useEffect(() => {
     const host = hostRef.current;
     const visuals = colliderVisualsRef.current;
+    const solids = colliderSolidsRef.current;
     if (!host) return;
     if (showCollision) {
       const colliders = JSON.parse(colliderKey) as ModelSimpleCollider[];
       for (const collider of colliders) {
+        const shape = simpleColliderToPhysicsShape(collider) as ColliderShape;
         const visual = createColliderVisualMesh(
           host.scene,
           `model-collider:${collider.id}_overlay`,
-          simpleColliderToPhysicsShape(collider) as ColliderShape,
+          shape,
           undefined,
-          { pickable: true, bends: true },
+          { bends: true },
         );
         visual.parent = host.mesh;
-        visual.metadata = {
-          ...(typeof visual.metadata === "object" && visual.metadata
-            ? visual.metadata
-            : {}),
-          modelColliderId: collider.id,
-        };
+        const solid = createColliderPickMesh(host.scene, `model-collider:${collider.id}_solid`, shape);
+        if (solid) {
+          solid.parent = visual;
+          solids.set(solid, collider.id);
+        }
         visual.position.set(
           collider.position[0],
           collider.position[1],
@@ -354,6 +349,7 @@ export function ModelPreviewCanvas({
       gizmoHostRef.current?.attachTo(null);
       visuals.forEach((visual) => visual.dispose());
       visuals.clear();
+      solids.clear();
     };
   }, [colliderKey, previewGeneration, showCollision]);
 
@@ -411,6 +407,7 @@ export function ModelPreviewCanvas({
           <Toggle
             size="sm"
             variant="outline"
+            className="toolbar-island-tool"
             pressed={showCollision}
             onPressedChange={setShowCollision}
             aria-label="Show Collision"
@@ -437,6 +434,7 @@ export function ModelPreviewCanvas({
                 <ToggleGroupItem
                   key={tool.value}
                   value={tool.value}
+                  className="toolbar-island-tool"
                   aria-label={tool.label}
                   data-testid={`model-collider-gizmo-${tool.value}`}
                 >

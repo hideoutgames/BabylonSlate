@@ -53,6 +53,8 @@ export interface ViewportGestureOptions {
 }
 
 export interface ViewportGestureHandle {
+  /** Whether a pointer that went down on the canvas is still down. */
+  pressed: () => boolean;
   dispose: () => void;
 }
 
@@ -491,6 +493,7 @@ export function attachViewportGestures(
   pageTarget?.addEventListener("visibilitychange", onVisibilityChange);
 
   return {
+    pressed: () => pointers.size > 0,
     dispose: () => {
       viewTarget?.removeEventListener("blur", onPageBlur);
       pageTarget?.removeEventListener("visibilitychange", onVisibilityChange);

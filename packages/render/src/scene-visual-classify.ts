@@ -5,7 +5,7 @@
 import {
   componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayElementActor, isOverlayLayoutClass,
   MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, OVERLAY_LAYOUT_CLASSES, overlayButtonHasMaterial, overlayButtons, PORTAL_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
-  UNITS_PER_METRE, waterKindForClass, type SerializedActor,
+  UNASSIGNED_SCENE_LABEL, UNITS_PER_METRE, waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
 } from "@haptic/core";
 import { authoredComponentActorTransform } from "./authored-transform-matrices";
@@ -164,14 +164,14 @@ export function visualComponentsOf(
         transform: { ...identitySerializedTransform(), position: [0, 0.8 * UNITS_PER_METRE, 0] } }),
       parentId: streaming.id,
       properties: { size: 0.25 * UNITS_PER_METRE, alignment: "center", ...text?.properties,
-        text: stringProp(streaming.properties.sceneName) ?? "Unassigned Scene", editorOnly: true },
+        text: stringProp(streaming.properties.sceneName) ?? UNASSIGNED_SCENE_LABEL, editorOnly: true },
     }];
   }
   const parentStreaming = parentStreamingComponentOf(actor, allActors), buttons = drawnOverlayButtons(actor, allActors);
   return actor.components.filter((component) =>
     VISUAL_COMPONENT_CLASS_IDS.has(component.classId) && (component.classId !== OVERLAY_BUTTON_CLASS_ID || buttons.has(component.id)),
   ).map((component) => parentStreaming && component.classId === "Text3DComponent" && component.properties.editorOnly === true
-    ? { ...component, properties: { ...component.properties, text: stringProp(parentStreaming.properties.sceneName) ?? "Unassigned Scene" } }
+    ? { ...component, properties: { ...component.properties, text: stringProp(parentStreaming.properties.sceneName) ?? UNASSIGNED_SCENE_LABEL } }
     : component);
 }
 

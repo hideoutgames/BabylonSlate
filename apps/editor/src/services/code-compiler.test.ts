@@ -5,7 +5,7 @@ import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import {
   FEATURE_TEST_CODE_HOST_PINGED, FEATURE_TEST_CODE_SOURCES, featureTestCodeCommandGraph, featureTestCodeKnockerGraph, featureTestCodeHopTree, featureTestCodeHostGraph,
-  featureTestCodeReachSource,
+  featureTestCodeDialPanelGraph, featureTestCodePartsRigGraph, featureTestCodeReachSource,
 } from "../lib/feature-test/code";
 import { FEATURE_TEST_DESCRIBE, featureTestDataObjectGraph, featureTestMathLibraryGraph, featureTestScoreSubsystemGraph } from "../lib/feature-test/scripting";
 import { codeHeaderMeta } from "../lib/code-compile";
@@ -34,11 +34,11 @@ async function compile(docs: readonly CodeDoc[]) {
   });
 }
 
-async function session(scripts: ScriptBundleEntry[], actors: SerializedActor[] = []): Promise<{ runtime: RuntimeDriver; logs: () => string[]; commands: CommandMessage[] }> {
+async function session(scripts: ScriptBundleEntry[], actors: SerializedActor[] = [], gameInstanceClass?: string): Promise<{ runtime: RuntimeDriver; logs: () => string[]; commands: CommandMessage[] }> {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
     seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
-    playSceneGuid: "code-scene", playScene: { ...createDefaultScene(), actors },
+    playSceneGuid: "code-scene", playScene: { ...createDefaultScene(), actors }, ...(gameInstanceClass ? { gameInstanceClass } : {}),
   });
   await runtime.loadScripts(scripts);
   await runtime.realizePlayWorld();
@@ -297,6 +297,35 @@ export default class Pulse extends Actor {
     }
   });
 
+  it("ticks an actor and the Game Instance while the game is paused when their code sets tickOnPause, and warns where it does nothing", async () => {
+    const ticking = (name: string, base: string, set: string) => ({ name, parent: base, source: `export default class ${name} extends ${base} {
+  constructor() { super(); ${set} }
+  override tick(deltaSeconds: number) { this.log("${name}", this.tickOnPause); }
+}` });
+    const { bundles, diagnostics } = await compile([
+      ticking("Match", "GameInstance", "this.tickOnPause = true;"),
+      ticking("Clock", "Actor", "this.tickOnPause = true;"),
+      ticking("Still", "Actor", ""),
+    ]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles, [], "Match");
+    try {
+      runtime.spawnScriptedActor({ classId: "Clock" });
+      runtime.spawnScriptedActor({ classId: "Still" });
+      runtime.tick();
+      expect(logs()).toEqual(["Match true", "Clock true", "Still false"]);
+      runtime.setGamePaused(true);
+      runtime.tick();
+      expect(logs().slice(3)).toEqual(["Match true", "Clock true"]);
+    } finally {
+      runtime.stop();
+    }
+    const component = await compile([{ name: "Part", parent: "ActorComponent", source: "export default class Part extends ActorComponent {\n  constructor() { super(); this.tickOnPause = true; }\n}" }]);
+    expect(component.diagnostics.map((entry) => [entry.severity, entry.code, entry.message])).toEqual([
+      ["warning", "code.tick_setting", "Line 2: tickOnPause does nothing here: only actors and the Game Instance have Tick on Pause."],
+    ]);
+  });
+
   it("refuses this.ctx in the constructor, where no call runs", async () => {
     const { bundles } = await compile([{
       name: "Early", parent: "Actor", source: `export default class Early extends Actor {
@@ -311,7 +340,7 @@ export default class Pulse extends Actor {
     try {
       runtime.spawnScriptedActor({ classId: "Early" });
       runtime.tick();
-      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Early: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …).");
+      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Early: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …). Most often an async method was started without await, or a setTimeout or promise callback ran after the method returned: await or return the async call, and use Engine.Timers for later work.");
     } finally {
       runtime.stop();
       delete (globalThis as { __codeError?: string }).__codeError;
@@ -500,7 +529,7 @@ export default class Leaky extends Actor {
       runtime.spawnScriptedActor({ classId: "Leaky" });
       runtime.tick();
       await settle();
-      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Leaky: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …).");
+      expect((globalThis as { __codeError?: string }).__codeError).toBe("Error: Leaky: this.ctx is only available while one of its methods runs (beginPlay, tick, a function a graph calls, …). Most often an async method was started without await, or a setTimeout or promise callback ran after the method returned: await or return the async call, and use Engine.Timers for later work.");
     } finally {
       runtime.stop();
       delete (globalThis as { __codeError?: string }).__codeError;
@@ -527,7 +556,7 @@ describe("the Feature Test's Code showcase", () => {
       for (let index = 0; index < 60; index++) runtime.tick();
       // The component's Set Text on its owner's label runs the Text Changed it hears (a component event in Code).
       expect(logs()).toEqual([
-        "FT_CodeSpin turns Host at 120", "FT_CodeSpin heard Text3DComponent say 120 degrees per second", "FT_CodeSpinner began at 90 degrees per second",
+        "FT_CodeSpin turns Host at 120", "FT_CodeSpin heard Label say 120 degrees per second", "FT_CodeSpinner began at 90 degrees per second",
         // Its looping timer, a method passed as the event, cleared by its handle after the third.
         "FT_CodeSpinner blink 1", "FT_CodeSpinner blink 2", "FT_CodeSpinner blink 3", "FT_CodeSpinner stopped blinking: cleared",
       ]);
@@ -555,9 +584,12 @@ describe("the Feature Test's Code commands", () => {
       { name: "FT_CodeLib", parent: "FunctionLibrary", source: FEATURE_TEST_CODE_SOURCES.FT_CodeLib },
       { name: "FT_CodeReach", parent: "Actor", source: featureTestCodeReachSource(scored) },
       { name: "FT_CodeKnock", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeKnock },
+      { name: "FT_CodeDial", parent: "SceneLayerActor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeDial },
+      { name: "FT_CodeParts", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeParts },
     ];
     const parents = new Map<string, string>([...docs.map((doc) => [doc.name, doc.parent] as const), ["FT_ScriptMathLib", "FunctionLibrary"], ["FT_CodeHost", "Actor"],
-      ["FT_ScriptDataObject", "Object"], ["FT_GameScoreSubsystem", "GameSubsystem"], ["FT_CodeKnocker", "FT_CodeKnock"]]);
+      ["FT_ScriptDataObject", "Object"], ["FT_GameScoreSubsystem", "GameSubsystem"], ["FT_CodeKnocker", "FT_CodeKnock"],
+      ["FT_CodeDialPanel", "FT_CodeDial"], ["FT_CodePartsRig", "FT_CodeParts"]]);
     // The starter's Script Interface and graph Function Library, as their saved headers list them.
     const code = compileCodeDocumentsWith(await loadCodeTools(), documents(docs), {
       parentOf: (id) => parents.get(id) ?? null,
@@ -566,6 +598,7 @@ describe("the Feature Test's Code commands", () => {
         ...docs.map((doc) => ({ path: `assets/${doc.name}.code.hasset`, header: { type: "Code", name: doc.name, parentClass: doc.parent, payload: { codeClassName: doc.name } } })),
         { path: "assets/FT_ScriptMathLib.class.hasset", header: { type: "Class", name: "FT_ScriptMathLib", parentClass: "FunctionLibrary", payload: { functions: [{ id: "wave", name: "Wave", pins: [] }] } } },
         { path: "assets/FT_CodeHost.class.hasset", header: { type: "Class", name: "FT_CodeHost", parentClass: "Actor", payload: { dispatchers: [FEATURE_TEST_CODE_HOST_PINGED] } } },
+        { path: "assets/FT_CodeDialPanel.class.hasset", header: { type: "Class", name: "FT_CodeDialPanel", parentClass: "FT_CodeDial", payload: {} } },
         { path: "assets/FT_ScriptDescribable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "FT_ScriptDescribable", guid: "describable", payload: { methods: [{ name: FEATURE_TEST_DESCRIBE.method, pins: FEATURE_TEST_DESCRIBE.pins }] } } },
         { path: "assets/FT_ScriptDataObject.class.hasset", header: { type: "Class", name: "FT_ScriptDataObject", parentClass: "Object", payload: classHeaderMeta(featureTestDataObjectGraph()) } },
         { path: "assets/FT_GameScoreSubsystem.class.hasset", header: { type: "Class", name: "FT_GameScoreSubsystem", parentClass: "GameSubsystem", payload: classHeaderMeta(featureTestScoreSubsystemGraph()) } },
@@ -583,6 +616,8 @@ describe("the Feature Test's Code commands", () => {
       { path: "assets/FT_ScriptDataObject.class.hasset", content: featureTestDataObjectGraph(), parentClassId: "Object" },
       { path: "assets/FT_GameScoreSubsystem.class.hasset", content: featureTestScoreSubsystemGraph(), parentClassId: "GameSubsystem" },
       { path: "assets/FT_CodeKnocker.class.hasset", content: featureTestCodeKnockerGraph(), parentClassId: "FT_CodeKnock" },
+      { path: "assets/FT_CodeDialPanel.class.hasset", content: featureTestCodeDialPanelGraph(), parentClassId: "FT_CodeDial" },
+      { path: "assets/FT_CodePartsRig.class.hasset", content: featureTestCodePartsRigGraph("FT_CodeDialPanel"), parentClassId: "FT_CodeParts" },
     ], { codeClasses: codeGraphCompileClasses(code.bundles) });
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
@@ -613,7 +648,7 @@ describe("the Feature Test's Code commands", () => {
       expect(logs().filter((line) => line.startsWith("FT_CodeAlarm"))).toEqual(["FT_CodeAlarm rang 3", "FT_CodeAlarm heard FT_CodeHost pinged 2"]);
       // 2 × sin(0.5), rounded to hundredths, from the graph library's Pure Wave.
       expect(logs()).toContain("FT_CodeWave reads Wave 0.96");
-      for (let index = 0; index < 20; index++) { runtime.tick(); await settle(); }
+      for (let index = 0; index < 40; index++) { runtime.tick(); await settle(); }
       // What the Reach reaches from Code, in its order; its quarter-second Delay ends last.
       expect(logs().filter((line) => line.startsWith("FT_CodeReach"))).toEqual([
         "FT_CodeReach sees FT_CodeSpinner at 180 hidden false",
@@ -629,6 +664,8 @@ describe("the Feature Test's Code commands", () => {
       ]);
       // The Code's own this.knock(2) on the graph child runs its override, which runs the Code version first; title() is sealed.
       expect(logs().filter((line) => line.startsWith("FT_CodeKnock"))).toEqual(["FT_CodeKnock answers knock x2 (graph override) as FT_CodeKnock"]);
+      // Its Movement, Text 3D and Layer Component by name, then the Slider and 2D Text of the panel the Layer Component shows.
+      expect(logs().filter((line) => line.startsWith("FT_CodeParts"))).toEqual(["FT_CodeParts says Speed 200 and Level 75"]);
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally {
       runtime.stop();

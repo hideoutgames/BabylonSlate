@@ -24,6 +24,31 @@
   initial-value: 0px;
 }
 
+/* Touch Target Size, which the editor sets as `--touch-scale` on the root, sizes the press areas everywhere and, in the
+ * touch layout, the controls and rows too. Text and icons keep their size. */
+:root.touch-ui {
+  --density-scale: var(--touch-scale, 1);
+}
+
+/* The control steps of the scale (24, 28 and 32px) follow it wherever they are heights or square sizes. */
+@theme inline {
+  --height-6: calc(var(--spacing) * 6 * var(--density-scale, 1));
+  --height-7: calc(var(--spacing) * 7 * var(--density-scale, 1));
+  --height-8: calc(var(--spacing) * 8 * var(--density-scale, 1));
+  --size-6: calc(var(--spacing) * 6 * var(--density-scale, 1));
+  --size-7: calc(var(--spacing) * 7 * var(--density-scale, 1));
+  --size-8: calc(var(--spacing) * 8 * var(--density-scale, 1));
+  --min-width-6: calc(var(--spacing) * 6 * var(--density-scale, 1));
+  --min-width-7: calc(var(--spacing) * 7 * var(--density-scale, 1));
+  --min-width-8: calc(var(--spacing) * 8 * var(--density-scale, 1));
+}
+
+/* A graph's nodes keep their size: the canvas lays them out, and Large Pins and the zoom enlarge them. */
+.react-flow__viewport {
+  --density-scale: 1;
+  --chrome-row: 28px;
+}
+
 @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
   :root,
   .dark {
@@ -66,6 +91,11 @@
     overflow: hidden;
     overscroll-behavior: none;
     }
+  /* A pinch or double-tap never zooms the page in the touch layout: every element's panning stays, and a surface that
+   * pinches by itself takes its touches (`touch-action: none`). */
+  html.touch-ui {
+    touch-action: pan-x pan-y;
+  }
   body {
     @apply bg-background text-foreground;
     position: relative;
@@ -245,7 +275,7 @@
   --settings-label-order: 0;
   --settings-description-order: 0;
   --settings-reset-row: 1 / -1;
-  --settings-reset-size: 1.75rem;
+  --settings-reset-size: calc(1.75rem * var(--density-scale, 1));
   --settings-reset-height: var(--settings-reset-size);
   --settings-reset-area: calc((var(--settings-reset-size) - var(--touch-target)) / 2);
   display: grid;
@@ -629,8 +659,8 @@
 }
 
 .toolbar-rail button {
-  width: 28px;
-  min-width: 28px;
+  width: var(--chrome-row, 28px);
+  min-width: var(--chrome-row, 28px);
   padding-inline: 0;
 }
 
@@ -652,6 +682,27 @@
   background: color-mix(in srgb, var(--selection) 20%, transparent);
   color: var(--selection);
   box-shadow: none;
+}
+
+/* A button in an island that can be chosen or on: a tool of a set (Select / Move / Rotate, a graph's Pointer / Pan,
+ * a brush) or an on / off toggle (Snap Grid, Show Collision). Pressed, it is a neutral chip in a soft orange edge,
+ * with an orange icon. Every such button carries this class, except the Play bar's neutral ones. */
+.toolbar-island button.toolbar-island-tool {
+  position: relative;
+  isolation: isolate;
+}
+
+.toolbar-island button.toolbar-island-tool[aria-pressed="true"]::before {
+  position: absolute;
+  inset: 2px;
+  z-index: -10;
+  border-radius: 5px;
+  background: var(--secondary);
+  content: "";
+}
+
+.toolbar-island button.toolbar-island-tool:focus-visible {
+  outline: 2px solid var(--ring);
 }
 
 /* Inside an island a segmented group is part of the island, not a track of its own. */
@@ -737,8 +788,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
-  min-width: 30px;
+  height: calc(24px * var(--density-scale, 1));
+  min-width: calc(30px * var(--density-scale, 1));
   padding-inline: 8px;
   border-radius: 6px;
   color: var(--muted-foreground);
@@ -780,8 +831,8 @@
 /* The touch layout gives tool islands over a live preview (Simulate's transform tools, Camera Shake, Particles)
  * larger buttons than the dense editor viewport islands. */
 :where(.touch-ui) .toolbar-island-touch button {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: calc(40px * var(--density-scale, 1));
+  min-height: calc(40px * var(--density-scale, 1));
 }
 
 /* The bar over a running game (Play, Simulate, Preview Build): small, so it covers little of the game, with

@@ -391,6 +391,36 @@ describe("variables.get / variables.set", () => {
     expect(compiled.source).not.toContain('ctx.setVariableOn(ctx.input("target"), "Text"');
   });
 
+  it.each([
+    ["the array a component saves", [0.25, 0.5, 0.75], "0.25 0.5 0.75 1"],
+    ["the fields a graph sets", { x: 0.25, y: 0.5, z: 0.75, w: 0.5 }, "0.25 0.5 0.75 0.5"],
+  ])("gives an engine color to Break Color from %s", async (_from, stored, expected) => {
+    const registry = createDefaultNodeRegistry();
+    const color = { variableName: "Color", propertyKey: "color", typeId: "color", implicitSelf: true };
+    const channels = ["r", "g", "b", "a"];
+    const graph: LogicGraph = {
+      id: "g", kind: "event",
+      nodes: [
+        { id: "ev", typeId: "flow.event.beginPlay", position: { x: 0, y: 0 }, properties: {} },
+        { id: "get", typeId: "variables.get", position: { x: 0, y: 0 }, properties: color },
+        { id: "break", typeId: "struct.breakColor", position: { x: 0, y: 0 }, properties: {} },
+        { id: "text", typeId: "string.format", position: { x: 0, y: 0 }, properties: { "default:format": "{r} {g} {b} {a}" } },
+        { id: "log", typeId: "debug.log", position: { x: 0, y: 0 }, properties: {} },
+      ].map((node) => ({ ...node, pins: registry.get(node.typeId)!.pins(node.properties) })),
+      edges: [
+        { id: "exec", sourceNodeId: "ev", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
+        { id: "color", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "break", targetPinId: "in" },
+        ...channels.map((channel) => ({ id: channel, sourceNodeId: "break", sourcePinId: channel, targetNodeId: "text", targetPinId: `arg:${channel}` })),
+        { id: "message", sourceNodeId: "text", sourcePinId: "out", targetNodeId: "log", targetPinId: "message" },
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const run = new Function(`${compiled.source.replace(/^export /gm, "")}\nreturn onBeginPlay;`)() as (context: unknown) => unknown;
+    const logs: unknown[] = [];
+    await run({ self: {}, getVariable: () => stored, formatValue: String, log: (_severity: string, _category: string, message: unknown) => logs.push(message) });
+    expect(logs).toEqual([expected]);
+  });
+
   it("compiles local Get/Set to a function-scoped ident", () => {
     const registry = createDefaultNodeRegistry();
     expect(localVariableIdent("Temp")).toBe("__lv_Temp");

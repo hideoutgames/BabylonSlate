@@ -254,6 +254,14 @@ export function createMeshForComponent(
   return mesh;
 }
 
+/** Editor planes of layout boxes: invisible, and exactly the box's laid-out rectangle. */
+const layoutBoxPlanes = new WeakSet<object>();
+
+/** Whether `mesh` is a layout box's plane, whose rectangle is the box's whatever it holds. A 2D Mask has no size of its own. */
+export function isLayoutBoxPlane(mesh: object): boolean {
+  return layoutBoxPlanes.has(mesh);
+}
+
 function createComponentMesh(
   scene: Scene,
   name: string,
@@ -266,6 +274,7 @@ function createComponentMesh(
     const props = parseOverlayLayoutProperties(component.properties, component.classId);
     const mesh = CreatePlane(name, { width: Number(component.properties.layoutResolvedWidth ?? props.width) || 0.001, height: Number(component.properties.layoutResolvedHeight ?? props.height) || 0.001 }, scene);
     mesh.visibility = 0;
+    if (component.classId !== "2DMaskComponent") layoutBoxPlanes.add(mesh);
     return mesh;
   }
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) {

@@ -20,7 +20,8 @@ import { CodeClassTable, engineDispatcherSpec } from "./code-classes";
 import type { CodeDispatcherSpec } from "./code-dispatchers";
 import { NOT_A_MEMBER, setCodeMemberNames, type CodeMemberResolver } from "./code-object-members";
 import { copyValue, noteStored, ownValue } from "./code-values";
-import { isReleasedObject, reportDestroyedTarget } from "./destroyed-access";
+import { isReleasedObject, LOST_WRITE_DIAGNOSTIC_CODE, reportCodeMistake, reportDestroyedTarget } from "./destroyed-access";
+import { objectClassDisplayName } from "./script-component-functions";
 import { loadCompiledModule } from "./module-loader";
 import { canOwnPhysicsTick, PhysicsTickOwners } from "./physics-tick-owners";
 import { advanceTickInterval, clearTickInterval, tickIntervalPhase } from "./tick-interval";
@@ -110,6 +111,8 @@ type ObjectMember =
   | { kind: "graphEvent"; event: string; inputs: readonly string[] }
   /** An Event Dispatcher the object's Code class, graph Class or engine class declares: its handle. */
   | { kind: "dispatcher"; spec: CodeDispatcherSpec }
+  /** A component a graph Class's Prefab has, read as its Get node reads it. */
+  | { kind: "component"; componentId: string }
   | { kind: "engine" };
 
 /** Whether `entry` exports a function `exportName`: a custom event may share a parent's function's name, and is never it. */
@@ -212,8 +215,8 @@ export class ScriptHost {
   /** The `ctx.callInterface` caller whose frame its interface handler runs in. */
   private interfaceCaller: CallerFrame | null = null;
   /**
-   * The Delta Seconds of the Tick Interval Event Tick or the Event Physics Tick running now, which Get Delta Seconds
-   * reads; null outside one, where it reads the frame's.
+   * The Delta Seconds of the Tick Interval Event Tick or the Event Physics Tick running now, or 0 in a Begin Play or
+   * On Init that runs between frames, which Get Delta Seconds reads; null outside one, where it reads the frame's.
    */
   private eventDeltaSeconds: number | null = null;
   /** The global seed: Set Global Randomization Seed moves it; traces replay it from the session seed. */
@@ -250,6 +253,7 @@ export class ScriptHost {
     activity: () => this.code.activity(),
     get: (target, name) => this.objectMemberValue(target, name),
     set: (target, name, value) => this.setObjectMember(target, name, value),
+    lostWrite: (target, name) => this.reportLostWrite(target, name),
   };
   /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
@@ -285,6 +289,7 @@ export class ScriptHost {
       reportError: (error, owner) => this.reportLatentError(error, owner),
       library: (classId) => this.libraryValue(classId),
       graphOverrides: (classId, codeClassId) => this.graphOverridesOfCode(classId, codeClassId),
+      componentMembers: (classId) => this.scriptLineage(classId).flat().find(({ script }) => script.componentMembers)?.script.componentMembers ?? [],
       loopCounter: services.loopGuard,
       checkInfiniteLoop: services.checkInfiniteLoop,
     });
@@ -656,7 +661,15 @@ export class ScriptHost {
     const hooks: LifecycleHooks<EngineObject> = {
       onCreation: (self) => {
         const loaded = this.lifecycleScriptsFor(classId, creationEvent);
-        if (loaded) this.dispatchEvent(loaded, creationEvent, self, 0, 0);
+        if (!loaded) return;
+        // Between frames, as when a Scene starts, no frame has a length to read: the last one's depends on the load.
+        const previous = this.eventDeltaSeconds;
+        if (this.services.frameRunning?.() === false) this.eventDeltaSeconds = 0;
+        try {
+          this.dispatchEvent(loaded, creationEvent, self, 0, 0);
+        } finally {
+          this.eventDeltaSeconds = previous;
+        }
       },
       onTick: (self, ctx: TickContext) => {
         // Input first, as the frame's Event Tick may act on it. Input runs every frame, whatever the Tick Interval.
@@ -1225,6 +1238,8 @@ export class ScriptHost {
           for (const method of script.code.methods ?? []) names.add(method);
           for (const member of script.code.engineMembers ?? []) names.add(member);
           for (const { field } of script.code.dispatchers ?? []) names.add(field);
+          // What it assigns on other objects: one without the property reports the write (`lostWrite`).
+          for (const name of script.code.assigned ?? []) names.add(name);
           continue;
         }
         for (const point of script.entryPoints) {
@@ -1233,6 +1248,7 @@ export class ScriptHost {
         }
         for (const variable of script.variables ?? []) names.add(camelCaseName(variable.name));
         for (const dispatcher of script.dispatchers ?? []) names.add(camelCaseName(dispatcher.name));
+        for (const component of script.componentMembers ?? []) names.add(component.name);
       }
     }
     // The dispatchers the engine declares (a default actor's forwarded component events), which Code binds on any actor.
@@ -1242,7 +1258,8 @@ export class ScriptHost {
 
   /**
    * `target`'s member `name` as other Code reaches it: its Code class's (the nearest first), else its graph Class
-   * lineage's function, variable, dispatcher or custom event (in that order within a Class), else an engine member; null for none.
+   * lineage's function, variable, dispatcher, custom event or component (in that order within a Class), else an engine
+   * member; null for none.
    */
   private objectMemberOf(target: EngineObject, name: string): ObjectMember | null {
     const codeClassId = this.code.codeClassIdOf(target);
@@ -1281,6 +1298,11 @@ export class ScriptHost {
           member = { kind: "graphEvent", event: event.event!, inputs: event.inputs ?? [] };
           break;
         }
+        const component = script.componentMembers?.find((entry) => entry.name === name);
+        if (component) {
+          member = { kind: "component", componentId: component.componentId };
+          break;
+        }
       }
       if (member) break;
     }
@@ -1292,13 +1314,17 @@ export class ScriptHost {
         break;
       }
     }
-    // Engine members are installed as Code classes are first built, so they are looked up on each read, never cached.
-    if (member) byName.set(name, member);
-    return member ?? { kind: "engine" };
+    // `engine` says where to look: the members are installed as Code classes are first built, and looked up on each read.
+    member ??= { kind: "engine" };
+    byName.set(name, member);
+    return member;
   }
 
   /** `CodeMemberResolver.get`: the value, or `NOT_A_MEMBER` when no Code runs here or `target` has no such member. */
   private objectMemberValue(target: EngineObject, name: string): unknown {
+    // The accessor asks only while Code runs, so an engine member found before needs nothing more.
+    const known = this.code.knownEngineMember(target, name);
+    if (known) return known.get ? known.get.call(known.receiver) : known.method;
     const call = this.code.currentCall();
     if (!call) return NOT_A_MEMBER;
     const member = this.objectMemberOf(target, name);
@@ -1315,6 +1341,8 @@ export class ScriptHost {
         return this.objectCallable(target, name, member);
       case "dispatcher":
         return this.code.dispatcherHandle(target, member.spec);
+      case "component":
+        return call.ctx.getComponentById(target, member.componentId);
       default:
         return this.code.engineMember(target, name);
     }
@@ -1353,9 +1381,22 @@ export class ScriptHost {
         throw new TypeError(`${name} is a custom event of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
       case "dispatcher":
         throw new TypeError(`${name} is an Event Dispatcher of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
+      case "component":
+        throw new TypeError(`${name} is a component of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
       default:
         return this.code.setEngineMember(target, name, value);
     }
+  }
+
+  /** `CodeMemberResolver.lostWrite`: once per line of code and property, with a count, as other script mistakes are. */
+  private reportLostWrite(target: EngineObject, name: string): void {
+    const className = objectClassDisplayName(target, (classId) => this.classDisplayName(classId));
+    reportCodeMistake(this.services, {
+      severity: "warning", code: LOST_WRITE_DIAGNOSTIC_CODE,
+      message: this.code.currentCall()
+        ? `${className} has no ${name}, so nothing was set.`
+        : `Tried to set ${name} on ${className} while none of the class's methods runs, so nothing was set.`,
+    });
   }
 
   private objectCallable(

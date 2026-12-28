@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { IPAD_TEST_TAG } from "./ipad-tag";
 import { openMinimalTestProject } from "./minimal-project";
 import { createContentBrowserAsset, openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
@@ -45,6 +46,7 @@ test.describe("Compiler Results", () => {
     await setMannequinGraph(page, MISMATCHED_BRANCH);
     await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
 
+    await compileGraph(page);
     const row = page.getByTestId("compiler-result-row").first();
     await expect(row).toBeVisible({ timeout: 15_000 });
     const graph = page.getByTestId("graph-panel").first();
@@ -86,6 +88,8 @@ test.describe("Compiler Results", () => {
     await graph.getByTestId("graph-add-node").click();
     await page.getByTestId("node-palette-search").fill("Texture Sample");
     await page.getByTestId("node-palette-item-texture.sample").click();
+    await expect(graph.locator('.react-flow__node[data-id^="texture.sample-"]')).toBeVisible();
+    await compileGraph(page);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const node = graph.locator('.react-flow__node[data-id^="texture.sample-"]');
     await expect
@@ -108,6 +112,8 @@ test.describe("Compiler Results", () => {
       await graph.getByTestId("graph-add-node").click();
       await page.getByTestId("node-palette-search").fill("Texture Sample");
       await page.getByTestId("node-palette-item-texture.sample").click();
+      await expect(node).toHaveCount(1);
+      await compileGraph(page);
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
     };
 
@@ -157,12 +163,92 @@ test.describe("Compiler Results", () => {
     await scene.group.locator(".dv-tab", { hasText: "Compiler Results" }).click();
     await expect.poll(scene.height).toBeGreaterThan(120);
 
-    // The Class's broken wire is a result as soon as it opens.
+    // The Class's broken wire is no result until it is compiled.
     await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
     const graph = drawer("document-workspace-graph");
+    const workspace = page.getByTestId("document-workspace-graph");
+    const badge = workspace.locator('.react-flow__node[data-id="branch"]').getByRole("button", { name: "1 Error" });
+    await expect(workspace.locator('.react-flow__node[data-id="branch"]')).toBeVisible({ timeout: 15_000 });
+    await expect(graph.toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(badge).toHaveCount(0);
+    await page.keyboard.press("F7");
+    await expect(badge).toBeVisible({ timeout: 15_000 });
     await expect(graph.toggle).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
     await expect(graph.group.getByTestId("compiler-result-row").first()).toBeVisible();
     await expect.poll(graph.height).toBeGreaterThan(120);
+  });
+
+  test("a minimised window stays so through a fix, Compile and a save, until it is opened by hand", async ({ page }) => {
+    await openTestProject(page);
+    await setMannequinGraph(page, MISMATCHED_BRANCH);
+    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    const workspace = page.getByTestId("document-workspace-graph");
+    const toggle = workspace.getByTestId("results-drawer-toggle");
+    const branch = workspace.locator('.react-flow__node[data-id="branch"]');
+    const badge = branch.getByRole("button", { name: "1 Error" });
+    await expect(branch).toBeVisible({ timeout: 15_000 });
+    await compileGraph(page);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    // Without the wire the Branch is fine, at once; the wire put back is a problem again for the next compile only.
+    await setMannequinGraph(page, { ...MISMATCHED_BRANCH, edges: MISMATCHED_BRANCH.edges.slice(0, 1) });
+    await expect(badge).toHaveCount(0);
+    await setMannequinGraph(page, MISMATCHED_BRANCH);
+    await expect(workspace.locator('.react-flow__edge[data-id="e2"]')).toHaveCount(1);
+    await expect(page.getByTestId("compile-graph")).toBeEnabled();
+    await page.waitForTimeout(600);
+    await expect(badge).toHaveCount(0);
+    await saveAllIfEnabled(page);
+    await expect(badge).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("play-error-badge")).toHaveText("1");
+    await page.waitForTimeout(600);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    // The error mark beside Compile asks for the results.
+    await page.getByTestId("compilation-error").click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(workspace.getByTestId("compiler-result-row").first()).toBeVisible();
+  });
+
+  test("a window docked beside the graph offers no arrow and stays open when it is moved back below it", async ({ page }) => {
+    await openTestProject(page);
+    await openAssetFromBrowser(page, "assets/Mannequin.class.hasset");
+    const workspace = page.getByTestId("document-workspace-graph");
+    const toggle = workspace.getByTestId("results-drawer-toggle");
+    const tab = workspace.locator(".dv-tab", { hasText: "Compiler Results" });
+    const graph = workspace.locator(".dv-groupview", { has: page.locator(".dv-tab", { hasText: "Event Graph" }) });
+    const results = workspace.locator(".dv-groupview", { has: page.locator(".dv-tab", { hasText: "Compiler Results" }) });
+    const box = async (locator: typeof graph) => (await locator.boundingBox())!;
+    /** Drops the results tab at a place of the graph's group, given as fractions of its size. */
+    const dropOnGraph = async (x: number, y: number) => {
+      const from = await box(tab), to = await box(graph);
+      await page.mouse.move(from.x + 20, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y + from.height / 2 - 20, { steps: 4 });
+      await page.mouse.move(to.x + to.width * x, to.y + to.height * y, { steps: 12 });
+      await page.mouse.up();
+    };
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // Minimised by hand.
+    await toggle.click();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await dropOnGraph(0.97, 0.5);
+    await expect(toggle).toHaveCount(0);
+    await expect.poll(async () => Math.abs((await box(results)).height - (await box(graph)).height)).toBeLessThan(2);
+    await tab.click();
+    await expect.poll(async () => (await box(results)).height).toBeGreaterThan(300);
+
+    await dropOnGraph(0.5, 0.97);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(async () => (await box(results)).y).toBeGreaterThan((await box(graph)).y + 100);
+    await expect.poll(async () => (await box(results)).height).toBeGreaterThan(80);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => (await box(results)).height).toBeLessThan(40);
   });
 
   test("Open on a result Play reported for a Class opens that Class, and the Scene keeps its results", async ({ page }) => {

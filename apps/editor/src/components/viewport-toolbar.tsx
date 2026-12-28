@@ -1,4 +1,5 @@
 import {
+  useDensityScale,
   NestedMenu,
   ShortcutKeys,
   ariaKeyShortcuts,
@@ -215,13 +216,15 @@ export function ViewportToolbar({
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [measureToolbar, toolbarWidth] = useElementWidth();
   const [measureExtra, extraWidth] = useElementWidth();
-  const collapse = viewportToolbarCollapseLevel(toolbarWidth, {
+  // Touch Target Size enlarges the islands' buttons: they need the room of a panel that much narrower.
+  const buttonScale = useDensityScale();
+  const collapse = viewportToolbarCollapseLevel(toolbarWidth / buttonScale, {
     rail,
     brush: brushMode,
     gizmoSpace: gizmoTools,
     dragSelect,
     drop: Boolean(drop),
-    extraPx: extra ? extraWidth : 0,
+    extraPx: extra ? extraWidth / buttonScale : 0,
     modeSwitch,
     gameCamera,
     shadingLabel: showViewportModeToggle,
@@ -624,6 +627,7 @@ export function ViewportToolbar({
                         render={
                           <ToggleGroupItem
                             value={tool.id}
+                            className="toolbar-island-tool"
                             aria-label={tool.label}
                             aria-keyshortcuts={chord ? ariaKeyShortcuts(chord) : undefined}
                             data-testid={`${testIdPrefix}gizmo-tool-${tool.key}`}
@@ -687,6 +691,7 @@ export function ViewportToolbar({
                     <Toggle
                       variant="outline"
                       size="sm"
+                      className="toolbar-island-tool"
                       aria-label="Snap Grid"
                       aria-keyshortcuts={snapChord ? ariaKeyShortcuts(snapChord) : undefined}
                       {...snapMenu}
@@ -738,6 +743,7 @@ export function ViewportToolbar({
                   <Toggle
                     variant="outline"
                     size="sm"
+                    className="toolbar-island-tool"
                     aria-label="Drag Select"
                     aria-keyshortcuts={dragSelectChord ? ariaKeyShortcuts(dragSelectChord) : undefined}
                     pressed={dragSelectActive}
@@ -863,7 +869,7 @@ export function ViewportToolbar({
                     aria-keyshortcuts={gameCameraChord ? ariaKeyShortcuts(gameCameraChord) : undefined}
                     {...gameCameraMenu}
                     aria-haspopup="dialog"
-                    className="aria-disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
+                    className="toolbar-island-tool aria-disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
                     // Not `disabled`: its tooltip and Camera Speed stay in reach.
                     aria-disabled={!hasDefaultCamera || undefined}
                     pressed={previewGameCamera && hasDefaultCamera}

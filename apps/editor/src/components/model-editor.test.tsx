@@ -247,6 +247,7 @@ describe("ModelPreview", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle.classList).toContain("toolbar-island-tool");
     rerender(preview("reopened"));
     expect(screen.getByTestId("model-show-collision").getAttribute("aria-pressed")).toBe("false");
   });
@@ -338,12 +339,23 @@ describe("ModelColliders", () => {
     expect(x.value).toBe("20");
   });
 
+  it("turns Show Collision on for a collider just added, so it is seen where the gizmo is", () => {
+    render(<ColliderHarness sourceBytes={encodeTriangleGlb()} />);
+    const shown = () => screen.getByTestId("model-show-collision").getAttribute("aria-pressed");
+    expect(shown()).toBe("false");
+    fireEvent.click(screen.getByTestId("model-add-collider"));
+    expect(shown()).toBe("false");
+    fireEvent.click(screen.getByTestId("model-add-collider-box"));
+    expect(shown()).toBe("true");
+  });
+
   it("shows Move Rotate Scale tools after a collider is selected", () => {
     render(<ColliderHarness sourceBytes={encodeTriangleGlb()} />);
     fireEvent.click(screen.getByTestId("model-add-collider"));
     fireEvent.click(screen.getByTestId("model-add-collider-box"));
     expect(screen.getByTestId("model-collider-gizmo-tools")).toBeTruthy();
     expect(screen.getByTestId("model-collider-gizmo-translate")).toBeTruthy();
+    expect(screen.getByTestId("model-collider-gizmo-tools").querySelector('[aria-pressed="true"]')!.classList).toContain("toolbar-island-tool");
     expect(screen.getByTestId("model-collider-gizmo-rotate")).toBeTruthy();
     expect(screen.getByTestId("model-collider-gizmo-scale")).toBeTruthy();
   });

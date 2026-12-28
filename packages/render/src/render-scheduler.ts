@@ -508,6 +508,14 @@ export class RenderScheduler {
     return this.idleHalfRate && this.isIdle(now);
   }
 
+  /**
+   * Whether nothing has asked for the view since its last frame was admitted: no input, camera motion, edit, load or
+   * held render lease. Read after a drawn frame, for work that must yield to all of them (`SelectionWarmUp`).
+   */
+  isUntouched(): boolean {
+    return this.continuous === 0 && !this.activityPending && !this.pausedFrameRequested;
+  }
+
   /** Whether nothing has asked for the view for a second (see the class comment for what does), whatever Half Rate When Idle says. */
   isIdle(now: number = nowMs()): boolean {
     if (this.continuous > 0 || this.activityPending || this.pausedFrameRequested) return false;

@@ -1,7 +1,8 @@
-import { DEFORMER_MAX_COORDINATE, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties, PORTAL_CLASS_ID } from "@haptic/core";
-import { Actor, LayerCamera, type ActorComponent, type EngineObject } from "@haptic/object-model";
+import { DEFORMER_MAX_COORDINATE, humanizePropertyLabel, isUIControl2DClass, LAYER_COMPONENT_CLASS_ID, parseDeformerProperties, PORTAL_CLASS_ID } from "@haptic/core";
+import { Actor, ENGINE_CLASS_SCRIPT_APIS, engineScriptApiFor, GameInstance, LayerCamera, type ActorComponent, type EngineObject } from "@haptic/object-model";
 import { particleParameterArg, particleParameterResult } from "./particle-parameter-bindings";
 import { copyPlainData } from "./plain-data";
+import { destroyedClassName, reportCodeMistake, UNKNOWN_COMPONENT_FUNCTION_DIAGNOSTIC_CODE } from "./destroyed-access";
 import { isLivePortal } from "./portal-links";
 import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
@@ -40,8 +41,43 @@ function admitted(host: ComponentFunctionHost, component: ActorComponent, name: 
   return false;
 }
 
+const functionNames = new Map<string, ReadonlySet<string>>();
+
+/** Whether engine class `classId` has a function of runtime name `name`: those its Call nodes call. */
+function hasComponentFunction(classId: string, name: string): boolean {
+  let names = functionNames.get(classId);
+  if (!names) functionNames.set(classId, names = new Set(engineScriptApiFor(classId)?.functions?.map((fn) => fn.runtime)));
+  return names.has(name);
+}
+
+let everyFunctionName: ReadonlySet<string> | null = null;
+
+/** Whether any engine class has a function of runtime name `name`. */
+function anyClassHasFunction(name: string): boolean {
+  everyFunctionName ??= new Set(ENGINE_CLASS_SCRIPT_APIS.flatMap((api) => (api.functions ?? []).map((fn) => fn.runtime)));
+  return everyFunctionName.has(name);
+}
+
+/** An object's class as messages name it: `Movement`, `2D Slider`, `Light Actor`, or a project class's own name. */
+export function objectClassDisplayName(object: EngineObject, classDisplayName: (classId: string) => string | undefined): string {
+  const name = destroyedClassName(object, classDisplayName);
+  if (name !== object.classId || classDisplayName(object.classId)) return name;
+  // A label that starts in lowercase is split into words.
+  return humanizePropertyLabel(`${name.charAt(0).toLowerCase()}${name.slice(1).replace(/Component$/, "")}`);
+}
+
+/** Reports a name `target` has no function of, which only Code can pass: a graph's Call node names one of its functions. */
+function unknownFunction(host: ComponentFunctionHost, target: EngineObject, name: string): Record<string, unknown> {
+  reportCodeMistake(host.services, {
+    severity: "error", code: UNKNOWN_COMPONENT_FUNCTION_DIAGNOSTIC_CODE,
+    message: `${objectClassDisplayName(target, host.classDisplayName)} has no function "${name}", so nothing was called.`,
+  });
+  return { success: false };
+}
+
 /**
- * `ctx.callComponentFunction` on an engine component, plus Add Camera Offset on a Layer Camera and the two Scene Layer actor functions. The checks
+ * `ctx.callComponentFunction` on an engine component, plus Add Camera Offset on a Layer Camera, the two Scene Layer actor functions and the Game
+ * Instance's two about its Scene, with the outputs its Call nodes read. The checks
  * run in order and the order is the precedence, including where the destroyed-component and owner
  * admission gates sit, so keep it one chain.
  */
@@ -52,10 +88,9 @@ export function callNativeComponentFunction(
   args: Record<string, unknown>,
 ): Record<string, unknown> {
   if (target instanceof LayerCamera) {
-    if (name === "addLayerCameraOffset") {
-      const delta = args.delta as { x?: unknown; y?: unknown } | null | undefined;
-      host.services.setLayerCamera?.(target, { x: target.state.x + Number(delta?.x), y: target.state.y + Number(delta?.y) });
-    }
+    if (name !== "addLayerCameraOffset") return unknownFunction(host, target, name);
+    const delta = args.delta as { x?: unknown; y?: unknown } | null | undefined;
+    host.services.setLayerCamera?.(target, { x: target.state.x + Number(delta?.x), y: target.state.y + Number(delta?.y) });
     return {};
   }
   if (target instanceof Actor && name === "switchSceneLayerActor") {
@@ -64,8 +99,16 @@ export function callNativeComponentFunction(
   if (target instanceof Actor && name === "getCurrentSceneLayerActor") {
     return { actor: host.services.getCurrentSceneLayerActor?.(target) ?? null };
   }
+  if (target instanceof GameInstance) {
+    if (name === "getSceneLoadingProgress") return { progress: host.services.getSceneLoadingProgress?.() ?? 1 };
+    if (name === "getSceneReference") {
+      const scene = host.services.getSceneReference?.(target) ?? null;
+      return { scene: scene && !scene.destroyed ? scene : null };
+    }
+  }
   const component = asActorComponent(target);
-  if (!component || !name) return {};
+  if (!component) return target && !anyClassHasFunction(name) ? unknownFunction(host, target, name) : {};
+  if (!hasComponentFunction(component.classId, name)) return unknownFunction(host, component, name);
   if (component.classId === LAYER_COMPONENT_CLASS_ID) {
     if (name === "getLayerActor") return { actor: host.services.getLayerActor?.(component) ?? null };
     if (name === "getLayerComponentSceneLayer") return { layer: host.services.getLayerComponentSceneLayer?.(component) ?? null };

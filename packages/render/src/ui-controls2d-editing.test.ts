@@ -42,7 +42,7 @@ function playPointer({ canvas, input }: Pick<ReturnType<typeof editing>, "canvas
   const game = createPlayGameInput({
     canvas, options: { playMode: true }, pointerCanvas: () => ({ width: 800, height: 450 }), sceneLayerCompositor: null,
     scene: { getEngine: () => ({ getHardwareScalingLevel: () => 1, getRenderWidth: () => 800, getRenderHeight: () => 450 }) } as unknown as Context["scene"],
-    layerLoads: new Map(), overlayLayouts: {} as Context["overlayLayouts"], acceptsGameInput: () => true, joysticks: none, uiControls: input, playCursor: null,
+    layerLoads: new Map(), overlayLayouts: {} as Context["overlayLayouts"], acceptsGameInput: () => true, joysticks: none, uiControls: input, playCursor: null, mouseLock: null,
     dispatchOverlayPointer: (phase, x, y, pointerId) => phase === "down" && input.down(pointerId!, x < 500
       ? [{ layerId: "controls", actorGuid: "actor", componentId: "field", controlMeshName: "control", hitTest: "block" }] : [], x, y),
     overlayPointerState: createOverlayPointerState(), onRollback: () => {},
@@ -440,4 +440,45 @@ it.each([
   for (const opacity of texts()) expect(opacity).toBeCloseTo(0.4);
   setOverlayInheritedOpacity(field.scene, "control", 0.25);
   for (const opacity of texts()) expect(opacity).toBeCloseTo(0.2);
+});
+
+it("confirms the text when the page or window takes the focus, as a tap outside does, and stays on the field", () => {
+  const field = editing();
+  playPointer(field);
+  const { native, events, visual, canvas, input } = field;
+  native.value = "ABCDE"; native.dispatchEvent(new InputEvent("input"));
+  events.length = 0;
+  // Another app: the field blurs, then the window.
+  native.dispatchEvent(new FocusEvent("blur"));
+  window.dispatchEvent(new Event("blur"));
+  expect(native.isConnected).toBe(false);
+  expect(document.activeElement).toBe(canvas);
+  expect(events.map(({ action, value }) => [action, value])).toEqual([["commit", "ABCDE"]]);
+  expect([visual.focused, visual.properties.text]).toEqual([true, "ABCDE"]);
+  // Back in the game, Enter edits it again.
+  input.keyDown({ key: "Enter", shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  const again = document.querySelector("[data-testid=scene-layer-native-input]")!;
+  // Another field of the page keeps the focus it took.
+  const other = document.body.appendChild(document.createElement("input")); other.focus();
+  expect(again.isConnected).toBe(false);
+  expect(document.activeElement).toBe(other);
+  other.remove();
+});
+
+it("keeps a control focused over a blur, with its list closed, and moves on from it", () => {
+  const field = editing("2DDropdownComponent", undefined, { options: ["Easy", "Hard"], selectedIndex: 0 });
+  playPointer(field);
+  const { events, visual, input } = field;
+  const key = (key: string) => input.keyDown({ key, shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  expect(visual.expanded).toBe(true);
+  events.length = 0;
+  window.dispatchEvent(new Event("blur"));
+  expect([visual.focused, visual.expanded, events]).toEqual([true, false, []]);
+  expect(key("ArrowRight")).toBe(true);
+  expect(visual.properties.selectedIndex).toBe(1);
+  // One that went away meanwhile takes the focus with it.
+  window.dispatchEvent(new Event("blur"));
+  visual.mesh.setEnabled(false);
+  input.refresh();
+  expect([visual.focused, events.at(-1)?.action]).toEqual([false, "blur"]);
 });

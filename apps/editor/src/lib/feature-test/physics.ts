@@ -22,7 +22,7 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
-import { classGraph, gExec, getComponentVar, getVar, gNode, gWire, printString, setVar, varMember } from "./graph";
+import { classGraph, gExec, getComponentVar, getVar, gNode, gWire, printString, setComponentVar, setVar, varMember } from "./graph";
 import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from "./layout";
 
 /**
@@ -30,7 +30,7 @@ import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from ".
  * gravity), every 3D collider shape, Models with collision from their files, collision layers, a trigger, constraints
  * of every kind, ragdolls, a blocking volume and scripted Movement walkers in
  * the Physics and Constraints and Movement zones, plus the `FT_Stress` body
- * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysLaunchPad`,
+ * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysStumbler`, `FT_PhysLaunchPad`,
  * `FT_PhysSweeper`, `FT_PhysSpring` (Event Physics Tick) and `FT_PhysTickMeter`
  * (a Material parameter driven by Event Tick's Delta Seconds).
  *
@@ -68,6 +68,8 @@ const FLYER_SPEED = 1.5;
 const FLYER_BOB_RATE = 1.2;
 /** `FT_PhysFlyer`'s check: how far it rises in its first seconds (metres), a band around the measured rise. */
 const FLYER_CHECK = { seconds: 1, minRise: 0.3, maxRise: 1.5 } as const;
+/** `FT_PhysStumbler`: walking speed in metres per second, and seconds of walking, of lying limp and of walking back before its check. */
+const STUMBLER = { speed: 1.5, walkSeconds: 1, limpSeconds: 1, checkSeconds: 0.5 } as const;
 /** Throws a walker (mass 1) about 0.8 m up. */
 const WALKER_LAUNCH_IMPULSE = m(4);
 const SWEEPER_ARM = 5.6;
@@ -116,6 +118,7 @@ interface PhysicsRefs {
   walker: PlacedClass;
   bodyWalker: PlacedClass;
   flyer: PlacedClass;
+  stumbler: PlacedClass;
   launchPad: PlacedClass;
   sweeper: PlacedClass;
   spring: PlacedClass;
@@ -138,12 +141,13 @@ export async function buildFeatureTestPhysics(ctx: FeatureTestContext): Promise<
   const walker = await saveWalker(ctx, palette, false);
   const bodyWalker = await saveWalker(ctx, palette, true);
   const flyer = await saveFlyer(ctx, palette);
+  const stumbler = await saveStumbler(ctx);
   const launchPad = await saveLaunchPad(ctx, palette);
   const sweeper = await saveSweeper(ctx, palette);
   const spring = await saveSpring(ctx, palette);
   const tickMeter = await saveTickMeter(ctx, palette);
   const queryProbe = await saveQueryProbe(ctx);
-  refsByContext.set(ctx, { walker, bodyWalker, flyer, launchPad, sweeper, spring, tickMeter, queryProbe });
+  refsByContext.set(ctx, { walker, bodyWalker, flyer, stumbler, launchPad, sweeper, spring, tickMeter, queryProbe });
 }
 
 /** Project Settings › Physics › Simulation the starter authors. */
@@ -614,6 +618,112 @@ async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<Pla
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysFlyer", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
+/**
+ * Movement beside a Ragdoll: the Mannequin walks, goes limp in its stride, stands up where it lies and walks back,
+ * over and over. Its Tick holds the Movement input throughout, which moves nothing while the body is limp. Begin Play
+ * asserts that Movement rests then and that it walks again on the ground after; the round waits for the ragdoll to be
+ * active, since the renderer captures its pose first.
+ */
+async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
+  const setInput = movementFunction("Set Movement Input");
+  const heading = varMember("ft-phys-var-stumbler-direction", "Direction", "float", 1, { category: "Stumbler" });
+  const ragdoll = comp("prefab-ragdoll", "RagdollComponent", { enabled: false }, undefined, { name: "Ragdoll" });
+  parseRagdollProperties(ragdoll.properties);
+  const components: SerializedComponent[] = [
+    meshComp("prefab-mesh", "box", { assetGuid: requireRef(ctx.assets.mannequin.modelGuid, "the Mannequin Model") }),
+    comp("prefab-movement", "MovementComponent", {
+      inputSpace: "world", maxSpeed: m(STUMBLER.speed), acceleration: m(20), colliderComponentId: "prefab-capsule",
+    }, undefined, { name: "Movement" }),
+    // The Mannequin's origin is at its feet.
+    collider("prefab-capsule", { kind: "capsule", radius: 0.35, halfHeight: 0.55 }, {}, tfm([0, 0.9, 0]), "Capsule"),
+    ragdoll,
+  ];
+  const graph = classGraph({
+    members: [heading],
+    components,
+    nodes: [
+      gNode("tick", "flow.event.tick", 0, 0),
+      getVar("get-direction", heading, 0, 160),
+      gNode("forward", "vector.make3", 220, 160, { "default:x": 0, "default:y": 0 }),
+      gNode("movement", "component.getNamed", 220, 320, { componentClassId: "MovementComponent", implicitSelf: true }),
+      componentCall("drive", 460, 0, "MovementComponent", setInput),
+
+      gNode("begin", "flow.event.beginPlay", 0, 560),
+      gNode("walk", "timers.delay", 240, 560, { "default:duration": STUMBLER.walkSeconds }),
+      gNode("ragdoll", "component.getNamed", 480, 720, { componentClassId: "RagdollComponent", implicitSelf: true }),
+      setComponentVar("go-limp", "RagdollComponent", "enabled", 720, 560, true),
+      gNode("lie", "timers.delay", 960, 560, { "default:duration": STUMBLER.limpSeconds }),
+      getComponentVar("status", "RagdollComponent", "status", 960, 720),
+      gNode("is-active", "string.equals", 1200, 720, { "default:b": "active" }),
+      gNode("limp-branch", "flow.branch", 1200, 560),
+      getComponentVar("limp-speed", "MovementComponent", "speed", 1440, 720),
+      gNode("rests", "math.equals", 1680, 720, { "default:b": 0 }),
+      gNode("assert-rests", "debug.assert", 1440, 560, { "default:message": "The Stumbler's Movement did not rest while its Ragdoll was active" }),
+
+      setComponentVar("stand-up", "RagdollComponent", "enabled", 1920, 560, false),
+      getVar("get-old-direction", heading, 1920, 720),
+      gNode("turned", "math.mul", 2160, 720, { "default:b": -1 }),
+      setVar("set-direction", heading, 2160, 560),
+      gNode("facing", "math.mul", 2400, 720, { "default:b": 90 }),
+      gNode("yaw", "math.sub", 2640, 720, { "default:a": 90 }),
+      gNode("rotator", "struct.makeRotator", 2880, 720, { "default:pitch": 0, "default:roll": 0 }),
+      gNode("self", "actor.getSelf", 2400, 860),
+      gNode("face", "transform.setRotation", 2400, 560),
+      gNode("walk-back", "timers.delay", 2640, 560, { "default:duration": STUMBLER.checkSeconds }),
+      getComponentVar("walk-speed", "MovementComponent", "speed", 3120, 720),
+      gNode("walks", "math.greater", 3360, 720, { "default:b": m(STUMBLER.speed) * 0.9 }),
+      gNode("assert-walks", "debug.assert", 3120, 560, { "default:message": "The Stumbler did not walk on after its Ragdoll was turned off" }),
+      getComponentVar("grounded", "MovementComponent", "isGrounded", 3360, 860),
+      gNode("assert-grounded", "debug.assert", 3360, 560, { "default:message": "The Stumbler did not stand up on the ground" }),
+      printString("heard", 3600, 560, "FT_PhysStumbler went limp, stood up and walked on"),
+    ],
+    edges: [
+      gWire("tick", "execOut", "drive", "exec"),
+      gWire("get-direction", "value", "forward", "z"),
+      gWire("forward", "out", "drive", "direction"),
+      gWire("movement", "out", "drive", "target"),
+
+      gExec("begin", "walk"),
+      gExec("walk", "go-limp"),
+      gWire("ragdoll", "out", "go-limp", "target"),
+      gExec("go-limp", "lie"),
+      gExec("lie", "limp-branch"),
+      gWire("ragdoll", "out", "status", "target"),
+      gWire("status", "value", "is-active", "a"),
+      gWire("is-active", "out", "limp-branch", "condition"),
+      gExec("limp-branch", "lie", "false"),
+      gExec("limp-branch", "assert-rests", "true"),
+      gWire("movement", "out", "limp-speed", "target"),
+      gWire("limp-speed", "value", "rests", "a"),
+      gWire("rests", "out", "assert-rests", "condition"),
+
+      gExec("assert-rests", "stand-up"),
+      gWire("ragdoll", "out", "stand-up", "target"),
+      gExec("stand-up", "set-direction"),
+      gWire("get-old-direction", "value", "turned", "a"),
+      gWire("turned", "out", "set-direction", "value"),
+      gExec("set-direction", "face"),
+      gWire("set-direction", "out", "facing", "a"),
+      gWire("facing", "out", "yaw", "b"),
+      gWire("yaw", "out", "rotator", "yaw"),
+      gWire("self", "out", "face", "target"),
+      gWire("rotator", "out", "face", "rotation"),
+      gExec("face", "walk-back"),
+      gExec("walk-back", "assert-walks"),
+      gWire("movement", "out", "walk-speed", "target"),
+      gWire("walk-speed", "value", "walks", "a"),
+      gWire("walks", "out", "assert-walks", "condition"),
+      gExec("assert-walks", "assert-grounded"),
+      gWire("movement", "out", "grounded", "target"),
+      gWire("grounded", "value", "assert-grounded", "condition"),
+      gExec("assert-grounded", "heard"),
+      gExec("heard", "walk"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysStumbler", parentClass: "Actor", graph });
   return { ref, components };
 }
 
@@ -1267,6 +1377,10 @@ function placeMovementZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: 
   // Ragdoll: the Mannequin Model collapses into articulated bodies in Play.
   label("ragdoll", 0, 0, "Ragdoll");
   add(ragdollActor("ft-phys-ragdoll", "Ragdoll Mannequin", at(0, 3, 0), 25, mannequin));
+
+  // Movement and a Ragdoll on one actor take turns: it walks, goes limp, stands up and walks back.
+  label("stumbler", 4, -1, "Movement and Ragdoll");
+  add(classActor(refs.stumbler, "ft-phys-stumbler", "Movement Stumbler", tf(at(4, 0.01, -3.5))));
 
   // Fixed weld: two boxes joined at a shared edge fall and tip over as one body.
   label("weld", 8, 0, "Fixed Weld");

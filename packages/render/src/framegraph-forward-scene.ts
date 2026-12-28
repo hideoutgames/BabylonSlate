@@ -27,6 +27,7 @@ import { anyReflectsNow, couldReflect, mayReflectNow } from "./reflective-materi
 import type { SharedOutlineGroup, SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
+import { isSelectionVariant, selectionVariantCount } from "./selection-variants";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
@@ -200,7 +201,8 @@ const outlineAttachments = new WeakMap<SharedOutlineView, ForwardSceneFrameGraph
 /** Readiness-relevant collection sizes, compared in place each frame. */
 const membershipCounts: readonly ((scene: Scene) => number)[] = [
   (scene) => scene.meshes.length,
-  (scene) => scene.materials.length,
+  // Not the variants only a selection pass draws with, which asks for them itself.
+  (scene) => scene.materials.length - selectionVariantCount(scene),
   (scene) => scene.lights.length,
   // Not the ones only particle systems read: no mesh draws with one.
   (scene) => scene.textures.length - particleOwnTextureCount(scene),
@@ -543,8 +545,8 @@ export class ForwardSceneFrameGraph {
   /** Retains on prepared graphs that preparations replaced, held until one of their replacements prepares (`prepareGraph`). */
   private readonly replacedGraphs: Array<() => void> = [];
   /**
-   * The Display Color program of the last released graph whose pass composited the outline stroke, and of the last
-   * whose pass did not, under one effects key, one reference each. The stroke is a define of that pass, so a view whose
+   * The last Display Color program a released graph drew the outline stroke with, and the last it drew without one,
+   * under one effects key, one reference each. The stroke is a define of that pass, so a view whose
    * outlines come and go (an editor selection) switches between two programs; kept, each links once instead of at every
    * toggle once the graph that drew it is gone. Dropped when the effects key changes, with the view and, as the Engine's
    * other kept Effects are (`effect-bridge.ts`), with a lost context: a WebGL2 restore relinks every Effect left in the
@@ -792,8 +794,13 @@ export class ForwardSceneFrameGraph {
       if (mesh.isAnInstance) this.markReadinessDirty("meshRemoved", [(mesh as InstancedMesh).sourceMesh]);
     });
     if (this.auxiliary) watch(scene.onBeforeRenderObservable, () => this.hearDrawable());
-    watch(scene.onNewMaterialAddedObservable, mark("materialAdded"));
-    watch(scene.onMaterialRemovedObservable, mark("materialRemoved"));
+    // No mesh draws with a selection pass's own variant outside that pass (`selection-variants.ts`).
+    watch(scene.onNewMaterialAddedObservable, (material) => {
+      if (!isSelectionVariant(material)) this.markReadinessDirty("materialAdded");
+    });
+    watch(scene.onMaterialRemovedObservable, (material) => {
+      if (!isSelectionVariant(material)) this.markReadinessDirty("materialRemoved");
+    });
     watch(scene.onNewLightAddedObservable, (light) => { this.watchLight(light); this.markReadinessDirty("lightAdded"); });
     watch(scene.onLightRemovedObservable, (light) => { this.unwatchLight(light); this.markReadinessDirty("lightRemoved"); });
     // No mesh draws with a particle system's own textures (`particle-own-textures.ts`).
@@ -884,13 +891,13 @@ export class ForwardSceneFrameGraph {
     this.outlineView = view;
     this.observedOutlineRevision = -1;
     this.probedOutlineSources = view.sourceRevision;
-    if (view.active) {
+    if (view.planned) {
       invalidate();
       if (!this.pending) this.releaseGraph();
     }
     return () => {
       if (this.outlineView !== view) return;
-      const wasActive = view.active || this.preparedOutlineView === view;
+      const wasActive = view.planned || this.preparedOutlineView === view;
       outlineAttachments.delete(view);
       this.outlineView = undefined;
       this.observedOutlineRevision = -1;
@@ -918,8 +925,9 @@ export class ForwardSceneFrameGraph {
       : 0;
     const graphEffects =
       this.effectsGraph?.tasks.filter((task) => task !== this.outlineTask && !task.disabled).length ?? 0;
-    // The outlines' own composition is a pass of its own; a Display Color pass that composites the stroke is counted already.
-    return stackPasses + graphEffects + (this.outlineTask && !this.outlineTask.externalCompose ? 1 : 0);
+    // The outlines' own composition is a pass of its own, disabled while nothing is outlined; a Display Color pass that
+    // composites the stroke is counted already.
+    return stackPasses + graphEffects + (this.outlineTask?.view.active && !this.outlineTask.externalCompose ? 1 : 0);
   }
 
   /**
@@ -1874,7 +1882,7 @@ export class ForwardSceneFrameGraph {
       if (!this.graph) {
         if (this.displayColorPrograms && this.displayColorPrograms.key !== effectsKey) this.releaseDisplayColorPrograms();
         this.graph = new FrameGraph(scene);
-        this.preparedOutlineView = this.outlineView?.active ? this.outlineView : undefined;
+        this.preparedOutlineView = this.outlineView?.planned ? this.outlineView : undefined;
         // Explicit owner: Scene.dispose must not race an asynchronous build.
         ownSceneFrameGraph(scene, this.graph);
         this.outputColor = output.color;
@@ -2006,7 +2014,7 @@ export class ForwardSceneFrameGraph {
           });
           if (this.effectsGraph.shortfall) shortfalls.push(this.effectsGraph.shortfall);
           if (this.effectsGraph.pixelArtShortfall) shortfalls.push(this.effectsGraph.pixelArtShortfall);
-          if (grid && this.preparedOutlineView?.groupActive("selection")) {
+          if (grid && this.preparedOutlineView?.plansGroup("selection")) {
             const selection = new FrameGraphSharedOutlineTask("Selection outlines", this.graph, this.preparedOutlineView, { groups: SELECTION_OUTLINE_GROUPS });
             selection.camera = camera;
             selection.targetTexture = this.effectsGraph.outputTexture;
@@ -2493,11 +2501,11 @@ export class ForwardSceneFrameGraph {
    * activation, a group the task has no targets for becoming active, or an
    * attached-view change alters the graph structure. */
   private outlineMatches(): boolean {
-    if (this.preparedOutlineView !== (this.outlineView?.active ? this.outlineView : undefined)) return false;
+    if (this.preparedOutlineView !== (this.outlineView?.planned ? this.outlineView : undefined)) return false;
     // Pixel Art built its game-pixel outlines, or its selection outline, only if the view had them then.
     const view = this.preparedOutlineView;
     if (this.pixelArt && view && ((drawsGameOutlines(view) && !this.pixelArt.gameOutlines) ||
-      (view.groupActive("selection") && !this.selectionOutlineTask))) return false;
+      (view.plansGroup("selection") && !this.selectionOutlineTask))) return false;
     return (this.outlineTask?.coversActiveGroups() ?? true) && (this.selectionOutlineTask?.coversActiveGroups() ?? true);
   }
 
@@ -2858,9 +2866,9 @@ export class ForwardSceneFrameGraph {
     this.postProcessOwner?.clearGraph();
     const { graph, postProcessGraph, effectsGraph, outlineTask, selectionOutlineTask, outputCopy, objects, shadows, clear, cull, water, ownScene, decalSplit, decalTask, late } = this;
     // Only a compiled program of a prepared graph: one still linking, or one that failed, is nobody's to keep.
-    const displayColor = effectsGraph?.displayColorEffect;
-    if (!this.disposed && displayColor?.isReady() && this.preparedEffectsKey !== undefined)
-      this.keepDisplayColorProgram(this.preparedEffectsKey, effectsGraph!.displayColorComposesOutlines, displayColor);
+    if (!this.disposed && effectsGraph && this.preparedEffectsKey !== undefined)
+      for (const [outline, effect] of effectsGraph.displayColorPrograms)
+        if (effect.isReady()) this.keepDisplayColorProgram(this.preparedEffectsKey, outline, effect);
     // Once the graph has freed its textures (a throw before that keeps the reservations): before anything awaits, so what
     // the view builds next has their room, whatever program of these tasks still links.
     const releaseTargets = () => {

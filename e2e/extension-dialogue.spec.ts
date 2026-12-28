@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createActor, createDefaultScene, MAIN_SCENE_FILE, PROJECT_FILE } from "../packages/core/src/index";
@@ -114,6 +115,7 @@ test("a Dialogue made with New Asset takes engine node roles, custom bodies and 
   await expect(sayBody).toContainText("No Speaker");
   await expect(sayBody).toContainText("No Text");
   const results = page.getByTestId("extension-graph-compiler-results-panel");
+  await compileGraph(page);
   await expect(results).toContainText("Text is required.");
 
   const details = page.getByTestId("extension-graph-details-panel");
@@ -142,11 +144,13 @@ test("a Dialogue made with New Asset takes engine node roles, custom bodies and 
   await choices.getByRole("button", { name: "Add Choice", exact: true }).click();
   await expect(execOutputs).toHaveCount(3);
   await expect(choice).toContainText("Choice 3");
+  await compileGraph(page);
   await expect(results).toContainText("No Issues");
   await page.getByTestId("undo-document").click();
   await expect(execOutputs).toHaveCount(2);
   await expect(choices.getByRole("textbox", { name: "Choice 3", exact: true })).toHaveCount(0);
   await expect(editor.locator(".react-flow__edge")).toHaveCount(3);
+  await compileGraph(page);
   await expect(results).toContainText("No Issues");
 });
 

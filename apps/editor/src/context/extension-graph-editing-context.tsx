@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import {
   compileExtensionGraph, normalizeExtensionGraphDocument, pruneExtensionGraphEdges, resolveExtensionFieldValues,
-  type ExtensionFieldValue, type ExtensionFieldValues, type ExtensionGraphDiagnostic, type ExtensionGraphDocument,
+  type ExtensionFieldValue, type ExtensionFieldValues, type ExtensionGraphDocument,
 } from "@haptic/assets";
 import { EXTENSION_GRAPH_PAYLOAD_KEY } from "@haptic/core";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "./document-context";
@@ -9,7 +9,7 @@ import { useExtensionAssetTypes } from "../components/use-extension-asset-types"
 import { asRecord } from "../lib/as-record";
 import { findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import type { ExtensionGraphTypeDescriptor } from "../lib/extension-graph-types";
-import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
+import { useAssetGraphDiagnostics, type ShownGraphRow } from "../lib/document-diagnostics";
 import { useNodeFocus } from "../lib/use-node-focus";
 import { useNodeSelection } from "../lib/node-selection";
 
@@ -21,8 +21,8 @@ export interface ExtensionGraphEditingAsset {
   document: ExtensionGraphDocument;
   /** The asset's own field values, resolved. */
   values: ExtensionFieldValues;
-  /** Validation and compile problems of `document`. */
-  diagnostics: ExtensionGraphDiagnostic[];
+  /** The validation and compile problems of `document` that a compile has shown. */
+  diagnostics: ShownGraphRow[];
   /** Writes the graph (wires to pins that no longer exist pruned) beside the untouched field values. */
   commit: (next: ExtensionGraphDocument, mergeKey?: string) => void;
   /** Writes one asset field beside the untouched graph. */
@@ -57,7 +57,7 @@ export function useExtensionGraphEditing(): ExtensionGraphEditingValue {
 
 /**
  * The open extension graph document's editing state, shared by its windows: the graph and field values from the
- * payload, their diagnostics (recompiled on every document change), selection and Compiler Results focus. Every
+ * payload, their problems (checked on every document change, shown once compiled), selection and Compiler Results focus. Every
  * commit writes the whole payload, so a graph edit keeps the field values and a field edit keeps the graph.
  */
 export function ExtensionGraphEditingProvider({ documentId, children }: { documentId: string; children: ReactNode }) {
@@ -80,7 +80,7 @@ export function ExtensionGraphEditingProvider({ documentId, children }: { docume
     () => (type ? resolveExtensionFieldValues(type.fields, asRecord(content)) : null),
     [content, type],
   );
-  const diagnostics = useMemo(
+  const found = useMemo(
     () => (document && graphType ? compileExtensionGraph(document, graphType, { guid: assetGuid, name: assetName }).diagnostics : []),
     [assetGuid, assetName, document, graphType],
   );
@@ -97,20 +97,20 @@ export function ExtensionGraphEditingProvider({ documentId, children }: { docume
     void applyAssetDocumentChange(documentId, payload as unknown as Record<string, unknown>, `extension-asset:${fieldId}`);
   }, [applyAssetDocumentChange, content, document, documentId]);
 
-  const asset = useMemo<ExtensionGraphEditingAsset | null>(
-    () => (type && graphType && document && values
-      ? { type, graphType, document, values, diagnostics, commit, setValue }
-      : null),
-    [commit, diagnostics, document, graphType, setValue, type, values],
-  );
-
   const { selectedNodeIds, selectedNodeId, setSelectedNodeIds, setSelectedNodeId } = useNodeSelection();
   const { focusedNodeId, focusRequest, requestFocus } = useNodeFocus();
   const focusNode = useCallback((nodeId: string) => {
     requestFocus(nodeId);
     setSelectedNodeId(nodeId);
   }, [requestFocus, setSelectedNodeId]);
-  useAssetGraphDiagnostics({ documentId, kind: "extension-graph", path: path ?? undefined, rows: diagnostics, focusNode });
+  const diagnostics = useAssetGraphDiagnostics({ documentId, kind: "extension-graph", path: path ?? undefined, rows: found, focusNode });
+
+  const asset = useMemo<ExtensionGraphEditingAsset | null>(
+    () => (type && graphType && document && values
+      ? { type, graphType, document, values, diagnostics, commit, setValue }
+      : null),
+    [commit, diagnostics, document, graphType, setValue, type, values],
+  );
 
   const value = useMemo<ExtensionGraphEditingValue>(() => ({
     documentId, path, asset, selectedNodeIds, selectedNodeId, setSelectedNodeIds, focusedNodeId, focusRequest, focusNode,

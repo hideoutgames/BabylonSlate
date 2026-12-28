@@ -311,7 +311,7 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
           preview: <span className="text-xs text-muted-foreground">{fieldTypeLabel(field)}</span>,
         }))}
         selectedId={selectedField?.id}
-        rowHeight={touchRows ? 44 : 28}
+        touchRows={touchRows}
         onSelect={select}
         renamingId={renamingId}
         onRenameRequest={linked ? undefined : (id) => { setRenameError(null); setRenamingId(id); }}

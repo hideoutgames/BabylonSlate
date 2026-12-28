@@ -47,10 +47,12 @@ import {
   materializeLogicGraph,
   type HydrateGraphOptions,
 } from "./graph-validation";
+import { codeComponentMembers } from "../lib/component-graph-members";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
 import type { ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
 import { parentLookup } from "./graph-class-symbols";
 import { stampMemberReferences } from "./member-reference-stamp";
+import { animVariableLookup, animVariablesFingerprint, type AnimVariableLookup } from "./anim-variable-nodes";
 import { spawnVariableLookup, spawnVariablesFingerprint, type SpawnVariableLookup } from "./spawn-variables";
 import { extensionNodesFingerprint } from "./extension-nodes";
 
@@ -153,6 +155,8 @@ export function compileGraphDocument(
     inputAssets?: HydrateGraphOptions["inputAssets"];
     /** The project's Global Events: their nodes compile with the asset's current fields. */
     globalEvents?: HydrateGraphOptions["globalEvents"];
+    /** The project's Animation Graphs: Anim Graph Variable nodes compile with the Enum of the variable they name. */
+    animGraphs?: HydrateGraphOptions["animGraphs"];
     /** The default Save Game, resolved: Get and Set Save nodes compile with their field's current type. */
     saveGameDefinition?: HydrateGraphOptions["saveGameDefinition"];
     dataAssets?: HydrateGraphOptions["dataAssets"];
@@ -195,6 +199,7 @@ export function compileGraphDocument(
       id === classId ? (options.parentClassId ?? null) : null);
   // Spawn nodes take the picked Class's Expose on Spawn inputs, in function graphs too (which carry no members).
   typeOptions.spawnVariables = serialized ? spawnVariableLookupForCompile(classId, serialized, options) : undefined;
+  typeOptions.animVariables = serialized ? animVariableLookupForCompile(classId, serialized, options) : undefined;
   // Calls compile with the signatures of the functions and Custom Events they name, as the canvas shows them.
   Object.assign(typeOptions, callSignatureOptions(classId, options));
   const bound = serialized
@@ -352,6 +357,8 @@ export function compileGraphDocument(
     command: consoleCommandFromGraph(logic, classId),
     ...metadata,
     ...(components ? { components } : {}),
+    // Code reads each component on the Class's objects by its Get node's name (`hero.movement`).
+    ...(components?.length && options.changedByCode ? { componentMembers: codeComponentMembers(components).map(({ name, component }) => ({ name, componentId: component.id })) } : {}),
     ...trustGatedField(compiledPieces.flatMap((piece) => piece.trustGatedNodes)),
   };
 }
@@ -607,6 +614,8 @@ export function graphCompileSignature(
   globalEvents?: HydrateGraphOptions["globalEvents"],
   /** The default Save Game: a Get or Set Save node compiles differently once its field's type changes. */
   saveGameDefinition?: HydrateGraphOptions["saveGameDefinition"],
+  /** The project's Animation Graphs: an Anim Graph Variable node compiles differently once its variable is another Enum. */
+  animGraphs?: HydrateGraphOptions["animGraphs"],
 ): string {
   const payload = [...documents]
     .map((doc) => ({
@@ -621,7 +630,7 @@ export function graphCompileSignature(
   return JSON.stringify(
     inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined && globalEvents === undefined && saveGameDefinition === undefined
       ? (nodes === "[]" ? payload : { graphs: payload, ...extensionNodes })
-      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, saveGame: saveGameFingerprint(saveGameDefinition), ...extensionNodes },
+      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, saveGame: saveGameFingerprint(saveGameDefinition), ...(animGraphs?.some((entry) => Object.keys(entry.enums).length > 0) ? { animGraphs: fnv1a(JSON.stringify(animGraphs)) } : {}), ...extensionNodes },
   );
 }
 
@@ -645,6 +654,8 @@ export type GraphCompileCacheOptions = {
   instrumentExecutionTrace?: boolean;
   inputAssets?: HydrateGraphOptions["inputAssets"];
   globalEvents?: HydrateGraphOptions["globalEvents"];
+  /** The project's Animation Graphs; part of a Class's cache key by the Enums its nodes take (`animVariablesFingerprint`). */
+  animGraphs?: HydrateGraphOptions["animGraphs"];
   /** The default Save Game, resolved; part of the cache key by its fields' shapes (`saveGameFingerprint`). */
   saveGameDefinition?: HydrateGraphOptions["saveGameDefinition"];
   dataAssets?: HydrateGraphOptions["dataAssets"];
@@ -706,6 +717,21 @@ function spawnVariableLookupForCompile(
   return spawnVariableLookup({
     classId,
     members: content.members,
+    otherClassGraphs: options.spawnClassGraphs ?? options.otherClassGraphs,
+    parentOf: parentLookup(options.parentOf ?? ((id) => (id === classId ? (options.parentClassId ?? null) : null))),
+  });
+}
+
+/** The Enums a Class's Anim Graph Variable nodes take: its own components, the other Classes' graphs, the hierarchy. */
+function animVariableLookupForCompile(
+  classId: string,
+  content: SerializedGraph,
+  options: ClassPrefabContext & Pick<GraphCompileCacheOptions, "animGraphs">,
+): AnimVariableLookup | undefined {
+  return animVariableLookup({
+    animGraphs: options.animGraphs,
+    classId,
+    components: content.components,
     otherClassGraphs: options.spawnClassGraphs ?? options.otherClassGraphs,
     parentOf: parentLookup(options.parentOf ?? ((id) => (id === classId ? (options.parentClassId ?? null) : null))),
   });
@@ -799,6 +825,12 @@ function graphDocumentCompileCacheKey(
     spawnVariables: isLogicGraphPayload(doc.content)
       ? undefined
       : spawnVariablesFingerprint(doc.content, spawnVariableLookupForCompile(classId, doc.content, {
+          ...options,
+          parentClassId: doc.parentClassId,
+        })),
+    animVariables: isLogicGraphPayload(doc.content)
+      ? undefined
+      : animVariablesFingerprint(doc.content, animVariableLookupForCompile(classId, doc.content, {
           ...options,
           parentClassId: doc.parentClassId,
         })),
@@ -947,6 +979,7 @@ function compileGraphDocumentCached(
       instrumentExecutionTrace: options.instrumentExecutionTrace,
       inputAssets: options.inputAssets,
       globalEvents: options.globalEvents,
+      animGraphs: options.animGraphs,
       saveGameDefinition: options.saveGameDefinition,
       dataAssets: options.dataAssets,
       enums: options.enums,
@@ -1346,9 +1379,10 @@ export function compileAnimGraphScripts(
       scripts.push(...compiled);
     } catch (error) {
       if (options.throwOnError) {
-        throw new Error(`Animation Graph ${entry.name ?? entry.guid} could not be compiled:${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        throw new Error(`Animation Graph ${entry.name ?? entry.guid} could not be compiled: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
-      console.error(`[play] failed to compile AnimationGraph ${entry.path}`, error);
+      if (options.onCodegenError) options.onCodegenError(entry, error);
+      else console.error(`[play] failed to compile AnimationGraph ${entry.path}`, error);
     }
   }
   return scripts;

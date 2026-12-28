@@ -57,6 +57,11 @@ export interface CodeApiScope {
   bindInput(listener: (ctx: ScriptContext) => unknown): (() => void) | null;
   /** The shared base class of engine base `classId`, whose prototype holds the engine members Code calls on `this`. */
   engineBase(classId: string): abstract new () => object;
+  /**
+   * A class code passes to an engine function: the class id a class pin holds, also for a JavaScript class (the name of
+   * the code's own class or its Parent), and for each of an array's. Anything else is as it is.
+   */
+  classValue(value: unknown): unknown;
   /** Function Library `classId` as a value in Code: an object of its functions by camelCase name (`ScriptHost`). */
   library(classId: string): unknown;
   /**
@@ -86,6 +91,8 @@ export interface CodeApiCalls {
   bindInput?(call: CodeApiCall, listener: (ctx: ScriptContext) => unknown): (() => void) | null;
   /** The table's base class for an engine class (`CodeClassTable.engineBase`). */
   engineBase?(classId: string): abstract new () => object;
+  /** The class id of a class the table built or gives as a base; undefined for any other function. */
+  classIdOf?(value: object): string | undefined;
   /** Function Library `classId`'s functions (`CodeApiScope.library`). */
   library?(classId: string): unknown;
   /**
@@ -168,6 +175,10 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
     engineBase(classId) {
       if (!calls.engineBase) throw new Error("This script host has no engine base classes.");
       return calls.engineBase(classId);
+    },
+    classValue(value) {
+      if (typeof value === "function") return calls.classIdOf?.(value) ?? value;
+      return Array.isArray(value) && value.some((entry) => typeof entry === "function") ? value.map((entry) => this.classValue(entry)) : value;
     },
     library(classId) {
       if (!calls.library) throw new Error("This script host has no Function Libraries.");

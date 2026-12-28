@@ -3,7 +3,7 @@ import { CompletionContext, type CompletionResult } from "@codemirror/autocomple
 import { javascript } from "@codemirror/lang-javascript";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
-import { codeCompletions } from "../components/code-completion";
+import { codeCompletions, completingInText } from "../components/code-completion";
 import { codeHeaderForSave } from "../services/code-compiler";
 import { codeCompletionSource } from "./code-completions";
 import { codeParentMembers } from "./code-parent-members";
@@ -28,6 +28,16 @@ async function complete(marked: string): Promise<CompletionResult | null> {
 async function labels(marked: string): Promise<string[]> {
   return (await complete(marked))?.options.map((option) => option.label) ?? [];
 }
+
+describe("completingInText", () => {
+  it.each([
+    ["// see this.|", true], ["/* this.| */", true], ['const a = "this.|";', true], ["const a = 'this.|", true],
+    ["const a = `this.| ${b}`;", true], ["const a = /this.|/;", true],
+    ["const a = `at ${this.|}`;", false], ["this.|", false], ["// done\nthis.|", false], ["/* x */ this.|", false], ['"a" + this.|', false],
+  ])("%s is text: %s", (marked, text) => {
+    expect(completingInText(stateAt(marked))).toBe(text);
+  });
+});
 
 describe("Engine and Math in a Code tab's completions", () => {
   it("offer Engine and Math while a name is typed in an expression", async () => {

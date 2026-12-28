@@ -124,6 +124,12 @@ export function ContentBrowserAssetPane({
       cancelPending();
       gridActions.openAssetMenu(...args);
     },
+    // A rename a key ended still holds the focus here; the grid takes it as its field goes. A click away has moved it.
+    finishRename: (...args) => {
+      const pane = paneRef.current;
+      if (pane?.contains(document.activeElement)) pane.focus({ preventScroll: true });
+      gridActions.finishRename(...args);
+    },
   }), [cancelPending, gridActions, pointerDown]);
   return (
     <>

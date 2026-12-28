@@ -33,17 +33,29 @@ function expectSameVec(actual: Vec, expected: Vec) {
   expectClose(actual.z, expected.z);
 }
 
-/** Wheel and drag over the viewport's middle: zoom, then look (3D) or pan (2D). */
+/**
+ * Wheel and drag over the viewport's middle: zoom, then look (3D) or pan (2D). The drag's events carry their own times,
+ * a frame apart. In 2D a drag that leaves the press within the hold time pans and a later one draws a selection box, and
+ * Playwright's mouse waits until the page has handled the press before it sends a move: on a slow runner that wait alone
+ * outlasts the hold time.
+ */
 async function moveEditorCamera(page: Page) {
   const box = (await page.getByTestId("viewport-canvas").boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.wheel(0, -400);
-  await page.mouse.down();
-  await page.mouse.move(x + 60, y + 30, { steps: 6 });
-  await page.mouse.move(x + 120, y + 50, { steps: 6 });
-  await page.mouse.up();
+  const session = await page.context().newCDPSession(page);
+  // Started a second ago, so no event is dated after the moment it is sent.
+  let at = Date.now() / 1000 - 1;
+  const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", dx: number, dy: number) => session.send("Input.dispatchMouseEvent", {
+    type, x: x + dx, y: y + dy, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: type === "mouseMoved" ? 0 : 1, timestamp: (at += 0.016),
+  });
+  await mouse("mousePressed", 0, 0);
+  for (let step = 1; step <= 6; step++) await mouse("mouseMoved", step * 10, step * 5);
+  for (let step = 1; step <= 6; step++) await mouse("mouseMoved", 60 + step * 10, 30 + step * 20 / 6);
+  await mouse("mouseReleased", 120, 50);
+  await session.detach();
 }
 
 /** From now on, records what a press at the viewport's middle would hit on each frame while the scene is ready. */

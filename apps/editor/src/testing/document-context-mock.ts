@@ -299,6 +299,8 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     thumbnailsEnabled: false,
     collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: [] }),
     checkPlayContent: async () => [],
+    checkOpenGraphs: async () => [],
+    subscribeGraphChecks: unsubscribe,
     collectEditorUtilityScripts: async () => [],
     loadAssetDocument: async () => null,
     collectPlaySpritePayloads: async () => new Map(),
@@ -414,6 +416,10 @@ export function documentContextMock(
     useActiveDocumentId: () => useMockValue().activeDocumentId,
     useTabOrder: () => useMockValue().tabOrder,
     useOpenDocumentTabs: () => useMockValue().openDocuments,
+    useOpenDocumentValue: <T,>(id: string | null | undefined, select: (document: OpenDocument | undefined) => T): T => {
+      const { openDocuments } = useMockValue();
+      return select(id ? openDocuments.find((doc) => doc.id === id) : undefined);
+    },
     useOpenDocument: (id: string | null | undefined) => {
       const { openDocuments } = useMockValue();
       return id ? openDocuments.find((doc) => doc.id === id) : undefined;

@@ -231,6 +231,8 @@ export type RenderDiagnostics = {
     rttPresenting: boolean;
     contextLost: boolean;
   };
+  /** An editor viewport's preparation of what a selection draws for the first time (`SelectionWarmUp`); null in any other view. */
+  selectionWarmUp?: import("./selection-warm-up").SelectionWarmUpDiagnostics | null;
   /** Textures the Engine holds and their estimated GPU bytes (`estimateTextureMemory`). */
   textureMemory?: { bytes: number; textures: number };
   /** The world Scene's decals: how many, how many drew and batches, and how many waited for their Material's program. */

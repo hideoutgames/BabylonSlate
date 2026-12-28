@@ -223,11 +223,14 @@ export class SharedOutlineOwner {
     // A source admitted by a mask draw (an occluder's, or a LOD level's) is not
     // a requested target. Releasing it here would register it again on the next
     // draw and dirty its attributes, so a membership change would churn them.
-    // It stays while any outline is active; every other source follows the targets.
-    const retainLate = [...this.views].some((view) => view.active);
+    // It stays while any outline is active; every other source follows the targets, but none goes while a view keeps
+    // a group: an editor's selection comes and goes, and each source it dropped and took back would have the whole
+    // Scene probed.
+    const views = [...this.views], retainAll = views.some((view) => view.keepsGroups), retainLate = retainAll || views.some((view) => view.active);
     const kept = new Set(requiredSources);
     for (const [source, record] of this.sources) {
       if (requiredSources.has(source)) continue;
+      if (retainAll) this.lateSources.add(source);
       if (retainLate && this.lateSources.has(source)) kept.add(source);
       else this.releaseSource(source, record);
     }
@@ -244,7 +247,7 @@ export class SharedOutlineOwner {
         instance.instancedBuffers[SHARED_OUTLINE_ATTRIBUTE] = this.identityFor(instance);
     }
   }
-  /** Admit a late instance source/LOD only when its actual mask draw needs it. */
+  /** Admit a late instance source/LOD only when its actual mask draw needs it, or ahead of it (`SelectionWarmUp`). */
   prepareRenderSource(source: Mesh): void {
     if (source.hasThinInstances || this.sources.has(source)) return;
     const master = source._masterMesh;
@@ -489,6 +492,40 @@ export class SharedOutlineView {
     for (const entry of this.contributions.values()) if (entry.targets.length > 0) return true;
     return false;
   }
+  private kept: ReadonlySet<SharedOutlineGroup> = new Set();
+  /**
+   * The groups whose targets a graph of this view holds while nothing of them is outlined. An editor viewport keeps the
+   * selection's: a graph built without them is built again, scene targets and all, by the first selection and again by
+   * each one that follows an empty one. Their passes stay disabled while the group is inactive.
+   */
+  keepGroups(groups: readonly SharedOutlineGroup[]): void {
+    if (this.isDisposed || (groups.length === this.kept.size && groups.every((group) => this.kept.has(group)))) return;
+    this.kept = new Set(groups);
+    this.revision++;
+    if (!this.planned) this.releaseStyles();
+    if (groups.length === 0) this.owner.reconcile();
+  }
+  get keepsGroups(): boolean { return this.kept.size > 0; }
+  keepsGroup(group: SharedOutlineGroup): boolean { return this.kept.has(group); }
+  /** Whether the outline task of each graph is to rehearse, and whether the current one still has to (`rehearsePasses`). */
+  private rehearses = false;
+  private rehearsal = false;
+  /**
+   * Has the view's outline task compile the programs its kept groups compose with and draw them once although nothing is
+   * outlined, every group reading inactive so that nothing shows: the first selection's frame then waits for neither.
+   * So does the task of each graph built after, until false.
+   */
+  rehearsePasses(rehearse: boolean): void { this.rehearses = this.rehearsal = rehearse && !this.isDisposed; }
+  /** Whether a rehearsal is still to be drawn. */
+  get rehearsalAsked(): boolean { return this.rehearsal && this.kept.size > 0; }
+  /** A graph has a new outline task, whose programs draw for the first time again. */
+  rehearseAgain(): void { this.rehearsal = this.rehearses; }
+  /** The asked rehearsal was drawn, or what it stands for. */
+  endRehearsal(): void { this.rehearsal = false; }
+  /** Whether a graph of this view holds `group`'s targets: something of it is outlined, or the view keeps it. */
+  plansGroup(group: SharedOutlineGroup): boolean { return this.planned && (this.kept.has(group) || this.groupActive(group)); }
+  /** Whether a graph of this view has an outline task: something is outlined, or the view keeps a group. */
+  get planned(): boolean { return !this.isDisposed && (this.kept.size > 0 || this.active); }
   /** Publish a complete host snapshot or retain the previous accepted snapshot. */
   replaceContributions(entries: ReadonlyMap<string, SharedOutlineContribution>, occluders: readonly AbstractMesh[] | null): void {
     if (this.isDisposed) throw new Error("Shared outline view is disposed.");
@@ -518,7 +555,7 @@ export class SharedOutlineView {
     }
     this.occluders = nextOccluders;
     this.revision++;
-    if (!this.active) this.releaseStyles();
+    if (!this.planned) this.releaseStyles();
   }
   /**
    * True when every entry already equals its stored, validated contribution, so normalizing the snapshot would
@@ -536,9 +573,9 @@ export class SharedOutlineView {
   rewriteStyles(): void { this.preparedRevision = -1; }
   /** Style data changes are independent of graph/material topology. */
   prepare(): void {
-    // Only an active prepare records its revision; every activity change bumps it.
+    // Only a planned prepare records its revision; every change of what is planned bumps it.
     if (this.preparedRevision === this.revision) return;
-    if (!this.active) { this.releaseStyles(); return; }
+    if (!this.planned) { this.releaseStyles(); return; }
     const count = 2 ** Math.ceil(Math.log2(Math.max(16, this.owner.maximumIdentity + 1)));
     const maxSize = this.scene.getEngine().getCaps().maxTextureSize;
     // Second half stores fade metadata in the same sampler. Keeping this layout

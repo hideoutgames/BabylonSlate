@@ -16,6 +16,7 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { treeGuideSegments, treePath } from "./tree-guides";
 import { InlineRenameInput } from "./inline-rename";
+import { TOUCH_ROW_HEIGHT, useScaledHeight } from "./touch-ui";
 import { cn } from "@haptic/ui/lib/utils";
 import { CONTEXT_MENU_MOVE_TOLERANCE_PX } from "./use-context-menu";
 import { doubleTapWindowMs, dragArmDelayMs, holdDelayMs } from "./gesture-timing";
@@ -27,7 +28,7 @@ import {
   HIDDEN_VIEWPORT_HEIGHT,
 } from "./windowed-slice";
 
-/** Row height matches `--chrome-row` (28px). */
+/** Row height matches `--chrome-row` (28px), which Touch Target Size scales in the touch layout. */
 export const TREE_ROW_HEIGHT = 28;
 /** How far a line turns in toward a row, short of its disclosure and icon. */
 const TREE_BRANCH_WIDTH = 8;
@@ -88,9 +89,17 @@ const TREE_TONE_CLASS: Record<TreeRowTone, string> = {
   destructive: "text-destructive",
 };
 
+/** A piece of a row's label; `muted` draws it in the muted text colour. */
+export interface TreeLabelPart {
+  text: string;
+  muted?: boolean;
+}
+
 export interface TreeViewNode {
   id: string;
   label: string;
+  /** `label` in pieces, for a row that draws part of it muted. Joined with single spaces they are exactly `label`. */
+  labelParts?: readonly TreeLabelPart[];
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
@@ -103,7 +112,7 @@ export interface TreeViewNode {
   /** Optional type cue, rendered between the disclosure and the label. */
   icon?: ReactNode;
   muted?: boolean;
-  /** Tints the label with a status colour: an added (`success`), changed (`warning`) or removed (`destructive`) item. */
+  /** Tints the label, except its muted parts, with a status colour: an added (`success`), changed (`warning`) or removed (`destructive`) item. */
   tone?: TreeRowTone;
   /** Double-click / double-tap on the label (or F2) requests an inline rename. */
   renamable?: boolean;
@@ -158,6 +167,9 @@ export interface TreeViewProps {
   onRenameDone?: (id: string, name: string | null) => void;
   /** Why a row's new name is refused; the rename stays open showing it (`InlineRenameInput.validate`). */
   validateRename?: (id: string, name: string) => string | null;
+  /** Rows as tall as a whole press area, for a phone's touch layout. */
+  touchRows?: boolean;
+  /** A height of the caller's own, taken as it is; without one the rows follow Touch Target Size. */
   rowHeight?: number;
   emptyLabel?: string;
   "data-testid"?: string;
@@ -235,11 +247,14 @@ export function TreeView({
   onRenameRequest,
   onRenameDone,
   validateRename,
-  rowHeight = TREE_ROW_HEIGHT,
+  touchRows = false,
+  rowHeight: ownRowHeight,
   emptyLabel = "Nothing here yet",
   "data-testid": testId,
   "aria-label": accessibleName = "Tree",
 }: TreeViewProps) {
+  const scaledRowHeight = useScaledHeight(touchRows ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT);
+  const rowHeight = ownRowHeight ?? scaledRowHeight;
   const treeId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -265,9 +280,11 @@ export function TreeView({
   const pendingRevealId = useRef<string | null>(null);
   useEffect(() => {
     if (previousSelectedId.current !== selectedId) {
+      const previous = previousSelectedId.current;
       previousSelectedId.current = selectedId;
       pendingRevealId.current = selectedId ?? null;
-      setActiveId(selectedId ?? null);
+      // A selection that ends leaves the keyboard on its row.
+      setActiveId((current) => selectedId ?? current ?? previous ?? null);
     }
     const index = pendingRevealId.current == null ? undefined : indexById.get(pendingRevealId.current);
     if (index === undefined) return;
@@ -296,6 +313,33 @@ export function TreeView({
   }, [renamingId, indexById, rowHeight]);
   const activeKey = activeId ?? selectedId;
   const activeRowIndex = activeKey == null ? undefined : indexById.get(activeKey);
+  // An active row that goes (deleted, filtered out) hands the keyboard to the row that takes its place: the next one
+  // that stays, else the one before, never the first row of the tree.
+  const rowsBefore = useRef({ nodes, key: activeKey });
+  useLayoutEffect(() => {
+    const before = rowsBefore.current;
+    rowsBefore.current = { nodes, key: activeKey };
+    if (before.nodes === nodes || before.key == null || indexById.has(before.key)) return;
+    const gone = before.nodes.findIndex((node) => node.id === before.key);
+    if (gone < 0) return;
+    const stays = (node: TreeViewNode) => indexById.has(node.id);
+    let { depth } = before.nodes[gone]!;
+    // Under a folder that collapsed, that folder.
+    for (let index = gone - 1; index >= 0 && depth > 0; index -= 1) {
+      const row = before.nodes[index]!;
+      if (row.depth >= depth) continue;
+      depth = row.depth;
+      const now = nodes[indexById.get(row.id) ?? -1];
+      if (!now) continue;
+      if (now.hasChildren && !now.expanded) {
+        setActiveId(now.id);
+        return;
+      }
+      break;
+    }
+    const heir = before.nodes.slice(gone + 1).find(stays) ?? before.nodes.slice(0, gone).reverse().find(stays);
+    if (heir) setActiveId(heir.id);
+  }, [nodes, indexById, activeKey]);
   const activeIndex = activeRowIndex ?? 0;
   const activeNode = nodes[activeIndex];
   const rowId = (id: string) => `${treeId}-${encodeURIComponent(id)}`;
@@ -1000,7 +1044,7 @@ export function TreeView({
                     className={cn(
                       "relative -mr-0.5 flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none",
                       // On a tablet the press reaches past the small button, over the row's height.
-                      rowHeight >= 44 ? "size-11" : "size-5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-1",
+                      rowHeight >= 44 ? "size-11" : "size-5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:inset-y-[calc((20px-var(--chrome-row,28px))/2)]",
                     )}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
@@ -1039,7 +1083,7 @@ export function TreeView({
                       value={node.renameValue ?? node.label}
                       aria-label={`Rename ${node.label}`}
                       data-testid={`tree-rename-${node.id}`}
-                      className="relative"
+                      className="relative max-h-full"
                       validate={validateRename ? (name) => validateRename(node.id, name) : undefined}
                       onDone={(name, reason) => {
                         onRenameDone(node.id, name);
@@ -1064,7 +1108,14 @@ export function TreeView({
                     )}
                     data-tone={node.tone}
                   >
-                    {node.label}
+                    {node.labelParts
+                      ? node.labelParts.map((part, at) => (
+                          <Fragment key={at}>
+                            {at > 0 ? " " : null}
+                            <span className={part.muted ? "text-muted-foreground" : undefined}>{part.text}</span>
+                          </Fragment>
+                        ))
+                      : node.label}
                   </span>
                 )}
                 {node.labelSuffix && renamingId !== node.id ? (

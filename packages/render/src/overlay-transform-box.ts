@@ -314,7 +314,7 @@ function skipOverlayBoxVisual(mesh: AbstractMesh): boolean {
     editorColliderVisual?: boolean;
     uiControl2DDecoration?: boolean;
   } | null;
-  // A control is framed by its own Width and Height, not by a thumb past its end, which does not grow with them.
+  // A control is framed by its own Width and Height, not by a part past its end, which does not grow with them.
   return Boolean(meta?.editorPickProxy || meta?.editorColliderVisual || meta?.uiControl2DDecoration);
 }
 

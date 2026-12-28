@@ -73,21 +73,22 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
       const target = liveActor(actor);
       const vector = finiteVector(force as never, 0);
       const dt = Number(deltaSeconds);
-      // A force acts for this tick's game time: impulse = force × Delta Seconds.
-      if (!target || !vector || !(dt > 0)) return;
+      // A force acts for this tick's game time: impulse = force × Delta Seconds. One of no length, as when a Scene
+      // starts, still warns about a body that cannot move.
+      if (!target || !vector || !(dt >= 0)) return;
       onBody(target, () => services.addImpulse?.(target, scale(vector, dt), 1, "Add Force"));
     },
     addTorque: (actor, torque, deltaSeconds) => {
       const target = liveActor(actor);
       const vector = finiteVector(torque as never, 0);
       const dt = Number(deltaSeconds);
-      if (!target || !vector || !(dt > 0)) return;
+      if (!target || !vector || !(dt >= 0)) return;
       onBody(target, () => {
         const center = services.physicsVelocity?.(target)?.centerOfMass;
-        const couple = center ? torqueCouple(scale(vector, dt), center) : null;
+        const couple = center ? torqueCouple(vector, center) : null;
         if (!couple) return;
-        services.addImpulseAtPoint?.(target, couple.impulse, couple.at, "Add Torque");
-        services.addImpulseAtPoint?.(target, scale(couple.impulse, -1), couple.opposite, "Add Torque");
+        services.addImpulseAtPoint?.(target, scale(couple.impulse, dt), couple.at, "Add Torque");
+        services.addImpulseAtPoint?.(target, scale(couple.impulse, -dt), couple.opposite, "Add Torque");
       });
     },
     setMotionType: (actor, motionType) => {
