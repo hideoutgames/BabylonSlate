@@ -424,6 +424,28 @@ describe("realizeParticleGraph", () => {
       }
     });
 
+  it("keeps a Per Particle Random's value for the particle's life in an Update node, and rolls an Every Read one each frame", () => {
+    for (const [lock, rate, lifetime] of [["perParticle", 30, 9], ["perParticle", 3, 0.3], ["everyRead", 30, 9]] as const) {
+      const doc = withSpine([node("size", "update.size")], [node("random", "random.range", { lock })], [edge("random", "out", "size", "size")]);
+      doc.nodes = doc.nodes.map((entry) => entry.id === "create" ? { ...entry, properties: { ...entry.properties, "default:lifetime": [lifetime] } }
+        : entry.id === "output" ? { ...entry, properties: { "default:emitRate": [rate] } } : entry);
+      const { system } = built(realize(planOf(doc)).result);
+      system.start(0);
+      /** Every size each particle, by Babylon's id for one life, was drawn with. */
+      const seen = new Map<number, Set<number>>();
+      for (let frame = 0; frame < 90; frame += 1) {
+        step(system);
+        for (const particle of system.particles) if (particle.age > 0) seen.set(particle.id, (seen.get(particle.id) ?? new Set()).add(particle.size));
+      }
+      const lives = [...seen.values()];
+      expect(lives.length).toBeGreaterThan(3);
+      if (lock === "perParticle") {
+        for (const sizes of lives) expect(sizes.size).toBe(1);
+        expect(new Set(lives.map((sizes) => [...sizes][0])).size).toBe(lives.length);
+      } else expect(lives[0]!.size).toBeGreaterThan(80);
+    }
+  });
+
   it.each(["world", "local"] as const)("hands Spawn Emitter each particle's world position and velocity in %s Space", (space) => {
     const fired: { position: Vector3; velocity: Vector3 }[] = [];
     const { system, world } = underTurnedEmitter(space, [node("shape", "shape.point"), node("move", "update.basicPosition"),

@@ -40,7 +40,6 @@ import {
   ParticleNumberMathBlockOperations,
 } from "@babylonjs/core/Particles/Node/Blocks/particleNumberMathBlock";
 import {
-  ParticleRandomBlock,
   ParticleRandomBlockLocks,
 } from "@babylonjs/core/Particles/Node/Blocks/particleRandomBlock";
 import { ParticleSmoothStepBlock } from "@babylonjs/core/Particles/Node/Blocks/particleSmoothStepBlock";
@@ -90,6 +89,7 @@ import { HapticConeShapeBlock, HapticSphereShapeBlock } from "./particle-radial-
 import { HapticSpawnBlock, type ParticleSpawnSink } from "./particle-spawn";
 import { BUILTIN_PARTICLE_NOISE, type ParticleNoiseSource } from "./particle-noise";
 import { particleOwnValues } from "./particle-own-values";
+import { HapticBoundBlock, HapticRandomBlock } from "./particle-value-blocks";
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 
 /**
@@ -750,7 +750,7 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
     return { blocks: [block], inputs: {}, outputs: { out: block.output } };
   },
   "random.range": ({ name, operation }) => {
-    const block = new ParticleRandomBlock(name);
+    const block = new HapticRandomBlock(name);
     block.lockMode = operation.properties.lock === "everyRead" ? ParticleRandomBlockLocks.None : ParticleRandomBlockLocks.PerParticle;
     return { blocks: [block], inputs: { min: block.min, max: block.max }, outputs: { out: block.output } };
   },
