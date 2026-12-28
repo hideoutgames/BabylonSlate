@@ -8,7 +8,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type {
   MaterialDocument,
   MaterialFunctionDocument,
-  MaterialTextureFilter,
+  MaterialTextureRead,
 } from "@haptic/shader-graph";
 import {
   createMaterialPreviewScene,
@@ -72,7 +72,7 @@ export function createParticleMaterialResolver(options: {
   documents: ReadonlyMap<string, MaterialDocument>;
   functions?: ReadonlyMap<string, MaterialFunctionDocument>;
   resolveTexture?: (guid: string) => Texture | null;
-  acquireTexture?: (guid: string, scene: Scene, filter?: MaterialTextureFilter) => ResourceLease<Texture> | null;
+  acquireTexture?: (guid: string, scene: Scene, read?: MaterialTextureRead) => ResourceLease<Texture> | null;
 }): {
   acquire: (guid: string, owner: ParticleMaterialOwner) => ResourceLease<NodeMaterial> | null;
   dispose: () => void;

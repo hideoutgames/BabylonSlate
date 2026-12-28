@@ -28,4 +28,6 @@ test("Nearest Texture Filtering switches a frozen Material's texture live, both 
   expect(result.off.between).toBeGreaterThan(1000);
   expect(result.restored.between).toBeGreaterThan(1000);
   expect({ on: result.on.between, loadedWhileOn: result.loadedWhileOn.between }).toEqual({ on: 0, loadedWhileOn: 0 });
+  // Half black and half white is half the light, whichever way the texture is read and whatever blends its texels.
+  for (const [name, light] of Object.entries(result.light)) expect(Math.abs(light - 0.5), `${name}: ${light}`).toBeLessThanOrEqual(0.02);
 });

@@ -5,6 +5,7 @@ import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Scene } from "@babylonjs/core/scene";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
+import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Material } from "@babylonjs/core/Materials/material";
@@ -29,7 +30,9 @@ import { setNearestTextures, setPixelArtTextureFilter, setPixelArtTextures } fro
 import { setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { applyUserInterfaceFallback } from "./overlay-texture-quad";
 import { isUnlitMaterial } from "./unlit-material";
+import { QualityTextureBlock } from "./texture-quality";
 import { nodeBlockName } from "./test-support/material-node-blocks";
+import { takeColorUploads } from "./texture-test-fixtures";
 import { worldDebugFingerprint } from "./world-debug";
 
 const disposers: Array<() => void> = [];
@@ -1154,8 +1157,8 @@ describe("material library", () => {
       },
     );
     library.acquire(scene, "mat-1", doc);
-    // A Texture Parameter's texture is sampled linearly.
-    expect(resolveTexture).toHaveBeenCalledWith("tex-1", undefined);
+    // A Texture Parameter's texture is sampled linearly, here as Color.
+    expect(resolveTexture).toHaveBeenCalledWith("tex-1", "linearColor");
   });
 
   it("samples a texture picked on a Nearest Texture Sample nearest and without mipmaps, and smoothly elsewhere", () => {
@@ -1261,6 +1264,36 @@ describe("material library", () => {
       expect(f.library.setParameter(f.scene, "cutout", "Albedo", { kind: "texture", textureAssetGuid: "next" })).toBe(true);
       await vi.waitFor(() => expect([f.filter("first"), f.filter("next")]).toEqual([BLEND, SNAP]));
     });
+  });
+
+  it.each([["a Material", undefined], ["a component's own", { instanceKey: "slot|mesh" }]] as const)(
+    "gives the Color and the Data samples of one Texture Parameter each their upload, also of a picture set later (%s)", async (_name, options) => {
+    const scene = host(), cache = new ResourceCache();
+    takeColorUploads(scene.getEngine() as NullEngine);
+    disposers.push(() => cache.dispose());
+    const library = new MaterialLibrary({
+      acquireTexture: (guid, owner, read) => acquireMaterialTexture(cache, guid, owner.getEngine(), new Uint8Array([guid.length]), materialTextureSampling(read)),
+      textureIdentity: (guid) => guid,
+    });
+    disposers.push(() => library.dispose());
+    const doc = textureDocument("first");
+    doc.nodes.push({ id: "mask", type: "texture.sample", position: { x: 0, y: 0 }, properties: { colorSpace: "data" } });
+    doc.edges.push(
+      { id: "texture-mask", sourceNodeId: "texture", sourcePinId: "out", targetNodeId: "mask", targetPinId: "texture" },
+      { id: "mask-output", sourceNodeId: "mask", sourcePinId: "g", targetNodeId: "output", targetPinId: "roughness" },
+    );
+    const acquired = library.acquire(scene, "material", doc, options);
+    if (!acquired.ok) throw new Error(acquired.diagnostics[0]!.message);
+    expect(await acquired.ready).toEqual([]);
+    const material = acquired.material as NodeMaterial;
+    /** Each sample's picture, and whether the GPU makes it linear. */
+    const samples = () => Object.fromEntries(material.attachedBlocks.flatMap((block) => block instanceof QualityTextureBlock && block.sourceTexture
+      ? [[block.convertToLinearSpace ? "color" : "data", [cache.resourceKey(block.sourceTexture)?.split("\0")[0], !block.sourceTexture.gammaSpace]]] : []));
+    expect(samples()).toEqual({ color: ["first", true], data: ["first", false] });
+    expect(library.setParameter(scene, "material", "Albedo", { kind: "texture", textureAssetGuid: "another" }, options)).toBe(true);
+    await vi.waitFor(() => expect(samples()).toEqual({ color: ["another", true], data: ["another", false] }));
+    expect(library.setParameter(scene, "material", "Albedo", { kind: "texture", textureAssetGuid: null }, options)).toBe(true);
+    expect(samples()).toEqual({ color: ["", true], data: ["", true] });
   });
 
   it("releases material texture ownership without disposing an independent view's lease", async () => {

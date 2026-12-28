@@ -30,7 +30,7 @@ Samples a texture at a chosen mip level instead of the level the GPU would pick.
 
 | Setting | Description |
 | --- | --- |
-| Color Space | Color (sRGB) converts the texture to linear. Data (Linear) leaves the values unchanged. |
+| Color Space | Color (sRGB) converts the texture to linear light before its pixels are blended. Data (Linear) leaves the values unchanged. |
 | Texture | The texture asset to sample when the Texture pin is unconnected. |
 
 ## Notes

@@ -2,7 +2,7 @@ import { installedAssetHeader, installedEnvironmentInfo, environmentTextureConta
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Scene } from "@babylonjs/core/scene";
-import type { MaterialTextureFilter } from "@haptic/shader-graph";
+import type { MaterialTextureRead } from "@haptic/shader-graph";
 import { CubeTexture, type ICubeTextureCreationOptions } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -36,6 +36,11 @@ export interface TextureSamplingOptions {
    * texture cannot be a framebuffer's attachment, so reading one back fails without an error and gives zeros.
    */
   readable?: boolean;
+  /**
+   * Uploads the image as colors (an sRGB format): the GPU makes each texel linear before it blends texels and mip levels,
+   * and the shader does not. Only where `colorUpload` allows it; an upload of its own beside one of the plain numbers.
+   */
+  color?: boolean;
 }
 
 interface CacheEntry {
@@ -246,7 +251,19 @@ function uploadSamplingKey(options: TextureSamplingOptions = {}): string {
     options.invertY === false ? "0" : "1",
     options.isCube ? "1" : "0",
     options.readable ? "1" : "0",
+    options.color ? "1" : "0",
   ].join(":");
+}
+
+/**
+ * `options` with `color` only where the device and the upload can take it and it changes something. A cube and a KTX2 keep the plain
+ * numbers. So does an image that is never blended (nearest texels, no mip levels): it looks the same either way, and
+ * its Color, Data and 2D uses share one upload.
+ */
+function colorUpload(engine: AbstractEngine, options: TextureSamplingOptions, bytes: Uint8Array | Blob): TextureSamplingOptions {
+  if (!options.color) return options;
+  const blends = !options.noMipmap || options.samplingMode !== Texture.NEAREST_SAMPLINGMODE;
+  return blends && engine.getCaps().supportSRGBBuffers && !options.isCube && !options.readable && !isKtx2Source(bytes) ? options : { ...options, color: false };
 }
 
 function samplingKey(options: TextureSamplingOptions = {}): string {
@@ -430,7 +447,7 @@ export class ResourceCache {
     options: TextureSamplingOptions = {},
   ): boolean {
     const normalized = {
-      ...options,
+      ...colorUpload(engine, options, bytes),
       anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)),
     };
     const existing = cache.entries.get(`${assetGuid}\0${contentKey(bytes)}`);
@@ -450,7 +467,7 @@ export class ResourceCache {
   /** A lease owns one exact generation. Reading its resource never acquires again. */
   acquireTexture(assetGuid: string, engine: AbstractEngine, bytes: Uint8Array | Blob,
     options: TextureSamplingOptions = {}): ResourceLease<Texture | CubeTexture> {
-    options = { ...options, anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)) };
+    options = { ...colorUpload(engine, options, bytes), anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)) };
     const lease = this.lease(this.prepareTexture(assetGuid, engine, bytes, options));
     return { ...lease, key: `${lease.key}\0${samplingKey(options)}` };
   }
@@ -848,7 +865,7 @@ export class ResourceCache {
               options.samplingMode ?? Texture.TRILINEAR_SAMPLINGMODE,
               Constants.TEXTURETYPE_UNSIGNED_BYTE,
               undefined,
-              false,
+              options.color === true,
             );
             rawTex.name = blobUrl;
             rawTex.url = blobUrl;
@@ -858,7 +875,7 @@ export class ResourceCache {
           noMipmap: options.noMipmap ?? false,
           invertY: options.invertY !== false && !flipV,
           samplingMode: options.samplingMode ?? Texture.TRILINEAR_SAMPLINGMODE,
-          useSRGBBuffer: false,
+          useSRGBBuffer: options.color === true,
           mimeType: ktx2.mimeType,
           forcedExtension: ktx2.forcedExtension,
           ...(options.readable ? { loaderOptions: { forceRGBA: true } } : {}),
@@ -1300,9 +1317,11 @@ export const MATERIAL_TEXTURE_SAMPLING: TextureSamplingOptions = {
   invertY: false,
 };
 
-/** A Material's sampling of a texture for a Texture Sample's Filter: Nearest is pixel art's, without the flip. */
-export function materialTextureSampling(filter?: MaterialTextureFilter): TextureSamplingOptions | undefined {
-  return filter === "nearest" ? PIXEL_ART_TEXTURE_SAMPLING : undefined;
+/** A Material's sampling of a texture for how it reads it: Nearest is pixel art's, without the flip. */
+export function materialTextureSampling(read?: MaterialTextureRead): TextureSamplingOptions | undefined {
+  if (read === "linearColor") return { color: true };
+  if (read === "nearestColor") return { ...PIXEL_ART_TEXTURE_SAMPLING, color: true };
+  return read === "nearest" ? PIXEL_ART_TEXTURE_SAMPLING : undefined;
 }
 
 const WRAP_MODES = { clamp: Texture.CLAMP_ADDRESSMODE, mirror: Texture.MIRROR_ADDRESSMODE } as const;
@@ -1364,23 +1383,23 @@ export function acquireMaterialTexture(
 
 /** One material generation owns its sampled textures; compiler callbacks only borrow. */
 export function materialTextureBindings(
-  acquire: ((guid: string, filter?: MaterialTextureFilter) => ResourceLease<Texture> | null) | undefined,
+  acquire: ((guid: string, read?: MaterialTextureRead) => ResourceLease<Texture> | null) | undefined,
   identity?: (guid: string) => string | undefined,
 ) {
   const leases = new Map<string, ResourceLease<Texture>>();
-  const bindingKey = (guid: string, filter?: MaterialTextureFilter) => `${guid}\0${identity?.(guid) ?? ""}\0${filter ?? "linear"}`;
+  const bindingKey = (guid: string, read?: MaterialTextureRead) => `${guid}\0${identity?.(guid) ?? ""}\0${read ?? "linear"}`;
   return {
-    resolve(guid: string, filter?: MaterialTextureFilter): Texture | null {
-      const key = bindingKey(guid, filter);
+    resolve(guid: string, read?: MaterialTextureRead): Texture | null {
+      const key = bindingKey(guid, read);
       const current = leases.get(key);
       if (current && !isDisposedGpuTexture(current.resource)) return current.resource;
-      const next = acquire?.(guid, filter);
+      const next = acquire?.(guid, read);
       if (!next) return null;
       leases.set(key, next);
       current?.release();
       return next.resource;
     },
-    ready(guid: string, filter?: MaterialTextureFilter) { return leases.get(bindingKey(guid, filter))?.ready; },
+    ready(guid: string, read?: MaterialTextureRead) { return leases.get(bindingKey(guid, read))?.ready; },
     prune(textures: readonly BaseTexture[]) {
       const used = new Set(textures);
       const generations = new Set(textures.flatMap((texture) => {
