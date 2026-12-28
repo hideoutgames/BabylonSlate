@@ -40,9 +40,19 @@ Some nodes exist only in editor tool graphs and show a striped **Editor Only** f
 
 These nodes wait until the change finishes, then run **Completed** or **Failed**, with an **Error** message on failure. Entry edits can be undone like any other edit; a new Data Tree is saved as a file straight away.
 
+## Nodes that need a game
+
+Editor tools run without a game, so **Add Node** and paste leave out the nodes that need one, and one already in the graph is an error in **Compiler Results**:
+
+- **Actors, components and Scenes**, with everything that acts on them: transforms, spawning, physics, navigation, audio, particles, animation, Timelines, Behaviour Trees, sprites, tilemaps, lights, cameras, materials and Scene Layers. The variables, functions and events of engine classes are left out too.
+- **Input**, the mouse cursor and the viewport.
+- **Game time**: [Get Delta Seconds](class/get-delta-seconds.md), the frame count, the game and real time, time dilation, timers, tweens, [Delay One Tick](class/delay-one-tick.md) and [Retriggerable Delay](class/retriggerable-delay.md). A [Delay](class/delay.md) works and counts real time.
+- **The running session**: [Get Game Instance](class/get-game-instance.md), the subsystem Get nodes, Save Games, scalability, pausing and quitting, console commands, [Create Object](class/create-object.md), Script Interface calls, Global Events and loading assets.
+- **Color palettes, curve assets and Global Parameters**, which are given only to a running game. **Draw Debug** nodes have no view to draw in.
+
+Everything else works: math, text, Arrays, Maps, Structures, Enums, flow control, variables, functions, custom events, Event Dispatchers, random values, dates and times of day, device and project information, **Print**, and the [Data](data.md) and Asset Registry nodes, such as [Get Assets by Type](class/get-assets-by-type.md).
+
 ## Notes
 
-- Editor tools run without a game, so their graphs' **Add Node** leaves out the nodes that act on one: input, cameras, lights, materials, sprites, Scenes, Scene Layers and loading assets, and the variables, functions and events of engine components and actors. The Asset Registry nodes, such as [Get Assets by Type](class/get-assets-by-type.md), do work in them.
-- Editor tools cannot use [Get Game Instance](class/get-game-instance.md) or the subsystem Get nodes, because no game is running.
 - Editor tool classes are left out of exported games.
 - For tools written in JavaScript or TypeScript with access to project files, see [Extensions](../projects/extensions.md).

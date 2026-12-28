@@ -322,7 +322,7 @@ export function nativeEventStubs(
 }
 
 /** Whether a script catalog node is legal on a Class graph for this parent. */
-function isAnimCatalogNode(nodeId: string): boolean {
+export function isAnimCatalogNode(nodeId: string): boolean {
   return nodeId.startsWith("anim.");
 }
 
@@ -366,11 +366,11 @@ export function classLineageIncludesAny(classIds: readonly string[], options?: C
 }
 
 /** Engine bases, besides Object itself, whose graphs offer actor nodes only from a dragged actor. */
-const ACTOR_NODES_FROM_ACTORS_BASES = ["GameInstance", "FunctionLibrary", "BTTask", "BTDecorator", "BTService", "BTComposite", "EditorUtilityObject"];
+const ACTOR_NODES_FROM_ACTORS_BASES = ["GameInstance", "FunctionLibrary", "BTTask", "BTDecorator", "BTService", "BTComposite"];
 
 /**
  * Whether Add Node offers actor nodes in this graph only from a dragged actor: an Object, Game Instance, Function
- * Library, Behaviour Tree or Editor Utility Object graph. Their own class is no actor, so an actor node left on Self is
+ * Library or Behaviour Tree graph (an editor tool's lists none, `nodeWorksInEditorTool`). Their own class is no actor, so an actor node left on Self is
  * an error there (`pin.self_not_target`). Every other graph offers them as they are, also one whose class is no actor
  * either (a Scene Layer's script, a subsystem). An Animation Graph's rule and pose graphs name Object as their parent,
  * but are none of these.

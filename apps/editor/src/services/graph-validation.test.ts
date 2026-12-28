@@ -1880,20 +1880,23 @@ describe("scriptPaletteNodes", () => {
     );
   });
 
-  it("offers actor nodes only from a dragged actor in the five graphs whose class is none, and as they are everywhere else", () => {
+  it("offers actor nodes only from a dragged actor in the graphs whose class is none, never in an editor tool's, and as they are everywhere else", () => {
     const parentOf = (id: string) => ({ Quest: "Object", Match: "GameInstance", Patrol: "BTTask", "SceneLayer:hud": "SceneLayer", "Scene:main": "Scene" })[id] ?? engineParentOf(id) ?? null;
     const hidden = (options: ScriptPaletteOptions) => new Set(scriptPaletteNodes(registry, { parentOf, ...options })
       .filter((node) => node.outOfContext === true).map((node) => node.id));
     const actorNodes = ["transform.setLocation", "actor.destroy", "actor.getOwner", "component.get", "actor.attachToBone", "camera.possess", "camera.possessWithBlend"];
     for (const parentClass of [
-      "Object", "Quest", "GameInstance", "Match", "FunctionLibrary", "EditorFunctionLibrary", "EditorUtilityObject",
+      "Object", "Quest", "GameInstance", "Match", "FunctionLibrary",
       "BTTask", "Patrol", "BTDecorator", "BTService", "BTComposite",
     ]) {
       const rows = hidden({ parentClass });
-      // Editor tools have no camera to possess, so those nodes are not listed there at all.
-      const listed = parentClass.startsWith("Editor") ? actorNodes.filter((id) => !id.startsWith("camera.")) : actorNodes;
-      expect([parentClass, listed.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
+      expect([parentClass, actorNodes.filter((id) => !rows.has(id))]).toEqual([parentClass, []]);
       expect([parentClass, ["debug.print", "actor.spawn"].filter((id) => rows.has(id))]).toEqual([parentClass, []]);
+    }
+    // An editor tool has no actor to drag from.
+    for (const parentClass of ["EditorFunctionLibrary", "EditorUtilityObject"]) {
+      const listed = new Set(scriptPaletteNodes(registry, { parentOf, parentClass }).map((node) => node.id));
+      expect([parentClass, actorNodes.filter((id) => listed.has(id))]).toEqual([parentClass, []]);
     }
     // From an exec wire none is listed there either, from an actor each is, and one placed keeps the error for an empty Target.
     const nodes = scriptPaletteNodes(registry, { parentOf, parentClass: "GameInstance" });

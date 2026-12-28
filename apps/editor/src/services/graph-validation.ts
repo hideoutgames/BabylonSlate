@@ -41,6 +41,7 @@ import {
   diagnostic,
   typedValueSlotOfPinType,
   isLatentFunctionKey,
+  graphNodeTitle,
   missingEnumMemberIn,
   structValueProblemsIn,
   type TypedValueSlot,
@@ -60,6 +61,7 @@ import {
 } from "@haptic/object-model";
 import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
 import { collectImplementedInterfaceContexts, collectParentEventIds, collectParentFunctionSignatures } from "../lib/overridable-functions";
+import { nodeWorksInEditorTool } from "../lib/editor-tool-nodes";
 import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "./graph-class-symbols";
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { stampMemberReferences } from "./member-reference-stamp";
@@ -74,7 +76,6 @@ import {
 } from "@haptic/scripting-nodes";
 import { warnDebugTierConsoleCommands, warnReservedConsoleCommandNames } from "@haptic/debugger";
 import {
-  GET_GAME_INSTANCE_NODE_ID,
   isEditorUtilityChain,
   isLineageNativeEventAllowed,
   lineageNativeEventBases,
@@ -457,7 +458,8 @@ function joinClassIds(classIds: readonly string[]): string {
 /**
  * Host-lineage rules the palette also enforces, so pasted or stale nodes are
  * reported: lifecycle events outside their lineage, Get <Subsystem> classes
- * and both runtime getters in editor utility graphs.
+ * and, in an editor tool's graph, every node that needs a running game
+ * (`nodeWorksInEditorTool`).
  */
 function hostLineageDiagnostics(
   graphs: readonly LogicGraph[],
@@ -522,10 +524,11 @@ function hostLineageDiagnostics(
         );
         continue;
       }
-      if (node.typeId === GET_GAME_INSTANCE_NODE_ID && editorHost) {
+      const def = editorHost && node.typeId !== SUBSYSTEM_GET_NODE_ID ? defaultNodeRegistry().get(node.typeId) : undefined;
+      if (def && !nodeWorksInEditorTool(def, node.properties)) {
         report(
           "gameInstance.editor_host",
-          "Get Game Instance is not available in editor utility graphs, which run without a game. Delete the node.",
+          `${graphNodeTitle(node, defaultNodeRegistry())} is not available in editor utility graphs, which run without a game. Delete the node.`,
           node.id,
         );
         continue;

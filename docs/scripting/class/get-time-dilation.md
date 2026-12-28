@@ -15,4 +15,4 @@ Returns how fast game time runs.
 ## Notes
 
 - Change it with [**Set Time Dilation**](set-time-dilation.md) or the `slomo` console command.
-- Returns 1 in Editor Utility Objects, which do not run a simulation.
+- Not available in [editor tools](../editor-scripting.md#nodes-that-need-a-game)' graphs, which run without a game. In an editor tool written in Code it returns 1.
