@@ -497,7 +497,7 @@ it("draws a Pixel Art picture's outlines from masks of the world's samples, and 
     "Scene Effects Pixel Art Resolve", "Scene Effects Pixel Art Outlines", "Scene Effects Pixel Art Present"]);
   // The masks are asked for alone: the picture's own pass draws the lines, after the resolve, in game pixels.
   expect(tasks.map((task) => task.externalCompose)).toEqual([true]);
-  expect(chain.displayColorComposesOutlines).toBe(false);
+  expect([...chain.displayColorPrograms.keys()]).toEqual([false]);
   expect(fragments(DISPLAY_COLOR_SHADER)[0]!.defines).not.toContain("OUTLINE");
   expect(fragments(SHARED_OUTLINE_COMPOSE_SHADER)).toEqual([]);
   expect(fragments(PIXEL_ART_OUTLINE_SHADER).map((effect) => effect.defines)).toEqual(["#define PIXEL_ART_SAMPLES 2\n"]);
