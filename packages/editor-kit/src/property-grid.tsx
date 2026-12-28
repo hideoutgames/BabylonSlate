@@ -1468,8 +1468,9 @@ export function PropertySectionTitle({
   aside?: ReactNode;
 }) {
   return (
-    <h3 className="flex min-w-0 items-center gap-2 px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+    // An aside that leaves the title no room goes under it.
+    <h3 className="flex min-w-0 flex-wrap items-center gap-x-2 px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">
+      <span className="min-w-0 flex-auto truncate">{children}</span>
       {aside}
     </h3>
   );

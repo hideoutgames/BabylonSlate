@@ -1897,7 +1897,7 @@ export function TilemapPaint({
               localId={terrainBrush.localId}
               tileset={terrainBrush.tileset}
               atlas={atlases.get(terrainBrush.brush.guid) ?? null}
-              className="size-7 rounded-sm ring-1 ring-border pointer-coarse:size-[var(--touch-control)]"
+              className="size-7 shrink-0 rounded-sm ring-1 ring-border pointer-coarse:size-[var(--touch-control)]"
             />
           ) : (
             <TileThumb
@@ -1907,7 +1907,7 @@ export function TilemapPaint({
               atlas={decoded ? atlases.get(decoded.guid) ?? null : null}
               selected={false}
               onSelect={() => {}}
-              className="size-7 pointer-coarse:size-[var(--touch-control)]"
+              className="size-7 shrink-0 pointer-coarse:size-[var(--touch-control)]"
               testId="tilemap-selected-tile"
             />
           )}

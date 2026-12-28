@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { IPAD_TEST_TAG } from "./ipad-tag";
-import { closeSettings, enableTouchLayout, openMainScene, openTestProject } from "./open-test-project";
+import { closeSettings, createContentBrowserAsset, enableTouchLayout, openMainScene, openTestProject } from "./open-test-project";
 
 /** Sets Engine Settings > Accessibility > Touch Target Size, a slider in steps, with its keys. */
 async function setTouchTargetSize(page: Page, scale: number): Promise<void> {
@@ -106,5 +106,36 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
       expect(row!.y + row!.height).toBeLessThanOrEqual(tree!.y + tree!.height + 0.5);
       await page.keyboard.press("Escape");
     }
+  });
+
+  test("a list row's name and buttons stay in a narrow Inspector", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await enableTouchLayout(page);
+    await openTestProject(page);
+    /** The buttons and names under `root` that leave its sides or show less than their whole text. */
+    const cut = (root: string) => page.getByTestId(root).evaluate((panel) => {
+      const sides = panel.getBoundingClientRect();
+      return [...panel.querySelectorAll("button, [data-testid^='tilemap-layer-'] span, h3 > span:first-child")].filter((element) => {
+        const box = element.getBoundingClientRect();
+        return box.left < sides.left - 0.5 || box.right > sides.right + 0.5 || (element.tagName === "SPAN" && element.scrollWidth > element.clientWidth);
+      }).map((element) => element.getAttribute("aria-label") ?? element.textContent);
+    });
+
+    await setTouchTargetSize(page, 2);
+    await createContentBrowserAsset(page, "Tilemap", "Overworld");
+    await page.getByTestId("document-tab-select").filter({ hasText: "Overworld" }).tap();
+    await page.getByTestId("tilemap-layers-duplicate").tap();
+    await expect(page.locator('[data-testid^="tilemap-layer-visibility-"]')).toHaveCount(2);
+    expect(await cut("tilemap-details")).toEqual([]);
+
+    // The mouse still rests on Save All, whose tooltip covers the Content Browser tab.
+    await page.mouse.move(600, 450);
+    await createContentBrowserAsset(page, "SpriteAnimation", "Walk");
+    await page.getByTestId("document-tab-select").filter({ hasText: "Walk" }).tap();
+    await page.getByTestId("sprite-animation-collision-shapes-add").tap();
+    await page.getByTestId("sprite-animation-collision-shapes-add-box").tap();
+    await expect(page.getByTestId("sprite-animation-collision-shapes-row-0-delete")).toBeVisible();
+    expect(await cut("sprite-animation-editor")).toEqual([]);
   });
 });

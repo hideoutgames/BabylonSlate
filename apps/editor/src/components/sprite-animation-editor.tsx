@@ -840,7 +840,7 @@ export function SpriteAnimationDetails({
       ) : null}
       <PropertySectionTitle
         aside={
-          <span className="flex items-center gap-1">
+          <span className="flex flex-wrap items-center gap-1">
             <Button
               type="button"
               size="sm"
