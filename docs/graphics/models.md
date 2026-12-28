@@ -11,7 +11,7 @@ When a file refers to texture files outside it, pick them together with the mode
 | Created asset | When |
 | --- | --- |
 | [Model](../assets/model.md) | Always. |
-| [Material](../assets/material.md) and [Texture](../assets/texture.md) assets | For the file's materials and images. A file with no materials gets one plain grey Material. |
+| [Material](../assets/material.md) and [Texture](../assets/texture.md) assets | For the file's materials and images. A file with no materials gets one plain grey Material, or one that shows its vertex colors. |
 | [Skeleton](../assets/skeleton.md) | When the model is rigged with a skin, or built from parented mesh parts. |
 | [Animation](../assets/animation.md) | One per animation clip in the file. A clip that only [moves textures](#moving-textures) gets none. |
 
@@ -32,7 +32,7 @@ A Model has one material slot per material in the file.
 - On a Mesh component, **Material** replaces every slot for that one actor. Choose **Model Materials** to go back to the Model's slots, or **None** for the engine's grey checker.
 - Meshes with no Material draw a grey checker, so missing materials are easy to spot. Its squares are 25 cm wide and line up with the world, not the mesh: scaling a mesh never stretches them, and neighbouring meshes' squares line up. A moving mesh slides under its squares. Far away and at grazing angles the squares blend into an even grey, so distant surfaces do not shimmer. The checker is lit like any other surface, so a 3D scene needs a [light](lighting.md) for it to show. A new Scene and a **Blank** project's scene have none: add a light, or the meshes draw black.
 
-Haptic never draws the material stored in the file, in scenes, Play, previews or thumbnails: the import turns each one into a Material asset, and the slot draws that. Each imported Material is a graph you can edit: base color, metallic, roughness, normal, emission and occlusion (which darkens only light from the environment), with the file's opacity and sidedness. Features the file uses that Haptic does not draw, such as clear coat or sheen, are left out. Images the file samples with nearest filtering, as pixel-art models do, import with the **Pixel Art** usage and keep their hard-edged texels.
+Haptic never draws the material stored in the file, in scenes, Play, previews or thumbnails: the import turns each one into a Material asset, and the slot draws that. Each imported Material is a graph you can edit: base color, metallic, roughness, normal, emission and occlusion (which darkens only light from the environment), with the file's opacity and sidedness. Features the file uses that Haptic does not draw, such as clear coat or sheen, are left out. Colors painted on a mesh's vertices multiply the base color through a [**Vertex Color**](../scripting/material/vertex-color.md) node. Images the file samples with nearest filtering, as pixel-art models do, import with the **Pixel Art** usage and keep their hard-edged texels.
 
 A texture on the file's second UV set reads it through a [**UV**](../scripting/material/uv.md) node on **UV 1**, and a texture the file offsets, scales or rotates goes through a [**Transform UV**](../scripting/material/transform-uv.md) node. A texture on a third or later UV set leaves that slot empty, so it draws the grey checker, and the imported Material asset says so. Points and lines in a file are not drawn.
 

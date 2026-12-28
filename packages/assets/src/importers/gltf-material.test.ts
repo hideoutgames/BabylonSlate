@@ -27,6 +27,27 @@ describe("imported glTF material graphs", () => {
     expect(lowerMaterialDocument(extended.document).ok).toBe(true);
   });
 
+  it("multiplies vertex colors into the base color, and their alpha into the opacity of what blends", () => {
+    const factors = { baseColorFactor: [0.5, 0.5, 0.5, 0.5] };
+    const imported = (vertexColors: "rgb" | "rgba", pbr: Record<string, unknown>, alphaMode = "OPAQUE") =>
+      importedGltfMaterial("Tinted", { name: "Tinted", unlit: false, albedoImageIndex: null, textureImages: [0], vertexColors, source: { alphaMode, pbrMetallicRoughness: pbr } }, ["albedo"]);
+    /** What a pin of the Material Output is the product of. */
+    const product = ({ document }: ReturnType<typeof imported>, nodeId: string, pin: string): string[] => {
+      const edge = document.edges.find((entry) => entry.targetNodeId === nodeId && entry.targetPinId === pin);
+      if (!edge) return [];
+      const source = document.nodes.find((node) => node.id === edge.sourceNodeId)!;
+      return source.type === "math.multiply" ? [...product({ document } as never, source.id, "a"), ...product({ document } as never, source.id, "b")] : [`${source.type} ${edge.sourcePinId}`];
+    };
+    const textured = imported("rgba", { ...factors, baseColorTexture: { index: 0 } }, "BLEND");
+    expect(product(textured, "output", "baseColor")).toEqual(["const.vec3 out", "texture.sample rgb", "input.vertexColor rgb"]);
+    expect(product(textured, "output", "opacity")).toEqual(["const.float out", "texture.sample a", "input.vertexColor a"]);
+    expect(lowerMaterialDocument(textured.document).ok).toBe(true);
+    // Colors without an alpha, or a Material that ignores it, leave the opacity alone.
+    expect(product(imported("rgb", factors, "BLEND"), "output", "opacity")).toEqual(["const.float out"]);
+    const opaque = imported("rgba", factors);
+    expect([product(opaque, "output", "baseColor"), product(opaque, "output", "opacity")]).toEqual([["const.vec3 out", "input.vertexColor rgb"], []]);
+  });
+
   it("darkens only indirect light by the occlusion texture, at its strength", () => {
     const result = importedGltfMaterial("Stone", { name: "Stone", unlit: false, albedoImageIndex: null, textureImages: [0], source: {
       occlusionTexture: { index: 0, strength: 0.6 },

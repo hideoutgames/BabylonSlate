@@ -45,18 +45,25 @@ const UNSUPPORTED_MODEL_FORMAT =
  * an empty settings tab.
  */
 
-/** Material document for an imported glTF material slot. */
+/** The Material of a file without materials: its image if it has one, else plain grey or the meshes' vertex colors. */
 function importedMaterialPayload(
   name: string,
   textureGuid: string | undefined,
-  unlit: boolean,
+  hasVertexColors: boolean,
 ): Record<string, unknown> {
   // With no image there is nothing to sample, and a sampler with no image reads black.
   const document = textureGuid
-    ? createImportedMaterialDocument({ textureGuid, shadingModel: unlit ? "unlit" : "pbr" })
+    ? createImportedMaterialDocument({ textureGuid, shadingModel: "pbr" })
     : createDefaultMaterialDocument(name);
+  if (hasVertexColors && !textureGuid) {
+    const base = document.edges.find((edge) => edge.targetPinId === "baseColor")!;
+    const color = document.nodes.find((node) => node.id === base.sourceNodeId)!;
+    Object.assign(color, { type: "input.vertexColor", properties: {} });
+    base.sourcePinId = "rgb";
+  }
   return { ...document, name } as unknown as Record<string, unknown>;
 }
+
 export async function importModel(
   bytes: Uint8Array,
   options: ImportOptions,
@@ -177,7 +184,7 @@ function importFromBrowse(
       version: MATERIAL_PAYLOAD_VERSION,
       dependencies: textureGuid ? [textureGuid] : [],
       parentClass: null,
-      payload: importedMaterialPayload(materialName, textureGuid, false),
+      payload: importedMaterialPayload(materialName, textureGuid, browse.bareVertexColors !== undefined),
       chunks: [],
     });
   } else {

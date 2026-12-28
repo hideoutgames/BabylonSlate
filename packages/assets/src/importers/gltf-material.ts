@@ -179,25 +179,31 @@ export function importedGltfMaterial(
     if (uv) wire(uv.node, uv.pin, sampleId, "uv");
     return sampleId;
   };
-  const channel = (id: string, values: number[], texture: string | null, pin: string) => {
+  const channel = (id: string, values: number[], ...factors: Array<{ node: string; pin: string } | null>) => {
     if (ignored.has(id)) return;
-    const value = factor(`${id}-factor`, values);
-    if (!texture) { wire(value, "out", "output", id); return; }
-    const multiply = add(`${id}-multiply`, "math.multiply");
-    wire(value, "out", multiply, "a");
-    wire(texture, pin, multiply, "b");
-    wire(multiply, "out", "output", id);
+    let product = { node: factor(`${id}-factor`, values), pin: "out" };
+    for (const other of factors) {
+      if (!other) continue;
+      const multiply = add(`${id}-multiply${product.node === `${id}-factor` ? "" : `-${other.node}`}`, "math.multiply");
+      wire(product.node, product.pin, multiply, "a");
+      wire(other.node, other.pin, multiply, "b");
+      product = { node: multiply, pin: "out" };
+    }
+    wire(product.node, product.pin, "output", id);
   };
+  const texel = (node: string | null, pin: string) => node ? { node, pin } : null;
   const base = Array.isArray(pbr.baseColorFactor) ? pbr.baseColorFactor : [];
   const albedo = sample("albedo", pbr.baseColorTexture, "color");
-  channel("baseColor", [number(base[0], 1), number(base[1], 1), number(base[2], 1)], albedo, "rgb");
-  channel("opacity", [number(base[3], 1)], albedo, "a");
+  // glTF multiplies a mesh's vertex colors, which are linear, into the base color and its alpha.
+  const vertexColor = material.vertexColors ? add("vertex-color", "input.vertexColor") : null;
+  channel("baseColor", [number(base[0], 1), number(base[1], 1), number(base[2], 1)], texel(albedo, "rgb"), texel(vertexColor, "rgb"));
+  channel("opacity", [number(base[3], 1)], texel(albedo, "a"), material.vertexColors === "rgba" ? texel(vertexColor, "a") : null);
   const metallicRoughness = ignored.has("metallic") ? null : sample("metallic-roughness", pbr.metallicRoughnessTexture, "data");
-  channel("metallic", [number(pbr.metallicFactor, 1)], metallicRoughness, "b");
-  channel("roughness", [number(pbr.roughnessFactor, 1)], metallicRoughness, "g");
+  channel("metallic", [number(pbr.metallicFactor, 1)], texel(metallicRoughness, "b"));
+  channel("roughness", [number(pbr.roughnessFactor, 1)], texel(metallicRoughness, "g"));
   const emission = Array.isArray(source.emissiveFactor) ? source.emissiveFactor : [];
   const strength = number(record(extensions.KHR_materials_emissive_strength).emissiveStrength, 1);
-  channel("emissive", [0, 1, 2].map((i) => number(emission[i], 0) * strength), sample("emission", source.emissiveTexture, "color"), "rgb");
+  channel("emissive", [0, 1, 2].map((i) => number(emission[i], 0) * strength), texel(sample("emission", source.emissiveTexture, "color"), "rgb"));
   // glTF occlusion darkens only indirect light, which is what Environment Influence scales.
   const occlusion = ignored.has("environmentInfluence") ? null : sample("occlusion", source.occlusionTexture, "data");
   if (occlusion) {

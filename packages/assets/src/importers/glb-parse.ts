@@ -40,7 +40,11 @@ export interface GlbBrowseMaterial {
   albedoImageIndex: number | null;
   /** True when the glTF material uses `KHR_materials_unlit`. */
   unlit: boolean;
+  /** A mesh that draws with it has vertex colors (`COLOR_0`), with an alpha or without. */
+  vertexColors?: GltfVertexColors;
 }
+
+export type GltfVertexColors = "rgb" | "rgba";
 
 export interface GlbBrowseAnimation {
   name: string;
@@ -57,6 +61,8 @@ export interface GlbBrowseParse {
   rigKind: GlbRigKind;
   /** The rig's bones with their parents and rest pose; empty when `rigKind` is "none". */
   bones: SkeletonBone[];
+  /** The vertex colors of the meshes that name no material. */
+  bareVertexColors?: GltfVertexColors;
   /** The file draws something: it has at least one glTF mesh (an animation library has none). */
   hasMeshes: boolean;
   /** A clip moves a mesh, or a node above one, or changes its blend shapes. Material animations do not count. */
@@ -660,6 +666,7 @@ function browseFromGltfJson(
   }
 
   const images_out = images;
+  const vertexColors = gltfVertexColors(json);
   const materials: GlbBrowseMaterial[] = materialsJson.map((entry, i) => {
     const material = entry as Record<string, unknown>;
     const name =
@@ -684,8 +691,10 @@ function browseFromGltfJson(
         (material.extensions as Record<string, unknown> | undefined)
           ?.KHR_materials_unlit,
       ),
+      ...(vertexColors.has(i) ? { vertexColors: vertexColors.get(i)! } : {}),
     };
   });
+  const bareVertexColors = vertexColors.get(null);
 
   const nodesJson = Array.isArray(json.nodes) ? json.nodes : [];
   const skinsJson = Array.isArray(json.skins) ? json.skins : [];
@@ -699,7 +708,27 @@ function browseFromGltfJson(
   );
 
   const hasMeshes = Array.isArray(json.meshes) && json.meshes.length > 0;
-  return { materials, images: images_out, animations, rigKind, bones, hasMeshes, animatesMeshes };
+  return { materials, images: images_out, animations, rigKind, bones, hasMeshes, animatesMeshes, ...(bareVertexColors ? { bareVertexColors } : {}) };
+}
+
+/** Every mesh primitive of the file, with its attributes' accessors. */
+function gltfPrimitives(json: Record<string, unknown>): Array<{ attributes: Record<string, unknown>; material?: unknown; mode?: unknown }> {
+  const meshes = Array.isArray(json.meshes) ? json.meshes as Array<{ primitives?: unknown } | null> : [];
+  return meshes.flatMap((mesh) => Array.isArray(mesh?.primitives) ? mesh.primitives as Array<Record<string, unknown> | null> : [])
+    .map((primitive) => ({ ...primitive, attributes: (primitive?.attributes ?? {}) as Record<string, unknown> }));
+}
+
+/** The vertex colors (`COLOR_0`) of the meshes that draw with each material, by its index; null for those that name none. */
+function gltfVertexColors(json: Record<string, unknown>): Map<number | null, GltfVertexColors> {
+  const colors = new Map<number | null, GltfVertexColors>();
+  const accessors = Array.isArray(json.accessors) ? json.accessors as Array<{ type?: unknown } | null> : [];
+  for (const { attributes, material } of gltfPrimitives(json)) {
+    const color = attributes.COLOR_0;
+    if (typeof color !== "number") continue;
+    const index = typeof material === "number" ? material : null;
+    if (colors.get(index) !== "rgba") colors.set(index, accessors[color]?.type === "VEC4" ? "rgba" : "rgb");
+  }
+  return colors;
 }
 
 /**
