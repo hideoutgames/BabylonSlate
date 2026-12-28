@@ -2,9 +2,9 @@ import type { LayerComponents } from "./layer-components";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   BACKGROUND_BLUR_CLASS_ID,
-  clampCameraFieldOfView,
+  componentValueRange,
   CUSTOM_COLLISION_PRESET,
-  DEFAULT_CAMERA_FIELD_OF_VIEW,
+  holdToRange,
   parseBackgroundBlurProperties,
   isOverlayScrollClass,
   isUIControl2DClass, PORTAL_CLASS_ID,
@@ -24,6 +24,7 @@ import {
   isLockedEngineClassId,
 } from "@haptic/object-model";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
+import { componentVariableDefault } from "./component-authoring";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RagdollWorldSync } from "./ragdoll-sync";
 import { spriteLookOfComponent, type RenderCommandEmitter } from "./render-command-emitter";
@@ -72,12 +73,13 @@ interface RuntimePropertyWritesHost {
 }
 
 /**
- * What writing `next` to a component's variable stores, for a script and a timeline track alike: a Camera's Field of View
- * is held to the angles it can draw with, and a value that is no finite number leaves it as it is.
+ * What writing `next` to a component's variable stores, for a script and a timeline track alike: a number with a range
+ * (`componentValueRange`) is held to it, so Get reads what is drawn, and a value that is no finite number leaves it as it is.
  */
 export function storedComponentWrite(component: ActorComponent, name: string, next: unknown): unknown {
-  if (component.classId !== "CameraComponent" || name !== "fieldOfView") return next;
-  return Number.isFinite(next) ? clampCameraFieldOfView(next as number) : component.getVariable(name) ?? DEFAULT_CAMERA_FIELD_OF_VIEW;
+  const range = componentValueRange(component.classId, name);
+  if (!range) return next;
+  return Number.isFinite(next) ? holdToRange(next as number, range) : component.getVariable(name) ?? componentVariableDefault(component.classId, name, "3d");
 }
 
 /**

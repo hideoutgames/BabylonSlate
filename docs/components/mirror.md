@@ -16,8 +16,8 @@ Select an actor, then choose **Add Component > Rendering > Mirror**. You can als
 | --- | --- |
 | Enabled | Shows the mirror. Off hides the surface and stops its reflection. Default on. |
 | Reflects | What the mirror draws live: **Everything**, **Moving Actors** or **Environment**. See [Cheaper reflections](#cheaper-reflections). Default Everything. |
-| Width | Width along local X, in centimetres. Default 200. |
-| Height | Height along local Y, in centimetres. Default 200. |
+| Width | Width along local X, in centimetres, 1 or more. Default 200. |
+| Height | Height along local Y, in centimetres, 1 or more. Default 200. |
 | Resolution Scale | Reflection resolution as a fraction of the resolution the view renders at, from 0.1 to 1. With [FSR Upscaling](../graphics/post-processing.md#project-effects) on, that is its lower render resolution. Lower values look softer and save GPU time and memory. Default 1. |
 | Update Rate | How often the reflection draws again in Play: **Every Frame**, **Every 2nd Frame** or **Every 4th Frame**. See [Update rate](#update-rate). Default Every Frame. |
 | Tint | Multiplies the reflection on the built-in surface. Default white. |
@@ -73,6 +73,7 @@ Assign a Material with a [**Mirror Reflection**](../scripting/material/mirror-re
 
 - World scenes only.
 - Actor and component scale also change the size.
+- A script that sets a number outside the range in [Settings](#settings) sets the nearest one in it: a **Width** of 0 sets 1. A value that is not a finite number keeps the current one.
 - Mirrors reflect opaque surfaces and the sky. Transparent surfaces, particles, water and other mirrors don't appear in the reflection.
 - No reflection is drawn for orthographic cameras; the surface keeps its last reflection, or shows black before its first. A mirror that does not reflect everything shows its probe or environment instead of black.
 - Render Target Captures that see a mirror show the reflection drawn for the main camera.

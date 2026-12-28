@@ -122,6 +122,16 @@ describe("TimelineRuntime", () => {
     expect(seen).toEqual([1, 100, 179]);
   });
 
+  it("holds a Portal's Width to its least size, however small a track makes it", () => {
+    const { runtime, owner, light, clip } = setup({ length: 4, objects: [{ id: "o", actorId: "door", tracks: [
+      { id: "wide", target: { kind: "component", componentId: "light", property: "width" }, valueType: "float", keys: [key("w0", 0, 200), key("w1", 2, 0)] },
+    ] }] });
+    (light as { classId: string }).classId = "PortalComponent";
+    runtime.play(clip);
+    const seen = [1, 1, 1].map((step) => { runtime.advance(step, [owner], () => true); return light.getVariable("width"); });
+    expect(seen).toEqual([100, 1, 1]);
+  });
+
   it("auto plays once its owner can run, and waits while it cannot", () => {
     const { runtime, owner, clip, door } = setup({ autoPlay: true });
     runtime.advance(0.5, [owner], () => false);

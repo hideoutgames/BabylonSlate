@@ -1,13 +1,20 @@
 import { inverseQuat, multiplyQuats, normalizeQuat, quatRotateVector } from "./euler";
 import type { Quat, Transform, Vec3 } from "./math-rng";
+import { holdToRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 
 export const PORTAL_CLASS_ID = "PortalComponent";
 
-/** Lowest Resolution Scale: below it the view through a portal is too coarse to pass for the place itself. */
-const MIN_PORTAL_RESOLUTION_SCALE = 0.1;
-/** The most portal views inside one another a portal can ask for. */
-export const PORTAL_MAX_RECURSION = 6;
+/** What a portal's numbers are held to by the Inspector and by a write while the game runs. */
+export const PORTAL_RANGES = {
+  width: { min: 1 },
+  height: { min: 1 },
+  /** Its most is the most portal views inside one another a portal can ask for. */
+  maxRecursion: { min: 0, max: 6, whole: true },
+  maxViewDistance: { min: 0 },
+  /** Below its least the view through a portal is too coarse to pass for the place itself. */
+  resolutionScale: { min: 0.1, max: 1 },
+} as const satisfies Record<string, ValueRange>;
 
 /** The portal a Link to names: a component of a Scene actor. */
 export type PortalLink = { actorId: string; componentId: string };
@@ -32,7 +39,7 @@ export type PortalProperties = {
   maxRecursion: number;
   /** Farthest the viewer may be for the view to draw, in world units; 0 is any distance. */
   maxViewDistance: number;
-  /** View resolution as a fraction of the viewer's, from `MIN_PORTAL_RESOLUTION_SCALE` to 1. */
+  /** View resolution as a fraction of the viewer's, within `PORTAL_RANGES`. */
   resolutionScale: number;
 };
 
@@ -59,11 +66,9 @@ export function parsePortalProperties(value: unknown): PortalProperties {
     height: positive(source.height, 2.5 * UNITS_PER_METRE),
     materialGuid: typeof source.materialGuid === "string" && source.materialGuid.trim() ? source.materialGuid.trim() : null,
     teleportEnabled: source.teleportEnabled !== false,
-    maxRecursion: finite(source.maxRecursion) ? Math.min(PORTAL_MAX_RECURSION, Math.max(0, Math.round(source.maxRecursion))) : 2,
-    maxViewDistance: finite(source.maxViewDistance) ? Math.max(0, source.maxViewDistance) : 0,
-    resolutionScale: finite(source.resolutionScale)
-      ? Math.min(1, Math.max(MIN_PORTAL_RESOLUTION_SCALE, source.resolutionScale))
-      : 1,
+    maxRecursion: finite(source.maxRecursion) ? holdToRange(source.maxRecursion, PORTAL_RANGES.maxRecursion) : 2,
+    maxViewDistance: finite(source.maxViewDistance) ? holdToRange(source.maxViewDistance, PORTAL_RANGES.maxViewDistance) : 0,
+    resolutionScale: finite(source.resolutionScale) ? holdToRange(source.resolutionScale, PORTAL_RANGES.resolutionScale) : 1,
   };
 }
 

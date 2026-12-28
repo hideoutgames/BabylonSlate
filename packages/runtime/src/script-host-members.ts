@@ -75,7 +75,6 @@ import {
   ANIMATION_TICK_MODE_PROPERTY,
   parseAnimationTickMode,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
-  clampCameraFieldOfView,
 } from "@haptic/core";
 import { Actor, ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
 import { scriptLayoutBlock, setScriptLayoutBlock, type LayoutBlockName } from "./scene-layer-layout-script";
@@ -86,6 +85,7 @@ import { createObjectMembers } from "./script-object-members";
 import { createPhysicsMembers } from "./script-physics-members";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { EMPTY_ASSET_CATALOG } from "./asset-catalog";
+import { storedComponentWrite } from "./runtime-property-writes";
 import { encodeTileGid, getTile, textureSpriteId, tileInBounds, tilemapPivot, tilemapTileIdentity } from "@haptic/assets";
 import { componentWorldTransform } from "./tween-transforms";
 import { copyPlainData } from "./plain-data";
@@ -343,13 +343,14 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     if (!layer) reportMissingComponent(tiles.component, `${node} has no effect on "{name}": its Tilemap has no layer named "${wanted}".`, "script.tilemap_layer");
     return layer ?? null;
   };
-  const writeIllumination = (target: unknown, component: ActorComponent | null | undefined, name: string, value: number | boolean | readonly number[], node: string): void => {
+  const writeIllumination = (target: unknown, component: ActorComponent | null | undefined, name: string, given: number | boolean | readonly number[], node: string): void => {
     if (!component) {
       reportMissingComponent(target, `${node} has no effect on "{name}": it has no ${node.includes("Light") ? "Light" : "Camera"} component.`);
       return;
     }
     // A value that is not a finite number keeps the current one.
-    if (typeof value !== "boolean" && ![value].flat().every(Number.isFinite)) return;
+    if (typeof given !== "boolean" && ![given].flat().every(Number.isFinite)) return;
+    const value = storedComponentWrite(component, name, given);
     const current = component.getVariable(name);
     const unchanged = Array.isArray(value)
       ? Array.isArray(current) && current.length === value.length && value.every((entry, index) => current[index] === entry)
@@ -977,7 +978,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     getCameraFieldOfView: (target) =>
       Number(cameraComponentOf(target)?.getVariable("fieldOfView") ?? 60),
-    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", clampCameraFieldOfView(Number(fov)), "Set Field of View"),
+    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", Number(fov), "Set Field of View"),
     // The view's half-height as drawn: with pixel-matched cameras, the whole ratio the authored size picks.
     getCameraOrthographicSize: (target) => {
       const size = Number(cameraComponentOf(target)?.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
