@@ -679,6 +679,7 @@ function advanceTimeLimits(
   return exceeded;
 }
 
+/** Counts the tick on every active node's Time Limits, then fails the nodes whose limit passed, the outermost first. */
 function applyTimeLimits(
   tree: EvaluationTree,
   stack: BtStackFrame[],
@@ -691,24 +692,21 @@ function applyTimeLimits(
 ): void {
   if (tree.timeLimits.size === 0) return;
   const seen = new Set<string>();
-  for (let index = stack.length - 1; index >= 0; index -= 1) {
-    const frame = stack[index]!;
+  let exceeded: string[] | null = null;
+  for (const frame of stack) {
     if (!frame.opened || seen.has(frame.nodeId)) continue;
     seen.add(frame.nodeId);
-    const node = tree.nodes.get(frame.nodeId);
-    if (!node) continue;
-    if (!advanceTimeLimits(node.id, tree.timeLimits, nodeMemory, dtSeconds)) continue;
-    failActiveNode(node, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
-    return;
+    if (advanceTimeLimits(frame.nodeId, tree.timeLimits, nodeMemory, dtSeconds)) (exceeded ??= []).push(frame.nodeId);
   }
   for (const id in lastResults) {
     if (lastResults[id] !== "running" || seen.has(id)) continue;
-    seen.add(id);
-    const node = tree.nodes.get(id);
-    if (!node) continue;
-    if (!advanceTimeLimits(node.id, tree.timeLimits, nodeMemory, dtSeconds)) continue;
-    failActiveNode(node, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
-    return;
+    if (advanceTimeLimits(id, tree.timeLimits, nodeMemory, dtSeconds)) (exceeded ??= []).push(id);
+  }
+  if (!exceeded) return;
+  for (const id of exceeded) {
+    // Failing an outer node already ended the ones inside it.
+    if (!stackContains(stack, id) && lastResults[id] !== "running") continue;
+    failActiveNode(tree.nodes.get(id)!, stack, lastResults, tree.nodes, tree.cooldownsByNode, blackboard, nodeMemory, host, breakpoints);
   }
 }
 

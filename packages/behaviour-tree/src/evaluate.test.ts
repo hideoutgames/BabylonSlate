@@ -1238,6 +1238,27 @@ describe("evaluateBehaviourTree", () => {
     expect(aborted).toEqual(parallel ? ["busy"] : []);
   });
 
+  it("counts an outer Time Limit on the ticks an inner one runs out", () => {
+    const limit = (id: string, durationMs: number): BtDecorator =>
+      ({ id, classId: "bt.decorator.timeLimit", abortMode: "none", observedKeys: [], properties: { durationMs } });
+    const root = node("root", "sequence", "bt.composite.sequence", ["retry"]);
+    root.decorators.push(limit("outer", 1000));
+    const retry = node("retry", "sequence", "bt.composite.sequence", ["wait"]);
+    retry.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", observedKeys: [], properties: { numLoops: 0 } });
+    const wait = node("wait", "task", "bt.task.wait");
+    wait.properties = { durationMs: 60_000 };
+    wait.decorators.push(limit("inner", 125));
+    const doc = tree([root, retry, wait], "root");
+    const state = initialBehaviourTreeState();
+    let ticks = 0;
+    do {
+      stepBehaviourTree(doc, state, 0.125);
+      ticks += 1;
+    } while (state.status === "running" && ticks < 50);
+    expect(state.status).toBe("failure");
+    expect(ticks).toBe(8);
+  });
+
   it("keeps a looped node's service timer across restarts, so a service slower than one iteration still fires", () => {
     const root = node("root", "sequence", "bt.composite.sequence", ["wait"]);
     root.decorators.push({
