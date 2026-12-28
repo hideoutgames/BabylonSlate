@@ -5,15 +5,30 @@ import {
   nextCopyName,
   normalizeAnimationPayload,
   type AnimationPayload,
+  type AnimationRootMotion,
   type ImportResult,
 } from "@haptic/assets";
+import { retargetedRootMotionFrom } from "./animation-root-motion";
+
+/** The Skeletons some of `animationGuids` can be retargeted to: every one but that they are all on, whose Models play them already. */
+export function retargetSkeletons<T extends { header: { guid: string; type: string; payload?: unknown } }>(
+  assets: readonly T[], animationGuids: readonly string[],
+): T[] {
+  const chosen = new Set(animationGuids);
+  const used = new Set(assets.filter(({ header }) => chosen.has(header.guid) && header.type === "Animation")
+    .map(({ header }) => normalizeAnimationPayload(header.payload ?? {}).skeletonGuid));
+  return assets.filter(({ header }) => header.type === "Skeleton" && !(used.size === 1 && used.has(header.guid)));
+}
 
 export function retargetedAnimationPayload(options: {
   source: AnimationPayload;
   sourceGuid: string;
   targetSkeletonGuid: string;
   targetModelGuid: string;
+  /** What the clip moves its actor by on the target Model, when the source has root motion. */
+  rootMotion?: AnimationRootMotion | null;
 }): AnimationPayload {
+  const { events, additive } = options.source;
   return normalizeAnimationPayload({
     clipName: options.source.clipName,
     modelGuid: options.targetModelGuid,
@@ -21,6 +36,10 @@ export function retargetedAnimationPayload(options: {
     durationMs: options.source.durationMs,
     clipDurationMs: options.source.clipDurationMs,
     sourceAnimationGuid: options.sourceGuid,
+    ...(events ? { events } : {}),
+    // A base Animation is on the source Skeleton, so its pose cannot be the target's base.
+    ...(additive && additive.base !== "animation" ? { additive } : {}),
+    ...(options.rootMotion ? { rootMotion: options.rootMotion } : {}),
   });
 }
 
@@ -62,6 +81,8 @@ export async function writeRetargetedAnimations(options: {
     guid: string;
     name: string;
     payload: AnimationPayload;
+    /** The source's Root Bone, when it has root motion. */
+    rootMotionBone?: string | null;
   }>;
   targetSkeletonGuid: string;
   targetSkeletonName: string;
@@ -99,6 +120,7 @@ export async function writeRetargetedAnimations(options: {
     clips.add(payload.clipName);
     clipsByModel.set(payload.modelGuid, clips);
   }
+  const sourceBytesByModel = new Map<string, Uint8Array>();
   const matchesByModel = new Map<string, ReadonlySet<string>>();
   if (targetBytes) {
     for (const [modelGuid, clips] of clipsByModel) {
@@ -107,6 +129,7 @@ export async function writeRetargetedAnimations(options: {
           ? targetBytes
           : await options.readModelBytes(modelGuid);
       if (!sourceBytes) continue;
+      sourceBytesByModel.set(modelGuid, sourceBytes);
       matchesByModel.set(
         modelGuid,
         await options.probeMatches(sourceBytes, targetBytes, [...clips]),
@@ -135,6 +158,9 @@ export async function writeRetargetedAnimations(options: {
       sourceGuid: source.guid,
       targetSkeletonGuid: options.targetSkeletonGuid,
       targetModelGuid: options.targetModelGuid,
+      rootMotion: source.rootMotionBone && targetBytes
+        ? retargetedRootMotionFrom(sourceBytesByModel.get(modelGuid)!, targetBytes, clipName, [], source.rootMotionBone)
+        : null,
     });
     await options.createAsset(
       options.rootId,

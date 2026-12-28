@@ -97,7 +97,9 @@ Blend shapes play the same way: a mesh follows the blend shapes of the same name
 
 To play a clip on a character with another Skeleton, select Animation assets in the **Content Browser**, choose **Retarget…** and pick the target Skeleton. Haptic adds a retargeted copy of each clip to the current folder. Clips with no matching bones on the target are reported in **Retarget Failed**.
 
+- A copy keeps the clip's **Duration**, **Events** and **Root Motion**, and stays additive when it is relative to its rest pose or first frame. One relative to another Animation becomes an ordinary clip, since that Animation is on the other Skeleton.
 - Bones travel for the target's size: by how high its hips rest compared with the source's. A larger character falls and steps farther, and its **Root Motion** moves the actor as far.
+- The copy plays the source clip's file, but its settings are its own: change them on either without changing the other.
 
 ## Use it
 
