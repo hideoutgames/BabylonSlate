@@ -22,16 +22,20 @@ export class ChangedPaths {
   }
 }
 
-/** Index entries by path, whose changes `changes` notes. */
+/** Index entries by path, whose changes `changes` notes; `entered` runs once an entry is set. */
 export class NotedMap<T> extends Map<string, T> {
   private readonly changes: ChangedPaths;
-  constructor(changes: ChangedPaths) {
+  private readonly entered: (path: string, entry: T) => void;
+  constructor(changes: ChangedPaths, entered: (path: string, entry: T) => void) {
     super();
     this.changes = changes;
+    this.entered = entered;
   }
   override set(path: string, entry: T): this {
     this.changes.note(path);
-    return super.set(path, entry);
+    super.set(path, entry);
+    this.entered(path, entry);
+    return this;
   }
   override delete(path: string): boolean {
     this.changes.note(path);

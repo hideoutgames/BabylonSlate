@@ -1645,6 +1645,36 @@ describe("AssetRegistry", () => {
       expect(registry.getByPath(path)?.header.name).toBe("After!");
     });
 
+    it("forgets the second file of an asset it met halfway through a move once the move is done", async () => {
+      const { storage, registry, rescan, read, reads } = await openedProject();
+      /** Holds the next `method` of `path` until `release`. */
+      const hold = (method: "remove" | "stat" | "readBinaryRange", path: string) => {
+        const original = (method === "readBinaryRange" ? read : storage[method].bind(storage)) as (...args: unknown[]) => Promise<unknown>;
+        let release!: () => void, reached!: () => void, held = false;
+        const entered = new Promise<void>((resolve) => { reached = resolve; }), released = new Promise<void>((resolve) => { release = resolve; });
+        (method === "readBinaryRange" ? reads : vi.spyOn(storage, method)).mockImplementation((async (...args: unknown[]) => {
+          if (!held && args[0] === path) { held = true; reached(); await released; }
+          return original(...args);
+        }) as never);
+        return { entered, release };
+      };
+      // The scan reads both files, and is done between the move's last write and its new catalog entry.
+      const removed = hold("remove", "assets/fx/edited.hasset"), stamped = hold("stat", "assets/moved.hasset"), lastRead = hold("readBinaryRange", "assets/zz.hasset");
+      const moving = registry.moveAsset("edited", "project", "moved.hasset");
+      await removed.entered;
+      await writeAsset(storage, "assets/zz.hasset", { guid: "last", type: "Material", name: "Last" });
+      const scan = rescan();
+      await lastRead.entered;
+      removed.release();
+      await stamped.entered;
+      lastRead.release();
+      await scan;
+      stamped.release();
+      await moving;
+      expect(registry.listGuidConflicts()).toEqual([]);
+      expect(registry.getByGuid("edited")?.path).toBe("assets/moved.hasset");
+    });
+
     it("keeps an asset id with the root mounted first when both hold it", async () => {
       const { storage, registry, rescan } = await openedProject();
       await writeAsset(storage, "plugin/assets/own.hasset", { guid: "shared", type: "Material", name: "Plugin" });

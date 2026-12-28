@@ -104,7 +104,7 @@ export class AssetRegistry {
   private readonly roots = new Map<string, ContentRoot>();
   private readonly byGuid = new Map<string, IndexedAsset>();
   private readonly indexChanges = new ChangedPaths();
-  private readonly byPath = new NotedMap<IndexedAsset>(this.indexChanges);
+  private readonly byPath = new NotedMap<IndexedAsset>(this.indexChanges, (path, asset) => this.assetEntered(path, asset));
   private readonly locatorRequests = new Map<string, { asset: IndexedAsset; promise: Promise<AssetSourceLocator> }>();
   /** Empty (or marker-backed) folders discovered during scan, keyed by storage path. */
   private readonly knownFolders = new NotedSet(this.indexChanges);
@@ -284,6 +284,13 @@ export class AssetRegistry {
 
   private changed(): void {
     this.clock.advance();
+  }
+
+  /** What the index holds of a path besides its asset, once it has one. */
+  private assetEntered(path: string, { placeholder }: IndexedAsset): void {
+    if (placeholder) return;
+    // A scan met the file while a move was making it, and took it for a second one of its asset.
+    if (this.guidConflicts.delete(path)) this.changed();
   }
 
   private addKnownFolder(path: string): void {
