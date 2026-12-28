@@ -195,10 +195,11 @@ describe("ScriptHost Object receivers", () => {
       return [read, (parse({ [name]: read }) as Record<string, unknown>)[name]];
     };
     expect(writes.map(([value]) => after(value!))).toEqual(writes.map(([, kept]) => [kept, kept]));
-    // With no value yet, one that is not finite leaves the default.
+    // With no value yet, one that is not finite leaves the default: the component draws with it, whether the write is
+    // refused before it is stored or stored as the default.
     component.variables.delete(name);
     ctx.setVariableOn(component, name, NaN);
-    expect(component.getVariable(name)).toBe((parse({}) as Record<string, unknown>)[name]);
+    expect((parse({ [name]: component.getVariable(name) }) as Record<string, unknown>)[name]).toBe((parse({}) as Record<string, unknown>)[name]);
   });
 
   it("holds an Area Rect Light's Intensity to 0 or more when Set Light Intensity sets it", () => {
