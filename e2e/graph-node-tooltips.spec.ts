@@ -110,6 +110,8 @@ test("a node's error badge lists its errors on hover, stays up when clicked and 
   ).__hapticTest.setMainGraphContent(next), graph);
   expect(installed).toBe(true);
   await openAssetFromBrowser(page, GRAPH_PATH);
+  // A graph's problems show once it is compiled.
+  await page.getByRole("button", { name: "Compile", exact: true }).click();
   const badge = page.getByTestId("graph-editor").getByRole("button", { name: "1 Error", exact: true });
   await expect(badge).toBeVisible({ timeout: 15_000 });
   const message = "Event Begin Play appears more than once in this graph. Keep one; use a Sequence to run several things.";
