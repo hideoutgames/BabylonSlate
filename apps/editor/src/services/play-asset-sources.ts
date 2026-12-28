@@ -505,7 +505,7 @@ function packedContentDisposer(value: Parameters<typeof releasePackedContent>[0]
   return () => releasePackedContent(value);
 }
 
-/** A background bake/save may invalidate a snapshot; retry the complete owned acquisition. */
+/** A background bake/save may invalidate a snapshot; retry the complete owned acquisition, once that write is done. */
 export async function acquirePlayAssetSources(
   host: PlayAssetSourceHost,
   roots: readonly string[],
@@ -549,8 +549,10 @@ async function acquireWithRetries(
 ) {
   for (let attempt = 1; ; attempt++) {
     options.signal.throwIfAborted();
+    /** The assets this attempt reaches beyond `roots`, by who names them. */
+    const referrers = new Map<string, string>();
     // A retry follows a source change: it reads every catalog from storage again, trusting no earlier check.
-    try { return await acquirePlayAssetSourcesAttempt(host, roots, options, attempt === 1, scriptsFrom); }
+    try { return await acquirePlayAssetSourcesAttempt(host, roots, options, attempt === 1, referrers, scriptsFrom); }
     catch (error) {
       options.signal.throwIfAborted();
       const text = error instanceof Error ? error.message : String(error);
@@ -563,6 +565,7 @@ async function acquireWithRetries(
         throw new PlayAssetPreparationError(`Asset preparation for ${options.consumer} could not stabilize after 3 attempts; wait for saving or baking to finish, then retry. ${text}`,
           { assets, reason, cause: error });
       }
+      await host.registry.assetWritesSettled([...roots, ...referrers.keys()], options.signal);
     }
   }
 }
@@ -601,9 +604,9 @@ async function acquirePlayAssetSourcesAttempt(
   roots: readonly string[],
   options: PlayAssetSourceOptions,
   trust: boolean,
+  referrers: Map<string, string>,
   scriptsFrom?: object,
 ) {
-  const referrers = new Map<string, string>();
   const catalogRevisions = await currentRequiredPlayAssets(host, roots, options.signal, undefined, trust, referrers);
   const required = new Set(catalogRevisions.keys());
   const scope = host.createScope(options.consumer);

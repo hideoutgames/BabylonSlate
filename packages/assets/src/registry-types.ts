@@ -50,6 +50,9 @@ export interface FileStamp {
 /** The coarsest mtime a disk Haptic opens projects from keeps (FAT, two seconds). */
 export const FILE_STAMP_SETTLE_MS = 2_000;
 
+/** The longest a reader waits for writes of its assets before it reads them again (`AssetRegistry.assetWritesSettled`). */
+export const ASSET_WRITE_WAIT_MS = 10_000;
+
 export type ThumbnailWriter = (
   assetGuid: string,
   bytes: Uint8Array,

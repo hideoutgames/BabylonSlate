@@ -215,9 +215,6 @@ export type { PluginImportOptions, PluginImportResult } from "./project-plugins"
 const MANUAL_SWEEP_PASSES = 8;
 const MANUAL_SWEEP_RETRY_MS = 250;
 
-/** The longest one attempt to read a file waits for a write of it that this project is running (`readSourceSnapshot`). */
-const SOURCE_WRITE_WAIT_MS = 10_000;
-
 export type BlobReclaimResult =
   | { status: "reclaimed"; files: number; bytes: number; stopped: boolean }
   | { status: "source-control" }
@@ -2069,9 +2066,8 @@ export class ProjectService {
   }
 
   /**
-   * Retry a complete read, never a mixture of chunk snapshots or project sessions. A write of the file (a background
-   * Texture encode's commit) changes its bytes and then its catalog entry, over a second or more for a large one, and
-   * fails every attempt made meanwhile: the next attempt waits for it.
+   * Retry a complete read, never a mixture of chunk snapshots or project sessions. The next attempt waits for a write
+   * of the file this project is running, such as a background Texture encode's commit.
    */
   private async readSourceSnapshot<T>(label: string, path: string, signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> {
     const session = this.sourceSession;
@@ -2089,23 +2085,9 @@ export class ProjectService {
         check();
         if (!isAssetSourceRevisionChanged(error)) throw error;
         if (attempt === 3) throw new Error(`${label} changed during 3 read attempts; wait for saving or processing to finish, then retry.`, { cause: error });
-        await this.sourceWritesSettled(path, signal);
+        const guid = this.assetRegistry?.getByPath(path)?.header.guid;
+        if (guid !== undefined) await this.assetRegistry!.assetWritesSettled([guid], signal);
       }
-    }
-  }
-
-  /** The end of the writes this project runs on the file at `path`, or `SOURCE_WRITE_WAIT_MS`, or the reader's cancel. */
-  private async sourceWritesSettled(path: string, signal: AbortSignal | undefined): Promise<void> {
-    const registry = this.assetRegistry, guid = registry?.getByPath(path)?.header.guid;
-    if (!registry || guid === undefined) return;
-    let stop!: () => void;
-    const stopped = new Promise<void>((resolve) => { stop = resolve; });
-    const timer = setTimeout(stop, SOURCE_WRITE_WAIT_MS);
-    signal?.addEventListener("abort", stop, { once: true });
-    try { await Promise.race([registry.assetWritesSettled(guid), stopped]); }
-    finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", stop);
     }
   }
 
