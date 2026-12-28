@@ -620,6 +620,24 @@ describe("realizeParticleGraph", () => {
     }
   });
 
+  it("draws a newborn as it was born where an update divides by Delta Time, which is 0 in its first frame", () => {
+    const { system } = underTurnedEmitter("world", [node("shape", "shape.point"), node("size", "update.size"), node("turn", "update.angle"), node("push", "update.position")], { frames: 60, power: 60,
+      extra: [node("delta", "input.system.deltaTime"), node("rate", "math.divide", { "default:a": [2] }), node("none", "math.divide", { "default:a": [0] }),
+        node("at", "input.contextual.position"), node("far", "math.divide")],
+      edges: [edge("delta", "out", "rate", "b"), edge("rate", "out", "size", "size"), edge("delta", "out", "none", "b"), edge("none", "out", "turn", "angle"),
+        edge("at", "out", "far", "a"), edge("delta", "out", "far", "b"), edge("far", "out", "push", "position")] });
+    const born = () => system.particles.filter((particle) => particle.age === 0);
+    for (let frame = 0; frame < 60 && !born().length; frame += 1) step(system);
+    const newborns = born();
+    expect(newborns.length).toBeGreaterThan(0);
+    for (const particle of newborns) {
+      expect([particle.size, particle.angle]).toEqual([100, 0]);
+      expect(particle.position.equalsWithEpsilon(new Vector3(500, 200, -300), 1e-9)).toBe(true);
+    }
+    // Its first real step has seconds to divide by.
+    for (const particle of system.particles.filter((entry) => entry.age > 0)) expect(particle.size).toBeCloseTo(120, 6);
+  });
+
   it("counts a negative or invalid Emit Rate as 0, so the rate that follows emits at once", () => {
     const born = (rate: ParticleGraphNode[], edges: ReturnType<typeof edge>[]) => {
       const doc = withSpine([], [node("time", "input.system.time"), node("shifted", "math.subtract", { "default:b": [0.99] }), ...rate], [

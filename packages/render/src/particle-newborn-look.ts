@@ -25,6 +25,7 @@ export function givesNewbornLook(system: object): boolean {
  * Particle and the Shape made them: unturned under Align Angle, uncoloured under Update Color. This runs the update
  * steps once at birth over no time, for that first picture alone. Before the first real step each particle takes back
  * what it was born with, so no step counts twice: neither one over time nor one that changes a value by itself.
+ * Where no time makes a value invalid (a division by Delta Time), the first picture is the particle as it was born.
  * Only values a particle keeps for its life (a Per Particle Random, a Local Variable) stay from this first read.
  */
 export function installNewbornLook(system: ParticleSystem): void {
@@ -49,6 +50,7 @@ export function installNewbornLook(system: ParticleSystem): void {
         internals._tempScaledUpdateSpeed = own;
         internals._ratio = ratio;
       }
+      if (!drawable(particle)) keep(born, particle);
     },
     previousItem: null,
     nextItem: null,
@@ -66,6 +68,13 @@ export function installNewbornLook(system: ParticleSystem): void {
     }
     update.call(this, newParticles);
   };
+}
+
+/** Whether everything a particle is drawn by is a finite number. */
+function drawable({ position, direction, color, scale, size, angle }: Particle): boolean {
+  // An infinite or invalid part makes the sum so too.
+  return Number.isFinite(position.x + position.y + position.z + direction.x + direction.y + direction.z
+    + color.r + color.g + color.b + color.a + scale.x + scale.y + size + angle);
 }
 
 /** Copies what the update steps can change of a particle. */
