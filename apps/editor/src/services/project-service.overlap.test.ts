@@ -2,7 +2,7 @@ import { installMinimalProject } from "@haptic/assets/test-support/minimal-proje
 import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS } from "@haptic/core";
 import { FakeRemote, FakeSync } from "@haptic/source-control/fake-sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createExtensionSettings, writeProjectExtension } from "@haptic/assets";
+import { createExtensionSettings, decodeProjectZip, writeProjectExtension } from "@haptic/assets";
 import { encodeHasset, readHassetHeader } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
@@ -408,6 +408,29 @@ describe("a package whose Texture an encode is writing", () => {
       await Promise.all([encoded, changed]);
       if (change === "delete") expect(await storage.exists(folder)).toBe(false);
       else expect(readHassetHeader(await storage.readBinary(path)).payload).toMatchObject({ note: "new", compressionState: "compressed" });
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("Export Project beside", () => {
+  it.each(["rename a", "move folder", "delete a", "copy folder", "import"])("%s packs the project before or after it, never in between", async (name) => {
+    const guidsIn = async (zip: Uint8Array) => decodeProjectZip(zip).filter(({ path }) => path.endsWith(".hasset")).map(({ path, data }) => `${path} ${readHassetHeader(data).guid}`).sort();
+    const counted = await openFolderProject(), before = await guidsIn(await counted.service.exportZip()), counter = pauseAfterWrite(counted.storage);
+    await OPERATIONS[name]!(counted.service);
+    const writes = counter.count(), after = await guidsIn(await counted.service.exportZip());
+    vi.restoreAllMocks();
+    for (let at = 1; at <= writes; at++) {
+      const { storage, service } = await openFolderProject(), paused = pauseAfterWrite(storage, at);
+      const operation = OPERATIONS[name]!(service);
+      await paused.entered;
+      const exporting = service.exportZip();
+      exporting.catch(() => {});
+      await tick();
+      paused.release();
+      await operation;
+      const paths = (entries: string[]) => entries.map((entry) => entry.split(" ")[0]);
+      expect([paths(before), paths(after)]).toContainEqual(paths(await guidsIn(await exporting)));
       vi.restoreAllMocks();
     }
   });

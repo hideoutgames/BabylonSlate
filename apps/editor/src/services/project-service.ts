@@ -401,6 +401,7 @@ export class ProjectService {
     }, {
       runAuthoringWrite: operation => this.writeAdmission.run(operation),
       betweenAssetWrites: operation => this.assetRegistry?.withFolderWrite(operation) ?? operation(),
+      withSettledFiles: read => this.assetRegistry?.withSettledFiles(read) ?? read(),
       syncContentRoots: async (extensions) => {
         const registry = this.assetRegistry;
         if (!registry) return;
@@ -1291,7 +1292,8 @@ export class ProjectService {
   }
 
   async exportZip(snapshot?: ProjectDocument): Promise<Uint8Array> {
-    return exportProjectZip(this.storage, snapshot);
+    const pack = () => exportProjectZip(this.storage, snapshot);
+    return this.assetRegistry?.withSettledFiles(pack) ?? pack();
   }
 
   async needsReconnect(): Promise<boolean> {

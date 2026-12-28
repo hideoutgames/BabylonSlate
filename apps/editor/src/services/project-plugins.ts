@@ -277,7 +277,8 @@ export class ProjectPlugins {
     if (!storage) {
       throw new Error("Plugin storage is not available");
     }
-    return exportPluginZip(storage, plugin);
+    const pack = () => exportPluginZip(storage, plugin);
+    return this.host.registry()?.withSettledFiles(pack) ?? pack();
   }
 
   async import(

@@ -1286,6 +1286,15 @@ export class AssetRegistry {
     return next;
   }
 
+  /**
+   * Reads files together (an export of the project) between writes: once the operations that run are done, an import
+   * or a copy as a whole, and before later ones.
+   */
+  async withSettledFiles<T>(read: () => Promise<T>): Promise<T> {
+    while (this.operations.size > 0) await Promise.all(this.operations);
+    return this.withFolderWrite(read);
+  }
+
   /** Several writes that belong together (a file's import, a folder's copy), which `close` lets finish. */
   private withOperation<T>(work: () => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
