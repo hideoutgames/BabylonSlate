@@ -827,6 +827,30 @@ describe("player startup and Stop ownership", () => {
     expect(onStats).toHaveBeenLastCalledWith(expect.objectContaining({ frameIntervalMs: 1000 / 90 }));
   });
 
+  it("keeps the first Scene's sources until an actor spawned from a Class they made ready holds it itself", async () => {
+    const { game, canvas, handle } = await fixture(false, undefined, true);
+    game.scenes.set("next", game.scenes.get("world")!);
+    game.releaseStartup = vi.fn();
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    const preload = (preloadId: string) =>
+      worker.command({ channel: "command", payload: { type: "assetPreload", preloadId, ownerId: preloadId, assetGuids: ["jump"], priority: "gameplay" } });
+    const loaded = (preloadId: string) => vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId, success: true, progress: 1 } }));
+    preload("held");
+    await loaded("held");
+    let prepared!: () => void;
+    handle.acquireSceneSources.mockImplementationOnce(() => new Promise<() => void>((resolve) => { prepared = () => resolve(() => {}); }));
+    preload("card");
+    await vi.waitFor(() => expect(prepared).toBeTypeOf("function"));
+    worker.command({ channel: "command", payload: { type: "activeScene", sceneAssetGuid: "next", sceneLoadId: 2 } });
+    expect(game.releaseStartup).not.toHaveBeenCalled();
+    prepared();
+    await loaded("card");
+    expect(game.releaseStartup).toHaveBeenCalledTimes(1);
+    worker.command({ channel: "command", payload: { type: "activeScene", sceneAssetGuid: "next", sceneLoadId: 3 } });
+    expect(game.releaseStartup).toHaveBeenCalledTimes(2);
+  });
+
   it("retries startup-required render sources for a later Scene after their startup upload failed", async () => {
     const { game, canvas, handle } = await fixture();
     game.systemAssetGuids = new Set(["world"]);
