@@ -173,7 +173,7 @@ describe("ViewportJoystickOverlay", () => {
         act(() => { stick()!.dispatchEvent(Object.assign(new Event("lostpointercapture", { bubbles: true }), { pointerId: 1 })); });
       }],
       ["it moves with nothing pressed", () => pointer("pointermove", { buttons: 0 })],
-      ["a new first finger lands elsewhere", () => pointer("pointerdown", { pointerId: 2 })],
+      ["a new first finger lands elsewhere", () => pointer("pointerdown", { pointerId: 2, isPrimary: true })],
       ["the last finger leaves the page", () => {
         act(() => { document.body.dispatchEvent(Object.assign(new Event("touchend", { bubbles: true }), { touches: [] })); });
       }],

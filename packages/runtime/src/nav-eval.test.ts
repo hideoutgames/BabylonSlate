@@ -15,6 +15,7 @@ import {
   mergeNavBakeMeshes,
   recastWalkableQuadFromXy,
   solidBlockerMesh,
+  staticBlockerBakeParts,
 } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
@@ -990,8 +991,29 @@ describe("runtime navmesh import and crowd", () => {
   });
 
   it("stamps cost volumes so findNavPath detours the corridor", async () => {
+    const mud = createActor("mud", "Mud", {
+      transform: {
+        position: [0, M, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [4, 2, 3],
+      },
+      components: [
+        {
+          id: "block",
+          classId: "NavMeshBlockerComponent",
+          properties: {
+            dynamic: false,
+            kind: "box",
+            area: "cost",
+            cost: 10,
+          },
+        },
+      ],
+    });
+    const { costAreas } = mergeNavBakeMeshes(staticBlockerBakeParts([mud], "xz"));
     const bytes = await generateNavMesh({
       ...corridorMesh(),
+      costAreas,
       settings: recastFine,
     });
     const runtime = createInProcessRuntime({
@@ -1002,27 +1024,7 @@ describe("runtime navmesh import and crowd", () => {
         viewportMode: "3d",
         settings: createDefaultSceneSettings(),
         folders: [],
-        actors: [
-          createActor("mud", "Mud", {
-            transform: {
-              position: [0, M, 0],
-              rotation: [0, 0, 0, 1],
-              scale: [4, 2, 3],
-            },
-            components: [
-              {
-                id: "block",
-                classId: "NavMeshBlockerComponent",
-                properties: {
-                  dynamic: false,
-                  kind: "box",
-                  area: "cost",
-                  cost: 10,
-                },
-              },
-            ],
-          }),
-        ],
+        actors: [mud],
       },
     });
     await runtime.loadNavMesh(bytes);

@@ -2580,20 +2580,29 @@ describe("ContentBrowserWorkspace grid window", () => {
     }
   });
 
-  it("offers no thumbnail for a Material that draws on no surface", async () => {
+  it("offers no thumbnail for a Material that draws on no surface, and leaves it out of a selection", async () => {
     const [surface, particle] = [texture(0), texture(1)];
     for (const [asset, domain] of [[surface!, "surface"], [particle!, "particle"]] as const) {
       asset.header.type = "Material";
       asset.header.payload = { domain };
     }
     installRegistry([surface!, particle!]);
-    render(<ContentBrowserWorkspace />);
-    fireEvent.contextMenu(screen.getByTestId(`content-item-${surface!.path}`));
-    expect(screen.getByRole("menuitem", { name: "Generate Thumbnail" })).toBeTruthy();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    fireEvent.contextMenu(screen.getByTestId(`content-item-${particle!.path}`));
-    await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Generate Thumbnail" })).toBeNull());
-    expect(screen.getByRole("menuitem", { name: /Rename/ })).toBeTruthy();
+    const jobs: ModelThumbnailJob[] = [];
+    const unsubscribe = subscribeModelThumbnailJobs((batch) => jobs.push(...batch));
+    try {
+      render(<ContentBrowserWorkspace />);
+      fireEvent.contextMenu(screen.getByTestId(`content-item-${particle!.path}`));
+      expect(screen.getByRole("menuitem", { name: /Rename/ })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: "Generate Thumbnail" })).toBeNull();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      fireEvent.click(screen.getByTestId(`content-item-${particle!.path}`));
+      fireEvent.click(screen.getByTestId(`content-item-${surface!.path}`), { ctrlKey: true });
+      fireEvent.contextMenu(screen.getByTestId(`content-item-${surface!.path}`));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Generate Thumbnails" }));
+      await waitFor(() => expect(jobs.map(({ guid }) => guid)).toEqual([surface!.header.guid]));
+    } finally {
+      unsubscribe();
+    }
   });
 
   it.each([["Model", "Animation"], ["Material", "Class"]])("shows %s and %s thumbnails when capture finishes, then replaces recaptures", async (firstType, secondType) => {

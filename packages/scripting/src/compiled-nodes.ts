@@ -59,11 +59,13 @@ export function entryNodes(graph: LogicGraph): GraphNode[] {
   return dataOnlyReturn ? [dataOnlyReturn] : [];
 }
 
-function isAnimRuleSink(node: GraphNode): boolean {
-  return (
-    node.typeId === "anim.rule.enterState" ||
-    node.typeId === "anim.rule.exitState"
-  );
+/** What an Animation Graph's rule or state graph evaluates: it has no events, and runs whatever these read. */
+const ANIM_SINK_TYPES: ReadonlySet<string> = new Set([
+  "anim.rule.enterState", "anim.rule.exitState", "anim.pose.output", "anim.frame.output",
+]);
+
+function isAnimSink(node: GraphNode): boolean {
+  return ANIM_SINK_TYPES.has(node.typeId);
 }
 
 function isDataOnly(node: GraphNode): boolean {
@@ -92,7 +94,7 @@ export function compiledNodeIds(
 
 /** One emitted function and the nodes it runs or evaluates. */
 export type CompiledEntryNodes = {
-  /** The entry node; for a transition rule graph, its first rule sink. */
+  /** The entry node; for a transition rule graph, its first rule sink; for a state graph, its Output Pose or Output Frame. */
   entry: GraphNode;
   nodeIds: ReadonlySet<string>;
 };
@@ -102,7 +104,7 @@ export type CompiledEntryNodes = {
  * entry's exec-reachable nodes and the data-only pures they read. A node reached from two
  * entries is in both, since each emitted function runs its own copy, and an impure node's
  * outputs are locals of that function (`compile-expressions.ts`), so another entry never sees
- * them. A transition rule graph's sinks share one function and so one group, after the entries.
+ * them. A transition rule graph's sinks share one function and so one group, after the entries, as a state graph's output does.
  */
 export function compiledNodeIdsByEntry(
   graph: LogicGraph,
@@ -173,7 +175,7 @@ export function compiledNodeIdsByEntry(
   const groups: CompiledEntryNodes[] = entryNodes(graph)
     .filter((entry) => !skipped(entry))
     .map((entry) => ({ entry, nodeIds: reachFrom([entry]) }));
-  const sinks = graph.nodes.filter(isAnimRuleSink);
+  const sinks = graph.nodes.filter(isAnimSink);
   if (sinks.length > 0) groups.push({ entry: sinks[0]!, nodeIds: reachFrom(sinks) });
   return groups;
 }

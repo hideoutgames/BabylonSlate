@@ -17,6 +17,8 @@ type ControlHost = {
   canRun(actor: Actor): boolean;
   update(component: ActorComponent, properties: UIControl2DProperties): void;
   event(component: ActorComponent, name: string, args: Record<string, unknown>): void;
+  /** Opens or closes a Dropdown's list in the view. */
+  expand(component: ActorComponent, expanded: boolean): void;
 };
 
 const numericClasses = new Set(["2DSliderComponent", "2DNumericInputComponent", "2DProgressBarComponent"]);
@@ -27,6 +29,8 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
 export class UIControls2DRuntime {
   private readonly previous = new WeakMap<ActorComponent, UIControl2DProperties>();
   private readonly host: ControlHost;
+  /** The focused Dropdown whose list is open. The view draws it, and says when the player opens or closes it there. */
+  private openList: ActorComponent | null = null;
 
   constructor(host: ControlHost) { this.host = host; }
 
@@ -192,9 +196,12 @@ export class UIControls2DRuntime {
     if (checkedClasses.has(component.classId)) return this.invoke(component, "setUIControlChecked", {
       checked: component.classId === "2DRadioButtonComponent" || !properties.checked,
     });
-    if (component.classId === "2DDropdownComponent") return this.invoke(component, "setUIControlSelectedIndex", {
-      index: properties.options.length ? (properties.selectedIndex + 1) % properties.options.length : -1,
-    });
+    if (component.classId === "2DDropdownComponent") {
+      const expanded = this.openList !== component;
+      this.noteList(component, expanded);
+      this.host.expand(component, expanded);
+      return true;
+    }
     if (component.classId === "2DTextInputComponent") {
       this.host.event(component, "onUITextSubmitted", { text: properties.text });
       return true;
@@ -205,19 +212,27 @@ export class UIControls2DRuntime {
   /**
    * A direction of focus navigation on a focused control that holds a value: along its axis (Left and Right, or Up and
    * Down on a Vertical slider) it steps the value, as that arrow key does in the view; across it, it is navigation's.
+   * An open Dropdown list takes all four, and goes up and down.
    */
   adjust(component: ActorComponent, towards: FocusDirection): boolean {
     const range = component.classId === "2DRangeSliderComponent", dropdown = component.classId === "2DDropdownComponent";
     if (!range && !dropdown && !numericClasses.has(component.classId) || !this.interactive(component)) return false;
-    const p = this.read(component);
-    if ((towards === "up" || towards === "down") !== (p.orientation === "vertical")) return false;
-    const direction = towards === "right" || towards === "up" ? 1 : -1;
+    const p = this.read(component), open = dropdown && this.openList === component;
+    if (open && (towards === "left" || towards === "right")) return true;
+    if (!open && (towards === "up" || towards === "down") !== (p.orientation === "vertical")) return false;
+    const direction = open ? (towards === "down" ? 1 : -1) : towards === "right" || towards === "up" ? 1 : -1;
     if (dropdown) return this.invoke(component, "setUIControlSelectedIndex", {
       index: Math.max(Math.min(0, p.selectedIndex), Math.min(p.options.length - 1, p.selectedIndex + direction)),
     });
     const value = clampUIControl2DValue((range ? p.lowerValue : p.value) + direction * (p.step || (p.max - p.min) / 100), p);
     return range ? this.invoke(component, "setUIControlRange", { lowerValue: Math.min(value, p.upperValue), upperValue: p.upperValue })
       : this.invoke(component, "setUIControlValue", { value });
+  }
+
+  /** The list of `component` opened or closed; one that lost the focus is closed. */
+  noteList(component: ActorComponent, expanded: boolean): void {
+    if (expanded) this.openList = component;
+    else if (this.openList === component) this.openList = null;
   }
 
   input(component: ActorComponent, message: ControlInput): void {

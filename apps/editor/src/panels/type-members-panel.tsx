@@ -22,6 +22,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useDeleteTypeMember } from "./use-delete-type-member";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
+import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import {
@@ -61,6 +62,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
   const selectedIndex = parseMemberIndex(selectedMemberId);
   // Double-tap, double-click or F2 on a member renames it in place.
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const phoneRows = usePhoneTouchSizing();
 
   const commit = (next: Record<string, unknown>) => {
     void applyAssetDocumentChange(documentId, next);
@@ -172,6 +174,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
       >
         <div ref={panelRef} className="h-full min-h-0">
           <TreeView
+            touchRows={phoneRows}
             nodes={asset.members.map((member, index) => ({
               id: memberKey(index),
               label: member.name,
@@ -278,6 +281,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
       >
         <div ref={panelRef} className="h-full min-h-0">
           <TreeView
+            touchRows={phoneRows}
             nodes={asset.fields.map((field, index) => ({
               id: memberKey(index),
               label: field.name,

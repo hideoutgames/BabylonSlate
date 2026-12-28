@@ -583,6 +583,32 @@ describe("BehaviourTreeEditor", () => {
     });
   });
 
+  it("gives a node the new Class's settings, keeping those both Classes have, as one change", async () => {
+    const doc = treeWithWait();
+    const task = doc.nodes.find((node) => node.id === "task")!;
+    task.classId = "bt.task.moveTo";
+    task.properties = { destination: { x: 1, y: 2, z: 3 }, acceptRadius: 120 };
+    task.decorators = [{ id: "gate", classId: "bt.decorator.compareBlackboardValue", abortMode: "self", observedKeys: [], properties: { key: "hp", op: "gt", value: 3 } }];
+    renderTree(doc);
+    const pick = async (testId: string, name: string) => {
+      fireEvent.click(screen.getByTestId(testId));
+      const option = await screen.findByRole("option", { name });
+      fireEvent.pointerDown(option);
+      fireEvent.click(option);
+    };
+    const current = () => lastCommit().nodes.find((node) => node.id === "task")!;
+    fireEvent.click(screen.getByTestId("bt-node-task"));
+    store.applyAssetDocumentChange.mockClear();
+    await pick("property-classId", "Move to Blackboard Key");
+    await waitFor(() => expect(current().properties).toEqual({ key: "", acceptRadius: 120 }));
+    expect(store.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("bt-decorator-gate"));
+    await pick("property-attachmentClass", "Blackboard Is Set");
+    await waitFor(() => expect(current().decorators[0]).toMatchObject({ classId: "bt.decorator.blackboardIsSet", abortMode: "self", properties: { key: "hp" } }));
+    expect(current().decorators[0]!.properties).toEqual({ key: "hp" });
+  });
+
   it("keeps Move to Blackboard Key as a None-only selector when no compatible keys exist", () => {
     const doc = treeWithWait();
     const task = doc.nodes.find((node) => node.id === "task")!;

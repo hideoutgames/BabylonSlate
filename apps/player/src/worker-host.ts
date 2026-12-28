@@ -9,6 +9,7 @@ import {
   type ControlMessage,
   type FrameSignal,
 } from "@haptic/bridge";
+import { pageFileUrl } from "./build-id";
 
 export type PlayerWorkerHost = {
   postControl: (message: ControlMessage) => void;
@@ -28,7 +29,7 @@ export type PlayerWorkerHost = {
 
 /** The physics engine wasm the worker loads for 3D games. */
 export function playerHavokWasmUrl(): string {
-  return new URL("./havok/HavokPhysics.wasm", document.baseURI).href;
+  return pageFileUrl("./havok/HavokPhysics.wasm");
 }
 
 /**

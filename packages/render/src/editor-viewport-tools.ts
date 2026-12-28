@@ -590,6 +590,10 @@ export function createEditorViewportTools({
             });
           }
         : undefined,
+    onPress: (x, y) => {
+      const mapped = mapCanvasPointer(scene, x, y, pointerCanvas());
+      warmUp.press(mapped.x, mapped.y);
+    },
     onTap: (x, y, tap) => {
       splineHandles.clearSelection();
       deformerHandles.clearSelection();
@@ -626,6 +630,8 @@ export function createEditorViewportTools({
     },
   });
   onRollback(() => gestures.dispose());
+  /** A pointer was down on the view, which has not been idle since. */
+  let pressed = false;
   const warmUp = new SelectionWarmUp({
     scene,
     outlines: outlineHost.view,
@@ -909,9 +915,12 @@ export function createEditorViewportTools({
     disposeInput,
     selectedActorIds: () => lastSelectedActorIds,
     selectionWarmUp: {
-      // It begins once the view is idle, after what follows a load (its dialog closes, a first orbit), and then goes on in
-      // any frame nothing asks for. A press is about to pick, orbit or drag: its own work goes first.
-      step: () => { if ((warmUp.begun ? scheduler.isUntouched() : scheduler.isIdle()) && !gestures.pressed()) warmUp.step(); },
+      // From the first frame nothing asks for: a loaded view draws none before its loading dialog closes. A press is about
+      // to pick, orbit or drag, and more may follow: their own work goes first, until the view is idle again.
+      step: () => {
+        if (gestures.pressed()) pressed = true;
+        else if (pressed ? scheduler.isIdle() : scheduler.isUntouched()) { pressed = false; warmUp.step(); }
+      },
       release: () => warmUp.release(),
       contextRestored: () => warmUp.contextRestored(),
       diagnostics: () => warmUp.diagnostics(),

@@ -29,6 +29,7 @@ import {
 } from "@haptic/exporter";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { exportedAssetName } from "./asset-names";
+import { pageFileUrl } from "./build-id";
 import type { DecoderPrefetch } from "./decoder-prefetch";
 import { DocumentCache, type CachedDocument } from "./document-cache";
 import { createFileProgress, fileWeight, type FileProgress } from "./file-progress";
@@ -607,7 +608,7 @@ export async function loadGameFromHttp(
   signal?: AbortSignal,
   options: Pick<NonNullable<Parameters<typeof loadGameFromFiles>[1]>, "prefetchDecoders" | "onManifest"> = {},
 ): Promise<LoadedGame> {
-  const manifestUrl = new URL(GAME_MANIFEST_FILE, baseUrl).href;
+  const manifestUrl = pageFileUrl(GAME_MANIFEST_FILE, baseUrl);
   // Asked of the host at every start: the catalog names each data file by revision, so a current one finds current data.
   const manifestRes = await fetchImpl(manifestUrl, { signal, cache: "no-cache" });
   if (!manifestRes.ok) throw new Error("Export is missing game.json");

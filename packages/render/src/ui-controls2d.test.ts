@@ -235,6 +235,17 @@ describe("SceneLayer controls", () => {
     expect(["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowUp", "ArrowUp"].map(after)).toEqual([1, 2, 2, 1, 1, 0, 0]);
   });
 
+  it("tells the simulation when the player opens or closes a Dropdown's list, and follows it without an echo", () => {
+    const { visual, input, key, events } = setup("2DDropdownComponent", { options: ["a", "b"], selectedIndex: 0 });
+    input.syncFocus(visual.mesh, true);
+    input.syncExpanded(visual.mesh, true);
+    expect([visual.expanded, events]).toEqual([true, []]);
+    input.syncExpanded(visual.mesh, false);
+    expect([visual.expanded, events]).toEqual([false, []]);
+    for (const press of ["Enter", "Escape", " ", " "]) key(press);
+    expect(events.map(({ action }) => action)).toEqual(["expand", "collapse", "expand", "collapse"]);
+  });
+
   it("reports that Escape closes something only while the focused Dropdown is open", () => {
     // Editor Play leaves every other Escape to the host, which stops Play.
     const { input, visual, key } = setup("2DDropdownComponent", { options: ["First", "Second"] });

@@ -1,13 +1,15 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { COMPILE_AHEAD_LIMIT, compileAheadBudget } from "./driver-compile";
 import { effectDrawnOn } from "./first-draw-stats";
-import { rehearsePick, releasePick } from "./gpu-object-id-picker";
+import { compilePickAhead, rehearsePick, releasePick } from "./gpu-object-id-picker";
+import { drawnByEveryPick } from "./gpu-pick-candidates";
 import { hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { OutlineMaskRehearsal } from "./outline-mask-rehearsal";
 import { isMirrorSurfaceMesh } from "./mirror-surface-state";
@@ -21,10 +23,19 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
  */
 export type Rehearsal = "waiting" | "drew" | "ready";
 
-/** The most of a frame the warm-up spends on programs that are ready already. */
+/** What a step spends on looking at meshes, and again on what is ready already: so long, or this share of a slower frame. */
 const STEP_BUDGET_MS = 2;
+const STEP_BUDGET_SHARE = 1 / 20;
 /** Steps a mesh may wait for its program: one that fails to link never gets ready, and its first tap says why. */
 const MOST_WAITING_STEPS = 1200;
+
+/**
+ * What is prepared first to last: the picks of what every tap draws (`drawnByEveryPick`) and of what is in view, which a
+ * tap waits for before anything shows it; what every selection draws (the outline's composition, the gizmos); the
+ * outlines of what is in view; and the rest.
+ */
+const RANK = { everyPick: 0, pickInView: 1, composition: 2, outlineInView: 3, rest: 4 } as const;
+type Entry = { rank: number; steps: number } & ({ pass: "pick" | "outline"; mesh: AbstractMesh } | { pass: "composition"; mesh?: undefined });
 
 export interface SelectionWarmUpDiagnostics { settled: boolean; waiting: number; prepared: number }
 
@@ -49,7 +60,8 @@ export interface SelectionWarmUpContext {
  * Engine's cache. It keeps them until it goes or its Material changes, and another then takes its place.
  *
  * The view calls `step` after a frame it drew while nothing asks for it: never while it loads, a pointer is down, the
- * camera moves or a game plays. With nothing left to prepare a step reads two flags.
+ * camera moves or a game plays. With nothing left to prepare a step reads two flags. A press has what a tap there needs
+ * compile at once (`press`), whatever is prepared by then.
  */
 export class SelectionWarmUp {
   private readonly context: SelectionWarmUpContext;
@@ -58,7 +70,12 @@ export class SelectionWarmUp {
   private readonly unseen = new Set<AbstractMesh>();
   private readonly standIns = new Map<string, AbstractMesh>();
   private readonly keys = new Map<AbstractMesh, string>();
-  private readonly waiting: Array<{ mesh: AbstractMesh; pass: "pick" | "outline"; steps: number }> = [];
+  /** What is still to prepare, by rank. */
+  private readonly waiting: Entry[] = [];
+  /** What the camera saw as every mesh was last looked at, until each has been. */
+  private inView: ReadonlySet<AbstractMesh> = new Set();
+  /** Whether the outline's composition and the gizmos were asked for. */
+  private composing = false;
   private mask: OutlineMaskRehearsal | undefined;
   private outlined: ReadonlySet<AbstractMesh> | undefined;
   private started = false;
@@ -81,9 +98,6 @@ export class SelectionWarmUp {
     };
   }
 
-  /** Whether it has taken its first step since it was made or released. */
-  get begun(): boolean { return this.started; }
-
   /** Whether nothing is left to prepare. */
   get settled(): boolean {
     return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes.pending() && !this.context.outlines.rehearsalAsked;
@@ -100,10 +114,10 @@ export class SelectionWarmUp {
     if (this.disposed || this.settled || !camera || scene.isDisposed) return;
     if (!this.started) this.start();
     if (!this.changes.drain((node) => { if (node instanceof AbstractMesh) this.unseen.add(node); })) this.again = true;
-    if (this.again) this.lookAgain();
-    const engine = scene.getEngine(), until = performance.now() + STEP_BUDGET_MS;
-    this.look(until);
-    this.rehearse(engine, camera, until);
+    if (this.again) this.lookAgain(camera);
+    const engine = scene.getEngine(), budget = Math.max(STEP_BUDGET_MS, engine.getDeltaTime() * STEP_BUDGET_SHARE);
+    this.look(performance.now() + budget);
+    this.rehearse(engine, camera, performance.now() + budget);
   }
 
   /** Lets go of everything prepared, for a view whose resources go (a game takes the Engine); later steps prepare it again. */
@@ -111,7 +125,9 @@ export class SelectionWarmUp {
     this.mask?.dispose();
     this.mask = undefined;
     releasePick(this.context.scene);
-    this.context.outlines.rehearsePasses(false);
+    this.context.outlines.rehearsePasses(null);
+    this.composing = false;
+    this.inView = new Set();
     this.standIns.clear();
     this.keys.clear();
     this.unseen.clear();
@@ -134,19 +150,44 @@ export class SelectionWarmUp {
     this.changes.dispose();
   }
 
+  /**
+   * A press at a canvas point, which may become a tap: what that tap and its selection draw compiles meanwhile. Nothing
+   * draws, as the press may as well be an orbit, which a first draw would hold up.
+   */
+  press(x: number, y: number): void {
+    if (this.disposed) return;
+    compilePickAhead(this.context.scene, x, y);
+    this.context.outlines.rehearsePasses("compile");
+  }
+
   private start(): void {
     this.started = true;
-    this.context.outlines.rehearsePasses(true);
-    this.context.rehearseGizmos();
+    this.queue({ rank: RANK.composition, pass: "composition", steps: 0 });
     this.again = true;
   }
 
-  /** Looks at every mesh, those in view first: what is tapped next is among them. */
-  private lookAgain(): void {
+  /** Looks at every mesh, those in view first and the nearest of them before the rest: what is tapped next is among them. */
+  private lookAgain(camera: Camera): void {
     this.again = false;
-    const { scene } = this.context, active = scene.getActiveMeshes();
-    for (let index = 0; index < active.length; index += 1) this.unseen.add(active.data[index]!);
+    const { scene } = this.context, eye = camera.globalPosition;
+    const distance = (mesh: AbstractMesh) => {
+      const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+      return Vector3.Distance(centerWorld, eye) - radiusWorld;
+    };
+    // Not `getActiveMeshes`: the frame graph's passes cull for themselves, and that list stays empty.
+    const near = scene.meshes.filter((mesh) => mesh.isEnabled() && mesh.isVisible && camera.isInFrustum(mesh))
+      .map((mesh) => ({ mesh, at: distance(mesh) })).sort((a, b) => a.at - b.at).map(({ mesh }) => mesh);
+    this.inView = new Set(near);
+    this.unseen.clear();
+    for (const mesh of near) this.unseen.add(mesh);
     for (const mesh of scene.meshes) this.unseen.add(mesh);
+  }
+
+  /** Behind what has its rank already. */
+  private queue(entry: Entry): void {
+    let at = this.waiting.length;
+    while (at > 0 && this.waiting[at - 1]!.rank > entry.rank) at -= 1;
+    this.waiting.splice(at, 0, entry);
   }
 
   /** Queues a stand-in for each Material and vertex layout not prepared yet. */
@@ -168,9 +209,12 @@ export class SelectionWarmUp {
       if (!picked && !outlined) continue;
       this.standIns.set(key, mesh);
       this.keys.set(mesh, key);
-      if (picked) this.waiting.push({ mesh, pass: "pick", steps: 0 });
-      if (outlined) this.waiting.push({ mesh, pass: "outline", steps: 0 });
+      const inView = this.inView.has(mesh);
+      if (picked) this.queue({ rank: drawnByEveryPick(mesh) ? RANK.everyPick : inView ? RANK.pickInView : RANK.rest, pass: "pick", mesh, steps: 0 });
+      if (outlined) this.queue({ rank: inView ? RANK.outlineInView : RANK.rest, pass: "outline", mesh, steps: 0 });
     }
+    // It holds no mesh once each has its rank.
+    this.inView = new Set();
   }
 
   /** Another mesh with `mesh`'s programs has to hold them now. */
@@ -186,16 +230,32 @@ export class SelectionWarmUp {
 
   private rehearse(engine: AbstractEngine, camera: Camera, until: number): void {
     const isNew = (effect: Effect) => this.redrawn ? !this.redrawn.has(effect) && !!this.redrawn.add(effect) : !effectDrawnOn(engine, effect);
+    // The frame before drew a program of the composition for its first time: one is enough.
+    if (this.context.outlines.takeRehearsalDraw()) return;
     let index = 0;
     while (index < this.waiting.length) {
       const entry = this.waiting[index]!;
-      const outcome = entry.pass === "pick" ? rehearsePick(this.context.scene, entry.mesh, isNew) : this.rehearseOutline(entry.mesh, camera, isNew);
+      // The largest program of all, which holds up what compiles or draws beside it: never while a tap's own still wait,
+      // nor in the frames in which a loading dialog closes.
+      if (entry.pass === "composition" && !this.composing && index > 0) return;
+      const outcome = entry.pass === "pick" ? rehearsePick(this.context.scene, entry.mesh, isNew)
+        : entry.pass === "outline" ? this.rehearseOutline(entry.mesh, camera, isNew) : this.rehearseComposition();
       if (outcome !== "waiting" || (entry.steps += 1) > MOST_WAITING_STEPS) this.waiting.splice(index, 1);
       else index += 1;
       if (outcome === "drew" || performance.now() > until) return;
       // What waits is built or compiles meanwhile, so a few go at once: no more than the driver takes compiles ahead.
       if (index >= COMPILE_AHEAD_LIMIT || (engine.getCaps().parallelShaderCompile && compileAheadBudget(engine) === 0)) return;
     }
+  }
+
+  /** The outline's task and the gizmos draw it in the view's own frames. */
+  private rehearseComposition(): Rehearsal {
+    if (!this.composing) {
+      this.composing = true;
+      this.context.outlines.rehearsePasses("draw");
+      this.context.rehearseGizmos();
+    }
+    return this.context.outlines.rehearsalAsked ? "waiting" : "ready";
   }
 
   private rehearseOutline(mesh: AbstractMesh, camera: Camera, isNew: (effect: Effect) => boolean): Rehearsal {

@@ -398,6 +398,22 @@ describe("Play createEngine view", () => {
     release();
   });
 
+  it("plays the first Scene's Particle System in the next Scene that holds it too, once the host emptied its first preparation", async () => {
+    const library = () => ({ systems: new Map([["sparkle", { ...createDefaultParticleSystemPayload(), emitterGuids: [] }]]), emitters: new Map() });
+    const first = library();
+    const diagnostics: string[] = [];
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: sharedEngine(), playMode: true, particleLibrary: first, onParticleDiagnostic: ({ code }) => diagnostics.push(code),
+    });
+    handles.push(handle);
+    // Change Scene: the next Scene's sources arrive, then the first Scene's go and the host empties what it prepared.
+    await handle.acquireSceneSources({ particleLibrary: library() });
+    handle.releaseInitialSources();
+    first.systems.clear();
+    handle.applyCommand({ type: "assignParticle", slotId: 1, actorGuid: "hit-fx", componentId: "particle", particleSystemGuid: "sparkle" });
+    expect(diagnostics).toEqual([]);
+  });
+
   it("installs nothing when a released source scope's keys stay held, and only the keys a released winner held", async () => {
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
     handles.push(handle);
@@ -1304,7 +1320,7 @@ describe("Play createEngine view", () => {
     const { scene } = handle;
     handle.dispose();
     handle.applyCommand({ type: "spawn", slotId: 4, actorGuid: "hero", classId: "Actor" });
-    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box" });
+    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box", castShadows: false });
     expect(scene.getMeshByName("actor-4")).toBeNull();
     const snapshot = new Float32Array(snapshotFloatCount(1));
     writeSnapshotHeader(snapshot, { frameId: 1, tickIndex: 1, actorCount: 1, scriptMs: 0, physicsMs: 0 });
@@ -1317,7 +1333,7 @@ describe("Play createEngine view", () => {
   it("drains accepted cold assignment sources before the final authoring fence completes", async () => {
     const { handle } = playHandle(sharedEngine());
     handle.applyCommand({ type: "spawn", slotId: 4, actorGuid: "hero", classId: "Actor" });
-    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box" });
+    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box", castShadows: false });
     const mesh = handle.scene.getMeshByName("actor-4")!;
     const predecessor = mesh.material;
     let prepared!: () => void;
@@ -1350,7 +1366,7 @@ describe("Play createEngine view", () => {
   it("rejects a final capture when a new command arrives during accepted source preparation", async () => {
     const { handle } = playHandle(sharedEngine());
     handle.applyCommand({ type: "spawn", slotId: 4, actorGuid: "hero", classId: "Actor" });
-    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box" });
+    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box", castShadows: false });
     let prepared!: () => void;
     const preparation = new Promise<void>(resolve => { prepared = resolve; });
     handle.setCommandSourceLoader!(async () => { await preparation; return () => {}; });
@@ -1368,7 +1384,7 @@ describe("Play createEngine view", () => {
   it("reports accepted source load failures instead of capturing the predecessor visual", async () => {
     const { handle } = playHandle(sharedEngine());
     handle.applyCommand({ type: "spawn", slotId: 4, actorGuid: "hero", classId: "Actor" });
-    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box" });
+    handle.applyCommand({ type: "assignMesh", slotId: 4, actorGuid: "hero", meshAssetGuid: null, meshKind: "box", castShadows: false });
     const predecessor = handle.scene.getMeshByName("actor-4")!.material;
     handle.setCommandSourceLoader!(async () => { throw new Error("Missing cold source"); });
     handle.applyCommand({ type: "assignMaterial", slotId: 4, materialAssetGuid: "missing" });
@@ -1429,6 +1445,56 @@ describe("Play createEngine view", () => {
     frame();
     expect(handle.renderDiagnostics().presentation!.drawn).toBe(1);
     expect(gate.stats()).toMatchObject({ mode: 2, inFlight: 3, skipped: 1 });
+  });
+
+  it("shows a loaded world only from the frame that applies the pose sent before its game began", async () => {
+    const engine = sharedEngine();
+    engine._features.supportCSM = true;
+    const { handle } = playHandle(engine);
+    handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "hero", classId: "Actor" });
+    handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "hero", meshAssetGuid: null, meshKind: "box", castShadows: false });
+    const pose = (x: number, frameId: number) => {
+      const snapshot = new Float32Array(snapshotFloatCount(4));
+      writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 1, scriptMs: 0, physicsMs: 0 });
+      writeActorSlot(snapshot, 0, { slotId: 1, position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE });
+      handle.pushSnapshot(snapshot);
+    };
+    /** One frame: whether the world drew, and whether a clear covered it afterwards. */
+    const frame = async () => {
+      let drew = false;
+      let covered = false;
+      const rendered = handle.scene.onAfterRenderObservable.add(() => { drew = true; covered = false; });
+      const clear = vi.spyOn(engine, "clear").mockImplementation((color) => { if (color === handle.scene.clearColor) covered = true; });
+      handle.scheduler.invalidate("manual");
+      engine.beginFrame(); renderViews(engine); engine.endFrame();
+      await Promise.resolve();
+      clear.mockRestore();
+      handle.scene.onAfterRenderObservable.remove(rendered);
+      return { shown: drew && !covered, x: handle.scene.getMeshByName("actor-1")!.position.x };
+    };
+    const load = async (sceneLoadId: number) => {
+      handle.applyCommand({ type: "activeScene", sceneAssetGuid: "level", sceneLoadId });
+      await handle.prewarmSceneMaterials();
+      const presented = handle.presentFirstFrame();
+      const frames = [await frame(), await frame(), await frame()];
+      await presented;
+      return frames;
+    };
+    pose(0, 1);
+    expect((await load(1)).some(({ shown }) => shown)).toBe(false);
+    // Presented, and waiting for its game: a stale load's command shows nothing either.
+    handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "level", sceneLoadId: 7 });
+    expect((await frame()).shown).toBe(false);
+    // A paused start sends its pose with the frame id the load's own had.
+    pose(5, 1);
+    handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "level", sceneLoadId: 1 });
+    expect(await frame()).toEqual({ shown: true, x: 5 });
+    expect((await frame()).shown).toBe(true);
+    // The next Scene covers its own world again.
+    expect((await load(2)).some(({ shown }) => shown)).toBe(false);
+    handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "level", sceneLoadId: 2 });
+    pose(6, 2);
+    expect((await frame()).shown).toBe(true);
   });
 
   /** A prewarmed Play view on `engine` whose drawn frames' times (`engine.getDeltaTime`, as effects read it) collect in `deltas`. */
@@ -2112,6 +2178,7 @@ describe("Play createEngine view", () => {
       lake(4, "glitter", 16, true);
       if (fog) handle.applyCommand({ type: "setFogVolumes", slotId: 4, actorId: "lake-4", volumes: fogVolumeBindings([{ id: "fog", classId: "FogVolumeComponent", properties: {} }]) });
       await handle.prepareSceneStream([4], new AbortController().signal, undefined, { actorGuid: "stream", streamLoadId: 1 });
+      handle.applyCommand({ type: "sceneStreamBegan", actorGuid: "stream", streamLoadId: 1 });
       pose([3, 4], 2);
       await settleFrames(engine);
     });
@@ -7901,7 +7968,11 @@ describe("Play createEngine view", () => {
     });
     await handle.prepareSceneStream([4, 5, 6], new AbortController().signal, change, stream);
     const root = (slotId: number) => handle.scene.getMeshByName(`actor-${slotId}`)!;
-    expect([4, 5, 6].map((slotId) => root(slotId).isEnabled())).toEqual([true, false, true]);
+    const shown = () => [4, 5, 6].map((slotId) => root(slotId).isEnabled());
+    // Its actors show from their first tick, not while their Begin Play is still to come.
+    expect(shown()).toEqual([false, false, false]);
+    handle.applyCommand({ type: "sceneStreamBegan", ...stream });
+    expect(shown()).toEqual([true, false, true]);
     // The sphere, not the triangle.
     expect(visualMeshes(root(4)).map((mesh) => mesh.getTotalVertices() > 3)).toEqual([true]);
   });

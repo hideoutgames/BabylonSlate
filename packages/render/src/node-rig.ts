@@ -4,12 +4,14 @@ import { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import { Bone } from "@babylonjs/core/Bones/bone";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, type Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { MorphTarget } from "@babylonjs/core/Morph/morphTarget";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { retargetTravelRatio, type RigRestNode } from "@haptic/assets";
+import { LOADER_ROOTS } from "./anim-root-lock";
 import { isRigJointNode } from "./skeleton-preview";
 
 export { attachSkeletonPreview, type SkeletonPreviewHandle } from "./skeleton-preview";
@@ -250,12 +252,43 @@ export function bindAnimationGroupByName(
   return group;
 }
 
+type RetargetOptions = Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1];
+
+/** The rig under `root` as it stands now, from the Model's origin (the root the loader adds, else `root`). */
+function rigRestNodes(root: TransformNode): RigRestNode[] {
+  const nodes = [root, ...root.getChildTransformNodes(false)];
+  const origin = nodes.find((node) => LOADER_ROOTS.has(node.name)) ?? root;
+  root.computeWorldMatrix(true);
+  const indices = new Map<unknown, number>(nodes.map((node, index) => [node, index]));
+  for (const node of nodes) node.computeWorldMatrix(true);
+  const [x, y, z] = origin.getAbsolutePosition().asArray() as [number, number, number];
+  return nodes.map((node) => {
+    const at = node.getAbsolutePosition();
+    // The roots differ in name between a loaded file and an instance of one, and stand at the origin.
+    return { name: node === root || node === origin ? "" : node.name, parent: indices.get(node.parent) ?? -1, position: [at.x - x, at.y - y, at.z - z] };
+  });
+}
+
+/** The topmost node over a clip's targets. */
+function rigRootOf(group: AnimationGroup): TransformNode | null {
+  const first = group.targetedAnimations.find(({ target }) => target instanceof TransformNode)?.target as TransformNode | undefined;
+  let root = first ?? null;
+  while (root?.parent instanceof TransformNode) root = root.parent;
+  return root;
+}
+
+/** Scales how far a retargeted group's position keys take each node from where it rests. */
+function scaleTravel(group: AnimationGroup, scale: number): void {
+  for (const { animation, target } of group.targetedAnimations) {
+    if (animation.targetProperty !== "position") continue;
+    const rest = (target as { position: Vector3 }).position;
+    for (const key of animation.getKeys()) (key.value as Vector3).subtractInPlace(rest).scaleInPlace(scale).addInPlace(rest);
+  }
+}
+
 /** Reusable retargeting target holding one `AnimatorAvatar` (and synthetic linked skeleton if unskinned) across a batch of clips. */
 export interface RetargetTarget {
-  retarget(
-    source: AnimationGroup,
-    options?: Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1],
-  ): AnimationGroup | null;
+  retarget(source: AnimationGroup, options?: RetargetOptions): AnimationGroup | null;
   dispose(): void;
 }
 
@@ -285,6 +318,10 @@ export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget 
           retargeted.dispose();
           return null;
         }
+        // Retargeting carries each bone's travel over in world units; a rig of another size, or a source that stands in
+        // its file's units beside a target at its Import Scale, travels as far for its own size.
+        const sourceRoot = rigRootOf(source);
+        if (sourceRoot) scaleTravel(retargeted, retargetTravelRatio(rigRestNodes(sourceRoot), rigRestNodes(targetRoot)));
         retargeted.name = source.name;
         retargeted.from = source.from;
         retargeted.to = source.to;
@@ -316,7 +353,7 @@ export function createRetargetTarget(targetRoot: TransformNode): RetargetTarget 
 export function retargetAnimationGroupWithMeshProxy(
   source: AnimationGroup,
   targetRoot: TransformNode,
-  options?: Parameters<AnimatorAvatar["retargetAnimationGroup"]>[1],
+  options?: RetargetOptions,
 ): AnimationGroup | null {
   const target = createRetargetTarget(targetRoot);
   try {

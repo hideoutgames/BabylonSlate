@@ -82,6 +82,8 @@ interface SceneRealizerHost {
   /** The authored opt-in camera possession, after every actor has spawned. */
   possessStartCamera(): void;
   publishSnapshot(): void;
+  /** Paused until someone resumes the game. */
+  heldByUser(): boolean;
   /** Tells the renderer where the Scene's Portals lead, before it prepares and shows its first frame. */
   announcePortals(): void;
   /** Remove an actor instance the way the driver removes any owned actor. */
@@ -117,6 +119,9 @@ export class SceneRealizer implements RuntimeSubsystem {
   private sceneLoadId = 0;
   private realization: SceneRealization | null = null;
   private sceneWorkBlocked = false;
+  /** The loaded Scene whose world the host does not show yet; `ticked` once a tick has run it. */
+  private beginning: { guid: string; sceneLoadId: number; ticked: boolean } | null = null;
+  private completing = false;
   /** Play boot loading is releasing its Scene Layers; the main Scene completes after them. */
   private bootLayersReleasing = false;
   private sceneChangeId = 0;
@@ -171,6 +176,7 @@ export class SceneRealizer implements RuntimeSubsystem {
     this.retiring = this.cancelRealization();
     this.sceneLoadId++;
     this.pendingSceneFinish = null;
+    this.beginning = null;
   }
 
   /** Stop, after the World and scripts end: release the cancelled departure's and the active Scene's sources. */
@@ -603,6 +609,7 @@ export class SceneRealizer implements RuntimeSubsystem {
     const current = () => !this.host.stopped() && this.sceneChangeId === changeId;
     this.sceneWorkBlocked = true;
     this.pendingSceneFinish = null;
+    this.beginning = null;
     const world = this.host.world();
     const departingSceneGuid = this.host.playSceneGuid();
     const departure: SceneDeparture = {
@@ -648,6 +655,13 @@ export class SceneRealizer implements RuntimeSubsystem {
     this.sceneLoadingProgress = 1;
     this.sceneWorkBlocked = false;
     this.pendingSceneFinish = null;
+    this.beginning = { guid: pending.guid, sceneLoadId: pending.sceneLoadId, ticked: false };
+    this.completing = true;
+    try { this.completeSceneLoad(pending); } finally { this.completing = false; }
+    if (this.host.heldByUser()) this.announceHeld();
+  }
+
+  private completeSceneLoad(pending: { name: string; sceneLoadId: number }): void {
     const world = this.host.world();
     // Begin Play may drive and query placed bodies, so every body of the Scene exists before the first one runs,
     // as a streamed Scene's does.
@@ -659,6 +673,29 @@ export class SceneRealizer implements RuntimeSubsystem {
     if (!this.host.stopped() && owner && this.sceneLoadId === pending.sceneLoadId) this.admission.run(owner, () => {
       if (world.currentScene === owner && this.sceneLoadId === pending.sceneLoadId) world.finishSceneLoad(pending.name);
     });
+  }
+
+  /** A tick starts: one that runs the Scene, whose Begin Play has run, is the one the world shows from. */
+  noteTick(): void {
+    if (this.beginning && this.admission.canTickScene()) this.beginning.ticked = true;
+  }
+
+  /** After a tick's pose and commands went out: the first after Begin Play lets the host show the world. */
+  announceBegan(): void {
+    if (this.beginning?.ticked) this.emitBegan();
+  }
+
+  /** The game is paused before a first tick: the world shows as Begin Play left it (or before it, when that waits too). */
+  announceHeld(): void {
+    if (!this.beginning || this.completing) return;
+    this.host.publishSnapshot();
+    this.emitBegan();
+  }
+
+  private emitBegan(): void {
+    const { guid, sceneLoadId } = this.beginning!;
+    this.beginning = null;
+    if (this.sceneLoadId === sceneLoadId && !this.host.stopped()) this.host.emit({ type: "sceneBegan", sceneAssetGuid: guid, sceneLoadId });
   }
 
   /** The host's progress through the realized Scene's models, textures, shaders and first frame. */

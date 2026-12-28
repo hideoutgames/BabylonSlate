@@ -391,7 +391,7 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
       ...(payload.modelGuid ? { modelGuid: payload.modelGuid } : {}),
       ...((events) => (events.length > 0 ? { events } : {}))(animationClipEvents(payload.events)),
       ...((additive) => (additive ? { additive } : {}))(normalizeAnimationAdditive(payload.additive)),
-      // Root motion travels in its source Model's units.
+      // Root motion travels in the units of the Animation's own Model.
       ...((rootMotion) => (rootMotion
         ? { rootMotion: scaledAnimationRootMotion(rootMotion, game.modelPayloads.get(payload.modelGuid)?.importScale ?? 1) }
         : {}))(normalizeAnimationRootMotion(payload.rootMotion)),

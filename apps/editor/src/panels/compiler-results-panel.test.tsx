@@ -41,7 +41,7 @@ const registry = vi.hoisted(() => ({
   // A Class that is not open, which Play reported.
   getByPath: (path: string) => path === "assets/Arena.class.hasset"
     ? { guid: "arena", path, header: { type: "Class", name: "Arena" } }
-    : path === "assets/Closed.anim3d.hasset" ? { path, header: { guid: "closed", type: "AnimationGraph3D", name: "Closed" } } : undefined,
+    : /^assets\/(Closed|Restored)\.anim3d\.hasset$/.test(path) ? { path, header: { guid: "closed", type: "AnimationGraph3D", name: path.slice(7, path.indexOf(".")) } } : undefined,
   // Timeline Asset clip names are checked across the project's Scenes.
   list: () => [],
   // No project content root: no project file paths to check.
@@ -99,6 +99,11 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       },
     },
     {
+      id: "anim-graph-3d:assets/Restored.anim3d.hasset",
+      ref: { kind: "anim-graph-3d", path: "assets/Restored.anim3d.hasset", label: "Restored" },
+      content: null,
+    },
+    {
       id: "anim-graph-3d:assets/Move.anim3d.hasset",
       ref: { kind: "anim-graph-3d", path: "assets/Move.anim3d.hasset", label: "Move" },
       content: {
@@ -139,7 +144,7 @@ vi.mock("../context/validation-context", async () => {
 // The Arena Class is not open: its document is read to name its nodes.
 const reportLocationSources = vi.hoisted(() => ({
   findAsset: (ref: string) => ref === "assets/Arena.class.hasset" ? { guid: "arena", path: ref, name: "Arena", type: "Class" }
-    : ref === "assets/Closed.anim3d.hasset" ? { guid: "closed", path: ref, name: "Closed", type: "AnimationGraph3D" } : undefined,
+    : /^assets\/(Closed|Restored)\.anim3d\.hasset$/.test(ref) ? { guid: "closed", path: ref, name: ref.slice(7, ref.indexOf(".")), type: "AnimationGraph3D" } : undefined,
   openContent: () => undefined,
   readContent: async (asset: { guid: string }): Promise<Record<string, unknown>> => asset.guid === "closed" ? { stateMachine: {
     entryStateId: "idle",
@@ -316,13 +321,16 @@ describe("CompilerResultsPanel", () => {
     for (const name of ["State Machine", "Run", "Idle to Run"]) expect(panel.getByText(`Move › ${name}`)).toBeTruthy();
   });
 
-  it("names a closed Animation Graph's groups by the asset, then by its rule once it is read", async () => {
-    const closed = "assets/Closed.anim3d.hasset";
+  it.each([
+    ["a closed Animation Graph's", "Closed"],
+    ["the groups of an Animation Graph in a restored tab not shown yet, its", "Restored"],
+  ])("names %s groups by the asset, then by its rule once it is read", async (_case, name) => {
+    const closed = `assets/${name}.anim3d.hasset`;
     diagnostics.current = [{ ...graphDiagnostic, assetGuid: closed, graphId: `anim-graph-3d:${closed}:start` }];
     render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
     const panel = within(screen.getByTestId("compiler-results"));
-    expect(panel.getByText("Closed 3D Animation Graph")).toBeTruthy();
-    expect(await panel.findByText("Closed › Idle to Run")).toBeTruthy();
+    expect(panel.getByText(`${name} 3D Animation Graph`)).toBeTruthy();
+    expect(await panel.findByText(`${name} › Idle to Run`)).toBeTruthy();
   });
 
   it("names a row's location by its document, node and pin display names, and copies it in that form", async () => {

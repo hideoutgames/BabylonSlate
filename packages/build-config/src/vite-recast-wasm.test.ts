@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { build, type Plugin } from "vite";
 import { selectPlayerRuntimeFiles } from "@haptic/exporter";
+import { hostedWasmFileName } from "./vite-hosted-wasm";
 import { RECAST_WASM_FILE, recastHostedWasmVitePlugin } from "./vite-recast-wasm";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -93,11 +94,12 @@ describe("recastHostedWasmVitePlugin", () => {
     const hosted = await bundled(base, () => [recastHostedWasmVitePlugin()]);
     const [wasm, ...extra] = wasmFiles(hosted);
     expect(extra).toEqual([]);
-    expect(wasm?.fileName).toBe(RECAST_WASM_FILE);
+    const file = hostedWasmFileName(RECAST_WASM_FILE, PACKAGE_WASM);
+    expect(wasm?.fileName).toBe(file);
     expect(Buffer.from(wasm!.source as Uint8Array).equals(PACKAGE_WASM)).toBe(true);
     expect(scripts(hosted).filter(embedsWasm)).toEqual([]);
     // The page and the worker both fetch that one file, where the build is served.
-    const served = new URL(RECAST_WASM_FILE, new URL(base === "./" ? "/" : base, HOST)).href;
+    const served = new URL(file, new URL(base === "./" ? "/" : base, HOST)).href;
     expect(scripts(hosted).map(wasmUrl).filter(Boolean)).toEqual([served, served]);
   });
 

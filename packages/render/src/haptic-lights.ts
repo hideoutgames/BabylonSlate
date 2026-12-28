@@ -94,7 +94,9 @@ type ClusterSlot = {
 type SceneLights = {
   buffer: UniformBuffer; rects: RectAreaLight[]; layers: number[]; limits: string[];
   /** The shadowed sun this frame and the map of it last written, the rendering camera's (`sunShadowMap`). */
-  shadowed: ShadowedLight[]; sun: DirectionalLight | null; sunWritten: AtlasCascadedShadowGenerator | null;
+  shadowed: ShadowedLight[]; sun: DirectionalLight | null;
+  /** The floating origin (zero without one) the block's positions and shadow views were last written relative to. */
+  origin: Vector3; sunWritten: AtlasCascadedShadowGenerator | null;
   shadowViews: Float32Array; sunShadow: Float32Array;
   /** The local lights the clusters are built from. */
   clusterLights: ClusterLight[];
@@ -166,7 +168,7 @@ function createSceneLights(scene: Scene): SceneLights {
   // Rect area lights read Babylon's LTC tables, always bound, so a rect light arriving compiles nothing.
   const releaseLookup = retainAreaLightLookup(scene);
   const lights: SceneLights = {
-    buffer, rects: [], layers: [], limits: [], shadowed: [], sun: null, sunWritten: null,
+    buffer, rects: [], layers: [], limits: [], shadowed: [], sun: null, origin: new Vector3(), sunWritten: null,
     shadowViews: new Float32Array(HAPTIC_SHADOW_VIEWS * HAPTIC_SHADOW_VIEW_VEC4S * 4), sunShadow: new Float32Array(16),
     clusterLights: [], clusterRevision: 0, clusterSlots: new Map(), clusterLastCamera: null,
     clusterBuilds: 0, clusterChecks: 0, clusterMismatches: 0, anyContactHardening: false,
@@ -352,9 +354,20 @@ export function lightClusterDiagnostics(scene: Scene): { slots: number; builds: 
   return state ? { slots: state.clusterSlots.size, builds: state.clusterBuilds, checks: state.clusterChecks, mismatches: state.clusterMismatches } : null;
 }
 
+/**
+ * Writes the block again when the drawing view's eye is not the one it was written for. With Large World Rendering the
+ * shader's positions are relative to the eye that draws, and a capture, a Mirror, a water reflection or a probe's face
+ * draws from an eye of its own between the scene view's passes. Asked at each bind, since not every such pass changes
+ * the active camera.
+ */
+function followOrigin(scene: Scene, state: SceneLights): void {
+  if (scene.floatingOriginMode && !state.origin.equals(scene.floatingOriginOffset)) writeHapticLights(scene);
+}
+
 /** Bind the clusters' block for a draw with `effect`, which reads it. */
 export function bindHapticClusters(scene: Scene, effect: Effect): void {
   const state = sceneLights(scene);
+  followOrigin(scene, state);
   // The clusters follow the drawing view (a capture's, a Mirror's): each camera keeps its own block, checked at each
   // pass's first draw and built only when its view or the local lights differ from its last build's. The block already
   // holds what a build from the same inputs writes, so the passes of one view, and frames of a still one, build once,
@@ -388,7 +401,9 @@ export function hapticLightBuffer(scene: Scene): UniformBuffer {
 export function bindHapticLights(scene: Scene, effect: Effect): void {
   // Bound directly, never through bindToEffect: a UniformBuffer rebinds to its recorded Effect on every update, and
   // the block updates between draws.
-  const buffer = sceneLights(scene).buffer.getBuffer();
+  const state = sceneLights(scene);
+  followOrigin(scene, state);
+  const buffer = state.buffer.getBuffer();
   if (buffer) effect.bindUniformBuffer(buffer, "HapticLights");
 }
 
@@ -468,8 +483,8 @@ function sunShadowMap(scene: Scene, light: DirectionalLight): AtlasCascadedShado
 }
 
 /** Writes `shadow`'s views from `first` on (`writeShadowViews`), its tiles in pages of `edge` texels. */
-function writeViews(scene: Scene, state: SceneLights, shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator, first: number, edge: number): void {
-  const offset = scene.floatingOriginOffset;
+function writeViews(state: SceneLights, shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator, first: number, edge: number): void {
+  const offset = state.origin;
   const quality = shadow.filteringQuality === ShadowGenerator.QUALITY_LOW ? 0 : shadow.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? 1 : 2;
   const filter = quality + (shadow.useContactHardeningShadow ? 3 : 0);
   const size = shadow.contactHardeningLightSizeUVRatio;
@@ -520,7 +535,7 @@ function writeViews(scene: Scene, state: SceneLights, shadow: AtlasShadowGenerat
  * Updates them in the buffer, which the caller updates.
  */
 function writeShadowViews(scene: Scene, state: SceneLights, forceUpload = false): boolean {
-  const offset = scene.floatingOriginOffset;
+  const offset = state.origin;
   // The atlas's pages are its texture's layers.
   const edge = shadowAtlasTexture(scene).getRenderSize();
   state.sunShadow.fill(0);
@@ -528,7 +543,7 @@ function writeShadowViews(scene: Scene, state: SceneLights, forceUpload = false)
   let maxView = 0;
   for (const { shadow, first } of state.shadowed) {
     if (shadow.useContactHardeningShadow) anyContactHardening = true;
-    writeViews(scene, state, shadow, first, edge);
+    writeViews(state, shadow, first, edge);
     const end = first + shadow.tiles.length;
     if (end > maxView) maxView = end;
   }
@@ -538,7 +553,7 @@ function writeShadowViews(scene: Scene, state: SceneLights, forceUpload = false)
   const sunMap = state.sun?.getShadowGenerator();
   if (sunMap instanceof AtlasCascadedShadowGenerator && sunMap.useContactHardeningShadow) anyContactHardening = true;
   if (shadow) {
-    writeViews(scene, state, shadow, 0, edge);
+    writeViews(state, shadow, 0, edge);
     if (shadow.tiles.length > maxView) maxView = shadow.tiles.length;
     const plane = shadow.cascadeDepth;
     // The camera's view depth of a block position, which is relative to the floating origin.
@@ -618,7 +633,7 @@ const fillDirection = new Vector3();
  */
 export function writeHapticLights(scene: Scene): void {
   const state = sceneLights(scene);
-  const offset = scene.floatingOriginOffset;
+  const offset = state.origin.copyFrom(scene.floatingOriginOffset);
   let fill: HemisphericLight | null = null;
   let directionals = 0;
   let points = 0;

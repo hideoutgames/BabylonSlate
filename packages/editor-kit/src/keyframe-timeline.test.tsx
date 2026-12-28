@@ -5,6 +5,7 @@ import { KeyframeTimeline, type KeyframeTimelineTrackRow } from "./keyframe-time
 import { keyRefId, type KeyRef } from "./keyframe-timeline-model";
 import { NumericDragField } from "./numeric-drag-field";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
+import { setTouchTargetScale, setTouchUi } from "./touch-ui";
 
 // Lanes 400 px wide showing a 4 s clip between gutters of 10 and 24 px: 91.5 px per second, so t sits at x = 91.5t + 10.
 const WIDTH = 400;
@@ -370,6 +371,18 @@ describe("KeyframeTimeline", () => {
   });
 });
 
+it("drags a key with the next finger after one whose release the page never heard, instead of pinching", () => {
+  const onMove = vi.fn();
+  render(<Harness onMove={onMove} />);
+  const touch = (type: "pointerdown" | "pointermove" | "pointerup", pointerId: number, clientX: number) =>
+    act(() => dispatchPointerEvent(lanes(), type, { pointerId, isPrimary: true, clientX, clientY: y(1) }));
+  touch("pointerdown", 1, x(3));
+  touch("pointerdown", 2, x(1));
+  touch("pointermove", 2, x(1.5));
+  touch("pointerup", 2, x(1.5));
+  expect(onMove.mock.calls.map(([, phase]) => phase)).toEqual(["start", "move", "end"]);
+});
+
 describe("KeyframeTimeline lanes", () => {
   let theme: Record<string, string>;
   let fills: string[];
@@ -425,5 +438,18 @@ describe("KeyframeTimeline lanes", () => {
     });
     expect(screen.getByTestId("keyframe-timeline-lane-playhead").style.left).toBe(`${Math.round(x(16 / 30))}px`);
     expect(clears).toBe(drawn);
+  });
+
+  it("gives the ruler the filter field's height at every Touch Target Size", () => {
+    setTouchUi(true);
+    try {
+      render(<Harness />);
+      const ruler = screen.getByRole("slider", { name: "Playhead" });
+      expect(ruler.style.minHeight).toBe("24px");
+      act(() => setTouchTargetScale(2));
+      expect(ruler.style.minHeight).toBe("48px");
+    } finally {
+      act(() => { setTouchTargetScale(1); setTouchUi(false); });
+    }
   });
 });

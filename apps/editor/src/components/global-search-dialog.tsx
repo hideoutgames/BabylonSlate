@@ -122,7 +122,7 @@ export function GlobalSearchDialog({
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
         data-testid="global-search-dialog"
       >
-        <DialogHeader className="shrink-0 px-4 pt-3 pb-1 pr-12">
+        <DialogHeader className="min-h-[calc(var(--touch-control)+0.5rem)] shrink-0 px-4 pt-3 pb-1 pr-(--dialog-close-inset)">
           <DialogTitle>Search Project</DialogTitle>
           <DialogDescription>
             Find assets, actors, components, functions, variables, graph nodes and classes.

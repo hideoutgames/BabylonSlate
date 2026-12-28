@@ -159,7 +159,7 @@ A graph's problems show when it is compiled, not while you edit it. Each of thes
 - Saving, with [Compile on Save](../editor/undo-and-saving.md) on: every open graph.
 - **Play**, **Simulate**, **Preview Build** and packaging a game: every open graph, and everything the game uses.
 
-Problems then appear in **Compiler Results**, and each node with errors shows a red badge above it with its error count. A problem you fix goes at once, without another compile. One that comes back, or a new one, waits for the next compile. Opening a graph that was saved with problems shows none until you compile it.
+Problems then appear in **Compiler Results**, and each node with errors shows a red badge above it with its error count. A problem you fix goes at once, without another compile. One that comes back, or a new one, waits for the next compile. Opening a graph that was saved with problems shows none until you compile it, unless Play has already listed them: then its nodes show them as it opens.
 
 Point at the red badge, or tap it, to read the node's errors without leaving the graph. It lists the first six and says how many more there are; tap the badge again, or anywhere else, to close the list.
 

@@ -619,7 +619,7 @@ function retargetTargets({ wrapper, instance }: PreparedModelInstance): Array<{ 
 
 /**
  * Retargets clips onto a fresh, unposed instance, or binds what an earlier instance of the same file retargeted. The
- * keys depend on both files at rest and on the Import Scale. Dispose it once every clip is bound.
+ * keys depend on both files at rest and on the target's Import Scale. Dispose it once every clip is bound.
  */
 function createInstanceRetargeter(prepared: PreparedModelInstance, importScale: number) {
   const { staging, wrapper, container } = prepared;

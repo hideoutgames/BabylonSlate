@@ -1,3 +1,4 @@
+import type { ViewportMode } from "@haptic/core";
 import type { LayerComponents } from "./layer-components";
 import type { CommandMessage } from "@haptic/bridge";
 import {
@@ -49,6 +50,7 @@ interface ActorRealizationHost {
   boundaries(): Pick<SessionBoundaries, "markSpawned" | "trackRealized">;
   /** The main Scene's physics world kind; Scene Layer actors always validate as 2D. */
   physicsKind(): PhysicsWorldKind;
+  viewportMode(): ViewportMode | undefined;
   renderSlots(): RenderSlots;
   /** `SnapshotPublisher.serial`. */
   snapshotSerial(): number;
@@ -281,7 +283,7 @@ export class ActorRealization {
       attachSerializedComponents(world, actor, [{
         id: `${actor.guid}:${defaultRow.componentClassId}`,
         classId: defaultRow.componentClassId,
-        properties: defaultComponentAuthoringProperties(defaultRow.componentClassId, kind, kind),
+        properties: defaultComponentAuthoringProperties(defaultRow.componentClassId, kind, overlay ? "2d" : this.host.viewportMode()),
       }]);
     }
     this.host.boundaries().markSpawned(actor);

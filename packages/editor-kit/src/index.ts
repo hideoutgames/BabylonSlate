@@ -437,6 +437,7 @@ export {
   type PanZoomSurface,
   type PanZoomSurfaceOptions,
 } from "./use-pan-zoom-surface";
+export { usePressedPointers } from "./use-pressed-pointers";
 export {
   AddMemberMenu,
   type AddMemberMenuItem,

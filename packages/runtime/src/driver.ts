@@ -1360,6 +1360,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.loadingDeadlines.setHidden(this.pauseReasons.has("lifecycle"));
     // A `rendering` hold is a time pause only: held keys and buttons stay held and releases still arrive.
     if (!wasBlockingInput && this.blocksInput()) this.resetInputState();
+    if (paused && reason === "user") this.announceHeld();
     if (this.paused === wasPaused) return;
     this.ticks.resetAccumulator();
     this.physicsInterpolation.settle();
@@ -1371,6 +1372,15 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.admission.flush();
     this.waits.resumeWaiters();
   }
+
+  /** No tick will end for the Scenes that wait to be shown from their first one: they show as they stand. */
+  announceHeld(): void {
+    this.sceneRealizer.announceHeld();
+    this.streams.announceHeld();
+  }
+
+  /** Paused until someone resumes it (the user, a breakpoint, Pause on Errors), unlike a hidden page or a render hold. */
+  get heldByUser(): boolean { return this.pauseReasons.has("user"); }
 
   requestSessionBoundary(request: SessionBoundaryRequest): Promise<SessionBoundaryResult> {
     return this.boundaries.requestSessionBoundary(request);

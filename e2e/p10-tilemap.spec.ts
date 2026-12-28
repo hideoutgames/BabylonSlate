@@ -92,6 +92,8 @@ async function pinchPaintCanvas(
           new PointerEvent(type, {
             pointerId,
             pointerType: "touch",
+            isPrimary: pointerId === 1,
+            buttons: type === "pointerup" ? 0 : 1,
             clientX: x,
             clientY: y,
             bubbles: true,
@@ -128,6 +130,7 @@ async function touchPaintCanvas(
           pointerId: event.pointerId,
           pointerType: "touch",
           isPrimary: event.pointerId === 1,
+          buttons: event.type === "pointerup" ? 0 : 1,
           clientX: box.left + (event.x + 0.5) * event.cell,
           clientY: box.bottom - (event.y + 0.5) * event.cell,
           bubbles: true,

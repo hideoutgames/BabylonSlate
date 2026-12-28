@@ -82,6 +82,22 @@ function writePlayerFileList(): Plugin {
   };
 }
 
+/**
+ * A web game's page names `player.js` with its build (`?v=`), so a file importing it back by its plain name would load a
+ * second player. Only files that web games leave out may.
+ */
+function nothingImportsPlayerBack(): Plugin {
+  return {
+    name: "nothing-imports-player-back",
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk" || !chunk.imports.includes("player.js") || /^player-platform-(mobile|desktop)-/.test(chunk.fileName)) continue;
+        this.error(`${chunk.fileName} imports player.js, which a web game loads under another URL; keep what they share out of the entry.`);
+      }
+    },
+  };
+}
+
 /** Wasm runtimes the player page imports only on demand; everything else is in `player.js`. */
 const PAGE_ON_DEMAND_RUNTIME = /node_modules[\\/](@dimforge[\\/]rapier2d[^\\/]*|@babylonjs[\\/]havok|@recast-navigation[\\/]wasm)[\\/]/;
 
@@ -96,6 +112,7 @@ export default defineConfig({
     bundledPackages.main,
     writePlayerFileList(),
     leaveOutUnusedBabylonModules({ game: true }),
+    nothingImportsPlayerBack(),
     platformModules(platformModuleState, { writeList: true, packages: PLATFORM_PACKAGES }),
   ],
   build: {
@@ -121,7 +138,7 @@ export default defineConfig({
           ],
         },
         entryFileNames: "player.js",
-        chunkFileNames: "player-[name].js",
+        chunkFileNames: "player-[name]-[hash].js",
         assetFileNames: "player-[name][extname]",
       },
     },
@@ -135,7 +152,7 @@ export default defineConfig({
     ],
     rolldownOptions: {
       output: {
-        entryFileNames: "worker-[name].js",
+        entryFileNames: "worker-[name]-[hash].js",
         codeSplitting: workerCodeSplitting([platformModuleGroup(platformModuleState)]),
       },
     },

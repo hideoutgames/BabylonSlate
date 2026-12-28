@@ -1,5 +1,6 @@
 import type { NavBakeMeshPart } from "./geometry";
 import { recastToWorld, worldToRecast } from "./remap";
+import { navBlockerCost } from "./settings";
 import { DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE, type NavMeshPlane, type NavObstacleKind, type NavPoint } from "./types";
 
 export type SolidBlockerInput = {
@@ -632,8 +633,8 @@ export function colliderBakePart(
 }
 
 /**
- * Static unwalkable blockers as the NavMesh's `plane` bakes them: volumes to close on X/Z, walls on X/Y. Dynamic / cost
- * are skipped.
+ * Static blockers as the NavMesh's `plane` bakes them: an Unwalkable one is a volume to close on X/Z and a wall on X/Y,
+ * a Cost one a volume of ground to price. Dynamic ones are skipped.
  */
 export function staticBlockerBakeParts(
   actors: readonly BlockerActorBakeInput[],
@@ -646,13 +647,14 @@ export function staticBlockerBakeParts(
     for (const component of actor.components) {
       if (component.classId !== "NavMeshBlockerComponent") continue;
       if (asBoolean(component.properties.dynamic, false)) continue;
-      if (component.properties.area === "cost") continue;
       const kind: NavObstacleKind =
         component.properties.kind === "cylinder" ? "cylinder" : "box";
       actorsById ??= new Map(actors.flatMap((entry) => (entry.id ? [[entry.id, entry] as const] : [])));
       const solid = blockerSolid(kind, blockerWorldAffine(actor, actorsById), plane);
       if (bakeBounds && !solidIntersectsBakeBounds(solid.positions, plane, bakeBounds)) continue;
-      parts.push(solid);
+      parts.push(component.properties.area === "cost"
+        ? { positions: solid.positions, indices: [], cost: navBlockerCost(component.properties.cost) }
+        : solid);
     }
   }
   return parts;

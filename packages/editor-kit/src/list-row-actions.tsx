@@ -2,6 +2,9 @@ import { ChevronDownIcon, ChevronUpIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 
+/** A phone's rows have no width to spare, so there Touch Target Size raises the buttons in height alone. */
+const TOUCH_ACTION = "pointer-coarse:size-[var(--touch-control)] max-md:pointer-coarse:w-11";
+
 export type ListRowActionsProps = {
   index: number;
   count: number;
@@ -39,7 +42,7 @@ export function ListRowActions({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("size-7", touchAdaptive && "pointer-coarse:size-[var(--touch-control)]")}
+        className={cn("size-7", touchAdaptive && TOUCH_ACTION)}
         aria-label={`Move ${label} up`}
         data-testid={`${testIdPrefix}-${id}-move-up`}
         disabled={index === 0}
@@ -51,7 +54,7 @@ export function ListRowActions({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("size-7", touchAdaptive && "pointer-coarse:size-[var(--touch-control)]")}
+        className={cn("size-7", touchAdaptive && TOUCH_ACTION)}
         aria-label={`Move ${label} down`}
         data-testid={`${testIdPrefix}-${id}-move-down`}
         disabled={index === count - 1}
@@ -63,7 +66,7 @@ export function ListRowActions({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("size-7", touchAdaptive && "pointer-coarse:size-[var(--touch-control)]")}
+        className={cn("size-7", touchAdaptive && TOUCH_ACTION)}
         aria-label={`Remove ${label}`}
         data-testid={`${testIdPrefix}-${id}-remove`}
         onClick={onRemove}

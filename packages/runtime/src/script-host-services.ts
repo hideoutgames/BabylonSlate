@@ -649,6 +649,8 @@ export interface ScriptHostServices {
   text2DAppearProgress?(component: ActorComponent): number;
   /** A MeshComponent's Inside Frustum (`InsideFrustumWatches.read`); false where nothing renders. */
   insideFrustum?(component: ActorComponent): boolean;
+  /** What a component's variable reads while nothing has set it: its class default (`component-authoring.ts`). */
+  componentVariableDefault?(component: ActorComponent, name: string): unknown;
   refreshComponent?(component: ActorComponent, propertyName?: string): void;
   dynamicMeshFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;
   movementFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;

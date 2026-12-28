@@ -11,6 +11,8 @@ import { PanelFrame, PropertyGrid, ToolbarStrip, type PropertyRow } from "@hapti
 import { Button } from "@haptic/ui/components/button";
 import { PauseIcon, PlayIcon, RotateCcwIcon, StepForwardIcon } from "lucide-react";
 import { useDocumentActions } from "../context/document-context";
+import { useFollowedAnimVariables } from "../context/graph-debug-context";
+import { watchReadingText } from "../lib/watch-readings";
 import { useAnimGraphPreview } from "../context/anim-graph-preview-context";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { useAnimPreviewModel } from "../lib/use-anim-preview-model";
@@ -24,6 +26,7 @@ import { AnimEventFlashes } from "./anim-event-flashes";
 import { useFiredEventFlashes } from "../lib/anim-event-flashes";
 import { IconActionButton } from "./icon-action-button";
 import { PlaybackSpeedSelect } from "./playback-controls";
+import { PreviewStack } from "./preview-stack";
 
 /** Waits this long after an edit before compiling the graph's rules again. */
 const RECOMPILE_DELAY_MS = 300;
@@ -147,33 +150,34 @@ function Preview3D({ api }: { api: IDockviewPanelProps["api"] }) {
   const flashes = useFiredEventFlashes(session.subscribe, firedEvents);
   const active = usePreviewLoopActive(api);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PreviewTransport
-        extra={
-          <AnimPreviewModelControls
-            preview={preview}
-            onModelChange={(previewModelGuid) => commit({ ...doc, previewModelGuid })}
-            showBones={showBones}
-            onShowBonesChange={setShowBones}
-            testIdPrefix="anim-preview"
-          />
-        }
-      />
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <AnimPreview3DView
-          preview={preview}
-          showBones={showBones}
-          getState={getState}
-          subscribe={session.subscribe}
-          changes={() => session.changes}
-          emptyText={doc.skeletonGuid ? "No Model is on the graph's Skeleton." : "Set the graph's Skeleton to preview it."}
-          active={active}
-          data-testid="anim-preview-3d"
+    <PreviewStack
+      toolbar={
+        <PreviewTransport
+          extra={
+            <AnimPreviewModelControls
+              preview={preview}
+              onModelChange={(previewModelGuid) => commit({ ...doc, previewModelGuid })}
+              showBones={showBones}
+              onShowBonesChange={setShowBones}
+              testIdPrefix="anim-preview"
+            />
+          }
         />
-        <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
-      </div>
+      }
+    >
+      <AnimPreview3DView
+        preview={preview}
+        showBones={showBones}
+        getState={getState}
+        subscribe={session.subscribe}
+        changes={() => session.changes}
+        emptyText={doc.skeletonGuid ? "No Model is on the graph's Skeleton." : "Set the graph's Skeleton to preview it."}
+        active={active}
+        data-testid="anim-preview-3d"
+      />
+      <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
       <PreviewClock api={api} />
-    </div>
+    </PreviewStack>
   );
 }
 
@@ -185,14 +189,11 @@ function Preview2D({ api }: { api: IDockviewPanelProps["api"] }) {
   const firedEvents = useCallback(() => session.getSnapshot().state?.events, [session]);
   const flashes = useFiredEventFlashes(session.subscribe, firedEvents);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PreviewTransport />
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <AnimSpriteFrameView state={snapshot.state} spriteAnimationGuids={spriteAnimationGuids} data-testid="anim-preview-2d" />
-        <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
-      </div>
+    <PreviewStack toolbar={<PreviewTransport />}>
+      <AnimSpriteFrameView state={snapshot.state} spriteAnimationGuids={spriteAnimationGuids} data-testid="anim-preview-2d" />
+      <AnimEventFlashes flashes={flashes} data-testid="anim-preview-events" />
       <PreviewClock api={api} />
-    </div>
+    </PreviewStack>
   );
 }
 
@@ -235,25 +236,32 @@ function previewValueRow(variable: AnimGraphVariable, value: unknown, onChange: 
   }
 }
 
-/** Preview Values: each variable's value while the Preview runs, standing in for what the Animation Object sets. */
+/**
+ * Preview Values: each variable's value while the Preview runs, standing in for what the Animation Object sets. While the
+ * debugger follows an object running the graph, the values are that object's, to read.
+ */
 export function AnimGraphPreviewValuesPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { doc } = useAnimGraphDocument();
+  const { doc, graphGuid } = useAnimGraphDocument();
+  const followed = useFollowedAnimVariables(graphGuid, doc.variables.map((variable) => variable.name));
   const { enumMembers } = useDataCatalog();
   const session = useAnimGraphPreview();
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const rows = doc.variables.filter((variable) => !lacksEnum(variable)).flatMap((variable) =>
-    previewValueRow(variable, snapshot.values[variable.name], (value) => session.setValue(variable.name, value), enumMembers));
+  const rows = doc.variables.filter((variable) => !lacksEnum(variable)).flatMap((variable): PropertyRow[] => followed
+    ? [{ id: variable.id, kind: "info", label: variable.name, value: followed.get(variable.name) ?? watchReadingText({ kind: "noValue" }) }]
+    : previewValueRow(variable, snapshot.values[variable.name], (value) => session.setValue(variable.name, value), enumMembers));
   return (
     <PanelFrame data-testid="anim-preview-values">
       {rows.length > 0 ? (
         <>
           <PropertyGrid rows={rows} />
-          <div className="flex px-2 py-1.5">
-            <Button type="button" variant="outline" size="sm" data-testid="anim-preview-values-reset" onClick={() => session.resetValues()}>
-              Reset Values
-            </Button>
-          </div>
+          {followed ? null : (
+            <div className="flex px-2 py-1.5">
+              <Button type="button" variant="outline" size="sm" data-testid="anim-preview-values-reset" onClick={() => session.resetValues()}>
+                Reset Values
+              </Button>
+            </div>
+          )}
         </>
       ) : (
         <p className="px-3 py-2 text-sm text-muted-foreground">Add a Variable to set its value here while the Preview runs.</p>

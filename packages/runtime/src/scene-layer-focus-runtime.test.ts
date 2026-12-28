@@ -161,6 +161,21 @@ describe("SceneLayer focus runtime integration", () => {
       press(down); press(down);
       // The options stop at the first and the last.
       expect(values("level", [right, right, left, left, left], ["selectedIndex"])).toEqual(["2", "2", "1", "0", "0"]);
+      // Confirm opens the list, as Enter and Space do, and Up and Down walk it until Confirm closes it.
+      const confirm = 0, lists = () => commands.flatMap((command) => command.type === "setUIControl2D" && command.expanded !== undefined ? [command.expanded] : []);
+      expect(values("level", [confirm, down, down, down, right, left, up], ["selectedIndex"])).toEqual(["0", "1", "2", "2", "2", "2", "1"]);
+      expect(lists()).toEqual([true]);
+      expect(values("level", [confirm], ["selectedIndex"])).toEqual(["1"]);
+      expect(lists()).toEqual([true, false]);
+      press(up);
+      expect(focused()).toBe("count");
+      press(down);
+      // One the player opened or closed in the view counts as well.
+      const list = (action: "expand" | "collapse") => runtime.applySceneLayerControl({ type: "sceneLayerControl", action, componentId: "level",
+        layerId: components.get("level")!.owner!.sceneLayerId!, actorGuid: components.get("level")!.owner!.guid });
+      list("expand");
+      expect(values("level", [down], ["selectedIndex"])).toEqual(["2"]);
+      list("collapse");
       press(down);
       expect(values("locked", [right])).toEqual(["5"]);
       expect(focused()).toBe("beside");

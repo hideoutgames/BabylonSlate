@@ -112,6 +112,18 @@ export function animationAssetGuids(payload: unknown): string[] {
   return [...guids].sort();
 }
 
+/**
+ * The Model whose file holds an Animation's clip: its own, or, for one retargeted from another Animation, that one's.
+ * Null when the source Animation is missing (`payloadOf` gives an Animation's payload by guid).
+ */
+export function animationClipModelGuid(
+  animation: AnimationPayload,
+  payloadOf: (guid: string) => AnimationPayload | undefined,
+): string | null {
+  const { sourceAnimationGuid } = animation;
+  return (sourceAnimationGuid ? payloadOf(sourceAnimationGuid)?.modelGuid : animation.modelGuid)?.trim() || null;
+}
+
 /** Native (non-retargeted) clipName → Animation guid, keyed by owning Model. */
 export function modelClipAnimationGuidsFromAnimations(
   animations: ReadonlyArray<{ guid: string; payload: AnimationPayload }>,

@@ -25,7 +25,15 @@ export type NavCostVolume = {
   pose: NavPoint;
   size: NavPoint;
   cost: number;
+  /**
+   * The navmesh was baked with this volume (`NavMeshGenerateInput.costAreas`): only the polygons cut out for one are
+   * priced. Without it every polygon the volume touches is, however far it reaches.
+   */
+  baked?: boolean;
 };
+
+/** A volume, the convex hull of flat x, y, z points, and its price: where two overlap, the dearer one keeps the ground. */
+export type NavBakeCostArea = { points: ArrayLike<number>; cost: number };
 
 export type NavAgentParams = {
   radius?: number;
@@ -157,6 +165,8 @@ export type NavMeshGenerateInput = {
   indices: ArrayLike<number>;
   /** Volumes nobody walks on or in, each the convex hull of flat x, y, z points. They add no surface of their own. */
   blockers?: ReadonlyArray<ArrayLike<number>>;
+  /** Ground that costs more to cross: the bake cuts its polygons along it, for `NavCostVolume.baked` to price. */
+  costAreas?: readonly NavBakeCostArea[];
   settings?: NavMeshGenerateSettings;
 };
 

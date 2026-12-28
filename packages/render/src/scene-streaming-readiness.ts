@@ -43,6 +43,7 @@ export function createSceneStreamingReadiness(options: {
       }
       if (!stream || stream.streamLoadId !== streamLoadId) return;
       if (event.kind === "removed") { cancel(stream); return; }
+      if (event.kind === "began") return;
       if (stream.scheduled) return;
       stream.scheduled = true;
       const pending = stream;

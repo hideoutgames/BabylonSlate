@@ -60,7 +60,7 @@ The **Preview** window plays the graph in the editor, without a Simulation. It r
 
 The bar ends with the playing state and its time. A 3D graph plays on a floor grid; drag to orbit. A 2D graph shows the current frame on a checkerboard, flipped as the state graph flips it.
 
-**Preview Values** lists the graph's variables with the values the Preview uses. They start at each variable's default and are kept until you change them, change the variable's type or Enum, or choose **Reset Values**. They never change the variables' defaults.
+**Preview Values** lists the graph's variables with the values the Preview uses. They start at each variable's default and are kept until you change them, change the variable's type or Enum, or choose **Reset Values**. They never change the variables' defaults. While a Simulation, or Play stopped at a breakpoint, shows the graph running for the object in **Debug Instance**, the window shows that object's values instead, to read, and **Variables** shows each one as **Value** beside its default.
 
 ## Settings
 

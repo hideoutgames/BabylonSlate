@@ -3,6 +3,8 @@
  * Never point at a CDN — editor and exports must work offline.
  */
 
+import { hostedFileUrl } from "./hosted-file";
+
 const DEFAULT_DRACO_PUBLIC_BASE = "/draco/";
 const DEFAULT_MESHOPT_PUBLIC_BASE = "/meshopt/";
 
@@ -52,10 +54,10 @@ function gltfMeshDecoderUrls(
   const meshopt = slashTerminated(meshoptBasePath);
   return {
     draco: {
-      wasmUrl: `${draco}draco_wasm_wrapper_gltf.js`,
-      wasmBinaryUrl: `${draco}draco_decoder_gltf.wasm`,
+      wasmUrl: hostedFileUrl(`${draco}draco_wasm_wrapper_gltf.js`),
+      wasmBinaryUrl: hostedFileUrl(`${draco}draco_decoder_gltf.wasm`),
     },
-    meshopt: { url: `${meshopt}meshopt_decoder.js` },
+    meshopt: { url: hostedFileUrl(`${meshopt}meshopt_decoder.js`) },
   };
 }
 
