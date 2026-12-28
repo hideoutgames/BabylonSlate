@@ -424,6 +424,22 @@ describe("realizeParticleGraph", () => {
       }
     });
 
+  it.each(["world", "local"] as const)("hands Spawn Emitter each particle's world position and velocity in %s Space", (space) => {
+    const fired: { position: Vector3; velocity: Vector3 }[] = [];
+    const { system, world } = underTurnedEmitter(space, [node("shape", "shape.point"), node("move", "update.basicPosition"),
+      node("spawn", "trigger.spawn", { emitterGuid: "spark", "default:condition": [1] })],
+    { spawn: { fire: (position, velocity) => fired.push({ position: position.clone(), velocity: velocity.clone() }) } });
+    // The last update fired once for every particle that was alive in it, oldest first.
+    const last = fired.slice(-system.particles.filter((particle) => particle.age > 0).length);
+    last.forEach(({ position, velocity }, index) => {
+      const particle = system.particles[index]!;
+      const expected = space === "local" ? Vector3.TransformNormal(particle.direction, world) : particle.direction;
+      expect(Vector3.Distance(position, particle.position)).toBeLessThan(0.01);
+      expect(Vector3.Distance(velocity, expected)).toBeLessThan(0.01);
+    });
+    expect(last.length).toBeGreaterThan(3);
+  });
+
   it("pushes particles with the Noise node's pixels every frame, and not at all until it has them", () => {
     const doc = withSpine([node("noise", "update.noise", { "default:strength": [6, 6, 6] })]);
     let pixels: { width: number; height: number; data: Uint8Array } | null = null;

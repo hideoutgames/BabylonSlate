@@ -72,13 +72,10 @@ export class HapticSpawnBlock extends NodeParticleBlock {
           state.particleContext = particle;
           state.systemContext = built;
           if (Number(this.condition.getConnectedValue(state)) === 0) return;
-          if (system.isLocal && state.emitterWorldMatrix) {
-            Vector3.TransformCoordinatesToRef(particle.position, state.emitterWorldMatrix, position);
-            Vector3.TransformNormalToRef(particle.direction, state.emitterWorldMatrix, velocity);
-          } else {
-            position.copyFrom(particle.position);
-            velocity.copyFrom(particle.direction);
-          }
+          // A live particle's position is in world space in both Spaces; in Local Space its direction is the emitter's.
+          position.copyFrom(particle.position);
+          if (system.isLocal && state.emitterWorldMatrix) Vector3.TransformNormalToRef(particle.direction, state.emitterWorldMatrix, velocity);
+          else velocity.copyFrom(particle.direction);
           sink.fire(position, velocity, now);
         },
         previousItem: null,
