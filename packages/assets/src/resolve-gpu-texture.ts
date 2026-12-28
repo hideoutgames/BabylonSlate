@@ -231,7 +231,7 @@ export function textureEncodeSettingsFor(
     ...base,
     quality,
     maxDimension,
-    colorMipmaps: textureHoldsColor(usage),
+    holdsColor: textureHoldsColor(usage),
     ...(blockAlign ? { blockAlign } : {}),
   };
 }

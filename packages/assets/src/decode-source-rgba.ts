@@ -1,4 +1,4 @@
-import { decodeStraightAlphaPng, resizeStraightAlpha } from "./straight-alpha-png";
+import { decodeStraightAlphaPng, resizeRows, resizeStraightAlpha } from "./straight-alpha-png";
 import { textureEncodeSize } from "./texture-compression";
 
 export interface DecodedRgbaImage {
@@ -30,6 +30,8 @@ export interface DecodeSourceOptions {
    * (`decodeStraightAlphaPng`), which a canvas turns black. Slower than the canvas, which other files still go through.
    */
   straightAlpha?: boolean;
+  /** The image holds colors: resizing it averages their light, which a canvas does not. Slower than the canvas. */
+  color?: boolean;
 }
 
 /**
@@ -44,26 +46,26 @@ export async function decodeSourceToRgba(
   options: DecodeSourceOptions = {},
 ): Promise<DecodedRgbaImage> {
   if (options.straightAlpha) {
-    const pixels = decodeStraightAlpha(source, maxDimension, options.blockAlign);
+    const pixels = decodeStraightAlpha(source, maxDimension, options);
     if (pixels) return pixels;
   }
   // The Blob copies the bytes it is made from.
   const blob = new Blob([source as Uint8Array<ArrayBuffer>], mime ? { type: mime } : undefined);
   const drawable = await decodeToDrawable(blob);
   try {
-    return rasterizeDrawable(drawable, maxDimension, options.blockAlign);
+    return rasterizeDrawable(drawable, maxDimension, options);
   } finally {
     drawable.close?.();
   }
 }
 
-function decodeStraightAlpha(source: Uint8Array, maxDimension: number, blockAlign?: number): DecodedRgbaImage | null {
+function decodeStraightAlpha(source: Uint8Array, maxDimension: number, { blockAlign, color }: DecodeSourceOptions): DecodedRgbaImage | null {
   let decoded: ReturnType<typeof decodeStraightAlphaPng>;
   // A damaged file is the platform's to draw or refuse.
   try { decoded = decodeStraightAlphaPng(source); } catch { return null; }
   if (!decoded) return null;
   const { clamped, ...size } = textureEncodeSize(decoded.width, decoded.height, { maxDimension, blockAlign });
-  return { rgba: resizeStraightAlpha(decoded.rgba, decoded.width, decoded.height, size), ...size, clamped };
+  return { rgba: resizeStraightAlpha(decoded.rgba, decoded.width, decoded.height, size, color), ...size, clamped };
 }
 
 function htmlImageCtor(): HtmlImageCtor | undefined {
@@ -115,10 +117,29 @@ async function decodeWithHtmlImage(blob: Blob): Promise<DrawableImage> {
   };
 }
 
+/** Reads a picture's rows from the top down, a band at a time, so its full-size pixels are never held twice. */
+function drawableRows({ source, width, height }: DrawableImage): (y: number) => Uint8ClampedArray {
+  const BAND_ROWS = 64;
+  const canvas = new OffscreenCanvas(width, Math.min(BAND_ROWS, height));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("2D context unavailable for texture encode");
+  let top = 0;
+  let band: Uint8ClampedArray | null = null;
+  return (y) => {
+    if (!band || y < top || y >= top + canvas.height) {
+      top = y;
+      ctx.clearRect(0, 0, width, canvas.height);
+      ctx.drawImage(source, 0, -top);
+      band = ctx.getImageData(0, 0, width, canvas.height).data;
+    }
+    return band.subarray((y - top) * width * 4, (y - top + 1) * width * 4);
+  };
+}
+
 function rasterizeDrawable(
   drawable: DrawableImage,
   maxDimension: number,
-  blockAlign?: number,
+  { blockAlign, color }: DecodeSourceOptions,
 ): DecodedRgbaImage {
   const { width, height, clamped } = textureEncodeSize(
     drawable.width,
@@ -127,6 +148,9 @@ function rasterizeDrawable(
   );
   if (typeof OffscreenCanvas === "undefined") {
     throw new Error("OffscreenCanvas is required for Worker encode path");
+  }
+  if (color && (width !== drawable.width || height !== drawable.height)) {
+    return { rgba: resizeRows(drawableRows(drawable), drawable.width, drawable.height, { width, height }, true), width, height, clamped };
   }
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d");

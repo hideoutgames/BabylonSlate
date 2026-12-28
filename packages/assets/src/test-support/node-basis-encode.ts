@@ -44,7 +44,7 @@ export function createNodeBasisEncodeFn(
         e.setKTX2UASTCSupercompression(true);
         e.setUASTC(true);
         e.setMipGen(Boolean(workerData.generateMipmaps));
-        e.setMipSRGB(Boolean(workerData.colorMipmaps));
+        e.setMipSRGB(Boolean(workerData.holdsColor));
         e.setPerceptual(true);
         if (e.setKTX2SRGBTransferFunc) e.setKTX2SRGBTransferFunc(true);
         const rgba = new Uint8Array(workerData.rgba);
@@ -77,7 +77,7 @@ export function createNodeBasisEncodeFn(
             width,
             height,
             generateMipmaps: settings.generateMipmaps,
-            colorMipmaps: settings.colorMipmaps,
+            holdsColor: settings.holdsColor,
           },
         });
         worker.on("message", (msg: {
@@ -108,6 +108,6 @@ export function createNodePngEncodeFn(): EncodeFn {
     const image = decodeStraightAlphaPng(source);
     if (!image) throw new Error("Only a PNG is encoded here.");
     const { width, height } = textureEncodeSize(image.width, image.height, settings);
-    return { rgba: resizeStraightAlpha(image.rgba, image.width, image.height, { width, height }), width, height };
+    return { rgba: resizeStraightAlpha(image.rgba, image.width, image.height, { width, height }, settings.holdsColor), width, height };
   });
 }

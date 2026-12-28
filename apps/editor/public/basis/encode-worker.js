@@ -89,7 +89,7 @@ function encodeRgba(id, rgba, width, height, settings) {
     encoder.setUASTC(true);
     encoder.setMipGen(Boolean(settings && settings.generateMipmaps));
     // The mean of colors is taken in light, of directions and amounts as they are.
-    encoder.setMipSRGB(Boolean(settings && settings.colorMipmaps));
+    encoder.setMipSRGB(Boolean(settings && settings.holdsColor));
     if (typeof (settings && settings.quality) === "number" && encoder.setQualityLevel) {
       encoder.setPackUASTCFlags(Math.max(0, Math.min(3, settings.quality | 0)));
     }

@@ -37,11 +37,13 @@ In a compressed Texture made from a PNG, see-through pixels keep the color they 
 
 ### Colors and masks
 
-Compression also makes the smaller versions of an image that Materials draw at a distance. In an Albedo or Particle Texture they average the light the colors give off, so fine detail keeps its brightness far away. In a Normal or Mask Texture they average the numbers themselves, which is what directions and amounts need.
+Compression makes the smaller versions of an image that Materials draw at a distance, and stores the image itself smaller for **Downsample** or the project's size limit. In an Albedo or Particle Texture both average the light the colors give off, so fine detail keeps its brightness. In a Normal or Mask Texture they average the numbers themselves, which is what directions and amounts need.
 
 Set **Mask** on an image that a [Texture Sample](../scripting/material/texture-sample.md) reads as **Data**. An image file imports as Albedo unless its name says otherwise, and a roughness map left on Albedo becomes rougher with distance than it should. A model's metallic-roughness, occlusion and specular strength images import as Mask and its normal maps as Normal. An image that the model also shows as a color stays Albedo.
 
 A Texture that was compressed by an earlier version of Haptic keeps its smaller versions until it is compressed again. To do that, change its **Compression Quality** and change it back.
+
+A model imported by an earlier version of Haptic has every image on Albedo. Its Textures stay so, also when the model is updated from its file, until you set their **Usage** to **Normal** or **Mask**.
 
 **Area Light Emission** prepares the Texture for a textured [Rectangular Area Light](../components/area-rect-light.md). Picking the Texture as a light's **Emission Texture** prepares it automatically (the state shows **Preparing**), or choose **Prepare Emission**; **Cancel** stops a preparation you started here. Prepared data is saved with the asset and included in game exports.
 
