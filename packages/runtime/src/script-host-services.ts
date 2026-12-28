@@ -15,7 +15,7 @@ import type {
   WaterSample,
 } from "@haptic/core";
 import type { MaterialParameterValue } from "@haptic/bridge";
-import type { DestroyedAccess, NullAccess } from "./destroyed-access";
+import type { DestroyedAccess, CodeMistake, NullAccess } from "./destroyed-access";
 import type { AnchorEntry } from "./stack-map";
 import type {
   Actor,
@@ -101,6 +101,8 @@ export type AnimGraphTargetControl = {
   isSlotActive(target: unknown, slot: string): boolean;
   /** The Animation Graph a component runs, by name, with its declared variable names; undefined when it runs none. */
   variableNames?(target: unknown): { graph: string; names: readonly string[] } | undefined;
+  /** Why a component's graph variable cannot take a value: it is no member of the variable's Enum. Undefined when it can. */
+  refusedEnumValue?(target: unknown, name: string, value: unknown): { graph: string; members: readonly string[] } | undefined;
 };
 
 export type AnimGraphControl = {
@@ -175,6 +177,9 @@ export interface ScriptHostServices {
   /** Set Input Mode, from the next tick; Get Input Mode reads the request. Absent outside a simulation. */
   setInputMode?(mode: unknown): void;
   getInputMode?(): string;
+  /** Set Mouse Lock and Is Mouse Locked. Absent outside a simulation. */
+  setMouseLock?(enabled: boolean): void;
+  isMouseLocked?(): boolean;
   /**
    * The session's device input: cursor, touches, keys, motion, rumble and vibration. A script reads it
    * from any call, not only one a tick dispatched.
@@ -186,6 +191,8 @@ export interface ScriptHostServices {
   getBuildNumber?(): number;
   /** The current frame's Delta Seconds: its real delta × time dilation. Absent outside a simulation. */
   getDeltaSeconds?(): number;
+  /** Whether a frame is running, as opposed to a Scene load ending or an input event between two frames. */
+  frameRunning?(): boolean;
   /** Logic frames finished since the session started. Absent outside a simulation. */
   getFrameCount?(): number;
   getTimeDilation?(): number;
@@ -288,6 +295,11 @@ export interface ScriptHostServices {
    * counting later ones. A host without it logs the message as an error.
    */
   reportNullAccess?(access: NullAccess): void;
+  /**
+   * A call or write in Code did nothing because it names a member the component does not have: the host reports it once
+   * per line of code, counting later ones. A host without it logs the message.
+   */
+  reportCodeMistake?(mistake: CodeMistake): void;
   /** The compiled node running now, mapped from the stack; null outside compiled script code. */
   locateScriptNode?(): ScriptNodeLocation | null;
   /** Logs a script warning or error and records it as a diagnostic at its node. Without it, the message is logged. */

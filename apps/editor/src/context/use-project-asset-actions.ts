@@ -21,11 +21,13 @@ import { deviceScalability } from "../lib/device-render-settings";
 import { ensureEnginePluginStorage } from "../lib/engine-plugins";
 import type { PluginImportOptions, ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
+import type { OpenGraphChecks } from "../services/open-graph-checks";
 import type { DocumentActions } from "./document-context-types";
 
 export interface ProjectAssetActionDeps {
   projectService: ProjectService;
   documentService: DocumentService;
+  graphChecks: Pick<OpenGraphChecks, "show">;
   sourceControlRef: RefObject<SourceControlService>;
   projectDocumentRef: RefObject<ProjectDocument | null>;
   ensureDerived: () => Promise<ProjectStorage>;
@@ -48,6 +50,7 @@ export interface ProjectAssetActionDeps {
 export function useProjectAssetActions({
   projectService,
   documentService,
+  graphChecks,
   sourceControlRef,
   projectDocumentRef,
   ensureDerived,
@@ -197,10 +200,14 @@ export function useProjectAssetActions({
     async (options: Omit<ExportGameArtifactOptions, "scalability">) => {
       const current = projectDocumentRef.current;
       const { exportProjectGameArtifact } = await import("../services/export-game-artifact");
+      // Its compile shows the open graphs' problems, as Play's does.
+      const shown = graphChecks.show();
       // Packaging and Preview Build start the game with this device's Scalability, except the groups the project sets.
-      return exportProjectGameArtifact(projectService, current, { ...options, scalability: deviceScalability() });
+      const result = await exportProjectGameArtifact(projectService, current, { ...options, scalability: deviceScalability() });
+      await shown;
+      return result;
     },
-    [projectService, projectDocumentRef],
+    [graphChecks, projectService, projectDocumentRef],
   );
 
   const zipExportedGame = useCallback(async (artifact: ExportArtifact) => {

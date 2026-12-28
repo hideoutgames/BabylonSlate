@@ -845,6 +845,16 @@ describe("Material compiler results", () => {
     expect(screen.getByTestId("material-diagnostic-material.missingInput").textContent).toMatch(/Rock › Blend › Picture$/);
   });
 
+  it("names an open function's own unwired output by its name", () => {
+    const fn = createDefaultMaterialFunctionDocument("Blend");
+    fn.outputs[0]!.name = "Mask";
+    fn.edges = [];
+    harness.kind = "material-function";
+    harness.content = fn as unknown as Record<string, unknown>;
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    expect(screen.getByTestId("material-diagnostic-material.function.unboundOutput").textContent).toMatch(/ › Function Outputs › Mask$/);
+  });
+
   it("frames the node again and brings the Graph forward when a row is opened", () => {
     const doc = createDefaultMaterialDocument("Rock");
     doc.nodes.push({ id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} });

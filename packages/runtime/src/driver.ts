@@ -280,10 +280,15 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     touches: [],
     touchEvents: [],
     deviceMotion: idleDeviceMotion(),
+    mouseLocked: false,
   };
   /** Bindings read tilt or shake, so the first tick asks the host for motion input. */
   readonly bindingsUseDeviceMotion: boolean;
   deviceMotionRequested = false;
+  /** The last Set Mouse Lock; null before the first, when an Input Axis that reads the mouse decides. */
+  mouseLockChoice: boolean | null = null;
+  /** What the host was last told (`setMouseLock`). */
+  mouseLockAllowed = false;
   /** Mutable box so TickContext can read connections without aliasing `this`. */
   readonly connectionBox: {
     current: ResolvedInputTick["gamepadConnections"];
@@ -1406,7 +1411,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   pushInput(events: readonly RawInputEvent[]): void {
     if (this.stopped || this.blocksInput()) return;
+    // No frame runs to turn a view by it (a compile hold, a blocking load): the movement is not kept for the end.
+    const still = this.paused || this.blocks.active;
     for (const event of events) {
+      if (still && event.kind === "mouseMove") continue;
       this.input.push(event);
     }
   }

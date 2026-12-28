@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { DocumentEditStack, SetAssetDocumentCommand } from "@haptic/edit";
 import {
@@ -23,6 +23,8 @@ import {
 } from "@haptic/particle-graph";
 import docsIndex from "virtual:haptic-docs-index";
 import { DocumentationContext } from "@haptic/editor-kit";
+import { ValidationProvider, useValidation } from "../context/validation-context";
+import { compileOpenGraphs } from "../testing/compile-open-graphs";
 import { documentationHost } from "../lib/documentation-index";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
 import {
@@ -96,6 +98,7 @@ vi.mock("../context/document-context", async () => {
   return (await import("../testing/document-context-mock")).documentContextMock(() => {
     const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
     return {
+      activeDocumentId: DOC_ID,
       openDocuments: [
         {
           id: DOC_ID,
@@ -665,6 +668,8 @@ describe("Particle Graph document panels", () => {
       <GraphInteractionSettingsContext.Provider
         value={{ assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, tapToConnectEnabled: true }}
       >
+      <ValidationProvider scopeKey={DOC_ID}>
+      <ValidationProbe />
       <ParticleGraphEditingProvider documentId={DOC_ID}>
         {panels === "canvas" ? (
           <ParticleGraphCanvasPanel {...panelProps} />
@@ -675,9 +680,20 @@ describe("Particle Graph document panels", () => {
           </>
         )}
       </ParticleGraphEditingProvider>
+      </ValidationProvider>
       </GraphInteractionSettingsContext.Provider>,
     );
   }
+
+  let validation!: ReturnType<typeof useValidation>;
+  function ValidationProbe() {
+    validation = useValidation();
+    return null;
+  }
+  /** Compiles the open graph as the toolbar does. */
+  const compile = () => compileOpenGraphs(validation, [
+    { id: DOC_ID, ref: { kind: "particle-graph", path: "assets/Embers.particlegraph.hasset" }, content: store.getSnapshot() },
+  ]);
 
   /** A canvas pin handle: inputs sit on the left, outputs on the right. */
   function pinHandle(container: HTMLElement, nodeId: string, pinId: string, side: "left" | "right") {
@@ -692,10 +708,11 @@ describe("Particle Graph document panels", () => {
 
   it("rings the pin a diagnostic names on the canvas", async () => {
     const { container } = renderPanels(withUnwiredPosition(), "canvas");
-    await waitFor(() => {
-      const pin = container.querySelector('[data-id="move"] [data-handleid="position"]');
-      expect(pin?.getAttribute("data-error")).toBe("true");
-    });
+    const error = () => container.querySelector('[data-id="move"] [data-handleid="position"]')?.getAttribute("data-error");
+    await waitFor(() => expect(pinHandle(container, "move", "position", "left")).not.toBeNull());
+    expect(error()).toBeNull();
+    await compile();
+    await waitFor(() => expect(error()).toBe("true"));
     expect(
       container
         .querySelector('[data-id="move"] [data-handleid="particle"]')
@@ -900,12 +917,26 @@ describe("Particle Graph document panels", () => {
     cleanup();
 
     renderPanels(withKnot(), "details");
+    await compile();
     expect(screen.queryAllByTestId(/^particle-graph-diagnostic-/).map((row) => row.getAttribute("data-testid")))
       .toEqual(["particle-graph-diagnostic-particle.missingMaterial"]);
   });
 
-  it("shows a diagnostic's node in Details when its row is tapped", () => {
+  it("lists a problem after a compile, clears it once fixed, and holds it back when it comes back", async () => {
+    const rows = () => screen.queryAllByTestId("particle-graph-diagnostic-particle.missingInput").length;
     renderPanels(withUnwiredPosition(), "details");
+    expect(rows()).toBe(0);
+    await compile();
+    expect(rows()).toBe(1);
+    act(() => store.reset(createDefaultParticleGraphDocument("Embers") as unknown as Record<string, unknown>));
+    expect(rows()).toBe(0);
+    act(() => store.reset(withUnwiredPosition() as unknown as Record<string, unknown>));
+    expect(rows()).toBe(0);
+  });
+
+  it("shows a diagnostic's node in Details when its row is tapped", async () => {
+    renderPanels(withUnwiredPosition(), "details");
+    await compile();
     expect(screen.getByTestId("module-stage-emitter-output")).toBeTruthy();
     const row = screen.getByTestId("particle-graph-diagnostic-particle.missingInput");
     // The location names the graph, the node's title and the pin, never their ids.

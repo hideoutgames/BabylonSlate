@@ -9,7 +9,7 @@ A scene is a world: the actors you place in 3D or 2D space, plus settings for th
 
 Only one scene is open at a time. Opening another scene closes the current one; if it has unsaved changes, the editor asks you to save or discard them first.
 
-A new Scene starts in 3D and empty, on a black background. The **Basic 3D** starter in the Project Browser creates a scene with a Mannequin character (an animated model in a capsule collider), a floor, a skybox, a directional light and a camera; the **Basic 2D** starter creates a 2D scene with a camera and a robot character; the **Blank** starter's scene is empty. See [2D](../2d/index.md).
+A new Scene starts empty, on a black background. It has the **Viewport** and **Physics World** of the open Scene, or of the [Startup Scene](../publishing/index.md#before-you-package) while no Scene is open, so a 2D game gets 2D Scenes. The **Basic 3D** starter in the Project Browser creates a scene with a Mannequin character (an animated model in a capsule collider), a floor, a skybox, a directional light and a camera; the **Basic 2D** starter creates a 2D scene with a camera and a robot character; the **Blank** starter's scene is empty. See [2D](../2d/index.md).
 
 ## Move around the viewport
 
@@ -67,7 +67,7 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 
 | Setting | Description |
 | --- | --- |
-| Name | The scene's display name. |
+| Name | The scene's display name, which scene events such as [Event On First Scene Loaded](../scripting/class/event-on-first-scene-loaded.md) report. Starts as the asset's name, and renaming the asset sets it again. |
 | Game Instance | Read-only. Set it in **Project Settings > Game**. |
 | Viewport | 3D or 2D. The same as the 2D / 3D switch in the viewport toolbar. |
 | Physics World | **3D (Havok)** or **2D (Rapier)**. A scene uses one or the other. |

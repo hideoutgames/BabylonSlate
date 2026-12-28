@@ -79,7 +79,7 @@ Wire the component into **Target**, for example from a [Get Component Ref](../sc
 
 ## Debug the tree
 
-- **Compiler Results** lists problems such as an empty composite or a missing Blackboard key. Tap a row to select and frame the node, or double-tap it to also bring **Graph** forward. Right-click or hold a row to copy it.
+- **Compiler Results** lists problems such as an empty composite or a missing Blackboard key, once you [compile](../scripting/index.md#compile-and-play) the tree. Tap a row to select and frame the node, or double-tap it to also bring **Graph** forward. Right-click or hold a row to copy it.
 - During a Simulation, open the tree and pick an actor in **Debug Instance**. The nodes the tree works on light up in orange, each node shows its **Running**, **Success** or **Failure** status, and the **Blackboard** window shows the actor's live values ([Watch a graph run](../debugging/index.md#behaviour-trees)).
 - During Play, type `behaviourtreedebug` in the [console](../debugging/console.md) to open the **Behaviour Tree Debugger**. Choose an actor to see its current node, execution stack, node results, decorators, services and live Blackboard values.
 - After Play, errors from a tree node in the **Preview Session Report** open the tree at that node.

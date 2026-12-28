@@ -1,3 +1,4 @@
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -19,9 +20,11 @@ import { RAW_RGBA_TEXTURE_HEADER_BYTES, readRawRgbaTextureHeader, textureSourceB
 import { engineDefaultSkyboxFaceUrl } from "./default-skybox/faces";
 import type { MeshAssetContext } from "./mesh-assets";
 import { atmosphereSkyOf, createAtmosphereMesh } from "./atmosphere-sky";
+import { isKtx2Source, ktx2ToPng } from "./ktx2-image";
 import { encodeRgbaPng } from "./png-encode";
 import {
   resourceCacheForEngine,
+  type DecodedFaces,
   type TextureResources,
   type ResourceLease,
 } from "./resource-cache";
@@ -58,8 +61,10 @@ export function resolveSkyboxCubeTexture(scene: Scene, faces: SkyboxFaces = empt
   if (skyboxFaceGuids(parsed).length === 0) return createEngineDefaultCubeTexture(scene, cache);
   const sources: ResourceLease<string>[] = [];
   const pendingSources: ResourceLease<string>[] = [];
+  /** Compressed faces (a Texture of Usage Albedo, say), which the browser's image pipeline cannot decode. */
+  const compressed = new Map<number, Uint8Array | Blob>();
   try {
-    const files = SKYBOX_FACE_KEYS.map((key) => {
+    const files = SKYBOX_FACE_KEYS.map((key, index) => {
       const guid = parsed[key];
       const bytes = guid ? assets?.textureBytes?.get(guid) : undefined;
       if (!guid || !bytes) return engineDefaultSkyboxFaceUrl(key);
@@ -69,13 +74,15 @@ export function resolveSkyboxCubeTexture(scene: Scene, faces: SkyboxFaces = empt
       const decodable = rawHeader
         ? encodeRgbaPng(rawHeader.width, rawHeader.height, raw.subarray(RAW_RGBA_TEXTURE_HEADER_BYTES))
         : bytes;
+      if (isKtx2Source(decodable)) compressed.set(index, decodable);
       const lease = cache.acquireBlobUrl(guid, decodable);
       sources.push(lease);
       // Native cube upload may outlive a handle's outstanding-lease safety net.
       pendingSources.push(cache.acquireExisting(lease.resource));
       return lease.resource;
     });
-    const cube = cache.acquireCubeTextureFromImages(skyboxCubeCacheGuid(parsed), scene, files);
+    const cube = cache.acquireCubeTextureFromImages(skyboxCubeCacheGuid(parsed), scene, files, false, compressed.size
+      ? () => decodeFaces(scene.getEngine(), files, compressed) : undefined);
     const finishPreparation = () => { for (const source of pendingSources) source.release(); };
     if (cube.ready) void cube.ready.then(finishPreparation, finishPreparation); else finishPreparation();
     let released = false;
@@ -90,6 +97,16 @@ export function resolveSkyboxCubeTexture(scene: Scene, faces: SkyboxFaces = empt
     for (const source of sources) source.release();
     throw error;
   }
+}
+
+/** `files` with each compressed face as a PNG of its own. */
+async function decodeFaces(engine: AbstractEngine, files: readonly string[], compressed: ReadonlyMap<number, Uint8Array | Blob>): Promise<DecodedFaces> {
+  const pictures = new Map(await Promise.all([...compressed].map(async ([index, source]) => [index, await ktx2ToPng(engine, source)] as const)));
+  const urls = new Map([...pictures].map(([index, png]) => [index, URL.createObjectURL(new Blob([png], { type: "image/png" }))]));
+  return {
+    files: files.map((file, index) => urls.get(index) ?? file),
+    release: () => { for (const url of urls.values()) URL.revokeObjectURL(url); },
+  };
 }
 
 export function createSkyboxMesh(

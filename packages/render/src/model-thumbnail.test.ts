@@ -1,3 +1,5 @@
+import { isEnvironmentLightingReady } from "./environment-lighting";
+import { lightThumbnailFromSky } from "./thumbnail-sky";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -252,9 +254,12 @@ describe("captureModelThumbnailPng", () => {
   );
 
   it("releases the capture scene when a material never becomes ready", async () => {
-    vi.useFakeTimers();
     const handle = createTestEngine();
     handles.push(handle);
+    // The shared sky's own shader finishing would start the bound again.
+    lightThumbnailFromSky(handle.scene);
+    await vi.waitFor(() => expect(isEnvironmentLightingReady(handle.scene)).toBe(true));
+    vi.useFakeTimers();
     vi.spyOn(NodeMaterial.prototype, "isReadyForSubMesh").mockReturnValue(false);
     const readback = vi.spyOn(RenderTargetTexture.prototype, "readPixels");
     const capture = captureModelThumbnailPng(

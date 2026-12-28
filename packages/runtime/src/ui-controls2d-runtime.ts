@@ -3,6 +3,7 @@ import {
   isUIControl2DClass,
   normalizeUIControl2DText,
   parseUIControl2DProperties,
+  type FocusDirection,
   type UIControl2DProperties,
 } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
@@ -201,11 +202,19 @@ export class UIControls2DRuntime {
     return false;
   }
 
-  /** Left (-1) or Right (1) of focus navigation: what the arrow keys do to a focused control in the view. */
-  adjust(component: ActorComponent, direction: -1 | 1): boolean {
-    const range = component.classId === "2DRangeSliderComponent";
-    if (!range && !numericClasses.has(component.classId) || !this.interactive(component)) return false;
+  /**
+   * A direction of focus navigation on a focused control that holds a value: along its axis (Left and Right, or Up and
+   * Down on a Vertical slider) it steps the value, as that arrow key does in the view; across it, it is navigation's.
+   */
+  adjust(component: ActorComponent, towards: FocusDirection): boolean {
+    const range = component.classId === "2DRangeSliderComponent", dropdown = component.classId === "2DDropdownComponent";
+    if (!range && !dropdown && !numericClasses.has(component.classId) || !this.interactive(component)) return false;
     const p = this.read(component);
+    if ((towards === "up" || towards === "down") !== (p.orientation === "vertical")) return false;
+    const direction = towards === "right" || towards === "up" ? 1 : -1;
+    if (dropdown) return this.invoke(component, "setUIControlSelectedIndex", {
+      index: Math.max(Math.min(0, p.selectedIndex), Math.min(p.options.length - 1, p.selectedIndex + direction)),
+    });
     const value = clampUIControl2DValue((range ? p.lowerValue : p.value) + direction * (p.step || (p.max - p.min) / 100), p);
     return range ? this.invoke(component, "setUIControlRange", { lowerValue: Math.min(value, p.upperValue), upperValue: p.upperValue })
       : this.invoke(component, "setUIControlValue", { value });

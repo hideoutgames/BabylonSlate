@@ -137,6 +137,26 @@ export function safeFolderName(name: string): string {
   return safeAssetFileStem(name, { fallback: FALLBACK_FOLDER_NAME });
 }
 
+/** `name` with `_` after a device name Windows reserves, which it is with any extension too: `CON` → `CON_`, `nul.txt` → `nul_.txt`. */
+export function withoutDeviceName(name: string): string {
+  const stem = name.split(".")[0]!;
+  return RESERVED_STEM.test(stem.trimEnd()) ? `${stem.trimEnd()}_${name.slice(stem.length)}` : name;
+}
+
+/**
+ * The folder a new project gets, from the name typed for it, which the project keeps: as typed (`My Game`, `日本`) where
+ * Windows can hold it. A run of characters Windows refuses becomes `_`, dropped at either end (`Who?` → `Who`,
+ * `A/B: C` → `A_B_C`), as are periods and spaces at the end; a device name gets `_` (`CON_`); within
+ * `MAX_PROJECT_NAME_BYTES`. Nothing left gives `Project`; a blank name stays blank.
+ */
+export function safeProjectFolderName(name: string): string {
+  if (!name.trim()) return "";
+  const marked = Array.from(name.trim(), (character) => (WINDOWS_FORBIDDEN.test(character) ? "/" : character)).join("");
+  const joined = marked.replace(/^[\s/]+|[\s/.]+$/g, "").replace(/\s*\/[\s/]*/g, "_");
+  const capped = capStem(joined, MAX_PROJECT_NAME_BYTES, MAX_PROJECT_NAME_BYTES - NUMBER_RESERVE_BYTES).replace(/[\s.]+$/, "");
+  return withoutDeviceName(capped) || "Project";
+}
+
 /**
  * The start of an exported file's name (`My_Game` of `My_Game-Web.zip`), from the project's name: as typed, with `_`
  * for spaces and without what a disk refuses (`< > : " / \ | ? *`, control characters, a trailing period), within
@@ -144,7 +164,7 @@ export function safeFolderName(name: string): string {
  */
 export function exportFileStem(name: string, suffix: string): string {
   const kept = Array.from(name).filter((character) => !WINDOWS_FORBIDDEN.test(character)).join("").trim().replace(/[. ]+$/, "");
-  return capStem(kept, MAX_PROJECT_NAME_BYTES, MAX_PROJECT_NAME_BYTES - byteLength(suffix)).replace(/\s+/g, "_") || "Game";
+  return capStem(withoutDeviceName(kept), MAX_PROJECT_NAME_BYTES, MAX_PROJECT_NAME_BYTES - byteLength(suffix)).replace(/\s+/g, "_") || "Game";
 }
 
 /**

@@ -106,6 +106,7 @@ vi.mock("../context/asset-create-provider", () => ({
     children,
 }));
 vi.mock("../context/validation-context", () => ({
+  useValidation: () => ({ moveDocument: () => {}, revealDiagnostics: () => {} }),
   ValidationProvider: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("../context/play-context", () => ({

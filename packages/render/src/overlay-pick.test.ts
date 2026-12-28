@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createActor, createDefaultScene, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createEditorCamera } from "./editor-camera";
 import { EditorSceneSync } from "./editor-scene-sync";
+import { overlayBoxLocalBounds } from "./overlay-transform-box";
 import { overlayActorsAtCanvas, overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { meshNamesInCanvasRect, projectToCanvas } from "./two-d";
 
@@ -125,6 +126,21 @@ describe("overlay viewport picking", () => {
     expect(tap(0, 0, null)).toBe("empty");
     expect(tap(10 * pixel, -10 * pixel, null)).toBe("empty");
     expect(tap(14 * pixel, 0, null)).toBe("box");
+  });
+
+  it("frames and taps a layout box by its own size, whatever the components nested in it draw", () => {
+    const nested = (width: number, height: number) => show([layerActor("menu", [0, 0, 0], [
+      { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 400, widthMode: "fixed", heightMode: "fixed" } },
+      { id: "item", classId: "2DSliderComponent", parentId: "box", properties: { width, height } },
+    ])]);
+    for (const [width, height] of [[100, 40], [900, 40]] as const) {
+      nested(width, height);
+      expect(overlayBoxLocalBounds(sync.meshForActor("menu")!, sync.selectionMeshesForActor("menu"))).toEqual({ minX: -200, maxX: 200, minY: -200, maxY: 200 });
+      expect(tap(-1.8, -1.8, null)).toBe("menu");
+      expect(tap(2.5, 0, null)).toBeNull();
+    }
+    // What the Desired canvas and a thumbnail measure stays what is drawn.
+    expect(sync.visualMeshesForActor("menu").some((mesh) => mesh.name.endsWith("box"))).toBe(false);
   });
 
   it("follows a rotated visual's rectangle, not its axis-aligned bounds", () => {

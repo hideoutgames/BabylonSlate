@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
@@ -598,6 +599,7 @@ test.describe("P9 content systems", () => {
     await expect(glslEditor).toContainText("normalize");
     await glslEditor.fill("#define X 1");
     await glslEditor.blur();
+    await compileGraph(page);
     await expect(
       page.getByTestId("material-diagnostic-material.customGlsl"),
     ).toBeVisible({ timeout: 10_000 });
@@ -628,8 +630,8 @@ test.describe("P9 content systems", () => {
     await graph.locator('.react-flow__node[data-id^="custom.glsl-"]').click();
     await glslEditor.fill("Mask = 0.5;\nreturn UndefinedSymbol;");
     await glslEditor.blur();
-    await expect(page.getByTestId("material-render")).toBeEnabled();
-    await page.getByTestId("material-render").click();
+    // Compile builds the preview, as Render does, and shows what only that build finds.
+    await compileGraph(page);
     await expect(page.getByTestId("material-diagnostic-material.compile.glsl")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("material-diagnostic-material.compile.glsl")).toContainText("line 2");
     await glslEditor.fill("Mask = 0.5;\nreturn A + B;");

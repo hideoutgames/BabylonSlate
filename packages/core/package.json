@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./app-identity": "./src/app-identity.ts",
-    "./platform-directives": "./src/platform-directives.ts"
+    "./platform-directives": "./src/platform-directives.ts",
+    "./pointer-release": "./src/pointer-release.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

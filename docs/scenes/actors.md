@@ -9,7 +9,7 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
    - **Actors** lists every built-in actor at once, in groups: Basic, Shapes, Lights, Environment, 2D, Water and Gameplay. The ones you placed last come first, under **Recently Used**. **Empty Actor** has no components, to add your own to or to use as a parent for others.
    - **Project** lists your project's Classes, Code, Prefabs, Models, Sprites, Tilemaps, Particle Systems, sounds and Water by folder. The buttons above them show one type at a time.
    - In a [Scene Layer](scene-layers.md#create-and-edit-a-layer), **Elements** comes first, with every built-in 2D element.
-3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. Water keeps its surface at that spot. Where there is no surface, it stands on the grid. With neither within **Placement Trace Distance**, such as when you look at the sky, it is placed that far in front of the camera.
+3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. Water keeps its surface at that spot. Where there is no surface, it stands on the grid. With neither within **Placement Trace Distance**, such as when you look at the sky, it is placed that far in front of the camera. In a Scene with a 3D physics world, a shape is solid from the start ([Physics](../physics/index.md#collision-without-a-rigid-body)).
 
 To choose the spot yourself, drag an entry into the viewport: **Place Actors** steps aside, and the actor lands where you let go. Letting go outside the viewport places nothing. On a touch screen, where the list scrolls, drag sideways or hold the entry first.
 
@@ -66,7 +66,7 @@ Right-click or hold a row for its menu, or use **⋯** on the row. Opening it wi
 
 The row menu also has **Frame Selection**, which on a selected row shows every selected actor together, and, for actors made from one of your Classes, **Open Actor**.
 
-An actor you have renamed shows its type after the name, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
+An actor you have renamed shows its type after the name, in grey, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
 
 Deleting with several actors selected, from the row menu or with <kbd>Delete</kbd>, offers **Delete This Object** (the row you opened the menu on, or the first selected actor for the key) or **Delete Selected**. Deleting a folder offers **Folder Only**, which moves its contents up a level, or **Folder and Contents**, which also deletes the actors listed in it and everything attached to them. All of these can be undone.
 

@@ -31,7 +31,7 @@ const host = vi.hoisted(() => {
     diagnostics,
     noProject,
     documents: noProject,
-    validation: { setDiagnostics: vi.fn(), setFocusDiagnostic: vi.fn() },
+    validation: { setDiagnostics: vi.fn(), revealDiagnostics: vi.fn(), setFocusDiagnostic: vi.fn() },
     settings: {
       settings: { debuggerDefaults: { pauseOnPlay: false } },
       updateDebuggerDefaults: vi.fn(async () => {}),
@@ -505,6 +505,7 @@ async function missingImageProject() {
   const setActiveDocument = vi.fn();
   host.documents = {
     ...host.noProject, openDocuments, activeDocumentId: scene.id, assetRegistry: registry, projectDocument,
+    checkOpenGraphs: async () => GRAPH_CHECKS,
     createAssetLoadScope: (owner: string, options?: { keep?: boolean }) => loading.createScope(owner, options),
     openDocument, setActiveDocument,
     lockAuthoringWrites: () => ({ ready: Promise.resolve(true), release() {} }),
@@ -513,6 +514,10 @@ async function missingImageProject() {
   return { scene, openDocument, setActiveDocument, loading };
 }
 
+/** What Play's compile finds on the open graphs: an error in a Class the played Scene does not use. */
+const GRAPH_CHECKS = [{ documentId: "graph:assets/Hero.class.hasset", path: "assets/Hero.class.hasset", content: {}, rows: [
+  { severity: "error", code: "type.mismatch", message: "A number is no condition", assetGuid: "assets/Hero.class.hasset", graphId: "graph:assets/Hero.class.hasset", nodeId: "branch" },
+] }];
 const MISSING_IMAGE_MESSAGE = "2D Rich Text on \"Dialogue\" in Scene Layer \"HUD\" uses an asset that does not exist: MISSING_ID (Text).";
 
 it("stops Play on a missing required asset with a navigable problem: Compiler Results, the Output Log and a dialog without Play Anyway", async () => {
@@ -534,6 +539,9 @@ it("stops Play on a missing required asset with a navigable problem: Compiler Re
     graphId: "scene-layer:assets/HUD.hasset", actorId: "dialogue", componentId: "rich",
   };
   expect(host.validation.setDiagnostics).toHaveBeenLastCalledWith([expect.objectContaining(problem)]);
+  // The open graphs' own problems follow, after the list above took the place of the launching document's.
+  await waitFor(() => expect(host.validation.revealDiagnostics).toHaveBeenCalledExactlyOnceWith(GRAPH_CHECKS));
+  expect(host.validation.revealDiagnostics.mock.invocationCallOrder[0]).toBeGreaterThan(host.validation.setDiagnostics.mock.invocationCallOrder.at(-1)!);
   const dialog = screen.getByRole("alertdialog", { name: "Play Could Not Start" });
   expect(within(dialog).queryByRole("button", { name: "Play Anyway" })).toBeNull();
   expect(screen.queryByTestId("play-failed-dialog")).toBeNull();
@@ -608,7 +616,7 @@ async function brokenGameInstanceProject() {
   host.documents = {
     ...host.noProject, openDocuments, activeDocumentId: scene.id, assetRegistry: registry, projectDocument,
     createAssetLoadScope: (owner: string, options?: { keep?: boolean }) => loading.createScope(owner, options),
-    openDocument, setActiveDocument: vi.fn(), collectPlayPreviewScripts,
+    openDocument, setActiveDocument: vi.fn(), collectPlayPreviewScripts, checkOpenGraphs: async () => GRAPH_CHECKS,
     lockAuthoringWrites: () => ({ ready: Promise.resolve(true), release() {} }),
     beginSimulationDocument: () => ({ baseline: scene, release() {} }),
   };
@@ -633,6 +641,28 @@ it("stops Play on a Game Instance Class that does not compile with Compile Error
   expect(host.validation.setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "begin" }), "graph:assets/MyGame.hasset");
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(controls.sessionState.lifecycle).toBe("idle");
+  loading.dispose();
+});
+
+it("starts Play over an error in an open Class the played Scene does not use, and shows it on that Class", async () => {
+  const { loading } = await brokenGameInstanceProject();
+  host.documents = { ...host.documents, collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: [] }) };
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() {
+    controls = usePlay();
+    const { lines } = useOutputLog();
+    return <output data-testid="logs">{lines.join("\n")}</output>;
+  }
+  render(<PlayProvider><Controls /></PlayProvider>);
+
+  await act(async () => { await controls.requestPlay(); });
+
+  // Nothing blocked the launch: it went on to the Engine, which jsdom has none of.
+  await waitFor(() => expect(screen.getByTestId("logs").textContent).toBe("Play failed: could not create Engine."));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(host.validation.revealDiagnostics).toHaveBeenCalledExactlyOnceWith(GRAPH_CHECKS);
+  // Its own document's list has it, not the list of what Play compiled.
+  expect(host.validation.setDiagnostics.mock.calls.flat(2)).not.toContainEqual(expect.objectContaining({ code: "type.mismatch" }));
   loading.dispose();
 });
 

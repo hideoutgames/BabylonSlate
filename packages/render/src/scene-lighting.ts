@@ -4,11 +4,13 @@ import { lightsInCreationOrder, syncForwardLightPolicy } from "./light-policy";
 import { sceneRenderingSettings } from "./render-settings";
 import { markSceneReadinessDirty, notifySceneReceiversChanged } from "./scene-readiness-signal";
 import type { Light } from "@babylonjs/core/Lights/light";
+import type { Material } from "@babylonjs/core/Materials/material";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { HAPTIC_LIGHT_MAXIMUM, hapticLightLimits, selectHapticLights, writeHapticLights } from "./haptic-lights";
 import { installLightFreeMeshes, isLightFreeMesh } from "./light-free-meshes";
 import { NodeTable } from "./node-table";
+import { isSelectionVariant, selectionVariantCount } from "./selection-variants";
 
 type SceneLighting = { sync: () => void; invalidate: () => void; limits: () => string[]; settledLightless: () => boolean };
 
@@ -67,6 +69,9 @@ function installSceneLighting(scene: Scene): SceneLighting {
   const invalidate = () => {
     dirty = true;
   };
+  // A selection pass's own variants read no light (`selection-variants.ts`).
+  const materials = () => scene.materials.length - selectionVariantCount(scene);
+  const materialsChanged = (material: Material) => { if (!isSelectionVariant(material)) invalidate(); };
   const watchLight = () => {
     dirty = true;
   };
@@ -75,7 +80,7 @@ function installSceneLighting(scene: Scene): SceneLighting {
   // A Scene without lights (a Scene Layer) admits and writes nothing new once its empty block is written: a sync,
   // several per frame, changes nothing until a light or Material joins or a flag below changes.
   const settledLightless = (): boolean =>
-    wroteLightless && !dirty && !scene.lights.length && materialCount === scene.materials.length &&
+    wroteLightless && !dirty && !scene.lights.length && materialCount === materials() &&
     sceneLightsEnabled === scene.lightsEnabled && sceneShadowsEnabled === scene.shadowsEnabled;
 
   const sync = (): void => {
@@ -101,14 +106,14 @@ function installSceneLighting(scene: Scene): SceneLighting {
       nextEnabled.size !== enabledLights.size;
     // Babylon defers its new-entity observables. These O(1) checks also catch
     // objects constructed immediately before prewarm or the first render.
-    if (!dirty && lightCount === scene.lights.length && materialCount === scene.materials.length && !changed) return;
+    if (!dirty && lightCount === scene.lights.length && materialCount === materials() && !changed) return;
     dirty = false;
     // Light membership changed; the cached strict readiness result no longer describes the effects the meshes whose
     // Materials read Babylon's lights will build. A light-free mesh's variants hold no light define (lit graph Materials
     // read the block as data), so its readiness stands.
     markSceneReadinessDirty(scene, "sceneLighting", scene.meshes.filter((mesh) => !isLightFreeMesh(mesh)));
     lightCount = scene.lights.length;
-    materialCount = scene.materials.length;
+    materialCount = materials();
     sceneLightsEnabled = scene.lightsEnabled;
     sceneShadowsEnabled = scene.shadowsEnabled;
     const liveLights = new Set(scene.lights);
@@ -133,8 +138,8 @@ function installSceneLighting(scene: Scene): SceneLighting {
   const beforeRender = scene.onBeforeRenderObservable.add(sync);
   const lightAdded = scene.onNewLightAddedObservable.add(invalidate);
   const lightRemoved = scene.onLightRemovedObservable.add(invalidate);
-  const materialAdded = scene.onNewMaterialAddedObservable.add(invalidate);
-  const materialRemoved = scene.onMaterialRemovedObservable.add(invalidate);
+  const materialAdded = scene.onNewMaterialAddedObservable.add(materialsChanged);
+  const materialRemoved = scene.onMaterialRemovedObservable.add(materialsChanged);
   const restored = scene
     .getEngine()
     .onContextRestoredObservable.add(invalidate);

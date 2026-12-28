@@ -18,7 +18,6 @@ import {
   buildParentClassTreeRows,
   isContentBrowserEmptyGridDoubleClickTarget,
   buildNewAssetResult,
-  openScenePhysicsWorld,
   classDocumentShowsPrefab,
   contentBrowserSelectionMoves,
   contentBrowserTreeDropMoves,
@@ -99,7 +98,7 @@ it("creates a Scene Streaming subclass with an authorable target and attached na
   expect(result.parentClass).toBe("SceneStreamingActor");
   expect(result.payload?.components).toEqual([
     expect.objectContaining({ id: "prefab-scene-streaming", classId: "SceneStreamingComponent", properties: { sceneGuid: "", sceneName: "" } }),
-    expect.objectContaining({ classId: "Text3DComponent", parentId: "prefab-scene-streaming", properties: expect.objectContaining({ text: "No Scene", editorOnly: true }) }),
+    expect.objectContaining({ classId: "Text3DComponent", parentId: "prefab-scene-streaming", properties: expect.objectContaining({ text: "Unassigned Scene", editorOnly: true }) }),
   ]);
 });
 
@@ -1289,15 +1288,14 @@ describe("content-browser-helpers", () => {
     expect(stored.settings.environmentColor).toEqual([0, 0, 0]);
   });
 
-  it("takes the new-content Physics World from the active Scene or Scene Layer tab", () => {
-    const tab = (id: string, kind: string, physicsWorld?: string) => ({ id, ref: { kind }, content: physicsWorld ? { settings: { physicsWorld } } : null });
-    const flat = tab("flat", "scene", "2d");
-    const deep = tab("deep", "scene", "3d");
-    expect(openScenePhysicsWorld([deep, flat], "flat")).toBe("2d");
-    expect(openScenePhysicsWorld([flat, deep], "deep")).toBe("3d");
-    expect(openScenePhysicsWorld([deep, tab("hud", "scene-layer")], "hud")).toBe("2d");
-    expect(openScenePhysicsWorld([tab("class", "graph"), flat, deep], "class")).toBe("2d");
-    expect(openScenePhysicsWorld([], null)).toBe("3d");
+  it("starts a new Scene in the project's Viewport and Physics World, without 3D fog in 2D", () => {
+    const scene = buildNewAssetResult({ type: "Scene", name: "Level", guid: "level", parentClass: null,
+      sceneDimension: { viewportMode: "2d", physicsWorld: "2d" } }).payload as unknown as SerializedScene;
+    expect(scene).toMatchObject({ name: "Level", viewportMode: "2d", actors: [] });
+    expect(scene.settings).toMatchObject({ physicsWorld: "2d", fogEnabled: false });
+    const flat = buildNewAssetResult({ type: "Scene", name: "Level", guid: "level", parentClass: null,
+      sceneDimension: { viewportMode: "2d", physicsWorld: "3d" } }).payload as unknown as SerializedScene;
+    expect(flat.settings.physicsWorld).toBe("3d");
   });
 
   it("creates a GameSubsystem child whose name only contains an engine id", () => {

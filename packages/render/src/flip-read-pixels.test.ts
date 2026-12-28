@@ -1,7 +1,7 @@
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Observable } from "@babylonjs/core/Misc/observable";
 import { describe, expect, it } from "vitest";
-import { createRttCanvasBlitter, flipReadPixelsRgba, readDrawnTarget } from "./flip-read-pixels";
+import { createRttCanvasBlitter, flipReadPixelsRgba, readDrawnTarget, transparentImageRgba } from "./flip-read-pixels";
 
 describe("flipReadPixelsRgba", () => {
   it("copies only the readback view's byte range without changing the allocation", () => {
@@ -107,5 +107,30 @@ describe("createRttCanvasBlitter", () => {
     expect(calls).not.toContain("blocking read");
     expect(second).toEqual(drawn);
     expect(second.buffer).toBe(first.buffer);
+  });
+});
+
+describe("transparentImageRgba", () => {
+  it("shows over any background what the frame drew, for translucent, glowing and opaque pixels", () => {
+    // What blending over a transparent clear leaves: colour already times its alpha; a glow adds colour and no alpha.
+    const drawn = [
+      [32, 64, 96, 128],
+      [40, 200, 80, 100],
+      [90, 30, 0, 0],
+      [10, 20, 30, 255],
+      [0, 0, 0, 0],
+    ];
+    const image = transparentImageRgba(new Uint8Array(drawn.flat()), drawn.length, 1);
+    const over = (index: number, under: number) => [0, 1, 2].map((channel) =>
+      Math.round((image[index * 4 + channel]! * image[index * 4 + 3]! + under * (255 - image[index * 4 + 3]!)) / 255));
+    drawn.forEach((pixel, index) => {
+      expect(over(index, 0).map((value, channel) => Math.abs(value - pixel[channel]!) <= 1)).toEqual([true, true, true]);
+    });
+    expect(image[3]).toBe(128);
+    expect(over(4, 77)).toEqual([77, 77, 77]);
+  });
+
+  it("puts the bottom row last", () => {
+    expect([...transparentImageRgba(new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255]), 1, 2)]).toEqual([4, 5, 6, 255, 1, 2, 3, 255]);
   });
 });

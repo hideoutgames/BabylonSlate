@@ -18,6 +18,7 @@ import {
 import { treeGuideSegments, treePath } from "./tree-guides";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
 import { CONTEXT_MENU_LONG_PRESS_MS, DOUBLE_TAP_MS, DRAG_ARM_MS, setGestureTiming } from "./gesture-timing";
+import { setTouchTargetScale, setTouchUi } from "./touch-ui";
 
 const nodes: TreeViewNode[] = [
   { id: "root", label: "Root", depth: 0, hasChildren: true, expanded: true },
@@ -123,6 +124,44 @@ describe("TreeView", () => {
       expect(tree.scrollTop).toBe(10 * TREE_ROW_HEIGHT);
       expect(document.activeElement).toBe(input);
     } finally { height.mockRestore(); }
+  });
+
+  it("hands the keyboard to the row that takes a deleted one's place, never to the first", () => {
+    const rows = ["a", "b", "c", "d"].map((id): TreeViewNode => ({ id, label: id, depth: 0, hasChildren: false, expanded: false }));
+    const without = (...ids: string[]) => rows.filter((row) => !ids.includes(row.id));
+    const active = () => document.getElementById(screen.getByRole("tree").getAttribute("aria-activedescendant")!)?.dataset.testid;
+    const view = render(<TreeView nodes={rows} selectedId="b" onSelect={vi.fn()} />);
+    // The rows and the selection can change in either order.
+    view.rerender(<TreeView nodes={without("b")} selectedId="b" onSelect={vi.fn()} />);
+    view.rerender(<TreeView nodes={without("b")} selectedId={null} onSelect={vi.fn()} />);
+    expect(active()).toBe("tree-row-c");
+    view.rerender(<TreeView nodes={without("b")} selectedId="d" onSelect={vi.fn()} />);
+    view.rerender(<TreeView nodes={without("b", "d")} selectedId={null} onSelect={vi.fn()} />);
+    expect(active()).toBe("tree-row-c");
+  });
+
+  it("positions its rows, and the window of them it mounts, by Touch Target Size in the touch layout", () => {
+    const rows = Array.from({ length: 200 }, (_, index): TreeViewNode => ({ id: `r${index}`, label: `R${index}`, depth: 0, hasChildren: false, expanded: false }));
+    const view = render(<TreeView nodes={rows} />);
+    const top = (id: string) => screen.getByTestId(`tree-row-${id}`).style.top;
+    const height = () => screen.getByTestId("tree-row-r1").style.height;
+    act(() => setTouchTargetScale(2));
+    // Compact Mode keeps the desktop's rows.
+    expect([top("r3"), height()]).toEqual(["84px", "28px"]);
+    act(() => setTouchUi(true));
+    expect([top("r3"), height()]).toEqual(["168px", "56px"]);
+    view.rerender(<TreeView nodes={rows} touchRows />);
+    expect([top("r3"), height()]).toEqual(["264px", "88px"]);
+    act(() => {
+      setTouchUi(false);
+      setTouchTargetScale(1);
+    });
+  });
+
+  it("hands the keyboard to a folder that collapses over the active row", () => {
+    const view = render(<TreeView nodes={nodes} selectedId="child" onSelect={vi.fn()} />);
+    view.rerender(<TreeView nodes={[{ ...nodes[0]!, expanded: false }, nodes[2]!]} selectedId="child" onSelect={vi.fn()} />);
+    expect(screen.getByRole("tree").getAttribute("aria-activedescendant")).toBe(screen.getByTestId("tree-row-root").id);
   });
 
   describe("a focused tree whose rows are rebuilt", () => {
@@ -987,6 +1026,39 @@ describe("TreeView", () => {
     fireEvent.change(input, { target: { value: "MyCustomNamedComponent" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onRenameDone).toHaveBeenCalledWith("mesh", "MyCustomNamedComponent");
+  });
+
+  it("draws only the muted parts of a label muted, as one text and one name", () => {
+    const row = { depth: 0, hasChildren: false, expanded: false };
+    render(<TreeView selectedId="arm" nodes={[
+      { ...row, id: "arm", label: "Arm 2 (Mesh) (arm-2)", tone: "warning", labelParts: [{ text: "Arm 2" }, { text: "(Mesh)", muted: true }, { text: "(arm-2)", muted: true }] },
+      { ...row, id: "plain", label: "Wall (Mesh)" },
+    ]} />);
+    const arm = screen.getByRole("treeitem", { name: "Arm 2 (Mesh) (arm-2)", selected: true });
+    expect(arm.textContent).toBe("Arm 2 (Mesh) (arm-2)");
+    expect([...arm.querySelectorAll(".text-muted-foreground")].map((part) => part.textContent)).toEqual(["(Mesh)", "(arm-2)"]);
+    const plain = screen.getByRole("treeitem", { name: "Wall (Mesh)" });
+    expect(screen.getByText("Wall (Mesh)").childElementCount).toBe(0);
+    expect(plain.querySelector(".text-muted-foreground")).toBeNull();
+  });
+
+  it("renames a label in parts by its name, from a double-click on any part", () => {
+    const onRenameRequest = vi.fn();
+    const onRenameDone = vi.fn();
+    const rows = [{ id: "wall", label: "Wall (Mesh)", labelParts: [{ text: "Wall" }, { text: "(Mesh)", muted: true }], depth: 0, hasChildren: false, expanded: false, renamable: true, renameValue: "Wall", renameSuffix: "(Mesh)" }];
+    const { rerender } = render(<TreeView nodes={rows} onRenameRequest={onRenameRequest} />);
+    for (let tap = 0; tap < 2; tap++) {
+      dispatchPointerEvent(screen.getByText("(Mesh)"), "pointerdown", { clientX: 10, clientY: 10 });
+      dispatchPointerEvent(screen.getByText("(Mesh)"), "pointerup", { clientX: 10, clientY: 10 });
+    }
+    expect(onRenameRequest).toHaveBeenCalledWith("wall");
+    rerender(<TreeView nodes={rows} renamingId="wall" onRenameDone={onRenameDone} />);
+    const input = screen.getByRole("textbox", { name: "Rename Wall (Mesh)" }) as HTMLInputElement;
+    expect(input.value).toBe("Wall");
+    expect(screen.getAllByText("(Mesh)")).toHaveLength(1);
+    fireEvent.change(input, { target: { value: "Gate" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRenameDone).toHaveBeenCalledWith("wall", "Gate");
   });
 
   it("renders an empty label with no nodes", () => {

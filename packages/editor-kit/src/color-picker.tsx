@@ -189,7 +189,7 @@ export function ColorPicker({
         setDraft({ source: [...value], color: [...value], hsv: toHsv(value), withAlpha,
           hex: colorToHex(rgb(value)), alpha: String(value[3]), anchor: { x: bounds.left, y: bounds.bottom + 4 } });
       }}>
-      <span className={cn("h-3.5 min-w-6 flex-1 rounded-[4px] border border-foreground/10", mixed && "bg-muted")} style={mixed ? undefined : { background: colorBackground(value) }} aria-hidden="true" />
+      <span className={cn("h-3.5 min-w-[1.5rem] flex-1 rounded-[4px] border border-foreground/10", mixed && "bg-muted")} style={mixed ? undefined : { background: colorBackground(value) }} aria-hidden="true" />
       <ChevronDownIcon data-icon="inline-end" />
     </Button>
     {current ? <Dialog open onOpenChange={(open, details) => {

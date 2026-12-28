@@ -5,7 +5,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
+import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -170,12 +170,14 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const upper = uiControl2DFraction(kind === "2DRangeSliderComponent" ? p.upperValue : p.value, p);
         const along = (part: Mesh, size: number, thickness: number, offset = 0) => place(part, vertical ? thickness : size, vertical ? size : thickness, vertical ? 0 : offset, vertical ? offset : 0);
         along(track, length, cross * 0.24);
-        along(fill, (upper - lower) * length, cross * 0.24, ((upper + lower) / 2 - 0.5) * length);
-        if (kind !== "2DProgressBarComponent") {
-          const thumbSize = Math.min(cross * 0.8, length * 0.1);
-          along(thumb, thumbSize, cross * 0.8, ((kind === "2DRangeSliderComponent" ? lower : upper) - 0.5) * length);
-          if (kind === "2DRangeSliderComponent") along(upperThumb, thumbSize, cross * 0.8, (upper - 0.5) * length);
-        }
+        const slider = kind !== "2DProgressBarComponent", range = kind === "2DRangeSliderComponent";
+        const { size: thumbSize, travel } = uiControl2DThumb(p);
+        // A slider's fill ends under its thumb, whose center stops short of the track's ends.
+        const at = (fraction: number) => (fraction - 0.5) * (slider ? travel : length);
+        const from = range ? at(lower) : -length / 2, to = at(upper);
+        along(fill, to - from, cross * 0.24, (from + to) / 2);
+        if (slider) along(thumb, thumbSize, cross * 0.8, range ? from : to);
+        if (range) along(upperThumb, thumbSize, cross * 0.8, to);
       } else if (kind === "2DCheckboxComponent" || kind === "2DRadioButtonComponent") {
         if (p.checked) place(indicator, p.width * 0.6, p.height * 0.6);
       } else if (kind === "2DToggleComponent") {

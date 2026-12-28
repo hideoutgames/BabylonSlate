@@ -780,7 +780,7 @@ export function validateMaterialFunctionDocument(
     if (!MATERIAL_TERMINAL_NODE_TYPES.has(node.type)) continue;
     diagnostics.push({
       code: "material.function.misplaced",
-      message: `"${materialNodeDefinition(node.type)?.title ?? "This node"}" cannot be used in a Material Function. Delete it, and return values through Function Output.`,
+      message: `"${materialNodeDefinition(node.type)?.title ?? "This node"}" cannot be used in a Material Function. Delete it, and return values through Function Outputs.`,
       severity: "error",
       nodeId: node.id,
     });
@@ -857,7 +857,7 @@ function validateFunctionInterface(fn: MaterialFunctionDocument): MaterialDiagno
     if (wired) continue;
     diagnostics.push({
       code: "material.function.unboundOutput",
-      message: `Output "${pin.name}" has nothing wired into it. Wire a value into it on Function Output.`,
+      message: `Output "${pin.name}" has nothing wired into it. Wire a value into it on Function Outputs.`,
       severity: "error",
       nodeId: outputNode?.id,
       pinId: pin.id,

@@ -1,5 +1,5 @@
 .dockview-theme-haptic {
-  --dv-tabs-and-actions-container-height: 28px;
+  --dv-tabs-and-actions-container-height: var(--chrome-row, 28px);
   --dv-group-view-background-color: var(--background);
   --dv-tabs-and-actions-container-background-color: var(--panel-header);
   --dv-tabs-and-actions-container-font-size: 11px;
@@ -41,7 +41,7 @@
 .dockview-theme-haptic .dv-tab {
   display: flex;
   align-items: center;
-  height: 24px;
+  height: calc(24px * var(--density-scale, 1));
   min-width: 64px;
   max-width: 220px;
   padding-inline: 10px 2px;
@@ -93,8 +93,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: calc(20px * var(--density-scale, 1));
+  height: calc(20px * var(--density-scale, 1));
   padding: 0;
   border-radius: var(--radius-sm);
   opacity: 0;
@@ -145,7 +145,7 @@
 
 .dockview-theme-haptic .dv-tabs-overflow-dropdown-default {
   gap: 2px;
-  height: 24px;
+  height: calc(24px * var(--density-scale, 1));
   margin: 0 4px 0 2px;
   padding: 0 5px 0 4px;
   border: 1px solid transparent;
@@ -197,7 +197,7 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  min-height: 24px;
+  min-height: calc(24px * var(--density-scale, 1));
   margin: 0;
   padding: 0 4px 0 6px;
   border: 0;
@@ -287,8 +287,8 @@
 }
 
 :where(.touch-ui) .dv-popover-anchor .dv-tabs-overflow-container .dv-default-tab-action {
-  width: 32px;
-  height: 32px;
+  width: calc(32px * var(--density-scale, 1));
+  height: calc(32px * var(--density-scale, 1));
   opacity: 1;
 }
 
@@ -309,11 +309,27 @@
   inset-inline: -10px;
 }
 
+/* Dockview widens its own `::before` for touch. */
+.dockview-theme-haptic
+  .dv-split-view-container.dv-vertical
+  > .dv-sash-container
+  > .dv-sash.dv-sash:not(.dv-disabled)::before,
 .dockview-theme-haptic
   .dv-split-view-container.dv-vertical
   > .dv-sash-container
   > .dv-sash::after {
-  inset-block: -10px;
+  /* Down only to the tabs under it, which would lose their upper part. */
+  inset-block: -10px -2px;
+}
+
+/* One that resizes nothing, such as a collapsed results window's, leaves presses to the tabs beside it. */
+.dockview-theme-haptic .dv-sash-container .dv-sash.dv-disabled {
+  pointer-events: none;
+}
+
+/* Clear of the splitter at the panel's edge. */
+:where(.touch-ui) .dockview-theme-haptic .dock-drawer-toggle {
+  margin-inline-end: 8px;
 }
 
 .dockview-theme-haptic .dv-drop-target-anchor {

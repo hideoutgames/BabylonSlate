@@ -1380,7 +1380,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                   classId: selection.classId,
                   ...(placement ? { parentId: placement.parentId } : {}),
                   ...(selection.classId === "ColliderComponent" ? { transform: fittedColliderTransform(entry.components, null) } : {}),
-                  // A box added under a Scroll Box grows with its content along the scroll direction.
+                  // A box added under another element takes its content's size.
                   properties: componentPropertiesUnder(selection.classId, {
                     ...defaultPropertiesFor(
                       selection.classId,

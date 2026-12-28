@@ -1,11 +1,15 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS, type HeldThreadBudget } from "./stall-deadline";
+import { isEnvironmentLightingReady } from "./environment-lighting";
 import { visualMeshes } from "./visual-meshes";
 
-/** Compile only drawn preview parts, excluding hidden placeholders and other Scenes. */
+/**
+ * Compile only drawn preview parts, excluding hidden placeholders and other Scenes. The Scene's environment light
+ * comes first: a Material asked before it would link once without it and once with it.
+ */
 export function previewMeshesReady(root: AbstractMesh): boolean {
-  if (root.isDisposed()) return false;
+  if (root.isDisposed() || !isEnvironmentLightingReady(root.getScene())) return false;
   return visualMeshes(root)
     .filter((mesh) => mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0)
     .every((mesh) => mesh.isReady(true));

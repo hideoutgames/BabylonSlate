@@ -53,11 +53,26 @@ function subscribeRows(listener: () => void): () => void {
 
 let touchTargetScale = 1;
 
-/** Touch Target Size, for rows scripts position; CSS reads `--touch-target`. */
+/** Touch Target Size, for rows scripts position; CSS reads `--touch-scale`. */
 export function setTouchTargetScale(scale: number): void {
   if (scale === touchTargetScale) return;
   touchTargetScale = scale;
   for (const listener of listeners) listener();
+}
+
+/** What Touch Target Size multiplies control and row heights by: 1 outside the touch layout, as `--density-scale`. */
+export function densityScale(): number {
+  return isTouchUi() ? touchTargetScale : 1;
+}
+
+/** `densityScale`, re-rendering as it changes. */
+export function useDensityScale(): number {
+  return useSyncExternalStore(subscribe, densityScale, () => 1);
+}
+
+/** `height` px, a control's or a row's a script positions, at the current Touch Target Size. */
+export function useScaledHeight(height: number): number {
+  return Math.round(height * useDensityScale());
 }
 
 function listRowHeight(): number {

@@ -96,6 +96,8 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   headerAccessory?: ReactNode;
   /** What an empty list shows in place of "No matches"; undefined keeps it. `category` is the chosen sidebar category. */
   renderEmpty?: (args: { query: string; category: string | null; focusSearch: () => void }) => ReactNode;
+  /** A line between the search and a list with rows, or undefined for none; same arguments as `renderEmpty`. */
+  renderNotice?: (args: { query: string; category: string | null; focusSearch: () => void }) => ReactNode;
   searchLabel: string;
   searchPlaceholder: string;
   treeLabel: string;
@@ -204,6 +206,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   itemDocumentation,
   headerAccessory,
   renderEmpty,
+  renderNotice,
   searchLabel,
   searchPlaceholder,
   treeLabel,
@@ -267,6 +270,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   }, [compareCategories, filtered, items, sidebar]);
 
   const ranked = rankedSearch && search.trim() !== "";
+  const listed = { query: search, category: sidebar ? sidebarCategory : null, focusSearch: () => searchRef.current?.focus() };
 
   const rows = useMemo((): MenuRow<T>[] => {
     if (flat) {
@@ -517,6 +521,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
             <div className="shrink-0 border-b px-2 pb-2">{searchInput}</div>
           </>
         )}
+        {rows.length > 0 ? renderNotice?.(listed) : null}
         <div className="flex min-h-0 flex-1">
         {sidebar ? (
           <nav
@@ -588,7 +593,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
             : undefined)}
         >
           {rows.length === 0 ? (
-            renderEmpty?.({ query: search, category: sidebar ? sidebarCategory : null, focusSearch: () => searchRef.current?.focus() }) ?? (
+            renderEmpty?.(listed) ?? (
               <p className="px-2 py-3 text-sm text-muted-foreground">No matches</p>
             )
           ) : (

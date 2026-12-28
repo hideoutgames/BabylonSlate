@@ -1,4 +1,5 @@
 import {
+  useDensityScale,
   NestedMenu,
   ShortcutKeys,
   ariaKeyShortcuts,
@@ -215,13 +216,15 @@ export function ViewportToolbar({
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [measureToolbar, toolbarWidth] = useElementWidth();
   const [measureExtra, extraWidth] = useElementWidth();
-  const collapse = viewportToolbarCollapseLevel(toolbarWidth, {
+  // Touch Target Size enlarges the islands' buttons: they need the room of a panel that much narrower.
+  const buttonScale = useDensityScale();
+  const collapse = viewportToolbarCollapseLevel(toolbarWidth / buttonScale, {
     rail,
     brush: brushMode,
     gizmoSpace: gizmoTools,
     dragSelect,
     drop: Boolean(drop),
-    extraPx: extra ? extraWidth : 0,
+    extraPx: extra ? extraWidth / buttonScale : 0,
     modeSwitch,
     gameCamera,
     shadingLabel: showViewportModeToggle,

@@ -76,6 +76,7 @@ import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
+import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
@@ -148,8 +149,8 @@ function fnv1a64(value: string): string {
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
-/** Class graphs, Animation Graphs and the typed asset catalogs their compilation reads. */
-export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
+/** Every document kind `graphSignatureOf` reads: Classes, Animation Graphs, Code, and the asset catalogs they compile against. */
+export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "code", "global-event", "save-game", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
 
 /** How a Play compile differs from the default editor compile. */
 export type PlayScriptCompileOptions = {
@@ -160,6 +161,11 @@ export type PlayScriptCompileOptions = {
    * Scene, Scene Layer or Animation Graph among them compiles from it instead of being read again.
    */
   storedDocuments?: ReadonlyMap<string, StoredPlayDocument>;
+  /**
+   * Checks the closure's Animation Graphs as their editor does, so their problems are among the diagnostics. Play asks
+   * for it; the Preview window and Compile read only the scripts, and an open graph's problems from its own check.
+   */
+  checkAnimGraphs?: boolean;
 };
 
 
@@ -251,6 +257,19 @@ function openCodeSignatureSlices(openDocuments: readonly OpenDocument[]): Array<
     }));
 }
 
+/** A graph validation passed whose code generation still failed, which blocks Play like a validation error. */
+function codegenFailure(kind: string, name: string, path: string, graphId: string, error: unknown): Diagnostic {
+  return {
+    severity: "error",
+    code: "compile.codegen_failed",
+    message: `${kind} "${name}" could not be compiled: ${
+      error instanceof Error ? error.message : String(error)}. Fix or remove the node that causes it, then Play again.`,
+    assetGuid: path,
+    graphId,
+    source: "play",
+  };
+}
+
 /** A Play session needs every asset in its closure; a whole-project pass logs and skips. */
 function reportLoadFailure(label: string, path: string, error: unknown, required: boolean): void {
   if (required) {
@@ -272,6 +291,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   // Memoize graph validation per SerializedGraph object & validation catalog fingerprint so
   // repeat Play starts with unchanged graphs skip re-running validateSerializedGraph.
   const validationCache = new WeakMap<SerializedGraph, { key: string; diagnostics: readonly Diagnostic[] }>();
+  /** Per Animation Graph path: the content its rows were checked in, what else the check read, and the rows. */
+  const animGraphChecks = new Map<string, { document: unknown; hash: string; key: string; rows: readonly Diagnostic[] }>();
   const classGraphContentIds = new WeakMap<object, number>();
   let nextClassGraphContentId = 0;
   const objectIdentity = (value: object): number => {
@@ -302,6 +323,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       typeSchemas,
       collectGlobalEventCatalog(assets, openDocuments),
       signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
+      collectAnimGraphCatalog(assets, openDocuments),
     );
   };
 
@@ -361,6 +383,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
+    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
     const saveGameDefinition = await loadGraphSaveGameDefinition(options.projectDocument(), assets, openDocuments, typeSchemas);
     const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     // Open Code assets are read and checked too, so Play reuses their analysis; graphs wait for their `async` methods.
@@ -376,6 +399,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
       inputAssets,
       globalEvents,
+      animGraphs: animGraphCatalog,
       saveGameDefinition,
       dataAssets,
       cache: compileCache,
@@ -394,6 +418,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       typeSchemas,
       globalEvents,
       signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
+      animGraphCatalog,
     );
   };
 
@@ -569,6 +594,49 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
+  /**
+   * The problems of Play's Animation Graphs, open or closed, by the check a compile runs on open documents
+   * (`openGraphDiagnostics`). A graph whose content and inputs are those of its last check is not checked again.
+   */
+  const checkAnimGraphDocuments = async (
+    animDocuments: readonly { path: string; document: unknown }[],
+    openDocuments: readonly OpenDocument[],
+    projectDocument: ProjectDocument | null,
+  ): Promise<Diagnostic[]> => {
+    const settings = projectDocument?.settings;
+    // The checks read the catalogs of the registry and the open documents: the same ones give the same catalogs.
+    const key = JSON.stringify([
+      projectService.registry?.generation, extensionNodesFingerprint(), settings?.saveGame?.definitionGuid, settings?.colorPalettes,
+      openDocuments.map((doc) => [doc.id, doc.content ? objectIdentity(doc.content) : null]),
+    ]);
+    const found = new Map<string, readonly Diagnostic[]>();
+    const stale = new Map<string, { document: unknown; hash: string; checked: OpenDocument }>();
+    for (const { path, document } of animDocuments) {
+      const known = animGraphChecks.get(path);
+      const hash = known?.document === document ? known!.hash : fnv1a64(JSON.stringify(document));
+      if (known && known.key === key && known.hash === hash) {
+        found.set(path, known.rows);
+        continue;
+      }
+      const asset = projectService.registry?.getByPath(path);
+      const kind = asset && documentKindForAssetType(asset.header.type);
+      if (!asset || !kind || !isAnimGraphDocumentKind(kind)) continue;
+      const ref = { kind, path, label: asset.header.name };
+      stale.set(path, { document, hash, checked: { id: documentId(ref), ref, content: document as OpenDocument["content"], layout: null, dirty: false } });
+    }
+    if (stale.size > 0) {
+      // Loaded with the first Play, as the content checks are.
+      const { openGraphDiagnostics } = await import("./open-graph-diagnostics");
+      const checks = await openGraphDiagnostics([...stale.values()].map((entry) => entry.checked), { open: openDocuments, project: projectService, projectDocument });
+      for (const { path, rows } of checks) {
+        const { document, hash } = stale.get(path)!;
+        animGraphChecks.set(path, { document, hash, key, rows });
+        found.set(path, rows);
+      }
+    }
+    return animDocuments.flatMap(({ path }) => found.get(path) ?? []);
+  };
+
   const collectEditorUtilityScripts = async (): Promise<
     ScriptBundleEntry[]
   > => {
@@ -668,6 +736,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Every document validates and compiles against the same catalogs: build each once.
     const inputAssets = inputAssetCatalog(assets, openDocuments);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
+    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
     const materialDomains = materialDomainsFromAssets(assets, openDocuments);
     // Implementations and Call Interface nodes follow their interfaces; Play checks them as the graph panel does.
@@ -725,6 +794,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       classNames,
       inputAssets,
       globalEvents,
+      animGraphs: animGraphCatalog,
       saveGameDefinition,
       dataAssets,
       colorPalettes,
@@ -758,6 +828,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         scriptInterfaces,
         inputAssets,
         globalEvents,
+        animGraphs: animGraphCatalog,
         saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
@@ -800,6 +871,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         { assetGuid: doc.path, graphId: documentId({ kind: doc.documentKind, path: doc.path }) },
         doc.documentKind === "scene" ? "Scene" : "Scene Layer", doc.ownedTimelineClips));
     }
+    if (compileOptions?.checkAnimGraphs && animDocuments.length > 0) {
+      diagnostics.push(...await checkAnimGraphDocuments(animDocuments, openDocuments, sourceProject ?? options.projectDocument()));
+    }
     // Play's closure compiles through the same codegen cache: a graph whose key matches an earlier
     // compile (a previous Play, the whole project, Compile on Save) is not generated again.
     const codeClasses = codeGraphCompileClasses(code.bundles, assets);
@@ -810,15 +884,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
           const embedded = "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : null;
           const kind = embedded === "scene" ? "Scene" : embedded ? "Scene Layer" : "Class";
           const name = projectService.registry?.getByPath(doc.path)?.header.name ?? doc.className ?? classIdForGraphPath(doc.path);
-          diagnostics.push({
-            severity: "error",
-            code: "compile.codegen_failed",
-            message: `${kind} "${name}" could not be compiled: ${
-              error instanceof Error ? error.message : String(error)}. Fix or remove the node that causes it, then Play again.`,
-            assetGuid: doc.path,
-            graphId: documentId({ kind: embedded ?? "graph", path: doc.path }),
-            source: "play",
-          });
+          diagnostics.push(codegenFailure(kind, name, doc.path, documentId({ kind: embedded ?? "graph", path: doc.path }), error));
         },
         // A Call of an `async` Code method waits for it.
         codeClasses,
@@ -827,6 +893,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         scriptInterfaces,
         inputAssets,
         globalEvents,
+        animGraphs: animGraphCatalog,
         saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
@@ -838,6 +905,13 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         transformScriptBody,
       }),
       ...compileAnimGraphScripts(animDocuments, {
+        // As a Class's: the failure blocks Play and shows at Compile.
+        onCodegenError: (doc, error) => {
+          const asset = projectService.registry?.getByPath(doc.path);
+          const kind = asset ? documentKindForAssetType(asset.header.type) : undefined;
+          diagnostics.push(codegenFailure("Animation Graph", asset?.header.name ?? doc.path, doc.path,
+            kind ? documentId({ kind, path: doc.path }) : doc.path, error));
+        },
         // Its Calls wait for the latent functions and `async` methods of the Classes above.
         classDocuments: documents,
         codeClasses,
@@ -1344,7 +1418,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   const checkPlayContent = async (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Promise<Diagnostic[]> => {
     const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
     const registry = projectService.registry;
-    const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type));
+    // An Animation Graph's variable defaults are among its own checks (`checkAnimGraphDocuments`).
+    const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type) && !isAnimGraphAssetType(document.type));
     if (!registry || checked.length === 0) return [];
     const assets = registry.list();
     const context = projectContentDiagnosticContext({ assets, openDocuments: [...documentService.getState().openDocuments.values()], values });
@@ -1369,7 +1444,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     checkPlayContent,
     compileOpenGraphs,
     /** Drop cached codegen (project open and close). */
-    clearCompileCache: () => compileCache.clear(),
+    clearCompileCache: () => {
+      compileCache.clear();
+      animGraphChecks.clear();
+    },
     collectPlayPreviewScripts,
     collectEditorUtilityScripts,
     collectPlaySpritePayloads,

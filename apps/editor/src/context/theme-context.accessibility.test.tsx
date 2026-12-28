@@ -67,7 +67,7 @@ async function renderWith(patch: Partial<EngineSettings>) {
 afterEach(() => {
   cleanup();
   window.matchMedia = originalMatchMedia;
-  root.style.removeProperty("--touch-target");
+  root.style.removeProperty("--touch-scale");
   root.style.fontSize = "";
   setReducedMotion(false);
   setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: DOUBLE_TAP_MS });
@@ -80,7 +80,7 @@ describe("EditorThemeProvider accessibility", () => {
   it("applies the saved touch target, text size, gesture timing and snap strength", async () => {
     stubDeviceReducedMotion(false);
     await renderWith({ touchTargetScale: 1.5, textSizePercent: 120, holdTimeMs: 900, doubleTapTimeMs: 600, numberSnapStrength: 3 });
-    expect(root.style.getPropertyValue("--touch-target")).toBe("66px");
+    expect(root.style.getPropertyValue("--touch-scale")).toBe("1.5");
     expect(root.style.fontSize).toBe("120%");
     expect(holdDelayMs()).toBe(900);
     expect(dragArmDelayMs()).toBe(450);
@@ -89,7 +89,7 @@ describe("EditorThemeProvider accessibility", () => {
 
     // Back to the defaults, the stylesheet tokens apply again.
     await act(() => update!({ touchTargetScale: 1, textSizePercent: 100 }));
-    expect(root.style.getPropertyValue("--touch-target")).toBe("");
+    expect(root.style.getPropertyValue("--touch-scale")).toBe("");
     expect(root.style.fontSize).toBe("");
   });
 

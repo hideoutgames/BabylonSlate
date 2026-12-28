@@ -31,6 +31,7 @@ import { acquirePlayAssetSources, acquirePlayStartupSources, createMergedPlaySou
 import type { TrustGateFinding } from "./trust-gate";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
+import { loadCodeTools } from "../lib/code-tools";
 import { DocumentService, type OpenDocument } from "./document-service";
 import { createPlayContentService } from "./play-content-service";
 import type { ProjectService } from "./project-service";
@@ -592,6 +593,24 @@ describe("Play source ownership", () => {
     const third = await acquirePlayAssetSources({ ...fixture.host, documentOverrides: playDocumentOverrides(fixture.registry, [scripted]) }, ["scene"], options);
     expect(fixture.host.compile).toHaveBeenCalledTimes(2);
     first.release(); second.release(); third.release();
+    fixture.loading.dispose();
+  });
+
+  it("compiles again when a clip the Animation Graph checks read changes, though no graph did", async () => {
+    const fixture = await sceneSaveDuringCompilationFixture();
+    const play = async (frames: number) => {
+      await fixture.storage.writeBinary("assets/walk.hasset", await encodeHasset({ header: {
+        guid: "walk", name: "Walk", type: "SpriteAnimation", version: currentFormat("SpriteAnimation"), engineVersion: "0.0.0", mode: "thin",
+        payload: { frames: Array.from({ length: frames }, () => ({ spriteGuid: "s", durationMs: 100 })), durationMs: frames * 100 },
+        dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+      }, chunks: [] }));
+      await fixture.registry.reindexPath("assets/walk.hasset");
+      (await acquirePlayAssetSources(fixture.host, ["scene"], { consumer: "Play Scene", signal: new AbortController().signal })).release();
+      return fixture.host.compile.mock.calls.length;
+    };
+    expect(await play(1)).toBe(1);
+    expect(await play(1)).toBe(1);
+    expect(await play(2)).toBe(2);
     fixture.loading.dispose();
   });
 
@@ -2173,6 +2192,34 @@ describe("a Code asset no tab has open", () => {
     await storage.remove("assets/Door.ts");
     await acquire();
     expect(storedDoor(0)).toMatchObject({ source: "", sourceMissing: true });
+    loading.dispose();
+  });
+
+  it("needs the assets a graph Class sets in its Code parent's variables, also while the parent's tab is open", async () => {
+    const source = "export default class HeroLogic extends Actor {\n  hitSound: Audio | null = null;\n}\n";
+    const { registry, loading } = await missingAssetFixture([
+      { guid: "logic", name: "HeroLogic", type: "Code", path: "assets/HeroLogic.code.hasset",
+        payload: { codeClassName: "HeroLogic", variables: [{ id: "code:hitSound", name: "Hit Sound", typeId: "asset", typeClassId: "Audio" }] } },
+      { guid: "hero", name: "Hero", type: "Class", path: "assets/Hero.class.hasset", parentClass: "HeroLogic",
+        payload: { nodes: [], edges: [], components: [], classDefaults: { "code:hitSound": "hit", "code:stepSound": "step" } } },
+      { guid: "hit", name: "Hit", type: "Audio", path: "assets/Hit.hasset", payload: {} },
+      { guid: "step", name: "Step", type: "Audio", path: "assets/Step.hasset", payload: {} },
+    ]);
+    const open = (kind: "code" | "graph", path: string, content: unknown): OpenDocument => {
+      const ref = createDocumentRef(kind, path);
+      return { id: documentId(ref), ref, content, dirty: true, layout: null } as OpenDocument;
+    };
+    const hero = open("graph", "assets/Hero.class.hasset", registry.getByGuid("hero")!.header.payload);
+    const needs = (documents: OpenDocument[]) =>
+      playDocumentOverrides(registry, documents).get("hero")!.metadata.requiredDependencies.filter((guid) => guid === "hit" || guid === "step");
+    expect(needs([hero])).toEqual(["hit"]);
+    const logic = (text: string) => open("code", "assets/HeroLogic.code.hasset", { source: text });
+    await loadCodeTools();
+    expect(needs([logic(source), hero])).toEqual(["hit"]);
+    // A variable typed into the open source, not saved yet.
+    expect(needs([logic(source.replace("}\n", "  stepSound: Audio | null = null;\n}\n")), hero])).toEqual(["hit", "step"]);
+    // Source that does not parse leaves the saved header standing.
+    expect(needs([logic("export default class {{"), hero])).toEqual(["hit"]);
     loading.dispose();
   });
 });

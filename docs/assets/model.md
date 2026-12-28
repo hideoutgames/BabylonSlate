@@ -63,7 +63,7 @@ A turned box, capsule or cylinder cannot be stretched along one axis. Give an ac
 Double-tap the asset to open it. The window has **Preview**, **Colliders** and an **Inspector**.
 
 - **Preview** shows the mesh. A menu at the top right sets the shading to **PBR**, **Unlit** or **Wireframe**.
-- **Show Collision** draws the model's colliders. With a collider selected, **Move**, **Rotate** and **Scale** set the gizmo.
+- **Show Collision** draws the model's colliders; adding one turns it on. Tap anywhere on a drawn collider to select it. With a collider selected, **Move**, **Rotate** and **Scale** set the gizmo.
 - **Colliders** lists the simple collision shapes. **Add** offers **Box**, **Sphere**, **Capsule**, **Cylinder**, **Cone** and **Generated Collision**, a convex shape built from the mesh. **Delete** removes the selected one. Select a shape to edit its **Name**, **Position**, **Rotation**, **Scale** and its size (**Half Extents**, **Radius**, **Half Height** or **Height**). A **Triangle Mesh** comes only from a [collision mesh](#collision-meshes) in the file. The link button beside **Scale** keeps the shape's proportions, in the fields and with the Scale gizmo.
 - The **Inspector** has the material slots and **Level of Detail**. The file's animation clips are its [Animation](animation.md) assets, next to the Model in the **Content Browser**.
 

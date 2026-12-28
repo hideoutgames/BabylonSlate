@@ -7,7 +7,7 @@ import { syntaxHighlighting, bracketMatching, type Language } from "@codemirror/
 import { Button } from "@haptic/ui/components/button";
 import { codeHighlight, codeLanguage, glslLanguage, SEMANTIC_CLASS, semanticHighlighting } from "./code-highlighting";
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, startCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
-import { codeCompletions } from "./code-completion";
+import { codeCompletions, completingInText } from "./code-completion";
 import { markupCompletions } from "./markup-completion";
 import { useKeybindings } from "../context/keybind-context";
 import { codeMirrorKey } from "../lib/code-editor-keys";
@@ -157,7 +157,7 @@ export function CodeBodyEditor({ value, onChange, bodyLine, bodyColumn, language
       const support = codeLanguage(language === "typescript");
       grammar = { support, language: support.language };
     }
-    const source = (context: CompletionContext) => completionSourceRef.current?.(context) ??
+    const source = (context: CompletionContext) => completingInText(context) ? null : completionSourceRef.current?.(context) ??
       (language === "markup" ? markupCompletions(context) : codeCompletions(context, language, namesRef.current));
     const state = EditorState.create({
       doc: value,

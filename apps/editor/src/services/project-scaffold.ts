@@ -7,6 +7,7 @@ import {
   PROJECT_CREATION_MARKER,
   PROJECT_FILE,
   resolvePixelsPerUnit,
+  safeProjectFolderName,
   type ProjectDocument,
   type ProjectFolderHandle,
   type ProjectStorage,
@@ -37,8 +38,9 @@ export async function assertEmptyProjectFolder(storage: ProjectStorage): Promise
   }
 }
 
-/** Opens the Documents-tier folder for `name`, recording whether this call created it. */
-export async function openOwnedDocumentsProject(storage: ProjectStorage, name: string): Promise<OwnedFolder> {
+/** Opens the Documents-tier folder for a project named `projectName` (`safeProjectFolderName`), recording whether this call created it. */
+export async function openOwnedDocumentsProject(storage: ProjectStorage, projectName: string): Promise<OwnedFolder> {
+  const name = safeProjectFolderName(projectName);
   const known = await storage.listProjects();
   const handle = await storage.openDocumentsProject(name);
   const registered = known.some((p) => p.id === handle.id);

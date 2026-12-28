@@ -10,6 +10,7 @@ import {
   normalizeInputMappings,
   type ActionBinding,
   type AxisBinding,
+  type InputDevice,
   type InputMappings,
 } from "./mappings";
 
@@ -46,6 +47,11 @@ const editKey = (edit: Pick<BindingEdit, "kind" | "mapping" | "id">) =>
   JSON.stringify([edit.kind, edit.mapping, edit.id]);
 
 const modifiers = ["shift", "ctrl", "alt", "meta"] as const;
+
+/** A movement of the mouse is never held, so only an axis takes a Mouse Axis control. */
+function takesControl(kind: "action" | "axis", device: InputDevice): boolean {
+  return kind === "axis" || device !== "mouseAxis";
+}
 
 function bindingLabel(binding: ActionBinding): string {
   const prefix = [
@@ -176,6 +182,7 @@ export class InputBindingProfile implements InputBindingControls {
     const control = inputControlFromKey(key);
     if (!row || !control || !options || typeof options !== "object")
       return false;
+    if (!takesControl(kind, control.device)) return false;
     let id: string;
     do {
       id = `runtime-binding-${++this.nextBindingId}`;
@@ -233,7 +240,7 @@ export class InputBindingProfile implements InputBindingControls {
       (entry) => !!binding?.Id && entry.id === binding.Id,
     );
     const control = inputControlFromKey(key);
-    if (!current?.id || !control) return false;
+    if (!current?.id || !control || !takesControl(kind, control.device)) return false;
     this.writeEdit(kind, row!.id!, { ...current, ...control, id: current.id });
     this.apply();
     return true;
@@ -323,7 +330,8 @@ export class InputBindingProfile implements InputBindingControls {
         if (
           !edit.binding ||
           edit.binding.id !== edit.id ||
-          !inputKeyFromControl(edit.binding.device, edit.binding.code)
+          !inputKeyFromControl(edit.binding.device, edit.binding.code) ||
+          !takesControl(edit.kind, edit.binding.device)
         )
           return false;
         for (const field of [

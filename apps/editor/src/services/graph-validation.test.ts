@@ -279,6 +279,17 @@ describe("requireClassGraphPayload", () => {
 });
 
 describe("hydrateSerializedGraphForEditor", () => {
+  it("gives Event On Command Run an output for each parameter, whatever pins it was saved with", () => {
+    const graph = (parameters: unknown[]): SerializedGraph => ({
+      nodes: [{ id: "run", type: "flow.event.commandRun", position: { x: 0, y: 0 }, data: { commandName: "give", parameters } }], edges: [], members: [],
+    });
+    const pinsOf = (hydrated: SerializedGraph) => (hydrated.nodes[0]!.data.__pins as SerializedPin[]).map((entry) => [entry.name, entry.type?.kind]);
+    const saved = hydrateSerializedGraphForEditor(graph([]), registry);
+    expect(pinsOf(saved)).toEqual([["then", "exec"]]);
+    saved.nodes[0]!.data = { ...saved.nodes[0]!.data, parameters: [{ name: "Amount", type: "int" }, { name: "Who", type: "string" }, { name: "Loud", type: "bool" }] };
+    expect(pinsOf(hydrateSerializedGraphForEditor(saved, registry))).toEqual([["then", "exec"], ["Amount", "int"], ["Who", "string"], ["Loud", "bool"]]);
+  });
+
   it("refreshes interface endpoint markers from the active function member", () => {
     const graph: SerializedGraph = {
       nodes: ["input", "output"].map((endpoint) => ({
@@ -4950,6 +4961,19 @@ describe("Add Node search over the Actor Class catalog", () => {
     ["times", "math.mul"],
   ])("puts the node for %s first", (query, nodeType) => {
     expect(first(query)).toBe(nodeType);
+  });
+
+  it("puts what a title calls Resume above Set Game Paused, which resume game still finds first", () => {
+    const own = { ...nodes.find((node) => node.title === "Get Actor Location")!, id: "own-resume", title: "Get Resume", searchAliases: [] };
+    const titles = (query: string) => searchPaletteNodes([...nodes, own], query).map((node) => node.title);
+    expect(titles("resume")[0]).toBe("Resume Sound");
+    expect(titles("resume").indexOf("Get Resume")).toBeLessThan(titles("resume").indexOf("Set Game Paused"));
+    expect(titles("resume")).toContain("Get Resume");
+    expect(titles("resume game")[0]).toBe("Set Game Paused");
+    // Common searches keep their first result.
+    expect(["Print", "Delay", "Branch", "Spawn", "Destroy", "Get Actor Location", "Add", "Timer", "For Each", "pause"].map((query) => titles(query)[0]))
+      .toEqual(["Print", "Delay", "Branch", "Spawn Actor", "Destroy Actor", "Get Actor Location", "Add", "Set Timer by Event", "For Each", "Set Game Paused"]);
+    expect(titles("Cast")[0]).toMatch(/^Cast to /);
   });
 
   it("matches an alias by its words, so print never finds a node through \"footprint\"", () => {

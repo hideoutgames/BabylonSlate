@@ -22,7 +22,9 @@ import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import type { ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { assetHeaderDependencyMetadata, classIdFromClassAsset } from "../lib/content-browser-helpers";
+import { animGraphClipCatalog } from "../lib/anim-clip-catalog";
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
+import { openCodeHeaderMeta } from "../lib/code-header";
 import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 import {
   PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, PlayAssetPreparationError, PlayContentError, PlayScriptCompileError, PlaySourceError,
@@ -63,7 +65,12 @@ export function playDocumentOverrides(registry: AssetRegistry, documents: readon
     if (schemas) return schemas;
     const catalog = assets.map(asset => {
       const override = overrides.get(asset.header.guid);
-      return override ? { ...asset, header: { ...asset.header, payload: override.payload } } : asset;
+      if (!override) return asset;
+      // An open Code document is its source; what it declares is on its header.
+      const payload = asset.header.type === CODE_ASSET_TYPE
+        ? openCodeHeaderMeta(override.payload, assets, classIdFromClassAsset(asset)) ?? asset.header.payload
+        : override.payload;
+      return { ...asset, header: { ...asset.header, payload } };
     });
     for (const asset of catalog) {
       const override = overrides.get(asset.header.guid);
@@ -779,7 +786,7 @@ async function acquirePlayAssetSourcesAttempt(
       // (which carries the working documents among its assets). Scene edits outside scripts keep the entry.
       const context = `${playCompileCatalogKey(host)}:${JSON.stringify([
         project.settings.tags, project.settings.infiniteLoopDetection, project.settings.loopCount,
-        host.traceExecution === true, extensionNodesFingerprint(), defaultSaveGameKey(host)])}`;
+        host.traceExecution === true, extensionNodesFingerprint(), defaultSaveGameKey(host), animGraphClipCatalogKey(host)])}`;
       const reuse = reusableScripts(scriptsFrom, host, required, catalogRevisions, context);
       let value: CompiledScripts;
       if (reuse) {
@@ -1230,6 +1237,14 @@ function playCompileCatalog(host: PlayAssetSourceHost): unknown[] {
     const revision = override?.cacheKey ?? asset.locator?.revision ?? JSON.stringify(asset.header.payload ?? null);
     return [[guid, asset.path, type, name, asset.header.parentClass ?? null, revision]];
   });
+}
+
+/**
+ * The clips the Animation Graph checks read (`animGraphDocumentDiagnostics`): an Animation's Skeleton or root motion
+ * changes a graph's problems without changing the graph.
+ */
+function animGraphClipCatalogKey(host: PlayAssetSourceHost): string {
+  return JSON.stringify(animGraphClipCatalog(host.registry.list()));
 }
 
 /** The default Save Game that Get and Set Save nodes compile against, at its current revision or working document. */

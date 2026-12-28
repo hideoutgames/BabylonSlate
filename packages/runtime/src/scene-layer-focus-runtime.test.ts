@@ -115,13 +115,14 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
-  it("changes a focused value control with a gamepad's Left and Right, and moves on with Up and Down", () => {
+  it("changes a focused value control with the directions along it, and moves on with those across it", () => {
     const layer = createDefaultSceneLayer();
     const controls: Array<[id: string, classId: string, properties: Record<string, unknown>]> = [
       ["volume", "2DSliderComponent", { min: 0, max: 10, step: 4, value: 8, focusInitial: true, focusRight: "beside" }],
-      ["fine", "2DSliderComponent", { min: 0, max: 50, step: 0, value: 25, orientation: "vertical" }],
+      ["fine", "2DSliderComponent", { min: 0, max: 50, step: 0, value: 25, orientation: "vertical", focusRight: "range" }],
       ["range", "2DRangeSliderComponent", { min: 0, max: 10, step: 1, lowerValue: 4, upperValue: 5 }],
       ["count", "2DNumericInputComponent", { min: 0, max: 10, step: 2, value: 4 }],
+      ["level", "2DDropdownComponent", { options: ["Easy", "Normal", "Hard"], selectedIndex: 1 }],
       ["locked", "2DSliderComponent", { min: 0, max: 10, step: 1, value: 5, readOnly: true, focusRight: "beside" }],
       ["beside", "2DButtonComponent", {}],
     ];
@@ -149,14 +150,18 @@ describe("SceneLayer focus runtime integration", () => {
       expect(values("volume", [right, right, left, left])).toEqual(["10", "10", "8", "4"]);
       expect(commands.filter((command) => command.type === "setUIControl2D").at(-1)).toMatchObject({ componentId: "volume", uiControl: { properties: { value: 4 } } });
       press(down);
-      expect(values("fine", [right, left, left])).toEqual(["25.5", "25", "24.5"]);
-      press(down);
+      // A Vertical slider swaps the two pairs.
+      expect(values("fine", [up, down, down])).toEqual(["25.5", "25", "24.5"]);
+      press(right);
       expect(values("range", [right, right, left], ["lowerValue", "upperValue"])).toEqual(["5-5", "5-5", "4-5"]);
       press(down);
       expect(values("count", [right, left, left])).toEqual(["6", "4", "2"]);
       press(up);
       expect(focused()).toBe("range");
       press(down); press(down);
+      // The options stop at the first and the last.
+      expect(values("level", [right, right, left, left, left], ["selectedIndex"])).toEqual(["2", "2", "1", "0", "0"]);
+      press(down);
       expect(values("locked", [right])).toEqual(["5"]);
       expect(focused()).toBe("beside");
     } finally { runtime.stop(); }

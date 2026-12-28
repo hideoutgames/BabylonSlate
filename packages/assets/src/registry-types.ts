@@ -19,6 +19,8 @@ export interface AssetCopyOptions {
   signal?: AbortSignal;
   /** Folder copies only: files copied so far out of the folder's total. */
   onProgress?: (copied: number, total: number) => void;
+  /** Each asset copied and its copy, once the whole copy is written. */
+  onCopied?: (sourceGuid: string, copyGuid: string) => void;
 }
 
 export interface IndexedAsset {

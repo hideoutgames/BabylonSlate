@@ -156,6 +156,8 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   resolvedInput: ResolvedInputTick;
   readonly bindingsUseDeviceMotion: boolean;
   deviceMotionRequested: boolean;
+  mouseLockChoice: boolean | null;
+  mouseLockAllowed: boolean;
   readonly connectionBox: { current: ResolvedInputTick["gamepadConnections"] };
   /** The device input the World and the ScriptHost both read. */
   readonly worldInput: WorldInputProvider;

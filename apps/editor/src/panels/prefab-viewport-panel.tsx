@@ -94,14 +94,12 @@ import {
   MATERIAL_DOCUMENT_KINDS,
   useOpenDocumentsOfKinds,
 } from "../lib/use-open-documents-of-kinds";
-import { physicsWorldFromOpenDocuments } from "./add-component-catalog";
 import { useRenderSettings } from "../lib/device-render-settings";
 
 /**
  * Full-size Prefab viewport for class documents. Sibling of Graph in the
  * center Dockview group so selecting the tab fills the workspace.
  */
-const WORLD_KINDS = ["scene", "scene-layer"] as const;
 
 /** World Prefabs keep the fixed 16:9 game-camera guide. */
 const WORLD_PREFAB_FRAME: EditorCameraBounds2D = { width: 16, height: 9 };
@@ -138,6 +136,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     applyPivotTransform,
     previewRootScale,
     rootScaleEditable,
+    physicsWorld: prefabPhysicsWorld,
   } = usePrefabEditing();
   const audioLibrary = useEditorAudioDebug(components.some((component) =>
     component.classId === "AudioComponent" && selectedIds.includes(component.id),
@@ -162,7 +161,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   const { applyGraphChange } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   // The open world Scene or Scene Layer sets the preview's physics world.
-  const worldDocuments = useOpenDocumentsOfKinds(WORLD_KINDS);
   const previewComponents = useMemo(() => sceneStreamingEditorComponents(components, (guid) => {
     void registryEpoch; // Registry headers mutate without replacing the registry.
     const asset = assetRegistry?.getByGuid?.(guid);
@@ -193,9 +191,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     ).includes("SceneLayerActor");
   }, [assetRegistry, documentPath, registryEpoch]);
   const materialDocuments = useOpenDocumentsOfKinds(MATERIAL_DOCUMENT_KINDS);
-  const prefabPhysicsWorld = overlayPrefab
-    ? "2d"
-    : physicsWorldFromOpenDocuments(worldDocuments);
   const prefabPhysicsWorldRef = useRef(prefabPhysicsWorld);
   prefabPhysicsWorldRef.current = prefabPhysicsWorld;
   const previewRootScaleRef = useRef(previewRootScale);
@@ -787,6 +782,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         return {
           frames: handle.scheduler.stats(),
           pendingModels: handle.modelLoadCount(),
+          selectionWarmUp: handle.renderDiagnostics().selectionWarmUp,
           camera: scene.activeCamera && { name: scene.activeCamera.name, position: scene.activeCamera.position.asArray() },
           activeMeshes: scene.getActiveMeshes().data.slice(0, scene.getActiveMeshes().length).map((mesh) => mesh.name),
           meshes: scene.meshes.map((mesh) => ({
