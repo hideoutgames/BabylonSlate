@@ -1,5 +1,5 @@
 import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
-import { PROJECT_FILE } from "@haptic/core";
+import { PROJECT_FILE, SourceRevisionChangedError } from "@haptic/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readAssetDocumentHeader,
@@ -563,5 +563,77 @@ describe("Textures an earlier session left pending", () => {
       expect([first, second, "theirs"].map((guid) => stateOf(service, guid!))).toEqual(["compressed", "pending", "pending"]);
       expect(writes.map((write) => write.state)).toEqual(["compressed"]);
     });
+  });
+});
+
+describe("a read of a Texture its background encode is writing", () => {
+  const path = "assets/busy.hasset", guid = "busy", pixels = pngHeader(1, 1);
+
+  /**
+   * A Texture whose file is being written and stays so until `finish`. A read of a revision meanwhile fails, as browser
+   * storage fails it from the write's start: the file changes under it, and the catalog follows only after the write.
+   */
+  async function busyTexture() {
+    const { storage, service } = await openService(standInEncode, (seeded) => writeLegacyOddTexture(seeded, path, guid));
+    await service.registry!.getAssetLocator(guid);
+    service.assetLoadingService.trim({ force: true });
+    const write = storage.writeBinary.bind(storage), read = storage.readBinaryRange.bind(storage);
+    let finish!: () => void, writing = false, attempts = 0;
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (target, ...rest) => {
+      if (target !== path) return write(target, ...rest);
+      writing = true;
+      await held;
+      const result = await write(target, ...rest);
+      writing = false;
+      return result;
+    });
+    vi.spyOn(storage, "readBinaryRange").mockImplementation(async (target, offset, length, revision, ...rest) => {
+      if (target === path && writing && revision !== undefined) {
+        attempts++;
+        throw new SourceRevisionChangedError(`Source revision changed: ${path}`);
+      }
+      return read(target, offset, length, revision, ...rest);
+    });
+    const written = service.registry!.setCompressionState(guid, "pending");
+    await vi.waitFor(() => expect(writing).toBe(true));
+    return { service, finish, written, attempts: () => attempts };
+  }
+
+  it.each(["chunk", "document and chunks"] as const)("reads its %s once the write is done", async (kind) => {
+    const { service, finish, written, attempts } = await busyTexture();
+    const reading = kind === "chunk" ? service.readAssetChunk(path, "pixels")
+      : service.loadDocumentWithChunks("texture", path, ["pixels"]).then(({ document, chunks }) => ({ ...document, pixels: chunks.get("pixels") }));
+    reading.catch(() => {});
+    await vi.waitFor(() => expect(attempts()).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // No further attempt while the write runs: each would fail as the first did.
+    expect(attempts()).toBe(1);
+    finish();
+    const value = await reading;
+    if (kind === "chunk") expect(value).toEqual(pixels);
+    // The version the write left, whole.
+    else expect(value).toMatchObject({ compressionState: "pending", pixels });
+    await written;
+    service.dispose();
+  });
+
+  it("gives up with its message when the write does not end, and at once when its reader cancels", async () => {
+    const { service, finish, written } = await busyTexture();
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const cancelled = service.readAssetChunk(path, "pixels", { signal: controller.signal });
+      const stuck = service.readAssetChunk(path, "pixels");
+      const outcomes = [expect(cancelled).rejects.toThrow(/abort/i), expect(stuck).rejects.toThrow("changed during 3 read attempts")] as const;
+      await vi.advanceTimersByTimeAsync(100);
+      controller.abort();
+      await outcomes[0];
+      await vi.advanceTimersByTimeAsync(60_000);
+      await outcomes[1];
+    } finally { vi.useRealTimers(); }
+    finish();
+    await written;
+    service.dispose();
   });
 });

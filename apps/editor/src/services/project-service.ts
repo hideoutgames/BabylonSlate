@@ -215,6 +215,9 @@ export type { PluginImportOptions, PluginImportResult } from "./project-plugins"
 const MANUAL_SWEEP_PASSES = 8;
 const MANUAL_SWEEP_RETRY_MS = 250;
 
+/** The longest one attempt to read a file waits for a write of it that this project is running (`readSourceSnapshot`). */
+const SOURCE_WRITE_WAIT_MS = 10_000;
+
 export type BlobReclaimResult =
   | { status: "reclaimed"; files: number; bytes: number; stopped: boolean }
   | { status: "source-control" }
@@ -1919,7 +1922,7 @@ export class ProjectService {
   private async readDocumentToRewrite(kind: AssetDocumentKind, path: string): Promise<{ type: string; version: number; payload: Record<string, unknown> }> {
     const indexed = this.assetRegistry?.getByPath(path);
     if (!indexed || indexed.header.type === "Scene") return this.readStoredAssetDocument(kind, path);
-    const document = await this.readSourceSnapshot(`Document ${path}`, undefined, () =>
+    const document = await this.readSourceSnapshot(`Document ${path}`, path, undefined, () =>
       readStoredAssetDocument(this.storageForPath(path), path, { blobs: this.blobsForPath(path), sizeHint: indexed.locator?.totalSize }));
     if (document.guid !== indexed.header.guid) return this.readStoredAssetDocument(kind, path);
     return { type: document.type || fallbackDocumentType(kind), version: document.version, payload: document.payload };
@@ -1944,7 +1947,7 @@ export class ProjectService {
     chunks: ReadonlyMap<string, Uint8Array>;
   }> {
     if (!isAssetDocumentPath(path)) throw new Error(`${path} is not a .hasset document.`);
-    const snapshot = await this.readSourceSnapshot(`Document ${path}`, options.signal,
+    const snapshot = await this.readSourceSnapshot(`Document ${path}`, path, options.signal,
       () => this.readAssetDocumentWithChunksAttempt(path, chunks, options.signal));
     const { document } = snapshot;
     this.assetGuids.set(path, document.guid);
@@ -2055,7 +2058,7 @@ export class ProjectService {
     fallbackType: string,
     options: { scope?: AssetLoadScope; signal?: AbortSignal; componentChunks?: boolean } = {},
   ): Promise<{ type: string; version: number; payload: Record<string, unknown> }> {
-    const decoded = await this.readSourceSnapshot(`Document ${path}`, options.signal,
+    const decoded = await this.readSourceSnapshot(`Document ${path}`, path, options.signal,
       () => this.readAssetDocumentAttempt(path, options));
     this.assetGuids.set(path, decoded.guid);
     return {
@@ -2065,8 +2068,12 @@ export class ProjectService {
     };
   }
 
-  /** Retry a complete read, never a mixture of chunk snapshots or project sessions. */
-  private async readSourceSnapshot<T>(label: string, signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> {
+  /**
+   * Retry a complete read, never a mixture of chunk snapshots or project sessions. A write of the file (a background
+   * Texture encode's commit) changes its bytes and then its catalog entry, over a second or more for a large one, and
+   * fails every attempt made meanwhile: the next attempt waits for it.
+   */
+  private async readSourceSnapshot<T>(label: string, path: string, signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> {
     const session = this.sourceSession;
     const check = () => {
       signal?.throwIfAborted();
@@ -2082,7 +2089,23 @@ export class ProjectService {
         check();
         if (!isAssetSourceRevisionChanged(error)) throw error;
         if (attempt === 3) throw new Error(`${label} changed during 3 read attempts; wait for saving or processing to finish, then retry.`, { cause: error });
+        await this.sourceWritesSettled(path, signal);
       }
+    }
+  }
+
+  /** The end of the writes this project runs on the file at `path`, or `SOURCE_WRITE_WAIT_MS`, or the reader's cancel. */
+  private async sourceWritesSettled(path: string, signal: AbortSignal | undefined): Promise<void> {
+    const registry = this.assetRegistry, guid = registry?.getByPath(path)?.header.guid;
+    if (!registry || guid === undefined) return;
+    let stop!: () => void;
+    const stopped = new Promise<void>((resolve) => { stop = resolve; });
+    const timer = setTimeout(stop, SOURCE_WRITE_WAIT_MS);
+    signal?.addEventListener("abort", stop, { once: true });
+    try { await Promise.race([registry.assetWritesSettled(guid), stopped]); }
+    finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
   }
 
@@ -2492,7 +2515,7 @@ export class ProjectService {
     chunkId: string,
     options: { scope?: AssetLoadScope; signal?: AbortSignal; priority?: AssetLoadPriority } = {},
   ): Promise<Uint8Array | null> {
-    return this.readSourceSnapshot(`Asset chunk ${path}#${chunkId}`, options.signal,
+    return this.readSourceSnapshot(`Asset chunk ${path}#${chunkId}`, path, options.signal,
       () => this.readAssetChunkAttempt(path, chunkId, options));
   }
 
