@@ -140,7 +140,7 @@ const MATH_NODES: NodeDefinition[] = [
   helperNode("math.floatInterpTo", "Interp to Float", "math", interpPins(FLOAT), out(FLOAT),
     "__util_finterp", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : c + (t - c) * Math.min(Math.max(dt * s, 0), 1))`, ["finterp", "interp to", "smooth follow"]),
   helperNode("math.floatInterpToConstant", "Interp to Constant Float", "math", interpPins(FLOAT), out(FLOAT),
-    "__util_finterpConst", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : c + Math.min(Math.max(t - c, -dt * s), dt * s))`, ["finterp constant", "move towards"]),
+    "__util_finterpConst", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : dt * s > 0 ? c + Math.min(Math.max(t - c, -dt * s), dt * s) : c)`, ["finterp constant", "move towards"]),
 ];
 
 const VECTOR_NODES: NodeDefinition[] = [
