@@ -649,6 +649,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     else this.slotRequestsByComponent.set(componentGuid, [request]);
   }
 
+  /** A graph variable as a script reads it: its default until something sets it, also before the graph first runs. */
+  readVariable(component: ActorComponent, name: string): unknown {
+    const guid = animGraphGuidOf(component);
+    const document = guid ? this.documents.get(guid)?.document : undefined;
+    if (document && component.getVariable(name) === undefined) this.seedVariables(component, document);
+    return component.getVariable(name);
+  }
+
   /**
    * Fills the graph's variables the component lacks. Only a variable write can remove one, so while the component's
    * variables revision and document are what the last seeding saw, there is nothing to fill.

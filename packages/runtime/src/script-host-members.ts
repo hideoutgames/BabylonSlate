@@ -817,7 +817,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       const key = String(name ?? "");
       undeclaredAnimVariable("Get Anim Graph Variable", component, key);
-      return component.getVariable(key);
+      return services.animGraphs?.readVariable ? services.animGraphs.readVariable(component, key) : component.getVariable(key);
     },
     setAnimGraphVariable: (target, name, value) => {
       const component = animationGraphComponentOf(target);

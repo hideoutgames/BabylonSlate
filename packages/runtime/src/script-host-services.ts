@@ -100,6 +100,8 @@ export type AnimGraphTargetControl = {
   stopSlotAnimation(target: unknown, slot: string, blendOutSeconds: number): void;
   isSlotActive(target: unknown, slot: string): boolean;
   /** The Animation Graph a component runs, by name, with its declared variable names; undefined when it runs none. */
+  /** A graph variable of the component: its default until something sets it. */
+  readVariable?(component: ActorComponent, name: string): unknown;
   variableNames?(target: unknown): { graph: string; names: readonly string[] } | undefined;
   /** Why a component's graph variable cannot take a value: it is no member of the variable's Enum. Undefined when it can. */
   refusedEnumValue?(target: unknown, name: string, value: unknown): { graph: string; members: readonly string[] } | undefined;

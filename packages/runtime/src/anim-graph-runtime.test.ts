@@ -233,6 +233,19 @@ describe("AnimGraphRuntime", () => {
     expect(runtime.refusedEnumValue(component, "Speed", "fast")).toBeUndefined();
   });
 
+  it("reads a variable's default before the graph first runs, and what a script set before then", () => {
+    const document = createDefaultAnimGraph();
+    document.variables = [
+      { id: "speed", name: "Speed", typeId: "float", defaultValue: 3 },
+      { id: "armed", name: "Armed", typeId: "bool" },
+    ];
+    const { actors, runtime } = setup(document);
+    const component = actors[0]!.components[0]!;
+    component.setVariable("Armed", true);
+    expect([runtime.readVariable(component, "Speed"), runtime.readVariable(component, "Armed"), runtime.readVariable(component, "Other")])
+      .toEqual([3, true, undefined]);
+  });
+
   it("gives each component its own copy of an object variable default", () => {
     const document = createDefaultAnimGraph();
     const tags = { Tags: ["Idle"] };
