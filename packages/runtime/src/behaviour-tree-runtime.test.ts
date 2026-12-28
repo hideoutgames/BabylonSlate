@@ -252,6 +252,25 @@ export function onBtTick(ctx) { ctx.log("log", "Probe", "later ticks"); }` },
     } finally { runtime.stop(); }
   });
 
+  it("keeps a Task's first Finish Execute when its graph reaches a second", async () => {
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, dt: 0.1, playScene: guardScene(),
+      behaviourTrees: { "tree-1": { name: "Twice", rootId: "twice", blackboardGuid: null, nodes: [task("twice", "BTTask_Twice")] } },
+      onCommand: () => {},
+    });
+    try {
+      await runtime.loadScripts([{ assetGuid: "twice", classId: "BTTask_Twice", anchors: [],
+        source: `export function onActivate(ctx) { ctx.btFinish("success"); ctx.btFinish("failure"); }`,
+        entryPoints: [{ name: "onActivate", event: "onActivate", isAsync: false }] }]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      const evaluate = vi.mocked(stepBehaviourTree);
+      evaluate.mockClear();
+      runtime.tick();
+      expect(evaluate.mock.results[0]!.value).toMatchObject({ status: "success" });
+    } finally { runtime.stop(); }
+  });
+
   it("runs no On Abort for a looped Task between two runs when the component changes its tree", async () => {
     const commands: CommandMessage[] = [];
     const looped = { ...task("looped", "BTTask_Quick"), decorators: [{

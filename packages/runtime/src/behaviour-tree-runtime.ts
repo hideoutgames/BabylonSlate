@@ -442,7 +442,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
         blackboard,
         extras: {
           btFinish: (result: "success" | "failure") => {
-            if (created.active && !actor.destroyed && !this.host.stopped()) created.result = result;
+            // The first one ends the task; a later one in the same run changes nothing.
+            if (created.active && !actor.destroyed && !this.host.stopped()) created.result ??= result;
           },
           btEvaluate: NOOP,
           getBlackboard: (key: string) => created.blackboard[key],
