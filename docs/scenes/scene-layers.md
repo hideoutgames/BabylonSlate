@@ -340,7 +340,7 @@ Scripts work with an element's place on the canvas, whatever the screen's shape.
 
 The **Simulation Inspector** shows and edits the same place on the canvas while the game runs, as the editor's **Inspector** does, and a physics body moves the element from wherever the anchors put it.
 
-Actors inside such an element keep their own location relative to it. World positions of what it holds, its child actors and its components (such as [Get Component World Location](../scripting/class/get-component-world-location.md) reads), are where they are drawn, the anchors' move included.
+Actors inside such an element keep their own location relative to it. World positions of what it holds, its child actors and its components (such as [Get Component World Location](../scripting/class/get-component-world-location.md) reads), are measured from the element's place on the canvas too, so they are the same at every view size.
 
 ## Show a layer in the game
 

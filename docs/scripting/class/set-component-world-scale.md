@@ -26,4 +26,5 @@ Sets the component's scale in the world; it stays attached and keeps that place 
 - The component stays attached: when its parent moves later, it moves with it.
 - A new place for a collider's component moves its collision too.
 - A value that is not a finite number changes nothing.
+- For a component of a Scene Layer actor, the actor counts as its layer's canvas places it, not as its anchors draw it.
 - If **Target** is empty when the node runs, nothing happens and an error is logged.

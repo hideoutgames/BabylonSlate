@@ -5,7 +5,7 @@ import {
 import { Actor, ActorComponent, writeObservedTransform } from "@haptic/object-model";
 import {
   actorChainWorldTransform, actorParentGuid, composeParentChildTransform, copyTransform,
-  inverseQuaternion, multiplyQuaternion, relativeTransform, rotateVector,
+  inverseQuaternion, multiplyQuaternion, relativeTransform, rotateVector, scriptPose, type LocalPose,
 } from "./actor-world-transform";
 import { componentChildFrame } from "./spring-arm-socket";
 
@@ -70,32 +70,35 @@ function actorChainDepth(actor: Actor, findActor: ActorLookup): number | null {
   }
 }
 
-function parentFrame(target: TweenTransformTarget, findActor: ActorLookup): Transform | null {
+function parentFrame(target: TweenTransformTarget, findActor: ActorLookup, pose?: LocalPose): Transform | null {
   if (target instanceof Actor) {
     // Validate the entire chain, including cycles that return to the target,
     // without composing it: only the parent's pose is needed.
     if (actorChainDepth(target, findActor) === null) return null;
     const parentId = actorParentGuid(target);
     const parent = parentId ? findActor(parentId) : undefined;
-    return parent ? actorChainWorldTransform(parent, findActor) : identityTransform();
+    return parent ? actorChainWorldTransform(parent, findActor, pose) : identityTransform();
   }
-  let frame = actorChainWorldTransform(target.owner!, findActor);
+  let frame = actorChainWorldTransform(target.owner!, findActor, pose);
   const chain = componentParents(target);
   if (!frame || !chain) return null;
   for (let index = chain.length - 1; index >= 0; index--) frame = componentChildFrame(frame, chain[index]!);
   return frame;
 }
 
-/** A live component's world transform, or null when its owner or attachment chain is not live. */
-export function componentWorldTransform(component: ActorComponent, findActor: ActorLookup): Transform | null {
+/**
+ * A live component's world transform, or null when its owner or attachment chain is not live. With `scriptPose`, in the
+ * space scripts place actors in, which is where a script's own reads need it; what draws or simulates needs it as placed.
+ */
+export function componentWorldTransform(component: ActorComponent, findActor: ActorLookup, pose?: LocalPose): Transform | null {
   if (!liveSpatialOwner(component, findActor)) return null;
-  const parent = parentFrame(component, findActor);
+  const parent = parentFrame(component, findActor, pose);
   return parent ? composeParentChildTransform(parent, component.transform) : null;
 }
 
 /**
  * Apply one authored tween sample. World values are converted through the live
- * parent pose on every call. The caller owns physics and component publication.
+ * parent pose (as scripts place it, `scriptPose`) on every call. The caller owns physics and component publication.
  * Returns false without writing when the target or inverse pose is invalid.
  */
 export function applyTweenTransform(
@@ -124,7 +127,7 @@ export function applyTweenTransform(
   }
   const next = copyTransform(target.transform);
   if (space === "world") {
-    const rawParent = parentFrame(target, findActor);
+    const rawParent = parentFrame(target, findActor, scriptPose);
     const parent = rawParent && cloneTweenValue("transform", rawParent);
     if (!parent) return false;
     // Inverting position or scale through a collapsed parent has no unique result.
