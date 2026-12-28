@@ -163,7 +163,14 @@ export type ParticleEmitterPayload = {
     };
     drag: { enabled: boolean; amount: ParticleScalarValue };
   };
-  forces: { gravity: { enabled: boolean; acceleration: ParticleVec3Tuple } };
+  forces: {
+    gravity: {
+      enabled: boolean;
+      acceleration: ParticleVec3Tuple;
+      /** In a Local Space system: along the actor's own axes, not the world's. */
+      local: boolean;
+    };
+  };
   render: {
     materialGuid: string | null;
     blendMode: ParticleBlendMode;
@@ -464,6 +471,7 @@ export function normalizeParticleEmitterPayload(
           [DEFAULT_GRAVITY[0], DEFAULT_GRAVITY[1], DEFAULT_GRAVITY[2]],
           PARTICLE_EMITTER_LIMITS.gravity,
         ),
+        local: gravity.local === true,
       },
     },
     render: {
@@ -533,6 +541,8 @@ export type BasicEmitterPlan = {
   initialRotation: BasicPlanRange;
   angularSpeed: BasicPlanRange;
   gravity: ParticleVec3Tuple;
+  /** Gravity is along the emitter's own axes; read in Local Space only (World Space has no other than the world's). */
+  localGravity: boolean;
   limitVelocityDamping: number;
   gradients: {
     /** Always at least one key. */
@@ -684,6 +694,7 @@ export function resolveBasicEmitterPlan(
     gravity: forces.gravity.enabled
       ? [...forces.gravity.acceleration]
       : [0, 0, 0],
+    localGravity: forces.gravity.local,
     limitVelocityDamping: overLife.speedLimit.damping,
     gradients: {
       color: colorKeys(initialize.color),

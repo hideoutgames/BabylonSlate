@@ -1,13 +1,15 @@
 /**
- * Test-build-only proof of the launch directions Babylon's patched GPU emitters give, read back from the simulation's
- * own buffer: each radial shape with its random numbers as they come, or all forced to 1, where a Radius Range or
- * Height Range of 1 puts every particle exactly at the shape's centre or tip.
+ * Test-build-only proofs of what Babylon's patched GPU simulation gives, read back from its own buffer. Launch
+ * directions: each radial shape with its random numbers as they come, or all forced to 1, where a Radius Range or
+ * Height Range of 1 puts every particle exactly at the shape's centre or tip. Gravity: the speed particles gain in the
+ * world while their Local Space actor stands on its side, then upside down.
  */
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan } from "@haptic/assets";
 import { applyBasicEmitterPlan, createBabylonParticleSystem } from "@haptic/render";
@@ -26,7 +28,19 @@ type Internals = {
   _attributesStrideSize: number;
 };
 
-export async function runParticleLaunchProof({ kind, randomizer, randomsAtOne }: ParticleLaunchOptions) {
+/** One particle's floats: position, age, size (3), lifetime, seed (4), direction (3). A slot never emitted has no lifetime. */
+function readParticles(engine: Engine, system: Internals): { data: Float32Array; stride: number; glError: number } {
+  const gl = engine._gl as WebGL2RenderingContext;
+  const stride = system._attributesStrideSize;
+  const data = new Float32Array(CAPACITY * stride);
+  gl.bindBuffer(gl.COPY_READ_BUFFER, system._targetBuffer.getBuffer().underlyingResource);
+  gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, data);
+  gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+  return { data, stride, glError: gl.getError() };
+}
+
+/** A scene that simulates `frames` twelfths of a second of a GPU system at a time, once the system is ready. */
+async function withGpuScene<T>(run: (scene: Scene, engine: Engine, simulate: (system: IParticleSystem, frames: number) => Promise<void>) => Promise<T>): Promise<T> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 32;
   document.getElementById("root")!.append(canvas);
@@ -35,9 +49,25 @@ export async function runParticleLaunchProof({ kind, randomizer, randomsAtOne }:
   try {
     const camera = new FreeCamera("camera", new Vector3(0, 0, -5000), scene);
     camera.maxZ = 100_000;
-    // Twelve frames of a twelfth of a second: long enough to fill the buffer.
     scene.getAnimationRatio = () => 5;
-    const emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+    return await run(scene, engine, async (system, wanted) => {
+      const deadline = performance.now() + 30_000;
+      for (let frames = 0; frames < wanted;) {
+        scene.render();
+        if (system.isReady()) frames += 1;
+        if (performance.now() > deadline) throw new Error("The particles never simulated.");
+        await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      }
+    });
+  } finally {
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}
+
+export function runParticleLaunchProof({ kind, randomizer, randomsAtOne }: ParticleLaunchOptions) {
+  return withGpuScene(async (scene, engine, simulate) => {
     const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
       emitter: { capacity: CAPACITY }, spawn: { rate: { mode: "constant", value: 4000 } },
       shape: { kind, radius: 50, ...(kind === "hemisphere" ? { randomizer } : { direction: { mode: "radial", randomizer } }) },
@@ -45,30 +75,19 @@ export async function runParticleLaunchProof({ kind, randomizer, randomsAtOne }:
     }), { backend: "transformFeedback", space: "world" });
     const system = createBabylonParticleSystem("launch", scene, CAPACITY, true);
     const internals = system as unknown as Internals;
-    system.emitter = emitter;
+    system.emitter = MeshBuilder.CreateBox("emitter", {}, scene);
     applyBasicEmitterPlan(system, plan, "create");
     if (randomsAtOne) {
       internals._randomTexture2.dispose();
       internals._randomTexture2 = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, scene, false, false);
     }
     system.start(0);
-    const deadline = performance.now() + 30_000;
-    for (let frames = 0; frames < 12;) {
-      scene.render();
-      if (system.isReady()) frames += 1;
-      if (performance.now() > deadline) throw new Error(`The ${kind} never simulated.`);
-      await new Promise<void>((resolve) => setTimeout(resolve, 16));
-    }
-    const gl = engine._gl as WebGL2RenderingContext;
-    const stride = internals._attributesStrideSize;
-    const data = new Float32Array(CAPACITY * stride);
-    gl.bindBuffer(gl.COPY_READ_BUFFER, internals._targetBuffer.getBuffer().underlyingResource);
-    gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, data);
-    gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+    // Long enough to fill the buffer.
+    await simulate(system, 12);
+    const { data, stride, glError } = readParticles(engine, internals);
     let count = 0, invalid = 0, speed = 0;
     const sum = [0, 0, 0];
     for (let at = 0; at < data.length; at += stride) {
-      // Position, age, size (3), lifetime, seed (4), direction (3): a slot never emitted has no lifetime.
       const [x, y, z, age] = data.subarray(at, at + 4) as unknown as number[], lifetime = data[at + 7];
       if (!(age! > 0 && age! < lifetime!)) continue;
       count += 1;
@@ -80,10 +99,43 @@ export async function runParticleLaunchProof({ kind, randomizer, randomsAtOne }:
       speed += Math.hypot(data[at + 12]!, data[at + 13]!, data[at + 14]!) / SPEED;
       [x!, y!, z!].forEach((value, axis) => { sum[axis]! += value / distance; });
     }
-    return { count, invalid, speed: speed / Math.max(1, count - invalid), mean: sum.map((value) => value / Math.max(1, count - invalid)), glError: gl.getError() };
-  } finally {
-    scene.dispose();
-    engine.dispose();
-    canvas.remove();
-  }
+    return { count, invalid, speed: speed / Math.max(1, count - invalid), mean: sum.map((value) => value / Math.max(1, count - invalid)), glError };
+  });
+}
+
+/** Mean speed gained per second, in the world, over half a second with the actor on its side, then half upside down. */
+export function runParticleGravityProof({ space, local }: { space: "world" | "local"; local: boolean }) {
+  return withGpuScene(async (scene, engine, simulate) => {
+    const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+      emitter: { capacity: CAPACITY }, spawn: { rate: { mode: "constant", value: 1000 } },
+      initialize: { lifetime: { mode: "constant", value: 9 } },
+      forces: { gravity: { enabled: true, acceleration: [0, -981, 0], local } },
+    }), { backend: "transformFeedback", space });
+    const system = createBabylonParticleSystem("gravity", scene, CAPACITY, true);
+    const internals = system as unknown as Internals;
+    const emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+    system.emitter = emitter;
+    applyBasicEmitterPlan(system, plan, "create");
+    system.start(0);
+    const gained: { count: number; acceleration: number[] }[] = [];
+    for (const angle of [Math.PI / 2, Math.PI]) {
+      emitter.rotation.z = angle;
+      const world = emitter.computeWorldMatrix(true);
+      await simulate(system, 6);
+      const before = readParticles(engine, internals).data;
+      await simulate(system, 6);
+      const { data, stride } = readParticles(engine, internals);
+      const sum = Vector3.Zero();
+      let count = 0;
+      for (let at = 0; at < data.length; at += stride) {
+        const seconds = data[at + 3]! - before[at + 3]!;
+        if (!(before[at + 7]! > 0 && before[at + 3]! > 0 && seconds > 0)) continue;
+        count += 1;
+        const change = Vector3.FromArray(data, at + 12).subtractInPlace(Vector3.FromArray(before, at + 12)).scaleInPlace(1 / seconds);
+        sum.addInPlace(space === "local" ? Vector3.TransformNormal(change, world) : change);
+      }
+      gained.push({ count, acceleration: sum.scaleInPlace(1 / Math.max(1, count)).asArray() });
+    }
+    return gained;
+  });
 }

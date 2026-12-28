@@ -30,6 +30,7 @@ import type {
   ParticleVec3Tuple,
 } from "@haptic/assets";
 import { prewarmMaterial } from "./material-compiler";
+import { applyBasicGravity, turnWorldGravity } from "./particle-world-gravity";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { prepareNodeMaterialParticleBindings, syncParticleBlendProgram } from "./node-material-particles";
 import { creatingParticleTextures } from "./particle-own-textures";
@@ -190,6 +191,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
 
   /** Babylon 9.40's animate clock, including prewarm. */
   override animate(preWarm = false): void {
+    turnWorldGravity(this);
     super.animate(preWarm);
     this.simulationDelta = this.updateSpeed *
       (preWarm ? this.preWarmStepOffset : this.getScene()?.getAnimationRatio() || 1);
@@ -310,6 +312,14 @@ export function particleLifetimeBound(system: IParticleSystem): number {
   return lifetime;
 }
 
+/** The CPU fallback of a Basic emitter. */
+class OwnedCpuParticleSystem extends ParticleSystem {
+  override animate(preWarm = false): void {
+    turnWorldGravity(this);
+    super.animate(preWarm);
+  }
+}
+
 /** A native system that owns its readiness texture; GPU systems claim their slot ring. */
 export function createBabylonParticleSystem(
   name: string,
@@ -319,7 +329,7 @@ export function createBabylonParticleSystem(
 ): IParticleSystem {
   const system = gpu
     ? creatingParticleTextures(scene, () => new OwnedGPUParticleSystem(name, capacity, scene))
-    : new ParticleSystem(name, capacity, scene);
+    : new OwnedCpuParticleSystem(name, capacity, scene);
   system.particleTexture = createParticleReadinessTexture(scene);
   return system;
 }
@@ -350,7 +360,7 @@ export function applyBasicEmitterPlan(system: IParticleSystem, plan: BasicEmitte
   system.maxInitialRotation = plan.initialRotation.max;
   system.minAngularSpeed = plan.angularSpeed.min;
   system.maxAngularSpeed = plan.angularSpeed.max;
-  system.gravity.copyFromFloats(plan.gravity[0], plan.gravity[1], plan.gravity[2]);
+  applyBasicGravity(system, plan);
   system.limitVelocityDamping = plan.limitVelocityDamping;
   if (scope === "create") {
     system.updateSpeed = plan.updateSpeed;
@@ -396,7 +406,7 @@ export function applyBasicParameterPlan(system: IParticleSystem, plan: BasicEmit
   system.maxScaleX = plan.scaleX.max;
   system.minScaleY = plan.scaleY.min;
   system.maxScaleY = plan.scaleY.max;
-  system.gravity.copyFromFloats(plan.gravity[0], plan.gravity[1], plan.gravity[2]);
+  applyBasicGravity(system, plan);
   if (JSON.stringify(plan.gradients) === JSON.stringify(previous.gradients)) return;
   if (editGradientsInPlace(system, plan.gradients) && system instanceof OwnedGPUParticleSystem) system.refreshGradientTextures();
 }

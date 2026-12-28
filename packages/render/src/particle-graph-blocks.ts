@@ -90,7 +90,7 @@ import { HapticConeShapeBlock, HapticSphereShapeBlock } from "./particle-radial-
 import { HapticSpawnBlock, type ParticleSpawnSink } from "./particle-spawn";
 import { BUILTIN_PARTICLE_NOISE, type ParticleNoiseSource } from "./particle-noise";
 import { particleOwnValues } from "./particle-own-values";
-import { HapticBoundBlock, HapticRandomBlock } from "./particle-value-blocks";
+import { HapticBoundBlock, HapticEmitterSpaceBlock, HapticRandomBlock } from "./particle-value-blocks";
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 
 /**
@@ -321,7 +321,7 @@ export interface ParticleBlockRealization {
   coerce?: ReadonlySet<string>;
   /** The terminal's SystemBlock. */
   system?: HapticSystemBlock;
-  /** Vector3 inputs the owner sets to the slot's effect scale (s, s, s): World Space Gravity's multiplier. */
+  /** Vector3 inputs the owner sets to the slot's effect scale (s, s, s): the multiplier of a world Gravity. */
   effectScale?: ParticleInputBlock[];
 }
 
@@ -567,11 +567,12 @@ const gradientAdapter: ParticleBlockAdapter = ({ name, operation }) => {
 };
 
 /**
- * Babylon's own gravity recipe: Direction + Acceleration × Delta Time into Update Direction. In World Space the
+ * Babylon's own gravity recipe: Direction + Acceleration × Delta Time into Update Direction. The world's
  * acceleration is first multiplied by the slot's effect scale (an input the owner sets), so a scaled actor's effect
- * is an exact enlargement; Local Space directions are local, so the emitter matrix already scales it.
+ * is an exact enlargement. Local Space directions are the emitter's: the world's acceleration is turned into them at
+ * every step, while Local Gravity's is already in them, scaled by the emitter matrix.
  */
-const gravityAdapter: ParticleBlockAdapter = ({ name, space }) => {
+const gravityAdapter: ParticleBlockAdapter = ({ name, space, operation }) => {
   const delta = systemSourceBlock(`${name}/delta`, NodeParticleSystemSources.Delta);
   const scaled = new ParticleMathBlock(`${name}/scaled`);
   scaled.operation = ParticleMathBlockOperations.Multiply;
@@ -583,16 +584,18 @@ const gravityAdapter: ParticleBlockAdapter = ({ name, space }) => {
   direction.output.connectTo(add.left, true);
   scaled.output.connectTo(add.right, true);
   add.output.connectTo(update.direction, true);
-  if (space === "local") {
+  if (space === "local" && operation.properties.local === true) {
     return { blocks: [update, delta, scaled, direction, add], inputs: { particle: update.particle, acceleration: scaled.left }, outputs: { out: update.output } };
   }
   const effectScale = particleConstantBlock(`${name}/effectScale`, "vec3", [1, 1, 1]);
   const enlarged = new ParticleMathBlock(`${name}/enlarged`);
   enlarged.operation = ParticleMathBlockOperations.Multiply;
   effectScale.output.connectTo(enlarged.right, true);
-  enlarged.output.connectTo(scaled.left, true);
+  const turned = space === "local" ? new HapticEmitterSpaceBlock(`${name}/emitterSpace`) : null;
+  if (turned) enlarged.output.connectTo(turned.input, true);
+  (turned ?? enlarged).output.connectTo(scaled.left, true);
   return {
-    blocks: [update, delta, scaled, direction, add, enlarged, effectScale],
+    blocks: [update, delta, scaled, direction, add, enlarged, effectScale, ...(turned ? [turned] : [])],
     inputs: { particle: update.particle, acceleration: enlarged.left },
     outputs: { out: update.output },
     effectScale: [effectScale],

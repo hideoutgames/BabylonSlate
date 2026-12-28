@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ParticleLaunchOptions, runParticleLaunchProof } from "../apps/editor/src/testing/particle-launch-proof";
+import type { ParticleLaunchOptions, runParticleGravityProof, runParticleLaunchProof } from "../apps/editor/src/testing/particle-launch-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -31,3 +31,19 @@ for (const kind of ["sphere", "hemisphere", "cone"] as const) {
     for (const randomizer of [0, 0.5]) expect((await launch(page, { kind, randomizer, randomsAtOne: true })).invalid).toBe(0);
   });
 }
+
+test("a Basic emitter's Gravity on the GPU falls down the world in Local Space as its actor turns, or down the actor with Local Gravity", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&particleLaunchProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __particleGravityProof?: unknown }).__particleGravityProof === "function");
+  // The actor stands on its side (its down is the world's +X), then upside down.
+  const down = [[0, -981, 0], [0, -981, 0]], own = [[981, 0, 0], [0, 981, 0]];
+  for (const [space, local, expected] of [["local", false, down], ["local", true, own], ["world", false, down], ["world", true, down]] as const) {
+    const gained = await page.evaluate((options) =>
+      (window as unknown as { __particleGravityProof: typeof runParticleGravityProof }).__particleGravityProof(options), { space, local });
+    gained.forEach(({ count, acceleration }, turn) => {
+      expect(count).toBeGreaterThan(100);
+      acceleration.forEach((value, axis) => expect(Math.abs(value - expected[turn]![axis]!)).toBeLessThan(1));
+    });
+  }
+});

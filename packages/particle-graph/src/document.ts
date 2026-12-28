@@ -218,6 +218,8 @@ export function newParticleNodeProperties(type: string): Record<string, unknown>
       return { emitFromSpawnPointOnly: false, angleUnit: "degrees" };
     case "update.alignAngle":
       return { alignment: PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES };
+    case "force.gravity":
+      return { local: false };
     case "utility.localVariable":
       return { scope: "particle" };
     case "update.noise":
@@ -289,6 +291,9 @@ function normalizeParticleNodeProperties(
       break;
     case "update.alignAngle":
       next.alignment = asFinite(next.alignment, PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES);
+      break;
+    case "force.gravity":
+      next.local = next.local === true;
       break;
     case "utility.localVariable":
       next.scope = next.scope === "loop" ? "loop" : "particle";

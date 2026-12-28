@@ -91,15 +91,15 @@ function step(system: ParticleSystem, frames = 1): void {
 }
 
 describe("realizeParticleGraph", () => {
-  it.each(["world", "local"] as const)("plays a Gravity graph under an actor scaled 2 as an exact enlargement in %s Space", (space) => {
+  it.each([["world", false], ["local", false], ["local", true]] as const)("plays a Gravity graph under an actor scaled 2 as an exact enlargement in %s Space (Local Gravity %s)", (space, local) => {
     const M = UNITS_PER_METRE;
-    const plan = planOf(withSpine([node("gravity", "force.gravity", { "default:acceleration": [0, -9.81 * M, 0] })]));
+    const plan = planOf(withSpine([node("gravity", "force.gravity", { local, "default:acceleration": [0, -9.81 * M, 0] })]));
     /** Positions about the emitter after 10, 30 and 60 seeded steps at emitter scale `scale`. */
     const run = (scale: number) => {
       const { emitter, result } = realize(plan, space);
       const { system } = built(result);
-      // World Space Gravity carries its own effect-scale multiplier; Local Space directions are scaled by the emitter matrix.
-      expect(result.ok && result.effectScaleBlocks.length).toBe(space === "world" ? 1 : 0);
+      // The world's Gravity carries its own effect-scale multiplier; Local Gravity is scaled by the emitter matrix.
+      expect(result.ok && result.effectScaleBlocks.length).toBe(local ? 0 : 1);
       emitter.scaling.setAll(scale);
       emitter.computeWorldMatrix(true);
       installParticleGraphEffectScale(system, scale, result.ok ? result.effectScaleBlocks : []);
@@ -523,6 +523,34 @@ describe("realizeParticleGraph", () => {
       expect(Vector3.Distance(velocity, expected)).toBeLessThan(0.01);
     });
     expect(last.length).toBeGreaterThan(3);
+  });
+
+  it.each([true, false])("falls down the world in Local Space as the actor turns, or down the actor with Local Gravity (compiled: %s)", (compileUpdate) => {
+    for (const [space, local] of [["local", false], ["local", true], ["world", false], ["world", true]] as const) {
+      const doc = createDefaultParticleGraphDocument();
+      doc.nodes = doc.nodes.map((entry) => entry.id === "create" ? { ...entry, properties: { ...entry.properties, "default:lifetime": [10] } } : entry);
+      const gravity = node("gravity", "force.gravity", { local, "default:acceleration": [0, -981, 0] });
+      doc.nodes.push(gravity);
+      doc.edges = doc.edges.map((entry) => entry.id === "e-velocity-color" ? { ...entry, targetNodeId: "gravity", targetPinId: "particle" } : entry);
+      doc.edges.push(edge("gravity", "out", "updateColor", "particle"));
+      const { emitter, result } = realize(planOf(doc), space, undefined, undefined, compileUpdate);
+      const { system } = built(result);
+      system.start(0);
+      // On its side for half a second, then upside down: gained speed per second, in the world as the actor stands.
+      for (const angle of [Math.PI / 2, Math.PI]) {
+        emitter.rotation.z = angle;
+        const world = emitter.computeWorldMatrix(true);
+        step(system, 5);
+        const kept = system.particles.map((particle) => ({ particle, direction: particle.direction.clone() }));
+        expect(kept.length).toBeGreaterThan(0);
+        step(system, 30);
+        const down = space === "local" && local ? Vector3.TransformNormal(new Vector3(0, -981, 0), world) : new Vector3(0, -981, 0);
+        for (const { particle, direction } of kept) {
+          const gained = particle.direction.subtract(direction).scaleInPlace(2);
+          expect((space === "local" ? Vector3.TransformNormal(gained, world) : gained).equalsWithEpsilon(down, 1e-3)).toBe(true);
+        }
+      }
+    }
   });
 
   it.each(["world", "local"] as const)("pulls particles toward the Attractor's world point under a turned emitter in %s Space", (space) => {

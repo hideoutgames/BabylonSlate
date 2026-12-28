@@ -1,3 +1,4 @@
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { NodeParticleBlockConnectionPointTypes } from "@babylonjs/core/Particles/Node/Enums/nodeParticleBlockConnectionPointTypes";
 import { ParticleRandomBlock, ParticleRandomBlockLocks } from "@babylonjs/core/Particles/Node/Blocks/particleRandomBlock";
 import { NodeParticleBlock } from "@babylonjs/core/Particles/Node/nodeParticleBlock";
@@ -62,5 +63,31 @@ export class HapticBoundBlock extends NodeParticleBlock {
       const value = this.value.getConnectedValue(state) as number;
       return Number.isFinite(value) ? Math.min(this.maximum, Math.max(this.minimum, value)) : this.minimum;
     };
+  }
+}
+
+/** A world vector (no position) in the emitter's own space at this step, as a Local Space system's directions are. */
+export class HapticEmitterSpaceBlock extends NodeParticleBlock {
+  constructor(name: string) {
+    super(name);
+    this.registerInput("input", NodeParticleBlockConnectionPointTypes.Vector3);
+    this.registerOutput("output", NodeParticleBlockConnectionPointTypes.Vector3);
+  }
+
+  override getClassName(): string {
+    return "HapticEmitterSpaceBlock";
+  }
+
+  get input(): NodeParticleConnectionPoint {
+    return this._inputs[0]!;
+  }
+
+  get output(): NodeParticleConnectionPoint {
+    return this._outputs[0]!;
+  }
+
+  override _build(): void {
+    this.output._storedFunction = (state) =>
+      Vector3.TransformNormal(this.input.getConnectedValue(state) as Vector3, state.emitterInverseWorldMatrix!);
   }
 }

@@ -383,6 +383,35 @@ describe("particle-system-factory", () => {
     }
   });
 
+  it("falls down the world in Local Space as the actor turns, or down the actor with Local Gravity", () => {
+    for (const [space, local] of [["local", false], ["local", true], ["world", false], ["world", true]] as const) {
+      const { scene } = host();
+      const emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+      const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+        spawn: { rate: { mode: "constant", value: 60 } }, initialize: { lifetime: { mode: "constant", value: 9 } },
+        forces: { gravity: { enabled: true, acceleration: [0, -981, 0], local } },
+      }), { backend: "cpu", space });
+      const system = createBabylonParticleSystem("basic", scene, plan.capacity, false) as ParticleSystem;
+      system.emitter = emitter;
+      applyBasicEmitterPlan(system, plan, "create");
+      system.start(0);
+      // On its side for half a second, then upside down: gained speed per second, in the world as the actor stands.
+      for (const angle of [Math.PI / 2, Math.PI]) {
+        emitter.rotation.z = angle;
+        const world = emitter.computeWorldMatrix(true);
+        step(system, 5);
+        const kept = system.particles.map((particle) => ({ particle, direction: particle.direction.clone() }));
+        expect(kept.length).toBeGreaterThan(0);
+        step(system, 30);
+        const down = space === "local" && local ? Vector3.TransformNormal(new Vector3(0, -981, 0), world) : new Vector3(0, -981, 0);
+        for (const { particle, direction } of kept) {
+          const gained = particle.direction.subtract(direction).scaleInPlace(2);
+          expect((space === "local" ? Vector3.TransformNormal(gained, world) : gained).equalsWithEpsilon(down, 1e-3)).toBe(true);
+        }
+      }
+    }
+  });
+
   it("spawns Hemisphere particles on the upper half of the authored radius", () => {
     const { scene } = host();
     const system = cpuSystem(scene, {
