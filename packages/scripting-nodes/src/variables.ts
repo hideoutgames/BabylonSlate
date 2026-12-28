@@ -98,11 +98,13 @@ const STORED_AS_ARRAY: Partial<Record<PinType["kind"], readonly string[]>> = {
 
 /**
  * An engine property as its pin's value. A component's saved vector or color is an array, a graph's an object with
- * fields, which Set writes and every other node reads; a color saved without alpha is opaque.
+ * fields, which Set writes and every other node reads; a color saved without alpha is opaque. A text setting that names
+ * nothing (a Cable's Target Actor ID, an automatic Focus Up) is saved as null and reads as empty text.
  */
 function enginePropertyExpr(ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0], read: string): string {
   if (!ctx.node.properties.propertyKey) return read;
   const kind = outputPinType(ctx, "value")?.kind;
+  if (kind === "string") return `(${read} ?? "")`;
   const fields = kind ? STORED_AS_ARRAY[kind] : undefined;
   if (!fields) return read;
   const values = fields.map((field, index) => `${field}: v[${index}] ?? ${field === "w" ? 1 : 0}`).join(", ");
