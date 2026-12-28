@@ -240,8 +240,8 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
     const entry = this.entries.get(normalizePath(path));
     if (!entry) return base.readBinaryRange(path, offset, length, expectedRevision, options);
     options?.signal?.throwIfAborted();
-    validateStorageRange(offset, length, entry.bytes.byteLength);
     checkStorageRevision(path, entry.revision, expectedRevision);
+    validateStorageRange(offset, length, entry.bytes.byteLength);
     return { bytes: entry.bytes.slice(offset, offset + length), totalSize: entry.bytes.byteLength, revision: entry.revision, actualBytesRead: length };
   }
 
