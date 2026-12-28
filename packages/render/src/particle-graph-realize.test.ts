@@ -549,6 +549,49 @@ describe("realizeParticleGraph", () => {
     expect(Math.cos(particle.angle - Math.atan2(travel.y, travel.x))).toBeCloseTo(1, 5);
   });
 
+  it("draws a newborn as its update nodes make it, before any step of its life", () => {
+    const { system, camera } = underTurnedEmitter("world", [node("shape", "shape.cone"), node("align", "update.alignAngle", { alignment: 0 }),
+      node("tint", "update.color"), node("move", "update.basicPosition")], { frames: 30,
+      extra: [node("age", "input.contextual.normalizedAge"), node("gradient", "gradient.sample", { stops: [{ position: 0, value: [0, 1, 0, 1] }, { position: 1, value: [1, 0, 0, 1] }] })],
+      edges: [edge("age", "out", "gradient", "ratio"), edge("gradient", "out", "tint", "color")] });
+    const newborns: Particle[] = [];
+    for (let frame = 0; frame < 4 && !newborns.length; frame += 1) {
+      step(system);
+      newborns.push(...system.particles.filter((particle) => particle.age === 0));
+    }
+    expect(newborns.length).toBeGreaterThan(0);
+    for (const particle of newborns) {
+      const travel = Vector3.TransformNormal(particle.direction, camera.getViewMatrix());
+      expect(Math.cos(particle.angle - Math.atan2(travel.y, travel.x))).toBeCloseTo(1, 5);
+      expect(particle.color.asArray()).toEqual([0, 1, 0, 1]);
+    }
+  });
+
+  it.each(["world", "local"] as const)("steps a newborn's life from its birth, no update counted twice, in %s Space", (space) => {
+    const fired: number[] = [];
+    // Each update multiplies Size by 1.5 and Direction by 0.5 whatever its seconds, and On Spawn's condition holds at birth.
+    const { system, world } = underTurnedEmitter(space, [node("shape", "shape.point"), node("grow", "update.size"), node("slow", "update.direction"), node("move", "update.basicPosition"),
+      node("spawn", "trigger.spawn", { emitterGuid: "spark" })], { frames: 60, power: 60,
+      extra: [node("size", "input.contextual.size"), node("larger", "math.multiply", { "default:b": [1.5] }), node("direction", "input.contextual.direction"), node("slower", "math.multiply", { "default:b": [0.5] }),
+        node("age", "input.contextual.age"), node("delta", "input.system.deltaTime"), node("first", "logic.condition", { test: "lessOrEqual" })],
+      edges: [edge("size", "out", "larger", "a"), edge("larger", "out", "grow", "size"), edge("direction", "out", "slower", "a"), edge("slower", "out", "slow", "direction"),
+        edge("age", "out", "first", "a"), edge("delta", "out", "first", "b"), edge("first", "out", "spawn", "condition")],
+      spawn: { fire: (_position, _velocity, now) => fired.push(now) } });
+    expect((system as unknown as { _actualFrame: number })._actualFrame).toBeCloseTo(1, 9);
+    const stepped = system.particles.filter((particle) => particle.age > 0);
+    expect(fired).toHaveLength(stepped.length);
+    const up = Vector3.TransformNormal(Vector3.Up(), world);
+    for (const particle of stepped.filter((entry) => entry.age < 0.2)) {
+      const steps = Math.round(particle.age * 60);
+      expect(particle.age).toBeCloseTo(steps / 60, 9);
+      expect(particle.size / 1.5 ** steps).toBeCloseTo(100, 6);
+      expect(particle.direction.length()).toBeCloseTo(60 * 0.5 ** steps, 6);
+      // 60 cm/s over sixtieths of a second, halved before each: 0.5 + 0.25 + ...
+      const travelled = particle.position.subtract(new Vector3(500, 200, -300));
+      expect(Vector3.Distance(travelled, up.scale(1 - 0.5 ** steps))).toBeLessThan(1e-3);
+    }
+  });
+
   it("counts a negative or invalid Emit Rate as 0, so the rate that follows emits at once", () => {
     const born = (rate: ParticleGraphNode[], edges: ReturnType<typeof edge>[]) => {
       const doc = withSpine([], [node("time", "input.system.time"), node("shifted", "math.subtract", { "default:b": [0.99] }), ...rate], [

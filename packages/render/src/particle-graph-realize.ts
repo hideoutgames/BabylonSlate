@@ -28,6 +28,7 @@ import { createParticleReadinessTexture } from "./particle-system-factory";
 import type { ParticleMeshShapeSource } from "./particle-mesh-shape";
 import type { ParticleSpawnSink } from "./particle-spawn";
 import type { ParticleNoiseSource } from "./particle-noise";
+import { installNewbornLook } from "./particle-newborn-look";
 import { ParticleUpdateQueueOwners } from "./particle-update-compiler";
 
 /** Render-side Particle Graph build problems, anchored to the graph node (and pin) when known. */
@@ -268,6 +269,7 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
     pinPortTypes(set.attachedBlocks);
     // After the pin: the compiled reads resolve each port's type once.
     if (options.compileUpdate !== false) queueOwners.compile(system, state);
+    installNewbornLook(system);
     // Created only after a successful build, so a failed build never leaks it; the
     // system's default dispose (through the SystemBlock hook) releases it.
     system.particleTexture = createParticleReadinessTexture(scene);

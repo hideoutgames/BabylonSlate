@@ -7,6 +7,7 @@ import type { NodeParticleConnectionPoint } from "@babylonjs/core/Particles/Node
 import type { NodeParticleBuildState } from "@babylonjs/core/Particles/Node/nodeParticleBuildState";
 import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import { givesNewbornLook } from "./particle-newborn-look";
 
 /**
  * Where a Spawn Emitter's requests go: the world position and velocity of the particle that
@@ -69,6 +70,8 @@ export class HapticSpawnBlock extends NodeParticleBlock {
       };
       const item: QueueItem = {
         process: (particle) => {
+          // On Spawn's condition holds at birth too: it fires in the particle's first step, once.
+          if (givesNewbornLook(built)) return;
           state.particleContext = particle;
           state.systemContext = built;
           if (Number(this.condition.getConnectedValue(state)) === 0) return;
