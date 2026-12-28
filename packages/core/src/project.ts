@@ -520,6 +520,11 @@ export interface GraphClassMember {
    * from its own nodes, which its saved header records here (`headerMetaForSave`).
    */
   async?: true;
+  /**
+   * In a saved Function Library's header: the title of the first node this function runs, itself or through the library
+   * functions it calls, that needs a running game, which a Call in an editor tool's graph warns of.
+   */
+  needsGame?: string;
   /** Prefab component id when this is a virtual object-ref for that component. */
   componentId?: string;
   /** Runtime variable store key when it differs from the display `name` (engine APIs). */

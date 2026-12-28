@@ -277,6 +277,7 @@ export function compileCodeDocumentsWith(
       continue;
     }
     const ancestry = walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null);
+    const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
     const result = applyCodeApi(compileCodeAsset({
       analysis: analysisOf(classId)!,
       path: doc.path,
@@ -298,8 +299,7 @@ export function compileCodeDocumentsWith(
       types: catalog,
       engineBase: codeEngineBaseOf(parentClassId, options.parentOf),
       ancestorDispatchers,
-    }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
-    const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
+    }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf), editorTool: editorCode });
     const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues, editorCode);
     const engineBase = codeEngineBaseOf(parentClassId, options.parentOf);
     // Only a source the other checks accept parses for certain.

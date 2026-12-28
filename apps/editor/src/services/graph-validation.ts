@@ -12,6 +12,8 @@
 import {
   findColorPalette,
   findPaletteSwatch,
+  isEditorGraphClass,
+  isFunctionLibraryClass,
   isPaletteColorSet,
   normalizePaletteColorValue,
   overlayNamedSlotName,
@@ -61,7 +63,7 @@ import {
 } from "@haptic/object-model";
 import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
 import { collectImplementedInterfaceContexts, collectParentEventIds, collectParentFunctionSignatures } from "../lib/overridable-functions";
-import { nodeWorksInEditorTool } from "../lib/editor-tool-nodes";
+import { libraryCallOf, libraryFunctionNeedsGame, nodeWorksInEditorTool } from "../lib/editor-tool-nodes";
 import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "./graph-class-symbols";
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { stampMemberReferences } from "./member-reference-stamp";
@@ -525,13 +527,28 @@ function hostLineageDiagnostics(
         continue;
       }
       const def = editorHost && node.typeId !== SUBSYSTEM_GET_NODE_ID ? defaultNodeRegistry().get(node.typeId) : undefined;
-      if (def && !nodeWorksInEditorTool(def, node.properties)) {
+      const called = def && libraryCallOf(node.typeId, node.properties);
+      if (def && !nodeWorksInEditorTool(def, node.properties, { classId: options.classId, parentOf })) {
         report(
           "gameInstance.editor_host",
           `${graphNodeTitle(node, defaultNodeRegistry())} is not available in editor utility graphs, which run without a game. Delete the node.`,
           node.id,
         );
         continue;
+      }
+      // An editor library's own graph has the error; a game's library is right as it is, and still runs.
+      if (called && isFunctionLibraryClass(called.classId, parentOf) && !isEditorGraphClass(called.classId, parentOf)) {
+        const needs = libraryFunctionNeedsGame(called.classId, called.functionName, options.otherClassGraphs ?? {}, parentOf, defaultNodeRegistry());
+        if (needs) {
+          out.push(diagnostic({
+            code: "function.needs_game",
+            severity: "warning",
+            message: `${called.functionName} of ${classLabel(called.classId)} uses ${needs}, which does not work in an editor tool: no game is running. Call a function that does without it, or leave it if the rest is enough.`,
+            assetGuid: options.assetGuid,
+            graphId: graph.id,
+            nodeId: node.id,
+          }));
+        }
       }
       if (node.typeId !== SUBSYSTEM_GET_NODE_ID) continue;
       const classId = subsystemGetClassId(node.properties);

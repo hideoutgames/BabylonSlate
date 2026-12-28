@@ -2107,14 +2107,14 @@ describe("scriptPaletteNodes", () => {
     ).toBe(false);
   });
 
-  it("injects editor-only class functions into an EditorUtilityObject palette", () => {
+  it("injects an editor tool's functions into its children's and the editor libraries' palettes, never another tool's", () => {
     const parentOf = (id: string) => {
       if (id === "LevelTools") return "EditorUtilityObject";
       if (id === "EditorUtilityObject") return "Object";
       return null;
     };
-    const nodes = scriptPaletteNodes(registry, {
-      parentClass: "EditorUtilityObject",
+    const offered = (parentClass: string) => scriptPaletteNodes(registry, {
+      parentClass,
       parentOf,
       otherClassGraphs: {
         LevelTools: {
@@ -2123,10 +2123,9 @@ describe("scriptPaletteNodes", () => {
           members: [{ id: "f1", kind: "function", name: "RebuildNav" }],
         },
       },
-    });
-    expect(
-      nodes.some((node) => node.id === "functions.call:LevelTools:RebuildNav"),
-    ).toBe(true);
+    }).some((node) => node.id === "functions.call:LevelTools:RebuildNav");
+    // A library's caller can pass it any tool; a tool cannot reach another one.
+    expect([offered("LevelTools"), offered("EditorFunctionLibrary"), offered("EditorUtilityObject")]).toEqual([true, true, false]);
   });
 
   it("stamps editorOnly on palette rows for editor-only catalog defs", () => {

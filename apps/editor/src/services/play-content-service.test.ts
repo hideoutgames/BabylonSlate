@@ -738,6 +738,46 @@ describe("collectEditorUtilityScripts", () => {
     expect(logs).toEqual(["from the library", "from the parent"]);
   });
 
+  it("loads the Function Libraries its graphs and Code call, and those they call in turn, and no other", async () => {
+    const library = (name: string, message: string, next?: string): Asset => utility(name, "FunctionLibrary", {
+      nodes: [], edges: [], members: [{ id: `fn-${name}`, kind: "function", name: "Say", pins }], functionGraphs: { [`fn-${name}`]: {
+        nodes: [
+          { id: "in", type: "flow.function.input", position, data: { __protected: true, pins } },
+          { id: "print", type: "debug.printString", position, data: { "default:inString": message } },
+          ...next ? [{ id: "call", type: "functions.call", position, data: { functionName: "Say", classId: next, implicitSelf: true, static: true, pins } }] : [],
+          { id: "out", type: "flow.function.output", position, data: { __protected: true, pins } },
+        ],
+        edges: [wire("e1", "in", "print", "exec"),
+          ...next ? [wire("e2", "print", "call", "execOut", "exec"), wire("e3", "call", "out", "then", "then")] : [wire("e2", "print", "out", "execOut", "then")]],
+      } },
+    } as SerializedGraph);
+    const code = (name: string, parentClass: string, source: string): Asset =>
+      ({ guid: `guid-${name}`, type: "Code", name, path: `assets/${name}.code.hasset`, content: { source }, parentClass });
+    const assets = [
+      library("Outer", "from the library", "Inner"), library("Inner", "from the library it calls"), library("ForCode", "from the library Code calls"), library("Unused", "never"),
+      utility("Caller", "EditorUtilityObject", {
+        nodes: [
+          { id: "startup", type: "flow.event.editorStartup", position, data: {} },
+          { id: "call", type: "functions.call", position, data: { functionName: "Say", classId: "Outer", implicitSelf: true, static: true, pins } },
+        ],
+        edges: [wire("e1", "startup", "call", "execOut", "exec")],
+      }),
+      code("CodeCaller", "EditorUtilityObject", "export default class CodeCaller extends EditorUtilityObject {\n  override editorStartup() { ForCode.say(); }\n}\n"),
+    ];
+    const listed = ["Caller", "CodeCaller"];
+    const scripts = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.collectEditorUtilityScripts();
+    expect(scripts.map((script) => script.classId).sort()).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
+    const classes = new ClassRegistry();
+    const printed: string[] = [];
+    const host = new ScriptHost({
+      classRegistry: classes, log: () => {}, print: (message) => printed.push(message), destroyActor: () => {},
+      executeConsoleCommand: () => ({ success: true, output: "" }), delay: async () => {}, reportError: (error) => { throw error; },
+    });
+    for (const script of scripts) await host.load(script);
+    fireEditorUtilityEvent(host, createEditorUtilityObjects(classes, scripts, listed), EDITOR_UTILITY_EVENTS.startup);
+    expect(printed).toEqual(["from the library", "from the library it calls", "from the library Code calls"]);
+  });
+
   it("loads nothing for a project that lists no utility", async () => {
     expect(await collect([])).toEqual([]);
   });

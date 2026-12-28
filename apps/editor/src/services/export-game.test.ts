@@ -760,6 +760,55 @@ describe("collectAndExportGame", () => {
     ).toBe(false);
   });
 
+  it("exports the same game whether or not an editor tool calls its Function Library", async () => {
+    const position = { x: 0, y: 0 };
+    const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position, data });
+    const call = (event: string): SerializedGraph => ({
+      nodes: [node("event", event), node("call", "functions.call", { functionName: "Say", classId: "GameLib", static: true, implicitSelf: true, pins: [
+        { name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }] })],
+      edges: [{ id: "e", source: "event", sourceHandle: "execOut", target: "call", targetHandle: "exec" }],
+    });
+    const library: SerializedGraph = {
+      nodes: [], edges: [], members: [{ id: "say", kind: "function", name: "Say", pins: [{ name: "exec", typeId: "exec", direction: "in" }] }],
+      functionGraphs: { say: {
+        nodes: [node("in", "flow.function.input", { pins: [{ name: "exec", typeId: "exec", direction: "in" }] }), node("mode", "input.setInputMode")],
+        edges: [{ id: "e", source: "in", sourceHandle: "exec", target: "mode", targetHandle: "execIn" }],
+      } },
+    };
+    const graphs: Record<string, SerializedGraph> = { hero: call("flow.event.beginPlay"), lib: library, tool: call("flow.event.editorStartup") };
+    const parents: Record<string, string> = { Hero: "Actor", GameLib: "FunctionLibrary", Tool: "EditorUtilityObject", EditorUtilityObject: "Object" };
+    const scene = { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] };
+    const exported = async (withTool: boolean) => {
+      const result = await collectAndExportGame({
+        platform: "web",
+        startupSceneGuid: "scene-1",
+        assets: [
+          asset({ guid: "scene-1", type: "Scene", name: "Main" }),
+          asset({ guid: "hero", type: "Class", name: "Hero", parentClass: "Actor" }),
+          asset({ guid: "lib", type: "Class", name: "GameLib", parentClass: "FunctionLibrary" }),
+          ...withTool ? [asset({ guid: "tool", type: "Class", name: "Tool", parentClass: "EditorUtilityObject" })] : [],
+        ],
+        plugins: [],
+        projectPluginOverrides: {},
+        preset: defaultExportPreset(),
+        parentOf: (id) => parents[id] ?? null,
+        sceneByGuid: (guid) => (guid === "scene-1" ? scene : null),
+        graphByGuid: (guid) => graphs[guid] ?? null,
+        bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-1" ? scene : graphs[guid] ?? {})),
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+        playFrameCap: 60,
+        physicsWorld: "3d",
+        playerFiles,
+      });
+      if (!isOk(result)) throw new Error(result.error);
+      return result.value;
+    };
+    const [without, withTool] = [await exported(false), await exported(true)];
+    expect(compiledScripts(withTool).map((script) => script.classId).sort()).toEqual(["GameLib", "Hero"]);
+    expect(compiledScripts(withTool)).toEqual(compiledScripts(without));
+    expect([...withTool.files.keys()]).toEqual([...without.files.keys()]);
+  });
+
   it("fails, naming the Texture, when a packed Material samples a Texture that has no bytes", async () => {
     const mesh = createMeshComponent("mesh-1", "box");
     mesh.properties.materialGuid = "mat-rock";

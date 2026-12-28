@@ -44,13 +44,16 @@ These nodes wait until the change finishes, then run **Completed** or **Failed**
 
 Editor tools run without a game, so **Add Node** and paste leave out the nodes that need one, and one already in the graph is an error in **Compiler Results**:
 
-- **Actors, components and Scenes**, with everything that acts on them: transforms, spawning, physics, navigation, audio, particles, animation, Timelines, Behaviour Trees, sprites, tilemaps, lights, cameras, materials and Scene Layers. The variables, functions and events of engine classes are left out too.
+- **Actors, components and Scenes**, with everything that acts on them: transforms, spawning, physics, navigation, audio, particles, animation, Timelines, Behaviour Trees, sprites, tilemaps, lights, cameras, materials and Scene Layers.
+- **The members of other classes**, and Casts to them: a tool reaches only itself, the classes it extends and Function Libraries. An Editor Function Library also reaches every Editor Utility Object, as a tool can pass itself to it.
 - **Input**, the mouse cursor and the viewport.
 - **Game time**: [Get Delta Seconds](class/get-delta-seconds.md), the frame count, the game and real time, time dilation, timers, tweens, [Delay One Tick](class/delay-one-tick.md) and [Retriggerable Delay](class/retriggerable-delay.md). A [Delay](class/delay.md) works and counts real time.
 - **The running session**: [Get Game Instance](class/get-game-instance.md), the subsystem Get nodes, Save Games, scalability, pausing and quitting, console commands, [Create Object](class/create-object.md), Script Interface calls, Global Events and loading assets.
 - **Color palettes, curve assets and Global Parameters**, which are given only to a running game. **Draw Debug** nodes have no view to draw in.
 
 Everything else works: math, text, Arrays, Maps, Structures, Enums, flow control, variables, functions, custom events, Event Dispatchers, random values, dates and times of day, device and project information, **Print**, and the [Data](data.md) and Asset Registry nodes, such as [Get Assets by Type](class/get-assets-by-type.md).
+
+A tool can call any [Function Library](functions.md#function-libraries), also one your game uses. When the function uses a node that needs a game, the call shows a warning and still runs, but that node does not work. In a [Code](code.md) tool, a call of an engine function that needs a game shows a warning.
 
 ## Notes
 
