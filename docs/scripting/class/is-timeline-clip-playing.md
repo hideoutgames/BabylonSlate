@@ -10,7 +10,7 @@ Returns true while a Timeline Clip plays, forwards or in reverse.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Target | Timeline Clip Reference | The clip, from [Get Scene Timeline Clip](get-scene-timeline-clip.md). |
+| Target | Timeline Clip Reference | The clip, from [Get Timeline Clip](get-scene-timeline-clip.md). |
 
 ## Outputs
 

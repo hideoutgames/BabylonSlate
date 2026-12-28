@@ -11,7 +11,7 @@ Moves a Timeline Clip to a time and applies its values there.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Target | Timeline Clip Reference | The clip, from [Get Scene Timeline Clip](get-scene-timeline-clip.md). |
+| Target | Timeline Clip Reference | The clip, from [Get Timeline Clip](get-scene-timeline-clip.md). |
 | Time | Float | Seconds from the clip's start, kept within its **Length**. |
 | Fire Events | Bool | When on, the event keys from the old to the new time fire, in that direction. Off by default. |
 
