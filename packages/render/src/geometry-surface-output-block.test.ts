@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { MaterialHelperGeometryRendering } from "@babylonjs/core/Materials/materialHelper.geometryrendering";
 import type { Material } from "@babylonjs/core/Materials/material";
+import { NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { declareNormalizedViewDepth } from "./geometry-surface-output-block";
 import { compileMaterialPlan } from "./material-compiler";
 import { setUnlitMaterial } from "./unlit-material";
 
@@ -43,5 +45,22 @@ describe("geometry pass outputs", () => {
       expect(defines).toMatch(new RegExp(`^#define ${output}$`, "m"));
       expect(defines).toMatch(new RegExp(`^#define ${output}_INDEX 0$`, "m"));
     }
+  });
+
+  it("lists the normalized view depth once for each defines object, however often a frame prepares it", () => {
+    const [first, second] = [new NodeMaterialDefines(), new NodeMaterialDefines()];
+    const rebuilds = [first, second].map((defines) => vi.spyOn(defines, "rebuild"));
+    declareNormalizedViewDepth(first);
+    expect(rebuilds[0]).not.toHaveBeenCalled();
+    for (const defines of [first, second]) {
+      Object.assign(defines, { PREPASS_NORMALIZED_VIEW_DEPTH: true, PREPASS_NORMALIZED_VIEW_DEPTH_INDEX: 0 });
+      declareNormalizedViewDepth(defines);
+      declareNormalizedViewDepth(defines);
+      expect(defines.toString()).toContain("#define PREPASS_NORMALIZED_VIEW_DEPTH\n");
+    }
+    expect(rebuilds.map((rebuild) => rebuild.mock.calls.length)).toEqual([1, 1]);
+    // Babylon's own rebuild keeps it.
+    first.rebuild();
+    expect(first.toString()).toContain("#define PREPASS_NORMALIZED_VIEW_DEPTH_INDEX 0");
   });
 });
