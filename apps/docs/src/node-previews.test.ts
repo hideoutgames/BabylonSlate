@@ -11,5 +11,6 @@ describe("node previews", () => {
     // An Array pin's glyph keeps its colour on its handle and takes its size from the docs theme.
     const array = previews["class/flow.event.richTextUpdateLetters"]?.html ?? "";
     expect(array).toMatch(/color:var\(--pin-object\);?"[^>]*><svg [^>]*class="[^"]*graph-pin-visual/);
-  });
+    // Every node's preview is rendered, which takes longer with each node added and several times longer under coverage.
+  }, 30_000);
 });
