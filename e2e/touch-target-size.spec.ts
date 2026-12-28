@@ -105,9 +105,21 @@ async function editorProjectFiles(): Promise<Map<string, Uint8Array>> {
 const faults = (page: Page, selector: string) => page.evaluate((selector) => {
   const root = [...document.querySelectorAll(selector)].find((element) => element.checkVisibility())!;
   const bounds = root.getBoundingClientRect();
+  /** What a scroll area above the control leaves of its height. */
+  const shown = (element: Element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    const box = { left, right, top, bottom };
+    for (let parent = element.parentElement; parent && parent !== root.parentElement; parent = parent.parentElement) {
+      if (getComputedStyle(parent).overflowY === "visible") continue;
+      const clip = parent.getBoundingClientRect();
+      box.top = Math.max(box.top, clip.top);
+      box.bottom = Math.min(box.bottom, clip.bottom);
+    }
+    return box;
+  };
   const controls = [...root.querySelectorAll('button, input:not([type="range"]), [role="combobox"], [role="treeitem"]')]
     .filter((element) => element.checkVisibility())
-    .map((element) => ({ element, name: element.getAttribute("data-testid") ?? element.getAttribute("aria-label") ?? element.textContent, box: element.getBoundingClientRect() }));
+    .map((element) => ({ element, name: element.getAttribute("data-testid") ?? element.getAttribute("aria-label") ?? element.textContent, box: shown(element) }));
   const found = controls.filter(({ box }) => box.right > bounds.right + 1 || box.left < bounds.left - 1).map(({ name }) => `${name} past the side`);
   for (const [index, a] of controls.entries()) {
     for (const b of controls.slice(index + 1)) {
@@ -119,6 +131,13 @@ const faults = (page: Page, selector: string) => page.evaluate((selector) => {
   }
   return found;
 }, selector);
+
+/** `openAssetFromBrowser` on a phone, where a menu lists the open documents. */
+async function openOnPhone(page: Page, path: string): Promise<void> {
+  await page.getByTestId("document-switcher").tap();
+  await page.getByRole("menuitemradio", { name: /^Content Browser/ }).tap();
+  await openAssetFromBrowser(page, path);
+}
 
 test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
   test.use({ hasTouch: true });
@@ -199,22 +218,30 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     await page.setViewportSize({ width: 393, height: 852 });
     await enableTouchLayout(page);
     await openMinimalTestProject(page, await editorProjectFiles());
-    await openAssetFromBrowser(page, "assets/Mood.enum.hasset");
+    await openOnPhone(page, "assets/Mood.enum.hasset");
     await expect(page.getByLabel("Angry value")).toBeVisible();
     expect(await faults(page, '[data-testid="document-workspace-enum"]')).toEqual([]);
 
-    await openAssetFromBrowser(page, "assets/Swing.timelineclip3d.hasset");
+    await openOnPhone(page, "assets/Swing.timelineclip3d.hasset");
     await page.getByTestId("phone-window-switcher").tap();
     await page.getByRole("option", { name: "Timeline", exact: true }).tap();
     await expect(page.getByRole("textbox", { name: "Filter Tracks" })).toBeVisible();
     expect(await faults(page, '[data-testid="scene-timeline-keys"]')).toEqual([]);
 
-    await openAssetFromBrowser(page, "assets/World.globalparams.hasset");
+    await openOnPhone(page, "assets/World.globalparams.hasset");
     const axes = page.getByTestId("global-parameter-list").locator('input[inputmode="text"]');
     await expect(axes).toHaveCount(4);
     // Its padding and border take 18px; two digits need about 16px more.
     for (const axis of await axes.all()) expect((await axis.boundingBox())!.width).toBeGreaterThanOrEqual(34);
     expect(await faults(page, '[data-testid="global-parameter-list"]')).toEqual([]);
+
+    // At 2x every Tilemap tool is still on screen.
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await setTouchTargetSize(page, 2);
+    await page.setViewportSize({ width: 393, height: 852 });
+    await openOnPhone(page, "assets/Ground.tilemap.hasset");
+    await expect(page.getByTestId("tilemap-tool-picker")).toBeVisible();
+    expect(await faults(page, '[data-testid="tilemap-paint-toolbar"]')).toEqual([]);
   });
 
   test("wraps the New Project dialog's choices and enlarges the Homepage's sections at 2x", async ({ page }) => {
