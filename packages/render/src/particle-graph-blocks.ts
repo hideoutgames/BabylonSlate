@@ -74,6 +74,7 @@ import {
   UNITS_PER_METRE,
 } from "@haptic/core";
 import {
+  PARTICLE_BOUND_OPERATION,
   particleGlobalParameterValueType,
   particleSpriteSheetSettings,
   resizeParticleValue,
@@ -636,6 +637,11 @@ const outputAdapter: ParticleBlockAdapter = ({ name }) => {
 /** IR node type → Babylon blocks. Blocks are constructed directly: no Parse, snippets or class registry. */
 export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapter>> = {
   "particle.output": outputAdapter,
+  [PARTICLE_BOUND_OPERATION]: ({ name, operation }) => {
+    const { min, max } = operation.properties as { min?: number; max?: number };
+    const block = new HapticBoundBlock(name, min ?? -Number.MAX_VALUE, max ?? Number.MAX_VALUE);
+    return { blocks: [block], inputs: { value: block.value }, outputs: { out: block.output } };
+  },
   "particle.create": ({ name }) => {
     const block = new CreateParticleBlock(name);
     return {

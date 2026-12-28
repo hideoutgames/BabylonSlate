@@ -28,3 +28,4 @@ Spawns particles inside a cylinder along the emitter's Y axis and launches them 
 
 - The cylinder is centred on the emitter.
 - Particles launch horizontally away from the axis unless both **Direction 1** and **Direction 2** are set.
+- A wired value outside a pin's range is held to it, and an invalid one takes the lowest.

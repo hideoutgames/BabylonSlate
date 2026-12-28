@@ -451,6 +451,42 @@ describe("realizeParticleGraph", () => {
     for (const particle of system.particles) expect(particle.direction.y).toBeGreaterThanOrEqual(0);
   });
 
+  it.each([
+    ["particle.create", "size"], ["particle.create", "lifetime"], ["shape.sphere", "radius"], ["shape.sphere", "radiusRange"], ["shape.sphere", "directionRandomizer"],
+    ["shape.cone", "radius"], ["shape.cone", "angle"], ["shape.cone", "radiusRange"], ["shape.cone", "heightRange"], ["shape.cone", "directionRandomizer"],
+    ["shape.cylinder", "radius"], ["shape.cylinder", "height"], ["shape.cylinder", "radiusRange"], ["shape.cylinder", "directionRandomizer"],
+  ] as const)("holds a value wired into %s's %s to the pin's range, and an invalid one to its lowest", (type, pinId) => {
+    const pin = particleNodeDefinitionFor({ type, properties: { angleUnit: "degrees" } })!.inputs.find((entry) => entry.id === pinId)!;
+    const shape = type === "particle.create" ? "shape.sphere" : type;
+    /** The particles of a seeded second with the pin at `value`, wired or typed. */
+    const run = (value: number, wired: boolean) => {
+      const authored = (nodeType: string, properties: Record<string, unknown>) =>
+        nodeType === type && !wired ? { ...properties, [`default:${pinId}`]: [value] } : properties;
+      const nodes = [node("create", "particle.create", authored("particle.create", { "default:lifetime": [0.5] })), node("shape", shape, authored(shape, {})),
+        node("move", "update.basicPosition"), node("output", "particle.output")];
+      // The square root of a negative number is not a number.
+      const source = Number.isNaN(value) ? [node("minus", "const.float", { value: [-1] }), node("source", "math.sqrt")] : [node("source", "const.float", { value: [value] })];
+      const doc: ParticleGraphDocument = { ...createDefaultParticleGraphDocument(), nodes: [...nodes, ...(wired ? source : [])],
+        edges: [...nodes.slice(1).map((entry, index) => edge(nodes[index]!.id, "out", entry.id, "particle")),
+          ...(wired ? [edge("source", "out", type === "particle.create" ? "create" : "shape", pinId)] : []), ...(wired && Number.isNaN(value) ? [edge("minus", "out", "source", "value")] : [])] };
+      let seed = 7;
+      const random = vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+      try {
+        const { system } = built(realize(planOf(doc)).result);
+        system.start(0);
+        step(system, 60);
+        return system.particles.map((particle) => [...particle.position.asArray(), ...particle.direction.asArray(), particle.size, particle.lifeTime]);
+      } finally {
+        random.mockRestore();
+      }
+    };
+    const lowest = run(pin.min!, false);
+    expect(lowest.flat().every(Number.isFinite)).toBe(true);
+    expect(run(Number.NaN, true)).toEqual(lowest);
+    expect(run(pin.min! - 5, true)).toEqual(lowest);
+    if (pin.max !== undefined) expect(run(pin.max + 5, true)).toEqual(run(pin.max, false));
+  });
+
   it("keeps a Per Particle Random's value for the particle's life in an Update node, and rolls an Every Read one each frame", () => {
     for (const [lock, rate, lifetime] of [["perParticle", 30, 9], ["perParticle", 3, 0.3], ["everyRead", 30, 9]] as const) {
       const doc = withSpine([node("size", "update.size")], [node("random", "random.range", { lock })], [edge("random", "out", "size", "size")]);
