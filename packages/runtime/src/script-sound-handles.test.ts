@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
+import { createActor, createDefaultScene } from "@haptic/core";
 import { Actor, ActorComponent, GameInstance } from "@haptic/object-model";
 import { createAudioHostBindings } from "./audio-particle-emitter";
+import { createInProcessRuntime } from "./driver";
 import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeVoices } from "./runtime-voices";
 import { ScriptHost } from "./script-host";
@@ -186,5 +188,39 @@ describe("Sound Handle nodes", () => {
     // The host skips a channel the mixer does not list.
     ctx.setChannelVolume("sfx", 0.1);
     expect([ctx.getGlobalVolume(), ctx.getChannelVolume("music"), ctx.getChannelVolume("sfx")]).toEqual([0.3, 0.2, 1]);
+  });
+});
+
+describe("A fade on a slow device", () => {
+  /** The voice's volume after each frame, for a one-second fade in that Begin Play starts before the first. */
+  const volumes = async (frames: readonly number[]) => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+      playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] } });
+    await runtime.loadScripts([{ assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
+      source: 'export function onBeginPlay(ctx) { ctx.fadeInSound(ctx.playSound("clip", 1), 1, 1); }',
+      entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }] }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    commands.length = 0;
+    const heard = frames.map((seconds) => {
+      runtime.frame(seconds);
+      return commands.flatMap((command) => (command.type === "setVoiceGain" ? [command.volume] : [])).at(-1);
+    });
+    runtime.stop();
+    return heard;
+  };
+
+  it("takes its length in real time, though a frame longer than the physics steps cuts game time", async () => {
+    // Four 60 Hz steps are the longest game frame; these are three times that.
+    const [first, ...rest] = await volumes([0.01, 0.2, 0.2, 0.2, 0.2, 0.2]);
+    expect(first).toBeCloseTo(0.01, 9);
+    [0.21, 0.41, 0.61, 0.81, 1].forEach((volume, i) => expect(rest[i]).toBeCloseTo(volume, 9));
+  });
+
+  it("is not used up by a hitch in the frame it began", async () => {
+    const [first, second] = await volumes([5, 0.2]);
+    expect(first).toBeCloseTo(4 / 60, 9);
+    expect(second).toBeCloseTo(4 / 60 + 0.2, 9);
   });
 });
