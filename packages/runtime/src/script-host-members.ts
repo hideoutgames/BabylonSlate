@@ -354,7 +354,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       return;
     }
     // A value that is not a finite number keeps the current one.
-    if (typeof given !== "boolean" && ![given].flat().every(Number.isFinite)) return;
+    if (typeof given === "number" ? !Number.isFinite(given) : typeof given !== "boolean" && !given.every(Number.isFinite)) return;
     const value = storedComponentWrite(component, name, given);
     const current = component.getVariable(name);
     const unchanged = Array.isArray(value)
