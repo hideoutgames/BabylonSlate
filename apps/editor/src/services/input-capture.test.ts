@@ -856,12 +856,16 @@ describe("mouse movement", () => {
     cleanup.push(() => { Reflect.deleteProperty(document, "pointerLockElement"); document.exitPointerLock = original; });
     /** The lock stands a moment before the page hears of it. */
     const setElement = (on: boolean) => { locked = on ? canvas : null; };
-    const setLocked = (on: boolean) => { setElement(on); document.dispatchEvent(new Event("pointerlockchange")); };
+    const at = (event: Event, timeStamp?: unknown) => {
+      if (typeof timeStamp === "number") Object.defineProperty(event, "timeStamp", { value: timeStamp });
+      return event;
+    };
+    const setLocked = (on: boolean, timeStamp?: number) => { setElement(on); document.dispatchEvent(at(new Event("pointerlockchange"), timeStamp)); };
     const handle = attachInputCapture(canvas, options);
     cleanup.push(() => handle.dispose());
     /** The canvas sits 100 px from the page's left edge and 50 from its top. */
-    const mouse = (type: string, x: number, y: number, more: Record<string, unknown> = {}) => canvas.dispatchEvent(Object.assign(
-      new Event(type, { bubbles: true, cancelable: true }),
+    const mouse = (type: string, x: number, y: number, { timeStamp, ...more }: Record<string, unknown> = {}) => canvas.dispatchEvent(Object.assign(
+      at(new Event(type, { bubbles: true, cancelable: true }), timeStamp),
       { pointerId: 1, pointerType: "mouse", button: type === "pointermove" ? -1 : 0, buttons: 0, clientX: 100 + x, clientY: 50 + y, offsetX: x, offsetY: y, movementX: 999, movementY: 999, ...more }));
     const drain = () => handle.ring.drain();
     const moved = () => drain().flatMap((event) => event.kind === "mouseMove" ? [[event.dx, event.dy]] : []);
@@ -951,6 +955,37 @@ describe("mouse movement", () => {
     const events = drain();
     expect(events.flatMap((event) => event.kind === "mouseMove" ? [[event.dx, event.dy]] : [])).toEqual([[6, 0]]);
     expect(events.flatMap((event) => event.kind === "pointer" ? [[event.x, event.y]] : [])).toEqual([[40, 30], [40, 30], [40, 30]]);
+  });
+
+  it("leaves out the browser's own jump that comes with a lock, alone or merged with real movement, and no other movement", () => {
+    const { canvas, mouse, setLocked, moved } = fixture();
+    const lock = (timeStamp: number) => {
+      setLocked(false);
+      mouse("pointermove", 1006, 235);
+      moved();
+      setLocked(true, timeStamp);
+    };
+    const sample = (movementX: number, movementY: number, timeStamp: number) => ({ movementX, movementY, timeStamp });
+    const move = (samples: Array<ReturnType<typeof sample>>) => {
+      const event = Object.assign(new Event("pointermove"), {
+        pointerId: 1, pointerType: "mouse", button: -1, buttons: 0, getCoalescedEvents: () => samples,
+        movementX: samples.reduce((sum, entry) => sum + entry.movementX, 0), movementY: samples.reduce((sum, entry) => sum + entry.movementY, 0),
+      });
+      canvas.dispatchEvent(event);
+    };
+    // As headed Chrome sends it for a press near the right edge: the warp to the window's centre, then the hand's steps.
+    lock(5000);
+    move([sample(-466, 127, 5001), sample(6, 2, 5008), sample(6, 2, 5016)]);
+    expect(moved()).toEqual([[12, -4]]);
+    // Made as the mouse locked, but only heard of much later; an event may name no samples.
+    lock(9000);
+    mouse("pointermove", 0, 0, { movementX: -740, movementY: -400, timeStamp: 8990 });
+    expect(moved()).toEqual([]);
+    // A fast flick is real, both as many samples around the lock and as one long sample later.
+    lock(12_000);
+    move(Array.from({ length: 10 }, (_, index) => sample(60, 0, 12_000 + index)));
+    move([sample(400, 0, 12_500)]);
+    expect(moved()).toEqual([[1000, 0]]);
   });
 
   it("keeps the press that locked the mouse when the browser takes its capture away", () => {

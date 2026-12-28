@@ -137,13 +137,21 @@ async function look(page: Page): Promise<{ turn: number; locked: boolean }> {
 const canvasLocked = (page: Page) => page.evaluate(() =>
   document.pointerLockElement !== null && document.pointerLockElement === document.querySelector("[data-testid=play-canvas]"));
 
+/** Every time the mouse was locked (true) or let go (false) since `watchLock`, so a lock that comes back at once still shows. */
+const watchLock = (page: Page) => page.evaluate(() => {
+  const changes: boolean[] = [];
+  (window as unknown as { __lockChanges: boolean[] }).__lockChanges = changes;
+  document.addEventListener("pointerlockchange", () => changes.push(Boolean(document.pointerLockElement)));
+});
+const lockChanges = (page: Page) => page.evaluate(() => (window as unknown as { __lockChanges: boolean[] }).__lockChanges);
+
 /**
- * Moves the locked mouse `pixels` to the right in twenty events, as the browser reports a locked one. They are sent in the
+ * Moves the locked mouse `pixels` to the right, 80 an event, as the browser reports a locked one. They are sent in the
  * page: a headless browser has no cursor to hold, so it takes back every movement of a driven mouse while it is locked.
  */
 const moveLocked = (page: Page, pixels: number) => page.getByTestId("play-canvas").evaluate(async (canvas, pixels) => {
-  for (let step = 0; step < 20; step++) {
-    canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", button: -1, movementX: pixels / 20 }));
+  for (let step = 0; step < pixels / 80; step++) {
+    canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", button: -1, movementX: 80 }));
     await new Promise((resolve) => setTimeout(resolve, 7));
   }
 }, pixels);
@@ -165,6 +173,9 @@ test("the view turns with the mouse: over the view before a press, past its edge
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);
   await polled.poll(() => page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.tickIndex()), { timeout: 60_000 }).toBeGreaterThan(10);
+  // Cheap frames at a rate software GL holds on a busy machine: above it they run back to back and starve the page,
+  // which then neither takes the test's keys nor answers it.
+  for (const line of ["quality low", "framecap 15"]) expect((await command(page, line)).success).toBe(true);
   const canvas = page.getByTestId("play-canvas");
   await canvas.focus();
   const box = (await canvas.boundingBox())!;
@@ -185,7 +196,7 @@ test("the view turns with the mouse: over the view before a press, past its edge
   await moveLocked(page, 4000);
   await polled.poll(async () => (await look(page)).turn - locked.turn).toBeCloseTo(1000, 2);
   // The same travel turns as far at any frame rate.
-  for (const fps of [30, 60]) {
+  for (const fps of [5, 15]) {
     expect((await command(page, `framecap ${fps}`)).success).toBe(true);
     const from = (await look(page)).turn;
     await moveLocked(page, 720);
@@ -193,9 +204,10 @@ test("the view turns with the mouse: over the view before a press, past its edge
   }
 
   // Show Cursor lets go; Hide Cursor takes the lock back.
+  await watchLock(page);
   await page.keyboard.press("KeyC");
-  await polled.poll(() => canvasLocked(page)).toBe(false);
-  await polled.poll(() => canvasLocked(page), { timeout: 30_000 }).toBe(true);
+  await polled.poll(() => lockChanges(page)).toEqual([false, true]);
+  expect(await canvasLocked(page)).toBe(true);
 
   // Escape lets go and Play goes on; the next press locks again.
   await page.keyboard.press("Escape");
