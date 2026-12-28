@@ -1705,6 +1705,8 @@ export function TilemapPaint({
             const next = value[0] as TilemapPaintTool | undefined;
             if (next) changeTool(next);
           }}
+          // A phone at a raised Touch Target Size has no room for the tools in one row.
+          className="max-w-full flex-wrap"
           aria-label="Tilemap paint tool"
           data-testid="tilemap-paint-tools"
         >
@@ -1888,7 +1890,7 @@ export function TilemapPaint({
               atlas={decoded ? atlases.get(decoded.guid) ?? null : null}
               selected={false}
               onSelect={() => {}}
-              className="size-7 pointer-coarse:size-[var(--touch-control)]"
+              className="size-7 shrink-0 pointer-coarse:size-[var(--touch-control)]"
               testId="tilemap-selected-tile"
             />
           )}

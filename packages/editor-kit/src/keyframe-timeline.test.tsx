@@ -5,6 +5,7 @@ import { KeyframeTimeline, type KeyframeTimelineTrackRow } from "./keyframe-time
 import { keyRefId, type KeyRef } from "./keyframe-timeline-model";
 import { NumericDragField } from "./numeric-drag-field";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
+import { setTouchTargetScale, setTouchUi } from "./touch-ui";
 
 // Lanes 400 px wide showing a 4 s clip between gutters of 10 and 24 px: 91.5 px per second, so t sits at x = 91.5t + 10.
 const WIDTH = 400;
@@ -425,5 +426,18 @@ describe("KeyframeTimeline lanes", () => {
     });
     expect(screen.getByTestId("keyframe-timeline-lane-playhead").style.left).toBe(`${Math.round(x(16 / 30))}px`);
     expect(clears).toBe(drawn);
+  });
+
+  it("gives the ruler the filter field's height at every Touch Target Size", () => {
+    setTouchUi(true);
+    try {
+      render(<Harness />);
+      const ruler = screen.getByRole("slider", { name: "Playhead" });
+      expect(ruler.style.minHeight).toBe("24px");
+      act(() => setTouchTargetScale(2));
+      expect(ruler.style.minHeight).toBe("48px");
+    } finally {
+      act(() => { setTouchTargetScale(1); setTouchUi(false); });
+    }
   });
 });
