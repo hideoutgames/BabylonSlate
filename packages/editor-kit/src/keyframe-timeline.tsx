@@ -966,9 +966,11 @@ function TrackListRow({
       aria-level={row.depth + 1}
       aria-selected={selected}
       aria-expanded={row.expanded}
+      // Clicking a row brings the focus here, which its panel's shortcuts need.
+      tabIndex={selected ? 0 : -1}
       data-testid={row.testId}
       className={cn(
-        "group/row flex min-w-0 cursor-default items-center gap-1 border-b pr-1 touch-pan-y select-none",
+        "group/row flex min-w-0 cursor-default items-center gap-1 border-b pr-1 outline-none touch-pan-y select-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
         row.kind === "group" ? "bg-list-stripe font-semibold" : "",
         selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
         row.muted ? "opacity-50" : "",

@@ -42,6 +42,7 @@ import {
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
+import { pageFileUrl } from "./build-id";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
@@ -583,7 +584,7 @@ function initializePlayer(
     environment: { ...browserDeviceFacts(navigator), inEditor: false, developmentBuild: manifest.bundleDebugger },
     // Each run draws different random numbers until a graph sets the global seed.
     seed: newSessionSeed(),
-    thirdPartyNoticesUrl: new URL("legal/THIRD-PARTY-NOTICES.txt", document.baseURI).href,
+    thirdPartyNoticesUrl: pageFileUrl("legal/THIRD-PARTY-NOTICES.txt"),
     saveGame: manifest.saveGame,
     type: "load" as const,
     sceneAssetGuid: startup,
@@ -897,8 +898,8 @@ function initializePlayer(
   const refreshSourceContent = () => {
     if (!loadedSourcesChanged() && publishedScripts) return sourcePublication;
     const next = packedContentFromGame(game);
-    // Services retain these library objects. Mutate their maps and install the
-    // complete surviving union so releasing one instance cannot break another.
+    // The player reads `content` for the whole session: its maps take the complete
+    // surviving union, so releasing one instance cannot break another.
     for (const key of Object.keys(content) as Array<keyof PackedGameContent>) {
       const current = content[key];
       const replacement = next[key];

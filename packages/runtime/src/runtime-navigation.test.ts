@@ -811,12 +811,15 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
     }
   });
 
+  const mud = blocker("mud", { dynamic: false, kind: "box", area: "cost", cost: 10 }, {
+    position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
+  });
+  const bakedCost = (actors: SerializedActor[]) => mergeNavBakeMeshes(staticBlockerBakeParts(actors, "xz")).costAreas;
+
   it("removes a destroyed blocker's cost volume", async () => {
     const runtime = await play([
-      blocker("mud", { dynamic: false, kind: "box", area: "cost", cost: 10 }, {
-        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
-      }),
-    ], await generateNavMesh({ ...corridor, settings: fine }));
+      mud,
+    ], await generateNavMesh({ ...corridor, costAreas: bakedCost([mud]), settings: fine }));
     try {
       const route = () => runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 8 * M, y: 0, z: 0 });
       expect(route().some((point) => Math.abs(point.z) > 6 * M)).toBe(true);
@@ -849,10 +852,8 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
 
   it("stops pricing the route once a cost blocker is switched to unwalkable", async () => {
     const runtime = await play([
-      blocker("mud", { dynamic: false, kind: "box", area: "cost", cost: 10 }, {
-        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
-      }),
-    ], await generateNavMesh({ ...corridor, settings: fine }));
+      mud,
+    ], await generateNavMesh({ ...corridor, costAreas: bakedCost([mud]), settings: fine }));
     try {
       const route = () => runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 8 * M, y: 0, z: 0 });
       runtime.tick();

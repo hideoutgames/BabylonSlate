@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultScene, type RagdollBonePose, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createInProcessRuntime } from "./driver";
 
 /**
@@ -23,7 +24,16 @@ function block(id: string, position: Place, half: Place, rotationZ = 0): Seriali
 }
 const FLOOR = block("floor", [0, -50, 0], [5000, 50, 5000]);
 
-async function play(scenery: SerializedActor[] = [FLOOR], extra: SerializedComponent[] = [], at: Place = [0, STANDING, 0]) {
+/** An Animation Graph whose one clip travels 100 cm along Z and turns 90 degrees each second. */
+function travellingGraph() {
+  const document = createDefaultAnimGraph();
+  const { stateGraph } = document.stateMachine.states[0]!;
+  stateGraph.nodes = stateGraph.nodes.map((node) => node.id !== "player" ? node : { ...node, data: { ...node.data, assetGuid: "walk", durationMs: 1000,
+    rootMotion: { bone: "hips", track: { durationMs: 1000, stepMs: 500, x: [0, 0, 0], z: [0, 50, 100], yaw: [0, 45, 90] } } } });
+  return document;
+}
+
+async function play(scenery: SerializedActor[] = [FLOOR], extra: SerializedComponent[] = [], at: Place = [0, STANDING, 0], motor = true, dt?: number) {
   const commands: CommandMessage[] = [];
   const events: string[] = [];
   (globalThis as { __events?: string[] }).__events = events;
@@ -32,12 +42,12 @@ async function play(scenery: SerializedActor[] = [FLOOR], extra: SerializedCompo
     classId: "Hero", transform: { position: at, rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [1, 1, 1] },
     components: [
       { id: "model", classId: "MeshComponent", properties: { assetGuid: "character", collisionMode: "none" } },
-      { id: "motor", classId: "MovementComponent", properties: {} },
+      ...(motor ? [{ id: "motor", classId: "MovementComponent", properties: {} }] : []),
       { id: "ragdoll", classId: "RagdollComponent", properties: { enabled: false } },
       ...extra,
     ],
   })];
-  const runtime = createInProcessRuntime({ seed: 1, playScene: scene, onCommand: (command) => commands.push(command) });
+  const runtime = createInProcessRuntime({ seed: 1, dt, playScene: scene, animGraphs: { travel: travellingGraph() }, onCommand: (command) => commands.push(command) });
   const heard = { Landed: "onMovementLanded", LeftGround: "onMovementLeftGround", Stopped: "onMovementStopped" };
   await runtime.loadScripts([{
     assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
@@ -323,6 +333,36 @@ describe("Movement beside a Ragdoll", () => {
       enable(false);
       expect(actor.transform.position.y).toBeCloseTo(STANDING, 1);
       expect((2 * Math.atan2(actor.transform.rotation.y, actor.transform.rotation.w) * 180) / Math.PI).toBeCloseTo(119, 3);
+    } finally { runtime.stop(); }
+  });
+
+  it.each([[true], [false]])("leaves a limp actor alone when its clip has root motion, and moves it again after (Movement: %s)", async (motor) => {
+    const { runtime, actor, enable, goLimp } = await play([FLOOR],
+      [{ id: "anim", classId: "AnimationGraphComponent", properties: { graphGuid: "travel" } }], [0, STANDING, 0], motor, 1 / 120);
+    const step = (count: number) => { for (let i = 0; i < count; i++) runtime.tick(); };
+    const turned = () => { const { x, y, z, w } = actor.transform.rotation; return [x, y, z, w].map((value) => value.toFixed(4)).join(); };
+    const travelled = (from: { x: number; z: number }) => Math.hypot(actor.transform.position.x - from.x, actor.transform.position.z - from.z);
+    try {
+      step(10);
+      let from = { ...actor.transform.position }, facing = turned();
+      step(60);
+      expect(travelled(from)).toBeGreaterThan(30);
+      expect(turned()).not.toBe(facing);
+      goLimp();
+      // The body falls with the speed it had and comes to rest.
+      step(480);
+      from = { ...actor.transform.position };
+      facing = turned();
+      // Every frame, those between two physics steps too, which show what the clip would have written.
+      let furthest = 0;
+      const facings = new Set<string>();
+      for (let i = 0; i < 60; i++) { step(1); furthest = Math.max(furthest, travelled(from)); facings.add(turned()); }
+      expect(furthest).toBeLessThan(0.5);
+      expect([...facings]).toEqual([facing]);
+      enable(false);
+      from = { ...actor.transform.position };
+      step(60);
+      expect(travelled(from)).toBeGreaterThan(30);
     } finally { runtime.stop(); }
   });
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { build, type Plugin } from "vite";
 import { selectPlayerRuntimeFiles } from "@haptic/exporter";
+import { hostedWasmFileName } from "./vite-hosted-wasm";
 import { RAPIER_WASM_FILE, rapierHostedWasmVitePlugin } from "./vite-rapier-wasm";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -78,13 +79,16 @@ describe("rapierHostedWasmVitePlugin", () => {
     const hosted = await bundled(base, () => [rapierHostedWasmVitePlugin()]);
     const [wasm, ...extra] = wasmFiles(hosted);
     expect(extra).toEqual([]);
-    expect(wasm?.fileName).toBe(RAPIER_WASM_FILE);
+    // Named by its bytes, so a browser never loads another version's.
+    const served = hostedWasmFileName(RAPIER_WASM_FILE, PACKAGE_WASM);
+    expect(served).toMatch(/^rapier\/rapier_wasm2d-[0-9a-f]{8}\.wasm$/);
+    expect(wasm?.fileName).toBe(served);
     expect(Buffer.from(wasm!.source as Uint8Array).equals(PACKAGE_WASM)).toBe(true);
     const bundles = scripts(hosted);
     expect(bundles).toHaveLength(2);
     expect(bundles.some((script) => script.code.includes("AGFzbQ"))).toBe(false);
     // The page and the worker both fetch that one file.
-    expect(bundles.map(initUrl)).toEqual([`${HOST}${RAPIER_WASM_FILE}`, `${HOST}${RAPIER_WASM_FILE}`]);
+    expect(bundles.map(initUrl)).toEqual([`${HOST}${served}`, `${HOST}${served}`]);
   });
 
   it("names the hosted wasm so an export keeps it with Rapier and drops it without", () => {

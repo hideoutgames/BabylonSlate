@@ -385,7 +385,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.noMotion` | Particles never move. Add **Apply Velocity** or **Update Position** to the spine. |
 | `particle.shapeDirectionPair` | A Shape emits radially until both directions are set. Set the other of **Direction 1** and **Direction 2**, or clear both. |
 | `particle.meshShapeModel` | A Mesh Shape has no Model, so particles spawn at the emitter. Choose a Model. |
-| `particle.missingMaterial` | The emitter has no Material, or one that is gone, so it does not render. Choose a particle Material on **Emitter Output**. |
+| `particle.missingMaterial` | The emitter has no Material, as a new one, or one that is gone, so it shows nothing in the game. Choose a particle Material on **Emitter Output**. |
 | `particle.materialDomain` | The emitter's Material is not a particle Material. Choose one whose **Domain** is Particle. |
 | `particle.parameterMissing` | A Parameter node's parameter is gone. Delete the node, and add a new parameter from **Add Node** if you need one. |
 | `particle.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |

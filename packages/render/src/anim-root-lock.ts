@@ -25,7 +25,8 @@ export interface RootLock {
   readonly firstModelInverse: Quaternion;
 }
 
-const LOADER_ROOTS: ReadonlySet<string> = new Set(["__root__", "__fbx_root__"]);
+/** The root nodes the glTF and FBX loaders put over a file's own. */
+export const LOADER_ROOTS: ReadonlySet<string> = new Set(["__root__", "__fbx_root__"]);
 const locks = new WeakMap<PoseClip, Map<string, RootLock[] | null>>();
 
 interface NamedNode {

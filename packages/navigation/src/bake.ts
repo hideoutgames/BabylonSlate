@@ -6,7 +6,7 @@ import { FloatArray, Raw, Recast, exportNavMesh, exportTileCache, type RecastBui
 import { generateSoloNavMesh, generateTileCache, generateTiledNavMesh } from "@recast-navigation/generators";
 import { blockerPrisms } from "./blocker-volumes";
 import { packBakedNavMesh } from "./chunk";
-import { destroyTileCache, initNavigation, walkableTileCacheMeshProcess } from "./recast-backend";
+import { bakedCostArea, COST_VOLUME_SURFACE_MARGIN, destroyTileCache, initNavigation, openCostPolys, walkableTileCacheMeshProcess } from "./recast-backend";
 import { navMeshRecastConfig, SURFACE_ROUNDING, type NavMeshRecastConfig } from "./settings";
 import { DEFAULT_NAV_MESH_SETTINGS, type NavMeshGenerateInput } from "./types";
 
@@ -25,37 +25,41 @@ function recastGenerateErrorMessage(error: string | undefined): Error {
 }
 
 /**
- * Runs `generate` with the ground inside `blockers` closed, and the ground under them where an agent has no headroom.
+ * Runs `generate` with the ground inside `blockers` closed, and the ground under them where an agent has no headroom,
+ * and with the ground inside `costAreas` marked, which Recast then gives polygons of its own.
  * Recast's generators take no areas, so this puts the step in where their pipeline leaves room for it: right before the
  * walkable area shrinks by the agent's radius, which then keeps agents off the blockers as off any wall. Marking adds no
  * surface, so nothing is walkable on top, and a blocker lower than Walkable Climb still blocks. Throws when Recast never
  * came by that step: the blockers would be missing from the bake without a word.
  */
-function withBlockers<T>(blockers: NavMeshGenerateInput["blockers"], config: NavMeshRecastConfig, generate: () => T): T {
-  const prisms = (blockers ?? []).flatMap((points) => blockerPrisms(points, config.cs, config.ch));
-  if (prisms.length === 0) return generate();
-  const outlines = prisms.map((prism) => {
+function withBlockers<T>({ blockers = [], costAreas = [] }: NavMeshGenerateInput, config: NavMeshRecastConfig, generate: () => T): T {
+  const marks = [
+    // The dearest last, so it keeps ground that two of them share.
+    ...[...costAreas].sort((a, b) => a.cost - b.cost).flatMap(({ points }, index) => blockerPrisms(points, config.cs, config.ch)
+      .map(({ outline, bottom, top }) => ({ outline, area: bakedCostArea(index),
+        bottom: bottom - COST_VOLUME_SURFACE_MARGIN, top: top + COST_VOLUME_SURFACE_MARGIN }))),
+    ...blockers.flatMap((points) => blockerPrisms(points, config.cs, config.ch))
+      .map(({ outline, bottom, top }) => ({ outline, area: Recast.RC_NULL_AREA,
+        bottom: bottom - (config.walkableHeight - 1) * config.ch, top: top + SURFACE_ROUNDING * config.ch })),
+  ];
+  if (marks.length === 0) return generate();
+  const outlines = marks.map((mark) => {
     const outline = new FloatArray();
-    outline.copy(prism.outline);
+    outline.copy(mark.outline);
     return outline;
   });
   const recast = Raw.Recast;
   const erode = recast.erodeWalkableArea;
-  let closed = false;
+  let marked = false;
   recast.erodeWalkableArea = (context, radius, field) => {
-    closed = true;
-    prisms.forEach(({ outline, bottom, top }, index) => {
-      recast.markConvexPolyArea(
-        context, outlines[index]!.raw, outline.length / 3,
-        bottom - (config.walkableHeight - 1) * config.ch, top + SURFACE_ROUNDING * config.ch,
-        Recast.RC_NULL_AREA, field,
-      );
-    });
+    marked = true;
+    marks.forEach(({ outline, area, bottom, top }, index) =>
+      recast.markConvexPolyArea(context, outlines[index]!.raw, outline.length / 3, bottom, top, area, field));
     return erode.call(recast, context, radius, field);
   };
   try {
     const result = generate();
-    if (!closed) throw new Error("The bake could not close the ground at the scene's NavMesh Blockers.");
+    if (!marked) throw new Error("The bake could not mark the ground at the scene's NavMesh Blockers.");
     return result;
   } finally {
     recast.erodeWalkableArea = erode;
@@ -73,9 +77,9 @@ export async function generateNavMesh(
   const { plane } = settings;
   const config = navMeshRecastConfig(settings);
   if (input.settings?.supportDynamicObstacles) {
-    return packBakedNavMesh({ plane, tileCache: true, data: withBlockers(input.blockers, config, () => generateTileCacheData(input, config)) });
+    return packBakedNavMesh({ plane, tileCache: true, data: withBlockers(input, config, () => generateTileCacheData(input, config)) });
   }
-  return packBakedNavMesh({ plane, tileCache: false, data: withBlockers(input.blockers, config, () => generateNavMeshData(input, config)) });
+  return packBakedNavMesh({ plane, tileCache: false, data: withBlockers(input, config, () => generateNavMeshData(input, config)) });
 }
 
 /** A Solo or Tiled bake's export. */
@@ -92,6 +96,7 @@ function generateNavMeshData(
     throw recastGenerateErrorMessage(error);
   }
   try {
+    if (input.costAreas?.length) openCostPolys(result.navMesh);
     return exportNavMesh(result.navMesh);
   } finally {
     result.navMesh.destroy();

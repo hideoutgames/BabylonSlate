@@ -29,6 +29,8 @@ export interface AssetPickerProps {
   allowedTypes?: string[];
   onPick: (guid: string | null) => void;
   title?: string;
+  /** What picking an asset does, when the title does not say it all. */
+  note?: string;
   /** Show a "None" row so a property can be cleared. */
   allowNone?: boolean;
   /**
@@ -63,6 +65,7 @@ export function AssetPicker({
   allowedTypes,
   onPick,
   title = "Pick Asset",
+  note,
   allowNone = true,
   createOptions,
   opensCreated = true,
@@ -159,6 +162,7 @@ export function AssetPicker({
           </Alert>
         ) : null
       }
+      note={note}
       onSelect={select}
       data-testid={pickerTestId}
     />

@@ -10,6 +10,7 @@ import {
 } from "@haptic/editor-kit";
 import { isGltfModelBytes } from "@haptic/render";
 import {
+  animationClipModelGuid,
   normalizeAnimationPayload,
   normalizeModelPayload,
   type AnimationAdditive,
@@ -47,7 +48,7 @@ import { asRecord } from "../lib/as-record";
 import { AnimationPreviewClock, animationPreviewFrameAt } from "../lib/animation-preview-clock";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { useModelSourceBytes } from "../lib/use-model-source-bytes";
-import { animationRootMotionFrom } from "../lib/animation-root-motion";
+import { animationRootMotionFrom, retargetedRootMotionFrom } from "../lib/animation-root-motion";
 
 /** A Skeleton asset's bone and socket names, for the Spawn Particle System Bone row. */
 function skeletonAttachPointLists(payload: unknown): { bones: string[]; sockets: string[] } {
@@ -487,7 +488,7 @@ export function AnimationEditor({
       }
     : undefined;
   rows.push(...additiveRows(animation, baseAnimation, setAdditive, () => setPickingBase(true)));
-  // Root motion samples the clip from the Animation's own Model file, for the bone chosen (or the first that travels).
+  // Root motion samples the clip from the Model file that holds it, for the bone chosen (or the first that travels).
   const skeletonBones = attachPoints?.bones ?? [];
   const setRootMotion = onChange
     ? async (enabled: boolean, bone?: string) => {
@@ -499,14 +500,26 @@ export function AnimationEditor({
           onChange(rest);
           return;
         }
-        const path = model?.path;
-        const bytes = path ? await readAssetChunk(path, "source").catch(() => null) : null;
+        const clipModelGuid = animationClipModelGuid(animation, (guid) => {
+          const source = assetRegistry?.getByGuid(guid);
+          return source && normalizeAnimationPayload(source.header.payload ?? {});
+        });
+        const read = async (guid: string | null) => {
+          const path = guid ? assetRegistry?.getByGuid(guid)?.path : undefined;
+          return path ? readAssetChunk(path, "source").catch(() => null) : null;
+        };
+        // A retargeted clip travels as far as suits the size of this Animation's own Model.
+        const retargeted = clipModelGuid !== animation.modelGuid;
+        const [bytes, ownBytes] = await Promise.all([read(clipModelGuid), retargeted ? read(animation.modelGuid) : null]);
         // A newer choice, or closing the panel, ends this one.
         if (request !== rootMotionRequest.current) return;
-        const motion = bytes ? animationRootMotionFrom(bytes, animation.clipName, skeletonBones, bone) : null;
+        const readable = bytes && (!retargeted || ownBytes);
+        const motion = !readable ? null
+          : ownBytes ? retargetedRootMotionFrom(bytes, ownBytes, animation.clipName, skeletonBones, bone)
+            : animationRootMotionFrom(bytes, animation.clipName, skeletonBones, bone);
         if (!motion) {
           setRootMotionError(
-            !bytes ? "The Animation's Model file could not be read."
+            !readable ? "The Animation's Model file could not be read."
               : skeletonBones.length === 0 ? "The Animation has no Skeleton to take a Root Bone from."
                 : "The clip has no keys on that bone.",
           );

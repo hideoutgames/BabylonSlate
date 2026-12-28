@@ -313,6 +313,23 @@ describe("AnimationEditor root motion", () => {
     await waitFor(() => expect(onChange.mock.calls.at(-1)![0]).not.toHaveProperty("rootMotion"));
   });
 
+  it("samples a retargeted Animation from the Model file its clip is in, for its own Model's size", async () => {
+    const onChange = vi.fn();
+    documents.assets.push(
+      { path: "assets/Big.model.hasset", header: { guid: "big", name: "Big", type: "Model", payload: {} } },
+      { path: "assets/Death_A.hasset", header: { guid: "death", name: "Death_A", type: "Animation", payload: fall } },
+    );
+    const large = new Uint8Array(readFileSync("engine-content/kaykit-assets/Character Animations/Mannequin_Large.glb"));
+    documents.readAssetChunk.mockImplementation(async (path) => path === "assets/General.model.hasset" ? glb : large);
+    render(<AnimationEditor payload={{ ...fall, modelGuid: "big", sourceAnimationGuid: "death" }} onChange={onChange} />);
+    toggle();
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const { modelGuid, rootMotion } = onChange.mock.lastCall![0] as { modelGuid: string; rootMotion: { bone: string; track: { z: number[] } } };
+    expect({ modelGuid, bone: rootMotion.bone }).toEqual({ modelGuid: "big", bone: "hips" });
+    // The big Model's hips rest 2.57 times as high, so its fall takes it that much farther than 0.45 m.
+    expect(rootMotion.track.z.at(-1)).toBeCloseTo(-0.4496 * 2.567, 2);
+  });
+
   it("keeps an edit made while the Model file loads", async () => {
     const loads: ((bytes: Uint8Array) => void)[] = [];
     documents.readAssetChunk.mockImplementation(() => new Promise((resolve) => loads.push(resolve)));

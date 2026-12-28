@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultPropertiesForClassId,
+  propertiesForChangedClass,
   kindForCatalogClassId,
   propertyFieldsForClassId,
   titleForBtClassId,
@@ -93,5 +94,28 @@ describe("kindForCatalogClassId", () => {
 
   it("maps subclasses of Selector / Parallel built-ins from ancestry", () => {
     expect(kindForCatalogClassId("MySel", parentOf)).toBe("selector");
+  });
+});
+
+describe("propertiesForChangedClass", () => {
+  const kinds: Record<string, "vec3" | "bool"> = { Goal: "vec3", Alert: "bool" };
+  const change = (classId: string, properties: Record<string, unknown>, next: string) =>
+    propertiesForChangedClass({ classId, properties }, next, (key) => kinds[key]);
+
+  it("keeps the settings both Classes have and starts the rest at the new Class's defaults", () => {
+    expect(change("bt.task.moveTo", { destination: { x: 1, y: 2, z: 3 }, acceptRadius: 120 }, "bt.task.moveToBlackboardKey"))
+      .toEqual({ key: "", acceptRadius: 120 });
+    expect(change("bt.decorator.cooldown", { durationMs: 250 }, "bt.decorator.timeLimit")).toEqual({ durationMs: 250 });
+    expect(change("bt.task.moveToBlackboardKey", { key: "Goal", acceptRadius: 10 }, "bt.task.wait")).toEqual({ durationMs: 1000 });
+  });
+
+  it("keeps a Blackboard key only where the new Class takes its type, and its value only with it", () => {
+    expect(change("bt.task.setBlackboard", { key: "Alert", value: true }, "bt.task.moveToBlackboardKey")).toEqual({ key: "", acceptRadius: 50 });
+    expect(change("bt.task.setBlackboard", { key: "Goal", value: { x: 0, y: 0, z: 0 } }, "bt.task.moveToBlackboardKey")).toEqual({ key: "Goal", acceptRadius: 50 });
+    expect(change("bt.decorator.blackboardIsSet", { key: "Alert" }, "bt.decorator.compareBlackboardValue")).toEqual({ key: "Alert", op: "eq", value: "" });
+  });
+
+  it("does not hand one asset type to a setting of another", () => {
+    expect(change("bt.task.playSound", { audioAssetGuid: "hit", volume: 0.5 }, "bt.task.playAnimation")).toEqual({ clipKind: "animation", clipAssetGuid: "" });
   });
 });
