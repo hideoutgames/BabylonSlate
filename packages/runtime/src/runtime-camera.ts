@@ -22,6 +22,7 @@ import {
   TWO_D_Z_ORDER_LIMIT,
   WORLD_LAYER_CAMERA_DISTANCE,
   cameraFitsTwoDDepth,
+  cameraProjectionMode,
   withTwoDDepthReach,
   type DrawnCameraView,
   type LayerCameraState,
@@ -241,8 +242,9 @@ export class RuntimeCamera implements RuntimeSubsystem {
    */
   private possessedCameraView(camera: Actor, component: ActorComponent): CameraView {
     const drawn = this.drawnView;
-    const projection = component.getVariable("projectionMode");
-    const fitted = cameraFitsTwoDDepth(this.host.playScene()?.viewportMode, projection);
+    const viewportMode = this.host.playScene()?.viewportMode;
+    const projection = cameraProjectionMode(viewportMode, component.getVariable("projectionMode"));
+    const fitted = cameraFitsTwoDDepth(viewportMode, projection);
     if (drawn && drawn.slotId === this.possessedSlotId) return fitted ? withTwoDDepthReach(drawn) : drawn;
     const canvas = this.host.overlay().canvasSize();
     const findActor = (guid: string) => this.host.world().findActor(guid);
@@ -250,7 +252,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     const view = cameraViewFromLens({
       position: pose.position, rotation: pose.rotation,
       lens: {
-        projectionMode: projection === "orthographic" ? "orthographic" : "perspective",
+        projectionMode: projection,
         fieldOfView: Number(component.getVariable("fieldOfView") ?? 60),
         orthographicSize: this.orthographicHalfHeight(Number(component.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE)),
         nearClip: Number(component.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP),

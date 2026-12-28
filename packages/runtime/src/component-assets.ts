@@ -36,3 +36,9 @@ export function particleSystemGuidOf(component: AssetComponent): string | null {
 export function evaluatedBehaviourTreeComponent(actor: Actor): ActorComponent | undefined {
   return actor.components.find((component) => component.classId === "BehaviourTreeComponent" && !component.destroyed);
 }
+
+/** A Mesh component's Mesh Kind, the shape it draws and collides as without a Model: Box until one is set. */
+export function meshKindOf(component: ActorComponent): string {
+  const kind = component.getVariable("meshKind");
+  return typeof kind === "string" ? kind : "box";
+}
