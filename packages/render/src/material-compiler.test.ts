@@ -2590,6 +2590,32 @@ describe("material compiler", () => {
     expect(statements[0]).toMatch(new RegExp(`^vec4 \\w+ = texture2D(?:LodEXT)?\\(${sample.samplerName},[^()]*(?:\\([^()]*\\))?[^()]*\\)$`));
   });
 
+  it.each([["texture.sample", "0.0"], ["texture.sampleLod", "\\w+"]] as const)("reads a %s that feeds World Position Offset at an explicit level in the vertex stage", async (type, level) => {
+    const scene = host();
+    const resolved = new Texture(null, scene, true, false);
+    vi.spyOn(resolved, "isReady").mockReturnValue(true);
+    disposers.push(() => resolved.dispose());
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "height", type, position: { x: 0, y: 0 }, properties: { textureGuid: "tex" } });
+    doc.edges = [
+      { id: "lift", sourceNodeId: "height", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "worldPositionOffset" },
+      { id: "color", sourceNodeId: "height", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" },
+    ];
+    const result = compileMaterialPlan(planFor(doc), { scene, name: "lifted", resolveTexture: () => resolved });
+    if (!result.ok) throw new Error(result.diagnostics.map((row) => row.message).join(", "));
+    disposers.push(() => result.dispose());
+    expect(await result.ready).toEqual([]);
+    const samples = result.material.attachedBlocks.filter((block): block is TextureBlock => block instanceof TextureBlock);
+    // One in each stage: the pixels' sample still picks its mip level.
+    expect(samples).toHaveLength(2);
+    const [vertex, fragment] = result.material.compiledShaders.split("// Fragment shader") as [string, string];
+    const reads = (source: string) => samples.flatMap(({ samplerName }) => source.match(new RegExp(`\\w+\\(${samplerName},[^;]*;`, "g")) ?? []);
+    expect(reads(vertex).length).toBeGreaterThan(0);
+    for (const read of reads(vertex)) expect(read).toMatch(new RegExp(`^textureLod\\(\\w+,\\s*\\w+, ${level.replace(".", "\\.")}\\);$`));
+    expect(reads(fragment)).toHaveLength(1);
+    expect(reads(fragment)[0]).toMatch(/^texture2D/);
+  });
+
   it("reports a missing Texture when the provider cannot resolve the guid", () => {
     const scene = host();
     const doc = createDefaultMaterialDocument();

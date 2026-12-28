@@ -676,7 +676,9 @@ describe("material validation", () => {
   });
 
   it.each([
-    ["texture.sample", "rgb", true],
+    ["texture.sample", "rgb", false],
+    ["texture.sampleLod", "rgb", false],
+    ["derivative.ddx", "out", true],
     ["input.waterWaves", "crestFoam", true],
     ["input.waterWaves", "subsurface", true],
     ["input.waterWaves", "offset", false],

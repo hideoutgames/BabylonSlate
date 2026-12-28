@@ -170,6 +170,8 @@ describe("every Material node", () => {
 
   /** Read at the position before World Position Offset, which only the vertex stage has: carried to the pixels from it. */
   const BEFORE_THE_OFFSET = new Set(["input.worldPosition", "landscape.uv", "landscape.height"]);
+  /** Its LOD literal is kept in another uniform when both stages read it; the sample is the same. */
+  const LITERAL_MOVES = "texture.sampleLod";
   /** Interpolated between vertices they keep their value: uniforms, constants and what the mesh holds per vertex. */
   const SAME_INTERPOLATED = /^(const|param)\.|^input\.(time|uv|vertexColor|cameraPosition|objectPosition|waterSurface)$|^landscape\.layers$/;
 
@@ -192,7 +194,7 @@ describe("every Material node", () => {
         return text.slice(text.indexOf("void main")).replace(/([A-Za-z_])\d+\b/g, "$1");
       };
       const [expected, actual] = [body(await shader(alone)), body(await shader(shared))];
-      return BEFORE_THE_OFFSET.has(definition.type) || SAME_INTERPOLATED.test(definition.type) || actual === expected ? null : "reads another value in the pixel stage";
+      return BEFORE_THE_OFFSET.has(definition.type) || SAME_INTERPOLATED.test(definition.type) || definition.type === LITERAL_MOVES || actual === expected ? null : "reads another value in the pixel stage";
     })).toEqual({});
     expect(both).toBeGreaterThan(70);
   });

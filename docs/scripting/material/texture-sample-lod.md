@@ -35,6 +35,6 @@ Samples a texture at a chosen mip level instead of the level the GPU would pick.
 
 ## Notes
 
-- Fragment stage only, so it cannot feed **World Position Offset**.
+- It can feed **World Position Offset**, where it reads the texture once for each vertex.
 - Needs texture LOD support on the device.
 - Color textures are read as sRGB and converted to linear by default. Set Color Space to Data (Linear) for masks.

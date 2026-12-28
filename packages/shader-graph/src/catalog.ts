@@ -1002,7 +1002,6 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     type: "texture.sample",
     title: "Texture Sample",
     category: "Texture",
-    stages: ["fragment"],
     cost: 8,
     samples: 1,
     inputs: [
@@ -1023,7 +1022,6 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     type: "texture.sampleLod",
     title: "Texture Sample LOD",
     category: "Texture",
-    stages: ["fragment"],
     requires: ["textureLod"],
     cost: 8,
     samples: 1,

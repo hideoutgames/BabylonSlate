@@ -151,6 +151,8 @@ interface BlockAdapterContext {
   /** Texture asset guid to a live Babylon texture, or null when unavailable. */
   resolveTexture?: (guid: string) => unknown | null;
   plumbing: MaterialPlumbing;
+  /** The blocks run in the vertex stage: World Position Offset reads them. */
+  vertex?: boolean;
 }
 
 type BlockAdapter = (context: BlockAdapterContext) => BlockRealization;
@@ -1323,8 +1325,8 @@ const ADAPTERS: Record<string, BlockAdapter> = {
  * adapter table.
  */
 function textureSampleAdapter(lod: boolean): BlockAdapter {
-  return ({ name, operation }) => {
-    const block = new QualityTextureBlock(name, true);
+  return ({ name, operation, vertex }) => {
+    const block = new QualityTextureBlock(name, !vertex);
     block.convertToLinearSpace = operation.properties.colorSpace !== "data";
     const inputs: Record<string, NodeMaterialConnectionPoint> = {
       uv: block.uv,

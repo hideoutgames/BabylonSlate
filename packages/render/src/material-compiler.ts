@@ -510,6 +510,8 @@ export function compileMaterialPlan(
   const blockNames = new Map(plan.operations.map((operation, index) => [operation.id, materialOperationBlockName(index)]));
   /** The operations being realized for the vertex stage which the pixel stage gets blocks of its own for. */
   let vertexCopies: ReadonlySet<string> = new Set();
+  /** Whether the operations being realized feed World Position Offset. */
+  let vertexStage = false;
   /** The same operations while the pixel stage's blocks are realized. */
   let pixelCopies: ReadonlySet<string> = new Set();
   const blockNameOf = (operation: MaterialOperation): string => `${blockNames.get(operation.id)!}${vertexCopies.has(operation.id) ? "_vertex" : ""}`;
@@ -754,6 +756,7 @@ export function compileMaterialPlan(
           operation,
           name: blockNameOf(operation),
           resolveTexture: options.resolveTexture,
+          vertex: vertexStage,
           // As World Position: a node World Position Offset reads too keeps the position before the offset.
           plumbing: pixelCopies.has(operation.id) && operation.nodeType === "landscape.uv" ? { ...plumbing, worldPosition: plumbing.restWorldPosition } : plumbing,
         }),
@@ -855,6 +858,7 @@ export function compileMaterialPlan(
     const pixelIds = collectOperationIds(plan, Object.entries(plan.outputs).flatMap(([pinId, operand]) => (pinId === "worldPositionOffset" ? [] : [operand])));
     const shared = new Set(plan.operations.filter(({ id, nodeType }) => vertexIds.has(id) && pixelIds.has(id) && !readsAlikeInBothStages(nodeType)).map(({ id }) => id));
     vertexCopies = shared;
+    vertexStage = true;
     if (!realizeOperations(vertexIds)) return fail();
     const offsetOperand = plan.outputs.worldPositionOffset ?? null;
     if (!plan.outputFlags.identityWorldPositionOffset && offsetOperand) {
@@ -868,6 +872,7 @@ export function compileMaterialPlan(
       }
     }
     vertexCopies = new Set();
+    vertexStage = false;
     pixelCopies = shared;
     for (const id of shared) realized.delete(id);
     for (const [key, { operationId }] of convertedPoints) if (shared.has(operationId)) convertedPoints.delete(key);
