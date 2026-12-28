@@ -4499,6 +4499,15 @@ describe("hydrate component event bindings", () => {
     expect(diags.some((d) => d.code === "event.missing_component")).toBe(true);
   });
 
+  it("names a component event by its title when the Class has no such component", () => {
+    const diags = validateSerializedGraph(
+      { nodes: [{ id: "travel", type: "flow.event.portalActorTraveled", position: { x: 0, y: 0 }, data: {} }], edges: [], components: [] },
+      { assetGuid: "hero", graphId: "hero", classId: "Hero", parentOf: (id) => (id === "Hero" ? "Actor" : null) },
+    );
+    expect(diags.map((d) => [d.code, d.message])).toEqual([["event.missing_component",
+      "Event On Actor Traveled needs a component this Class does not have. Add a component that has this event, or delete the event."]]);
+  });
+
   it("errors event.missing_inherited when the parent custom event is gone", () => {
     const diags = validateSerializedGraph(
       {

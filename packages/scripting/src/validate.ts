@@ -914,7 +914,7 @@ function validateComponentAndInheritedBindings(
           diagnostic({
             code: "event.missing_component",
             message: node.typeId.startsWith("flow.event.")
-              ? `${eventTitle(node, undefined)} belongs to a component this Class no longer has. Add the component again, or delete the event.`
+              ? `${eventTitle(node, registry)} belongs to a component this Class no longer has. Add the component again, or delete the event.`
               : `${nodeTitle(node, registry)} belongs to a component this Class no longer has. Add the component again, or delete the node.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
@@ -934,8 +934,8 @@ function validateComponentAndInheritedBindings(
         code: "event.missing_component",
         message:
           matches.length === 0
-            ? `${eventTitle(node, undefined)} needs a component this Class does not have. Add a component that has this event, or delete the event.`
-            : `${eventTitle(node, undefined)} could belong to several components of this Class. Delete it and add it again from the component it is for.`,
+            ? `${eventTitle(node, registry)} needs a component this Class does not have. Add a component that has this event, or delete the event.`
+            : `${eventTitle(node, registry)} could belong to several components of this Class. Delete it and add it again from the component it is for.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: node.id,
