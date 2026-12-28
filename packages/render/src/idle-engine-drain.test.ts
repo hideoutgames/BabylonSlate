@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { playFramePhase, viewFramePacing } from "./engine-frame-phase";
 import { drainEngineAfterRelease } from "./idle-engine-drain";
 
 const engines: NullEngine[] = [];
@@ -83,6 +84,31 @@ describe("drainEngineAfterRelease", () => {
     for (let i = 0; i < 3; i++) frame();
 
     expect(engine.activeRenderLoops).toHaveLength(0);
+  });
+
+  it("ends the wait of a view paced by a timer, and takes a game's frames as they come", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const { engine, frame } = idleEngine();
+    const frames = vi.fn();
+    engine.onEndFrameObservable.add(frames);
+    engine.runRenderLoop(() => {});
+    const view = viewFramePacing(engine, () => performance.now() + 60);
+    frame();
+    frame();
+    expect(frames).toHaveBeenCalledTimes(1);
+    drainEngineAfterRelease(engine, new Promise(() => {}));
+    frame();
+    frame();
+    expect(frames).toHaveBeenCalledTimes(3);
+    view.release();
+
+    const play = playFramePhase(engine);
+    play.force("animationFrame");
+    play.pace(() => performance.now() + 60);
+    frame();
+    expect(frames).toHaveBeenCalledTimes(4);
+    frame();
+    expect(frames).toHaveBeenCalledTimes(4);
   });
 
   it("stops shortly after the release settles when no frame follows", async () => {

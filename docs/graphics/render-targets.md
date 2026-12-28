@@ -57,6 +57,7 @@ Captures never include editor helpers.
 
 High and Full Quality captures still differ from the main camera in a few ways:
 
+- [Portals](../components/portal.md) show the view from the capture's own place.
 - Water shows its screen-space or sky reflection instead of a planar mirror.
 - When more lights want to shine than the device allows, the main camera decides which ones light the scene.
 - Point and spot light shadows come from the main camera's shadow maps. The main camera also decides which point and spot lights get shadows, and their shadows use its **Near Clip**. Otherwise they don't depend on where a camera looks.

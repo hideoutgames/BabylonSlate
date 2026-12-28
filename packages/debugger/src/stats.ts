@@ -71,6 +71,8 @@ export type StatsHudRendering = {
   autoLod: { meshes: number; reduced: number };
   /** The world view's last frame culled by occlusion; null or absent while it does not. */
   occlusion?: { tested: number; culled: number; triangles: number; ms: number; idle?: boolean; backOff?: number } | null;
+  /** The last frame's Portals: the views it drew, and those seen but not drawn; null or absent without any. */
+  portals?: { portals: number; views: number; nested: number; held: number; culled: Readonly<Record<string, number>> } | null;
   qualityLimits: readonly string[];
   /** Play: shaders first drawn since the scene presented, the frames that held them, and the programs its load compiled. */
   firstDraws?: { draws: number; loadCompiled: number; loadPrograms?: number; stalls: number; worstFrameMs: number } | null;
@@ -193,6 +195,11 @@ function bytesMetric(id: string, label: string, bytes: number | undefined, warn?
 /** A host's lower-case word as Stats writes it: `unsupported` → `Unsupported`. */
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** Why a Portal's view was not drawn, by the renderer's reason. */
+const PORTAL_CULL_LABELS: Readonly<Record<string, string>> = {
+  closed: "Unlinked", behind: "Facing Away", outside: "Out of View", distant: "Too Far", small: "Too Small", occluded: "Hidden",
+};
+
 /** The passes that drew in the last frame, with their draw calls; null when none drew or the host has no split. */
 function drawPassesMetric(passes: StatsHudRendering["drawPasses"]): StatsHudMetric | null {
   const drawn = Object.entries(passes ?? {}).filter(([, draws]) => draws > 0);
@@ -227,6 +234,19 @@ function renderingMetrics(rendering: StatsHudRendering): (StatsHudMetric | null)
         { id: "occlusion-triangles", label: "Triangles", text: String(rendering.occlusion.triangles), raw: rendering.occlusion.triangles },
         { id: "occlusion-ms", label: "Time", ...ms(rendering.occlusion.ms), raw: rendering.occlusion.ms },
         rendering.occlusion.idle ? { id: "occlusion-runs", label: "Runs", text: `1 in ${(rendering.occlusion.backOff ?? 0) + 1}` } : null,
+      ]),
+    } : null,
+    rendering.portals ? {
+      id: "portals",
+      label: "Portals",
+      text: String(rendering.portals.portals),
+      raw: rendering.portals.portals,
+      parts: present([
+        { id: "portals-views", label: "Views Drawn", text: String(rendering.portals.views), raw: rendering.portals.views },
+        rendering.portals.nested ? { id: "portals-nested", label: "Through Others", text: String(rendering.portals.nested), raw: rendering.portals.nested } : null,
+        rendering.portals.held ? { id: "portals-held", label: "Past the Limit", text: String(rendering.portals.held), raw: rendering.portals.held } : null,
+        ...Object.entries(rendering.portals.culled).filter(([, count]) => count > 0).map(([reason, count]) => (
+          { id: `portals-${reason}`, label: PORTAL_CULL_LABELS[reason] ?? reason, text: String(count), raw: count })),
       ]),
     } : null,
     rendering.firstDraws ? {

@@ -1,3 +1,5 @@
+import type { GeometrySurfaceOutputBlock } from "./geometry-surface-output-block";
+import type { PortalViewBlock } from "./portal-view-block";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Bone } from "@babylonjs/core/Bones/bone";
 import { Logger } from "@babylonjs/core/Misc/logger";
@@ -321,10 +323,10 @@ describe("the output inputs a Blend Mode or Shading Model ignores", () => {
   // `ignoredMaterialOutputPins` (the validation warning) against what the compiler builds: every input of the output
   // node wired to its own parameter, a parameter the table calls used reaches the program and one it calls ignored
   // does not.
-  const combinations = (["surface", "landscape", "decal"] as const).flatMap((domain) =>
+  const combinations = (["surface", "landscape", "decal", "portal"] as const).flatMap((domain) =>
     (["opaque", "masked", "translucent", "additive", "multiply"] as const).flatMap((blendMode) =>
       (["pbr", "unlit"] as const).flatMap((shadingModel) =>
-        (domain === "decal" ? [false] : [true, false]).map((alphaClip) => [domain, blendMode, shadingModel, alphaClip] as const))));
+        (domain === "decal" || domain === "portal" ? [false] : [true, false]).map((alphaClip) => [domain, blendMode, shadingModel, alphaClip] as const))));
 
   it.each(combinations)("%s %s %s (Alpha Clip wired: %s)", (domain, blendMode, shadingModel, alphaClip) => {
     const doc = { ...createDefaultMaterialDocument("Inputs", domain), blendMode, shadingModel };
@@ -341,6 +343,54 @@ describe("the output inputs a Blend Mode or Shading Model ignores", () => {
     const ignored = ignoredMaterialOutputPins(doc, alphaClip);
     const built = (pinId: string) => result.material.getBlockByName(nodeBlockName(doc, `in-${pinId}`)) !== null;
     expect(pins.filter((pinId) => !built(pinId))).toEqual(pins.filter((pinId) => ignored.has(pinId)));
+  });
+});
+
+describe("a Portal Material", () => {
+  /** Mask, Emissive and Offset, each from its own parameter where `wired` names it, and a Mask that reads the UV. */
+  const portalMaterial = (blendMode: "masked" | "translucent", wired: readonly string[]) => {
+    const doc = { ...createDefaultMaterialDocument("Rift", "portal"), blendMode };
+    doc.nodes.push({ id: "uv", type: "input.uv", position: { x: 0, y: 0 }, properties: {} }, { id: "axes", type: "vector.split", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges.push(
+      { id: "e-uv", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "axes", targetPinId: "value" },
+      { id: "e-mask", sourceNodeId: "axes", sourcePinId: "x", targetNodeId: "output", targetPinId: "mask" });
+    for (const pinId of wired) {
+      doc.nodes.push({ id: pinId, type: "param.float", position: { x: 0, y: 0 }, properties: { name: pinId, value: [0.5] } });
+      doc.edges.push({ id: `e-${pinId}`, sourceNodeId: pinId, sourcePinId: "out", targetNodeId: "output", targetPinId: pinId });
+    }
+    return doc;
+  };
+  const compiled = async (doc: MaterialDocument) => {
+    const result = compileMaterialPlan(planFor(doc), { scene: host(), name: "portal" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(result.dispose);
+    expect(await result.ready).toEqual([]);
+    return result.material;
+  };
+  const upstream = (point: NodeMaterialConnectionPoint): string[] => {
+    const owner = point.connectedPoint?.ownerBlock;
+    return owner ? [owner.name, ...owner.inputs.flatMap(upstream)] : [];
+  };
+
+  it("cuts the view by its Mask over the opening's own UV, and leaves the view as it is without Emissive or Offset", async () => {
+    const material = await compiled(portalMaterial("masked", []));
+    expect((material.metadata as { materialDomain: string }).materialDomain).toBe("portal");
+    const view = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_portalView`) as PortalViewBlock;
+    expect(view.emissive.isConnected || view.offset.isConnected).toBe(false);
+    const clip = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_alphaClip`)!;
+    expect(upstream(clip.inputs.find((input) => input.name === "value")!)).toContain(`${MATERIAL_BLOCK_PREFIX}_portalOpening`);
+    expect(material.needAlphaBlending()).toBe(false);
+    expect(material.backFaceCulling).toBe(true);
+  });
+
+  it("blends by its Mask when Translucent, and takes Emissive and Offset where wired", async () => {
+    const material = await compiled(portalMaterial("translucent", ["emissive", "offset"]));
+    const view = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_portalView`) as PortalViewBlock;
+    expect(view.emissive.isConnected && view.offset.isConnected).toBe(true);
+    const fragment = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_fragment`) as GeometrySurfaceOutputBlock;
+    expect(upstream(fragment.a)).toContain(`${MATERIAL_BLOCK_PREFIX}_portalOpening`);
+    expect(material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_alphaClip`)).toBeNull();
+    expect(material.needAlphaBlending()).toBe(true);
   });
 });
 

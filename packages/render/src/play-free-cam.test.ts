@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -318,6 +318,9 @@ describe("applyPlayFreeCamCommand", () => {
 
 describe("attachPlayFreeCamInput", () => {
   it("flies with WASD and looks with pointer drag only while enabled", () => {
+    // Keys are pressed at 0 on the clock of the frames below.
+    onTestFinished(() => { vi.restoreAllMocks(); });
+    vi.spyOn(performance, "now").mockReturnValue(0);
     const { engine, scene } = createTestEngine();
     setupDefaultViewport(scene);
     const binding = createSnapshotSceneBinding();

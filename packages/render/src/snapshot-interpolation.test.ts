@@ -330,3 +330,64 @@ describe("snapshot interpolation", () => {
     expect(at(sampler, 4, 0.5)).toEqual([2, 2]);
   });
 });
+
+describe("an actor that goes through a Portal", () => {
+  /** Into an opening at x = 10 going +X, out of one at x = 1000 going -X: half a turn about Y. */
+  const map = { rotation: { x: 0, y: 1, z: 0, w: 0 }, translation: { x: 1010, y: 0, z: 0 } };
+  /** One step a tick; on the third it is through. The far side is where x is under 1000. */
+  function walk(onThrough: () => void = () => {}) {
+    const sampler = new SnapshotSampler(CAPACITY);
+    const at = (tick: number) => EPOCH + tick * TICK_MS;
+    const step = (tick: number, x: number, yaw = 0) => {
+      sampler.push(snapshot(tick, at(tick), [{ slotId: 1, x, yaw }]));
+      sampler.sample();
+    };
+    step(1, 4);
+    step(2, 6);
+    step(3, 8);
+    sampler.carry({ frameId: 4, slotId: 1, slots: [1], map, isThrough: ({ x }) => x <= 1000, onThrough });
+    return { sampler, at, step };
+  }
+
+  it("is drawn on the near side until it is through, then on the far side, one step apart throughout", () => {
+    let through = 0;
+    const { sampler, at, step } = walk(() => { through++; });
+    sampler.present(at(4));
+    // 12 along the way: 2 past the opening, so at 998 on the far side.
+    step(4, 998, Math.PI);
+    const shown: number[] = [];
+    // The clock shows a little behind the newest pose: ask across the pair.
+    for (let part = 0; part <= 40; part++) {
+      const row = sampler.present(at(4) + (part / 20) * TICK_MS)?.actors[0];
+      if (row) shown.push(row.position.x < 500 ? row.position.x : 1010 - row.position.x);
+      // Never between the two places.
+      if (row) expect(row.position.x <= 10.001 || row.position.x >= 990).toBe(true);
+    }
+    // Unfolded, it moves on without a jump, from the near side to the far one.
+    for (let index = 1; index < shown.length; index++) {
+      expect(shown[index]! - shown[index - 1]!).toBeGreaterThanOrEqual(-1e-6);
+      expect(shown[index]! - shown[index - 1]!).toBeLessThan(1);
+    }
+    expect(shown.at(-1)).toBeGreaterThanOrEqual(12);
+    expect(through).toBe(1);
+  });
+
+  it("is through at once where frames show the newest poses as they are", () => {
+    let through = 0;
+    const { sampler, at, step } = walk(() => { through++; });
+    step(4, 998, Math.PI);
+    sampler.present(at(4), true);
+    expect(through).toBe(1);
+    expect(sampler.sample()!.actors[0]!.position.x).toBe(998);
+  });
+
+  it("waits for the frame it goes through in", () => {
+    let through = 0;
+    const { sampler, at, step } = walk(() => { through++; });
+    sampler.present(at(3), true);
+    expect(through).toBe(0);
+    step(4, 998, Math.PI);
+    sampler.settleCarries();
+    expect(through).toBe(1);
+  });
+});

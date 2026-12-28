@@ -29,6 +29,7 @@
     "./src/material-plugin-registration.ts",
     "./src/material-record.ts",
     "./src/mirror-reflection-block.ts",
+    "./src/portal-view-block.ts",
     "./src/model-lod.worker.ts",
     "./src/multiply-blend-block.ts",
     "./src/overlay-background-blur.ts",

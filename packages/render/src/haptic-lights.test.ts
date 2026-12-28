@@ -37,10 +37,12 @@ const VIEW = HAPTIC_SHADOW_VIEW_VEC4S * 4;
 import { isForwardLightExcluded } from "./light-policy";
 import { PlanarMirrorCamera } from "./planar-mirror";
 import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
+import { drawOutsideSceneView } from "./render-target-capture";
 import { compileMaterialPlan } from "./material-compiler";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { sceneLightingLimits, syncSceneLighting } from "./scene-lighting";
 import { createPreviewLighting } from "./preview-lighting";
+import { withSceneReadinessState } from "./scene-readiness-signal";
 import { ViewportShadingOverlay } from "./viewport-shading-mode";
 import { setSceneWorldDebug } from "./world-debug";
 import { coalesceShadowDraws, createAtlasCascadedShadowGenerator, createAtlasShadowGenerator, shadowAtlasTexture } from "./shadow-atlas";
@@ -724,6 +726,19 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     // A camera without its own map samples the scene view's: nothing to write.
     scene.activeCamera = new FreeCamera("other", Vector3.Zero(), scene);
     expect(update).toHaveBeenCalledTimes(2);
+    // A readiness probe of the capture's view, within the scene view's frame: it puts its camera in place and back
+    // unannounced, and its map reports a draw meanwhile. The scene view draws next, with its own.
+    scene.activeCamera = main;
+    scene.setSceneUniformBuffer(scene.createSceneUniformBuffer());
+    scene.updateTransformMatrix(true);
+    drawOutsideSceneView(scene, () => withSceneReadinessState(scene, () => {
+      scene._activeCamera = capture;
+      own.getShadowMap()!.isReadyForRendering();
+      expect(tiles()).not.toEqual(scene0);
+      return true;
+    }));
+    expect(scene.activeCamera).toBe(main);
+    expect(tiles()).toEqual(scene0);
   });
 
   it.each([true, false])("keeps lights and shadows in place for every eye that draws (Large World Rendering %s)", (useFloatingOrigin) => {

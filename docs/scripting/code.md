@@ -79,7 +79,8 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 | Parent | New asset | Also available |
 | --- | --- | --- |
 | Object | `init()` | `saveMigration(fromVersion: number)` ([Save games in code](#save-games-in-code)) |
-| Actor, Render Target Capture, Scene Streaming Actor, Actor Component and the [default actors](../scenes/actors.md#default-actors) | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
+| Actor, Render Target Capture, Scene Streaming Actor and the [default actors](../scenes/actors.md#default-actors) | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `portalTraveled(portal: PortalComponent, exitPortal: PortalComponent, yawChange: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
+| Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
 | Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings: ScalabilitySnapshot)`, `sceneLayerActorSwitchedTo(switcher: SceneLayerActorSwitcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher: SceneLayerActorSwitcher, index: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
 | Scene Layer Actor Switcher | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings: ScalabilitySnapshot)`, `sceneLayerActorSwitchedTo(switcher: SceneLayerActorSwitcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher: SceneLayerActorSwitcher, index: number)`, `sceneLayerActorSwitching(previousActor: SceneLayerActor, currentActor: SceneLayerActor, previousIndex: number, index: number)`, `sceneLayerActorSwitched(previousActor: SceneLayerActor, currentActor: SceneLayerActor, previousIndex: number, index: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
 | Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings: ScalabilitySnapshot)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)`, `saveMigration(fromVersion: number)` |
@@ -132,6 +133,7 @@ export default class Sensor extends Actor {
 | `hit` | `hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3` | Collider |
 | `beginOverlap`, `endOverlap` | `instigator: Actor` | Collider |
 | `movementStarted`, `movementStopped`, `movementJumped`, `movementLeftGround`, `movementLanded` | `velocity: Vector3, speed: number` | Movement |
+| `portalActorTraveled` | `actor: Actor, exitPortal: PortalComponent, yawChange: number` | Portal |
 | `textChanged` | `text: string` | Text 3D, 2D Text, 2D Rich Text |
 | `letterShown` | `index: number, character: string` | 2D Rich Text |
 | `appearFinished`, `disappearFinished` | none | 2D Rich Text |

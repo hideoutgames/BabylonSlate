@@ -208,6 +208,11 @@ function rationed(engine: AbstractEngine, texture: Texture, state: EngineNearest
   return given;
 }
 
+/** Whether textures wait for their mip levels, which come a ration at each of the Engine's frames. */
+export function nearestTexturesWaiting(engine: AbstractEngine): boolean {
+  return (engines.get(engine)?.waiting.size ?? 0) > 0;
+}
+
 function newRation(engine: AbstractEngine, state: EngineNearestTextures): void {
   state.levelFrame = engine.frameId;
   state.levelTexels = LEVEL_TEXELS_A_FRAME;

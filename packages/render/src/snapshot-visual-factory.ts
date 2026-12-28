@@ -6,6 +6,7 @@ import { createWaterRemovalMesh } from "./water-removal-mesh";
 import { createCableMesh } from "./cable-mesh";
 import { createDynamicRuntimeMesh } from "./dynamic-runtime-mesh";
 import { createMirrorSurfaceMesh } from "./mirrors";
+import { createPortalSurfaceMesh } from "./portals";
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { createEnginePlane } from "./engine-primitives";
@@ -378,6 +379,7 @@ export function createPlayMesh(
     return finishPlayWorldMesh(mesh);
   }
   if (meshKind === "mirror") return finishPlayWorldMesh(createMirrorSurfaceMesh(scene, name, parseMirrorProperties(illuminationPart?.mirror)));
+  if (meshKind === "portal" && illuminationPart?.portal) return finishPlayWorldMesh(createPortalSurfaceMesh(scene, name, { ...illuminationPart.portal, link: null }));
   if (meshKind === "waterRemoval" && waterRemoval) return createWaterRemovalMesh(scene, name, waterRemoval, { editor: false });
   if (meshKind === "water" && water) {
     const definition = assetGuid ? binding?.waters?.get(assetGuid) : undefined;

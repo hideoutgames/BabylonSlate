@@ -282,6 +282,11 @@ export class RagdollWorldSync implements RuntimeSubsystem {
     }
   }
 
+  /** Whether bones pose this actor now, in the world: it cannot be carried elsewhere by its own pose. */
+  isActive(actor: Actor): boolean {
+    return this.active.length > 0 && this.states.get(actor)?.phase === "active";
+  }
+
   /** An active ragdoll's actor stands where physics last put it: a script that wrote its transform moved nothing. */
   private onlyTurned(actor: Actor): boolean {
     const state = this.states.get(actor);

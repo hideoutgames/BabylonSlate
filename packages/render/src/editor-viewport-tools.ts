@@ -57,6 +57,7 @@ import {
 import { linkedAxisScale, linkedScaleFromChange, type ScaleVector } from "./linked-axis-scale";
 import { attachViewportGestures } from "./viewport-gestures";
 import { attachViewportFlyKeys, DEFAULT_FLY_SPEED } from "./viewport-fly-keys";
+import type { ViewFrames } from "./view-frames";
 import { createViewportZoomDrive, editorZoomAtLimit } from "./viewport-zoom-drive";
 import { createGameCameraPilot, type GameCameraPilotFraming } from "./game-camera-pilot";
 import {
@@ -100,6 +101,8 @@ export interface EditorViewportToolsContext {
   /** Layer Components' previews (`EditorTools.setLayerPreviews`). */
   layerPreviews: EditorLayerPreviews | null;
   scheduler: RenderScheduler;
+  /** The view's own frames, which held camera controls step in; null: the page's animation frames. */
+  viewFrames: ViewFrames | null;
   outlineHost: SceneOutlineHost;
   worldRenderer: SceneRenderCoordinator;
   binding: SnapshotSceneBinding;
@@ -128,6 +131,7 @@ export function createEditorViewportTools({
   editorSync,
   layerPreviews,
   scheduler,
+  viewFrames,
   outlineHost,
   worldRenderer,
   binding,
@@ -643,12 +647,16 @@ export function createEditorViewportTools({
           speed: () => options.editorFlySpeed?.() ?? DEFAULT_FLY_SPEED,
           isEnabled: () =>
             navigationActive() && options.editorFlyEnabled?.() !== false,
+          requestFrame: viewFrames?.request,
+          cancelFrame: viewFrames?.cancel,
         });
   onRollback(() => flyKeys?.dispose());
   const zoomDrive = createViewportZoomDrive(navigation, {
     scheduler,
     isEnabled: navigationActive,
     instantStep: () => options.editorZoomInstant?.() === true,
+    requestFrame: viewFrames?.request,
+    cancelFrame: viewFrames?.cancel,
     // Only the editor camera clamps (3D radius, 2D half-height or pixel
     // zoom); a piloted camera never stalls. The pilot check runs last: it
     // resolves the Default Camera actor.
@@ -678,6 +686,7 @@ export function createEditorViewportTools({
     camera: cameraController,
     navigation,
     zoomDrive,
+    frames: viewFrames,
     gizmos,
     grid,
     selection,

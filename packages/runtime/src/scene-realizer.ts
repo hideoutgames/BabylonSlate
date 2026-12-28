@@ -84,6 +84,8 @@ interface SceneRealizerHost {
   publishSnapshot(): void;
   /** Paused until someone resumes the game. */
   heldByUser(): boolean;
+  /** Tells the renderer where the Scene's Portals lead, before it prepares and shows its first frame. */
+  announcePortals(): void;
   /** Remove an actor instance the way the driver removes any owned actor. */
   removeActor(actor: Actor): void;
   removeSceneLayer(layerGuid: string): void;
@@ -496,6 +498,7 @@ export class SceneRealizer implements RuntimeSubsystem {
     // All actors, anchors, and renderer assignments precede the readiness latch.
     world.flushPending();
     checkpoint();
+    this.host.announcePortals();
     this.host.publishSnapshot();
     checkpoint();
     work.finished = true;

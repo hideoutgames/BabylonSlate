@@ -1,3 +1,4 @@
+import { mapPortalPoint, mapPortalRotation, type PortalMap } from "@haptic/core";
 import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
@@ -172,6 +173,28 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
     out.position.x = poses[base]!; out.position.y = poses[base + 1]!; out.position.z = poses[base + 2]!;
     out.rotation.x = poses[base + 3]!; out.rotation.y = poses[base + 4]!; out.rotation.z = poses[base + 5]!; out.rotation.w = poses[base + 6]!;
     return true;
+  }
+
+  /**
+   * Moves an actor without a parent, its step history and what it shows by one rigid motion, as going through a Portal
+   * does: it goes on blending as if it had always been there. The caller puts its body at its new true pose.
+   */
+  carry(actor: Actor, map: PortalMap): void {
+    const slot = this.slots.get(actor);
+    if (slot === undefined) {
+      const { position, rotation } = actor.transform;
+      actor.writeTransformPoseFromPhysics(mapPortalPoint(map, position), mapPortalRotation(map, rotation));
+      return;
+    }
+    const base = slot * STRIDE;
+    const poses = this.poses;
+    for (let at = base; at < base + STRIDE; at += CURR) {
+      const position = mapPortalPoint(map, { x: poses[at]!, y: poses[at + 1]!, z: poses[at + 2]! });
+      const rotation = mapPortalRotation(map, { x: poses[at + 3]!, y: poses[at + 4]!, z: poses[at + 5]!, w: poses[at + 6]! });
+      poses[at] = position.x; poses[at + 1] = position.y; poses[at + 2] = position.z;
+      poses[at + 3] = rotation.x; poses[at + 4] = rotation.y; poses[at + 5] = rotation.z; poses[at + 6] = rotation.w;
+    }
+    this.writeShown(actor, base);
   }
 
   /** Stop tracking `actor`; it keeps the pose it holds. */

@@ -10,13 +10,43 @@ export const DEFAULT_ORBIT_SPEED = 1.5;
 const MAX_FLY_STEP_SECONDS = 0.25;
 
 /**
- * Seconds the camera flies in the animation frame at `time`, after the one at
- * `previousTime` (both `requestAnimationFrame` ms; null on the first frame).
- * Camera Speed is distance per second at any frame rate down to 4 fps.
+ * Seconds the camera flies in the frame at `time`, from `previousTime`: the
+ * frame before, or the press (both `requestAnimationFrame` ms). A frame timed
+ * before the press flies nothing. Camera Speed is distance per second at any frame rate down to 4 fps.
  */
-export function flyStepSeconds(previousTime: number | null, time: number): number {
-  if (previousTime === null) return 0;
+export function flyStepSeconds(previousTime: number, time: number): number {
   return Math.min(MAX_FLY_STEP_SECONDS, Math.max(0, (time - previousTime) / 1000));
+}
+
+/**
+ * The clock of a held fly control (the keys, the camera stick): seeded at the press, so the first frame after it
+ * already flies, by the time since the press. A frame whose refresh began just before the press flies nothing, and the
+ * hold goes on counting from the press. A first frame more than a step away from the press, either way, is on another
+ * clock than the press (a host's or a test's frames beside `performance.now()`) or follows a stall: it flies nothing
+ * and the hold counts from it, as every later frame counts from the one before.
+ */
+export class FlyClock {
+  private last = 0;
+  private pressed = false;
+
+  /** The control was pressed at `now`. */
+  press(now: number): void {
+    this.last = now;
+    this.pressed = true;
+  }
+
+  /** Seconds to fly in the frame at `time`. */
+  step(time: number): number {
+    const since = time - this.last, step = MAX_FLY_STEP_SECONDS * 1000;
+    if (!this.pressed) {
+      this.last = time;
+      return Math.min(MAX_FLY_STEP_SECONDS, Math.max(0, since / 1000));
+    }
+    if (since < 0 && since >= -step) return 0;
+    this.pressed = false;
+    this.last = time;
+    return since >= 0 && since <= step ? since / 1000 : 0;
+  }
 }
 
 /**
@@ -62,6 +92,8 @@ export interface ViewportFlyKeyOptions {
   speed?: number | (() => number);
   /** When false, keys are ignored (Play overlay, inactive document). */
   isEnabled?: () => boolean;
+  /** Press clock in the `requestFrame` timebase; defaults to `performance.now()`. */
+  now?: () => number;
   requestFrame?: (callback: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
 }
@@ -122,9 +154,11 @@ export function attachViewportFlyKeys(
   const cancelFrame =
     options.cancelFrame ?? ((id: number) => cancelAnimationFrame(id));
 
+  const now = options.now ?? (() => performance.now());
+
   const keys = new Set<string>();
   let frameId = 0;
-  let lastTime: number | null = null;
+  const clock = new FlyClock();
   let releaseLease: (() => void) | null = null;
 
   const enabled = () => {
@@ -148,7 +182,6 @@ export function attachViewportFlyKeys(
       cancelFrame(frameId);
       frameId = 0;
     }
-    lastTime = null;
     dropLease();
   };
 
@@ -159,8 +192,7 @@ export function attachViewportFlyKeys(
       stopLoop();
       return;
     }
-    const dt = flyStepSeconds(lastTime, time);
-    lastTime = time;
+    const dt = clock.step(time);
     const { forward, right } = flyAxis(keys);
     if (forward !== 0 || right !== 0) {
       acquireLease();
@@ -172,7 +204,7 @@ export function attachViewportFlyKeys(
 
   const ensureLoop = () => {
     if (frameId !== 0) return;
-    lastTime = null;
+    clock.press(now());
     frameId = requestFrame(tick);
   };
 

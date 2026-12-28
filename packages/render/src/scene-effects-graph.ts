@@ -200,7 +200,7 @@ export class SceneEffectsGraph {
         if (!camera) throw new Error("Spatial effects require a camera.");
         // Where a Display Color pass takes linear colour, that pass applies the effects: no full-size compose. It draws at
         // its source's size, which an authored stack may have reduced: the compose then brings it to the render size.
-        const composedElsewhere = plan.sceneLinear && !options.authoredOutputReduced &&
+        const composedElsewhere = plan.sceneLinear && !!(plan.bloom || plan.imageProcessing) && !options.authoredOutputReduced &&
           !gpuDebugOff(graph.scene, "mergedcompose");
         const geometryDepth = options.geometryOverSceneDepth ? this.depthTexture ?? options.geometryOverSceneDepth.authoredDepthTexture : undefined;
         const ownsScene = this.sceneColorTexture !== null;
