@@ -211,6 +211,10 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     await expect.poll(async () => { const box = await swatch.boundingBox(); return box && [Math.round(box.width), Math.round(box.height)]; }).toEqual([48, 48]);
 
     await setTouchTargetSize(page, 2);
+    await page.getByTestId("global-search").tap();
+    const close = (await page.getByRole("button", { name: "Close", exact: true }).boundingBox())!;
+    expect(close.y + close.height).toBeLessThanOrEqual((await page.getByTestId("global-search-query").boundingBox())!.y);
+    await page.keyboard.press("Escape");
     for (const { path, ready, within } of EDITORS) {
       await openAssetFromBrowser(page, path);
       await expect(page.locator(ready).first(), path).toBeVisible({ timeout: 30_000 });
@@ -249,6 +253,11 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     await openOnPhone(page, "assets/Ground.tilemap.hasset");
     await expect(page.getByTestId("tilemap-tool-picker")).toBeVisible();
     expect(await faults(page, '[data-testid="tilemap-paint-toolbar"]')).toEqual([]);
+    // Nor do a list's buttons and grips take the room its numbers need.
+    await openOnPhone(page, "assets/World.globalparams.hasset");
+    await expect(axes).toHaveCount(4);
+    for (const axis of await axes.all()) expect((await axis.boundingBox())!.width).toBeGreaterThanOrEqual(34);
+    expect(await faults(page, '[data-testid="global-parameter-list"]')).toEqual([]);
   });
 
   test("wraps the New Project dialog's choices and enlarges the Homepage's sections at 2x", async ({ page }) => {
