@@ -97,8 +97,6 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
       try {
         catalog = await readCatalog(slot.run, slot.index);
       } catch (error) {
-        // Deleted or moved since its folder was listed.
-        if (isStorageNotFound(error) && !(await storage.exists(path))) continue;
         if (!(error instanceof UnreadableAssetError)) throw error;
         if (host.roots.get(root.id) !== root) break;
         // One broken file (empty, cut short, a Git LFS pointer) must not hide the rest of the project.
@@ -126,8 +124,9 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
 }
 
 /**
- * A save can land between a scan's bounded header reads; read that file again once it is done. Null for a file that the
- * registry this scan is for has written itself since: its own entry stays, whatever the scan reads.
+ * A save can land between a scan's bounded header reads; read that file again once it is done. Null for a file deleted or
+ * moved since its folder was listed, and for one that the registry this scan is for has written itself since: its own
+ * entry stays, whatever the scan reads.
  */
 async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageReader, path: string, sizeHint: number | null | undefined) {
   for (let attempt = 1; ; attempt++) {
@@ -137,10 +136,11 @@ async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageRea
       return { ...catalog, header: await headerFollowingCodeSource(storage, path, catalog.header) };
     }
     catch (error) {
-      // Gone though it is there: another file took its place meanwhile. Some hosts also report one they cannot open so.
-      const replaced = isStorageNotFound(error) && await storage.exists(path);
+      const missing = isStorageNotFound(error);
+      if (missing && !(await storage.exists(path))) return null;
+      // Missing though it is there: another file took its place meanwhile. Some hosts also report one they cannot open so.
       // Unreadable now, it may be an asset that is being created, whose file a browser makes empty first.
-      if (!(replaced || error instanceof SourceRevisionChangedError || error instanceof UnreadableAssetError)) throw error;
+      if (!(missing || error instanceof SourceRevisionChangedError || error instanceof UnreadableAssetError)) throw error;
       if (await host.scannedWriteSettled(path)) return null;
       if (error instanceof UnreadableAssetError) throw error;
       if (attempt === 3) throw error;

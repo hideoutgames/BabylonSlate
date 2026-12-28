@@ -1686,6 +1686,22 @@ describe("AssetRegistry", () => {
       expect(registry.getByGuid("edited")?.path).toBe("assets/moved.hasset");
     });
 
+    it("ends although a file it finds gone is there again a moment later, which the next rescan reads", async () => {
+      const { storage, registry, rescan, read, reads } = await openedProject();
+      const path = "assets/fx/edited.hasset";
+      await writeAsset(storage, path, { guid: "edited", type: "Material", name: "After!" });
+      const exists = storage.exists.bind(storage);
+      let gone = true;
+      reads.mockImplementationOnce(async () => { throw new StorageNotFoundError(path); }).mockImplementation(read);
+      vi.spyOn(storage, "exists").mockImplementation(async (asked) => {
+        if (asked === path && gone) { gone = false; return false; }
+        return exists(asked);
+      });
+      await rescan();
+      await rescan();
+      expect(registry.getByPath(path)?.header.name).toBe("After!");
+    });
+
     it("keeps an asset id with the root mounted first when both hold it", async () => {
       const { storage, registry, rescan } = await openedProject();
       await writeAsset(storage, "plugin/assets/own.hasset", { guid: "shared", type: "Material", name: "Plugin" });
