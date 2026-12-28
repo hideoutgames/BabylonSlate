@@ -37,6 +37,13 @@ describe("Sound Handle nodes", () => {
     expect([ctx.getSoundVolume(sound), ctx.getSoundVolume({ Id: 0 }), ctx.getSoundVolume(null)]).toEqual([0, 0, 0]);
   });
 
+  it("plays at full volume, and reads so, when Volume is not a number", () => {
+    const { ctx, commands } = soundContext();
+    const sound = ctx.playSound("clip", Number.NaN);
+    expect(commands[0]).toMatchObject({ type: "playSound", volume: 1 });
+    expect(ctx.getSoundVolume(sound)).toBe(1);
+  });
+
   it("names each script voice by its handle and drives it through the handle", () => {
     const { ctx, voices, commands, emit } = soundContext();
     const first = ctx.playSound("clip", 0.5);
