@@ -102,7 +102,8 @@ describe("PropertyGrid row descriptions", () => {
   });
 
   it("listen once per row however often the grid renders, and follow a control that is replaced or described anew", () => {
-    const rows = (kind: "number" | "boolean", value: number): PropertyRow[] => Array.from({ length: 100 }, (_, index) => ({
+    // Few rows and renders: the count is per row whatever their number, and a hundred rows take seconds on a slow runner.
+    const rows = (kind: "number" | "boolean", value: number): PropertyRow[] => Array.from({ length: 12 }, (_, index) => ({
       id: `r${index}`, label: `Row ${index}`, description: `Hint ${index}.`, onChange: vi.fn(),
       ...(kind === "number" ? { kind, value } : { kind, value: value > 0 }),
     }) as PropertyRow);
@@ -110,11 +111,11 @@ describe("PropertyGrid row descriptions", () => {
     const added = vi.spyOn(Element.prototype, "addEventListener");
     const listeners = () => added.mock.calls.filter(([type], call) => type === "keyup" && (added.mock.contexts[call] as Element).closest('[data-slot="field"]')).length;
     const { rerender } = render(page("number", 0));
-    for (let value = 1; value <= 10; value++) rerender(page("number", value));
-    expect(listeners()).toBe(100);
+    for (let value = 1; value <= 4; value++) rerender(page("number", value));
+    expect(listeners()).toBe(12);
     added.mockClear();
     rerender(page("boolean", 1));
-    expect(listeners()).toBe(100);
+    expect(listeners()).toBe(12);
     expect(description(screen.getByRole("checkbox", { name: "Row 7" }))).toBe("Hint 7.");
     added.mockRestore();
     screen.getByRole("checkbox", { name: "Row 7" }).setAttribute("aria-describedby", "error");

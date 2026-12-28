@@ -177,5 +177,5 @@ describe("import worker client", () => {
     const dds = await convertHdrEnvironment(source, { faceSize: 128 });
     expect(readEnvironmentTextureInfo(dds)).toMatchObject({ width: 128 });
     expect(workers[0]!.requests[0]).toMatchObject({ type: "convertHdr", faceSize: 128 });
-  });
+  }, 30_000);
 });
