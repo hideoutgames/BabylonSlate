@@ -24,6 +24,7 @@ import {
   dispatchTouchEvent,
   stubPointerCapture,
 } from "./test-support/pointer-events";
+import { strayReferences } from "./test-support/stray-references";
 
 describe("PropertyGrid", () => {
   afterEach(() => {
@@ -605,7 +606,7 @@ describe("PropertyGrid", () => {
     const button = screen.getByLabelText("Mesh");
     expect(button.textContent).toContain("Rock");
     expect(button.textContent).not.toContain("guid-rock");
-    expect(button.getAttribute("id")).toBe("property-mesh");
+    expect(button).toBe(screen.getByTestId("property-mesh"));
   });
 
   it("shows Missing Asset for a stored asset the host finds no name for", () => {
@@ -1130,7 +1131,7 @@ describe("PropertyGrid", () => {
       <PropertyGrid rows={[{ kind: "custom", id: "choices", label: "Choices", value: { choices: [] }, defaultValue, onChange, render: render_ }]} />,
     );
     const control = screen.getByTestId("custom-control");
-    expect(control.id).toBe("property-choices");
+    expect(screen.getByText("Choices", { selector: "label" }).getAttribute("for")).toBe(control.id);
     expect(control.textContent).toBe("Choices");
     expect(control.dataset.disabled).toBe("false");
 
@@ -1268,4 +1269,44 @@ it("replaces an enum value its list no longer has with the picked one", async ()
   // Typing on the closed list picks as well.
   fireEvent.keyDown(screen.getByTestId("property-blade"), { key: "b" });
   await waitFor(() => expect(written).toEqual(["bow", "axe", "bow"]));
+});
+
+describe("PropertyGrids mounted at once with the same rows, as in two open tabs", () => {
+  afterEach(cleanup);
+  const noop = () => {};
+  const mountTwice = (rows: (grid: "hidden" | "shown") => PropertyRow[]) => {
+    render(<>
+      <PropertyGrid rows={rows("hidden")} data-testid="hidden" />
+      <PropertyGrid rows={rows("shown")} data-testid="shown" />
+    </>);
+    return screen.getByTestId("shown");
+  };
+
+  it("edits its own row when the name or the On beside a checkbox is pressed", () => {
+    const changed = { hidden: vi.fn(), shown: vi.fn() };
+    const shown = mountTwice((grid) => [{ kind: "boolean", id: "hits", label: "Generate Hit Events", value: true, onChange: changed[grid] }]);
+    fireEvent.click(within(shown).getByText("On"));
+    expect(changed.shown.mock.calls).toEqual([[false]]);
+    fireEvent.click(within(shown).getByText("Generate Hit Events"));
+    expect(changed.shown.mock.calls).toEqual([[false], [false]]);
+    expect(changed.hidden).not.toHaveBeenCalled();
+  });
+
+  it("names every kind of control from its own label, and keeps the row's test id", () => {
+    const shown = mountTwice(() => [
+      { kind: "boolean", id: "hits", label: "Hits", value: true, onChange: noop },
+      { kind: "text", id: "title", label: "Title", value: "Rock", onChange: noop },
+      { kind: "text", id: "body", label: "Body", value: "Rock", multiline: true, onChange: noop },
+      { kind: "number", id: "mass", label: "Mass", value: 1, onChange: noop },
+      { kind: "slider", id: "mix", label: "Mix", value: 1, min: 0, max: 2, onChange: noop },
+      { kind: "enum", id: "mode", label: "Mode", value: "a", options: [{ value: "a", label: "A" }], onChange: noop },
+      { kind: "asset", id: "mesh", label: "Mesh", value: null, onPick: noop, onChange: noop },
+      { kind: "custom", id: "own", label: "Own", value: "x", render: ({ id }) => <input id={id} data-testid="property-own" /> },
+    ] as PropertyRow[]);
+    expect(strayReferences(shown)).toEqual([]);
+    for (const [id, name] of [["title", "Title"], ["body", "Body"], ["mass", "Mass"], ["mode", "Mode"], ["mesh", "Mesh"], ["own", "Own"]] as const) {
+      expect(within(shown).getByLabelText(name), id).toBe(within(shown).getByTestId(`property-${id}`));
+    }
+    expect(within(shown).getByRole("checkbox", { name: "Hits" })).toBe(within(shown).getByTestId("property-hits"));
+  });
 });

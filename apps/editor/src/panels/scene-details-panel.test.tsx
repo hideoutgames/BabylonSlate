@@ -1,5 +1,6 @@
+import { strayReferences } from "@haptic/editor-kit/test-support/stray-references";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { RenderEffectsSettings, SerializedActor, SerializedComponent, SerializedScene, ShadowOverrides, TagDefinition } from "@haptic/core";
@@ -2561,3 +2562,21 @@ it("preserves actor edits when editing Scene Settings after a memoized actor-onl
   }
 });
 
+it("labels its own rows and lists while another tab's Inspector shows the same Scene ids", () => {
+  const panel = <SceneDetailsPanel {...({} as IDockviewPanelProps)} />;
+  const mounted = () => {
+    cleanup();
+    render(<><div>{panel}</div><div data-testid="shown">{panel}</div></>);
+    return screen.getByTestId("shown");
+  };
+  harness.selectedActorIds = [];
+  scene().settings.sceneLayers = [{ assetGuid: "hud", enabled: true, zOrder: 0 }];
+  const settings = mounted();
+  expect(within(settings).getByTestId("scene-layer-0-z-order")).toBeTruthy();
+  expect(strayReferences(settings)).toEqual([]);
+  scene().actors = [createActor("label", "Texts", { components: [createText3DComponent("text3d"), createText2DComponent("text2d")] })];
+  harness.selectedActorIds = ["label"];
+  const actor = mounted();
+  expect(within(actor).getByTestId("text3d-text-text3d-editor")).toBeTruthy();
+  expect(strayReferences(actor)).toEqual([]);
+});

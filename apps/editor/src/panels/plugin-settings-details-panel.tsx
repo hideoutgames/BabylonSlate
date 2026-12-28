@@ -1,5 +1,5 @@
 import type { IDockviewPanelProps } from "dockview-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDownIcon, Trash2Icon } from "lucide-react";
 import {
   ClassPicker,
@@ -42,6 +42,7 @@ import {
 
 export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
+  const fieldsId = useId();
   const { documentId } = useDocumentWorkspace();
   const { applyAssetDocumentChange } = useDocumentActions();
   const { assetRegistry, pluginDescriptors } = useRegistryState();
@@ -141,7 +142,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
         ) : null}
         <PropertyGrid rows={identityRows} />
         <Field data-disabled={readOnly || undefined}>
-          <FieldLabel htmlFor="plugin-settings-icon">Icon Key</FieldLabel>
+          <FieldLabel htmlFor={`${fieldsId}-icon`}>Icon Key</FieldLabel>
           <SearchDropdown
             title="Plugin Icon"
             placeholder="Search Icons"
@@ -159,7 +160,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
             data-testid="plugin-settings-icon-menu"
           >
             <Button
-              id="plugin-settings-icon"
+              id={`${fieldsId}-icon`}
               type="button"
               variant="outline"
               size="sm"
@@ -174,7 +175,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
         </Field>
         <Field>
           <MultilineTextField
-            id="plugin-settings-description"
+            id={`${fieldsId}-description`}
             label="Description"
             value={settings.description}
             disabled={readOnly}
@@ -228,11 +229,11 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
                 className="rounded-md border border-border p-2"
               >
                 <Field>
-                  <FieldLabel htmlFor={`plugin-dependency-${index}`}>
+                  <FieldLabel htmlFor={`${fieldsId}-dependency-${index}`}>
                     Plugin
                   </FieldLabel>
                   <Input
-                    id={`plugin-dependency-${index}`}
+                    id={`${fieldsId}-dependency-${index}`}
                     value={dependency?.settings.displayName ?? dep.guid}
                     readOnly
                   />

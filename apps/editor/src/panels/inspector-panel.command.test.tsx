@@ -1,3 +1,4 @@
+import { strayReferences } from "@haptic/editor-kit/test-support/stray-references";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -108,4 +109,11 @@ describe("Inspector Command Name", () => {
       "reserved",
     );
   });
+});
+
+it("labels a console command's fields in its own Inspector while another tab's is mounted", () => {
+  renderCommandInspector();
+  const shown = renderCommandInspector().container;
+  expect(shown.querySelectorAll("label[for]").length).toBeGreaterThan(2);
+  expect(strayReferences(shown)).toEqual([]);
 });

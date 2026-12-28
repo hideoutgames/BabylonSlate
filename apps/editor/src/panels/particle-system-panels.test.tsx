@@ -1,3 +1,4 @@
+import { strayReferences } from "@haptic/editor-kit/test-support/stray-references";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -351,4 +352,12 @@ describe("ParticleSystemPreview", () => {
       expect(latest?.kind === "graph" && latest.document.settings.capacity).toBe(512);
     });
   });
+});
+
+it("labels its emitters while another Particle System is open", () => {
+  const editor = <ParticleSystemEditor payload={{ emitterGuids: ["em-1"] }} onChange={() => {}} />;
+  render(<><div>{editor}</div><div data-testid="shown">{editor}</div></>);
+  const shown = screen.getByTestId("shown");
+  expect(shown.querySelector("label[for]")).toBeTruthy();
+  expect(strayReferences(shown)).toEqual([]);
 });

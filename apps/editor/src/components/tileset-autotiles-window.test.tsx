@@ -1,3 +1,4 @@
+import { strayReferences } from "@haptic/editor-kit/test-support/stray-references";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
@@ -552,4 +553,11 @@ describe("TilesetAutotiles", () => {
     expect(byId("tileset-autotiles-empty")).toBeTruthy();
     expect(onChange).toHaveBeenCalledTimes(3);
   });
+});
+
+it("names its Layout choice while another Tileset's Autotiles are open", () => {
+  renderWindow(sheet(4, 4, [GROUND_SIDES]));
+  const shown = render(<Harness initial={sheet(4, 4, [GROUND_SIDES])} onChange={vi.fn()} />).container;
+  expect(shown.querySelector("[aria-labelledby]")).toBeTruthy();
+  expect(strayReferences(shown)).toEqual([]);
 });
