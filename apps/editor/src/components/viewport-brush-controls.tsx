@@ -59,7 +59,7 @@ export function BrushRailTools({ brush }: { brush: ViewportBrush }) {
           <Tooltip key={value}>
             <TooltipTrigger
               render={
-                <ToggleGroupItem value={value} aria-label={label} data-testid={`scene-brush-tool-${value}`}>
+                <ToggleGroupItem value={value} className="toolbar-island-tool" aria-label={label} data-testid={`scene-brush-tool-${value}`}>
                   <Icon />
                 </ToggleGroupItem>
               }

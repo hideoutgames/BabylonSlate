@@ -179,6 +179,7 @@ function lastCommit(): MaterialDocument {
 describe("Material preview panel", () => {
   it("stores the chosen primitive on the document", () => {
     render(<MaterialPreviewPanel {...panelProps} />);
+    expect(screen.getByTestId("material-preview-mesh").querySelector('[aria-pressed="true"]')!.classList).toContain("toolbar-island-tool");
     fireEvent.click(screen.getByTestId("material-preview-mesh-cylinder"));
     expect(lastCommit().preview.mesh).toBe("cylinder");
   });

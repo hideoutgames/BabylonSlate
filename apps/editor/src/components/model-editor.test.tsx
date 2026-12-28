@@ -247,6 +247,7 @@ describe("ModelPreview", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle.classList).toContain("toolbar-island-tool");
     rerender(preview("reopened"));
     expect(screen.getByTestId("model-show-collision").getAttribute("aria-pressed")).toBe("false");
   });
@@ -344,6 +345,7 @@ describe("ModelColliders", () => {
     fireEvent.click(screen.getByTestId("model-add-collider-box"));
     expect(screen.getByTestId("model-collider-gizmo-tools")).toBeTruthy();
     expect(screen.getByTestId("model-collider-gizmo-translate")).toBeTruthy();
+    expect(screen.getByTestId("model-collider-gizmo-tools").querySelector('[aria-pressed="true"]')!.classList).toContain("toolbar-island-tool");
     expect(screen.getByTestId("model-collider-gizmo-rotate")).toBeTruthy();
     expect(screen.getByTestId("model-collider-gizmo-scale")).toBeTruthy();
   });

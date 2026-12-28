@@ -557,6 +557,10 @@ describe("Particle preview recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     fireEvent.click(loop);
     await waitFor(() => expect(screen.getByTestId("particle-preview-loop").getAttribute("aria-pressed")).toBe("true"));
+    for (const id of ["particle-preview-loop", "particle-preview-play"]) {
+      expect(screen.getByTestId(id).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByTestId(id).classList).toContain("toolbar-island-tool");
+    }
     clock.advance(2000);
     expect(next.handleCommand).toHaveBeenCalledTimes(nextAssigns);
     // Resuming continues: the pause before the replay starts again.

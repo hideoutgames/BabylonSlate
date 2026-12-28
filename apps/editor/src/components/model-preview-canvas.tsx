@@ -411,6 +411,7 @@ export function ModelPreviewCanvas({
           <Toggle
             size="sm"
             variant="outline"
+            className="toolbar-island-tool"
             pressed={showCollision}
             onPressedChange={setShowCollision}
             aria-label="Show Collision"
@@ -437,6 +438,7 @@ export function ModelPreviewCanvas({
                 <ToggleGroupItem
                   key={tool.value}
                   value={tool.value}
+                  className="toolbar-island-tool"
                   aria-label={tool.label}
                   data-testid={`model-collider-gizmo-${tool.value}`}
                 >

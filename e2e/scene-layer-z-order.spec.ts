@@ -106,10 +106,15 @@ async function editorMapping(page: Page, a: { id: string; x: number; y: number }
   const ku = (fb.x - fa.x) / (b.x - a.x), kv = (fb.y - fa.y) / (b.y - a.y);
   return (x: number, y: number) => ({ u: fa.x + (x - a.x) * ku, v: fa.y + (y - a.y) * kv });
 }
-/** Steps to canvas fractions in Play: the Fullscreen 1920 × 1080 px design canvas, widened to the output. */
+/**
+ * Steps to canvas fractions in Play: the Fullscreen 1920 × 1080 px design canvas, widened to the output. Play's canvas
+ * starts at the drawing size of the editor's viewport and takes its own at its first resize, so the mapping waits until
+ * the drawing size has the shape of the canvas's box: read before that, it puts every point in the wrong place.
+ */
 async function playMapping(canvas: Locator) {
-  const { width, height } = await canvas.evaluate((node: HTMLCanvasElement) => ({ width: node.width, height: node.height }));
-  const aspect = width / height;
+  const shape = () => canvas.evaluate((node: HTMLCanvasElement) => ({ drawn: node.width / node.height, box: node.clientWidth / node.clientHeight }));
+  await expect.poll(async () => { const { drawn, box } = await shape(); return Math.abs(drawn / box - 1); }, { timeout: 30_000 }).toBeLessThan(0.01);
+  const aspect = (await shape()).drawn;
   const viewHeight = aspect >= 16 / 9 ? 1080 : 1920 / aspect, viewWidth = viewHeight * aspect;
   return (x: number, y: number) => ({ u: 0.5 + x * STEP / viewWidth, v: 0.5 - y * STEP / viewHeight });
 }

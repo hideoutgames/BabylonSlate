@@ -73,6 +73,7 @@ export function GraphToolColumn({
           <IslandIconButton
             label={menuOpen ? "Close Add Node" : "Add Node"}
             side="right"
+            className="toolbar-island-tool"
             aria-pressed={menuOpen}
             // Counts as inside the open menu, so pressing it closes the menu once, through its click.
             data-popup-picker=""
@@ -96,6 +97,7 @@ export function GraphToolColumn({
             key={tool.mode}
             label={tool.label}
             side="right"
+            className="toolbar-island-tool"
             aria-pressed={mode === tool.mode}
             disabled={menuOpen}
             onClick={() => onModeChange(tool.mode)}

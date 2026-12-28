@@ -624,6 +624,7 @@ export function ViewportToolbar({
                         render={
                           <ToggleGroupItem
                             value={tool.id}
+                            className="toolbar-island-tool"
                             aria-label={tool.label}
                             aria-keyshortcuts={chord ? ariaKeyShortcuts(chord) : undefined}
                             data-testid={`${testIdPrefix}gizmo-tool-${tool.key}`}
@@ -687,6 +688,7 @@ export function ViewportToolbar({
                     <Toggle
                       variant="outline"
                       size="sm"
+                      className="toolbar-island-tool"
                       aria-label="Snap Grid"
                       aria-keyshortcuts={snapChord ? ariaKeyShortcuts(snapChord) : undefined}
                       {...snapMenu}
@@ -738,6 +740,7 @@ export function ViewportToolbar({
                   <Toggle
                     variant="outline"
                     size="sm"
+                    className="toolbar-island-tool"
                     aria-label="Drag Select"
                     aria-keyshortcuts={dragSelectChord ? ariaKeyShortcuts(dragSelectChord) : undefined}
                     pressed={dragSelectActive}
@@ -863,7 +866,7 @@ export function ViewportToolbar({
                     aria-keyshortcuts={gameCameraChord ? ariaKeyShortcuts(gameCameraChord) : undefined}
                     {...gameCameraMenu}
                     aria-haspopup="dialog"
-                    className="aria-disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
+                    className="toolbar-island-tool aria-disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
                     // Not `disabled`: its tooltip and Camera Speed stay in reach.
                     aria-disabled={!hasDefaultCamera || undefined}
                     pressed={previewGameCamera && hasDefaultCamera}
