@@ -45,6 +45,15 @@ describe("SceneLayer control state", () => {
     expect(f.updates.at(-1)?.properties).toMatchObject({ lowerValue: 2, upperValue: 10 });
   });
 
+  it("increments from a partial last step to the whole step before it", () => {
+    const f = fixture(), slider = f.add("2DSliderComponent", { min: 0, max: 100, step: 30, value: 100 });
+    f.runtime.invoke(slider, "incrementUIControl", { delta: -1 });
+    expect(slider.getVariable("value")).toBe(90);
+    f.runtime.adjust(slider, "right");
+    f.runtime.adjust(slider, "left");
+    expect(slider.getVariable("value")).toBe(90);
+  });
+
   it("keeps radio selections exclusive within a group and layer while preserving other groups", () => {
     const f = fixture(), first = f.add("2DRadioButtonComponent", { group: "difficulty", checked: true });
     const second = f.add("2DRadioButtonComponent", { group: "difficulty" });

@@ -1,5 +1,6 @@
 import {
   clampUIControl2DValue,
+  stepUIControl2DValue,
   isUIControl2DClass,
   normalizeUIControl2DText,
   parseUIControl2DProperties,
@@ -172,7 +173,7 @@ export class UIControls2DRuntime {
       return this.change(component, properties, { value: clampUIControl2DValue(args.value, properties) }, proposed);
     }
     if (name === "incrementUIControl" && numericClasses.has(component.classId) && finite(args.delta)) {
-      return this.change(component, properties, { value: clampUIControl2DValue(properties.value + args.delta * (properties.step || 1), properties) }, proposed);
+      return this.change(component, properties, { value: stepUIControl2DValue(properties.value, args.delta, properties, properties.step || 1) }, proposed);
     }
     if (name === "setUIControlRange" && component.classId === "2DRangeSliderComponent" && finite(args.lowerValue) && finite(args.upperValue)) {
       const lower = clampUIControl2DValue(args.lowerValue, properties), upper = clampUIControl2DValue(args.upperValue, properties);
@@ -224,7 +225,7 @@ export class UIControls2DRuntime {
     if (dropdown) return this.invoke(component, "setUIControlSelectedIndex", {
       index: Math.max(Math.min(0, p.selectedIndex), Math.min(p.options.length - 1, p.selectedIndex + direction)),
     });
-    const value = clampUIControl2DValue((range ? p.lowerValue : p.value) + direction * (p.step || (p.max - p.min) / 100), p);
+    const value = stepUIControl2DValue(range ? p.lowerValue : p.value, direction, p, p.step || (p.max - p.min) / 100);
     return range ? this.invoke(component, "setUIControlRange", { lowerValue: Math.min(value, p.upperValue), upperValue: p.upperValue })
       : this.invoke(component, "setUIControlValue", { value });
   }
