@@ -1390,6 +1390,40 @@ describe("material compiler", () => {
     expect(materialProgramCensus(engine)).toMatchObject({ builds: 2, programs: 2, sameShaderRebuilds: 1 });
   });
 
+  it.each(["surface", "postProcess"] as const)("builds a %s Material whole each time another of its textures arrives, under the program it had", async (domain) => {
+    const scene = host();
+    const doc = createDefaultMaterialDocument("Textured", domain);
+    const [colour, result] = domain === "surface" ? ["rgb", "baseColor"] as const : ["rgba", "color"] as const;
+    const position = { x: 0, y: 0 }, guids = ["first", "second", "third"];
+    for (const guid of guids) doc.nodes.push({ id: guid, type: "texture.sample", position, properties: { textureGuid: guid } });
+    doc.nodes.push({ id: "two", type: "math.multiply", position, properties: {} }, { id: "all", type: "math.multiply", position, properties: {} });
+    doc.edges = [["first", colour, "two", "a"], ["second", colour, "two", "b"], ["two", "out", "all", "a"], ["third", colour, "all", "b"], ["all", "out", "output", result]]
+      .map(([sourceNodeId, sourcePinId, targetNodeId, targetPinId], index) => ({ id: `e${index}`, sourceNodeId: sourceNodeId!, sourcePinId: sourcePinId!, targetNodeId: targetNodeId!, targetPinId: targetPinId! }));
+    const loaded = new Set<string>();
+    const textures = new Map(guids.map((guid) => {
+      const texture = new Texture(null, scene, true, false);
+      disposers.push(() => texture.dispose());
+      vi.spyOn(texture, "isReady").mockImplementation(() => loaded.has(guid));
+      return [guid, texture];
+    }));
+    const failures = vi.fn();
+    const compiled = compileMaterialPlan(planFor(doc), { scene, name: "textured", resolveTexture: (guid) => textures.get(guid) ?? null, onTextureError: failures });
+    if (!compiled.ok) throw new Error("compile failed");
+    disposers.push(() => compiled.dispose());
+    await compiled.ready;
+    const { material } = compiled, program = [material.buildId, material.compiledShaders], builds = vi.fn();
+    material.onBuildObservable.add(builds);
+    for (const [index, guid] of guids.entries()) {
+      loaded.add(guid);
+      textures.get(guid)!.onLoadObservable.notifyObservers(textures.get(guid)!);
+      // What is kept per build (shadow shapes, reflections) stays the same Material's while the build waits for its code.
+      expect(material.buildId).toBe(program[0]);
+      await vi.waitFor(() => expect(builds.mock.calls.length + failures.mock.calls.length).toBe(index + 1));
+      expect(failures).not.toHaveBeenCalled();
+      expect([material.buildId, material.compiledShaders]).toEqual(program);
+    }
+  });
+
   it("carries a constant value onto its input block", () => {
     const scene = host();
     const doc = createDefaultMaterialDocument();

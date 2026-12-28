@@ -1113,9 +1113,17 @@ export function compileMaterialPlan(
   // Babylon's first build of a page waits for its blocks' shader code and finishes in a callback, where nothing hears a
   // block that throws: the build would stay in progress and `ready` pending for good. It fails as any other build does.
   let building = false;
+  // Babylon skips a block that already carries the id a build starts with. A rebuild that kept its program was given the
+  // id its blocks were last built under (`shareCompiledProgram`, `shareNamedProgram`), so the next would skip them all
+  // and generate no shader: every build starts under an id no block has. Until it ends, the Material keeps the one it had.
   const build = () => {
+    const id = material.buildId;
+    material.buildId = freshBuildId();
     building = true;
-    try { material.build(); } finally { building = false; }
+    try { material.build(); } finally {
+      building = false;
+      if (nodeMaterialBuildInProgress(material)) material.buildId = id;
+    }
   };
   const deferred = material as unknown as { _finishBuildProcess(...args: unknown[]): void; _buildIsInProgress: boolean };
   const finishBuild = deferred._finishBuildProcess;
