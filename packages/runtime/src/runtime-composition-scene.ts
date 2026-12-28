@@ -42,12 +42,13 @@ function sceneAcquisition(rt: RuntimeComposition): AcquireRuntimeScene | undefin
   })));
 }
 
-export function createStreams(rt: RuntimeComposition): SceneStreams {
+export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDriverOptions, "assetCatalog">): SceneStreams {
   return new SceneStreams(rt.admission, {
     world: () => rt.world,
     stopped: () => rt.stopped,
     physicsWorldKind: () => rt.physics.kind,
     sceneDocument: (key) => rt.sceneLibrary.get(key),
+    assetName: (guid) => options.assetCatalog?.find((entry) => entry.guid === guid)?.name,
     sceneGuid: (key) => rt.sceneGuidByKey.get(key) ?? key,
     acquireScene: () => sceneAcquisition(rt),
     cooperativeLoading: () => rt.cooperativeSceneLoading ?? {},
