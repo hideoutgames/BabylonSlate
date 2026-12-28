@@ -122,12 +122,11 @@ Other usages are **Skybox** and **Particle**.
 
 | magFilter | minFilter | Filter | Mipmaps |
 | --- | --- | --- | --- |
-| `LINEAR` or none | any with `MIPMAP`, or none | Linear | Automatic |
-| `LINEAR` or none | `NEAREST` or `LINEAR` | Linear | Off |
+| `LINEAR` or none | any or none | Linear | Automatic |
 | `NEAREST` | `NEAREST`, `LINEAR` or none | Nearest | Automatic |
 | `NEAREST` | any with `MIPMAP` | Nearest | On |
 
-Haptic always blends between the two nearest smaller versions, and blends the pixels within them. A file that asks for `LINEAR` without `MIPMAP` can shimmer at a distance, as it does in other glTF viewers: set **Mipmaps** to **Automatic** on its Textures to stop it.
+Haptic always blends between the two nearest smaller versions, and blends the pixels within them. A `minFilter` of `LINEAR` or `NEAREST` asks for no smaller versions at all. Haptic does not follow that for a Linear texture, as many apps write it by default and distant surfaces would shimmer. To follow it, set **Mipmaps** to **Off** on the Texture.
 
 ### Environment cubes
 

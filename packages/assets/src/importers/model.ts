@@ -129,7 +129,7 @@ function uniqueImportName(type: ImportResult["type"], base: string, usedNames: U
 function samplerSuffix({ nearest, settings }: GltfTextureSampler): string {
   const { wrapU, wrapV, mipmaps } = settings ?? {};
   const wraps = wrapU === wrapV ? [wrapU && TEXTURE_WRAP_LABELS[wrapU]] : [wrapU && `${TEXTURE_WRAP_LABELS[wrapU]}_U`, wrapV && `${TEXTURE_WRAP_LABELS[wrapV]}_V`];
-  return [...wraps, nearest && "Nearest", mipmaps && (mipmaps === "on" ? "Mipmaps" : "No_Mipmaps")].flatMap((word) => word ? [`_${word}`] : []).join("");
+  return [...wraps, nearest && "Nearest", mipmaps && "Mipmaps"].flatMap((word) => word ? [`_${word}`] : []).join("");
 }
 
 function importFromBrowse(

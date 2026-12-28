@@ -616,15 +616,13 @@ const GL_MIRRORED_REPEAT = 33648;
 const wrapOf = (value: unknown) => value === GL_CLAMP_TO_EDGE ? "clamp" : value === GL_MIRRORED_REPEAT ? "mirror" : "repeat";
 
 /**
- * A glTF sampler as a Texture asset and the Texture Sample that reads it say it. minFilter only chooses whether smaller
- * versions are read at a distance (its values from 9984 on): Haptic blends the two nearest versions where one of the
- * MIPMAP values reads one, and blends texels where a NEAREST minFilter would not. Without a filter, glTF leaves it to Haptic.
+ * A glTF sampler as a Texture asset and the Texture Sample that reads it say it. A Linear sample keeps its smaller
+ * versions whatever minFilter says: exporters write LINEAR without them by default, and distant surfaces would shimmer.
+ * A Nearest one has them only where minFilter is one of the MIPMAP values (9984 on).
  */
 function gltfTextureSampler(sampler: Record<string, unknown> | undefined): GltfTextureSampler {
-  const nearest = sampler?.magFilter === GL_NEAREST, { minFilter } = sampler ?? {};
-  const shrinks = typeof minFilter === "number" ? minFilter >= GL_NEAREST_MIPMAP_NEAREST : null;
-  // Automatic already is what most files ask for: smaller versions for a Linear sample, none for a Nearest one.
-  const mipmaps = shrinks === null || shrinks !== nearest ? "auto" : shrinks ? "on" : "off";
+  const nearest = sampler?.magFilter === GL_NEAREST;
+  const mipmaps = nearest && Number(sampler?.minFilter) >= GL_NEAREST_MIPMAP_NEAREST ? "on" : "auto";
   return { nearest, settings: textureSampler({ wrapU: wrapOf(sampler?.wrapS), wrapV: wrapOf(sampler?.wrapT), mipmaps }) };
 }
 

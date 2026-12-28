@@ -84,8 +84,8 @@ describe("importing a glTF file", () => {
       ["repeats, blended, with mip levels", {}, { usage: "albedo" }, ""],
       ["repeats when it says so", { wrapS: REPEAT, wrapT: REPEAT, magFilter: LINEAR, minFilter: SHRINKS }, { usage: "albedo" }, ""],
       ["clamps U and mirrors V", { wrapS: CLAMP, wrapT: MIRROR }, { usage: "albedo", wrapU: "clamp", wrapV: "mirror" }, ""],
-      ["blends without mip levels", { magFilter: LINEAR, minFilter: LINEAR }, { usage: "albedo", mipmaps: "off" }, ""],
-      ["reads no mip levels for a nearest minFilter", { minFilter: NEAREST }, { usage: "albedo", mipmaps: "off" }, ""],
+      ["keeps mip levels where the file asks for none", { magFilter: LINEAR, minFilter: LINEAR }, { usage: "albedo" }, ""],
+      ["keeps mip levels for a nearest minFilter", { minFilter: NEAREST }, { usage: "albedo" }, ""],
       ["blends mip levels, whichever it asks for", { minFilter: 9984 }, { usage: "albedo" }, ""],
       ["keeps hard texels", { magFilter: NEAREST }, { usage: "pixelArt" }, " nearest"],
       ["keeps hard texels without mip levels", { magFilter: NEAREST, minFilter: NEAREST }, { usage: "pixelArt" }, " nearest"],
@@ -95,12 +95,12 @@ describe("importing a glTF file", () => {
     });
 
     it("makes one image a Texture for each way it is sampled, named for it, and one for uses that agree", async () => {
-      expect(await sampled([{ wrapS: CLAMP, wrapT: CLAMP }, {}, { wrapS: MIRROR }, { wrapS: CLAMP, wrapT: CLAMP, minFilter: SHRINKS }, { magFilter: NEAREST, wrapT: CLAMP }, { minFilter: LINEAR }])).toEqual({
+      expect(await sampled([{ wrapS: CLAMP, wrapT: CLAMP }, {}, { wrapS: MIRROR }, { wrapS: CLAMP, wrapT: CLAMP, minFilter: SHRINKS }, { magFilter: NEAREST, wrapT: CLAMP }, { magFilter: NEAREST, minFilter: SHRINKS }, { minFilter: LINEAR }])).toEqual({
         textures: {
           Thing_Check_Clamp: { usage: "albedo", wrapU: "clamp", wrapV: "clamp" }, Thing_Check: { usage: "albedo" }, Thing_Check_Mirror_U: { usage: "albedo", wrapU: "mirror" },
-          Thing_Check_Clamp_V_Nearest: { usage: "pixelArt", wrapV: "clamp" }, Thing_Check_No_Mipmaps: { usage: "albedo", mipmaps: "off" },
+          Thing_Check_Clamp_V_Nearest: { usage: "pixelArt", wrapV: "clamp" }, Thing_Check_Nearest_Mipmaps: { usage: "pixelArt", mipmaps: "on" },
         },
-        reads: ["Thing_Check_Clamp", "Thing_Check", "Thing_Check_Mirror_U", "Thing_Check_Clamp", "Thing_Check_Clamp_V_Nearest nearest", "Thing_Check_No_Mipmaps"],
+        reads: ["Thing_Check_Clamp", "Thing_Check", "Thing_Check_Mirror_U", "Thing_Check_Clamp", "Thing_Check_Clamp_V_Nearest nearest", "Thing_Check_Nearest_Mipmaps nearest", "Thing_Check"],
       });
     });
   });
