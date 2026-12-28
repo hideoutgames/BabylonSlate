@@ -6,7 +6,7 @@ import {
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { documentValuesForRuntime, runtimeValueContextFromAssets, runtimeValueContextKey, RUNTIME_VALUE_CONTEXT_TYPES, type RuntimeValueContext } from "../lib/runtime-document-values";
 import {
-  AssetFormatVersionError, AssetLoadError, isAssetSourceRevisionChanged, AUDIO_DEFAULT_SOURCE_CHUNK, FONT_FACETYPE_CHUNK_ID, FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID,
+  AssetFormatVersionError, AssetLoadError, AUDIO_DEFAULT_SOURCE_CHUNK, FONT_FACETYPE_CHUNK_ID, FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID,
   collectFoliageChunksForPlay,
   collectLandscapeChunksForPlay,
   compileText2DFontStacks, complexCollisionModelGuids, cookComplexCollisionMesh, createDefaultMigrationRegistry, gltfGeometryDecodersReady, createLimiter, createReadAhead, currentAreaEmissionChunk, decodeAreaEmission, DOCUMENT_CHUNK_ID,
@@ -551,13 +551,14 @@ async function acquireWithRetries(
     options.signal.throwIfAborted();
     /** The assets this attempt reaches beyond `roots`, by who names them. */
     const referrers = new Map<string, string>();
+    const { generation } = host.registry;
     // A retry follows a source change: it reads every catalog from storage again, trusting no earlier check.
     try { return await acquirePlayAssetSourcesAttempt(host, roots, options, attempt === 1, referrers, scriptsFrom); }
     catch (error) {
       options.signal.throwIfAborted();
       const text = error instanceof Error ? error.message : String(error);
       const assets = describePlayAssetsForMessage(host.registry, roots);
-      if (!isAssetSourceRevisionChanged(error)) {
+      if (!host.registry.isReadWorthRetrying(error, [...roots, ...referrers.keys()], generation)) {
         throw new PlayAssetPreparationError(`Asset preparation for ${options.consumer} failed: ${text}`, { assets, reason: text, cause: error });
       }
       if (attempt === 3) {

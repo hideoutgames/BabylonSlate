@@ -31,6 +31,12 @@ export async function alignCreatedTextures(host: RegistryHost, assets: readonly 
   if (guids.length > 0) await host.reconcileTextureAlignment({ guids });
 }
 
+/** Copied Textures go on as their originals do: one that waits for its encode, whose job is not the copy's, gets its own. */
+export async function encodeCopiedTextures(host: RegistryHost, assets: readonly IndexedAsset[]): Promise<void> {
+  for (const asset of assets) await maybeEnqueueTextureEncode(host, asset);
+  await alignCreatedTextures(host, assets);
+}
+
 /** `asset` with the encode settings of an unsaved `payload` in place of its saved ones; one it lacks is at its default. */
 function withUnsavedEncodeSettings(asset: IndexedAsset, payload: Record<string, unknown> | undefined): IndexedAsset {
   if (!payload) return asset;

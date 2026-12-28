@@ -172,8 +172,8 @@ export class MemoryStorageAdapter implements ProjectStorage {
     const { parent, name } = this.walk(this.split(path), false);
     const node = name ? parent.children.get(name) : undefined;
     if (!node || node.kind !== "file") throw new StorageNotFoundError(path);
-    validateStorageRange(offset, length, node.data.byteLength);
     checkStorageRevision(path, node.revision, expectedRevision);
+    validateStorageRange(offset, length, node.data.byteLength);
     const bytes = node.data.slice(offset, offset + length);
     this.reads.record("range", length);
     return { bytes, totalSize: node.data.byteLength, revision: node.revision, actualBytesRead: length };

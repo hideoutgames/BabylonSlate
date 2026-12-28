@@ -69,6 +69,12 @@ function storageError(failure: OpfsFailure, folder: ProjectFolderHandle): unknow
   }
 }
 
+/** The browser's own error for a write (storage is full, access was taken back) names no file: this one does, and keeps the error's name. */
+function unwritten(path: string, cause: unknown): Error {
+  const { name = "Error", message = String(cause) } = (cause ?? {}) as { name?: string; message?: string };
+  return Object.assign(new Error(`Could not write ${path}: ${message}`, { cause }), { name });
+}
+
 /** Serialize binding and deletion across adapters and, with Web Locks, browser tabs. */
 function withProjectLifecycle<T>(id: string, work: () => Promise<T>): Promise<T> {
   const previous = lifecycleQueues.get(id) ?? Promise.resolve();
@@ -452,7 +458,7 @@ export class OpfsStorageAdapter implements ProjectStorage {
           if (before === undefined) writeRevisions.delete(key);
           else writeRevisions.set(key, before);
         }
-        throw error;
+        throw error instanceof OpfsFailure && error.kind === "error" ? unwritten(path, error.reason()) : error;
       }
       const written = ++writeSequence;
       writeRevisions.set(key, written);
