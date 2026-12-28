@@ -90,7 +90,7 @@ describe("a texture read as Color", () => {
     try {
       const take = (guid: string, bytes: Uint8Array, read: Parameters<typeof materialTextureSampling>[0]) => acquireMaterialTexture(cache, guid, engine, bytes, materialTextureSampling(read))!.resource;
       const png = new Uint8Array([1, 2, 3]), raw = packRawRgbaTexture(2, 2, new Uint8Array(16));
-      for (const [guid, bytes] of [["png", png], ["raw", raw]] as const) {
+      for (const [guid, bytes] of [["png", png], ["raw", raw], ["ktx2", ktx2HeaderBytes(4, 4)]] as const) {
         const color = take(guid, bytes, "linearColor"), data = take(guid, bytes, "linear");
         expect([color.gammaSpace, data.gammaSpace], guid).toEqual([false, true]);
         expect(color.getInternalTexture(), guid).not.toBe(data.getInternalTexture());
@@ -105,8 +105,6 @@ describe("a texture read as Color", () => {
       // Hard texels with mip levels blend those.
       setTextureSamplers(engine, new Map([["png", { mipmaps: "on" }]]));
       expect(take("png", png, "nearestColor").gammaSpace).toBe(false);
-      // A KTX2 stays as it was.
-      expect(take("ktx2", ktx2HeaderBytes(4, 4), "linearColor").gammaSpace).toBe(true);
     } finally {
       cache.dispose();
       engine.dispose();

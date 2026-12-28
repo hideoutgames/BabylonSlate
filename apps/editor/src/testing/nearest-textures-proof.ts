@@ -10,10 +10,11 @@ import { Engine } from "@babylonjs/core/Engines/engine";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
 import {
-  acquireMaterialTexture, MaterialLibrary, materialTextureSampling, resourceCacheForEngine,
+  acquireMaterialTexture, configureKtx2DecoderRuntime, configureKtx2Transcoder, MaterialLibrary, materialTextureSampling, resourceCacheForEngine,
   setNearestTextures, setSceneRenderSettings,
 } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
@@ -38,13 +39,16 @@ async function checkerPng(dark: number, light: number): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-export async function runNearestTexturesProof() {
+/** `ktx2` is the same black and white checker, encoded. */
+export async function runNearestTexturesProof(ktx2: number[]) {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   document.getElementById("root")!.append(canvas);
   const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
   engine.setSize(WIDTH, HEIGHT);
+  configureKtx2Transcoder(KhronosTextureContainer2);
+  configureKtx2DecoderRuntime(KhronosTextureContainer2, { caps: engine.getCaps(), renderer: engine.getGlInfo().renderer });
   const scene = new Scene(engine);
   const graph = new ForwardSceneFrameGraph(scene, {});
   try {
@@ -121,11 +125,11 @@ export async function runNearestTexturesProof() {
     const loadedWhileOn = await capture();
     setNearestTextures(engine, false);
     const light: Record<string, number> = {};
-    for (const [name, colorSpace, tiling] of [
-      ["fine color", "color", 400], ["fine data", "data", 400],
-      ["large color", "color", 1], ["large data", "data", 1],
+    for (const [name, colorSpace, tiling, bytes] of [
+      ["fine color", "color", 400, null], ["fine data", "data", 400, null],
+      ["large color", "color", 1, null], ["large data", "data", 1, null], ["large encoded color", "color", 1, new Uint8Array(ktx2)],
     ] as const) {
-      textures.set(name, await checkerPng(0, 255));
+      textures.set(name, bytes ?? await checkerPng(0, 255));
       const blended = await material(name, colorSpace, tiling);
       for (const strip of strips) strip.material = blended;
       light[name] = (await capture()).light;
