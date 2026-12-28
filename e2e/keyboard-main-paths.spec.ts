@@ -14,6 +14,18 @@ async function tabTo(page: Page, target: Locator, { back = false, limit = 90 } =
 const activeTab = (page: Page) => page.getByTestId("document-tab-active");
 const tile = (page: Page, name: string) => page.locator(`[data-testid^="content-item-assets/${name}."]`);
 
+/** Tabs to the asset grid's one stop, then moves to `target` with the arrow keys. */
+async function arrowToTile(page: Page, target: Locator): Promise<void> {
+  await expect(target).toBeVisible();
+  const stop = page.locator('[data-testid="content-browser-asset-grid"] [data-grid-key][tabindex="0"]');
+  await expect(stop).toHaveCount(1);
+  await tabTo(page, stop);
+  await page.keyboard.press("Home");
+  for (let presses = 0; presses < 40 && !(await target.evaluate((element) => element === document.activeElement)); presses++)
+    await page.keyboard.press("ArrowRight");
+  await expect(target).toBeFocused();
+}
+
 /** Creates an asset from the Content Browser's New Asset menu, whose document opens. */
 async function createAsset(page: Page, type: string, name: string): Promise<void> {
   await tabTo(page, page.getByTestId("content-browser-new-asset"));
@@ -50,7 +62,7 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
     // The closed tab had the focus: it goes to the tab now shown.
     await expect(activeTab(page)).toBeFocused();
     await expect(activeTab(page)).toContainText("Content Browser");
-    await tabTo(page, tile(page, "KeyMat"));
+    await arrowToTile(page, tile(page, "KeyMat"));
     await page.keyboard.press("Space");
     await expect(tile(page, "KeyMat")).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("F2");
@@ -64,7 +76,7 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
     await expect(page.getByTestId("content-browser-new-asset")).toBeEnabled();
     await page.keyboard.press("ControlOrMeta+d");
     await expect(tile(page, "KeyTwo_2")).toBeVisible();
-    await tabTo(page, tile(page, "KeyTwo_2"));
+    await arrowToTile(page, tile(page, "KeyTwo_2"));
     await page.keyboard.press("Space");
     await page.keyboard.press("Delete");
     await tabTo(page, page.getByTestId("content-browser-delete-confirm"));
@@ -83,7 +95,7 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
     await page.keyboard.press("Enter");
     const settings = page.getByRole("dialog", { name: "Project Settings" });
     const search = settings.getByRole("textbox", { name: "Search settings" });
-    await tabTo(page, search, { back: true });
+    await expect(search).toBeFocused();
     await page.keyboard.type("Infinite Loop");
     await tabTo(page, settings.getByRole("button", { name: /^Infinite Loop Detection/ }));
     await page.keyboard.press("Enter");
@@ -105,6 +117,10 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
     await expect(page.getByTestId("graph-add-node")).toBeFocused();
     const node = page.getByRole("group", { name: "Print String", exact: true });
     await tabTo(page, node);
+    await page.keyboard.press("Shift+F10");
+    await expect(page.getByRole("menuitem", { name: "Break Links" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(node).toBeFocused();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Delete");
     await expect(node).toHaveCount(0);
@@ -117,7 +133,7 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
   });
 
   await test.step("open an asset, whose tab takes the focus", async () => {
-    await tabTo(page, tile(page, "main"));
+    await arrowToTile(page, tile(page, "main"));
     await page.keyboard.press("Space");
     await page.keyboard.press("Enter");
     await expect(activeTab(page)).toContainText("main");
@@ -143,14 +159,12 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
     await page.keyboard.press("Escape");
     await expect(outliner).toBeFocused();
 
-    // Every card of the Assets panel is a Tab stop on the way to the Inspector.
-    await tabTo(page, page.getByTestId("scene-assets-search"));
-    await page.keyboard.type("no such asset");
     const x = page.getByTestId("property-actor-position-x");
     await tabTo(page, x);
     await page.keyboard.type("3");
-    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
     await expect(x).toHaveValue(/^3/);
+    await expect(x).toBeFocused();
     const visible = page.getByRole("checkbox", { name: "Visible" });
     await tabTo(page, visible);
     await page.keyboard.press("Space");
