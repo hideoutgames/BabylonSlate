@@ -1,3 +1,4 @@
+import { componentPropertyTable } from "./component-property-table";
 import { isCustomEasingCurveRef } from "./easing";
 import { LAYER_COMPONENT_BLEND_MODES, LAYER_COMPONENT_CLASS_ID, LAYER_COMPONENT_SPACES } from "./layer-component";
 import { LIGHT_2D_CLASS_ID } from "./light-2d";
@@ -25,7 +26,7 @@ const TEXT_2D: Options = {
   verticalAlignment: TEXT2D_VERTICAL_ALIGNMENTS, overflowPolicy: TEXT2D_OVERFLOW_POLICIES,
 };
 
-const COMPONENT_VALUE_OPTIONS: ReadonlyMap<string, Options> = new Map<string, Options>([
+const COMPONENT_VALUE_OPTIONS = componentPropertyTable<readonly string[]>([
   ["MeshComponent", { meshKind: ["box", "sphere", "cylinder", "plane", "ground"], collisionMode: ["simple", "complex", "none"] }],
   ["SpriteComponent", SHADING],
   ["TilemapComponent", SHADING],
@@ -64,8 +65,7 @@ const COMPONENT_VALUE_OPTIONS: ReadonlyMap<string, Options> = new Map<string, Op
 
 /** The values a component's list property takes, in the order its Inspector row lists them; undefined for any other property. */
 export function componentValueOptions(classId: string, propertyKey: string): readonly string[] | undefined {
-  const options = COMPONENT_VALUE_OPTIONS.get(classId);
-  return options && Object.hasOwn(options, propertyKey) ? options[propertyKey] : undefined;
+  return COMPONENT_VALUE_OPTIONS.get(classId)?.get(propertyKey);
 }
 
 /** Whether a list property takes `value`: one of its options, for an Appear Transition a project's own easing curve, and an Input Space in any case. */

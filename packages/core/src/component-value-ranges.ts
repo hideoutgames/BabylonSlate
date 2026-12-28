@@ -2,6 +2,7 @@ import { AREA_RECT_LIGHT_CLASS_ID, AREA_RECT_LIGHT_RANGES } from "./area-rect-li
 import { MIRROR_CLASS_ID, MIRROR_RANGES } from "./mirror";
 import { PORTAL_CLASS_ID, PORTAL_RANGES } from "./portal";
 import { CABLE_RANGES } from "./cable-component";
+import { componentPropertyTable } from "./component-property-table";
 import { DECAL_CLASS_ID, DECAL_RANGES } from "./decal";
 import { DEFORMER_COMPONENT_CLASS_ID, DEFORMER_RANGES } from "./deformer-component";
 import { FOG_VOLUME_RANGES } from "./fog-volume";
@@ -66,7 +67,7 @@ export const PHYSICS_CONSTRAINT_RANGES = {
   distance: { min: 0 },
 } as const satisfies Record<string, ValueRange>;
 
-const COMPONENT_VALUE_RANGES: ReadonlyMap<string, Readonly<Record<string, ValueRange>>> = new Map<string, Readonly<Record<string, ValueRange>>>([
+const COMPONENT_VALUE_RANGES = componentPropertyTable<ValueRange>([
   ["CameraComponent", { fieldOfView: CAMERA_FIELD_OF_VIEW_RANGE, ...CAMERA_LENS_RANGES }],
   [PORTAL_CLASS_ID, PORTAL_RANGES],
   [MIRROR_CLASS_ID, MIRROR_RANGES],
@@ -110,6 +111,5 @@ const COMPONENT_VALUE_RANGES: ReadonlyMap<string, Readonly<Record<string, ValueR
 export function componentValueRange(classId: string, propertyKey: string): ValueRange | undefined {
   if (propertyKey === "opacity" && supportsOverlayOpacity(classId)) return OVERLAY_OPACITY_RANGE;
   if (propertyKey === "tint" && (classId === "SpriteComponent" || supportsOverlayVisualStyle(classId))) return TINT_RANGE;
-  const ranges = COMPONENT_VALUE_RANGES.get(classId);
-  return ranges && Object.hasOwn(ranges, propertyKey) ? ranges[propertyKey] : undefined;
+  return COMPONENT_VALUE_RANGES.get(classId)?.get(propertyKey);
 }
