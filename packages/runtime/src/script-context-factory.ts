@@ -483,6 +483,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     const emitter = owner instanceof ActorComponent ? owner.owner : owner;
     services.playSound?.(sound, Number(volume ?? 1), {
       emitterActorGuid: emitter?.guid ?? null,
+      // Its owner still decides whether the game pause holds it.
+      ...(emitter && !(emitter instanceof Actor) ? { unplaced: true } : {}),
       ...(voiceId ? { voiceId } : {}),
       ...extra,
     });
