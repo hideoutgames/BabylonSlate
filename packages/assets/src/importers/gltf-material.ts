@@ -183,8 +183,9 @@ export function importedGltfMaterial(
     const inset = size ? [0.5 / size.width, 0.5 / size.height] : [0, 0];
     const bounded = (name: string, from: { node: string; pin: string }, wrap: GltfWrap, margin: number[]) => {
       if (wrap === "mirror") {
-        // 1 - |(uv mod 2) - 1| runs to the edge and back.
+        // 1 - |(|uv| mod 2) - 1| runs to the edge and back. Modulo keeps the sign, so the coordinate loses its own first.
         const chain: Array<[string, string, string, Record<string, unknown>]> = [
+          [`${name}-size`, "math.abs", "value", {}],
           [`${name}-mod`, "math.mod", "a", vec2("b", margin.map(() => 2))],
           [`${name}-shift`, "math.subtract", "a", vec2("b", margin.map(() => 1))],
           [`${name}-abs`, "math.abs", "value", {}],

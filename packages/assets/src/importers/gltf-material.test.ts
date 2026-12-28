@@ -67,7 +67,7 @@ describe("imported glTF material graphs", () => {
         };
         switch (node.type) {
           case "input.uv": return uv;
-          case "math.mod": return each(["a", "b"], (a, b) => a - b * Math.floor(a / b));
+          case "math.mod": return each(["a", "b"], (a, b) => a % b);
           case "math.subtract": return each(["a", "b"], (a, b) => a - b);
           case "math.abs": return each(["value"], Math.abs);
           case "math.oneMinus": return each(["value"], (value) => 1 - value);
