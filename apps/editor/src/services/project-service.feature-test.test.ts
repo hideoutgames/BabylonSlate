@@ -864,7 +864,9 @@ describe("FeatureTest starter", () => {
     const knockerBundle = bundles.find((bundle) => bundle.classId === classIdFromClassAsset(knocker));
     expect(knockerBundle?.parentClassId).toBe(FEATURE_TEST_CODE_CLASSES.knock);
     expect(knockerBundle?.entryPoints.filter((point) => point.event === undefined).map((point) => point.name)).toEqual(["Knock"]);
-  });
+    // Every graph of the starter is compiled, checked and loaded here, which takes longer with each graph added and
+    // several times longer under coverage.
+  }, 60_000);
 
   it("wires every script graph to nodes and pins that exist", async () => {
     // A wire naming a pin its node lacks is dropped when the graph loads, so the code after it never runs and no
