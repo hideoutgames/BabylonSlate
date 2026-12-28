@@ -2831,12 +2831,12 @@ export class ProjectService {
     await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite, missing);
   }
 
-  /** The asset read at `path` is indexed elsewhere now: a folder move its open tab has yet to follow. */
-  assetMovedFrom(path: string): boolean {
+  /** Where the asset read at `path` is indexed now that a rename or move has taken it from there; null for any other path. */
+  assetMovedTo(path: string): string | null {
     const registry = this.assetRegistry;
-    if (!registry || registry.getByPath(path)) return false;
+    if (!registry || registry.getByPath(path)) return null;
     const guid = this.assetGuids.get(path);
-    return guid !== undefined && registry.getByGuid(guid) !== undefined;
+    return (guid !== undefined && registry.getByGuid(guid)?.path) || null;
   }
 
   guidForPath(path: string): string | null {

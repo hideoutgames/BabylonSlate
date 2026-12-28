@@ -7,7 +7,7 @@ import type {
   SerializedScene,
   SerializedSceneLayer,
 } from "@haptic/core";
-import { isAssetDocumentKind } from "@haptic/core";
+import { documentId, isAssetDocumentKind } from "@haptic/core";
 import { flushTextDrafts } from "@haptic/editor-kit";
 import { truncateJournal } from "@haptic/assets";
 import type { FileLock } from "@haptic/source-control";
@@ -231,6 +231,8 @@ export function useProjectSave({
       let settled = 0;
       /** Code documents left unsaved because their `.ts` changed on disk meanwhile. */
       const codeConflicts: string[] = [];
+      /** Documents left unsaved because their asset was renamed or moved meanwhile: where it is now. */
+      const moved: Array<{ path: string; label: string }> = [];
       try {
         progress.phase("audio-reverb");
         await flushAudioReverbForSave(undefined, writer);
@@ -253,8 +255,13 @@ export function useProjectSave({
           // A Content Browser delete or move between two saves leaves this
           // snapshot's path behind; writing it would bring the file back.
           // `markAllClean` skips the same documents, so a moved one stays dirty.
-          const live = documentService.getDocument(doc.id);
-          if (!live || live.ref.path !== doc.ref.path || projectService.assetMovedFrom(doc.ref.path)) continue;
+          const live = documentService.getDocument(doc.id), path = projectService.assetMovedTo(doc.ref.path);
+          if (!live || live.ref.path !== doc.ref.path || path !== null) {
+            // Its tab follows the asset before or after this; closed or deleted, there is nothing left to save.
+            const tab = live ?? (path === null ? undefined : documentService.getDocument(documentId({ ...doc.ref, path })));
+            if (path !== null && tab?.dirty) moved.push({ path, label: tab.ref.label });
+            continue;
+          }
           if (
             isAssetDocumentKind(doc.ref.kind) &&
             doc.ref.kind !== "trace" &&
@@ -353,7 +360,7 @@ export function useProjectSave({
         projectSaveState.current.complete(projectSave);
         setAutoSaveStatus(null);
         const purpose = options.reportLocked;
-        if ((blocked.length > 0 || failedAssets.length > 0) && purpose) {
+        if ((blocked.length > 0 || failedAssets.length > 0 || moved.length > 0) && purpose) {
           const registry = projectService.registry;
           setSaveFailed({
             purpose,
@@ -363,11 +370,14 @@ export function useProjectSave({
               label: registry?.getByPath(path)?.header.name ?? path.split("/").at(-1) ?? path,
               error: assetWriteErrorMessage(error),
             })),
+            moved,
           });
         }
         // A Code document left unsaved over its changed `.ts` is not saved either: File Changed on Disk asks about it.
         const outcome: SaveAllOutcome = failedAssets.length > 0 ? "assets-failed" : blocked.length > 0 ? "locked"
-          : codeConflicts.length > 0 ? "source-changed" : "saved";
+          : codeConflicts.length > 0 ? "source-changed" : moved.length > 0 ? "moved" : "saved";
+        // No further edit need come for Auto-Save to write them where they are now.
+        if (moved.length > 0) scheduleDebouncedSaveRef.current();
         flushSync(() => {
           bump();
         });
@@ -455,8 +465,9 @@ export function useProjectSave({
         if (projectService.guid !== guid) return;
         // Documents someone else has locked stay unsaved without a word: Save All names them.
         // New assets that could not be written stay unsaved; the next auto-save tries them again.
-        // A Code document whose `.ts` changed on disk stays unsaved too: its prompt is open and says so.
-        setAutoSaveStatus(outcome === "source-changed" ? null : outcome === "saved" || outcome === "locked"
+        // A Code document whose `.ts` changed on disk stays unsaved too: its prompt is open and says so. One whose asset
+        // was renamed or moved meanwhile waits for the next auto-save.
+        setAutoSaveStatus(outcome === "source-changed" || outcome === "moved" ? null : outcome === "saved" || outcome === "locked"
           ? { state: "saved" }
           : outcome === "assets-failed"
             ? { state: "error", message: "Auto-Save could not write every new asset. Use Save All to see which." }
