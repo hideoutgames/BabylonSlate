@@ -395,6 +395,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       setLocalQualityOverrides: (overrides) => handle.setLocalQualityOverrides(overrides),
       setPostProcessingEnabled: (enabled) =>
         handle.setPostProcessingEnabled(enabled),
+      setSelectionWarmUpLimit: (bytes) => handle.editor?.setSelectionWarmUpLimit(bytes),
       setAudioBudget: (bytes, enabled) => handle.setAudioBudget(bytes, enabled),
       setMaxVoices: (maxVoices) => handle.setMaxVoices(maxVoices),
     });

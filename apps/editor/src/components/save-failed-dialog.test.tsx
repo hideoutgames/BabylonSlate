@@ -24,6 +24,7 @@ const TWO_LOCKED: SaveFailed = {
     { id: "graph:assets/Hero.class.hasset", path: "assets/Hero.class.hasset", label: "Hero Class", holder: "Ada" },
   ],
   assets: [],
+  moved: [],
 };
 
 afterEach(() => {
@@ -72,11 +73,26 @@ describe("SaveFailedDialog", () => {
     expect(screen.getByTestId("save-failed-dialog")).toBeTruthy();
   });
 
+  it("names documents whose asset moved during the save and says to save again, with nothing to discard", () => {
+    const moved = [{ path: "assets/Box/Rock.hasset", label: "Rock" }];
+    state.saveFailed = { purpose: "play", documents: [], assets: [], moved };
+    const view = render(<SaveFailedDialog />);
+    const text = () => screen.getByTestId("save-failed-dialog").textContent;
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["RockRenamed or moved"]);
+    expect(text()).toContain("were renamed or moved during the save, so your changes to them weren't saved. Save again");
+    expect(text()).toContain("Play didn't start until these changes are saved.");
+    expect(screen.queryByRole("button", { name: "Discard Changes" })).toBeNull();
+    state.saveFailed = { ...TWO_LOCKED, moved };
+    view.rerender(<SaveFailedDialog />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(text()).toContain("Some files weren't saved, for the reasons below.");
+  });
+
   it("lists new assets that could not be written with why, and keeps them unsaved", () => {
     state.saveFailed = {
       purpose: "save",
       documents: [],
-      assets: [{ path: "assets/Rock.hasset", label: "Rock", error: "Storage is full." }],
+      assets: [{ path: "assets/Rock.hasset", label: "Rock", error: "Storage is full." }], moved: [],
     };
     render(<SaveFailedDialog />);
     const dialog = screen.getByTestId("save-failed-dialog");

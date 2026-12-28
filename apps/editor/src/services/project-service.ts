@@ -116,6 +116,9 @@ import {
   type MigrationRegistry,
   type PluginDescriptor,
   type PluginDiagnostic,
+  type ClassNote,
+  MoveNotes,
+  replaceClassAssetReferences,
   type IndexedAsset,
   type ProjectTreeFile,
   type OwnAssetWrite,
@@ -193,6 +196,7 @@ import {
   renameAsset,
   replaceClassReferencesBeforeDelete,
   rewriteAssetDocuments,
+  settleClassRename,
   type ReferenceRepairHost,
 } from "./project-reference-repair";
 import { storedValueTypes } from "./member-reference-scan";
@@ -275,6 +279,11 @@ export class ProjectService {
   /** The last queued write of each file the registry does not index. */
   private readonly unindexedWrites = new Map<string, Promise<void>>();
   private derivedStorage: ProjectStorage | null = null;
+  private readonly openDerivedStorage?: () => Promise<ProjectStorage>;
+  /** The open project's running renames and moves; null without derived storage. */
+  private moveNotes: MoveNotes | null = null;
+  /** Class renames an earlier page left in the middle, for once the assets that name the Class are listed. */
+  private leftClassRenames: ClassNote[] = [];
   /** Asset guids stay stable across saves so references survive a rewrite. */
   private readonly assetGuids = new Map<string, string>();
   /** The `.ts` revision each Code document was read at or last saved with (null: missing), by asset guid. */
@@ -314,8 +323,11 @@ export class ProjectService {
     options: TextureEncodingOptions & {
       /** Schema versions; tests inject other versions to exercise strict version checks. */
       migrations?: MigrationRegistry;
+      /** Opens the app's derived storage, where a rename or move that runs is noted for the next open (`MoveNotes`). */
+      derivedStorage?: () => Promise<ProjectStorage>;
     } = {},
   ) {
+    this.openDerivedStorage = options.derivedStorage;
     this.migrations = options.migrations ?? createDefaultMigrationRegistry();
     storage = this.newProject = new NewProjectStorage(storage);
     this.unguardedStorage = storage;
@@ -1255,6 +1267,8 @@ export class ProjectService {
     while (this.unindexedWrites.size > 0) await Promise.all(this.unindexedWrites.values());
     await this.storage.releaseFolder();
     this.projectGuid = null;
+    this.moveNotes = null;
+    this.leftClassRenames = [];
     this.assetGuids.clear();
     this.sceneAudioReverb.clear();
     this.assetRegistry = null;
@@ -1397,11 +1411,47 @@ export class ProjectService {
     };
   }
 
+  /** Finishes or undoes the renames and moves that a page left in the middle, before the project's files are listed. */
+  private async settleMoves(): Promise<void> {
+    const projectGuid = this.projectGuid, folderId = this.storage.getCurrentFolder()?.id;
+    this.leftClassRenames = [];
+    try {
+      const derived = projectGuid && folderId ? await this.openDerivedStorage?.() : undefined;
+      if (!derived || !projectGuid || !folderId) {
+        this.moveNotes = null;
+        return;
+      }
+      // Reload Project keeps the ones of moves that still run.
+      if (!this.moveNotes?.isOf(projectGuid, folderId)) this.moveNotes = new MoveNotes(derived, projectGuid, folderId);
+      const { settled, classes } = await this.moveNotes.settle(this.storage);
+      this.leftClassRenames = classes;
+      for (const { message } of settled) if (message) this.pushDiagnostic(message);
+    } catch (error) {
+      this.pushDiagnostic(`Looking for a rename or move that was cut short failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** Ends the Class renames that a page left in the middle, now that the assets are listed; `document` as it is then. */
+  private async settleClassRenames(document: ProjectDocument): Promise<ProjectDocument> {
+    for (const note of this.leftClassRenames.splice(0)) {
+      try {
+        const { message, replacements } = await settleClassRename(this.referenceRepairHost(), note);
+        if (message) this.pushDiagnostic(message);
+        document = { ...document, settings: replaceClassAssetReferences(document.settings, replacements).value };
+        await this.moveNotes?.drop(note.id);
+      } catch (error) {
+        this.pushDiagnostic(`Renaming ${note.from} to ${note.to} had been cut short, and what names the Class could not follow: ${error instanceof Error ? error.message : String(error)} The next open tries again.`);
+      }
+    }
+    return document;
+  }
+
   /** Reconcile the manifest's document list with the asset registry (header-only index). */
   private async ensureDocuments(
     document: ProjectDocument,
   ): Promise<ProjectDocument> {
     await this.mountAssetRegistry();
+    document = await this.settleClassRenames(document);
     const found = this.assetRegistry!.listDocumentPaths({ rootId: "project" });
     const scenes = uniquePaths([
       ...found.scenes,
@@ -1464,10 +1514,11 @@ export class ProjectService {
   }
 
   /** Mounts the open folder's assets; one that is open already (Reload Project) is read again into its own registry. */
-  private mountAssetRegistry(): Promise<AssetRegistry> {
+  private async mountAssetRegistry(): Promise<AssetRegistry> {
+    const session = this.sourceSession;
+    await this.settleMoves();
     const open = this.openFolderRegistry();
     if (open) return this.rescanAssetRegistry(open, { reread: true });
-    const session = this.sourceSession;
     return this.mountAssetRegistryAttempt(() => session === this.sourceSession);
   }
 
@@ -1491,6 +1542,7 @@ export class ProjectService {
       runImport: runImportOffMainThread,
       storedValueTypes,
       writeRefusal: (path) => this.assetWriteRefusal?.(path) ?? null,
+      moveNotes: () => this.moveNotes,
     });
     registry.setOwnWriteListener(this.reportOwnAssetWrite);
     registry.setOwnSetChangeListener(this.reportOwnAssetSetChange);
@@ -1676,6 +1728,7 @@ export class ProjectService {
       readAssetFile: (path, read) => this.readSourceSnapshot(`File ${path}`, path, undefined, read),
       readDocumentToRewrite: (kind, path) => this.readDocumentToRewrite(kind, path),
       documentContent: (kind, raw) => this.documentContent(kind, raw),
+      moveNotes: () => this.moveNotes,
       backupCodeSource: this.backupCodeSource.bind(this),
     };
   }
@@ -2831,12 +2884,12 @@ export class ProjectService {
     await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite, missing);
   }
 
-  /** The asset read at `path` is indexed elsewhere now: a folder move its open tab has yet to follow. */
-  assetMovedFrom(path: string): boolean {
+  /** Where the asset read at `path` is indexed now that a rename or move has taken it from there; null for any other path. */
+  assetMovedTo(path: string): string | null {
     const registry = this.assetRegistry;
-    if (!registry || registry.getByPath(path)) return false;
+    if (!registry || registry.getByPath(path)) return null;
     const guid = this.assetGuids.get(path);
-    return guid !== undefined && registry.getByGuid(guid) !== undefined;
+    return (guid !== undefined && registry.getByGuid(guid)?.path) || null;
   }
 
   guidForPath(path: string): string | null {

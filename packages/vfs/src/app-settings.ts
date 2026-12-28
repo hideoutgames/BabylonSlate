@@ -31,6 +31,8 @@ export const MAX_VIEWPORT_FRAME_CAP = 240;
 export const MIN_CAMERA_PREVIEW_FRAME_RATE = 1;
 export const MAX_CAMERA_PREVIEW_FRAME_RATE = 60;
 export const DEFAULT_CAMERA_PREVIEW_FRAME_RATE = 30;
+/** Selection Warm-Up Limit, in megabytes of a million bytes, as a capped warm-up starts out. */
+export const DEFAULT_SELECTION_WARM_UP_LIMIT_MB = 10;
 /** Rendering Overrides take what Scalability's own fields do: a fraction of the width and height, and a budget from 1 MiB. */
 export const MIN_EDITOR_RESOLUTION_SCALE = 0.25;
 export const MAX_EDITOR_RESOLUTION_SCALE = 1;
@@ -294,6 +296,15 @@ export const engineSettingsSchema = z.object({
   }, z.number().min(MIN_VIEWPORT_FRAME_CAP).max(MAX_VIEWPORT_FRAME_CAP).default(60)),
   /** Editor viewports draw at half `viewportFrameCap` after a second without activity (`RenderScheduler.setIdleHalfRate`). */
   viewportIdleHalfRate: z.boolean().default(true),
+  /**
+   * Whether an editor viewport prepares its first selection whatever graphics memory that holds. Off, only one that
+   * holds at most `selectionWarmUpLimitMb` does (`setSelectionWarmUpLimit`).
+   */
+  selectionWarmUpUncapped: z.boolean().default(true),
+  selectionWarmUpLimitMb: z.preprocess((value) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_SELECTION_WARM_UP_LIMIT_MB;
+    return Math.max(0, value);
+  }, z.number().min(0)),
   /**
    * Play and Simulation release the editor's Scene viewports (their authoring Scenes and GPU memory) while the game
    * runs and rebuild them when it stops, instead of keeping them built and paused (`keepEditorViewsForPlay`).

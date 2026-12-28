@@ -37,7 +37,7 @@ const MOST_WAITING_STEPS = 1200;
 const RANK = { everyPick: 0, pickInView: 1, composition: 2, outlineInView: 3, rest: 4 } as const;
 type Entry = { rank: number; steps: number } & ({ pass: "pick" | "outline"; mesh: AbstractMesh } | { pass: "composition"; mesh?: undefined });
 
-export interface SelectionWarmUpDiagnostics { settled: boolean; waiting: number; prepared: number }
+export interface SelectionWarmUpDiagnostics { settled: boolean; waiting: number; prepared: number; overLimit: boolean }
 
 export interface SelectionWarmUpContext {
   scene: Scene;
@@ -47,6 +47,8 @@ export interface SelectionWarmUpContext {
   outlined: () => ReadonlySet<AbstractMesh>;
   /** Has the gizmos' programs draw once in the view's next frames, at no size. */
   rehearseGizmos: () => void;
+  /** Whether what it would hold is more than the view may (`SceneOutlineHost.limitSelectionTargets`): then it prepares nothing. */
+  overLimit: () => boolean;
 }
 
 /**
@@ -103,15 +105,20 @@ export class SelectionWarmUp {
     return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes.pending() && !this.context.outlines.rehearsalAsked;
   }
 
-  /** How far it is: `settled`, the programs still waited for, and the Material and vertex layout pairs prepared. */
+  /** How far it is: `settled`, the programs still waited for, the Material and vertex layout pairs prepared, and `overLimit`. */
   diagnostics(): SelectionWarmUpDiagnostics {
-    return { settled: this.settled, waiting: this.waiting.length, prepared: this.standIns.size };
+    return { settled: this.settled, waiting: this.waiting.length, prepared: this.standIns.size, overLimit: this.context.overLimit() };
   }
 
   step(): void {
     const { scene } = this.context;
     const camera = scene.activeCamera;
-    if (this.disposed || this.settled || !camera || scene.isDisposed) return;
+    if (this.disposed || scene.isDisposed) return;
+    if (this.context.overLimit()) {
+      if (this.started) this.release();
+      return;
+    }
+    if (this.settled || !camera) return;
     if (!this.started) this.start();
     if (!this.changes.drain((node) => { if (node instanceof AbstractMesh) this.unseen.add(node); })) this.again = true;
     if (this.again) this.lookAgain(camera);
@@ -155,7 +162,7 @@ export class SelectionWarmUp {
    * draws, as the press may as well be an orbit, which a first draw would hold up.
    */
   press(x: number, y: number): void {
-    if (this.disposed) return;
+    if (this.disposed || this.context.overLimit()) return;
     compilePickAhead(this.context.scene, x, y);
     this.context.outlines.rehearsePasses("compile");
   }

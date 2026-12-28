@@ -193,6 +193,12 @@ export class SceneRenderCoordinator {
   /** Prepared graph task names in record order; [] before preparation. */
   taskNames(): string[] { return this.graph.taskNames(); }
 
+  /** `ForwardSceneFrameGraph.selectionTargetBytes` for the Scene's camera; 0 without one. */
+  selectionTargetBytes(): number {
+    const camera = this.scene.activeCamera;
+    return camera ? this.graph.selectionTargetBytes(camera) : 0;
+  }
+
   sharedOutlineDiagnostics(): ReturnType<ForwardSceneFrameGraph["sharedOutlineDiagnostics"]> {
     return this.graph.sharedOutlineDiagnostics();
   }

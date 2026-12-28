@@ -20,6 +20,7 @@ export * from "./content-root";
 export * from "./decode-source-rgba";
 export * from "./raw-rgba-texture";
 export * from "./derived-data";
+export { MoveNotes, type ClassNote } from "./move-notes";
 export * from "./encode-queue";
 export * from "./encode-worker-protocol";
 export * from "./gltf-mesh-decoder-files";
