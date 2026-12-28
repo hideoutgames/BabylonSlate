@@ -7,6 +7,7 @@ import { normalizeAnimationPayload } from "../animation-payload";
 import { newAssetGuid } from "../guid";
 import { sniffSourceImageSize } from "../image-size";
 import { shouldCompressTexture } from "../texture-compression";
+import { TEXTURE_WRAP_LABELS } from "../texture-sampler";
 import { MATERIAL_PAYLOAD_VERSION } from "../migration";
 import { cookGeneratedCollisionFromTriangles, type ModelSimpleCollider } from "../simple-collision";
 import { normalizeModelPayload, DEFAULT_MODEL_IMPORT_SCALE } from "../model-payload";
@@ -30,6 +31,7 @@ import {
   encodeGlbJsonBin,
   splitGlbJsonBin,
   type GlbBrowseParse,
+  type GltfTextureSampler,
 } from "./glb-parse";
 
 export const MODEL_EXTENSIONS = new Set(["glb", "gltf"]);
@@ -123,6 +125,13 @@ function uniqueImportName(type: ImportResult["type"], base: string, usedNames: U
   return name;
 }
 
+/** What tells the Textures of one image apart in their names: `_Clamp`, `_Mirror_V`, `_Nearest`; nothing for the plain one. */
+function samplerSuffix({ nearest, settings }: GltfTextureSampler): string {
+  const { wrapU, wrapV, mipmaps } = settings ?? {};
+  const wraps = wrapU === wrapV ? [wrapU && TEXTURE_WRAP_LABELS[wrapU]] : [wrapU && `${TEXTURE_WRAP_LABELS[wrapU]}_U`, wrapV && `${TEXTURE_WRAP_LABELS[wrapV]}_V`];
+  return [...wraps, nearest && "Nearest", mipmaps && (mipmaps === "on" ? "Mipmaps" : "No_Mipmaps")].flatMap((word) => word ? [`_${word}`] : []).join("");
+}
+
 function importFromBrowse(
   name: string,
   bytes: Uint8Array,
@@ -133,41 +142,50 @@ function importFromBrowse(
   tooManyCopies = false,
 ): ImportResult[] {
   const results: ImportResult[] = [];
-  const imageGuids: string[] = [];
-  const imageSizes: Array<ReturnType<typeof sniffSourceImageSize>> = [];
   const usedNames: UsedImportNames = new Map();
+  /** Per glTF texture: the Texture asset it became, or empty for one that no import reads. */
+  const textureGuids = browse.textureImages.map(() => "");
+  let firstTexture: string | undefined;
 
-  for (const image of browse.images) {
+  for (const [index, image] of browse.images.entries()) {
     // One in a format no import reads (KTX2, AVIF) would be a Texture that shows nothing; a notice names it instead.
-    if (!hasImageSignature(image.bytes)) {
-      imageGuids.push("");
-      imageSizes.push(null);
-      continue;
-    }
-    const guid = newAssetGuid();
-    imageGuids.push(guid);
+    if (!hasImageSignature(image.bytes)) continue;
     const chunks = [{ id: "pixels", kind: "pixels", mime: image.mime, data: withoutColorProfile(image.bytes) }];
     // Recorded like an image import's, so Downsample, encode padding and
     // overlay sizes use the source size rather than the encoded one.
     const size = sniffSourceImageSize(image.bytes);
-    imageSizes.push(size);
     assertImageSizeWithinLimits(size, `the model's image ${image.name}`);
-    // A nearest-filtered image (a pixel-art palette) keeps its exact texels: no compression, mipmaps or LOD.
-    const usage = image.nearest ? "pixelArt" : "albedo";
-    results.push({
-      type: "Texture",
-      name: uniqueImportName("Texture", `${name}_${image.name}`, usedNames),
-      guid,
-      version: 1,
-      dependencies: [],
-      parentClass: null,
-      payload: {
-        usage,
-        ...(size ? { width: size.width, height: size.height } : {}),
-        ...(shouldCompressTexture(usage) ? { compressionState: "pending" } : {}),
-      },
-      chunks,
-    });
+    // The file samples each use of an image its own way, and a Texture is sampled one way: one for each way.
+    const ways = new Map<string, { sampler: GltfTextureSampler; readers: number[] }>();
+    for (const [texture, source] of browse.textureImages.entries()) {
+      if (source !== index) continue;
+      const sampler = browse.textureSamplers[texture]!, key = JSON.stringify(sampler);
+      if (!ways.has(key)) ways.set(key, { sampler, readers: [] });
+      ways.get(key)!.readers.push(texture);
+    }
+    if (ways.size === 0) ways.set("", { sampler: { nearest: false, settings: null }, readers: [] });
+    for (const { sampler, readers } of ways.values()) {
+      const guid = newAssetGuid();
+      firstTexture ??= guid;
+      for (const texture of readers) textureGuids[texture] = guid;
+      // A nearest-filtered image (a pixel-art palette) keeps its exact texels: no compression, mipmaps or LOD.
+      const usage = sampler.nearest ? "pixelArt" : "albedo";
+      results.push({
+        type: "Texture",
+        name: uniqueImportName("Texture", `${name}_${image.name}${ways.size > 1 ? samplerSuffix(sampler) : ""}`, usedNames),
+        guid,
+        version: 1,
+        dependencies: [],
+        parentClass: null,
+        payload: {
+          usage,
+          ...(size ? { width: size.width, height: size.height } : {}),
+          ...(shouldCompressTexture(usage) ? { compressionState: "pending" } : {}),
+          ...sampler.settings,
+        },
+        chunks,
+      });
+    }
   }
 
   const materialGuids: string[] = [];
@@ -176,7 +194,7 @@ function importFromBrowse(
   const motion = readGltfTextureMotion(bytes, browse);
   // The default Material fills a mesh's missing one; a file with nothing to draw (an animation library) gets none.
   if (browse.materials.length === 0 && browse.hasMeshes) {
-    const textureGuid = imageGuids[0] || undefined;
+    const textureGuid = firstTexture;
     const materialName = uniqueImportName("Material", `${name}_Material`, usedNames);
     const materialGuid = newAssetGuid();
     materialGuids.push(materialGuid);
@@ -199,7 +217,7 @@ function importFromBrowse(
         `${name}_${material.name}`,
         usedNames,
       );
-      const imported = importedGltfMaterial(materialName, material, imageGuids, motion.textures, imageSizes);
+      const imported = importedGltfMaterial(materialName, material, textureGuids, motion.textures);
       if (imported.leaveSlotEmpty) emptyMaterialSlots.add(i);
       results.push({
         type: "Material",

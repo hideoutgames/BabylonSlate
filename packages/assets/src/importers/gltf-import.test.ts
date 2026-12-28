@@ -62,6 +62,49 @@ describe("importing a glTF file", () => {
     expect(await textures({ source: 1, extensions })).toEqual({ made: ["Thing_BarkPng"], sampled: 1, notices: [] });
   });
 
+  describe("a texture's sampler", () => {
+    const REPEAT = 10497, CLAMP = 33071, MIRROR = 33648, NEAREST = 9728, LINEAR = 9729, SHRINKS = 9987;
+    /** The Textures of one image read with each of `samplers`, and the Texture each Material's sample names, with its Filter. */
+    const sampled = async (samplers: Record<string, number>[]) => {
+      const results = await importFile({ ...drawn, images: [image("Check", PNG, "image/png")], samplers, textures: samplers.map((_, sampler) => ({ source: 0, sampler })),
+        materials: samplers.map((_, index) => ({ name: `Paint${index}`, pbrMetallicRoughness: { baseColorTexture: { index } } })) }, [TRIANGLE]);
+      const textures = results.filter(({ type }) => type === "Texture");
+      return {
+        textures: Object.fromEntries(textures.map(({ name, payload: { usage, compressionState, ...settings } }) => { void compressionState; return [name, { usage, ...settings }]; })),
+        reads: results.filter(({ type }) => type === "Material").map(({ payload }) => {
+          const { nodes } = payload as unknown as MaterialDocument, { textureGuid, filter } = nodes.find(({ type }) => type === "texture.sample")!.properties;
+          // The mesh's own coordinates, whatever the wrap.
+          expect(nodes.map(({ type }) => type).filter((type) => type === "input.uv" || type === "math.clamp")).toEqual([]);
+          return [textures.find(({ guid }) => guid === textureGuid)!.name, ...(filter ? [filter] : [])].join(" ");
+        }),
+      };
+    };
+
+    it.each([
+      ["repeats, blended, with mip levels", {}, { usage: "albedo" }, ""],
+      ["repeats when it says so", { wrapS: REPEAT, wrapT: REPEAT, magFilter: LINEAR, minFilter: SHRINKS }, { usage: "albedo" }, ""],
+      ["clamps U and mirrors V", { wrapS: CLAMP, wrapT: MIRROR }, { usage: "albedo", wrapU: "clamp", wrapV: "mirror" }, ""],
+      ["blends without mip levels", { magFilter: LINEAR, minFilter: LINEAR }, { usage: "albedo", mipmaps: "off" }, ""],
+      ["reads no mip levels for a nearest minFilter", { minFilter: NEAREST }, { usage: "albedo", mipmaps: "off" }, ""],
+      ["blends mip levels, whichever it asks for", { minFilter: 9984 }, { usage: "albedo" }, ""],
+      ["keeps hard texels", { magFilter: NEAREST }, { usage: "pixelArt" }, " nearest"],
+      ["keeps hard texels without mip levels", { magFilter: NEAREST, minFilter: NEAREST }, { usage: "pixelArt" }, " nearest"],
+      ["keeps hard texels up close and mip levels at a distance", { magFilter: NEAREST, minFilter: SHRINKS }, { usage: "pixelArt", mipmaps: "on" }, " nearest"],
+    ])("%s", async (_, sampler, settings, filter) => {
+      expect(await sampled([sampler])).toEqual({ textures: { Thing_Check: settings }, reads: [`Thing_Check${filter}`] });
+    });
+
+    it("makes one image a Texture for each way it is sampled, named for it, and one for uses that agree", async () => {
+      expect(await sampled([{ wrapS: CLAMP, wrapT: CLAMP }, {}, { wrapS: MIRROR }, { wrapS: CLAMP, wrapT: CLAMP, minFilter: SHRINKS }, { magFilter: NEAREST, wrapT: CLAMP }, { minFilter: LINEAR }])).toEqual({
+        textures: {
+          Thing_Check_Clamp: { usage: "albedo", wrapU: "clamp", wrapV: "clamp" }, Thing_Check: { usage: "albedo" }, Thing_Check_Mirror_U: { usage: "albedo", wrapU: "mirror" },
+          Thing_Check_Clamp_V_Nearest: { usage: "pixelArt", wrapV: "clamp" }, Thing_Check_No_Mipmaps: { usage: "albedo", mipmaps: "off" },
+        },
+        reads: ["Thing_Check_Clamp", "Thing_Check", "Thing_Check_Mirror_U", "Thing_Check_Clamp", "Thing_Check_Clamp_V_Nearest nearest", "Thing_Check_No_Mipmaps"],
+      });
+    });
+  });
+
   it("keeps the texels of an image as the file stores them, without the gamma a browser would apply", async () => {
     const chunk = (type: string) => [0, 0, 0, 0, ...Array.from(type, (character) => character.charCodeAt(0)), 0, 0, 0, 0];
     const results = await importFile({ ...drawn, materials: [{}], images: [image("Bark", [...PNG, ...chunk("gAMA"), ...chunk("IDAT")], "image/png")] }, [TRIANGLE]);

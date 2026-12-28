@@ -118,6 +118,17 @@ Haptic picks a texture's **Usage** from whole words in its file name. Change it 
 
 Other usages are **Skybox** and **Particle**.
 
+### Samplers in a glTF file
+
+| magFilter | minFilter | Filter | Mipmaps |
+| --- | --- | --- | --- |
+| `LINEAR` or none | any with `MIPMAP`, or none | Linear | Automatic |
+| `LINEAR` or none | `NEAREST` or `LINEAR` | Linear | Off |
+| `NEAREST` | `NEAREST`, `LINEAR` or none | Nearest | Automatic |
+| `NEAREST` | any with `MIPMAP` | Nearest | On |
+
+Haptic always blends between the two nearest smaller versions, and blends the pixels within them. A file that asks for `LINEAR` without `MIPMAP` can shimmer at a distance, as it does in other glTF viewers: set **Mipmaps** to **Automatic** on its Textures to stop it.
+
 ### Environment cubes
 
 ENV and DDS files must already be prefiltered cube maps: Haptic keeps their faces and roughness mips as they are. DDS cubes must be linear RGBA16F or RGBA32F with a full mip chain.
@@ -151,6 +162,7 @@ The **Compression** section shows the current state. If compression fails, the I
 - Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colors, and **Import Partially Completed** lists the missing files.
 - A glTF or GLB file can hold more than a Model does. The rest imports without it, and **Import Partially Completed** says what was left out: points and lines, [material features](../graphics/models.md#materials) such as clear coat, textures in a format Haptic cannot read (KTX2 and AVIF), and extensions it does not know. Cameras, lights and further scenes are left out too; as they change nothing about the Model, only the **Output Log** names them.
 - An object that the file repeats (`EXT_mesh_gpu_instancing`) is part of the Model at every place the file gives, and the copies draw together. When they have more than 1,000,000 vertices between them, the Model's **Generated Collision** is a box of its size.
+- A texture's sampler sets the imported [Texture](../assets/texture.md#settings): `wrapS` and `wrapT` its **Wrap U** and **Wrap V**, and the filters its **Mipmaps** and the [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** ([how](#samplers-in-a-gltf-file)). An image that the file samples in more than one way becomes a Texture for each.
 - Objects that the file hides (`KHR_node_visibility`) do not import. One that an animation shows and hides is always drawn.
 - **Specular** of an imported Material comes from the file's index of refraction and specular strength: ((ior - 1) / (ior + 1))² × strength ÷ 0.08, from 0 to 1. Glancing angles reflect as every Haptic surface does. A tint of the reflection is left out.
 - Older files that describe materials by specular and glossiness (`KHR_materials_pbrSpecularGlossiness`) import as non-metals: the diffuse color becomes **Base Color**, **Roughness** is 1 - glossiness, and **Specular** is the strongest channel of the specular color ÷ 0.08. A material that also has metallic-roughness values uses those.

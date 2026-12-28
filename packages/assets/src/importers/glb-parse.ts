@@ -7,7 +7,7 @@
  */
 
 import type { SkeletonBone, SkeletonRestChannel } from "../skeleton-payload";
-import { accessorValues, GltfGeometryUnreadableError } from "../glb-geometry";
+import { textureSampler, type TextureSampler } from "../texture-sampler";
 import { decomposeMatrix, multiplyMatrices, trsMatrix, type Matrix4 } from "../skeleton-match";
 import {
   formatImportBytes,
@@ -27,13 +27,10 @@ export interface GlbBrowseImage {
   name: string;
   mime: string;
   bytes: Uint8Array;
-  /** Every texture that reads it magnifies with NEAREST filtering, as pixel-art models ask. */
-  nearest?: boolean;
 }
 
 export interface GlbBrowseMaterial {
   source?: Record<string, unknown>;
-  textureImages?: Array<number | null>;
   /** Per glTF texture: its sampler magnifies with NEAREST filtering. */
   nearestTextures?: boolean[];
   name: string;
@@ -41,16 +38,17 @@ export interface GlbBrowseMaterial {
   albedoImageIndex: number | null;
   /** True when the glTF material uses `KHR_materials_unlit`. */
   unlit: boolean;
-  /** Per glTF texture: how its sampler continues it outside 0 to 1, along U and V. */
-  textureWraps?: Array<readonly [GltfWrap, GltfWrap]>;
-  /** The UV sets whose coordinates stay within 0 to 1 on every mesh that draws with it, where a texture's wrap never shows. */
-  unwrappedUvSets?: ReadonlySet<number>;
   /** A mesh that draws with it has vertex colors (`COLOR_0`), with an alpha or without. */
   vertexColors?: GltfVertexColors;
 }
 
-/** glTF sampler `wrapS` and `wrapT`. */
-export type GltfWrap = "repeat" | "clamp" | "mirror";
+/** How a glTF texture's sampler asks for it to be drawn, in a Texture asset's terms. */
+export interface GltfTextureSampler {
+  /** It magnifies with NEAREST filtering, as pixel-art models ask: a Texture Sample's Filter. */
+  nearest: boolean;
+  /** What the Texture asset stores: its wrap and Mipmaps. */
+  settings: TextureSampler | null;
+}
 
 export type GltfVertexColors = "rgb" | "rgba";
 
@@ -67,6 +65,8 @@ export interface GlbBrowseParse {
   images: GlbBrowseImage[];
   /** Per glTF texture: the image it shows, or null for one whose images are all in formats no import reads. */
   textureImages: Array<number | null>;
+  /** Per glTF texture: its sampler. */
+  textureSamplers: GltfTextureSampler[];
   animations: GlbBrowseAnimation[];
   rigKind: GlbRigKind;
   /** The rig's bones with their parents and rest pose; empty when `rigKind` is "none". */
@@ -609,10 +609,24 @@ function textureImage(texture: unknown): number | null {
 
 /** glTF sampler `magFilter` for nearest filtering. */
 const GL_NEAREST = 9728;
+const GL_NEAREST_MIPMAP_NEAREST = 9984;
 const GL_CLAMP_TO_EDGE = 33071;
 const GL_MIRRORED_REPEAT = 33648;
 
-const wrapOf = (value: unknown): GltfWrap => value === GL_CLAMP_TO_EDGE ? "clamp" : value === GL_MIRRORED_REPEAT ? "mirror" : "repeat";
+const wrapOf = (value: unknown) => value === GL_CLAMP_TO_EDGE ? "clamp" : value === GL_MIRRORED_REPEAT ? "mirror" : "repeat";
+
+/**
+ * A glTF sampler as a Texture asset and the Texture Sample that reads it say it. minFilter only chooses whether smaller
+ * versions are read at a distance (its values from 9984 on): Haptic blends the two nearest versions where one of the
+ * MIPMAP values reads one, and blends texels where a NEAREST minFilter would not. Without a filter, glTF leaves it to Haptic.
+ */
+function gltfTextureSampler(sampler: Record<string, unknown> | undefined): GltfTextureSampler {
+  const nearest = sampler?.magFilter === GL_NEAREST, { minFilter } = sampler ?? {};
+  const shrinks = typeof minFilter === "number" ? minFilter >= GL_NEAREST_MIPMAP_NEAREST : null;
+  // Automatic already is what most files ask for: smaller versions for a Linear sample, none for a Nearest one.
+  const mipmaps = shrinks === null || shrinks !== nearest ? "auto" : shrinks ? "on" : "off";
+  return { nearest, settings: textureSampler({ wrapU: wrapOf(sampler?.wrapS), wrapV: wrapOf(sampler?.wrapT), mipmaps }) };
+}
 
 function browseFromGltfJson(
   json: Record<string, unknown>,
@@ -675,22 +689,12 @@ function browseFromGltfJson(
   }
 
   const samplersJson = Array.isArray(json.samplers) ? json.samplers : [];
-  const nearestTextures = texturesJson.map((texture) => {
+  const textureSamplers = texturesJson.map((texture) => {
     const sampler = (texture as Record<string, unknown> | undefined)?.sampler;
-    return typeof sampler === "number" && (samplersJson[sampler] as Record<string, unknown> | undefined)?.magFilter === GL_NEAREST;
+    return gltfTextureSampler(typeof sampler === "number" ? samplersJson[sampler] as Record<string, unknown> | undefined : undefined);
   });
-  const textureWraps = texturesJson.map((texture) => {
-    const sampler = (texture as Record<string, unknown> | undefined)?.sampler;
-    const entry = typeof sampler === "number" ? samplersJson[sampler] as Record<string, unknown> | undefined : undefined;
-    return [wrapOf(entry?.wrapS), wrapOf(entry?.wrapT)] as const;
-  });
-  // Only a file that wraps otherwise than Haptic does has its coordinates read.
-  const wrappedUvSets = textureWraps.flat().some((wrap) => wrap !== "repeat") ? wrappingUvSets(json, bin ?? new Uint8Array(0)) : null;
+  const nearestTextures = textureSamplers.map(({ nearest }) => nearest);
   const textureImages = texturesJson.map(textureImage);
-  for (const [index, image] of images.entries()) {
-    const readers = textureImages.flatMap((source, at) => source === index ? [nearestTextures[at]] : []);
-    if (readers.length > 0 && readers.every(Boolean)) image.nearest = true;
-  }
 
   const images_out = images;
   const vertexColors = gltfVertexColors(json);
@@ -712,13 +716,11 @@ function browseFromGltfJson(
       name,
       albedoImageIndex,
       source: material,
-      textureImages,
       nearestTextures,
       unlit: Boolean(
         (material.extensions as Record<string, unknown> | undefined)
           ?.KHR_materials_unlit,
       ),
-      ...(wrappedUvSets ? { textureWraps, unwrappedUvSets: new Set([0, 1].filter((set) => !wrappedUvSets.has(`${i} ${set}`))) } : {}),
       ...(vertexColors.has(i) ? { vertexColors: vertexColors.get(i)! } : {}),
     };
   });
@@ -736,34 +738,7 @@ function browseFromGltfJson(
   );
 
   const hasMeshes = Array.isArray(json.meshes) && json.meshes.length > 0;
-  return { materials, images: images_out, textureImages, animations, rigKind, bones, hasMeshes, animatesMeshes, ...(bareVertexColors ? { bareVertexColors } : {}) };
-}
-
-/** Coordinates this far outside 0 to 1 are rounding, not a texture that goes on. */
-const UV_ROUNDING = 1e-3;
-
-/** Each `material set` whose meshes have texture coordinates outside 0 to 1, or coordinates that cannot be read. */
-function wrappingUvSets(json: Record<string, unknown>, bin: Uint8Array): Set<string> {
-  const wrapping = new Set<string>();
-  const outside = new Map<number, boolean>();
-  const goesOutside = (accessor: number): boolean => {
-    try {
-      return accessorValues(json, bin, accessor, 2).some((value) => !(value >= -UV_ROUNDING && value <= 1 + UV_ROUNDING));
-    } catch (error) {
-      if (error instanceof GltfGeometryUnreadableError) return true;
-      throw error;
-    }
-  };
-  for (const { attributes, material } of gltfPrimitives(json)) {
-    if (typeof material !== "number") continue;
-    for (const set of [0, 1]) {
-      const accessor = attributes[`TEXCOORD_${set}`];
-      if (typeof accessor !== "number" || wrapping.has(`${material} ${set}`)) continue;
-      if (!outside.has(accessor)) outside.set(accessor, goesOutside(accessor));
-      if (outside.get(accessor)) wrapping.add(`${material} ${set}`);
-    }
-  }
-  return wrapping;
+  return { materials, images: images_out, textureImages, textureSamplers, animations, rigKind, bones, hasMeshes, animatesMeshes, ...(bareVertexColors ? { bareVertexColors } : {}) };
 }
 
 /** Every mesh primitive of the file, with its attributes' accessors. */
