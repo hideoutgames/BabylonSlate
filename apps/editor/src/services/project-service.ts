@@ -309,6 +309,8 @@ export class ProjectService {
   private readonly ownSetChangeListeners = new Set<(change: OwnAssetSetChange) => void>();
   private readonly diagnostics: string[] = [];
   private readonly diagnosticListeners = new Set<(line: string) => void>();
+  /** The open project's lines that nobody listened to: the editor, with its Output Log, mounts once the project is open. */
+  private untoldDiagnostics: string[] = [];
   /** `<path>\n<componentId>` of each unreadable Landscape already reported. */
   private readonly reportedUnreadableComponentChunks = new Set<string>();
   /** Change counter shared by every project registry, so remounts never rewind it. */
@@ -602,8 +604,10 @@ export class ProjectService {
     return [...this.diagnostics];
   }
 
+  /** Every line from now on, after the ones this project had while nobody listened. */
   onDiagnostic(listener: (line: string) => void): () => void {
     this.diagnosticListeners.add(listener);
+    for (const line of this.untoldDiagnostics.splice(0)) listener(line);
     return () => {
       this.diagnosticListeners.delete(listener);
     };
@@ -621,6 +625,7 @@ export class ProjectService {
   private pushDiagnostic(line: string): void {
     this.diagnostics.push(line);
     if (this.diagnostics.length > 200) this.diagnostics.shift();
+    if (this.diagnosticListeners.size === 0) this.untoldDiagnostics = [...this.untoldDiagnostics, line].slice(-200);
     for (const listener of this.diagnosticListeners) listener(line);
   }
 
@@ -1269,6 +1274,7 @@ export class ProjectService {
     this.projectGuid = null;
     this.moveNotes = null;
     this.leftClassRenames = [];
+    this.untoldDiagnostics = [];
     this.assetGuids.clear();
     this.sceneAudioReverb.clear();
     this.assetRegistry = null;

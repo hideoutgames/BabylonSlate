@@ -170,6 +170,33 @@ describe("a Class rename that is cut short", () => {
     throw new Error("Never both");
   });
 
+  it("tells the Output Log, which starts to listen only once the project is open, and never the next project's", async () => {
+    const { changes } = await cutShort("Hero", Infinity);
+    const { at: left } = await cutShort("Hero", changes - 2);
+    const { service } = await open(left.storage, left.derived), said = [...service.sessionDiagnostics];
+    expect(said).toHaveLength(1);
+    const lines: string[] = [];
+    // As an effect that React runs twice subscribes: each line is told once.
+    service.onDiagnostic((line) => lines.push(line))();
+    const stop = service.onDiagnostic((line) => lines.push(line));
+    expect(lines).toEqual(said);
+    stop();
+    await service.closeProject();
+
+    const broken = await project();
+    await broken.storage.writeBinary("assets/Broken.material.hasset", new Uint8Array());
+    const next = new ProjectService(broken.storage, { derivedStorage: async () => broken.derived });
+    services.push(next);
+    await next.loadCurrentProject();
+    await next.closeProject();
+    await broken.storage.openDocumentsProject("Renames.hproject");
+    await broken.storage.remove("assets/Broken.material.hasset");
+    await next.loadCurrentProject();
+    const later: string[] = [];
+    next.onDiagnostic((line) => later.push(line));
+    expect(later).toEqual([]);
+  });
+
   it("settles a rename in a project that was made in the page that goes", async () => {
     const storage = new MemoryStorageAdapter("documents"), derived = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("Made.hproject");
