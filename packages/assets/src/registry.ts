@@ -872,7 +872,12 @@ export class AssetRegistry {
     const root = this.roots.get(asset.rootId);
     if (root) this.assertWritable(root);
     const storage = this.storageForAsset(asset);
-    await storage.remove(asset.path);
+    try {
+      await storage.remove(asset.path);
+    } catch (error) {
+      // Another program deleted the file since the last scan: what was asked for is so.
+      if (!isStorageNotFound(error) || await storage.exists(asset.path)) throw error;
+    }
     this.removeFromIndex(asset);
     this.reportOwnSetChange([asset], []);
     // After the asset file: an interrupted delete leaves a stray `.ts`, never an asset without its source.

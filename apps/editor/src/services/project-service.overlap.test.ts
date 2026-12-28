@@ -412,4 +412,11 @@ describe("a storage fault", () => {
     expect(await contents(storage)).toEqual(before);
     await expectCatalogMatchesFiles(service, storage);
   });
+
+  it.each(["deleteAsset", "deleteFolder"] as const)("that took the file away already does not fail %s", async (kind) => {
+    const { storage, service } = await openFolderProject();
+    await storage.remove("assets/box/c.hasset");
+    await (kind === "deleteAsset" ? service.registry!.deleteAsset("c") : service.registry!.deleteFolder("project", "box"));
+    await expectCatalogMatchesFiles(service, storage);
+  });
 });
