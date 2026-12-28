@@ -604,13 +604,12 @@ export function applyAnimStateToScene(
         additivePoolUsed++;
         additive = pooled;
       }
-      // Layers sharing a clip (under the same Layered Blend inputs, alike additive or not) play it once with their
-      // weights summed: at the same time, or in the two states of a crossfade, at the current state's time. In one
-      // state, players of a clip at different times each keep theirs.
+      // Layers playing a clip at the same time (under the same Layered Blend inputs, alike additive or not) play it
+      // once with their weights summed; players of a clip at different times each keep theirs.
       let at = -1;
       for (let j = 0; j < count; j++) {
         const known = poseLayers[j]!;
-        if (poseClips[j] === clip && (known.stateId !== layer.stateId || known.normalisedTime === layer.normalisedTime) && sameMasks(poseMasks[j], layer.masks) && sameAdditive(poseAdditive[j], additive)) {
+        if (poseClips[j] === clip && known.normalisedTime === layer.normalisedTime && sameMasks(poseMasks[j], layer.masks) && sameAdditive(poseAdditive[j], additive)) {
           at = j;
           break;
         }
@@ -626,7 +625,6 @@ export function applyAnimStateToScene(
         continue;
       }
       poseWeights[at] += layer.weight;
-      if (poseLayers[at]!.stateId !== command.stateId) poseLayers[at] = layer;
     }
     // What a branch leaves would go to the blends inside it as well as to the pose beneath: hold instead.
     if (waitingBranches && layers.some((layer) => (layer.masks?.length ?? 0) > 1)) {

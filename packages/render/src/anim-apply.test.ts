@@ -447,7 +447,7 @@ describe("applyAnimStateToScene", () => {
     expect(missing).toEqual([]);
   });
 
-  it("blends one clip played at two times in a state, and plays it once at the entered state's time across a crossfade", () => {
+  it("blends one clip played at two times, in a state and across a crossfade", () => {
     const door = { value: 0 };
     const open = frameClip("Open", 40, "door-model", door);
     const layer = (stateId: string, normalisedTime: number, weight: number) => ({
@@ -462,7 +462,10 @@ describe("applyAnimStateToScene", () => {
     expect(door.value).toBeCloseTo(10);
     pose("held", [layer("held", 0, 0.25), layer("held", 1, 0.75)]);
     expect(door.value).toBeCloseTo(30);
-    pose("next", [layer("held", 0.25, 0.5), layer("next", 0.5, 0.5)]);
+    // The left state goes on at its own time as the entered one starts: no jump to the start at the first tick.
+    pose("next", [layer("held", 0.5, 0.9), layer("next", 0, 0.1)]);
+    expect(door.value).toBeCloseTo(18);
+    pose("next", [layer("held", 0.75, 0.5), layer("next", 0.25, 0.5)]);
     expect(door.value).toBeCloseTo(20);
   });
 
