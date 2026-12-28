@@ -12,6 +12,7 @@ import type { NodeParticleConnectionPoint } from "@babylonjs/core/Particles/Node
 import type { NodeParticleBuildState } from "@babylonjs/core/Particles/Node/nodeParticleBuildState";
 import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import { UNITS_PER_METRE } from "@haptic/core";
 
 /**
  * Mesh Shape geometry in the emitter's space: positions and indices, with normals and RGBA
@@ -34,11 +35,11 @@ const NO_GEOMETRY: ParticleMeshShapeSource = { geometry: () => null };
 
 let previewSphere: ParticleMeshGeometry | null = null;
 
-/** Previews have no owning actor: Owner Mesh shows on a unit sphere there. */
+/** Previews have no owning actor: Owner Mesh shows on a sphere 1 m across there. */
 export const PREVIEW_OWNER_MESH: ParticleMeshShapeSource = {
   geometry: () => {
     if (!previewSphere) {
-      const data = CreateSphereVertexData({ diameter: 1, segments: 12 });
+      const data = CreateSphereVertexData({ diameter: UNITS_PER_METRE, segments: 12 });
       previewSphere = { positions: data.positions ?? [], indices: data.indices ?? [], normals: data.normals ?? null };
     }
     return previewSphere;
