@@ -19,7 +19,7 @@ export class SceneLayerWrites {
       if (layerId === null) return;
       this.byLayer.get(layerId)?.add(actor);
     };
-    world.addChangeObserver({ variableKeys: ACTOR_LAYOUT_VARIABLES, 
+    world.addChangeObserver({ variableKeys: ACTOR_LAYOUT_VARIABLES,
       onActorTransformChanged: (actor, source) => {
         note(actor);
         if (source === "script" && actor.sceneLayerId !== null && this.byLayer.has(actor.sceneLayerId)) this.posed.add(actor);
