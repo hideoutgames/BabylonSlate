@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { decodeAssetDocument } from "../packages/assets/src/asset-document";
 import { readHassetHeader } from "../packages/assets/src/hasset";
 import { isStagedWrite } from "../packages/vfs/src/staged-write";
 import { openMinimalTestProject } from "./minimal-project";
 import { opfsProjectDirectory } from "./opfs-project";
-import { openContentBrowser, openListedTestProject } from "./open-test-project";
+import { openContentBrowser, openListedTestProject, selectContentBrowserAssetsFolder } from "./open-test-project";
 
 /** The files of the project's assets folder as the browser's storage has them, whatever the editor shows; the bytes of `.hasset` ones. */
 async function storedFiles(page: Page, directory: string): Promise<Array<{ name: string; size: number; bytes: number[] | null }>> {
@@ -60,5 +61,36 @@ test("a page that reloads during the first write of a file leaves no empty file 
     expect(files.filter(({ size }) => size === 0).map(({ name }) => name), `attempt ${attempt}`).toEqual([]);
     for (const { name, bytes } of files) if (bytes) expect(() => readHassetHeader(new Uint8Array(bytes)), name).not.toThrow();
     await openListedTestProject(page);
+  }
+});
+
+test("a Class renamed in a page that reloads meanwhile is there once, and what names it follows, when the project opens again", async ({ page }) => {
+  test.setTimeout(150_000);
+  await openMinimalTestProject(page);
+  const directory = await opfsProjectDirectory(page, "opfs:TestProject");
+  for (const [from, to] of [["main", "Hero"], ["Hero", "Champion"]] as const) {
+    await openContentBrowser(page);
+    await selectContentBrowserAssetsFolder(page);
+    await page.locator(`[data-asset-path="assets/${from}.class.hasset"]`).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    const reloaded = page.waitForEvent("load", { timeout: 30_000 });
+    // As soon as the file has its new name: the Scene that names the Class is written after it.
+    await page.evaluate(async ({ project, name }) => {
+      const assets = await (await (await navigator.storage.getDirectory()).getDirectoryHandle(project)).getDirectoryHandle("assets");
+      void (async () => {
+        while (!(await assets.getFileHandle(name).then(() => true, () => false))) await new Promise((resolve) => setTimeout(resolve, 0));
+        location.reload();
+      })();
+    }, { project: directory, name: `${to}.class.hasset` });
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(to);
+    await page.keyboard.press("Enter");
+    await reloaded;
+    await openListedTestProject(page);
+    const files = (await storedFiles(page, directory)).filter(({ name }) => !isStagedWrite(name));
+    const classes = files.filter(({ name }) => name.endsWith(".class.hasset")).map(({ name }) => name.split(".")[0]!);
+    expect(classes).toEqual([to]);
+    const scene = await decodeAssetDocument(new Uint8Array(files.find(({ name }) => name === "main.scene.hasset")!.bytes!));
+    expect((scene.payload as { actors: Array<{ classId?: string }> }).actors[0]?.classId).toBe(to);
   }
 });

@@ -25,6 +25,8 @@ import type { AreaEmissionProgress } from "./area-emission";
 import { buildClassAliasIndex, resolveDependenciesWithClassAliases, type ClassAliasIndex } from "./catalog-class-dependencies";
 import { followModelFile, type FollowedModelFile, type FollowModelFileOptions } from "./registry-model-source";
 import type { ModelSourceEntry } from "./model-source-file";
+import type { MoveNotes, NewMoveNote } from "./move-notes";
+import { newAssetGuid } from "./guid";
 import { createAssetUnlocked, detachFromExistingAsset, importFile, linkImportedAssets, type CreateAssetOptions, type ImportFileExtras, type ImportLinks } from "./registry-import";
 import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
@@ -168,6 +170,7 @@ export class AssetRegistry {
   private readonly storedValueTypes: AssetRegistryOptions["storedValueTypes"];
   private readonly writeRefusal: AssetRegistryOptions["writeRefusal"];
   private readonly scansFor: AssetRegistryOptions["scansFor"];
+  private readonly moveNotes?: () => MoveNotes | null;
   /** The roots whose scan has finished, each with the mount it belongs to: unmounting ends it. */
   private readonly mounts = new Map<string, symbol>();
   /** The last rescan asked for of each root: one runs at a time, or an older one's result could land last. */
@@ -188,6 +191,7 @@ export class AssetRegistry {
     this.storedValueTypes = options.storedValueTypes;
     this.writeRefusal = options.writeRefusal;
     this.scansFor = options.scansFor;
+    this.moveNotes = options.moveNotes;
     this.host = this.createHost();
   }
 
@@ -253,6 +257,7 @@ export class AssetRegistry {
         await registry.pathWritesSettled(path);
         return changed.has(path);
       },
+      notedMove: (move, storages, work) => this.notedMove(move, storages, work),
       repathUnlistedFiles: (map) => this.repathUnlistedFiles(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
@@ -940,6 +945,14 @@ export class AssetRegistry {
     to: string | { folder: string },
   ): Promise<IndexedAsset> {
     return this.withAssetWrite(guid, () => moveAssetUnlocked(this.host, guid, rootId, typeof to === "string" ? to : this.movedAssetPath(guid, rootId, to.folder)));
+  }
+
+  private async notedMove<T>(move: Exclude<NewMoveNote, { kind: "class" }>, storages: readonly ProjectStorage[], work: (id: string) => Promise<T>): Promise<T> {
+    const notes = storages.every((storage) => storage === this.storage) ? this.moveNotes?.() : null;
+    // Something in the way is refused by the move itself, and is never the move's own to clear up.
+    const free = foldNameCase(move.from) === foldNameCase(move.to) || !(await this.storage.exists(move.to));
+    if (!notes || !free) return work(newAssetGuid());
+    return notes.during(this.storage, move, work);
   }
 
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */

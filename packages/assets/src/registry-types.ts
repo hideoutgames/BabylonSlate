@@ -7,6 +7,7 @@ import type { EncodeQueue } from "./encode-queue";
 import type { HassetHeader } from "./hasset";
 import type { ImportRunner } from "./importers";
 import type { ModelSourceEntry } from "./model-source-file";
+import type { MoveNotes, NewMoveNote } from "./move-notes";
 import type { AccountedPayloadLoader, AssetCatalogRead, AssetSourceLocator } from "./payload-loader";
 import type { AssetRegistry } from "./registry";
 import type { TextureEncodeSettings } from "./texture-compression";
@@ -158,6 +159,8 @@ export interface AssetRegistryOptions {
    * import adds to one (a Font's representation, the bones a rig adds to its Skeleton) or removes what it added.
    */
   writeRefusal?: (path: string) => string | null;
+  /** Where a move or rename that runs is noted until it ends, so that the next open can settle one that was cut short; null while there is no such place. */
+  moveNotes?: () => MoveNotes | null;
   /**
    * The registry this one scans a root for (`AssetRegistry.mountRoot`). The catalog of a file the listing shows unchanged
    * (`FileStamp`) comes from it instead of the file, unless `reread`, and a file it is writing is waited for. `changed`:
@@ -271,6 +274,11 @@ export interface RegistryHost extends Pick<
    * registry has changed the asset there since the scan began.
    */
   scannedWriteSettled(path: string): Promise<boolean>;
+  /**
+   * Runs a move of files between `storages` while a note says so (`AssetRegistryOptions.moveNotes`), once the place it
+   * goes to is known to be free. `work` names what it keeps aside by the id it gets (`moveBackupPath`).
+   */
+  notedMove<T>(move: Exclude<NewMoveNote, { kind: "class" }>, storages: readonly ProjectStorage[], work: (id: string) => Promise<T>): Promise<T>;
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
   repathUnlistedFiles(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;
