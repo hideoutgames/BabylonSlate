@@ -521,7 +521,7 @@
     [data-slot="select-trigger"]
   ) {
   min-height: var(--touch-control);
-  min-width: var(--touch-control);
+  min-width: min(var(--touch-control), 44px);
 }
 
 :where(.touch-ui) .editor-dialog .editor-search-input [data-slot="input"]:not(:placeholder-shown) {
@@ -585,7 +585,7 @@
 
   :where(.touch-ui) .phone-dockview [data-slot="property-grid"] :is([data-slot="button"], [data-link-axes]) {
     min-height: var(--touch-target);
-    min-width: var(--touch-target);
+    min-width: 44px;
   }
 
   .editor-dialog:not(.editor-dialog-large) {
