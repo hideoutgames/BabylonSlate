@@ -202,4 +202,24 @@ describe("2D Painter retained drawing", () => {
       expect(commands.find((command) => command.type === "assignMesh" && command.actorGuid === `${canvas.guid}:canvas`)).toMatchObject({ meshKind: "2dpainter", parts: [{ componentId: "ink", painter: { width: 1000, height: 1000, revision: expect.any(Number) } }] });
     } finally { runtime.stop(); }
   });
+
+  it("shows what a Rich Text event draws while Clear Each Frame is on, for that frame", async () => {
+    const drawn: number[] = [];
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("canvas", "Canvas", { classId: "CanvasActor", components: [
+      { id: "ink", classId: "2DPainterComponent", properties: {} },
+      { id: "words", classId: "2DRichTextComponent", properties: { text: "AB", appearModes: ["fade"], appearInterval: 0.5, appearDuration: 0.1, appearStart: "play" } },
+    ] })];
+    const runtime = createInProcessRuntime({ seed: 1, dt: 1 / 60, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { canvas: layer },
+      onCommand: (command) => { if (command.type === "setPainter2D") drawn.push(command.painter.commands.length); } });
+    try {
+      await runtime.loadScripts([{ assetGuid: "canvas-script", classId: "CanvasActor", parentClassId: "SceneLayerActor", anchors: [],
+        entryPoints: [{ name: "shown", event: "onLetterShown", isAsync: false, componentId: "words" }],
+        source: 'export function shown(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "ink"), "painterDrawCircle", { center: { x: 0, y: 0 }, radius: 5 }); }',
+      }]);
+      runtime.realizePlayWorld(); runtime.createSceneLayer("canvas"); runtime.start();
+      for (let tick = 0; tick < 10; tick++) runtime.tick();
+      expect(drawn).toEqual([1, 0]);
+    } finally { runtime.stop(); }
+  });
 });
