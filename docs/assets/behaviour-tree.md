@@ -37,7 +37,7 @@ With a decorator or service selected, **Move Up**, **Move Down**, **Duplicate** 
 | Setting | Description |
 | --- | --- |
 | Decorator | The condition's type. |
-| Abort Mode | **None**, **Self**, **Lower Priority** or **Both**. Decides what happens when the condition changes. Other than None, the condition is checked on every update. |
+| Abort Mode | **None**, **Self**, **Lower Priority** or **Both**. Decides what happens when the condition changes. Other than None, the condition is checked on every update. A Loop and a Time Limit have none. |
 | Service | The service's type. |
 | Interval | How often the service runs. |
 | Random Deviation | Random offset added to the interval. |

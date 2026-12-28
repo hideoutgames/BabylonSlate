@@ -163,4 +163,11 @@ describe("behaviour tree documents", () => {
       sequence.services,
     );
   });
+
+  it("keeps no Abort Mode on a Loop or a Time Limit, whose condition never changes", () => {
+    const decorators = ["BTDecorator_Loop", "bt.decorator.timeLimit", "bt.decorator.cooldown", "BTDecorator_IsNight"]
+      .map((classId) => ({ classId, abortMode: "both" }));
+    const parsed = parseBehaviourTreeDocument({ rootId: "a", nodes: [{ id: "a", kind: "task", classId: "bt.task.wait", decorators }] });
+    expect(parsed?.nodes[0]?.decorators.map((row) => row.abortMode)).toEqual(["none", "none", "both", "both"]);
+  });
 });

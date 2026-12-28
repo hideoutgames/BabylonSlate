@@ -746,6 +746,19 @@ describe("BehaviourTreeEditor", () => {
     );
   });
 
+  it("offers Abort Mode on a decorator whose condition can change, not on a Loop or a Time Limit", () => {
+    const doc = treeWithWait();
+    doc.nodes.find((node) => node.id === "task")!.decorators = ["loop", "timeLimit", "cooldown"].map((kind) => ({
+      id: kind, classId: `bt.decorator.${kind}`, abortMode: "none", properties: {},
+    }));
+    renderTree(doc);
+    const offered = ["loop", "timeLimit", "cooldown"].filter((id) => {
+      fireEvent.click(screen.getByTestId(`bt-decorator-${id}`));
+      return screen.queryByTestId("property-abortMode") !== null;
+    });
+    expect(offered).toEqual(["cooldown"]);
+  });
+
   it("edits Wait duration in Details", () => {
     renderTree(treeWithWait());
     fireEvent.click(screen.getByTestId("bt-node-task"));

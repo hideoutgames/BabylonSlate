@@ -192,6 +192,12 @@ const BLACKBOARD_VALUE_NODES: ReadonlySet<string> = new Set([
   "bt.task.setBlackboard", "bt.service.setBlackboard", "bt.decorator.compareBlackboardValue",
 ]);
 
+/** Whether a decorator's condition can change, so an Abort Mode can act on it: a Loop's and a Time Limit's always pass. */
+export function decoratorTakesAbortMode(classId: string): boolean {
+  const canonical = builtinClassId(classId);
+  return canonical !== "bt.decorator.loop" && canonical !== "bt.decorator.timeLimit";
+}
+
 /** Whether a built-in node's `value` is one of the type its Blackboard `key` has. */
 export function holdsBlackboardValue(classId: string): boolean {
   return BLACKBOARD_VALUE_NODES.has(builtinClassId(classId));

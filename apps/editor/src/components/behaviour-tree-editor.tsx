@@ -29,6 +29,7 @@ import {
   BT_PARENT_HANDLE,
   BT_TASK_CATALOG,
   canReparentNode,
+  decoratorTakesAbortMode,
   deleteSubtree,
   duplicateSubtrees,
   hydrateBehaviourTreeForEditor,
@@ -1045,7 +1046,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
           }),
         ),
     });
-    rows.push({
+    if (decoratorTakesAbortMode(attachment.classId)) rows.push({
       id: "abortMode",
       kind: "enum",
       label: "Abort Mode",

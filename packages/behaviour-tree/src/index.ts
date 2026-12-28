@@ -35,6 +35,7 @@ export {
   BT_DECORATOR_CATALOG,
   BT_SERVICE_CATALOG,
   BT_TASK_CATALOG,
+  decoratorTakesAbortMode,
   defaultPropertiesForClassId,
   propertiesForChangedClass,
   holdsBlackboardValue,
