@@ -3,6 +3,8 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { ConditionalBlock, ConditionalBlockConditions } from "@babylonjs/core/Materials/Node/Blocks/conditionalBlock";
 import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
+import { DotBlock } from "@babylonjs/core/Materials/Node/Blocks/dotBlock";
+import { LerpBlock } from "@babylonjs/core/Materials/Node/Blocks/lerpBlock";
 import { NormalizeBlock } from "@babylonjs/core/Materials/Node/Blocks/normalizeBlock";
 import { TriPlanarBlock } from "@babylonjs/core/Materials/Node/Blocks/triPlanarBlock";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
@@ -251,6 +253,22 @@ describe("Material vector, color and shading nodes", () => {
       wire(doc, "operation", "out", "output", "emissive");
       await compile(doc);
     });
+
+  it("desaturates toward the grey Luminance gives, which is all of it at Level 1", async () => {
+    const doc = surface();
+    node(doc, "grey", "color.desaturate", { "default:color": [1, 0.5, 0.25], "default:level": [1] });
+    wire(doc, "grey", "out", "output", "emissive");
+    const result = await compile(doc);
+    const block = (suffix = "") => result.material.getBlockByName(`${nodeBlockName(doc, "grey")}${suffix}`)!;
+    const mix = block() as LerpBlock;
+    // Level 0 gives the colour and Level 1 the grey, in every channel.
+    expect(mix).toBeInstanceOf(LerpBlock);
+    expect(mix.right.connectedPoint!.ownerBlock).toBe(block("_grey"));
+    expect(["x", "y", "z"].map((channel) => block("_grey").getInputByName(channel)!.connectedPoint!.ownerBlock)).toEqual(Array(3).fill(block("_luminance")));
+    const luminance = block("_luminance") as DotBlock;
+    expect(luminance.left.connectedPoint).toBe(mix.left.connectedPoint);
+    expect((luminance.right.connectedPoint!.ownerBlock as InputBlock).value.asArray()).toEqual([0.3, 0.59, 0.11]);
+  });
 
   it("weighs Luminance as Desaturate does", async () => {
     const doc = surface();

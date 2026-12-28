@@ -23,7 +23,6 @@ import { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBlock";
 import { ConditionalBlock, ConditionalBlockConditions } from "@babylonjs/core/Materials/Node/Blocks/conditionalBlock";
 import { ColorConverterBlock } from "@babylonjs/core/Materials/Node/Blocks/colorConverterBlock";
 import { CrossBlock } from "@babylonjs/core/Materials/Node/Blocks/crossBlock";
-import { DesaturateBlock } from "@babylonjs/core/Materials/Node/Blocks/desaturateBlock";
 import { DistanceBlock } from "@babylonjs/core/Materials/Node/Blocks/distanceBlock";
 import { DivideBlock } from "@babylonjs/core/Materials/Node/Blocks/divideBlock";
 import { DotBlock } from "@babylonjs/core/Materials/Node/Blocks/dotBlock";
@@ -593,6 +592,14 @@ const truncateAdapter: BlockAdapter = ({ name }) => {
     fanIn: { value: [sign.input] },
     outputs: { out: result.output },
   };
+};
+
+/** Luminance: the colour's channels by their perceived weight. Desaturate goes toward this grey. */
+const luminanceAdapter: BlockAdapter = ({ name }) => {
+  const weights = createConstantBlock(`${name}_weights`, "vec3", [0.3, 0.59, 0.11]);
+  const block = new DotBlock(name);
+  weights.output.connectTo(block.right);
+  return { blocks: [block, weights], inputs: { color: block.left }, outputs: { out: block.output } };
 };
 
 /** Round, halves up: `floor(x + 0.5)`. GLSL's `round` may send a half either way, and most devices send it to even. */
@@ -1165,13 +1172,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     const block = new NormalBlendBlock(name);
     return single(block, { a: block.normalMap0, b: block.normalMap1 }, { out: block.output });
   },
-  "color.luminance": ({ name }) => {
-    // The weights Desaturate turns a color gray by, so the two nodes agree.
-    const weights = createConstantBlock(`${name}_weights`, "vec3", [0.3, 0.59, 0.11]);
-    const block = new DotBlock(name);
-    weights.output.connectTo(block.right);
-    return { blocks: [block, weights], inputs: { color: block.left }, outputs: { out: block.output } };
-  },
+  "color.luminance": luminanceAdapter,
   "color.contrast": ({ name }) => {
     // (Color - 0.5) * Contrast + 0.5: mid gray stays, everything else moves away from or toward it.
     const middle = createConstantBlock(`${name}_middle`, "vec3", [0.5, 0.5, 0.5]);
@@ -1216,13 +1217,20 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     const block = new ColorConverterBlock(name);
     return single(block, { hsl: block.hslIn }, { out: block.rgbOut });
   },
-  "color.desaturate": ({ name }) => {
-    const block = new DesaturateBlock(name);
-    return single(
-      block,
-      { color: block.color, level: block.level },
-      { out: block.output },
-    );
+  "color.desaturate": (context) => {
+    // Toward the grey Luminance gives the same colour, as Unreal's Desaturation.
+    const { name } = context;
+    const luminance = luminanceAdapter({ ...context, name: `${name}_luminance` });
+    const grey = new VectorMergerBlock(`${name}_grey`);
+    for (const channel of [grey.x, grey.y, grey.z]) luminance.outputs.out!.connectTo(channel);
+    const block = new LerpBlock(name);
+    grey.xyzOut.connectTo(block.right);
+    return {
+      blocks: [...luminance.blocks, grey, block],
+      inputs: { color: block.left, level: block.gradient },
+      fanIn: { color: [luminance.inputs.color!] },
+      outputs: { out: block.output },
+    };
   },
   "color.gradient": ({ name, operation }) => {
     const block = new GradientBlock(name);
