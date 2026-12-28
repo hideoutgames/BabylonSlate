@@ -286,6 +286,26 @@ describe("operations that overlap", () => {
     await expectCatalogMatchesFiles(service, storage);
   });
 
+  it("keeps what was put into the copy of a folder when the copy is cancelled", async () => {
+    const { storage, service } = await openFolderProject(), registry = service.registry!;
+    await registry.duplicateAsset("c", "project", "box");
+    const cancel = new AbortController();
+    const copying = registry.duplicateFolder("project", "box", {
+      signal: cancel.signal,
+      onProgress: (done) => { if (done === 1) void Promise.all([registry.moveAsset("a", "project", { folder: "box_2" }), registry.createFolder("project", "box_2/mine")]).then(() => cancel.abort()); },
+    });
+    // The second asset of the folder is copied once the cancel is there.
+    const write = storage.writeBinary.bind(storage);
+    vi.spyOn(storage, "writeBinary").mockImplementation(async (path, ...rest) => {
+      if (path === "assets/box_2/c_2.hasset") await vi.waitFor(() => expect(cancel.signal.aborted).toBe(true));
+      return write(path, ...rest);
+    });
+    await expect(copying).rejects.toThrow();
+    expect([...await filesOf(storage)].filter(([path]) => path.startsWith("assets/box_2/"))).toEqual([["assets/box_2/a.hasset", "a"]]);
+    expect(await foldersOf(storage)).toContain("assets/box_2/mine");
+    await expectCatalogMatchesFiles(service, storage);
+  });
+
   it("ends a rescan that Reload Project overtakes without an error", async () => {
     const { storage, service } = await openProject("a", "zz");
     const scan = hold(storage, "readdir", "assets");

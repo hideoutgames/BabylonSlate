@@ -226,7 +226,7 @@ export class AssetRegistry {
       createAsset: (...args) => this.createAsset(...args),
       deleteAsset: (...args) => this.deleteAsset(...args),
       createFolder: (...args) => this.createFolder(...args),
-      deleteFolder: (...args) => this.deleteFolder(...args),
+      withFolderWrite: (work) => this.withFolderWrite(work),
       setCompressionState: (...args) => this.setCompressionState(...args),
       retryTextureEncoding: (...args) => this.retryTextureEncoding(...args),
       reconcileTextureAlignment: (...args) => this.reconcileTextureAlignment(...args),

@@ -10,7 +10,7 @@ import { newAssetGuid } from "./guid";
 import { withoutModelSource } from "./model-source-file";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { applyImportGuidRemap, type ImportResult } from "./importers";
-import { portableSubtreeError, writeCreatedFolder } from "./registry-folders";
+import { deleteFolderUnlocked, portableSubtreeError, writeCreatedFolder } from "./registry-folders";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { encodeCopiedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
@@ -261,6 +261,8 @@ export async function copyFolder(
     (asset) =>
       asset.rootId === rootId && isWithinFolder(asset.path, fromPath),
   );
+  const copies: Array<{ source: IndexedAsset; copy: IndexedAsset }> = [];
+  const folders = new Set([destPath]);
   try {
     const nested = [...host.knownFolders].filter(
       (folder) => folder !== fromPath && isWithinFolder(folder, fromPath),
@@ -270,9 +272,9 @@ export async function copyFolder(
       signal?.throwIfAborted();
       const suffix = folder.slice(fromPath.length + 1);
       await host.createFolder(rootId, joinRelative(destRelative, suffix));
+      folders.add(`${destPath}/${suffix}`);
     }
 
-    const copies: Array<{ source: IndexedAsset; copy: IndexedAsset }> = [];
     // Every copied Class's member ids, original → copy: one copy's references to another's members follow.
     const memberIds = new Map<string, string>();
     onProgress?.(0, assets.length);
@@ -299,8 +301,12 @@ export async function copyFolder(
     for (const { source, copy } of copies) onCopied?.(source.header.guid, copy.header.guid);
   } catch (error) {
     // Canceled or failed, nothing of the copy stays: its references are pointed at its own assets last, so a part of
-    // it would still use the originals.
-    const left = await host.deleteFolder(rootId, destRelative).then(() => null, (reason: unknown) => ({ reason }));
+    // it would still use the originals. What was put into it meanwhile does stay, with the folder.
+    const left = await host.withFolderWrite(async () => {
+      for (const { copy } of copies) await host.deleteAssetUnlocked(copy.header.guid);
+      if ([...host.byPath.keys(), ...host.knownFolders].some((path) => isWithinFolder(path, destPath) && !folders.has(path))) return;
+      await deleteFolderUnlocked(host, rootId, destRelative);
+    }).then(() => null, (reason: unknown) => ({ reason }));
     if (!left) throw error;
     const text = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
     throw new Error(`${text(error)} The unfinished copy in ${destPath} could not be removed: ${text(left.reason)}`, { cause: error });

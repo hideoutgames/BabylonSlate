@@ -197,7 +197,7 @@ export interface RegistryHost extends Pick<
   | "createAsset"
   | "deleteAsset"
   | "createFolder"
-  | "deleteFolder"
+  | "withFolderWrite"
   | "setCompressionState"
   | "retryTextureEncoding"
   | "reconcileTextureAlignment"
