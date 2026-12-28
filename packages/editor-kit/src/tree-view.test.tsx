@@ -1094,6 +1094,35 @@ describe("TreeView", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("keeps the click of a tap on a row from the trailing control its selection shows under the finger", () => {
+    const onMenu = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <TreeView
+        nodes={[{ ...nodes[2]!, trailing: <button type="button" data-testid="row-menu" onMouseDown={onMenu} onClick={onMenu}>…</button> }]}
+        onSelect={onSelect}
+        data-testid="tree"
+      />,
+    );
+    const row = screen.getByTestId(`tree-row-${nodes[2]!.id}`);
+    const menu = screen.getByTestId("row-menu");
+    const tap = (target: Element) => {
+      dispatchPointerEvent(target, "pointerdown", { pointerType: "touch", clientX: 10, clientY: 10 });
+      dispatchPointerEvent(target, "pointerup", { pointerType: "touch", clientX: 10, clientY: 10 });
+      // The browser finds what lies under the finger again for these.
+      fireEvent.mouseDown(menu, { detail: 1 });
+      fireEvent.click(menu, { detail: 1 });
+    };
+    tap(row);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onMenu).not.toHaveBeenCalled();
+    fireEvent.click(menu, { detail: 0 });
+    expect(onMenu).toHaveBeenCalledTimes(1);
+    tap(menu);
+    expect(onMenu).toHaveBeenCalledTimes(3);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a row onto a client point with mouse after 8px without reparent", () => {
     const onExternalDrop = vi.fn();
     const onSelect = vi.fn();
