@@ -442,6 +442,9 @@ export class SharedOutlineOwner {
   }
 }
 
+/** How far a view's outline task goes with nothing outlined (`SharedOutlineView.rehearsePasses`). */
+export type OutlineRehearsal = "compile" | "draw";
+
 /** One camera/view's styles; gameplay and editor memberships cannot cross views. */
 export class SharedOutlineView {
   readonly contributions = new Map<string, SharedOutlineContribution>();
@@ -507,19 +510,31 @@ export class SharedOutlineView {
   }
   get keepsGroups(): boolean { return this.kept.size > 0; }
   keepsGroup(group: SharedOutlineGroup): boolean { return this.kept.has(group); }
-  /** Whether the outline task of each graph is to rehearse, and whether the current one still has to (`rehearsePasses`). */
-  private rehearses = false;
+  /** What the outline task of each graph rehearses, and whether the current one still has to (`rehearsePasses`). */
+  private rehearses: OutlineRehearsal | null = null;
   private rehearsal = false;
+  private rehearsed = false;
   /**
    * Has the view's outline task compile the programs its kept groups compose with and draw them once although nothing is
-   * outlined, every group reading inactive so that nothing shows: the first selection's frame then waits for neither.
-   * So does the task of each graph built after, until false.
+   * outlined, one a frame, every group reading inactive so that nothing shows: the first selection's frame then waits
+   * for neither. `compile` leaves the draws, which can hold the thread, until `draw` is asked too. So does the task of
+   * each graph built after, until null.
    */
-  rehearsePasses(rehearse: boolean): void { this.rehearses = this.rehearsal = rehearse && !this.isDisposed; }
+  rehearsePasses(rehearse: OutlineRehearsal | null): void {
+    if (rehearse === null || this.isDisposed) { this.rehearses = null; this.rehearsal = false; return; }
+    if (this.rehearses === null) this.rehearsal = true;
+    if (this.rehearses !== "draw") this.rehearses = rehearse;
+  }
   /** Whether a rehearsal is still to be drawn. */
   get rehearsalAsked(): boolean { return this.rehearsal && this.kept.size > 0; }
+  /** Whether it may draw, and not only compile. */
+  get rehearsalDraws(): boolean { return this.rehearses === "draw"; }
   /** A graph has a new outline task, whose programs draw for the first time again. */
-  rehearseAgain(): void { this.rehearsal = this.rehearses; }
+  rehearseAgain(): void { this.rehearsal = this.rehearses !== null; }
+  /** The task drew a program for a rehearsal this frame. */
+  noteRehearsalDraw(): void { this.rehearsed = true; }
+  /** Whether a frame drew for a rehearsal since this was last asked. */
+  takeRehearsalDraw(): boolean { const { rehearsed } = this; this.rehearsed = false; return rehearsed; }
   /** The asked rehearsal was drawn, or what it stands for. */
   endRehearsal(): void { this.rehearsal = false; }
   /** Whether a graph of this view holds `group`'s targets: something of it is outlined, or the view keeps it. */
