@@ -22,14 +22,14 @@ export interface ComponentFunctionHost {
 }
 
 /**
- * Whether `component` may be told `name` now. An actor spawned from a Tick enters the world as that tick phase ends:
+ * Whether `target` (a component, or an actor with functions of its own) may be told `name` now. An actor spawned from a Tick enters the world as that tick phase ends:
  * what it is told to do before then it does right after its Begin Play; a question has no answer yet.
  */
-function admitted(host: ComponentFunctionHost, component: ActorComponent, name: string, args: Record<string, unknown>): boolean {
-  if (host.canInvokeOwner(component)) return true;
+function admitted(host: ComponentFunctionHost, target: EngineObject, name: string, args: Record<string, unknown>): boolean {
+  if (host.canInvokeOwner(target)) return true;
   if (!/^(is|get|convert)/.test(name)) {
     const asked = copyPlainData(args);
-    host.services.runOnceSpawned?.(component, () => callNativeComponentFunction(host, component, name, asked));
+    host.services.runOnceSpawned?.(target, () => callNativeComponentFunction(host, target, name, asked));
   }
   return false;
 }
@@ -87,7 +87,7 @@ export function callNativeComponentFunction(
     return {};
   }
   if (target instanceof Actor && name === "switchSceneLayerActor") {
-    return { actor: host.canInvokeOwner(target) ? host.services.switchSceneLayerActor?.(target, args.index) ?? null : null };
+    return { actor: admitted(host, target, name, args) ? host.services.switchSceneLayerActor?.(target, args.index) ?? null : null };
   }
   if (target instanceof Actor && name === "getCurrentSceneLayerActor") {
     return { actor: host.services.getCurrentSceneLayerActor?.(target) ?? null };
@@ -124,18 +124,18 @@ export function callNativeComponentFunction(
     if (admitted(host, component, name, args)) host.services.refreshRichText?.(component);
     return {};
   }
-  if (name === "setFocusTarget") return { success: host.canInvokeOwner(component) && host.services.setFocusTarget?.(component) === true };
+  if (name === "setFocusTarget") return { success: admitted(host, component, name, args) && host.services.setFocusTarget?.(component) === true };
   if (name === "clearFocusTarget") {
-    if (host.canInvokeOwner(component)) host.services.clearFocusTarget?.(component);
+    if (admitted(host, component, name, args)) host.services.clearFocusTarget?.(component);
     return {};
   }
-  if (name === "beginTextEditing") return { success: host.canInvokeOwner(component) && host.services.beginTextEditing?.(component) === true };
+  if (name === "beginTextEditing") return { success: admitted(host, component, name, args) && host.services.beginTextEditing?.(component) === true };
   if (name === "endTextEditing") {
-    if (host.canInvokeOwner(component)) host.services.endTextEditing?.(component);
+    if (admitted(host, component, name, args)) host.services.endTextEditing?.(component);
     return {};
   }
-  if (name.startsWith("painter")) return { success: host.canInvokeOwner(component) && host.services.paint2D?.(component, name, args) === true };
-  if (isUIControl2DClass(component.classId)) return { success: host.canInvokeOwner(component) && host.services.uiControlFunction?.(component, name, args) === true };
+  if (name.startsWith("painter")) return { success: admitted(host, component, name, args) && host.services.paint2D?.(component, name, args) === true };
+  if (isUIControl2DClass(component.classId)) return { success: admitted(host, component, name, args) && host.services.uiControlFunction?.(component, name, args) === true };
   if (component.classId === "DynamicRuntimeMeshComponent") {
     if (!host.canInvokeOwner(component)) return { success: false };
     return host.services.dynamicMeshFunction?.(component, name, args) ?? { success: false };

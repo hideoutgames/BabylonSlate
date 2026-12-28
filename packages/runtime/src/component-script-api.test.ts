@@ -596,6 +596,41 @@ export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ct
     runtime.stop();
   });
 
+  it("tells the 2D components of an actor Event Tick spawned after its Begin Play too", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("menu", "Menu", { classId: "Menu" })];
+    const painted: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playScene: sceneOf([]),
+      sceneLayerLibrary: { menu: layer }, onCommand: (command) => { if (command.type === "setPainter2D") painted.push(command); } });
+    await runtime.loadScripts([
+      script(`
+let done = false;
+export function onTick(ctx) {
+  if (done) return;
+  done = true;
+  const row = ctx.spawnActor("Row");
+  const call = (component, name, args) => ctx.callComponentFunction(ctx.getComponent(row, component), name, args);
+  call("2DSliderComponent", "setUIControlValue", { value: 0.5 });
+  call("2DSliderComponent", "incrementUIControl", { delta: 1 });
+  call("2DSliderComponent", "setFocusTarget", {});
+  call("2DPainterComponent", "painterDrawCircle", { center: { x: 0, y: 0 }, radius: 5 });
+}`, { assetGuid: "menu-script", classId: "Menu", parentClassId: "SceneLayerActor", entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }),
+      script("", { assetGuid: "row-script", classId: "Row", parentClassId: "SceneLayerActor", entryPoints: [], components: [
+        { id: "volume", classId: "2DSliderComponent", properties: { step: 0.25 } },
+        { id: "ink", classId: "2DPainterComponent", properties: { clearEachFrame: false } },
+      ] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.createSceneLayer("menu");
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    const slider = runtime.getWorld().getActors().find((actor) => actor.classId === "Row")!.components.find((component) => component.classId === "2DSliderComponent")!;
+    expect(slider.getVariable("value")).toBe(0.75);
+    expect(slider.getVariable("focused")).toBe(true);
+    expect(painted.at(-1)).toMatchObject({ painter: { commands: [{ kind: "draw" }] } });
+    runtime.stop();
+  });
+
   it("Set RigidBody mass updates the physics backend, not only the Map", async () => {
     const runtime = createInProcessRuntime({
       seed: 1,
