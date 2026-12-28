@@ -12,7 +12,7 @@ import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureCon
 import { assetByteFingerprint as contentKey } from "./asset-byte-fingerprint";
 import { isKtx2Source } from "./ktx2-image";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { smoothTexture, trackMaterialTexture } from "./nearest-textures";
+import { textureSamplerOf, trackMaterialTexture } from "./nearest-textures";
 import {
   TEXTURE_BYTE_CEILING,
   TEXTURE_EVICTION_TARGET_FACTOR,
@@ -28,6 +28,9 @@ export interface TextureSamplingOptions {
   isCube?: boolean;
   hasAlpha?: boolean;
   anisotropicFilteringLevel?: number;
+  /** Babylon address modes; repeat when left out. They belong to the wrapper, so samplings of one upload can differ in them. */
+  wrapU?: number;
+  wrapV?: number;
   /**
    * For pixels the CPU reads back (`readPixels`): a KTX2 decodes to RGBA in an upload of its own. A block-compressed
    * texture cannot be a framebuffer's attachment, so reading one back fails without an error and gives zeros.
@@ -247,7 +250,7 @@ function uploadSamplingKey(options: TextureSamplingOptions = {}): string {
 }
 
 function samplingKey(options: TextureSamplingOptions = {}): string {
-  return `${uploadSamplingKey(options)}:${options.hasAlpha ? 1 : 0}:${options.anisotropicFilteringLevel ?? 4}`;
+  return `${uploadSamplingKey(options)}:${options.hasAlpha ? 1 : 0}:${options.anisotropicFilteringLevel ?? 4}:${options.wrapU ?? Texture.WRAP_ADDRESSMODE}:${options.wrapV ?? Texture.WRAP_ADDRESSMODE}`;
 }
 
 /**
@@ -879,6 +882,10 @@ export class ResourceCache {
     }
     texture.hasAlpha = options.hasAlpha === true;
     texture.anisotropicFilteringLevel = options.anisotropicFilteringLevel ?? 4;
+    if (!options.isCube) {
+      texture.wrapU = options.wrapU ?? Texture.WRAP_ADDRESSMODE;
+      texture.wrapV = options.wrapV ?? Texture.WRAP_ADDRESSMODE;
+    }
     textureRequests.set(texture, { cache: this, assetGuid, engine, bytes, options });
     // The earliest live wrapper on an upload owns its admission; later variants
     // add no accounted bytes. Check again at load: a rejected owner is removed.
@@ -1295,14 +1302,37 @@ export function materialTextureSampling(filter?: MaterialTextureFilter): Texture
   return filter === "nearest" ? PIXEL_ART_TEXTURE_SAMPLING : undefined;
 }
 
-/** `sampling` as a Material takes the Texture `guid`: without pixel art's nearest texels where its asset asks for Smooth Filtering. */
+const WRAP_MODES = { clamp: Texture.CLAMP_ADDRESSMODE, mirror: Texture.MIRROR_ADDRESSMODE } as const;
+
+/**
+ * `sampling` as a Material takes the Texture `guid`, with the settings of its asset: its wrap, no pixel art's nearest
+ * texels under Smooth Filtering, and its Mipmaps, which a Linear sample has unless they are off and a Nearest one only
+ * where they are on. Nearest ones then blend at a distance, as glTF's NEAREST with LINEAR_MIPMAP_LINEAR does.
+ */
 export function assetTextureSampling(engine: AbstractEngine, guid: string, sampling?: TextureSamplingOptions): TextureSamplingOptions {
-  if (sampling?.samplingMode !== Texture.NEAREST_SAMPLINGMODE || !smoothTexture(engine, guid)) return { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
-  const smooth = { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
-  delete smooth.samplingMode;
-  delete smooth.noMipmap;
-  delete smooth.anisotropicFilteringLevel;
-  return smooth;
+  const taken: TextureSamplingOptions = { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
+  const asset = textureSamplerOf(engine, guid);
+  if (!asset) return taken;
+  if (asset.wrapU) taken.wrapU = WRAP_MODES[asset.wrapU];
+  if (asset.wrapV) taken.wrapV = WRAP_MODES[asset.wrapV];
+  const nearest = taken.samplingMode === Texture.NEAREST_SAMPLINGMODE;
+  if (nearest && !asset.smoothFiltering) {
+    if (asset.mipmaps === "on") {
+      delete taken.noMipmap;
+      taken.samplingMode = Texture.NEAREST_LINEAR_MIPLINEAR;
+    }
+    return taken;
+  }
+  if (nearest) {
+    delete taken.samplingMode;
+    delete taken.noMipmap;
+    delete taken.anisotropicFilteringLevel;
+  }
+  if (asset.mipmaps === "off") {
+    taken.noMipmap = true;
+    taken.samplingMode = Texture.BILINEAR_SAMPLINGMODE;
+  }
+  return taken;
 }
 
 export function acquireMaterialTexture(

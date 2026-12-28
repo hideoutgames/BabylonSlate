@@ -161,12 +161,14 @@ describe("Texture editor", () => {
     expect(readAssetChunk).not.toHaveBeenCalled();
   });
 
-  it("offers Usage and Downsample without extra filter toggles", () => {
-    render(<TextureDetails guid="tex-albedo" dependencies={[]} payload={{ usage: "albedo" }} onChange={vi.fn()} />);
+  it("offers Usage and Downsample, and how Materials sample it where they do in their UVs", () => {
+    const { rerender } = render(<TextureDetails guid="tex-albedo" dependencies={[]} payload={{ usage: "albedo", wrapV: "mirror" }} onChange={vi.fn()} />);
     expect(screen.getByTestId("property-downsample")).toBeTruthy();
     expect(screen.getByTestId("property-usage")).toBeTruthy();
-    expect(screen.queryByTestId("property-mipmap")).toBeNull();
-    expect(screen.queryByTestId("property-nearest")).toBeNull();
+    const shown = () => ["wrapU", "wrapV", "mipmaps"].map((id) => screen.queryByTestId(`property-${id}`)?.textContent?.replace("▼", "") ?? null);
+    expect(shown()).toEqual(["Repeat", "Mirror", "Automatic"]);
+    rerender(<TextureDetails guid="tex-albedo" dependencies={[]} payload={{ usage: "skybox" }} onChange={vi.fn()} />);
+    expect(shown()).toEqual([null, null, null]);
   });
 
   it("switches Smooth Filtering for a Usage a Material samples by its Filter, writing nothing while it is off", () => {

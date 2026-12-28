@@ -314,6 +314,19 @@ export function applyTextureDownsampleChange(
   };
 }
 
+/** Usages a Material samples in its UVs, where a Texture's wrap and mipmaps have something to say. */
+export function textureOffersSampler(usage: string): boolean {
+  return usage !== "skybox" && usage !== "colorGrading";
+}
+
+/** Sets one sampler setting, leaving it out at its default (`textureSampler`). */
+export function patchTextureSampler(payload: Record<string, unknown>, key: "wrapU" | "wrapV" | "mipmaps", value: string): Record<string, unknown> {
+  const next = { ...payload };
+  if (value === (key === "mipmaps" ? "auto" : "repeat")) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
 /** Usages a Material samples by its own Filter, where Smooth Filtering has something to say. */
 export function textureOffersSmoothFiltering(usage: string): boolean {
   return usage === "albedo" || usage === "normal" || usage === "pixelArt";

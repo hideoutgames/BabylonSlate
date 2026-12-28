@@ -98,6 +98,7 @@ export * from "./image-size";
 export * from "./ktx2-info";
 export * from "./resolve-gpu-texture";
 export * from "./texture-lod";
+export * from "./texture-sampler";
 export * from "./texture-loader";
 export * from "./thumbnails";
 export * from "./trace";

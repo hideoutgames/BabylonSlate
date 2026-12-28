@@ -62,6 +62,7 @@ import {
   tilesetTerrainById,
   tilesetTileById,
   type TilesetPayload,
+  textureSamplers,
 } from "@haptic/assets";
 import { DEFAULT_EDIT_BYTE_BUDGET, EditSession } from "@haptic/edit";
 import {
@@ -238,6 +239,7 @@ describe("FeatureTest starter", () => {
     const settings = textures.map(({ header: { payload } }) => `${String(payload.usage)} ${String(payload.smoothFiltering ?? false)} ${String(payload.downsample ?? 1)}`);
     expect(settings).toContain("pixelArt true 1");
     expect(settings).toContain("albedo false 8");
+    expect([...textureSamplers(textures).values()]).toEqual(expect.arrayContaining([{ wrapU: "mirror", wrapV: "mirror" }, { smoothFiltering: true, mipmaps: "off" }]));
   });
 
   it("reopens an Animation whose authored Duration differs from its clip length", () => {

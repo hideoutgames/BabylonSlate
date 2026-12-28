@@ -7,7 +7,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
   LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, nearestTexturesWaiting, observeNearestTextures, pixelArtTextureLevelStats, resampleMaterialTexture,
-  retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, setSmoothTextures, trackMaterialTexture,
+  retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, setTextureSamplers, trackMaterialTexture,
 } from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
@@ -79,14 +79,34 @@ describe("Nearest Texture Filtering", () => {
     trackMaterialTexture(value, leaves, undefined, undefined, "leaves");
     const heard: boolean[] = [];
     observeNearestTextures(value, (assets) => heard.push(assets));
-    setSmoothTextures(value, new Set(["bark"]));
+    setTextureSamplers(value, new Map([["bark", { smoothFiltering: true }]]));
     setNearestTextures(value, true);
     expect([bark.samplingMode, leaves.samplingMode]).toEqual([TRILINEAR, NEAREST]);
-    setSmoothTextures(value, new Set(["leaves"]));
+    setTextureSamplers(value, new Map([["leaves", { smoothFiltering: true }]]));
     expect([bark.samplingMode, leaves.samplingMode]).toEqual([NEAREST, TRILINEAR]);
     // The same Textures again change nothing.
-    setSmoothTextures(value, new Set(["leaves"]));
+    setTextureSamplers(value, new Map([["leaves", { smoothFiltering: true }]]));
     expect(heard).toEqual([true, false, true]);
+    // Any of their settings is a change.
+    setTextureSamplers(value, new Map([["leaves", { smoothFiltering: true, wrapU: "clamp" }]]));
+    setTextureSamplers(value, new Map());
+    expect(heard).toEqual([true, false, true, true, true]);
+  });
+
+  it("gives a Nearest texture that loaded with mip levels the picture's filter, and its own one back", () => {
+    const value = engine();
+    const bark = texture(new Scene(value));
+    const internal = bark.getInternalTexture()!;
+    internal.useMipMaps = internal.generateMipMaps = true;
+    bark.updateSamplingMode(Constants.TEXTURE_NEAREST_LINEAR_MIPLINEAR);
+    trackMaterialTexture(value, bark, undefined, undefined, "bark");
+    const view = {};
+    setPixelArtTextures(value, view, true);
+    expect(bark.samplingMode).toBe(Constants.TEXTURE_NEAREST_LINEAR_MIPLINEAR);
+    setPixelArtTextureFilter(value, true);
+    expect(bark.samplingMode).toBe(Constants.TEXTURE_NEAREST_NEAREST_MIPLINEAR);
+    setPixelArtTextureFilter(value, false);
+    expect(bark.samplingMode).toBe(Constants.TEXTURE_NEAREST_LINEAR_MIPLINEAR);
   });
 
   it("rebinds every draw of the Engine's Scenes once at the next frame", () => {

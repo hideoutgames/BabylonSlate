@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  patchTextureSampler,
   addEnumMember,
   addScriptInterfaceMethod,
   addStructureField,
@@ -24,6 +25,14 @@ import {
 } from "./asset-settings";
 
 describe("asset settings payloads", () => {
+  it("writes a Texture's sampler setting, and nothing at its default", () => {
+    const clamped = patchTextureSampler({ usage: "albedo" }, "wrapU", "clamp");
+    expect(clamped).toEqual({ usage: "albedo", wrapU: "clamp" });
+    expect(patchTextureSampler(clamped, "mipmaps", "off")).toEqual({ usage: "albedo", wrapU: "clamp", mipmaps: "off" });
+    expect(patchTextureSampler(clamped, "wrapU", "repeat")).toEqual({ usage: "albedo" });
+    expect(patchTextureSampler({ mipmaps: "on" }, "mipmaps", "auto")).toEqual({});
+  });
+
   it("appends, patches, reorders, and removes enum members", () => {
     let asset = addEnumMember({
       kind: "enum",

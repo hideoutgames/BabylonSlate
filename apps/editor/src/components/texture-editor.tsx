@@ -36,7 +36,9 @@ import {
   normalizeHdrEnvironmentFaceSize,
   shouldCompressTexture,
   type AreaEmissionProgress,
-  textureSmoothFiltering,
+  TEXTURE_MIPMAP_LABELS,
+  TEXTURE_WRAP_LABELS,
+  textureSampler,
 } from "@haptic/assets";
 import { documentId } from "@haptic/core";
 import {
@@ -49,9 +51,11 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   applyTextureCompressionQualityChange,
   applyTextureDownsampleChange,
+  patchTextureSampler,
   patchTextureSmoothFiltering,
   applyTextureUsageChange,
   textureDownsampleSelectValue,
+  textureOffersSampler,
   textureOffersSmoothFiltering,
   TEXTURE_DOWNSAMPLE_LABELS,
   TEXTURE_USAGE_OPTIONS,
@@ -544,13 +548,26 @@ export function TextureDetails({
       },
     },
   ];
+  const sampler = textureSampler(payload) ?? {};
+  if (textureOffersSampler(usage)) {
+    const choice = (id: "wrapU" | "wrapV" | "mipmaps", label: string, value: string, labels: Readonly<Record<string, string>>, description?: string): PropertyRow => ({
+      id, kind: "enum", label, value, description,
+      options: Object.entries(labels).map(([option, name]) => ({ value: option, label: name })),
+      onChange: (next) => onChange(patchTextureSampler(payload, id, next)),
+    });
+    importRows.push(
+      choice("wrapU", "Wrap U", sampler.wrapU ?? "repeat", TEXTURE_WRAP_LABELS, "What Materials draw beyond the image's left and right edges."),
+      choice("wrapV", "Wrap V", sampler.wrapV ?? "repeat", TEXTURE_WRAP_LABELS, "What Materials draw beyond the image's top and bottom edges."),
+      choice("mipmaps", "Mipmaps", sampler.mipmaps ?? "auto", TEXTURE_MIPMAP_LABELS, "Materials draw smaller versions of the image at a distance. Automatic does so unless their Filter is Nearest."),
+    );
+  }
   if (textureOffersSmoothFiltering(usage)) {
     importRows.push({
       id: "smoothFiltering",
       kind: "boolean",
       label: "Smooth Filtering",
       description: "Materials blend this Texture's pixels, even where their Filter or Nearest Texture Filtering keeps them sharp.",
-      value: textureSmoothFiltering(payload),
+      value: sampler.smoothFiltering === true,
       onChange: (on) => onChange(patchTextureSmoothFiltering(payload, on)),
     });
   }

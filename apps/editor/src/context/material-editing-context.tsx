@@ -20,7 +20,7 @@ import {
   setSceneRenderSettings,
   acquireMaterialTexture,
   materialTextureSampling,
-  smoothTexture,
+  textureSamplerIdentity,
   installPreviewEnvironment,
   materialDoesNotCompile,
   materialUnavailable,
@@ -392,7 +392,7 @@ export function MaterialEditingProvider({
   useEffect(() => {
     if (libraryRef.current) return;
     libraryRef.current = new MaterialLibrary({
-      textureIdentity: (guid) => { const source = textureBytesRef.current.get(guid); return source instanceof Blob ? `${installedAssetIdentity(source)}${engineRef.current && smoothTexture(engineRef.current, guid) ? " smooth" : ""}` : undefined; },
+      textureIdentity: (guid) => { const source = textureBytesRef.current.get(guid); return source instanceof Blob ? `${installedAssetIdentity(source)}${engineRef.current ? textureSamplerIdentity(engineRef.current, guid) : ""}` : undefined; },
       particlePreview: true,
       functions: () => functionsRef.current,
       acquireTexture: (guid, _scene, filter) => {
