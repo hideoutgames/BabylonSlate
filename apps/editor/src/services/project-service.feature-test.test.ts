@@ -929,10 +929,10 @@ describe("FeatureTest starter", () => {
       classIdFromClassAsset(reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === name)!);
     const placed = (classId: string) => documents.flatMap((scene) => scene.actors.filter((actor) => actor.classId === classId)
       .map(() => scene.name));
-    expect(placed(classIdOf("FT_PhysSpring"))).toEqual(["Main"]);
-    expect(placed(classIdOf("FT_PhysTickMeter"))).toEqual(["Main"]);
+    expect(placed(classIdOf("FT_PhysSpring"))).toEqual(["main"]);
+    expect(placed(classIdOf("FT_PhysTickMeter"))).toEqual(["main"]);
     expect(placed(classIdOf("FT_UIFrameMeter"))).toEqual(["FT_HUD"]);
-    const main = documents.find((scene) => scene.name === "Main")!;
+    const main = documents.find((scene) => scene.name === "main")!;
     // The plain bodies beside the spring are dynamic and run no script.
     const stack = main.actors.filter((actor) => actor.id.startsWith("ft-phys-tick-box-"));
     expect(stack).toHaveLength(3);
