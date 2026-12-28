@@ -26,6 +26,7 @@ Select an actor, then choose **Add Component > Water > Water Buoyancy**.
 ## Notes
 
 - World scenes only. It works with 3D physics.
+- One Water Buoyancy per actor: only the first enabled one floats it.
 - Add it alone and the actor floats as a physical body. If the actor has a [Rigid Body](rigid-body.md) and [Collider](collider.md), those set its mass and collisions instead.
 - A larger Volume floats higher. Extra weight pushes it deeper. Too small a Volume sinks.
 - Objects rock in place with the waves. Only the current carries them along.

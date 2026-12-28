@@ -27,6 +27,7 @@ A Static body shows only Motion Type, because the other settings do nothing.
 ## Notes
 
 - Works in world scenes and in Scene Layers.
+- One Rigid Body per actor: only the first is used.
 - The scene's **Physics World** setting, **3D** or **2D**, decides which kind of physics the body uses. A Scene Layer simulates in its own 2D world when its **Enable Physics** is on.
 - Compiler Results warns about a Rigid Body with no shape to collide with, and about a Collider that has no Rigid Body and is therefore not simulated. Mesh collision, Tilemaps and Blocking Volumes are solid without a Rigid Body, and a Collider beside them is simulated too.
 - Use **Motion Type** Static with a Collider for a trigger volume or a fixed collider.

@@ -39,6 +39,7 @@ Select an actor, then choose **Add Component > Camera > Render Target Capture**.
 ## Notes
 
 - World scenes only.
+- One Render Target Capture per actor: only the first captures. For another view, put the second on a child actor.
 - The capture looks along its actor's forward (+Z) axis. It never becomes the player's camera.
 - A Render Target Texture asset lets a Material show the captured image.
 - For a flat mirror that reflects from the player's own view, use a [Mirror](mirror.md) instead.
