@@ -1,5 +1,5 @@
 import { parseSceneLayerHitTest, type SceneLayerHitTest } from "./scene-layer";
-import { numberInRange, type ValueRange } from "./value-range";
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 
 export type PainterPoint = [number, number];
 export type PainterColor = [number, number, number, number];
@@ -100,6 +100,7 @@ function parsePainterCommands(value: unknown): PainterCommand[] {
 }
 /** What a 2D Painter's numbers are held to by the Inspector and by a write while the game runs. */
 export const PAINTER_2D_RANGES = {
+  fillColor: COLOR_RANGE, strokeColor: COLOR_RANGE,
   width: { min: 0.1, max: 100_000_000 }, height: { min: 0.1, max: 100_000_000 },
   pixelsPerUnit: { min: PAINTER_MIN_PIXELS_PER_UNIT, max: PAINTER_MAX_PIXELS_PER_UNIT },
   strokeWidth: { min: 0 },

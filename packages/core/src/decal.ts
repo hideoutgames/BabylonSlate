@@ -1,6 +1,6 @@
 import { UNITS_PER_METRE } from "./world-units";
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
-import { numberInRange, type ValueRange } from "./value-range";
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 import type { MaterialInstanceOverrides } from "./material-parameter-value";
 
 export const DECAL_CLASS_ID = "DecalComponent";
@@ -37,6 +37,7 @@ export const DEFAULT_DECAL_PROPERTIES: DecalProperties = {
 
 /** What a Decal's numbers are held to by the Inspector and by a write while the game runs. */
 export const DECAL_RANGES = {
+  tint: COLOR_RANGE,
   opacity: { min: 0, max: 1 },
   size: { min: 0.01 },
   fadeAngle: { min: 1, max: 180 },

@@ -68,10 +68,13 @@ const USED_AS_GIVEN: ReadonlySet<string> = new Set([
 const BY_ANOTHER: ReadonlySet<string> = new Set([
   "CameraComponent.nearClip", "CameraComponent.farClip", "RenderTargetCaptureComponent.farClip", "Light2DComponent.innerRadius", "Light2DComponent.innerAngle",
   "MovementComponent.radius", "MovementComponent.height", "PhysicsConstraintComponent.minAngle", "PhysicsConstraintComponent.maxAngle",
+  // A Tint can be brighter than white, but its alpha ends at 1.
+  "SpriteComponent.tint", ...["Slider", "RangeSlider", "Checkbox", "RadioButton", "Toggle", "TextInput", "NumericInput", "Dropdown", "ProgressBar", "Texture", "Material", "Panel", "BackgroundBlur"].map((name) => `2D${name}Component.tint`),
   "DeformerComponent.boundsMin", "DeformerComponent.boundsMax", "2DJoystickComponent.joystickRadius", "2DDropdownComponent.selectedIndex", "2DRangeSliderComponent.lowerValue", "2DRangeSliderComponent.upperValue",
   ...["2DSliderComponent", "2DRangeSliderComponent", "2DNumericInputComponent", "2DProgressBarComponent"].flatMap((classId) => ["min", "max", "value"].map((key) => `${classId}.${key}`)),
 ]);
 
+const AXES_ROWS: ReadonlySet<string> = new Set(["vector3", "color", "color4"]);
 /** One side of a Padding, Inset or Nine Slice Margin row, or one toggle of a Lock row, which write only what an edit changes. */
 const SIDES = /^(padding|inset|slotPadding|margin)(Left|Top|Right|Bottom)$|^lock(Position|Rotation)[XYZ]$/;
 /** Used, but edited by a field of its own, together with another property, or by scripts only. */
@@ -106,9 +109,9 @@ describe("every engine component", () => {
     const wrong: string[] = [];
     for (const { key, row, properties } of allRows(classId)) {
       const name = `${classId}.${key}`, range = componentValueRange(classId, key) ?? {}, authored = properties[key];
-      const axes = row.kind === "vector3" && Array.isArray(authored) && authored.length <= 3 ? authored.length : 0;
+      const axes = AXES_ROWS.has(row.kind) && Array.isArray(authored) && key !== "offsets" ? authored.length : 0;
       if (!set.has(key) || (row.kind !== "number" && row.kind !== "slider" && !axes)) continue;
-      if (row.kind !== "vector3") {
+      if (!axes) {
         const { min } = row as { min?: number }, max = row.kind === "slider" ? row.fieldMax ?? row.max : (row as { max?: number }).max;
         if (min !== range.min && !USED_AS_GIVEN.has(name) && !BY_ANOTHER.has(name)) wrong.push(`${row.label} takes ${min} up, a script ${range.min}`);
         if (max !== range.max && !USED_AS_GIVEN.has(name) && !BY_ANOTHER.has(name)) wrong.push(`${row.label} takes up to ${max}, a script ${range.max}`);

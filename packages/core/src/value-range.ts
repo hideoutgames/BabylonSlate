@@ -6,6 +6,9 @@ export type ValueRange = {
   readonly whole?: boolean;
 };
 
+/** Every channel of a colour that takes no brighter value. */
+export const COLOR_RANGE = { min: 0, max: 1 } as const satisfies ValueRange;
+
 /** `value` held to `range`; `value` must be finite. */
 export function holdToRange(value: number, { min = -Infinity, max = Infinity, whole }: ValueRange): number {
   return Math.min(max, Math.max(min, whole ? Math.round(value) : value));

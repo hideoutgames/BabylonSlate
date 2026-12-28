@@ -1,7 +1,7 @@
 import { UNITS_PER_METRE } from "./world-units";
 import { componentAttachmentTransforms } from "./component-attachment";
 import type { SerializedComponent, SerializedTransform } from "./scene";
-import { numberInRange, type ValueRange } from "./value-range";
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 
 export const LIGHT_2D_CLASS_ID = "Light2DComponent";
 
@@ -29,6 +29,7 @@ export type Light2DProperties = {
 
 /** What a 2D Light's numbers are held to by the Inspector and by a write while the game runs; Inner Radius and Inner Angle also stay within the outer ones. */
 export const LIGHT_2D_RANGES = {
+  color: COLOR_RANGE,
   intensity: { min: 0 },
   radius: { min: 0.01 },
   innerRadius: { min: 0 },

@@ -10,7 +10,7 @@
  * The CPU computes it, not a shader: the table is the same on every GPU, a unit test can read it, and a load links no
  * program for it. A new sun height recomputes the sky table alone; the air's own tables stay.
  */
-import { numberInRange, type ValueRange } from "./value-range";
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 
 type Rgb = [number, number, number];
 
@@ -24,7 +24,7 @@ export interface SkyAtmosphereSettings {
   groundColor: Rgb;
 }
 
-export const SKY_ATMOSPHERE_RANGES = { haze: { min: 0, max: 10 }, clouds: { min: 0, max: 1 } } as const satisfies Record<string, ValueRange>;
+export const SKY_ATMOSPHERE_RANGES = { groundColor: COLOR_RANGE, haze: { min: 0, max: 10 }, clouds: { min: 0, max: 1 } } as const satisfies Record<string, ValueRange>;
 
 export const DEFAULT_SKY_ATMOSPHERE: Readonly<SkyAtmosphereSettings> = { haze: 1, clouds: 1, groundColor: [0.25, 0.3, 0.37] };
 
@@ -350,6 +350,6 @@ export function parseSkyAtmosphere(value: unknown): SkyAtmosphereSettings {
   return {
     haze: numberInRange(source.haze, DEFAULT_SKY_ATMOSPHERE.haze, SKY_ATMOSPHERE_RANGES.haze),
     clouds: numberInRange(source.clouds, DEFAULT_SKY_ATMOSPHERE.clouds, SKY_ATMOSPHERE_RANGES.clouds),
-    groundColor: [0, 1, 2].map((c) => numberInRange(ground[c], DEFAULT_SKY_ATMOSPHERE.groundColor[c]!, { min: 0, max: 1 })) as Rgb,
+    groundColor: [0, 1, 2].map((c) => numberInRange(ground[c], DEFAULT_SKY_ATMOSPHERE.groundColor[c]!, SKY_ATMOSPHERE_RANGES.groundColor)) as Rgb,
   };
 }

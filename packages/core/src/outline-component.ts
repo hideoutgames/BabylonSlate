@@ -1,9 +1,9 @@
 import type { SerializedComponent } from "./scene";
-import { numberInRange, type ValueRange } from "./value-range";
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 
 const OUTLINE_COMPONENT_CLASS_ID = "OutlineComponent";
-/** What an Outline's Width, in pixels, is held to by the Inspector and by a write while the game runs. */
-export const OUTLINE_RANGES = { width: { min: 0.25, max: 8 } } as const satisfies Record<string, ValueRange>;
+/** What an Outline's Color and Width, in pixels, are held to by the Inspector and by a write while the game runs. */
+export const OUTLINE_RANGES = { color: COLOR_RANGE, width: { min: 0.25, max: 8 } } as const satisfies Record<string, ValueRange>;
 
 export interface OutlineProperties {
   enabled: boolean;
