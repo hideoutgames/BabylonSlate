@@ -10,12 +10,11 @@ export const DEFAULT_ORBIT_SPEED = 1.5;
 const MAX_FLY_STEP_SECONDS = 0.25;
 
 /**
- * Seconds the camera flies in the animation frame at `time`, after the one at
- * `previousTime` (both `requestAnimationFrame` ms; null on the first frame).
- * Camera Speed is distance per second at any frame rate down to 4 fps.
+ * Seconds the camera flies in the frame at `time`, from `previousTime`: the
+ * frame before, or the press (both `requestAnimationFrame` ms). A frame timed
+ * before the press flies nothing. Camera Speed is distance per second at any frame rate down to 4 fps.
  */
-export function flyStepSeconds(previousTime: number | null, time: number): number {
-  if (previousTime === null) return 0;
+export function flyStepSeconds(previousTime: number, time: number): number {
   return Math.min(MAX_FLY_STEP_SECONDS, Math.max(0, (time - previousTime) / 1000));
 }
 
@@ -62,6 +61,8 @@ export interface ViewportFlyKeyOptions {
   speed?: number | (() => number);
   /** When false, keys are ignored (Play overlay, inactive document). */
   isEnabled?: () => boolean;
+  /** Press clock in the `requestFrame` timebase; defaults to `performance.now()`. */
+  now?: () => number;
   requestFrame?: (callback: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
 }
@@ -122,9 +123,12 @@ export function attachViewportFlyKeys(
   const cancelFrame =
     options.cancelFrame ?? ((id: number) => cancelAnimationFrame(id));
 
+  const now = options.now ?? (() => performance.now());
+
   const keys = new Set<string>();
   let frameId = 0;
-  let lastTime: number | null = null;
+  /** The press, then each frame: the time the camera has flown up to. */
+  let lastTime = 0;
   let releaseLease: (() => void) | null = null;
 
   const enabled = () => {
@@ -148,7 +152,6 @@ export function attachViewportFlyKeys(
       cancelFrame(frameId);
       frameId = 0;
     }
-    lastTime = null;
     dropLease();
   };
 
@@ -160,7 +163,8 @@ export function attachViewportFlyKeys(
       return;
     }
     const dt = flyStepSeconds(lastTime, time);
-    lastTime = time;
+    // A frame's time may lie before a press handled later in its refresh: the next one still counts from the press.
+    lastTime = Math.max(lastTime, time);
     const { forward, right } = flyAxis(keys);
     if (forward !== 0 || right !== 0) {
       acquireLease();
@@ -172,7 +176,8 @@ export function attachViewportFlyKeys(
 
   const ensureLoop = () => {
     if (frameId !== 0) return;
-    lastTime = null;
+    // Seeded at the press, so the first frame already flies.
+    lastTime = now();
     frameId = requestFrame(tick);
   };
 

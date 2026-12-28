@@ -80,6 +80,7 @@ describe("attachViewportFlyKeys", () => {
       canvas,
       {
         scheduler,
+        now: () => nowMs,
         requestFrame: (cb) => {
           frames.push(cb);
           return frames.length;
@@ -128,6 +129,30 @@ describe("attachViewportFlyKeys", () => {
     for (const gap of frameGaps) pump(gap);
     controller.camera.getViewMatrix();
     expect(controller.camera.position.subtract(positionBefore).length()).toBeCloseTo(distance, 1);
+  });
+
+  it.each([
+    // Pressed 20 ms before the first drawn frame: a 33 ms wait for a second one would show as a late start.
+    { name: "flies in its first frame for the time since the press", first: 20, second: 33, flown: [16, 42.4] },
+    // The frame's refresh began 5 ms before the press it runs after: it flies nothing, and the next counts from the press.
+    { name: "never flies back in a frame timed before the press", first: -5, second: 25, flown: [0, 16] },
+  ])("$name", ({ first, second, flown }) => {
+    const { controller } = attach("3d", { speed: 800 });
+    controller.camera.getViewMatrix();
+    const start = controller.camera.position.clone();
+    const distance = () => { controller.camera.getViewMatrix(); return controller.camera.position.subtract(start).length(); };
+    nowMs = 1000;
+    target.emit("keydown", key("KeyW"));
+    pump(first);
+    expect(distance()).toBeCloseTo(flown[0]!, 3);
+    pump(second);
+    expect(distance()).toBeCloseTo(flown[1]!, 3);
+    // A tap over before its first frame moves nothing.
+    target.emit("keyup", key("KeyW"));
+    target.emit("keydown", key("KeyW"));
+    target.emit("keyup", key("KeyW"));
+    expect(frames).toHaveLength(0);
+    expect(distance()).toBeCloseTo(flown[1]!, 3);
   });
 
   it("reads fly speed each tick so Engine Settings apply live", () => {

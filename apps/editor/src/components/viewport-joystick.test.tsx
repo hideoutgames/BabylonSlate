@@ -102,20 +102,26 @@ describe("ViewportJoystickOverlay", () => {
     try {
       let queued: FrameRequestCallback | null = null;
       const frames = { request: (callback: FrameRequestCallback) => { queued = callback; return 7; }, cancel: vi.fn(() => { queued = null; }) };
+      vi.spyOn(performance, "now").mockReturnValue(5000);
       const run = (time: number) => { const callback = queued!; queued = null; callback(time); };
       let forward = 0;
       renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; }, frames: () => frames });
       page.mockClear();
       act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
-      // Drawn at 30 fps: 100 ms at 800 units a second.
-      for (const time of [5000, 5033, 5067, 5100]) run(time);
-      expect(forward).toBeCloseTo(80, 6);
+      // A frame whose refresh began before the press flies nothing; the first after it, the 20 ms since the press.
+      run(4995);
+      expect(forward).toBe(0);
+      run(5020);
+      expect(forward).toBeCloseTo(16, 6);
+      for (const time of [5053, 5087, 5120]) run(time);
+      expect(forward).toBeCloseTo(96, 6);
       act(() => dispatchPointerEvent(stick()!, "pointerup", { clientX: 0, clientY: -200 }));
       expect(queued).toBeNull();
       expect(frames.cancel).toHaveBeenLastCalledWith(7);
       expect(page).not.toHaveBeenCalled();
     } finally {
       cleanup();
+      vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
   });
@@ -132,6 +138,7 @@ describe("ViewportJoystickOverlay", () => {
     vi.stubGlobal("cancelAnimationFrame", () => { frames.length = 0; });
     try {
       let forward = 0;
+      vi.spyOn(performance, "now").mockReturnValue(5000);
       renderOverlay("3d", { speed: 800, onFly: (step) => { forward += step; } });
       act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -200 }));
       let now = 5000;
@@ -140,6 +147,7 @@ describe("ViewportJoystickOverlay", () => {
       expect(forward).toBeCloseTo(distance, 3);
     } finally {
       cleanup();
+      vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
   });

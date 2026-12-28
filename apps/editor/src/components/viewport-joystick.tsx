@@ -67,7 +67,8 @@ export function ViewportJoystick({
   framesRef.current = frames;
   const heldFramesRef = useRef(PAGE_FRAMES);
   const frameRef = useRef(0);
-  const lastTimeRef = useRef<number | null>(null);
+  /** The press, then each frame: the time the camera has flown up to. */
+  const lastTimeRef = useRef(0);
   const pointerIdRef = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
@@ -76,13 +77,13 @@ export function ViewportJoystick({
       heldFramesRef.current.cancel(frameRef.current);
       frameRef.current = 0;
     }
-    lastTimeRef.current = null;
   }, []);
 
   const tick = useCallback((time: number) => {
     frameRef.current = 0;
     const dt = flyStepSeconds(lastTimeRef.current, time);
-    lastTimeRef.current = time;
+    // A frame's time may lie before a press handled later in its refresh: the next one still counts from the press.
+    lastTimeRef.current = Math.max(lastTimeRef.current, time);
     const { x, y } = valueRef.current;
     if (x !== 0 || y !== 0) {
       onFlyRef.current(y * speedRef.current * dt, x * speedRef.current * dt);
@@ -120,6 +121,8 @@ export function ViewportJoystick({
     onActiveChangeRef.current?.(true);
     stopLoop();
     heldFramesRef.current = framesRef.current?.() ?? PAGE_FRAMES;
+    // Seeded at the press, so the first frame already flies.
+    lastTimeRef.current = performance.now();
     frameRef.current = heldFramesRef.current.request(tick);
   };
 
