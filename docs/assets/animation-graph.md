@@ -177,6 +177,7 @@ To stop the game when the graph enters a state, choose **Add Breakpoint** from t
 - Change variables and states from scripts with [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md) and [Jump to State](../scripting/class/jump-to-state.md), and read the active state with [Get Current State](../scripting/class/get-current-state.md).
 - An Animation with [Root Motion](animation.md#root-motion) moves the actor while the graph plays it, by its weight in the pose.
 - A 3D graph blends its clips bone by bone, by weight. Where the weights add up to less than full, the rest pose takes the remainder, so blending a clip toward [Rest Pose](../scripting/animation/rest-pose.md) fades it out smoothly. Bones that no playing clip moves stay in their rest pose.
+- A 2D graph fades from the old state's frame to the new one's. A Sprite shows two frames at a time: while an interrupted transition has more than two states in the blend, it shows the two with the most weight, so a frame can appear or go at once, part-way faded, as another overtakes it. Keep 2D blend times short, or 0, where transitions often interrupt each other.
 - A graph has exactly one State Machine, so it cannot run a second set of states, such as upper-body gestures, beside another. Layer clips within a state with [Layered Blend per Bone](../scripting/animation/layered-blend-per-bone.md) instead.
 
 ## Related
