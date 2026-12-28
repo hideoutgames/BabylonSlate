@@ -4753,6 +4753,15 @@ function GraphEditorCanvas({
         leaveGraphCutLinks();
         return;
       }
+      if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+        // The menu a right-click on the focused node opens, under its top left corner.
+        const node = event.target instanceof Element && event.target.matches(".react-flow__node") && inside(event.target) ? event.target : null;
+        if (!node) return;
+        event.preventDefault();
+        const { left, top } = node.getBoundingClientRect();
+        node.firstElementChild?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left + 8, clientY: top + 8 }));
+        return;
+      }
       const command = graphCommandForEvent(event, bindings);
       // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
       if (command && locked && !READ_ONLY_GRAPH_COMMANDS.has(command)) return;
