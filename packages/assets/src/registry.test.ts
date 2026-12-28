@@ -1636,6 +1636,15 @@ describe("AssetRegistry", () => {
       expect(registry.listGuidConflicts()).toEqual([]);
     });
 
+    it("reads a file again when another took its place while the scan read it", async () => {
+      const { storage, registry, rescan, read, reads } = await openedProject();
+      const path = "assets/fx/edited.hasset";
+      await writeAsset(storage, path, { guid: "edited", type: "Material", name: "After!" });
+      reads.mockImplementationOnce(async () => { throw new StorageNotFoundError(path); }).mockImplementation(read);
+      await rescan();
+      expect(registry.getByPath(path)?.header.name).toBe("After!");
+    });
+
     it("keeps an asset id with the root mounted first when both hold it", async () => {
       const { storage, registry, rescan } = await openedProject();
       await writeAsset(storage, "plugin/assets/own.hasset", { guid: "shared", type: "Material", name: "Plugin" });

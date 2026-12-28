@@ -97,7 +97,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
       try {
         catalog = await readCatalog(slot.run, slot.index);
       } catch (error) {
-        // Deleted or moved since its folder was listed. Some hosts also report a file they cannot open as not found.
+        // Deleted or moved since its folder was listed.
         if (isStorageNotFound(error) && !(await storage.exists(path))) continue;
         if (!(error instanceof UnreadableAssetError)) throw error;
         if (host.roots.get(root.id) !== root) break;
@@ -137,8 +137,10 @@ async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageRea
       return { ...catalog, header: await headerFollowingCodeSource(storage, path, catalog.header) };
     }
     catch (error) {
+      // Gone though it is there: another file took its place meanwhile. Some hosts also report one they cannot open so.
+      const replaced = isStorageNotFound(error) && await storage.exists(path);
       // Unreadable now, it may be an asset that is being created, whose file a browser makes empty first.
-      if (!(error instanceof SourceRevisionChangedError || error instanceof UnreadableAssetError)) throw error;
+      if (!(replaced || error instanceof SourceRevisionChangedError || error instanceof UnreadableAssetError)) throw error;
       if (await host.scannedWriteSettled(path)) return null;
       if (error instanceof UnreadableAssetError) throw error;
       if (attempt === 3) throw error;
