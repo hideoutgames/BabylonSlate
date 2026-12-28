@@ -1,3 +1,4 @@
+import { trackMirroredWinding } from "./mirrored-winding";
 import { CoverageClipBlock, registerAlphaToCoverage } from "./alpha-to-coverage";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -450,6 +451,7 @@ export function compileMaterialPlan(
   /** What the Materials drawing this graph, the built one and its copies, carry before it is built. */
   const describe = (material: NodeMaterial) => {
     if (auxiliary) material.allowShaderHotSwapping = false;
+    trackMirroredWinding(material);
     // `plannedStockVertexStage`: its plan's vertex stage is Babylon's own (identity World Position Offset, no custom
     // blocks), known before the build that `hasStockVertexStage` waits for (`instance-pool.ts` groups by it at once).
     material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };

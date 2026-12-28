@@ -1,4 +1,5 @@
 import { installAssetBytes } from "@haptic/assets";
+import { gltfByNumbers } from "@haptic/assets/test-support/gltf-by-numbers";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
@@ -75,6 +76,22 @@ describe("Engine-scoped static GLB geometry blueprint handover", () => {
     await beginSlotModelAnimLoad(scene2, binding2, 0, "rig", source, createModelActorRoot(scene2, "rig-2"));
     expect(loadSpy).toHaveBeenCalledTimes(2);
     scene2.dispose();
+  });
+
+  it("draws a mesh without indices in the next Scene too", async () => {
+    const engine = new NullEngine();
+    engines.push(engine);
+    const first = new Scene(engine);
+    const bytes = gltfByNumbers({ nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] },
+      [{ values: [0, 0, 0, 1, 0, 0, 0, 1, 0], size: 3 }]);
+    const container = await modelContainer.loadModelContainer(first, bytes, "bare.glb");
+    expect(rememberEngineGlbBlueprint(engine, "bare", container)).toBe(true);
+    const drawn = (from: AssetContainer) => from.meshes.filter((mesh): mesh is Mesh => mesh.getTotalVertices() > 0)
+      .map((mesh) => ({ vertices: mesh.getTotalVertices(), indices: mesh.getTotalIndices(), inOrder: mesh.isUnIndexed }));
+    const again = materializeEngineGlbBlueprint(new Scene(engine), "bare")!;
+    // Babylon skips a mesh that has neither indices nor the flag.
+    expect(drawn(again)).toEqual([{ vertices: 3, indices: 0, inOrder: true }]);
+    expect(drawn(again)).toEqual(drawn(container));
   });
 
   it("preserves mesh sideOrientation and disabled node state across handover", () => {

@@ -155,4 +155,14 @@ describe("embedGltfImportBatch", () => {
     const { warnings } = embedGltfImportBatch([sidecarGltf("Hero.gltf", "Hero.bin")]);
     expect(warnings).toEqual([]);
   });
+
+  it("does not ask for textures in a format no import reads, nor for one that has another copy", () => {
+    const model = (textures: Record<string, unknown>[]) => embedGltfImportBatch([
+      { name: "lamp.gltf", bytes: new TextEncoder().encode(JSON.stringify({ asset: { version: "2.0" }, images: [{ uri: "lamp.ktx2" }, { uri: "lamp.png" }], textures })) },
+      { name: "lamp.png", bytes: ONE_BY_ONE_PNG },
+    ]).warnings;
+    const extensions = { KHR_texture_basisu: { source: 0 } };
+    expect(model([{ extensions }])).toEqual([expect.stringMatching(/^lamp\.gltf: .*KTX2.*lamp\.ktx2/)]);
+    expect(model([{ source: 1, extensions }])).toEqual([]);
+  });
 });

@@ -77,12 +77,16 @@ export class ProjectModelFiles {
         try {
           const bytes = await registry.storageFor(file.rootId).readBinary(file.path);
           // One that is still being written changes again, and is looked at then.
-          const followed = isWholeGlb(bytes) ? await registry.followModelFile(file, model?.header.guid ?? null, bytes, options) : null;
+          const notices: string[] = [];
+          const followed = isWholeGlb(bytes)
+            ? await registry.followModelFile(file, model?.header.guid ?? null, bytes, { ...options, onNotice: ({ message }) => notices.push(message) })
+            : null;
           if (followed) {
             result.created.push(...followed.created);
             result.updated.push(...followed.updated);
             const { name } = followed.model.header;
             this.host.pushDiagnostic(followed.updated.length > 0 ? `${name} was updated from ${file.path}.` : `${file.path} was imported as ${name}.`);
+            for (const notice of notices) this.host.pushDiagnostic(`${file.path}: ${notice}`);
             stopped = await this.reindexAfterRemount(registry, [...followed.created, ...followed.updated]);
           }
         } catch (error) {

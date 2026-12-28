@@ -1603,11 +1603,28 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.getByTestId("content-browser-new-asset-create").hasAttribute("disabled")).toBe(false);
   });
 
+  it("puts what an import left out without a loss in the Output Log, and opens nothing", async () => {
+    installRegistry([]);
+    docs.assetRegistry = { ...(docs.assetRegistry as object), importFile: vi.fn().mockImplementation(async (_root: string, _folder: string, _name: string, _bytes: Uint8Array, extras: { onNotice?: (notice: { message: string; quiet?: true }) => void }) => {
+      extras.onNotice?.({ message: "Imported without 1 camera.", quiet: true });
+      return [texture(0)];
+    }) };
+    const appendLog = vi.fn();
+    render(<PlayContext.Provider value={{ ensureSharedEngine: () => ({}), appendLog } as unknown as PlayContextValue}><ContentBrowserWorkspace /></PlayContext.Provider>);
+    const file = new File([new Uint8Array([1])], "Lamp.png");
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([1]).buffer });
+    fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: [file] } });
+    await waitFor(() => expect(appendLog.mock.calls).toEqual([["Lamp.png: Imported without 1 camera."]]));
+    await waitFor(() => expect(screen.queryByTestId("importing-overlay")).toBeNull());
+    expect(screen.queryByText("Import Partially Completed")).toBeNull();
+  });
+
   it("shows a partial import summary without losing the successful assets", async () => {
     const assets: IndexedAsset[] = [];
     installRegistry(assets);
-    docs.assetRegistry = { ...(docs.assetRegistry as object), importFile: vi.fn().mockImplementation(async (_root: string, _folder: string, name: string) => {
+    docs.assetRegistry = { ...(docs.assetRegistry as object), importFile: vi.fn().mockImplementation(async (_root: string, _folder: string, name: string, _bytes: Uint8Array, extras: { onNotice?: (notice: { message: string; quiet?: true }) => void }) => {
       if (name === "broken.png") throw new Error("Unsupported image");
+      extras.onNotice?.({ message: "Imported without 1 texture." });
       const asset = texture(0);
       assets.push(asset);
       return [asset];
@@ -1622,6 +1639,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByText("Import Partially Completed")).toBeTruthy();
     expect(screen.getByTestId("import-result-summary").textContent).toMatch(/1.*imported/i);
     expect(screen.getByText(/broken.png: Unsupported image/)).toBeTruthy();
+    expect(screen.getByText("good.png: Imported without 1 texture.")).toBeTruthy();
     expect(assets).toHaveLength(1);
   });
 
