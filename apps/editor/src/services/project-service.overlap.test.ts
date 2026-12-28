@@ -201,6 +201,11 @@ async function expectCatalogMatchesFiles(service: ProjectService, storage: Memor
 const openFolderProject = async () => {
   const opened = await openProject("a", "b");
   await opened.storage.writeBinary("assets/box/c.hasset", await texture("c"));
+  await opened.storage.writeBinary("assets/Kit.code.hasset", await encodeHasset({
+    header: { dependencyMetadataVersion: 1, requiredDependencies: [], guid: "kit", type: "Code", name: "Kit", engineVersion: "0.0.0", version: 1, mode: "thin", dependencies: [], parentClass: null, payload: {} },
+    chunks: [],
+  }));
+  await opened.storage.writeText("assets/Kit.ts", "export class Kit {}");
   await opened.service.remountRegistry();
   return opened;
 };
@@ -336,5 +341,75 @@ describe("Close Project in the middle of", () => {
       expect([...(await filesOf(storage)).keys()].sort()).toEqual([...finished.keys()].sort());
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe("a storage fault", () => {
+  /** With a Code asset's, which are two files. Deletes are left out: what they removed before the fault stays gone. */
+  const operations: typeof OPERATIONS = {
+    ...Object.fromEntries(Object.entries(OPERATIONS).filter(([name]) => !name.startsWith("delete"))),
+    "rename code": (service) => service.registry!.renameAsset("kit", "Renamed"),
+    "move code": (service) => service.registry!.moveAsset("kit", "project", "box/Kit.code.hasset"),
+    "duplicate code": (service) => service.registry!.duplicateAsset("kit", "project"),
+  };
+
+  /** Fails the `at`-th write from now on or, on a full disk, that one and every later one but removals. */
+  function failWrites(storage: MemoryStorageAdapter, at: number, full: boolean) {
+    let count = 0, nested = false;
+    for (const method of MUTATIONS) {
+      const original = storage[method].bind(storage) as (...args: unknown[]) => Promise<unknown>;
+      vi.spyOn(storage, method).mockImplementation((async (...args: unknown[]) => {
+        if (nested) return original(...args);
+        count++;
+        if (full ? count >= at && method !== "remove" : count === at) throw new Error(`Could not write ${String(args[0])}: the disk is full.`);
+        nested = true;
+        try { return await original(...args); } finally { nested = false; }
+      }) as never);
+    }
+    return () => count;
+  }
+
+  /** Every file and folder below `dir`, with the files' bytes. */
+  async function contents(storage: MemoryStorageAdapter, dir = "assets"): Promise<Record<string, string>> {
+    const found: Record<string, string> = {};
+    for (const { name, isDir } of await storage.readdir(dir)) {
+      const path = `${dir}/${name}`;
+      if (isDir) Object.assign(found, { [path]: "" }, await contents(storage, path));
+      else found[path] = Buffer.from(await storage.readBinary(path)).toString("base64");
+    }
+    return found;
+  }
+
+  it.each(Object.keys(operations))("in each write of %s leaves what was there, and the next try works", async (name) => {
+    const counted = await openFolderProject(), writes = failWrites(counted.storage, Infinity, false);
+    await operations[name]!(counted.service);
+    vi.restoreAllMocks();
+    for (const full of [false, true]) for (let at = 1; at <= writes(); at++) {
+      const { storage, service } = await openFolderProject(), before = await contents(storage);
+      failWrites(storage, at, full);
+      const error = await operations[name]!(service).then(() => null, (reason: unknown) => String(reason));
+      vi.restoreAllMocks();
+      try {
+        await expectCatalogMatchesFiles(service, storage);
+        if (error === null) continue;
+        expect(error).toMatch(/Could not write assets\/[\w./-]+: the disk is full/);
+        expect(await contents(storage)).toEqual(before);
+        await operations[name]!(service);
+        await expectCatalogMatchesFiles(service, storage);
+      } catch (cause) { throw new Error(`write ${at} of ${writes()}${full ? " and all later ones" : ""}`, { cause }); }
+    }
+  });
+
+  it("keeps a folder whole when its move cannot remove all of the old one", async () => {
+    const { storage, service } = await openFolderProject();
+    await service.registry!.duplicateAsset("c", "project", "box");
+    const before = await contents(storage), remove = storage.remove.bind(storage);
+    vi.spyOn(storage, "remove").mockImplementationOnce(async (path) => {
+      await remove(`${path}/c.hasset`);
+      throw new Error(`Could not remove ${path}: it is in use.`);
+    });
+    await expect(service.registry!.moveFolder("project", "box", "", "crate")).rejects.toThrow("Could not remove assets/box");
+    expect(await contents(storage)).toEqual(before);
+    await expectCatalogMatchesFiles(service, storage);
   });
 });

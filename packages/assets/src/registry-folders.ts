@@ -8,7 +8,7 @@ import { copyBlobChunks } from "./registry-asset-moves";
 import { syncStoredCodeReferences } from "./registry-companions";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { FOLDER_MARKER_NAME, type IndexedAsset, type RegistryHost } from "./registry-types";
-import { copyStorageTree, moveStorageTree } from "./storage-move";
+import { copyStorageTree, moveStorageTree, removeMovedTree } from "./storage-move";
 
 /** A file under `folderPath` the index leaves out, described for an error ("it holds …"), or null. */
 function unlistedFileIn(host: RegistryHost, rootId: string, folderPath: string): string | null {
@@ -90,10 +90,18 @@ export async function writeCreatedFolder(host: RegistryHost, root: ContentRoot, 
   const storage = host.storageOf(root);
   if (await storage.exists(folderPath)) throw new Error(conflict);
   await storage.mkdir(folderPath, true);
-  await storage.writeText(
-    `${folderPath}/${FOLDER_MARKER_NAME}`,
-    "# Haptic folder marker\n",
-  );
+  try {
+    await storage.writeText(
+      `${folderPath}/${FOLDER_MARKER_NAME}`,
+      "# Haptic folder marker\n",
+    );
+  } catch (error) {
+    // Left there, the folder would refuse the next try. A file another operation wrote into it meanwhile keeps it.
+    try {
+      if ((await storage.readdir(folderPath)).every(({ name }) => name === FOLDER_MARKER_NAME)) await storage.remove(folderPath);
+    } catch { /* The write's own failure is the one to report. */ }
+    throw error;
+  }
   host.addKnownFolder(folderPath);
   // Ensure parent folders are visible even without their own markers.
   let parent = folderPath.includes("/")
@@ -230,8 +238,12 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     try { await targetStorage.remove(toPath); } catch { /* The source is intact; a leftover copy is only clutter. */ }
     throw error;
   }
-  // If removal fails, the complete copy remains for recovery.
-  await sourceStorage.remove(fromPath);
+  try {
+    await removeMovedTree(sourceStorage, fromPath, targetStorage, toPath);
+  } catch (error) {
+    held.restore((path) => path);
+    throw error;
+  }
   held.restore(relocate, targetPending ?? undefined);
   relocateSourceFiles(host, fromPath, toPath);
   for (const asset of assets) {

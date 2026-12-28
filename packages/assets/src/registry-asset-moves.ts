@@ -5,9 +5,9 @@ import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type Has
 import { contentEntryNameError, joinRootPath, parentPath } from "./registry-paths";
 import { assetFileSuffix } from "./unique-names";
 import type { IndexedAsset, RegistryHost } from "./registry-types";
-import { moveStorageFile } from "./storage-move";
+import { moveStorageFile, removeMovedFile } from "./storage-move";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
-import { assertCompanionFree, companionSource, moveCompanion, readCompanion, syncStoredCodeReferences, withStoredCodeReferences } from "./registry-companions";
+import { assertCompanionFree, companionSource, readCompanion, syncStoredCodeReferences, withMovedCompanion, withStoredCodeReferences } from "./registry-companions";
 
 /** An asset move or rename's refusals name the asset as the Content Browser does, never its guid. */
 export const MISSING_ASSET = "The asset is no longer in the project. Refresh the Content Browser and try again.";
@@ -29,11 +29,11 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
     if (foldNameCase(newPath) !== foldNameCase(asset.path)) {
       await assertCompanionFree(storage, newPath, (path) => takenPath(asset, path));
     }
-    // The companion (a Code asset's `.ts`) moves first, so the moved asset finds its source.
     const companion = await readCompanion(storage, asset.path);
-    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);
-    if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, bytes);
-    else await moveStorageFile(storage, asset.path, newPath, bytes);
+    await withMovedCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion, async () => {
+      if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, bytes);
+      else await moveStorageFile(storage, asset.path, newPath, bytes);
+    });
     host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     if (asset.header.type === CODE_ASSET_TYPE) {
       // A Code asset's dependencies are its `.ts`'s as moved, edits made outside the editor included, in the index and the stored copy.
@@ -85,14 +85,14 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     const sourcePending = host.pendingOf(source);
     const targetPending = host.pendingOf(target);
     const companion = await readCompanion(sourceStorage, asset.path);
-    await moveCompanion(host, { storage: sourceStorage, pending: sourcePending, assetPath: asset.path },
-      { storage: targetStorage, pending: targetPending, assetPath: newPath }, companion);
-    if (sourcePending?.isPending(asset.path) && targetPending) {
-      // An unsaved asset stays unsaved; a target on other storage gets it written.
-      targetPending.stage(newPath, bytes);
-    } else await targetStorage.writeBinary(newPath, bytes);
-    // If removal fails, the complete copy remains for recovery.
-    await sourceStorage.remove(asset.path);
+    await withMovedCompanion(host, { storage: sourceStorage, pending: sourcePending, assetPath: asset.path },
+      { storage: targetStorage, pending: targetPending, assetPath: newPath }, companion, async () => {
+        if (sourcePending?.isPending(asset.path) && targetPending) {
+          // An unsaved asset stays unsaved; a target on other storage gets it written.
+          targetPending.stage(newPath, bytes);
+        } else await targetStorage.writeBinary(newPath, bytes);
+        await removeMovedFile(sourceStorage, asset.path, targetStorage, newPath);
+      });
     host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     const text = companionSource(companion);
     const stored = header.type === CODE_ASSET_TYPE ? await syncStoredCodeReferences(targetStorage, host.blobsOf(target), newPath, bytes, text) : header;
@@ -169,9 +169,10 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     if (foldNameCase(newPath) !== foldNameCase(asset.path)) {
       await assertCompanionFree(storage, newPath, (path) => takenPath(asset, path));
     }
-    await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);
-    if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);
-    else await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
+    await withMovedCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion, async () => {
+      if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);
+      else await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
+    });
     host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     return host.indexHeader(asset.rootId, newPath, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, newPath));
   }

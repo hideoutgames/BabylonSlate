@@ -15,7 +15,7 @@ import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, stripAssetFileSuffix } from "./unique-names";
-import { companionPathFor, companionSource, copyCompanion, readCompanion, withStoredCodeReferences } from "./registry-companions";
+import { companionPathFor, companionSource, readCompanion, withNewCompanion, withStoredCodeReferences } from "./registry-companions";
 import { MISSING_ASSET } from "./registry-asset-moves";
 
 const textEncoder = new TextEncoder();
@@ -109,9 +109,10 @@ export async function duplicateAssetUnlocked(
     const destPending = host.pendingOf(root);
     const unsaved = !!destPending && !!sourceRoot && host.pendingOf(sourceRoot)?.isPending(asset.path) === true;
     // The copy's source first, as a create writes it.
-    await copyCompanion(host, { storage: destStorage, pending: unsaved ? destPending : null, assetPath: candidate }, companion);
-    if (unsaved) destPending!.stage(candidate, encoded);
-    else await destStorage.writeBinary(candidate, encoded);
+    await withNewCompanion(host, { storage: destStorage, pending: unsaved ? destPending : null, assetPath: candidate }, companion, async () => {
+      if (unsaved) destPending!.stage(candidate, encoded);
+      else await destStorage.writeBinary(candidate, encoded);
+    });
     return host.indexCreatedHeader(rootId, candidate, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), await host.statMtime(destStorage, candidate));
   } finally {
     release();

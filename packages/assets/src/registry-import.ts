@@ -13,6 +13,7 @@ import { animationHeaderSummary } from "./animation-payload";
 import { modelHeaderSummary } from "./model-payload";
 import { remapImportResultGuids, type ImportOptions, type ImportResult } from "./importers";
 import { remapFolderCopyReferences, renewMemberIds, type AssetCopy } from "./registry-copy";
+import { withNewCompanion } from "./registry-companions";
 import { joinRelative, joinRootPath, parentPath } from "./registry-paths";
 import { writtenAssetCatalog } from "./payload-loader";
 import { alignCreatedTextures, maybeEnqueueTextureEncode } from "./registry-texture-encoding";
@@ -95,16 +96,12 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
     chunks: split ? [split.document, ...result.chunks] : result.chunks,
     writeBlob: (sha256, data) => host.blobsOf(root).writeBlob(sha256, data),
   });
-  // The source first, so an interrupted create never leaves a Code asset without it.
-  if (code?.source !== undefined) {
-    const sourcePath = codeSourcePathFor(path);
-    if (pending) pending.stage(sourcePath, encodeCodeSource(code.source));
-    else await storage.writeBinary(sourcePath, encodeCodeSource(code.source));
-  }
-  // The write creates the folder too.
+  // The source first, so an interrupted create never leaves a Code asset without it. The write creates the folder too.
   let written: StorageWriteResult | undefined;
-  if (pending) pending.stage(path, bytes);
-  else written = await storage.writeBinary(path, bytes);
+  await withNewCompanion(host, { storage, pending, assetPath: path }, code?.source === undefined ? null : encodeCodeSource(code.source), async () => {
+    if (pending) pending.stage(path, bytes);
+    else written = await storage.writeBinary(path, bytes);
+  });
   // Located by what the write left only where it says so: the `stat` below may already be of another program's write.
   const catalog = written?.mtime !== undefined ? await writtenAssetCatalog(storage, path, bytes, written) : null;
   // Indexed from the source just written as its `.ts`.
