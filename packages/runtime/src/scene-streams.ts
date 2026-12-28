@@ -69,6 +69,8 @@ interface SceneStreamsHost {
   /** Break parent cycles in a loaded batch; `detach` reparents a broken child. */
   breakParentCycles(actors: Iterable<Actor>, detach: (child: Actor) => void): void;
   publishSnapshot(): void;
+  /** Paused until someone resumes the game. */
+  heldByUser(): boolean;
   slot(actor: Actor): number | undefined;
   syncPhysics(): void;
   navigation(): Pick<RuntimeNavigation, "registerAgents" | "registerObstacles" | "removeActor">;
@@ -97,6 +99,8 @@ export class SceneStreams implements RuntimeSubsystem {
   private readonly streamScenes = new WeakMap<Scene, SceneStream>();
   /** Streams announced as Streamed Scene Loaded; only these report Unloaded. */
   private readonly announced = new WeakSet<SceneStream>();
+  /** Loaded streams whose actors the host does not show yet, and whether a tick has run them. */
+  private readonly beginning = new Map<SceneStream, boolean>();
   private readonly admission: OwnerAdmission;
   private readonly host: SceneStreamsHost;
 
@@ -324,6 +328,7 @@ export class SceneStreams implements RuntimeSubsystem {
       this.host.navigation().registerAgents();
       this.host.navigation().registerObstacles();
       stream.progress = 1;
+      this.beginning.set(stream, false);
       for (const pending of [...this.streams.values()]) this.publishRealized(pending);
       this.admission.flush();
       // After the streamed actors' Begin Play, as Scene Loaded follows the main
@@ -336,9 +341,32 @@ export class SceneStreams implements RuntimeSubsystem {
       });
       // Only a completed admission loads the stream; a throw above rejects the load instead.
       stream.resolve();
+      if (this.host.heldByUser()) this.announceHeld();
     } catch (error) {
       this.retire(stream, error);
     }
+  }
+
+  /** As the main Scene's (`SceneRealizer.noteTick`): each loaded stream shows from the first tick that runs its actors. */
+  noteTick(): void {
+    if (this.beginning.size > 0 && this.admission.canTickScene())
+      for (const stream of this.beginning.keys()) if (this.actorReady(stream.actor)) this.beginning.set(stream, true);
+  }
+
+  announceBegan(): void {
+    for (const [stream, ticked] of this.beginning) if (ticked) this.emitBegan(stream);
+  }
+
+  announceHeld(): void {
+    if (this.beginning.size === 0) return;
+    this.host.publishSnapshot();
+    for (const stream of this.beginning.keys()) this.emitBegan(stream);
+  }
+
+  private emitBegan(stream: SceneStream): void {
+    this.beginning.delete(stream);
+    if (this.streams.get(stream.actor.guid) === stream)
+      this.host.emit({ type: "sceneStreamBegan", actorGuid: stream.actor.guid, streamLoadId: stream.loadId });
   }
 
   notifyFailed(actorGuid: string, streamLoadId: number, message: string): void {
@@ -512,6 +540,7 @@ export class SceneStreams implements RuntimeSubsystem {
     stream.progress = 0;
     stream.controller.abort(sceneRealizationCancelled());
     this.streams.delete(stream.actor.guid);
+    this.beginning.delete(stream);
     this.host.emit({ type: "sceneStreamRemoved", actorGuid: stream.actor.guid, streamLoadId: stream.loadId });
     for (const actor of stream.actors) this.removeActor(stream, actor);
     this.host.world().flushPending();

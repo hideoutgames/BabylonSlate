@@ -732,7 +732,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     ) {
       handle.applyCommand(command);
     }
-    if ((command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized") && runtime) {
+    if ((command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized" ||
+      command.type === "sceneBegan" || command.type === "sceneStreamBegan") && runtime) {
       realizedAwaitingSnapshot.push(command);
       if (!runtime.copySnapshot(snapBuf)) return;
       handle.pushSnapshot(snapBuf);

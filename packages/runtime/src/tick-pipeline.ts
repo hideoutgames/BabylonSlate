@@ -26,6 +26,8 @@ interface TickPipelineHost {
   /** Running, not paused and no blocking stream load. */
   canAdvance(): boolean;
   paused(): boolean;
+  /** A tick threw before it published: what waits for its pose goes on without it. */
+  tickAborted(): void;
   stopped(): boolean;
   /** The tick's phases, in order; the driver stays their orchestrator. */
   runTick(): void;
@@ -256,6 +258,7 @@ export class TickPipeline {
     try {
       this.host.runTick();
     } catch (error) {
+      this.host.tickAborted();
       // Animation and other script phases also abort via the already-reported
       // loop sentinel; keep it inside the runtime boundary, like Actor ticks.
       if (!isInfiniteLoopError(error)) throw error;

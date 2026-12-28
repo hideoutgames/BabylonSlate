@@ -27,6 +27,8 @@ import type { RuntimeComposition } from "./runtime-composition";
  */
 export function runTick(rt: RuntimeComposition): void {
   rt.breakpointReported = false;
+  rt.sceneRealizer.noteTick();
+  rt.streams.noteTick();
   // A Set Game Paused made during the previous tick applies from this one.
   rt.gamePauseVoices.sync(rt);
   // A Set Input Mode made during the previous tick applies from this one; the host's Scene Layer input follows it.
@@ -188,6 +190,8 @@ function flushComponentCommands(rt: RuntimeComposition): void {
 function publishTick(rt: RuntimeComposition): void {
   if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) {
     rt.snapshots.publish();
+    rt.sceneRealizer.announceBegan();
+    rt.streams.announceBegan();
     rt.physics.emitDebugColliders();
     rt.navigation.emitDebug();
     rt.behaviourTrees.emitSnapshot();

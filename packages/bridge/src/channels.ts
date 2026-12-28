@@ -1129,6 +1129,12 @@ export type CommandMessage =
   /** A Complex Collision Model had no cooked mesh; the host answers with `loadComplexCollision`. */
   | { type: "requestComplexCollision"; assetGuid: string }
   | { type: "sceneStreamRealized"; actorGuid: string; streamLoadId: number; slotIds: number[] }
+  | {
+      /** The streamed Scene's first tick after its Begin Play ended, behind that tick's pose and commands: its actors may show. */
+      type: "sceneStreamBegan";
+      actorGuid: string;
+      streamLoadId: number;
+    }
   | { type: "sceneStreamRemoved"; actorGuid: string; streamLoadId: number }
   | { type: "sceneSourceRequested"; requestId: number; assetGuid: string; consumer: string; streamActorGuid?: string; streamLoadId?: number }
   | { type: "sceneSourceReleased"; requestId: number }
@@ -1146,6 +1152,15 @@ export type CommandMessage =
   | {
       /** All world/owned-layer resource commands for this load have been emitted. */
       type: "sceneRealized";
+      sceneAssetGuid: string;
+      sceneLoadId: number;
+    }
+  | {
+      /**
+       * The main Scene's first tick after Begin Play ended, behind that tick's pose, camera and animation, or the game
+       * was paused before one: the world may show.
+       */
+      type: "sceneBegan";
       sceneAssetGuid: string;
       sceneLoadId: number;
     }

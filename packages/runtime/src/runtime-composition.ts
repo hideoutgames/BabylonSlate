@@ -106,6 +106,8 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly paused: boolean;
   readonly scriptsPaused: boolean;
   readonly pauseReasons: Set<SessionPauseReason>;
+  readonly heldByUser: boolean;
+  announceHeld(): void;
   readonly pendingPauseChanges: Map<SessionPauseReason, boolean>;
   readonly loadingDeadlines: LoadingDeadlines;
   /** Advanced by the tick phases and the inspector. */
