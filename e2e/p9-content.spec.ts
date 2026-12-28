@@ -71,6 +71,8 @@ async function dispatchPreviewPinch(
           new PointerEvent(type, {
             pointerId,
             pointerType: "touch",
+            isPrimary: pointerId === 1,
+            buttons: type === "pointerup" ? 0 : 1,
             clientX: x,
             clientY: y,
             bubbles: true,

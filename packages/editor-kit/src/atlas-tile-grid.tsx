@@ -38,6 +38,7 @@ import {
   type AtlasGridColors,
   type AtlasTileMark,
 } from "./atlas-tile-grid-canvas";
+import { usePressedPointers } from "./use-pressed-pointers";
 
 export type { AtlasTileMark } from "./atlas-tile-grid-canvas";
 
@@ -202,7 +203,7 @@ export function AtlasTileGrid({
   const surfaceRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pointersRef = usePressedPointers((pointerId) => endPointer(pointerId, null));
   const pinchRef = useRef({
     panX: 0,
     panY: 0,
@@ -387,10 +388,7 @@ export function AtlasTileGrid({
         // Synthetic PointerEvents (Playwright / jsdom) have no active pointer.
       }
     }
-    pointersRef.current.set(pointerIdOf(event), {
-      x: event.clientX,
-      y: event.clientY,
-    });
+    pointersRef.current.press(event);
     if (pointersRef.current.size >= 2) {
       event.preventDefault();
       panDragRef.current = null;
@@ -606,15 +604,20 @@ export function AtlasTileGrid({
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const pointerId = pointerIdOf(event);
     pointersRef.current.delete(pointerId);
+    endPointer(pointerId, event.type === "pointercancel" ? null : event);
+  };
+
+  /** A pointer lifted at `lifted`, or was cancelled or lost (null), which selects and moves nothing. */
+  function endPointer(pointerId: number, lifted: ReactPointerEvent<HTMLDivElement> | null) {
     const tap = tapRef.current;
     if (tap?.pointerId === pointerId) {
       tapRef.current = null;
       if (
-        event.type !== "pointercancel" &&
+        lifted &&
         tap.tileId > 0 &&
-        Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <
+        Math.hypot(lifted.clientX - tap.x, lifted.clientY - tap.y) <
           TAP_SELECT_PX &&
-        tileAtPointer(event) === tap.tileId
+        tileAtPointer(lifted) === tap.tileId
       ) {
         setFocusChoice(tap.tileId);
         onSelect(tap.tileId);
@@ -627,20 +630,18 @@ export function AtlasTileGrid({
     }
     if (tileDragRef.current?.pointerId === pointerId) {
       endTileDrag(
-        event.type === "pointercancel"
-          ? null
-          : { clientX: event.clientX, clientY: event.clientY },
+        lifted && { clientX: lifted.clientX, clientY: lifted.clientY },
       );
     }
     const selection = selectionDragRef.current;
     if (selection?.pointerId === pointerId) {
       selectionDragRef.current = null;
       setSelectionPreview(null);
-      if (event.type !== "pointercancel" && selection.ids?.length) {
+      if (lifted && selection.ids?.length) {
         onSelectionChange?.(selection.ids);
       }
     }
-  };
+  }
 
   const onWheel = (event: WheelEvent) => {
     if (!panZoom) return;

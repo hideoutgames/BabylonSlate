@@ -473,7 +473,7 @@ it("keeps a control focused over a blur, with its list closed, and moves on from
   expect(visual.expanded).toBe(true);
   events.length = 0;
   window.dispatchEvent(new Event("blur"));
-  expect([visual.focused, visual.expanded, events]).toEqual([true, false, []]);
+  expect([visual.focused, visual.expanded, events.map(({ action }) => action)]).toEqual([true, false, ["collapse"]]);
   expect(key("ArrowRight")).toBe(true);
   expect(visual.properties.selectedIndex).toBe(1);
   // One that went away meanwhile takes the focus with it.

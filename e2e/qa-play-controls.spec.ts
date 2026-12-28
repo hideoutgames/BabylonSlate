@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { createActor, createDefaultScene } from "../packages/core/src/index.ts";
+import { decodeAssetDocument, encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { createActor, createDefaultScene, MAIN_CLASS_FILE } from "../packages/core/src/index.ts";
 import { IPAD_TEST_TAG } from "./ipad-tag";
+import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene, openTestProject } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, openPlayTool, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
@@ -34,6 +37,57 @@ test("D780: Inspector switches cameras and destroys only the live actor while pa
   await openPlayTool(page, "inspector");
   await expect(dialog.getByTestId("tree-row-camera-b")).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.getByTestId("play-overlay-close").click();
+});
+
+test("a game key moves the character after Pause and Resume, and after the debug tools close, without a click", async ({ page }) => {
+  test.setTimeout(120_000);
+  // The starter's Jump (Space) raises the Main Class's actor by 100 at each press.
+  const files = await minimalProjectFiles();
+  const main = await decodeAssetDocument(files.get(MAIN_CLASS_FILE)!);
+  const jump = { Name: "Jump", Asset: "10000000-0000-4000-8000-000000000001" };
+  files.set(MAIN_CLASS_FILE, await encodeAssetDocument({ ...main, payload: {
+    nodes: [
+      { id: "jump", type: "input.actionEvent", position: { x: 0, y: 0 }, data: { valueType: "button", "default:binding": { Input: jump }, __nodeType: "input.actionEvent" } },
+      { id: "rise", type: "transform.addWorldOffset", position: { x: 260, y: 0 }, data: { "default:offset": { x: 0, y: 100, z: 0 }, __nodeType: "transform.addWorldOffset" } },
+    ],
+    edges: [{ id: "jump-rise", source: "jump", sourceHandle: "started", target: "rise", targetHandle: "execIn" }],
+    members: [], components: (main.payload as { components: unknown[] }).components,
+  } }, { parentClass: "Actor" }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page);
+  const canvas = page.getByTestId("play-canvas"), pause = page.getByTestId("play-overlay-pause");
+  const heights = async () => ((await page.getByTestId("play-actor-y").getAttribute("data-ys")) ?? "").split(",").map(Number);
+  await expect.poll(async () => (await heights()).length).toBeGreaterThan(0);
+  const moves = async () => {
+    const before = await heights();
+    await page.keyboard.press("Space", { delay: 100 });
+    await expect.poll(async () => (await heights()).some((y, index) => y - before[index]! > 50)).toBe(true);
+  };
+  await pause.click();
+  await expect(pause).toHaveAttribute("aria-label", "Resume");
+  // Step keeps the keyboard for the next one, and the game is still paused.
+  await page.getByTestId("play-overlay-step").click();
+  await expect(page.getByTestId("play-overlay-step")).toBeFocused();
+  await pause.click();
+  await expect(canvas).toBeFocused();
+  await moves();
+  await openPlayTool(page, "console");
+  await page.keyboard.press("Escape");
+  await expect(canvas).toBeFocused();
+  await moves();
+  // Paused, Tab walks the toolbar, and Resume from the keyboard gives the game the keyboard too.
+  await pause.click();
+  await expect(pause).toHaveAttribute("aria-label", "Resume");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("play-stats-toggle")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(pause).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(canvas).toBeFocused();
+  await moves();
   await page.getByTestId("play-overlay-close").click();
 });
 

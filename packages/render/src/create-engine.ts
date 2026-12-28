@@ -4013,6 +4013,7 @@ function initializeEngine(
         if (mesh) {
           uiControls.syncText(mesh, command.answers);
           if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.editing);
+          if (command.expanded !== undefined && acceptsGameInput()) uiControls.syncExpanded(mesh, command.expanded);
         }
         scheduler.invalidate("asset");
       }

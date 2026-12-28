@@ -20,8 +20,10 @@ class Canvas extends EventTarget {
   setPointerCapture(id: number) { this.captures.add(id); }
   hasPointerCapture(id: number) { return this.captures.has(id); }
   releasePointerCapture(id: number) { this.captures.delete(id); }
+  private readonly pressed = new Set<number>();
   pointer(type: string, x: number, y: number, pointerType = "mouse", pointerId = 1) {
-    this.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerType, pointerId, button: 0 }));
+    if (type === "pointerdown") this.pressed.add(pointerId); else if (type !== "pointermove") this.pressed.delete(pointerId);
+    this.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerType, pointerId, button: 0, buttons: this.pressed.has(pointerId) ? 1 : 0, isPrimary: pointerId === 1 }));
   }
 }
 /** World units per metre: pointer positions, brushes and placements are written in metres. */
@@ -38,7 +40,7 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
   const initialProps = serializeLandscapeProperties(parseLandscapeProperties({ width: size * M, depth: size * M, subdivisions: size, heights: options.heights?.map((height) => height * M) }));
   const initial: SerializedScene = { ...createDefaultScene(), actors: [createActor("land", "Land", { ...(options.transform ? { transform: options.transform } : {}), components: [{ id: "surface", classId: "LandscapeComponent", properties: { ...initialProps } }] })] };
   sync.apply(initial); scene.render();
-  const canvas = new Canvas(); const windowTarget = new EventTarget(); vi.stubGlobal("window", windowTarget);
+  const canvas = new Canvas(); const windowTarget = new EventTarget(); vi.stubGlobal("window", windowTarget); vi.stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
   const state: SceneBrushState = {
     scene: initial, mode, enabled: true, landscapeSelection: "land/surface", landscapeTool: "raise",
     landscapeBrush: { tool: "raise", radius: 4 * M, strength: options.strength ?? 1, falloff: 0.5, height: 0, layer: 0 },
@@ -171,6 +173,19 @@ it.each(["pointercancel", "second-touch", "escape"])("restores the landscape wit
   else f.pointer("pointercancel", 0, 0, "touch");
   expect(f.committed).toEqual([]);
   expect(f.centerHeight()).toBe(0);
+});
+
+it("strokes with the next finger after one whose release the page never heard, instead of refusing it", async () => {
+  const f = fixture();
+  f.pointer("pointerdown", 6, 6, "touch", 1);
+  f.windowTarget.dispatchEvent(new Event("blur"));
+  // The lost finger's own stroke is dropped, as a cancelled one is.
+  expect(f.committed).toEqual([]);
+  f.pointer("pointerdown", 0, 0, "touch", 2);
+  f.pointer("pointermove", 2, 0, "touch", 2);
+  f.pointer("pointerup", 2, 0, "touch", 2);
+  await Promise.resolve();
+  expect(f.committed).toHaveLength(1);
 });
 
 it("paints mixed Models as one component per stroke and erases them together with undo", async () => {

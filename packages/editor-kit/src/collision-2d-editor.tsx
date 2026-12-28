@@ -483,7 +483,7 @@ export function Collision2DShapeList({
               tabIndex={0}
               data-testid={`${testId}-row-${index}`}
               className={cn(
-                "flex min-h-[var(--chrome-row,28px)] cursor-default items-center gap-2 rounded-md px-2 text-xs pointer-coarse:min-h-[var(--touch-control)]",
+                "flex min-h-[var(--chrome-row,28px)] cursor-default flex-wrap items-center gap-x-2 rounded-md px-2 text-xs pointer-coarse:min-h-[var(--touch-control)]",
                 index === active ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
               )}
               onClick={() => onSelect(index)}
@@ -491,43 +491,45 @@ export function Collision2DShapeList({
                 if (event.key === "Enter" || event.key === " ") onSelect(index);
               }}
             >
-              <Icon className="size-3.5 shrink-0" style={{ color: BLOCKS_COLOR[item.blocks] }} aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">{name}</span>
-              <span className="truncate text-muted-foreground" data-testid={`${testId}-row-${index}-blocks`}>
-                {COLLISION_2D_BLOCKS_LABELS[item.blocks]}
+              <span className="flex min-w-[min(100%,5rem)] flex-1 items-center gap-2">
+                <Icon className="size-3.5 shrink-0" style={{ color: BLOCKS_COLOR[item.blocks] }} aria-hidden="true" />
+                <span className="max-w-full shrink-0 grow truncate">{name}</span>
+                <span className="truncate text-muted-foreground" data-testid={`${testId}-row-${index}-blocks`}>
+                  {COLLISION_2D_BLOCKS_LABELS[item.blocks]}
+                </span>
               </span>
               {editable ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="pointer-coarse:size-[var(--touch-control)]"
-                  aria-label={`Duplicate ${name}`}
-                  disabled={shapes.length >= COLLISION_2D_SHAPE_LIMIT}
-                  data-testid={`${testId}-row-${index}-duplicate`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    duplicate(index);
-                  }}
-                >
-                  <CopyPlusIcon />
-                </Button>
-              ) : null}
-              {editable ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="pointer-coarse:size-[var(--touch-control)]"
-                  aria-label={`Delete ${name}`}
-                  data-testid={`${testId}-row-${index}-delete`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    remove(index);
-                  }}
-                >
-                  <Trash2Icon />
-                </Button>
+                <span className="ml-auto flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="pointer-coarse:size-[var(--touch-control)]"
+                    aria-label={`Duplicate ${name}`}
+                    disabled={shapes.length >= COLLISION_2D_SHAPE_LIMIT}
+                    data-testid={`${testId}-row-${index}-duplicate`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      duplicate(index);
+                    }}
+                  >
+                    <CopyPlusIcon />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="pointer-coarse:size-[var(--touch-control)]"
+                    aria-label={`Delete ${name}`}
+                    data-testid={`${testId}-row-${index}-delete`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      remove(index);
+                    }}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </span>
               ) : null}
             </div>
           );

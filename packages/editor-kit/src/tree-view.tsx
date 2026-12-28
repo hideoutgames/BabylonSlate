@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
@@ -541,6 +542,8 @@ export function TreeView({
   }), [dropAtClientY, pointerInsideTree]);
 
   const lastTapRef = useRef<{ id: string; at: number } | null>(null);
+  /** The row whose own surface, not its trailing controls, the last press began on. */
+  const pressedRowRef = useRef<string | null>(null);
 
   const clearDrag = useCallback(() => {
     const drag = dragRef.current;
@@ -635,6 +638,16 @@ export function TreeView({
       clearDrag();
     };
   }, [clearDrag]);
+
+  /**
+   * A tap selects its row on release, which may show the row's controls under the finger; the mouse press and click the
+   * browser then makes of the tap belong to the row, not to them. A click from the keyboard has no `detail`.
+   */
+  const refuseRowTap = (event: ReactMouseEvent, nodeId: string) => {
+    if (pressedRowRef.current !== nodeId || event.detail === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>, nodeId: string) => {
@@ -916,6 +929,7 @@ export function TreeView({
       }}
       onPointerDownCapture={(event) => {
         event.currentTarget.dataset.pointer = event.pointerType;
+        pressedRowRef.current = null;
         // A press takes the tree over: a folder opened by hand later scrolls nowhere.
         pendingRevealId.current = null;
       }}
@@ -979,6 +993,7 @@ export function TreeView({
                 }}
                 onPointerDown={(event) => {
                   setActiveId(node.id);
+                  pressedRowRef.current = node.id;
                   if (event.pointerType === "mouse")
                     containerRef.current?.focus({ preventScroll: true });
                   onPointerDown(event, node.id);
@@ -1136,6 +1151,8 @@ export function TreeView({
                   <div
                     className="relative flex shrink-0 items-center gap-1 text-muted-foreground group-hover/tree-row:text-foreground group-focus-within/tree-row:text-foreground"
                     onPointerDown={(event) => event.stopPropagation()}
+                    onMouseDownCapture={(event) => refuseRowTap(event, node.id)}
+                    onClickCapture={(event) => refuseRowTap(event, node.id)}
                     onClick={(event) => event.stopPropagation()}
                   >
                     {node.trailing}

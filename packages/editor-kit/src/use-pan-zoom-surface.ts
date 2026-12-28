@@ -20,6 +20,7 @@ import {
   type PanZoomView,
   type PinchOrigin,
 } from "./pan-zoom-model";
+import { usePressedPointers } from "./use-pressed-pointers";
 
 /** Where the view rests until the user pans or zooms: fitted inside the surface, or at 1:1. */
 export type PanZoomBase = "fit" | "actual";
@@ -119,7 +120,7 @@ export function usePanZoomSurface({
       return from ? change(from) : prev;
     });
 
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pointers = usePressedPointers(() => endPointer());
   const drag = useRef<{ id: number; startX: number; startY: number; lastX: number; lastY: number; panning: boolean } | null>(null);
   const pinch = useRef<PinchOrigin | null>(null);
   const gestured = useRef(false);
@@ -144,7 +145,7 @@ export function usePanZoomSurface({
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (!enabled || (event.pointerType === "mouse" && event.button !== 0 && event.button !== 1)) return;
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    pointers.current.press(event);
     if (pointers.current.size === 1) {
       gestured.current = false;
       drag.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, panning: false };
@@ -184,14 +185,18 @@ export function usePanZoomSurface({
   };
 
   const onPointerEnd = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!pointers.current.delete(event.pointerId)) return;
+    if (pointers.current.delete(event.pointerId)) endPointer();
+  };
+
+  /** A pointer has gone, lifted or lost. */
+  function endPointer() {
     pinch.current = null;
     const [remaining] = [...pointers.current.entries()];
     // The finger left after a pinch keeps panning from where it is, without a jump.
     drag.current = remaining
       ? { id: remaining[0], startX: remaining[1].x, startY: remaining[1].y, lastX: remaining[1].x, lastY: remaining[1].y, panning: true }
       : null;
-  };
+  }
 
   const onClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
     if (!gestured.current) return;

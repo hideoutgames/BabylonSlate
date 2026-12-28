@@ -7,6 +7,7 @@ import {
   type SkyboxCreatorSourcePlacement,
   type SkyboxCreatorSourcePlacementHandle,
 } from "@haptic/assets";
+import { usePressedPointers } from "@haptic/editor-kit";
 import { cn } from "@haptic/ui/lib/utils";
 
 const HANDLES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
@@ -89,7 +90,7 @@ export function SkyboxCreatorSourceOverlay({
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const drag = useRef<DragSession | null>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pointers = usePressedPointers(() => finish());
   const [live, setLive] = useState<SkyboxCreatorSourcePlacement | null>(null);
   const box = live ?? parseSkyboxCreatorSourcePlacement(placement) ?? placement;
   const rotation = box.rotation ?? 0;
@@ -131,7 +132,7 @@ export function SkyboxCreatorSourceOverlay({
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const client = eventClient(event);
-    pointers.current.set(event.pointerId, client);
+    pointers.current.press(event);
     const start = live ?? parseSkyboxCreatorSourcePlacement(placement) ?? placement;
     if (pointers.current.size >= 2) {
       // A second finger anywhere on the image scales it about its centre.
@@ -150,16 +151,20 @@ export function SkyboxCreatorSourceOverlay({
     if (!last) return;
     pointers.current.delete(event.pointerId);
     if (pointers.current.size > 0) {
-      // Lifting one finger of a pinch keeps the scale; the next gesture starts fresh.
-      drag.current = null;
+      finish();
       return;
     }
     const client = eventClient(event);
     // Where the last move left it: a tap places nothing, and a cancelled touch reports no position.
     const moved = event.type !== "pointercancel" && (client.x !== last.x || client.y !== last.y);
     if (moved && drag.current && drag.current.kind !== "pinch") update(client.x, client.y, event.shiftKey);
+    finish();
+  };
+
+  /** A finger has gone, lifted or lost. Lifting one finger of a pinch keeps the scale; the next gesture starts fresh. */
+  const finish = () => {
     drag.current = null;
-    setLive(null);
+    if (pointers.current.size === 0) setLive(null);
   };
 
   const frame = {

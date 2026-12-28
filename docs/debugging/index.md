@@ -8,7 +8,7 @@ While the game runs, a small toolbar at the top right of the game view has these
 
 | Control | Use |
 | --- | --- |
-| **Pause** / **Resume** | Freezes and continues game time, physics and sound. |
+| **Pause** / **Resume** | Freezes and continues game time, physics and sound. The game has the keyboard again once it goes on. |
 | **Step One Tick** | While paused, advances the game by one tick. |
 | **Stats** | Shows or hides [Stats](#stats). They start hidden each time you play; the `showfps` [console](console.md) command does the same as the button. |
 | **Debug Tools** | Opens the [debug tools](#the-debug-tools): the console, the Inspector and the Profiler. |

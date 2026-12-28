@@ -10,6 +10,7 @@ function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {
     <fieldset
       data-slot="field-set"
       className={cn(
+        // A fieldset is at least as wide as its content by default, which pushes a row's buttons out of a narrow panel.
         "flex min-w-0 flex-col gap-4",
         className
       )}

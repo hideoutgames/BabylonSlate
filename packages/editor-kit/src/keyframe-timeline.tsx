@@ -41,6 +41,7 @@ import {
   type KeyframeTimelineRow,
   type KeyframeTimelineView,
 } from "./keyframe-timeline-model";
+import { usePressedPointers } from "./use-pressed-pointers";
 
 export interface KeyframeTimelineTrackRow extends KeyframeTimelineRow {
   label: ReactNode;
@@ -256,7 +257,7 @@ export function KeyframeTimeline({
   const [zoomed, setZoomed] = useState<KeyframeTimelineView | null>(null);
   const [marquee, setMarquee] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const press = useRef<Press | null>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pointers = usePressedPointers((pointerId) => cancelLanePointer(pointerId));
   const pinch = useRef<{ distance: number; view: KeyframeTimelineView; centre: number } | null>(null);
   /** The held ruler. The clip's end keeps `grab`, the px from it to the press at `x`, and moves once `moving`. */
   const ruler = useRef<{ pointerId: number; mode: "scrub" | "length"; length: number; x: number; grab: number; moving: boolean } | null>(null);
@@ -472,7 +473,7 @@ export function KeyframeTimeline({
   };
 
   const onLanePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    pointers.current.press(event);
     if (pointers.current.size === 2) {
       // A second finger cancels the press and pinches the time scale.
       endPress("cancel");
@@ -628,9 +629,14 @@ export function KeyframeTimeline({
 
   const onLanePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
     pointers.current.delete(event.pointerId);
-    if (pointers.current.size < 2) pinch.current = null;
-    if (press.current?.pointerId === event.pointerId) endPress("cancel");
+    cancelLanePointer(event.pointerId);
   };
+
+  /** A finger on the lanes was cancelled, or lost without a release. */
+  function cancelLanePointer(pointerId: number) {
+    if (pointers.current.size < 2) pinch.current = null;
+    if (press.current?.pointerId === pointerId) endPress("cancel");
+  }
 
   const rulerX = (event: { clientX: number }) => event.clientX - lanesRef.current!.getBoundingClientRect().left;
   const rulerTime = (event: { clientX: number; altKey?: boolean }) => {

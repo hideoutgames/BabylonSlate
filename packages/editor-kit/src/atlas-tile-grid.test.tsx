@@ -748,6 +748,18 @@ describe("AtlasTileGrid", () => {
     });
   });
 
+  it("pans with the next finger after one whose release the page never heard, instead of pinching", async () => {
+    HTMLElement.prototype.setPointerCapture = () => {};
+    render(<AtlasTileGrid tileset={twoTileSet()} imageUrl="blob:atlas" selectedId={1} onSelect={() => {}} panZoom data-testid="atlas" />);
+    const surface = screen.getByTestId("atlas-surface");
+    const zoom = surface.getAttribute("data-zoom");
+    dispatchPointerEvent(surface, "pointerdown", { pointerId: 1, clientX: 10, clientY: 10 });
+    dispatchPointerEvent(surface, "pointerdown", { pointerId: 2, isPrimary: true, clientX: 80, clientY: 80 });
+    dispatchPointerEvent(surface, "pointermove", { pointerId: 2, clientX: 120, clientY: 80 });
+    await waitFor(() => expect(surface.getAttribute("data-pan-x")).toBe("40"));
+    expect(surface.getAttribute("data-zoom")).toBe(zoom);
+  });
+
   it("selects the focus cell on a click and ignores the click a drag leaves", () => {
     const onSelect = vi.fn();
     HTMLElement.prototype.setPointerCapture = () => {};
