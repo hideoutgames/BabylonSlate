@@ -166,8 +166,8 @@ export function callNativeComponentFunction(
     if (!admitted(host, component, name, args)) return {};
     return host.services.movementFunction?.(component, name, args) ?? {};
   }
-  // Property writes apply while the owner loads, like Set Variable; its
-  // events wait for admission. A destroyed component takes no write.
+  // Property writes apply while the owner loads, like Set Variable; On
+  // Text Changed of an actor spawned in this tick waits for its Begin Play. A destroyed component takes no write.
   if (component.destroyed) return {};
   if (name === "setText") {
     host.writeComponentVariable(component, "text", String(args.text ?? ""));

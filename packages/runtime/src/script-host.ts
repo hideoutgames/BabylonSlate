@@ -2028,8 +2028,8 @@ export class ScriptHost {
     // On Text Changed fires only on a change, and a text write from inside
     // that component's own handler applies without firing it again, so a
     // handler that rewrites the text cannot recurse.
-    if (name === "text" && isTextComponent(component) && value !== previous &&
-      !this.textChangeDispatches.has(component)) {
+    if (name !== "text" || !isTextComponent(component) || value === previous || this.textChangeDispatches.has(component)) return;
+    const notify = (): void => {
       this.textChangeDispatches.add(component);
       try {
         this.fireComponentOwnerEvent(component, "onTextChanged", {
@@ -2038,7 +2038,9 @@ export class ScriptHost {
       } finally {
         this.textChangeDispatches.delete(component);
       }
-    }
+    };
+    // An actor spawned in this tick phase hears of it right after its Begin Play, as of what else it was told.
+    if (!this.services.runOnceSpawned?.(component, notify)) notify();
   }
 
   private fireComponentOwnerEvent(

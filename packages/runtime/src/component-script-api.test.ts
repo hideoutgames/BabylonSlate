@@ -631,6 +631,43 @@ export function onTick(ctx) {
     runtime.stop();
   });
 
+  it("runs On Text Changed of an actor Event Tick spawned after its Begin Play, once for each text it was given", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60,
+      playScene: sceneOf([createActor("hero", "Hero", { classId: "Hero" })]), onCommand: (command) => commands.push(command) });
+    const event = (name: string, componentId?: string) => ({ name, event: name, isAsync: false, ...(componentId ? { componentId } : {}) });
+    await runtime.loadScripts([
+      script(`
+export function onTick(ctx) {
+  if (ctx.tickIndex !== 1) return;
+  const sign = ctx.spawnActor("Sign"), lost = ctx.spawnActor("Sign"), text = ctx.getComponent(sign, "Text3DComponent");
+  ctx.callComponentFunction(text, "setText", { text: "One" });
+  ctx.setVariableOn(text, "text", "Two");
+  ctx.invokeCustomEvent(sign, "Told", {});
+  ctx.log("log", "saw", "reads " + text.getVariable("text"));
+  ctx.callComponentFunction(ctx.getComponent(lost, "Text3DComponent"), "setText", { text: "Lost" });
+  ctx.destroyActor(lost);
+}`, { entryPoints: [event("onTick")] }),
+      script(`
+export function onBeginPlay(ctx) { ctx.log("log", "saw", "begins"); }
+export function onTextChanged(ctx) {
+  ctx.log("log", "saw", "changed to " + ctx.args.text);
+  ctx.callComponentFunction(ctx.getComponentById(ctx.self, "label"), "setText", { text: "Two!" });
+}
+export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
+        assetGuid: "sign-script", classId: "Sign",
+        entryPoints: [event("onBeginPlay"), event("onTextChanged", "label"), event("Told")],
+        components: [{ id: "label", classId: "Text3DComponent", properties: { text: "" } }] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    runtime.stop();
+    const log = commands.flatMap((command) => command.type === "log" && command.category === "saw" ? [command.message] : []);
+    // Its own handler's text applies without running it again.
+    expect(log).toEqual(["reads Two", "begins", "begins", "changed to One", "changed to Two", "told"]);
+  });
+
   it("Set RigidBody mass updates the physics backend, not only the Map", async () => {
     const runtime = createInProcessRuntime({
       seed: 1,
