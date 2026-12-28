@@ -1148,6 +1148,11 @@ export class AssetRegistry {
     return next;
   }
 
+  /** Resolves when the writes now running or queued on the asset have ended, whatever came of them. */
+  async assetWritesSettled(guid: string): Promise<void> {
+    await this.textureWriteChain.get(guid);
+  }
+
   /** New GUIDs are not in the asset queue yet, but their files belong in a pending move. */
   private withCreationWrite<T>(work: () => Promise<T>): Promise<T> {
     const next = this.folderWriteChain.then(work);
