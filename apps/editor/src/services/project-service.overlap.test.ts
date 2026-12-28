@@ -376,7 +376,7 @@ describe("operations that overlap", () => {
       return count;
     }
 
-    it.each([["writes a file", ["writeBinary", "remove"]]] as const)("%s, leaves both in the folder and the Class with its new name", async (_, methods) => {
+    it.each([["reads a file", ["readBinary", "readBinaryRange"]], ["writes a file", ["writeBinary", "remove"]]] as const)("%s, leaves both in the folder and the Class with its new name", async (_, methods) => {
       const calls = await renameAndMove(methods, 0);
       expect(calls).toBeGreaterThan(1);
       for (let at = 1; at <= calls; at++) await renameAndMove(methods, at).catch((error: unknown) => { throw new Error(`Call ${at} of ${calls}`, { cause: error }); });

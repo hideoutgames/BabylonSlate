@@ -43,6 +43,8 @@ export interface ReferenceRepairHost extends Pick<ProjectService, "loadDocument"
   registry(): AssetRegistry | null;
   plugins(): readonly PluginDescriptor[];
   storageFor(path: string): ProjectStorage;
+  /** What `read` gives for the asset file at `path`, or where a rename or move takes it meanwhile (`readSourceSnapshot`). */
+  readAssetFile<T>(path: string, read: (path: string) => Promise<T>): Promise<T>;
   /** The stored payload `loadDocument` starts from, read from the file as it is now. */
   readDocumentToRewrite(kind: AssetDocumentKind, path: string): Promise<StoredDocument>;
   /** What `loadDocument` makes of a stored payload. */
@@ -157,23 +159,28 @@ async function planClassReferenceReplacements(
   return plans;
 }
 
-/** The current bytes of each planned referrer, and of the `.ts` a Code plan changes, to restore if a later write fails. */
+/** The current bytes of each planned referrer that is still there, and of the `.ts` a Code plan changes, to restore if a later write fails. */
 function backupFiles(host: ReferenceRepairHost, plans: ReadonlyArray<{ guid: string; path: string; content: DocumentContent; rewriteOf?: string }>) {
-  return Promise.all(plans.map(async ({ guid, path, content, rewriteOf }) => {
-    const storage = host.storageFor(path);
-    const written = rewriteOf === undefined ? undefined : (content as unknown as CodeAssetPayload).source;
-    const restoreSource = rewriteOf !== undefined && written !== undefined && written !== rewriteOf
-      ? await host.backupCodeSource(path, rewriteOf, written)
-      : undefined;
-    return { guid, path, storage, bytes: await storage.readBinary(path), restoreSource };
-  }));
+  return Promise.all(plans.map(({ guid, path: planned, content, rewriteOf }) =>
+    host.readAssetFile(pathNow(host, guid) ?? planned, async (path) => {
+      const storage = host.storageFor(path);
+      const written = rewriteOf === undefined ? undefined : (content as unknown as CodeAssetPayload).source;
+      const restoreSource = rewriteOf !== undefined && written !== undefined && written !== rewriteOf
+        ? await host.backupCodeSource(path, rewriteOf, written)
+        : undefined;
+      return { guid, path, storage, bytes: await storage.readBinary(path), restoreSource };
+    }).catch((error: unknown) => {
+      if (pathNow(host, guid) === null) return null;
+      throw error;
+    })));
 }
 
 /** Puts back the `.ts` of each plan attempted before `error`; returns the ones that could not be. */
 async function restoreCodeSources(attempted: Awaited<ReturnType<typeof backupFiles>>, error: unknown): Promise<string[]> {
   const failures: string[] = [];
-  for (const [index, { path, restoreSource }] of attempted.entries()) {
-    if (!restoreSource) continue;
+  for (const [index, backup] of attempted.entries()) {
+    if (!backup?.restoreSource) continue;
+    const { path, restoreSource } = backup;
     // The write that was refused wrote nothing: its file holds the outside edit that refused it.
     const refused = index === attempted.length - 1 && error instanceof CodeSourceChangedError;
     const restored = await restoreSource().catch(() => false);
@@ -222,8 +229,8 @@ async function writePlansTogether(
   } catch (error) {
     const failures: string[] = [];
     for (const backup of backups.slice(0, attempted)) {
-      const path = pathNow(host, backup.guid);
-      try { if (path !== null) await backup.storage.writeBinary(path, backup.bytes); }
+      const path = backup && pathNow(host, backup.guid);
+      try { if (path) await backup.storage.writeBinary(path, backup.bytes); }
       catch { failures.push(path!); }
     }
     failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
@@ -292,20 +299,24 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const replacements = [{ guid, classId, replacement: { guid, classId: nextClassId } }];
   const plans = await planClassReferenceReplacements(host, replacements, new Set());
   const backups = await backupFiles(host, plans);
-  const original = await host.storageFor(before.path).readBinary(before.path);
-  // A Code asset's `.ts` moves with it, so it goes back with it too (a broken asset has none).
-  const sourcePath = isCodeAssetPath(before.path) ? codeSourcePathFor(before.path) : null;
-  const originalSource = sourcePath
-    ? await host.storageFor(before.path).readBinary(sourcePath).catch((error: unknown) => {
-      if (isStorageNotFound(error)) return null;
-      throw error;
-    })
-    : null;
+  const { original, originalSource } = await host.readAssetFile(pathNow(host, guid) ?? before.path, async (path) => {
+    const storage = host.storageFor(path);
+    return {
+      // Read first: once a move has taken the `.ts`, the file is no longer here either.
+      originalSource: isCodeAssetPath(path) ? await storage.readBinary(codeSourcePathFor(path)).catch((error: unknown) => {
+        if (isStorageNotFound(error)) return null;
+        throw error;
+      }) : null,
+      original: await storage.readBinary(path),
+    };
+  });
   const projectText = await host.storage.readText(PROJECT_FILE);
   const project = JSON.parse(projectText) as ProjectDocument;
   const settings = replaceClassAssetReferences(project.settings, replacements);
   await options?.beforeWrite?.([before.path, nextPath, ...plans.map((plan) => plan.path), ...(settings.changed ? [PROJECT_FILE] : [])]);
   const renamed = await registry.renameAsset(guid, newName, rename);
+  // A rename keeps the folder and a move the name, so this is where the asset was just before.
+  const renamedFrom = renamed.path.slice(0, renamed.path.lastIndexOf("/")) + before.path.slice(before.path.lastIndexOf("/"));
   let attempted = 0;
   try {
     // As before a Class delete, each plan replaces its file's own text, so a Code file edited outside before is rewritten, not refused.
@@ -329,11 +340,11 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
     // macOS, Windows and iOS disks, where removing the new name would remove the restored original.
     const moveBack = (from: string, to: string, bytes: Uint8Array) =>
       restore(to, () => (from === to ? storage.writeBinary(to, bytes) : moveStorageFile(storage, from, to, bytes)));
-    await moveBack(renamed.path, before.path, original);
-    if (sourcePath && originalSource) await moveBack(codeSourcePathFor(renamed.path), sourcePath, originalSource);
+    await moveBack(renamed.path, renamedFrom, original);
+    if (originalSource) await moveBack(codeSourcePathFor(renamed.path), codeSourcePathFor(renamedFrom), originalSource);
     for (const backup of backups) {
-      const path = pathNow(host, backup.guid);
-      if (backup.guid !== guid && path !== null) await restore(path, () => backup.storage.writeBinary(path, backup.bytes));
+      const path = backup && pathNow(host, backup.guid);
+      if (path && backup.guid !== guid) await restore(path, () => backup.storage.writeBinary(path, backup.bytes));
     }
     failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
     await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));

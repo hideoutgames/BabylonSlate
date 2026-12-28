@@ -1673,6 +1673,7 @@ export class ProjectService {
       loadDocument: this.loadDocument.bind(this),
       saveDocument: this.saveDocument.bind(this),
       remountRegistry: this.remountRegistry.bind(this),
+      readAssetFile: (path, read) => this.readSourceSnapshot(`File ${path}`, path, undefined, read),
       readDocumentToRewrite: (kind, path) => this.readDocumentToRewrite(kind, path),
       documentContent: (kind, raw) => this.documentContent(kind, raw),
       backupCodeSource: this.backupCodeSource.bind(this),
