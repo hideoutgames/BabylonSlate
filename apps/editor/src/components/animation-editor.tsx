@@ -10,6 +10,7 @@ import {
 } from "@haptic/editor-kit";
 import { isGltfModelBytes } from "@haptic/render";
 import {
+  animationClipModelGuid,
   normalizeAnimationPayload,
   normalizeModelPayload,
   type AnimationAdditive,
@@ -487,7 +488,7 @@ export function AnimationEditor({
       }
     : undefined;
   rows.push(...additiveRows(animation, baseAnimation, setAdditive, () => setPickingBase(true)));
-  // Root motion samples the clip from the Animation's own Model file, for the bone chosen (or the first that travels).
+  // Root motion samples the clip from the Model file that holds it, for the bone chosen (or the first that travels).
   const skeletonBones = attachPoints?.bones ?? [];
   const setRootMotion = onChange
     ? async (enabled: boolean, bone?: string) => {
@@ -499,7 +500,11 @@ export function AnimationEditor({
           onChange(rest);
           return;
         }
-        const path = model?.path;
+        const clipModelGuid = animationClipModelGuid(animation, (guid) => {
+          const source = assetRegistry?.getByGuid(guid);
+          return source && normalizeAnimationPayload(source.header.payload ?? {});
+        });
+        const path = clipModelGuid ? assetRegistry?.getByGuid(clipModelGuid)?.path : undefined;
         const bytes = path ? await readAssetChunk(path, "source").catch(() => null) : null;
         // A newer choice, or closing the panel, ends this one.
         if (request !== rootMotionRequest.current) return;

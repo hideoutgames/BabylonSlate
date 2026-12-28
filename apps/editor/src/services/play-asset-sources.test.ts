@@ -1067,6 +1067,15 @@ describe("Play source ownership", () => {
         payload: { ...normalizeAnimationPayload({ clipName: guid, modelGuid: "model", durationMs: 100, ...(rootMotion ? { rootMotion } : {}) }) },
       });
     }
+    // `fall` retargeted onto a Model of another Import Scale: its clip, and so its travel, is still in `model`'s file.
+    await registry.createAsset("project", "big.hasset", {
+      type: "Model", name: "big", guid: "big", version: currentFormat("Model"), dependencies: [], payload: { importScale: 5 },
+      chunks: [{ id: "source", kind: "model", mime: "model/gltf-binary", data: buildBoxGlbFixture() }],
+    });
+    await registry.createAsset("project", "bigFall.hasset", {
+      type: "Animation", name: "bigFall", guid: "bigFall", version: currentFormat("Animation"), dependencies: ["big", "fall"], chunks: [],
+      payload: { ...normalizeAnimationPayload({ clipName: "fall", modelGuid: "big", sourceAnimationGuid: "fall", durationMs: 100, rootMotion: fall }) },
+    });
     // Each Animation's document chunk read, by its position in the file.
     const documentReads = new Map<string, number>();
     const documentAt = new Map(await Promise.all([...motions.keys()].map(async (guid) => {
@@ -1086,7 +1095,7 @@ describe("Play source ownership", () => {
       compile: async () => ({ bundles: [], diagnostics: [] }),
     };
     const signal = new AbortController().signal;
-    const prepared = await acquirePlayAssetSources(host, ["model", "fall", "dodge", "turn"], { consumer: "Play", signal });
+    const prepared = await acquirePlayAssetSources(host, ["model", "fall", "dodge", "turn", "bigFall"], { consumer: "Play", signal });
     const catalog = new Map(playAnimClipCatalog(registry.list(), prepared.content.animClipCatalog)
       .map((entry) => [entry.guid, entry.rootMotion]));
 
@@ -1098,6 +1107,7 @@ describe("Play source ownership", () => {
     expect(catalog.get("dodge")).toEqual({ bone: "pelvis", track: { durationMs: 100, stepMs: 50, x: [0, 1, 2], z: [0, 0.5, 1], yaw: [0, 10, 20] } });
     expect(catalog.get("turn")).toEqual({ bone: "root", track: { durationMs: 50, stepMs: 50, x: [0, -2], z: [0, 6], yaw: [0, 90] } });
     expect(catalog.get("fall")).toEqual(doubled(fall));
+    expect(catalog.get("bigFall")).toEqual(doubled(fall));
     // Outside the closure: listed, with no track until a slot loads it on demand.
     expect(catalog.has("slide")).toBe(true);
     expect(catalog.get("slide")).toBeUndefined();
