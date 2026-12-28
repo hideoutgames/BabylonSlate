@@ -86,6 +86,17 @@ describe("Data graph integration", () => {
     expect(diagnostics.find((entry) => entry.nodeId === "mismatch")).toMatchObject({ graphId: "lookup", pinId: "entryPath" });
   });
 
+  it("reports a literal Data Tree that cannot be read as a tree", () => {
+    const graph: SerializedGraph = {
+      nodes: [node("read", "data.readEntry", { definitionGuid: "weapon", "default:tree": "sword", "default:entryPath": "Weapons/Sword" })],
+      edges: [],
+    };
+    const codes = (invalid: boolean) => validateSerializedGraph(graph, { ...options, dataAssets: [{ ...dataAssets[0]!, ...(invalid ? { invalid } : {}) }] })
+      .map((entry) => entry.code).filter((code) => code.startsWith("data."));
+    expect(codes(true)).toEqual(["data.invalid_tree"]);
+    expect(codes(false)).toEqual([]);
+  });
+
   it("ignores stale literal defaults when a reference pin is connected", () => {
     const graph: SerializedGraph = {
       nodes: [

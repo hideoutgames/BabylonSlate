@@ -3144,6 +3144,13 @@ describe("rules on types, names and ids of a Class", () => {
   const running = (id: string, node: GraphNode) => graph(id, [entry(), node],
     [{ id: "w", sourceNodeId: "in", sourcePinId: "exec", targetNodeId: "step", targetPinId: "exec" }]);
 
+  it("reports a wire that leads to a node that is gone", () => {
+    const wired = running("g", step("flow.function.output", {}));
+    expect(codes([], [wired])).toEqual([]);
+    const cut = { ...wired, edges: [...wired.edges, { id: "cut", sourceNodeId: "gone", sourcePinId: "then", targetNodeId: "step", targetPinId: "exec" }] };
+    expect(codes([], [cut])).toEqual(["ref.missing_node"]);
+  });
+
   it("reports a parent call outside an override of its function", () => {
     const parentCall = running("f", step("functions.callParent", { functionName: "Jump", memberId: "p" }));
     expect(codes([fn("f", "Jump")], [graph("g"), parentCall])).toEqual(["function.call_parent_invalid"]);

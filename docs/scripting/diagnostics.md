@@ -47,6 +47,7 @@
 | `mathExpression.name` | A **Math Expression** formula uses a built-in name the wrong way. Rename the value, or call the function with parentheses. |
 | `mathExpression.type` | A **Math Expression** formula combines values whose types do not fit. Use matching types. |
 | `ts.parse` | An **Execute Script** body cannot be read. Fix the script on the line shown. |
+| `execute_script.hidden_name` | An **Execute Script** body declares a name that one of its pins or `ctx` already has, which hides it: a hidden output keeps its default. Assign an output without declaring it, or give the new value another name. |
 | `physics.channel` | A trace names a collision channel that does not exist, so it treats it as All. Choose one of the listed channels. |
 | `physics.radius` | A shape trace's **Radius** is not above 0. Give it a positive Radius. |
 | `sceneLayer.unknown_option` | A Scene Layer node holds an option it does not know, so it changes nothing. Choose one of the listed options. |
