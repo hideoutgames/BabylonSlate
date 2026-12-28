@@ -257,7 +257,7 @@ export function defaultValueLiteral(type: PinType): string {
     case "map":
       return "new Map()";
     case "boxedWildcard":
-      return '{ tag: "null", value: null }';
+      return "null";
     case "objectRef":
     case "delegate":
     case "exec":

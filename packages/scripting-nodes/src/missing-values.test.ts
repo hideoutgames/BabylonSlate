@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatValue } from "@haptic/core";
 import { compileGraph, type DefaultSchemas, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 
@@ -132,6 +133,14 @@ describe("a value a graph finds missing", () => {
     const stats = resize(STRUCT);
     expect(stats).toEqual([STATS, STATS]);
     expect(stats[0]).not.toBe(stats[1]);
+  });
+
+  it("an Any output that was never set is None, which shows as null", () => {
+    const call = node("read", "functions.call", { functionName: "f", classId: "L", static: true, pins: [{ id: "any", name: "Any", direction: "out", typeId: "wildcard" }] });
+    expect(call.pins.find((pin) => pin.id === "any")!.type.kind).toBe("boxedWildcard");
+    expect(run([node("print", "debug.print"), call], ["start.execOut > print.execIn", "read.any > print.value"], {}, typeSchemas, { formatValue }).printed).toEqual(["null"]);
+    expect(run([node("print", "debug.print"), call], ["start.execOut > read.execIn", "read.execOut > print.execIn", "read.any > print.value"],
+      {}, typeSchemas, { formatValue, invokeFunction: () => ({}) }).printed).toEqual(["null"]);
   });
 
   it("Switch on Enum takes the first member's output after a missing item, not Default", () => {
