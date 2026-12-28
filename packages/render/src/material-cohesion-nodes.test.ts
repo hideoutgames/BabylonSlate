@@ -16,7 +16,7 @@ import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocu
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { compileMaterialPlan } from "./material-compiler";
 import { SceneNormalBlock } from "./scene-normal-block";
-import { UnitDirectionBlock } from "./unit-direction-block";
+import { SurfaceTangentBlock } from "./surface-tangent-block";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
 const dispose: Array<() => void> = [];
@@ -196,11 +196,14 @@ describe("Material inputs", () => {
     wire(doc, "along", "tangent", "output", pin);
     const result = await compile(doc);
     const unit = result.material.getBlockByName(`${nodeBlockName(doc, "along")}_unit`);
-    expect(unit).toBeInstanceOf(UnitDirectionBlock);
+    expect(unit).toBeInstanceOf(SurfaceTangentBlock);
     const transforms = result.material.attachedBlocks.filter((block): block is TransformBlock => block instanceof TransformBlock && /tangent/i.test(block.name) || block.name === `${nodeBlockName(doc, "along")}_world`);
     expect(transforms.length).toBeGreaterThan(0);
     // As a direction it would turn by the inverse transpose, as a normal does: wrong on a mesh scaled unevenly.
     for (const transform of transforms) expect(transform.transformAsDirection).toBe(false);
+    // The vertex stage has no derivatives: a mesh without tangents gives (0, 0, 0) there.
+    const [vertex, fragment] = result.material.compiledShaders.split("// Fragment shader");
+    expect([vertex, fragment].map((source) => /#ifndef TANGENT[^#]*dFdx/.test(source!))).toEqual([false, pin === "baseColor"]);
   });
 
   it("unpacks Scene Normal, which the scene's geometry buffer stores from 0 to 1", async () => {
