@@ -94,10 +94,14 @@ export function gltfLeftOutNotices(json: Json, browse: GlbBrowseParse, playedCli
   ].filter((entry) => !entry.startsWith("0 "));
   if (objects.length > 0) notices.push(`Imported without ${listed(objects)}: a Model holds the meshes of one scene.`);
 
-  const undrawn = asList(json.meshes).flatMap((mesh) => asList(mesh.primitives)).filter(({ mode }) => typeof mode === "number" && mode < 4).length;
+  const parts = asList(json.meshes).flatMap((mesh) => asList(mesh.primitives));
+  const undrawn = parts.filter(({ mode }) => typeof mode === "number" && mode < 4).length;
   if (undrawn > 0) notices.push(`Imported without ${counted(undrawn, "mesh part")} made of points or lines, which Haptic does not draw.`);
 
   const materials = asList(json.materials);
+  // A file without any material gets one for all its meshes.
+  const bare = materials.length > 0 ? parts.filter(({ mode, material }) => material === undefined && !(typeof mode === "number" && mode < 4)).length : 0;
+  if (bare > 0) notices.push(`${counted(bare, "mesh part")} ${bare === 1 ? "has" : "have"} no material in the file and ${bare === 1 ? "draws" : "draw"} the grey checker.`);
   const features = new Set<string>(), plain = new Set<string>();
   for (const [index, material] of materials.entries()) {
     for (const [name, extension] of Object.entries(extensionsOf(material))) {

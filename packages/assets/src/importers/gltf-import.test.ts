@@ -29,7 +29,8 @@ describe("importing a glTF file", () => {
 
   it.each([
     ["cameras, lights and further scenes", { cameras: [{}, {}], scenes: [{ nodes: [0] }, { nodes: [0] }], nodes: [{ mesh: 0, extensions: { KHR_lights_punctual: { light: 0 } } }] }, ["2 cameras, 1 light and 1 other scene"]],
-    ["points and lines", { meshes: [{ primitives: [{ attributes: { POSITION: 0 }, mode: 0 }, { attributes: { POSITION: 0 }, mode: 3 }, { attributes: { POSITION: 0 }, mode: 5 }] }] }, ["2 mesh parts made of points or lines"]],
+    ["points and lines", { meshes: [{ primitives: [{ attributes: { POSITION: 0 }, mode: 0 }, { attributes: { POSITION: 0 }, mode: 3 }, { attributes: { POSITION: 0 }, mode: 5, material: 0 }] }] }, ["2 mesh parts made of points or lines"]],
+    ["the material of a mesh that names none", { meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }, { attributes: { POSITION: 0 } }] }] }, ["1 mesh part has no material"]],
     ["material features", withMaterial({ KHR_materials_clearcoat: { clearcoatFactor: 1 }, KHR_materials_sheen: { sheenColorFactor: [0.2, 0, 0] } }), ["no clear coat or sheen: Paint draws without"]],
     ["material variants", { extensions: { KHR_materials_variants: { variants: [{}, {}] } } }, ["2 material variants"]],
     ["a third UV set", { images: [image("Sheet", PNG, "image/png")], textures: [{ source: 0 }], materials: [{ name: "Paint", emissiveTexture: { index: 0, texCoord: 2 } }] }, ["Paint reads a texture on a third or later UV set"]],
