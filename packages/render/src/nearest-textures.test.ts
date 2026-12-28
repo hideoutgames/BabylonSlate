@@ -4,7 +4,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
-import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
   LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, nearestTexturesWaiting, observeNearestTextures, pixelArtTextureLevelStats, resampleMaterialTexture,
   retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, setTextureSamplers, trackMaterialTexture,

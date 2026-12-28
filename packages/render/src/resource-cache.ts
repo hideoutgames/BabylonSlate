@@ -820,7 +820,12 @@ export class ResourceCache {
     const shared = options.isCube ? undefined : [...uploads].flatMap(([sampling, upload]) =>
       upload === uploadKey ? liveTexture(entry, sampling)?.getInternalTexture() ?? [] : [])[0];
     const preparation = this.preparing(entry);
-    let texture: Texture | CubeTexture;
+    let texture: Texture | CubeTexture | undefined;
+    const wrap = () => {
+      if (!texture || options.isCube) return;
+      texture.wrapU = options.wrapU ?? Texture.WRAP_ADDRESSMODE;
+      texture.wrapV = options.wrapV ?? Texture.WRAP_ADDRESSMODE;
+    };
     try {
     texture = options.isCube
       ? trackedCubeTexture(blobUrl, engine, {
@@ -864,7 +869,8 @@ export class ResourceCache {
               ? raw
               : raw.slice())
             : undefined,
-          onLoad: preparation.onLoad, onError: preparation.onError,
+          // Babylon ends a load by taking over the wrap that a draw last set on a shared upload.
+          onLoad: () => { wrap(); preparation.onLoad(); }, onError: preparation.onError,
           internalTexture: shared,
         });
       shared?.incrementReferences();
@@ -882,10 +888,7 @@ export class ResourceCache {
     }
     texture.hasAlpha = options.hasAlpha === true;
     texture.anisotropicFilteringLevel = options.anisotropicFilteringLevel ?? 4;
-    if (!options.isCube) {
-      texture.wrapU = options.wrapU ?? Texture.WRAP_ADDRESSMODE;
-      texture.wrapV = options.wrapV ?? Texture.WRAP_ADDRESSMODE;
-    }
+    wrap();
     textureRequests.set(texture, { cache: this, assetGuid, engine, bytes, options });
     // The earliest live wrapper on an upload owns its admission; later variants
     // add no accounted bytes. Check again at load: a rejected owner is removed.
