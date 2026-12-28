@@ -424,6 +424,33 @@ describe("realizeParticleGraph", () => {
       }
     });
 
+  /** The mean of the directions `count` or more particles launch in, each of length 1. */
+  const meanLaunch = (shape: ParticleGraphNode) => {
+    const nodes = [node("create", "particle.create", { "default:lifetime": [9], "default:emitPower": [1] }), shape, node("output", "particle.output", { "default:emitRate": [2000] })];
+    const doc: ParticleGraphDocument = { ...createDefaultParticleGraphDocument(), nodes, edges: [edge("create", "out", shape.id, "particle"), edge(shape.id, "out", "output", "particle")] };
+    const { system } = built(realize(planOf(doc, { capacity: 4096 })).result);
+    system.start(0);
+    step(system, 60);
+    expect(system.particles.length).toBeGreaterThan(1900);
+    for (const particle of system.particles) expect(particle.direction.length()).toBeCloseTo(1, 6);
+    return { mean: system.particles.reduce((sum, particle) => sum.addInPlace(particle.direction), new Vector3()).scaleInPlace(1 / system.particles.length), system };
+  };
+
+  it("scatters Sphere and Cone launches to every side alike", () => {
+    // 2,000 even directions average within about 0.05 of nothing; toward +X, +Y and +Z alone they averaged 0.33 on each.
+    const sphere = meanLaunch(node("shape", "shape.sphere", { "default:directionRandomizer": [1] })).mean;
+    expect(sphere.length()).toBeLessThan(0.08);
+    const cone = meanLaunch(node("shape", "shape.cone", { "default:directionRandomizer": [1] })).mean;
+    expect(Math.hypot(cone.x, cone.z)).toBeLessThan(0.08);
+  });
+
+  it("launches particles in every direction from a Sphere Shape of Radius 0, within the half of a hemispheric one", () => {
+    expect(meanLaunch(node("shape", "shape.sphere", { "default:radius": [0] })).mean.length()).toBeLessThan(0.08);
+    const { mean, system } = meanLaunch(node("shape", "shape.sphere", { "default:radius": [0], hemisphere: true }));
+    expect(mean.y).toBeCloseTo(0.5, 1);
+    for (const particle of system.particles) expect(particle.direction.y).toBeGreaterThanOrEqual(0);
+  });
+
   it("keeps a Per Particle Random's value for the particle's life in an Update node, and rolls an Every Read one each frame", () => {
     for (const [lock, rate, lifetime] of [["perParticle", 30, 9], ["perParticle", 3, 0.3], ["everyRead", 30, 9]] as const) {
       const doc = withSpine([node("size", "update.size")], [node("random", "random.range", { lock })], [edge("random", "out", "size", "size")]);

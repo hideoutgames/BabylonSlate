@@ -6,9 +6,11 @@ import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialModes } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialModes";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { Scene } from "@babylonjs/core/scene";
+import { gpuUpdateParticlesVertexShader } from "@babylonjs/core/Shaders/gpuUpdateParticles.vertex";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import {
@@ -77,6 +79,42 @@ describe("particle-system-factory", () => {
   }
 
   const still = { speed: { mode: "constant", value: 0 } };
+
+  it.each(["sphere", "hemisphere", "cone"] as const)("launches a CPU %s emitter's particles outward under a turned emitter, scattered to every side alike", (kind) => {
+    const { scene } = host();
+    const emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+    emitter.rotation.set(0.4, 0.3, Math.PI / 2);
+    emitter.position.set(5000, 200, -300);
+    const world = emitter.computeWorldMatrix(true), inverse = Matrix.Invert(world);
+    const launch = (randomizer: number) => {
+      const system = cpuSystem(scene, { emitter: { capacity: 4096 }, spawn: { rate: { mode: "constant", value: 2000 } },
+        shape: { kind, radius: 50, ...(kind === "hemisphere" ? { randomizer } : { direction: { mode: "radial", randomizer } }) },
+        initialize: { lifetime: { mode: "constant", value: 9 }, speed: { mode: "constant", value: 0 } } });
+      system.emitter = emitter;
+      const emitterType = system.particleEmitterType;
+      const born = Array.from({ length: 2000 }, () => {
+        const particle = { position: new Vector3() } as Particle, direction = new Vector3();
+        emitterType.startPositionFunction(world, particle.position, particle, false);
+        emitterType.startDirectionFunction(world, direction, particle, false, inverse);
+        return { outward: Vector3.TransformCoordinates(particle.position, inverse).normalize(), direction: Vector3.TransformNormal(direction, inverse).normalize() };
+      });
+      system.dispose();
+      return born;
+    };
+    for (const { outward, direction } of launch(0)) expect(Vector3.Dot(outward, direction)).toBeGreaterThan(0.999);
+    const mean = launch(1).reduce((sum, { direction }) => sum.addInPlace(direction), new Vector3()).scaleInPlace(1 / 2000);
+    expect(Math.hypot(mean.x, mean.z)).toBeLessThan(0.08);
+    if (kind === "sphere") expect(Math.abs(mean.y)).toBeLessThan(0.08);
+  });
+
+  // Upstream adds random numbers from 0 to 1 to a position in world units: only toward +X, +Y and +Z, and next to nothing
+  // on a shape some centimetres wide.
+  it("rests on the patched GPU emitters, which scatter the unit direction outward to every side alike", () => {
+    const outward = "normalize(newPosition)+directionRandomizer*(2.0*randoms3-1.0)";
+    const source = gpuUpdateParticlesVertexShader.shader;
+    expect(source.split(outward).length - 1).toBe(3);
+    expect(source).not.toContain("newPosition+directionRandomizer");
+  });
 
   it("builds a CPU ParticleSystem when GPU is not requested", () => {
     const { scene } = host();

@@ -16,6 +16,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
+import { launchBasicEmitterOutward } from "./particle-radial-shape";
 import { engineSolidTexture, registerEngineSharedTextures } from "./engine-shared-textures";
 import { sharedTextureView } from "./resource-cache";
 // GPUParticleSystem looks its WebGL2 simulation up by class name.
@@ -421,12 +422,17 @@ function applyShape(system: IParticleSystem, shape: ParticleEmitterShape): void 
         system.createDirectedSphereEmitter(shape.radius, vec3(shape.direction.direction1), vec3(shape.direction.direction2))
           .radiusRange = shape.radiusRange;
       } else {
-        system.createSphereEmitter(shape.radius, shape.radiusRange).directionRandomizer = shape.direction.randomizer;
+        const sphere = system.createSphereEmitter(shape.radius, shape.radiusRange);
+        sphere.directionRandomizer = shape.direction.randomizer;
+        launchBasicEmitterOutward(sphere);
       }
       return;
-    case "hemisphere":
-      system.createHemisphericEmitter(shape.radius, shape.radiusRange).directionRandomizer = shape.randomizer;
+    case "hemisphere": {
+      const hemisphere = system.createHemisphericEmitter(shape.radius, shape.radiusRange);
+      hemisphere.directionRandomizer = shape.randomizer;
+      launchBasicEmitterOutward(hemisphere);
       return;
+    }
     case "cylinder":
       if (shape.direction.mode === "directed") {
         system.createDirectedCylinderEmitter(shape.radius, shape.height, shape.radiusRange,
@@ -444,7 +450,10 @@ function applyShape(system: IParticleSystem, shape: ParticleEmitterShape): void 
       cone.radiusRange = shape.radiusRange;
       cone.heightRange = shape.heightRange;
       cone.emitFromSpawnPointOnly = shape.emitFromSpawnPointOnly;
-      if (shape.direction.mode === "radial") cone.directionRandomizer = shape.direction.randomizer;
+      if (shape.direction.mode === "radial") {
+        cone.directionRandomizer = shape.direction.randomizer;
+        launchBasicEmitterOutward(cone);
+      }
       return;
     }
   }
