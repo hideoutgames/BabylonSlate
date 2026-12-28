@@ -323,6 +323,33 @@ describe("operations that overlap", () => {
   });
 });
 
+describe("a read of an asset beside", () => {
+  const moves: typeof OPERATIONS = { ...OPERATIONS, reload: (service) => service.loadCurrentProject() };
+
+  it.each(["save c", "encode c", "rename c", "move c", "move folder", "duplicate c", "reload"])("%s gets it, wherever the file is by then", async (name) => {
+    const counted = await openFolderProject(), counter = pauseAfterWrite(counted.storage);
+    await moves[name]!(counted.service);
+    const writes = counter.count();
+    vi.restoreAllMocks();
+    for (let at = Math.min(1, writes); at <= writes; at++) for (const first of ["read", "operation"]) {
+      const { storage, service } = await openFolderProject(), paused = at ? pauseAfterWrite(storage, at) : null;
+      const read = () => Promise.all([payloadOf(service, "assets/box/c.hasset"), service.readAssetChunk("assets/box/c.hasset", "pixels")]);
+      const early = first === "read" ? read() : null;
+      const operation = moves[name]!(service);
+      await paused?.entered;
+      const reading = early ?? read();
+      reading.catch(() => {});
+      for (let turn = 0; turn < 6; turn++) await new Promise((resolve) => setImmediate(resolve));
+      paused?.release();
+      await operation;
+      const [document, pixels] = await reading;
+      expect(document.usage).toBe("data");
+      expect(pixels).toEqual(new Uint8Array([1, 2, 3]));
+      vi.restoreAllMocks();
+    }
+  });
+});
+
 describe("source control that rewrites a file an encode is writing", () => {
   const PATH = "assets/a.hasset";
 

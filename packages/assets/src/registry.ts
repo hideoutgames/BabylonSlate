@@ -30,6 +30,7 @@ import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
 import { copyFolder, duplicateAssetUnlocked, remapFolderCopyReferences } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, folderDeleteError, moveFolderUnlocked, portableSubtreeError } from "./registry-folders";
+import { isAssetSourceMissing, isAssetSourceRevisionChanged } from "./asset-loading-service";
 import { MISSING_ASSET, moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
 import { combinedCodeMtime, companionPathFor, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
@@ -145,7 +146,9 @@ export class AssetRegistry {
    */
   private readonly alignmentRequeues: Set<string>;
   private readonly importingGuids = new Set<string>();
-  /** Folder moves and deletes, and what `withOperation` runs: what `close` waits for besides the queues of assets. */
+  /** Folder moves and deletes that run or wait. */
+  private readonly folderWrites = new Set<Promise<void>>();
+  /** What `withOperation` runs. */
   private readonly operations = new Set<Promise<void>>();
   private closed = false;
   private readonly clock: RegistryGenerationClock;
@@ -1226,7 +1229,20 @@ export class AssetRegistry {
    * or more for a large Texture, and fails every read meanwhile: whoever retries such a read waits here first.
    */
   async assetWritesSettled(guids: Iterable<string>, signal?: AbortSignal): Promise<void> {
-    await settled([...guids].flatMap((guid) => this.textureWriteChain.get(guid) ?? []), signal);
+    await settled([...this.folderWrites, ...[...guids].flatMap((guid) => this.textureWriteChain.get(guid) ?? [])], signal);
+  }
+
+  /**
+   * Whether a read of these assets that failed with `error` may succeed when it is made again after
+   * `assetWritesSettled`: their source changed while it was read, or was gone from where the catalog had it because a
+   * rename or move is taking it elsewhere, or has since the catalog was at `generation`.
+   */
+  isReadWorthRetrying(error: unknown, guids: Iterable<string>, generation: number): boolean {
+    if (isAssetSourceRevisionChanged(error)) return true;
+    if (!isAssetSourceMissing(error)) return false;
+    const read = [...guids];
+    return read.every((guid) => this.byGuid.has(guid)) &&
+      (generation !== this.generation || this.folderWrites.size > 0 || read.some((guid) => this.textureWriteChain.has(guid)));
   }
 
   /** `assetWritesSettled` for whatever asset is at `path`; where there is none yet, for the files being created. */
@@ -1264,8 +1280,9 @@ export class AssetRegistry {
     if (this.closed) return Promise.reject(new Error(PROJECT_CLOSED));
     const pending = [this.folderWriteChain, ...this.textureWriteChain.values(), ...this.creationWrites];
     const next = Promise.all(pending).then(work);
-    this.folderWriteChain = next.then(() => undefined, () => undefined);
-    this.trackOperation(this.folderWriteChain);
+    const settled = this.folderWriteChain = next.then(() => undefined, () => undefined);
+    this.folderWrites.add(settled);
+    void settled.then(() => this.folderWrites.delete(settled));
     return next;
   }
 
@@ -1289,7 +1306,7 @@ export class AssetRegistry {
    */
   async close(): Promise<void> {
     for (;;) {
-      const running = [...this.operations, ...this.creationWrites, ...this.textureWriteChain.values()];
+      const running = [...this.operations, ...this.folderWrites, ...this.creationWrites, ...this.textureWriteChain.values()];
       if (running.length === 0) break;
       await Promise.all(running);
     }
