@@ -100,7 +100,7 @@ An alias's transitions take their turn among each covered state's own transition
 
 | Setting | Description |
 | --- | --- |
-| Blend Time | How long the old state blends into the new one. A transition that starts before the last one has finished blends in over what shows, while the earlier blend goes on. Up to four states blend at once; a fifth drops the oldest. |
+| Blend Time | How long the old state blends into the new one. A transition that starts before the last one has finished blends in over what shows, while the earlier blend goes on. Up to four states blend at once; a fifth drops the oldest. Entering a state always starts it over, also while it still blends out from before: what is left of the earlier one plays on beneath it. |
 | Priority | When several transitions leave a state, the lower number is checked first. |
 | Direction | **One Way** or **Both Ways**. Both Ways adds the reverse transition on the same two sides, sharing the wire. |
 | Open Rule, Open Reverse Rule | Opens the transition's rule graph, as double-tapping its wire or dot does; **Open Reverse Rule**, on a Both Ways transition, opens the reverse one's. The transition fires when its **Exit State** and **Enter State** nodes are both true. An unconnected one counts as true. **Back to State Machine** returns to the State Machine with the transition selected. |
