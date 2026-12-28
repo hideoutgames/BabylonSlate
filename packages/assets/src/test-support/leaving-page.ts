@@ -11,7 +11,8 @@ export class LeavingPage {
   /** Ends once it has gone. */
   readonly gone: Promise<false>;
   private leave!: (gone: false) => void;
-  private readonly last: number;
+  /** After how many changes it goes. */
+  last: number;
   private readonly refuses: boolean;
   constructor(last = Infinity, refuses = false) {
     this.last = last;

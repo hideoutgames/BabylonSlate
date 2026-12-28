@@ -16,7 +16,7 @@ const asset = (guid: string, name: string, type = "Material", dependencies: stri
 });
 
 /** A project with an asset, a Code asset, and a folder that holds both kinds and an asset that uses the first. */
-async function project(insensitive = false) {
+async function project({ insensitive, pebble }: Pick<Move, "insensitive" | "pebble"> = {}) {
   const memory = new MemoryStorageAdapter("documents"), derived = new MemoryStorageAdapter("documents");
   await memory.openDocumentsProject("Moves");
   await derived.openDocumentsProject("Derived");
@@ -28,6 +28,9 @@ async function project(insensitive = false) {
   await storage.writeBinary("assets/box/deep/Kit.code.hasset", await asset("kit", "Kit", "Code"));
   await storage.writeText("assets/box/deep/Kit.ts", "export class Kit {}");
   await storage.writeText("assets/box/notes.txt", "Kept with the folder.");
+  // Of another type than the other Rock, so both may be in one folder, where the second file takes another name.
+  if (pebble) await storage.writeBinary("assets/box/Rock.hasset", await asset("pebble", "Rock", "Texture"));
+  await storage.mkdir("assets/shelf");
   await storage.mkdir("plugins/Tools/assets");
   return { storage, derived };
 }
@@ -48,7 +51,16 @@ async function files(storage: ProjectStorage, folder = "."): Promise<string[]> {
   return found;
 }
 
-type Move = { run: (registry: AssetRegistry) => Promise<unknown>; insensitive?: boolean };
+type Move = { run: (registry: AssetRegistry) => Promise<unknown>; insensitive?: boolean; pebble?: boolean };
+/** Moves a selection as the Content Browser does: one item after another, and none after one that failed. */
+const select = (registry: AssetRegistry, items: Array<string | { rootId: string; folder: string }>, rootId: string, folder: string) =>
+  registry.notingSelection(items.map((item) => typeof item === "string" ? { guid: item } : item), rootId, folder, async () => {
+    for (const item of items) {
+      if (typeof item === "string") await registry.moveAsset(item, rootId, { folder });
+      else await registry.moveFolder(item.rootId, item.folder, folder, undefined, rootId);
+    }
+  });
+const BOX = { rootId: "project", folder: "box" };
 const moves: Record<string, Move> = {
   "a rename": { run: (registry) => registry.renameAsset("rock", "Stone") },
   "a move": { run: (registry) => registry.moveAsset("rock", "project", { folder: "box" }) },
@@ -57,6 +69,10 @@ const moves: Record<string, Move> = {
   "a Code asset's move": { run: (registry) => registry.moveAsset("mover", "project", { folder: "box" }) },
   "a folder's move": { run: (registry) => registry.moveFolder("project", "box", "", "crate") },
   "a folder's move into a plugin": { run: (registry) => registry.moveFolder("project", "box", "", undefined, ROOTS[1]!.id) },
+  "a selection's move": { run: (registry) => select(registry, ["mover", "rock", "wall"], "project", "shelf") },
+  "a selection's move with a folder": { run: (registry) => select(registry, ["rock", BOX, "mover"], "project", "shelf") },
+  "a selection's move into a plugin": { run: (registry) => select(registry, [BOX, "rock", "mover"], ROOTS[1]!.id, "") },
+  "a selection's move where a file takes another name": { run: (registry) => select(registry, ["wall", "rock", "pebble", "kit"], "project", "shelf"), pebble: true },
   "a rename that changes only letter case": { run: (registry) => registry.renameAsset("rock", "ROCK"), insensitive: true },
   "a Code asset's rename that changes only letter case": { run: (registry) => registry.renameAsset("mover", "MOVER"), insensitive: true },
   "a folder's rename that changes only letter case": { run: (registry) => registry.moveFolder("project", "box", "", "BOX"), insensitive: true },
@@ -89,11 +105,11 @@ async function expectWhole({ storage, derived }: Awaited<ReturnType<typeof proje
 
 /** Runs `move` in a page that goes, or loses its access, after `last` changes; how many it made, and where each asset may be then. */
 async function cutShort(name: string, last: number, refuses = false) {
-  const { run, insensitive } = moves[name]!;
-  const at = await project(insensitive), page = new LeavingPage(last, refuses);
-  const places = (registry: AssetRegistry) => Object.fromEntries(["rock", "mover", "wall", "kit"].map((guid) => [guid, registry.getByGuid(guid)!.path]));
+  const { run, pebble } = moves[name]!;
+  const at = await project(moves[name]), page = new LeavingPage(last, refuses);
+  const places = (registry: AssetRegistry) => Object.fromEntries(["rock", "mover", "wall", "kit", ...pebble ? ["pebble"] : []].map((guid) => [guid, registry.getByGuid(guid)!.path]));
   const before = places(await registryOf(at.storage, notesIn(at.derived)));
-  const done = await project(insensitive), whole = await registryOf(done.storage, notesIn(done.derived));
+  const done = await project(moves[name]), whole = await registryOf(done.storage, notesIn(done.derived));
   await run(whole);
   const after = places(whole);
   const running = run(await registryOf(page.uses(at.storage), notesIn(page.uses(at.derived, true)))).then(() => "done", (error: unknown) => String(error));
@@ -163,7 +179,7 @@ describe("a move that is cut short", () => {
 
   it("says once that an asset is gone when neither file is there", async () => {
     const { storage, notes, settled } = await betweenBoth("a rename", async (at) => { await at.remove("assets/Rock.hasset"); await at.remove("assets/Stone.hasset"); });
-    expect(settled).toEqual([{ message: 'Moving "Rock" had been cut short, and it is at neither assets/Rock.hasset nor assets/Stone.hasset any more.' }]);
+    expect(settled).toEqual([{ message: 'Moving "Rock" had been cut short, and it is at neither assets/Rock.hasset nor assets/Stone.hasset any more.', gone: true }]);
     expect((await notes.settle(storage)).settled).toEqual([]);
   });
 
@@ -177,13 +193,91 @@ describe("a move that is cut short", () => {
     expect((await files(at.storage)).filter((path) => path.endsWith("Rock.hasset"))).toEqual(["assets/Rock.hasset", "assets/box/Rock.hasset"]);
   });
 
-  it.each([["a move, whose file stays as it is,", 1, "a move"], ["a rename, which writes another header,", 2, "a rename"]])("%s reads through its bytes no more often than it needs", async (_case, times, name) => {
+  it.each([["a move, whose file stays as it is,", 0, "a move"], ["a rename, which writes another header,", 2, "a rename"]])("%s reads through its bytes no more often than it needs", async (_case, times, name) => {
     const { storage, derived } = await project(), registry = await registryOf(storage, notesIn(derived));
     const digest = vi.spyOn(crypto.subtle, "digest"), size = (await storage.readBinary("assets/Rock.hasset")).byteLength;
     onTestFinished(() => digest.mockRestore());
     await moves[name]!.run(registry);
     // Chunks are hashed on their own; a file is as long as all of it.
     expect(digest.mock.calls.filter(([, data]) => Math.abs(data.byteLength - size) < 8)).toHaveLength(times);
+  });
+
+  const three = ["mover", "rock", "wall"];
+  const names = (at: { storage: ProjectStorage }) => files(at.storage).then((all) => all.filter((path) => /(Mover|Rock|Wall)\./.test(path)).sort());
+
+  it("tells of a whole selection in one note, and says in one line how far it came", async () => {
+    const at = await project(), page = new LeavingPage();
+    const registry = await registryOf(at.storage, notesIn(page.uses(at.derived)));
+    await select(registry, three, "project", "shelf");
+    // Written before the first move, removed after the last.
+    expect(page.changes).toBe(2);
+    expect(await names(at)).toEqual(["assets/shelf/Mover.code.hasset", "assets/shelf/Mover.ts", "assets/shelf/Rock.hasset", "assets/shelf/Wall.hasset"]);
+
+    const { changes } = await cutShort("a selection's move", Infinity), said = new Set<string>();
+    for (let last = 0; last <= changes; last++) {
+      const { at: left } = await cutShort("a selection's move", last);
+      for (const { message } of (await notesIn(left.derived).settle(left.storage)).settled) said.add(message ?? "");
+    }
+    expect([...said].sort()).toEqual([
+      'Finished moving "Wall" to assets/shelf/Wall.hasset, which had been cut short.',
+      'Moving "Mover" to assets/shelf/Mover.code.hasset had been cut short; it is still at assets/Mover.code.hasset.',
+      "Moving 3 items to assets/shelf had been cut short: 1 is there, and 2 are still where they were.",
+      "Moving 3 items to assets/shelf had been cut short: 2 are there, and 1 is still where it was.",
+    ]);
+  });
+
+  it("keeps the note for the one file of a selection that changed in both places, and settles the others", async () => {
+    const { changes } = await cutShort("a selection's move", Infinity);
+    for (let last = 1; last < changes; last++) {
+      const { at } = await cutShort("a selection's move", last), { storage } = at, notes = notesIn(at.derived);
+      if (!(await storage.exists("assets/Rock.hasset")) || !(await storage.exists("assets/shelf/Rock.hasset"))) continue;
+      await storage.writeBinary("assets/shelf/Rock.hasset", await asset("rock", "Edited"));
+      const twice = { message: expect.stringMatching(/^Moving "Rock" had been cut short, and both of its files are whole but not the same/), twice: true };
+      expect((await notes.settle(storage)).settled).toEqual([{ message: "Moving 3 items to assets/shelf had been cut short: 1 is there, and 1 is still where it was." }, twice]);
+      expect((await notes.settle(storage)).settled).toEqual([twice]);
+      expect(await names(at)).toEqual(["assets/Rock.hasset", "assets/box/Wall.hasset", "assets/shelf/Mover.code.hasset", "assets/shelf/Mover.ts", "assets/shelf/Rock.hasset"]);
+      await storage.remove("assets/shelf/Rock.hasset");
+      expect((await notes.settle(storage)).settled).toEqual([]);
+      return;
+    }
+    throw new Error("Never both");
+  });
+
+  it("takes nothing that was already where a selection goes for the move's own", async () => {
+    const taken = async (last: number) => {
+      const at = await project(), page = new LeavingPage(last), registry = await registryOf(page.uses(at.storage), notesIn(page.uses(at.derived)));
+      // Made outside the editor since the scan: a copy of an asset that is to come, and a folder of another's name.
+      await at.storage.writeBinary("assets/shelf/Rock.hasset", await at.storage.readBinary("assets/Rock.hasset"));
+      await at.storage.writeText("assets/shelf/box/other.txt", "Another folder's.");
+      const before = (await files(at.storage)).filter((path) => !path.includes("Mover"));
+      const running = select(registry, ["mover", BOX, "rock"], "project", "shelf").catch((error: unknown) => error);
+      const result = await Promise.race([running, page.gone]);
+      await notesIn(at.derived).settle(at.storage);
+      expect((await files(at.storage)).filter((path) => !path.includes("Mover")), `after ${last} changes`).toEqual(before);
+      return { result, changes: page.changes };
+    };
+    const { result, changes } = await taken(Infinity);
+    expect(String(result)).toMatch(/already/);
+    for (let last = 0; last <= changes; last++) await taken(last);
+  });
+
+  it.each([
+    ["renamed", (registry: AssetRegistry) => registry.renameAsset("wall", "Fence")],
+    ["moved with its folder", (registry: AssetRegistry) => registry.moveFolder("project", "box", "", "crate")],
+  ])("loses sight of no asset of a selection that is %s while the others move", async (_case, meanwhile) => {
+    const at = await project(), page = new LeavingPage(Infinity), registry = await registryOf(page.uses(at.storage), notesIn(page.uses(at.derived)));
+    const running = registry.notingSelection(three.map((guid) => ({ guid })), "project", "shelf", async () => {
+      await registry.moveAsset("rock", "project", { folder: "shelf" });
+      await meanwhile(registry);
+      // The page goes here, for good.
+      page.last = page.changes;
+      await registry.moveAsset("mover", "project", { folder: "shelf" });
+    });
+    await Promise.race([running, page.gone]);
+    const { settled } = await notesIn(at.derived).settle(at.storage);
+    expect(settled.map(({ message }) => message).filter((message) => /neither/.test(message ?? ""))).toEqual([]);
+    const reopened = await registryOf(at.storage, notesIn(at.derived));
+    expect(three.map((guid) => reopened.getByGuid(guid)?.path)).toEqual(["assets/Mover.code.hasset", "assets/shelf/Rock.hasset", registry.getByGuid("wall")!.path]);
   });
 
   it("settles only the moves of the folder it opens, and none that still runs", async () => {

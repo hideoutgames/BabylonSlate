@@ -7,7 +7,7 @@ import type { EncodeQueue } from "./encode-queue";
 import type { HassetHeader } from "./hasset";
 import type { ImportNotice, ImportRunner } from "./importers";
 import type { ModelSourceEntry } from "./model-source-file";
-import type { MoveNotes, NewMoveNote } from "./move-notes";
+import type { FileMove, MoveNotes } from "./move-notes";
 import type { AccountedPayloadLoader, AssetCatalogRead, AssetSourceLocator } from "./payload-loader";
 import type { AssetRegistry } from "./registry";
 import type { TextureEncodeSettings } from "./texture-compression";
@@ -280,7 +280,7 @@ export interface RegistryHost extends Pick<
    * Runs a move of files between `storages` while a note says so (`AssetRegistryOptions.moveNotes`), once the place it
    * goes to is known to be free. `work` names what it keeps aside by the id it gets (`moveBackupPath`).
    */
-  notedMove<T>(move: Exclude<NewMoveNote, { kind: "class" }>, storages: readonly ProjectStorage[], work: (id: string) => Promise<T>): Promise<T>;
+  notedMove<T>(move: FileMove, storages: readonly ProjectStorage[], work: (id: string) => Promise<T>): Promise<T>;
   /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
   repathUnlistedFiles(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;

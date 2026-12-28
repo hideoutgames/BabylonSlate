@@ -47,6 +47,8 @@ Until the file is fixed or removed, its folder can't be deleted or moved to a pl
 
 Renaming or moving an asset writes the new file before it removes the old one. If Haptic closes in between, because the browser tab was closed, the device ran out of battery or the app lost its access to the folder, the next time you open the project on that device Haptic finishes the rename or move, or puts the asset back where it was. References to a Class follow it. The **Output Log** says what was done.
 
+If you were moving several items at once, those that had not been moved yet stay where they were, and the **Output Log** says how many are in the new folder and how many are not. Move the rest again.
+
 If both files were changed separately before you opened the project again, Haptic keeps both and names them in the **Output Log**. The Content Browser shows one of them until you remove the other from the project folder.
 
 ## Saving exported files
