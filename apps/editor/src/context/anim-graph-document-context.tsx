@@ -6,7 +6,9 @@ import {
   type AnimStateMachine,
 } from "@haptic/anim-graph";
 import type { AssetRegistry } from "@haptic/assets";
-import { animGraphClipCatalog, animGraphDocumentDiagnostics, asAnimGraph } from "../lib/anim-graph-checks";
+import { parseDocumentId } from "@haptic/core";
+import { animGraphClipCatalog } from "../lib/anim-clip-catalog";
+import { animGraphDocumentDiagnostics, asAnimGraph } from "../lib/anim-graph-checks";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
@@ -121,7 +123,7 @@ function useAnimGraphLiveCheck({ doc, documentId, catalog, dimension }: AnimGrap
   useEffect(() => {
     if (!active || !setDiagnostics) return;
     const timer = window.setTimeout(() => {
-      setDiagnostics(animGraphDocumentDiagnostics(doc, { documentId, dimension, catalog, schemas, dataAssets }), {
+      setDiagnostics(animGraphDocumentDiagnostics(doc, { documentId, path: parseDocumentId(documentId)?.path ?? documentId, dimension, catalog, schemas, dataAssets }), {
         replaces: (row) => row.graphId.startsWith(`${documentId}:`),
         settles: true,
         live: true,

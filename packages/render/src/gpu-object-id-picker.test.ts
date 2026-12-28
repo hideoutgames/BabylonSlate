@@ -1,6 +1,7 @@
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MaterialHelperGeometryRendering } from "@babylonjs/core/Materials/materialHelper.geometryrendering";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
@@ -508,6 +509,18 @@ describe("gpuPickMesh", () => {
       expect((await f.tap())?.name).toBe("Left");
       expect(executions.at(-1)!.drawn).toContain(level);
     });
+  });
+
+  it("picks the pixel of a preview's own target, not of an Engine buffer that no Scene has sized yet", async () => {
+    const f = pickFixture();
+    readBackNearestDrawn(f);
+    vi.spyOn(f.engine, "getRenderWidth").mockReturnValue(8);
+    vi.spyOn(f.engine, "getRenderHeight").mockReturnValue(8);
+    f.camera.outputRenderTarget = new RenderTargetTexture("preview", { width: 800, height: 800 }, f.scene);
+    f.scene.updateTransformMatrix(true);
+    // The front box stands beside the tapped point, within the eighth of the view the Engine's own pixel would cover.
+    f.place(f.meshes[0]!, 1);
+    expect((await gpuPickMesh(f.scene, 4.1, 4.1))?.name).toBe("Middle");
   });
 
   describe("a tap made while an earlier one is still waiting", () => {

@@ -8,6 +8,7 @@ import {
 import { clickPlayAndWaitForOverlay } from "./play";
 import { guidForPath } from "./material-graph";
 import { IPAD_TEST_TAG } from "./ipad-tag";
+import { saveAllIfEnabled } from "./save-all";
 
 async function injectGamepad(
   page: {
@@ -261,6 +262,56 @@ test.describe("P5 visual scripting acceptance", () => {
     await expect(
       page.locator('.react-flow__node.selected[data-id="branch"]'),
     ).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("a broken rule in a closed Animation Graph gives the Play Anyway dialog, and Play Anyway starts", async ({ page }) => {
+    await openTestProject(page);
+    const path = "assets/Mannequin/Mannequin.anim3d.hasset";
+    await openAssetFromBrowser(page, path);
+    await expect(page.getByTestId("anim-graph-add-variable")).toBeVisible();
+    // A second state whose rule wires a number into Enter State's Bool.
+    const broken = await page.evaluate(async (path) => {
+      const host = (globalThis as unknown as { __hapticTest: {
+        openDocumentContent: (path: string) => { variables: unknown[]; stateMachine: { states: { id: string }[]; transitions: unknown[] } };
+        setOpenAssetDocument: (path: string, content: unknown) => Promise<boolean>;
+        saveAllProgress: () => unknown;
+      } }).__hapticTest;
+      const graph = host.openDocumentContent(path);
+      const from = graph.stateMachine.states[0]!, at = { x: 0, y: 0 };
+      const next = { ...structuredClone(from), id: "e2e-next", name: "Next" };
+      return host.setOpenAssetDocument(path, { ...graph,
+        variables: [...graph.variables, { id: "e2e-speed", name: "E2E Speed", typeId: "float", defaultValue: 0 }],
+        stateMachine: { ...graph.stateMachine, states: [...graph.stateMachine.states, next], transitions: [...graph.stateMachine.transitions, {
+          id: "e2e-go", fromStateId: from.id, toStateId: next.id, blendSeconds: 0, priority: 0, ruleGraph: {
+            nodes: [
+              { id: "enter", type: "anim.rule.enterState", position: at, data: {} },
+              { id: "exit", type: "anim.rule.exitState", position: at, data: {} },
+              { id: "speed", type: "variables.get", position: at, data: { variableId: "e2e-speed", variableName: "E2E Speed", implicitSelf: true, typeId: "float" } },
+            ],
+            edges: [{ id: "wire", source: "speed", sourceHandle: "value", target: "enter", targetHandle: "value" }],
+          },
+        }] },
+      });
+    }, path);
+    expect(broken).toBe(true);
+    await saveAllIfEnabled(page);
+    await page.locator('[data-testid="document-tab"][data-document-kind="anim-graph-3d"]').getByTestId("document-tab-close").click();
+
+    await openMainScene(page);
+    await page.getByTestId("play-preview").click();
+    const dialog = page.getByTestId("play-blocked-dialog");
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole("heading", { name: "Compile Errors" })).toBeVisible();
+    await expect(dialog.getByTestId("play-blocked-row")).toHaveCount(1);
+    await expect(dialog.getByTestId("play-blocked-row")).toContainText("Mannequin › Enter State");
+    await dialog.getByTestId("play-anyway").click();
+    await expect(page.getByTestId("play-overlay")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("play-overlay-close").click();
+
+    // Its row opens the graph with the rule showing, at the node.
+    await page.getByTestId("play-preview").click();
+    await dialog.getByTestId("play-blocked-row").click();
+    await expect(page.locator('.react-flow__node.selected[data-id="enter"]')).toBeVisible({ timeout: 15_000 });
   });
 
   test("a Timeline content error blocks Preview under Content Errors with the check's own message", async ({ page }) => {

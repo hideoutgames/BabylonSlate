@@ -1044,7 +1044,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           // Editor Play and Simulation compile with the breakpoint check and the graph debugger's probes,
           // each a null check per node while nothing is set or followed. Preview Build and exports compile neither.
           traceExecution: true,
-          compile: (required, storedDocuments) => collectPlayPreviewScripts(required, sourceDocuments, projectDocument, { traceExecution: true, storedDocuments }),
+          compile: (required, storedDocuments) => collectPlayPreviewScripts(required, sourceDocuments, projectDocument, { traceExecution: true, storedDocuments, checkAnimGraphs: true }),
           checkContent: checkPlayContent,
           // Workspace Trust, read at each acquisition: Play, Simulate and every Scene, Class or preload slot of the session.
           assertTrustGatedNodesAllowed: (findings) => extensionService.assertTrustGatedNodesAllowed(findings),

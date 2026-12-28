@@ -109,6 +109,8 @@ export class SceneOutlineHost {
   readonly selection: SceneOutlineSelection;
   private actors = new Map<string, ActorOutline>();
   private selectedActors: string[] = [];
+  /** The actors an editor viewport outlines by their silhouette when selected; null in any other view. */
+  private silhouette: ((actorId: string) => boolean) | null = null;
   private settingsKey = "";
   private settingsMode: RenderMode | undefined;
   private settingsCel: CelShadingSettings | undefined;
@@ -228,6 +230,7 @@ export class SceneOutlineHost {
     if (this.disposed) return;
     this.flush();
     this.sync(new Map(actors.map((actor) => [actor.id, { meshes: actor.meshes.filter((mesh) => this.eligible(mesh)), bindings: actor.bindings }])));
+    this.syncSelectionTargets();
   }
 
   removeActor(actorId: string): void {
@@ -250,6 +253,37 @@ export class SceneOutlineHost {
     if (this.disposed) return;
     this.flush();
     this.sync(this.actors, [...actorIds]);
+  }
+
+  /**
+   * Has the view's graph keep the selection's outline targets while nothing is selected (`SharedOutlineView.keepGroups`),
+   * for an editor viewport that outlines the actors `silhouette` accepts. It holds none while no such actor has a mesh to
+   * outline, as in a 2D Scene whose elements are all outlined by their bounds. Null gives them back.
+   */
+  keepSelectionTargets(silhouette: ((actorId: string) => boolean) | null): void {
+    if (this.disposed) return;
+    this.silhouette = silhouette;
+    this.flush();
+    this.syncSelectionTargets();
+  }
+
+  private syncSelectionTargets(): void {
+    const { revision } = this.view;
+    this.view.keepGroups(this.outlinesSilhouettes() ? ["selection"] : []);
+    if (revision !== this.view.revision) this.invalidate();
+  }
+
+  private outlinesSilhouettes(): boolean {
+    if (this.silhouette) for (const [actorId, actor] of this.actors) if (actor.meshes.length > 0 && this.silhouette(actorId)) return true;
+    return false;
+  }
+
+  /** The meshes a selection can outline by their silhouette (`keepSelectionTargets`): none in a view that outlines none. */
+  outlinableMeshes(): Set<AbstractMesh> {
+    this.flush();
+    const meshes = new Set<AbstractMesh>();
+    if (this.silhouette) for (const [actorId, actor] of this.actors) if (this.silhouette(actorId)) for (const mesh of actor.meshes) meshes.add(mesh);
+    return meshes;
   }
 
   /** Scalar comparison only on unchanged frames; no membership scan/upload. */

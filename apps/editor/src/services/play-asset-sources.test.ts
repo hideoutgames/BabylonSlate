@@ -596,6 +596,24 @@ describe("Play source ownership", () => {
     fixture.loading.dispose();
   });
 
+  it("compiles again when a clip the Animation Graph checks read changes, though no graph did", async () => {
+    const fixture = await sceneSaveDuringCompilationFixture();
+    const play = async (frames: number) => {
+      await fixture.storage.writeBinary("assets/walk.hasset", await encodeHasset({ header: {
+        guid: "walk", name: "Walk", type: "SpriteAnimation", version: currentFormat("SpriteAnimation"), engineVersion: "0.0.0", mode: "thin",
+        payload: { frames: Array.from({ length: frames }, () => ({ spriteGuid: "s", durationMs: 100 })), durationMs: frames * 100 },
+        dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+      }, chunks: [] }));
+      await fixture.registry.reindexPath("assets/walk.hasset");
+      (await acquirePlayAssetSources(fixture.host, ["scene"], { consumer: "Play Scene", signal: new AbortController().signal })).release();
+      return fixture.host.compile.mock.calls.length;
+    };
+    expect(await play(1)).toBe(1);
+    expect(await play(1)).toBe(1);
+    expect(await play(2)).toBe(2);
+    fixture.loading.dispose();
+  });
+
   it("compiles again when the project's default Save Game changes, and not for another Save Game", async () => {
     const fixture = await sceneSaveDuringCompilationFixture();
     const writeSaveGame = async (guid: string, field: string) => {

@@ -1007,6 +1007,54 @@ describe("collectAndExportGame", () => {
     expect(result).toEqual({ ok: false, error: expect.stringMatching(/Broken could not be compiled: codegen exploded/) });
   });
 
+  it.each([
+    ["a rule whose wire does not fit exports, as a Class with one does", false],
+    ["a graph whose code generation fails stops the export, as a Class's does", true],
+  ])("treats an Animation Graph's error as a Class's: %s", async (_case, codegenFails) => {
+    const at = { x: 0, y: 0 };
+    if (!defaultNodeRegistry().get("test.exportCodegenFailure")) {
+      defaultNodeRegistry().register({
+        id: "test.exportCodegenFailure", title: "Codegen Failure", category: "debug",
+        pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
+        codegen: () => { throw new Error("codegen exploded"); },
+      });
+    }
+    const failing = (event: string) => ({
+      nodes: [{ id: "start", type: event, position: at, data: {} }, { id: "broken", type: "test.exportCodegenFailure", position: at, data: {} }],
+      edges: [{ id: "exec", source: "start", target: "broken", sourceHandle: "execOut", targetHandle: "execIn" }],
+    });
+    // Delta Seconds, a number, into a Branch's Bool.
+    const mismatch = (event: string) => ({
+      nodes: [{ id: "start", type: event, position: at, data: {} }, { id: "branch", type: "flow.branch", position: at, data: {} }],
+      edges: [
+        { id: "exec", source: "start", target: "branch", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "delta", source: "start", target: "branch", sourceHandle: "deltaSeconds", targetHandle: "condition" },
+      ],
+    });
+    const graph = codegenFails ? failing("flow.event.tick") : mismatch("flow.event.tick");
+    const loco = { ...createDefaultAnimGraph("Loco", { dimension: "3d" }), animationObject: codegenFails ? failing("anim.event.update") : mismatch("anim.event.update") };
+    const scene = createDefaultScene();
+    const results = [];
+    for (const broken of [
+      asset({ guid: "broken", type: "Class", name: "Broken", path: "assets/Game/Broken.class.hasset", parentClass: "Actor" }),
+      asset({ guid: "broken", type: "AnimationGraph3D", name: "Broken", path: "assets/Game/Broken.anim3d.hasset" }),
+    ]) {
+      const content = broken.type === "Class" ? graph : loco;
+      results.push(await collectAndExportGame({
+        platform: "web", startupSceneGuid: "scene-1", alwaysPackageFolders: ["assets/Game"],
+        assets: [asset({ guid: "scene-1", type: "Scene", name: "Main" }), broken],
+        plugins: [], projectPluginOverrides: {}, parentOf: () => "Actor",
+        sceneByGuid: (guid) => (guid === "scene-1" ? scene : null),
+        graphByGuid: (guid) => (guid === "broken" && broken.type === "Class" ? graph : null),
+        payloadByGuid: (guid) => (guid === "broken" ? content : null) as never,
+        bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-1" ? scene : content)),
+        renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      }));
+    }
+    expect(results.map((result) => result.ok)).toEqual(codegenFails ? [false, false] : [true, true]);
+    if (codegenFails) for (const result of results) expect(result).toEqual({ ok: false, error: expect.stringMatching(/could not be compiled: codegen exploded/) });
+  });
+
   it("fails the export on a Get Save node whose field the Save Game no longer has, and compiles a retyped field's", async () => {
     const scene = createDefaultScene();
     const graph = {
