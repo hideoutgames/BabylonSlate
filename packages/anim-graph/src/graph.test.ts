@@ -631,6 +631,15 @@ describe("State Machine canvas", () => {
     transitions: [transition("idle-to-run", "idle", "run", { blendSeconds: 0.25 })],
   });
 
+  it("keeps a state's Always Reset on Entry only while it is on", () => {
+    const parsed = (value: unknown) => {
+      const doc = machineDoc([state("idle")]);
+      return parseAnimGraphDocument(JSON.parse(JSON.stringify({ ...doc, stateMachine: { ...doc.stateMachine, states: [{ ...state("idle"), alwaysResetOnEntry: value }] } })))!.stateMachine.states[0]!;
+    };
+    expect(parsed(true).alwaysResetOnEntry).toBe(true);
+    for (const value of [false, undefined, "yes"]) expect(parsed(value)).not.toHaveProperty("alwaysResetOnEntry");
+  });
+
   it("round-trips positions, the entry state and transition fields, keeping each state's graph", () => {
     const machine = twoStates();
     const serialized = hydrateAnimGraphForEditor(stateMachineToSerialized(machine));
@@ -662,14 +671,14 @@ describe("State Machine canvas", () => {
         node("save", "anim.pose.saveCachedPose", { name: "Legs" }), node("use", "anim.pose.useCachedPose", { name: "Legs" }),
         node("other", "anim.pose.useCachedPose", { name: "Arms" }), node("output", "anim.pose.output", {}),
       ], edges: [] },
-      events: { enter: "Started" },
+      events: { enter: "Started" }, alwaysResetOnEntry: true,
     };
     const serialized = stateMachineToSerialized(machine);
     serialized.nodes.unshift(node("copy", "anim.state", { title: "Idle", entry: true }));
     const copies = { machine, ids: new Map([["idle", "copy"]]) };
     const next = serializedToStateMachine(serialized, machine, "3d", copies);
     const copy = next.states.find((state) => state.id === "copy")!;
-    expect(copy).toMatchObject({ name: "Idle 2", events: { enter: "Started" } });
+    expect(copy).toMatchObject({ name: "Idle 2", events: { enter: "Started" }, alwaysResetOnEntry: true });
     expect(copy.stateGraph.nodes.map((row) => row.data.name)).toEqual(["Legs 2", "Legs 2", "Arms", undefined]);
     expect(next.entryStateId).toBe("idle");
     expect(next.states.find((state) => state.id === "idle")).toMatchObject({ stateGraph: machine.states[0]!.stateGraph });

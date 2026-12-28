@@ -60,6 +60,13 @@ function run(doc: AnimGraphDocument, ticks: number, to: Record<number, string>, 
   return states;
 }
 
+/** The machine with Always Reset on Entry on state `id`. */
+function resetting(id: string, graphs: Partial<Record<string, SerializedGraph>> = {}): AnimGraphDocument {
+  const doc = machine(graphs);
+  return { ...doc, stateMachine: { ...doc.stateMachine, states: doc.stateMachine.states.map((state) => (state.id === id ? { ...state, alwaysResetOnEntry: true } : state)) } };
+}
+
+const layers = (state: AnimEvalState) => state.layers.map((layer) => [layer.stateId, Number(layer.normalisedTime.toFixed(6)), Number(layer.weight.toFixed(6))]);
 const weights = (state: AnimEvalState) => ids.map((id) => Number((state.blendWeights[id] ?? 0).toFixed(6)));
 const names = (state: AnimEvalState) => (state.events ?? []).map((event) => (event.phase === "event" ? event.name : `${event.name} ${event.phase}`));
 /** The largest change of one state's weight between two ticks. */
@@ -123,10 +130,61 @@ describe("A transition that starts while another still blends", () => {
     ]);
   });
 
-  it("starts a state over that is entered while it still blends out, beside the one that leaves", () => {
+  it("carries on with a state that is entered while it still blends out, as one state at both its shares", () => {
     const states = run(machine(), 14, { 1: "b", 3: "a" });
+    expect(layers(states[2]!)).toEqual([["a", 0.15, 0.8], ["b", 0.05, 0.2]]);
+    // blend(blend(A, B, 0.3), A, 0.1): one layer of A's clip, 0.63 + 0.1, going on from 0.15.
+    expect(layers(states[3]!)).toEqual([["b", 0.1, 0.27], ["a", 0.2, 0.73]]);
+    expect(states[3]!.blendWeights).toEqual({ b: expect.closeTo(0.27, 9), a: expect.closeTo(0.73, 9) });
+    expect(states.slice(3, 6).map((state) => [state.stateId, Number(state.normalisedTime.toFixed(6)), state.facts.normalisedTime === state.normalisedTime])).toEqual([["a", 0.2, true], ["a", 0.25, true], ["a", 0.3, true]]);
+    for (const state of states) expect(weights(state).reduce((sum, weight) => sum + weight, 0)).toBeCloseTo(1, 6);
+    expect(largestStep(states)).toBeLessThanOrEqual(0.2);
+    // One Look at a state, at its whole share; every clip travels 10 a tick, so the mix does.
+    expect(states[3]!.boneModifiers?.map((change) => change.sides?.map((side) => Number(side.weight.toFixed(6))))).toEqual([[0.27], [0.73]]);
+    expect(states[3]!.rootMotion?.z).toBeCloseTo(10, 6);
+  });
+
+  it("fires Enter on every entry, no clip event twice, and Fully Blended once the state plays alone again", () => {
+    const fired = run(machine(), 14, { 1: "b", 3: "a" }).map(names);
+    expect([fired[3], fired[4]]).toEqual([["Exit b", "Enter a"], []]);
+    // A's window stays open over its re-entry, and its step (0.3 s in, passed in tick 2) is not repeated.
+    expect(fired.flat().filter((name) => name.startsWith("a"))).toEqual(["aWindow begin", "aStep"]);
+    expect(fired[12]).toEqual(["Alone a", "bWindow end"]);
+    expect(fired.flat().filter((name) => name === "Alone a")).toHaveLength(2);
+  });
+
+  it("goes back and forth without a jump, however many transitions the mix holds", () => {
+    const to = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, i % 2 === 0 ? "b" : "a"]));
+    const states = run(machine(), 26, to);
+    // Two states play, once each, whichever transition they came by.
+    for (const state of states) expect(state.layers.length).toBeLessThanOrEqual(2);
+    expect(Math.max(...states.map((state) => state.leaving.length))).toBeGreaterThan(ANIM_MAX_MIXED_STATES);
+    expect(states.map((state) => Number((state.players["a#player"]?.timeMs ?? -1).toFixed(0))).slice(0, 14)).toEqual(Array.from({ length: 14 }, (_, i) => (i + 1) * 100));
+    for (const state of states) expect(weights(state).reduce((sum, weight) => sum + weight, 0)).toBeCloseTo(1, 6);
+    expect(largestStep(states)).toBeLessThanOrEqual(0.3);
+    expect(states.at(-1)!.leaving).toEqual([]);
+  });
+
+  it("carries on through an instant transition too, alone at once", () => {
+    const doc = machine();
+    doc.stateMachine.transitions = doc.stateMachine.transitions.map((row) => (row.id === "b-a" ? { ...row, blendSeconds: 0 } : row));
+    const last = run(doc, 4, { 1: "b", 3: "a" }).at(-1)!;
+    expect([layers(last), last.leaving]).toEqual([[["a", 0.2, 1]], []]);
+  });
+
+  it("plays an attack from its start when it is triggered again in its own blend out, with Always Reset on Entry", () => {
+    const swing: SerializedGraph = { nodes: [node("player", ANIM_POSE_SEQUENCE_PLAYER_TYPE, { assetGuid: "b", clipName: "b", loop: false }), output], edges: [wire("player", output.id, "pose")] };
+    // Attack at tick 1, back to A at its end (2 s), and attack again 0.2 s into that blend.
+    const again = (doc: AnimGraphDocument) => run(doc, 28, { 1: "b", 21: "a", 23: "b" }).at(-1)!;
+    expect(again(machine({ b: swing })).normalisedTime).toBe(1);
+    const reset = again(resetting("b", { b: swing }));
+    expect(reset.normalisedTime).toBeCloseTo(0.2, 9);
+    expect(names(run(resetting("b", { b: swing }), 28, { 1: "b", 21: "a", 23: "b" })[27]!)).toEqual(["bStep"]);
+  });
+
+  it("starts a state with Always Reset on Entry over, beside the one that still blends out", () => {
+    const states = run(resetting("a"), 14, { 1: "b", 3: "a" });
     const [before, after] = [states[2]!, states[3]!];
-    const layers = (state: AnimEvalState) => state.layers.map((layer) => [layer.stateId, Number(layer.normalisedTime.toFixed(6)), Number(layer.weight.toFixed(6))]);
     expect(layers(before)).toEqual([["a", 0.15, 0.8], ["b", 0.05, 0.2]]);
     // The leaving A goes on from 0.15, so nothing jumps; the entered one starts at 0.
     expect(layers(after)).toEqual([["a", 0.2, 0.63], ["b", 0.1, 0.27], ["a", 0, 0.1]]);

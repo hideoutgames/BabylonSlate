@@ -66,6 +66,11 @@ export interface AnimState {
   stateGraph: SerializedGraph;
   /** Animation Events the state fires itself: as it starts, as it is left, and once it plays alone. */
   events?: AnimStateEvents;
+  /**
+   * Always Reset on Entry: entered while it still blends out, the state starts over beside the one that leaves.
+   * Absent: it carries on from where it is.
+   */
+  alwaysResetOnEntry?: boolean;
 }
 
 export interface AnimGraphVariable {
@@ -221,15 +226,15 @@ export interface AnimClipAdditive {
   timeMs?: number;
 }
 
-/** The most states a State Machine blends at once; when another comes, the oldest leaves the mix. */
+/** The most states a State Machine plays at once; when another comes, the oldest leaves the mix. */
 export const ANIM_MAX_MIXED_STATES = 4;
 
 /** A state a transition left, which plays on while the transition blends into the state that came after it. */
 export interface AnimLeavingState {
   stateId: string;
   /**
-   * What its players' clocks are filed under: its `animPoseGraphKey`, or a key of its own once the State Machine
-   * entered the state again, which starts over beside it.
+   * What its players' clocks are filed under: its `animPoseGraphKey`, or a key of its own once the state was entered
+   * again and started over beside it. Rows of one key, and the active state of that key, are one state playing once.
    */
   key: string;
   /** Its facts, which keep counting. */
@@ -1186,6 +1191,7 @@ function parseStateMachine(value: unknown, dimension: AnimGraphDimension): AnimS
         position: parsePosition(state.position) ?? defaultAnimStatePosition(states.length),
         stateGraph: parsePoseGraph(state.stateGraph, () => createStateGraph(dimension)),
         ...((events) => (events ? { events } : {}))(parseAnimStateEvents(state.events)),
+        ...(state.alwaysResetOnEntry === true ? { alwaysResetOnEntry: true } : {}),
       });
     }
   }
