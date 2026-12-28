@@ -6,7 +6,7 @@ import { encodeRgbaPng } from "./png-encode";
 import { ResourceCache } from "./resource-cache";
 import { applyAssignMesh, applySpriteLookCommand, createSnapshotSceneBinding } from "./snapshot-apply";
 import { applyAnimStateToScene, ejectPlaySprite, sceneAnimHostFromBinding } from "./anim-apply";
-import { setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
+import { batchedSpriteOf, setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
 
 const png = encodeRgbaPng(64, 64, new Uint8Array(64 * 64 * 4).fill(200));
 const animation = (textureGuid: string): SpriteAnimationPayload => ({
@@ -62,6 +62,28 @@ describe("animated Sprites", () => {
     const unbatched = overlay(false);
     expect([Math.min(...unbatched.x), Math.max(...unbatched.x)]).toEqual([-48, 16]);
     expect(overlay(true)).toEqual(unbatched);
+  });
+
+  it.each([["batched", true], ["standalone", false]])("finishes a %s Sprite's fade into a state that shows no frame", (_name, batching) => {
+    const { scene, binding, animate, dispose } = setup({ batching });
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: "hero", primaryComponentId: "sprite", castShadows: false });
+    const visibility = () => {
+      const mesh = binding.meshes.get(1)!;
+      return batchedSpriteOf(mesh)?.primary.visibility ?? mesh.visibility;
+    };
+    const seen: number[] = [];
+    const show = (...layers: Array<{ id: string; weight: number }>) => { animate(layers); seen.push(visibility()); };
+    // A graph that has shown no frame yet leaves the Sprite's own image.
+    show();
+    show({ id: "walk", weight: 1 });
+    show({ id: "walk", weight: 0.25 });
+    show();
+    show({ id: "run", weight: 1 });
+    // Entered with no blend, that state leaves the last frame showing whole.
+    show();
+    expect(batchedSpriteOf(binding.meshes.get(1)!) !== undefined).toBe(batching);
+    dispose();
+    expect(seen).toEqual([1, 1, 0.25, 0, 1, 1]);
   });
 
   it.each([

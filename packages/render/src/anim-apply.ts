@@ -460,6 +460,21 @@ function applySpriteLayers(
   }
 }
 
+/** Hides a Sprite left part-way through a fade: the state it blended into shows no frame, so no layer's weight ends it. */
+function finishSpriteFade(scene: SceneAnimHost, slotId: number): void {
+  const slot = scene.getSpriteSlot?.(slotId);
+  if (!slot) return;
+  const batched = batchedSpriteOf(slot.mesh);
+  if ((batched?.primary.visibility ?? slot.mesh.visibility) >= 1) return;
+  if (batched) {
+    batched.setLayerVisibility("primary", 0);
+    batched.setLayerVisibility("secondary", 0);
+    return;
+  }
+  applySpriteVisibility(slot.mesh, 0);
+  if (slot.overlayMesh) applySpriteVisibility(slot.overlayMesh, 0);
+}
+
 // Per-call scratch (animState runs per animated actor per tick): the clip
 // layers, then each distinct clip once with its frame and summed weight.
 // Entries are cleared after each call so no clip outlives its Scene here.
@@ -664,6 +679,8 @@ export function applyAnimStateToScene(
   }
   if (spritePrimary) {
     applySpriteLayers(scene, command.slotId, spritePrimary, spriteSecondary);
+  } else if (layers.length === 0) {
+    finishSpriteFade(scene, command.slotId);
   }
 }
 
