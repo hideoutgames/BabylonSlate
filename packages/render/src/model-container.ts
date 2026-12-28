@@ -16,8 +16,10 @@ import {
 } from "@haptic/assets";
 import { gltfLoaderExtension, packedGltfBytes } from "./model-mesh";
 
-/** glTF primitive `mode` for triangles, the default. */
+/** glTF primitive `mode`s that draw triangles: a list (the default), a strip and a fan. */
 const GLTF_TRIANGLES = 4;
+const GLTF_TRIANGLE_STRIP = 5;
+const GLTF_TRIANGLE_FAN = 6;
 const PRIMITIVE_POINTER = /^\/meshes\/(\d+)\/primitives\/(\d+)$/;
 type GltfJson = { materials?: unknown[]; meshes?: Array<{ primitives?: Array<{ material?: unknown; mode?: unknown }> }> };
 type PrimitiveHost = { _internalMetadata?: { gltf?: { pointers?: unknown } } };
@@ -44,10 +46,11 @@ export function setModelMaterialIndex(mesh: AbstractMesh, materialIndex: number 
 }
 
 /**
- * Note each primitive's material index, and hide points and lines: Babylon keeps a primitive's draw mode on its
- * material, which the load skips, so they would draw as triangles.
+ * Note each primitive's material index, and give it what a Material draws: a triangle list. Babylon keeps a primitive's
+ * draw mode on its material, which the load skips, so every mesh draws as a list: strips and fans are written out as
+ * one, and points and lines lose their geometry (hiding the mesh would not last, as an actor's visibility sets its meshes').
  */
-function notePrimitives(container: Pick<AssetContainer, "meshes">, json: GltfJson): void {
+function notePrimitives(container: Pick<AssetContainer, "meshes" | "geometries">, json: GltfJson): void {
   const hasMaterials = (json.materials?.length ?? 0) > 0;
   for (const mesh of container.meshes) {
     const metadata = (mesh as PrimitiveHost)._internalMetadata;
@@ -58,18 +61,40 @@ function notePrimitives(container: Pick<AssetContainer, "meshes">, json: GltfJso
     if (!metadata || !match) continue;
     const primitive = json.meshes?.[Number(match[1])]?.primitives?.[Number(match[2])];
     primitiveMaterials.set(metadata, typeof primitive?.material === "number" ? primitive.material : hasMaterials ? null : 0);
-    if ((typeof primitive?.mode === "number" ? primitive.mode : GLTF_TRIANGLES) !== GLTF_TRIANGLES) mesh.isVisible = false;
+    const mode = typeof primitive?.mode === "number" ? primitive.mode : GLTF_TRIANGLES;
+    if (mode === GLTF_TRIANGLES || !(mesh instanceof Mesh) || !mesh.geometry) continue;
+    if (mode === GLTF_TRIANGLE_STRIP || mode === GLTF_TRIANGLE_FAN) {
+      const order = mesh.isUnIndexed ? null : mesh.getIndices();
+      const listed = triangleList(mode, order, order?.length ?? mesh.getTotalVertices());
+      mesh.isUnIndexed = false;
+      mesh.setIndices(listed, mesh.getTotalVertices());
+    } else {
+      const { geometry } = mesh;
+      container.geometries = container.geometries.filter((entry) => entry !== geometry);
+      geometry.dispose();
+    }
   }
+}
+
+/** The triangles a strip or fan of `count` corners draws, as glTF 2.0 orders them, so each keeps its front face. */
+function triangleList(mode: number, order: ArrayLike<number> | null, count: number): number[] {
+  const corner = (at: number) => order ? order[at]! : at;
+  const list: number[] = [];
+  for (let i = 0; i + 2 < count; i++) {
+    if (mode === GLTF_TRIANGLE_STRIP) list.push(corner(i), corner(i + 1 + (i % 2)), corner(i + 2 - (i % 2)));
+    else list.push(corner(i + 1), corner(i + 2), corner(0));
+  }
+  return list;
 }
 
 /**
  * glTF shades a triangle mesh without NORMAL flat. Surface Materials read the normal attribute, and a missing buffer
  * reads as zero, which lights nothing: the mesh draws black. Indexed meshes are unfolded into faces; unindexed ones
- * already are. A hidden mesh (points or lines) keeps its buffers.
+ * already are.
  */
 function addMissingFlatNormals(container: Pick<AssetContainer, "meshes">): void {
   for (const mesh of container.meshes) {
-    if (!(mesh instanceof Mesh) || !mesh.isVisible || mesh.isVerticesDataPresent(VertexBuffer.NormalKind)) continue;
+    if (!(mesh instanceof Mesh) || mesh.isVerticesDataPresent(VertexBuffer.NormalKind)) continue;
     const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
     if (!positions) continue;
     if (!mesh.isUnIndexed) {
