@@ -16,7 +16,7 @@ import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocu
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { compileMaterialPlan } from "./material-compiler";
 import { SceneNormalBlock } from "./scene-normal-block";
-import { SurfaceTangentBlock } from "./surface-tangent-block";
+import { SurfaceTangentBlock, WorldTangentBlock } from "./surface-tangent-block";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
 const dispose: Array<() => void> = [];
@@ -197,10 +197,11 @@ describe("Material inputs", () => {
     const result = await compile(doc);
     const unit = result.material.getBlockByName(`${nodeBlockName(doc, "along")}_unit`);
     expect(unit).toBeInstanceOf(SurfaceTangentBlock);
-    const transforms = result.material.attachedBlocks.filter((block): block is TransformBlock => block instanceof TransformBlock && /tangent/i.test(block.name) || block.name === `${nodeBlockName(doc, "along")}_world`);
-    expect(transforms.length).toBeGreaterThan(0);
     // As a direction it would turn by the inverse transpose, as a normal does: wrong on a mesh scaled unevenly.
-    for (const transform of transforms) expect(transform.transformAsDirection).toBe(false);
+    const own = result.material.getBlockByName(`${nodeBlockName(doc, "along")}_world`), shared = result.material.attachedBlocks.filter((block) => block instanceof WorldTangentBlock);
+    expect(own instanceof TransformBlock || shared.length === 1).toBe(true);
+    if (own) expect((own as TransformBlock).transformAsDirection).toBe(false);
+    for (const block of shared) expect(block.getInputByName("world")!.connectedPoint!.ownerBlock).toBeInstanceOf(BonesBlock);
     // The vertex stage has no derivatives: a mesh without tangents gives (0, 0, 0) there.
     const [vertex, fragment] = result.material.compiledShaders.split("// Fragment shader");
     expect([vertex, fragment].map((source) => /#ifndef TANGENT[^#]*dFdx/.test(source!))).toEqual([false, pin === "baseColor"]);
