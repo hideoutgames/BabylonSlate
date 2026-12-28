@@ -109,6 +109,27 @@ describe("NodePalette", () => {
     expect(document.activeElement).toBe(search);
   });
 
+  it("names a hidden node that matches better than every listed one, while Enter adds the best listed", () => {
+    const added: string[] = [];
+    const hidden: PaletteNode = { id: "layer.remove", title: "Remove Scene Layer", category: "Scene Layer", pins: [{ ...stringIn, id: "value", direction: "out" }] };
+    const listed: PaletteNode = { id: "layer.removeAll", title: "Remove Every Scene Layer", category: "Scene Layer", pins: [{ ...execOut, id: "execIn", direction: "in" }] };
+    const { getByPlaceholderText, getByRole, getByTestId, queryByTestId } = render(
+      <NodePalette open onOpenChange={() => {}} onAddNode={(node) => added.push(node.id)} filterPin={execOut} paletteNodes={[listed, hidden]} />,
+    );
+    const search = getByPlaceholderText("Search nodes");
+    // Every word starts a word of both titles: the hidden one is no better.
+    fireEvent.change(search, { target: { value: "scene layer remove" } });
+    expect(itemIds()).toEqual(["node-palette-item-layer.removeAll"]);
+    expect(queryByTestId("node-palette-better-hidden")).toBeNull();
+    fireEvent.change(search, { target: { value: "remove scene layer" } });
+    expect(getByTestId("node-palette-better-hidden").querySelector("p")!.textContent).toBe("Context Sensitive hides Remove Scene Layer.");
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(added).toEqual(["layer.removeAll"]);
+    fireEvent.click(getByRole("button", { name: "Turn Off Context Sensitive" }));
+    expect(queryByTestId("node-palette-better-hidden")).toBeNull();
+    expect(itemIds()[0]).toBe("node-palette-item-layer.remove");
+  });
+
   it("retains node contracts and selection when finding a node through its alias", () => {
     const onAddNode = vi.fn();
     const node = { ...log, description: "Changes only this running session.", searchAliases: ["session output"] };

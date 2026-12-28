@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import {
+  documentId,
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
   OVERLAY_SURFACE_SIZE,
@@ -101,7 +102,8 @@ import { FEATURE_TEST_COLOR_PALETTE, FEATURE_TEST_EXPORT_SCALABILITY } from "../
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
-import { DocumentService } from "./document-service";
+import { DocumentService, type OpenDocument } from "./document-service";
+import { openGraphDiagnostics } from "./open-graph-diagnostics";
 import { assetsFromIndexed } from "./export-game";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-hydration";
@@ -812,7 +814,7 @@ describe("FeatureTest starter", () => {
       projectDocument: () => document,
       onPreviewScriptsCompiled: () => {},
     });
-    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts(undefined, undefined, undefined, { checkAnimGraphs: true });
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
     // Nor a wire to a missing pin, or an input reading a node that never runs, even where those are warnings.
     expect(diagnostics.filter((diagnostic) => ["ref.missing_pin", "pin.unexecuted_source"].includes(diagnostic.code))).toEqual([]);
@@ -825,6 +827,14 @@ describe("FeatureTest starter", () => {
     })));
     expect(contentDocuments.length).toBeGreaterThan(0);
     expect((await playContent.checkPlayContent(contentDocuments, registryRuntimeValueContext(registry.list()))).map((entry) => `${entry.assetGuid}: ${entry.code} ${entry.message}`)).toEqual([]);
+    // The check Compile and the graph editors share finds no error in any Class either: it builds its own catalogs.
+    const classes = await Promise.all(registry.list().filter((asset) => asset.header.type === "Class" && asset.path.startsWith("assets/")).map(async (asset): Promise<OpenDocument> => {
+      const ref = { kind: "graph" as const, path: asset.path, label: asset.header.name };
+      return { id: documentId(ref), ref, content: await reopened.loadDocument("graph", asset.path) as OpenDocument["content"], layout: null, dirty: false };
+    }));
+    const classChecks = await openGraphDiagnostics(classes, { open: [], project: reopened, projectDocument: document });
+    expect(classChecks.length).toBeGreaterThan(0);
+    expect(classChecks.flatMap((check) => check.rows).filter((row) => row.severity === "error").map((row) => `${row.assetGuid}: ${row.code} ${row.message}`)).toEqual([]);
     // Play loads each generated module the same way; a codegen collision only surfaces here.
     const loadErrors: string[] = [];
     for (const bundle of bundles) {
@@ -929,10 +939,10 @@ describe("FeatureTest starter", () => {
       classIdFromClassAsset(reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === name)!);
     const placed = (classId: string) => documents.flatMap((scene) => scene.actors.filter((actor) => actor.classId === classId)
       .map(() => scene.name));
-    expect(placed(classIdOf("FT_PhysSpring"))).toEqual(["Main"]);
-    expect(placed(classIdOf("FT_PhysTickMeter"))).toEqual(["Main"]);
+    expect(placed(classIdOf("FT_PhysSpring"))).toEqual(["main"]);
+    expect(placed(classIdOf("FT_PhysTickMeter"))).toEqual(["main"]);
     expect(placed(classIdOf("FT_UIFrameMeter"))).toEqual(["FT_HUD"]);
-    const main = documents.find((scene) => scene.name === "Main")!;
+    const main = documents.find((scene) => scene.name === "main")!;
     // The plain bodies beside the spring are dynamic and run no script.
     const stack = main.actors.filter((actor) => actor.id.startsWith("ft-phys-tick-box-"));
     expect(stack).toHaveLength(3);
@@ -1074,7 +1084,7 @@ describe("FeatureTest starter", () => {
       "anim.frame.slot",
     ]));
     // Vector and Rotator graph variables drive the skeletal controls' targets.
-    expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator"]));
+    expect([...variableTypes]).toEqual(expect.arrayContaining(["vec3", "rotator", "enum"]));
   });
 
   it("authors the Physics Rate, step budget, frame cap and collection interval Play runs it with", () => {
@@ -1241,6 +1251,8 @@ describe("FeatureTest starter", () => {
       "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
       // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.
       "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
+      // Movement beside a Ragdoll: it rests while the body is limp, then stands up and walks on.
+      "FT_PhysStumbler went limp, stood up and walked on",
       // The overlay camera rig sets and reads back its layer's Z-Order.
       "FT_UICameraRig set its layer's Z-Order and read it back",
       // AI: Set and Get Blackboard Value, Is Path Valid, Find Path to and Get Closest Navigable Point on the baked navmesh.
@@ -1293,6 +1305,7 @@ describe("FeatureTest starter", () => {
       "FT_2D Texture Sprite shows the robot walk3 Texture through Convert to Sprite",
       // A Nav Agent on a NavMesh of the 2D plane: Move to goes round the Sky Island's tiles and ends in Success.
       "FT_2D Nav Scout flew round the Sky Island",
+      "FT_2D Sheet Torch went out and burns again by its graph's Mode",
     ],
   };
   /** Lines only a filled one-shot audio slot prints (the mix probe's sound handle checks). */

@@ -25,7 +25,7 @@ function logic(classId: string, parentClassId = "Actor", begin = ""): CompiledSc
     entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }, { name: "tick", event: "onTick", isAsync: false }] };
 }
 
-async function setup(options: { child?: SerializedScene; deferred?: boolean; scripts?: CompiledScript[]; scenes?: Record<string, SerializedScene>; assetCatalog?: RuntimeAssetCatalogEntry[]; streamTransform?: StreamTransform; acquireScene?: AcquireRuntimeScene; yieldControl?: (signal: AbortSignal) => Promise<void> } = {}) {
+async function setup(options: { child?: SerializedScene; deferred?: boolean; scripts?: CompiledScript[]; scenes?: Record<string, SerializedScene>; assetCatalog?: RuntimeAssetCatalogEntry[]; streamTransform?: StreamTransform; acquireScene?: AcquireRuntimeScene; classAssetGuids?: Record<string, string>; yieldControl?: (signal: AbortSignal) => Promise<void> } = {}) {
   const commands: CommandMessage[] = [];
   const scene = { ...createDefaultScene(), actors: [marker("left", 10, "child", options.streamTransform), marker("right", 100),
     createActor("authored", "Parent", { classId: "Parent", components: [createMeshComponent("parent-mesh", "box")] })] };
@@ -38,6 +38,7 @@ async function setup(options: { child?: SerializedScene; deferred?: boolean; scr
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, assetCatalog: options.assetCatalog,
     playScene: scene, playSceneGuid: "parent", sceneLibrary: options.acquireScene ? undefined : { child, ...options.scenes },
     acquireScene: options.acquireScene, deferSceneModelsReady: options.deferred ?? true,
+    ...(options.classAssetGuids ? { classAssetGuids: options.classAssetGuids } : {}),
     ...(options.yieldControl ? { cooperativeSceneLoading: { yieldControl: options.yieldControl, stepsPerYield: 32 } } : {}),
     onCommand: (command) => commands.push(command) });
   await runtime.loadScripts([logic("Parent"), logic("ChildActor"), ...(options.scripts ?? [])]);
@@ -89,6 +90,30 @@ describe("additive scene streaming", () => {
       expect(runtime.getSceneState(right)).toBe("Loaded");
       await runtime.unloadSceneStream(right);
       expect(releasedAtActorCounts).toEqual([1, 0]);
+    } finally { runtime.stop(); }
+  });
+
+  it("keeps an unloaded Scene's sources until an actor spawned from a Class they made ready holds it itself", async () => {
+    const release = vi.fn();
+    const spawner: CompiledScript = { classId: "Spawner", parentClassId: "Actor", assetGuid: "Spawner-script", anchors: [],
+      source: `export function begin(ctx) { ctx.spawnActorAsync("Guard"); }`, entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] };
+    const { runtime, commands, world, left } = await setup({ scripts: [logic("Guard"), spawner], classAssetGuids: { Guard: "Guard-script", Spawner: "Spawner-script" },
+      acquireScene: async () => ({ scene: { ...createDefaultScene(), name: "Child", actors: [createActor("kid", "Kid", { classId: "ChildActor" })] }, release }) });
+    try {
+      const loading = runtime.loadSceneStream(left);
+      acknowledge(runtime, await realized(commands, "left"));
+      await loading;
+      // The streamed Scene uses the Class, so it is ready for everyone, and an actor of the main Scene spawns it.
+      runtime.setAssetLoadStates([{ guid: "Guard-script", state: "ready" }]);
+      runtime.spawnScriptedActor({ classId: "Spawner" });
+      runtime.tick();
+      const guard = world.getActors().find((actor) => actor.classId === "Guard")!;
+      await runtime.unloadSceneStream(left);
+      expect(runtime.getSceneState(left)).toBe("Unloaded");
+      expect(release).not.toHaveBeenCalled();
+      const [hold] = commands.flatMap((command) => command.type === "assetPreload" && command.ownerId === guard.guid ? [command] : []);
+      runtime.notifyAssetPreloadResult({ preloadId: hold!.preloadId, success: true });
+      expect(release).toHaveBeenCalledTimes(1);
     } finally { runtime.stop(); }
   });
 

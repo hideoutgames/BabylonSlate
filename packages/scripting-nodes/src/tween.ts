@@ -35,7 +35,8 @@ function componentTarget(type: PinType, property: string): GraphPin {
 function tweenNode(
   id: string, title: string, value: PinType, target?: PinType,
   property?: string, transformSpace = false,
-  initial: unknown = value.kind === "transform" ? identityTransform : defaultJsValue(value),
+  // A color starts opaque: one picked on the pin keeps the default's alpha.
+  initial: unknown = value.kind === "transform" ? identityTransform : value.kind === "color" ? { x: 1, y: 1, z: 1, w: 1 } : defaultJsValue(value),
 ): NodeDefinition {
   return {
     id: `tween.${id}`, title: `Tween ${title}`, category: "tween", latent: true,

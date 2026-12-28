@@ -171,3 +171,17 @@ export function playAnimClipCatalog(
     return rest;
   });
 }
+
+/** Asset types a state clip, its label or its skeleton check (an Animation's Model) can name. */
+const CLIP_CATALOG_TYPES: ReadonlySet<string> = new Set([
+  "Animation",
+  "BlendSpace",
+  "Model",
+  "SpriteBlendSpace",
+  "SpriteAnimation",
+]);
+
+/** The clips an Animation Graph can name, which its checks read. */
+export function animGraphClipCatalog(assets: readonly CatalogAsset[]): AnimClipCatalogEntry[] {
+  return animClipCatalogFromAssets(assets.filter((asset) => CLIP_CATALOG_TYPES.has(asset.header.type)));
+}

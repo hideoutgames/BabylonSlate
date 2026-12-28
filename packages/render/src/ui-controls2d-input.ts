@@ -332,9 +332,14 @@ export class UIControls2DInput {
         else if (["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(target);
       } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
         const direction = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1;
+        const vertical = event.key === "ArrowUp" || event.key === "ArrowDown", arrow = vertical || event.key === "ArrowLeft" || event.key === "ArrowRight";
+        // The arrows across a control's own axis are focus navigation's, as a gamepad's are (`UIControls2D.adjust`).
+        if (arrow && !visual.expanded && vertical !== (p.orientation === "vertical")) return false;
         if (visual.classId === "2DDropdownComponent") {
-          const index = event.key === "Home" ? 0 : event.key === "End" ? p.options.length - 1 : p.selectedIndex + (event.key === "ArrowUp" ? -1 : 1);
-          this.change(target, Math.max(-1, Math.min(p.options.length - 1, index))); this.commit(target);
+          // An open list goes up and down; a closed one steps through its options with Left and Right.
+          const step = visual.expanded ? vertical ? -direction : 0 : direction;
+          const index = event.key === "Home" ? 0 : event.key === "End" ? p.options.length - 1 : p.selectedIndex + step;
+          this.change(target, Math.max(Math.min(0, p.selectedIndex), Math.min(p.options.length - 1, index))); this.commit(target);
         } else if (["2DSliderComponent", "2DRangeSliderComponent", "2DNumericInputComponent"].includes(visual.classId) && !p.readOnly) {
           const range = visual.classId === "2DRangeSliderComponent";
           const value = range ? event.shiftKey ? p.upperValue : p.lowerValue : p.value;
@@ -388,7 +393,12 @@ export class UIControls2DInput {
       else if (event.key === "Escape") { event.preventDefault(); this.closeEditor(false); this.canvas?.focus({ preventScroll: true }); }
       else if (event.key === "Tab") this.keyDown(event);
     });
-    input.addEventListener("blur", () => { if (this.editor === input) this.focus(null); });
+    input.addEventListener("blur", (event) => {
+      if (this.editor !== input) return;
+      this.deactivate();
+      // Nothing else on the page took the focus (another app or tab, a dismissed on-screen keyboard): the keys are the game's again.
+      if (!event.relatedTarget) this.canvas?.focus({ preventScroll: true });
+    });
     doc.body.append(input);
     input.focus({ preventScroll: true });
     input.select();
@@ -431,6 +441,16 @@ export class UIControls2DInput {
   refresh(): void {
     for (const [id, target] of this.captures) if (!this.usable(target)) this.release(id, true);
     if (this.focused && !this.usable(this.focused)) this.focus(null);
+  }
+
+  /**
+   * The game stopped getting input (another app, tab or part of the page has it, or it is paused): drags let go, an open
+   * list closes and an edit is confirmed, as a tap outside does. The focused control stays focused, so the next key goes on from it.
+   */
+  deactivate(): void {
+    for (const id of this.captures.keys()) this.release(id, true);
+    this.ignoredPointers.clear(); this.closeEditor(true);
+    if (this.focused && !this.focused.visual.mesh.isDisposed()) this.focused.visual.setExpanded(false);
   }
 
   reset(): void {

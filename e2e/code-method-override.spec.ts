@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { guidForPath } from "./material-graph";
 import { createContentBrowserAsset, enableTapToConnect, openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
@@ -144,6 +145,7 @@ test.describe("Overriding a Code method in a graph Class", () => {
     await expect(codeTab.getByLabel("Unsaved Changes", { exact: true })).toBeVisible();
     await openAssetFromBrowser(page, CLASS_PATH);
     await clickBlankCanvas(graph);
+    await compileGraph(page);
     // The open Code tab's text reports it before it is saved, and the saved header after.
     const sealed = workspace.getByTestId("compiler-result-row").filter({ hasText: "is sealed" });
     const message = "Knocker's Knock is sealed (@sealed in its code), so it cannot be overridden.";

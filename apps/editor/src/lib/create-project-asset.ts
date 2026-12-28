@@ -26,6 +26,7 @@ import {
   newAssetFileSuffix,
   type CreatableAssetType,
 } from "./content-browser-helpers";
+import type { AuthoringDimension } from "./authoring-dimension";
 import { isEngineClassId } from "./class-asset-lookup";
 import { newExtensionAssetPayload, type ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGraphAssets } from "./logic-graph-document";
@@ -63,6 +64,8 @@ export async function createProjectAsset(options: {
   parentGraphs?: Record<string, SerializedGraph>;
   /** The Physics World a new Class of a default actor starts for (`buildNewAssetResult`). */
   physicsWorld?: PhysicsWorldKind;
+  /** A new Scene's Viewport and Physics World (`readAuthoringDimension`). */
+  sceneDimension?: AuthoringDimension;
   /** A new 2D or 3D Timeline Clip's required Timeline Asset guid. */
   timelineAsset?: string;
   /** A new 3D Animation Graph's Skeleton. */
@@ -134,6 +137,7 @@ export async function createProjectAsset(options: {
     skeletonGuid: options.skeletonGuid,
     classComponents: type === "Class" ? options.classComponents : undefined,
     sceneCameraFraming: type === "Scene" ? options.sceneCameraFraming : undefined,
+    sceneDimension: type === "Scene" ? options.sceneDimension : undefined,
     pixelsPerUnit: type === "Sprite" ? options.pixelsPerUnit : undefined,
   });
   if (type === "DataDefinition" || type === "DataTree" || linkedDefinition) {

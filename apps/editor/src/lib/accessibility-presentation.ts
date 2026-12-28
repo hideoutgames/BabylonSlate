@@ -9,9 +9,6 @@ import {
 import type { EngineSettings } from "@haptic/vfs";
 import { setTextAutoCorrect } from "./text-auto-correct";
 
-/** The `--touch-target` token Touch Target Size multiplies. */
-export const BASE_TOUCH_TARGET_PX = 44;
-
 export type AccessibilityPresentation = Pick<
   EngineSettings,
   "touchTargetScale" | "textSizePercent" | "holdTimeMs" | "doubleTapTimeMs" | "numberSnapStrength" | "textAutoCorrect"
@@ -19,7 +16,7 @@ export type AccessibilityPresentation = Pick<
 
 /**
  * Applies the Engine Settings → Accessibility values that live outside React:
- * the root touch target and font size, gesture timing, scrub snapping and
+ * the root touch scale and font size, gesture timing, scrub snapping and
  * Auto-Correct in the document's text fields.
  * Defaults clear the root overrides so the stylesheet tokens apply.
  */
@@ -27,8 +24,8 @@ export function applyAccessibilityPresentation(
   settings: AccessibilityPresentation,
   root: HTMLElement = document.documentElement,
 ): void {
-  if (settings.touchTargetScale === 1) root.style.removeProperty("--touch-target");
-  else root.style.setProperty("--touch-target", `${BASE_TOUCH_TARGET_PX * settings.touchTargetScale}px`);
+  if (settings.touchTargetScale === 1) root.style.removeProperty("--touch-scale");
+  else root.style.setProperty("--touch-scale", String(settings.touchTargetScale));
   setTouchTargetScale(settings.touchTargetScale);
   root.style.fontSize = settings.textSizePercent === 100 ? "" : `${settings.textSizePercent}%`;
   setGestureTiming({ holdMs: settings.holdTimeMs, doubleTapMs: settings.doubleTapTimeMs });

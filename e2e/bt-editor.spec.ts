@@ -101,4 +101,29 @@ test.describe("Behaviour Tree editor UX", () => {
     await expect(page.getByTestId("behaviour-tree-editor")).toBeVisible();
     await expectNodeAt(page, "task", saved);
   });
+
+  test("presses what a node draws outside its box: a pin's outer half starts a wire, and the breakpoint tab adds a breakpoint", async ({
+    page,
+  }) => {
+    test.setTimeout(E2E_TIMEOUT_MS);
+    await openTestProject(page);
+    await openPatrolTree(page);
+
+    const root = page.locator('.react-flow__node[data-id="root"]');
+    const task = page.locator('.react-flow__node[data-id="task"]');
+    const wires = page.locator(".react-flow__edge");
+    await expect(wires).toHaveCount(2);
+    const from = (await root.locator('[data-handleid="children"]').boundingBox())!;
+    const to = (await task.locator('[data-handleid="parent"]').boundingBox())!;
+    // Three quarters out: past the lower edge of the parent and the upper edge of the child.
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height * 0.75);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height * 0.25, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.locator('.react-flow__edge[data-id="bt-root-task"]')).toHaveCount(1);
+
+    await page.getByTestId("bt-node-root").click();
+    await root.getByRole("button", { name: "Add Breakpoint" }).click();
+    await expect(root.locator('[data-breakpoint="enabled"]')).toHaveCount(1);
+  });
 });

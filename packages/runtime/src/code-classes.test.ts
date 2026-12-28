@@ -183,17 +183,17 @@ describe("another object's Code members, through the engine object's reference",
     expect([Object.getOwnPropertyDescriptor(proto, "health"), Object.getOwnPropertyDescriptor(proto, "hurt")]).toEqual([undefined, undefined]);
   });
 
-  it("reads as a missing property and assigns an own property while no Code runs, or for an object without the member", async () => {
+  it("reads as a missing property and reports a write that sets nothing while no Code runs, or for an object without the member", async () => {
     const { host, poke, poker } = await poking(
       pawnScript("health = 10;", [{ field: "health", variable: "Health" }], {}),
-      "self.health = 'mine'; return [Object.getOwnPropertyDescriptor(self, 'health'), target.health];",
+      "self.health = 'mine'; return [Object.hasOwn(self, 'health'), self.health, target.health];",
     );
     const plain = new Actor({ classId: "Actor" });
     expect((plain as unknown as Record<string, unknown>).health).toBeUndefined();
     (plain as unknown as Record<string, unknown>).health = 3;
-    expect(Object.getOwnPropertyDescriptor(plain, "health")).toEqual({ value: 3, writable: true, enumerable: true, configurable: true });
-    // Inside Code, the Poker has no `health`: the write is its own property; the Pawn's is its variable.
-    expect(poke()).toEqual([{ value: "mine", writable: true, enumerable: true, configurable: true }, 10]);
+    expect(Object.hasOwn(plain, "health")).toBe(false);
+    // Inside Code, the Poker has no `health`; the Pawn's is its variable.
+    expect(poke()).toEqual([false, undefined, 10]);
     expect(poker.variables.has("Health")).toBe(false);
     host.dispose();
   });

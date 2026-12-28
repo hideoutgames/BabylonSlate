@@ -8,6 +8,7 @@
  * visual clickable, and a new component beside a Blur or Post-Processing Panel draws over it.
  */
 import {
+  defaultActorClass,
   isOverlayHelperActor,
   isOverlaySlotBoxClass,
   OVERLAY_BUTTON_CLASS_ID,
@@ -68,8 +69,9 @@ export function selectedPlaceContainer(
 }
 
 const SCROLL_BOX_CLASS_ID = "2DScrollBoxComponent";
-/** Boxes that stack or wrap their children, so they can grow with them along a Scroll Box's scroll direction. */
-const SCROLL_CONTENT_BOX_CLASS_IDS: ReadonlySet<string> = new Set(["2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DWrapBoxComponent"]);
+const WRAP_BOX_CLASS_ID = "2DWrapBoxComponent";
+/** Boxes that stack their children. */
+const STACK_CLASS_IDS: ReadonlySet<string> = new Set(["2DVerticalBoxComponent", "2DHorizontalBoxComponent"]);
 
 type SizeAxes = { width: boolean; height: boolean };
 type ParentComponent = { classId: string; properties?: Readonly<Record<string, unknown>> };
@@ -89,20 +91,25 @@ export function withContentSize(properties: Record<string, unknown>, axes: SizeA
 }
 
 /**
- * The properties of a new component of `classId` joining `parent`: as given, except that a Vertical, Horizontal or
- * Wrap Box joining a 2D Scroll Box is sized by its content along the scroll direction, so it grows with its children
- * and scrolls (a Fixed size there would give the Scroll Box no scroll range). Its other axis keeps its size.
+ * The properties of a new component of `classId` joining `parent`: as given, except that a Vertical or Horizontal Box
+ * joining any element is sized by its content, as a box is in UMG, and a Wrap Box joining a 2D Scroll Box is sized by its
+ * content along the scroll direction, so it grows with its children and scrolls (a Fixed size there would give the
+ * Scroll Box no scroll range). Its other axis keeps its size, where its lines wrap.
  */
 export function componentPropertiesUnder(classId: string, properties: Record<string, unknown>, parent: ParentComponent | undefined): Record<string, unknown> {
-  if (parent?.classId !== SCROLL_BOX_CLASS_ID || !SCROLL_CONTENT_BOX_CLASS_IDS.has(classId)) return properties;
+  if (parent && STACK_CLASS_IDS.has(classId)) return withContentSize(properties, { width: true, height: true });
+  if (parent?.classId !== SCROLL_BOX_CLASS_ID || classId !== WRAP_BOX_CLASS_ID) return properties;
   return withContentSize(properties, scrollBoxScrollAxes(parent.properties));
 }
 
-/** `actor` joining `box`, its root box component's properties as `componentPropertiesUnder` gives them. */
-function sizedForParentBox(actor: SerializedActor, box: ParentComponent | undefined): SerializedActor {
+/**
+ * `actor` joining the element `parent`, its root box component's properties as `componentPropertiesUnder` gives them. An
+ * instance of a project Class keeps the size its Class gives it.
+ */
+function sizedForParent(actor: SerializedActor, parent: ParentComponent): SerializedActor {
   const own = overlayActorRootBox(actor);
-  if (!own) return actor;
-  const properties = componentPropertiesUnder(own.classId, own.properties, box);
+  if (!own || !defaultActorClass(actor.classId)) return actor;
+  const properties = componentPropertiesUnder(own.classId, own.properties, parent);
   return properties === own.properties ? actor
     : { ...actor, components: actor.components.map((component) => component === own ? { ...component, properties } : component) };
 }
@@ -110,7 +117,7 @@ function sizedForParentBox(actor: SerializedActor, box: ParentComponent | undefi
 /**
  * New actors placed into `container`: its children, at its origin for it to lay them out, each with the container's
  * default slot (none stored: a button centres it, a panel-like frame fills) or, in a Uniform Grid or Grid Panel, the next free cell after its children and the actors placed
- * before it. A box placed into a 2D Scroll Box grows with its content along the scroll direction (`componentPropertiesUnder`).
+ * before it. A new box takes its content's size (`componentPropertiesUnder`).
  */
 export function placeIntoContainer(
   actors: readonly SerializedActor[],
@@ -123,7 +130,7 @@ export function placeIntoContainer(
     const slot = overlaySlotInNextGridCell(undefined, box, siblings);
     siblings.push(slot);
     const child: SerializedActor = {
-      ...sizedForParentBox(actor, box),
+      ...sizedForParent(actor, box ?? overlayActorRootVisual(container) ?? { classId: container.classId }),
       parentId: container.id,
       transform: { ...actor.transform, position: [0, 0, actor.transform.position[2]] },
     };

@@ -38,6 +38,18 @@ describe("thumbnailJobsFor", () => {
     expect(jobs.find((job) => job.guid === "rock")!.cacheKey).toMatch(/^rock\.preview-v1\./);
   });
 
+  it("leaves out Particle and Post-Process Materials, which draw on no surface, also when their Textures are saved", async () => {
+    const domains = ["surface", "landscape", "decal", "ui", "text", "particle", "postProcess"];
+    const assets = [
+      asset("smoke", "Texture"),
+      ...domains.map((domain) => asset(domain, "Material", { payload: { domain }, dependencies: ["smoke"] })),
+    ];
+    const drawn = ["surface", "landscape", "decal", "ui", "text"];
+    expect((await thumbnailJobsFor(assets, domains, "project-a")).map((job) => job.guid)).toEqual(drawn);
+    expect((await savedThumbnailJobs(assets, ["smoke"], "project-a")).map((job) => job.guid)).toEqual(drawn);
+    expect((await savedThumbnailJobs(assets, ["particle"], "project-a"))).toEqual([]);
+  });
+
   it("skips a Class that shows no Prefab and guids outside the list", async () => {
     const jobs = await thumbnailJobsFor([asset("helper", "Class", { parentClass: "Object" })], ["helper", "gone"], "project-a");
     expect(jobs).toEqual([]);

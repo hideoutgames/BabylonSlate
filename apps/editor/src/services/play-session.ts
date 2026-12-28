@@ -876,6 +876,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     skipPointerAndKeyboard: () => handle.isFreeCamEnabled(),
     // The engine's canvas listeners, added by createEngine above, settle UI ownership first.
     ownsPointer: (pointerId) => handle.ownsGamePointer(pointerId),
+    locksMouse: () => handle.locksMouse(),
   });
   if (deviceMotionRequested) input.enableMotion();
   if (options.mode === "simulate") input.setSuppressed(false);

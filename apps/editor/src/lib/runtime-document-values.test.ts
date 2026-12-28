@@ -40,6 +40,14 @@ describe("documentValuesForRuntime", () => {
       properties: { key: "Goal", value: "Navy" }, decorators: [{ id: "cmp", classId: "bt.decorator.compareBlackboardValue", properties: { key: "Goal", value: "Red" } }] }] });
   });
 
+  it("translates an Animation Graph's Enum variable defaults, and an empty or dangling one to the Enum's first member", () => {
+    const variable = (name: string, defaultValue: unknown) => ({ id: name, name, typeId: "enum", typeClassId: "team", defaultValue });
+    const graph = { stateMachine: {}, variables: [variable("Side", "m-blue"), variable("Unset", ""), variable("Gone", "m-gone"), { id: "s", name: "Speed", typeId: "float", defaultValue: 2 }] };
+    for (const type of ["AnimationGraph3D", "AnimationGraph2D"]) {
+      expect((documentValuesForRuntime(type, graph, context) as typeof graph).variables.map((entry) => entry.defaultValue)).toEqual(["Navy", "Red", "Red", 2]);
+    }
+  });
+
   it("returns a document without stored Enum values, and an Enum asset, as they are", () => {
     const scene = { actors: [{ id: "a", classId: "Other", properties: {}, components: [] }] };
     expect(documentValuesForRuntime("Scene", scene, context)).toBe(scene);

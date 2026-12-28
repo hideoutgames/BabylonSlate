@@ -1,4 +1,4 @@
-import { foliageBatchInfos, parseFoliageProperties, serializeFoliageProperties, type ProjectSettings } from "@haptic/core";
+import { foliageBatchInfos, parseFoliageProperties, serializeFoliageProperties, setSceneStreamingTarget, type ProjectSettings, type SerializedComponent } from "@haptic/core";
 import { spriteValueAssetGuid } from "./texture-sprite";
 import { removeTilemapTileset, type TilemapPayload } from "./tilemap-payload";
 import { isDataAssetPayload, isDataGraphNodePayload, mapDataAssetReferences, mapDataGraphReferences, mapDataGraphLiteralReferences, type DataDefinitionFieldsResolver } from "./data-asset-refs";
@@ -64,6 +64,21 @@ function clearDeletedFoliage(component: Record<string, unknown>, deletedGuids: R
   const foliage = parseFoliageProperties(component.properties);
   if (foliage.unreadable) return component;
   return { ...component, properties: serializeFoliageProperties({ ...foliage, batches: foliage.batches.filter((batch) => !deleted(batch)) }) };
+}
+
+/**
+ * Components whose Scene Streaming target was deleted, cleared as choosing None clears it (`setSceneStreamingTarget`):
+ * the Scene's name and the label drawn from it go with the reference.
+ */
+function clearDeletedStreamingTargets(entries: unknown[], deletedGuids: ReadonlySet<string>): unknown[] {
+  let next = entries;
+  for (const entry of entries) {
+    const component = entry as SerializedComponent | null;
+    if (component?.classId !== "SceneStreamingComponent" || !component.properties) continue;
+    const target = component.properties.sceneGuid;
+    if (typeof target === "string" && deletedGuids.has(target)) next = setSceneStreamingTarget(next as SerializedComponent[], component.id, null, "");
+  }
+  return next;
 }
 
 /**
@@ -136,9 +151,10 @@ function walk(
     return value;
   }
   if (Array.isArray(value)) {
-    let changed = false;
+    const entries = clearDeletedStreamingTargets(value, deletedGuids);
+    let changed = entries !== value;
     const next: unknown[] = [];
-    for (const entry of value) {
+    for (const entry of entries) {
       if (typeof entry === "string" && isDeletedAssetRef(entry, deletedGuids)) {
         changed = true;
         if (keepEntries) next.push(null);

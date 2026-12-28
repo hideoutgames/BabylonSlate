@@ -1,43 +1,29 @@
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import {
-  createDefaultAnimGraph,
-  parseAnimGraphDocument,
-  resolveAnimGraphClips,
   type AnimClipCatalogEntry,
   type AnimGraphDimension,
   type AnimGraphDocument,
   type AnimStateMachine,
 } from "@haptic/anim-graph";
 import type { AssetRegistry } from "@haptic/assets";
-import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
+import { parseDocumentId } from "@haptic/core";
+import { animGraphClipCatalog } from "../lib/anim-clip-catalog";
+import { animGraphDocumentDiagnostics, asAnimGraph } from "../lib/anim-graph-checks";
+import { collectDataGraphAssets } from "../lib/data-graph";
+import { useDataCatalog } from "../lib/use-data-catalog";
+import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import {
+  useActiveDocumentId,
   useDocumentActions,
   useOpenDocument,
   useRegistryState,
 } from "./document-context";
+import { useOptionalValidation } from "./validation-context";
 import { useDocumentWorkspace } from "./document-workspace-context";
 
 /* eslint-disable react-refresh/only-export-components -- context module */
 
-/** Asset types a state clip, its label or its skeleton check (an Animation's Model) can name. */
-const CLIP_CATALOG_TYPES: ReadonlySet<string> = new Set([
-  "Animation",
-  "BlendSpace",
-  "Model",
-  "SpriteBlendSpace",
-  "SpriteAnimation",
-]);
-
-function asAnimGraph(
-  payload: Record<string, unknown>,
-  catalog: readonly AnimClipCatalogEntry[] = [],
-  dimension: AnimGraphDimension = "3d",
-): AnimGraphDocument {
-  return resolveAnimGraphClips(
-    parseAnimGraphDocument(payload, dimension) ?? createDefaultAnimGraph("Locomotion", { dimension }),
-    catalog,
-  );
-}
+const DATA_TREE_KINDS = ["data-tree"] as const;
 
 export interface AnimGraphDocumentContextValue {
   doc: AnimGraphDocument;
@@ -62,11 +48,7 @@ function useAnimGraphDocumentState(): AnimGraphDocumentContextValue {
   const entry = useOpenDocument(documentId);
   const { catalog, catalogByGuid } = useMemo(() => {
     void registryEpoch; // Registry contents change without replacing its instance.
-    const entries = animClipCatalogFromAssets(
-      (assetRegistry?.list() ?? []).filter((asset) =>
-        CLIP_CATALOG_TYPES.has(asset.header.type),
-      ),
-    );
+    const entries = animGraphClipCatalog(assetRegistry?.list() ?? []);
     const byGuid = new Map<string, AnimClipCatalogEntry>();
     for (const item of entries) byGuid.set(item.guid, item);
     return { catalog: entries, catalogByGuid: byGuid };
@@ -124,9 +106,37 @@ function useAnimGraphDocumentState(): AnimGraphDocumentContextValue {
   );
 }
 
+/** Longer than the gap between two keystrokes, so typing in a node checks the graph once. */
+const LIVE_CHECK_DEBOUNCE_MS = 250;
+
+/**
+ * The live check of the State Machine, every rule and every state graph, open in a tab or not, while the document is
+ * the active one: what an edit fixed leaves Compiler Results, and what it broke waits for the next compile. The
+ * Animation Object's graph panel publishes its script's rows, under the document's own graph id.
+ */
+function useAnimGraphLiveCheck({ doc, documentId, catalog, dimension }: AnimGraphDocumentContextValue): void {
+  const setDiagnostics = useOptionalValidation()?.setDiagnostics;
+  const active = useActiveDocumentId() === documentId;
+  const { assets, schemas } = useDataCatalog();
+  const sheetDocuments = useOpenDocumentsOfKinds(DATA_TREE_KINDS);
+  const dataAssets = useMemo(() => collectDataGraphAssets(assets, sheetDocuments), [assets, sheetDocuments]);
+  useEffect(() => {
+    if (!active || !setDiagnostics) return;
+    const timer = window.setTimeout(() => {
+      setDiagnostics(animGraphDocumentDiagnostics(doc, { documentId, path: parseDocumentId(documentId)?.path ?? documentId, dimension, catalog, schemas, dataAssets }), {
+        replaces: (row) => row.graphId.startsWith(`${documentId}:`),
+        settles: true,
+        live: true,
+      });
+    }, LIVE_CHECK_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [active, catalog, dataAssets, dimension, doc, documentId, schemas, setDiagnostics]);
+}
+
 /** Shares one parsed Animation Graph document and clip catalog across all open DockView panels. */
 export function AnimGraphDocumentProvider({ children }: { children: ReactNode }) {
   const value = useAnimGraphDocumentState();
+  useAnimGraphLiveCheck(value);
   return (
     <AnimGraphDocumentContext.Provider value={value}>
       {children}

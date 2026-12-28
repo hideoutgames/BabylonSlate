@@ -14,7 +14,9 @@ import { useDocumentActions } from "../context/document-context";
 import { useAnimGraphPreview } from "../context/anim-graph-preview-context";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { useAnimPreviewModel } from "../lib/use-anim-preview-model";
-import { variableDefaultPropertyRows } from "../lib/graph-inspector";
+import { lacksEnum } from "../lib/anim-graph-variables";
+import { variableDefaultPropertyRows, type EnumMemberChoices } from "../lib/graph-inspector";
+import { useDataCatalog } from "../lib/use-data-catalog";
 import { useAnimGraphDocument } from "./anim-graph-editor";
 import { AnimPreview3DView, AnimPreviewModelControls } from "./anim-preview-model-controls";
 import { AnimSpriteFrameView } from "./anim-sprite-frame-view";
@@ -54,12 +56,16 @@ function usePreviewClock(api: IDockviewPanelProps["api"]) {
   const session = useAnimGraphPreview();
   const { collectPlayPreviewScripts } = useDocumentActions();
   const shown = usePreviewLoopActive(api);
+  // Kept by content: the rules compile with the Enums' current member names, so a rename in an Enum's tab compiles again.
+  const catalogEnums = useDataCatalog().schemas.enums;
+  const enumsKey = useMemo(() => JSON.stringify(catalogEnums), [catalogEnums]);
+  const enums = useMemo(() => JSON.parse(enumsKey) as typeof catalogEnums, [enumsKey]);
 
   useEffect(() => {
     if (!graphGuid) return;
-    session.setDocument(doc, graphGuid);
+    session.setDocument(doc, graphGuid, enums);
     if (!session.getSnapshot().state) session.tick(0);
-  }, [doc, graphGuid, session]);
+  }, [doc, enums, graphGuid, session]);
 
   useEffect(() => {
     if (!graphGuid) return;
@@ -76,7 +82,7 @@ function usePreviewClock(api: IDockviewPanelProps["api"]) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [collectPlayPreviewScripts, doc, graphGuid, session]);
+  }, [collectPlayPreviewScripts, doc, enums, graphGuid, session]);
 
   useEffect(() => {
     session.setActive(shown);
@@ -209,7 +215,7 @@ export function AnimGraphPreviewPanel(props: IDockviewPanelProps) {
   );
 }
 
-function previewValueRow(variable: AnimGraphVariable, value: unknown, onChange: (value: unknown) => void): PropertyRow[] {
+function previewValueRow(variable: AnimGraphVariable, value: unknown, onChange: (value: unknown) => void, enumMembers: EnumMemberChoices): PropertyRow[] {
   switch (variable.typeId) {
     case "bool":
       return [{ id: variable.id, kind: "boolean", label: variable.name, value: value === true, onChange }];
@@ -219,11 +225,12 @@ function previewValueRow(variable: AnimGraphVariable, value: unknown, onChange: 
       return [{ id: variable.id, kind: "number", label: variable.name, value: typeof value === "number" ? value : 0, onChange }];
     case "string":
       return [{ id: variable.id, kind: "text", label: variable.name, value: typeof value === "string" ? value : "", onChange }];
+    case "enum":
     case "tag":
     case "vec3":
     case "rotator":
     case "struct":
-      return variableDefaultPropertyRows(variable.typeId, value, onChange, { typeClassId: variable.typeClassId, pinId: variable.id })
+      return variableDefaultPropertyRows(variable.typeId, value, onChange, { typeClassId: variable.typeClassId, pinId: variable.id, enumMembers })
         .map((row) => ({ ...row, label: variable.name }));
   }
 }
@@ -232,10 +239,11 @@ function previewValueRow(variable: AnimGraphVariable, value: unknown, onChange: 
 export function AnimGraphPreviewValuesPanel(_props: IDockviewPanelProps) {
   void _props;
   const { doc } = useAnimGraphDocument();
+  const { enumMembers } = useDataCatalog();
   const session = useAnimGraphPreview();
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const rows = doc.variables.flatMap((variable) =>
-    previewValueRow(variable, snapshot.values[variable.name], (value) => session.setValue(variable.name, value)));
+  const rows = doc.variables.filter((variable) => !lacksEnum(variable)).flatMap((variable) =>
+    previewValueRow(variable, snapshot.values[variable.name], (value) => session.setValue(variable.name, value), enumMembers));
   return (
     <PanelFrame data-testid="anim-preview-values">
       {rows.length > 0 ? (

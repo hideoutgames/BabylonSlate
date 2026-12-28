@@ -341,7 +341,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     getDisplayName: (object) => {
       if (!(object instanceof EngineObject) || object.destroyed) return "";
       // An actor or component shows its name; any other object, and an unnamed one, its class.
-      const name = object instanceof Actor || object instanceof ActorComponent ? object.getVariable("name") : undefined;
+      const name = object instanceof ActorComponent ? object.displayName : object instanceof Actor ? object.getVariable("name") : undefined;
       return typeof name === "string" && name.trim() ? name : object.classId ?? "";
     },
   };

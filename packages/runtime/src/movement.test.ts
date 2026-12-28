@@ -141,6 +141,7 @@ describe("the Movement component that moves an actor", () => {
     const moved: number[] = [];
     const physics = {
       getBackend: () => ({ kind: "3d" }),
+      isActorBodySuppressed: () => false,
       movementDrive: () => ({ dynamic: false, mass: 1 }),
       moveMovement: (_actor: unknown, translation: Vec3, dt: number, props: MovementProperties) => {
         moved.push(props.maxSpeed);
@@ -185,6 +186,7 @@ describe("the Movement component that moves an actor", () => {
     let motor: ReturnType<typeof world.createComponent> | null = null;
     const physics = {
       getBackend: () => ({ kind: "3d" }),
+      isActorBodySuppressed: () => false,
       movementDrive: () => (motor ? { component: motor, dynamic: false, mass: 1 } : undefined),
       moveMovement: (_actor: unknown, translation: Vec3, dt: number) => {
         translations.push(translation);

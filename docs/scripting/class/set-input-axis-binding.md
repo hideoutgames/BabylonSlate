@@ -12,7 +12,7 @@ Changes the key of an existing Input Axis binding.
 | --- | --- | --- |
 | Exec | Exec |  |
 | Input Binding | InputBinding | The binding to change, as returned by [**Get Input Bindings**](get-input-bindings.md). |
-| Key | Key | The new key, mouse button or gamepad control. |
+| Key | Key | The new key, mouse button, mouse movement (**Mouse X** or **Mouse Y**) or gamepad control. |
 
 ## Outputs
 

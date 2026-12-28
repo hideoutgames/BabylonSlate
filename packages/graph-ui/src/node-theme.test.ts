@@ -37,6 +37,13 @@ describe("nodeVisualRole", () => {
     ]).toEqual(["event", "function"]);
   });
 
+  it("heads a Material's Global Parameter in the colour of its own parameters", () => {
+    expect([
+      nodeVisualRole({ nodeType: "param.float", category: "Parameter", material: true }),
+      nodeVisualRole({ nodeType: "global.parameter", category: "Parameter", material: true }),
+    ]).toEqual(["variable", "variable"]);
+  });
+
   it("treats flow.event nodes and Event titles as events even when marked pure", () => {
     expect(
       nodeVisualRole({

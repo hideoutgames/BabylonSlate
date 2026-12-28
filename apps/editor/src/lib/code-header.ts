@@ -8,7 +8,7 @@ import type { ConsoleCommandMetadata } from "@haptic/core";
 import { normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { camelCaseName } from "@haptic/scripting";
-import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, classParentLookup, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeConsoleCommand, codeHeaderMeta, type CodeHeaderMeta } from "./code-compile";
 import { codeInterfaceCatalog, resolveCodeInterface, type CodeInterfaceAsset } from "./code-interfaces";
@@ -59,9 +59,9 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
   return { codeClasses, graphClasses, enums, structures, interfaces: codeInterfaceCatalog(assets), classFunctions };
 }
 
-/** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
+/** Whether `name` is an engine class: a base a class can extend, any other the engine defines, by its id or its name in Code. */
 export function isEngineClassName(name: string): boolean {
-  return ENGINE_CODE_BASE_CLASSES.includes(name) || engineParentOf(name) !== undefined || name === "Object";
+  return CODE_ENGINE_CLASSES.has(name) || ENGINE_CODE_BASE_CLASSES.includes(name) || engineParentOf(name) !== undefined || name === "Object";
 }
 
 /**
@@ -69,7 +69,7 @@ export function isEngineClassName(name: string): boolean {
  * Code class whose source declares `name`. An unknown, ambiguous or graph Class name is an error.
  */
 export function resolveCodeParent(name: string, catalog: CodeParentCatalog, self: string): { parentClassId: string } | { error: string } {
-  if (isEngineClassName(name)) return { parentClassId: name };
+  if (isEngineClassName(name)) return { parentClassId: CODE_ENGINE_CLASSES.get(name) ?? name };
   const matches = (catalog.codeClasses.get(name) ?? []).filter((entry) => entry.classId !== self);
   if (matches.length === 1) return { parentClassId: matches[0]!.classId };
   if (matches.length > 1) {
@@ -167,17 +167,27 @@ export function codeHeaderOfOpenDocument(
 }
 
 /**
- * An open Code document's methods as its saved header would list them, unsaved edits included. Nothing until the Code
- * tools load (an open Code tab loads them) or while the source does not parse, when the saved header stands.
+ * An open Code document's header payload as a save would write it, unsaved edits included. Null until the Code tools
+ * load (an open Code tab loads them) or while the source does not parse, when the saved header stands.
  */
+export function openCodeHeaderMeta(
+  content: unknown,
+  assets: ReadonlyArray<ClassAssetRef>,
+  classId: string,
+): CodeHeader["meta"] | null {
+  const tools = loadedCodeTools();
+  if (!tools) return null;
+  const { meta } = codeHeaderOfOpenDocument(tools, content, assets, classId);
+  return meta.codeClassName ? meta : null;
+}
+
+/** An open Code document's methods as `openCodeHeaderMeta` lists them. */
 export function openCodeMethods(
   content: unknown,
   assets: ReadonlyArray<ClassAssetRef>,
   path: string,
 ): Pick<CodeHeaderMeta, "codeMethods"> | null {
-  const tools = loadedCodeTools();
   const asset = assets.find((entry) => entry.path === path);
-  if (!tools || !asset) return null;
-  const { meta } = codeHeaderOfOpenDocument(tools, content, assets, classIdFromClassAsset(asset));
-  return meta.codeClassName ? { codeMethods: meta.codeMethods } : null;
+  const meta = asset ? openCodeHeaderMeta(content, assets, classIdFromClassAsset(asset)) : null;
+  return meta && { codeMethods: meta.codeMethods };
 }

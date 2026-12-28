@@ -9,7 +9,6 @@ import {
   addableComponentsForHost,
   addableProjectItemsForHost,
   defaultPropertiesFor,
-  physicsWorldFromOpenDocuments,
   componentScriptName,
   componentTypeLabel,
   prefabComponentLabel,
@@ -20,6 +19,7 @@ import {
 
 describe("Add Component catalog", () => {
   it("names a class it does not list by the words of its id, 2D and 3D kept whole", () => {
+    expect(["SceneStreamingComponent", "LandscapeComponent", "FoliageComponent", "HealthComponent"].map(componentTypeLabel)).toEqual(["Scene Streaming", "Landscape", "Foliage", "Health Component"]);
     expect(["2DTextActor", "Light2DActor", "Text3D", "Level2Door", "SceneLayerActor"].map(componentTypeLabel)).toEqual(["2D Text Actor", "Light 2D Actor", "Text 3D", "Level2 Door", "Scene Layer Actor"]);
   });
 
@@ -559,26 +559,5 @@ describe("renamedComponentName", () => {
   it("stores a custom name and clears one that matches the class label", () => {
     expect(renamedComponentName("MeshComponent", " Body ")).toBe("Body");
     expect(renamedComponentName("MeshComponent", "Mesh")).toBeUndefined();
-  });
-});
-
-describe("physicsWorldFromOpenDocuments", () => {
-  it("reads 2d from an open scene and otherwise defaults to 3d", () => {
-    expect(physicsWorldFromOpenDocuments([])).toBe("3d");
-    expect(
-      physicsWorldFromOpenDocuments([
-        {
-          ref: { kind: "scene" },
-          content: { settings: { physicsWorld: "2d" } },
-        },
-      ]),
-    ).toBe("2d");
-  });
-
-  it("reads an open Scene before a Scene Layer and uses the layer only alone", () => {
-    const layer = { ref: { kind: "scene-layer" }, content: { settings: {} } };
-    const scene3d = { ref: { kind: "scene" }, content: { settings: { physicsWorld: "3d" } } };
-    expect(physicsWorldFromOpenDocuments([layer, scene3d])).toBe("3d");
-    expect(physicsWorldFromOpenDocuments([layer])).toBe("2d");
   });
 });

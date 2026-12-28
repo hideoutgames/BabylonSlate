@@ -136,6 +136,9 @@ import {
   type TilemapTilesetRef,
   type TilesetPayload,
   type TilesetTile,
+  createTilemapLayer,
+  tilesetAtlasColumns,
+  tilesetAtlasTileCount,
 } from "@haptic/assets";
 import {
   useDocumentActions,
@@ -439,6 +442,8 @@ export function TilemapDetails({
     },
   ];
   const layerRows: PropertyRow[] = [];
+  // What Add Layer starts a layer with.
+  const layerDefaults = createTilemapLayer("", "");
   if (layer) {
     layerRows.push(
       {
@@ -455,6 +460,7 @@ export function TilemapDetails({
         kind: "boolean",
         label: "Visible",
         value: layer.visible,
+        defaultValue: layerDefaults.visible,
         onChange: (visible) => patchLayer({ visible }),
       },
       {
@@ -462,6 +468,7 @@ export function TilemapDetails({
         kind: "boolean",
         label: "Collision",
         value: layer.collision,
+        defaultValue: layerDefaults.collision,
         onChange: (collision) => patchLayer({ collision }),
       },
       {
@@ -469,7 +476,7 @@ export function TilemapDetails({
         kind: "boolean",
         label: "Blocks Light",
         value: layer.blocksLight,
-        defaultValue: true,
+        defaultValue: layerDefaults.blocksLight,
         onChange: (blocksLight) => patchLayer({ blocksLight }),
       },
       {
@@ -477,6 +484,7 @@ export function TilemapDetails({
         kind: "enum",
         label: "Sorting Layer",
         value: layer.sortingLayer,
+        defaultValue: layerDefaults.sortingLayer,
         options: sortingLayers.map((name) => ({ value: name, label: name })),
         onChange: (sortingLayer) => patchLayer({ sortingLayer }),
       },
@@ -485,6 +493,7 @@ export function TilemapDetails({
         kind: "number",
         label: "Order in Layer",
         value: layer.orderInLayer,
+        defaultValue: layerDefaults.orderInLayer,
         onChange: (orderInLayer) => patchLayer({ orderInLayer }, "orderInLayer"),
       },
       {
@@ -492,6 +501,7 @@ export function TilemapDetails({
         kind: "vector3",
         label: "Parallax",
         value: [layer.parallax.x, layer.parallax.y, 0],
+        defaultValue: [layerDefaults.parallax.x, layerDefaults.parallax.y, 0],
         axes: ["X", "Y"],
         onChange: ([x, y]) => patchLayer({ parallax: { x, y } }, "parallax"),
       },
@@ -828,7 +838,7 @@ export function TilemapPalette({
       </div>
       <div
         ref={scrollRef}
-        className="relative min-h-0 flex-1 overflow-y-auto"
+        className="relative min-h-0 flex-1 overflow-auto"
         onScroll={scroll.onScroll}
         data-testid="tilemap-palette-scroll"
       >
@@ -912,15 +922,16 @@ export function TilemapPalette({
   );
 }
 
-/** The scroll position and height of a scroll container, read once per scroll frame and on resize. */
+/** The scroll position and size of a scroll container, read once per scroll frame and on resize. */
 function useScrollWindow(ref: RefObject<HTMLDivElement | null>) {
-  const [view, setView] = useState({ scrollTop: 0, height: 0 });
+  const [view, setView] = useState({ scrollTop: 0, height: 0, scrollLeft: 0, width: 0 });
   const frameRef = useRef<number | null>(null);
   const read = useCallback(() => {
     const element = ref.current;
     if (!element) return;
-    const next = { scrollTop: element.scrollTop, height: element.clientHeight };
-    setView((current) => (current.scrollTop === next.scrollTop && current.height === next.height ? current : next));
+    const next = { scrollTop: element.scrollTop, height: element.clientHeight, scrollLeft: element.scrollLeft, width: element.clientWidth };
+    setView((current) => (current.scrollTop === next.scrollTop && current.height === next.height
+      && current.scrollLeft === next.scrollLeft && current.width === next.width ? current : next));
   }, [ref]);
   useLayoutEffect(() => {
     read();
@@ -952,9 +963,10 @@ const PALETTE_GAP = 4;
 const PALETTE_PADDING = 8;
 
 /**
- * One Tileset's tiles in the Palette. Only the rows in view (plus a few) are
- * mounted, each tile drawing its cell from the one decoded atlas image, so a
- * large sheet costs the tiles on screen, not one element and canvas per tile.
+ * One Tileset's tiles in the Palette, in the columns and rows of its sheet, so art drawn over several tiles reads as
+ * drawn; a sheet wider than the panel scrolls sideways. A search lists its matches in as many columns as fit. Only the
+ * tiles in view (plus a few) are mounted, each drawing its cell from the one decoded atlas image, so a large sheet
+ * costs the tiles on screen, not one element and canvas per tile.
  */
 const PaletteGroup = memo(function PaletteGroup({
   tilesetRef,
@@ -973,7 +985,7 @@ const PaletteGroup = memo(function PaletteGroup({
   atlas: HTMLImageElement | null;
   selectedGid: number;
   onSelectTile: (guid: string, localId: number) => void;
-  scroll: { scrollTop: number; height: number };
+  scroll: { scrollTop: number; height: number; scrollLeft: number; width: number };
 }) {
   const touch = useTouchUi();
   const gridRef = useRef<HTMLDivElement>(null);
@@ -1000,29 +1012,40 @@ const PaletteGroup = memo(function PaletteGroup({
     return () => observer.disconnect();
   }, [measure, shown]);
   if (!shown) return null;
-  // Columns as `auto-fill` would lay them out, so rows have a known height to window by.
   const minCell = touch ? 44 : 36;
   const inner = Math.max(0, layout.width - 2 * PALETTE_PADDING);
-  const columns = inner > 0 ? Math.max(1, Math.floor((inner + PALETTE_GAP) / (minCell + PALETTE_GAP))) : 0;
-  const rows = columns > 0 ? Math.ceil(tiles.length / columns) : 1;
-  const rowHeight = columns > 0 ? (inner - PALETTE_GAP * (columns - 1)) / columns + PALETTE_GAP : 0;
+  const fitting = inner > 0 ? Math.max(1, Math.floor((inner + PALETTE_GAP) / (minCell + PALETTE_GAP))) : 0;
+  const sheet = nameMatches && tiles.at(-1)!.id <= tilesetAtlasTileCount(tileset);
+  const columns = sheet ? tilesetAtlasColumns(tileset) : fitting;
+  /** A tile's place among the cells, row by row: its cell of the sheet, or its place among the matches. */
+  const cellOf = (tile: TilesetTile, index: number) => (sheet ? tile.id - 1 : index);
+  const rows = columns > 0 ? Math.ceil((cellOf(tiles.at(-1)!, tiles.length - 1) + 1) / columns) : 1;
+  // A cell of the sheet keeps its size; matches fill the row, as `auto-fill` lays them out.
+  const pitch = sheet || columns === 0 ? minCell + PALETTE_GAP : (inner - PALETTE_GAP * (columns - 1)) / columns + PALETTE_GAP;
   const windowed = columns > 0 && scroll.height > 0;
-  // Rows in view of the scroll container, measured from this grid's top.
-  const slice = windowed
-    ? windowedSlice({ itemCount: rows, rowHeight, scrollTop: scroll.scrollTop - layout.top, viewportHeight: scroll.height })
+  // Rows and columns in view of the scroll container, measured from this grid's top left.
+  const rowSlice = windowed
+    ? windowedSlice({ itemCount: rows, rowHeight: pitch, scrollTop: scroll.scrollTop - layout.top, viewportHeight: scroll.height })
     : { firstIndex: 0, lastIndex: rows };
-  const first = windowed ? Math.min(tiles.length, slice.firstIndex * columns) : 0;
-  const last = windowed ? Math.max(first, Math.min(tiles.length, slice.lastIndex * columns)) : tiles.length;
+  const columnSlice = windowed && sheet
+    ? windowedSlice({ itemCount: columns, rowHeight: pitch, scrollTop: scroll.scrollLeft - PALETTE_PADDING, viewportHeight: scroll.width })
+    : { firstIndex: 0, lastIndex: columns };
+  const mounted = tiles.flatMap((tile, index): { tile: TilesetTile; row?: number; column?: number }[] => {
+    if (columns === 0) return [{ tile }];
+    const cell = cellOf(tile, index), row = Math.floor(cell / columns), column = cell % columns;
+    if (row < rowSlice.firstIndex || row >= rowSlice.lastIndex || column < columnSlice.firstIndex || column >= columnSlice.lastIndex) return [];
+    return [{ tile, row: row + 1, column: column + 1 }];
+  });
   const gridStyle: CSSProperties | undefined = columns > 0
     ? {
-        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-        paddingTop: windowed ? (first / columns) * rowHeight : undefined,
-        height: windowed ? rows * rowHeight - PALETTE_GAP + 12 : undefined,
+        gridTemplateColumns: sheet ? `repeat(${columns}, ${minCell}px)` : `repeat(${columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${rows}, ${pitch - PALETTE_GAP}px)`,
+        width: sheet ? `max(100%, ${columns * pitch - PALETTE_GAP + 2 * PALETTE_PADDING}px)` : undefined,
       }
     : undefined;
   return (
     <section className="flex flex-col" data-testid={`tilemap-palette-group-${tilesetRef.guid}`}>
-      <h3 className="sticky top-0 z-10 flex items-center gap-1.5 bg-sidebar px-2 py-1.5 text-xs font-semibold">
+      <h3 className="sticky top-0 left-0 z-10 flex items-center gap-1.5 bg-sidebar px-2 py-1.5 text-xs font-semibold" style={scroll.width > 0 ? { width: scroll.width } : undefined}>
         <TypeVisualIcon visual={TILESET_VISUAL} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
         <SectionCount value={tiles.length} />
@@ -1033,9 +1056,11 @@ const PaletteGroup = memo(function PaletteGroup({
         style={gridStyle}
         data-testid={`tilemap-palette-grid-${tilesetRef.guid}`}
       >
-        {tiles.slice(first, last).map((tile) => (
+        {mounted.map(({ tile, row, column }) => (
           <PaletteTile
             key={tile.id}
+            row={row}
+            column={column}
             tile={tile}
             tilesetRef={tilesetRef}
             tileset={tileset}
@@ -1050,6 +1075,8 @@ const PaletteGroup = memo(function PaletteGroup({
 });
 
 const PaletteTile = memo(function PaletteTile({
+  row,
+  column,
   tile,
   tilesetRef,
   tileset,
@@ -1057,6 +1084,9 @@ const PaletteTile = memo(function PaletteTile({
   selected,
   onSelectTile,
 }: {
+  /** The grid cell it stands in. */
+  row?: number;
+  column?: number;
   tile: TilesetTile;
   tilesetRef: TilemapTilesetRef;
   tileset: TilesetPayload;
@@ -1074,6 +1104,7 @@ const PaletteTile = memo(function PaletteTile({
       selected={selected}
       onSelect={() => onSelectTile(tilesetRef.guid, tile.id)}
       testId={`tilemap-palette-tile-${gid}`}
+      style={row === undefined ? undefined : { gridRow: row, gridColumn: column }}
     />
   );
 });
@@ -2197,6 +2228,7 @@ function TileThumb({
   onSelect,
   testId,
   className,
+  style,
 }: {
   gid: number;
   localId: number;
@@ -2206,10 +2238,12 @@ function TileThumb({
   onSelect: (gid: number) => void;
   testId: string;
   className?: string;
+  style?: CSSProperties;
 }) {
   return (
     <button
       type="button"
+      style={style}
       className={cn(
         "aspect-square w-full min-w-0 overflow-hidden rounded-sm ring-1 ring-border outline-none hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring data-[selected=true]:ring-2 data-[selected=true]:ring-(--graph-state-selected) data-[selected=true]:ring-offset-1 data-[selected=true]:ring-offset-sidebar",
         className,

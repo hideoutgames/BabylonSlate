@@ -1,4 +1,4 @@
-import { AssetRegistry, projectContentRoot } from "@haptic/assets";
+import { AssetRegistry, projectContentRoot, simpleCollidersForMeshKind } from "@haptic/assets";
 import { boxMesh, sceneGlb } from "@haptic/assets/test-support/collision-glb";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import {
   DEFAULT_SCENE_SUN_ACTOR_ID,
   defaultActorClass,
   type SerializedComponent,
+  type SerializedScene,
 } from "@haptic/core";
 import { resolveTypeVisual } from "@haptic/editor-kit";
 import {
@@ -65,7 +66,7 @@ it("places an unassigned streaming actor with an explicit empty-scene marker", (
   const entry = ENGINE_PLACE_ACTORS.find((item) => item.kind.type === "scene-streaming")!;
   const actor = spawnPlacedActor(createDefaultScene(), entry, "stream", ORIGIN);
   expect(actor.components[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
-  expect(actor.components[1]?.properties.text).toBe("No Scene");
+  expect(actor.components[1]?.properties.text).toBe("Unassigned Scene");
 });
 
 it("places a typed capture actor with an optional actor filter and no main-camera component", () => {
@@ -1152,4 +1153,18 @@ it("places an imported Model at Use Simple Collision when its file carried colli
   expect(collision("Crate", createDefaultScene("3d"))).toBe("none");
   expect(collision("Rock", createDefaultScene("2d"))).toBe("none");
   expect(collision("Rock", createDefaultScene("3d"), true)).toBe("none");
+});
+
+it("starts a placed shape solid where 3D physics can use it, with collision of its own form", () => {
+  const shapes = ENGINE_PLACE_ACTORS.filter((item) => item.kind.type === "shape");
+  const mesh = (item: (typeof shapes)[number], scene: SerializedScene, overlay = false) =>
+    spawnPlacedActor(scene, item, "actor", ORIGIN, { overlay }).components[0]!.properties;
+  const flat = createDefaultScene("2d"), solid = createDefaultScene("3d");
+  expect(shapes.map((item) => [item.title, mesh(item, solid).collisionMode, simpleCollidersForMeshKind(String(mesh(item, solid).meshKind))[0]!.name])).toEqual([
+    ["Box", "simple", "Box"], ["Sphere", "simple", "Sphere"], ["Cylinder", "simple", "Cylinder"], ["Plane", "simple", "Plane"], ["Ground", "simple", "Ground"],
+  ]);
+  for (const item of shapes) {
+    expect(mesh(item, flat).collisionMode).toBe("none");
+    expect(mesh(item, solid, true).collisionMode).toBe("none");
+  }
 });

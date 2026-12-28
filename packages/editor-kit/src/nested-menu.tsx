@@ -120,6 +120,8 @@ export interface NestedMenuProps {
   size?: "chrome" | "touch";
   align?: "start" | "center" | "end";
   contentTestId?: string;
+  /** Accessible name of a pointer-anchored menu; a triggered one is named by its trigger. */
+  label?: string;
   contentClassName?: string;
 }
 
@@ -491,6 +493,7 @@ function OverlayMenu({
   x,
   y,
   contentTestId,
+  label,
   onClose,
   besideWidth,
   parentPanels,
@@ -502,6 +505,7 @@ function OverlayMenu({
   x: number;
   y: number;
   contentTestId?: string;
+  label?: string;
   onClose: () => void;
   /**
    * Submenus: (`x`, `y`) is the parent panel's corner and this its width. The
@@ -686,6 +690,7 @@ function OverlayMenu({
         data-testid={contentTestId}
         style={{ left: position.x, top: position.y }}
         role="menu"
+        aria-label={label}
         tabIndex={-1}
         onKeyDown={onKeyDown}
       >
@@ -798,6 +803,7 @@ export function NestedMenu({
   size = "chrome",
   align = "start",
   contentTestId,
+  label,
   contentClassName,
 }: NestedMenuProps) {
   if (anchor) {
@@ -808,6 +814,7 @@ export function NestedMenu({
         x={anchor.x}
         y={anchor.y}
         contentTestId={contentTestId}
+        label={label}
         onClose={() => onOpenChange?.(false)}
       />
     );

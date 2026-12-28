@@ -137,6 +137,11 @@ export const INPUT_GAMEPAD_AXIS_NAMES = [
   "Right Stick X",
   "Right Stick Y",
 ] as const;
+/** `mouseAxis` codes: how far the mouse moved, right and up positive. */
+const MOUSE_AXES = [
+  ["MouseX", "x", "Mouse X"],
+  ["MouseY", "y", "Mouse Y"],
+] as const;
 
 /** Serialized enum members are stable strings; display labels may change. */
 export type InputKey =
@@ -151,6 +156,7 @@ export type InputKey =
   | "MouseRight"
   | "MouseBack"
   | "MouseForward"
+  | (typeof MOUSE_AXES)[number][0]
   | `Gamepad${number}Button${number}`
   | `Gamepad${number}Axis${number}`;
 
@@ -209,6 +215,13 @@ export const INPUT_KEYS: readonly InputKeyEntry[] = [
       code: String(i),
     }),
   ),
+  ...MOUSE_AXES.map(([key, code, label]): InputKeyEntry => ({
+    key,
+    label,
+    group: "Mouse",
+    device: "mouseAxis",
+    code,
+  })),
   ...Array.from({ length: 4 }, (_, pad) => [
     ...INPUT_GAMEPAD_BUTTON_NAMES.map((name, i): InputKeyEntry => ({
       key: `Gamepad${pad + 1}Button${i}`,

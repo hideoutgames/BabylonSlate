@@ -201,6 +201,26 @@ describe("Actor Tags", () => {
 });
 
 describe("Class nodes", () => {
+  it("name a component as the Components list does, and an unnamed one by its Class", async () => {
+    const graph = beginPlay([{ print: ["button", "name"] }, { print: ["text", "name"] }], [
+      graphNode(registry, "getButton", "component.getFirstOfType", { "default:classId": "2DButtonComponent" }),
+      graphNode(registry, "getText", "component.getFirstOfType", { "default:classId": "2DTextComponent" }),
+      graphNode(registry, "button", "object.getDisplayName"),
+      graphNode(registry, "text", "object.getDisplayName"),
+    ], [wire("getButton", "out", "button", "object"), wire("getText", "out", "text", "object")]);
+    const scenario = await play(graph, [
+      createActor("menu", "Menu", { components: [
+        { id: "play", classId: "2DButtonComponent", name: "Play Button", properties: {} },
+        { id: "label", classId: "2DTextComponent", properties: {} },
+      ] }),
+      createActor("probe", "Probe", { classId: "Probe" }),
+    ]);
+    scenario.stop();
+
+    expect(scenario.diagnostics()).toEqual([]);
+    expect(printed(scenario.commands)).toEqual(["Play Button", "2DTextComponent"]);
+  });
+
   it("read an object's Class and name and compare Classes", async () => {
     const graph = beginPlay([
       { print: ["class", "class"] },

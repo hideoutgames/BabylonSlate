@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ViewportMode } from "@haptic/core";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { receiveActiveAppSettingsUpdate, updateAppSettings } from "../context/app-settings-context";
@@ -124,6 +124,80 @@ describe("ViewportJoystickOverlay", () => {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("owns one pointer until it ends", () => {
+    const knob = () => (stick()!.firstElementChild as HTMLElement).style.transform;
+    const press = (init = {}) => act(() => dispatchPointerEvent(stick()!, "pointerdown", { clientX: 0, clientY: -40, ...init }));
+    const pointer = (type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel", init = {}) =>
+      act(() => dispatchPointerEvent(document.body, type, init));
+    const hold = () => {
+      const onFly = vi.fn(), onActiveChange = vi.fn();
+      renderOverlay("3d", { onFly, onActiveChange });
+      const centre = knob();
+      press();
+      expect(knob()).not.toBe(centre);
+      onActiveChange.mockClear();
+      return { onFly, onActiveChange, centre };
+    };
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each<[string, () => void]>([
+      ["it lifts anywhere on the page", () => pointer("pointerup")],
+      ["it is cancelled", () => pointer("pointercancel")],
+      ["another element takes its capture", () => {
+        act(() => { stick()!.dispatchEvent(Object.assign(new Event("lostpointercapture", { bubbles: true }), { pointerId: 1 })); });
+      }],
+      ["it moves with nothing pressed", () => pointer("pointermove", { buttons: 0 })],
+      ["a new first finger lands elsewhere", () => pointer("pointerdown", { pointerId: 2 })],
+      ["the last finger leaves the page", () => {
+        act(() => { document.body.dispatchEvent(Object.assign(new Event("touchend", { bubbles: true }), { touches: [] })); });
+      }],
+      ["the window loses focus", () => { act(() => { window.dispatchEvent(new Event("blur")); }); }],
+      ["the page is hidden", () => {
+        const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+        act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+        hidden.mockRestore();
+      }],
+    ])("springs back and stops flying when %s", (_case, end) => {
+      const { onFly, onActiveChange, centre } = hold();
+      end();
+      expect(knob()).toBe(centre);
+      expect(onActiveChange.mock.calls).toEqual([[false]]);
+      onFly.mockClear();
+      act(() => vi.advanceTimersByTime(100));
+      expect(onFly).not.toHaveBeenCalled();
+      press({ pointerId: 3 });
+      expect(knob()).not.toBe(centre);
+    });
+
+    it("ignores a second finger, a mouse and a pen while a finger holds it", () => {
+      const { onActiveChange, centre } = hold();
+      const held = knob();
+      press({ pointerId: 2, isPrimary: false, clientY: 40 });
+      press({ pointerId: 3, pointerType: "mouse", clientY: 40 });
+      press({ pointerId: 4, pointerType: "pen", clientY: 40 });
+      pointer("pointerup", { pointerId: 2, isPrimary: false });
+      pointer("pointerup", { pointerId: 3, pointerType: "mouse" });
+      expect(knob()).toBe(held);
+      expect(onActiveChange).not.toHaveBeenCalled();
+      pointer("pointerup");
+      expect(knob()).toBe(centre);
+    });
+
+    it("is not taken by a pointer that is already up", () => {
+      const onActiveChange = vi.fn();
+      renderOverlay("3d", { onActiveChange });
+      const centre = knob();
+      const capture = vi.spyOn(HTMLElement.prototype, "setPointerCapture").mockImplementation(() => { throw new DOMException("No such pointer", "NotFoundError"); });
+      press();
+      capture.mockRestore();
+      expect(knob()).toBe(centre);
+      expect(onActiveChange).not.toHaveBeenCalled();
+      press();
+      expect(knob()).not.toBe(centre);
+    });
   });
 
   // A full push flies one second's distance in each second of holding it, however few frames the device draws.

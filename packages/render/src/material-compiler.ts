@@ -114,7 +114,7 @@ const CUSTOM_GLSL_COMPILE_TIMEOUT_MS = 15_000;
 /** The wait for blocking textures, which defer the probe effect. */
 const CUSTOM_GLSL_TEXTURE_TIMEOUT_MS = 120_000;
 
-export type AuthoredSurfaceVariant = "outlineMask" | "captureDepth" | "captureNormal" | "shadowDepth";
+export type AuthoredSurfaceVariant = "outlineMask" | "captureDepth" | "captureNormal" | "shadowDepth" | "objectId";
 
 /** Names the program in a variant's link diagnostic, which the Material editor shows beside the base program's. */
 const SURFACE_VARIANT_LABELS: Record<AuthoredSurfaceVariant, string> = {
@@ -122,6 +122,7 @@ const SURFACE_VARIANT_LABELS: Record<AuthoredSurfaceVariant, string> = {
   captureDepth: "Depth capture",
   captureNormal: "Normal capture",
   shadowDepth: "Shadow depth",
+  objectId: "Selection pick",
 };
 
 interface CompileMaterialOptions {
@@ -438,6 +439,7 @@ export function compileMaterialPlan(
   const outlineMask = options.surfaceVariant === "outlineMask";
   const auxiliary = options.surfaceVariant !== undefined;
   const shadowDepth = options.surfaceVariant === "shadowDepth";
+  const objectId = options.surfaceVariant === "objectId";
   const cacheableShadowShape = !auxiliary && (plan.domain === "surface" || plan.domain === "landscape") && plan.blendMode === "opaque" &&
     plan.cost.customBlocks === 0 && plan.outputFlags.identityWorldPositionOffset;
   const material = new NodeMaterial(options.name, scene, {
@@ -449,7 +451,7 @@ export function compileMaterialPlan(
     // `plannedStockVertexStage`: its plan's vertex stage is Babylon's own (identity World Position Offset, no custom
     // blocks), known before the build that `hasStockVertexStage` waits for (`instance-pool.ts` groups by it at once).
     material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };
-    if (!auxiliary && options.overlay) drawsLayer3DWithDepth(material, plan);
+    if ((!auxiliary || objectId) && options.overlay) drawsLayer3DWithDepth(material, plan);
     if (!auxiliary && planCouldReflect(plan)) noteReflectiveMaterial(material);
     // Drawn late by the views of its Scene, with their depth to read. A Scene Layer's has none.
     if (!auxiliary && !options.overlay && plan.domain === "surface" && plan.bufferRequirements.sceneDepth) markSceneDepthMaterial(material);
@@ -458,7 +460,11 @@ export function compileMaterialPlan(
   // CEL and Screen-Space Shadows are HapticLightingBlock's scene-level defines, set from the Scene's settings.
   const readsSceneLighting = (plan.domain === "surface" || plan.domain === "landscape" || plan.domain === "decal") && !auxiliary && plan.shadingModel !== "unlit";
   const configureSurface = (material: NodeMaterial) => {
-    if (auxiliary) {
+    if (objectId) {
+      // The pick pass sorts, blends and tests the variant's draws as it would the Material's own.
+      applyAuthoredSurfaceBlend(material, plan);
+      if (options.overlay) { material.transparencyMode = Material.MATERIAL_ALPHABLEND; material.needDepthPrePass = false; }
+    } else if (auxiliary) {
       material.backFaceCulling = plan.twoSided !== true;
       material.transparencyMode = Material.MATERIAL_OPAQUE;
       material.alphaMode = Constants.ALPHA_DISABLE;
@@ -994,6 +1000,8 @@ export function compileMaterialPlan(
         if (blendsOverScene(plan.blendMode))
           outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)?.connectTo(output.opacity);
         created.push(output); outputNodes.push(output);
+      } else if (objectId) {
+        outputNodes.push(attachObjectIdOutput(plan, options, created, outputPoint));
       } else if (options.surfaceVariant === "captureDepth" || options.surfaceVariant === "captureNormal") {
         outputNodes.push(createGeometryCaptureOutput(scene, options.surfaceVariant === "captureDepth", created, plumbing));
       } else outputNodes.push(attachSurfaceShading(plan, options, created, plumbing, outputPoint));
@@ -1657,7 +1665,8 @@ function registerSurfaceVariants(
         }
       } };
     };
-    const variantRegistration = registration = registerAuthoredVariants(material, acquireVariant);
+    const variantRegistration = registration = registerAuthoredVariants(material, (kind) =>
+      kind === "objectId" && !picksByVariant(plan, options) ? undefined : acquireVariant(kind));
     if (plan.domain === "surface" && !options.water) waterVariantFactories.set(material, () => acquireVariant("water"));
     // Static opaque surfaces retain Babylon's cheap native/cached path. Water never casts, so a water variant needs none.
     if (!options.water && (!plan.outputFlags.identityWorldPositionOffset || plan.blendMode === "masked"))
@@ -2249,6 +2258,45 @@ RegisterClass(
  * Wire the authored surface channels into either the PBR shading block or a
  * direct fragment write for unlit materials.
  */
+/**
+ * Whether the `objectId` variant reproduces a surface's alpha. Water raises a translucent Material's coverage from its
+ * shaded colour, and a Scene Layer's Multiply writes its factor's alpha: the pick pass draws those Materials themselves.
+ */
+function picksByVariant(plan: MaterialBuildPlan, options: Pick<CompileMaterialOptions, "water" | "overlay">): boolean {
+  return !(options.water && plan.blendMode === "translucent") && !(options.overlay && plan.blendMode === "multiply");
+}
+
+/**
+ * The pick pass's output (`gpu-object-id-picker.ts`): the object id Babylon's fragment output writes where the surface's
+ * alpha passes 0.4, with the alpha `attachSurfaceShading` gives it and no colour, so no texture, light or fog that only
+ * colours it. A tap then compiles a fraction of the Material's program, and Materials alike in shape share one.
+ */
+function attachObjectIdOutput(
+  plan: MaterialBuildPlan,
+  options: Pick<CompileMaterialOptions, "overlay">,
+  created: NodeMaterialBlock[],
+  outputPoint: (pinId: string, name: string, asColor: boolean) => NodeMaterialConnectionPoint | null,
+): NodeMaterialBlock {
+  const fragment = new FragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_objectId`);
+  const color = createConstantBlock(`${MATERIAL_BLOCK_PREFIX}_objectIdColor`, "vec3", [0, 0, 0], true);
+  color.output.connectTo(fragment.rgb);
+  created.push(fragment, color);
+  // A Multiply surface writes its factor with alpha 1 (`MultiplyBlendFactorBlock`).
+  const opacity = options.overlay || blendsOverScene(plan.blendMode) && plan.blendMode !== "multiply"
+    ? outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)
+    : null;
+  if (options.overlay && plan.shadingModel === "unlit") {
+    const style = new OverlayStyleBlock(`${MATERIAL_BLOCK_PREFIX}_overlayStyle`);
+    created.push(style);
+    if (opacity) {
+      const alpha = new MultiplyBlock(`${MATERIAL_BLOCK_PREFIX}_overlayAlpha`);
+      opacity.connectTo(alpha.left); style.alpha.connectTo(alpha.right); alpha.output.connectTo(fragment.a);
+      created.push(alpha);
+    } else style.alpha.connectTo(fragment.a);
+  } else opacity?.connectTo(fragment.a);
+  return fragment;
+}
+
 function attachSurfaceShading(
   plan: MaterialBuildPlan,
   options: CompileMaterialOptions,

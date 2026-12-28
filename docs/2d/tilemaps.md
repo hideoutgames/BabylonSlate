@@ -40,7 +40,7 @@ Two autotiles of the same Tileset, such as grass and dirt, can meet through a tr
 
 1. Choose **New Asset > 2D > Tilemap**. It opens at once: **Paint** fills the centre, with **Palette** on the left and the **Inspector** on the right.
 2. Under **Tilesets** in the **Inspector**, tap **Add Tileset**. A map can use several Tilesets.
-3. Tap a tile in the **Palette**. Use **Search Tiles** to filter long lists.
+3. Tap a tile in the **Palette**, which shows the tiles as they stand on the sheet and scrolls sideways when the sheet is wider. Use **Search Tiles** to filter long lists.
 4. Pick a tool in the **Paint** toolbar, choose the layer in the **Paint Layer** picker, and paint. The picker and the layer selected in the **Inspector** are the same layer; when it is hidden, the toolbar shows **Layer Hidden**.
 
 | Tool | Key | Effect |

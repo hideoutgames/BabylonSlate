@@ -22,33 +22,15 @@ const MATCH = {
 /** Query words this short match only the start of a word, so `if` never matches inside `Shift`. */
 const SHORT_WORD = 3;
 
-/**
- * Ranks nodes for a typed query, best first:
- * 1. the title is the query (spaces optional);
- * 2. an alias is the query (`if` for Branch, `to int` for Parse Int), so a name another tool uses wins over titles
- *    that merely contain its words;
- * 3. the title starts with the query;
- * 4. every query word starts a title word;
- * 5. every query word starts a word of one alias (never inside one: `print` does not find `footprint`);
- * 6. every query word is inside the title, a word of three letters or fewer only at the start of a title word;
- * 7. the query (over three letters) is in the title, category or description, or every query word starts a word there.
- * Within a tier the learned score (Add Node history, `learnedScores` by row id) comes first, then the row's `weight`,
- * then the given order. A query of symbols only (`+`, `?:`) matches aliases exactly and nothing else.
- */
-export function searchPaletteNodes(
-  nodes: readonly PaletteNode[],
-  query: string,
-  learnedScores?: ReadonlyMap<string, number>,
-): PaletteNode[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [...nodes];
+/** How well a node matches a typed query, as a `MATCH` tier; null when it does not. */
+function matcherFor(needle: string): (node: PaletteNode) => number | null {
   const formula = compact(needle);
   const symbolsOnly = /^[^\p{L}\p{N}\s]+$/u.test(formula);
   const queryWords = needle.split(/\s+/);
   const inside = (text: string, words: readonly string[], word: string) =>
     word.length > SHORT_WORD ? text.includes(word) : startsAnyWord(words, word);
 
-  const tierOf = (node: PaletteNode): number | null => {
+  return (node) => {
     const aliases = node.searchAliases ?? [];
     if (symbolsOnly) return aliases.some((alias) => compact(alias) === formula) ? MATCH.exactAlias : null;
     // Spaces are optional against the Title Case title, so `BeginPlay`
@@ -70,7 +52,45 @@ export function searchPaletteNodes(
     if (queryWords.every((word) => startsAnyWord(detailWords, word))) return MATCH.detail;
     return null;
   };
+}
 
+/** The best of `candidates` for a typed query, when it matches better than every one of `shown`; learned scores and order do not count. */
+export function betterPaletteMatch(
+  candidates: readonly PaletteNode[], shown: readonly PaletteNode[], query: string,
+): PaletteNode | undefined {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return undefined;
+  const tierOf = matcherFor(needle);
+  let best: PaletteNode | undefined;
+  let bestTier = Math.min(...shown.map((node) => tierOf(node) ?? Infinity));
+  for (const node of candidates) {
+    const tier = tierOf(node);
+    if (tier !== null && tier < bestTier) { best = node; bestTier = tier; }
+  }
+  return best;
+}
+
+/**
+ * Ranks nodes for a typed query, best first:
+ * 1. the title is the query (spaces optional);
+ * 2. an alias is the query (`if` for Branch, `to int` for Parse Int), so a name another tool uses wins over titles
+ *    that merely contain its words;
+ * 3. the title starts with the query;
+ * 4. every query word starts a title word;
+ * 5. every query word starts a word of one alias (never inside one: `print` does not find `footprint`);
+ * 6. every query word is inside the title, a word of three letters or fewer only at the start of a title word;
+ * 7. the query (over three letters) is in the title, category or description, or every query word starts a word there.
+ * Within a tier the learned score (Add Node history, `learnedScores` by row id) comes first, then the row's `weight`,
+ * then the given order. A query of symbols only (`+`, `?:`) matches aliases exactly and nothing else.
+ */
+export function searchPaletteNodes(
+  nodes: readonly PaletteNode[],
+  query: string,
+  learnedScores?: ReadonlyMap<string, number>,
+): PaletteNode[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...nodes];
+  const tierOf = matcherFor(needle);
   const ranked: Array<{ node: PaletteNode; tier: number; learned: number; weight: number; order: number }> = [];
   nodes.forEach((node, order) => {
     const tier = tierOf(node);

@@ -1,7 +1,7 @@
 import type { CommandMessage } from "@haptic/bridge";
 import type { RuntimeDiagnostic } from "./diagnostics";
 import type { ScriptHostServices } from "./script-host";
-import { mapStackToAnchor, type AnchorEntry } from "./stack-map";
+import { deepStack, mapStackToAnchor, type AnchorEntry } from "./stack-map";
 import { cloneCommandValue } from "./plain-data";
 import { DESTROYED_ACCESS_DIAGNOSTIC_CODE, NULL_ACCESS_DIAGNOSTIC_CODE, destroyedAccessMessage } from "./destroyed-access";
 
@@ -21,7 +21,7 @@ interface OutputHostDeps {
 /** Script output: logs (errors also become diagnostics), failed asserts, prints, debug draws and the cursor. */
 export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostServices,
   "log" | "assertFailed" | "print" | "drawDebug" | "setCursorVisible" | "reportDestroyedAccess" | "reportNullAccess" |
-  "locateScriptNode" | "reportScriptDiagnostic"> {
+  "reportCodeMistake" | "locateScriptNode" | "reportScriptDiagnostic"> {
   /** Null and destroyed accesses already logged this session, by code, asset, node and what was touched. */
   const loggedAccesses = new Set<string>();
   /**
@@ -72,30 +72,30 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
    * A null or destroyed access, which a node can repeat every tick: logged once per node and what it touched, while
    * every repeat still reaches the session's diagnostics, so its Session Report entry counts them. Located where the
    * compiled node says when its script is loaded, else where the stack shows (an engine function a Code asset calls
-   * is compiled outside any asset), else at the node.
+   * is compiled outside any asset), else at the node. A Code mistake (a wrong member name) is reported the same way.
    */
   const reportAccess = (code: string, message: string, key: string,
-    located: Pick<AnchorEntry, "assetGuid" | "graphId" | "nodeId"> | undefined) => {
+    located: Pick<AnchorEntry, "assetGuid" | "graphId" | "nodeId"> | undefined, severity: "error" | "warning" = "error") => {
     if (deps.stopped()) return;
-    const stack = new Error().stack ?? "";
+    const stack = deepStack();
     const location: Pick<AnchorEntry, "assetGuid" | "graphId" | "nodeId" | "bodyLine"> | null =
       located && deps.anchors.has(located.assetGuid) ? located : mapStackToAnchor(stack, deps.anchors) ?? located ?? null;
     const logKey = `${code}|${location?.assetGuid ?? ""}|${location?.graphId ?? ""}|${location?.nodeId ?? ""}|` +
       `${location?.bodyLine ?? ""}|${key}`;
     if (!loggedAccesses.has(logKey)) {
       loggedAccesses.add(logKey);
-      reportError(code, "Script", message, location ?? undefined);
+      reportError(code, "Script", message, location ?? undefined, severity);
       return;
     }
     const diag: RuntimeDiagnostic = {
-      code, message, severity: "error",
+      code, message, severity,
       assetGuid: location?.assetGuid, graphId: location?.graphId, nodeId: location?.nodeId, bodyLine: location?.bodyLine,
       frameId: deps.frameId(), tickIndex: deps.tickIndex(),
     };
     deps.recordDiagnostic(diag);
     deps.emit({
       type: "diagnostic", code, message, assetGuid: diag.assetGuid, graphId: diag.graphId, nodeId: diag.nodeId,
-      bodyLine: diag.bodyLine, frameId: diag.frameId, severity: "error", logged: true,
+      bodyLine: diag.bodyLine, frameId: diag.frameId, severity, logged: true,
     });
   };
   return {
@@ -116,6 +116,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
     reportDestroyedAccess: (access) => reportAccess(DESTROYED_ACCESS_DIAGNOSTIC_CODE, destroyedAccessMessage(access),
       `${access.kind}|${access.member}|${access.classId}`, access.location),
     reportNullAccess: (access) => reportAccess(NULL_ACCESS_DIAGNOSTIC_CODE, access.message, access.message, access.location),
+    reportCodeMistake: ({ severity, code, message }) => reportAccess(code, message, message, undefined, severity),
     locateScriptNode: () => mapStackToAnchor(new Error().stack ?? "", deps.anchors),
     reportScriptDiagnostic: ({ severity, code, category, message, location }) => {
       if (deps.stopped()) return;

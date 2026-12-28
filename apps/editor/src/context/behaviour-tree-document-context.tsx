@@ -36,7 +36,7 @@ import {
   useOpenDocument,
   useRegistryState,
 } from "./document-context";
-import { useAssetGraphDiagnostics } from "../lib/document-diagnostics";
+import { useAssetGraphDiagnostics, useShownGraphRows } from "../lib/document-diagnostics";
 import { useBehaviourTreeEditingActions } from "./behaviour-tree-editing-context";
 import { useDocumentWorkspace } from "./document-workspace-context";
 
@@ -80,11 +80,14 @@ export interface BehaviourTreeDocumentContextValue {
   parentOf: (id: string) => string | null;
   blackboardAsset: IndexedAsset | undefined;
   blackboardDocument: BlackboardDocument | null;
-  /** The linked Blackboard is still being read, so `diagnostics` check no keys yet. */
+  /** The linked Blackboard is still being read, so `found` checks no keys yet. */
   blackboardLoading: boolean;
   blackboardKeys: string[];
   blackboardKeyEntries: BlackboardKey[];
+  /** The tree's problems a compile has shown. */
   diagnostics: Diagnostic[];
+  /** Everything the tree's checks find now, shown or not. */
+  found: readonly Diagnostic[];
   openClass: (classId: string) => void;
   openDocument: ReturnType<typeof useDocumentActions>["openDocument"];
   applyAssetDocumentChange: ReturnType<typeof useDocumentActions>["applyAssetDocumentChange"];
@@ -255,7 +258,8 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
     [blackboardKeyEntries],
   );
   // A new object per render would re-render every node through the graph context.
-  const diagnostics = useMemo(
+  const diagnostics = useShownGraphRows(workspaceDocumentId, documentPath);
+  const found = useMemo(
     () =>
       validateBehaviourTree(doc, {
         // The tree's own asset, as Play and Compile report it, so its rows group under it and open it.
@@ -300,6 +304,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       blackboardKeys,
       blackboardKeyEntries,
       diagnostics,
+      found,
       openClass,
       openDocument,
       applyAssetDocumentChange,
@@ -318,6 +323,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       decoratorCatalog,
       diagnostics,
       doc,
+      found,
       openClass,
       openDocument,
       paletteNodes,
@@ -335,7 +341,7 @@ export function BehaviourTreeDocumentProvider({ children }: { children: ReactNod
   const value = useBehaviourTreeDocumentState();
   const { focusNode } = useBehaviourTreeEditingActions();
   const path = useOpenDocument(value.documentId)?.ref.path;
-  useAssetGraphDiagnostics({ documentId: value.documentId, kind: "behaviour-tree", path, rows: value.blackboardLoading ? null : value.diagnostics, focusNode });
+  useAssetGraphDiagnostics({ documentId: value.documentId, kind: "behaviour-tree", path, rows: value.blackboardLoading ? null : value.found, focusNode });
   return (
     <BehaviourTreeDocumentContext.Provider value={value}>
       {children}

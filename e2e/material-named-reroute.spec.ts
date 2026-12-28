@@ -1,3 +1,4 @@
+import { compileGraph } from "./compile";
 import { expect, test, type Page } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { MATERIAL_PAYLOAD_VERSION } from "../packages/assets/src/migration";
@@ -66,6 +67,7 @@ test("a Named Reroute is created and named from Add Node, read through a usage f
   await connectMaterialPins(page, "baseColor", "out", '[data-id^="reroute.declaration-"]', "in");
   await connectMaterialPins(page, "reroute.usage:", "out", '[data-id="output"]', "baseColor");
   await expect(graph.locator(".react-flow__edge")).toHaveCount(2);
+  await compileGraph(page);
   await expect(graph.getByRole("button", { name: /\d+ Errors?/ })).toHaveCount(0);
   await shot(page, "material-named-reroute", testInfo);
 
@@ -75,6 +77,7 @@ test("a Named Reroute is created and named from Add Node, read through a usage f
   await expect(usages).toHaveCount(2);
   const second = await usages.nth(1).getAttribute("data-id");
   await connectMaterialPins(page, second!, "out", '[data-id^="reroute.declaration-"]', "in");
+  await compileGraph(page);
   await expect(declaration.getByRole("button", { name: "1 Error" })).toBeVisible();
   await shot(page, "material-named-reroute-self-use", testInfo);
   const result = page.getByTestId("material-diagnostic-material.reroute.selfUse");

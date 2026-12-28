@@ -16,9 +16,6 @@ import {
   safeFolderName,
   searchWords,
   uniqueAssetFileStem,
-  isSceneWorkspaceKind,
-  type PhysicsWorldKind,
-  type SerializedScene,
 } from "@haptic/core";
 import {
   engineParentOf,
@@ -598,21 +595,6 @@ export function visualForIndexedAsset(
     });
   }
   return resolveTypeVisual({ assetType: asset.header.type });
-}
-
-type OpenTab = { id: string; ref: { kind: string }; content: unknown };
-
-/** The Scene or Scene Layer tab new authored content goes by: the active one, else the first open one. */
-function sceneTab(documents: readonly OpenTab[], activeDocumentId: string | null): OpenTab | undefined {
-  const scenes = documents.filter((doc) => isSceneWorkspaceKind(doc.ref.kind));
-  return scenes.find((doc) => doc.id === activeDocumentId) ?? scenes[0];
-}
-
-/** The Physics World new authored content starts for: its scene tab's, always 2D in a Scene Layer; 3D when none is open. */
-export function openScenePhysicsWorld(documents: readonly OpenTab[], activeDocumentId: string | null): PhysicsWorldKind {
-  const tab = sceneTab(documents, activeDocumentId);
-  if (tab?.ref.kind === "scene-layer") return "2d";
-  return (tab?.content as SerializedScene | null | undefined)?.settings?.physicsWorld === "2d" ? "2d" : "3d";
 }
 
 /**

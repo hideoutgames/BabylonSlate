@@ -151,6 +151,8 @@ export interface EngineHandle {
    * engine's own canvas listeners, which run before a later-attached capture.
    */
   ownsGamePointer: (pointerId: number) => boolean;
+  /** True while the view has the mouse locked or has asked for it, so a mouse that loses its capture is not lost. */
+  locksMouse: () => boolean;
   /**
    * Send the current Scene Layer and canvas size through `onSceneLayerResize`
    * again. Hosts call it once their runtime exists: the report `createEngine`

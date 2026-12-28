@@ -43,7 +43,7 @@ For components without any logic, a [Prefab](../assets/prefab.md) is lighter tha
 | **Class** | The class's **Functions**, **Variables**, **Events**, **Event Dispatchers** and **Interfaces**. Use **+** on a section to add one. Each entry shows its kind: a type color for variables (a square for a Delegate), and for functions, events, [Event Dispatchers](event-dispatchers.md) and interfaces the icon their nodes show left of the title, such as **E** for events, a gamepad for input events, a plain **ƒ** for Pure functions, a clock for functions that wait and a plug for interface implementations. In a [Scene Script or Scene Layer Script](scene-scripts.md#reach-your-actors), **Variables** ends with a collapsed **Scene Actors** folder of read-only references to the placed actors. |
 | **Inspector** | Settings of the selected node or class member. |
 | **Compiler Results** | Errors and warnings for this class; [Diagnostics](diagnostics.md) lists every code. |
-| **Prefab** | Actor classes only: a preview of the components with gizmos. |
+| **Prefab** | Actor classes only: a preview of the components with gizmos. It opens in 2D or 3D as the open Scene is, or the Startup Scene while no Scene is open; the **2D** / **3D** button changes the view until you close the tab. |
 | **Components** | Actor classes only: the component tree and **Add Component**. |
 
 A new class starts with the events its parent uses most, such as [Event Begin Play](class/event-begin-play.md) and [Event Tick](class/event-tick.md) for actors. Each event gets its own row; an event you add later starts a new row below the graph.

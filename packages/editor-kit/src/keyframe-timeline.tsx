@@ -15,6 +15,7 @@ import { ChevronDownIcon, ChevronRightIcon, ZoomInIcon, ZoomOutIcon } from "luci
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 import { holdDelayMs } from "./gesture-timing";
+import { useScaledHeight } from "./touch-ui";
 import {
   fitKeyframeView,
   keyAt,
@@ -98,7 +99,7 @@ export interface KeyframeTimelineProps {
   fitToken?: number;
   /** Above the track list, beside the ruler (a filter field). */
   header?: ReactNode;
-  /** Track list and lane row height; 24 px by default, 44 for touch. */
+  /** Track list and lane row height; 24 px at the current Touch Target Size by default. */
   rowHeight?: number;
   "aria-label": string;
   className?: string;
@@ -234,11 +235,13 @@ export function KeyframeTimeline({
   onLengthChange,
   fitToken,
   header,
-  rowHeight = 24,
+  rowHeight: ownRowHeight,
   "aria-label": ariaLabel,
   className,
   "data-testid": testId,
 }: KeyframeTimelineProps) {
+  const defaultRowHeight = useScaledHeight(24);
+  const rowHeight = ownRowHeight ?? defaultRowHeight;
   const scrollRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);

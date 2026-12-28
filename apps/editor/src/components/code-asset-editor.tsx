@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleXIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleXIcon, ExternalLinkIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
 import {
   CODE_ASSET_TYPE,
   codeSourceFileName,
@@ -17,6 +17,7 @@ import { useOptionalValidation } from "../context/validation-context";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { asRecord } from "../lib/as-record";
+import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
@@ -115,6 +116,7 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
  */
 export function CodeAssetEditor({ active }: { active: boolean }) {
   const { documentId, code, path, parentClass, assets, commit } = useCodeDocument();
+  const lock = useAuthoringLock();
   const latest = useRef(code);
   latest.current = code;
   const onCommit = useCallback((source: string) => commit({ ...latest.current, source }, "source"), [commit]);
@@ -208,6 +210,12 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
       {codeExternalEditorHost() && path ? (
         <div className="flex min-h-[var(--chrome-row,28px)] shrink-0 items-center justify-end gap-1 border-b bg-panel-header px-2" data-testid="code-toolbar">
           <CodeOpenExternally path={path} />
+        </div>
+      ) : null}
+      {lock.readOnly ? (
+        <div role="status" className="flex min-h-[var(--chrome-row,28px)] shrink-0 items-center gap-2 border-b bg-muted/40 px-2 text-xs text-muted-foreground" data-testid="code-read-only">
+          <LockIcon className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate">{lock.reason}</span>
         </div>
       ) : null}
       <KeyboardAwareEditorArea ref={areaRef} className="min-h-0 flex-1 bg-background" {...draftArea(flush)} data-testid="code-source-editor">

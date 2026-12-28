@@ -19,6 +19,7 @@ const PULSE_CODES: readonly string[] = [...TOUCH_PULSE_GESTURES, MOTION_CODES.sh
 /** A pad that never reported a control has no keys. */
 const NO_PAD_KEYS: readonly string[] = [];
 import { InputBindingProfile } from "./input-bindings";
+import { mappingsUseMouseAxis } from "./mappings";
 import type {
   ActionBinding,
   ActionMapping,
@@ -59,6 +60,8 @@ export interface ResolvedInputTick {
   /** Began, Moved (one per contact per tick) and Ended or Cancelled records in input order. */
   touchEvents: TouchInput[];
   deviceMotion: DeviceMotionState;
+  /** Whether the mouse is locked to the game view. */
+  mouseLocked: boolean;
 }
 
 /** A pointer holding its primary button: a finger, a pen tip or the left mouse button. */
@@ -97,6 +100,9 @@ interface ResolverInternals {
   liftedContacts: Contact[];
   /** This tick's gesture and motion values by `touch` binding code. */
   recognizedValues: Map<string, number>;
+  /** How far the mouse moved this tick, by `mouseAxis` binding code. */
+  mouseMovement: { x: number; y: number };
+  mouseLocked: boolean;
 }
 
 function modifiersMatch(
@@ -233,6 +239,11 @@ function axisBindingValue(
       const raw = state.gamepadAxes.get(binding.code) ?? 0;
       return applyAxisShape(raw, binding);
     }
+    case "mouseAxis": {
+      // A distance, not a deflection: it has no dead zone.
+      const raw = binding.code === "y" ? state.mouseMovement.y : binding.code === "x" ? state.mouseMovement.x : 0;
+      return raw === 0 ? 0 : applyAxisTuning(raw, binding);
+    }
     default:
       return 0;
   }
@@ -308,6 +319,8 @@ export class InputResolver {
     contacts: new Map(),
     liftedContacts: [],
     recognizedValues: new Map(),
+    mouseMovement: { x: 0, y: 0 },
+    mouseLocked: false,
   };
 
   private readonly gestures = new GestureRecognizer();
@@ -319,18 +332,21 @@ export class InputResolver {
   /** `mappingKeysShared` for the mappings object it was computed from; a binding change replaces that object. */
   private keysSharedFor: InputMappings | null = null;
   private keysShared = false;
-  /** `modifiersUsed` and `pairs` for the mappings object they were computed from; a binding change replaces it. */
+  /** `modifiersUsed`, `pairs` and `mouseAxisUsed` for the mappings object they were computed from; a binding change replaces it. */
   private rulesFor: InputMappings | null = null;
   /** Every modifier some binding on a control requires, by `device:code`. */
   private modifiersUsed = new Map<string, number>();
   /** Each axis mapping's stick pairs (`stickPairs`), by mapping index. */
   private pairs: Array<Map<number, number>> = [];
+  private mouseAxisUsed = false;
   /** A gamepad's `${pad}:${index}` control keys by index, made once per pad and index. */
   private readonly padKeys = new Map<number, string[]>();
   // Scratch `resolve` rewrites each tick; none of it leaves the resolver.
   private readonly heldNow = new Set<string>();
   private readonly heldByName = new Map<string, boolean>();
   private readonly axisValues: Axis2DValue[] = [];
+  /** Each axis mapping's mouse movement, which adds to its clamped `axisValues`. */
+  private readonly axisMovements: Axis2DValue[] = [];
   readonly bindings: InputBindingProfile;
   /** The resolver whose mappings, tilt calibration and view size this one follows (`follower`). */
   private source: InputResolver | null = null;
@@ -368,10 +384,18 @@ export class InputResolver {
     this.state.contacts.clear();
     this.state.liftedContacts.length = 0;
     this.state.recognizedValues.clear();
+    this.state.mouseMovement = { x: 0, y: 0 };
+    this.state.mouseLocked = false;
     this.gestures.reset();
     this.motion.reset();
     this.inputStates = {};
     return this.resolve([]);
+  }
+
+  /** Whether an Input Axis reads how far the mouse moves, with the bindings as they stand. */
+  get usesMouseAxis(): boolean {
+    this.refreshRules();
+    return this.mouseAxisUsed;
   }
 
   /** Calibrate Tilt: the device's current pose becomes zero tilt. */
@@ -458,6 +482,9 @@ export class InputResolver {
     const axisValues = this.axisValues;
     while (axisValues.length < this.mappings.axes.length) axisValues.push({ x: 0, y: 0 });
     axisValues.length = this.mappings.axes.length;
+    const axisMovements = this.axisMovements;
+    while (axisMovements.length < axisValues.length) axisMovements.push({ x: 0, y: 0 });
+    axisMovements.length = axisValues.length;
     // One pass reads every binding once and updates both per-asset `inputs` and
     // name-keyed `actions`.
     this.refreshRules();
@@ -496,6 +523,9 @@ export class InputResolver {
         const pairs = this.pairs[index]!;
         let x = 0;
         let y = 0;
+        const moved = axisMovements[index]!;
+        moved.x = 0;
+        moved.y = 0;
         const bindings = mapping.bindings;
         for (let i = 0; i < bindings.length; i++) {
           const binding = bindings[i]!;
@@ -519,6 +549,11 @@ export class InputResolver {
           }
           if (yields(binding)) continue;
           const amount = axisBindingValue(binding, this.state);
+          if (binding.device === "mouseAxis") {
+            if (twoD && binding.component === "y") moved.y += amount;
+            else moved.x += amount;
+            continue;
+          }
           if (twoD && binding.component === "y") y += amount;
           else x += amount;
         }
@@ -531,7 +566,8 @@ export class InputResolver {
           value.x = clamp(x);
           value.y = 0;
         }
-        recordInput(mapping, twoD ? "2d" : "1d", twoD ? { x: value.x, y: value.y } : value.x);
+        // The other controls clamp to a full deflection; how far the mouse moved is a distance, added whole.
+        recordInput(mapping, twoD ? "2d" : "1d", twoD ? { x: value.x + moved.x, y: value.y + moved.y } : value.x + moved.x);
       });
     };
 
@@ -551,6 +587,7 @@ export class InputResolver {
     // same results unless mappings share an `inputs` key.
     let dirty = false;
     let keysShared: boolean | undefined;
+    const movement = { x: 0, y: 0 };
     for (const event of events) {
       switch (event.kind) {
         case "key": {
@@ -674,6 +711,14 @@ export class InputResolver {
           // Tilt and shake reach bindings with the gestures, after the event loop.
           this.motion.apply(event);
           break;
+        case "mouseMove":
+          // The tick's whole movement replaces the last tick's after the loop, as recognized values do.
+          movement.x += event.dx;
+          movement.y += event.dy;
+          break;
+        case "mouseLock":
+          this.state.mouseLocked = event.locked;
+          break;
         default:
           break;
       }
@@ -691,8 +736,10 @@ export class InputResolver {
     for (const [code, value] of this.motion.step(inputDt)) recognized.set(code, value);
     // Recognition neither reads nor writes what `sample` does, so an idle
     // tick's first sample can run here, still reading the earlier values.
-    if (idle && !sameRecognizedValues(this.state.recognizedValues, recognized)) sample();
+    const last = this.state.mouseMovement;
+    if (idle && (last.x !== movement.x || last.y !== movement.y || !sameRecognizedValues(this.state.recognizedValues, recognized))) sample();
     this.state.recognizedValues = recognized;
+    this.state.mouseMovement = movement;
     sample();
     const previousHeld = this.state.previousHeldActions;
     previousHeld.clear();
@@ -703,8 +750,14 @@ export class InputResolver {
     // Assets sharing a display name add up like the bindings of one asset.
     const sums1D = new Map<string, number>();
     const sums2D = new Map<string, Axis2DValue>();
+    const movements = new Map<string, Axis2DValue>();
     this.mappings.axes.forEach((mapping, index) => {
       const value = axisValues[index]!;
+      const moved = axisMovements[index]!;
+      if (moved.x !== 0 || moved.y !== 0) {
+        const total = movements.get(mapping.name) ?? { x: 0, y: 0 };
+        movements.set(mapping.name, { x: total.x + moved.x, y: total.y + moved.y });
+      }
       if (mapping.kind === "2d") {
         const sum = sums2D.get(mapping.name) ?? { x: 0, y: 0 };
         sums2D.set(mapping.name, { x: sum.x + value.x, y: sum.y + value.y });
@@ -716,11 +769,16 @@ export class InputResolver {
     const axes2D: Record<string, Axis2DValue> = {};
     for (const [name, sum] of sums2D) {
       clampLength(sum);
+      const moved = movements.get(name);
+      if (moved) {
+        sum.x += moved.x;
+        sum.y += moved.y;
+      }
       axes2D[name] = sum;
       // A 2D axis is also readable as its magnitude for getAxis callers.
       axes[name] = Math.hypot(axes2D[name]!.x, axes2D[name]!.y);
     }
-    for (const [name, sum] of sums1D) axes[name] = clamp(sum);
+    for (const [name, sum] of sums1D) axes[name] = clamp(sum) + (movements.get(name)?.x ?? 0);
 
     for (const [key, value] of Object.entries(inputs)) {
       if (value.held && !value.started && this.inputStates[key]?.held)
@@ -738,6 +796,7 @@ export class InputResolver {
       touches,
       touchEvents,
       deviceMotion: this.motion.state(),
+      mouseLocked: this.state.mouseLocked,
     };
   }
 
@@ -856,6 +915,7 @@ export class InputResolver {
     }
     this.modifiersUsed = used;
     this.pairs = this.mappings.axes.map(stickPairs);
+    this.mouseAxisUsed = mappingsUseMouseAxis(this.mappings);
   }
 
   private mappingKeysShared(): boolean {

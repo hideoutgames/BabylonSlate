@@ -50,7 +50,7 @@ describe("SceneLayer controls", () => {
     expect(input.down(1, hits(), 400, 225)).toBe(true);
     input.move(1, 400, 175); // world +2 Y -> local +1 X; 75% rounds to 8.
     expect(visual.properties.value).toBe(8);
-    expect(visual.surfaces.find(part => part.role === "thumb")!.mesh.position.x).toBeCloseTo(1.2);
+    expect(visual.surfaces.find(part => part.role === "thumb")!.mesh.position.x).toBeCloseTo(1.08); // The thumb is 0.4 of the track's 4, so its center travels 3.6.
     input.move(1, 400, -500);
     input.release(1);
     expect(events.filter(event => event.action === "commit")).toEqual([
@@ -67,6 +67,21 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.value).toBe(6);
   });
 
+  it.each(["2DSliderComponent", "2DRangeSliderComponent"].flatMap((classId) => ["horizontal", "vertical"].map((orientation) => ({ classId, orientation }))))(
+    "keeps the thumbs of a $orientation $classId inside the track, and drags to both ends", ({ classId, orientation }) => {
+    const vertical = orientation === "vertical";
+    const { visual, input, hits } = setup(classId, { orientation, value: 0, lowerValue: 0, upperValue: 10, ...(vertical ? { width: 1, height: 4 } : {}) });
+    const reach = () => visual.surfaces.filter((part) => part.role === "thumb" && part.mesh.isEnabled())
+      .map(({ mesh }) => vertical ? Math.abs(mesh.position.y) + mesh.scaling.y / 2 : Math.abs(mesh.position.x) + mesh.scaling.x / 2);
+    for (const past of [500, -500]) {
+      for (const edge of reach()) expect(edge).toBeCloseTo(2);
+      input.down(1, hits(), 400, 225);
+      input.move(1, vertical ? 400 : 400 + past, vertical ? 225 - past : 225); input.release(1);
+    }
+    expect(visual.properties[classId === "2DSliderComponent" ? "value" : "lowerValue"]).toBe(0);
+    for (const edge of reach()) expect(edge).toBeCloseTo(2);
+  });
+
   it("retains capture across runtime state updates, rejects second-finger stealing and cancels hidden controls", () => {
     const { binding, visual, root, input, hits, events } = setup();
     input.down(1, hits(), 400, 225);
@@ -76,7 +91,7 @@ describe("SceneLayer controls", () => {
     input.move(2, 800, 225); input.release(2);
     expect(visual.properties.value).toBe(8);
     input.move(1, 425, 225);
-    expect(visual.properties.value).toBe(15);
+    expect(visual.properties.value).toBe(16);
     root.setEnabled(false); input.refresh();
     expect(input.owns(1)).toBe(false);
     expect(events.some(event => event.action === "commit")).toBe(false);
@@ -111,8 +126,8 @@ describe("SceneLayer controls", () => {
 
   it.each([
     { value: 0, start: 350, move: 425, expected: [0, 8] },
-    { value: 10, start: 450, move: 375, expected: [3, 10] },
-    { value: 5, start: 400, move: 375, expected: [3, 5] },
+    { value: 10, start: 450, move: 375, expected: [2, 10] },
+    { value: 5, start: 400, move: 375, expected: [2, 5] },
   ])("expands coincident range handles at $value in the first drag direction", ({ value, start, move, expected }) => {
     const { input, visual, hits } = setup("2DRangeSliderComponent", { lowerValue: value, upperValue: value });
     input.down(1, hits(), start, 225);
@@ -198,6 +213,28 @@ describe("SceneLayer controls", () => {
     expect(texts.some(({ text }) => text === "Low")).toBe(true);
   });
 
+  it.each([
+    ["2DSliderComponent", { value: 3 }, "value", { ArrowRight: 4, ArrowLeft: 2, ArrowUp: null, ArrowDown: null }],
+    ["2DSliderComponent", { value: 3, orientation: "vertical" }, "value", { ArrowRight: null, ArrowLeft: null, ArrowUp: 4, ArrowDown: 2 }],
+    ["2DRangeSliderComponent", { lowerValue: 3, upperValue: 7 }, "lowerValue", { ArrowRight: 4, ArrowLeft: 2, ArrowUp: null, ArrowDown: null }],
+    ["2DNumericInputComponent", { value: 3 }, "value", { ArrowRight: 4, ArrowLeft: 2, ArrowUp: null, ArrowDown: null }],
+    ["2DDropdownComponent", { options: ["a", "b", "c"], selectedIndex: 1 }, "selectedIndex", { ArrowRight: 2, ArrowLeft: 0, ArrowUp: null, ArrowDown: null }],
+  ] as const)("steps a focused %s with %o along its axis and leaves the arrows across it to focus navigation", (classId, properties, field, expected) => {
+    for (const [arrow, value] of Object.entries(expected)) {
+      const { visual, input, key } = setup(classId, properties);
+      input.syncFocus(visual.mesh, true);
+      expect([arrow, key(arrow), visual.properties[field]]).toEqual([arrow, value !== null, value ?? (properties as Record<string, unknown>)[field]]);
+    }
+  });
+
+  it("walks an open Dropdown's list with Up and Down, stopping at its first and last option", () => {
+    const { visual, input, key } = setup("2DDropdownComponent", { options: ["a", "b", "c"], selectedIndex: 0 });
+    input.syncFocus(visual.mesh, true);
+    key("Enter");
+    const after = (arrow: string) => { expect(key(arrow)).toBe(true); return visual.properties.selectedIndex; };
+    expect(["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowUp", "ArrowUp"].map(after)).toEqual([1, 2, 2, 1, 1, 0, 0]);
+  });
+
   it("reports that Escape closes something only while the focused Dropdown is open", () => {
     // Editor Play leaves every other Escape to the host, which stops Play.
     const { input, visual, key } = setup("2DDropdownComponent", { options: ["First", "Second"] });
@@ -227,12 +264,12 @@ describe("SceneLayer controls", () => {
     input.syncFocus(visual.mesh, true);
     expect(visual.focused).toBe(true);
     expect(events).toEqual([]);
-    key("ArrowUp");
+    key("ArrowRight");
     expect(visual.properties.value).toBe(4);
     input.down(1, hits(440, 220), 440, 220); input.release(1);
     expect(visual.properties.value).toBe(5);
     input.syncFocus(visual.mesh, false);
-    expect(key("ArrowUp")).toBe(false);
+    expect(key("ArrowRight")).toBe(false);
     expect(events.some(event => event.action === "focus" || event.action === "blur")).toBe(false);
   });
 
