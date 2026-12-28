@@ -23,6 +23,6 @@ Runs when the command it defines is entered in the console.
 
 ## Notes
 
-- Use it in a DebugCommand class to create your own console command.
+- Only in Debug Command classes: create a Class with **Debug Command** as its parent for each console command. In any other class it is an error in **Compiler Results**. A command runs without an object, so find the actors it acts on with a node such as [**Get Actor of Class**](get-actor-of-class.md).
 - Each parameter becomes an output. Int and Bool parameters keep their type, String and Enum parameters arrive as strings, and any other type is a Float.
 - A Debug Command written in Code sets the same settings with `static override debugCommand` and takes its parameters from its `run` method ([Debug Commands in Code](../code.md#debug-commands)).

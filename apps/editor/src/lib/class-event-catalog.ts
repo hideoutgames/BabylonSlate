@@ -159,7 +159,6 @@ const ACTOR_EVENT_TYPE_IDS = [
   "flow.event.tick",
   PHYSICS_TICK_EVENT_TYPE,
   "flow.event.destroyed",
-  "flow.event.commandRun",
   "flow.event.hit",
   "flow.event.beginOverlap",
   "flow.event.endOverlap",
@@ -251,19 +250,21 @@ function implementsTickableObject(options: ClassEventOptions | undefined, chain:
 /**
  * Whether a lineage-gated lifecycle event (On Init, On Game Loaded,
  * Scalability Changed, the Game Instance scene events, the SceneSubsystem
- * events) is legal on this class chain. Other events are not lineage-gated
+ * events) or On Command Run, which has no Self, is legal on this class chain. Other events are not lineage-gated
  * and always pass.
  */
 export function isLineageNativeEventAllowed(
   eventType: string,
   chain: readonly string[],
 ): boolean {
+  if (eventType === "flow.event.commandRun") return chain.includes("DebugCommand");
   if (!LINEAGE_NATIVE_EVENT_TYPES.has(eventType)) return true;
   return lineageNativeEventTypes(chain).has(eventType);
 }
 
 /** Engine bases whose catalog declares a lineage lifecycle event, root order. */
 export function lineageNativeEventBases(eventType: string): string[] {
+  if (eventType === "flow.event.commandRun") return ["DebugCommand"];
   const bases = ENGINE_CLASS_SCRIPT_APIS.filter((api) =>
     (api.nativeEvents ?? []).some((event) => event.eventType === eventType),
   ).map((api) => api.classId);
@@ -549,7 +550,7 @@ export function isScriptCatalogNodeAllowed(
       implementsTickableObject(options, chain);
   }
   if (nodeId === "flow.event.commandRun") {
-    return chain.includes("Actor") || chain.includes("DebugCommand");
+    return chain.includes("DebugCommand");
   }
   return !isBtLeafEvent && !isFinish && !isReturn && !isBlackboard;
 }

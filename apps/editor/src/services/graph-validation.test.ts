@@ -4774,6 +4774,17 @@ describe("Create Object and Tickable Object", () => {
       .map((entry) => [entry.code, entry.nodeId ?? null, entry.severity]);
   const empty: SerializedGraph = { nodes: [], edges: [] };
 
+  it("keeps On Command Run to Debug Command classes, in Add Node and in a graph that has it", () => {
+    const lineage = (id: string) => ({ Cheat: "DebugCommand", MoreCheats: "Cheat", DebugCommand: "Object", ...parents } as Record<string, string>)[id];
+    const run = { id: "run", type: "flow.event.commandRun", position: { x: 0, y: 0 }, data: { commandName: "give" } };
+    for (const [classId, parentClass, allowed] of [["Cheat", "DebugCommand", true], ["MoreCheats", "Cheat", true], ["Hero", "Actor", false], ["Inventory", "GameSubsystem", false]] as const) {
+      expect(scriptPaletteNodes(registry, { parentClass, classId, parentOf: lineage }).some((node) => node.id === run.type), classId).toBe(allowed);
+      const found = validateSerializedGraph({ nodes: [run], edges: [] }, { assetGuid: classId, graphId: "main", classId, parentOf: lineage })
+        .filter((entry) => entry.code === "event.wrong_lineage").map((entry) => entry.message);
+      expect(found, classId).toEqual(allowed ? [] : ["Event On Command Run only runs on Debug Command Classes, so it never runs here. Delete the event."]);
+    }
+  });
+
   it("runs On Init on a plain Object class without a lineage error", () => {
     const init = { id: "init", type: "flow.event.init", position: { x: 0, y: 0 }, data: {} };
     expect(codes("Counter", { nodes: [init], edges: [] })).toEqual([]);
