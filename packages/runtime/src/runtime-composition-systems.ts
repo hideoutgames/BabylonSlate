@@ -460,6 +460,7 @@ export function createTickPipeline(rt: RuntimeComposition, options: RuntimeDrive
     paused: () => rt.paused,
     stopped: () => rt.stopped,
     runTick: () => runTick(rt),
+    tickAborted: () => rt.announceHeld(),
     settlePauseChanges: () => rt.settlePauseChanges(),
     frameId: () => rt.frameId,
     liveActors: () => rt.renderSlots.size,

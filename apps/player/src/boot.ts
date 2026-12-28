@@ -1250,7 +1250,8 @@ function initializePlayer(
     if (command.type === "snapshotLayout")
       handle.applyCommand(command as never);
     applyPlayerEngineCommand(handle, command);
-    const realized = (command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized") && runtime;
+    const realized = (command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized" ||
+      command.type === "sceneBegan" || command.type === "sceneStreamBegan") && runtime;
     if (realized && !runtime!.copySnapshot(snapBuf)) heldRealized.push(command);
     else {
       if (realized) handle.pushSnapshot(snapBuf);
