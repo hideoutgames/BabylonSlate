@@ -11,7 +11,8 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
  * uploads to a resource stays real, so the context's state stays what the Engine believes it is and nothing
  * allocated or uploaded meanwhile is lost. The canvas shows no new frame meanwhile (what it shows is the browser's to
  * decide: its last composited frame, or an emptied drawing buffer). Ending it forgets each program's cached uniform
- * values, which the stubbed uploads never reached, so the next draws upload them again.
+ * values, which the stubbed uploads never reached, so the next draws upload them again, and puts back whatever stood
+ * on the context for a stubbed call before (`gl-state-filter.ts`).
  */
 const STUBBED = [
   "drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements",
@@ -51,10 +52,17 @@ export function stubWebGlDraws(engine: AbstractEngine, on: boolean): boolean {
   const context = target._gl;
   if (restore || !context) return false;
   const names = stubbedCalls(context);
-  // Own properties shadow the prototype's methods, which deleting them brings back.
+  // Own properties shadow the prototype's methods, which deleting them brings back. A call another layer already stands
+  // on the context for (the state filter's draws, which first make the element binding that waits) is given back as it
+  // was: deleting it would leave the bare method, and that binding unmade from then on.
+  const standing = names.map((name) => Object.getOwnPropertyDescriptor(context, name));
   for (const name of names) context[name] = noop;
   stubs.set(engine, () => {
-    for (const name of names) delete context[name];
+    names.forEach((name, index) => {
+      const previous = standing[index];
+      if (previous) Object.defineProperty(context, name, previous);
+      else delete context[name];
+    });
     for (const effect of Object.values(target._compiledEffects ?? {})) {
       const pipeline = effect.getPipelineContext() as { _valueCache?: Record<string, unknown> } | null;
       if (pipeline?._valueCache) pipeline._valueCache = {};
