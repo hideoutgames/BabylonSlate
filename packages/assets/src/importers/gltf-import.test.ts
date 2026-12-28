@@ -60,6 +60,12 @@ describe("importing a glTF file", () => {
     expect(await textures({ source: 1, extensions })).toEqual({ made: ["Thing_BarkPng"], sampled: 1, notices: [] });
   });
 
+  it("keeps the texels of an image as the file stores them, without the gamma a browser would apply", async () => {
+    const chunk = (type: string) => [0, 0, 0, 0, ...Array.from(type, (character) => character.charCodeAt(0)), 0, 0, 0, 0];
+    const results = await importFile({ ...drawn, materials: [{}], images: [image("Bark", [...PNG, ...chunk("gAMA"), ...chunk("IDAT")], "image/png")] }, [TRIANGLE]);
+    expect([...results.find((result) => result.type === "Texture")!.chunks[0]!.data]).toEqual([...PNG, ...chunk("IDAT")]);
+  });
+
   it("stores a file that requires what it can do without as one the loader takes", async () => {
     const [model] = await importFile({ ...drawn, ...withMaterial({ KHR_materials_sheen: { sheenColorFactor: [1, 1, 1] } }), extensionsRequired: ["KHR_materials_sheen", "KHR_mesh_quantization"] }, [TRIANGLE]);
     expect(splitGlbJsonBin(model!.chunks[0]!.data)!.json.extensionsRequired).toEqual(["KHR_mesh_quantization"]);

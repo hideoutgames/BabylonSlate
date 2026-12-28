@@ -12,6 +12,7 @@ import { normalizeModelPayload, DEFAULT_MODEL_IMPORT_SCALE } from "../model-payl
 import { normalizeSkeletonPayload } from "../skeleton-payload";
 import { findMatchingSkeleton } from "../skeleton-match";
 import { nextCopyName } from "../unique-names";
+import { withoutColorProfile } from "./image-color-profile";
 import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
 import { takeGltfCollision } from "./gltf-collision";
@@ -138,7 +139,7 @@ function importFromBrowse(
     }
     const guid = newAssetGuid();
     imageGuids.push(guid);
-    const chunks = [{ id: "pixels", kind: "pixels", mime: image.mime, data: image.bytes }];
+    const chunks = [{ id: "pixels", kind: "pixels", mime: image.mime, data: withoutColorProfile(image.bytes) }];
     // Recorded like an image import's, so Downsample, encode padding and
     // overlay sizes use the source size rather than the encoded one.
     const size = sniffSourceImageSize(image.bytes);
