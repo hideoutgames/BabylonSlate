@@ -1,6 +1,7 @@
 /**
  * The water surface's rest grid: graded and uniform axes, river strips, the cell budgets Water Mesh Density scales and
- * Global Water's recentre on whole cells (`updateLayout`).
+ * how Global Water follows the camera (`updateLayout`): its dense cells by whole cells, so near water keeps its vertices
+ * where they are, and its outer lines with the camera itself (`gridFollowShift`), so the water beyond does not step with them.
  */
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
@@ -13,6 +14,7 @@ import { sceneWaterQualityDeviceClamp, sceneWaterQualityRevision } from "./rende
 import { sceneBlends } from "./water-mesh-blend-data";
 import { writeRestPositions } from "./water-mesh-rest-data";
 import { L_BUDGET, L_CX, L_CZ, L_EXTENT, L_STEP, L_VERSION, type Surface } from "./water-mesh-surface";
+import { WATER_FOLLOW_STRETCH } from "./water-shader-defines";
 import { unfittedCameraPlanes } from "./ortho-depth-fit";
 
 /** Dense cells of an axis with `count` cells: the middle half. */
@@ -33,6 +35,24 @@ function denseCentre(min: number, max: number, spacing: number, camera: number, 
   if (uniformFits(min, max, spacing, budget)) return 0;
   const half = denseCells(axisCells(min, max, spacing, budget)) * spacing / 2;
   return Math.max(min + half, Math.min(max - half, Math.round(camera / spacing) * spacing));
+}
+
+/**
+ * How far a Global grid vertex moves along one axis with the camera's `remainder` past the snapped centre, for its place
+ * `line` on that axis (from the centre) and the dense cells' `half` extent, all in local units: not at all on the dense
+ * cells, and by the whole remainder beyond three quarters of a dense cell from their edge. Between, the move is limited to
+ * −2/3 and +2 times the distance `d` from the edge, outward positive. So the moved distance rises between 1/3 and 3 times
+ * as fast as `d`: a gap of any width keeps at least a third of it, and no line crosses or meets another. A limit by
+ * distance, not by line, as the first outer gaps are far narrower than the remainder.
+ *
+ * `beyond` (X only) is how far the vertex's row lies past the dense rows: twice that frees its dense columns too. Far rows
+ * keep only some of those (`thinnedGridIndices`), so moved by a whole cell they would not land on each other. Columns
+ * of one row still keep their order, and as a row stays straight every triangle keeps its winding.
+ * The vertex shader computes the same (`vertexWaveSource`).
+ */
+export function gridFollowShift(line: number, remainder: number, half: number, beyond = 0): number {
+  const d = Math.max(Math.abs(line) - half, 0), side = line < 0 ? -1 : 1, free = (WATER_FOLLOW_STRETCH - 1) * beyond;
+  return side * Math.min(Math.max(side * remainder, -Math.max((1 - 1 / WATER_FOLLOW_STRETCH) * d, free)), Math.max((WATER_FOLLOW_STRETCH - 1) * d, free));
 }
 
 /** Fixed endpoints, dense world-sized cells around `center` (`denseCentre`), smoothly graded outer cells. */
@@ -154,7 +174,7 @@ export const RECENTRED = 1, REBUILT = 2;
 export type LayoutChange = typeof UNCHANGED | typeof RECENTRED | typeof REBUILT;
 
 /**
- * Keeps the rest grid current. When Global Water's centre only moves by whole cells, the grid is the same one
+ * Keeps the rest grid current, and every frame Global Water's `follow`. When Global Water's centre only moves by whole cells, the grid is the same one
  * translated (its lines are fixed offsets from the snapped centre, and every other rest input is uniform over open
  * water), so only its rest positions move: `RECENTRED`, with no per-vertex rest data, allocation or new buffers (on the
  * GPU path the shader moves the uploaded grid by `gridOffset`: no upload either). An Ocean's grid keeps its cells and
@@ -199,6 +219,8 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     }
     extent = Math.max(256 * UNITS_PER_METRE, (camera ? unfittedCameraPlanes(camera).far : 1000 * UNITS_PER_METRE) * 1.2);
     cx = Math.round(local.x * sx / step) * step / sx; cz = Math.round(local.z * sz / step) * step / sz;
+    const half = denseCells(budget) * step / 2, follow = s.follow;
+    follow[0] = local.x - cx; follow[1] = local.z - cz; follow[2] = half / sx; follow[3] = half / sz;
   }
   // Finite layouts depend only on the body and the volume's rotation/scale, so the camera never reshapes them. A blending
   // finite body extends its grid toward finite neighbours, or past its per-pixel seam (`SurfaceBlend.reach`).

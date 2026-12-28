@@ -60,6 +60,8 @@ export const WATER_DETAIL_LEVELS: Readonly<Record<WaterShadingDetail, number>> =
 export const WATER_NODE_BLEND_DEFINE = "HAPTIC_WATER_NODE_BLEND";
 /** Where a water node graph reads `hapticWaterBlend`: its Water Waves node's blend scaling, or its Water Colors node's shares. */
 export const WATER_BLEND_ATTRIBUTE_CONDITION = `defined(${WATER_BLEND_DEFINE}) || defined(${WATER_NODE_BLEND_DEFINE})`;
+/** A gap between Global Water's outer lines keeps between a third and three times its width as they follow the camera (`gridFollowShift`). */
+export const WATER_FOLLOW_STRETCH = 3;
 /** The reflection march's step count define (Reflection Steps, a compile-time loop bound). */
 export const SSR_STEPS = "HAPTIC_WATER_SSR_STEPS";
 /**

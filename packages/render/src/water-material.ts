@@ -65,6 +65,7 @@ export {
   WATER_WAVES_HANDOFF,
   WATER_HOST_VARYING,
   WATER_HOST_HANDOFF,
+  WATER_FOLLOW_HANDOFF,
   waterWaveNodeSources,
   waterBlendCullSource,
   stripShaderComments,
