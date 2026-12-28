@@ -55,7 +55,7 @@ import { drawWhateverTheView } from "./play-view-culling";
 import { notePassListed } from "./pass-list-signal";
 import { drawsInsidePlanes, obliqueNearPlane, type ObliqueScratch, type TargetArea } from "./planar-mirror";
 import {
-  bindPortalSurface, createPortalSurfaceBinding, portalFallbackTexture, registerPortalEyes, registerPortalViewDrawer, SCENE_VIEWER, withPortalViewer,
+  bindPortalSurface, createPortalSurfaceBinding, markBuiltInPortalMaterial, portalFallbackTexture, registerPortalEyes, registerPortalViewDrawer, SCENE_VIEWER, withPortalViewer,
   type PortalPicture, type PortalSurfaceBinding,
 } from "./portal-surface-state";
 import { registerViewOpenings } from "./portal-openings";
@@ -998,6 +998,7 @@ function builtInPortalMaterial(scene: Scene): NodeMaterial {
   material.build(false);
   material.doNotSerialize = true;
   builtInMaterials.set(scene, material);
+  markBuiltInPortalMaterial(material);
   material.onDisposeObservable.addOnce(() => { if (builtInMaterials.get(scene) === material) builtInMaterials.delete(scene); });
   return material;
 }

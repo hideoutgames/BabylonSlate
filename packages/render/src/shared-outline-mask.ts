@@ -35,6 +35,7 @@ import { SHARED_OUTLINE_MASK_SHADER } from "./shared-outline-shaders";
 import type { EffectCompileFailure } from "./effect-compile-failure";
 import { acquireAuthoredOutlineVariant, type AuthoredOutlineVariant } from "./material-compiler";
 import { isBuiltInMirrorMaterial } from "./mirror-surface-state";
+import { isBuiltInPortalMaterial } from "./portal-surface-state";
 import { bindMeshLatticeDeformer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { LATTICE_SAMPLER, LATTICE_UNIFORMS } from "./lattice-deformer-shader";
 import { drawsViewportWires } from "./viewport-shading-mode";
@@ -42,7 +43,7 @@ import { drawsViewportWires } from "./viewport-shading-mode";
 /** Built-in Materials whose coverage the mask reproduces from their textures; a compiled Surface Material has a variant. */
 const BUILT_IN_COVERAGE = new Set(["StandardMaterial", "PBRMaterial", "PBRMetallicRoughnessMaterial", "PBRSpecularGlossinessMaterial", "BackgroundMaterial"]);
 export function reproducesOutlineCoverage(source: Material): boolean {
-  return isBuiltInMirrorMaterial(source) || BUILT_IN_COVERAGE.has(source.getClassName());
+  return isBuiltInMirrorMaterial(source) || isBuiltInPortalMaterial(source) || BUILT_IN_COVERAGE.has(source.getClassName());
 }
 const warnedGeometryCoverage = new WeakSet<Material>();
 /**

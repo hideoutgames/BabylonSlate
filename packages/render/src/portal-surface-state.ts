@@ -1,4 +1,5 @@
 import { Constants } from "@babylonjs/core/Engines/constants";
+import type { Material } from "@babylonjs/core/Materials/material";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import type { ThinTexture } from "@babylonjs/core/Materials/Textures/thinTexture";
 import type { Matrix } from "@babylonjs/core/Maths/math.vector";
@@ -57,6 +58,17 @@ export function portalSurfaceBinding(mesh: AbstractMesh | null | undefined): Por
 /** A Portal component's surface: a Portal Material reads its view there, and shows a stand-in on any other mesh. */
 export function isPortalSurfaceMesh(mesh: AbstractMesh | null | undefined): boolean {
   return !!mesh && bindings.has(mesh);
+}
+
+const builtInMaterials = new WeakSet<Material>();
+
+/** Marks the scene's built-in portal material: it covers its whole opening. */
+export function markBuiltInPortalMaterial(material: Material): void {
+  builtInMaterials.add(material);
+}
+
+export function isBuiltInPortalMaterial(material: Material): boolean {
+  return builtInMaterials.has(material);
 }
 
 /** One black texel, bound where a surface has no picture. Made with the scene's first portal, disposed with the scene. */

@@ -20,6 +20,7 @@ import {
 } from "./portals";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { sceneShadowController, type ViewShadows } from "./shadow-controller";
+import { reproducesOutlineCoverage } from "./shared-outline-mask";
 
 /** NullEngine has no GPU: the real owner plans and places; each view it would draw is recorded instead. */
 type Drawn = { eye: number[]; forward: number[]; meshes: string[]; preparedOnly?: true };
@@ -276,6 +277,8 @@ describe("a portal's surface", () => {
   it("keeps its whole opening under a Material that is no Portal Material, and says so once", () => {
     const { portal, scene } = host();
     const mesh = portal("a", null, [0, 0, 0]), own = mesh.material;
+    // Selected, it is outlined whole, which is what the built-in surface covers.
+    expect(reproducesOutlineCoverage(own!)).toBe(true);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const brick = new StandardMaterial("Brick", scene);
     mesh.material = brick;
