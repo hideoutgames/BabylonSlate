@@ -562,6 +562,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       codeClassIds: new Set(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path))),
       // `extends` names a class: the Code classes by the names their sources declare, and the graph Classes.
       parentCatalog: codeParentCatalog(assets),
+      typeSchemas: collectGraphTypeSchemas(assets),
     };
   };
 

@@ -18,6 +18,7 @@ import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
 import { codeGraphCompileClasses, codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
 import { codeParentCatalog } from "./code-header";
+import { codeInterfaceValueSource } from "./code-interfaces";
 import { compileGraphDocument, compileGraphDocuments } from "../services/script-compiler";
 import { docsCodeBlock } from "../testing/code-docs-examples";
 
@@ -416,6 +417,19 @@ describe("Code calling an interface on another object", () => {
     } finally {
       s.runtime.stop();
     }
+  });
+
+  it("reads an Enum output as its first member and a Structure output as a new value when nothing answers", () => {
+    const pins: GraphClassMemberPin[] = [
+      { name: "Team", typeId: "enum", typeClassId: "team", direction: "out" },
+      { name: "Stats", typeId: "struct", typeClassId: "stats", direction: "out" },
+    ];
+    const source = codeInterfaceValueSource({ guid: GUID, name: "Teamed", path: "assets/Teamed.scriptinterface.hasset", methods: [{ id: "Read", name: "Read", pins }] }, {
+      enums: { team: { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }] } },
+      structs: { stats: { name: "Stats", fields: [{ id: "f-health", name: "Health", typeId: "int", defaultValue: 100 }] } },
+    });
+    const value = new Function(`return ${source};`)() as { methods: { read: { outputs: Array<{ field: string; fallback(): unknown }> } } };
+    expect(value.methods.read.outputs.map((output) => [output.field, output.fallback()])).toEqual([["team", "Red"], ["stats", { Health: 100 }]]);
   });
 
   it("reaches a graph Class's implementation as a function on the object, by the camelCase of its name", async () => {

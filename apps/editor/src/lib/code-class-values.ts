@@ -16,6 +16,7 @@
  */
 import { isCodeIdentifier } from "@haptic/core";
 import { CODE_ENGINE_CLASSES } from "@haptic/object-model";
+import type { DefaultSchemas } from "@haptic/scripting";
 import type { CodeCompileResult } from "./code-compile";
 import { CODE_API_SCOPE, type CodeApiParse } from "./code-api-compile";
 import { CODE_EVENT_DISPATCHER, type CodeSourceDiagnostic } from "./code-source";
@@ -26,7 +27,8 @@ export type CodeNameValue =
   | { kind: "class"; classId: string }
   /** `functions`: its functions' camelCase names, when known (a saved header's or a compiled source's). */
   | { kind: "library"; classId: string; editorOnly: boolean; functions?: readonly string[] }
-  | { kind: "interface"; iface: CodeInterfaceAsset };
+  /** `schemas`: the project's types, for the values its functions' outputs read when nothing answers. */
+  | { kind: "interface"; iface: CodeInterfaceAsset; schemas?: DefaultSchemas };
 
 /** JavaScript's standard globals and the Code API's names, which a class value never replaces. */
 const RESERVED_GLOBALS = new Set([
@@ -119,6 +121,7 @@ export function codeClassValues(
   graphClasses: Iterable<string>,
   extras: {
     interfaces?: readonly CodeInterfaceAsset[];
+    typeSchemas?: DefaultSchemas;
     /** Whether a class is a Function Library, and an Editor Function Library; null for any other class. */
     libraryOf?: (classId: string) => "game" | "editor" | null;
     /** A library's functions by camelCase name, its parents' included, when known. */
@@ -140,7 +143,7 @@ export function codeClassValues(
   };
   for (const [name, entries] of codeClasses) for (const entry of entries) add(name, classValue(entry.classId));
   for (const classId of graphClasses) add(classId, classValue(classId));
-  for (const iface of extras.interfaces ?? []) add(codeInterfaceIdentifier(iface.name), { kind: "interface", iface });
+  for (const iface of extras.interfaces ?? []) add(codeInterfaceIdentifier(iface.name), { kind: "interface", iface, ...(extras.typeSchemas ? { schemas: extras.typeSchemas } : {}) });
   return new Map([
     ...[...found].flatMap(([name, values]) => values.length === 1 && isCodeIdentifier(name) ? [[name, values[0]!] as const] : []),
     ...[...CODE_ENGINE_CLASSES].map(([name, classId]) => [name, { kind: "class", classId }] as const),
@@ -151,7 +154,7 @@ export function codeClassValues(
 function valueSource(value: CodeNameValue): string {
   if (value.kind === "class") return JSON.stringify(value.classId);
   if (value.kind === "library") return `${CODE_API_SCOPE}.library(${JSON.stringify(value.classId)})`;
-  return codeInterfaceValueSource(value.iface);
+  return codeInterfaceValueSource(value.iface, value.schemas);
 }
 
 /**

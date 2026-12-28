@@ -38,6 +38,7 @@ export {
 } from "./asset-registry-types";
 export * from "./member-pin-type";
 export * from "./type-defaults";
+export { structFieldDefaultLiteral, typeDefaultLiteral, type DefaultSchemas } from "./type-default-literal";
 export * from "./data-values";
 export * from "./data-catalog";
 export * from "./enum-switch-pins";

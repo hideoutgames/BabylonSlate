@@ -13,10 +13,10 @@ import {
   VEC2,
   VEC3,
   VEC4,
-  defaultValueLiteral,
   ENGINE_EASING_CURVE_ENUM_ID,
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
+import { missingValue } from "./type-default";
 import { hasValueTypePin, valueIndexOf } from "./map";
 import { arrayMutator } from "./array-map";
 import { NEARLY_EQUAL_TOLERANCE } from "./math";
@@ -265,7 +265,7 @@ const ARRAY_NODES: NodeDefinition[] = [
     inputs: [pin("size", "Size", "in", INT)],
     body: (ctx, input) => {
       const target = ctx.node.pins.find((entry) => entry.id === "target")?.type;
-      const fill = defaultValueLiteral(target?.kind === "array" ? target.element : T);
+      const fill = missingValue(ctx, target?.kind === "array" ? target.element : T);
       return `{ const __n = Math.max(0, Math.min(Math.trunc(Number(${input("size")}) || 0), 100000)); __c.length = Math.min(__c.length, __n); while (__c.length < __n) __c.push(${fill}); }`;
     },
   }),

@@ -4,11 +4,13 @@ import {
   localVariableIdent,
   objectRef,
   pinTypeForVariable,
+  type CodegenContext,
   type GraphPin,
   type PinType,
 } from "@haptic/scripting";
 import { declaredValueUnit, defaultActorClassForComponent, mapDefaultLiteral } from "@haptic/core";
 import { selfPin, subject } from "./self-pin";
+import { missingValue } from "./type-default";
 
 export {
   localVariableIdent,
@@ -102,11 +104,12 @@ export function objectLiteralKey(name: string): string {
  * result omits keeps the output type's default instead of `undefined`.
  */
 export function assignResultFields(
+  ctx: Pick<CodegenContext, "defaultLiteral">,
   outputs: ReadonlyArray<{ key: string; slot: string; type: PinType }>,
   call: string,
 ): string {
   const fields = outputs
-    .map((output) => `${objectLiteralKey(output.key)}: ${output.slot} = ${defaultValueLiteral(output.type)}`)
+    .map((output) => `${objectLiteralKey(output.key)}: ${output.slot} = ${missingValue(ctx, output.type)}`)
     .join(", ");
   return `({ ${fields} } = ${call} ?? {});`;
 }

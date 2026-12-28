@@ -95,6 +95,13 @@ export type CodegenContext = {
    * returning its identifier so hot loops allocate nothing for constant fallbacks.
    */
   poolConstant?(literal: string): string;
+  /**
+   * The value a missing `type` reads as: an Enum's first member, a new value of a Structure (each field at its default),
+   * the type's own default for any other. A new object at each evaluation.
+   */
+  defaultLiteral?(type: PinType): string;
+  /** What a value of Structure `guid` that lacks its field `name` reads for it; undefined for a field the project does not have. */
+  fieldDefaultLiteral?(guid: string, name: string): string | undefined;
   /** Allocate a function-local scalar temporary name (`__u0`, …), declared only when used. */
   allocTemp?(): string;
   /**

@@ -1,6 +1,5 @@
 import {
   BY_REFERENCE_ARGS_KEY,
-  defaultValueLiteral,
   jsIdent,
   pin,
   type NodeDefinition,
@@ -21,6 +20,7 @@ import {
   pinTypeForVariable,
 } from "./member-pins";
 import { shareIfContainerType } from "./cow-helpers";
+import { missingValue } from "./type-default";
 
 /** A Call of a Pure function (`pure` copied from its member): no exec pins, evaluated where its outputs are read. */
 function isPureCall(properties: Record<string, unknown>): boolean {
@@ -145,7 +145,7 @@ export const functionCallNodes: NodeDefinition[] = [
         const result = ctx.shared?.(invoked) ?? invoked;
         return Object.fromEntries(outPins.map((pinDef) => [
           pinDef.id,
-          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${defaultValueLiteral(pinDef.type)}`,
+          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${missingValue(ctx, pinDef.type)}`,
         ]));
       }
       const latent =
@@ -157,6 +157,7 @@ export const functionCallNodes: NodeDefinition[] = [
         return;
       }
       ctx.emit(assignResultFields(
+        ctx,
         outPins.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })),
         call,
       ));
@@ -198,7 +199,7 @@ export const functionCallNodes: NodeDefinition[] = [
         const result = ctx.shared?.(invoked) ?? invoked;
         return Object.fromEntries(outPins.map((pinDef) => [
           pinDef.id,
-          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${defaultValueLiteral(pinDef.type)}`,
+          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${missingValue(ctx, pinDef.type)}`,
         ]));
       }
       // The parent's implementation waits when the function is latent anywhere in the lineage.
@@ -210,6 +211,7 @@ export const functionCallNodes: NodeDefinition[] = [
         return;
       }
       ctx.emit(assignResultFields(
+        ctx,
         outPins.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })),
         call,
       ));

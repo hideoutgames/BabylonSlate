@@ -10,11 +10,11 @@ import {
   BOXED_WILDCARD,
   BOOL,
   RESOLVING_WILDCARD,
-  defaultValueLiteral,
   objectRef,
   type PinType,
 } from "@haptic/scripting";
 import { liveReferenceCall } from "./live-reference";
+import { missingValue } from "./type-default";
 
 const RESERVED = new Set([
   "break",
@@ -272,7 +272,7 @@ export const debugNodes: NodeDefinition[] = [
       const fnName = `execScript_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
       const isAsync = Boolean(ctx.node.properties.async);
       const outDecls = outputs
-        .map((o) => `  let ${o.name} = ${defaultValueLiteral(o.type)};`)
+        .map((o) => `  let ${o.name} = ${missingValue(ctx, o.type)};`)
         .join("\n");
       const outReturn = `{ ${outputs.map((o) => o.name).join(", ")} }`;
       const params = ["ctx", ...inputs.map((i) => i.name)].join(", ");

@@ -2,7 +2,6 @@ import {
   pin,
   pinTypeForVariable,
   arrayOf,
-  defaultValueLiteral,
   isComparableFieldType,
   isSortableFieldType,
   structFieldNodeEnumMembers,
@@ -19,7 +18,9 @@ import {
 } from "@haptic/scripting";
 import { arrayMutator } from "./array-map";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
+import { MUTATOR_TARGET_PIN } from "./container-mutator";
 import { hoistedCall } from "./hoisted-helper";
+import { missingValue } from "./type-default";
 import { VALUE_HELPERS, VALUE_KEY_KINDS } from "./map";
 
 const T = RESOLVING_WILDCARD;
@@ -31,12 +32,16 @@ function constant(ctx: Pick<CodegenContext, "poolConstant">, literal: string): s
   return ctx.poolConstant?.(literal) ?? literal;
 }
 
-/**
- * The picked field's value in item `item`, as Break Structure reads it: a field the value lacks (added to the
- * Structure after the value was made) reads as its type's default.
- */
-function fieldRead(ctx: Pick<CodegenContext, "poolConstant">, item: string, name: string, type: PinType): string {
-  const fallback = defaultValueLiteral(type);
+type FieldContext = Pick<CodegenContext, "poolConstant" | "defaultLiteral" | "fieldDefaultLiteral">;
+
+/** What an item of type `itemType` that lacks the field reads for it, as Break Structure does: the field's default. */
+function fieldDefault(ctx: FieldContext, itemType: PinType | undefined, name: string, type: PinType): string {
+  return (itemType?.kind === "structRef" ? ctx.fieldDefaultLiteral?.(itemType.guid, name) : undefined) ?? missingValue(ctx, type);
+}
+
+/** The picked field's value in item `item`, as Break Structure reads it. */
+function fieldRead(ctx: FieldContext, item: string, itemType: PinType | undefined, name: string, type: PinType): string {
+  const fallback = fieldDefault(ctx, itemType, name, type);
   const read = `(${item})?.[${JSON.stringify(name)}]`;
   return `(${read} ?? ${fallback.startsWith("{") ? constant(ctx, fallback) : fallback})`;
 }
@@ -50,7 +55,8 @@ function sortByFieldBody(ctx: CodegenContext, input: (pinId: string) => string):
   const field = structFieldNodePickedField(ctx.node.properties);
   const type = field ? pinTypeForVariable(field) : undefined;
   if (!field || !type || !isSortableFieldType(type)) return "";
-  const read = fieldRead(ctx, "__v", field.name, type);
+  const target = ctx.node.pins.find((entry) => entry.id === MUTATOR_TARGET_PIN)?.type;
+  const read = fieldRead(ctx, "__v", target?.kind === "array" ? target.element : undefined, field.name, type);
   const key = type.kind === "enumRef"
     ? `${constant(ctx, JSON.stringify(structFieldNodeEnumMembers(ctx.node.properties)))}.indexOf(${read})`
     : read;
@@ -69,11 +75,11 @@ function findByFieldCodegen(ctx: CodegenContext): Record<string, string> {
   const field = structFieldNodePickedField(ctx.node.properties);
   const type = field ? pinTypeForVariable(field) : undefined;
   const itemType = outputPinType(ctx, "item");
-  const missing = defaultValueLiteral(itemType ?? T);
+  const missing = missingValue(ctx, itemType ?? T);
   if (!field || !type || !isComparableFieldType(type)) return { item: missing, index: "-1", found: "false" };
   const byValue = VALUE_KEY_KINDS.has(type.kind);
   if (byValue) ctx.hoist(VALUE_HELPERS);
-  const fallback = defaultValueLiteral(type);
+  const fallback = fieldDefault(ctx, itemType, field.name, type);
   const scan = hoistedCall(
     ctx,
     byValue ? "__arr_findByFieldValue" : "__arr_findByField",

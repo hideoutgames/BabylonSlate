@@ -5,10 +5,10 @@ import {
   BOOL,
   RESOLVING_WILDCARD,
   arrayOf,
-  defaultValueLiteral,
 } from "@haptic/scripting";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
+import { missingValue } from "./type-default";
 import { hasValueTypePin, hoistPlainValueTest, MAKE_CONTAINER_MAX_COUNT, valueIndexOf } from "./map";
 import { MAKE_ARRAY_ITEM_TYPE, readContainerItemType } from "./container-item-type";
 import { containerMutator, type ContainerMutatorSpec } from "./container-mutator";
@@ -31,7 +31,7 @@ function itemIndexExpr(ctx: Ctx, array: string, item: string): string {
 
 function outFallback(ctx: Ctx, pinId = "out"): string {
   const outPin = ctx.node.pins.find((entry) => entry.id === pinId);
-  return defaultValueLiteral(outPin?.type ?? RESOLVING_WILDCARD);
+  return missingValue(ctx, outPin?.type ?? RESOLVING_WILDCARD);
 }
 
 function lazyOrFallback(ctx: Ctx, lookupExpr: string, fallback: string): string {
