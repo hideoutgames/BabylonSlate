@@ -2118,8 +2118,8 @@ export class ProjectService {
         check();
         return value;
       } catch (error) {
-        // Reload Project ends the reads of the project it reads again, which start over.
-        if (this.sourceSession !== session && project && project === this.assetRegistry && attempt < 3) {
+        // Reload Project ends the reads of the project it reads again, which start over; Close Project's end for good.
+        if (this.sourceSession !== session && project && project === this.encodeRegistry() && attempt < 3) {
           session = this.sourceSession;
           continue;
         }
