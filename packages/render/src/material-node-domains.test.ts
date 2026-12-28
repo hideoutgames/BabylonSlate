@@ -167,4 +167,33 @@ describe("every Material node", () => {
       return null;
     })).toEqual({});
   });
+
+  /** Read at the position before World Position Offset, which only the vertex stage has: carried to the pixels from it. */
+  const BEFORE_THE_OFFSET = new Set(["input.worldPosition", "landscape.uv", "landscape.height"]);
+  /** Interpolated between vertices they keep their value: uniforms, constants and what the mesh holds per vertex. */
+  const SAME_INTERPOLATED = /^(const|param)\.|^input\.(time|uv|vertexColor|cameraPosition|objectPosition|waterSurface)$|^landscape\.layers$/;
+
+  it.each(["surface", "landscape"] as const)("runs per pixel for a %s input when World Position Offset reads it too", async (domain) => {
+    let both = 0;
+    expect(await failures(offered(domain), async (definition) => {
+      const pin = outputs(definition).find(({ type }) => type !== "texture");
+      if (!pin) return null;
+      const alone = empty(domain);
+      place(alone, definition);
+      read(alone, domain, [{ node: "probe", pin: pin.id, type: pin.type }]);
+      const shared = structuredClone(alone);
+      wire(shared, "probe", pin.id, shared.nodes[0]!.id, "worldPositionOffset");
+      const lowered = lowerMaterialDocument(shared);
+      if (!lowered.ok) return lowered.diagnostics.every(({ code }) => code === "material.stageMismatch") ? null : JSON.stringify(lowered.diagnostics);
+      both += 1;
+      const body = (source: string) => {
+        const text = source.split("// Fragment shader")[1]!;
+        // The names of locals and varyings count up through both stages.
+        return text.slice(text.indexOf("void main")).replace(/([A-Za-z_])\d+\b/g, "$1");
+      };
+      const [expected, actual] = [body(await shader(alone)), body(await shader(shared))];
+      return BEFORE_THE_OFFSET.has(definition.type) || SAME_INTERPOLATED.test(definition.type) || actual === expected ? null : "reads another value in the pixel stage";
+    })).toEqual({});
+    expect(both).toBeGreaterThan(70);
+  });
 });

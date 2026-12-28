@@ -508,7 +508,11 @@ export function compileMaterialPlan(
   // Blocks are named by the operation's place in the plan, never its node id, so Materials of one graph shape generate
   // the same shader text and share a program (`shareCompiledProgram`).
   const blockNames = new Map(plan.operations.map((operation, index) => [operation.id, materialOperationBlockName(index)]));
-  const blockNameOf = (operation: MaterialOperation): string => blockNames.get(operation.id)!;
+  /** The operations being realized for the vertex stage which the pixel stage gets blocks of its own for. */
+  let vertexCopies: ReadonlySet<string> = new Set();
+  /** The same operations while the pixel stage's blocks are realized. */
+  let pixelCopies: ReadonlySet<string> = new Set();
+  const blockNameOf = (operation: MaterialOperation): string => `${blockNames.get(operation.id)!}${vertexCopies.has(operation.id) ? "_vertex" : ""}`;
   // A root-level parameter marked Per Instance reads each mesh's value from an instanced attribute. A decal's box
   // carries only the decal's own instance rows, so in the Decal domain it stays a uniform.
   const isPerInstance = (operation: MaterialOperation) => isPerInstanceOperation(plan, operation);
@@ -602,7 +606,7 @@ export function compileMaterialPlan(
     return block.output;
   };
 
-  const convertedPoints = new Map<string, NodeMaterialConnectionPoint>();
+  const convertedPoints = new Map<string, { operationId: string; point: NodeMaterialConnectionPoint }>();
   const pointForOperand = (
     operand: MaterialOperand,
     name: string,
@@ -618,7 +622,7 @@ export function compileMaterialPlan(
     if (!operand.conversions?.length) return point;
     const key = JSON.stringify([operand.operationId, operand.pinId, operand.conversions]);
     const cached = convertedPoints.get(key);
-    if (cached) return cached;
+    if (cached) return cached.point;
     for (const [index, conversion] of operand.conversions.entries()) {
       const blockName = operationBlockName(`${name}_resize${index}`);
       if (componentCount(conversion.from) < componentCount(conversion.to)) {
@@ -643,7 +647,7 @@ export function compileMaterialPlan(
         point = conversion.to === "float" ? split.x : conversion.to === "vec2" ? split.xyOut : split.xyzOut;
       }
     }
-    convertedPoints.set(key, point);
+    convertedPoints.set(key, { operationId: operand.operationId, point });
     return point;
   };
 
@@ -750,7 +754,8 @@ export function compileMaterialPlan(
           operation,
           name: blockNameOf(operation),
           resolveTexture: options.resolveTexture,
-          plumbing,
+          // As World Position: a node World Position Offset reads too keeps the position before the offset.
+          plumbing: pixelCopies.has(operation.id) && operation.nodeType === "landscape.uv" ? { ...plumbing, worldPosition: plumbing.restWorldPosition } : plumbing,
         }),
       );
     } catch (error) {
@@ -844,7 +849,12 @@ export function compileMaterialPlan(
   };
 
   if ((plan.domain === "surface" || plan.domain === "landscape")) {
-    const vertexIds = collectWorldPositionOffsetOperationIds(plan);
+    const vertexIds = collectOperationIds(plan, [plan.outputs.worldPositionOffset]);
+    // A node both stages read is built once in each, as Unreal compiles an expression per stage: one block would run per
+    // vertex, and the pixels would read its value interpolated between them.
+    const pixelIds = collectOperationIds(plan, Object.entries(plan.outputs).flatMap(([pinId, operand]) => (pinId === "worldPositionOffset" ? [] : [operand])));
+    const shared = new Set(plan.operations.filter(({ id, nodeType }) => vertexIds.has(id) && pixelIds.has(id) && !readsAlikeInBothStages(nodeType)).map(({ id }) => id));
+    vertexCopies = shared;
     if (!realizeOperations(vertexIds)) return fail();
     const offsetOperand = plan.outputs.worldPositionOffset ?? null;
     if (!plan.outputFlags.identityWorldPositionOffset && offsetOperand) {
@@ -857,6 +867,10 @@ export function compileMaterialPlan(
         applyWorldPositionOffset(MATERIAL_BLOCK_PREFIX, created, plumbing, offset);
       }
     }
+    vertexCopies = new Set();
+    pixelCopies = shared;
+    for (const id of shared) realized.delete(id);
+    for (const [key, { operationId }] of convertedPoints) if (shared.has(operationId)) convertedPoints.delete(key);
     applyLatticeDeformerPlumbing(MATERIAL_BLOCK_PREFIX, created, plumbing, scene, plan.operations.some((operation) => operation.nodeType === "input.worldTangent"));
     if (!realizeOperations()) return fail();
     if (plumbing.clipPosition && plumbing.worldPosition) {
@@ -2087,9 +2101,7 @@ function connectParticleBlend(
   blend.blendColor.connectTo(target);
 }
 
-function collectWorldPositionOffsetOperationIds(
-  plan: MaterialBuildPlan,
-): Set<string> {
+function collectOperationIds(plan: MaterialBuildPlan, roots: readonly (MaterialOperand | null | undefined)[]): Set<string> {
   const ids = new Set<string>();
   const { operations } = planIndex(plan);
   const visit = (operand: MaterialOperand | null | undefined): void => {
@@ -2102,10 +2114,22 @@ function collectWorldPositionOffsetOperationIds(
       visit(input);
     }
   };
-  visit(plan.outputs.worldPositionOffset);
+  for (const root of roots) visit(root);
   return ids;
 }
 
+/**
+ * Nodes one set of blocks serves both stages of: uniforms, constants and textures, the values a mesh holds per vertex
+ * (interpolated either way), and the water blocks that build themselves in each stage. World Position is among them: it
+ * is the position before World Position Offset, which only the vertex stage has.
+ */
+const SAME_IN_BOTH_STAGES: ReadonlySet<string> = new Set([
+  "input.time", "input.uv", "input.vertexColor", "input.vertexPosition", "input.vertexNormal", "input.objectPosition", "input.cameraPosition",
+  "input.worldPosition", "landscape.height", "landscape.layers", "input.waterWaves", "input.waterSurface", MATERIAL_GLOBAL_PARAMETER_NODE_TYPE,
+]);
+function readsAlikeInBothStages(nodeType: string): boolean {
+  return nodeType.startsWith("const.") || nodeType.startsWith("param.") || SAME_IN_BOTH_STAGES.has(nodeType);
+}
 
 /**
  * Add an authored world-space vec3 to the plumbed world position, then keep w.
