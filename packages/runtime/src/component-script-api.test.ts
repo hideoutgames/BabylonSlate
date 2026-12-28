@@ -12,6 +12,7 @@ import {
   type SerializedScene,
   type SerializedSceneLayer,
 } from "@haptic/core";
+import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
@@ -41,6 +42,29 @@ function script(source: string, extra?: Partial<CompiledScript>): CompiledScript
     entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
     ...extra,
   };
+}
+
+/** Spawns engine class `classId` from an actor in a layer, and from one in the world, where it has no layer. */
+async function spawnBare(classId: string): Promise<void> {
+  const hud: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: "HUD", actors: [createActor("maker", "Maker", { classId: "Hero" })] };
+  const commands: CommandMessage[] = [];
+  const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: sceneOf([]), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+  await runtime.loadScripts([script("export function Make(ctx) { ctx.args.out.push(ctx.spawnActor(ctx.args.classId, { position: { x: 10, y: 20, z: 0 } })); }",
+    { parentClassId: "SceneLayerActor", entryPoints: [{ name: "Make", event: "Make", isAsync: false }] })]);
+  runtime.realizePlayWorld();
+  const layer = runtime.createSceneLayer("hud", 0)!;
+  const out: Actor[] = [];
+  runtime.invokeScriptEvent("Hero", "Make", runtime.getWorld().findActor(`${layer.guid}:maker`)!, { classId, out });
+  expect(out[0]).toMatchObject({ classId, sceneLayerId: layer.guid, components: [] });
+  expect(out[0]!.scriptTransform.position).toMatchObject({ x: 10, y: 20 });
+  runtime.tick();
+  expect(runtime.getWorld().findActor(out[0]!.guid)).toBe(out[0]);
+  expect(runtime.spawnScriptedActor({ classId })).toBeNull();
+  expect(commands.some((command) => command.type === "log" && /spawns only into a Scene Layer/.test(command.message))).toBe(true);
+  runtime.removeSceneLayer(layer.guid);
+  runtime.tick();
+  expect(out[0]!.destroyed).toBe(true);
+  runtime.stop();
 }
 
 describe("component script API", () => {
@@ -868,6 +892,14 @@ export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ct
     // The wide view did draw the corner elsewhere.
     expect(find("corner").transform.position.x).toBeCloseTo(1400);
     runtime.stop();
+  });
+
+  it("spawns the bare Scene Layer Actor into the layer of the actor that spawns it", async () => {
+    await spawnBare("SceneLayerActor");
+  });
+
+  it("spawns the bare Scene Layer Actor Switcher into the layer of the actor that spawns it", async () => {
+    await spawnBare("SceneLayerActorSwitcher");
   });
 
   it("Particle Play stamps componentId on setParticlePlaying", async () => {
