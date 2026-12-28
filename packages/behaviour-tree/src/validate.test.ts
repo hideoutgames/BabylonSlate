@@ -78,7 +78,6 @@ describe("validateBehaviourTree", () => {
       id: "need",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "none",
-      observedKeys: ["alert"],
       properties: { key: "missing" },
     });
     const diags = validateBehaviourTree(doc, {
@@ -133,10 +132,77 @@ describe("validateBehaviourTree messages", () => {
     task.classId = "bt.task.setBlackboard";
     task.properties = { key: "", value: true };
     task.services.push({ id: "svc", classId: "bt.service.setBlackboard", intervalMs: 500, randomDeviationMs: 0, properties: { key: "" } });
-    task.decorators.push({ id: "dec", classId: "bt.decorator.blackboardIsSet", abortMode: "none", observedKeys: [], properties: { key: "Target" } });
+    task.decorators.push({ id: "dec", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "Target" } });
+    task.decorators.push({ id: "cmp", classId: "bt.decorator.compareBlackboardValue", abortMode: "none", properties: { key: "", op: "eq", value: "" } });
     expect(messages(doc, ["Target"])).toEqual([
       ["warning", "bt.missing_key", "task", "Set Blackboard has no Key chosen, so it does nothing. Choose a Blackboard key."],
+      ["warning", "bt.missing_key", "task", "Compare Blackboard Value (decorator) has no Key chosen, so it keeps its node from running. Choose a Blackboard key."],
       ["warning", "bt.missing_key", "task", "Set Blackboard (service) has no Key chosen, so it does nothing. Choose a Blackboard key."],
     ]);
+    task.classId = "bt.task.moveToBlackboardKey";
+    task.decorators = [];
+    task.services = [];
+    expect(messages(doc, ["Target"])).toEqual([
+      ["warning", "bt.missing_key", "task", "Move to Blackboard Key has no Blackboard Key chosen, so it fails. Choose a Blackboard key."],
+    ]);
+  });
+
+  it("warns for a Play Animation with no clip and a Play Sound with no Audio, until each has one", () => {
+    const doc = createDefaultBehaviourTree();
+    const task = doc.nodes.find((node) => node.id === "task")!;
+    const rows = (classId: string, properties: Record<string, unknown>) => {
+      Object.assign(task, { classId, properties });
+      return messages(doc);
+    };
+    expect(rows("bt.task.playAnimation", { clipKind: "sprite", clipAssetGuid: "" })).toEqual([
+      ["warning", "bt.missing_asset", "task", "Play Animation has no Clip Asset chosen, so it fails. Choose one in the Inspector."],
+    ]);
+    expect(rows("bt.task.playSound", { volume: 1 })).toEqual([
+      ["warning", "bt.missing_asset", "task", "Play Sound has no Audio chosen, so it fails. Choose one in the Inspector."],
+    ]);
+    expect(rows("bt.task.playAnimation", { clipKind: "animation", clipAssetGuid: "walk" })).toEqual([]);
+    expect(rows("bt.task.playSound", { audioAssetGuid: "step" })).toEqual([]);
+  });
+
+  it("warns for keys named in a tree with no Blackboard, and not once it has one", () => {
+    const doc = createDefaultBehaviourTree();
+    doc.nodes.find((node) => node.id === "task")!.services.push(
+      { id: "svc", classId: "bt.service.setBlackboard", intervalMs: 500, randomDeviationMs: 0, properties: { key: "Target", value: true } },
+    );
+    expect(messages(doc)).toEqual([
+      ["warning", "bt.no_blackboard", "task", 'Succeed uses Blackboard key "Target", but the tree has no Blackboard. Choose one in the Blackboard window.'],
+    ]);
+    expect(messages({ ...doc, blackboardGuid: "keys" })).toEqual([]);
+  });
+
+  it("says a composite of a custom Class cannot be one, whether or not that Class exists", () => {
+    const doc = createDefaultBehaviourTree();
+    const root = doc.nodes.find((node) => node.id === doc.rootId)!;
+    root.classId = "MyBrain";
+    const row = ["error", "bt.missing_class", root.id, "My Brain is a custom composite, and composites cannot be custom. Choose Selector, Sequence or Parallel as its Class."];
+    expect(messages(doc)).toEqual([row]);
+    for (const hasClass of [() => true, () => false]) {
+      expect(validateBehaviourTree(doc, { assetGuid: "tree", hasClass }).filter((entry) => entry.nodeId === root.id)
+        .map((entry) => [entry.severity, entry.code, entry.nodeId, entry.message])).toEqual([row]);
+    }
+  });
+
+  it("reports a node, decorator and service whose custom Class is gone, never a built-in one", () => {
+    const doc = createDefaultBehaviourTree();
+    const task = doc.nodes.find((node) => node.id === "task")!;
+    task.classId = "BTTask_Dig";
+    task.decorators.push(
+      { id: "d1", classId: "BTDecorator_IsNight", abortMode: "none", properties: {} },
+      { id: "d2", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 2 } },
+    );
+    task.services.push({ id: "s", classId: "BTService_Look", intervalMs: 500, randomDeviationMs: 0, properties: {} });
+    const rows = (known: string[]) => validateBehaviourTree(doc, { assetGuid: "tree", hasClass: (id) => known.includes(id) })
+      .map((row) => [row.severity, row.code, row.nodeId, row.message.slice(0, row.message.indexOf(" is no longer"))]);
+    expect(rows([])).toEqual([
+      ["error", "bt.missing_class", "task", "The Class of Dig"],
+      ["error", "bt.missing_class", "task", "The Class of Is Night (decorator)"],
+      ["error", "bt.missing_class", "task", "The Class of Look (service)"],
+    ]);
+    expect(rows(["BTTask_Dig", "BTDecorator_IsNight", "BTService_Look"])).toEqual([]);
   });
 });

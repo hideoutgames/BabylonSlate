@@ -1,4 +1,5 @@
 /** The 2D Background Blur: blurs what is already drawn behind its rectangle, then its children draw sharp over it. */
+import { numberInRange, type ValueRange } from "./value-range";
 export const BACKGROUND_BLUR_CLASS_ID = "2DBackgroundBlurComponent";
 
 /** The strongest Blur Strength. */
@@ -15,13 +16,14 @@ export type BackgroundBlurProperties = {
   cornerRadius: number;
 };
 
-const finite = (value: unknown, fallback: number): number => typeof value === "number" && Number.isFinite(value) ? value : fallback;
+/** What a 2D Background Blur's numbers are held to by the Inspector and by a write while the game runs. */
+export const BACKGROUND_BLUR_RANGES = { blurStrength: { min: 0, max: BACKGROUND_BLUR_MAX_STRENGTH }, cornerRadius: { min: 0 } } as const satisfies Record<string, ValueRange>;
 
 export function parseBackgroundBlurProperties(value: unknown): BackgroundBlurProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   return {
-    blurStrength: Math.max(0, Math.min(BACKGROUND_BLUR_MAX_STRENGTH, finite(source.blurStrength, DEFAULT_BACKGROUND_BLUR_STRENGTH))),
-    cornerRadius: Math.max(0, finite(source.cornerRadius, 0)),
+    blurStrength: numberInRange(source.blurStrength, DEFAULT_BACKGROUND_BLUR_STRENGTH, BACKGROUND_BLUR_RANGES.blurStrength),
+    cornerRadius: numberInRange(source.cornerRadius, 0, BACKGROUND_BLUR_RANGES.cornerRadius),
   };
 }
 

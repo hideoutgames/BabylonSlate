@@ -13,6 +13,7 @@ import {
   type Rgb,
 } from "./rich-text";
 import { parseText2DAppearProperties, type Text2DAppearProperties } from "./text2d-appear";
+import { numberInRange, type ValueRange } from "./value-range";
 
 export { DEFAULT_RICH_TEXT_EXAMPLE };
 
@@ -88,6 +89,13 @@ export type Text2DProperties = Text2DAppearProperties & {
    */
   [TEXT2D_LINE_WRAP_KEY]: number | null;
 };
+
+/** What a 2D Text's or 2D Rich Text's numbers are held to by the Inspector and by a write while the game runs. */
+export const TEXT_2D_RANGES = {
+  size: { min: 1 },
+  pixelScale: { min: 1, max: MAX_TEXT2D_PIXEL_SCALE, whole: true },
+  outline: { min: 0 }, wrapWidth: { min: 0 }, wrapHeight: { min: 0 }, minDesiredWidth: { min: 0 },
+} as const satisfies Record<string, ValueRange>;
 
 function parseRgb(value: unknown, fallback: Rgb): Rgb {
   if (!Array.isArray(value) || value.length < 3) return [...fallback] as Rgb;
@@ -256,9 +264,7 @@ export function parseText2DProperties(
         ? source.fontAssetGuid.trim()
         : null,
     size,
-    pixelScale: typeof source.pixelScale === "number" && Number.isFinite(source.pixelScale)
-      ? Math.min(MAX_TEXT2D_PIXEL_SCALE, Math.max(1, Math.round(source.pixelScale)))
-      : 1,
+    pixelScale: numberInRange(source.pixelScale, 1, TEXT_2D_RANGES.pixelScale),
     color: parseRgb(source.color, DEFAULT_TEXT2D_COLOR),
     renderer: parseText2DRenderer(source.renderer),
     outline,

@@ -29,9 +29,9 @@ When the actor has exactly one capsule [Collider](collider.md), the new Movement
 | Input Scale | Scales input strength before it is limited to full movement. Default 1. |
 | Dead Zone | Small inputs ignored, 0 to 0.999. Default 0.1. |
 | Collider | A capsule Collider on the same actor that gives the capsule its size and position ([use a Collider as the capsule](#use-a-collider-as-the-capsule)). **None** uses Radius and Height. Default None. |
-| Radius | Capsule radius in world units, centred on the actor. Default 40. Hidden while a Collider is chosen. |
+| Radius | Capsule radius in world units, centred on the actor, 0.1 or more and at most half the Height. Default 40. Hidden while a Collider is chosen. |
 | Height | Total capsule height, including the rounded ends. Default 180. Hidden while a Collider is chosen. |
-| Max Slope Angle | Steepest surface treated as ground, in degrees. The actor keeps its horizontal speed on every slope up to it. Default 50. |
+| Max Slope Angle | Steepest surface treated as ground, in degrees, 0 to 89.9. The actor keeps its horizontal speed on every slope up to it. Default 50. |
 | Ground Snap Distance | Stays attached to ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. Default 10. |
 | Coyote Time | Allows a jump briefly after walking off an edge, in seconds. Default 0.1. |
 | Jump Buffer Time | Remembers a jump pressed right before landing, in seconds. Default 0.1. |

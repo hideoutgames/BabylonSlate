@@ -1,4 +1,5 @@
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 
 export const FOG_VOLUME_CLASS_ID = "FogVolumeComponent";
@@ -17,6 +18,13 @@ export type FogVolumeProperties = {
   edgeFalloff: number;
 };
 
+/** What a Fog Volume's numbers are held to by the Inspector and by a write while the game runs. */
+export const FOG_VOLUME_RANGES = {
+  size: { min: 0.01 },
+  density: { min: 0 },
+  edgeFalloff: { min: 0, max: 1 },
+} as const satisfies Record<string, ValueRange>;
+
 export function parseFogVolumeProperties(value: unknown): FogVolumeProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const finite = (entry: unknown, fallback: number): number =>
@@ -30,8 +38,8 @@ export function parseFogVolumeProperties(value: unknown): FogVolumeProperties {
     enabled: source.enabled !== false,
     shape: source.shape === "sphere" ? "sphere" : "box",
     size: [dimension(size[0]), dimension(size[1]), dimension(size[2])],
-    density: Math.max(0, finite(source.density, DEFAULT_FOG_VOLUME_DENSITY)),
-    edgeFalloff: Math.min(1, Math.max(0, finite(source.edgeFalloff, 0.2))),
+    density: numberInRange(source.density, DEFAULT_FOG_VOLUME_DENSITY, FOG_VOLUME_RANGES.density),
+    edgeFalloff: numberInRange(source.edgeFalloff, 0.2, FOG_VOLUME_RANGES.edgeFalloff),
   };
 }
 

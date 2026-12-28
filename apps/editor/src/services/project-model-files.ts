@@ -77,13 +77,16 @@ export class ProjectModelFiles {
         try {
           const bytes = await registry.storageFor(file.rootId).readBinary(file.path);
           // One that is still being written changes again, and is looked at then.
-          const followed = isWholeGlb(bytes) ? await registry.followModelFile(file, model?.header.guid ?? null, bytes, options) : null;
+          const notices: string[] = [];
+          const followed = isWholeGlb(bytes)
+            ? await registry.followModelFile(file, model?.header.guid ?? null, bytes, { ...options, onNotice: ({ message }) => notices.push(message) })
+            : null;
           if (followed) {
             result.created.push(...followed.created);
             result.updated.push(...followed.updated);
             const { name } = followed.model.header;
             this.host.pushDiagnostic(followed.updated.length > 0 ? `${name} was updated from ${file.path}.` : `${file.path} was imported as ${name}.`);
-            stopped = await this.reindexAfterRemount(registry, [...followed.created, ...followed.updated]);
+            for (const notice of notices) this.host.pushDiagnostic(`${file.path}: ${notice}`);
           }
         } catch (error) {
           // The project takes no writes right now, or another one is open.
@@ -104,14 +107,6 @@ export class ProjectModelFiles {
       await storage.writeText(seenFilesPath(projectGuid), JSON.stringify(Object.fromEntries(seen)));
     }
     return result;
-  }
-
-  /** A scan that replaced the registry meanwhile may have read the files as they were before; it goes on with what is left. */
-  private async reindexAfterRemount(registry: AssetRegistry, assets: readonly IndexedAsset[]): Promise<boolean> {
-    const current = this.host.registry();
-    if (!current || current === registry) return false;
-    for (const { path } of assets) await current.reindexPath(path);
-    return true;
   }
 }
 

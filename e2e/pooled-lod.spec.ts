@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import type { runPooledLodProof, runPrimitiveLodProof, runSharedLodProof } from "../apps/editor/src/testing/pooled-lod-proof";
+import type { runFoliageWindingProof, runPooledLodProof, runPrimitiveLodProof, runSharedLodProof } from "../apps/editor/src/testing/pooled-lod-proof";
 import { EDITOR_PRIMITIVES, encodePrimitiveGlb } from "../packages/assets/src/test-support/editor-primitives";
 
 type Proof = typeof runPooledLodProof;
@@ -84,4 +84,25 @@ test("Foliage and Models too light for levels of their own share them among many
   expect(result.spheres.far.levelled.vertices).toBeLessThanOrEqual(result.spheres.far.full.vertices / 2);
   // The outline holds: few of the pixels drawn are covered one way and not the other (2.7% of the carpet, 0.8% of the Spheres).
   for (const { far } of [result.foliage, result.spheres]) expect(far.outline / far.drawn).toBeLessThan(0.03);
+});
+
+test("Foliage is lit as a placed Model is, on both sides of its Material and mirrored", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?test=1&pooledLodProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __foliageWindingProof?: unknown }).__foliageWindingProof === "function");
+  const model = readFileSync("engine-content/kenney-assets/Holiday Pack/rocks-medium.glb").toString("base64");
+  const rows = await page.evaluate((plant) => (window as unknown as { __foliageWindingProof: typeof runFoliageWindingProof }).__foliageWindingProof(plant), model);
+  await testInfo.attach("foliage-winding", { body: JSON.stringify(rows, null, 2), contentType: "application/json" });
+  console.log(`[foliage-winding] ${JSON.stringify(rows)}`);
+  expect(errors).toEqual([]);
+  expect(rows).toHaveLength(4);
+  // With the winding the wrong way round, the lighting turns every normal inward and the plant draws dark.
+  for (const row of rows) {
+    const which = `Two Sided ${row.twoSided}, mirrored ${row.mirrored}`;
+    expect(row.covered, which).toBeGreaterThan(2_000);
+    expect(row.placedBrightness, which).toBeGreaterThan(30);
+    expect(row.differing / row.covered, which).toBeLessThan(0.01);
+  }
 });

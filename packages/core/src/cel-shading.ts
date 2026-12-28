@@ -1,4 +1,4 @@
-import { DEFAULT_OUTLINE_PROPERTIES, normalizeOutlineColor, OUTLINE_WIDTH_LIMITS } from "./outline-component";
+import { DEFAULT_OUTLINE_PROPERTIES, normalizeOutlineColor, OUTLINE_RANGES } from "./outline-component";
 import { UNITS_PER_METRE } from "./world-units";
 
 /** Native surface lighting; PBR is the default project mode. */
@@ -51,7 +51,7 @@ export const CEL_SHADING_LIMITS = {
   specularStrength: [0, 1],
   specularSize: [0.01, 1],
   lightColorInfluence: [0, 1],
-  outlineWidth: OUTLINE_WIDTH_LIMITS,
+  outlineWidth: [OUTLINE_RANGES.width.min, OUTLINE_RANGES.width.max],
   outlineFadeStart: [0, 999_999.9375],
   outlineFadeEnd: [0.01, 1_000_000],
 } as const;

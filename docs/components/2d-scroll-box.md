@@ -18,8 +18,8 @@ Add the content as child actors or child components of the box. It stacks them a
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
-| Gap | Space between children along the Scroll Axis, in pixels. |
-| Content Padding | Space between the window edge and the content, in pixels. |
+| Gap | Space between children along the Scroll Axis, in pixels. Default 0. |
+| Content Padding | Space between the window edge and the content, in pixels. Default 0. |
 | Scroll Axis | Vertical, Horizontal or Both. Default Vertical. |
 | Scroll X, Scroll Y | Current scroll offset, in pixels. Limited to the scrollable range. |
 | Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |

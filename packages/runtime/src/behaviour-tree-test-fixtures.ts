@@ -26,3 +26,11 @@ export function followBehaviourTree(
   runtime.applyDebugObserve(target, id);
   return id;
 }
+
+/** Writes `key` in every running tree's Blackboard, as a script would between two ticks, declared by a Blackboard or not. */
+export function writeRunningBlackboards(runtime: unknown, key: string, value: unknown): void {
+  const { behaviourTrees } = runtime as { behaviourTrees: { forEachBlackboardValue(visit: (board: unknown) => void): void } };
+  behaviourTrees.forEachBlackboardValue((board) => {
+    (board as Record<string, unknown>)[key] = value;
+  });
+}

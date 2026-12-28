@@ -139,7 +139,6 @@ function cloneNode(node: BtNode, idMap: Map<string, string>): BtNode {
       ...row,
       id: idMap.get(row.id) ?? row.id,
       properties: { ...row.properties },
-      observedKeys: [...row.observedKeys],
     })),
     services: node.services.map((row) => ({
       ...row,
@@ -274,7 +273,6 @@ export function addDecorator(
     id: uniqueId("decorator", used),
     classId,
     abortMode: "none",
-    observedKeys: [],
     properties: defaultPropertiesForClassId(classId),
   };
   return patchNode(doc, nodeId, {

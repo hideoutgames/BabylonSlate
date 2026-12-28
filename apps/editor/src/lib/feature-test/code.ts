@@ -158,7 +158,7 @@ export default class FT_CodeSpin extends ActorComponent {
 
   override beginPlay() {
     super.beginPlay();
-    this.log("FT_CodeSpin turns", this.owner?.getVariable("name"), "at", this.speed);
+    this.log("FT_CodeSpin turns", Engine.Object.getDisplayName(this.owner), "at", this.speed);
     // Set Text on the owner's label runs its Text Changed, which textChanged below hears.
     Engine.Component.getComponent(this.owner, Text3DComponent)?.setText(\`\${this.speed} degrees per second\`);
   }

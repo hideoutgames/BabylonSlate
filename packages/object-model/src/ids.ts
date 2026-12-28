@@ -60,7 +60,6 @@ export const ENGINE_BASE_CLASS_IDS = [
   "BTTask",
   "BTDecorator",
   "BTService",
-  "BTComposite",
   RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
   RICH_TEXT_2D_DECORATOR_CLASS_ID,
@@ -140,7 +139,4 @@ export const ENGINE_BT_BUILTIN_CLASSES = [
   { id: "BTDecorator_BlackboardIsSet", parentClassId: "BTDecorator" },
   { id: "BTDecorator_CompareBlackboardValue", parentClassId: "BTDecorator" },
   { id: "BTService_SetBlackboardValue", parentClassId: "BTService" },
-  { id: "BTComposite_Selector", parentClassId: "BTComposite" },
-  { id: "BTComposite_Sequence", parentClassId: "BTComposite" },
-  { id: "BTComposite_Parallel", parentClassId: "BTComposite" },
 ] as const;

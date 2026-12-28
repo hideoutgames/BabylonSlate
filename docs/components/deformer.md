@@ -14,13 +14,13 @@ Select an actor that has a Mesh, then choose **Add Component > Rendering > Defor
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Applies the deformation. |
-| Target Mesh | The Mesh component on this actor to deform. |
+| Enabled | Applies the deformation. Default off. |
+| Target Mesh | The Mesh component on this actor to deform. Default None. |
 | Strength | Blends the offsets in, from 0 to 1. Default 1. |
 | Resolution | Control points along X, Y and Z. Each is 2 to 4, with up to 64 in total. Default 2, 2, 2. Changing it resets the offsets. |
 | Fit to Mesh | Fits the cage to the target's undeformed bounds. Default on. |
-| Bounds Min, Bounds Max | The cage bounds in the target's local space. Shown when Fit to Mesh is off. Max must be greater than Min on every axis. |
-| Control 0, 0, 0 and so on | One offset for each control point, named by its grid position, in the target's local units. |
+| Bounds Min, Bounds Max | The cage bounds in the target's local space. Shown when Fit to Mesh is off. Max must be greater than Min on every axis. Defaults -50, -50, -50 and 50, 50, 50. |
+| Control 0, 0, 0 and so on | One offset for each control point, named by its grid position, in the target's local units. Default 0, 0, 0. |
 
 ## Edit in the viewport
 

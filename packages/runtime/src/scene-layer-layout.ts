@@ -1,4 +1,4 @@
-import { keepOverlayLayout, overlayLayoutKey, overlayLayoutTraits, overlayTextMeasuresAlike, resolveOverlayLayout, sameOverlayLayoutTraits, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlayLayoutTraits, type OverlaySafeAreaInsets, type VirtualizedItem, type KeptOverlayLayout, type OverlayLayoutEntry, type OverlayLayoutOptions, type OverlayLayoutResult, type OverlayLayoutCanvas, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
+import { keepOverlayLayout, overlayCanvasDesignPosition, overlayLayoutKey, overlayRotationAngle, sameOverlayCanvasPlacement, overlayLayoutTraits, overlayTextMeasuresAlike, resolveOverlayLayout, sameOverlayLayoutTraits, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayCanvasPlacement, type OverlayLayoutText, type OverlayLayoutTraits, type OverlaySafeAreaInsets, type VirtualizedItem, type KeptOverlayLayout, type OverlayLayoutEntry, type OverlayLayoutOptions, type OverlayLayoutResult, type OverlayLayoutCanvas, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
 import { Actor, ActorComponent } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { hasLayerVisibility } from "./scene-layer-visibility";
@@ -7,8 +7,15 @@ import { noteLayoutUpdateCheck, verifyingLayoutUpdates } from "./scene-layer-lay
 import type { SceneLayerWrites } from "./scene-layer-writes";
 import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisibility, actorVirtualItem, holdsLayoutDesign, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
-/** An element's design pose and the pose layout applied from it; `design`: scripts read the design pose (`holdsLayoutDesign`). */
-type CachedPose = { authored: SerializedTransform; applied: SerializedTransform; design?: boolean };
+/**
+ * An element's design pose and the pose layout applied from it; `design`: scripts read the design pose
+ * (`holdsLayoutDesign`). An actor also has what its last layout gave it whatever physics did since: `placement` (a
+ * top-level one's) or `laid`; `physics`: physics wrote the pose it holds, and no layout has placed it since.
+ */
+type CachedPose = {
+  authored: SerializedTransform; applied: SerializedTransform; design?: boolean;
+  placement?: OverlayCanvasPlacement; laid?: SerializedTransform; physics?: boolean;
+};
 /**
  * The variables a slot resizes: a text box's wrap (and, for an unwrapped text its Overflow Policy boxes, where its lines
  * break), a UI control's or Painter's width and height, a Joystick's radius.
@@ -35,6 +42,8 @@ const live = (t: SerializedTransform): Transform => ({ position: { x: t.position
 const visibilityField = (state: OverlayVisibility) => { const stored = storedOverlayVisibility(state); return stored ? { visibility: stored } : {}; };
 const NO_ENTRIES: ReadonlyMap<string, OverlayLayoutEntry> = new Map();
 const NO_ACTORS: ReadonlyMap<string, SerializedActor> = new Map();
+/** A top-level actor drawn where its design pose is. */
+const NO_PLACEMENT: OverlayCanvasPlacement = { offset: [0, 0], shift: [0, 0] };
 
 /** A top-level actor of a layer and every actor under it, in layout order: laid out together, and apart from the rest. */
 interface LayoutTree {
@@ -123,9 +132,29 @@ export class SceneLayerLayout {
   /** A layout since `takeVisibilityChange` read another Visibility of an element than the one before it. */
   private visibilityChanged = false;
 
+  /** Actors a layout moved since `takeMoved`, for another reason than that physics had moved them. */
+  private readonly moved = new Set<Actor>();
+  /** Told before a layout moves an actor so, with where it goes. */
+  private readonly moving: ((actor: Actor, to: SerializedTransform) => void) | undefined;
+
   /** With `writes`, a layer is checked only for the actors written since its last layout. */
-  constructor(writes?: SceneLayerWrites) {
+  constructor(writes?: SceneLayerWrites, moving?: (actor: Actor, to: SerializedTransform) => void) {
     this.writes = writes;
+    this.moving = moving;
+  }
+
+  /** The actors layouts moved since the last call (`place`): their bodies go with them. */
+  takeMoved(): Actor[] {
+    if (this.moved.size === 0) return [];
+    const moved = [...this.moved];
+    this.moved.clear();
+    return moved;
+  }
+
+  /** Whether layout drew `actor` elsewhere than its own pose says: after a write of that pose, only a layout knows where it is drawn. */
+  displaces(actor: Actor): boolean {
+    const cached = this.poses.get(actor);
+    return !!cached && !samePlainData(cached.authored, cached.applied);
   }
 
   entries(layerId: string): ReadonlyMap<string, OverlayLayoutEntry> { return this.layers.get(layerId)?.entries ?? NO_ENTRIES; }
@@ -136,10 +165,14 @@ export class SceneLayerLayout {
     if (cached && !designWritten && samePlainData(cached.applied, current)) return cached.authored;
     if (cached && target instanceof Actor && target.poseWrittenByPhysics) {
       // Physics moved the pose layout placed (a body simulates where its actor draws, and only moves and turns it): the
-      // design pose moves by as much and keeps its size, so the next layout draws the actor where the body is.
+      // design pose is the one that placement draws there, at the size it had.
       const a = cached.applied.position, c = current.position, d = cached.authored.position;
-      cached.authored = { position: [d[0] + c[0] - a[0], d[1] + c[1] - a[1], d[2] + c[2] - a[2]], rotation: current.rotation, scale: cached.authored.scale };
+      const position: SerializedTransform["position"] = cached.placement
+        ? [...overlayCanvasDesignPosition([c[0], c[1]], overlayRotationAngle(current.rotation), cached.placement), c[2]]
+        : [d[0] + c[0] - a[0], d[1] + c[1] - a[1], d[2] + c[2] - a[2]];
+      cached.authored = { position, rotation: current.rotation, scale: cached.authored.scale };
       cached.applied = current;
+      cached.physics = true;
       return cached.authored;
     }
     // A write over the pose layout applied (a slotted element's) replaces only what it wrote: the location or its Z
@@ -191,15 +224,36 @@ export class SceneLayerLayout {
     }
     return changed;
   }
-  /** Write an actor's laid-out poses and sizes to it and its components, from the design poses and sizes it was laid out from. */
-  private place(record: SceneLayerActorRecord, actor: SerializedActor, topLevel: boolean): void {
+  /**
+   * Write an actor's laid-out poses and sizes to it and its components, from the design poses and sizes it was laid out
+   * from. `placement` is how the layout placed a top-level actor from its design pose, null for one under another.
+   *
+   * This is what tells the two causes of a drawn pose apart: where physics wrote the pose and layout gives the actor just
+   * what it gave it before (`placement`, or a child's pose under its parent), physics is all that moved it. A top-level
+   * actor then stays where its body is, to the bit, and a slotted one returns to its slot. Whatever else changes a pose
+   * is layout moving the actor (`moved`), and its body goes with it.
+   */
+  private place(record: SceneLayerActorRecord, actor: SerializedActor, placement: OverlayCanvasPlacement | null): void {
     const apply = (target: Actor | ActorComponent, transform: SerializedTransform) => {
       target.transform = live(transform);
       const cache = this.poses.get(target);
       if (cache) cache.applied = serialize(target.transform);
     };
-    const target = record.actor, design = record.source.transform;
-    apply(target, actor.transform);
+    const target = record.actor, design = record.source.transform, topLevel = placement !== null;
+    const before = this.poses.get(target), held = serialize(target.transform);
+    const physicsAlone = !!before?.physics && (topLevel
+      ? sameOverlayCanvasPlacement(before.placement, placement) && samePlainData(held.scale, actor.transform.scale)
+      : samePlainData(before.laid, actor.transform));
+    if (!physicsAlone && !samePlainData(held, actor.transform)) {
+      this.moving?.(target, actor.transform);
+      this.moved.add(target);
+    }
+    if (!physicsAlone || !topLevel) apply(target, actor.transform);
+    if (before) {
+      before.physics = false;
+      before.placement = placement ?? undefined;
+      before.laid = topLevel ? undefined : actor.transform;
+    }
     // A top-level actor (no parent actor in the layer) is placed from its design pose by its Canvas slot: scripts read and
     // write that pose, wherever its anchors and Alignment placed it for the view.
     target.setLayoutDesign(topLevel && !samePlainData(design, serialize(target.transform)) ? live(design) : null);
@@ -435,12 +489,13 @@ export class SceneLayerLayout {
       tree.kept = sources.length >= KEPT_TREE_ACTORS ? keepOverlayLayout(sources, optionsOf(tree)) : null;
       laid.push([tree, tree.kept?.result ?? resolveOverlayLayout(sources, optionsOf(tree))]);
     }
-    const topLevel = ({ source: { parentId } }: SceneLayerActorRecord) => !parentId || !state.records.has(parentId);
+    const placementOf = ({ source: { id, parentId } }: SceneLayerActorRecord, { canvasPlacements }: Pick<OverlayLayoutResult, "canvasPlacements">) =>
+      !parentId || !state.records.has(parentId) ? canvasPlacements.get(id) ?? NO_PLACEMENT : null;
     for (const [tree, result] of laid) {
       result.actors.forEach((actor, index) => {
         const record = tree.members[index]!;
         record.laid = actor;
-        this.place(record, actor, topLevel(record));
+        this.place(record, actor, placementOf(record, result));
       });
       for (const { actor, laid } of tree.members) this.settle(actor, laid!, result.entries);
       tree.keys = [...result.entries.keys()];
@@ -465,7 +520,7 @@ export class SceneLayerLayout {
         // New in the tree: its keys join the tree's.
         if (!record.laid) tree.keys.push(id, ...actor.components.map(c => overlayLayoutKey(id, c.id)));
         record.laid = actor;
-        this.place(record, actor, topLevel(record));
+        this.place(record, actor, placementOf(record, tree.kept!.result));
         return record;
       });
       const { entries } = tree.kept!.result;
@@ -496,7 +551,7 @@ export class SceneLayerLayout {
     }
     for (const record of restored) {
       if (all || whole.has(record.root) || updated.some(([, again]) => again.has(record.source.id))) continue;
-      this.place(record, record.laid!, topLevel(record));
+      this.place(record, record.laid!, record.source.parentId && state.records.has(record.source.parentId) ? null : this.poses.get(record.actor)?.placement ?? NO_PLACEMENT);
       record.take(inputs);
     }
     state.traits = traits;
@@ -630,7 +685,7 @@ export class SceneLayerLayout {
   }
   clear(): void {
     this.layers.clear(); this.writes?.clear(); this.poses = new WeakMap(); this.inputStates = new WeakMap();
-    this.resized.clear();
+    this.resized.clear(); this.moved.clear();
   }
 }
 

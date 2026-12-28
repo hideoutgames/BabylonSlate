@@ -31,6 +31,7 @@ const VALIDATOR_SOURCES = [
   "apps/editor/src/lib/timeline-script-catalog.ts",
   "apps/editor/src/lib/actor-transform-diagnostics.ts",
   "apps/editor/src/lib/physics-pairing-diagnostics.ts",
+  "apps/editor/src/lib/single-component-diagnostics.ts",
   "apps/editor/src/lib/class-variable-value-diagnostics.ts",
   "apps/editor/src/lib/type-value-diagnostics.ts",
   "apps/editor/src/lib/material-instance-rows.ts",

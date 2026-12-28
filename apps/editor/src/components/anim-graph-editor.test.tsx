@@ -1317,6 +1317,17 @@ describe("AnimGraphEditor", () => {
     expect(machineOf(lastCommit()).states.find((row) => row.id === "run")?.events).toEqual({ enter: "Run Started" });
   });
 
+  it("sets a state's Always Reset on Entry, and leaves it out of the document while off", () => {
+    renderAnimGraph(locoGraph());
+    fireEvent.click(screen.getByTestId("anim-graph-state-run"));
+    const row = screen.getByTestId("property-alwaysResetOnEntry");
+    fireEvent.click(row);
+    const run = () => machineOf(lastCommit()).states.find((state) => state.id === "run")!;
+    expect(run().alwaysResetOnEntry).toBe(true);
+    fireEvent.click(screen.getByTestId("property-alwaysResetOnEntry"));
+    expect(JSON.stringify(run())).not.toContain("alwaysResetOnEntry");
+  });
+
   it("opens on the State Machine with no breadcrumbs and no Name row", () => {
     renderAnimGraph(locoGraph());
     expect(screen.getByTestId("anim-graph-editor")).toBeTruthy();

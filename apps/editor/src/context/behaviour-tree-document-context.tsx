@@ -30,7 +30,7 @@ import { walkAncestry } from "@haptic/editor-kit";
 import type { PaletteNode } from "@haptic/graph-ui";
 import type { Diagnostic } from "@haptic/scripting";
 import { asTree } from "../lib/behaviour-tree-graph-commit";
-import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
 import {
   useDocumentActions,
   useOpenDocument,
@@ -147,7 +147,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
     });
     const parentOf = classParentLookup(list);
     const customEntries = (
-      kind: "BTTask" | "BTDecorator" | "BTService" | "BTComposite",
+      kind: "BTTask" | "BTDecorator" | "BTService",
     ) =>
       assets.filter((asset) => {
         if (!isClassAssetType(asset.type)) return false;
@@ -157,21 +157,6 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
     const paletteNodes: PaletteNode[] = [
       ...catalogPalette(BT_COMPOSITE_CATALOG),
       ...catalogPalette(BT_TASK_CATALOG),
-      ...customEntries("BTComposite").map((asset) => {
-        const kind = kindForCatalogClassId(asset.name, parentOf);
-        return {
-          id: asset.name,
-          title: titleForBtClassId(asset.name),
-          category: "Composites",
-          nodeType: BT_NODE_TYPE,
-          pins: pinsForBtKind(kind),
-          defaultData: {
-            title: titleForBtClassId(asset.name),
-            classId: asset.name,
-            kind,
-          },
-        };
-      }),
       ...customEntries("BTTask").map((asset) => ({
         id: asset.name,
         title: titleForBtClassId(asset.name),
@@ -259,6 +244,10 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
   );
   // A new object per render would re-render every node through the graph context.
   const diagnostics = useShownGraphRows(workspaceDocumentId, documentPath);
+  const hasClass = useMemo(() => {
+    void registryEpoch;
+    return assetRegistry ? knownClassLookup(assetRegistry.list()) : undefined;
+  }, [assetRegistry, registryEpoch]);
   const found = useMemo(
     () =>
       validateBehaviourTree(doc, {
@@ -267,8 +256,9 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
         graphId: workspaceDocumentId,
         blackboardKeys: blackboardKeys.length > 0 ? blackboardKeys : undefined,
         blackboardKeyEntries: blackboardDocument?.keys,
+        hasClass,
       }),
-    [blackboardDocument, blackboardKeys, doc, documentPath, workspaceDocumentId],
+    [blackboardDocument, blackboardKeys, doc, documentPath, hasClass, workspaceDocumentId],
   );
   const openClass = useCallback(
     (classId: string) => {

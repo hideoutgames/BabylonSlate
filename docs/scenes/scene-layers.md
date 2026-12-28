@@ -338,9 +338,20 @@ A **Desired** canvas is measured from its content, so its anchors move nothing. 
 
 Scripts work with an element's place on the canvas, whatever the screen's shape. [Get Actor Location](../scripting/class/get-actor-location.md), [Get Actor Scale](../scripting/class/get-actor-scale.md) and [Get Actor Transform](../scripting/class/get-actor-transform.md) read it, and [Set Actor Location](../scripting/class/set-actor-location.md), tweens and Timelines write it; the anchors then move or stretch the element for the screen. So setting the location you read plus an offset moves the element by exactly that offset, and a stretched element's scale reads its size on the canvas. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where the element is on the screen: the centre and size of its laid-out rectangle.
 
-The **Simulation Inspector** shows and edits the same place on the canvas while the game runs, as the editor's **Inspector** does, and a physics body moves the element from wherever the anchors put it.
+The **Simulation Inspector** shows and edits the same place on the canvas while the game runs, as the editor's **Inspector** does, and a physics body moves the element from wherever the anchors put it. When the screen changes, the body goes with its actor and keeps its velocity.
 
 Actors inside such an element keep their own location relative to it. World positions of what it holds, its child actors and its components (such as [Get Component World Location](../scripting/class/get-component-world-location.md) reads), are where they are drawn, the anchors' move included.
+
+#### Convert between the two places
+
+[Canvas to Drawn Location](../scripting/class/canvas-to-drawn-location.md) turns a place on the canvas into where the screen draws it for an element, and [Drawn to Canvas Location](../scripting/class/drawn-to-canvas-location.md) turns it back.
+
+For example, on a canvas 1600 pixels wide an element at 600, 300 is anchored to the top-right corner. On a screen 3200 pixels wide in the same units it is drawn 800 pixels further right:
+
+- **Get Actor World Location** returns 600, 300.
+- **Canvas to Drawn Location** of that returns 1400, 300: where its physics body is, and where the world locations of its child actors and components count from. A trace started there hits the body.
+- **Get Distance to** from an actor at the centre returns 1432, the distance to 1400, 300. The element's own location is 671 away.
+- To move the element to 1000, 300 on the screen, pass that to **Drawn to Canvas Location** and the result, 200, 300, to **Set Actor Location**.
 
 ## Show a layer in the game
 
@@ -409,7 +420,7 @@ Scene Layers share one list of post-process passes, made from post-process Mater
 - A layer combines its elements into fewer draw calls without changing how it looks: elements that draw the same texture or the same Material share a draw call when nothing drawn between them overlaps them, whatever their position, rotation, scale, color, tint and opacity. Images up to 256 pixels on each side count as one texture, so icons, panels and sprites of different small images share a draw call too. The characters of a text share one as well, also when the text uses a Text Material. A mirrored element (a negative scale on one axis), an element whose Material moves its vertices and a 2D Background Blur always draw on their own, and nothing drawn after a blur shares a draw call with anything drawn before it. The [Profiler](../debugging/profiler.md) can show far fewer draw calls for a layer than it has elements.
 - With **Enable Physics** off, Rigid Bodies stay where scripts put them and no hit or overlap events fire. With it on, bodies in different layers, or in a layer and the world, never collide.
 - Physics queries from a layer's scripts, such as [Line Trace](../scripting/class/line-trace.md), only see that layer.
-- The location a script reads of an actor directly on the layer is its place on the canvas. The world locations of its child actors and components, distances between actors and physics bodies are where they are drawn, so a trace started from the actor's own location may start away from its body. See [Canvas and anchors](#canvas-and-anchors).
+- The location a script reads of an actor directly on the layer is its place on the canvas. The world locations of its child actors and components, distances between actors and physics bodies are where they are drawn, so a trace started from the actor's own location may start away from its body. [Canvas to Drawn Location](../scripting/class/canvas-to-drawn-location.md) gives the drawn place. See [Convert between the two places](#convert-between-the-two-places).
 
 ## Related
 

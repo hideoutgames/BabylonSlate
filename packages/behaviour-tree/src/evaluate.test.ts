@@ -9,6 +9,7 @@ import {
   type BtDecorator,
   type BtEvalState,
   type BtNode,
+  type BtServiceHost,
 } from "./index";
 
 function node(
@@ -255,7 +256,6 @@ describe("evaluateBehaviourTree", () => {
       id: "watch",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "lowerPriority",
-      observedKeys: ["k"],
       properties: { key: "k" },
     });
     const wait = node("wait", "task", "bt.task.wait");
@@ -302,7 +302,6 @@ describe("evaluateBehaviourTree", () => {
       id: "need",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "none",
-      observedKeys: ["flag"],
       properties: { key: "flag" },
     });
     const doc = tree(
@@ -320,7 +319,6 @@ describe("evaluateBehaviourTree", () => {
       id: "need",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "none",
-      observedKeys: ["flag"],
       properties: { key: "flag" },
     });
     const doc = tree([root, node("ok", "task", "bt.task.succeed")], "root");
@@ -423,7 +421,6 @@ describe("evaluateBehaviourTree", () => {
       id: "need",
       classId: "BTDecorator_CompareBlackboardValue",
       abortMode: "none",
-      observedKeys: ["hp"],
       properties: { key: "hp", op: "gte", value: 10 },
     });
     const doc = tree(
@@ -449,7 +446,6 @@ describe("evaluateBehaviourTree", () => {
       id: "at",
       classId: "BTDecorator_CompareBlackboardValue",
       abortMode: "none",
-      observedKeys: ["target"],
       properties: { key: "target", op, value: { x: 1, y: 2, z } },
     });
     const doc = tree(
@@ -470,33 +466,12 @@ describe("evaluateBehaviourTree", () => {
     expect(evaluateBehaviourTree(doc, null, 1 / 60).status).toBe("success");
   });
 
-  it("fires an attached setBlackboard service while a wait stays running", () => {
-    const root = node("root", "sequence", "bt.composite.sequence", ["idle"]);
-    root.services.push({
-      id: "pulse",
-      classId: "bt.service.setBlackboard",
-      intervalMs: 50,
-      randomDeviationMs: 0,
-      properties: { key: "alert", value: true },
-    });
-    const wait = node("idle", "task", "bt.task.wait");
-    wait.properties = { durationMs: 10_000 };
-    const doc = tree([root, wait], "root");
-    const first = evaluateBehaviourTree(doc, null, 0.03, { blackboard: {} });
-    expect(first.status).toBe("running");
-    expect(first.blackboard.alert).toBeUndefined();
-    const second = evaluateBehaviourTree(doc, first, 0.03, { blackboard: first.blackboard });
-    expect(second.status).toBe("running");
-    expect(second.blackboard.alert).toBe(true);
-  });
-
   it("lets an unknown decorator class pass when no decorator host is provided", () => {
     const leaf = node("leaf", "task", "bt.task.succeed");
     leaf.decorators.push({
       id: "custom",
       classId: "BTDecorator_Alert",
       abortMode: "none",
-      observedKeys: [],
       properties: {},
     });
     const doc = tree(
@@ -513,7 +488,6 @@ describe("evaluateBehaviourTree", () => {
       id: "gate",
       classId: "BTDecorator_Alert",
       abortMode: "none",
-      observedKeys: [],
       properties: {},
     });
     const doc = tree(
@@ -533,7 +507,6 @@ describe("evaluateBehaviourTree", () => {
       id: "alive",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "self",
-      observedKeys: ["ok"],
       properties: { key: "ok" },
     });
     const wait = node("idle", "task", "bt.task.wait");
@@ -590,7 +563,6 @@ describe("evaluateBehaviourTree", () => {
       id: "alive",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "self",
-      observedKeys: ["ok"],
       properties: { key: "ok" },
     });
     root.services.push({
@@ -629,7 +601,6 @@ describe("evaluateBehaviourTree", () => {
       id: "loop",
       classId: "bt.decorator.loop",
       abortMode: "none",
-      observedKeys: [],
       properties: { numLoops: 3 },
     });
     const doc = tree(
@@ -655,7 +626,6 @@ describe("evaluateBehaviourTree", () => {
       id: "cd",
       classId: "bt.decorator.cooldown",
       abortMode: "none",
-      observedKeys: [],
       properties: { durationMs: 1000 },
     });
     const body = node("body", "sequence", "bt.composite.sequence", ["leaf"]);
@@ -663,7 +633,6 @@ describe("evaluateBehaviourTree", () => {
       id: "loop",
       classId: "bt.decorator.loop",
       abortMode: "none",
-      observedKeys: [],
       properties: { numLoops: 3 },
     });
     const doc = tree(
@@ -682,6 +651,35 @@ describe("evaluateBehaviourTree", () => {
     // Iterations two and three meet the cooldown the first one started.
     expect(ticks).toBe(1);
     expect(next.status).toBe("failure");
+  });
+
+  it("runs a service as its node starts, before the node's children, then at its Interval", () => {
+    const root = node("root", "sequence", "bt.composite.sequence", ["gate", "idle"]);
+    root.services.push({ id: "find", classId: "bt.service.setBlackboard", intervalMs: 1000, randomDeviationMs: 0, properties: { key: "target", value: 1 } });
+    root.services.push({ id: "pulse", classId: "bt.service.custom", intervalMs: 250, randomDeviationMs: 0, properties: {} });
+    const gate = node("gate", "task", "bt.task.succeed");
+    gate.decorators.push({ id: "has", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "target" } });
+    const idle = node("idle", "task", "bt.task.wait");
+    idle.properties = { durationMs: 60_000 };
+    const doc = tree([root, gate, idle], "root");
+    const state = initialBehaviourTreeState();
+    let tick = 0;
+    const fired: number[] = [];
+    const serviceHost = { tick: () => fired.push(tick) };
+    for (; tick < 6; tick += 1) stepBehaviourTree(doc, state, 0.125, { serviceHost });
+    expect(state.btNodeId).toBe("idle");
+    expect(fired).toEqual([0, 2, 4]);
+  });
+
+  it("runs a service with Interval 0 once a tick while its node loops within the tick", () => {
+    const leaf = node("leaf", "task", "bt.task.succeed");
+    leaf.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } });
+    leaf.services.push({ id: "pulse", classId: "bt.service.custom", intervalMs: 0, randomDeviationMs: 0, properties: {} });
+    const doc = tree([leaf], "leaf");
+    const state = initialBehaviourTreeState();
+    let fired = 0;
+    for (let i = 0; i < 3; i += 1) stepBehaviourTree(doc, state, 0.1, { serviceHost: { tick: () => (fired += 1) } });
+    expect(fired).toBe(3);
   });
 
   it("fires a service at most once on a long tick", () => {
@@ -712,7 +710,6 @@ describe("evaluateBehaviourTree", () => {
       id: "cd",
       classId: "bt.decorator.cooldown",
       abortMode: "none",
-      observedKeys: [],
       properties: { durationMs: 100 },
     });
     const doc = tree(
@@ -734,7 +731,6 @@ describe("evaluateBehaviourTree", () => {
       id: "limit",
       classId: "bt.decorator.timeLimit",
       abortMode: "none",
-      observedKeys: [],
       properties: { durationMs: 80 },
     });
     const doc = tree(
@@ -755,7 +751,6 @@ describe("evaluateBehaviourTree", () => {
       id: "limit",
       classId: "bt.decorator.timeLimit",
       abortMode: "none",
-      observedKeys: [],
       properties: { durationMs: 80 },
     });
     const doc = tree([wait], "wait");
@@ -793,7 +788,6 @@ describe("evaluateBehaviourTree", () => {
       id: "limit",
       classId: "bt.decorator.timeLimit",
       abortMode: "none",
-      observedKeys: [],
       properties: { durationMs: 80 },
     });
     const idle = node("idle", "task", "bt.task.wait");
@@ -863,7 +857,6 @@ describe("evaluateBehaviourTree", () => {
       id: "loop",
       classId: "bt.decorator.loop",
       abortMode: "none",
-      observedKeys: [],
       properties: { numLoops: 3 },
     });
     const doc = tree(
@@ -890,14 +883,12 @@ describe("evaluateBehaviourTree", () => {
         id: "loop",
         classId: "bt.decorator.loop",
         abortMode: "none",
-        observedKeys: [],
         properties: { numLoops: 0 },
       },
       {
         id: "go",
         classId: "bt.decorator.blackboardIsSet",
         abortMode: "none",
-        observedKeys: ["go"],
         properties: { key: "go" },
       },
     );
@@ -930,14 +921,12 @@ describe("evaluateBehaviourTree", () => {
         id: "forever",
         classId: "bt.decorator.loop",
         abortMode: "none",
-        observedKeys: [],
         properties: { numLoops: 0 },
       },
       {
         id: "thrice",
         classId: "bt.decorator.loop",
         abortMode: "none",
-        observedKeys: [],
         properties: { numLoops: 3 },
       },
     );
@@ -966,14 +955,12 @@ describe("evaluateBehaviourTree", () => {
         id: "alive",
         classId: "bt.decorator.blackboardIsSet",
         abortMode: "self",
-        observedKeys: ["ok"],
         properties: { key: "ok" },
       },
       {
         id: "cd",
         classId: "bt.decorator.cooldown",
         abortMode: "none",
-        observedKeys: [],
         properties: { durationMs: 100 },
       },
     );
@@ -1053,14 +1040,12 @@ describe("evaluateBehaviourTree", () => {
           id: "alert",
           classId: "bt.decorator.blackboardIsSet",
           abortMode: "lowerPriority",
-          observedKeys: ["alert"],
           properties: { key: "alert" },
         },
         {
           id: "armed",
           classId: "bt.decorator.blackboardIsSet",
           abortMode: "none",
-          observedKeys: ["armed"],
           properties: { key: "armed" },
         },
       ]);
@@ -1080,7 +1065,6 @@ describe("evaluateBehaviourTree", () => {
           id: "alert",
           classId: "bt.decorator.blackboardIsSet",
           abortMode: "lowerPriority",
-          observedKeys: ["alert"],
           properties: { key: "alert" },
         },
       ]);
@@ -1109,7 +1093,6 @@ describe("evaluateBehaviourTree", () => {
           id: "alert",
           classId: "bt.decorator.blackboardIsSet",
           abortMode: "lowerPriority",
-          observedKeys: ["alert"],
           properties: { key: "alert" },
         },
       ]);
@@ -1129,7 +1112,6 @@ describe("evaluateBehaviourTree", () => {
         id: "alert",
         classId: "bt.decorator.blackboardIsSet",
         abortMode: "lowerPriority",
-        observedKeys: ["alert"],
         properties: { key: "alert" },
       });
       const doc = tree(
@@ -1158,7 +1140,6 @@ describe("evaluateBehaviourTree", () => {
           id: "alert",
           classId: "bt.decorator.blackboardIsSet",
           abortMode: "lowerPriority",
-          observedKeys: ["alert"],
           properties: { key: "alert" },
         },
       ]);
@@ -1182,7 +1163,6 @@ describe("evaluateBehaviourTree", () => {
       id: "alert",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "lowerPriority",
-      observedKeys: ["alert"],
       properties: { key: "alert" },
     });
     const low = node("low", "task", "bt.task.custom");
@@ -1190,7 +1170,6 @@ describe("evaluateBehaviourTree", () => {
       id: "loop",
       classId: "bt.decorator.loop",
       abortMode: "none",
-      observedKeys: [],
       properties: { numLoops: 0 },
     });
     const doc = tree([node("root", "selector", "bt.composite.selector", ["high", "low"]), high, low], "root");
@@ -1213,13 +1192,95 @@ describe("evaluateBehaviourTree", () => {
     expect(aborts).toBe(0);
   });
 
+  it.each([false, true])("tells no task of an abort while its infinite Loop waits to restart (under a Parallel: %s)", (parallel) => {
+    const idle = node("idle", "task", "bt.task.custom");
+    idle.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } });
+    const busy = node("busy", "task", "bt.task.custom");
+    const root = node("root", "sequence", "bt.composite.sequence", [parallel ? "both" : "idle"]);
+    root.decorators.push({ id: "go", classId: "bt.decorator.blackboardIsSet", abortMode: "self", properties: { key: "go" } });
+    const doc = tree([root, ...(parallel ? [node("both", "parallel", "bt.composite.parallel", ["idle", "busy"]), busy] : []), idle], "root");
+    const aborted: string[] = [];
+    const host = {
+      tick: (task: BtNode) => (task.id === "busy" ? "running" as const : "success" as const),
+      abort: (task: BtNode) => {
+        aborted.push(task.id);
+      },
+    };
+    const state = initialBehaviourTreeState({ go: true });
+    stepBehaviourTree(doc, state, 1 / 60, { host });
+    stepBehaviourTree(doc, state, 1 / 60, { host });
+    expect(state.status).toBe("running");
+    state.blackboard.go = false;
+    stepBehaviourTree(doc, state, 1 / 60, { host });
+    expect(state.status).toBe("failure");
+    // The looped task finished its last run; only a task in the middle of one is aborted.
+    expect(aborted).toEqual(parallel ? ["busy"] : []);
+  });
+
+  it("counts an outer Time Limit on the ticks an inner one runs out", () => {
+    const limit = (id: string, durationMs: number): BtDecorator =>
+      ({ id, classId: "bt.decorator.timeLimit", abortMode: "none", properties: { durationMs } });
+    const root = node("root", "sequence", "bt.composite.sequence", ["retry"]);
+    root.decorators.push(limit("outer", 1000));
+    const retry = node("retry", "sequence", "bt.composite.sequence", ["wait"]);
+    retry.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } });
+    const wait = node("wait", "task", "bt.task.wait");
+    wait.properties = { durationMs: 60_000 };
+    wait.decorators.push(limit("inner", 125));
+    const doc = tree([root, retry, wait], "root");
+    const state = initialBehaviourTreeState();
+    let ticks = 0;
+    do {
+      stepBehaviourTree(doc, state, 0.125);
+      ticks += 1;
+    } while (state.status === "running" && ticks < 50);
+    expect(state.status).toBe("failure");
+    expect(ticks).toBe(8);
+  });
+
+  it("times out an endless Loop by the node's own Time Limit, which counts across its runs", () => {
+    const wait = node("wait", "task", "bt.task.wait");
+    wait.properties = { durationMs: 250 };
+    wait.decorators.push(
+      { id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } },
+      { id: "limit", classId: "bt.decorator.timeLimit", abortMode: "none", properties: { durationMs: 1000 } },
+    );
+    const doc = tree([node("root", "sequence", "bt.composite.sequence", ["wait"]), wait], "root");
+    const state = initialBehaviourTreeState();
+    const statuses: string[] = [];
+    for (let i = 0; i < 9; i += 1) statuses.push(stepBehaviourTree(doc, state, 0.125).status);
+    // A new run of the tree gives the node its whole limit again.
+    expect(statuses).toEqual([...Array<string>(7).fill("running"), "failure", "running"]);
+  });
+
+  it("starts a Cooldown when a decorator ends the node's Loop", () => {
+    const patrol = node("patrol", "task", "bt.task.wait");
+    patrol.properties = { durationMs: 100 };
+    patrol.decorators.push(
+      { id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } },
+      { id: "calm", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "calm" } },
+      { id: "rest", classId: "bt.decorator.cooldown", abortMode: "none", properties: { durationMs: 1000 } },
+    );
+    const doc = tree([node("root", "selector", "bt.composite.selector", ["patrol"]), patrol], "root");
+    const state = initialBehaviourTreeState({ calm: true });
+    for (let i = 0; i < 4; i += 1) stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("running");
+    state.blackboard.calm = false;
+    for (let i = 0; i < 2; i += 1) stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("failure");
+    state.blackboard.calm = true;
+    stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("failure");
+    for (let i = 0; i < 10; i += 1) stepBehaviourTree(doc, state, 0.1);
+    expect(state.status).toBe("running");
+  });
+
   it("keeps a looped node's service timer across restarts, so a service slower than one iteration still fires", () => {
     const root = node("root", "sequence", "bt.composite.sequence", ["wait"]);
     root.decorators.push({
       id: "loop",
       classId: "bt.decorator.loop",
       abortMode: "none",
-      observedKeys: [],
       properties: { numLoops: 0 },
     });
     root.services.push({
@@ -1233,7 +1294,10 @@ describe("evaluateBehaviourTree", () => {
     wait.properties = { durationMs: 200 };
     const doc = tree([root, wait], "root");
     const state = initialBehaviourTreeState();
-    // 450 ms: more than two iterations, less than one interval.
+    stepBehaviourTree(doc, state, 0.05);
+    expect(state.blackboard.target).toBe(1);
+    delete state.blackboard.target;
+    // 450 ms on: more than two iterations, less than one interval, and no restart ran it again.
     for (let i = 0; i < 9; i += 1) stepBehaviourTree(doc, state, 0.05);
     expect(state.blackboard.target).toBeUndefined();
     stepBehaviourTree(doc, state, 0.05);
@@ -1251,7 +1315,6 @@ describe("evaluateBehaviourTree", () => {
       id: "has-target",
       classId: "bt.decorator.blackboardIsSet",
       abortMode: "self",
-      observedKeys: ["target"],
       properties: { key: "target" },
     });
     const doc = tree([node("root", "sequence", "bt.composite.sequence", ["attack"]), attack], "root");
@@ -1309,7 +1372,6 @@ describe("evaluateBehaviourTree", () => {
       id: "loop",
       classId: "bt.decorator.loop",
       abortMode: "none",
-      observedKeys: [],
       properties: { numLoops: 100 },
     });
     const doc = tree(
@@ -1429,7 +1491,7 @@ describe("per-tick decorator scans", () => {
     classId: string,
     abortMode: BtDecorator["abortMode"],
     properties: Record<string, unknown> = {},
-  ): BtDecorator => ({ id, classId, abortMode, observedKeys: [], properties });
+  ): BtDecorator => ({ id, classId, abortMode, properties });
 
   it("evaluates host decorators that observe aborts once per tick, in tree order, and no others", () => {
     const pad = node("pad", "task", "bt.task.succeed");
@@ -1557,11 +1619,14 @@ describe("a Parallel around other composites", () => {
   /** Chase while `target` is set, else patrol; both run until something else ends them. */
   const behaviour = (abortMode: BtDecorator["abortMode"]): BtNode[] => [
     node("behaviour", "selector", "bt.composite.selector", ["chase", "patrol"]),
-    { ...wait("chase", 60_000), decorators: [{ id: "see", classId: "bt.decorator.blackboardIsSet", abortMode, observedKeys: ["target"], properties: { key: "target" } }] },
+    { ...wait("chase", 60_000), decorators: [{ id: "see", classId: "bt.decorator.blackboardIsSet", abortMode, properties: { key: "target" } }] },
     wait("patrol", 60_000),
   ];
   const run = (doc: BehaviourTreeDocument, ticks: number, state: BtEvalState | null = null) => {
-    for (let i = 0; i < ticks; i++) state = evaluateBehaviourTree(doc, state, 0.1);
+    // A custom service that finds the target on its second run.
+    let sensed = 0;
+    const serviceHost: BtServiceHost = { tick: (_service, _node, board) => { if (++sensed === 2) board.target = true; } };
+    for (let i = 0; i < ticks; i++) state = evaluateBehaviourTree(doc, state, 0.1, { serviceHost });
     return state!;
   };
 
@@ -1579,7 +1644,7 @@ describe("a Parallel around other composites", () => {
       node("perception", "sequence", "bt.composite.sequence", ["look", "found", "idle"]), wait("look", 300), setKey("found", "target"), wait("idle", 60_000),
     ], []],
     ["a service of the parallel", ["idle", "behaviour"], [wait("idle", 60_000)],
-      [{ id: "sense", classId: "bt.service.setBlackboard", intervalMs: 300, randomDeviationMs: 0, properties: { key: "target", value: true } }]],
+      [{ id: "sense", classId: "bt.service.custom", intervalMs: 300, randomDeviationMs: 0, properties: {} }]],
   ])("aborts a lower branch in favour of a higher one when %s sets its key", (_name, children, others, services) => {
     const root: BtNode = { ...node("root", "parallel", "bt.composite.parallel", children), services };
     const doc = tree([root, ...others, ...behaviour("lowerPriority")], "root");
@@ -1633,7 +1698,7 @@ describe("evaluation breakpoints", () => {
   it("reports failures from a decorator, a Time Limit and an abort", () => {
     const blocked = node("blocked", "task", "bt.task.succeed");
     blocked.decorators.push({
-      id: "need", classId: "bt.decorator.blackboardIsSet", abortMode: "none", observedKeys: ["flag"], properties: { key: "flag" },
+      id: "need", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "flag" },
     });
     const decorated = breakpointsOn("blocked");
     evaluateBehaviourTree(tree([node("root", "sequence", "bt.composite.sequence", ["blocked"]), blocked], "root"), null, 1 / 60, {
@@ -1644,7 +1709,7 @@ describe("evaluation breakpoints", () => {
     const limited = node("wait", "task", "bt.task.wait");
     limited.properties = { durationMs: 10_000 };
     limited.decorators.push({
-      id: "limit", classId: "bt.decorator.timeLimit", abortMode: "none", observedKeys: [], properties: { durationMs: 80 },
+      id: "limit", classId: "bt.decorator.timeLimit", abortMode: "none", properties: { durationMs: 80 },
     });
     const limitDoc = tree([node("root", "sequence", "bt.composite.sequence", ["wait"]), limited], "root");
     const timed = breakpointsOn("wait");
@@ -1656,7 +1721,7 @@ describe("evaluation breakpoints", () => {
     const guarded = node("wait", "task", "bt.task.wait");
     guarded.properties = { durationMs: 10_000 };
     guarded.decorators.push({
-      id: "alive", classId: "bt.decorator.blackboardIsSet", abortMode: "self", observedKeys: ["ok"], properties: { key: "ok" },
+      id: "alive", classId: "bt.decorator.blackboardIsSet", abortMode: "self", properties: { key: "ok" },
     });
     const guardDoc = tree([node("root", "sequence", "bt.composite.sequence", ["wait"]), guarded], "root");
     const running = evaluateBehaviourTree(guardDoc, null, 0.05, { blackboard: { ok: true } });
@@ -1668,7 +1733,7 @@ describe("evaluation breakpoints", () => {
   it("reports each run of a node that fails every time, and keeps the reporting out of the state", () => {
     const leaf = node("leaf", "task", "bt.task.fail");
     leaf.decorators.push({
-      id: "loop", classId: "bt.decorator.loop", abortMode: "none", observedKeys: [], properties: { numLoops: 2 },
+      id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 2 },
     });
     const doc = tree([node("root", "sequence", "bt.composite.sequence", ["leaf"]), leaf], "root");
     const { hits, breakpoints } = breakpointsOn("leaf");
@@ -1685,13 +1750,13 @@ describe("evaluation breakpoints", () => {
     // child, a waiting task, and a service toggling the observed key.
     const guarded = node("guarded", "task", "bt.task.custom");
     guarded.decorators.push({ id: "gate", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority",
-      observedKeys: ["alert"], properties: { key: "alert" } });
+      properties: { key: "alert" } });
     const cooled = node("cooled", "task", "bt.task.custom");
-    cooled.decorators.push({ id: "cd", classId: "bt.decorator.cooldown", abortMode: "none", observedKeys: [], properties: { durationMs: 100 } });
+    cooled.decorators.push({ id: "cd", classId: "bt.decorator.cooldown", abortMode: "none", properties: { durationMs: 100 } });
     const wait = node("wait", "task", "bt.task.wait");
     wait.properties = { durationMs: 70 };
     const body = node("body", "sequence", "bt.composite.sequence", ["cooled", "wait"]);
-    body.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", observedKeys: [], properties: { numLoops: 0 } });
+    body.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } });
     const root = node("root", "selector", "bt.composite.selector", ["guarded", "body"]);
     root.services.push({ id: "pulse", classId: "bt.service.custom", intervalMs: 50, randomDeviationMs: 0, properties: {} });
     const doc = tree([root, guarded, body, cooled, wait], "root");
@@ -1746,17 +1811,17 @@ describe("evaluation breakpoints", () => {
     // Low-priority branch runs under a selector child that also carries a service and nested Time Limit.
     const high = node("high", "task", "bt.task.succeed");
     high.decorators.push(
-      { id: "selfOnly", classId: "bt.decorator.blackboardIsSet", abortMode: "self", observedKeys: ["selfKey"], properties: { key: "selfKey" } },
-      { id: "lowerGate", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority", observedKeys: ["alert"], properties: { key: "alert" } },
+      { id: "selfOnly", classId: "bt.decorator.blackboardIsSet", abortMode: "self", properties: { key: "selfKey" } },
+      { id: "lowerGate", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority", properties: { key: "alert" } },
     );
 
     const wait = node("wait", "task", "bt.task.wait");
     wait.properties = { durationMs: 10_000 };
-    wait.decorators.push({ id: "innerLimit", classId: "bt.decorator.timeLimit", abortMode: "none", observedKeys: [], properties: { durationMs: 100 } });
+    wait.decorators.push({ id: "innerLimit", classId: "bt.decorator.timeLimit", abortMode: "none", properties: { durationMs: 100 } });
     wait.services.push({ id: "leafSvc", classId: "bt.service.custom", intervalMs: 20, randomDeviationMs: 0, properties: {} });
 
     const low = node("low", "sequence", "bt.composite.sequence", ["wait"]);
-    low.decorators.push({ id: "outerLimit", classId: "bt.decorator.timeLimit", abortMode: "none", observedKeys: [], properties: { durationMs: 100 } });
+    low.decorators.push({ id: "outerLimit", classId: "bt.decorator.timeLimit", abortMode: "none", properties: { durationMs: 100 } });
     low.services.push({ id: "branchSvc", classId: "bt.service.custom", intervalMs: 20, randomDeviationMs: 0, properties: {} });
 
     const root = node("root", "selector", "bt.composite.selector", ["high", "low"]);

@@ -171,7 +171,11 @@ export function useSourceControlSync({
       sourceControlRef.current.resumePolling();
       if (!rescanPending) return;
       rescanPending = false;
-      void runForegroundRescanRef.current();
+      runForegroundRescanRef.current().catch((error: unknown) => {
+        // Storage failed, or the project closed: the next return to the editor, or change in the folder, tries again.
+        rescanPending = true;
+        console.warn("[editor] Could not check the project for changes made outside the editor", error);
+      });
       // Integrated: what changed while away, here and on the remote.
       void sourceControlSync.refresh();
     };

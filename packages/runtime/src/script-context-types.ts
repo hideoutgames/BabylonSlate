@@ -910,6 +910,14 @@ export interface ScriptContext {
    * of its laid-out rectangle (zero before its first layout or for anything else).
    */
   getCanvasPosition(target: unknown): { position: { x: number; y: number }; size: { x: number; y: number } };
+  /**
+   * Canvas to Drawn Location: where the view draws a place on the design canvas that goes with a Scene Layer actor (its
+   * anchors and Alignment applied), the space of physics, traces, children and component world locations. A child's place
+   * is drawn space already and returned as given; so is any place for an actor in no layer, with one warning.
+   */
+  canvasToDrawnLocation(target: unknown, location: unknown): { x: number; y: number; z: number };
+  /** Drawn to Canvas Location: `canvasToDrawnLocation` reversed, the place Set Actor Location takes. */
+  drawnToCanvasLocation(target: unknown, location: unknown): { x: number; y: number; z: number };
   /** Write fields of a Scene Layer actor's or 2D component's layout block; the layout runs again from it. */
   setLayoutBlock(target: unknown, block: string, fields: Record<string, unknown>): void;
   getScalability(): ScalabilitySnapshot | null;
@@ -1128,7 +1136,7 @@ export type HostContextKey =
   | "setGlobalVolume" | "changeScene" | "createSceneLayer" | "removeSceneLayer" | "clearSceneLayers"
   | "registerSceneLayerPostProcess" | "unregisterSceneLayerPostProcess"
   | "registerScenePostProcess" | "unregisterScenePostProcess"
-  | "getOwningSceneLayer" | "getSceneLayerZOrder" | "setSceneLayerZOrder" | "getLayoutBlock" | "setLayoutBlock" | "getCanvasPosition"
+  | "getOwningSceneLayer" | "getSceneLayerZOrder" | "setSceneLayerZOrder" | "getLayoutBlock" | "setLayoutBlock" | "getCanvasPosition" | "canvasToDrawnLocation" | "drawnToCanvasLocation"
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "convertTextureToSprite" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"

@@ -415,7 +415,10 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
         rt.physicsWaterClock.advance(stepSeconds);
         const waterTime = rt.physicsWaterClock.stepTime;
         if (rt.admission.canTickScene()) rt.physics.stepMain(stepSeconds, waterTime, movementStep);
-        if (rt.admission.hasReadyLayers()) rt.physics.stepLayers(stepSeconds, waterTime, movementStep);
+        if (rt.admission.hasReadyLayers()) {
+          rt.overlay.settlePoses();
+          rt.physics.stepLayers(stepSeconds, waterTime, movementStep);
+        }
         rt.ragdolls.afterStep();
         interpolation.afterStep();
         rt.physics.dispatchCollisionEvents();

@@ -19,7 +19,7 @@ function alertTree(blackboardGuid: string | null): BehaviourTreeDocument {
   const high = btNode("high", "sequence", "bt.composite.sequence", ["chase"]);
   high.decorators.push({
     id: "watch", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority",
-    observedKeys: ["alert"], properties: { key: "alert" },
+    properties: { key: "alert" },
   });
   return {
     name: "Guard Tree", rootId: "root", blackboardGuid,

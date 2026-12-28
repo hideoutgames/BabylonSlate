@@ -27,7 +27,7 @@ Each placed instance fills its slots with its own children, so one Class can fra
 | Setting | Description |
 | --- | --- |
 | Slot Name | The name a child chooses in its **Slot** row. Names are compared exactly, capitals and spaces included. An empty name takes no children. Default `Content`. |
-| Content Padding | Space between the slot's edge and what it holds, in pixels. |
+| Content Padding | Space between the slot's edge and what it holds, in pixels. Default 0. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether what runs past the slot is drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the slot and everything it holds, from 0 (invisible) to 1 (default) ([Opacity](../scenes/scene-layers.md#opacity)). |
 

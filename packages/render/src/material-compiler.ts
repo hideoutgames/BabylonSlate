@@ -597,6 +597,10 @@ export function compileMaterialPlan(
       const opening = createPortalOpening(MATERIAL_BLOCK_PREFIX, created, plumbing);
       plumbing.uv = opening.uv;
       plumbing.portalPoint = opening.point;
+      if (plan.operations.some((operation) => operation.nodeType === "shading.fresnel")) {
+        plumbing.worldNormal?.connectTo(opening.meshNormal);
+        plumbing.portalNormal = opening.normal;
+      }
     }
     // Only Surface and Landscape meshes have a second UV set. A particle quad (the Material preview's plane too), a
     // glyph and a User Interface element have one, which a UV node on channel 1 reads, as decals and Play's particles do.

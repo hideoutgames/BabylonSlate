@@ -209,6 +209,10 @@ describe("bounded runtime Inspector", () => {
       expect(await write("SpriteComponent", "tint", { x: 1, y: 0, z: 0, w: 1 })).toMatchObject({ success: true });
       expect([stored("LightComponent", "color"), stored("SpriteComponent", "tint")]).toEqual([[0, 1, 0], [1, 0, 0, 1]]);
 
+      // A ranged number is held as a script's is, and the row is told what was stored.
+      expect(await write("LightComponent", "outerAngle", 400)).toMatchObject({ success: true, payload: { effectiveValue: 179 } });
+      expect(await write("LightComponent", "range", 0)).toMatchObject({ success: true, payload: { effectiveValue: 1 } });
+
       expect((await write("Hero", "spawn", { x: 4, y: 2 })).success).toBe(false);
       // A color with an alpha keeps one.
       for (const [classId, key] of [["Hero", "glow"], ["SpriteComponent", "tint"]] as const) expect((await write(classId, key, { x: 0, y: 0, z: 0 })).success).toBe(false);

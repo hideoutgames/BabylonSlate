@@ -1,4 +1,4 @@
-import { DEFAULT_CABLE_PROPERTIES, parseCableProperties, UNITS_PER_METRE, type SerializedComponent } from "@haptic/core";
+import { CABLE_RANGES, DEFAULT_CABLE_PROPERTIES, holdToRange, parseCableProperties, type SerializedComponent, type ValueRange } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { componentScriptNames } from "./component-graph-members";
@@ -42,16 +42,16 @@ export function cablePropertyRows(
   const properties = parseCableProperties(component.properties);
   const defaults = DEFAULT_CABLE_PROPERTIES;
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
-  const number = (
-    key: "cableLength" | "numSegments" | "cableWidth" | "numSides" | "tileMaterial" | "solverIterations" | "gravityScale" | "damping" | "substepTime" | "maxSubsteps" | "collisionFriction" | "sleepThreshold" | "sleepDelay",
-    label: string, min: number, max: number | undefined, description?: string, integer = false,
-  ): PropertyRow => ({
-    kind: "number", id: id(key), label, value: properties[key], defaultValue: defaults[key],
-    min, max, sensitivity: integer ? 1 : 0.01,
-    precision: key === "substepTime" || key === "sleepThreshold" || key === "cableWidth" ? 4 : undefined,
-    description,
-    onChange: (value) => update(key, Math.max(min, Math.min(max ?? Infinity, integer ? Math.round(value) : value))),
-  });
+  const number = (key: keyof typeof CABLE_RANGES, label: string, description?: string): PropertyRow => {
+    const range: ValueRange = CABLE_RANGES[key];
+    return {
+      kind: "number", id: id(key), label, value: properties[key], defaultValue: defaults[key],
+      min: range.min, max: range.max, sensitivity: range.whole ? 1 : 0.01,
+      precision: key === "substepTime" || key === "sleepThreshold" || key === "cableWidth" ? 4 : undefined,
+      description,
+      onChange: (value) => update(key, holdToRange(value, range)),
+    };
+  };
   const boolean = (key: "enabled" | "attachStart" | "attachEnd" | "enableStiffness" | "enableCollision", label: string, description: string): PropertyRow => ({
     kind: "boolean", id: id(key), label, value: properties[key], defaultValue: defaults[key], description,
     onChange: (value) => update(key, value),
@@ -70,11 +70,11 @@ export function cablePropertyRows(
   const selectedComponent = targetComponents.find((entry) => entry.sourceId === properties.targetComponentId)?.id ?? properties.targetComponentId;
   return [
     boolean("enabled", "Enabled", "Simulate and display this cable. It also simulates gently in editor viewports, without collision."),
-    { ...number("cableLength", "Cable Length", 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE, "Rest length in world units. A length longer than the endpoint separation lets the cable sag."), ...WORLD_LENGTH_ROW },
-    number("numSegments", "Segments", 1, 64, "Simulation segments. More segments increase both solver and rendering work.", true),
-    { ...number("cableWidth", "Cable Width", 0.001 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, "Rendered cable diameter in world units."), ...FINE_LENGTH_ROW },
-    number("numSides", "Sides", 3, 12, "Sides around the cable's tube. Fewer sides reduce vertex updates.", true),
-    number("tileMaterial", "Tile Material", 0.01, 1000, "Number of texture repeats along the cable."),
+    { ...number("cableLength", "Cable Length", "Rest length in world units. A length longer than the endpoint separation lets the cable sag."), ...WORLD_LENGTH_ROW },
+    number("numSegments", "Segments", "Simulation segments. More segments increase both solver and rendering work."),
+    { ...number("cableWidth", "Cable Width", "Rendered cable diameter in world units."), ...FINE_LENGTH_ROW },
+    number("numSides", "Sides", "Sides around the cable's tube. Fewer sides reduce vertex updates."),
+    number("tileMaterial", "Tile Material", "Number of texture repeats along the cable."),
     boolean("attachStart", "Attach Start", "Pin the start to this component. Disable to release the start during simulation."),
     boolean("attachEnd", "Attach End", "Pin the end to End Position in the target frame. Disable to release the end during simulation."),
     {
@@ -103,20 +103,20 @@ export function cablePropertyRows(
       description: "Local offset in the selected target frame. With no target, this is relative to the cable component.",
       onChange: (value) => update("endPosition", value.slice(0, 3)),
     },
-    number("solverIterations", "Solver Iterations", 1, 16, "Constraint passes per substep. Higher values resist stretch at greater CPU cost.", true),
+    number("solverIterations", "Solver Iterations", "Constraint passes per substep. Higher values resist stretch at greater CPU cost."),
     boolean("enableStiffness", "Enable Stiffness", "Add bending constraints. This increases solver work."),
-    number("gravityScale", "Gravity Scale", -100, 100, "Multiplier for scene gravity."),
+    number("gravityScale", "Gravity Scale", "Multiplier for scene gravity."),
     {
       kind: "vector3", id: id("cableForce"), label: "Cable Force", value: properties.cableForce,
       defaultValue: defaults.cableForce, ...WORLD_LENGTH_ROW, description: "Additional world-space acceleration applied to free particles.",
       onChange: (value) => update("cableForce", value.slice(0, 3)),
     },
-    number("damping", "Damping", 0, 1, "Fraction of velocity removed per 1/60 second; 0 retains motion and 1 removes it."),
-    number("substepTime", "Substep Time", 1 / 120, 1 / 15, "Fixed simulation interval in seconds. Smaller steps cost more."),
-    number("maxSubsteps", "Max Substeps", 1, 8, "Maximum catch-up steps per frame, bounding work after a slow frame.", true),
+    number("damping", "Damping", "Fraction of velocity removed per 1/60 second; 0 retains motion and 1 removes it."),
+    number("substepTime", "Substep Time", "Fixed simulation interval in seconds. Smaller steps cost more."),
+    number("maxSubsteps", "Max Substeps", "Maximum catch-up steps per frame, bounding work after a slow frame."),
     boolean("enableCollision", "Enable Collision", "Opt into scene collision during Play. Disabled by default to keep large cable counts inexpensive. Editor viewports never collide."),
-    { ...number("collisionFriction", "Collision Friction", 0, 1, "Tangential velocity removed when contacting scene geometry."), disabled: !properties.enableCollision },
-    number("sleepThreshold", "Sleep Threshold", 0, UNITS_PER_METRE, "Particle speed in world units per second below which the cable can sleep. 0 disables sleeping; endpoint or setting changes wake it."),
-    number("sleepDelay", "Sleep Delay", 0, 10, "Seconds of low motion before sleeping."),
+    { ...number("collisionFriction", "Collision Friction", "Tangential velocity removed when contacting scene geometry."), disabled: !properties.enableCollision },
+    number("sleepThreshold", "Sleep Threshold", "Particle speed in world units per second below which the cable can sleep. 0 disables sleeping; endpoint or setting changes wake it."),
+    number("sleepDelay", "Sleep Delay", "Seconds of low motion before sleeping."),
   ];
 }

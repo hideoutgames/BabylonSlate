@@ -584,8 +584,8 @@ function validateParameterNodes(doc: ParticleGraphDocument): ParticleGraphDiagno
 function validateSpawns(doc: ParticleGraphDocument, context: ParticleGraphValidationContext): ParticleGraphDiagnostic[] {
   const diagnostics: ParticleGraphDiagnostic[] = [];
   const lookup = context.spawnEmitter;
-  /** Whether the last `levels` met this graph again, rather than a loop among other graphs. */
-  let leadsBack = false;
+  /** Whether the last `levels` met this graph again, rather than a loop among other graphs; cleared before each. */
+  let leadsBack: boolean;
   /** Spawn levels below a graph (1 for an emitter that spawns nothing); Infinity where they loop. */
   const levels = (guid: string, path: ReadonlySet<string>): number => {
     if (guid === context.documentGuid) leadsBack = true;

@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, codeSourcePathFor, isCodeAssetPath, isStorageNotFound, type PendingWrites, type ProjectStorage, type ProjectStorageReader } from "@haptic/core";
+import { CODE_ASSET_TYPE, codeSourcePathFor, foldNameCase, isCodeAssetPath, isStorageNotFound, type PendingWrites, type ProjectStorage, type ProjectStorageReader } from "@haptic/core";
 import type { BlobStore } from "./blob-store";
 import { decodeCodeSource, readCodeSource } from "./code-asset-files";
 import { CODE_REFERENCES_META, codeAssetReferences, codeHeaderWithSourceReferences, sameCodeReferences, storedCodeReferences } from "./code-asset-references";
@@ -37,47 +37,61 @@ export async function readCompanion(storage: ProjectStorage, assetPath: string):
   }
 }
 
+type CompanionPlace = { storage: ProjectStorage; pending: PendingWrites | null; assetPath: string };
+
 /**
- * Moves an asset's companion to sit beside `newAssetPath`, before the asset file itself moves. `bytes` are the
+ * Moves an asset with its companion, which sits beside `to` before `moveAsset` runs and leaves its old place after:
+ * a move that fails or is cut short leaves the asset with its source, at worst with a stray copy of it. `bytes` are the
  * companion's as the caller read them (`readCompanion`), the same bytes its dependencies were taken from; a missing
  * one (null) is skipped. An unsaved companion moves in memory.
  */
-export async function moveCompanion(
-  host: RegistryHost,
-  from: { storage: ProjectStorage; pending: PendingWrites | null; assetPath: string },
-  to: { storage: ProjectStorage; pending: PendingWrites | null; assetPath: string },
-  bytes: Uint8Array | null,
-): Promise<void> {
+export async function withMovedCompanion<T>(host: RegistryHost, from: CompanionPlace, to: CompanionPlace, bytes: Uint8Array | null, moveAsset: () => Promise<T>): Promise<T> {
   const source = companionPathFor(from.assetPath);
   const target = companionPathFor(to.assetPath);
-  if (!source || !target || source === target || !bytes) return;
-  if (from.pending?.isPending(source) && to.pending) {
-    to.pending.stage(target, bytes);
-    from.pending.discard([source]);
-  } else if (to.storage === from.storage) {
-    await moveStorageFile(from.storage, source, target, bytes);
-  } else {
-    await to.storage.writeBinary(target, bytes);
-    await from.storage.remove(source);
+  if (!source || !target || source === target || !bytes) return moveAsset();
+  const inMemory = from.pending?.isPending(source) && to.pending ? { from: from.pending, to: to.pending } : null;
+  // Two names that are one file on some hosts have no place for a copy beside each other.
+  const sameFile = !inMemory && to.storage === from.storage && foldNameCase(source) === foldNameCase(target);
+  if (inMemory) inMemory.to.stage(target, bytes);
+  else if (sameFile) await moveStorageFile(from.storage, source, target, bytes);
+  else await to.storage.writeBinary(target, bytes);
+  let moved: T;
+  try {
+    moved = await moveAsset();
+  } catch (error) {
+    if (inMemory) inMemory.to.discard([target]);
+    else await (sameFile ? moveStorageFile(from.storage, target, source, bytes) : to.storage.remove(target))
+      .catch(() => { /* The asset's own failure is the one to report. */ });
+    throw error;
+  }
+  if (inMemory) inMemory.from.discard([source]);
+  else if (!sameFile) {
+    try { await from.storage.remove(source); }
+    // The asset has moved with its source: a stray copy of that is no reason to fail.
+    catch { host.noteCompanion(target, true); return moved; }
   }
   host.noteCompanion(source, false);
   host.noteCompanion(target, true);
+  return moved;
 }
 
 /**
- * Writes a copy of an asset's companion, `bytes` as the caller read them (`readCompanion`; null: nothing to copy),
- * beside `copyAssetPath` (unsaved when `pending`), before the copy itself.
+ * Writes a companion, `bytes` (null: nothing to write), beside `to` (unsaved when `pending`), before `writeAsset` writes
+ * the asset it belongs to, and removes it where that fails.
  */
-export async function copyCompanion(
-  host: RegistryHost,
-  to: { storage: ProjectStorage; pending: PendingWrites | null; assetPath: string },
-  bytes: Uint8Array | null,
-): Promise<void> {
+export async function withNewCompanion<T>(host: RegistryHost, to: CompanionPlace, bytes: Uint8Array | null, writeAsset: () => Promise<T>): Promise<T> {
   const target = companionPathFor(to.assetPath);
-  if (!target || !bytes) return;
+  if (!target || !bytes) return writeAsset();
   if (to.pending) to.pending.stage(target, bytes);
   else await to.storage.writeBinary(target, bytes);
   host.noteCompanion(target, true);
+  try { return await writeAsset(); }
+  catch (error) {
+    if (to.pending) to.pending.discard([target]);
+    else await to.storage.remove(target).catch(() => { /* The asset's own failure is the one to report. */ });
+    host.noteCompanion(target, false);
+    throw error;
+  }
 }
 
 /** Removes an asset's companion after the asset file is gone; a missing one is already removed. */

@@ -73,7 +73,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
   }
   const readCatalog = createReadAhead(SCAN_CATALOG_READS, async (path: string) => {
     const stamp = stamps.get(path);
-    return (stamp && host.previousCatalog(root, path, stamp)) ?? readScannedCatalog(storage, path, sizes.get(path));
+    return (stamp && host.previousCatalog(root, path, stamp)) ?? readScannedCatalog(host, storage, path, sizes.get(path));
   });
   let nextSlot = 0;
   try {
@@ -104,6 +104,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
         host.changed();
         continue;
       }
+      if (!catalog) continue;
       const { header, locator } = catalog;
       if (host.roots.get(root.id) !== root) break;
       const indexed = host.byGuid.get(header.guid);
@@ -122,8 +123,12 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
   }
 }
 
-/** A save can land between a scan's bounded header reads; read that file again. */
-async function readScannedCatalog(storage: ProjectStorageReader, path: string, sizeHint: number | null | undefined) {
+/**
+ * A save can land between a scan's bounded header reads; read that file again once it is done. Null for a file deleted or
+ * moved since its folder was listed, and for one that the registry this scan is for has written itself since: its own
+ * entry stays, whatever the scan reads.
+ */
+async function readScannedCatalog(host: RegistryHost, storage: ProjectStorageReader, path: string, sizeHint: number | null | undefined) {
   for (let attempt = 1; ; attempt++) {
     // The listing's size is a hint for the first attempt only: a retry follows a change.
     try {
@@ -131,7 +136,14 @@ async function readScannedCatalog(storage: ProjectStorageReader, path: string, s
       return { ...catalog, header: await headerFollowingCodeSource(storage, path, catalog.header) };
     }
     catch (error) {
-      if (!(error instanceof SourceRevisionChangedError) || attempt === 3) throw error;
+      const missing = isStorageNotFound(error);
+      if (missing && !(await storage.exists(path))) return null;
+      // Missing though it is there: another file took its place meanwhile. Some hosts also report one they cannot open so.
+      // Unreadable now, it may be an asset that is being created, whose file a browser makes empty first.
+      if (!(missing || error instanceof SourceRevisionChangedError || error instanceof UnreadableAssetError)) throw error;
+      if (await host.scannedWriteSettled(path)) return null;
+      if (error instanceof UnreadableAssetError) throw error;
+      if (attempt === 3) throw error;
     }
   }
 }

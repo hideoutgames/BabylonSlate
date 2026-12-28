@@ -1,7 +1,9 @@
 import type { SerializedComponent } from "./scene";
+import { COLOR_RANGE, numberInRange, type ValueRange } from "./value-range";
 
 const OUTLINE_COMPONENT_CLASS_ID = "OutlineComponent";
-export const OUTLINE_WIDTH_LIMITS = [0.25, 8] as const;
+/** What an Outline's Color and Width, in pixels, are held to by the Inspector and by a write while the game runs. */
+export const OUTLINE_RANGES = { color: COLOR_RANGE, width: { min: 0.25, max: 8 } } as const satisfies Record<string, ValueRange>;
 
 export interface OutlineProperties {
   enabled: boolean;
@@ -30,9 +32,7 @@ export function parseOutlineProperties(value: unknown): OutlineProperties {
   return {
     enabled: source.enabled !== false,
     color: normalizeOutlineColor(source.color) ?? [...DEFAULT_OUTLINE_PROPERTIES.color],
-    width: typeof source.width === "number" && Number.isFinite(source.width)
-      ? Math.min(OUTLINE_WIDTH_LIMITS[1], Math.max(OUTLINE_WIDTH_LIMITS[0], source.width))
-      : DEFAULT_OUTLINE_PROPERTIES.width,
+    width: numberInRange(source.width, DEFAULT_OUTLINE_PROPERTIES.width, OUTLINE_RANGES.width),
     throughMeshes: source.throughMeshes === true,
   };
 }

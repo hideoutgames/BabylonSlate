@@ -15,8 +15,8 @@ Select an actor with a [Mesh](mesh.md) that uses a Model with a skeleton, then c
 | Setting | Description |
 | --- | --- |
 | Enabled | Starts the ragdoll. Enabling captures the current animation pose. Disabling releases it and animation resumes. Default off. 3D physics only. |
-| Total Mass | Mass shared across the bones, in kilograms. Default 60. |
-| Bone Radius | Collision radius of each bone, in centimetres. Default 8. |
+| Total Mass | Mass shared across the bones, in kilograms, 0.001 or more. Default 60. |
+| Bone Radius | Collision radius of each bone, in centimetres, 0.1 or more. Default 8. |
 | Angular Limit | Furthest a joint can rotate from the captured pose, 0 to 180 degrees. Default 45. |
 | Linear Damping | Slows movement over time. Default 0.05. |
 | Angular Damping | Slows spinning over time. Default 0.3. |

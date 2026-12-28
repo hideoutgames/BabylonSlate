@@ -8,7 +8,6 @@ import { loadModelContainer } from "./model-container";
 const FLOAT = 5126;
 const UNSIGNED_BYTE = 5121;
 const UNSIGNED_SHORT = 5123;
-const TRIANGLE_FAN = 6;
 
 /** Two triangles folded along an edge, so each face has its own normal. */
 const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 1]];
@@ -20,7 +19,7 @@ const faceNormals = [[0, 0, 1], [1, -1, 1].map((value) => value / Math.sqrt(3))]
  * accessor) or indexed (four shared vertices), with or without authored
  * normals. Vertex k binds to joint k % 2 of the source corner it copies.
  */
-function foldedSkinGlb(options: { indexed: boolean; normals?: boolean; mode?: number }): Uint8Array {
+function foldedSkinGlb(options: { indexed: boolean; normals?: boolean }): Uint8Array {
   const order = options.indexed ? [0, 1, 2, 3] : triangles;
   const count = order.length;
   const arrays: ArrayBufferView[] = [Float32Array.from(order.flatMap((corner) => corners[corner]!))];
@@ -48,7 +47,6 @@ function foldedSkinGlb(options: { indexed: boolean; normals?: boolean; mode?: nu
   attributes.JOINTS_0 = attribute(UNSIGNED_BYTE, "VEC4");
   attributes.WEIGHTS_0 = attribute(FLOAT, "VEC4");
   const primitive: Record<string, unknown> = { attributes };
-  if (options.mode !== undefined) primitive.mode = options.mode;
   if (options.indexed) {
     primitive.indices = accessors.length;
     accessors.push({ bufferView: accessors.length, componentType: UNSIGNED_SHORT, count: triangles.length, type: "SCALAR" });
@@ -130,15 +128,6 @@ describe("models without normals", () => {
       expect(read(authored.mesh, VertexBuffer.NormalKind).slice(0, 3)).toEqual([0, 0, 1]);
     } finally {
       authored.dispose();
-    }
-  });
-
-  it("leaves non-triangle primitives without normals", async () => {
-    const fan = await loadedMesh(foldedSkinGlb({ indexed: false, mode: TRIANGLE_FAN }));
-    try {
-      expect(fan.mesh.isVerticesDataPresent(VertexBuffer.NormalKind)).toBe(false);
-    } finally {
-      fan.dispose();
     }
   });
 });

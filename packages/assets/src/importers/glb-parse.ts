@@ -7,6 +7,7 @@
  */
 
 import type { SkeletonBone, SkeletonRestChannel } from "../skeleton-payload";
+import { accessorValues, GltfGeometryUnreadableError } from "../glb-geometry";
 import { decomposeMatrix, multiplyMatrices, trsMatrix, type Matrix4 } from "../skeleton-match";
 import {
   formatImportBytes,
@@ -40,7 +41,18 @@ export interface GlbBrowseMaterial {
   albedoImageIndex: number | null;
   /** True when the glTF material uses `KHR_materials_unlit`. */
   unlit: boolean;
+  /** Per glTF texture: how its sampler continues it outside 0 to 1, along U and V. */
+  textureWraps?: Array<readonly [GltfWrap, GltfWrap]>;
+  /** The UV sets whose coordinates stay within 0 to 1 on every mesh that draws with it, where a texture's wrap never shows. */
+  unwrappedUvSets?: ReadonlySet<number>;
+  /** A mesh that draws with it has vertex colors (`COLOR_0`), with an alpha or without. */
+  vertexColors?: GltfVertexColors;
 }
+
+/** glTF sampler `wrapS` and `wrapT`. */
+export type GltfWrap = "repeat" | "clamp" | "mirror";
+
+export type GltfVertexColors = "rgb" | "rgba";
 
 export interface GlbBrowseAnimation {
   name: string;
@@ -53,10 +65,14 @@ export type GlbRigKind = "skin" | "hierarchy" | "none";
 export interface GlbBrowseParse {
   materials: GlbBrowseMaterial[];
   images: GlbBrowseImage[];
+  /** Per glTF texture: the image it shows, or null for one whose images are all in formats no import reads. */
+  textureImages: Array<number | null>;
   animations: GlbBrowseAnimation[];
   rigKind: GlbRigKind;
   /** The rig's bones with their parents and rest pose; empty when `rigKind` is "none". */
   bones: SkeletonBone[];
+  /** The vertex colors of the meshes that name no material. */
+  bareVertexColors?: GltfVertexColors;
   /** The file draws something: it has at least one glTF mesh (an animation library has none). */
   hasMeshes: boolean;
   /** A clip moves a mesh, or a node above one, or changes its blend shapes. Material animations do not count. */
@@ -407,7 +423,11 @@ function stripUnmatchedImages(bytes: Uint8Array): {
     // Textures follow their images to the new indices; one whose image was
     // dropped loses its source and is removed below.
     if (Array.isArray(split.json.textures)) {
+      const lost = new Set<number>(), covered = new Set<number>();
       for (const texture of split.json.textures) {
+        const sources = textureSourceHolders(texture).flatMap(({ source }) => typeof source === "number" ? [source] : []);
+        const without = sources.some((source) => indexMap.has(source)) ? covered : lost;
+        for (const source of sources) if (!indexMap.has(source)) without.add(source);
         for (const holder of textureSourceHolders(texture)) {
           if (typeof holder.source !== "number") continue;
           const next = indexMap.get(holder.source);
@@ -415,6 +435,8 @@ function stripUnmatchedImages(bytes: Uint8Array): {
           else holder.source = next;
         }
       }
+      // A texture that has another of its images draws as the file means it to.
+      for (const source of covered) if (!lost.has(source)) missingUris.delete(String(images[source]?.uri));
     }
   }
   const repaired = dropSourcelessGltfTextures(split.json);
@@ -435,6 +457,67 @@ export function stripUnmatchedGltfImageUris(bytes: Uint8Array): Uint8Array {
   return stripUnmatchedImages(bytes).bytes;
 }
 
+/**
+ * Brings the bytes of every buffer into one, a GLB's binary chunk, and points the buffer views at it: `json` is edited
+ * in place and the chunk returned. `chunk` is the binary chunk of a file that is a GLB already, its buffer 0. The Model
+ * keeps one file, so a buffer it names elsewhere, a sidecar or a `data:` URI, has to come along. A buffer that says it
+ * holds nothing (the `fallback` of a meshopt file) stays one of its own.
+ */
+function gatherGltfBuffers(
+  json: Record<string, unknown>,
+  chunk: Uint8Array | null,
+  sidecars: ReadonlyMap<string, Uint8Array>,
+): Uint8Array {
+  const buffers = Array.isArray(json.buffers) ? json.buffers as Record<string, unknown>[] : [];
+  if (chunk && !buffers.some((buffer) => typeof buffer?.uri === "string")) return chunk;
+  const budget: DataUriBudget = { used: 0 };
+  const parts: Array<{ bytes: Uint8Array; byteOffset: number }> = [];
+  const empty: Record<string, unknown>[] = [];
+  let length = 0;
+  /** Where each buffer's bytes went: into the chunk at `byteOffset`, or, without any, the buffer it is now. */
+  const moved = buffers.map((buffer, index) => {
+    const uri = typeof buffer?.uri === "string" ? buffer.uri : "";
+    const bytes = uri ? gltfBufferBytes(uri, index, budget, sidecars) : index === 0 ? chunk : null;
+    if (!bytes) {
+      empty.push(buffer);
+      return { emptyAt: empty.length - 1 };
+    }
+    const byteOffset = length;
+    parts.push({ bytes, byteOffset });
+    length += bytes.byteLength + pad4(bytes.byteLength);
+    return { byteOffset };
+  });
+  const kept = parts.length > 0 ? 1 : 0;
+  const bin = new Uint8Array(length);
+  for (const { bytes, byteOffset } of parts) bin.set(bytes, byteOffset);
+  for (const view of Array.isArray(json.bufferViews) ? json.bufferViews as Record<string, unknown>[] : []) {
+    // A compressed view names the buffer of its compressed bytes too (`EXT_meshopt_compression`).
+    const extensions = view?.extensions && typeof view.extensions === "object" ? Object.values(view.extensions as object) : [];
+    for (const holder of [view, ...extensions] as Array<Record<string, unknown> | null>) {
+      const to = typeof holder?.buffer === "number" ? moved[holder.buffer] : undefined;
+      if (!holder || !to) continue;
+      holder.buffer = to.byteOffset === undefined ? kept + to.emptyAt! : 0;
+      if (to.byteOffset) holder.byteOffset = Number(holder.byteOffset ?? 0) + to.byteOffset;
+    }
+  }
+  json.buffers = [...(kept ? [{ byteLength: length }] : []), ...empty];
+  if (buffers.length === 0) delete json.buffers;
+  return bin;
+}
+
+/** The bytes buffer `index` names by `uri`; throws when they did not come with the file. */
+function gltfBufferBytes(uri: string, index: number, budget: DataUriBudget, sidecars: ReadonlyMap<string, Uint8Array>): Uint8Array {
+  if (isRelativeResourceUri(uri)) {
+    const bytes = sidecarBytesForUri(uri, sidecars);
+    if (!bytes) throw new Error(MISSING_GLTF_BIN);
+    return bytes;
+  }
+  if (!uri.startsWith("data:")) throw new Error(`glTF import needs buffer ${index} as a .bin file or a data URI, not a URL.`);
+  const bytes = decodeBudgetedDataUri(uri, budget)?.bytes;
+  if (!bytes) throw new Error(`glTF buffer ${index} has an unreadable data URI.`);
+  return bytes;
+}
+
 function gltfJsonToGlb(
   jsonText: string,
   sidecars: ReadonlyMap<string, Uint8Array>,
@@ -445,33 +528,7 @@ function gltfJsonToGlb(
   } catch {
     return null;
   }
-  let bin: Uint8Array = new Uint8Array(0);
-  const buffers = Array.isArray(json.buffers)
-    ? [...(json.buffers as Record<string, unknown>[])]
-    : [];
-  const buffer0 = buffers[0];
-  const bufferUri = typeof buffer0?.uri === "string" ? buffer0.uri : "";
-  if (bufferUri) {
-    // The GLB's BIN chunk becomes buffer 0, so its bytes must come along: a
-    // sidecar file or a data URI. A remote URL would leave the BIN empty.
-    let bytes: Uint8Array | null;
-    if (isRelativeResourceUri(bufferUri)) {
-      bytes = sidecarBytesForUri(bufferUri, sidecars);
-      if (!bytes) throw new Error(MISSING_GLTF_BIN);
-    } else if (bufferUri.startsWith("data:")) {
-      bytes = decodeBudgetedDataUri(bufferUri, { used: 0 })?.bytes ?? null;
-      if (!bytes) throw new Error("glTF buffer 0 has an unreadable data URI.");
-    } else {
-      throw new Error("glTF import needs buffer 0 as a .bin file or a data URI, not a URL.");
-    }
-    bin = bytes;
-    const rest = { ...buffer0 };
-    delete rest.uri;
-    buffers[0] = { ...rest, byteLength: bin.byteLength };
-    json.buffers = buffers;
-  } else if (typeof buffer0?.byteLength === "number" && buffer0.byteLength === 0) {
-    json.buffers = buffers.length > 0 ? buffers : [{ byteLength: 0 }];
-  }
+  const bin = gatherGltfBuffers(json, null, sidecars);
   return encodeGlbJsonBin(json, bin);
 }
 
@@ -498,6 +555,11 @@ export function ingestGltfForImport(
       mime: "model/gltf-binary",
       missingImageUris: stripped.missingUris,
     };
+  }
+  const split = splitGlbJsonBin(bytes);
+  if (split) {
+    const bin = gatherGltfBuffers(split.json, split.bin, map);
+    if (bin !== split.bin) bytes = encodeGlbJsonBin(split.json, bin);
   }
   const stripped = stripUnmatchedImages(embedGlbExternalImages(bytes, map));
   return {
@@ -547,6 +609,10 @@ function textureImage(texture: unknown): number | null {
 
 /** glTF sampler `magFilter` for nearest filtering. */
 const GL_NEAREST = 9728;
+const GL_CLAMP_TO_EDGE = 33071;
+const GL_MIRRORED_REPEAT = 33648;
+
+const wrapOf = (value: unknown): GltfWrap => value === GL_CLAMP_TO_EDGE ? "clamp" : value === GL_MIRRORED_REPEAT ? "mirror" : "repeat";
 
 function browseFromGltfJson(
   json: Record<string, unknown>,
@@ -613,6 +679,13 @@ function browseFromGltfJson(
     const sampler = (texture as Record<string, unknown> | undefined)?.sampler;
     return typeof sampler === "number" && (samplersJson[sampler] as Record<string, unknown> | undefined)?.magFilter === GL_NEAREST;
   });
+  const textureWraps = texturesJson.map((texture) => {
+    const sampler = (texture as Record<string, unknown> | undefined)?.sampler;
+    const entry = typeof sampler === "number" ? samplersJson[sampler] as Record<string, unknown> | undefined : undefined;
+    return [wrapOf(entry?.wrapS), wrapOf(entry?.wrapT)] as const;
+  });
+  // Only a file that wraps otherwise than Haptic does has its coordinates read.
+  const wrappedUvSets = textureWraps.flat().some((wrap) => wrap !== "repeat") ? wrappingUvSets(json, bin ?? new Uint8Array(0)) : null;
   const textureImages = texturesJson.map(textureImage);
   for (const [index, image] of images.entries()) {
     const readers = textureImages.flatMap((source, at) => source === index ? [nearestTextures[at]] : []);
@@ -620,6 +693,7 @@ function browseFromGltfJson(
   }
 
   const images_out = images;
+  const vertexColors = gltfVertexColors(json);
   const materials: GlbBrowseMaterial[] = materialsJson.map((entry, i) => {
     const material = entry as Record<string, unknown>;
     const name =
@@ -644,8 +718,11 @@ function browseFromGltfJson(
         (material.extensions as Record<string, unknown> | undefined)
           ?.KHR_materials_unlit,
       ),
+      ...(wrappedUvSets ? { textureWraps, unwrappedUvSets: new Set([0, 1].filter((set) => !wrappedUvSets.has(`${i} ${set}`))) } : {}),
+      ...(vertexColors.has(i) ? { vertexColors: vertexColors.get(i)! } : {}),
     };
   });
+  const bareVertexColors = vertexColors.get(null);
 
   const nodesJson = Array.isArray(json.nodes) ? json.nodes : [];
   const skinsJson = Array.isArray(json.skins) ? json.skins : [];
@@ -659,7 +736,54 @@ function browseFromGltfJson(
   );
 
   const hasMeshes = Array.isArray(json.meshes) && json.meshes.length > 0;
-  return { materials, images: images_out, animations, rigKind, bones, hasMeshes, animatesMeshes };
+  return { materials, images: images_out, textureImages, animations, rigKind, bones, hasMeshes, animatesMeshes, ...(bareVertexColors ? { bareVertexColors } : {}) };
+}
+
+/** Coordinates this far outside 0 to 1 are rounding, not a texture that goes on. */
+const UV_ROUNDING = 1e-3;
+
+/** Each `material set` whose meshes have texture coordinates outside 0 to 1, or coordinates that cannot be read. */
+function wrappingUvSets(json: Record<string, unknown>, bin: Uint8Array): Set<string> {
+  const wrapping = new Set<string>();
+  const outside = new Map<number, boolean>();
+  const goesOutside = (accessor: number): boolean => {
+    try {
+      return accessorValues(json, bin, accessor, 2).some((value) => !(value >= -UV_ROUNDING && value <= 1 + UV_ROUNDING));
+    } catch (error) {
+      if (error instanceof GltfGeometryUnreadableError) return true;
+      throw error;
+    }
+  };
+  for (const { attributes, material } of gltfPrimitives(json)) {
+    if (typeof material !== "number") continue;
+    for (const set of [0, 1]) {
+      const accessor = attributes[`TEXCOORD_${set}`];
+      if (typeof accessor !== "number" || wrapping.has(`${material} ${set}`)) continue;
+      if (!outside.has(accessor)) outside.set(accessor, goesOutside(accessor));
+      if (outside.get(accessor)) wrapping.add(`${material} ${set}`);
+    }
+  }
+  return wrapping;
+}
+
+/** Every mesh primitive of the file, with its attributes' accessors. */
+function gltfPrimitives(json: Record<string, unknown>): Array<{ attributes: Record<string, unknown>; material?: unknown; mode?: unknown }> {
+  const meshes = Array.isArray(json.meshes) ? json.meshes as Array<{ primitives?: unknown } | null> : [];
+  return meshes.flatMap((mesh) => Array.isArray(mesh?.primitives) ? mesh.primitives as Array<Record<string, unknown> | null> : [])
+    .map((primitive) => ({ ...primitive, attributes: (primitive?.attributes ?? {}) as Record<string, unknown> }));
+}
+
+/** The vertex colors (`COLOR_0`) of the meshes that draw with each material, by its index; null for those that name none. */
+function gltfVertexColors(json: Record<string, unknown>): Map<number | null, GltfVertexColors> {
+  const colors = new Map<number | null, GltfVertexColors>();
+  const accessors = Array.isArray(json.accessors) ? json.accessors as Array<{ type?: unknown } | null> : [];
+  for (const { attributes, material } of gltfPrimitives(json)) {
+    const color = attributes.COLOR_0;
+    if (typeof color !== "number") continue;
+    const index = typeof material === "number" ? material : null;
+    if (colors.get(index) !== "rgba") colors.set(index, accessors[color]?.type === "VEC4" ? "rgba" : "rgb");
+  }
+  return colors;
 }
 
 /**
@@ -667,7 +791,7 @@ function browseFromGltfJson(
  * from the accessors' declared counts before any geometry is read, so a model
  * too large to import fails at once whether or not it is skinned.
  */
-function assertGltfPrimitiveLimits(json: Record<string, unknown>): void {
+export function assertGltfPrimitiveLimits(json: Record<string, unknown>): void {
   const meshes = Array.isArray(json.meshes) ? json.meshes : [];
   const accessors = Array.isArray(json.accessors) ? json.accessors : [];
   const countOf = (index: unknown): number => {
@@ -729,11 +853,13 @@ function isCatalogBoneName(name: string): boolean {
   return !LOADER_ROOT_NAMES.has(name);
 }
 
-function nodeName(nodes: unknown[], index: number): string {
-  const node = nodes[index] as Record<string, unknown> | undefined;
-  if (typeof node?.name === "string" && node.name.length > 0) return node.name;
-  return `Node_${index}`;
+/** What node `index` is called, as a bone too: its own name, or one from its place in the file. */
+export function gltfNodeName(node: unknown, index: number): string {
+  const name = (node as { name?: unknown } | null | undefined)?.name;
+  return typeof name === "string" && name.length > 0 ? name : `Node_${index}`;
 }
+
+const nodeName = (nodes: unknown[], index: number): string => gltfNodeName(nodes[index], index);
 
 function clipTimeRange(
   animation: Record<string, unknown>,

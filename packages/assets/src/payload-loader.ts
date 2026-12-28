@@ -182,6 +182,8 @@ async function readCatalogPrefix(storage: ProjectStorageReader, path: string, op
     const { totalSize } = await storage.readBinaryRange(path, 0, 0, undefined, options);
     if (totalSize === 0) throw new UnreadableAssetError(path, "the file is empty", { cause: error });
     if (totalSize < HASSET_PREFIX_BYTES) throw new UnreadableAssetError(path, CUT_SHORT_HEADER, { cause: error });
+    // Its bytes landed between the two reads: a browser creates a new file empty.
+    if (error instanceof RangeError) throw Object.assign(new SourceRevisionChangedError(`Source revision changed: ${path}`), { cause: error });
     throw error;
   }
 }
