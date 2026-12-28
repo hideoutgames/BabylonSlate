@@ -1202,6 +1202,33 @@ describe("Spawn Emitter", () => {
     expect(service.stats().systems).toBe(1);
   });
 
+  it("gives a spawned Particle Graph and a spawned Basic emitter the component's and the System's parameter values", async () => {
+    const pulse = createDefaultParticleGraphDocument();
+    pulse.materialGuid = "material";
+    pulse.settings = { ...pulse.settings, loop: "once", duration: 1 };
+    pulse.parameters = [{ id: "speed", name: "Speed", type: "float", defaultValue: [1] }, { id: "life", name: "Life", type: "float", defaultValue: [1] }];
+    for (const [id, pin] of [["speed", "emitPower"], ["life", "lifetime"]] as const) {
+      pulse.nodes.push({ id, type: "input.parameter", position: { x: 0, y: 0 }, properties: { parameterId: id, valueType: "float" } });
+      pulse.edges.push({ id: `e-${id}`, sourceNodeId: id, sourcePinId: "out", targetNodeId: "create", targetPinId: pin });
+    }
+    for (const [emitter, read] of [
+      [{ kind: "graph", document: pulse } as ParticleLibraryEmitter, (system: ParticleSystem) => { const [particle] = system.particles; return [particle!.direction.length(), particle!.lifeTime]; }],
+      [basic({ emitter: { loop: "once", duration: 1, capacity: 16 }, spawn: { rate: { mode: "constant", value: 60 } }, initialize: { lifetime: { mode: "constant", value: 1 } },
+        bindings: [{ target: "init.lifetimeScale", parameterName: "Life", defaultValue: [1] }] }), (system: ParticleSystem) => [250, system.particles[0]!.lifeTime]],
+    ] as const) {
+      const { service, scene, frame } = spawnService(firing({ limit: 1 }), { spark: emitter as ParticleLibraryEmitter });
+      const first = scene.particleSystems[0] as ParticleSystem;
+      await vi.waitFor(() => expect(first.isStarted()).toBe(true));
+      service.handleCommand({ type: "setParticleParameter", actorGuid: "actor", componentId: "particle", name: "Speed", value: [250] });
+      service.handleCommand({ type: "setParticleParameter", actorGuid: "actor", componentId: "particle", name: "Life", value: [3] });
+      const parent = scene.particleSystems[0] as ParticleSystem;
+      await until(scene, frame, () => scene.particleSystems.some((system) => system !== parent && (system as ParticleSystem).particles.length > 0));
+      const [speed, life] = read(scene.particleSystems.find((system) => system !== parent) as ParticleSystem);
+      expect(speed).toBeCloseTo(250, 3);
+      expect(life).toBeCloseTo(3, 5);
+    }
+  });
+
   it("moves a spawn with Inherit Velocity", async () => {
     const { scene, frame } = spawnService(firing({ inheritVelocity: true, minInterval: 60 }));
     const parent = scene.particleSystems[0] as ParticleSystem;
