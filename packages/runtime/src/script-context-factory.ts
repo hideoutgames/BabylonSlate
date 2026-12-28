@@ -628,6 +628,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         if (object instanceof ActorComponent) {
           const pending = host.assetLoads.pendingValue(object, name);
           if (pending) return pending.value;
+          const value = object.getVariable(name);
+          // Never set, it reads its class default; what a script wrote reads back as written.
+          return value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
         }
         return object?.getVariable(name);
       };
