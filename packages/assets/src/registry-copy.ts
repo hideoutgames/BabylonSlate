@@ -12,7 +12,7 @@ import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type Has
 import { applyImportGuidRemap, type ImportResult } from "./importers";
 import { portableSubtreeError, writeCreatedFolder } from "./registry-folders";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
-import { alignCreatedTextures } from "./registry-texture-encoding";
+import { encodeCopiedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, stripAssetFileSuffix } from "./unique-names";
 import { companionPathFor, companionSource, readCompanion, withNewCompanion, withStoredCodeReferences } from "./registry-companions";
@@ -295,7 +295,7 @@ export async function copyFolder(
     signal?.throwIfAborted();
     const remapped = await remapFolderCopyReferences(host, copies, memberIds);
     // After the remap, so a copied Sprite or Tileset already samples its copied Texture.
-    await alignCreatedTextures(host, remapped);
+    await encodeCopiedTextures(host, remapped);
     for (const { source, copy } of copies) onCopied?.(source.header.guid, copy.header.guid);
   } catch (error) {
     // Canceled or failed, nothing of the copy stays: its references are pointed at its own assets last, so a part of

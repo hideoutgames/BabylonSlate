@@ -33,7 +33,7 @@ import { createFolderUnlocked, deleteFolderUnlocked, folderDeleteError, moveFold
 import { MISSING_ASSET, moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
 import { combinedCodeMtime, companionPathFor, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
-  alignCreatedTextures,
+  encodeCopiedTextures,
   isTextureAlignmentStale,
   reconcileTextureAlignment,
   requeueUncompressedTextures,
@@ -977,7 +977,7 @@ export class AssetRegistry {
     return this.withOperation(async () => {
       const duplicate = await this.withCopyWrite(guid, () => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
       const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
-      await alignCreatedTextures(this.host, [copy!]);
+      await encodeCopiedTextures(this.host, [copy!]);
       options.onCopied?.(guid, copy!.header.guid);
       return copy!;
     });

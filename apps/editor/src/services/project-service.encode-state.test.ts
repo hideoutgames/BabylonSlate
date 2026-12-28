@@ -172,6 +172,22 @@ describe("texture encode state writes", () => {
     expect(saved.header.payload).toMatchObject({ compressionState: "encode_failed", encodeError: "BasisEncoder.encode returned 0" });
   });
 
+  it.each(["asset", "folder"] as const)("encodes the copy of one %s whose Texture was not encoded yet", async (kind) => {
+    const { encode, calls } = gatedEncode();
+    const { service } = await openService(encode);
+    const registry = service.registry!;
+    await registry.createFolder("project", "box");
+    const [texture] = await registry.importFile("project", "box", "odd.png", pngHeader(1, 1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    if (kind === "asset") await registry.duplicateAsset(texture!.header.guid, "project", "box");
+    else await registry.duplicateFolder("project", "box");
+    calls[0]!.finish();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    calls[1]!.finish();
+    await writesSettled(service);
+    expect(registry.list({ type: "Texture" }).map(({ header }) => header.payload.compressionState)).toEqual(["compressed", "compressed"]);
+  });
+
   it("keeps an import whose thumbnail cannot be written, and encodes it", async () => {
     const { service } = await openService(standInEncode);
     vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));
