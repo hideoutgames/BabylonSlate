@@ -391,8 +391,8 @@ describe("render scheduler: Play frame cap paced on the display", () => {
     }
   });
 
-  it("leaves a view that notes no display frames (an editor viewport) on the cap's own interval", () => {
-    // 60 on 144 Hz without a measurement alternates two and three vsyncs, as the Viewport Frame Cap always has.
+  it("leaves a view that notes no display frames on the cap's own interval", () => {
+    // 60 on 144 Hz without a measurement alternates two and three vsyncs.
     expect(new Set(gameFrameGaps(60, 144, { notesDisplay: false }))).toEqual(new Set([2, 3]));
   });
 
@@ -538,6 +538,153 @@ describe("render scheduler: Half Rate When Idle", () => {
     expect(scheduler.gateState(last + VSYNC).halfRate).toBe(false);
     scheduler.noteRendered(last + VSYNC);
     expect(drive(scheduler, last + 2 * VSYNC, last + 2 * VSYNC + 890)).toHaveLength(54);
+  });
+});
+
+describe("render scheduler: the animation frame a view without a game wants next", () => {
+  const VIEW = { cap: 60, hz: 60, half: true };
+  /** An editor viewport idle since 0 on a measured display, just after a drawn frame; its next refresh is `at`. */
+  const measured = ({ cap, hz, half }: typeof VIEW, refreshes = 3 * hz) => {
+    const scheduler = new RenderScheduler();
+    scheduler.setAlwaysRender(true);
+    scheduler.setFrameCap(cap);
+    scheduler.setIdleHalfRate(half);
+    let index = 0;
+    const draw = () => {
+      const now = (index++ * 1000) / hz;
+      scheduler.noteViewFrame(now);
+      if (!scheduler.shouldRender(now)) return false;
+      scheduler.noteRendered(now);
+      return true;
+    };
+    let drew = false;
+    while (index < refreshes || !drew) drew = draw();
+    return { scheduler, at: (index * 1000) / hz };
+  };
+
+  it.each([
+    { cap: 30, hz: 60, half: false, refreshes: 2 },
+    { cap: 60, hz: 144, half: false, refreshes: 3 },
+    { cap: 60, hz: 60, half: true, refreshes: 2 },
+    { cap: 60, hz: 120, half: true, refreshes: 4 },
+  ])("is the first one it draws in: cap $cap on $hz Hz, half rate $half", ({ refreshes, ...view }) => {
+    const refresh = 1000 / view.hz;
+    const { scheduler, at } = measured(view);
+    const last = at - refresh, wanted = scheduler.nextAnimationFrameAt(false);
+    // Half a refresh before the slot.
+    expect(wanted).toBeCloseTo(last + (refreshes - 0.5) * refresh, 6);
+    for (let index = 1; index <= refreshes; index++) {
+      const now = last + index * refresh;
+      scheduler.noteViewFrame(now);
+      expect(scheduler.shouldRender(now), `refresh ${index}`).toBe(now >= wanted);
+    }
+  });
+
+  it("is the full-rate slot until the view will have idled for a second by it, then the one after", () => {
+    const { scheduler, at } = measured({ cap: 30, hz: 60, half: true });
+    const refresh = 1000 / 60, last = at - refresh;
+    expect(scheduler.nextAnimationFrameAt(false)).toBeCloseTo(last + 3.5 * refresh, 6);
+    scheduler.noteActivity();
+    expect(scheduler.nextAnimationFrameAt(false)).toBeCloseTo(last + 1.5 * refresh, 6);
+  });
+
+  it.each([
+    ["paused", (scheduler: RenderScheduler) => scheduler.setPaused(true)],
+    ["not shown", (scheduler: RenderScheduler) => scheduler.setVisible(false)],
+    ["under a dialog", (scheduler: RenderScheduler) => scheduler.setObstructed(true)],
+    ["held by an obstruction lease", (scheduler: RenderScheduler) => { scheduler.acquireObstruction(); }],
+    ["resizing", (scheduler: RenderScheduler) => scheduler.setResizing(true)],
+    ["without anything to draw", (scheduler: RenderScheduler) => scheduler.setAlwaysRender(false)],
+  ] as const)("is none while %s, measured or not", (_state, hold) => {
+    for (const scheduler of [measured(VIEW).scheduler, new RenderScheduler()]) {
+      scheduler.setAlwaysRender(true);
+      expect(scheduler.nextAnimationFrameAt(false)).toBeLessThan(Infinity);
+      hold(scheduler);
+      expect(scheduler.nextAnimationFrameAt(false)).toBe(Infinity);
+      // The page hidden, its one animation frame is asked for now and comes when it is shown.
+      scheduler.setDocumentVisible(false);
+      expect(scheduler.nextAnimationFrameAt(false)).toBe(0);
+    }
+  });
+
+  it("is a paused view's requested frame at once", () => {
+    const { scheduler } = measured(VIEW);
+    scheduler.setPaused(true);
+    scheduler.requestPausedFrame();
+    expect(scheduler.nextAnimationFrameAt(false)).toBeLessThanOrEqual(0);
+  });
+
+  it.each([
+    ["an invalidation", (scheduler: RenderScheduler) => scheduler.invalidate("camera")],
+    ["activity", (scheduler: RenderScheduler) => scheduler.noteActivity()],
+    ["a render lease", (scheduler: RenderScheduler) => { scheduler.acquireContinuous("viewport-joystick"); }],
+    ["a requested frame", (scheduler: RenderScheduler) => scheduler.requestPausedFrame()],
+    ["Half Rate When Idle turned off", (scheduler: RenderScheduler) => scheduler.setIdleHalfRate(false)],
+    ["a raised cap", (scheduler: RenderScheduler) => scheduler.setFrameCap(120)],
+    ["a forced pacing", (scheduler: RenderScheduler) => scheduler.setFramePacing("everyFrame")],
+  ] as const)("comes nearer on %s over an idle view, which is told once", (name, signal) => {
+    const { scheduler } = measured(name === "a raised cap" ? { cap: 30, hz: 60, half: false } : VIEW);
+    const before = scheduler.nextAnimationFrameAt(false);
+    let told = 0, wanted = before;
+    scheduler.onPacingChanged = () => { told += 1; wanted = scheduler.nextAnimationFrameAt(false); };
+    signal(scheduler);
+    expect(wanted).toBeLessThan(before);
+    signal(scheduler);
+    expect(told).toBe(1);
+  });
+
+  it.each([
+    ["Pause", (scheduler: RenderScheduler, on: boolean) => scheduler.setPaused(on)],
+    ["the view", (scheduler: RenderScheduler, on: boolean) => scheduler.setVisible(!on)],
+    ["the page", (scheduler: RenderScheduler, on: boolean) => scheduler.setDocumentVisible(!on)],
+    ["a dialog", (scheduler: RenderScheduler, on: boolean) => scheduler.setObstructed(on)],
+    ["a resize", (scheduler: RenderScheduler, on: boolean) => scheduler.setResizing(on)],
+    ["Always Render", (scheduler: RenderScheduler, on: boolean) => scheduler.setAlwaysRender(!on)],
+  ] as const)("is told of as %s holds it and lets it go", (_gate, gate) => {
+    const { scheduler } = measured({ cap: 30, hz: 60, half: false });
+    const told = vi.fn();
+    scheduler.onPacingChanged = told;
+    gate(scheduler, true);
+    gate(scheduler, true);
+    expect(told).toHaveBeenCalledTimes(1);
+    gate(scheduler, false);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it("is told of an obstruction lease and its release, and of the first lease or edit of a view that draws on demand", () => {
+    const { scheduler } = measured({ cap: 30, hz: 60, half: false });
+    const told = vi.fn();
+    scheduler.onPacingChanged = told;
+    const release = scheduler.acquireObstruction();
+    expect(told).toHaveBeenCalledTimes(1);
+    release();
+    release();
+    expect(told).toHaveBeenCalledTimes(2);
+    scheduler.setAlwaysRender(false);
+    told.mockClear();
+    const drop = scheduler.acquireContinuous("camera");
+    expect(told).toHaveBeenCalledTimes(1);
+    drop();
+    expect(told).toHaveBeenCalledTimes(2);
+    scheduler.invalidate("asset");
+    scheduler.invalidate("asset");
+    expect(told).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not move with a drag's signals over an active view, which is told nothing", () => {
+    const { scheduler, at } = measured({ cap: 30, hz: 60, half: true });
+    scheduler.noteActivity();
+    const told = vi.fn();
+    scheduler.onPacingChanged = told;
+    const drag = () => { scheduler.noteActivity(); scheduler.invalidate("camera"); scheduler.invalidate("gizmo"); };
+    for (let index = 0; index < 60; index++) {
+      const now = at + (index * 1000) / 60;
+      scheduler.noteViewFrame(now);
+      drag();
+      if (scheduler.shouldRender(now)) scheduler.noteRendered(now);
+      drag();
+    }
+    expect(told).not.toHaveBeenCalled();
   });
 });
 

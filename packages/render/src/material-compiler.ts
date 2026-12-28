@@ -563,10 +563,12 @@ export function compileMaterialPlan(
     }
     // One Water Waves block per graph, at the rest point, whichever surface variant this is: every variant compiles the
     // same plan, so the depth, shadow, outline and capture programs displace as the colour pass does.
-    if (plumbing.restWorldPosition && plan.operations.some((operation) => operation.nodeType === "input.waterWaves")) {
+    if (plumbing.restWorldPosition && plumbing.position && plumbing.world && plan.operations.some((operation) => operation.nodeType === "input.waterWaves")) {
       const waves = new WaterWavesBlock(`${MATERIAL_BLOCK_PREFIX}_waterWaves`);
       plumbing.restWorldPosition.connectTo(waves.worldPosition);
       plumbing.worldNormal?.connectTo(waves.worldNormal);
+      plumbing.position.connectTo(waves.localPosition);
+      plumbing.world.connectTo(waves.world);
       created.push(waves);
       plumbing.waterWaves = waves;
     }

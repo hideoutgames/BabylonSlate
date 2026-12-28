@@ -72,6 +72,11 @@ export const IDLE_HALF_RATE_DELAY_MS = 1000;
  * again, and turning the setting on. A signal raised while a frame draws (between
  * the `shouldRender` that admitted it and `noteRendered`) is that frame's own
  * animation, such as editor cables stepping, and is not activity.
+ *
+ * A view that notes its animation frames (`noteDisplayFrame`, `noteViewFrame`) paces
+ * its cap on whole refreshes of the display and names the time it wants its next one
+ * (`nextAnimationFrameAt`), which is the slot `shouldRender` then admits, at half rate
+ * too. `onPacingChanged` tells when that time may have come nearer.
  */
 export class RenderScheduler {
   private dirty = false;
@@ -87,9 +92,8 @@ export class RenderScheduler {
   private frameCap = Number.POSITIVE_INFINITY;
   private framePacing: FramePacing = PLAY_FRAME_PACING;
   /**
-   * The display's refresh interval, measured from every animation frame a Play view sees (`noteDisplayFrame`) with
-   * the same smoother that gives the game its Delta Seconds. Views that never note frames (editor viewports) pace at
-   * the cap's own interval.
+   * The display's refresh interval, measured from every animation frame a view sees (`noteDisplayFrame`) with the same
+   * smoother that gives the game its Delta Seconds. Until it is measured a cap paces at its own interval.
    */
   private readonly display = new FrameDeltaSmoother();
   /** The same for a frame cap, however unevenly the animation frames come; `framepacing everyframe` paces by `display`. */
@@ -101,6 +105,8 @@ export class RenderScheduler {
   private readonly phases = new Float64Array(REFRESH_WINDOW);
   private lateFrames = 0;
   private lastRenderAt: number | null = null;
+  /** The slot time (`slotTime`) of the last drawn frame, which half rate counts from. */
+  private lastSlotAt: number | null = null;
   private nextRenderAt: number | null = null;
   /** The game-frame cadence (`shouldRunGameFrame`): its last tick and when the next is due. */
   private lastGameFrameAt: number | null = null;
@@ -127,6 +133,12 @@ export class RenderScheduler {
   private lastActivityAt: number | null = null;
   /** Told of each drawn frame with its animation frame's time: a sampler's that must ask for no animation frames itself. */
   onDrawn: ((time: number) => void) | null = null;
+  /**
+   * Told when `nextAnimationFrameAt` may answer an earlier time than before, or whether the view wants frames at all
+   * changed; never for a signal that leaves both as they were, which most of a drag's do. The view ends its Engine's
+   * wait with it.
+   */
+  onPacingChanged: (() => void) | null = null;
   private renderedFrames = 0;
   private invalidations = 0;
   private lastSecond = nowMs();
@@ -137,11 +149,25 @@ export class RenderScheduler {
 
   invalidate(_reason: InvalidationReason): void {
     void _reason;
+    const before = this.demand();
     this.rollStats();
     this.dirty = true;
     this.activityPending = true;
     this.invalidations += 1;
     this.invalidationsThisSecond += 1;
+    this.tellDemand(before);
+  }
+
+  /** What the view wants of the next slots, for `onPacingChanged`: nothing, every other one or each; none without a listener. */
+  private demand(): number {
+    if (!this.onPacingChanged) return 0;
+    if (!this.documentVisible) return 3;
+    if (!this.wantsDraw(this.loadingOwners)) return 0;
+    return this.skipsNextSlot() ? 1 : 2;
+  }
+
+  private tellDemand(before: number): void {
+    if (this.onPacingChanged && this.demand() !== before) this.onPacingChanged();
   }
 
   /**
@@ -149,24 +175,32 @@ export class RenderScheduler {
    * loading, held frames, captures and readbacks. See `setIdleHalfRate`.
    */
   noteActivity(): void {
+    const before = this.demand();
     this.activityPending = true;
+    this.tellDemand(before);
   }
 
   acquireContinuous(_reason: string): () => void {
     void _reason;
+    const before = this.demand();
     this.continuous += 1;
     this.activityPending = true;
+    this.tellDemand(before);
     let released = false;
     return () => {
       if (released) return;
       released = true;
+      const held = this.demand();
       this.continuous = Math.max(0, this.continuous - 1);
       this.activityPending = true;
+      this.tellDemand(held);
     };
   }
 
   setAlwaysRender(value: boolean): void {
+    const before = this.demand();
     this.alwaysRender = value;
+    this.tellDemand(before);
   }
 
   /**
@@ -174,31 +208,40 @@ export class RenderScheduler {
    * first activity returns it to the full cap at its next full-rate slot. A held render lease never idles.
    */
   setIdleHalfRate(value: boolean): void {
+    const before = this.demand();
     if (value !== this.idleHalfRate) this.activityPending = true;
     this.idleHalfRate = value;
+    this.tellDemand(before);
   }
 
   setPaused(value: boolean): void {
-    if (value !== this.paused) {
+    const changed = value !== this.paused;
+    if (changed) {
       this.lastRenderAt = null;
+      this.lastSlotAt = null;
       this.nextRenderAt = null;
       this.undrawnMs = 0;
       this.forgetHeldThread();
       this.activityPending = true;
     }
     this.paused = value;
+    // The cadence starts again, so the next slot is due now.
+    if (changed) this.onPacingChanged?.();
   }
 
   setVisible(value: boolean): void {
+    const before = this.demand();
     if (value !== this.visible) {
       this.undrawnMs = 0;
       this.forgetHeldThread();
       this.activityPending = true;
     }
     this.visible = value;
+    this.tellDemand(before);
   }
 
   setDocumentVisible(value: boolean): void {
+    const before = this.demand();
     if (value !== this.documentVisible) {
       this.forgetHeldThread();
       this.activityPending = true;
@@ -210,13 +253,16 @@ export class RenderScheduler {
       this.resumedPage = value;
     }
     this.documentVisible = value;
+    this.tellDemand(before);
   }
 
   /** Present a completed simulation step without resuming continuous drawing. */
   requestPausedFrame(): void {
+    const before = this.demand();
     this.pausedFrameRequested = true;
     this.dirty = true;
     this.activityPending = true;
+    this.tellDemand(before);
   }
 
   /** Whether the view's canvas is on screen, so it may draw into its Engine's frames. */
@@ -231,28 +277,36 @@ export class RenderScheduler {
 
   /** Loading owns a blocker independently of other modal observers. */
   acquireObstruction(): () => void {
+    const before = this.demand();
     this.obstructionLeases++;
+    this.tellDemand(before);
     let released = false;
     return () => {
       if (released) return;
       released = true;
+      const held = this.demand();
       this.obstructionLeases--;
+      this.tellDemand(held);
     };
   }
 
   setObstructed(value: boolean): void {
+    const before = this.demand();
     if (value !== this.obstructed) this.activityPending = true;
     this.obstructed = value;
+    this.tellDemand(before);
   }
 
   setResizing(value: boolean): void {
+    const before = this.demand();
     if (value !== this.resizing) this.activityPending = true;
     this.resizing = value;
+    this.tellDemand(before);
   }
 
   /**
    * Frames per second at most; 0 (or anything not positive) is no cap: Play's Display Refresh Rate, a frame on every
-   * animation frame. A Play view that notes its animation frames paces a cap at an even division of the display
+   * animation frame. A view that notes its animation frames paces a cap at an even division of the display
    * (`pacedFrameIntervalMs`).
    */
   setFrameCap(fps: number): void {
@@ -264,12 +318,23 @@ export class RenderScheduler {
         this.lastRenderAt === null ? null : this.lastRenderAt + interval;
       this.nextGameFrameAt =
         this.lastGameFrameAt === null ? null : this.lastGameFrameAt + interval;
+      this.onPacingChanged?.();
     }
   }
 
   /**
-   * An animation frame began at `now` (Play views, every one, before admission): measures the display's refresh
-   * interval, which paces a frame cap at an even division of it. Allocates nothing.
+   * `noteDisplayFrame` for a view without game frames, at each frame of its Engine. One that draws nothing measures
+   * nothing: the frames it sees are those other views asked for, which a view paced at every second refresh makes look
+   * like a display of half the rate.
+   */
+  noteViewFrame(now: number): void {
+    if (this.wantsDraw(false)) this.noteDisplayFrame(now);
+    else this.lastDisplayFrameAt = this.refreshAt = null;
+  }
+
+  /**
+   * An animation frame began at `now` (every one the view's Engine runs, before admission): measures the display's
+   * refresh interval, which paces a frame cap at an even division of it. Allocates nothing.
    */
   noteDisplayFrame(now: number): void {
     const last = this.lastDisplayFrameAt;
@@ -335,29 +400,50 @@ export class RenderScheduler {
 
   /** Debug (`framepacing`): how the view waits for its next slot; null: Play's own. */
   setFramePacing(pacing: FramePacing | null): void {
-    this.framePacing = pacing ?? PLAY_FRAME_PACING;
+    const next = pacing ?? PLAY_FRAME_PACING;
+    if (next === this.framePacing) return;
+    this.framePacing = next;
+    this.onPacingChanged?.();
   }
 
-  /** How a view that notes its animation frames waits for its next slot now: a timer only where a cap leaves refreshes out. */
+  /** How a view that notes its animation frames waits for its next slot now: a timer only where a cap, or half of it while idle, leaves refreshes out. */
   activeFramePacing(): FramePacing {
     const refresh = this.pacedRefreshMs;
-    return this.framePacing === "timer" && refresh > 0 && Number.isFinite(this.frameCap) && this.frameIntervalMs() > refresh * 1.5
+    return this.framePacing === "timer" && refresh > 0 && Number.isFinite(this.frameCap) &&
+      this.frameIntervalMs() * (this.skipsNextSlot() ? 2 : 1) > refresh * 1.5
       ? "timer" : "everyFrame";
+  }
+
+  /**
+   * Whether half rate skips the full-rate slot after the last drawn frame: the view will have been idle long enough by
+   * then, unless something happens first. Decided for that slot, not for the time it is asked at, so the time named
+   * while waiting is the one `shouldRender` admits.
+   */
+  private skipsNextSlot(): boolean {
+    return this.idleHalfRate && this.lastSlotAt !== null && this.isIdle(this.lastSlotAt + this.frameIntervalMs());
+  }
+
+  /** The slot the view draws at next. */
+  private nextDrawSlot(): number {
+    const full = this.nextRenderAt ?? 0;
+    return this.skipsNextSlot() ? Math.max(full, this.lastSlotAt! + 2 * this.frameIntervalMs()) : full;
   }
 
   /**
    * The time (frame clock) from which the view's Engine should ask for its next animation frame: `REQUEST_MARGIN` past
    * the refresh before the next slot, so that animation frame is the slot's own and none in between is asked for. Zero
-   * asks at once: without timer pacing, for a hidden page (whose request waits until it is shown) and when nothing is
-   * waited for. The slot is the game frame's while the game `ticks`, or the drawing's if that comes first; a slot
-   * already due (a draw the GPU held back) lies in the past.
+   * asks at once: without timer pacing, and for a hidden page (whose request waits until it is shown). Infinity wants
+   * none: the game does not tick and the view draws nothing. The slot is the game frame's while the game `ticks`, or
+   * the drawing's if that comes first; a slot already due (a draw the GPU held back) lies in the past.
    */
   nextAnimationFrameAt(ticks: boolean): number {
-    if (!this.documentVisible || this.activeFramePacing() !== "timer") return 0;
+    if (!this.documentVisible) return 0;
+    const draws = this.wantsDraw(this.loadingOwners);
+    if (!ticks && !draws) return Number.POSITIVE_INFINITY;
+    if (this.activeFramePacing() !== "timer") return 0;
     const tick = ticks ? this.nextGameFrameAt ?? 0 : Number.POSITIVE_INFINITY;
-    const draw = this.wantsDraw(this.loadingOwners) ? this.nextRenderAt ?? 0 : Number.POSITIVE_INFINITY;
-    const slot = Math.min(tick, draw);
-    return Number.isFinite(slot) ? slot - this.pacedRefreshMs * (1 - REQUEST_MARGIN) : 0;
+    const draw = draws ? this.nextDrawSlot() : Number.POSITIVE_INFINITY;
+    return Math.min(tick, draw) - this.pacedRefreshMs * (1 - REQUEST_MARGIN);
   }
 
   /** The measured display refresh interval in milliseconds; 0 until measured, and for views that note no frames. */
@@ -425,12 +511,12 @@ export class RenderScheduler {
       if (this.slotTime(now) + this.slotTolerance(this.frameIntervalMs()) < this.nextRenderAt) return false;
     }
     // Half rate keeps the full-rate cadence (`nextRenderAt`) and skips the slot after each frame, so the first activity
-    // draws at the next full-rate slot instead of waiting for a half-rate one. A quarter-slot tolerance absorbs callback
-    // jitter and a frame that began after its admission check, while still skipping the in-between callback of a
-    // display faster than the cap.
-    if (this.lastRenderAt !== null && this.isHalfRate(now)) {
-      const minDelta = this.frameIntervalMs();
-      if (now + minDelta / 4 < this.lastRenderAt + 2 * minDelta) return false;
+    // draws at the next full-rate slot instead of waiting for a half-rate one. On a measured display the slot after it
+    // sits on a refresh, as any; before that a quarter-slot tolerance absorbs callback jitter and a frame that began
+    // after its admission check, while still skipping the in-between callback of a display faster than the cap.
+    if (this.skipsNextSlot()) {
+      const minDelta = this.frameIntervalMs(), refresh = this.pacedRefreshMs;
+      if (this.slotTime(now) + (refresh > 0 ? refresh / 2 : minDelta / 4) < this.lastSlotAt! + 2 * minDelta) return false;
     }
     return true;
   }
@@ -569,6 +655,7 @@ export class RenderScheduler {
     this.nextRenderAt = this.nextSlot(slot, this.slotTime(now));
     if (slot !== null) this.joinGameFrames(slot, this.slotTime(now));
     this.lastRenderAt = now;
+    this.lastSlotAt = this.slotTime(now);
     this.onDrawn?.(now);
     this.renderedFrames += 1;
     this.renderedThisSecond += 1;

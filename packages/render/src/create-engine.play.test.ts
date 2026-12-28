@@ -122,6 +122,7 @@ import * as gpuBusyProbe from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import * as snapshotApply from "./snapshot-apply";
 import { engineFramePhase } from "./engine-frame-phase";
+import { engineGpuProbe } from "./gpu-probe-engine";
 import * as frameClock from "./frame-clock";
 import { sceneWaterTime } from "./water-scene-clock";
 import * as presentation from "./presented-frame";
@@ -1136,6 +1137,157 @@ describe("Play createEngine view", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("paces an editor view's Engine by the view's slots, and by every frame while it loads or its context is lost", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const engine = sharedEngine();
+      let queued: FrameRequestCallback | null = null;
+      engine.customAnimationFrameRequester = {
+        requestAnimationFrame: (callback: FrameRequestCallback) => { queued = callback; return 1; },
+        cancelAnimationFrame: () => { queued = null; },
+      };
+      const editorView = () => {
+        const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, frameCap: 30 });
+        handles.push(handle);
+        // Only the pacing is under test: the view draws each frame its scheduler admits.
+        const { scheduler } = handle, admit = scheduler.shouldRender.bind(scheduler);
+        vi.spyOn(scheduler, "shouldRender").mockImplementation((now, loading, at) => {
+          if (admit(now, loading, at)) scheduler.noteRendered(now);
+          return false;
+        });
+        return handle;
+      };
+      const run = (refreshes: number) => {
+        let ran = 0;
+        for (let index = 0; index < refreshes; index++) {
+          vi.advanceTimersByTime(1000 / 60);
+          const callback = queued;
+          queued = null;
+          if (callback) { ran += 1; callback(performance.now()); }
+        }
+        return ran;
+      };
+      const handle = editorView();
+      run(30);
+      expect(handle.renderDiagnostics().engineLoop).toMatchObject({ framePacing: "timer", framePhase: "animationFrame" });
+      expect(run(40)).toBe(20);
+
+      // A GPU probe polls at each of the Engine's frames.
+      const probe = vi.spyOn(engineGpuProbe(engine), "active", "get").mockReturnValue(true);
+      run(3);
+      expect(run(40)).toBe(40);
+      probe.mockRestore();
+      run(3);
+
+      if (queued) run(1);
+      expect(queued).toBeNull();
+      const first = handle.presentFirstFrame().catch(() => {});
+      expect(queued).not.toBeNull();
+      expect(run(40)).toBe(40);
+      engine.onContextLostObservable.notifyObservers(engine);
+      expect(run(40)).toBe(40);
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      run(3);
+      if (queued) run(1);
+      expect(queued).toBeNull();
+      engine.onContextLostObservable.notifyObservers(engine);
+      expect(queued).not.toBeNull();
+      engine.onContextRestoredObservable.notifyObservers(engine);
+      run(3);
+      expect(run(40)).toBe(20);
+
+      // Another tab's viewport at 60 wants every frame while it is on, or once it is shown while it loads; its load
+      // waits for it to be shown, so hidden it leaves the Engine to the first.
+      const other = editorView();
+      other.scheduler.setFrameCap(60);
+      run(20);
+      expect(run(40)).toBe(40);
+      other.setRegisterViewEnabled(false);
+      run(3);
+      expect(run(40)).toBe(20);
+      if (queued) run(1);
+      expect(queued).toBeNull();
+      other.setRegisterViewEnabled(true);
+      expect(queued).not.toBeNull();
+      expect(run(40)).toBe(40);
+      other.scheduler.setFrameCap(15);
+      run(3);
+      other.scheduler.setVisible(false);
+      const loading = other.presentFirstFrame().catch(() => {});
+      run(3);
+      expect(run(40)).toBe(20);
+      other.scheduler.setVisible(true);
+      expect(run(40)).toBe(40);
+      other.dispose();
+      await loading;
+      await other.whenReleased();
+      await Promise.resolve();
+      run(60);
+      expect(run(40)).toBe(20);
+
+      // Held under a game, it leaves the pace to the game: 15 fps, not its own 30.
+      const { handle: play } = playHandle(engine);
+      play.attachGameFrames({ beforeSample: () => {}, afterSample: () => {}, paired: () => false, resetClock: () => {} } as unknown as Parameters<typeof play.attachGameFrames>[0]);
+      play.applyCommand({ type: "setFramePhaseDebug", phase: "animationFrame" });
+      play.scheduler.setPaused(true);
+      play.scheduler.setFrameCap(15);
+      handle.setPaused(true);
+      run(60);
+      expect(run(40)).toBe(10);
+      play.dispose();
+      handle.setPaused(false);
+      // The closed view's drain takes every frame until it is over.
+      expect(run(4)).toBe(4);
+      await play.whenReleased();
+      await Promise.resolve();
+      run(60);
+      expect(run(40)).toBe(20);
+
+      // Closed and made again, as React's development mode does: the new view alone paces the Engine.
+      handle.dispose();
+      const again = editorView();
+      again.scheduler.setFrameCap(15);
+      await first;
+      await handle.whenReleased();
+      await Promise.resolve();
+      run(60);
+      expect(run(40)).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves an editor view's camera for a held control in the frames it draws, asking the page for none", () => {
+    const page = vi.fn(() => 1);
+    vi.stubGlobal("requestAnimationFrame", page);
+    let now = performance.now();
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const engine = sharedEngine();
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true });
+    handles.push(handle);
+    const editor = handle.editor!, before = editor.camera.camera.radius;
+    const frame = () => {
+      now += 1000 / 30;
+      engine.onBeginFrameObservable.notifyObservers(engine);
+      for (const loop of [...engine.activeRenderLoops]) loop();
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    editor.zoomDrive.start(1);
+    expect(editor.camera.camera.radius).toBe(before);
+    for (let index = 0; index < 9; index++) frame();
+    // 300 ms at a factor of 3 a second.
+    expect(before / editor.camera.camera.radius).toBeCloseTo(3 ** 0.3, 3);
+    // Under a dialog it draws nothing, so the camera stands still.
+    const held = editor.camera.camera.radius, release = handle.scheduler.acquireObstruction();
+    frame();
+    expect(editor.camera.camera.radius).toBe(held);
+    release();
+    editor.zoomDrive.stop();
+    frame();
+    expect(editor.camera.camera.radius).toBe(held);
+    expect(page).not.toHaveBeenCalled();
   });
 
   it("reports the lightsdebug switch without reading diagnostics", () => {

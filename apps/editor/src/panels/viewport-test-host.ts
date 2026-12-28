@@ -61,6 +61,20 @@ export type ViewportTestHost = {
     } | null;
     /** The renderer's presentation diagnostics, read-only: held-frame reasons, renderer work and frame admission. */
     presentationDiagnostics: () => Record<string, unknown> | null;
+    /**
+     * Over `durationMs`: when the viewport drew, how often a due frame waited (for the GPU, or the view held its image),
+     * and the animation frames its Engine and the whole page asked for. A loop of its own runs meanwhile, uncounted: Chromium answers a page that let refreshes pass at once, with the last refresh's time, not at the next.
+     */
+    measureFramePacing: (durationMs: number) => Promise<{
+      ms: number; drawnAt: number[]; waited: number; pageAsked: number; engineAsked: number; pacing: string | null; halfRate: boolean; frameCap: number;
+    }>;
+    /**
+     * Once the viewport idles at half rate, moves the pointer over its canvas: its state in the same task before and
+     * after, and whether it drew within `limitMs`. Null when it did not come to idle within `limitMs`.
+     */
+    inputOverIdle: (limitMs: number) => Promise<{
+      before: { pacing: string; halfRate: boolean }; after: { pacing: string; halfRate: boolean }; drew: boolean;
+    } | null>;
     postProcessPassCount: () => number | null;
     /** The editor Scene's decals (`sceneDecalStats`): authored, visible, batches drawn and pending. */
     decalStats: () => import("@haptic/render").SceneDecalStats | null;
@@ -449,9 +463,61 @@ export function installViewportTestHost({
       return diagnostics
         ? {
           presentation: diagnostics.presentation, rendererWork: diagnostics.rendererWork, frameAdmission: diagnostics.frameAdmission,
-          repeatedFrames: diagnostics.repeatedFrames,
+          repeatedFrames: diagnostics.repeatedFrames, engineLoop: diagnostics.engineLoop,
         }
         : null;
+    },
+    measureFramePacing: async (durationMs) => {
+      const handle = engineRef.current;
+      if (!handle) throw new Error("No active viewport for the pacing measurement");
+      const counts = () => {
+        const { engineLoop, presentation, frameBackpressure } = handle.renderDiagnostics();
+        return { asked: engineLoop?.frameRequests?.asked ?? 0, waited: (presentation?.held ?? 0) + (frameBackpressure?.skipped ?? 0) };
+      };
+      const drawnAt: number[] = [];
+      const { scheduler } = handle, previous = scheduler.onDrawn, native = window.requestAnimationFrame;
+      let pageAsked = 0;
+      const counted = (callback: FrameRequestCallback) => { pageAsked += 1; return native.call(window, callback); };
+      const onDrawn = (time: number) => { drawnAt.push(time); previous?.(time); };
+      const before = counts(), started = performance.now();
+      window.requestAnimationFrame = counted;
+      scheduler.onDrawn = onDrawn;
+      let measuring = true;
+      const refresh = () => { if (measuring) native.call(window, refresh); };
+      refresh();
+      await new Promise((resolve) => setTimeout(resolve, durationMs));
+      measuring = false;
+      if (scheduler.onDrawn === onDrawn) scheduler.onDrawn = previous;
+      if (window.requestAnimationFrame === counted) window.requestAnimationFrame = native;
+      const ms = performance.now() - started, after = counts();
+      return {
+        ms, drawnAt, waited: after.waited - before.waited, pageAsked, engineAsked: after.asked - before.asked,
+        pacing: handle.renderDiagnostics().engineLoop?.framePacing ?? null,
+        halfRate: scheduler.gateState().halfRate, frameCap: scheduler.gateState().frameCap,
+      };
+    },
+    inputOverIdle: async (limitMs) => {
+      const handle = engineRef.current, canvas = canvasRef.current;
+      if (!handle || !canvas) throw new Error("No active viewport for the input");
+      const { scheduler } = handle, until = performance.now() + limitMs;
+      const state = () => ({ pacing: scheduler.activeFramePacing(), halfRate: scheduler.gateState().halfRate });
+      while (!(state().halfRate && state().pacing === "timer")) {
+        if (performance.now() > until) return null;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const before = state(), previous = scheduler.onDrawn;
+      canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 0, clientY: 0 }));
+      const after = state();
+      const drew = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => { scheduler.onDrawn = previous; resolve(false); }, limitMs);
+        scheduler.onDrawn = (time) => {
+          clearTimeout(timer);
+          scheduler.onDrawn = previous;
+          previous?.(time);
+          resolve(true);
+        };
+      });
+      return { before, after, drew };
     },
     editorCameraZoom: () => {
       const camera = engineRef.current?.editor?.camera;

@@ -51,10 +51,22 @@ export function stubWebGlDraws(engine: AbstractEngine, on: boolean): boolean {
   const context = target._gl;
   if (restore || !context) return false;
   const names = stubbedCalls(context);
-  // Own properties shadow the prototype's methods, which deleting them brings back.
-  for (const name of names) context[name] = noop;
+  // Own properties shadow the prototype's methods, which deleting them brings back. The context may hold a function of
+  // its own already (the state filter makes a waiting element buffer binding before a draw, `gl-state-filter.ts`): that
+  // one is put back, or the draws after the measurement would run without it.
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const name of names) {
+    previous.set(name, Object.getOwnPropertyDescriptor(context, name));
+    context[name] = noop;
+  }
   stubs.set(engine, () => {
-    for (const name of names) delete context[name];
+    for (const name of names) {
+      // One replaced meanwhile is left as it is.
+      if (context[name] !== noop) continue;
+      const before = previous.get(name);
+      if (before) Object.defineProperty(context, name, before);
+      else delete context[name];
+    }
     for (const effect of Object.values(target._compiledEffects ?? {})) {
       const pipeline = effect.getPipelineContext() as { _valueCache?: Record<string, unknown> } | null;
       if (pipeline?._valueCache) pipeline._valueCache = {};
