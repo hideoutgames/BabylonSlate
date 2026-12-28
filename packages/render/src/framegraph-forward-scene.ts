@@ -305,7 +305,7 @@ const writesColourOnly = (material: Material | null): boolean => {
     ((material as { subMaterials?: (Material | null)[] } | null)?.subMaterials?.some(writesColourOnly) ?? false);
 };
 /**
- * What a spatial geometry pass draws of a view's culled meshes: everything but editor and Play helper visuals, and the
+ * What a geometry pass draws of a view's culled meshes: everything but editor and Play helper visuals, and the
  * Scene Layer visuals of a layer's editor view (Text and User Interface Materials), which write no geometry targets.
  */
 const isWorldMesh = (mesh: AbstractMesh): boolean => !isEditorHelperMesh(mesh) && !writesColourOnly(mesh.material) && (mesh.isAnInstance || !atmosphereSkyOf(mesh));
@@ -325,6 +325,15 @@ const NO_WORLD_MESHES: AbstractMesh[] = [];
 const spatialGeometryFilter = (spatial: SpatialEffectsGraph | null | undefined): ((mesh: AbstractMesh) => boolean) =>
   !spatial?.seeded ? isWorldMesh : spatial.reflections ? isWorldMeshReflectionsNeed : isWorldMeshSceneDepthLacks;
 
+/** Fills `list` with the candidates a pass `draws`, for a readiness probe that asks for no variant the pass never draws. */
+function probeObjects(list: FrameGraphObjectList, candidates: FrameGraphObjectList, draws: (mesh: AbstractMesh) => boolean): FrameGraphObjectList {
+  const meshes = list.meshes!;
+  meshes.length = 0;
+  for (const mesh of candidates.meshes ?? NO_CULLED_MESHES) if (draws(mesh)) meshes.push(mesh);
+  list.particleSystems = candidates.particleSystems;
+  return list;
+}
+
 class CameraOutputCullTask extends FrameGraphCullObjectsTask {
   /** The output list without hidden meshes when culling is off (its output is then the input list itself). */
   private readonly shown: AbstractMesh[] = [];
@@ -336,6 +345,14 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
   readonly worldObjectList: FrameGraphObjectList = { meshes: this.world, particleSystems: null };
   /** Whether a spatial geometry pass draws `worldObjectList`; without one the cull builds no world list. */
   publishesWorld = false;
+  private readonly postProcessed: AbstractMesh[] = [];
+  /**
+   * The output's world meshes, whatever a spatial geometry pass draws of them: what the geometry pass of Post-Process
+   * Materials draws, so Scene Depth and Scene Normal hold the scene and none of the editor's icons, grid or lines.
+   */
+  readonly postProcessObjectList: FrameGraphObjectList = { meshes: this.postProcessed, particleSystems: null };
+  /** Whether that pass draws `postProcessObjectList`; without one the cull builds no such list. */
+  publishesPostProcess = false;
   /** The view's spatial effects: their geometry pass's list and `reflectsInView` follow each cull, then `syncIdle`. */
   spatial: SpatialEffectsGraph | null = null;
   /** A world view's occlusion culling, and the colour pass whose first draws keep a mesh in the list. */
@@ -391,6 +408,8 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
       this.outputObjectList.particleSystems = null;
       this.world.length = 0;
       this.worldObjectList.particleSystems = null;
+      this.postProcessed.length = 0;
+      this.postProcessObjectList.particleSystems = null;
       if (this.spatial) this.spatial.reflectsInView = false;
       return;
     }
@@ -439,6 +458,9 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
   }
 
   private publishWorld(): void {
+    if (this.publishesPostProcess) rewriteRenderList(this.postProcessed, this.outputObjectList.meshes ?? NO_CULLED_MESHES, isWorldMesh);
+    else this.postProcessed.length = 0;
+    this.postProcessObjectList.particleSystems = this.publishesPostProcess ? this.outputObjectList.particleSystems : null;
     const world = this.world;
     // Only a spatial geometry pass reads the list: without one it stays empty and keeps no culled mesh alive.
     if (!this.publishesWorld) {
@@ -597,6 +619,7 @@ export class ForwardSceneFrameGraph {
   private readonly leanPreparation: boolean;
   /** The candidates a seeded spatial geometry pass's readiness probe asks (`seededGeometryObjects`). */
   private readonly seededProbeList: FrameGraphObjectList = { meshes: [], particleSystems: null };
+  private readonly postProcessProbeList: FrameGraphObjectList = { meshes: [], particleSystems: null };
   private clear: FrameGraphClearTextureTask | undefined;
   /** The clear colour of a Scene Linear view, decoded each frame; undefined for a display-space one. */
   private linearClearColor: Color4 | undefined;
@@ -2642,12 +2665,8 @@ export class ForwardSceneFrameGraph {
 
   /** `candidates` narrowed to what a seeded spatial geometry pass draws, so its probe compiles no variant it never draws. */
   private seededGeometryObjects(candidates: FrameGraphObjectList): FrameGraphObjectList {
-    const draws = this.effectsGraph?.spatial?.reflections ? isWorldMeshReflectionsMayNeed : isWorldMeshSceneDepthLacks;
-    const meshes = this.seededProbeList.meshes!;
-    meshes.length = 0;
-    for (const mesh of candidates.meshes ?? NO_CULLED_MESHES) if (draws(mesh)) meshes.push(mesh);
-    this.seededProbeList.particleSystems = candidates.particleSystems;
-    return this.seededProbeList;
+    return probeObjects(this.seededProbeList, candidates,
+      this.effectsGraph?.spatial?.reflections ? isWorldMeshReflectionsMayNeed : isWorldMeshSceneDepthLacks);
   }
 
   private probeReady(): boolean {
@@ -2672,7 +2691,7 @@ export class ForwardSceneFrameGraph {
       // The previous frame's culled list may omit a newly visible mesh. Probe
       // all current candidates before presenting; culling itself never draws.
       this.objects!.objectList = this.cull!.objectList;
-      if (geometry) geometry.objectList = this.cull!.objectList;
+      if (geometry) geometry.objectList = probeObjects(this.postProcessProbeList, this.cull!.objectList, isWorldMesh);
       if (spatial) spatial.objectList = spatial.seed ? this.seededGeometryObjects(this.cull!.objectList) : this.cull!.objectList;
       this.water?.beginProbe(this.cull!.objectList);
       this.decalSplit?.beginProbe(this.cull!.objectList);
@@ -2831,8 +2850,9 @@ export class ForwardSceneFrameGraph {
     this.objects!.objectList = this.cull!.outputObjectList;
     this.water?.syncInputs();
     const geometry = this.postProcessGraph?.geometryTask;
+    this.cull!.publishesPostProcess = !!geometry;
     if (geometry) {
-      geometry.objectList = this.cull!.outputObjectList;
+      geometry.objectList = this.cull!.postProcessObjectList;
       geometry.camera = this.objects!.camera;
     }
     const spatialGeometry = this.effectsGraph?.spatial?.geometry;
