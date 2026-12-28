@@ -8,6 +8,7 @@ import {
 import type { Actor, EngineObject } from "@haptic/object-model";
 import { composeActorWorldTransforms } from "./actor-world-transform";
 import type { LogSeverity } from "./log-ring";
+import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { asActor, finiteRotator, finiteVector } from "./script-host-helpers";
 
@@ -31,8 +32,13 @@ interface ParticleEffectsHost {
   findActor(guid: string): Actor | undefined;
   /** Whether the guid names a Particle System the session can play (an empty catalog trusts every guid). */
   knowsParticleSystem(guid: string): boolean;
-  /** An engine-internal actor of the base Actor class holding `components`, realized at once; null when it cannot spawn. */
-  spawnEngineActor(options: { transform: Transform; components: SerializedComponent[]; streamOwner: EngineObject | null }): Actor | null;
+  /**
+   * An engine-internal actor holding `components`, in the Scene Layer instance `sceneLayerId` or in the Scene,
+   * realized at once; null when it cannot spawn.
+   */
+  spawnEngineActor(options: {
+    transform: Transform; components: SerializedComponent[]; streamOwner: EngineObject | null; sceneLayerId: string | null;
+  }): Actor | null;
   destroyActor(actor: Actor): void;
   /** `bone` empty detaches from any bone. */
   attachToBone(actor: Actor, target: Actor | null, bone: string): void;
@@ -56,8 +62,9 @@ const loadingComponent = (effect: Effect) => effect.actor.components.find((compo
   component.guid === effect.componentGuid && !component.destroyed && !component.getVariable("particleSystemGuid"));
 
 /**
- * Fire-and-forget particle effects: engine-internal actors of the base Actor class, each with one
- * ParticleComponent that plays on spawn. Auto Destroy removes the actor when the render host
+ * Fire-and-forget particle effects: engine-internal actors, each with one ParticleComponent that plays
+ * on spawn, in the world of the script that spawns it (its Scene Layer, or the Scene) or, attached, of
+ * the actor it is attached to. Auto Destroy removes the actor when the render host
  * reports its playback ended. An attached effect whose parent is destroyed stops emitting,
  * detaches with its world transform, drains and destroys itself. At most
  * `PARTICLE_TRANSIENT_EFFECT_BUDGET` live at once: beyond it the oldest is stopped (it drains,
@@ -102,6 +109,7 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
       transform,
       components: [{ id: PARTICLE_COMPONENT_ID, classId: "ParticleComponent", properties: { particleSystemGuid: request.deferSystem ? "" : guid, playOnStart: true } }],
       streamOwner: owner,
+      sceneLayerId: parent ? parent.sceneLayerId : callerSceneLayerId(owner),
     });
     const component = actor?.components.find((entry) => entry.classId === "ParticleComponent");
     if (!actor || !component) return null;

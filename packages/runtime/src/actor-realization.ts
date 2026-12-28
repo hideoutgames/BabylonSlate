@@ -203,15 +203,20 @@ export class ActorRealization {
   }
 
   /**
-   * An engine-internal actor of the base Actor class holding `components` (Spawn Particles
-   * effects), realized at once so its handle is valid in the same frame. No script runs on it.
+   * An engine-internal actor holding `components` (Spawn Particles effects), realized at once so
+   * its handle is valid in the same frame: of the base Actor class, or of the base Scene Layer
+   * Actor class in the Scene Layer instance `sceneLayerId`. No script runs on it.
    */
-  spawnEngine(options: { transform: Transform; components: readonly SerializedComponent[]; streamOwner?: EngineObject | null }): Actor | null {
+  spawnEngine(options: { transform: Transform; components: readonly SerializedComponent[]; streamOwner?: EngineObject | null; sceneLayerId?: string | null }): Actor | null {
     if (this.host.stopped()) return null;
     const streams = this.host.streams();
     if (!this.canSpawnFor(options.streamOwner)) return null;
     const world = this.host.world();
-    const actor = world.createActor({ classId: "Actor", transform: options.transform, hooks: {} });
+    const sceneLayerId = options.sceneLayerId ?? null;
+    if (sceneLayerId && !world.findSceneLayer(sceneLayerId)) return null;
+    const actor = world.createActor({
+      classId: sceneLayerId ? "SceneLayerActor" : "Actor", transform: options.transform, sceneLayerId, hooks: {},
+    });
     streams.adoptSpawned(options.streamOwner, actor);
     attachSerializedComponents(world, actor, options.components, { freshIds: true });
     return this.finishScripted(actor);
