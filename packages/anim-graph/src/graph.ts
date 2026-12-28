@@ -233,6 +233,8 @@ export interface AnimMachineEvalState {
   /** Crossfade length of the transition that started the active blend. */
   blendSeconds: number;
   loopCount: number;
+  /** The facts of the state it blends from, which keep counting while that state blends out. */
+  blendFromFacts?: AnimStateFacts;
   /** Set only by a jump: the state it left, whose Exit event the next evaluation fires. */
   exitingStateId?: string;
 }

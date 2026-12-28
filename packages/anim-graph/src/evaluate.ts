@@ -290,6 +290,7 @@ const EMPTY_OPEN = new Map<string, AnimOpenWindow>();
 
 interface AnimEvalScratch {
   cachedPoses: Map<string, PoseVisit | null>;
+  stateFacts: Map<string, AnimStateFacts>;
   blendSpaces: Map<string, BlendSpaceTick>;
   syncGroups: Map<string, { phase: number; leaderWeight: number; leaderCycleMs: number }>;
   playing: Map<string, number>;
@@ -303,6 +304,7 @@ const evalScratchPool: AnimEvalScratch[] = [];
 function acquireEvalScratch(): AnimEvalScratch {
   return evalScratchPool.pop() ?? {
     cachedPoses: new Map(),
+    stateFacts: new Map(),
     blendSpaces: new Map(),
     syncGroups: new Map(),
     playing: new Map(),
@@ -314,6 +316,7 @@ function acquireEvalScratch(): AnimEvalScratch {
 
 function releaseEvalScratch(scratch: AnimEvalScratch): void {
   scratch.cachedPoses.clear();
+  scratch.stateFacts.clear();
   scratch.blendSpaces.clear();
   scratch.syncGroups.clear();
   scratch.playing.clear();
@@ -439,6 +442,8 @@ interface EvalContext {
   layerBlends: AnimLayerBlend[];
   /** Each cached pose evaluated this tick by name; a null visit is one still being evaluated (a cycle reads nothing). */
   cachedPoses: Map<string, PoseVisit | null>;
+  /** The facts of each state in play from before this tick's advance: the active one's and that of the one blending out. */
+  stateFacts: Map<string, AnimStateFacts>;
   /** The slot animations playing this tick, advanced once before the State Machine runs. */
   slots: Readonly<Record<string, AnimSlotState>>;
   previousPlayers: Readonly<Record<string, AnimPlayerClock>>;
@@ -1013,7 +1018,7 @@ function cachedPoseVisit(ctx: EvalContext, name: string, stateId: string): PoseV
   const graphKey = animPoseGraphKey(saved.stateId);
   const source = poseInputSource(poseGraphIndex(saved.graph), saved.node.id, "pose");
   const visit = source
-    ? visitPoseGraph(ctx, graphKey, saved.graph, ctx.inputs.poseData?.(graphKey, null), ctx.dtSeconds, false, stateId, source)
+    ? visitPoseGraph(ctx, graphKey, saved.graph, ctx.inputs.poseData?.(graphKey, ctx.stateFacts.get(saved.stateId) ?? null), ctx.dtSeconds, false, stateId, source)
     : EMPTY_VISIT;
   ctx.cachedPoses.set(name, visit);
   return visit;
@@ -1438,6 +1443,20 @@ function stateStart(state: AnimState, data: AnimPoseData | undefined, durationMs
   return player && !isBlendSpacePlayerType(player.type) ? playerStart(player, data, durationMs) : ZERO_CLOCK;
 }
 
+/** The facts of a state that blends out, one tick on from `facts`: its clock runs on as its players do. */
+function leavingFacts(
+  ctx: EvalContext, stateId: string, state: AnimState, data: AnimPoseData | undefined, facts: AnimStateFacts, dtSeconds: number,
+): AnimStateFacts {
+  const timing = stateTiming(ctx, stateId, state, data, dtSeconds, false);
+  const start = timing.restart
+    ? { timeMs: 0, loopCount: facts.loopCount, normalised: 0 }
+    : { timeMs: facts.normalisedTime * timing.durationMs, loopCount: facts.loopCount, normalised: facts.normalisedTime };
+  const clock = syncedStateClock(ctx, state,
+    advanceClock(start, timing.playRate > 0 ? dtSeconds * 1000 * timing.playRate : 0, timing.durationMs, timing.loop), start, timing);
+  return factsFor(clock, timing.durationMs / Math.max(0.001, timing.playRate), timing.loop,
+    totalNormalisedTime(facts.looping, facts.loopCount, facts.normalisedTime));
+}
+
 /** The State Machine's tick: run its active state's graph and transitions, and blend. */
 function evaluateMachine(
   ctx: EvalContext,
@@ -1456,6 +1475,8 @@ function evaluateMachine(
   const entered = !sameState;
   const currentKey = animPoseGraphKey(stateId);
   // Data inputs see the state's facts from before this tick's advance.
+  if (previous?.blendFromStateId && previous.blendFromFacts) ctx.stateFacts.set(previous.blendFromStateId, previous.blendFromFacts);
+  if (previous && sameState) ctx.stateFacts.set(stateId, previous.facts);
   const currentData = ctx.inputs.poseData?.(currentKey, previous && sameState ? previous.facts : null);
   const timing = stateTiming(ctx, stateId, current, currentData, dtSeconds, entered);
   const start = sameState
@@ -1511,6 +1532,7 @@ function evaluateMachine(
   let blendFromStateId = previous?.blendFromStateId ?? null;
   let blendElapsedMs = previous?.blendElapsedMs ?? 0;
   let blendSeconds = previous?.blendSeconds ?? 0;
+  let blendFromFacts = previous?.blendFromFacts;
   let fromVisit: PoseVisit = EMPTY_VISIT;
   // Blending from a state that is still blending out keeps the frame it left.
   const wasBlending = !!blendFromStateId;
@@ -1518,6 +1540,7 @@ function evaluateMachine(
     blendFromStateId = stateId;
     blendElapsedMs = Math.max(0, dtSeconds) * 1000;
     blendSeconds = startedBlend.blendSeconds;
+    blendFromFacts = currentFacts;
     fromVisit = currentVisit;
   } else if (nextId !== stateId) {
     blendFromStateId = null;
@@ -1527,7 +1550,9 @@ function evaluateMachine(
     blendElapsedMs += Math.max(0, dtSeconds) * 1000;
     const from = states.get(blendFromStateId)!;
     const fromKey = animPoseGraphKey(blendFromStateId);
-    fromVisit = visitPoseGraph(ctx, fromKey, from.stateGraph, ctx.inputs.poseData?.(fromKey, null), dtSeconds, false, blendFromStateId);
+    const fromData = ctx.inputs.poseData?.(fromKey, blendFromFacts ?? null);
+    if (blendFromFacts) blendFromFacts = leavingFacts(ctx, blendFromStateId, from, fromData, blendFromFacts, dtSeconds);
+    fromVisit = visitPoseGraph(ctx, fromKey, from.stateGraph, fromData, dtSeconds, false, blendFromStateId);
   } else {
     blendFromStateId = null;
     blendElapsedMs = 0;
@@ -1602,6 +1627,7 @@ function evaluateMachine(
     blendElapsedMs,
     blendSeconds,
     loopCount: nextClock.loopCount,
+    ...(blendFromStateId && blendFromFacts ? { blendFromFacts } : {}),
   };
   return { state, layers, pending, sources, modifiers, motion };
 }
@@ -1698,6 +1724,7 @@ export function evaluateAnimGraph(
       dtSeconds,
       layerBlends: [],
       cachedPoses: scratch.cachedPoses,
+      stateFacts: scratch.stateFacts,
       previousPlayers: previous?.players ?? EMPTY_RECORD,
       players: {},
       previousSelectors: previous?.selectors ?? EMPTY_RECORD,

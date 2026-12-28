@@ -337,6 +337,37 @@ describe("anim graph evaluator: pose graphs", () => {
     expect(current.players["move#run"]?.normalised).toBeCloseTo(0.5);
   });
 
+  it("hands a state's facts to its data inputs while it blends out, and to a cached pose it saves", () => {
+    const seen: Array<[string, number | null, number | null]> = [];
+    const inputs: AnimGraphInputs = {
+      decideTransition: (_transition, facts) => ({ enter: true, exit: facts.normalisedTime >= 0.45 }),
+      poseData: (key, facts) => { seen.push([key, facts && Number(facts.normalisedTime.toFixed(6)), facts && Number(facts.durationSeconds.toFixed(6))]); return undefined; },
+    };
+    const walk: AnimState = {
+      ...state("walk"),
+      stateGraph: poseGraph("3d", [
+        node("use", "anim.pose.useCachedPose", { name: "Legs" }), node("save", "anim.pose.saveCachedPose", { name: "Legs" }),
+        node("walk", "anim.pose.sequencePlayer", { assetGuid: "walk-clip", clipName: "walk", durationMs: 2000, loop: true, "default:playRate": 2 }),
+      ], [wire("walk", "save", "pose")]),
+    };
+    const doc = machineDoc([walk, state("run")], [transition("go", "walk", "run", { blendSeconds: 0.3 })]);
+    let current = evaluateAnimGraph(doc, null, 0, inputs);
+    const tick = () => {
+      seen.length = 0;
+      current = evaluateAnimGraph(doc, current, 0.1, inputs);
+      return seen.filter(([key]) => key === "walk");
+    };
+    for (let count = 0; count < 4; count++) tick();
+    // The state's own data, then its cached pose's: the clip passes 0.1 of its cycle a tick, 1 s long at Play Rate 2.
+    expect(tick()).toEqual([["walk", 0.4, 1], ["walk", 0.4, 1]]);
+    expect(current.stateId).toBe("run");
+    expect(tick()).toEqual([["walk", 0.5, 1], ["walk", 0.5, 1]]);
+    expect(tick()).toEqual([["walk", 0.6, 1], ["walk", 0.6, 1]]);
+    tick();
+    expect(current.blendFromStateId).toBeNull();
+    expect(current).not.toHaveProperty("blendFromFacts");
+  });
+
   it("shows one 2D frame through Select Frame by Bool and mirrors it with Flip Frame", () => {
     const doc = machineDoc([{
       id: "jump",
