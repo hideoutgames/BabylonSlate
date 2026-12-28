@@ -154,6 +154,38 @@ describe("TimelineRuntime", () => {
     expect(light.getVariable("color")).toEqual([1, 1, 1]);
   });
 
+  it("stops at the start once a reverse play has ended or is paused, and holds an Auto Play clip paused before its first step", () => {
+    const { runtime, owner, clip, door } = setup();
+    runtime.setPosition(clip, 1);
+    runtime.play(clip, true);
+    runtime.advance(2, [owner], () => true);
+    expect(clip.playback).toMatchObject({ time: 0, playing: false });
+    runtime.stop(clip);
+    expect([clip.playback.time, door.transform.position.x]).toEqual([0, 0]);
+    runtime.play(clip, true);
+    runtime.advance(0.5, [owner], () => true);
+    runtime.pause(clip);
+    runtime.stop(clip);
+    expect(clip.playback.time).toBe(0);
+
+    const waiting = setup({ autoPlay: true });
+    waiting.runtime.pause(waiting.clip);
+    waiting.runtime.advance(0.5, [waiting.owner], () => true);
+    expect(waiting.clip.playback).toMatchObject({ time: 0, playing: false });
+    waiting.runtime.play(waiting.clip);
+    waiting.runtime.advance(0.5, [waiting.owner], () => true);
+    expect(waiting.clip.playback.time).toBe(0.5);
+  });
+
+  it("reads a clip whose Scene or Scene Layer is gone as not playing, at 0", () => {
+    const { runtime, owner, clip } = setup();
+    runtime.play(clip);
+    runtime.advance(0.5, [owner], () => true);
+    expect(["playing", "position", "length"].map((field) => timelineClipState(clip, field))).toEqual([true, 0.5, 2]);
+    runtime.remove(owner);
+    expect(["playing", "reversed", "position", "length", "playRate"].map((field) => timelineClipState(clip, field))).toEqual([false, false, 0, 0, 0]);
+  });
+
   it("pauses, stops at the start, sets the position, plays in reverse and ends with its owner", () => {
     const { runtime, owner, clip, door, release } = setup();
     runtime.play(clip);

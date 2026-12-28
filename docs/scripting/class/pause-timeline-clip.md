@@ -21,5 +21,6 @@ Stops a Timeline Clip where it is.
 
 ## Notes
 
+- An **Auto Play** clip paused in **Event Begin Play** does not start by itself.
 - **Play Timeline Clip** or **Reverse Timeline Clip** continues from there.
 - See [Play clips in the game](../../scenes/timeline.md#play-clips-in-the-game).

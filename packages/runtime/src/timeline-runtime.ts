@@ -338,8 +338,10 @@ export class TimelineRuntime {
     this.play(clip);
   }
 
+  /** Holds the clip where it is; one that waits for its Auto Play stays there. */
   pause(clip: TimelineClipObject): void {
     clip.generation += 1;
+    clip.started = true;
     clip.playback = { ...clip.playback, playing: false };
   }
 
@@ -348,7 +350,7 @@ export class TimelineRuntime {
     if (clip.destroyed) return;
     clip.generation += 1;
     clip.started = true;
-    const time = clip.playback.direction < 0 ? clip.clip.length : 0;
+    const time = clip.playback.playing && clip.playback.direction < 0 ? clip.clip.length : 0;
     clip.playback = { ...clip.playback, playing: false, time };
     this.apply(clip);
   }
@@ -635,8 +637,9 @@ export function timelineClipControl(
   }
 }
 
-/** A Timeline Clip read (`timelineClip.get*`, `timelineClip.is*`). */
+/** A Timeline Clip read (`timelineClip.get*`, `timelineClip.is*`); a clip that ended with its owner reads as no clip does. */
 export function timelineClipState(clip: TimelineClipObject, field: string): number | boolean {
+  if (clip.destroyed) return field === "playing" || field === "reversed" ? false : 0;
   switch (field) {
     case "position": return clip.playback.time;
     case "length": return clip.clip.length;
