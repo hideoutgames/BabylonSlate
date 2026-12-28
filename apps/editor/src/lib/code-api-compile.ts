@@ -19,9 +19,10 @@ import type { ScriptBundleEntry } from "@haptic/bridge";
 import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, INPUT_REFERENCE_CALLS, isNodeApiEventType, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction, type NodeApiModule } from "@haptic/scripting";
 import { codeMemberBasesOf } from "@haptic/object-model";
 import type { GlobalEventField } from "@haptic/core";
-import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
+import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, codeNodeRegistry, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 import { codeApiMemberNames, codeApiMembers, codeApiMembersOf } from "./code-api-members";
 import { engineClassDisplayName } from "./code-members";
+import { codeFunctionWorksInEditorTool } from "./editor-tool-nodes";
 import type { CodeCompileResult } from "./code-compile";
 import { codeLoopGuardEdits, insertMapped, type CodeSourceEdit } from "./code-loop-guard";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
@@ -508,7 +509,7 @@ export function applyCodeApi(
   result: CodeCompileResult,
   analysis: Pick<CodeSourceAnalysis, "stripped"> & Partial<Pick<CodeSourceAnalysis, "fields">>,
   parse: CodeApiParse,
-  options: CodeApiCompileOptions & { source?: string; engineBase?: string } = {},
+  options: CodeApiCompileOptions & { source?: string; engineBase?: string; editorTool?: boolean } = {},
 ): CodeCompileResult {
   const entry = result.entry;
   if (!entry) return result;
@@ -572,7 +573,15 @@ export function applyCodeApi(
     }
   }
   if (diagnostics.length > 0) return { entry: null, diagnostics: [...result.diagnostics, ...diagnostics] };
-  const warnings: CodeSourceDiagnostic[] = [...loads.diagnostics.filter((entry) => entry.severity === "warning"), ...[...refs.dynamic].map(([name, at]): CodeSourceDiagnostic => ({
+  // Reached only for a class that compiles: an editor tool's host has no game for them to act on.
+  const needGame = options.editorTool ? refs.engine.filter((ref) => !codeFunctionWorksInEditorTool(byKey.get(ref.key)!, codeNodeRegistry())) : [];
+  const warnings: CodeSourceDiagnostic[] = [...needGame.map((ref): CodeSourceDiagnostic => ({
+    code: "code.engine_needs_game",
+    severity: "warning",
+    message: `Engine.${ref.key} needs a running game, which an editor tool does not have: it does nothing or fails here. Remove the call.`,
+    line: ref.line,
+    column: ref.column,
+  })), ...loads.diagnostics.filter((entry) => entry.severity === "warning"), ...[...refs.dynamic].map(([name, at]): CodeSourceDiagnostic => ({
     code: "code.engine_value",
     severity: "warning",
     message: name === "Engine"
