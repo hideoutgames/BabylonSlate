@@ -1,6 +1,6 @@
 import type { ProjectStorage } from "@haptic/core";
 import { MemoryStorageAdapter } from "@haptic/vfs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { caseInsensitiveStorage } from "@haptic/vfs/test-support/case-insensitive-storage";
 import { pluginContentRoot, projectContentRoot } from "./content-root";
 import { encodeHasset, readHassetHeader } from "./hasset";
@@ -175,6 +175,15 @@ describe("a move that is cut short", () => {
     await at.storage.writeBinary("assets/box/Rock.hasset", await at.storage.readBinary("assets/Rock.hasset"));
     await expect(registry.moveAsset("rock", "project", { folder: "box" })).rejects.toThrow("already");
     expect((await files(at.storage)).filter((path) => path.endsWith("Rock.hasset"))).toEqual(["assets/Rock.hasset", "assets/box/Rock.hasset"]);
+  });
+
+  it.each([["a move, whose file stays as it is,", 1, "a move"], ["a rename, which writes another header,", 2, "a rename"]])("%s reads through its bytes no more often than it needs", async (_case, times, name) => {
+    const { storage, derived } = await project(), registry = await registryOf(storage, notesIn(derived));
+    const digest = vi.spyOn(crypto.subtle, "digest"), size = (await storage.readBinary("assets/Rock.hasset")).byteLength;
+    onTestFinished(() => digest.mockRestore());
+    await moves[name]!.run(registry);
+    // Chunks are hashed on their own; a file is as long as all of it.
+    expect(digest.mock.calls.filter(([, data]) => Math.abs(data.byteLength - size) < 8)).toHaveLength(times);
   });
 
   it("settles only the moves of the folder it opens, and none that still runs", async () => {

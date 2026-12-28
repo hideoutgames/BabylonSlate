@@ -180,10 +180,12 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
   return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, mtime);
 }
 
-const assetMove = async (asset: IndexedAsset, to: string, bytes: { from: Uint8Array; to: Uint8Array }) => ({
-  kind: "asset" as const, guid: asset.header.guid, name: asset.header.name, from: asset.path, to,
-  digests: { from: await sha256Hex(bytes.from), to: bytes.to === bytes.from ? await sha256Hex(bytes.from) : await sha256Hex(bytes.to) },
-});
+async function assetMove(asset: IndexedAsset, to: string, bytes: { from: Uint8Array; to: Uint8Array }) {
+  const from = await sha256Hex(bytes.from);
+  // A move leaves the bytes as they are; only a rename writes another header.
+  const digests = { from, to: bytes.to === bytes.from ? from : await sha256Hex(bytes.to) };
+  return { kind: "asset" as const, guid: asset.header.guid, name: asset.header.name, from: asset.path, to, digests };
+}
 
 /** Moves an asset's file, `bytes` as it is and as it becomes, and its companion to `to` in the same root. */
 async function movedAsset(host: RegistryHost, asset: IndexedAsset, to: { path: string; storage: ProjectStorage; pending: PendingWrites | null }, bytes: { from: Uint8Array; to: Uint8Array }, companion: Uint8Array | null): Promise<void> {
