@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
+import { startSimulation } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 /*
@@ -17,6 +18,7 @@ type Hosts = typeof globalThis & {
     actorCanvasFraction: (actorId: string) => { x: number; y: number } | null;
     renderingBaseline: () => { render: { selectionWarmUp?: WarmUp; drawPasses?: { outlines: number } } } | null;
   };
+  __hapticPlayTest?: { tickIndex: () => number };
   __hapticPrefabViewportTest?: {
     actorCanvasFraction: (componentId: string) => { x: number; y: number } | null;
     diagnostics: () => { selectionWarmUp?: WarmUp } | null;
@@ -86,6 +88,8 @@ test("the first selection in a Scene compiles nothing, makes no texture and load
     { name: "a primitive", actor: "actor-floor", outlined: true, select: tap({ x: 0.25, y: 0.75 }) },
     // A light has no silhouette: the outline goes, as it does when nothing is selected.
     { name: "a light", actor: "actor-sun", outlined: false, select: () => page.getByTestId("tree-row-actor:actor-sun").click() },
+    // Nor has a Camera, whose selection shows a preview.
+    { name: "a Camera", actor: "actor-camera", outlined: false, select: () => page.getByTestId("tree-row-actor:actor-camera").click() },
     { name: "the model again", actor: "actor-1", outlined: true, select: tap(model) },
   ];
   for (const { name, actor, outlined, select } of steps) {
@@ -94,6 +98,7 @@ test("the first selection in a Scene compiles nothing, makes no texture and load
     await expect(page.getByTestId(`tree-row-actor:${actor}`)).toHaveAttribute("aria-selected", "true");
     if (outlined) await expect.poll(() => outlineDraws(page), name).toBeGreaterThan(0);
     else await expect.poll(() => outlineDraws(page), name).toBe(0);
+    if (actor === "actor-camera") await expect(page.getByTestId("camera-preview"), "the preview is drawn").toHaveAttribute("width", "320");
     expect(await workSince(page, before), name).toEqual(NOTHING);
   }
 });
@@ -117,4 +122,30 @@ test("the first pick in a Prefab preview that no Scene was shown before selects 
   await page.mouse.click(box.x + (mesh.x - 0.03) * box.width, box.y + (mesh.y - 0.13) * box.height);
   await expect(row).toHaveAttribute("aria-selected", "true");
   expect(await workSince(page, before)).toEqual(NOTHING);
+});
+
+test("a Simulation builds what draws its selections once, with the first", async ({ page }) => {
+  test.setTimeout(150_000);
+  // Every row of the Outliner shows, whichever is selected.
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await countFirstTimeWork(page);
+  await withoutThumbnails(page);
+  await openTestProject(page);
+  await openMainScene(page);
+  await startSimulation(page);
+  const input = page.getByTestId("simulation-input-mode");
+  await input.click();
+  await expect(input).toHaveAttribute("data-input-mode", "edit");
+  const outliner = page.getByTestId("simulation-outliner"), inspector = page.getByTestId("simulation-inspector");
+  const select = async (name: string) => {
+    const before = await firstTimeWork(page);
+    await outliner.getByText(name, { exact: true }).first().click();
+    await expect(inspector.getByRole("textbox", { name: "Position X", exact: true })).toBeEnabled();
+    // The frames that draw it: the game's own go on meanwhile.
+    const from = await page.evaluate(() => (globalThis as Hosts).__hapticPlayTest!.tickIndex());
+    await expect.poll(() => page.evaluate(() => (globalThis as Hosts).__hapticPlayTest!.tickIndex())).toBeGreaterThan(from + 20);
+    return workSince(page, before);
+  };
+  expect((await select("Floor")).textures, "Play prepares none of it").toBeGreaterThan(0);
+  for (const name of ["Mannequin", "Floor"]) expect(await select(name), name).toEqual(NOTHING);
 });

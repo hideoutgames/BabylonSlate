@@ -393,6 +393,37 @@ describe("EditorDebugOverlay", () => {
     overlay.dispose();
   });
 
+  it("prepares a camera preview before a camera is selected, which then finds it, and lets one go that none shows", async () => {
+    const { scene } = createHandle();
+    updateSceneRenderingSettings(scene, { mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, colorPipeline: { mode: "sceneLinear" } } });
+    const world = MeshBuilder.CreateBox("world", {}, scene);
+    world.material = new StandardMaterial("surface", scene);
+    const overlay = new EditorDebugOverlay(scene, { now: () => 0 });
+    const targets = vi.spyOn(RenderTargetTexture.prototype, "render");
+    const drawn = vi.spyOn(world, "render");
+    await vi.waitFor(() => expect(overlay.prepareLens()).toBe("drew"));
+    // The display stage's own first draw, over nothing.
+    expect(targets).toHaveBeenCalledOnce();
+    expect(drawn).not.toHaveBeenCalled();
+    overlay.rehearseLens(world);
+    expect(drawn).toHaveBeenCalledOnce();
+    // Nothing shows of it.
+    expect(overlay.frustumMesh).toBeNull();
+    const [prepared] = targets.mock.contexts as RenderTargetTexture[];
+    expect(prepared!.renderList).toHaveLength(0);
+    overlay.sync({ sceneData: sceneWith([cameraActor()]), selectedActorIds: ["cam"] });
+    expect(overlay.previewTexture).toBe(prepared);
+    // A selected one stays.
+    overlay.releaseIdleLens();
+    expect(overlay.previewTexture).toBe(prepared);
+    overlay.sync({ sceneData: sceneWith([cameraActor()]), selectedActorIds: [] });
+    const dispose = vi.spyOn(prepared!, "dispose");
+    overlay.releaseIdleLens();
+    expect(dispose).toHaveBeenCalledOnce();
+    targets.mockRestore();
+    overlay.dispose();
+  });
+
   it("gives the camera preview the view's Display Color stage, rebuilt when the tone curve changes", () => {
     const { scene } = createHandle();
     const linear = (toneMapping: "neutral" | "aces") => updateSceneRenderingSettings(scene, {

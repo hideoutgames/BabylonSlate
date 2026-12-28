@@ -9,12 +9,13 @@ import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { effectDrawnOn, trackFirstDraws } from "./first-draw-stats";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+import * as picker from "./gpu-object-id-picker";
 import { gpuPickMesh } from "./gpu-object-id-picker";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { compileMaterialPlan } from "./material-compiler";
 import { SceneOutlineHost } from "./scene-outline-host";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
-import { SelectionWarmUp, type Rehearsal } from "./selection-warm-up";
+import { SelectionWarmUp } from "./selection-warm-up";
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -63,9 +64,9 @@ async function view() {
   await renderer.prepare();
   expect(renderer.render()).toMatchObject({ rendered: true });
   const rehearseGizmos = vi.fn();
-  const lens = { present: false, rehearse: vi.fn<() => Rehearsal>(() => "ready"), release: vi.fn() };
+  const lens = { meshes: [] as AbstractMesh[], prepare: vi.fn(() => "ready" as const), rehearse: vi.fn<(mesh: AbstractMesh) => void>(), release: vi.fn() };
   const warmUp = new SelectionWarmUp({ scene, outlines: outlines.view, outlined: () => outlines.outlinableMeshes(), rehearseGizmos,
-    hasCamera: () => lens.present, rehearseLens: lens.rehearse, releaseLens: lens.release });
+    lensMeshes: () => lens.meshes, prepareLens: lens.prepare, rehearseLens: lens.rehearse, releaseLens: lens.release });
   const readback = vi.spyOn(engine, "_readTexturePixels").mockImplementation(async (_texture, _width, _height, _face, _level, buffer) => buffer!);
   disposers.push(() => { warmUp.dispose(); outlines.dispose(); renderer.dispose(); scene.dispose(); engine.dispose(); });
   const programs = () => new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects));
@@ -77,7 +78,7 @@ async function view() {
       let most = 0;
       for (let frame = 0; frame < 400 && !warmUp.settled; frame += 1) {
         const before = drawn().length;
-        warmUp.step();
+        warmUp.step(false);
         most = Math.max(most, drawn().length - before);
         await this.frame();
         await new Promise((resolve) => setTimeout(resolve, 1));
@@ -112,7 +113,7 @@ it("draws at most one program for its first time a step, and nothing at all once
   const f = await view();
   expect(await f.settle()).toBe(1);
   const execute = vi.spyOn(f.engine, "drawElementsType"), isReady = vi.spyOn(f.front, "isReady");
-  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step();
+  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step(false);
   expect(execute).not.toHaveBeenCalled();
   expect(isReady).not.toHaveBeenCalled();
 });
@@ -164,4 +165,60 @@ it("holds no variant of a Material that no mesh draws any more, and nothing at a
   expect(f.warmUp.settled).toBe(false);
   await f.settle();
   expect(variants("plain")).toEqual(["plain:objectId", "plain:outlineMask"]);
+});
+
+it("prepares what every tap draws first, then what is in view from the nearest, and what every selection draws after them", async () => {
+  const f = await view();
+  // Out of view, but no bounds say so: every tap draws it. So it does "front", whose Material moves its vertices.
+  const everywhere = MeshBuilder.CreateBox("everywhere", {}, f.scene);
+  everywhere.position.x = 500;
+  everywhere.material = f.plain.material;
+  everywhere.setVerticesData("color", new Array(everywhere.getTotalVertices() * 4).fill(1));
+  everywhere.addLODLevel(100, MeshBuilder.CreateBox("everywhere far", {}, f.scene));
+  const behind = MeshBuilder.CreateBox("behind", {}, f.scene);
+  behind.position.z = -500;
+  behind.material = f.plain.material;
+  behind.setVerticesData("uv2", new Array(behind.getTotalVertices() * 2).fill(0));
+  f.actors([f.front, f.back, f.instance, everywhere, behind]);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await f.frame();
+  // However long a step takes, it looks at every mesh.
+  vi.spyOn(performance, "now").mockReturnValue(1);
+  const order: string[] = [], rehearse = vi.spyOn(picker, "rehearsePick");
+  rehearse.mockImplementation((_scene, mesh) => { order.push(mesh.name); return "ready"; });
+  const compose = vi.spyOn(f.outlines.view, "rehearsePasses").mockImplementation((stage) => { if (stage) order.push(stage); });
+  for (let step = 0; step < 200 && !order.includes("behind"); step += 1) {
+    f.warmUp.step(false);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  expect(order.filter((name) => name !== "source" && name !== "everywhere far")).toEqual(["front", "everywhere", "back", "instance", "draw", "behind"]);
+  compose.mockRestore();
+});
+
+it("has a press compile what a tap there needs, and draws none of it", async () => {
+  const f = await view();
+  const ahead = vi.spyOn(picker, "compilePickAhead"), drawn = f.drawn().length;
+  f.warmUp.press(32, 32);
+  expect(ahead).toHaveBeenCalledWith(f.scene, 32, 32);
+  for (let frame = 0; frame < 5; frame += 1) { await f.frame(); await new Promise((resolve) => setTimeout(resolve, 5)); }
+  expect(f.outlines.view.rehearsalAsked).toBe(true);
+  expect(f.drawn().length).toBe(drawn);
+  // Left alone, the view prepares the rest and draws it.
+  await f.settle();
+  expect(f.outlines.view.rehearsalAsked).toBe(false);
+});
+
+it("draws one mesh of each kind in a Camera's preview, one a step, only while the view stands still", async () => {
+  const f = await view();
+  f.lens.meshes.push(f.front, f.back, f.instance, f.back.clone("another of its kind"));
+  await f.settle();
+  expect(f.lens.prepare).toHaveBeenCalled();
+  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step(false);
+  expect(f.lens.rehearse).not.toHaveBeenCalled();
+  f.warmUp.step(true);
+  expect(f.lens.rehearse).toHaveBeenCalledOnce();
+  for (let frame = 0; frame < 5; frame += 1) f.warmUp.step(true);
+  expect(f.lens.rehearse.mock.calls.map(([mesh]) => mesh.name).sort()).toEqual(["back", "front", "instance"]);
+  f.warmUp.release();
+  expect(f.lens.release).toHaveBeenCalled();
 });

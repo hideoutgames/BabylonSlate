@@ -848,17 +848,35 @@ export class EditorDebugOverlay {
     this.tick(this.now());
   }
 
+  /** What a selected Camera's preview draws. */
+  cameraPreviewMeshes(): readonly AbstractMesh[] {
+    return this.cameraRenderList();
+  }
+
   /**
-   * One step of making what the first selected Camera's preview needs, while none is selected (`SelectionWarmUp`): its
-   * camera and target, and the display stage's shader, compiled and drawn once over an empty picture.
+   * One step of making the preview of a Camera while none is selected (`SelectionWarmUp`): its target and display stage,
+   * whose shader compiles and then draws once, over an empty picture.
    */
-  rehearseLens(): "waiting" | "drew" | "ready" {
+  prepareLens(): "waiting" | "drew" | "ready" {
     if (this.stopped || this.paused || this.lensActive) return "ready";
     const { rtt } = this.ensurePreview(lensPreviewSize(CAMERA_PREVIEW_ASPECT));
     if (!this.syncPreviewDisplay(rtt)) return "waiting";
     rtt.renderList = [];
     this.renderPreview(rtt);
     return "drew";
+  }
+
+  /**
+   * Draws `mesh` alone in the preview `prepareLens` made, which no Camera shows yet. The preview's target has a format of its
+   * own, for which the driver finishes each Material's program at its first draw there: all of them at once would hold
+   * the first selected Camera's frame.
+   */
+  rehearseLens(mesh: AbstractMesh): void {
+    const rtt = this.preview?.rtt;
+    if (!rtt || this.stopped || this.paused || this.lensActive || mesh.isDisposed() || !this.syncPreviewDisplay(rtt)) return;
+    rtt.renderList = [mesh];
+    try { this.renderPreview(rtt); }
+    finally { rtt.renderList = []; }
   }
 
   /** Lets go of the preview's camera, target and display stage unless a selected lens shows them. */

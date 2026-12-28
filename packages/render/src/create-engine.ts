@@ -3514,7 +3514,7 @@ function initializeEngine(
       lastPresentedAt = presentedAt;
       if (!registeredView) syncLockedViewSize();
       // After the loaded Scene's first frame has presented: what it waits for goes first.
-      if (!worldLoading && pendingPresentations.size === 0) selectionWarmUp?.step();
+      if (!worldLoading && pendingPresentations.size === 0) selectionWarmUp?.step(repeatedFrames?.stats().holding === true);
     }
     previousFramePresented = framePresented;
     framePresented = false;
