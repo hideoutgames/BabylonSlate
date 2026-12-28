@@ -633,7 +633,8 @@ export function onTick(ctx) {
   done = true;
   const made = ctx.spawnActor("Shape");
   const call = (component, name, args) => ctx.callComponentFunction(ctx.getComponent(made, component), name, args);
-  const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+  // A buffer Code fills again for its next mesh.
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
   call("DynamicRuntimeMeshComponent", "setDynamicMeshGeometry", { positions, indices: [0, 1, 2], normals: [], uvs: [] });
   positions.fill(9);
   call("DynamicRuntimeMeshComponent", "updateDynamicMeshVertices", { firstVertex: 2, positions: [0, 5, 0], normals: [], uvs: [] });
