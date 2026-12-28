@@ -172,6 +172,34 @@ describe("texture encode state writes", () => {
     expect(saved.header.payload).toMatchObject({ compressionState: "encode_failed", encodeError: "BasisEncoder.encode returned 0" });
   });
 
+  it("starts no further encode once a commit or a pull waits for the ones that run", async () => {
+    vi.stubGlobal("Worker", class {});
+    vi.stubGlobal("navigator", { hardwareConcurrency: 4 });
+    const { encode, calls } = gatedEncode();
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("EncodeState.hproject");
+    await installMinimalProject(storage);
+    const service = new ProjectService(storage, { createWorkerEncode: () => Object.assign(encode, { dispose: () => {}, recycleCount: () => 0 }) });
+    try {
+      service.initialize();
+      await service.loadCurrentProject();
+      for (let index = 0; index < 4; index++) await service.registry!.importFile("project", "", `odd${index}.png`, pngHeader(1, 1));
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      const exclusive = service.withExclusiveWrites("Read-only while pulling", async () => calls.length, undefined, { queueWrites: true });
+      calls[0]!.finish();
+      await vi.waitFor(() => expect(service.textureEncodingGuids.size).toBe(1));
+      calls[1]!.finish();
+      expect(await exclusive).toBe(2);
+      await vi.waitFor(() => expect(calls).toHaveLength(4));
+      for (const { finish } of calls) finish();
+      await writesSettled(service);
+      expect(service.registry!.list({ type: "Texture" }).map(({ header }) => header.payload.compressionState)).toEqual(new Array(4).fill("compressed"));
+    } finally {
+      service.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("commits an encode that ends after a Reload Project that could not read the project", async () => {
     const { encode, calls } = gatedEncode();
     const { storage, service } = await openService(encode);

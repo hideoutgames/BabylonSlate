@@ -249,7 +249,8 @@ export class ProjectTextureEncoding {
   }
 
   private updateEncodePause(): void {
-    if (this.externalEncodePause || this.host.writeAdmission.locked) this.queue.pause();
+    // Already while a lock waits for the running encodes: the next ones would keep it waiting until the queue is empty.
+    if (this.externalEncodePause || this.host.writeAdmission.blocked) this.queue.pause();
     else this.queue.resume();
   }
 
