@@ -28,6 +28,6 @@ Sweeps a sphere from a start point to an end point and reports every actor it to
 
 ## Notes
 
-- **Radius** must be greater than 0, in world units.
+- **Radius** is in world units. **Compiler Results** shows an error when 0 or less is typed on the pin. A wired value is at least 0.001, and a negative one counts as its length.
 - Each actor appears once, at the first point the sphere touches it; at most 64 actors are reported.
 - With **Ignore Self** off, a query that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.

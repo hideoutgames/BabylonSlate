@@ -26,4 +26,5 @@ Returns the actors whose colliders overlap a box at a given point.
 
 ## Notes
 
-- Each overlapping actor is listed once in **Actors**, nearest first, and **Count** is the number of actors returned.
+- A side of **Half Size** is at least 0.001, so 0 makes a flat box, and a negative one counts as its length.
+- Each overlapping actor is listed once in **Actors**, in no particular order, and **Count** is the number of actors returned, at most 64.

@@ -34,7 +34,7 @@ Sweeps a capsule from a start point to an end point and reports the first hit.
 
 ## Notes
 
-- **Radius** must be greater than 0, in world units.
+- **Radius** is in world units. **Compiler Results** shows an error when 0 or less is typed on the pin. A wired value is at least 0.001, and a negative one counts as its length. So does **Half Height**, which may be 0.
 - The capsule stands upright unless **Orientation** turns it, and keeps that turn for the whole sweep.
 - A capsule that already overlaps something at **Start** hits with a Distance of 0.
 - With **Ignore Self** off, a query that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.

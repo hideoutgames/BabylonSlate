@@ -32,7 +32,7 @@ Sweeps a sphere from a start point to an end point and reports the first hit.
 
 ## Notes
 
-- **Radius** must be greater than 0, in world units.
+- **Radius** is in world units. **Compiler Results** shows an error when 0 or less is typed on the pin. A wired value is at least 0.001, and a negative one counts as its length.
 - A sphere that already overlaps something at **Start** hits with a Distance of 0.
 - A miss reports the same empty values as [**Line Trace**](line-trace.md).
 - With **Ignore Self** off, a sweep that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.

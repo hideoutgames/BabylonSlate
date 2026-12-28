@@ -113,6 +113,52 @@ describe("script physics members", () => {
     }
   });
 
+  it.each(["software", "rapier", "havok"] as const)("%s: queries of no, negative or no finite size or place answer instead of failing", async (kind) => {
+    const sync = new PhysicsWorldSync(await backendFor(kind));
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+    try {
+      spawnBody(world, "wall", 200, "static", box(50));
+      const mover = spawnBody(world, "mover", -200, "kinematic", box(25));
+      sync.syncFromWorld(world);
+      const ctx = physicsContext(world, sync);
+      const sphere = (radius: number) => ({ kind: "sphere" as const, radius });
+      const capsule = (radius: number, halfHeight: number) => ({ kind: "capsule" as const, radius, halfHeight });
+      const boxOf = (x: number, y: number, z: number) => ({ kind: "box" as const, halfExtents: { x, y, z } });
+      const travel = (shape: Parameters<typeof ctx.shapeSweep>[0]) => ctx.shapeSweep(shape, at(0), at(1000)).distance;
+
+      // The wall's face is 150 away. A size of 0 is a point or a flat box; a negative one is its length.
+      expect(travel(sphere(0))).toBeCloseTo(150, 1);
+      expect(travel(sphere(-10))).toBeCloseTo(140, 1);
+      expect(travel(capsule(0, 50))).toBeCloseTo(150, 1);
+      expect(travel(capsule(10, -50))).toBeCloseTo(140, 1);
+      expect(travel(boxOf(0, 10, 10))).toBeCloseTo(150, 1);
+      expect(travel(boxOf(-10, 10, 10))).toBeCloseTo(140, 1);
+      const wall = [expect.objectContaining({ guid: "wall" })];
+      expect(ctx.shapeOverlap(boxOf(10, 0, 10), at(200))).toEqual(wall);
+      expect(ctx.shapeOverlap(boxOf(0, 0, 0), at(200))).toEqual(wall);
+      expect(ctx.multiTrace(sphere(0), at(0), at(1000)).map((hit) => hit.Actor)).toEqual(wall);
+      expect(ctx.sphereOverlap(at(145).position, 0).actors).toEqual([]);
+      expect(ctx.sphereOverlap(at(145).position, -10).actors).toEqual(wall);
+
+      const missed = { hit: false, location: null, normal: null, distance: 0, actor: null };
+      for (const value of [Number.NaN, Infinity]) {
+        for (const shape of [sphere(value), capsule(value, 50), capsule(10, value), boxOf(value, 10, 10)]) {
+          expect(ctx.shapeSweep(shape, at(0), at(1000))).toEqual(missed);
+          expect(ctx.shapeOverlap(shape, at(200))).toEqual([]);
+        }
+        expect(ctx.sphereOverlap(at(200).position, value).actors).toEqual([]);
+        expect(ctx.lineTrace(at(value).position, at(1000).position, "All")).toEqual(missed);
+        expect(ctx.lineTrace(at(0).position, at(value).position, "All")).toEqual(missed);
+        expect(ctx.multiTrace(null, at(0), at(value))).toEqual([]);
+        ctx.moveCharacter(mover, at(value).position);
+        expect(mover.transform.position).toEqual({ x: -200, y: 0, z: 0 });
+      }
+      expect(ctx.lineTrace(at(0).position, at(1000).position, "All").actor?.guid).toBe("wall");
+    } finally {
+      sync.dispose();
+    }
+  });
+
   it("collides with an actor spawned under the guid of one destroyed with its collision off, as a restarted Scene does", async () => {
     const sync = new PhysicsWorldSync(await backendFor("havok"));
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
