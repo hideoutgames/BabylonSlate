@@ -9,6 +9,7 @@ import {
   animPoseScriptClassId,
   animRuleScriptClassId,
   animTransitionEdgeId,
+  animTransitionLabel,
   defaultAnimVariableValue,
   evaluateAnimGraph,
   resolvedClipAdditive,
@@ -84,6 +85,9 @@ interface SlotPlay {
   endedTicks?: number;
   waits: Array<{ phase: "blendOut" | "completed"; resolve: (value: boolean) => void }>;
 }
+
+/** What a transition rule that is missing or throws decides: its transition stays shut, as in the editor's Preview. */
+const SHUT_RULE = Object.freeze({ enter: false, exit: false });
 
 /** Cached per document: true only when the graph has no state/clip events or root motion, so its clocks serve only the drawn pose. */
 const poseOnlyGraphCache = new WeakMap<AnimGraphDocument, boolean>();
@@ -206,6 +210,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly enumVariables = new WeakMap<AnimGraphDocument, ReadonlyMap<string, string>>();
   /** The document and variables revision each component's graph variables were last filled at. */
   private readonly seededVariables = new WeakMap<ActorComponent, { document: AnimGraphDocument; revision: number }>();
+  /** The transitions whose missing or failed rule was reported, by graph guid and transition id. */
+  private readonly shutRules = new Set<string>();
   private readonly callbacksByComponent = new WeakMap<ActorComponent, EvaluationCallbacks>();
   /** The AnimationGraphComponent the editor's graph debugger follows, and where its State Machine reports. */
   private debugComponent: EngineObject | null = null;
@@ -377,6 +383,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     this.visibilityMask = null;
     this.visibilityMaxSlotId = -1;
     this.graphByComponent.clear();
+    this.shutRules.clear();
     this.debugComponent = null;
     this.debugSink = null;
   }
@@ -698,10 +705,11 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       decideTransition: (transition, facts) => {
         const classId = registered.ruleClassIds.get(transition.id) ?? animRuleScriptClassId(guid, transition.id);
         const scripts = this.host.scripts();
-        if (scripts.hasClass && !scripts.hasClass(classId)) return undefined;
         ruleExtras.animFacts = facts;
         try {
-          return scripts.invokeAnimRule(classId, actor, ruleExtras);
+          const decided = scripts.hasClass && !scripts.hasClass(classId) ? undefined : scripts.invokeAnimRule(classId, actor, ruleExtras);
+          if (!decided) this.warnShutRule(actor, guid, registered.document, transition);
+          return decided ?? SHUT_RULE;
         } finally {
           ruleExtras.animFacts = undefined;
         }
@@ -721,6 +729,15 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     };
     this.callbacksByComponent.set(component, callbacks);
     return callbacks;
+  }
+
+  /** Says once per graph and transition that its rule is missing or failed, so the transition stays shut. */
+  private warnShutRule(actor: Actor, guid: string, document: AnimGraphDocument, transition: AnimTransition): void {
+    const key = `${guid}\0${transition.id}`;
+    if (this.shutRules.has(key)) return;
+    this.shutRules.add(key);
+    this.host.warnActor?.(actor, "anim.rule_failed",
+      `Animation Graph "${document.name}": the rule of the transition ${animTransitionLabel(document.stateMachine, transition)} is missing or failed, so the transition stays shut. Open the rule and fix its errors.`);
   }
 
   /** One tick; `dtSeconds` is the tick's captured step, fixed for the whole tick. */
