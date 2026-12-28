@@ -758,8 +758,10 @@ function PlayOverlayView({
       // Otherwise Play stopped again before this Resume completed: that stop stands.
       if (sessionOwner && sessionTicket) sessionOwner.acknowledgePaused(sessionTicket, result.paused);
       if (result.paused) session.requestPausedRedraw();
-      // Pause keeps Simulation's input mode; resumed game input returns to the canvas.
-      else if (simulating && inputModeRef.current === "game") canvasRef.current?.focus({ preventScroll: true });
+      // Resumed, the game takes the keyboard back from the toolbar's button, unless the debug tools' panel resumed it
+      // (closing that returns it). Pause keeps Simulation's input mode.
+      else if (inputModeRef.current === "game" && !playBreakRef.current && (simulating || reason === "user") && !document.activeElement?.closest("[data-tool]"))
+        canvasRef.current?.focus({ preventScroll: true });
     }, (error: unknown) => {
       if (sessionRef.current === session) setControlError(String(error));
     }).finally(() => { if (sessionRef.current === session && reason === "user") setPausePending(false); });

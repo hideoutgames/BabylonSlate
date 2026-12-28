@@ -81,6 +81,34 @@ it.each(["play", "simulate"] as const)("stops %s on Escape from the game through
   expect(setInputMode).not.toHaveBeenCalled();
 });
 
+it("gives resumed Play the keyboard, as after it starts, but leaves it to Step and to the debug tools' panel", async () => {
+  const { canvas } = await startOverlay("play");
+  const session = vi.mocked(startPlaySession).mock.results.at(-1)!.value as PlaySession;
+  session.setPauseReason = async (_reason, paused) => ({ success: true, paused, pauseReasons: paused ? ["user"] : [] });
+  session.step = vi.fn() as never;
+  const press = async (testId: string) => {
+    const button = screen.getByTestId(testId);
+    button.focus();
+    await act(async () => { fireEvent.click(button); });
+    return button;
+  };
+  // The session makes the canvas focusable.
+  canvas.tabIndex = 0;
+  canvas.focus();
+  // Paused, the button keeps it: the next press resumes. So does Step, for the next step.
+  await press("play-overlay-pause");
+  expect(document.activeElement).toBe(screen.getByTestId("play-overlay-pause"));
+  await press("play-overlay-step");
+  expect(document.activeElement).toBe(screen.getByTestId("play-overlay-step"));
+  await press("play-overlay-pause");
+  expect(document.activeElement).toBe(canvas);
+  await press("play-overlay-pause");
+  await act(async () => { fireEvent.click(screen.getByTestId("play-tools-open")); });
+  await press("play-panel-pause");
+  expect(document.activeElement).toBe(screen.getByTestId("play-panel-pause"));
+  expect(screen.getByTestId("play-panel-pause").getAttribute("aria-label")).toBe("Pause");
+});
+
 it("lets a locked mouse go on Escape, and stops Play only on the next one", async () => {
   const { ownerStop, canvas } = await startOverlay("play");
   let locked: Element | null = canvas;
