@@ -531,7 +531,8 @@ export type ControlMessage =
       layerId: string;
       actorGuid: string;
       componentId: string;
-      action: "change" | "commit" | "focus" | "blur" | "activate";
+      /** `expand` and `collapse`: the player opened or closed a Dropdown's list. */
+      action: "change" | "commit" | "focus" | "blur" | "activate" | "expand" | "collapse";
       value?: number | boolean | string;
       /** Range slider's upper value; value carries its lower value. */
       secondaryValue?: number;
@@ -805,6 +806,8 @@ export type CommandMessage =
   | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean;
       /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it (End Editing). */
       editing?: "select" | "caret" | "end";
+      /** Opens or closes a Dropdown's list, as focus navigation's activation does. */
+      expanded?: boolean;
       /** The `sceneLayerControl` serial this is the outcome of. */
       answers?: number }
   | { type: "setPainter2D"; slotId: number; componentId: string; painter: import("@haptic/core").Painter2DProperties }

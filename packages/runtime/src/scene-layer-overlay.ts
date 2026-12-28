@@ -210,6 +210,7 @@ export class SceneLayerOverlay {
           if (slotId !== undefined) host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
             uiControl: { classId: component.classId, properties: uiControls.payload(component) }, focused: event === "onFocusEnter" });
         }
+        if (event === "onFocusLeave") uiControls.noteList(component, false);
         if (event === "onFocusActivate") uiControls.activate(component);
         if (event === "onFocusEnter" || event === "onFocusLeave") this.buttons.note(component);
         host.scripts().invokeEvent(actor.classId, event, actor, {}, component.guid);
@@ -565,6 +566,8 @@ export class SceneLayerOverlay {
     if (!actor || actor.destroyed || actor.sceneLayerId !== message.layerId || !actor.sceneLayerId) return;
     const component = actor.components.find((entry) => entry.guid === message.componentId || entry.sourceId === message.componentId);
     if (!component || component.destroyed || !isInteractiveUIControl2DClass(component.classId)) return;
+    // Also while the game is paused, which closes the list in the view.
+    if (message.action === "expand" || message.action === "collapse") { this.deps.uiControls.noteList(component, message.action === "expand"); return; }
     if (this.deps.admission.canTickActor(actor)) {
       if (message.action === "focus") this.focus.setFocus(component);
       else if (message.action === "blur") this.focus.clearFocus(component);
