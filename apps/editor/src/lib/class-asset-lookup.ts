@@ -4,10 +4,10 @@
  * factories pull in every graph package, so the boot path can import them
  * without that module. `content-browser-helpers` re-exports the names its importers use.
  */
-import type { AssetRegistry } from "@haptic/assets";
+import { lazyClassAliasIndex, type AssetClassCatalogEntry, type AssetRegistry } from "@haptic/assets";
 import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, isClassAssetType, safeAssetFileStem } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { documentClassParentOf } from "@haptic/object-model";
+import { documentClassParentOf, isLockedEngineClassId } from "@haptic/object-model";
 import { classIdForGraphPath } from "../services/script-compiler";
 import type { CreatableAssetType } from "./content-browser-helpers";
 
@@ -95,6 +95,12 @@ export function newAssetFileName(
  */
 export function classIdFromClassAsset(asset: ClassAssetRef): string {
   return classIdForGraphPath(asset.path ?? newAssetFileName(asset.header.type === CODE_ASSET_TYPE ? CODE_ASSET_TYPE : "Class", asset.header.name));
+}
+
+/** Whether the engine or one of `assets` has a Class, by any id documents name it by; an extension that is off brings none. */
+export function knownClassLookup(assets: Iterable<AssetClassCatalogEntry>): (classId: string) => boolean {
+  const aliases = lazyClassAliasIndex(assets);
+  return (classId) => isLockedEngineClassId(classId) || classId.startsWith("engine:") || aliases().has(classId);
 }
 
 /** The name other Code writes a Code asset's class by: the one its source declares (its saved `codeClassName`), else its class id. */

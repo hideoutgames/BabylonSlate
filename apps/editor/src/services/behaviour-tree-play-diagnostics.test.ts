@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { HassetHeader } from "@haptic/assets";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
+import { knownClassLookup } from "../lib/class-asset-lookup";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 
 const ASSETS = [
@@ -27,12 +29,23 @@ describe("behaviourTreePlayDiagnostics", () => {
   const read = async (_kind: string, path: string) => contents()[path];
 
   it("checks each tree against its Blackboard and names the tree's asset and tab", async () => {
-    expect((await behaviourTreePlayDiagnostics(ASSETS, read)).map((row) => [row.code, row.assetGuid, row.graphId, row.nodeId])).toEqual([
+    expect((await behaviourTreePlayDiagnostics(ASSETS, read, () => true)).map((row) => [row.code, row.assetGuid, row.graphId, row.nodeId])).toEqual([
       ["bt.missing_blackboard_key", "assets/guard.hasset", "behaviour-tree:assets/guard.hasset", "task"],
     ]);
   });
 
   it("reports nothing for a clean tree", async () => {
-    expect(await behaviourTreePlayDiagnostics(ASSETS.filter((asset) => asset.header.guid !== "guard"), read)).toEqual([]);
+    expect(await behaviourTreePlayDiagnostics(ASSETS.filter((asset) => asset.header.guid !== "guard"), read, () => true)).toEqual([]);
+  });
+
+  it("reports a tree's custom task whose Class the project lacks", async () => {
+    const tree = createDefaultBehaviourTree("Dig");
+    tree.nodes.find((node) => node.id === "task")!.classId = "BTTask_Dig";
+    const assets = [{ path: "assets/dig.hasset", header: { guid: "dig", type: "BehaviourTree" } }];
+    const entry = (path: string) => ({ path, header: { guid: "task-class", type: "Class", name: "BTTask_Dig", payload: {} } as unknown as HassetHeader });
+    const codes = async (classes: ReturnType<typeof entry>[]) =>
+      (await behaviourTreePlayDiagnostics(assets, async () => tree, knownClassLookup(classes))).map((row) => row.code);
+    expect(await codes([])).toEqual(["bt.missing_class"]);
+    expect(await codes([entry("assets/BTTask_Dig.class.hasset")])).toEqual([]);
   });
 });
