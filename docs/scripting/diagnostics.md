@@ -401,7 +401,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.cpuBudget` | The capacity is above what Particle Graphs simulate cheaply on iPad. Lower **Capacity** on **Emitter Output**. |
 | `particle.spawnEmitterMissing` | **Spawn Emitter** has no Emitter. Choose one in the **Inspector**. |
 | `particle.spawnEmitterUnknown` | **Spawn Emitter**'s Emitter is gone. Choose another one. |
-| `particle.spawnCycle` | **Spawn Emitter** leads back to this graph. Choose another Emitter. |
+| `particle.spawnCycle` | **Spawn Emitter** leads back to this graph, or to graphs that spawn each other. Choose another Emitter. |
 | `particle.spawnDepth` | Spawned emitters nest deeper than play allows, so the deepest do not play. Spawn fewer levels. |
 | `particle.compile.unsupportedNode` | This version of the engine cannot build a node. Delete or replace it. |
 | `particle.compile.typeMismatch` | The engine rejects a wired value. Delete the wire, or convert the value. |

@@ -584,8 +584,11 @@ function validateParameterNodes(doc: ParticleGraphDocument): ParticleGraphDiagno
 function validateSpawns(doc: ParticleGraphDocument, context: ParticleGraphValidationContext): ParticleGraphDiagnostic[] {
   const diagnostics: ParticleGraphDiagnostic[] = [];
   const lookup = context.spawnEmitter;
-  /** Spawn levels below a graph (1 for an emitter that spawns nothing); Infinity on a cycle back to `doc`. */
+  /** Whether the last `levels` met this graph again, rather than a loop among other graphs. */
+  let leadsBack = false;
+  /** Spawn levels below a graph (1 for an emitter that spawns nothing); Infinity where they loop. */
   const levels = (guid: string, path: ReadonlySet<string>): number => {
+    if (guid === context.documentGuid) leadsBack = true;
     if (guid === context.documentGuid || path.has(guid)) return Number.POSITIVE_INFINITY;
     const emitter = lookup?.(guid);
     if (!emitter || emitter.kind === "basic") return 1;
@@ -608,9 +611,12 @@ function validateSpawns(doc: ParticleGraphDocument, context: ParticleGraphValida
         severity: "warning", nodeId: node.id });
       continue;
     }
+    leadsBack = false;
     const depth = levels(guid, new Set());
     if (depth === Number.POSITIVE_INFINITY) {
-      diagnostics.push({ code: "particle.spawnCycle", message: "Spawn Emitter leads back to this Particle Graph; an emitter cannot spawn itself. Choose another Emitter.",
+      diagnostics.push({ code: "particle.spawnCycle", message: leadsBack
+        ? "Spawn Emitter leads back to this Particle Graph; an emitter cannot spawn itself. Choose another Emitter."
+        : "Spawn Emitter's Emitter spawns emitters that spawn each other in a loop. Choose another Emitter, or break the loop in those Particle Graphs.",
         severity: "error", nodeId: node.id });
     } else if (depth > PARTICLE_SPAWN_LIMITS.depth) {
       diagnostics.push({ code: "particle.spawnDepth",
