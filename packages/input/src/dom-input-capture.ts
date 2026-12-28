@@ -8,6 +8,10 @@ import { HeldUntilReleased } from "@haptic/core";
 import { watchPointerRelease } from "@haptic/core/pointer-release";
 import { PAD_AXIS_FRESH, PAD_REST } from "./input-side-gate";
 
+/** A movement a browser makes itself as it locks the mouse: one sample longer than this, made at most this long after the lock. */
+const LOCK_JUMP_PIXELS = 100;
+const LOCK_JUMP_MS = 100;
+
 /** `PointerEvent.buttons` bit for each `PointerEvent.button` (middle and right swap). */
 const BUTTON_BITS: readonly number[] = [1, 4, 2, 8, 16, 32];
 
@@ -198,6 +202,8 @@ export function attachInputCapture(
   /** Its last position on the canvas, where a locked mouse stays. */
   let mousePosition = { x: 0, y: 0 };
   let lockReported = false;
+  /** When the page heard of the lock that stands, on the events' clock. */
+  let lockedAt = 0;
   /** Pads by `Gamepad.index`; a pad's entry lives from its first poll until it disconnects. */
   const pads: (PadSnapshot | undefined)[] = [];
   let padGeneration = 0;
@@ -212,11 +218,27 @@ export function attachInputCapture(
   };
 
   /**
+   * The part of a locked mouse's movement that is the browser's own. Chromium moves the cursor as it locks (to the window's
+   * centre when the press was near the window's edge, to its corner for a mouse a browser test drives) and can report that
+   * after `pointerlockchange` too, merged with real movement. Its samples say it: made by the time of the lock, and
+   * further than a hand moves in one sample.
+   */
+  const lockJump = (event: PointerEvent): { x: number; y: number } => {
+    const jump = { x: 0, y: 0 };
+    const until = lockedAt + LOCK_JUMP_MS;
+    const merged = event.getCoalescedEvents?.() ?? [];
+    for (const sample of merged.length ? merged : [event]) {
+      if (sample.timeStamp > until || !(Math.hypot(sample.movementX, sample.movementY) > LOCK_JUMP_PIXELS)) continue;
+      jump.x += sample.movementX;
+      jump.y += sample.movementY;
+    }
+    return jump;
+  };
+  /**
    * How far the mouse moved since its last event, right and up positive; null for no movement and for fingers and pens.
    * Locked, the browser says; else it is the change of the page position, so every browser counts the same CSS pixels
-   * and a mouse coming back into the view does not jump. Chromium moves the cursor to the page's corner as it
-   * locks and reports that as a movement, before or after the lock stands but always before `pointerlockchange`, so
-   * nothing counts from the request until that event.
+   * and a mouse coming back into the view does not jump. Nothing counts from the request for a lock until
+   * `pointerlockchange`: Chromium may move the cursor as it locks and report that as a movement (see `lockJump`).
    */
   const mouseMovement = (event: PointerEvent): { dx: number; dy: number } | null => {
     if (pointerKind(event.pointerType) !== "mouse") return null;
@@ -224,8 +246,9 @@ export function attachInputCapture(
     let dy = 0;
     if (mouseLocked()) {
       if (lockReported) {
-        dx = event.movementX || 0;
-        dy = 0 - (event.movementY || 0);
+        const jump = lockJump(event);
+        dx = (event.movementX || 0) - jump.x;
+        dy = jump.y - (event.movementY || 0);
       }
       mouseAt = null;
     } else if (options.locksMouse?.()) {
@@ -244,10 +267,11 @@ export function attachInputCapture(
   const onPointerLeave = (event: PointerEvent) => {
     if (pointerKind(event.pointerType) === "mouse") mouseAt = null;
   };
-  const onPointerLockChange = () => {
+  const onPointerLockChange = (event: Event) => {
     mouseAt = null;
     if (mouseLocked() === lockReported) return;
     lockReported = !lockReported;
+    if (lockReported) lockedAt = event.timeStamp;
     push({ kind: "mouseLock", tick, locked: lockReported });
   };
 
