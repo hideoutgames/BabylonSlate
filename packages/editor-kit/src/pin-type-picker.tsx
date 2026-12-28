@@ -1,10 +1,10 @@
 import { useMemo, type ReactElement } from "react";
-import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 import { TypeColorMark } from "./type-color-mark";
 import type { ClassPickerEntry } from "./class-picker";
 import { classSearchItem } from "./class-search-item";
 import { SearchDropdown } from "./search-dropdown";
+import { ValueButton } from "./value-button";
 import {
   PIN_PICKER_TYPES,
   pinPickerColorVar,
@@ -98,6 +98,8 @@ export type PinTypePickerProps = {
   compact?: boolean;
   disabled?: boolean;
   className?: string;
+  /** What the type is of: a row's label, or a list row's name and "Type". */
+  "aria-label"?: string;
   "data-testid"?: string;
 };
 
@@ -112,6 +114,7 @@ export function PinTypePicker({
   compact = false,
   disabled = false,
   className,
+  "aria-label": ariaLabel = "Type",
   "data-testid": testId = "pin-type-picker",
 }: PinTypePickerProps) {
   const label = labels?.[value] ?? pinPickerLabel(value);
@@ -124,7 +127,7 @@ export function PinTypePicker({
       onSelect={onChange}
       data-testid={`${testId}-menu`}
     >
-      <Button
+      <ValueButton
         type="button"
         variant={compact ? "ghost" : "outline"}
         size={compact ? "xs" : "sm"}
@@ -138,7 +141,7 @@ export function PinTypePicker({
         )}
         title={compact ? label : undefined}
         data-testid={testId}
-        aria-label="Pin type"
+        aria-label={ariaLabel}
       >
         {/* Names the stored type, even one this picker does not offer. */}
         <TypeColorMark
@@ -146,7 +149,7 @@ export function PinTypePicker({
           shape={pinPickerShape(value)}
           label={label}
         />
-      </Button>
+      </ValueButton>
     </PinTypeMenu>
   );
 }

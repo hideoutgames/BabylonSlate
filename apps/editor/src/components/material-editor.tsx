@@ -1329,6 +1329,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
               variant="outline"
               className="min-h-[var(--touch-control)] h-auto w-full justify-start"
               onClick={() => setPickOpen(true)}
+              aria-label="Texture"
               data-testid="material-node-texture"
             >
               {selectedPickerIdentity(
@@ -1415,6 +1416,7 @@ function MaterialFunctionPicker<T extends MaterialGraphDocument>({
           variant="outline"
           className="min-h-[var(--touch-control)] h-auto w-full justify-start"
           onClick={() => setOpen(true)}
+          aria-label="Material Function"
           data-testid="material-node-function"
         >
           {selectedPickerIdentity(

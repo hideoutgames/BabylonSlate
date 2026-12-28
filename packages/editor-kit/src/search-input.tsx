@@ -26,6 +26,8 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
           className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
         />
         <Input
+          // Without a label of its own, a search is named by what it searches.
+          aria-label={props.id ? undefined : props.placeholder}
           {...props}
           ref={ref}
           value={value}

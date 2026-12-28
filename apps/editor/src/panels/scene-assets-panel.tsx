@@ -77,6 +77,7 @@ import { useEditorSessionState } from "../context/editor-session-state-context";
 import { usePlaySimulationDocumentId } from "../context/play-context";
 import { useOptionalProjectSearch } from "../context/project-search-context";
 import { useSceneEditing } from "../context/scene-editing-context";
+import { useGridTabStop } from "../lib/use-grid-tab-stop";
 import type { AssetsPanelPreferences } from "../lib/editor-session-state";
 import type { PlaceActorItem } from "../lib/place-actors";
 import { pluginRootId } from "../lib/plugin-ui";
@@ -233,6 +234,8 @@ function PluginMark({ name }: { name: string }) {
 type CardProps = {
   entry: SceneAssetItem;
   selected: boolean;
+  /** The grid's one Tab stop; arrow keys reach the other cards. */
+  tabStop: boolean;
   imageUrl?: string;
   onSelect: (
     id: string,
@@ -245,6 +248,7 @@ type CardProps = {
 const AssetCard = memo(function AssetCard({
   entry,
   selected,
+  tabStop,
   imageUrl,
   onSelect,
   onPointerDown,
@@ -253,6 +257,8 @@ const AssetCard = memo(function AssetCard({
   return (
     <CatalogCard
       role="option"
+      tabIndex={tabStop ? 0 : -1}
+      data-grid-key={entry.id}
       aria-selected={selected}
       title={entry.title}
       visual={entry.visual}
@@ -368,6 +374,12 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
         : null,
     [gridMetrics.height, gridMetrics.scrollTop, gridMetrics.width, sections, shouldWindowCards, visible.length],
   );
+
+  const cardIds = useMemo(() => sections.flatMap((section) => section.items.map((entry) => entry.id)), [sections]);
+  const mountedCardIds = useMemo(() => cardWindow
+    ? cardWindow.rows.slice(cardWindow.firstRow, cardWindow.lastRow).flatMap((row) => (row.kind === "cards" ? row.entries.map((entry) => entry.id) : []))
+    : cardIds, [cardIds, cardWindow]);
+  const grid = useGridTabStop(scrollRef, cardIds, mountedCardIds, (id) => selectedSet.has(id));
 
   // Only decode thumbnails for cards in or adjacent to the visible window (or visible filtered set when unwindowed).
   const thumbnailGuids = useMemo(() => {
@@ -718,6 +730,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
                     key={entry.id}
                     entry={entry}
                     selected={selectedSet.has(entry.id)}
+                    tabStop={grid.stop === entry.id}
                     imageUrl={entry.guid ? thumbnails[entry.guid] : undefined}
                     onSelect={onCardSelect}
                     onPointerDown={gestures.pointerDown}
@@ -889,6 +902,8 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
         <div
           ref={scrollRef}
           className={cardsShown ? "min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-2 touch-pan-y" : "min-h-0 flex-1"}
+          onFocus={grid.onFocus}
+          onKeyDown={cardsShown ? grid.onKeyDown : undefined}
           onScroll={(event) => {
             gestures.cancelPending();
             if (!shouldWindowCards) return;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
 import { isBlockingError, type Diagnostic } from "@haptic/scripting";
+import { PLAY_LAUNCH_ATTRIBUTE } from "../lib/keep-keyboard-focus";
 import { recordErrorScreen } from "../lib/page-error-trail";
 import {
   EMPTY_SESSION_REPORT_LABELS,
@@ -63,12 +64,18 @@ export function PlayBlockedDialog({
   useEffect(() => {
     if (open) recordErrorScreen(title, `${errors.length} error${errors.length === 1 ? "" : "s"}${first ? `, first ${first}` : ""}`);
   }, [open, title, errors.length, first]);
+  // The Play button is disabled while Play starts, which drops its focus before this dialog can note where to return it.
+  const focusLost = useRef(false);
+  useLayoutEffect(() => {
+    if (open) focusLost.current = document.activeElement === document.body;
+  }, [open]);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
         // A column, so the list takes the height left over and scrolls while the buttons stay in view.
         className="flex max-h-[85svh] flex-col overflow-hidden"
         data-testid="play-blocked-dialog"
+        finalFocus={() => (focusLost.current ? document.querySelector<HTMLElement>(`[${PLAY_LAUNCH_ATTRIBUTE}]`) : null) ?? true}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>

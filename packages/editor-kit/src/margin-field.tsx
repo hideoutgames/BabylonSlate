@@ -3,6 +3,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
+import { endFieldEdit, escapeIsDialogs } from "./keyboard-focus";
 import { NumericDragField } from "./numeric-drag-field";
 import { stripNumberUnit } from "./number-units";
 import { MIXED_VALUES_MARK } from "./numeric-expression";
@@ -125,20 +126,20 @@ export function MarginField({
     return applied;
   });
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || escapeIsDialogs(event, draft !== null)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       finishedRef.current = true;
       setDraft(null);
-      event.currentTarget.blur();
+      endFieldEdit(event.currentTarget);
     } else if (event.key === "Enter") {
       event.preventDefault();
       // A rejected entry stays in the field, marked invalid, so it can be corrected.
       if (draft === null || submit(draft)) {
         finishedRef.current = true;
         setDraft(null);
-        event.currentTarget.blur();
+        endFieldEdit(event.currentTarget);
       }
     }
   };

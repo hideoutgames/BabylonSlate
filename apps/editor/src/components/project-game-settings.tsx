@@ -62,6 +62,7 @@ export function ProjectGameSettings({
               variant="outline"
               className="min-h-[var(--chrome-row,28px)] h-auto w-full justify-start"
               onClick={() => setScenePickerOpen(true)}
+              aria-label="Startup Scene"
               data-testid="settings-startup-scene"
               id="settings-startup-scene"
             >
@@ -106,6 +107,7 @@ export function ProjectGameSettings({
             variant="outline"
             className="min-h-[var(--chrome-row,28px)] h-auto w-full justify-start"
             onClick={() => setGameInstancePickerOpen(true)}
+            aria-label="Game Instance"
             data-testid="settings-game-instance"
             id="settings-game-instance"
           >

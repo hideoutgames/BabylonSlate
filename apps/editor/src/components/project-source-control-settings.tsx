@@ -1,3 +1,4 @@
+import { ValueButton } from "@haptic/editor-kit";
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { UploadIcon } from "lucide-react";
 import { LOCK_ON_EDIT_CHOICES, stripRepositoryUrlCredentials, type LockOnEdit, type ProjectDocument, type SourceControlMode, type SourceControlProjectSettings } from "@haptic/core";
@@ -316,7 +317,7 @@ export function ProjectSourceControlSettings({
         {canPublishProject(settings.mode, folder) ? (
           <Field orientation="horizontal" className="settings-field">
             <FieldLabel htmlFor="settings-source-control-publish">Publish</FieldLabel>
-            <Button
+            <ValueButton
               id="settings-source-control-publish"
               variant="outline"
               size="sm"
@@ -326,7 +327,7 @@ export function ProjectSourceControlSettings({
             >
               <UploadIcon data-icon="inline-start" />
               Publish Project…
-            </Button>
+            </ValueButton>
           </Field>
         ) : null}
         {settings.mode === "off" ? (
