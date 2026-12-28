@@ -7,7 +7,7 @@ import { createActor, createDefaultSceneSettings, UNITS_PER_METRE } from "@hapti
 const M = UNITS_PER_METRE;
 import { initNavigation } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
-import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
+import { followBehaviourTree, writeRunningBlackboards } from "./behaviour-tree-test-fixtures";
 import { createInProcessRuntime } from "./driver";
 
 describe("Move to Blackboard Key", () => {
@@ -213,23 +213,22 @@ describe("Move to Blackboard Key", () => {
     it("leaves a graph's Move to alone when the branch of the task it replaced is aborted", async () => {
       const { runtime } = await setup({ x: 4 * M, y: 0, z: 0 });
       const plain = { children: [], decorators: [], services: [], properties: {} };
-      const tree = (alertAfterMs: number): BehaviourTreeDocument => ({
+      const tree: BehaviourTreeDocument = {
         name: "Alert", rootId: "root", blackboardGuid: "board",
         nodes: [
-          { ...plain, id: "root", kind: "selector", classId: "bt.composite.selector", children: ["alert", "move"], services: [{
-            id: "alarm", classId: "bt.service.setBlackboard", intervalMs: alertAfterMs, randomDeviationMs: 0, properties: { key: "alert", value: true },
-          }] },
+          { ...plain, id: "root", kind: "selector", classId: "bt.composite.selector", children: ["alert", "move"] },
           { ...plain, id: "alert", kind: "task", classId: "bt.task.succeed", decorators: [{
             id: "watch", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority", properties: { key: "alert" },
           }] },
           { ...plain, id: "move", kind: "task", classId: "BTTask_MoveToBlackboardKey", properties: { key: "target", acceptRadius: 0.7 * M } },
         ],
-      });
-      // The alarm sets `alert` on the 25th tick, which aborts the task.
-      runtime.registerBehaviourTree("tree", tree(820));
+      };
+      runtime.registerBehaviourTree("tree", tree);
       for (let i = 0; i < 24; i += 1) runtime.tick();
       expect(x(runtime)).toBeGreaterThan(-3.5 * M);
       expect(runtime.setNavAgentTarget("guard", { x: -7 * M, y: 0, z: 0 })).toBe(true);
+      // The alert aborts the task.
+      writeRunningBlackboards(runtime, "alert", true);
       for (let i = 0; i < 120; i += 1) runtime.tick();
       expect(x(runtime)).toBeLessThan(-6 * M);
     });

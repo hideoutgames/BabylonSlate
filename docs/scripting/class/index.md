@@ -879,7 +879,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Abort](event-on-abort.md) | Runs when the Behaviour Tree stops this task before it finishes. |
 | [Event On Activate](event-on-activate.md) | Runs once when the Behaviour Tree starts this task. |
 | [Event On Evaluate](event-on-evaluate.md) | Runs when the Behaviour Tree checks this decorator's condition. |
-| [Event On Tick](event-on-tick.md) | Runs every update while a task is active, or at each interval for a service. |
+| [Event On Tick](event-on-tick.md) | Runs every update while a task is active, or as its node starts and at each interval for a service. |
 | [Return Condition](return-condition.md) | Sets whether a decorator allows its branch to run. |
 | [Set Blackboard](set-blackboard.md) | Stores a value under a key in the tree's Blackboard. |
 | [Get Blackboard Value](get-blackboard-value.md) | Returns a key's value from a Behaviour Tree component's Blackboard, and whether the key exists. |

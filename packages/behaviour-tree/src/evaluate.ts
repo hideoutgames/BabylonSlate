@@ -1073,10 +1073,18 @@ function tickNodeServices(
     const service = entry.service;
     const key = entry.key;
     const existing = memory[key] as { elapsedMs?: unknown; nextMs?: unknown; fires?: unknown } | undefined;
-    let elapsed = typeof existing?.elapsedMs === "number" ? existing.elapsedMs : 0;
-    let fires = typeof existing?.fires === "number" ? existing.fires : 0;
+    if (!existing) {
+      // The node starts: its services run at once, then at their intervals.
+      fireService(entry, node, blackboard, dtSeconds, memory, host);
+      memory[key] = { elapsedMs: 0, nextMs: serviceIntervalMs(service, seed, 1), fires: 1 };
+      continue;
+    }
+    // A node its Loop restarts within the tick already had this tick.
+    if (dtMs <= 0) continue;
+    let elapsed = typeof existing.elapsedMs === "number" ? existing.elapsedMs : 0;
+    let fires = typeof existing.fires === "number" ? existing.fires : 0;
     let nextMs =
-      typeof existing?.nextMs === "number" ? existing.nextMs : serviceIntervalMs(service, seed, fires);
+      typeof existing.nextMs === "number" ? existing.nextMs : serviceIntervalMs(service, seed, fires);
     elapsed += dtMs;
     if (elapsed >= nextMs) {
       // At most one fire per tick: a long frame does not replay every missed

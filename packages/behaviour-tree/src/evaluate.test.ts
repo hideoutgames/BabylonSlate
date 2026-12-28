@@ -9,6 +9,7 @@ import {
   type BtDecorator,
   type BtEvalState,
   type BtNode,
+  type BtServiceHost,
 } from "./index";
 
 function node(
@@ -465,26 +466,6 @@ describe("evaluateBehaviourTree", () => {
     expect(evaluateBehaviourTree(doc, null, 1 / 60).status).toBe("success");
   });
 
-  it("fires an attached setBlackboard service while a wait stays running", () => {
-    const root = node("root", "sequence", "bt.composite.sequence", ["idle"]);
-    root.services.push({
-      id: "pulse",
-      classId: "bt.service.setBlackboard",
-      intervalMs: 50,
-      randomDeviationMs: 0,
-      properties: { key: "alert", value: true },
-    });
-    const wait = node("idle", "task", "bt.task.wait");
-    wait.properties = { durationMs: 10_000 };
-    const doc = tree([root, wait], "root");
-    const first = evaluateBehaviourTree(doc, null, 0.03, { blackboard: {} });
-    expect(first.status).toBe("running");
-    expect(first.blackboard.alert).toBeUndefined();
-    const second = evaluateBehaviourTree(doc, first, 0.03, { blackboard: first.blackboard });
-    expect(second.status).toBe("running");
-    expect(second.blackboard.alert).toBe(true);
-  });
-
   it("lets an unknown decorator class pass when no decorator host is provided", () => {
     const leaf = node("leaf", "task", "bt.task.succeed");
     leaf.decorators.push({
@@ -670,6 +651,35 @@ describe("evaluateBehaviourTree", () => {
     // Iterations two and three meet the cooldown the first one started.
     expect(ticks).toBe(1);
     expect(next.status).toBe("failure");
+  });
+
+  it("runs a service as its node starts, before the node's children, then at its Interval", () => {
+    const root = node("root", "sequence", "bt.composite.sequence", ["gate", "idle"]);
+    root.services.push({ id: "find", classId: "bt.service.setBlackboard", intervalMs: 1000, randomDeviationMs: 0, properties: { key: "target", value: 1 } });
+    root.services.push({ id: "pulse", classId: "bt.service.custom", intervalMs: 250, randomDeviationMs: 0, properties: {} });
+    const gate = node("gate", "task", "bt.task.succeed");
+    gate.decorators.push({ id: "has", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "target" } });
+    const idle = node("idle", "task", "bt.task.wait");
+    idle.properties = { durationMs: 60_000 };
+    const doc = tree([root, gate, idle], "root");
+    const state = initialBehaviourTreeState();
+    let tick = 0;
+    const fired: number[] = [];
+    const serviceHost = { tick: () => fired.push(tick) };
+    for (; tick < 6; tick += 1) stepBehaviourTree(doc, state, 0.125, { serviceHost });
+    expect(state.btNodeId).toBe("idle");
+    expect(fired).toEqual([0, 2, 4]);
+  });
+
+  it("runs a service with Interval 0 once a tick while its node loops within the tick", () => {
+    const leaf = node("leaf", "task", "bt.task.succeed");
+    leaf.decorators.push({ id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } });
+    leaf.services.push({ id: "pulse", classId: "bt.service.custom", intervalMs: 0, randomDeviationMs: 0, properties: {} });
+    const doc = tree([leaf], "leaf");
+    const state = initialBehaviourTreeState();
+    let fired = 0;
+    for (let i = 0; i < 3; i += 1) stepBehaviourTree(doc, state, 0.1, { serviceHost: { tick: () => (fired += 1) } });
+    expect(fired).toBe(3);
   });
 
   it("fires a service at most once on a long tick", () => {
@@ -1228,16 +1238,6 @@ describe("evaluateBehaviourTree", () => {
     expect(ticks).toBe(8);
   });
 
-  it("starts a Cooldown when a decorator ends the node's Loop", () => {
-    const patrol = node("patrol", "task", "bt.task.wait");
-    patrol.properties = { durationMs: 100 };
-    patrol.decorators.push(
-      { id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } },
-      { id: "calm", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "calm" } },
-      { id: "rest", classId: "bt.decorator.cooldown", abortMode: "none", properties: { durationMs: 1000 } },
-    );
-    const doc = tree([node("root", "selector", "bt.composite.selector", ["patrol"]), patrol], "root");
-    const state = initialBehaviourTreeState({ calm: true });
   it("times out an endless Loop by the node's own Time Limit, which counts across its runs", () => {
     const wait = node("wait", "task", "bt.task.wait");
     wait.properties = { durationMs: 250 };
@@ -1253,6 +1253,16 @@ describe("evaluateBehaviourTree", () => {
     expect(statuses).toEqual([...Array<string>(7).fill("running"), "failure", "running"]);
   });
 
+  it("starts a Cooldown when a decorator ends the node's Loop", () => {
+    const patrol = node("patrol", "task", "bt.task.wait");
+    patrol.properties = { durationMs: 100 };
+    patrol.decorators.push(
+      { id: "loop", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 0 } },
+      { id: "calm", classId: "bt.decorator.blackboardIsSet", abortMode: "none", properties: { key: "calm" } },
+      { id: "rest", classId: "bt.decorator.cooldown", abortMode: "none", properties: { durationMs: 1000 } },
+    );
+    const doc = tree([node("root", "selector", "bt.composite.selector", ["patrol"]), patrol], "root");
+    const state = initialBehaviourTreeState({ calm: true });
     for (let i = 0; i < 4; i += 1) stepBehaviourTree(doc, state, 0.1);
     expect(state.status).toBe("running");
     state.blackboard.calm = false;
@@ -1284,7 +1294,10 @@ describe("evaluateBehaviourTree", () => {
     wait.properties = { durationMs: 200 };
     const doc = tree([root, wait], "root");
     const state = initialBehaviourTreeState();
-    // 450 ms: more than two iterations, less than one interval.
+    stepBehaviourTree(doc, state, 0.05);
+    expect(state.blackboard.target).toBe(1);
+    delete state.blackboard.target;
+    // 450 ms on: more than two iterations, less than one interval, and no restart ran it again.
     for (let i = 0; i < 9; i += 1) stepBehaviourTree(doc, state, 0.05);
     expect(state.blackboard.target).toBeUndefined();
     stepBehaviourTree(doc, state, 0.05);
@@ -1610,7 +1623,10 @@ describe("a Parallel around other composites", () => {
     wait("patrol", 60_000),
   ];
   const run = (doc: BehaviourTreeDocument, ticks: number, state: BtEvalState | null = null) => {
-    for (let i = 0; i < ticks; i++) state = evaluateBehaviourTree(doc, state, 0.1);
+    // A custom service that finds the target on its second run.
+    let sensed = 0;
+    const serviceHost: BtServiceHost = { tick: (_service, _node, board) => { if (++sensed === 2) board.target = true; } };
+    for (let i = 0; i < ticks; i++) state = evaluateBehaviourTree(doc, state, 0.1, { serviceHost });
     return state!;
   };
 
@@ -1628,7 +1644,7 @@ describe("a Parallel around other composites", () => {
       node("perception", "sequence", "bt.composite.sequence", ["look", "found", "idle"]), wait("look", 300), setKey("found", "target"), wait("idle", 60_000),
     ], []],
     ["a service of the parallel", ["idle", "behaviour"], [wait("idle", 60_000)],
-      [{ id: "sense", classId: "bt.service.setBlackboard", intervalMs: 300, randomDeviationMs: 0, properties: { key: "target", value: true } }]],
+      [{ id: "sense", classId: "bt.service.custom", intervalMs: 300, randomDeviationMs: 0, properties: {} }]],
   ])("aborts a lower branch in favour of a higher one when %s sets its key", (_name, children, others, services) => {
     const root: BtNode = { ...node("root", "parallel", "bt.composite.parallel", children), services };
     const doc = tree([root, ...others, ...behaviour("lowerPriority")], "root");

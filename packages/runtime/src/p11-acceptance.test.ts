@@ -27,7 +27,7 @@ import {
   type NodeRegistry,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
-import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
+import { followBehaviourTree, writeRunningBlackboards } from "./behaviour-tree-test-fixtures";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
@@ -49,7 +49,7 @@ function groundPrism(): { positions: number[]; indices: number[] } {
 }
 
 /** Without `alertAfterMs`, nothing sets `alert`; with it, a Set Blackboard service on the root sets it after that long. */
-function patrolTree(alertAfterMs?: number): BehaviourTreeDocument {
+function patrolTree(): BehaviourTreeDocument {
   return {
     name: "Patrol",
     rootId: "root",
@@ -61,10 +61,7 @@ function patrolTree(alertAfterMs?: number): BehaviourTreeDocument {
         classId: "bt.composite.selector",
         children: ["alert", "move"],
         decorators: [],
-        services: alertAfterMs === undefined ? [] : [{
-          id: "alarm", classId: "bt.service.setBlackboard", intervalMs: alertAfterMs, randomDeviationMs: 0,
-          properties: { key: "alert", value: true },
-        }],
+        services: [],
         properties: {},
       },
       {
@@ -465,8 +462,7 @@ describe("P11 §18 acceptance", () => {
       maxActors: 8,
       dt: 1 / 30,
       playScene: agentScene("3d"),
-      // The alarm sets `alert` on the 25th tick.
-      behaviourTrees: { "tree-1": patrolTree(820) },
+      behaviourTrees: { "tree-1": patrolTree() },
       onCommand: (command) => commands.push(command),
     });
     await runtime.loadNavMesh(soloBytes);
@@ -476,7 +472,8 @@ describe("P11 §18 acceptance", () => {
     for (let i = 0; i < 20; i += 1) runtime.tick();
     const running = commands.filter((command) => command.type === "btState").at(-1);
     expect(running).toMatchObject({ type: "btState", btNodeId: "move" });
-    for (let i = 0; i < 6; i += 1) runtime.tick();
+    writeRunningBlackboards(runtime, "alert", true);
+    for (let i = 0; i < 2; i += 1) runtime.tick();
     const aborted = commands.filter((command) => command.type === "btState").at(-1);
     expect(aborted).toMatchObject({ type: "btState", status: "success" });
     expect(aborted && aborted.type === "btState" ? aborted.btNodeId : "move").not.toBe(
@@ -492,8 +489,7 @@ describe("P11 §18 acceptance", () => {
       maxActors: 8,
       dt: 1 / 30,
       playScene: agentScene("3d"),
-      // The alarm sets `alert` on the 25th tick.
-      behaviourTrees: { "tree-1": patrolTree(820) },
+      behaviourTrees: { "tree-1": patrolTree() },
       onCommand: (command) => commands.push(command),
     });
     await runtime.loadNavMesh(soloBytes);
@@ -506,6 +502,7 @@ describe("P11 §18 acceptance", () => {
     const movingX = agentX(runtime);
     expect(movingX).toBeGreaterThan(-4);
 
+    writeRunningBlackboards(runtime, "alert", true);
     runtime.tick();
     runtime.tick();
     for (let i = 0; i < 5; i += 1) runtime.tick();
