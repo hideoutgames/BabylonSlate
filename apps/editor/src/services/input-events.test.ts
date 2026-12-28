@@ -55,9 +55,17 @@ describe("input asset graph authoring", () => {
         .find((node) => node.id === "input.onAnyKeyPressed")
         ?.pins?.find((pin) => pin.id === "key")?.type,
     ).toEqual({ kind: "enumRef", guid: "engine:Key" });
+    for (const parentClass of ["Actor", "ActorComponent", "GameInstance", "SceneSubsystem"]) {
+      const offered = new Set(scriptPaletteNodes(registry, { parentClass }).map((node) => node.id));
+      expect(["input.onAnyKeyPressed", "input.onGamepadConnected", "input.onGamepadDisconnected", "input.onTouchBegan"].filter((id) => !offered.has(id))).toEqual([]);
+    }
     for (const options of [
       { activeFunctionId: "fn" },
       { parentClass: "FunctionLibrary" },
+      { parentClass: "Object" },
+      { parentClass: "BTTask" },
+      { parentClass: "EditorUtilityObject" },
+      { animationGraphHost: "object" as const },
       { animationGraphHost: "rule" as const },
     ]) {
       expect(
@@ -70,6 +78,9 @@ describe("input asset graph authoring", () => {
             "input.actionEvent",
             "input.axisEvent",
             "input.onAnyKeyPressed",
+            "input.onGamepadConnected",
+            "input.onGamepadDisconnected",
+            "input.onTouchBegan",
           ].includes(node.nodeType ?? node.id),
         ),
       ).toBe(false);
