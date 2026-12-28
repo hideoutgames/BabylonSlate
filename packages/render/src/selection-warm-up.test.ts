@@ -250,24 +250,27 @@ it("has a press compile what a tap there needs, and draws none of it", async () 
 
 it("keeps nothing a load disposed while it waits for its first step, nor after a release", async () => {
   const f = await view();
-  const passes = () => {
-    for (let index = 0; index < 5; index += 1) {
-      const passing = MeshBuilder.CreateBox("passing", {}, f.scene);
-      passing.isVisible = false;
-      passing.dispose();
-    }
+  const passes = async () => {
+    const gone = Array.from({ length: 5 }, () => MeshBuilder.CreateBox("passing", {}, f.scene));
+    for (const mesh of gone) { mesh.isVisible = false; mesh.dispose(); }
+    // Babylon announces an added mesh on a later task.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await f.frame();
+    return gone;
   };
   // The view's own reader, which its frames drain.
   const reader = openRenderChangeReader(f.scene, RenderChange.Visibility);
-  const kept = () => { reader.drain(() => {}); return renderChangeJournalStats(f.scene)!.entries; };
+  const kept = (gone: readonly AbstractMesh[]) => {
+    reader.drain(() => {});
+    const { unseen } = f.warmUp as unknown as { unseen: ReadonlySet<AbstractMesh> };
+    return { changes: renderChangeJournalStats(f.scene)!.entries, meshes: gone.filter((mesh) => unseen.has(mesh)).length };
+  };
   await f.frame();
-  passes();
-  await f.frame();
-  expect(kept()).toBe(0);
+  expect(kept(await passes())).toEqual({ changes: 0, meshes: 0 });
   await f.settle();
+  // While it follows the Scene too, though no step runs.
+  expect(kept(await passes()).meshes).toBe(0);
   f.warmUp.release();
-  passes();
-  await f.frame();
-  expect(kept()).toBe(0);
+  expect(kept(await passes())).toEqual({ changes: 0, meshes: 0 });
   await f.settle();
 });
