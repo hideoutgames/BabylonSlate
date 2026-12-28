@@ -158,6 +158,18 @@ type QueueItem = { process: (particle: Particle) => void; previousItem: QueueIte
 type QueueSystem = ParticleSystem & { _updateQueueStart: QueueItem | null; _tempScaledUpdateSpeed: number;
   _fetchR(u: number, v: number, width: number, height: number, pixels: Uint8Array): number };
 
+function appendUpdateItem(system: QueueSystem, process: QueueItem["process"]): void {
+  const item: QueueItem = { process, previousItem: null, nextItem: null };
+  if (!system._updateQueueStart) {
+    system._updateQueueStart = item;
+    return;
+  }
+  let last = system._updateQueueStart;
+  while (last.nextItem) last = last.nextItem;
+  item.previousItem = last;
+  last.nextItem = item;
+}
+
 /**
  * Noise: each particle gets fixed random coordinates in a noise image and is pushed every frame
  * by (2 × sample − 1) × Strength per axis, scaled by the frame's simulated seconds (so it follows
@@ -267,6 +279,31 @@ export class HapticAttractorBlock extends UpdateAttractorBlock {
       item.previousItem = last;
       last.nextItem = item;
     }
+    this.output._storedValue = system;
+  }
+}
+
+/**
+ * Align Angle: Babylon's `AlignAngleBlock`, which takes the particle's direction for a world one. In Local Space it is
+ * the emitter's, so it is turned into the world before the camera sees it.
+ */
+export class HapticAlignAngleBlock extends AlignAngleBlock {
+  override getClassName(): string {
+    return "HapticAlignAngleBlock";
+  }
+
+  override _build(state: NodeParticleBuildState): void {
+    const system = this.particle.getConnectedValue(state) as QueueSystem;
+    const travel = new Vector3();
+    appendUpdateItem(system, (particle) => {
+      const camera = state.scene.activeCamera;
+      if (!camera) return;
+      state.systemContext = system;
+      travel.copyFrom(particle.direction);
+      if (system.isLocal) Vector3.TransformNormalToRef(travel, state.emitterWorldMatrix!, travel);
+      Vector3.TransformNormalToRef(travel, camera.getViewMatrix(), travel);
+      particle.angle = Math.atan2(travel.y, travel.x) + this.alignment;
+    });
     this.output._storedValue = system;
   }
 }
@@ -641,7 +678,7 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
   },
   "update.basicPosition": applyVelocityAdapter,
   "update.basicColor": spine((name) => new BasicColorUpdateBlock(name)),
-  "update.alignAngle": spine((name) => new AlignAngleBlock(name), undefined, (block, operation) => {
+  "update.alignAngle": spine((name) => new HapticAlignAngleBlock(name), undefined, (block, operation) => {
     const alignment = operation.properties.alignment;
     if (typeof alignment === "number" && Number.isFinite(alignment)) block.alignment = alignment;
   }),

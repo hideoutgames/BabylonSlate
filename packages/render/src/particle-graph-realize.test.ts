@@ -457,6 +457,13 @@ describe("realizeParticleGraph", () => {
     for (const particle of system.particles) expect(particle.direction.length()).toBe(0);
   });
 
+  it.each(["world", "local"] as const)("turns Align Angle's particles along their travel on screen under a turned emitter in %s Space", (space) => {
+    const { system, camera } = underTurnedEmitter(space, [node("shape", "shape.point"), node("align", "update.alignAngle", { alignment: 0 }), node("move", "update.basicPosition")]);
+    const particle = system.particles[0]!;
+    const travel = Vector3.TransformNormal(particle.position.subtract(new Vector3(500, 200, -300)), camera.getViewMatrix());
+    expect(Math.cos(particle.angle - Math.atan2(travel.y, travel.x))).toBeCloseTo(1, 5);
+  });
+
   it("pushes particles with the Noise node's pixels every frame, and not at all until it has them", () => {
     const doc = withSpine([node("noise", "update.noise", { "default:strength": [6, 6, 6] })]);
     let pixels: { width: number; height: number; data: Uint8Array } | null = null;
