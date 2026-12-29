@@ -1,6 +1,8 @@
 # The source tracker, shared
 
-Branch `agent/arch-source-tracker-s8a11`, cut from the batch branch at `b936b850`, which was merged into `main` while the last checks ran. It holds the eight commits of `agent/arch-source-tracker-s8a10`, carried over, and the fix round after the review. The code's head is `ed766e78`. In `game-frame-cases.ts` the batch's stricter assertions stay.
+Branch `agent/arch-source-tracker-s8a11`, cut from the batch branch at `b936b850`, which is in `main` now. It holds the first round, two fix rounds after reviews, and the owner's decision that Play follows the exported game. The code's head is `109acd9f`. It merges into `main` without a conflict.
+
+The branch also has the previous version of this report in the middle (`5e3c3a94`), since I did not force-push. Leave that commit out.
 
 **For the owner to know**
 - **Play can hold more memory than before.** When a command shares what a Scene holds, the whole Scene's assets stay until that command's actor is gone, also after a Change Scene. Exported games already did this.
@@ -16,25 +18,34 @@ Branch `agent/arch-source-tracker-s8a11`, cut from the batch branch at `b936b850
 | A command's load that a held Scene, preload or voice covers | Play loaded its own | Both share, with the player's exceptions |
 | A failed preload | The player gave the error with ids | Both name the assets asked for and the cause. Only Play gives the place in a graph |
 
-**Found beyond those, all kept**
+**Three more, where Play now follows the exported game**
 
-| # | Case | Play | Player | What a user could see | I would keep |
-| --- | --- | --- | --- | --- | --- |
-| 1 | A second preload under a name in use | Keeps the first | Drops it and loads again | Nothing: the game never repeats a name | Play's |
-| 2 | What waits for a preload (dropping the first Scene's sources) | Runs before the preload's answer | Runs after it | Nothing | Either |
-| 3 | A preload that fails | Says "unloaded", then "failed" | Says "failed" | A script that reads the state in that moment | The player's |
-| 4 | When the first Scene's sources go | At the second Scene that becomes active, also when that is the first Scene again | At the first Scene that is not the startup one | A game that reloads its first Scene loads that Scene's Classes again in Play | The player's |
-| 5 | An asset saved while the game runs | A later load reads the new one | Cannot happen | The new version, in Play | Both |
-| 6 | A failure in preparing for the renderer, after the files were read | Gives only the error | Names the assets too | The id of the asset in Play's message | The player's |
-| 7 | A lost graphics context in a Scene's load | Keeps everything until the overlay stops the session | Lets go of everything at once | Nothing | Both |
+| Case | Play before | Both now | Commit |
+| --- | --- | --- | --- |
+| 3. A preload that fails | Said "unloaded", then "failed" | "failed" only | `6cb1e34d` |
+| 6. A failure in preparing for the renderer, after the files were read | Gave only the error, so the message showed an id | Name the assets asked for | `d0ff7913` |
+| 4. The game loads its first Scene again | Let go of what it started with, so its Classes loaded again | Keep it until the game goes to another Scene | `0c47acc1` |
 
-1 and 2 are arguments of `createAssetPreloadHost`, 5 is part of what Play's loader returns (`PlaySourceCoverage`), and the others are in the hosts.
+- **None costs Play load time.** Nothing of them runs while Play starts. 3 and 6 are on the failure path. 4 is one check when a Scene becomes active.
+- **Case 4 keeps the rule for saved assets.** If anything Play started with was saved since, Play lets go of it as it loads the Scene again, as before.
+- **A fault this showed, also corrected:** loading the first Scene again drew its environment from the copy Play started with, not from the one just loaded. A saved change to the Scene showed in the game, but not in its lighting, until the next time.
+
+**Kept**
+
+| # | Case | Play | Player | What a user could see |
+| --- | --- | --- | --- | --- |
+| 1 | A second preload under a name in use | Keeps the first | Drops it and loads again | Nothing: the game never repeats a name |
+| 2 | What waits for a preload (dropping the first Scene's sources) | Runs before the preload's answer | Runs after it | Nothing |
+| 5 | An asset saved while the game runs | A later load reads the new one | Cannot happen | The new version, in Play |
+| 7 | A lost graphics context in a Scene's load | Keeps everything until the overlay stops the session | Lets go of everything at once | Nothing |
+
+1 and 2 are arguments of `createAssetPreloadHost`, 5 is part of what Play's loader returns (`PlaySourceCoverage`), and 7 is in the hosts.
 
 ## Steps
 
 | Step | Commit | What |
 | --- | --- | --- |
-| The table | `a9985866` | `asset-source-cases.ts`: 20 cases, 27 after the fix round, run by `boot.sources.test.ts` and `play-session.sources.test.ts`. Both unchanged hosts passed it, with their own results where they differ. |
+| The table | `a9985866` | `asset-source-cases.ts`: 20 cases, 27 after the fix round, 30 now, run by `boot.sources.test.ts` and `play-session.sources.test.ts`. Both unchanged hosts passed it, with their own results where they differ. |
 | 1. Load states | `489929a4` | `createAssetStatePublisher`: only the states that changed are sent |
 | 1. Scripts | `3b0d088a` | `createScriptUnion`, Play's code moved, now used by the player too |
 | 2. Preloads | `4105bab5` | `createAssetPreloadHost`: names, progress, drops, failures and answers |
@@ -60,12 +71,12 @@ The table checks each row in both hosts. "Command" is an actor's use of an asset
 | Stop, with a load under way | Preload, Scene | Nothing |
 | Lost graphics in a Scene's load | Scene | Player: nothing. Play: nothing once stopped. |
 
-## The fix round
+## The first fix round
 
 | Item | Commit | What |
 | --- | --- | --- |
 | 1. The table | `16ca44af`, `e7e75b41`, `ed766e78` | See below. The second and third only make it faster. |
-| 2. The download message | `7af20276` | `Texture "Bricks" could not be downloaded (Failed to fetch).`: what is known, and what the browser says. The same when the file breaks off within its body. |
+| 2. The download message | `7af20276` | `Texture "Bricks" could not be downloaded (Failed to fetch).`: what is known, and what the browser says. The same when the file breaks off within its body. More in the second round. |
 | 3. Ids | `cdd04e03` | Removed, see below |
 | 4. Reference | `0688fba0` | `bridge.md` names `sourceScopes`, and says what each host tells a new receiver |
 | 5. Work per command | `7e906de0` | What a load needs and the list of Classes are each built once per call. Each host keeps one list of its Classes until they change; the player compares its live list with it. Nothing runs per frame. |
@@ -74,7 +85,7 @@ The table checks each row in both hosts. "Command" is an actor's use of an asset
 **The table**
 - **It counts both sides.** The storage and the renderer stand-ins keep one entry per load. After every step of every case, all that is in use must be in both, and nothing may be released twice. After every case the page is stopped, and both must be empty.
 - **Loads can finish after they were dropped,** in the storage, in the renderer or while the game takes its scripts. That runs for preloads, Scenes, commands and a Stop. A test of its own holds that the preload part lets go of a load that ends after its drop.
-- **The mixed run** has 160 steps. Commands mostly use what a Scene, stream, preload or voice holds, and those mostly leave first. The case itself requires that a command was the last user at least three times for each of the four. A quarter of the steps release something while a load is under way. The load states are checked after each step.
+- **The mixed run** has 160 steps. Commands mostly use what a Scene, stream, preload or voice holds, and those mostly leave first. A quarter of the steps release something while a load is under way. The load states are checked after each step.
 - **The empty assertions are gone:** each case now checks a state the game was told, and that a command shared.
 
 **Broken on purpose, then restored**
@@ -97,6 +108,17 @@ The table checks each row in both hosts. "Command" is an actor's use of an asset
 - **Voices** are not prepared for drawing. A sound requires only its channel, attenuation and curve, so nothing of it is drawn.
 - **A Code asset's `.ts`** saved on its own is not seen. The loads that ask are for Textures, Materials, Models and particles, which no source is part of.
 
+## The second fix round
+
+| Item | Commit | What |
+| --- | --- | --- |
+| 1. The count of the mixed run | `1e2feb8c` | It counts an owner whose own load is still held after it left, which only a sharing command can cause. On the old draw that gives 7, 4, 3 and 0 for preloads, voices, Scenes and streams, as the review found. The new draw gives 2, 3, 3 and 4, and the run requires 2 of each. One more case has a command outlive a stream. |
+| 2. Generated files | `2f51cafa` | They are named by what they were made for: `Compiled Script of Class "Enemy"`. No internal type is shown, and no type twice. |
+| 3. Unknown scripts | `92036bae` | Their list equals no other again |
+| 4. Download messages | `f6b3fe87` | A refusal gives its status, for every status: `could not be downloaded: where the game is hosted, its data file … was not handed out (HTTP 403).` A short file reads `arrived incomplete: … ended after 0 of 1 bytes.` A body that is already broken no longer hides the reason. |
+| 5. Assertions | `21342308` | Both events must be there before their order is compared. `state()` knows only what was said since the case began, and the mixed run requires "ready" before "unloaded". |
+| 6. Coverage | `8b3031a1` | Required by type, so a loader without it does not compile. The comment names synced instances, texts' Fonts and the lookup Texture. |
+
 ## Everything else that changed
 
 Beyond the three approved changes:
@@ -107,13 +129,17 @@ Beyond the three approved changes:
 | A game without a loader answers a preload at once and does not mark its assets failed | Player | Play's rule. Every exported game has a loader, so no game reaches it. |
 | The fields of a preload command are taken as they come | Player | The bridge's types guarantee them, and Play never converted them |
 | A command whose actor is already gone is refused before anything is shared or loaded | Both | A share needs no wait in which to notice it |
-| A failed download reads differently | Player | See item 2. **It reaches every load of an exported game,** also its start and its error screen, not only preloads. |
+| A failed, refused or short download reads differently | Player | See item 2 of the first round and item 4 of the second. **It reaches every load of an exported game,** also its start and its error screen, not only preloads. |
 | Ids become names in a failed preload's reason, whatever failed | Player | Item 3 |
+| The first Scene loaded again is drawn from what that load read | Play | See case 4 |
+| The first Scene's sources also go if the very first Scene that becomes active is another one | Play | The player's rule. I know of no game that does this. |
 | `AssetLoadError` has a `reason` | Assets | The message without the ids at its start |
 
 ## What it would take to keep only what a command uses
 
-Not built, for the owner to decide. Today a command that shares a Scene keeps all of it until its actor is gone.
+For the owner to decide. Today a command that shares a Scene keeps all of it until its actor is gone.
+
+Neither step is built, as asked.
 
 - **The small step:** let a share take the smallest scope that covers it, not the oldest. A preload of the Class would then win over the Scene. This is a few lines in `source-scopes.ts` for both hosts. It does not help when only the Scene holds the asset.
 - **The full step:** when an owner leaves and commands still use its scope, load just what they use, then let go of the whole scope.
@@ -128,33 +154,36 @@ Not built, for the owner to decide. Today a command that shares a Scene keeps al
 
 | Test | Time | Failed first |
 | --- | --- | --- |
-| The table's 27 cases, in each host | 0.12 s for the mixed run, limit 60 s; 0.12 s or less for the others | With the breaks above |
+| The table: 29 cases in both hosts, and one more in Play | 0.14 s for the mixed run, limit 60 s; under 0.15 s for the others | Cases 3, 4 and 6 in Play; the rest with the breaks above |
+| `play-scene-readiness.test.ts`: the first Scene as it was loaded again | under 0.01 s | Yes |
+| `asset-names.test.ts`, 3 cases | under 0.01 s | The one on generated files, yes |
+| `script-union.test.ts` | under 0.01 s | Yes |
+| `artifact.test.ts`: a download that fails, 6 cases | under 0.01 s each | The three new ones: refused, short, broken at its start. All six now hold that a cancelled load says so. |
 | `asset-preload-host.test.ts` | 0.05 s | With the break above |
-| `source-scopes.test.ts`, 3 cases | under 0.01 s | New part; the third is new in this round |
-| `artifact.test.ts`: a download that fails, 3 cases | under 0.01 s each | 2 of 3. The one without a reason passed on the old text too. |
-| `asset-names.test.ts`, 2 cases | under 0.01 s | New wording, not run before it |
-| `play-session-sources.test.ts`: an asset saved during Play loads again for a command | 0.05 s | With the rule taken out, in the first round |
+| `source-scopes.test.ts`, 3 cases | under 0.01 s | New part |
+| `play-session-sources.test.ts`: an asset saved during Play loads again for a command | 0.05 s | With the rule taken out |
 | `play-asset-sources.test.ts`: what a save makes out of date, in an existing case | 0.01 s | New function |
 
-Two expectations of `boot.test.ts` changed: a failed preload now carries the asset's name or type.
+With the new draw, a scope that goes with its owner fails 6 cases in each host, the mixed run and the stream case among them.
 
 ## Checks
 
-On `8ef70371`. The one commit after it changes how the table waits; the table and its type check passed again on it.
+The browser specs and the type checks ran on `109acd9f`, the unit and tooling tests on `0c47acc1`. The commit between them replaces one call in the table, which the runtime and the player could not compile, and the table passed again on it.
 
 | Check | Result |
 | --- | --- |
-| Unit tests: 119 files, all of the player's, those that use the changed files, and the three always-run files | 1,751 passed, 12 skipped |
+| Unit tests: 124 files, all of the player's, those that use the changed files, and the three always-run files | 1,796 passed, 13 skipped |
 | Browser, 20 spec files: scene-streaming, runtime-scene-loading, scene-layer-load-errors, scene-layer-spawn, scene-scripts, p14-export, p14-preview-build, preview-build-preparation, save-game-parity, save-game-workflow, p16-audio, builtin-fonts, font-msdf, p11-ai, p9-content, play-texture-handover, nearest-textures, startup-context-loss, play-worker-failure, p4-play | 67 passed |
-| `pnpm test:tooling`, with the test of the reference's code names | 283 passed |
+| `pnpm test:tooling` | 283 passed |
 | Type checks: runtime, assets, player, the editor's four programs | Pass |
-| eslint on changed files, and `pnpm lint:promises` | 0 problems |
-| The public hygiene check | Pass |
+| eslint on changed files | 0 errors. Two warnings on lines this branch did not change, in `play-overlay.tsx` and `play-context.tsx`. |
+| `pnpm lint:promises`, and the public hygiene check | Pass |
 
 - **Preloads** have no browser spec of their own. `runtime-scene-loading` and `scene-layer-load-errors` use them.
 
 ## Not confirmed
 
+- **Loading the first Scene again in Play** was checked in unit tests. I know of no browser spec that saves an asset and then does it.
 - **The stricter table did not run on the hosts as they were before the move.** The first one did. What it holds beyond that is shown for the shared parts only.
 - **Time and memory:** not measured. That Play does less work per command follows from the loads it no longer makes.
 - **A real download failure** was tried only in the unit test.
