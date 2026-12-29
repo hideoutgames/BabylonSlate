@@ -1,0 +1,47 @@
+import { expect, it, vi } from "vitest";
+import { createSourceScopes, type SourceScope } from "./source-scopes";
+
+const DEPS: Record<string, string[]> = { enemy: ["skin", "rock"], sign: ["face"] };
+function scopes() {
+  const failed = new Set<string>();
+  let classes: unknown[] = ["Enemy"];
+  const held = createSourceScopes<SourceScope>({
+    closure: (ids) => new Set(ids.flatMap((id) => [id, ...DEPS[id] ?? []])),
+    isFont: (guid) => guid === "face", isModel: (guid) => guid === "rock", failed: (guid) => failed.has(guid), classes: () => classes,
+  });
+  return { held, failed, setClasses: (next: unknown[]) => { classes = next; } };
+}
+const ENEMY = new Set(["enemy", "skin", "rock"]);
+
+it("keeps a shared scope until its last user leaves, however often one of them says so", () => {
+  const { held } = scopes();
+  const free = vi.fn();
+  const owner = held.hold({ holds: ENEMY }, free);
+  const first = held.share(["skin"])!, second = held.share(["enemy"])!;
+  owner(); owner(); first(); first();
+  expect(free).not.toHaveBeenCalled();
+  expect(held.holds("skin")).toBe(true);
+  second();
+  expect(free).toHaveBeenCalledTimes(1);
+  expect(held.holds("skin")).toBe(false);
+  expect(held.share(["skin"])).toBeNull();
+});
+
+it("shares nothing a load of its own could read differently", () => {
+  const { held, failed, setClasses } = scopes();
+  let current = true;
+  held.hold({ holds: ENEMY, current: () => current }, () => {});
+  held.hold({ holds: new Set(["sign", "face"]) }, () => {});
+  expect(held.covers(["skin"])).toBe(true);
+  expect(held.covers(["skin", "sign"])).toBe(false);
+  expect(held.covers(["face"])).toBe(false);
+  expect(held.share(["skin"], new Map([["face", new Set(["bitmap"])]]))).toBeNull();
+  // The Class needs the Model whose load failed since; the Texture beside it does not.
+  failed.add("rock");
+  expect([held.covers(["enemy"]), held.covers(["skin"])]).toEqual([false, true]);
+  failed.clear();
+  setClasses(["Enemy", "Boss"]);
+  expect([held.covers(["rock"]), held.covers(["enemy"]), held.covers(["skin"])]).toEqual([false, false, true]);
+  current = false;
+  expect(held.covers(["skin"])).toBe(false);
+});

@@ -17,7 +17,7 @@ describe("the assets a game in the player loads", () => {
     if (!packed.ok) throw new Error("Fixture export failed");
     const game = await loadGameFromFiles(packed.value.files);
     for (const [guid, { type, name, deps }] of Object.entries(SOURCE_ASSETS))
-      if (guid !== "world") game.manifest.assets.push({ guid, type, name, requiredDependencies: [...deps] });
+      if (guid !== "world") game.manifest.assets.push({ guid, type, name, requiredDependencies: [...deps] } as never);
     game.scenes.set("level", scene);
     const load = async (ids: string[], request: { signal: AbortSignal; onProgress?: (progress: { completed: number; total: number }) => void }) => {
       const source = await stage.load(ids, { signal: request.signal, onProgress: (share) => request.onProgress?.({ completed: share, total: 1 }) });
