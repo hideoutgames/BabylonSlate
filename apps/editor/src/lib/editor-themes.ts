@@ -374,19 +374,23 @@ const HAPTIC_WHITE_COLORS: ThemeColors = {
   "primary-foreground": "#ffffff",
   border: "#e6e6e6",
   input: "#d8d8d8",
-  ring: "#ff8000",
-  selection: "#ff8000",
+  // Haptic Dark's selection orange (#ff8000), darkened until a focus line and a selection mark reach 3:1 on every
+  // surface of this theme, the active document tab's fill included.
+  ring: "#ad5700",
+  selection: "#ad5700",
   "axis-z": "#2f78c4",
-  destructive: "#d93036",
+  // Error and warning text reaches 4.5:1 on every surface, and on the tints of itself that log rows, badges, banners
+  // and menu items lay under it.
+  destructive: "#a7252a",
   "destructive-foreground": "#ffffff",
   success: "#1d8650",
-  warning: "#b7791f",
+  warning: "#845716",
   "trace-selected": "#e8740c",
   "trace-script": "#3f7fe0",
   "trace-physics": "#159a8c",
   "graph-canvas": "#ececec",
   "graph-node": "#fafafa",
-  "graph-state-selected": "#ff8000",
+  "graph-state-selected": "#ad5700",
   "graph-state-entry": "#2f9e5c",
   ...riderCodeColors(true, "#e2e2e2"),
   ...Object.fromEntries(

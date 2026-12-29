@@ -40,6 +40,30 @@ function oklchToHex(text: string): string | undefined {
     .join("")}`;
 }
 
+const channels = (hex: string) => [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16)) as [number, number, number];
+
+function luminance(hex: string): number {
+  const [r, g, b] = channels(hex).map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio of two `#rrggbb` colors. */
+function contrast(a: string, b: string): number {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** `top` at `alpha` over the opaque `under`, as a browser draws a tint: the color a pixel ends up with. */
+function over(top: string, alpha: number, under: string): string {
+  const below = channels(under);
+  return `#${channels(top)
+    .map((channel, index) => Math.round(channel * alpha + below[index]! * (1 - alpha)).toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
 describe("editor themes", () => {
   it("keeps Haptic Dark in sync with the dark tokens it stands for", () => {
     const css = readFileSync(new URL("../../../../packages/ui/src/styles/tokens.css", import.meta.url), "utf8");
@@ -81,17 +105,6 @@ describe("editor themes", () => {
   });
 
   it("ships readable built-in themes with distinct ids and names", () => {
-    const luminance = (hex: string) => {
-      const [r, g, b] = [1, 3, 5].map((index) => {
-        const value = parseInt(hex.slice(index, index + 2), 16) / 255;
-        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-      }) as [number, number, number];
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const contrast = (a: string, b: string) => {
-      const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
-      return (high + 0.05) / (low + 0.05);
-    };
     expect(new Set(BUILT_IN_EDITOR_THEMES.map((theme) => theme.id)).size).toBe(BUILT_IN_EDITOR_THEMES.length);
     expect(new Set(BUILT_IN_EDITOR_THEMES.map((theme) => theme.name)).size).toBe(BUILT_IN_EDITOR_THEMES.length);
     for (const { name, colors } of BUILT_IN_EDITOR_THEMES) {
@@ -112,6 +125,46 @@ describe("editor themes", () => {
         expect(contrast(colors[key], colors["graph-node"]), `${name} ${key}`).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it("gives Haptic White's focus ring, selection marks and status text their minimum contrast on what they are drawn on", () => {
+    const white = BUILT_IN_EDITOR_THEMES.find((theme) => theme.id === "haptic-white")!.colors;
+    const css = readFileSync(new URL("../../../../packages/ui/src/styles/tokens.css", import.meta.url), "utf8");
+    // The active document tab's fill (`--chrome-tab-active`): the text color mixed into the frame.
+    const tabShare = /--chrome-tab-active: color-mix\(in srgb, var\(--foreground\) (\d+)%, var\(--background\)\);/.exec(css.slice(css.indexOf("\n.dark {")));
+    expect(tabShare).not.toBeNull();
+    const activeTab = over(white.foreground, Number(tabShare![1]) / 100, white.background);
+    const surfaces = ["popover", "sidebar", "panel-header", "card", "muted", "control", "graph-node", "graph-canvas", "accent", "background", "secondary"] as const;
+    // Tints lie on panels, menus and cards.
+    const panels = ["popover", "sidebar", "card"] as const;
+    const pairs: [label: string, mark: string, surface: string, minimum: number][] = [];
+    for (const surface of surfaces) {
+      // A focused control's line lies on its own fill and on the surface around it; a selected tile's, tool's, graph
+      // node's or state's mark on its panel, chip or canvas. Lines and marks need 3:1.
+      for (const key of ["ring", "selection", "graph-state-selected"] as const) pairs.push([`${key} on ${surface}`, white[key], white[surface], 3]);
+      // Error and warning text (counts, validation messages, an invalid field's own text, the status bar) needs 4.5:1.
+      for (const key of ["destructive", "warning"] as const) pairs.push([`${key} text on ${surface}`, white[key], white[surface], 4.5]);
+    }
+    pairs.push(["ring on the active document tab", white.ring, activeTab, 3]);
+    for (const panel of panels) {
+      // A selected tile is filled with 9% of the selection color under its line.
+      pairs.push([`selection on a selected tile on ${panel}`, white.selection, over(white.selection, 0.09, white[panel]), 3]);
+      // Log rows (6%, hovered 10%; 8%, hovered 12%), menu items (12%, 20%), notices (14%), badges and banners (20%; 15%).
+      for (const percent of [6, 10, 12, 14, 20]) {
+        pairs.push([`destructive text on its ${percent}% tint on ${panel}`, white.destructive, over(white.destructive, percent / 100, white[panel]), 4.5]);
+      }
+      for (const percent of [8, 10, 12, 15]) {
+        pairs.push([`warning text on its ${percent}% tint on ${panel}`, white.warning, over(white.warning, percent / 100, white[panel]), 4.5]);
+      }
+    }
+    // A pressed toolbar button and a picked autotile carry their mark on a tint of it.
+    pairs.push(["selection on a pressed toolbar button", white.selection, over(white.selection, 0.2, white.sidebar), 3]);
+    pairs.push(["graph-state-selected on its tint", white["graph-state-selected"], over(white["graph-state-selected"], 0.2, white.sidebar), 3]);
+    // An alert's description is the error color at 90% on the card.
+    pairs.push(["destructive alert description on card", over(white.destructive, 0.9, white.card), white.card, 4.5]);
+    // A selected row is filled with the hover color and keeps the text color.
+    pairs.push(["text on a selected row", white.foreground, white.accent, 4.5]);
+    for (const [label, mark, surface, minimum] of pairs) expect(contrast(mark, surface), label).toBeGreaterThanOrEqual(minimum);
   });
 
   it("gives dark themes Rider Dark's code colors and light ones Rider Light's, adjusted only where they lack contrast", () => {
