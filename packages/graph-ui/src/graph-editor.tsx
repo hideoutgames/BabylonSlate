@@ -1834,7 +1834,7 @@ function GraphEditorCanvas({
     membersRef.current = initialGraph.members;
     componentsRef.current = initialGraph.components;
   });
-  const { screenToFlowPosition, setViewport, zoomTo } = useReactFlow();
+  const { screenToFlowPosition, setCenter, setViewport, zoomTo } = useReactFlow();
   const storeApi = useStoreApi();
   const graphStateRef = useRef({ nodes, edges });
   useLayoutEffect(() => {
@@ -5596,6 +5596,13 @@ function GraphEditorCanvas({
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root || !tabTarget) return;
+    // React Flow centres a node that takes the focus outside the view, but takes one it has just mounted for visible
+    // until its handles are measured, and the canvas would unmount it again.
+    const node = graphStateRef.current.nodes.find((entry) => entry.id === tabTarget.id);
+    if (node) {
+      const { width, height } = graphNodeSize(node);
+      void setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom: storeApi.getState().transform[2] });
+    }
     let frame = 0;
     let tries = 0;
     const attempt = () => {
@@ -5604,7 +5611,7 @@ function GraphEditorCanvas({
     };
     frame = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(frame);
-  }, [tabTarget]);
+  }, [setCenter, storeApi, tabTarget]);
   // The node a wire is dragged from stays mounted while the wire pans it out of view: a touch's moves and
   // release go to the pin it started on, and never reach XYFlow's document listeners once that pin is unmounted.
   const connectingNodeId = useStore((state) =>
