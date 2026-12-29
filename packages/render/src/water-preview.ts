@@ -3,7 +3,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { UNITS_PER_METRE } from "@haptic/core";
 import type { MaterialPreviewScene } from "./material-preview";
 
-/** Lights a preview Scene with a low sun and frames its lake: orbits pivot on the lake's centre, above or below its surface. */
+/** Lights a preview Scene with a sun from one side, a little above halfway up the sky, and frames its lake: orbits pivot on the lake's centre, above or below its surface. */
 export function stageWaterPreview({ scene, camera }: Pick<MaterialPreviewScene, "scene" | "camera">): void {
   const sun = new DirectionalLight("water-preview-sun", new Vector3(-0.3, -1, 0.6), scene);
   sun.intensity = 1.4;

@@ -1,11 +1,11 @@
+// What the editor's test hooks read from the live Engines and a viewport's Scene, and how they aim its camera.
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { EngineStore } from "@babylonjs/core/Engines/engineStore";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { syncSceneRenderTransforms } from "./render-transform";
 
-/** What the editor's test hooks read from the live Engines and a viewport's Scene. */
-
+/** How many Engines are live: one per open project. */
 export function liveEngineCount(): number {
   return EngineStore.Instances.length;
 }
