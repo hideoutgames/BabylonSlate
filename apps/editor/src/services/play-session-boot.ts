@@ -16,7 +16,7 @@ import type { GameWorkerHost } from "./game-worker-host";
 import { deviceEnvironment } from "@haptic/vfs";
 import { newSessionSeed, resolvePlayFrameCap } from "@haptic/core";
 import { selectedAudioMixerVolumes } from "@haptic/render";
-import { playLoadControl } from "./play-physics";
+import { playLoadControl, type PlayLoad } from "./play-physics";
 import type { PlaySessionOptions } from "./play-session-types";
 
 const FIXTURE_ASSET = "preview-fixture";
@@ -141,7 +141,8 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
       ? { ...entry, document: resolveAnimGraphClips(document, animClipCatalog) }
       : entry;
   });
-  const loadControl = playLoadControl({
+  const { frameCap, frameCapAutomatic } = resolvePlayFrameCap(options.frameCap);
+  const load: PlayLoad = {
     sessionMode: options.mode ?? "play",
     // Play and Simulate run inside the editor and keep Development Only nodes.
     environment: { ...deviceEnvironment(), inEditor: true, developmentBuild: true },
@@ -150,10 +151,11 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     sessionGeneration: options.sessionGeneration,
     simulationAssetGuids: options.simulationAssetGuids ? [...options.simulationAssetGuids] : undefined,
     saveGame: options.saveGame,
-    ...resolvePlayFrameCap(options.frameCap),
+    frameCap,
+    frameCapAutomatic,
     // The Play view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
     frameSource: "host",
-    ...(options.garbageCollectionIntervalSeconds !== undefined ? { garbageCollectionIntervalSeconds: options.garbageCollectionIntervalSeconds } : {}),
+    garbageCollectionIntervalSeconds: options.garbageCollectionIntervalSeconds,
     physicsRate: options.physicsRate,
     maxPhysicsStepsPerFrame: options.maxPhysicsStepsPerFrame,
     traceByteBudget: options.traceByteBudget,
@@ -166,11 +168,13 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     thirdPartyNoticesUrl: editorThirdPartyNoticesUrl(),
     gameInstanceClass: options.gameInstanceClass,
     scenes: options.scenes,
+    sceneCatalog: sceneSourcesAvailable ? options.sceneCatalog ?? [] : undefined,
     sceneNavmeshBytes: Object.fromEntries(options.sceneNavmeshBytes ?? []),
-    ...(options.sceneComponentChunks && options.sceneComponentChunks.size > 0
-      ? { sceneComponentChunks: Object.fromEntries(options.sceneComponentChunks) }
-      : {}),
+    sceneComponentChunks: options.sceneComponentChunks?.size ? Object.fromEntries(options.sceneComponentChunks) : undefined,
     sceneLayers: options.sceneLayers,
+    // Every console command and debug line: Play is a development build.
+    includeDebugCommands: undefined,
+    traceDebugDraw: undefined,
     infiniteLoopDetection: options.infiniteLoopDetection,
     loopCount: options.loopCount,
     pauseOnErrors: options.pauseOnErrors,
@@ -183,6 +187,9 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     globalParameterCatalog: options.globalParameterCatalog,
     assetCatalog: options.assetCatalog,
     unpackagedAssetCatalog: options.unpackagedAssetCatalog,
+    classAssetGuids: options.classAssetGuids,
+    consoleCommands: options.consoleCommands,
+    extensionLibraries: options.extensionLibraries?.length ? [...options.extensionLibraries] : undefined,
     focusNavigation: options.focusNavigation,
     sceneLayerPostProcessStack: options.sceneLayerPostProcessStack,
     pixelsPerUnit: options.pixelsPerUnit,
@@ -191,6 +198,9 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     colorPalettes: options.colorPalettes,
     audioMixer: selectedAudioMixerVolumes(options.audioLibrary),
     texturePixelSizes: Object.fromEntries(options.texturePixelSizes ?? []),
+    // Play measures its layout fonts before the load.
+    text2dLayoutFonts: options.text2dLayoutFonts,
+    text2dLayoutFontsPending: undefined,
     audioAssetGuids: options.audioAssetGuids ?? [...(options.audioLibrary?.audio.keys() ?? [])],
     materialParameterCatalog: buildMaterialParameterCatalogCached(options.materialDocuments ?? new Map(), options.materialFunctions),
     particleParameterCatalog: options.particleLibrary ? buildParticleParameterCatalog(options.particleLibrary) : {},
@@ -198,13 +208,9 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     animClipCatalog,
     renderTargets: Object.fromEntries(options.renderTargets ?? []),
     renderTargetTextures: Object.fromEntries(options.renderTargetTextures ?? []),
-  });
-  if (sceneSourcesAvailable) loadControl.sceneCatalog = options.sceneCatalog ?? [];
-  if (options.text2dLayoutFonts) loadControl.text2dLayoutFonts = options.text2dLayoutFonts;
-  if (options.classAssetGuids) loadControl.classAssetGuids = options.classAssetGuids;
-  if (options.consoleCommands) loadControl.consoleCommands = options.consoleCommands;
-  if (options.extensionLibraries?.length) loadControl.extensionLibraries = [...options.extensionLibraries];
-  if (snapshotVerificationRequested()) loadControl.verifySnapshotPublishes = true;
+    verifySnapshotPublishes: snapshotVerificationRequested() || undefined,
+  };
+  const loadControl = playLoadControl(load);
   return { loadControl, scripts, animGraphs };
 }
 
