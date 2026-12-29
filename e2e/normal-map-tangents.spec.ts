@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { runLatticeSwapProof, runNormalMapLitProof, runNormalMapTangentProof, runUnlitGeometryNormalProof, runOneSidedLatticeProof, runTwoSidedLatticeProof } from "../apps/editor/src/testing/normal-map-tangent-proof";
+import type { runHalfCagedProof, runLatticeShadowProof, runLatticeSwapProof, runNormalMapLitProof, runNormalMapTangentProof, runUnlitGeometryNormalProof, runOneSidedLatticeProof, runTwoSidedLatticeProof } from "../apps/editor/src/testing/normal-map-tangent-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -90,4 +90,36 @@ test("a one-sided Material shows its outside in every frame while the program of
   const after = released.map(look), first = after.indexOf("mirrored");
   expect(first).toBeGreaterThanOrEqual(0);
   expect(after).toEqual(after.map((_, index) => index < first ? "as it was" : "mirrored"));
+});
+
+test("a one-sided Material writes the geometry pass's normal on the outside of a mesh a Lattice mirrors and nothing on its inside", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&normalMapTangentProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __unlitGeometryNormalProof?: unknown }).__unlitGeometryNormalProof === "function");
+  const quads = await page.evaluate(() => (window as unknown as { __unlitGeometryNormalProof: typeof runUnlitGeometryNormalProof }).__unlitGeometryNormalProof(false));
+  expect(quads.length).toBe(10);
+  const front = quads.find(({ behind }) => !behind)!;
+  for (const { name, shown, drawn, behind } of quads) {
+    expect.soft(drawn, `${name}: drawn`).toBe(!behind);
+    if (!behind) expect.soft(degrees(shown, front.shown), name).toBeLessThan(1.5);
+  }
+});
+
+test("a one-sided mesh that a Lattice mirrors casts the shadow of the same mesh mirrored by its scale", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&normalMapTangentProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __latticeShadowProof?: unknown }).__latticeShadowProof === "function");
+  const result = await page.evaluate(() => (window as unknown as { __latticeShadowProof: typeof runLatticeShadowProof }).__latticeShadowProof());
+  // The mirror changes the shape, so a shadow of the mesh as it was would not pass for the right one.
+  expect(result.scaled, JSON.stringify(result)).toBeGreaterThan(200);
+  expect(result.plainApart, JSON.stringify(result)).toBeGreaterThan(100);
+  expect(result.cagedApart, JSON.stringify(result)).toBeLessThan(10);
+});
+
+test("a one-sided mesh that reaches out of a Lattice that mirrors shows its inside in the cage and its outside out of it", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&normalMapTangentProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __halfCagedProof?: unknown }).__halfCagedProof === "function");
+  const sides = await page.evaluate(() => (window as unknown as { __halfCagedProof: typeof runHalfCagedProof }).__halfCagedProof());
+  expect(sides).toEqual([{ side: "front", caged: false, out: true }, { side: "back", caged: true, out: false }]);
 });
