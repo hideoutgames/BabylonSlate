@@ -322,3 +322,80 @@ describe("CatalogMenu search focus", () => {
     }
   });
 });
+
+describe("CatalogMenu steps of one command", () => {
+  const pins: CatalogMenuItem[] = [
+    { id: "then", title: "Then", category: "Execution", keepOpen: true },
+    { id: "text", title: "In String", category: "Inputs", keepOpen: true },
+  ];
+  const targets: CatalogMenuItem[] = [
+    { id: "delay", title: "Exec", category: "Delay" },
+    { id: "print", title: "Exec", category: "Print String" },
+  ];
+
+  /** A pin, then the pin to connect it to: Escape at the second step shows the first again. */
+  function Command({ onDone }: { onDone: (pin: string, target: string) => void }) {
+    const [open, setOpen] = useState(true);
+    const [pin, setPin] = useState<string | null>(null);
+    return (
+      <CatalogMenu
+        open={open}
+        onOpenChange={setOpen}
+        title={pin ? "Connect to" : "Pin to Connect"}
+        items={pin ? targets : pins}
+        step={pin ?? ""}
+        onBack={pin ? () => setPin(null) : undefined}
+        onSelect={(item) => (pin ? onDone(pin, item.id) : setPin(item.id))}
+        highlightFirst
+        searchLabel="Search"
+        searchPlaceholder="Search"
+        treeLabel="Entries"
+        data-testid="menu"
+      />
+    );
+  }
+
+  const active = () => document.querySelector('[data-active="true"]')?.getAttribute("data-testid") ?? null;
+
+  it("stays open through a step that keeps it open, starts each step with an empty search and closes on the last pick", async () => {
+    const onDone = vi.fn();
+    render(<Command onDone={onDone} />);
+    const search = screen.getByTestId("menu-search") as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    // The row Enter takes is highlighted before any key, and is what the search field points a screen reader at.
+    expect(active()).toBe("menu-item-then");
+    expect(search.getAttribute("aria-activedescendant")).toBe(screen.getByTestId("menu-item-then").id);
+
+    fireEvent.change(search, { target: { value: "string" } });
+    expect(active()).toBe("menu-item-text");
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("dialog", { name: "Connect to" })).toBeTruthy();
+    expect(search.value).toBe("");
+    expect(document.activeElement).toBe(search);
+    expect(active()).toBe("menu-item-delay");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onDone.mock.calls).toEqual([["text", "print"]]);
+    await waitFor(() => expect(screen.queryByTestId("menu")).toBeNull());
+  });
+
+  it("goes back a step on Escape with the search emptied, and closes on Escape at the first step", async () => {
+    render(<Command onDone={() => {}} />);
+    const search = screen.getByTestId("menu-search") as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("dialog", { name: "Connect to" })).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: "print" } });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Pin to Connect" })).toBeTruthy();
+    expect(search.value).toBe("");
+    expect(document.activeElement).toBe(search);
+    expect(active()).toBe("menu-item-then");
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("menu")).toBeNull());
+  });
+});

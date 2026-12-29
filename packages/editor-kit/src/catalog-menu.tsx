@@ -36,6 +36,8 @@ export interface CatalogMenuItem {
   description?: string;
   /** Muted text after the title of a nested row, such as the category a grouped item came from. */
   detail?: string;
+  /** Selecting keeps the menu open, as `SearchDialogItem.keepOpen` does: the host shows its next `step` or closes it. */
+  keepOpen?: boolean;
 }
 
 export interface CatalogMenuProps<T extends CatalogMenuItem> {
@@ -77,6 +79,18 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   rankedSearch?: boolean;
   /** Keep the given order as one flat list instead of a category tree. */
   flat?: boolean;
+  /**
+   * The step shown of a command with several (the graph's Connect to: a pin, then the pin to connect it to). A new
+   * step empties the search and the highlight, as reopening does, and the menu and its focus stay.
+   */
+  step?: string;
+  /** Escape goes back a step: it calls this in place of closing the menu. Unset, Escape closes it. */
+  onBack?: () => void;
+  /**
+   * Highlights the row Enter takes from the start, not only while a ranked search is typed: a list where Enter acts
+   * on something that exists (removes a link) shows what it will take before the key is pressed.
+   */
+  highlightFirst?: boolean;
   /** Visible category label; defaults to `humanizePropertyLabel` for camelCase ids. */
   formatCategory?: (category: string) => string;
   /** Categories listed after the A–Z categories, in the given order. */
@@ -198,6 +212,9 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   filterItems,
   rankedSearch = false,
   flat = false,
+  step = "",
+  onBack,
+  highlightFirst = false,
   formatCategory = humanizePropertyLabel,
   trailingCategories,
   leadingCategories,
@@ -227,10 +244,11 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const focusesSearch = useSearchFocusOnOpen();
   const rowHeight = useListRowHeight();
 
-  // Reset the menu while rendering each time it opens.
-  const [wasOpen, setWasOpen] = useState<boolean | null>(null);
-  if (wasOpen !== open) {
-    setWasOpen(open);
+  // Reset the menu while rendering each time it opens, and at each new step while it stays open.
+  const shown = open ? step : null;
+  const [lastShown, setLastShown] = useState<string | null | undefined>(undefined);
+  if (lastShown !== shown) {
+    setLastShown(shown);
     if (open) {
       setSearch("");
       setActiveKey(null);
@@ -325,8 +343,8 @@ export function CatalogMenu<T extends CatalogMenuItem>({
 
   const activeIndex = rows.findIndex((row) => row.key === activeKey);
   const firstItemIndex = rows.findIndex((row) => row.kind === "item");
-  // Enter adds the first item row; a ranked search highlights it up front.
-  const enterIndex = ranked ? firstItemIndex : -1;
+  // Enter adds the first item row; a ranked search, or a host that asks for it, highlights it up front.
+  const enterIndex = ranked || highlightFirst ? firstItemIndex : -1;
   const highlightIndex = activeIndex >= 0 ? activeIndex : enterIndex;
 
   const close = () => onOpenChange(false);
@@ -367,7 +385,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   };
   const commit = (item: T) => {
     onSelect(item);
-    close();
+    if (!item.keepOpen) close();
   };
   const toggleCategory = (category: string) => {
     setCollapsed((current) => {
@@ -485,7 +503,19 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} modal={panel ? "trap-focus" : true} disablePointerDismissal={panel}>
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && onBack && details.reason === "escape-key") {
+          details.cancel();
+          onBack();
+          return;
+        }
+        onOpenChange(next);
+      }}
+      modal={panel ? "trap-focus" : true}
+      disablePointerDismissal={panel}
+    >
       <DialogContent
         data-testid={testId}
         data-presentation={presentation}
@@ -599,7 +629,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
           ) : (
             <div role="tree" id={listId} aria-label={treeLabel}>
               <WindowedList
-                key={`${search}:${listKey}:${sidebarCategory ?? ""}`}
+                key={`${step}:${search}:${listKey}:${sidebarCategory ?? ""}`}
                 itemCount={rows.length}
                 rowHeight={rowHeight}
                 activeIndex={highlightIndex}
