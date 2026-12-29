@@ -194,6 +194,20 @@ describe("clearDeletedRefsFromProjectSettings", () => {
   });
 });
 
+it("clears a Data Tree Entry with its deleted tree, in a variable's default, an Array item and a pin literal", () => {
+  const value = { Tree: "hud-1", Entry: "Weapons/Sword", EntryId: "e-sword" };
+  const kept = { ...value, Tree: "other" };
+  const graph = {
+    members: [{ id: "a", kind: "variable", defaultValue: value }, { id: "b", kind: "variable", container: "array", defaultValue: [value, kept] }],
+    nodes: [{ id: "n", type: "struct.break", data: { "default:in": value } }],
+  };
+  const empty = { Tree: "", Entry: "" };
+  expect(clearDeletedAssetRefs(graph, deleted).value).toEqual({
+    members: [{ id: "a", kind: "variable", defaultValue: empty }, { id: "b", kind: "variable", container: "array", defaultValue: [empty, kept] }],
+    nodes: [{ id: "n", type: "struct.break", data: { "default:in": empty } }],
+  });
+});
+
 describe("fallbackParentClass", () => {
   const parents = new Map<string, string | null>([["Base", "Actor"], ["Mid", "Base"]]);
   it.each([

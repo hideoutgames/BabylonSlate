@@ -364,6 +364,14 @@ describe("pinDefaultPreview", () => {
     expect(pinDefaultPreview(bindingPin, {}, true)).toBeNull();
   });
 
+  it("names the entry of a Data Tree Entry pin by its path, and None while no entry is picked", () => {
+    const entryPin = pin({ id: "ref", name: "Ref", kind: "data", direction: "in", type: { kind: "structRef", guid: "engine:DataTreeEntry" } });
+    expect(pinDefaultPreview(entryPin, { "default:ref": { Tree: "items", Entry: "Weapons/Sword", EntryId: "e" } }, false))
+      .toEqual({ kind: "structRef", text: "Weapons/Sword" });
+    expect(pinDefaultPreview(entryPin, { "default:ref": { Tree: "items", Entry: "" } }, false)).toEqual({ kind: "structRef", text: "None", placeholder: true });
+    expect(pinDefaultPreview(entryPin, {}, false)).toEqual({ kind: "structRef", text: "None", placeholder: true });
+  });
+
   it("returns null when the pin is connected", () => {
     expect(
       pinDefaultPreview(condition, { "default:condition": true }, true),

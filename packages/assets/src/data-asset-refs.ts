@@ -1,4 +1,4 @@
-import { buildDataTreeIndex, isDataTreeAsset, structFieldKey } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, buildDataTreeIndex, isDataTreeAsset, structFieldKey } from "@haptic/core";
 import { unwrapId } from "./wrapped-ids";
 
 /** Data values are authored text unless their saved field schema says otherwise. */
@@ -96,6 +96,13 @@ function mapScalarValue(value: unknown, field: Record<string, unknown>, map: Ref
       const asset = map(input.Asset, "asset");
       if (asset !== input.Asset) return { ...input, Asset: asset ?? "", ...(asset === null ? { Name: "" } : {}) };
     }
+  }
+  // An entry says nothing without its tree, so a deleted tree clears the whole value.
+  if (field.typeId === "struct" && field.typeClassId === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+    const ref = record(value);
+    if (!ref || typeof ref.Tree !== "string") return value;
+    const tree = map(ref.Tree, "asset");
+    return tree === ref.Tree ? value : tree === null ? { Tree: "", Entry: "" } : { ...ref, Tree: tree };
   }
   if (field.typeId === "struct") {
     const fields = Array.isArray(field.fields) ? field.fields

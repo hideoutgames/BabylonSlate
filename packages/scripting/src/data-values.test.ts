@@ -608,3 +608,36 @@ describe("Data values naming a deleted Enum member", () => {
     expect(validateDataEntry(entry(3), "unit", schemas).map(({ severity }) => severity)).toContain("error");
   });
 });
+
+describe("a Data Tree Entry in an entry's values", () => {
+  const fields: StructField[] = [{ id: "f-ammo", name: "Ammo", typeId: "struct", typeClassId: "engine:DataTreeEntry" }];
+  const schemas = schemasFor(fields);
+  const picked = { Tree: "items", Entry: "Ammo/Arrow", EntryId: "e-arrow" };
+  const row = { ...createDataEntryForDefinition("stats", fields, schemas), values: { "f-ammo": picked } };
+
+  it("is one value: its id is no unknown field, and applying the Definition changes nothing", () => {
+    expect(validateDataEntry(row, "stats", schemas)).toEqual([]);
+    const reconciled = reconcileDataEntry(row, "stats", fields, schemas, { discardRetained: true });
+    expect(reconciled.changes).toEqual([]);
+    expect(reconciled.issues).toEqual([]);
+    expect(reconciled.entry.values).toEqual({ "f-ammo": picked });
+  });
+
+  it("still checks its fields, and still reports a key that is neither", () => {
+    const codes = (ammo: unknown) => validateDataEntry({ ...row, values: { "f-ammo": ammo } }, "stats", schemas, { assetTypeForGuid: (guid) => guid === "items" ? "DataTree" : null })
+      .map((entry) => [entry.code, entry.path]);
+    expect(codes(picked)).toEqual([]);
+    expect(codes({ ...picked, Tree: "gone" })).toEqual([["missing-asset", "Ammo.Tree"]]);
+    expect(codes({ ...picked, Extra: 1 })).toEqual([["unknown-field", "Ammo.Extra"]]);
+  });
+});
+
+it("reads where Data Tree entries are from the project's trees, and leaves that out of the running game's schemas", () => {
+  const catalog = [
+    { guid: "items", type: "DataTree" as const, name: "Items", payload: createDataTreeAsset(null, [
+      createDataTreeEntry({ id: "w", name: "Weapons" }), createDataTreeEntry({ id: "s", name: "Sword", parentId: "w" })]) },
+    { guid: "broken", type: "DataTree" as const, name: "Broken", payload: { kind: "dataTree" } },
+  ];
+  expect(dataTypeSchemas(catalog).dataEntryPaths).toEqual({ items: { name: "Items", paths: { w: "Weapons", s: "Weapons/Sword" } } });
+  expect(dataTypeSchemas(catalog, { runtime: true }).dataEntryPaths).toBeUndefined();
+});

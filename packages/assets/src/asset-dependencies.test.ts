@@ -952,3 +952,37 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["walk-n", "walk-s"]);
   });
 });
+
+describe("a Data Tree Entry's Data Tree", () => {
+  const type = { typeId: "struct", typeClassId: "engine:DataTreeEntry" };
+  const ref = (Tree: string) => ({ Tree, Entry: "Weapons/Sword", EntryId: "e-sword" });
+
+  it("is required by a Class variable, a placed value, a pin literal and an entry of another tree, also inside a Structure, Array or Map", () => {
+    const definitionFields = (guid: string) => guid === "loadout" ? [{ id: "f-main", name: "Main", ...type }] : undefined;
+    const variables = [
+      { kind: "variable" as const, id: "single", name: "Single", ...type, defaultValue: ref("single-tree") },
+      { kind: "variable" as const, id: "list", name: "List", ...type, container: "array" as const, defaultValue: [ref("list-tree")] },
+      { kind: "variable" as const, id: "map", name: "Map", ...type, container: "map" as const, keyTypeId: "string", defaultValue: [{ key: "a", value: ref("map-tree") }] },
+      { kind: "variable" as const, id: "nested", name: "Nested", typeId: "struct", typeClassId: "loadout", defaultValue: { "f-main": ref("nested-tree") } },
+    ];
+    const required = (assetType: string, payload: Record<string, unknown>) =>
+      collectAssetDependencyMetadata(assetType, payload, { definitionFields, classes: [{ guid: "hero-class", classId: "Hero", members: variables }] }).requiredDependencies;
+    expect(required("Class", { nodes: [], edges: [], members: variables })).toEqual(expect.arrayContaining(["single-tree", "list-tree", "map-tree", "nested-tree"]));
+    expect(required("Class", { nodes: [{ id: "n", type: "struct.break", data: { structGuid: type.typeClassId, "default:in": ref("pin-tree"),
+      __pins: [{ id: "in", name: "In", direction: "in", kind: "data", type: { kind: "structRef", guid: type.typeClassId } }] } }], edges: [] })).toEqual(["pin-tree"]);
+    expect(required("Scene", { actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { single: ref("placed-tree") } }] })).toContain("placed-tree");
+    expect(required("DataTree", { kind: "dataTree", defaultDefinitionGuid: null, entries: [
+      { id: "bow", parentId: null, name: "Bow", schema: [{ id: "f-ammo", name: "Ammo", ...type }], values: { "f-ammo": ref("ammo-tree") } }] })).toEqual(["ammo-tree"]);
+  });
+
+  it("is listed but not required by a Save Game field, as an asset value there, and not looked for inside a Structure", () => {
+    const saved = (field: Record<string, unknown>) => {
+      const { dependencies, requiredDependencies } = collectAssetDependencyMetadata("SaveGame", { id: "progress", schemaVersion: 1, fields: [{ id: "f", name: "F", ...field }] });
+      return [dependencies, requiredDependencies];
+    };
+    expect(saved({ type: "asset", defaultValue: "saved-tree" })).toEqual([["saved-tree"], []]);
+    expect(saved({ type: "struct", structId: type.typeClassId, defaultValue: ref("saved-tree") })).toEqual([["saved-tree"], []]);
+    expect(saved({ type: "struct", structId: type.typeClassId, container: "array", defaultValue: [ref("saved-tree")] })).toEqual([["saved-tree"], []]);
+    expect(saved({ type: "struct", structId: "loadout", defaultValue: { "f-main": ref("saved-tree") } })).toEqual([["loadout"], []]);
+  });
+});

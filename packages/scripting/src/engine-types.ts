@@ -6,8 +6,9 @@ import {
   ASSET_LOAD_HANDLE_STATES, ASSET_LOAD_PRIORITIES, ASSET_LOAD_STATES,
   INPUT_KEYS, SCENE_STREAMING_STATES, ENGINE_RENDER_TARGET_MODE_ENUM_ID, RENDER_TARGET_MODES,
   TOUCH_PHASES, TOUCH_TYPES,
-  CURVE_ALL_AXES,
+  CURVE_ALL_AXES, ENGINE_DATA_TREE_ENTRY_STRUCT_ID,
 } from "@haptic/core";
+export { ENGINE_DATA_TREE_ENTRY_STRUCT_ID } from "@haptic/core";
 import { ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID,
   ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID, TEXT2D_APPEAR_MODES, TEXT2D_APPEAR_TRANSITIONS, TEXT2D_APPEAR_STARTS,
   TEXT2D_APPEAR_SOUND_PLAYS } from "@haptic/core";
@@ -474,6 +475,15 @@ export const ENGINE_STRUCTS: readonly EngineStruct[] = ([
     fields: [
       { name: "Name", typeId: "string" },
       { name: "Asset", typeId: "asset" },
+    ],
+  },
+  {
+    // `DataTreeEntryRef` in core. Documents also hold the entry's id under `EntryId`, which is no field: the game never sees it.
+    id: ENGINE_DATA_TREE_ENTRY_STRUCT_ID,
+    name: "Data Tree Entry",
+    fields: [
+      { name: "Tree", typeId: "asset", typeClassId: "DataTree", defaultValue: "" },
+      { name: "Entry", typeId: "string", defaultValue: "" },
     ],
   },
   {

@@ -62,7 +62,7 @@ export class RuntimeDataCatalog implements RuntimeDataApi {
     this.enumNames.clear();
     const schemas = dataTypeSchemas(catalog, { runtime: true });
     this.schemas = schemas;
-    const ids = dataTypeSchemas(catalog);
+    const ids = dataTypeSchemas(catalog.filter((asset) => asset.type !== "DataTree"));
     this.savedIds = { enums: ids.enums, structs: ids.structs };
     // Only the schema gates reads. Entries resolve from their own values and never
     // read Definition defaults, so a stale default (for example one missing a field

@@ -169,6 +169,7 @@ function walk(
   if (value && typeof value === "object") {
     const record = clearDeletedFoliage(value as Record<string, unknown>, deletedGuids);
     if (typeof record.Name === "string" && typeof record.Asset === "string" && deletedGuids.has(record.Asset)) return { ...record, Name: "", Asset: "" };
+    if (typeof record.Tree === "string" && typeof record.Entry === "string" && deletedGuids.has(record.Tree)) return { Tree: "", Entry: "" };
     const mapped = mapDataGraphLiteralReferences(record, (reference, kind) =>
       deletedGuids.has(reference) || (kind === "class" && deletedClassNames.has(reference)) ? null : reference, definitionFields);
     let changed = record !== value || mapped !== record;

@@ -74,6 +74,56 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** The built-in Structure that names a Data Tree and one of its entries. */
+export const ENGINE_DATA_TREE_ENTRY_STRUCT_ID = "engine:DataTreeEntry";
+
+/**
+ * A Data Tree Entry value. Documents also keep the picked entry's id, which follows a rename or a move; the game holds
+ * `Tree` and `Entry` alone, so a value without the id is whole and read by its path.
+ */
+export type DataTreeEntryRef = { Tree: string; Entry: string; EntryId?: string };
+
+/** Every Data Tree by guid: its name and its entries' current paths by entry id. */
+export type DataEntryPaths = Readonly<Record<string, { readonly name: string; readonly paths: Readonly<Record<string, string>> }>>;
+
+export function normalizeDataTreeEntryRef(value: unknown): DataTreeEntryRef {
+  const ref = record(value) ? value : {};
+  const text = (entry: unknown) => typeof entry === "string" ? entry : "";
+  const Tree = text(ref.Tree);
+  const EntryId = Tree ? text(ref.EntryId) : "";
+  return { Tree, Entry: text(ref.Entry), ...(EntryId ? { EntryId } : {}) };
+}
+
+/**
+ * The entry a value names: the one with its id, else the one at its path. `missing`: its tree has neither; `unknown`: the
+ * tree is not among `paths` (or cannot be read), so the stored path stands; `none`: no entry is chosen.
+ */
+export function resolveDataTreeEntryRef(
+  value: unknown, paths: DataEntryPaths | undefined,
+): { status: "found" | "missing" | "unknown" | "none"; path: string; id?: string } {
+  const ref = normalizeDataTreeEntryRef(value);
+  if (!ref.Tree || (!ref.Entry && !ref.EntryId)) return { status: "none", path: ref.Entry };
+  const tree = paths && Object.hasOwn(paths, ref.Tree) ? paths[ref.Tree] : undefined;
+  if (!tree) return { status: "unknown", path: ref.Entry };
+  if (ref.EntryId && Object.hasOwn(tree.paths, ref.EntryId)) return { status: "found", path: tree.paths[ref.EntryId]!, id: ref.EntryId };
+  const id = ref.Entry ? Object.keys(tree.paths).find((entry) => tree.paths[entry] === ref.Entry) : undefined;
+  return id === undefined ? { status: ref.Entry ? "missing" : "none", path: ref.Entry } : { status: "found", path: ref.Entry, id };
+}
+
+/** A value read by its path alone, as documents store it: with the id of the entry at that path, when there is one. */
+export function dataTreeEntryRefByPath(tree: string, path: string, paths: DataEntryPaths | undefined): DataTreeEntryRef {
+  const { id } = resolveDataTreeEntryRef({ Tree: tree, Entry: path }, paths);
+  return { Tree: tree, Entry: path, ...(id !== undefined ? { EntryId: id } : {}) };
+}
+
+/** `value` with another Data Tree: its entry stays when the new tree has one at the same path, else it is cleared. */
+export function dataTreeEntryRefWithTree(value: unknown, tree: string, paths: DataEntryPaths | undefined): DataTreeEntryRef {
+  const ref = normalizeDataTreeEntryRef(value);
+  if (tree === ref.Tree) return ref;
+  const next = dataTreeEntryRefByPath(tree, resolveDataTreeEntryRef(ref, paths).path, paths);
+  return next.EntryId ? next : { Tree: tree, Entry: "" };
+}
+
 export function isDataDefinitionAsset(value: unknown): value is DataDefinitionAsset {
   return record(value) && value.kind === "dataDefinition" && Array.isArray(value.fields) &&
     value.fields.every((field) => record(field) && typeof field.id === "string" && typeof field.name === "string" && typeof field.typeId === "string");
