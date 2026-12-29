@@ -304,6 +304,89 @@ describe("regular-instance ownership between flushes", () => {
   });
 });
 
+describe("the winding of a mesh under a cage that mirrors", () => {
+  /** A cage 2 wide about the origin whose controls stand at `xs` along X, from one end to the other, by its Strength. */
+  const across = (xs: readonly number[], strength = 1): LatticeDeformerConfig => {
+    const rest = (index: number) => -1 + 2 * index / (xs.length - 1);
+    return { ...cage(), strength, resolution: [xs.length as 2 | 3, 2, 2], fitToMesh: false,
+      offsets: [0, 1, 2, 3].flatMap(() => xs.flatMap((x, index) => [x - rest(index), 0, 0])) };
+  };
+  const MIRRORED = across([1, -1]);
+  /** Whether a draw of `mesh` with its Material turns the winding round, as Babylon decides it for every pass of `Mesh.render`. */
+  const turned = (mesh: Mesh, effective: AbstractMesh = mesh) => {
+    const draws = mesh as unknown as { _getDrawSideOrientation(material: Material, effective: AbstractMesh): number };
+    return draws._getDrawSideOrientation(mesh.material!, effective) !== mesh.material!._getEffectiveOrientation(mesh);
+  };
+  const enabled = (mesh: AbstractMesh) => {
+    const values = new Map<string, number>();
+    const effect = { setFloat: (name: string, value: number) => values.set(name, value), setTexture: () => {}, setMatrix: () => {}, setVector3: () => {}, setFloat3: () => {} } as unknown as Effect;
+    bindMeshLatticeDeformer(effect, mesh);
+    return values.get("hapticLatticeEnabled");
+  };
+
+  it("turns only while the whole cage mirrors, and the shader is told", () => {
+    const { root, mesh } = fixture();
+    const steps: [string, () => void, boolean, number][] = [
+      ["mirrors", () => setMeshLatticeDeformer(root, MIRRORED), true, 2],
+      ["Strength short of mirroring", () => setMeshLatticeDeformer(root, across([1, -1], 0.4)), false, 1],
+      ["Strength past it", () => setMeshLatticeDeformer(root, across([1, -1], 0.6)), true, 2],
+      ["one half of it folds over the other", () => setMeshLatticeDeformer(root, across([1, -1, 1])), false, 1],
+      ["both halves mirror", () => setMeshLatticeDeformer(root, across([1, 0.5, -1])), true, 2],
+      ["the mesh mirrors too", () => { mesh.scaling.x = -1; mesh.computeWorldMatrix(true); }, false, 2],
+      ["the mesh mirrors alone", () => setMeshLatticeDeformer(root, across([-0.5, 0.5])), true, 1],
+      ["neither mirrors", () => { mesh.scaling.x = 1; mesh.computeWorldMatrix(true); }, false, 1],
+      ["mirrors again", () => setMeshLatticeDeformer(root, MIRRORED), true, 2],
+      ["the cage is off", () => setMeshLatticeDeformer(root, { ...MIRRORED, enabled: false }), false, 0],
+      ["on again", () => setMeshLatticeDeformer(root, MIRRORED), true, 2],
+      ["removed", () => disposeMeshLatticeDeformer(root), false, 0],
+    ];
+    for (const [name, change, winding, state] of steps) {
+      change();
+      expect(turned(mesh), name).toBe(winding);
+      expect(enabled(mesh), name).toBe(state);
+    }
+  });
+
+  it("turns each level of detail and instance once, and leaves them as they were when they leave the cage", () => {
+    const { root, mesh, scene } = fixture();
+    const lod = MeshBuilder.CreateBox("lod", { size: 1 }, scene); lod.material = mesh.material; mesh.addLODLevel(10, lod);
+    const instance = mesh.createInstance("instance"); instance.parent = root;
+    const guest = MeshBuilder.CreateBox("guest", { size: 1 }, scene); guest.material = mesh.material; guest.parent = root;
+    setMeshLatticeDeformer(root, MIRRORED);
+    expect([turned(mesh), turned(lod), turned(mesh, instance), turned(guest)]).toEqual([true, true, true, true]);
+    expect([enabled(lod), enabled(instance)]).toEqual([2, 2]);
+    guest.parent = null;
+    refreshMeshLatticeDeformer(root);
+    expect([turned(mesh), turned(guest)]).toEqual([true, false]);
+    root.dispose(true);
+    expect([turned(mesh), turned(lod), turned(mesh, instance)]).toEqual([false, false, false]);
+  });
+
+  it("leaves a mesh that stands out of the cage as it is, and follows one that moves in and out", () => {
+    const { root, mesh, scene } = fixture();
+    const beside = MeshBuilder.CreateBox("beside", { size: 1 }, scene);
+    beside.material = mesh.material; beside.parent = root; beside.position.x = 0.8;
+    setMeshLatticeDeformer(root, MIRRORED);
+    expect([turned(mesh), turned(beside)]).toEqual([true, false]);
+    beside.position.x = 0.5;
+    scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
+    expect([turned(beside), enabled(beside)]).toEqual([true, 2]);
+    beside.position.x = 0.6;
+    scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
+    expect([turned(beside), enabled(beside)]).toEqual([false, 1]);
+  });
+
+  it("keeps the winding another component's cage turned when a part becomes that component's", () => {
+    const { root, mesh } = fixture();
+    setMeshLatticeDeformer(root, MIRRORED);
+    setMeshLatticeDeformer(mesh, MIRRORED);
+    refreshMeshLatticeDeformer(root);
+    expect(turned(mesh)).toBe(true);
+    disposeMeshLatticeDeformer(mesh);
+    expect(turned(mesh)).toBe(false);
+  });
+});
+
 it("combines cage expansion, dynamic geometry, and material padding without losing their original bounds", () => {
   const { mesh } = fixture();
   mesh.material!.metadata = { boundsPadding: 2 };

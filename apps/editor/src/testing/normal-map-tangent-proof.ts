@@ -2,7 +2,8 @@
  * Test-build-only proof of the frame Normal Map bends in: a flat-coloured map on quads seen front-on through the
  * production scene view, with the node's Normal as the colour. Each quad's stored tangents are given on purpose, unlike
  * the ones its positions and UVs give, plain and through a mirrored scale, instances and thin instances (mirrored ones
- * too), bones, morph targets and a Lattice cage. A second proof lights the bent quads, on both their sides.
+ * too), bones, morph targets and a Lattice cage. A second proof lights the bent quads, on both their sides, and a third
+ * draws one-sided ones that a cage mirrors from the front and from behind.
  */
 import { Bone } from "@babylonjs/core/Bones/bone";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
@@ -14,6 +15,11 @@ import "@babylonjs/core/Engines/Extensions/engine.readTexture";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Material } from "@babylonjs/core/Materials/material";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -97,14 +103,14 @@ const LIT_BY: readonly (readonly [name: string, scale: number, turn: Matrix | nu
 /** `from` turned into `to` by `amount`, each value on its own, as skinning and morph targets blend. */
 const blend = (from: Matrix, to: Matrix, amount: number) => Matrix.FromArray(from.asArray().map((value, index) => value + (to.m[index]! - value) * amount));
 
-/** A cage around the quad that takes its space through `turn`. */
-function cage(turn: Matrix) {
+/** A cage around the quad that takes its space through `turn`, by `strength`. */
+function cage(turn: Matrix, strength = 1) {
   const reach = 60, offsets: number[] = [];
   for (const z of [-reach, reach]) for (const y of [-reach, reach]) for (const x of [-reach, reach]) {
     const corner = new Vector3(x, y, z);
     offsets.push(...Vector3.TransformNormal(corner, turn).subtract(corner).asArray());
   }
-  return { enabled: true, resolution: [2, 2, 2] as [number, number, number], strength: 1, offsets, fitToMesh: false,
+  return { enabled: true, resolution: [2, 2, 2] as [number, number, number], strength, offsets, fitToMesh: false,
     boundsMin: [-reach, -reach, -reach] as [number, number, number], boundsMax: [reach, reach, reach] as [number, number, number] };
 }
 
@@ -126,10 +132,10 @@ const linear = (byte: number) => (byte / 255) ** 2.2;
 /** The turn a bone and a morph target add, about the quad's facing. */
 const POSE = 25 * Math.PI / 180;
 
-function material(scene: Scene, uv: "none" | "tiled" | "own", lit = false, polished = false) {
+function material(scene: Scene, uv: "none" | "tiled" | "own", lit = false, { twoSided = true, polished = false } = {}) {
   const doc = createDefaultMaterialDocument("Normal");
   if (!lit) doc.shadingModel = "unlit";
-  doc.twoSided = true;
+  doc.twoSided = twoSided;
   doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
   const node = (id: string, type: string, defaults: Record<string, readonly number[]> = {}) =>
     doc.nodes.push({ id, type, position: { x: 0, y: 0 }, properties: Object.fromEntries(Object.entries(defaults).map(([pin, value]) => [materialPinDefaultPropertyKey(pin), [...value]])) });
@@ -372,7 +378,7 @@ export async function runUnlitGeometryNormalProof() {
     // Reflections write the normals, while a mesh in view reflects.
     const mirror = MeshBuilder.CreatePlane("mirror", { size: 30 }, scene);
     mirror.position.set(0, 0, 20);
-    const polished = material(scene, "none", true, true);
+    const polished = material(scene, "none", true, { polished: true });
     await polished.ready;
     mirror.material = polished.material;
     const quads = LIT_BY.flatMap(([by, scale, turn], column) => [false, true].map((behind) => {
@@ -426,4 +432,126 @@ export async function runUnlitGeometryNormalProof() {
     engine.dispose();
     canvas.remove();
   }
+}
+
+/**
+ * What a one-sided Material shows of a quad seen from the front and from behind: its own colour and the colour of the
+ * same quad mirrored by its scale (or not at all, where a mirrored scale and a cage undo each other), which a cage that
+ * mirrors the whole quad is to match. The last cases turn the cage to a mirror, and back, by its Strength alone.
+ */
+export function runOneSidedLatticeProof() {
+  return withView(async (scene, draw, read) => {
+    scene.clearColor = new Color4(0, 0, 0, 1);
+    new DirectionalLight("sun", new Vector3(0.2, -0.3, 1), scene);
+    const unlit = material(scene, "none", false, { twoSided: false }), lit = material(scene, "none", true, { twoSided: false });
+    await Promise.all([unlit.ready, lit.ready]);
+    const native = new StandardMaterial("native", scene);
+    const results: { name: string; behind: boolean; shown: number[]; reference: number[] }[] = [];
+    for (const [kind, surface] of [["unlit", unlit.material], ["lit", lit.material], ["native", native]] as const) for (const behind of [false, true]) {
+      const quad = (scaleX: number) => {
+        const mesh = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
+        mesh.scaling.x = scaleX;
+        mesh.rotation.set(0.15, behind ? Math.PI + 0.1 : 0.1, 0.5);
+        mesh.material = surface;
+        return mesh;
+      };
+      const seen = async (name: string) => { await draw(name); return read(0, 0); };
+      const alone = async (scaleX: number) => {
+        const mesh = quad(scaleX), shown = await seen(`${kind}, scale ${scaleX}`);
+        mesh.dispose();
+        return shown;
+      };
+      const plain = await alone(1), mirrored = await alone(-1), narrowed = await alone(0.5);
+      const add = async (name: string, reference: number[]) => results.push({ name: `${kind}, ${name}, ${behind ? "back" : "front"}`, behind, shown: await seen(name), reference });
+
+      const caged = quad(1);
+      setMeshLatticeDeformer(caged, cage(MIRROR));
+      await add("lattice that mirrors", mirrored);
+      setMeshLatticeDeformer(caged, cage(MIRROR, 0.25));
+      await add("lattice whose Strength no longer mirrors", narrowed);
+      setMeshLatticeDeformer(caged, cage(MIRROR));
+      await add("lattice whose Strength mirrors again", mirrored);
+      const instance = caged.createInstance("instance");
+      instance.parent = caged;
+      instance.rotation.setAll(0);
+      caged.isVisible = false;
+      setMeshLatticeDeformer(caged, cage(MIRROR));
+      await add("instance under a lattice that mirrors", mirrored);
+      instance.scaling.x = -1;
+      await add("mirrored instance under a lattice that mirrors", plain);
+      instance.dispose();
+      caged.isVisible = true;
+      disposeMeshLatticeDeformer(caged);
+      await add("lattice removed", plain);
+      caged.dispose();
+
+      const both = quad(-1);
+      setMeshLatticeDeformer(both, cage(MIRROR));
+      await add("scale -1 and lattice that mirrors", plain);
+      disposeMeshLatticeDeformer(both);
+      both.dispose();
+    }
+    native.dispose();
+    unlit.dispose();
+    lit.dispose();
+    return results;
+  });
+}
+
+/**
+ * How bright a two-sided Material is on a quad a cage mirrors, beside the same quad mirrored by its scale, from the
+ * front and from behind: Babylon's own Materials, flat and with a normal map, whose shaders read `gl_FrontFacing`
+ * itself, and a frozen authored one, whose cage starts to mirror by its Strength alone.
+ */
+export function runTwoSidedLatticeProof() {
+  return withView(async (scene, draw, read) => {
+    scene.clearColor = new Color4(0, 0, 0, 1);
+    new DirectionalLight("sun", new Vector3(0.2, -0.3, 1), scene);
+    const bump = RawTexture.CreateRGBATexture(new Uint8Array([204, 166, 217, 255]), 1, 1, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
+    const native = <T extends StandardMaterial | PBRMaterial>(surface: T, bumped: boolean): T => {
+      surface.backFaceCulling = false;
+      surface.twoSidedLighting = true;
+      if (surface instanceof PBRMaterial) { surface.metallic = 0; surface.roughness = 1; }
+      if (bumped) surface.bumpTexture = bump;
+      return surface;
+    };
+    const authored = material(scene, "none", true);
+    await authored.ready;
+    const surfaces: [string, Material][] = [
+      ["Standard", native(new StandardMaterial("Standard", scene), false)], ["Standard with a normal map", native(new StandardMaterial("Bumped Standard", scene), true)],
+      ["PBR", native(new PBRMaterial("PBR", scene), false)], ["PBR with a normal map", native(new PBRMaterial("Bumped PBR", scene), true)],
+      ["frozen authored", authored.material],
+    ];
+    const results: { name: string; shown: number[]; reference: number[] }[] = [];
+    for (const [kind, surface] of surfaces) for (const behind of [false, true]) {
+      const name = `${kind}, ${behind ? "back" : "front"}`;
+      const quad = () => {
+        const mesh = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
+        mesh.rotation.set(0.15, behind ? Math.PI + 0.1 : 0.1, 0.5);
+        mesh.material = surface;
+        return mesh;
+      };
+      const scaled = quad();
+      scaled.scaling.x = -1;
+      await draw(name);
+      const reference = await read(0, 0);
+      scaled.dispose();
+      const caged = quad();
+      if (surface === authored.material) {
+        setMeshLatticeDeformer(caged, cage(MIRROR, 0.25));
+        await draw(name);
+        surface.freeze();
+      }
+      setMeshLatticeDeformer(caged, cage(MIRROR));
+      await draw(name);
+      results.push({ name, shown: await read(0, 0), reference });
+      surface.unfreeze();
+      disposeMeshLatticeDeformer(caged);
+      caged.dispose();
+    }
+    for (const [, surface] of surfaces.slice(0, 4)) surface.dispose();
+    bump.dispose();
+    authored.dispose();
+    return results;
+  });
 }

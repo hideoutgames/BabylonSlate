@@ -423,7 +423,8 @@ const INVENTORY: Record<string, Row[]> = {
   ],
   "ktx2-image.ts": [method("KhronosTextureContainer2", "_decodeAsync", 2)],
   "landscape-mesh.ts": [field("SubMesh", "_id", "number")],
-  "lattice-deformer-binding.ts": [field("AbstractMesh", "_masterMesh", "null")],
+  // Every pass that culls by winding asks a mesh's own answer, which stands in for its class's under a cage that mirrors.
+  "lattice-deformer-binding.ts": [field("AbstractMesh", "_masterMesh", "null"), method("AbstractMesh", "_getWorldMatrixDeterminant", 0)],
   "lattice-deformer-block.ts": [method("NodeMaterialBlock", "_deserialize", 4)],
   "lattice-deformer-native.ts": [method("MaterialPluginBase", "_enable"), referenced("MaterialPluginBase", "_material")],
   "lattice-deformer.ts": [field("AbstractMesh", "_masterMesh", "null")],

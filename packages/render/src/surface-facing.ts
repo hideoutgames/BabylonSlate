@@ -4,19 +4,22 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { checkedShader } from "./checked-shader";
 
-/** Negative where a Lattice cage mirrors the surface (`LatticeDeformerBlock`), in programs drawn under a cage alone. */
+/** Negative where a Lattice cage mirrors the surface and the draw's winding does not follow (`LatticeDeformerBlock`), in programs drawn under a cage alone. */
 const LATTICE_MIRROR = "vHapticLatticeMirror";
 
-/** In the vertex stage: says whether the cage whose matrix is `jacobian` mirrors the surface at this vertex. */
+/**
+ * In the vertex stage: says whether the cage whose matrix is `jacobian` mirrors the surface at this vertex apart from
+ * the draw's winding, which `hapticLatticeEnabled` above 1 says is turned round for the cage (`setMeshWindingTurned`).
+ */
 export function emitLatticeMirror(state: NodeMaterialBuildState, jacobian: string): string {
   state._emitVaryingFromString(LATTICE_MIRROR, NodeMaterialBlockConnectionPointTypes.Float, "HAPTIC_LATTICE");
-  return `${LATTICE_MIRROR} = determinant(${jacobian}) < 0.0 ? -1.0 : 1.0;\n`;
+  return `${LATTICE_MIRROR} = (determinant(${jacobian}) < 0.0) == (hapticLatticeEnabled > 1.5) ? 1.0 : -1.0;\n`;
 }
 
 /**
  * In the fragment stage: whether the pixel shows the outside of its mesh. The draw turns its winding round for a mesh
- * whose own matrix mirrors, but knows nothing of a cage, whose mirror each vertex works out: there `gl_FrontFacing` is
- * false on the outside.
+ * whose own matrix mirrors, and for one a cage mirrors whole. Where a cage mirrors a part of a mesh, each vertex works
+ * it out: there `gl_FrontFacing` is false on the outside.
  */
 export function surfaceFrontFacing(state: NodeMaterialBuildState): string {
   state._emitFunction("hapticFrontFacing", `#ifdef HAPTIC_LATTICE

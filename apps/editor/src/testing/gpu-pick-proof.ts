@@ -10,7 +10,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
 import { Scene } from "@babylonjs/core/scene";
 import {
-  compileMaterialPlan, gpuPickMesh, pickAtCanvas,
+  compileMaterialPlan, gpuPickMesh, pickAtCanvas, setMeshLatticeDeformer,
 } from "@haptic/render";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 
@@ -84,6 +84,22 @@ export async function runGpuPickProof(variant: GpuPickProofVariant = "bare") {
     proxy.visibility = 0;
     box("Behind Proxy", 40, -90, -120);
 
+    // One-sided planes that a cage turns into their mirror image, one with its outside to the camera and one away from it.
+    const plainDocument = lowerMaterialDocument(createDefaultMaterialDocument());
+    if (!plainDocument.ok) throw new Error(JSON.stringify(plainDocument.diagnostics));
+    const oneSided = compileMaterialPlan(plainDocument.plan, { scene, name: "One Sided" });
+    if (oneSided.ok === false) throw new Error(JSON.stringify(oneSided.diagnostics));
+    const oneSidedErrors = await oneSided.ready; if (oneSidedErrors.length) throw new Error(JSON.stringify(oneSidedErrors));
+    const mirrorOffsets = [-50, 50].flatMap(() => [-50, 50].flatMap(() => [-50, 50].flatMap((x) => [-2 * x, 0, 0])));
+    for (const [name, x, turn] of [["Mirrored Front", 0, 0], ["Mirrored Back", 100, Math.PI]] as const) {
+      const plane = MeshBuilder.CreatePlane(name, { size: 50 }, scene);
+      plane.position.set(x, 100, 0);
+      plane.rotation.y = turn;
+      plane.material = oneSided.material;
+      setMeshLatticeDeformer(plane, { enabled: true, resolution: [2, 2, 2], strength: 1, offsets: mirrorOffsets,
+        fitToMesh: false, boundsMin: [-50, -50, -50], boundsMax: [50, 50, 50] });
+    }
+
     await scene.whenReadyAsync();
     const gizmoLayer = variant === "editor" ? new UtilityLayerRenderer(scene, true, true) : undefined;
     // Picks run between frames of the editor's render loop.
@@ -120,6 +136,8 @@ export async function runGpuPickProof(variant: GpuPickProofVariant = "bare") {
       displacedCornerBindPose: await at(toPixel(75, -175)),
       leftEdgeOccluded: await at({ x: 0.5, y: HEIGHT / 2 + 0.5 }),
       hiddenProxy: await at(toPixel(-90, -120)),
+      mirroredFront: (await at(toPixel(0, 100))).gpu,
+      mirroredBack: (await at(toPixel(100, 100))).gpu,
     });
     const orthographic = await pickAll();
     camera.mode = Camera.PERSPECTIVE_CAMERA;
@@ -138,6 +156,7 @@ export async function runGpuPickProof(variant: GpuPickProofVariant = "bare") {
     const afterVertexColors = await at(plainPixel);
     const result = { orthographic, perspective, inPlace: { before, afterMarkDirty, afterVertexColors }, pickTargetSizes: [...pickTargetSizes] };
     compiled.dispose();
+    oneSided.dispose();
     return {
       floatingOriginWithGizmoLayer: scene.floatingOriginMode && !!gizmoLayer?.utilityLayerScene.floatingOriginMode,
       ...result,

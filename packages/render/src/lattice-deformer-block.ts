@@ -8,6 +8,7 @@ import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBl
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
@@ -41,7 +42,8 @@ export class LatticeDeformerBlock extends NodeMaterialBlock {
   override prepareDefines(defines: NodeMaterialDefines, _material: NodeMaterial, mesh?: AbstractMesh): void {
     defines.setValue("HAPTIC_LATTICE", hasMeshLatticeDeformer(mesh), true);
   }
-  override bind(effect: Effect, _material: NodeMaterial, mesh?: Mesh): void { bindMeshLatticeDeformer(effect, mesh); }
+  /** An instance drawn as a mesh of its own (its winding apart from its source's) binds by its own mesh, not `mesh`, its source. */
+  override bind(effect: Effect, _material: NodeMaterial, mesh?: Mesh, subMesh?: SubMesh): void { bindMeshLatticeDeformer(effect, subMesh?.getEffectiveMesh() ?? mesh); }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     state.sharedData.blocksWithDefines.push(this);

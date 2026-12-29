@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { runNormalMapLitProof, runNormalMapTangentProof, runUnlitGeometryNormalProof } from "../apps/editor/src/testing/normal-map-tangent-proof";
+import type { runNormalMapLitProof, runNormalMapTangentProof, runUnlitGeometryNormalProof, runOneSidedLatticeProof, runTwoSidedLatticeProof } from "../apps/editor/src/testing/normal-map-tangent-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -47,5 +47,31 @@ test("a two-sided unlit Material writes the same geometry normal on a mesh a Lat
   for (const { name, shown, behind } of quads) {
     expect(Math.hypot(...shown), name).toBeGreaterThan(0.9);
     expect.soft(degrees(shown, (behind ? back : front).shown), name).toBeLessThan(1.5);
+  }
+});
+
+test("a one-sided Material shows the outside of a mesh that a Lattice mirrors and culls its inside, as on one its scale mirrors", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&normalMapTangentProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __oneSidedLatticeProof?: unknown }).__oneSidedLatticeProof === "function");
+  const sides = await page.evaluate(() => (window as unknown as { __oneSidedLatticeProof: typeof runOneSidedLatticeProof }).__oneSidedLatticeProof());
+  expect(sides.length).toBe(42);
+  for (const { name, behind, shown, reference } of sides) {
+    // The background is black, and every surface seen from its front is lit.
+    expect.soft(Math.max(...shown) > 0.02, `${name}: drawn`).toBe(!behind);
+    for (const channel of [0, 1, 2]) expect.soft(Math.abs(shown[channel]! - reference[channel]!), `${name}: as the same mesh by its scale`).toBeLessThan(0.02);
+  }
+});
+
+test("a two-sided Standard, PBR or frozen Material under a Lattice that mirrors is lit as on the same mesh mirrored by its scale", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&normalMapTangentProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __twoSidedLatticeProof?: unknown }).__twoSidedLatticeProof === "function");
+  const sides = await page.evaluate(() => (window as unknown as { __twoSidedLatticeProof: typeof runTwoSidedLatticeProof }).__twoSidedLatticeProof());
+  expect(sides.length).toBe(10);
+  for (const { name, shown, reference } of sides) {
+    // Lit on the side the camera and the sun are on; a normal turned the wrong way would face away from the sun.
+    expect.soft(Math.min(...reference), `${name}: the scaled mesh is lit`).toBeGreaterThan(0.1);
+    for (const channel of [0, 1, 2]) expect.soft(Math.abs(shown[channel]! - reference[channel]!), name).toBeLessThan(0.02);
   }
 });

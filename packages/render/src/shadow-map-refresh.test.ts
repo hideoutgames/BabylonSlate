@@ -2164,6 +2164,27 @@ describe("lattice casters", () => {
     expect(sun.misses()).toBe(0);
   });
 
+  it("redraws the caged box with its other faces culled when its cage starts and stops to mirror it", async () => {
+    const sun = await caged();
+    const { scene, root } = sun;
+    const mirror = (strength: number): LatticeDeformerConfig => ({ ...cage(0), strength,
+      offsets: Array.from({ length: 24 }, (_, index) => index % 3 !== 0 ? 0 : index % 6 === 0 ? 2 : -2) });
+    const states = vi.spyOn(scene.getEngine(), "setState");
+    /** How the tiles this cage makes due were culled: whether for the winding every other caster has, and for the other one. */
+    const drawn = (strength: number) => {
+      setMeshLatticeDeformer(root, mirror(strength));
+      states.mockClear();
+      expect(sun.tiles()).toBeGreaterThan(0);
+      const reversed = states.mock.calls.map((call) => call[3]);
+      sun.settleTiles();
+      return [reversed.includes(false), reversed.includes(true)];
+    };
+    const before = drawn(0.25);
+    expect(before.filter(Boolean)).toHaveLength(1);
+    expect(drawn(1)[before.indexOf(false)]).toBe(true);
+    expect(drawn(0.25)).toEqual(before);
+  });
+
   it("redraws for a cage the walk finds only through its root, whose matrix is all that changed", async () => {
     const sun = await caged();
     const { root, box } = sun;
