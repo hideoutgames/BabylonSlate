@@ -534,7 +534,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
           if (dropped) await drop(name);
           open();
           await settle();
-          if (!dropped) users.push({ kind: "preload", uses: [guid], loaded: held.findLast(({ name: ids }) => ids === guid), release: () => drop(name) });
+          if (!dropped) users.push({ kind: "preload", uses: [guid], loaded: [...held].reverse().find(({ name: ids }) => ids === guid), release: () => drop(name) });
         } else if (users.length > 5 || (users.length > 1 && pick(5) < 2)) await leave(leaver());
         else if (owners && pick(3)) await borrow();
         else await own(kinds[pick(4)]!);
