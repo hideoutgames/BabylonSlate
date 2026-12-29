@@ -14,7 +14,8 @@ const LISTED_WARNINGS: ReadonlySet<string> = new Set(["code.library_function"]);
  * The compile errors of the documents a game includes, one line each: the errors Play lists in Compile Errors and lets
  * through with Play Anyway. Play's own compile check finds them (`collectPlayPreviewScripts`, over no open tabs: an
  * export reads saved files), so an export and Play cannot disagree about what an error is. A package and a Preview
- * Build are made with them and report each as a warning. `LISTED_WARNINGS` are listed too, in the check's own order. `contentOf` is an included asset's document as the export
+ * Build are made with them and report each as a warning. `LISTED_WARNINGS` are listed too. The order is the
+ * check's: graphs, Animation Graphs, then Code assets, each as the asset registry lists them. `contentOf` is an included asset's document as the export
  * loaded it, which the check then does not read again.
  */
 export async function exportCompileErrors(options: {
