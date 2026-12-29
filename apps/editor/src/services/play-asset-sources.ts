@@ -15,7 +15,7 @@ import {
   readCodeSource, registryAssetRepresentation, selectTextureChunk, type AssetLoadPriority, type AssetLoadScope, type AssetRegistry, type AssetSourceLocator,
   type AssetDependencyMetadata, type IndexedAsset, type ModelPayload, type RegistryLoadedAsset, sceneLayerPostProcessAssetGuids,
 } from "@haptic/assets";
-import { componentChunkKey, NAMED_BY_STRING_CLASS_BASES, packedContentFromGame, packedPlayControls, packedSourceControls, type GameSourceContent, type PackedGameContent } from "@haptic/exporter";
+import { componentChunkKey, startupAssets, packedContentFromGame, packedPlayControls, packedSourceControls, type GameSourceContent, type PackedGameContent } from "@haptic/exporter";
 import { editorBuildPlatform } from "@haptic/vfs";
 import { measureText2DLayoutFonts, type SceneSourceAssets } from "@haptic/render";
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
@@ -386,39 +386,31 @@ function cancellableCatalogRead<T>(read: Promise<T>, signal: AbortSignal): Promi
 }
 
 /**
- * What every Play session loads besides its scene: the audio mixer, render effects, the Game Instance Class, the
- * leaf subsystem Classes, and every Class of the `NAMED_BY_STRING_CLASS_BASES`, which an exported game loads at startup.
+ * What every Play session loads besides its scene: what an exported game loads at its start (`startupAssets`), as roots.
+ * Input assets are read beside them (`collectPlayInputAssets`), and a subsystem Class brings its own bases.
  */
 export function requiredProjectAssets(registry: AssetRegistry, project: ProjectDocument): string[] {
-  const settings = project.settings;
-  const roots = [settings.audio.audioMixerGuid, ...renderEffectsAssetGuids(settings.render.effects),
-    ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)];
-  const classes = registry.list().filter(asset => isClassAssetType(asset.header.type));
-  // Game Instance and parentClass settings name compile class ids.
-  const byId = new Map(classes.map(asset => [classIdFromClassAsset(asset), asset] as const));
-  const classId = settings.gameInstanceClass;
-  const asset = classId ? byId.get(classId) : undefined;
-  if (asset) roots.push(asset.header.guid);
+  const { settings } = project;
+  const assets = registry.list().map(({ path, rootId, header: { guid, type, parentClass } }) => ({ guid, type, path, parentClass, rootId }));
+  const startup = startupAssets({
+    assets,
+    // The registry mounts exactly the enabled plugins.
+    pluginEnabledGuids: new Set(registry.listRoots().flatMap((root) => root.id.startsWith("plugin:") ? [root.id.slice("plugin:".length)] : [])),
+    parentOf: registryClassParentLookup(registry),
+    gameInstanceClass: settings.gameInstanceClass,
+    audioMixerGuid: settings.audio.audioMixerGuid,
+    renderAssetGuids: [...renderEffectsAssetGuids(settings.render.effects), ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
+  });
+  const roots = [...startup.settingAssets];
+  if (startup.gameInstance) roots.push(startup.gameInstance);
   // A Game Instance Class the project names that no Class asset defines fails preparation, naming the setting.
-  else if (classId && classId !== "GameInstance") roots.push(classId);
-  const derivesFrom = (asset: (typeof classes)[number], bases: readonly string[]) => {
-    const seen = new Set<string>();
-    let parent = asset.header.parentClass;
-    while (parent && !seen.has(parent)) {
-      if (bases.includes(parent)) return true;
-      seen.add(parent);
-      parent = byId.get(parent)?.header.parentClass;
-    }
-    return false;
-  };
-  for (const named of classes) if (derivesFrom(named, NAMED_BY_STRING_CLASS_BASES)) roots.push(named.header.guid);
-  const subsystemClasses = classes.filter(asset => derivesFrom(asset, ["GameSubsystem", "SceneSubsystem"]));
-  const parents = new Set(subsystemClasses.flatMap(asset => {
-    const parent = asset.header.parentClass && byId.get(asset.header.parentClass);
-    return parent ? [parent.header.guid] : [];
-  }));
-  for (const subsystem of subsystemClasses) if (!parents.has(subsystem.header.guid)) roots.push(subsystem.header.guid);
-  return [...new Set(roots.filter((guid): guid is string => Boolean(guid)))];
+  else if (settings.gameInstanceClass && settings.gameInstanceClass !== "GameInstance") roots.push(settings.gameInstanceClass);
+  roots.push(...startup.namedClasses);
+  const subsystems = new Set(startup.subsystemClasses);
+  const subsystemClasses = assets.filter((asset) => subsystems.has(asset.guid));
+  const bases = new Set(subsystemClasses.map((asset) => asset.parentClass));
+  for (const { guid, path, type } of subsystemClasses) if (!bases.has(classIdFromClassAsset({ path, header: { type, name: "" } }))) roots.push(guid);
+  return [...new Set(roots)];
 }
 
 /**
