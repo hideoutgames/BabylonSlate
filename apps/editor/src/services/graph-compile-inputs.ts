@@ -51,8 +51,11 @@ export async function graphCompileInputs({ assets, documents, settings, loadDocu
   settings: GraphCompileSettings | null | undefined;
   /** Reads the Save Game, whose header does not hold all of it. */
   loadDocument: (kind: "save-game", path: string) => Promise<unknown>;
-  /** The Code classes the game runs with (`codeGraphCompileClasses`): a package names only those it ships. */
-  codeClasses: readonly CodeGraphCompileClass[];
+  /**
+   * The Code classes the game runs with (`codeGraphCompileClasses`). The export leaves them out: its Code compiles with
+   * these inputs first, and it then gives the graphs' compile only the classes it ships.
+   */
+  codeClasses?: readonly CodeGraphCompileClass[];
   /** What will be compiled, for the TypeScript in its Execute Script nodes. */
   scripts: unknown;
 }): Promise<GraphCompileInputs> {

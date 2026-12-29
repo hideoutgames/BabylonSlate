@@ -1150,6 +1150,59 @@ describe("collectAndExportGame", () => {
     expect(saver.source).toContain('ctx.getSaveField("coins", "float", "single")');
   });
 
+  it("gives graphs, Code and the Save Game one view of a Structure with a damaged field", async () => {
+    const at = { position: { x: 0, y: 0 } };
+    const saver = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", ...at, data: {} },
+        { id: "kit", type: "saveGame.getField", ...at, data: { fieldId: "kit-field", fieldName: "Kit", typeId: "struct", typeClassId: "kit" } },
+        { id: "break", type: "struct.break", ...at, data: { structGuid: "kit" } },
+        { id: "log", type: "debug.log", ...at, data: {} },
+      ],
+      edges: [
+        { id: "exec", source: "begin", target: "log", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "value", source: "kit", target: "break", sourceHandle: "value", targetHandle: "in" },
+        { id: "health", source: "break", target: "log", sourceHandle: "health", targetHandle: "message" },
+      ],
+    };
+    const scene = { ...createDefaultScene(), actors: [createActor("saver", "Saver", { classId: "Saver" }), createActor("asker", "Asker", { classId: "Asker" })] };
+    const payloads: Record<string, unknown> = {
+      // The second field lost its id, as a merge by hand can leave it.
+      kit: { kind: "structure", fields: [{ id: "health", name: "Health", typeId: "int", defaultValue: 100 }, { name: "Lost", typeId: "int" }] },
+      progress: { kind: "dataDefinition", fields: [{ id: "kit-field", name: "Kit", typeId: "struct", typeClassId: "kit" }] },
+      save: { id: "save", schemaVersion: 1, fields: [], dataDefinitionId: "progress" },
+      kitted: { methods: [{ id: "read", name: "Read", pins: [{ name: "Kit", typeId: "struct", typeClassId: "kit", direction: "out" }] }] },
+      asker: { source: "export default class Asker extends Actor {\n  override beginPlay() {\n    this.log(Engine.Interfaces.call(this, Kitted, \"read\"));\n  }\n}\n" },
+    };
+    const result = await collectAndExportGame({
+      platform: "web", startupSceneGuid: "scene-1",
+      assets: [
+        asset({ guid: "scene-1", type: "Scene", name: "Main" }),
+        asset({ guid: "class-saver", type: "Class", name: "Saver", parentClass: "Actor" }),
+        asset({ guid: "asker", type: "Code", name: "Asker", path: "assets/Asker.code.hasset", parentClass: "Actor", dependencies: ["kitted"] }),
+        asset({ guid: "kitted", type: "ScriptInterface", name: "Kitted", path: "assets/Kitted.hasset" }),
+        asset({ guid: "kit", type: "Structure", name: "Kit", path: "assets/Kit.hasset" }),
+        asset({ guid: "progress", type: "DataDefinition", name: "Progress", path: "assets/Progress.hasset" }),
+        asset({ guid: "save", type: "SaveGame", name: "Save", path: "assets/Save.hasset" }),
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: (id) => id === "Saver" || id === "Asker" ? "Actor" : null,
+      projectId: "project",
+      saveGameSettings: { definitionGuid: "save", defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false },
+      sceneByGuid: (guid) => guid === "scene-1" ? scene : null,
+      graphByGuid: (guid) => guid === "class-saver" ? saver : null,
+      payloadByGuid: (guid) => payloads[guid] ?? null,
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-1" ? scene : payloads[guid] ?? saver)),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+      assertTrustGatedNodesAllowed: () => {},
+    });
+    if (!isOk(result)) throw new Error(result.error);
+    const source = (classId: string) => compiledScripts(result.value).find((script) => script.classId === classId)!.source;
+    expect(source("Saver")).toContain("Health");
+    // What the call reads where nothing answers: a new Kit, as the graph knows it.
+    expect(source("Asker")).toMatch(/Health"?:\s*100/);
+    expect(result.value.manifest.saveGame!.definition.fields.map((field) => [field.name, field.structId])).toEqual([["Kit", "kit"]]);
+  });
+
   it("packs a sprite textureGuid reached through the sprite payload", async () => {
     const scene = {
       ...createDefaultScene(),
