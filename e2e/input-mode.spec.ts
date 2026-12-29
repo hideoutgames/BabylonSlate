@@ -188,11 +188,67 @@ async function play(page: Page) {
   return canvas;
 }
 
+type KeyWatch = { __keyWatch?: { pressed: string | null; describe(): string } };
+
+/** The game's tick now, and from here on where the page's focus is as the next key goes down, for `modeKeyFailure`. */
+const watchNextKey = (page: Page) => page.evaluate(() => {
+  const name = (element: Element) => {
+    const [testId, role, label] = ["data-testid", "role", "aria-label"].map((attribute) => element.getAttribute(attribute));
+    return `${element.tagName.toLowerCase()}${testId ? ` #${testId}` : ""}${role ? ` role=${role}` : ""}${label ? ` "${label}"` : ""}${element.hasAttribute("inert") ? " inert" : ""}`;
+  };
+  const describe = () => {
+    const path: string[] = [];
+    for (let element = document.activeElement; element; element = element.parentElement) {
+      path.push(name(element));
+      if (element.matches(".dv-groupview")) break;
+    }
+    return `${path.join(" in ") || "nothing"}${document.hasFocus() ? "" : ", in a page without focus"}`;
+  };
+  const watch: NonNullable<KeyWatch["__keyWatch"]> = { pressed: null, describe };
+  (window as KeyWatch).__keyWatch = watch;
+  window.addEventListener("keydown", (event) => { watch.pressed = `${event.code} with the focus on ${describe()}`; }, { capture: true, once: true });
+  return (window as unknown as PlayHost).__hapticPlayTest.tickIndex();
+});
+
+/** What a log alone can show of a key the game did not answer: the focus at the press and now, what is open, the canvas and the game. */
+async function modeKeyFailure(page: Page, tick: number): Promise<string> {
+  const found = await page.evaluate(() => {
+    const watch = (window as KeyWatch).__keyWatch;
+    const canvas = document.querySelector<HTMLElement>('[data-testid="play-canvas"]');
+    const play = (window as unknown as PlayHost).__hapticPlayTest;
+    return {
+      pressed: watch?.pressed ?? "none reached the page", focus: watch?.describe(),
+      open: [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [popover]:popover-open')]
+        .map((element) => `${element.getAttribute("role") ?? "popover"} "${(element.textContent ?? "").trim().slice(0, 80)}"`),
+      canvas: canvas ? `connected, ${canvas.checkVisibility({ visibilityProperty: true }) ? "shown" : "hidden"}, ${canvas.tabIndex >= 0 && !canvas.closest("[inert]") ? "focusable" : "not focusable"}` : "not in the page",
+      tick: play.tickIndex(), lines: play.problemLogs().slice(-5).map((log) => log.message),
+    };
+  });
+  return [
+    `Key down: ${found.pressed}`,
+    `Focus now: ${found.focus}`,
+    `Open: ${found.open.join("; ") || "no dialog or popover"}`,
+    `Play canvas: ${found.canvas}`,
+    `Game tick: ${tick} before the key, ${found.tick} now`,
+    `Last game lines: ${JSON.stringify(found.lines)}`,
+  ].join("\n");
+}
+
+/** Presses the key that switches the input mode, and waits for the game to say `line`, its only one after the first `since`. */
+async function pressModeKey(page: Page, code: string, line: string, since: number, pattern = SCENE_LINES): Promise<void> {
+  const tick = await watchNextKey(page);
+  await page.keyboard.press(code);
+  try {
+    await expect.poll(() => linesSince(page, since, pattern), { timeout: 30_000 }).toEqual([line]);
+  } catch (error) {
+    throw new Error(`${(error as Error).message}\n\n${await modeKeyFailure(page, tick)}`, { cause: error });
+  }
+}
+
 /** L gives input to Scene Layers alone for two seconds; resolves once Layers Only is in effect. */
 async function startLayersOnly(page: Page): Promise<number> {
   const since = (await gameLines(page)).length;
-  await page.keyboard.press("KeyL");
-  await expect.poll(() => linesSince(page, since), { timeout: 30_000 }).toEqual(["MODE layers"]);
+  await pressModeKey(page, "KeyL", "MODE layers", since);
   return since + 1;
 }
 
@@ -267,8 +323,7 @@ test("a direction held as Scene Layer controls get input back moves focus only w
   await play(page);
   const lines = (since: number) => linesSince(page, since, LAYER_LINES);
   const begin = (await gameLines(page, LAYER_LINES)).length;
-  await page.keyboard.press("KeyO");
-  await expect.poll(() => lines(begin), { timeout: 30_000 }).toEqual(["MODE scene"]);
+  await pressModeKey(page, "KeyO", "MODE scene", begin, LAYER_LINES);
   // Up, pressed while Scene Layer controls take no input, is still held as they get it back.
   await page.keyboard.down("ArrowUp");
   const back = await waitForSceneInput(page, begin + 1, LAYER_LINES);

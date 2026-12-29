@@ -115,7 +115,7 @@ export async function textDrawn(canvas: Locator, rect: CanvasRect, ink: readonly
   return pixels > 0 && inked >= Math.max(12, pixels * 0.01) && inked <= pixels * 0.8;
 }
 
-/** A canvas as the page shows it, with what lies over it, and the engine's counters when it was taken. */
+/** What the browser shows of a canvas, without the page's controls over it, and the engine's counters when it was taken. */
 export interface CanvasPicture {
   png: Buffer;
   counters: Record<string, unknown>;
@@ -123,13 +123,23 @@ export interface CanvasPicture {
 
 /** Takes the canvas's picture. `counters` reads what the test knows of the engine just before, for the message of `expectSamePicture`. */
 export async function takePicture(canvas: Locator, counters: () => Promise<Record<string, unknown>>): Promise<CanvasPicture> {
-  return { counters: await counters(), png: await canvas.screenshot() };
+  return { counters: await counters(), png: await canvasShot(canvas) };
+}
+
+/**
+ * The canvas as the browser shows it, with everything the page draws over it hidden: every element that neither is nor
+ * holds a canvas. A toolbar over a game is no part of its picture, and a browser may draw the same button one level
+ * lighter the next time.
+ */
+export function canvasShot(canvas: Locator): Promise<Buffer> {
+  return canvas.screenshot({ style: "*:not(canvas):not(:has(canvas)) { visibility: hidden !important; transition: none !important; }" });
 }
 
 /**
  * Fails unless both pictures of the canvas are equal byte for byte. The message says what a log alone can show of the
- * difference: how many pixels, where and by how much, what the page has over them, the counters of both, and whether a
- * picture taken after the failure still differs. That last one is for the message only: it never makes the check pass.
+ * difference: how many pixels, where and by how much, what the page has over them (in neither picture), the counters of
+ * both, and whether a picture taken after the failure still differs. That last one is for the message only: it never
+ * makes the check pass.
  */
 export async function expectSamePicture(canvas: Locator, before: CanvasPicture, after: CanvasPicture): Promise<void> {
   if (after.png.equals(before.png)) return;
@@ -175,7 +185,7 @@ export async function expectSamePicture(canvas: Locator, before: CanvasPicture, 
     style.remove();
     return { differing: differing.length, pixels: width * height, box: `x ${left} to ${right}, y ${top} to ${bottom}`, largest, samples, page };
   }, [before.png.toString("base64"), after.png.toString("base64")]);
-  const next = await canvas.screenshot();
+  const next = await canvasShot(canvas);
   throw new Error([
     `The canvas's two pictures differ${"sizes" in found ? ` in size: ${found.sizes}` : ` in ${found.differing} of ${found.pixels} pixels`}.`,
     ...("box" in found ? [

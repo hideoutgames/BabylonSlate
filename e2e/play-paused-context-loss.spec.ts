@@ -88,9 +88,9 @@ test("a paused game shows its whole picture again after its graphics context is 
   const canvas = page.getByTestId("play-canvas");
   /** The brightness of the ball, in the middle of the picture. */
   const ball = async () => { const [red, green, blue] = await colourAt(canvas, { x: 0.5, y: 0.5 }); return (red + green + blue) / 3; };
-  // The probe lights the ball from the room (measured: 39; 95 under the sky), and the HUD shows.
-  await expect.poll(ball, { timeout: 60_000 }).toBeLessThan(60);
-  expect(await ball()).toBeGreaterThan(20);
+  // The probe lights the ball from the room (measured: 39; 95 under the sky), and the HUD shows. Until the first frame
+  // after the load, the canvas keeps the last one drawn during it, whose world is black.
+  await expect.poll(async () => { const light = await ball(); return light > 20 && light < 60 ? "lit by the room" : light; }, { timeout: 60_000 }).toBe("lit by the room");
   await expect.poll(async () => isColour(await colourAt(canvas, { x: 0.7, y: 0.5 }), 1), { timeout: 30_000 }).toBe(true);
   // From here on the last frame's fence stays unfinished, so a paused game still holds one when its context goes.
   await page.evaluate(() => { (globalThis as unknown as { __gpuBehind?: boolean }).__gpuBehind = true; });
