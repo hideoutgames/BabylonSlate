@@ -1032,7 +1032,7 @@ function initializePlayer(
     } : null,
     failure: (error, { assetGuids }) => {
       const find = (guid: string) => manifest.assets.find(entry => entry.guid === guid);
-      return { error: loadFailureReason(error, find), assetLabel: requestedAssetNames(assetGuids, find) };
+      return { error: loadFailureReason(error, manifest.assets), assetLabel: requestedAssetNames(assetGuids, find) };
     },
     started: ({ preloadId, assetGuids }) => {
       preparingPreloads.set(preloadId, requiredGameAssets(manifest, [...assetGuids]));

@@ -1091,7 +1091,7 @@ describe("player startup and Stop ownership", () => {
     await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
     expect(publishedState(worker, "jump")).toBe("ready");
     fail(new Error("Device lost."));
-    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "second", success: false, error: "Device lost.", assetLabel: "asset jump" } }));
+    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "second", success: false, error: "Device lost.", assetLabel: "Audio without a name" } }));
     expect(publishedState(worker, "jump")).toBe("ready");
   });
   it.each(["command source", "audio"] as const)("publishes the ready state when a %s load completes", async (path) => {
