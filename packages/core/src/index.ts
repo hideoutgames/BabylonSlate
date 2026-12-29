@@ -157,6 +157,7 @@ export * from "./water-style";
 export * from "./world-debug";
 export * from "./gpu-debug";
 export * from "./water-removal";
+export * from "./bytes-to-base64";
 export * from "./landscape";
 export * from "./collision-mesh";
 export * from "./foliage";

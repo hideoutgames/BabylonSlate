@@ -1,3 +1,4 @@
+import { bytesToBase64 } from "./bytes-to-base64";
 import type { SerializedActor, SerializedTransform } from "./scene";
 import { UNITS_PER_METRE } from "./world-units";
 
@@ -190,15 +191,6 @@ export function decodeFoliageChunk(bytes: Uint8Array): Float32Array[] {
     at += length;
   }
   return batches;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  const CHUNK = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, Math.min(i + CHUNK, bytes.length))));
-  }
-  return btoa(parts.join(""));
 }
 
 /** Raw `HPFG` bytes of a base64 `data` string. */
