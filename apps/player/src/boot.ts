@@ -11,6 +11,7 @@ import { attachInputCapture } from "@haptic/input/dom";
 import {
   applyRuntimeSourceControl,
   bootRuntimeInProcess,
+  createAssetPreloadHost,
   createAssetStatePublisher,
   createGameFramePump,
   createGameSnapshots,
@@ -20,7 +21,6 @@ import {
   captureConsoleLogs,
   diagnosticSourceKey,
   readinessToRuntime,
-  ReliantLoads,
   runtimePort,
   viewToRuntimeCallbacks,
   type RuntimeDriver,
@@ -764,7 +764,7 @@ function initializePlayer(
       if (!applyPlayerActiveScene(handle, game.scenes, { type: "activeScene", sceneAssetGuid }, hostSceneGuid, receivedActiveScene, content.audioReverbByScene)) {
         throw new Error("The requested scene is not available in this build.");
       }
-      if (game.acquireScene && sceneAssetGuid !== startup) reliant.after(() => { if (!halted) { handle.releaseInitialSources(); game.releaseStartup?.(); refreshSourceContent(); publishAssetStates(); } });
+      if (game.acquireScene && sceneAssetGuid !== startup) preloads.afterReliant(() => { if (!halted) { handle.releaseInitialSources(); game.releaseStartup?.(); refreshSourceContent(); publishAssetStates(); } });
       hostSceneGuid = sceneAssetGuid;
       receivedActiveScene = true;
     },
@@ -1024,14 +1024,7 @@ function initializePlayer(
   } : undefined;
   const sceneSources = acquireScene ? createSceneSourceHost({ acquireScene, send: control => worker?.postControl(control) }) : undefined;
   own(() => sceneSources?.dispose());
-  const preloads = new Map<string, { controller: AbortController; release?: () => void }>();
   const preparingPreloads = new Map<string, Set<string>>();
-  /** A global Scene Layer's actor outlives the first Scene, whose sources its own load may still rely on. */
-  const reliant = new ReliantLoads();
-  const preloadResult = (result: { preloadId: string; success: boolean; error?: string; progress?: number }) => {
-    if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
-    else runtime?.notifyAssetPreloadResult(result);
-  };
   const catalogGuids = manifest.assets.map(entry => entry.guid);
   // Every Audio voice publishes its own assets' states, every command load all of them.
   const assetStates = createAssetStatePublisher({ worker: () => worker, runtime: () => runtime, catalog: catalogGuids });
@@ -1043,64 +1036,48 @@ function initializePlayer(
     assetStates.publish(changed, (guid) => preparing.has(guid) ? "loading" : resourceFailures.has(guid) ? "failed" : game.assets.getLoadState(guid));
   };
   if (game.onSourcesChanged) own(game.onSourcesChanged(() => { if (!halted) { refreshSourceContent(); publishAssetStates(); } }));
-  const releasePreload = (id: string) => {
-    const request = preloads.get(id);
-    if (!request) return;
-    preloads.delete(id);
-    preparingPreloads.delete(id);
-    request.controller.abort();
-    request.release?.();
-    if (!halted) { refreshSourceContent(); publishAssetStates(); }
-    reliant.settle(id);
-  };
-  own(() => { for (const id of preloads.keys()) releasePreload(id); });
-  const receivePreload = (command: { type: string } & Record<string, unknown>): boolean => {
-    if (command.type === "assetPreloadRelease") { releasePreload(String(command.preloadId)); return true; }
-    if (command.type !== "assetPreload") return false;
-    const preloadId = String(command.preloadId);
-    const ids = Array.isArray(command.assetGuids) ? command.assetGuids.filter((id): id is string => typeof id === "string") : [];
-    const priority = command.priority === "gameplay" || command.priority === "background" ? command.priority : "preload";
-    releasePreload(preloadId);
-    const request: { controller: AbortController; release?: () => void } = { controller: new AbortController() };
-    preloads.set(preloadId, request);
-    if (ids.length && ids.every(id => assetStates.told(id) === "ready")) reliant.begin(preloadId);
-    preparingPreloads.set(preloadId, requiredGameAssets(manifest, ids));
-    clearResourceFailures(ids);
-    publishAssetStates();
-    const report = risingProgress(progress => { if (preloads.get(preloadId) === request) preloadResult({ preloadId, success: true, progress }); });
-    void (async () => {
-      if (!game.acquireAssets) throw new Error("This player does not provide demand-driven asset loading.");
-      const source = await game.acquireAssets(ids, { consumer: "the game's scripts", signal: request.controller.signal, priority,
+  const preloads = createAssetPreloadHost({
+    worker: () => worker,
+    runtime: () => runtime,
+    ready: (guid) => assetStates.told(guid) === "ready",
+    unavailable: "This player does not provide demand-driven asset loading.",
+    load: game.acquireAssets ? async ({ assetGuids, signal, priority, filesRead, prepared }) => {
+      const ids = [...assetGuids];
+      const source = await game.acquireAssets!(ids, { consumer: "the game's scripts", signal, priority,
         // Progress changes no published state: the preload's closure stays loading until it settles.
-        onProgress: ({ completed, total }) => report(sourceFilesProgress(completed / total)),
+        onProgress: ({ completed, total }) => filesRead(completed / total),
       });
       let releaseRender: (() => void) | undefined;
       try {
-        request.controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         // A preload is a latent spawn's (Spawn Actor, a Class load): it resolves with the actor's variants compiled.
-        releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, ids))), { prepare: true, warm: true, signal: request.controller.signal, priority,
-          onProgress: progress => report(sourcePreparationProgress(progress)) });
-        request.controller.signal.throwIfAborted();
-        request.release = () => { releaseRender?.(); source.release(); };
+        releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, ids))), { prepare: true, warm: true, signal, priority, onProgress: prepared });
+        signal.throwIfAborted();
         clearResourceFailures(requiredGameAssets(manifest, ids));
         await refreshSourceContent();
         await measureLayoutFonts();
-        request.controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         // Prepared: a command source load may share it past this preload's release, which then refreshes the content.
-        request.release = holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
-        preparingPreloads.delete(preloadId);
-        publishAssetStates();
-        preloadResult({ preloadId, success: true, progress: 1 });
-        reliant.settle(preloadId);
+        return holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
       } catch (error) { releaseRender?.(); source.release(); throw error; }
-    })().catch((error: unknown) => {
-      if (preloads.get(preloadId) !== request) return;
-      for (const id of ids) if (![...heldSources].some(held => held.closure.has(id))) resourceFailures.add(id);
-      releasePreload(preloadId);
-      preloadResult({ preloadId, success: false, error: error instanceof Error ? error.message : String(error) });
-    });
-    return true;
-  };
+    } : null,
+    // The loader's errors name the damaged asset themselves; the label names the ones the game asked for.
+    failure: (error) => ({ error: error instanceof Error ? error.message : String(error) }),
+    started: ({ preloadId, assetGuids }) => {
+      preparingPreloads.set(preloadId, requiredGameAssets(manifest, [...assetGuids]));
+      clearResourceFailures(assetGuids);
+      publishAssetStates();
+    },
+    loaded: ({ preloadId }) => { preparingPreloads.delete(preloadId); publishAssetStates(); },
+    failing: ({ assetGuids }) => { for (const id of assetGuids) if (![...heldSources].some(held => held.closure.has(id))) resourceFailures.add(id); },
+    dropped: ({ preloadId }) => {
+      preparingPreloads.delete(preloadId);
+      if (!halted) { refreshSourceContent(); publishAssetStates(); }
+    },
+    repeated: "restart",
+    waitersFirst: false,
+  });
+  own(() => preloads.dispose());
   // Runtime fallback for a Complex Collision Model the content scan missed. The
   // answer is asynchronous, so it never re-enters the requesting physics tick.
   const answerComplexCollision = (guid: string) => queueMicrotask(() => void (async () => {
@@ -1168,7 +1145,7 @@ function initializePlayer(
       if (request) { pendingSourceRequests.delete(requestId); if (command.success === true) request.resolve(); else request.reject(new Error(String(command.error ?? "Compiled Class source preparation failed."))); }
       return;
     }
-    if (receivePreload(command)) return;
+    if (preloads.receive(command as never)) return;
     if (sceneSources?.receive(command as never)) return;
     if (command.type === "saveStorageRequest") { saveServer.receive(command.request as import("@haptic/core").SaveStorageRequest); return; }
     bridgeRate.note();
