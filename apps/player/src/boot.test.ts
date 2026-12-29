@@ -1261,6 +1261,8 @@ describe("player startup and Stop ownership", () => {
       expect(onConsoleEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: "log", message: "goodbye" }));
       say({ type: "diagnostic", code: "runtime.uncaught", severity: "error", message: "end failed", frameId: 1 });
       expect(onDiagnostic.mock.lastCall![0]).toEqual([expect.objectContaining({ message: "end failed" })]);
+      // A Preview Build's console lists it too, as it does while the game runs.
+      expect(onConsoleEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: "diagnostic", message: "end failed" }));
       expect(ended).toBe(false);
       expect(worker.terminate).not.toHaveBeenCalled();
       say({ type: "runtimeStopped" });
