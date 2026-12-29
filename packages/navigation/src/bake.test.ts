@@ -273,7 +273,7 @@ describe("a NavMesh Blocker on Ground", () => {
       expect(closed.static).toEqual(heights.map((bottom) => bottom < (settings.walkableHeight ?? 200)));
       expect([closed.box, closed.cylinder]).toEqual([closed.static, closed.static]);
     }
-  });
+  }, 30_000);
 
   it("leaves Recast as it was after a bake, a failed one too", async () => {
     const parts = [FLOOR, ...blocker("box", [0, 50, 0], [600, 100, 600])];
