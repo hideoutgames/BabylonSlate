@@ -29,6 +29,7 @@ In a [Material](material.md), sample the asset with a [Texture Sample](../script
 ## Notes
 
 - A Material preview shows a Render Target Texture as black, because the preview has no scene to capture.
+- Scene, Scene Layer and Prefab viewports show the Render Target Texture a Material samples as soon as you pick it, before you save the Material.
 
 ## Related
 

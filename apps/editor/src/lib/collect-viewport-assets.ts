@@ -97,8 +97,6 @@ export interface ViewportAssetOptions {
   effectsAssetGuids?: readonly string[];
   /** Editor Texture LOD; the stored Engine Settings when absent. */
   editorLod?: EditorTextureLod;
-  /** Also read what an open tab's unsaved content names, before it is saved. */
-  followUnsavedReferences?: boolean;
   /** Stops the collection between its steps. */
   signal?: AbortSignal;
 }
@@ -111,7 +109,8 @@ function started<T>(work: Promise<T>): Promise<T> {
 
 /**
  * Reads the assets a viewport needs to draw `scene`: those its components, settings and rendering effects name and what
- * those need in turn (`sceneViewportRequiredAssets`), and no other asset of the project.
+ * those need in turn, an open tab's unsaved content included (`sceneViewportRequiredAssets`), and no other asset of the
+ * project.
  *
  * Independent collectors read at once. When no open Model or Water tab can introduce unindexed references, Materials
  * and Textures start immediately from the transitive header closure instead of waiting behind a 3-deep waterfall. The
@@ -127,7 +126,7 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
     ...effectsAssetGuids,
     ...bitmapFonts,
     ...fontGuidsForSceneRepresentation([scene], fontSources, "msdf", defaultFontGuid),
-  ], options.followUnsavedReferences ? openDocuments : []);
+  ], openDocuments);
   const hasOpenModelOrWater = openDocuments.some((doc) => doc.ref.kind === "model" || doc.ref.kind === "water");
   const { materials: requiredMaterialGuids, textures: prefetchedTextureGuids } = requiredMaterialsAndTextures(required, catalog);
   const readTextures = (guids: readonly string[]) =>

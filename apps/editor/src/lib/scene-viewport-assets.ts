@@ -11,7 +11,7 @@ const resourceTypes = new Set(["Water", "Material", "MaterialInstance", "Materia
 
 /**
  * Live authored values choose roots; deferred Scene/prefab references stay cold. Saved headers say what each asset
- * needs in turn; with `openDocuments`, an open tab's unsaved content does too.
+ * needs in turn; an open tab's unsaved content in `openDocuments` does too.
  */
 export function sceneViewportRequiredAssets(
   scene: SerializedScene,

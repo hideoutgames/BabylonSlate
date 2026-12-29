@@ -69,18 +69,17 @@ describe("collectViewportAssets", () => {
     expect(new Map(held.asked).get("materials")).toEqual(["lake-surface"]);
   });
 
-  it("follows what an open tab names before it is saved only when asked to", async () => {
-    const open = [{ ref: { kind: "material", path: "assets/wood.hasset" }, content: { nodes: [{ id: "t", type: "param.texture", properties: { textureGuid: "monitor" } }], edges: [] } }];
-    const scene = sceneWith(["MeshComponent", { materialGuid: "wood" }]);
-    const required = async (options: Partial<ViewportAssetOptions>) => {
-      const held = heldCollectors(open);
-      const work = collect(held, scene, { catalog: [...CATALOG, asset("RenderTargetTexture", "monitor")], ...options });
-      held.release();
-      await work;
-      return new Map(held.asked).get("render targets")!.includes("monitor");
-    };
-    expect(await required({ followUnsavedReferences: true })).toBe(true);
-    expect(await required({})).toBe(false);
+  it("reads the Render Target Texture an open Material names before it is saved", async () => {
+    const held = heldCollectors([
+      { ref: { kind: "material", path: "assets/wood.hasset" }, content: { nodes: [{ id: "t", type: "param.texture", properties: { textureGuid: "monitor" } }], edges: [] } },
+    ]);
+    const work = collect(held, sceneWith(["MeshComponent", { materialGuid: "wood" }]), {
+      catalog: [...CATALOG, asset("RenderTargetTexture", "monitor", ["camera-image"]), asset("RenderTarget", "camera-image"), asset("RenderTargetTexture", "other")],
+    });
+    held.release();
+    await work;
+    expect(new Map(held.asked).get("render targets")).toEqual(expect.arrayContaining(["monitor", "camera-image"]));
+    expect(new Map(held.asked).get("render targets")).not.toContain("other");
   });
 
   it("stops between its steps when the load is aborted", async () => {

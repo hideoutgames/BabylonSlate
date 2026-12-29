@@ -482,7 +482,6 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           collectors,
           catalog: assetRegistry?.list() ?? [],
           defaultFontGuid,
-          followUnsavedReferences: true,
         });
         const { materials } = viewportAssets;
         if (cancelled || engineRef.current !== handle) return;
