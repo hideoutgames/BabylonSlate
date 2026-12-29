@@ -37,7 +37,7 @@ async function dataProject(): Promise<Map<string, Uint8Array>> {
   files.set("assets/ItemStats.datadefinition.hasset", await encodeAssetDocument(
     { type: "DataDefinition", name: "ItemStats", guid: STATS_GUID, version: 1, payload: definition }, { headerPayload: definition }));
   files.set(TREE_FILE, await encodeAssetDocument(
-    { type: "DataTree", name: "Items", guid: TREE_GUID, version: 1, dependencies: [STATS_GUID], payload: tree }, { headerPayload: tree }));
+    { type: "DataTree", name: "Items", guid: TREE_GUID, version: 1, payload: tree }, { headerPayload: tree, dependencies: [STATS_GUID] }));
   return files;
 }
 
