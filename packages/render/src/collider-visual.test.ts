@@ -9,6 +9,7 @@ import {
   createColliderPickMesh,
   createColliderVisualMesh,
   isColliderVisualMesh,
+  placeColliderVisual,
 } from "./collider-visual";
 import { RENDERING_GROUP } from "./sorting";
 import { isUnlitMaterial } from "./unlit-material";
@@ -68,6 +69,24 @@ describe("collider visual", () => {
     // Editor helpers draw without fog.
     expect(material.fogEnabled).toBe(false);
     expect(unlitBinding(dashes[0]!).alpha).toBe(1);
+  });
+
+  it("places a visual at its collider's position, turned and scaled, under its parent", () => {
+    const { scene } = createHandle();
+    const parent = new Mesh("model", scene);
+    parent.position.set(100, 0, 0);
+    const visual = new Mesh("collider", scene);
+    visual.parent = parent;
+    // A quarter turn about Y, which takes +X to -Z.
+    placeColliderVisual(visual, { position: [1, 2, 3], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [2, 3, 4] });
+
+    const world = visual.computeWorldMatrix(true);
+    const at = (x: number, y: number, z: number) =>
+      Vector3.TransformCoordinates(new Vector3(x, y, z), world).asArray().map((value) => Math.round(value * 1e4) / 1e4);
+    expect(at(0, 0, 0)).toEqual([101, 2, 3]);
+    expect(at(1, 0, 0)).toEqual([101, 2, 1]);
+    expect(at(0, 1, 0)).toEqual([101, 5, 3]);
+    expect(at(0, 0, 1)).toEqual([105, 2, 3]);
   });
 
   it("builds dashed rings for a sphere", () => {
