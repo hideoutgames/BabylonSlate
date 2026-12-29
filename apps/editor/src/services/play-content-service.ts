@@ -1,5 +1,4 @@
 import { assetLocations } from "../lib/asset-locations";
-import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
@@ -48,15 +47,15 @@ import { embeddedScriptHost } from "../lib/embedded-script";
 import { extensionNodesFingerprint } from "./extension-nodes";
 import {
   ownedActorsOfScene,
-  ownedGetDiagnostics,
   ownedTimelineClipDispatcherSymbols,
   ownedTimelineClipsOfScene,
   type OwnedActorEntry,
   type OwnedTimelineClipEntry,
 } from "../lib/owned-actor-gets";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
+import type { ScriptGraphRows } from "../lib/script-graph-diagnostics";
 import { typeScriptStripperFor } from "../lib/typescript-strip";
-import { timelineGraphDiagnostics, timelineScriptAssets, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
+import { timelineScriptAssets, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
 import {
   downsampleTextureToRawRgba,
   supportsWorkerTextureDownsample,
@@ -119,7 +118,6 @@ import {
   classMemberSymbolsFromGraphs,
   knownClassIdSet,
   uniqueMemberSymbols,
-  validateSerializedGraph,
 } from "./graph-validation";
 import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
@@ -298,8 +296,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   const { documents: documentService, project: projectService, readAssetChunk } = options;
   const compileCache = new GraphScriptCompileCache();
   // Memoize graph validation per SerializedGraph object & validation catalog fingerprint so
-  // repeat Play starts with unchanged graphs skip re-running validateSerializedGraph.
-  const validationCache = new WeakMap<SerializedGraph, { key: string; diagnostics: readonly Diagnostic[] }>();
+  // repeat Play starts with unchanged graphs skip re-running their checks.
+  const validationCache = new WeakMap<SerializedGraph, { key: string; rows: ScriptGraphRows }>();
   /**
    * Per Animation Graph path of the last closure Play compiled: the content its rows were checked in, what else the check
    * read, and the rows.
@@ -834,6 +832,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       scriptInterfaces,
       knownClassIds: [...knownClassIds].sort(),
       classNames,
+      // Rows about Class Defaults name a Class by its asset, and Timeline nodes name what the Timeline Assets hold.
+      classAssetNames: assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [[asset.path, asset.header.name]] : []),
+      timelineAssets,
       inputAssets,
       globalEvents,
       animGraphs: animGraphCatalog,
@@ -852,67 +853,47 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([id, graph]) => [id, parentOf(id) ?? null, objectIdentity(graph)]),
     }));
-    const diagnostics = documents.flatMap((doc) => {
-      const assetGuid = doc.path;
-      const graphId = documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path });
+    // The editor's own check, loaded with the first compile. Play passes its own Classes and names, and no Model documents:
+    // the warnings about components that need each other stay in the editor.
+    const { scriptGraphRows } = await import("../lib/script-graph-diagnostics");
+    const catalogs = {
+      parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs: animGraphCatalog, sceneDocuments,
+      sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
+    };
+    const checks = documents.map((doc): ScriptGraphRows => {
+      const embedded = "documentKind" in doc ? doc as EmbeddedScriptDocument : undefined;
+      const documentKind = embedded?.documentKind ?? "graph";
+      const graphId = documentId({ kind: documentKind, path: doc.path });
       const classId = doc.classId ?? classIdForGraphPath(doc.path);
-      const cacheKey = `${validationCatalogKey}\0${assetGuid}\0${graphId}\0${classId}`;
+      const cacheKey = `${validationCatalogKey}\0${doc.path}\0${graphId}\0${classId}\0${doc.parentClassId ?? ""}`;
       const cached = validationCache.get(doc.content);
-      if (cached && cached.key === cacheKey) return [...cached.diagnostics];
-      const computed = validateSerializedGraph(doc.content, {
-        assetGuid,
-        graphId,
+      if (cached && cached.key === cacheKey) return cached.rows;
+      const rows = scriptGraphRows({
+        graph: doc.content,
+        content: doc.content,
+        documentKind,
+        documentId: graphId,
+        assetGuid: doc.path,
+        asset: projectService.registry?.getByPath(doc.path),
         classId,
-        hierarchy,
+        parentClass: doc.parentClassId ?? null,
+        catalogs,
         members: memberSymbols,
         knownClassIds,
         classNames,
-        scriptInterfaces,
-        inputAssets,
-        globalEvents,
-        animGraphs: animGraphCatalog,
-        saveGameDefinition,
-        dataAssets,
-        enums: typeSchemas.enums,
-        structs: typeSchemas.structs,
-        dataDefinitions: typeSchemas.dataDefinitions,
-        materialDomains,
-        parentOf,
-        otherClassGraphs: classGraphs,
-        subsystemClasses,
+        ownedActors: embedded?.ownedActors,
+        ownedTimelineClips: embedded?.ownedTimelineClips,
         transformScriptBody,
         colorPalettes,
-        assetLocations: locations,
+        assetRegistry: projectService.registry,
+        modelDocuments: undefined,
       });
-      validationCache.set(doc.content, { key: cacheKey, diagnostics: computed });
-      return [...computed];
+      // A Scene's script is read as a new object each time, so only a Class's rows are found again.
+      if (!embedded) validationCache.set(doc.content, { key: cacheKey, rows });
+      return rows;
     });
-    for (const doc of documents) {
-      diagnostics.push(...timelineGraphDiagnostics(doc.content, timelineAssets, {
-        assetGuid: doc.path,
-        graphId: documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path }),
-      }));
-    }
-    // Class Defaults and a Class's own Switcher entries whose variable is gone or no longer takes them, or that name a
-    // deleted Enum member: warnings. Scenes' and raw documents' stored values are Play's content checks (`checkPlayContent`).
-    const classAssetNames = new Map((projectService.registry?.list() ?? [])
-      .filter((asset) => isClassAssetType(asset.header.type)).map((asset) => [classIdForGraphPath(asset.path), asset.header.name]));
-    const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas, classLabel: (classId: string) => classAssetNames.get(classId) };
-    for (const doc of classDocuments) {
-      const switcher = doc.content.actorDefaults?.properties;
-      if (!doc.content.classDefaults && !switcher) continue;
-      const classId = doc.classId ?? classIdForGraphPath(doc.path);
-      const className = projectService.registry?.getByPath(doc.path)?.header.name ?? classId;
-      const anchor = { assetGuid: doc.path, graphId: documentId({ kind: "graph", path: doc.path }) };
-      diagnostics.push(...classDefaultsDiagnostics(doc.content, className, doc.parentClassId ?? parentOf(classId), valueContext, anchor));
-      // A Switcher Class's own entries (its Prefab Root's Scene Layer Actors).
-      diagnostics.push(...switcherEntryValueDiagnostics(switcher, className, valueContext, anchor));
-    }
-    for (const doc of embeddedDocuments) {
-      diagnostics.push(...ownedGetDiagnostics(doc.content, doc.ownedActors,
-        { assetGuid: doc.path, graphId: documentId({ kind: doc.documentKind, path: doc.path }) },
-        doc.documentKind === "scene" ? "Scene" : "Scene Layer", doc.ownedTimelineClips));
-    }
+    // Each check's rows of every script together, as Play's dialog lists them.
+    const diagnostics = (["graph", "timelines", "values", "owned"] as const).flatMap((found) => checks.flatMap((rows) => rows[found]));
     if (compileOptions?.checkAnimGraphs && animDocuments.length > 0) {
       diagnostics.push(...await checkAnimGraphDocuments(animDocuments, openDocuments, sourceProject ?? options.projectDocument()));
     }
