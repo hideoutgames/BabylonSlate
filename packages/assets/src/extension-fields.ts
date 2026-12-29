@@ -2,6 +2,7 @@ import { EXTENSION_GRAPH_PAYLOAD_KEY, isExtensionJsonValue, type ExtensionJsonVa
 import { normalizeExtensionClasses, normalizeExtensionEnums } from "./extension-classes";
 import { normalizeExtensionGraphTypes, type ExtensionGraphTypeContribution } from "./extension-graph-types";
 import { normalizeExtensionCall, type ExtensionPinScope } from "./extension-pin-types";
+import { optionalText, record, text } from "./manifest-readers";
 
 /**
  * The declarative field schema extensions use for Project Settings categories
@@ -235,20 +236,6 @@ const FIELD_TYPES: readonly ExtensionFieldType[] = [
 /** Key every struct list item keeps its stable id under; never a sub-field id. */
 export const EXTENSION_LIST_ITEM_ID = "id";
 const LIST_ITEM_ID_PREFIX = "item-";
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${what} must be an object.`);
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${what} is required.`);
-  return value.trim();
-}
-
-function optionalText(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
 
 function finite(value: unknown, what: string): number | undefined {
   if (value === undefined) return undefined;
