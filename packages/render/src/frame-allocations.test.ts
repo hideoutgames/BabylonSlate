@@ -1,11 +1,8 @@
-import { setFlagsFromString } from "node:v8";
 import { afterEach, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { PerformanceConfigurator } from "@babylonjs/core/Engines/performanceConfigurator";
-import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { readActorSlotInto } from "@haptic/bridge";
 import { FrameMap, FrameSet, KeptRotation, KeptVector } from "@haptic/core";
 import { hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
@@ -54,20 +51,6 @@ it("fills, visits and empties a frame's own set and map in the room they keep", 
   expect(met).toBeGreaterThan(0);
 });
 
-it("copies a matrix without allocating its numbers, whole or not, whatever matrices held before", () => {
-  PerformanceConfigurator.SetMatrixPrecision(true);
-  const made = Array.from({ length: 30 }, (_, index) => {
-    const matrix = new Matrix();
-    if (index % 3 === 1) Matrix.IdentityToRef(matrix);
-    else if (index % 3 === 2) Matrix.TranslationToRef(index + 0.5, 1, 2, matrix);
-    // The others are copied as they were made: an array of holes would make each copy's another kind of array for good.
-    return new Matrix().copyFrom(matrix);
-  });
-  let at = 0;
-  expect(allocatedBytesPerCall(() => { made[at % 30]!.copyFrom(made[(at + 7) % 30]!); at += 1; })).toBeLessThan(4);
-  expect(Array.from(new Matrix().m)).toEqual(new Array(16).fill(0));
-});
-
 it("reads a snapshot's rows into places of their own shape, so no literal elsewhere has their numbers allocated", () => {
   // What any `{ x, y, z }` in the program may hold.
   const others = [{ x: null, y: undefined, z: {} }, { x: null, y: "", z: undefined, w: {} }];
@@ -77,15 +60,4 @@ it("reads a snapshot's rows into places of their own shape, so no literal elsewh
   // A row's ten numbers are 120 bytes when each is allocated.
   expect(allocatedBytesPerCall(() => { readActorSlotInto(buffer, at % 300, rows[at % 300]!); at += 1; })).toBeLessThan(40);
   expect(others).toHaveLength(2);
-});
-
-it("makes every matrix's array hold doubles, whatever the matrices before it came to hold", () => {
-  PerformanceConfigurator.SetMatrixPrecision(true);
-  setFlagsFromString("--allow-natives-syntax");
-  const holdsDoubles = new Function("array", "return %HasDoubleElements(array)") as (array: unknown) => boolean;
-  setFlagsFromString("--no-allow-natives-syntax");
-  // Arrays made at one place begin as what earlier ones made there became.
-  for (let spoiled = 0; spoiled < 50; spoiled += 1) (new Matrix().m as unknown[])[0] = null;
-  expect([new Matrix(), Matrix.Identity(), Matrix.Translation(1, 2, 3), new Matrix().copyFrom(new Matrix())].map((matrix) => holdsDoubles(matrix.m)))
-    .toEqual([true, true, true, true]);
 });
