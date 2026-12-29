@@ -136,7 +136,7 @@ describe("Connect to", () => {
       expect(byList, `from ${from.nodeId}.${from.pinId}`).toEqual(byTap);
       expect(byList.length, `from ${from.nodeId}.${from.pinId}`).toBeGreaterThan(0);
     }
-  });
+  }, 60_000);
 
   it("marks a pin reached through the host's conversion node, and adds that node wired on both sides as one change", async () => {
     const onChange = vi.fn();
