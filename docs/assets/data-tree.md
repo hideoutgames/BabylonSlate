@@ -33,7 +33,7 @@ Double-tap a Data Tree to open it.
 
 ## Notes
 
-- Scripts find entries by their name path from the root, such as `Weapons/Swords/Iron Sword`. Paths are case-sensitive. Renaming or moving an entry changes its path.
+- Scripts find entries by their name path from the root, such as `Weapons/Swords/Iron Sword`. Paths are case-sensitive. Renaming or moving an entry changes its path. A [Data Tree Entry](../scripting/data.md#an-entry-in-a-variable) value picked in the editor follows its entry to the new path; a path typed on a node does not.
 - New entries start from the Definition's defaults, then keep their own values.
 - Each value belongs to its field itself, not to the field's name, so renaming a field in the Definition keeps every entry's value with nothing to apply.
 - When a Definition changes in another way, an entry shows **Definition Changed**. Choose **Review Changes** to open **Update Entry Fields**, which lists what changed, then **Apply Changes**.

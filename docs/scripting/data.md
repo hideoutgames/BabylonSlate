@@ -16,7 +16,7 @@ Scripts find entries by their name path from the tree root, such as `Weapons/Swo
 
 - Paths are exact and case-sensitive. They leave out the tree's own name and have no leading or trailing slash.
 - An empty path means the tree root.
-- Renaming or moving an entry changes its path and the paths of its children. Nodes that still use an old path show it as missing until you pick the entry again.
+- Renaming or moving an entry changes its path and the paths of its children. Nodes that still use an old path show it as missing until you pick the entry again. A [Data Tree Entry](#an-entry-in-a-variable) value follows the entry instead.
 
 ## Read data in scripts
 
@@ -45,6 +45,23 @@ The **Data Definition** pin cannot be connected, because a connection could not 
 | [Get Data Parent](class/get-data-parent.md) | Returns the path of an entry's parent. |
 
 A tree loads with its class when it is chosen on the node or comes from a variable of the same class. Any other tree, such as one returned by another object or an Asset Registry search, must be loaded first, with **Read Unknown Data Entry (Async)** or [Load Asset (Async)](class/load-asset-async.md).
+
+## An entry in a variable
+
+The built-in Structure **Data Tree Entry** holds a Data Tree and one of its entries, such as the weapon a character starts with. Choose **Structure / Data Definition** as the type of a variable, a Structure or Data Definition field, a Save Game field or a function's input, then pick **Data Tree Entry** under **Record Type**. Arrays and Maps can hold it too.
+
+| Row | What it holds |
+| --- | --- |
+| **Tree** | The Data Tree. |
+| **Entry** | An entry of that tree, picked from its paths. It is disabled until a **Tree** is chosen. When you pick another Tree, the entry stays if the new tree has one at the same path and is cleared if not. |
+
+To read the entry, wire the variable into **Break Data Tree Entry**, then its **Tree** and **Entry** into the **Tree** and **Entry Path** of a **Read** *Name* **Data** node, and choose the **Data Definition** on that node. **Make Data Tree Entry** and **Set Data Tree Entry Members** build a value: with a Tree picked on the node, their **Entry** pin lists its entries. An input that takes a whole Data Tree Entry shows both pickers on the node.
+
+- A value you pick in the editor follows its entry: rename or move the entry, and the value shows the new path and your game reads the same entry.
+- The tree loads with whatever holds the value: a Class, a Scene, a node or another Data Tree. In a Save Game field it does not, as with an Asset field.
+- When the entry is removed, **Entry** shows **Missing Entry** with the path it was picked at, and **Compiler Results** shows a warning that names where the value is. When the Data Tree is deleted, the value is cleared.
+- A value your game builds while it runs, with Make or Set Members, holds the path alone, so it does not follow a rename. A path typed or picked on one of those nodes does not either.
+- A saved game keeps the path it was saved with: renaming the entry in a later version of your game does not change saves already on a device.
 
 ## Records in variables
 
