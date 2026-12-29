@@ -1,3 +1,4 @@
+import { movableBuffer } from "@haptic/core";
 import {
   runDesktopPackage,
   type DesktopPackageReply,
@@ -12,12 +13,6 @@ export type DesktopPackageWorkerHandle = Pick<Worker, "postMessage" | "terminate
 
 function createModuleWorker(): DesktopPackageWorkerHandle {
   return new Worker(new URL("./desktop-package.worker.ts", import.meta.url), { type: "module" });
-}
-
-/** A buffer that only these bytes view, which can move to the worker instead of being copied. */
-function movableBuffer(bytes: Uint8Array): ArrayBuffer[] {
-  const { buffer } = bytes;
-  return buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === buffer.byteLength ? [buffer] : [];
 }
 
 /**
