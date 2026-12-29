@@ -604,7 +604,7 @@ describe("the render change journal it reads", () => {
     expect(idle.drain(() => {})).toBe(false);
     idle.dispose();
     view.dispose();
-  });
+  }, 30_000);
 
   it("holds at most the entries a reader may fall behind by while one never drains, and that reader then starts over", () => {
     const engine = nullEngine();

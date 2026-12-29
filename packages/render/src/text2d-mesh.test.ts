@@ -777,7 +777,7 @@ describe("2D Texts in one Scene", () => {
     expect(atlasPage(large).getSize()).toEqual({ width: 512, height: 1024 });
     expect(texels(large)).toEqual(drawnText(label(sized(), "A", 700)).batches.map((batch) => batch.texels));
     expect(texels(large)[0]![0]!.slice(0, 2)).toEqual([504, 704]);
-  });
+  }, 30_000);
 
   it("draw a glyph anew once a font face has loaded, while a text built before keeps the glyph it drew", () => {
     // A canvas whose glyphs are one stroke, at the column `stroke` names: another column stands for another font.

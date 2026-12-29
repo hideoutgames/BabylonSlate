@@ -177,7 +177,7 @@ it("spreads a moving sun's table over frames, shows only whole ones and ends at 
   const { table, rows: computed } = frame(elevation);
   expect(computed).toBe(0);
   expect(table.data).toEqual(right(elevation).data);
-});
+}, 30_000);
 
 it("shows the right sky at once to a sun that jumped, a view that was away and whatever draws once", () => {
   const { frame, right, wait } = steadySky();

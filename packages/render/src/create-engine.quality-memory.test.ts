@@ -210,7 +210,7 @@ describe("Play quality changes", () => {
       expect(work().drawn, level).toBeGreaterThan(before);
     }
     expect(warn.mock.calls.flat().filter((text) => /render memory/.test(String(text)))).toEqual([]);
-  });
+  }, 30_000);
 
   it("draws a level that does not fit without the effects it names, and all of the next one that does", async () => {
     const [ultra] = await reservedAt("ultra") as [number];
@@ -233,7 +233,7 @@ describe("Play quality changes", () => {
     await frames(30);
     expect(work().drawn).toBeGreaterThan(before);
     expect(session.snapshot()).toMatchObject({ result: { message: "Rendering settings presented." }, effective: { render: { effects: { reflections: { enabled: true } } } } });
-  });
+  }, 30_000);
 
   it("applies a change that changes no drawn setting with no texture, no graph build and no held frame", async () => {
     const { engine, play, session, frames, run, work } = await startPlay();

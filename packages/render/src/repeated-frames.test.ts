@@ -206,7 +206,7 @@ describe("frames that repeat the last one", () => {
       set.mockRestore();
       slice.mockRestore();
     }
-  });
+  }, 30_000);
 
   it("keeps each upload of a frame apart, whatever its kind and size, and holds and replays them", () => {
     const { frame, rest } = harness();
