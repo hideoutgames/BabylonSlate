@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { parseMapDefaultEntries } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, parseMapDefaultEntries } from "@haptic/core";
 import { curveKindForStruct, defaultValueForMember, rangeKindForStruct, structFieldKey, structInstanceDefault, type StructField } from "@haptic/scripting";
 import { AssetPicker, ClassPicker, EntryListEditor, PropertyGrid, humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -62,7 +62,7 @@ export function DataValueEditor({ field, value, defaultValue, onChange, label, p
       />}
     </FieldSet>;
   }
-  const nested = field.typeId === "struct" && field.typeClassId && !["engine:TagContainer", "engine:InputType"].includes(field.typeClassId) &&
+  const nested = field.typeId === "struct" && field.typeClassId && !["engine:TagContainer", "engine:InputType", ENGINE_DATA_TREE_ENTRY_STRUCT_ID].includes(field.typeClassId) &&
     !rangeKindForStruct(field.typeClassId) && !curveKindForStruct(field.typeClassId) ? catalog.schemas.structs[field.typeClassId] : undefined;
   if (nested) {
     const nestedShared = { ...shared, visitedDefinitions: new Set([...visitedDefinitions, field.typeClassId!]) };

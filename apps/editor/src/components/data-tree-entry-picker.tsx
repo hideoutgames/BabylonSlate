@@ -3,6 +3,8 @@ import { ChevronDownIcon, FolderTreeIcon } from "lucide-react";
 import { SearchDialog } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
+import { normalizeDataTreeEntryRef, resolveDataTreeEntryRef, type DataTreeEntryRef } from "@haptic/core";
+import { useDataEntryPaths, useDataTrees } from "../context/data-tree-catalog-context";
 import type { DataGraphTreeEntry } from "../lib/data-graph";
 
 type Entry = Pick<DataGraphTreeEntry, "id" | "path" | "effectiveDefinitionGuid">;
@@ -45,4 +47,21 @@ export function DataTreeEntryField({ value, onChange, entries, includeRoot = fal
     <DataTreeEntryPicker open={open && !disabled} onOpenChange={setOpen} entries={entries} includeRoot={includeRoot}
       onPick={(path) => { if (!disabled) onChange(path); }} testId={testId ? `${testId}-picker` : undefined} />
   </Field>;
+}
+
+/**
+ * The Entry of a Data Tree Entry value, picked among the entries of its Tree: shows the entry's current path, following
+ * a rename, and stores the picked entry's id beside its path. Disabled while the value has no Tree.
+ */
+export function DataTreeEntryValueField({ value, onChange, label = "Entry", disabled = false, id, testId }: {
+  value: unknown; onChange: (value: DataTreeEntryRef) => void; label?: string; disabled?: boolean; id?: string; testId?: string;
+}) {
+  const ref = normalizeDataTreeEntryRef(value);
+  const entries = useDataTrees().find((tree) => tree.guid === ref.Tree)?.entries ?? [];
+  const { path } = resolveDataTreeEntryRef(ref, useDataEntryPaths());
+  return <DataTreeEntryField value={path} entries={entries} disabled={disabled || !ref.Tree} hideLabel label={label} id={id} testId={testId}
+    onChange={(picked) => {
+      const entry = entries.find((candidate) => candidate.path === picked);
+      if (entry) onChange({ Tree: ref.Tree, Entry: entry.path, EntryId: entry.id });
+    }} />;
 }
