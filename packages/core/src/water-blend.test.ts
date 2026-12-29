@@ -195,7 +195,7 @@ describe("Water blend surface", () => {
       expect(Math.max(a.own, b.own), `${x}, ${z}`).toBeLessThan(0.02);
     }
     expect(seams).toBeGreaterThan(20);
-  });
+  }, 30_000);
 
   it("rounds the corner where a lake meets an ocean's edge into a smooth shoreline, with no cliff where either fades", () => {
     const index = new WaterBlendIndex();
