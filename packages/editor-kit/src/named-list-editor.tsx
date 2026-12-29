@@ -38,8 +38,8 @@ const ROW_CONTROL =
   "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
 /** A name field as tall as the buttons beside it (an Input is 32px on its own). */
 const ROW_FIELD = `${ROW_CONTROL} h-[var(--chrome-row,28px)]`;
-/** A row's name or item; the row's actions go under it in a panel too narrow for both. */
-const ROW_ITEM = "min-w-[min(100%,5rem)] flex-1";
+/** A row's name or item; the row's actions go under it in a panel too narrow for both, sooner beside larger touch buttons. */
+const ROW_ITEM = "min-w-[min(100%,5rem)] flex-1 pointer-coarse:min-w-[min(100%,8rem)]";
 
 function moveItem(values: readonly string[], index: number, delta: number): string[] {
   const nextIndex = index + delta;
