@@ -170,3 +170,49 @@ test("Tab and Shift+Tab bring a node far outside the view into it, and keep the 
   await expect(node(0)).toHaveCount(0);
   await expect(node(6_000)).toBeFocused();
 });
+
+test("Connect to adds a node with the keyboard alone: it is wired, focused and one undo step", async ({ page }) => {
+  await openGraph(page, GRAPH);
+  const editor = page.getByTestId("graph-editor");
+  const nodes = editor.locator(".react-flow__node");
+  const links = editor.locator(".react-flow__edge");
+  await expect(nodes).toHaveCount(3);
+  const delay = editor.getByRole("group", { name: "Delay", exact: true });
+  await delay.focus();
+  await page.keyboard.press("Alt+k");
+  const search = page.getByTestId("graph-link-menu-search");
+  const subject = page.getByTestId("graph-link-menu-subject");
+  await expect(page.getByRole("dialog", { name: "Pin to Connect" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(subject).toHaveText("Delay › Then");
+  // Typing what no pin is called leaves the one row Enter takes.
+  await page.keyboard.type("branch");
+  await expect(page.getByTestId("graph-link-menu").getByRole("treeitem")).toHaveText(["Add Node…"]);
+  await page.keyboard.press("Enter");
+  const addNode = page.getByTestId("node-palette-search");
+  await expect(addNode).toBeFocused();
+
+  // Escape goes back to the list, and from there forward again.
+  await page.keyboard.press("Escape");
+  await expect(subject).toHaveText("Delay › Then");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("branch");
+  await page.keyboard.press("Enter");
+  await expect(addNode).toBeFocused();
+  await page.keyboard.type("Branch");
+  await expect(page.getByRole("treeitem", { name: /^Branch/, selected: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+
+  await expect(nodes).toHaveCount(4);
+  await expect(links).toHaveCount(2);
+  const branch = editor.getByRole("group", { name: "Branch", exact: true });
+  await expect(branch).toBeFocused();
+  await expect(branch).toBeInViewport();
+  await expect(page.getByTestId("graph-notice")).toHaveText("Added Branch. Connected Delay › Then to Branch › Exec.");
+  // The focus stays there once both menus are gone.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(branch).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(nodes).toHaveCount(3);
+  await expect(links).toHaveCount(1);
+});

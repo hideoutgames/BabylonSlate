@@ -113,7 +113,7 @@ import {
   zipPinRows,
 } from "./graph-nodes";
 import { GraphLinkMenu, type GraphLinkMenuRequest } from "./graph-link-menu";
-import { onlyFreePin, pinChoices, readingOrder, type LinkNode } from "./graph-keyboard-links";
+import { nodeNames, onlyFreePin, pinChoices, readingOrder, type LinkNode } from "./graph-keyboard-links";
 import { attachGraphTabOrder, focusGraphNode, graphNodeElement } from "./graph-tab-order";
 import { dimReplacedEdges, styleFlowEdges } from "./edge-style";
 import { edgeStyleForPin } from "./node-theme";
@@ -564,6 +564,8 @@ export type GraphPasteResult = { nodes: CanvasNode[]; edges?: Edge[]; notice?: s
 
 /** Long enough to read; the hint never blocks editing meanwhile. */
 const NOTICE_MS = 4000;
+/** Between a node and one added from Connect to's list, in flow units: room for the wire. */
+const LISTED_NODE_GAP = 120;
 /** How long Tab waits for a node far from the view to be mounted and measured before it gives up. */
 const TAB_REVEAL_FRAMES = 120;
 /** A stable default, so the menu and key handlers do not rebuild every render. */
@@ -1749,7 +1751,15 @@ function GraphEditorCanvas({
     pin?: SerializedPin;
     nodeId?: string;
     position: { x: number; y: number };
+    /**
+     * Opened from Connect to's list for this pin, not by a dropped wire: Escape goes back there, the added node stands
+     * on the pin's side of its node at `position`, clear of others, and it takes the focus.
+     */
+    listed?: Extract<GraphLinkMenuRequest, { command: "connect" }>;
   } | null>(null);
+  // The keyboard's list for a node (`GraphLinkMenu`), and the node the focus goes to once it is mounted.
+  const [linkMenu, setLinkMenu] = useState<GraphLinkMenuRequest | null>(null);
+  const [tabTarget, setTabTarget] = useState<{ id: string; end: "first" | "last" } | null>(null);
   const [paletteAnchor, setPaletteAnchor] = useState<{ x: number; y: number } | null>(null);
   const [paletteFull, setPaletteFull] = useState(false);
   // True from opening a pin's menu until the next press (`claimPinMenuGesture`).
@@ -1834,7 +1844,7 @@ function GraphEditorCanvas({
     membersRef.current = initialGraph.members;
     componentsRef.current = initialGraph.components;
   });
-  const { screenToFlowPosition, setCenter, setViewport, zoomTo } = useReactFlow();
+  const { flowToScreenPosition, screenToFlowPosition, setCenter, setViewport, zoomTo } = useReactFlow();
   const storeApi = useStoreApi();
   const graphStateRef = useRef({ nodes, edges });
   useLayoutEffect(() => {
@@ -3588,6 +3598,17 @@ function GraphEditorCanvas({
     [endConnectSession, readOnly, stopConnectAutoPan, storeApi],
   );
 
+  // Add Node for a pin: a wire dropped on the empty canvas, or the row that ends Connect to's list.
+  const openAddNodeForPin = useCallback(
+    (connect: NonNullable<typeof pendingConnect>, anchor: { x: number; y: number }) => {
+      setPendingConnect(connect);
+      setPaletteAnchor(anchor);
+      setPaletteFull(false);
+      setPaletteOpenState(true);
+    },
+    [setPaletteOpenState],
+  );
+
   const handleConnectEnd = useCallback(
     (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
       const connectEndHandled =
@@ -3742,11 +3763,7 @@ function GraphEditorCanvas({
         return;
       }
       if (action === "add-node") {
-        const position = screenToFlowPosition(point);
-        setPendingConnect({ pin, nodeId: fromNode.id, position });
-        setPaletteAnchor(point);
-        setPaletteFull(false);
-        setPaletteOpenState(true);
+        openAddNodeForPin({ pin, nodeId: fromNode.id, position: screenToFlowPosition(point) }, point);
         finishGesture();
         return;
       }
@@ -3774,6 +3791,7 @@ function GraphEditorCanvas({
       hostConnection,
       isValidConnection,
       normalizeConnection,
+      openAddNodeForPin,
       pinCompatibility,
       pinDrop,
       queueEmission,
@@ -3860,6 +3878,31 @@ function GraphEditorCanvas({
     [defaultEdgeOptions.type, pinCompatibility, replaceIncomingOnConnect, singleExecOutputOnConnect, uniqueDirectedPairOnConnect],
   );
 
+  /** Says what a node added from Connect to's list was wired to, and moves the focus to it. */
+  const finishListedAdd = useCallback(
+    (nodeId: string, connect: NonNullable<typeof pendingConnect>, nodes: CanvasNode[], edges: Edge[], replacedWire: boolean) => {
+      const listed = linkNodesOf(nodes, pinDisplayTypesRef.current, pinTypeNames);
+      const names = nodeNames(readingOrder(listed));
+      const nameOf = (ownerId: string, pinId: string, direction: "in" | "out") => {
+        const pin = listed.find((node) => node.id === ownerId)?.pins.find((entry) => entry.pin.id === pinId && entry.pin.direction === direction);
+        return `${names.get(ownerId)} › ${pin?.name}`;
+      };
+      const pin = connect.pin!;
+      const wire = edges.find((edge) => pin.direction === "out"
+        ? edge.source === connect.nodeId && edge.sourceHandle === pin.id && edge.target === nodeId
+        : edge.target === connect.nodeId && edge.targetHandle === pin.id && edge.source === nodeId);
+      const far = pin.direction === "out" ? "in" : "out";
+      const farPin = pin.direction === "out" ? wire?.targetHandle : wire?.sourceHandle;
+      showNotice([
+        `Added ${names.get(nodeId)}.`,
+        farPin ? `Connected ${nameOf(connect.nodeId!, pin.id, pin.direction)} to ${nameOf(nodeId, farPin, far)}.` : "It is not connected.",
+        ...(replacedWire ? [REPLACED_WIRE_NOTICE] : []),
+      ].join(" "));
+      setTabTarget({ id: nodeId, end: "first" });
+    },
+    [pinTypeNames, showNotice],
+  );
+
   const handleAddPaletteNode = useCallback(
     (picked: PaletteNode) => {
       const paletteNode = preparePaletteNodeRef.current?.(picked) ?? picked;
@@ -3871,6 +3914,7 @@ function GraphEditorCanvas({
           : undefined;
         // Only the event's execution output keeps the wire it has; an input takes the new one in place of its old, as ever.
         if (wired && !wired.replaced && wired.edges.some((edge) => !wires.includes(edge))) commitGraph(placed, wired.edges);
+        if (pendingConnect?.listed) finishListedAdd(placedId, pendingConnect, placed, graphStateRef.current.edges, false);
         setPendingConnect(null);
         return;
       }
@@ -3882,6 +3926,17 @@ function GraphEditorCanvas({
         // An unmeasured canvas (tests, a hidden tab) centres on the flow point under the screen origin.
         position = freeCanvasViewPosition(wrapperRef.current, screenToFlowPosition, size, graphStateRef.current.nodes) ??
           freeNodePosition(screenToFlowPosition({ x: 0, y: 0 }), size, graphStateRef.current.nodes);
+      } else if (pendingConnect?.listed) {
+        // No pointer chose the spot: level with the pin, on its side of the node, and never over another node.
+        const size = estimateGraphNodeSize(paletteNode.pins, paletteNode.defaultData);
+        position = freeColumnPosition(
+          {
+            x: pendingConnect.pin?.direction === "in" ? position.x - size.width : position.x,
+            y: position.y - graphPinRowCenterY(0),
+          },
+          size,
+          graphStateRef.current.nodes,
+        );
       }
       const takenIds = new Set(graphStateRef.current.nodes.map((node) => node.id));
       const canvasNode = (entry: PaletteNode, at: { x: number; y: number }, selected: boolean): CanvasNode => {
@@ -3941,13 +3996,15 @@ function GraphEditorCanvas({
       }
       commitGraph(next, nextEdges);
       if (learnedFrom) getAddNodeHistory().record(learnedFrom, paletteNode.id);
-      if (replacedWire) noteReplacedWire();
+      if (connect?.listed) finishListedAdd(id, connect, next, nextEdges, replacedWire);
+      else if (replacedWire) noteReplacedWire();
       setPendingConnect(null);
       onPaletteNodeAddedRef.current?.(paletteNode, id);
     },
     [
       commitGraph,
       defaultEdgeOptions.type,
+      finishListedAdd,
       historyContexts,
       knownTypes,
       nodeDragHandle,
@@ -4658,7 +4715,6 @@ function GraphEditorCanvas({
   // two pins of nodes the keyboard can focus: a host that builds a dragged wire itself (a transition between
   // states) has no pin to list, and one whose nodes take no focus (a Behaviour Tree) has no node to start from.
   const keyboardLinks = !readOnly && !connectDraggedToNode && nodesFocusable;
-  const [linkMenu, setLinkMenu] = useState<GraphLinkMenuRequest | null>(null);
   const [linkMenuAnchor, setLinkMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   // The node the command started from: the focus goes back to it as the list closes.
   const linkMenuOriginRef = useRef<HTMLElement | null>(null);
@@ -4697,6 +4753,27 @@ function GraphEditorCanvas({
       if (connected && !hostMade) showNotice(connected.replacedWire ? `${message} ${REPLACED_WIRE_NOTICE}` : message);
     },
     [connectPins, conversionFor, isValidConnection, keyboardLinks, resolvableFor, showNotice],
+  );
+  const addNodeFromLinkMenu = useCallback(
+    (from: { nodeId: string; pinId: string }) => {
+      const pin = pinOnNode(graphStateRef.current.nodes, from.nodeId, from.pinId);
+      const direction = linkMenu?.command === "connect" ? linkMenu.pin?.direction : undefined;
+      const node = graphStateRef.current.nodes.find((entry) => entry.id === from.nodeId);
+      const point = direction && pinFlowPoint(from.nodeId, from.pinId, direction);
+      if (!keyboardLinks || !pin || !direction || !node || !point) return;
+      const position = {
+        x: direction === "out" ? node.position.x + graphNodeSize(node).width + LISTED_NODE_GAP : node.position.x - LISTED_NODE_GAP,
+        y: point.y,
+      };
+      const box = linkMenuOriginRef.current?.getBoundingClientRect();
+      setLinkMenu(null);
+      openAddNodeForPin(
+        { pin, nodeId: from.nodeId, position, listed: { command: "connect", nodeId: from.nodeId, pin: { id: from.pinId, direction } } },
+        // Where the list was, or on the other side of the node for an input, whose menu opens leftwards.
+        box ? { x: direction === "out" ? box.right + 8 : box.left - 8, y: box.top } : flowToScreenPosition(position),
+      );
+    },
+    [flowToScreenPosition, keyboardLinks, linkMenu, openAddNodeForPin, pinFlowPoint],
   );
   const linkMenuNodeId = linkMenu?.nodeId;
   const disconnectFromLinkMenu = useCallback(
@@ -5579,7 +5656,6 @@ function GraphEditorCanvas({
   }, []);
   // Tab walks the nodes in reading order, and never a wire: a node's Disconnect list removes its links. A node that
   // is next but far from the view is mounted first (`keepIds`) and takes the focus once it is measured.
-  const [tabTarget, setTabTarget] = useState<{ id: string; end: "first" | "last" } | null>(null);
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root || !nodesFocusable) return;
@@ -5599,19 +5675,25 @@ function GraphEditorCanvas({
     // React Flow centres a node that takes the focus outside the view, but takes one it has just mounted for visible
     // until its handles are measured, and the canvas would unmount it again.
     const node = graphStateRef.current.nodes.find((entry) => entry.id === tabTarget.id);
-    if (node) {
-      const { width, height } = graphNodeSize(node);
+    const view = canvasViewInFlow(root, screenToFlowPosition)?.rect;
+    const { width, height } = node ? graphNodeSize(node) : { width: 0, height: 0 };
+    const inView = node && view && node.position.x >= view.x && node.position.y >= view.y &&
+      node.position.x + width <= view.x + view.width && node.position.y + height <= view.y + view.height;
+    if (node && !inView) {
       void setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom: storeApi.getState().transform[2] });
     }
     let frame = 0;
     let tries = 0;
     const attempt = () => {
-      if (focusGraphNode(root, tabTarget.id, tabTarget.end) || ++tries > TAB_REVEAL_FRAMES) setTabTarget(null);
+      // A field inside it that took the focus itself, such as the new node's name, keeps it.
+      const own = graphNodeElement(root, tabTarget.id);
+      const inside = own !== null && own !== document.activeElement && own.contains(document.activeElement);
+      if (inside || focusGraphNode(root, tabTarget.id, tabTarget.end) || ++tries > TAB_REVEAL_FRAMES) setTabTarget(null);
       else frame = requestAnimationFrame(attempt);
     };
     frame = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(frame);
-  }, [setCenter, storeApi, tabTarget]);
+  }, [screenToFlowPosition, setCenter, storeApi, tabTarget]);
   // The node a wire is dragged from stays mounted while the wire pans it out of view: a touch's moves and
   // release go to the pin it started on, and never reach XYFlow's document listeners once that pin is unmounted.
   const connectingNodeId = useStore((state) =>
@@ -6158,6 +6240,12 @@ function GraphEditorCanvas({
             setPaletteOpenState(next);
             if (!next) setPendingConnect(null);
           }}
+          onBack={pendingConnect?.listed && (() => {
+            const { listed } = pendingConnect;
+            setPaletteOpenState(false);
+            setPendingConnect(null);
+            setLinkMenu(listed!);
+          })}
           paletteNodes={paletteNodes}
           documentationGraph={docsGraph}
           nodeIcon={nodeIcon}
@@ -6194,6 +6282,7 @@ function GraphEditorCanvas({
             conversionLabel={pinConversion ? pinConversionLabel : undefined}
             groups={!hiddenToolbar.has("breakLinks")}
             onConnect={connectFromLinkMenu}
+            onAddNode={paletteNodes?.length ? addNodeFromLinkMenu : undefined}
             onDisconnect={disconnectFromLinkMenu}
             anchor={linkMenuAnchor}
             focusHost={linkMenuOriginRef}

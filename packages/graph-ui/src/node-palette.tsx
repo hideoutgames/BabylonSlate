@@ -18,6 +18,8 @@ import { betterPaletteMatch, searchPaletteNodes } from "./node-palette-search";
 export interface NodePaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Escape goes back to what opened the menu, such as Connect to's list of pins, in place of closing it. */
+  onBack?: () => void;
   paletteNodes?: PaletteNode[];
   /**
    * The node reference the rows belong to: a row without a `description` of its own shows its node page's
@@ -154,6 +156,7 @@ function suggestedPaletteNodes(
 export function NodePalette({
   open,
   onOpenChange,
+  onBack,
   paletteNodes: hostPaletteNodes,
   documentationGraph,
   nodeIcon,
@@ -317,6 +320,7 @@ export function NodePalette({
     <CatalogMenu
       open={open}
       onOpenChange={onOpenChange}
+      onBack={onBack}
       title="Add Node"
       items={items}
       onSelect={(node) => {

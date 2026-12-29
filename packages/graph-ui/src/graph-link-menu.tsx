@@ -1,5 +1,5 @@
 import { useEffect, useMemo, type RefObject } from "react";
-import { UnlinkIcon } from "lucide-react";
+import { PlusIcon, UnlinkIcon } from "lucide-react";
 import { CatalogMenu, type CatalogMenuItem } from "@haptic/editor-kit";
 import { PinListGlyph } from "./graph-nodes";
 import type { SerializedPin } from "./graph-types";
@@ -43,6 +43,8 @@ export interface GraphLinkMenuProps {
   groups?: boolean;
   /** Connects two pins as a released wire does. `message` says what was connected, for the canvas to announce. */
   onConnect: (from: PinRef, to: PinRef, message: string) => void;
+  /** Opens Add Node for a pin, as a wire dropped from it on the empty canvas does. Unset, the row for it is left out. */
+  onAddNode?: (from: PinRef) => void;
   /** Removes links: the listed ones, or every link of `pinId` as that pin's Break Links does. */
   onDisconnect: (links: { edgeIds: readonly string[]; pinId: string | null }, message: string) => void;
   anchor?: { x: number; y: number } | null;
@@ -58,6 +60,7 @@ type Row = CatalogMenuItem & {
 };
 
 const BREAK_LINKS = "breakLinks";
+const ADD_NODE = "add-node";
 const SECTION_NAMES: Record<string, string> = { ...PIN_SECTION_NAMES, [BREAK_LINKS]: "Break Links" };
 const pinOf = (node: LinkNode, pinId: string, direction: SerializedPin["direction"]) =>
   node.pins.find((entry) => entry.pin.id === pinId && entry.pin.direction === direction);
@@ -76,6 +79,7 @@ export function GraphLinkMenu({
   conversionLabel,
   groups = true,
   onConnect,
+  onAddNode,
   onDisconnect,
   anchor,
   focusHost,
@@ -123,6 +127,7 @@ export function GraphLinkMenu({
         treeLabel: `Links of ${nodeName}`,
         empty: `${nodeName} has no links.`,
         back: undefined,
+        last: undefined,
       };
     }
 
@@ -150,6 +155,7 @@ export function GraphLinkMenu({
         treeLabel: `Pins of ${nodeName}`,
         empty: `${nodeName} has no pins.`,
         back: undefined,
+        last: undefined,
       };
     }
 
@@ -183,8 +189,11 @@ export function GraphLinkMenu({
       treeLabel: `Pins That Connect to ${subject}`,
       empty: `No pin in this graph connects to ${subject}.`,
       back: () => onRequestChange({ ...request, pin: null }),
+      last: onAddNode
+        ? { id: ADD_NODE, title: "Add Node…", category: "", keepOpen: true, run: () => onAddNode(from) } satisfies Row
+        : undefined,
     };
-  }, [accepts, conversionLabel, edges, groups, nodes, onConnect, onDisconnect, onRequestChange, request]);
+  }, [accepts, conversionLabel, edges, groups, nodes, onAddNode, onConnect, onDisconnect, onRequestChange, request]);
 
   // The node went while its list was open (the host replaced the graph): nothing is left to list.
   const stale = request !== null && view === null;
@@ -194,6 +203,11 @@ export function GraphLinkMenu({
 
   if (!view) return null;
   const { categoryName, empty } = view;
+  const filterRows = (rows: readonly Row[], query: string) =>
+    filterByWords(rows, query, (row) => `${row.title} ${categoryName(row.category)} ${row.detail ?? ""}`);
+  const nothing = (query: string) => (
+    <p className="shrink-0 px-3 py-3 text-sm text-muted-foreground">{query.trim() ? "No matches" : empty}</p>
+  );
   return (
     <CatalogMenu<Row>
       open
@@ -206,22 +220,26 @@ export function GraphLinkMenu({
       step={view.step}
       onBack={view.back}
       highlightFirst
+      lastItem={view.last}
       anchor={anchor}
       focusHost={focusHost}
       leadingCategories={view.categories}
       formatCategory={categoryName}
-      filterItems={(rows, query) => filterByWords(rows, query, (row) => `${row.title} ${categoryName(row.category)} ${row.detail ?? ""}`)}
+      filterItems={filterRows}
       renderLeading={(row) =>
         row.pin
           ? <PinListGlyph pin={row.pin} connected={row.linked === true} />
+          : row.id === ADD_NODE
+          ? <PlusIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           : <UnlinkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
       headerAccessory={
         <span className="min-w-0 truncate text-xs text-muted-foreground" data-testid="graph-link-menu-subject">
           {view.subject}
         </span>
       }
-      renderEmpty={({ query }) =>
-        query.trim() ? undefined : <p className="px-2 py-3 text-sm text-muted-foreground">{empty}</p>}
+      renderEmpty={({ query }) => nothing(query)}
+      // With Add Node… the list is never empty: the line over it says that no pin is listed.
+      renderNotice={({ query }) => (view.last && filterRows(view.rows, query).length === 0 ? nothing(query) : undefined)}
       searchLabel={view.searchLabel}
       searchPlaceholder={view.searchPlaceholder}
       treeLabel={view.treeLabel}
