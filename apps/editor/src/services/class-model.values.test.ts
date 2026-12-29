@@ -4,6 +4,7 @@ import {
   actorPropertyReferences, classHeaderMeta, createActor, createDefaultScene, normalizeScene, variableOverrideKey,
   type GraphClassMember, type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
+import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { declaredClassMemberIds, remapClassMemberIds } from "@haptic/assets";
 import { patchClassMember } from "../lib/class-members";
@@ -336,6 +337,21 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     const { dependencies, requiredDependencies } = assetHeaderDependencyMetadata("Scene", scene, [asset("Class", "hero-guid", "Hero", hero), asset("Code", "kit-guid", "Kit", kit)]);
     expect(dependencies).toEqual(["hero-guid", "kit-guid", "tex-spawn"]);
     expect(requiredDependencies).toEqual(["hero-guid", "kit-guid", "tex-spawn"]);
+  });
+
+  it("Compiler Results warn about a placed value and a Class Default naming an entry their Data Tree no longer has", () => {
+    const weapon = { id: "var-weapon", kind: "variable" as const, name: "Weapon", typeId: "struct", typeClassId: "engine:DataTreeEntry" };
+    const gone = { Tree: "items", Entry: "Sword", EntryId: "gone" };
+    const graphs = { Base: { nodes: [], edges: [], members: [weapon] }, Child: { nodes: [], edges: [], classDefaults: { [weapon.id]: gone } } };
+    const parentOf = (id: string) => (id === "Child" ? "Base" : null);
+    const schemas = mergeEngineTypeSchemas({ dataEntryPaths: { items: { name: "Items", paths: { "e-sword": "Blade" } } } });
+    const anchor = { assetGuid: "assets/Arena.scene.hasset", graphId: "scene:Arena" };
+    const actors = [createActor("a0", "Hero 1", { classId: "Child", variables: { [weapon.id]: gone } }),
+      createActor("a1", "Hero 2", { classId: "Child", variables: { [weapon.id]: { ...gone, EntryId: "e-sword" } } })];
+    expect(classVariableValueDiagnostics(actors, { graphs, parentOf, schemas }, anchor).map((d) => [d.severity, d.code, d.message, d.actorId]))
+      .toEqual([["warning", "data.missing_entry", "Hero 1's Weapon: 'Items' has no entry at 'Sword'. Choose an existing entry.", "a0"]]);
+    expect(classDefaultsDiagnostics(graphs.Child, "Child", "Base", { graphs, parentOf, schemas }, anchor).map((d) => d.message))
+      .toEqual(["Child's Weapon: 'Items' has no entry at 'Sword'. Choose an existing entry."]);
   });
 
   it("Compiler Results warn, by display names and cause first, about a value whose variable is gone or no longer takes it", () => {

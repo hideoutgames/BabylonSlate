@@ -50,6 +50,7 @@ import {
 import { codeComponentMembers } from "../lib/component-graph-members";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
 import type { ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
+import { dataEntryPathsOf } from "../lib/data-graph";
 import { parentLookup } from "./graph-class-symbols";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { animVariableLookup, animVariablesFingerprint, type AnimVariableLookup } from "./anim-variable-nodes";
@@ -235,7 +236,7 @@ export function compileGraphDocument(
   const instrumentInfiniteLoops =
     options.instrumentInfiniteLoops ?? options.stripDevelopmentOnly !== true;
   const runtimeValues = runtimeValueContext({
-    schemas: { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions },
+    schemas: { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions, dataEntryPaths: dataEntryPathsOf(options.dataAssets) },
     classGraph: (id) => id === classId ? serialized : options.otherClassGraphs?.[id] ?? options.spawnClassGraphs?.[id],
     parentOf,
   });
@@ -1259,7 +1260,7 @@ function compileAnimGraphDocument(
   const scripts: ScriptBundleEntry[] = [];
   const doc = parseAnimGraphDocument(entry.document);
   if (!doc) return scripts;
-  const typeSchemas = { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions };
+  const typeSchemas = { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions, dataEntryPaths: dataEntryPathsOf(options.dataAssets) };
   const objectScript = compileGraphDocument(doc.animationObject, {
     ...options,
     path: entry.path,

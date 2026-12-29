@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { capturedDocumentValues, documentValuesForDocument, documentValuesForRuntime, missingEnumMembersInDocument, runtimeValueContextFromAssets, structValueProblemsInDocument } from "./runtime-document-values";
+import { capturedDocumentValues, documentValuesForDocument, documentValuesForRuntime, missingEnumMembersInDocument, runtimeValueContextFromAssets, runtimeValueContextKey, structValueProblemsInDocument } from "./runtime-document-values";
 import { classGraphFromHeaderPayload } from "./logic-graph-document";
 
 /** Team (Red `m-red`, Navy `m-blue`), Hero (Side, Team) and a Blackboard with a Team key. */
@@ -179,5 +179,56 @@ describe("Structure values by field id", () => {
     expect(capturedDocumentValues("Scene", placed({ Power: 2, Team: "Red" }), stored, typed)).toEqual(stored);
     // A changed record keeps the deleted field's key the game never saw.
     expect(capturedDocumentValues("Scene", placed({ Power: 5, Team: "Navy" }), stored, typed)).toEqual(placed({ "f-power": 5, "f-team": "m-blue", "f-gone": 1 }));
+  });
+});
+
+describe("Data Tree Entry values", () => {
+  const REF = { typeId: "struct", typeClassId: "engine:DataTreeEntry" };
+  const items = (sword: string) => ({ kind: "dataTree", defaultDefinitionGuid: null, entries: [
+    { id: "e-sword", parentId: null, name: sword, values: {} }, { id: "e-axe", parentId: null, name: "Axe", values: {} }] });
+  /** A project with a Data Tree and a Class, and no Enum or Structure. */
+  const project = runtimeValueContextFromAssets([
+    { guid: "items", type: "DataTree", name: "Items", payload: items("Blade") },
+    { guid: "hero-class", type: "Class", path: "assets/Hero.class.hasset", payload: { nodes: [], edges: [], members: [
+      { id: "weapon", kind: "variable", name: "Weapon", ...REF }] } },
+    { guid: "board", type: "Blackboard", payload: { keys: [{ name: "Goal", type: { kind: "structRef", guid: REF.typeClassId } }] } },
+  ], classGraphFromHeaderPayload);
+  const stored = { Tree: "items", Entry: "Sword", EntryId: "e-sword" };
+  const now = { Tree: "items", Entry: "Blade" };
+  const scene = (weapon: unknown) => ({ actors: [{ id: "a", classId: "Hero", properties: {}, variables: { weapon }, components: [] }] });
+
+  it("hands the game the entry's current path in every document it reads raw, in a project without Enums or Structures", () => {
+    const read = (type: string, payload: unknown) => documentValuesForRuntime(type, payload, project);
+    expect(read("Scene", scene(stored))).toEqual(scene(now));
+    expect(read("SceneLayer", { actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
+      sceneLayerActors: [{ classId: "Hero", variables: { weapon: stored } }] } }] })).toEqual({ actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
+      sceneLayerActors: [{ classId: "Hero", defaults: { Weapon: now } }] } }] });
+    for (const [type, kind] of [["Structure", "structure"], ["DataDefinition", "dataDefinition"]] as const) {
+      const fields = (defaultValue: unknown) => ({ kind, fields: [{ id: "f", name: "F", ...REF, defaultValue }] });
+      expect(read(type, fields(stored))).toEqual(fields(now));
+    }
+    expect(read("DataTree", { kind: "dataTree", defaultDefinitionGuid: null, entries: [
+      { id: "bow", parentId: null, name: "Bow", schema: [{ id: "f", name: "Ammo", ...REF }], values: { f: stored } }] }))
+      .toEqual({ kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "bow", parentId: null, name: "Bow", values: { Ammo: now } }] });
+    const key = (defaultValue: unknown) => ({ keys: [{ name: "Goal", type: { kind: "structRef", guid: REF.typeClassId }, defaultValue }] });
+    expect(read("Blackboard", key(stored))).toEqual(key(now));
+    const clip = (To: unknown) => ({ eventTracks: [{ id: "e", name: "On Turn", inputs: [{ name: "To", ...REF, direction: "in" }], keys: [{ id: "k", time: 0, values: { To } }] }] });
+    expect(read("TimelineClip3D", clip(stored))).toEqual(clip(now));
+  });
+
+  it("changes its cache key when an entry is renamed, not when an entry's values change", () => {
+    const key = (payload: object) => runtimeValueContextKey(runtimeValueContextFromAssets([{ guid: "items", type: "DataTree", name: "Items", payload }], classGraphFromHeaderPayload));
+    const valued = items("Blade");
+    expect(key({ ...valued, entries: valued.entries.map((entry) => ({ ...entry, values: { x: 1 } })) })).toBe(key(valued));
+    expect(key(items("Sword"))).not.toBe(key(valued));
+  });
+
+  it("Keep Simulation Changes keeps a value the game left alone, id included, and gives a changed one its own entry's id or none", () => {
+    const kept = (captured: unknown, before: unknown) => capturedDocumentValues("Scene", scene(captured), scene(before), project);
+    expect(kept(now, stored)).toEqual(scene(stored));
+    expect(kept({ Tree: "items", Entry: "Axe" }, stored)).toEqual(scene({ Tree: "items", Entry: "Axe", EntryId: "e-axe" }));
+    expect(kept({ Tree: "items", Entry: "Nowhere" }, stored)).toEqual(scene({ Tree: "items", Entry: "Nowhere" }));
+    // The stored id's entry is gone: it must not come back beside the path the game chose.
+    expect(kept({ Tree: "items", Entry: "Nowhere" }, { Tree: "items", Entry: "Old", EntryId: "gone" })).toEqual(scene({ Tree: "items", Entry: "Nowhere" }));
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeAssetDocument, encodeAssetDocument, readAssetDocumentHeader } from "@haptic/assets";
-import { defaultSaveGameDefinition, loadDefaultSaveGameDefinition, resolveSaveGameDefinition, saveableStructures } from "./save-game-catalog";
+import { defaultSaveGameDefinition, loadDefaultSaveGameDefinition, projectTypeSchemas, requireSaveGameDefinition, resolveSaveGameDefinition, runtimeSaveGameDefinition, saveableStructures } from "./save-game-catalog";
 import { ENGINE_STRUCTS, mergeEngineTypeSchemas } from "@haptic/scripting";
 import { scriptPaletteNodes, defaultNodeRegistry } from "../services/graph-validation";
 
@@ -90,4 +90,19 @@ describe("Save Games linked to a Data Definition", () => {
     expect(resolveSaveGameDefinition({ ...linked, dataDefinitionId: "deleted" }, dataDefinition(fields)))
       .toMatchObject({ missingDataDefinition: true, definition: { fields: [] } });
   });
+});
+
+it("hands the game a Data Tree Entry field's current path in Play, from the open Data Tree's unsaved names, and offers the type", () => {
+  const tree = (name: string) => ({ kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "e", parentId: null, name, values: {} }] });
+  const schemas = projectTypeSchemas(
+    [{ path: "assets/Items.hasset", header: { guid: "items", type: "DataTree", name: "Items", payload: tree("Sword") } }],
+    [{ ref: { kind: "data-tree", path: "assets/Items.hasset" }, content: tree("Blade") }]);
+  const stored = { Tree: "items", Entry: "Sword", EntryId: "e" };
+  const definition = requireSaveGameDefinition({ id: "save", schemaVersion: 1, fields: [
+    { id: "one", name: "One", type: "struct", structId: "engine:DataTreeEntry", defaultValue: stored },
+    { id: "many", name: "Many", type: "struct", structId: "engine:DataTreeEntry", container: "map", keyType: "string", defaultValue: [{ key: "a", value: stored }] },
+  ] }, schemas);
+  expect(runtimeSaveGameDefinition(definition, schemas).fields.map((field) => field.defaultValue))
+    .toEqual([{ Tree: "items", Entry: "Blade" }, [{ key: "a", value: { Tree: "items", Entry: "Blade" } }]]);
+  expect(saveableStructures([{ guid: "engine:DataTreeEntry", name: "Data Tree Entry" }], schemas)).toHaveLength(1);
 });

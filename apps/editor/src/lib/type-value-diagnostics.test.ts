@@ -107,3 +107,26 @@ describe("storedTypeValueDiagnostics", () => {
     ]);
   });
 });
+
+it("reports a stored Data Tree Entry whose entry is gone, by its place and its tree's name, and leaves a placed actor's to its actor", () => {
+  const REF = { typeId: "struct", typeClassId: "engine:DataTreeEntry" };
+  const project = runtimeValueContextFromAssets([
+    { guid: "items", type: "DataTree", name: "Items", payload: { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "e", parentId: null, name: "Blade", values: {} }] } },
+    { guid: "unit", type: "DataDefinition", name: "Unit", payload: { kind: "dataDefinition", fields: [{ id: "f-weapon", name: "Weapon", ...REF }] } },
+    { guid: "hero", type: "Class", name: "Hero", path: "assets/Hero.class.hasset", payload: { variables: [{ id: "weapon", name: "Weapon", ...REF }] } },
+  ], classGraphFromHeaderPayload);
+  const gone = { Tree: "items", Entry: "Sword", EntryId: "gone" };
+  const units = (weapon: unknown) => ({ kind: "dataTree", defaultDefinitionGuid: "unit", entries: [{ id: "e1", name: "Scout", parentId: null, values: { "f-weapon": weapon } }] });
+  const document = (type: string, name: string, payload: unknown) => ({ type, path: `assets/${name}.hasset`, name, graphId: `doc:${name}`, payload });
+  expect(storedTypeValueDiagnostics([
+    document("DataTree", "Units", units(gone)),
+    document("DataTree", "Renamed", units({ ...gone, EntryId: "e" })),
+    document("Structure", "Kit", { kind: "structure", fields: [{ id: "f", name: "Main", ...REF, defaultValue: gone }] }),
+    document("SaveGame", "Progress", { fields: [{ id: "s", name: "Favourite", type: "struct", structId: REF.typeClassId, defaultValue: gone }] }),
+    document("Scene", "Arena", { actors: [{ id: "a", name: "Hero 1", classId: "Hero", properties: {}, components: [], variables: { weapon: gone } }] }),
+  ], project).map((entry) => [entry.severity, entry.code, entry.message])).toEqual([
+    ["warning", "data.missing_entry", "Units › Scout › Weapon: 'Items' has no entry at 'Sword'. Choose an existing entry."],
+    ["warning", "data.missing_entry", "Kit › Main: 'Items' has no entry at 'Sword'. Choose an existing entry."],
+    ["warning", "data.missing_entry", "Progress › Favourite: 'Items' has no entry at 'Sword'. Choose an existing entry."],
+  ]);
+});

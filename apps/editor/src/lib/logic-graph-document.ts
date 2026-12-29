@@ -18,6 +18,7 @@ import {
   type SerializedScene,
   isAnimGraphDocumentKind,
   isClassAssetType,
+  type DataEntryPaths,
 } from "@haptic/core";
 import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
@@ -37,6 +38,7 @@ import {
   type StructField,
   type TypeSchemas,
 } from "@haptic/scripting";
+import { collectDataGraphAssets, dataEntryPathsOf } from "./data-graph";
 import { asEnumAsset, asStructureAsset } from "./type-asset-payload";
 import { projectCustomEasingCurves } from "./custom-easing-curves";
 import { walkAncestry } from "@haptic/editor-kit";
@@ -940,6 +942,8 @@ type GraphTypeAssetCatalog = {
   structures: GraphStructureEntry[];
   dataDefinitions: GraphDataDefinitionEntry[];
   enums: GraphEnumEntry[];
+  /** Where the Data Trees have their entries, for Data Tree Entry values; absent without a readable tree. */
+  dataEntryPaths?: DataEntryPaths;
 };
 
 function structureEntryFromPayload(
@@ -1075,10 +1079,16 @@ export function collectGraphTypeAssets(options: {
       if (entry) enums.set(entry.guid, entry);
     }
   }
+  const dataEntryPaths = dataEntryPathsOf(collectDataGraphAssets(
+    options.assets.flatMap(({ path = "", header }) => header.type === "DataTree" && header.guid
+      ? [{ path, header: { guid: header.guid, name: header.name, type: header.type, payload: header.payload } }] : []),
+    options.openDocuments.flatMap(({ ref, content }) => ref.kind === "data-tree" && ref.path ? [{ ref: { path: ref.path }, content }] : []),
+  ));
   return {
     structures: engineTypesLast([...structures.values()]),
     dataDefinitions: [...dataDefinitions.values()],
     enums: engineTypesLast([...enums.values()]),
+    ...(dataEntryPaths ? { dataEntryPaths } : {}),
   };
 }
 
@@ -1088,10 +1098,16 @@ export function engineTypesLast<T extends { guid: string }>(entries: readonly T[
   return [...entries.filter((entry) => !isEngine(entry)), ...entries.filter(isEngine)];
 }
 
+/**
+ * `dataEntryPaths` replaces the catalog's: a panel whose open documents leave Data Trees out passes the live ones
+ * (`useDataEntryPaths`).
+ */
 export function typeSchemasFromGraphAssets(
   catalog: GraphTypeAssetCatalog,
+  dataEntryPaths: DataEntryPaths | undefined = catalog.dataEntryPaths,
 ): TypeSchemas {
   return mergeEngineTypeSchemas({
+    ...(dataEntryPaths ? { dataEntryPaths } : {}),
     structs: Object.fromEntries(
       catalog.structures.map((entry) => [
         entry.guid,
