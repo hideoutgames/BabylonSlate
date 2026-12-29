@@ -4,7 +4,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, renderTransformOf, resolveOverlayLayout, type SerializedActor } from "@haptic/core";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { applyRenderTransformsCommand, forgetPlayRenderTransforms, syncPlayRenderTransforms } from "./play-render-transforms";
@@ -340,5 +340,20 @@ describe("editor render transforms", () => {
     }
     // Both draw transformed: the child actor turns with the box it is in.
     expect(at(editorFill.computeWorldMatrix(true), 0, 0)).not.toEqual(at(renderLayoutWorldMatrix(editorFill), 0, 0));
+  });
+  it("poses a still node, its parents and what it inherits with matrices it keeps", () => {
+    const root = MeshBuilder.CreatePlane("root", {}, scene), parent = MeshBuilder.CreatePlane("parent", {}, scene), quad = MeshBuilder.CreatePlane("quad", {}, scene);
+    quad.parent = parent;
+    parent.parent = root;
+    root.position.set(1, 2, 0);
+    setNodeRenderTransform(parent, { actor: renderTransformOf({ rotation: 30 }) });
+    setNodeRenderTransform(quad, { actor: renderTransformOf({ rotation: 45 }), component: renderTransformOf({ scale: [2, 1] }), inherit: parent });
+    syncSceneRenderTransforms(scene);
+    const posed = Array.from(quad.computeWorldMatrix(true).m), cloned = vi.spyOn(Matrix.prototype, "clone");
+    syncSceneRenderTransforms(scene);
+    const clones = cloned.mock.calls.length;
+    cloned.mockRestore();
+    expect(clones).toBe(0);
+    expect(Array.from(quad.computeWorldMatrix(true).m)).toEqual(posed);
   });
 });
