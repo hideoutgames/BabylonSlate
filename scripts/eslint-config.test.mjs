@@ -58,18 +58,22 @@ test("the editor takes only types from Babylon, its tests and proof hooks values
   const source = [
     'import { Vector3 } from "@babylonjs/core/Maths/math.vector";',
     'import type { Scene } from "@babylonjs/core/scene";',
-    "export const at = (_scene: Scene) => Vector3.Zero();",
+    'import { type Mesh } from "@babylonjs/core/Meshes/mesh";',
+    "export const at = (_scene: Scene, _mesh: Mesh) => Vector3.Zero();",
+    'export const quoted = () => import("@babylonjs/core/scene");',
+    "export const templated = (name: string) => import(`@babylonjs/core/${name}`);",
+    'export const allowed = () => import("@haptic/render");',
     "",
   ].join("\n");
   for (const [filePath, lines] of [
-    ["apps/editor/src/components/example.tsx", [1]],
-    ["apps/editor/src/panels/example.tsx", [1]],
-    ["apps/editor/src/lib/example.ts", [1]],
+    ["apps/editor/src/components/example.tsx", [1, 5, 6]],
+    ["apps/editor/src/panels/example.tsx", [1, 5, 6]],
+    ["apps/editor/src/lib/example.ts", [1, 5, 6]],
     ["apps/editor/src/panels/example.test.tsx", []],
     ["apps/editor/src/testing/example.ts", []],
   ]) {
     const [result] = await eslint.lintText(source, { filePath });
-    const restricted = result.messages.filter((message) => message.ruleId === "no-restricted-imports");
+    const restricted = result.messages.filter((message) => message.ruleId.startsWith("no-restricted-"));
     assert.deepEqual(restricted.map((message) => message.line), lines, `${filePath}: ${JSON.stringify(result.messages)}`);
   }
 });

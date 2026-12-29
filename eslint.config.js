@@ -307,23 +307,28 @@ const appNoCapacitor = babylonBoundary(
 );
 
 /**
- * Editor components and panels, and the hooks they use, draw through functions of `@haptic/render`, so what the editor
- * asks of Babylon has one place. They may name its types. Tests and the browser proof hooks (`src/testing`) build scenes.
+ * Editor components and panels, and the hooks they use, draw through functions of `@haptic/render`, so they
+ * construct nothing of Babylon's and call none of its statics. They may name its types. Tests and the browser proof hooks (`src/testing`) build scenes.
  */
+const APP_BABYLON_MESSAGE = "The editor draws through functions of @haptic/render; import only types from Babylon.";
+const appBabylonTypes = boundary(
+  "boundary/app-babylon-values",
+  ["apps/editor/src/**/*.{ts,tsx}"],
+  [APP_CAPACITOR_GROUP, { group: BABYLON_PATTERNS, allowTypeImports: true, message: APP_BABYLON_MESSAGE }],
+);
 const appNoBabylonValues = {
-  ...boundary(
-    "boundary/app-babylon-values",
-    ["apps/editor/src/**/*.{ts,tsx}"],
-    [
-      APP_CAPACITOR_GROUP,
-      {
-        group: BABYLON_PATTERNS,
-        allowTypeImports: true,
-        message:
-          "The editor draws through functions of @haptic/render; import only types from Babylon.",
-      },
+  ...appBabylonTypes,
+  rules: {
+    ...appBabylonTypes.rules,
+    // `no-restricted-imports` does not see `import()`, whose path is a string or a template.
+    "no-restricted-syntax": [
+      "error",
+      ...["source.value", "source.quasis.0.value.raw"].map((path) => ({
+        selector: `ImportExpression[${path}=/^@babylonjs\\//]`,
+        message: APP_BABYLON_MESSAGE,
+      })),
     ],
-  ),
+  },
   ignores: [
     "apps/editor/src/testing/**",
     "**/*.test.{ts,tsx}",
