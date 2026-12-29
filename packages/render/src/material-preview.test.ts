@@ -931,6 +931,35 @@ describe("material preview presenter", () => {
     await vi.waitFor(() => expect(canvas.dataset.drawnMesh).toBe("cone"));
   });
 
+  it("gives on the canvas the time of its picture, not of a newer frame still being read back", async () => {
+    const reads: Array<(pixels: Uint8Array) => void> = [];
+    const read = vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockImplementation(() => new Promise((resolve) => { reads.push(resolve); }));
+    disposers.push(() => read.mockRestore());
+    vi.stubGlobal("ImageData", class {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    });
+    disposers.push(() => vi.unstubAllGlobals());
+    const host = await previewHost(), canvas = new FakeCanvas();
+    let timeMs = 33.4;
+    const presenter = createMaterialPreviewPresenter(host, canvas as unknown as HTMLCanvasElement, { maxFps: 1, now: () => 0, drawnTime: () => timeMs });
+    disposers.push(() => presenter.dispose());
+    await prime(presenter, host);
+    presenter.present();
+    timeMs = 500;
+    expect(canvas.dataset.drawnMs).toBeUndefined();
+    reads[0]!(new Uint8Array(320 * 180 * 4));
+    await vi.waitFor(() => expect(canvas.dataset.drawnMs).toBe("33"));
+    // The first blit may still be finishing, which holds the next draw back.
+    await vi.waitFor(() => {
+      presenter.present({ force: true });
+      expect(reads).toHaveLength(2);
+    });
+    timeMs = 900;
+    expect(canvas.dataset.drawnMs).toBe("33");
+    reads[1]!(new Uint8Array(320 * 180 * 4));
+    await vi.waitFor(() => expect(canvas.dataset.drawnMs).toBe("500"));
+  });
+
   it("renders through an output RenderTargetTexture instead of the default framebuffer", async () => {
     const created = engine();
     const host = await previewHost(created);

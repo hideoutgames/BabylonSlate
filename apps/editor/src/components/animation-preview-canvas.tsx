@@ -166,10 +166,13 @@ export function AnimationPreviewCanvas({
         // Bound before anything poses the Model, so the clip's channels rest at its bind pose.
         const clip = group ? bindPoseClip(group, undefined) : null;
         const rig = clip ? poseRigFor([clip]) : null;
+        // The clock's ms of the pose last applied, which the next frame draws; null before the first.
+        let appliedMs: number | null = null;
         presenter = createEditorPreviewPresenter(host, canvas, {
           maxFps: 30,
           staticContent: true,
           suspended: overlay.isOpen,
+          drawnTime: () => appliedMs,
         });
         gestures = gesturesRef.current = attachMaterialPreviewGestures(canvas, host.camera, {
           zoomInstant: prefersReducedMotion,
@@ -199,6 +202,7 @@ export function AnimationPreviewCanvas({
           changes = current.changes;
           if (clip && rig && at !== applied) {
             applied = at;
+            appliedMs = current.get();
             applyPoseClip(rig, clip, clip.from + at * (clip.to - clip.from));
             view.present({ motion: true, force });
           } else {
