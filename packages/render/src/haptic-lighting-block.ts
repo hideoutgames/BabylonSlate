@@ -90,12 +90,8 @@ function createEnvironmentUbos(scene: Scene): SceneEnvironmentUbos {
   return made;
 }
 
-function writeEnvironmentFloat(data: Float32Array, index: number, value: number): boolean {
-  const f = Math.fround(value);
-  if (data[index] === f) return false;
-  data[index] = f;
-  return true;
-}
+/** What a bind asks of the environment's block, before it is compared with what the block holds: numbers passed one by one would each be allocated. */
+const environmentValues = new Float32Array(HAPTIC_ENVIRONMENT_FLOATS);
 
 function createEnvironmentUbo(scene: Scene, state: SceneEnvironmentUbos, environment: BaseTexture): EnvironmentUboEntry {
   const engine = scene.getEngine(), data = new Float32Array(HAPTIC_ENVIRONMENT_FLOATS);
@@ -123,39 +119,46 @@ function bindHapticEnvironment(scene: Scene, effect: Effect, environment: BaseTe
   let entry = state.active.get(environment);
   const created = !entry;
   entry ??= createEnvironmentUbo(scene, state, environment);
-  const data = entry.data;
-  let dirty = created;
+  const data = entry.data, asked = environmentValues;
   const matrix = environment.getReflectionTextureMatrix().m;
-  for (let i = 0; i < 16; i++) if (writeEnvironmentFloat(data, i, matrix[i]!)) dirty = true;
-  if (writeEnvironmentFloat(data, 16, environment.getSize().width)) dirty = true;
-  if (writeEnvironmentFloat(data, 17, environment.lodGenerationScale)) dirty = true;
-  if (writeEnvironmentFloat(data, 18, environment.lodGenerationOffset)) dirty = true;
-  if (writeEnvironmentFloat(data, 19, scene.iblIntensity * environment.level)) dirty = true;
+  for (let i = 0; i < 16; i++) asked[i] = matrix[i]!;
+  asked[16] = environment.getSize().width;
+  asked[17] = environment.lodGenerationScale;
+  asked[18] = environment.lodGenerationOffset;
+  asked[19] = scene.iblIntensity * environment.level;
   const box = environment as CubeTexture;
   const hasBox = !!box.boundingBoxSize;
-  if (writeEnvironmentFloat(data, 20, hasBox ? 1 : 0)) dirty = true;
-  if (writeEnvironmentFloat(data, 21, environment.coordinatesMode === Constants.TEXTURE_INVCUBIC_MODE ? -1 : 1)) dirty = true;
-  if (writeEnvironmentFloat(data, 22, (scene.useRightHandedSystem ? !environment.invertZ : environment.invertZ) ? -1 : 1)) dirty = true;
-  if (writeEnvironmentFloat(data, 23, environment.isRGBD ? 2 : environment.gammaSpace ? 1 : 0)) dirty = true;
+  asked[20] = hasBox ? 1 : 0;
+  asked[21] = environment.coordinatesMode === Constants.TEXTURE_INVCUBIC_MODE ? -1 : 1;
+  asked[22] = (scene.useRightHandedSystem ? !environment.invertZ : environment.invertZ) ? -1 : 1;
+  asked[23] = environment.isRGBD ? 2 : environment.gammaSpace ? 1 : 0;
   if (hasBox) {
     const origin = scene.floatingOriginOffset;
-    if (writeEnvironmentFloat(data, 24, box.boundingBoxPosition.x - origin.x)) dirty = true;
-    if (writeEnvironmentFloat(data, 25, box.boundingBoxPosition.y - origin.y)) dirty = true;
-    if (writeEnvironmentFloat(data, 26, box.boundingBoxPosition.z - origin.z)) dirty = true;
-    if (writeEnvironmentFloat(data, 27, 0)) dirty = true;
-    if (writeEnvironmentFloat(data, 28, box.boundingBoxSize.x)) dirty = true;
-    if (writeEnvironmentFloat(data, 29, box.boundingBoxSize.y)) dirty = true;
-    if (writeEnvironmentFloat(data, 30, box.boundingBoxSize.z)) dirty = true;
-    if (writeEnvironmentFloat(data, 31, 0)) dirty = true;
+    asked[24] = box.boundingBoxPosition.x - origin.x;
+    asked[25] = box.boundingBoxPosition.y - origin.y;
+    asked[26] = box.boundingBoxPosition.z - origin.z;
+    asked[27] = 0;
+    asked[28] = box.boundingBoxSize.x;
+    asked[29] = box.boundingBoxSize.y;
+    asked[30] = box.boundingBoxSize.z;
+    asked[31] = 0;
   }
   const harmonics = renderingHarmonics(environment.sphericalPolynomial);
   for (let index = 0; index < HAPTIC_IRRADIANCE_KEYS.length; index++) {
     const value = harmonics?.[HAPTIC_IRRADIANCE_KEYS[index]!];
     const base = 32 + index * 4;
-    if (writeEnvironmentFloat(data, base, value?.x ?? 0)) dirty = true;
-    if (writeEnvironmentFloat(data, base + 1, value?.y ?? 0)) dirty = true;
-    if (writeEnvironmentFloat(data, base + 2, value?.z ?? 0)) dirty = true;
-    if (writeEnvironmentFloat(data, base + 3, 0)) dirty = true;
+    asked[base] = value?.x ?? 0;
+    asked[base + 1] = value?.y ?? 0;
+    asked[base + 2] = value?.z ?? 0;
+    asked[base + 3] = 0;
+  }
+  let dirty = created;
+  for (let i = 0; i < HAPTIC_ENVIRONMENT_FLOATS; i++) {
+    // Without a box its fields keep what they held.
+    if (i === 24 && !hasBox) i = 32;
+    if (data[i] === asked[i]) continue;
+    data[i] = asked[i]!;
+    dirty = true;
   }
   if (dirty) scene.getEngine().updateUniformBuffer(entry.buffer, data);
   effect.bindUniformBuffer(entry.buffer, HAPTIC_ENVIRONMENT_BLOCK);
