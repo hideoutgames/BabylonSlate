@@ -1,0 +1,168 @@
+diff --git a/apps/editor/src/panels/viewport-test-host.ts b/apps/editor/src/panels/viewport-test-host.ts
+index 93930895f8..906111e692 100644
+--- a/apps/editor/src/panels/viewport-test-host.ts
++++ b/apps/editor/src/panels/viewport-test-host.ts
+@@ -13,6 +13,7 @@ import {
+   setDirectViewPresentationEnabled,
+   setPlanarFootprintCulling,
+   syncSceneRenderTransforms,
++  setUnfittedCameraPlanes,
+   type EngineHandle,
+ } from "@haptic/render";
+ import { subscribeAppSettings } from "../context/app-settings-context";
+@@ -335,6 +336,8 @@ export function installViewportTestHost({
+       // 10 cm to 100 m, in centimetres.
+       camera.minZ = 0.1 * UNITS_PER_METRE;
+       camera.maxZ = 100 * UNITS_PER_METRE;
++      const far = (globalThis as { __protoFar?: number }).__protoFar;
++      if (far) { setUnfittedCameraPlanes(camera, 0.1 * UNITS_PER_METRE, far * UNITS_PER_METRE); }
+       handle.scheduler.invalidate("camera");
+     },
+     renderingBaseline: () => {
+diff --git a/packages/render/src/atmosphere-sky.ts b/packages/render/src/atmosphere-sky.ts
+index 6cbe19999a..a5aca2d635 100644
+--- a/packages/render/src/atmosphere-sky.ts
++++ b/packages/render/src/atmosphere-sky.ts
+@@ -268,6 +268,11 @@ export class AtmosphereSky {
+     effect.setTexture("skyTable", this.tableTexture);
+     effect.setTexture("skyPictures", pictures ?? environmentPlaceholder(this.scene));
+     effect.setFloat4("skyLight", r, g, b, linear ? 1 : 0);
++    const mode = (globalThis as { __protoHorizon?: string }).__protoHorizon ?? "";
++    const fogOn = this.scene.fogEnabled && this.scene.fogMode !== 0;
++    effect.setFloat4("skyProto", mode === "A" ? 0.1 : 0, mode === "B" && fogOn ? 0.12 : 0, 0, 0);
++    effect.setFloat4("skyFogColor", this.fog.color.r, this.fog.color.g, this.fog.color.b, 0);
++    effect.setFloat4("skyFogGlow", this.fog.glow.r, this.fog.glow.g, this.fog.glow.b, 0);
+     effect.setFloat4("skySun", toSun.x, toSun.y, toSun.z, DISC_RADIUS);
+     effect.setFloat3("skyDisc", r * tint[0] * DISC_RADIANCE, g * tint[1] * DISC_RADIANCE, b * tint[2] * DISC_RADIANCE);
+     effect.setFloat4("skyClouds", r * (tint[0] * CLOUD_SUNLIT + sky[0] * CLOUD_SKYLIT), g * (tint[1] * CLOUD_SUNLIT + sky[1] * CLOUD_SKYLIT),
+@@ -336,6 +341,16 @@ export class AtmosphereSky {
+     // How much of the glow shows at the horizon under the sun, less the higher it stands.
+     const share = Math.max(0.3, sceneFogGlowShare(Math.sqrt(Math.max(0, 1 - this.tableSine * this.tableSine))));
+     const light = [sun.r, sun.g, sun.b];
++    {
++      const v = 0.5 + 0.5 * Math.sqrt(0.004 / (Math.PI / 2)), y = v * (SKY_TABLE_HEIGHT - 1), y0 = Math.floor(y), fy = y - y0;
++      const read = (offset: number, az: number) => {
++        const x = (az / Math.PI) * (SKY_TABLE_WIDTH - 1), x0 = Math.min(SKY_TABLE_WIDTH - 2, Math.floor(x)), fx = x - x0;
++        const texel = (column: number, row: number, c: number) => table.data[(offset + row * SKY_TABLE_WIDTH + column) * 3 + c]!;
++        return [0, 1, 2].map((c) => light[c]! * ((texel(x0, y0, c) * (1 - fx) + texel(x0 + 1, y0, c) * fx) * (1 - fy) + (texel(x0, y0 + 1, c) * (1 - fx) + texel(x0 + 1, y0 + 1, c) * fx) * fy));
++      };
++      const knots = [0, Math.PI / 3, Math.PI / 2, (2 * Math.PI) / 3, Math.PI], flat = new Vector3(sun.toSun.x, 0, sun.toSun.z).normalize();
++      (globalThis as { __protoSky?: unknown }).__protoSky = { air: knots.map((az) => read(0, az)), haze: knots.map((az) => read(SKY_TABLE_WIDTH * SKY_TABLE_HEIGHT, az)), flat };
++    }
+     const color = [0, 1, 2].map((c) => ((beside[c]! + behind[c]!) / 2) * light[c]!) as [number, number, number];
+     const glow = [0, 1, 2].map((c) => Math.max(0, before[c]! * light[c]! - color[c]!) / share);
+     this.fogLinear = this.scene.imageProcessingConfiguration.applyByPostProcess;
+diff --git a/packages/render/src/index.ts b/packages/render/src/index.ts
+index 9739415eb1..09d8414d58 100644
+--- a/packages/render/src/index.ts
++++ b/packages/render/src/index.ts
+@@ -216,3 +216,4 @@ export { createDecalGuide } from "./decal-guide";
+ export { updateFoliageDistances, attachFoliageLodSet } from "./foliage-mesh";
+ export { updateLandscapeLods, LANDSCAPE_LOD_DISTANCES } from "./landscape-mesh";
+ 
++export { setUnfittedCameraPlanes } from "./ortho-depth-fit";
+diff --git a/packages/render/src/scene-fog-block.ts b/packages/render/src/scene-fog-block.ts
+index c104c76ce1..8d6e6102c0 100644
+--- a/packages/render/src/scene-fog-block.ts
++++ b/packages/render/src/scene-fog-block.ts
+@@ -27,6 +27,8 @@ const SCENE_FOG_GLOW_UNIFORM = "sceneFogGlow";
+ const SCENE_FOG_SUN_UNIFORM = "sceneFogToSun";
+ const linearFog = new Color3();
+ const viewSun = new Vector3();
++const protoFlat = new Vector3();
++const PROTO = ["sceneFogUp", "sceneFogFlat", ...[..."abcde"].flatMap((k) => [`sceneFogAir${k}`, `sceneFogHaze${k}`])];
+ 
+ /**
+  * Binds `SCENE_FOG_UNIFORM`: none (mode 0) in a 2D view, whose camera stands hundreds of metres back in front of
+@@ -44,6 +46,18 @@ export function bindSceneFogColor(effect: Effect, scene: Scene): void {
+   scene.fogColor.toLinearSpaceToRef(linearFog, scene.getEngine().useExactSrgbConversions);
+   v[0] = linearFog.r; v[1] = linearFog.g; v[2] = linearFog.b; v[3] = 0; bindUniformValues(effect, SCENE_FOG_COLOR_UNIFORM);
+   const sky = skyFogGlow(scene);
++  const proto = (globalThis as { __protoSky?: { air: number[][]; haze: number[][]; flat: Vector3 }; __protoHorizon?: string });
++  const on = sky && proto.__protoSky && proto.__protoHorizon === "A" ? proto.__protoSky : null;
++  if (on) {
++    for (let i = 0; i < 5; i++) {
++      effect.setFloat4(`sceneFogAir${"abcde"[i]}`, on.air[i]![0]!, on.air[i]![1]!, on.air[i]![2]!, 1);
++      effect.setFloat4(`sceneFogHaze${"abcde"[i]}`, on.haze[i]![0]!, on.haze[i]![1]!, on.haze[i]![2]!, 0);
++    }
++    Vector3.TransformNormalToRef(on.flat, scene.getViewMatrix(), protoFlat);
++    effect.setFloat4("sceneFogFlat", protoFlat.x, protoFlat.y, protoFlat.z, 1);
++    Vector3.TransformNormalToRef(Vector3.UpReadOnly, scene.getViewMatrix(), protoFlat);
++    effect.setFloat4("sceneFogUp", protoFlat.x, protoFlat.y, protoFlat.z, 1);
++  } else effect.setFloat4("sceneFogUp", 0, 0, 0, 0);
+   if (!sky) {
+     v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(effect, SCENE_FOG_GLOW_UNIFORM);
+     v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 0; bindUniformValues(effect, SCENE_FOG_SUN_UNIFORM);
+@@ -81,9 +95,19 @@ export function emitSceneFogFactor(state: NodeMaterialBuildState): void {
+  * under `FOG`.
+  */
+ export function emitSceneFogTint(state: NodeMaterialBuildState): void {
+-  for (const uniform of [SCENE_FOG_COLOR_UNIFORM, SCENE_FOG_GLOW_UNIFORM, SCENE_FOG_SUN_UNIFORM]) state._emitUniformFromString(uniform, Types.Vector4);
++  for (const uniform of [SCENE_FOG_COLOR_UNIFORM, SCENE_FOG_GLOW_UNIFORM, SCENE_FOG_SUN_UNIFORM, ...PROTO]) state._emitUniformFromString(uniform, Types.Vector4);
+   state._emitFunction("sceneFogTint", `#ifdef FOG
+ vec3 sceneFogTint(vec3 viewPosition) {
++  if (sceneFogUp.w > 0.5) {
++    vec3 d = viewPosition / max(length(viewPosition), 0.0001);
++    vec3 flatD = d - sceneFogUp.xyz * dot(d, sceneFogUp.xyz);
++    float t = (1.0 - clamp(dot(flatD, sceneFogFlat.xyz) / max(length(flatD), 0.0001), -1.0, 1.0)) * 2.0;
++    float wa = max(0.0, 1.0 - t), wb = max(0.0, 1.0 - abs(t - 1.0)), wc = max(0.0, 1.0 - abs(t - 2.0)), wd = max(0.0, 1.0 - abs(t - 3.0)), we = max(0.0, t - 3.0);
++    float cosine = dot(d, ${SCENE_FOG_SUN_UNIFORM}.xyz), shape = 1.64 - 1.6 * cosine;
++    float phase = ${((3 / (8 * Math.PI)) * ((1 - 0.64) / (2 + 0.64))).toFixed(8)} * (1.0 + cosine * cosine) / (shape * sqrt(shape));
++    return sceneFogAira.rgb * wa + sceneFogAirb.rgb * wb + sceneFogAirc.rgb * wc + sceneFogAird.rgb * wd + sceneFogAire.rgb * we
++      + (sceneFogHazea.rgb * wa + sceneFogHazeb.rgb * wb + sceneFogHazec.rgb * wc + sceneFogHazed.rgb * wd + sceneFogHazee.rgb * we) * phase;
++  }
+   float toward = max(dot(viewPosition, ${SCENE_FOG_SUN_UNIFORM}.xyz) / max(length(viewPosition), 0.0001), 0.0);
+   toward *= toward;
+   toward *= toward;
+diff --git a/packages/render/src/sky-shader.ts b/packages/render/src/sky-shader.ts
+index e7acbae4c3..047f8ae9bf 100644
+--- a/packages/render/src/sky-shader.ts
++++ b/packages/render/src/sky-shader.ts
+@@ -9,7 +9,7 @@ export const SKY_SHADER = "hapticSky";
+ /** The same sky drawn into one face of the cube that lights the Scene. */
+ export const SKY_CAPTURE_SHADER = "hapticSkyCapture";
+ 
+-export const SKY_UNIFORMS = ["skyLight", "skySun", "skyDisc", "skyClouds"] as const;
++export const SKY_UNIFORMS = ["skyLight", "skySun", "skyDisc", "skyClouds", "skyProto", "skyFogColor", "skyFogGlow"] as const;
+ export const SKY_SAMPLERS = ["skyTable", "skyPictures"] as const;
+ 
+ const g = SKY_HAZE_ANISOTROPY;
+@@ -31,6 +31,9 @@ uniform vec4 skyLight;
+ uniform vec4 skySun;
+ uniform vec3 skyDisc;
+ uniform vec4 skyClouds;
++uniform vec4 skyProto;
++uniform vec4 skyFogColor;
++uniform vec4 skyFogGlow;
+ #define SKY_PI 3.1415926535897932
+ 
+ // Cornette-Shanks, as \`skyHazePhase\`.
+@@ -55,9 +58,10 @@ vec3 skyAir(vec3 d, float cosine) {
+   float azimuth = lengths > 1e-5 ? acos(clamp(dot(d.xz, skySun.xz) / lengths, -1.0, 1.0)) / SKY_PI : 0.5;
+   float phase = skyHazePhase(cosine);
+   float elevation = asin(clamp(d.y, -1.0, 1.0));
++  if (skyProto.x > 0.0 && d.y >= 0.0) elevation = max(elevation, 0.004);
+   vec3 light = skyTableLight(elevation, azimuth, phase);
+   if (d.y >= 0.0) return light;
+-  float haze = 1.0 - smoothstep(0.0, 0.32, -d.y);
++  float haze = 1.0 - smoothstep(skyProto.x, 0.32 + skyProto.x, -d.y);
+   return mix(light, skyTableLight(0.004, azimuth, phase), haze * haze);
+ }
+ 
+@@ -141,6 +145,16 @@ ${SKY_FUNCTIONS}
+ ${SKY_NEUTRAL_GLSL}
+ void main(void) {
+   vec3 color = skyRadiance(normalize(vDirection), true);
++  if (skyProto.y > 0.0) {
++    vec3 d = normalize(vDirection);
++    float toward = max(dot(d, skySun.xyz), 0.0);
++    toward *= toward;
++    toward *= toward;
++    float narrow = toward * toward * toward;
++    vec3 fog = skyFogColor.rgb + skyFogGlow.rgb * (0.4 * toward + 0.6 * narrow * narrow);
++    float band = 1.0 - smoothstep(0.0, skyProto.y, d.y);
++    color = mix(color, fog, band * band);
++  }
+   // A display-space view has no tone curve after it.
+   if (skyLight.a < 0.5) color = pow(skyNeutral(color), vec3(1.0 / 2.2));
+   gl_FragColor = vec4(color, 1.0);

@@ -1,0 +1,20 @@
+diff --git a/apps/editor/src/context/document-context.tsx b/apps/editor/src/context/document-context.tsx
+index 2ee5211882..3f7879f1c6 100644
+--- a/apps/editor/src/context/document-context.tsx
++++ b/apps/editor/src/context/document-context.tsx
+@@ -1,3 +1,6 @@
++import * as STRESS_ASSETS from "@haptic/assets/hasset";
++const STRESS_MODEL = { rejections: [] as string[] };
++if (typeof window !== "undefined") window.addEventListener("unhandledrejection", (event) => STRESS_MODEL.rejections.push(String((event.reason as Error)?.stack ?? event.reason)));
+ import {
+   useCallback,
+   useEffect,
+@@ -1239,6 +1242,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
+     ],
+   );
+ 
++  // STRESS HARNESS, not for merging.
++  Object.assign(globalThis, { __stress: { actions, projectService, documentService, assets: STRESS_ASSETS, model: STRESS_MODEL } });
+   // Last: its layout effect publishes to the narrow subscriptions after every
+   // other layout effect in the commit.
+   const {
