@@ -48,7 +48,7 @@ function normalized<T>(cache: WeakMap<ActorComponent, Normalized<T>>, component:
   const entry = cache.get(component), variables = component.variables;
   if (entry && entry.kind === kind && entry.values.length === variables.size * 2) {
     let i = 0, same = true;
-    for (const [key, value] of variables) if (entry.values[i++] !== key || entry.values[i++] !== value) { same = false; break; }
+    for (const key of variables.keys()) if (entry.values[i++] !== key || entry.values[i++] !== variables.get(key)) { same = false; break; }
     if (same) return entry.value;
   }
   const values: unknown[] = [];

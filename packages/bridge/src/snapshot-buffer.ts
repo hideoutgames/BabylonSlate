@@ -152,11 +152,13 @@ export function applySnapshotTick(previous: number, buf: Float32Array): number {
   return snapshotTickIndex(buf) ?? previous;
 }
 
+const NO_ORIGIN: Readonly<Vec3> = Object.freeze({ x: 0, y: 0, z: 0 });
+
 export function writeActorSlot(
   buf: Float32Array,
   slotIndex: number,
   actor: ActorSlot,
-  origin: Vec3 = { x: 0, y: 0, z: 0 },
+  origin: Readonly<Vec3> = NO_ORIGIN,
 ): void {
   const o = actorSlotOffset(slotIndex);
   buf[o] = actor.slotId;

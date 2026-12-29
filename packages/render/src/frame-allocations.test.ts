@@ -3,6 +3,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
+import { FrameMap, FrameSet } from "@haptic/core";
 import { hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { memberLevel } from "./model-lod";
 import { mayReflectNow } from "./reflective-materials";
@@ -33,4 +34,18 @@ it.each([
 ] satisfies [string, (from: ReturnType<typeof drawn>) => void][])("answers %s without allocating", (_name, ask) => {
   const from = drawn();
   expect(allocatedBytesPerCall(() => ask(from))).toBeLessThan(4);
+});
+
+it("fills, visits and empties a frame's own set and map in the room they keep", () => {
+  const keys = Array.from({ length: 100 }, () => ({})), set = new FrameSet<object>(), map = new FrameMap<object, object>();
+  let met = 0;
+  const frame = () => {
+    for (const key of keys) { set.add(key); map.set(key, key); }
+    for (const key of set) if (map.get(key)) met += 1;
+    set.clear();
+    map.clear();
+  };
+  // Each visit is one object; a table or list made afresh for the 200 entries would be thousands of bytes.
+  expect(allocatedBytesPerCall(frame, 2_000)).toBeLessThan(200);
+  expect(met).toBeGreaterThan(0);
 });
