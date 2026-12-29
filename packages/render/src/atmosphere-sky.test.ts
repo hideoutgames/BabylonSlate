@@ -3,16 +3,18 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Scene } from "@babylonjs/core/scene";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { computeSkyTable, parseSkyboxProperties, SKY_TABLE_HEIGHT, type SkyTable } from "@haptic/core";
 import { atmosphereSkyOf } from "./atmosphere-sky";
 import { setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
 import { ReflectedContent } from "./reflected-content";
 import { createSkyboxMeshFor, isSkyboxMesh, skyboxLightingCube } from "./skybox";
-import { setSceneFogColor, skyFogGlow } from "./sky-fog";
+import { setSceneFogColor, skyFogGlow, skyHaze, withoutSkyHaze } from "./sky-fog";
 import { sunTint } from "./sun-tint";
 import { createTestEngine } from "./test-support/test-engine";
 import { probeVariantSwaps } from "./variant-swaps";
+import { createWorldLayerCamera } from "./world-layer-camera";
 
 /** Rows of sky tables the skies computed. */
 let rows = 0;
@@ -94,6 +96,34 @@ it("colours the fog that matches it like its horizon, brighter towards the sun, 
   expect(scene.fogColor.b).toBeLessThan(noon.b);
   mesh.dispose();
   expect(scene.fogColor.equals(authored)).toBe(true);
+});
+
+it("fades the drawn sky into the fog surfaces take, only while there is such a fog in the view", () => {
+  const { scene, sun, sky } = skyScene();
+  const fogs = (mode: number, density: number) => { scene.fogEnabled = true; scene.fogMode = mode; scene.fogDensity = density; };
+  setSceneFogColor(scene, new Color3(0.2, 0.9, 0.1), true);
+  expect(skyHaze(scene)).toBeNull();
+  fogs(Scene.FOGMODE_EXP2, 0.000015);
+  const surface = scene.fogColor.toLinearSpace(scene.getEngine().useExactSrgbConversions), haze = skyHaze(scene)!;
+  for (const channel of ["r", "g", "b"] as const) expect(haze.color[channel]).toBeCloseTo(surface[channel], 5);
+  expect(haze.glow.equals(skyFogGlow(scene)!.glow)).toBe(true);
+  // It follows the sun with the fog.
+  sun.intensity = 1;
+  sky.follow();
+  expect(skyHaze(scene)!.color.b).toBeLessThan(surface.b);
+  // Linear fog has no density; the others show nothing at 0.
+  fogs(Scene.FOGMODE_LINEAR, 0);
+  expect(skyHaze(scene)).not.toBeNull();
+  fogs(Scene.FOGMODE_EXP, 0);
+  expect(skyHaze(scene)).toBeNull();
+  fogs(Scene.FOGMODE_EXP, 0.000015);
+  // What a Reflection Probe captures lights surfaces: the sky without its haze, also after a capture that failed.
+  expect(withoutSkyHaze(scene, () => withoutSkyHaze(scene, () => skyHaze(scene)) ?? skyHaze(scene))).toBeNull();
+  expect(() => withoutSkyHaze(scene, () => { throw new Error("capture"); })).toThrow("capture");
+  expect(skyHaze(scene)).not.toBeNull();
+  // The Layer Camera's view has no fog.
+  scene.activeCamera = createWorldLayerCamera(scene).camera;
+  expect(skyHaze(scene)).toBeNull();
 });
 
 it("draws around the eye wherever its actor stands, behind the scene and never fogged, shadowed or picked", () => {

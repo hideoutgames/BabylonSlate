@@ -34,12 +34,12 @@ import { withDrawingState } from "./engine-drawing-state";
 import { isDirectionalLightExcluded, isIlluminatingLight } from "./light-policy";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal } from "./managed-render-resources";
 import { drawSkyAfterOpaque } from "./sky-draw-order";
-import { SKY_CAPTURE_SHADER, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
+import { SKY_CAPTURE_SHADER, SKY_HAZE_UNIFORMS, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
 import { setSunTint } from "./sun-tint";
 import { environmentPlaceholder } from "./haptic-lighting-block";
 import { variantSwapsTolerated } from "./variant-swaps";
 import { sceneFogGlowShare } from "./scene-fog-block";
-import { setSkyFog, type SkyFogColors } from "./sky-fog";
+import { setSkyFog, skyHaze, type SkyFogColors } from "./sky-fog";
 import type { ResourceLease } from "./resource-cache";
 
 /** Face size of the cube that lights the Scene: a sky without its disc is smooth, and rough lighting needs no more. */
@@ -222,7 +222,7 @@ export class AtmosphereSky {
     const material = new ShaderMaterial(`${name}:atmosphere`, scene, { vertex: SKY_SHADER, fragment: SKY_SHADER }, {
       shaderLanguage: ShaderLanguage.GLSL,
       attributes: ["position"],
-      uniforms: ["view", "projection", ...SKY_UNIFORMS],
+      uniforms: ["view", "projection", ...SKY_UNIFORMS, ...SKY_HAZE_UNIFORMS],
       samplers: [...SKY_SAMPLERS],
     });
     material.backFaceCulling = false;
@@ -230,7 +230,9 @@ export class AtmosphereSky {
     material.disableDepthWrite = true;
     material.onBindObservable.add(() => {
       const effect = material.getEffect();
-      if (effect) this.bind(effect, scene.imageProcessingConfiguration.applyByPostProcess);
+      if (!effect) return;
+      this.bind(effect, scene.imageProcessingConfiguration.applyByPostProcess);
+      this.bindHaze(effect);
     });
     this.material = material;
     setSunTint(scene, this, this.sunColor);
@@ -272,6 +274,18 @@ export class AtmosphereSky {
     effect.setFloat3("skyDisc", r * tint[0] * DISC_RADIANCE, g * tint[1] * DISC_RADIANCE, b * tint[2] * DISC_RADIANCE);
     effect.setFloat4("skyClouds", r * (tint[0] * CLOUD_SUNLIT + sky[0] * CLOUD_SKYLIT), g * (tint[1] * CLOUD_SUNLIT + sky[1] * CLOUD_SKYLIT),
       b * (tint[2] * CLOUD_SUNLIT + sky[2] * CLOUD_SKYLIT), pictures ? this.settings.clouds : 0);
+  }
+
+  /** The fog the drawn sky fades into, after `bind` coloured it for this sun; the cube that lights the Scene takes none. */
+  private bindHaze(effect: Effect): void {
+    const haze = skyHaze(this.scene);
+    if (!haze) {
+      effect.setFloat4("skyFog", 0, 0, 0, 0);
+      effect.setFloat3("skyFogGlow", 0, 0, 0);
+      return;
+    }
+    effect.setFloat4("skyFog", haze.color.r, haze.color.g, haze.color.b, 1);
+    effect.setFloat3("skyFogGlow", haze.glow.r, haze.glow.g, haze.glow.b);
   }
 
   private writeTable(): void {

@@ -17,14 +17,14 @@ A **Basic 3D** project's scene includes a locked **Skybox** actor; a new Scene h
 | --- | --- | --- |
 | **Haze** | 1 | Atmosphere. Dust and moisture in the air, 0 to 10. 1 is a clear day. |
 | **Clouds** | 1 | Atmosphere. How much of the engine's cloud pictures shows, 0 to 1. |
-| **Ground Color** | Bluish grey | Atmosphere. The color below the horizon, which also tints the light the ground bounces back up. |
+| **Ground Color** | Bluish grey | Atmosphere. The color below the horizon, which also tints the light the ground bounces back up. Distance fog with **Match Sky** on covers it in the view. |
 | **Size** | 100,000 | Cubemap. Edge length of the sky cube, in centimetres, 100 to 1,000,000 (1 m to 10 km). |
 | **Positive X** … **Negative Z** | Engine Default | Cubemap. One Texture per cube face. An empty face uses the engine's sky picture. |
 
 - An Atmosphere surrounds the camera and ignores its actor's transform. A Cubemap follows its actor's position, rotation and scale: rotate the actor to turn the sky.
 - It always draws behind the scene, even beyond the camera's **Far Clip**.
 - It cannot be picked in the viewport; select it in the **Outliner**. The default Skybox is locked, so unlock it there before you edit it.
-- It does not receive fog or cast shadows. With the scene's **Environment Source** set to **Skybox**, as in a new 3D scene, it also lights and reflects in surfaces. See [environment lighting](lighting.md#environment-lighting).
+- It does not cast shadows. [Distance fog](#distance-fog) with **Match Sky** on lies over an Atmosphere at the horizon; a Cubemap receives no fog. With the scene's **Environment Source** set to **Skybox**, as in a new 3D scene, it also lights and reflects in surfaces. See [environment lighting](lighting.md#environment-lighting).
 
 See [Skybox](../components/skybox.md) for the full component reference.
 
@@ -48,10 +48,12 @@ Distance fog is set per scene in **Scene Settings**. A new 3D scene, and a **Bas
 | --- | --- | --- |
 | **Fog** | On in 3D | Turns distance fog on. 2D scenes start with it off. |
 | **Fog Mode** | Exponential Squared in 3D | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared leaves nearby objects clear and builds up faster far away. |
-| **Match Sky** | On | With an **Atmosphere** sky, fog takes the horizon's own color, brighter towards the sun, and follows it as the sun moves. Without one, or with this off, fog uses **Fog Color**. |
+| **Match Sky** | On | With an **Atmosphere** sky, fog takes the horizon's own color, brighter towards the sun, and follows it as the sun moves; the sky fades into the fog at the horizon. Without one, or with this off, fog uses **Fog Color**. |
 | **Fog Color** | Black | The color far objects fade to. A **Basic 3D** project's scene uses a light sky blue, which shows once its Atmosphere is gone or Match Sky is off. |
 | **Fog Start**, **Fog End** | 0, 10,000 | Linear only. Distances from the camera, in world units (centimetres): the default ends at 100 m. |
 | **Fog Density** | 0.000015 in 3D | Exponential modes only, per world unit (0.0015 per metre). Higher values hide nearer objects. 0 shows no fog. |
+
+With **Match Sky** on, the horizon of an Atmosphere is hazy too: the sky fades into the fog's color over about the lowest 7 degrees, and higher up beside a low sun, so a sea or far ground ends without a line. Reflection Probes and the light the sky gives do not change with this haze.
 
 Every surface fades alike: Materials, water, 3D Text and sprites take the same amount of fog at the same distance, and what you see through water keeps its own fog only.
 

@@ -1,4 +1,4 @@
-import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { afterEach, expect, it, vi } from "vitest";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -21,6 +21,7 @@ import { DisplayConversion } from "./display-conversion";
 import { REFLECTION_PROBE_RECAPTURE_DELAY_MS, sceneReflectionProbes } from "./reflection-probes";
 import { meshEnvironmentRevision } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
+import { setSceneFogColor, setSkyFog, skyHaze } from "./sky-fog";
 
 // Capturing and filtering need a GPU; what the controller does with a published cube is what this covers.
 vi.mock("./environment-prefilter", async (importOriginal) => ({
@@ -375,6 +376,20 @@ function recordedCapture(scene: Scene, conversionReady: boolean) {
   vi.spyOn(DisplayConversion.prototype, "draw").mockImplementation((source) => { order.push(`convert ${source.name}`); });
   return { order, views, asked, lists, skies, after };
 }
+
+it("captures the sky without the haze that distance fog lays over it in a view", async () => {
+  const { scene, publish } = fixture();
+  scene.fogEnabled = true;
+  scene.fogMode = Scene.FOGMODE_EXP2;
+  scene.fogDensity = 0.000015;
+  setSceneFogColor(scene, Color3.Black(), true);
+  setSkyFog(scene, scene, { color: Color3.White(), glow: Color3.White(), toSun: Vector3.Up() });
+  const hazes: unknown[] = [];
+  vi.mocked(drawOutsideSceneView).mockImplementation(() => { hazes.push(skyHaze(scene)); return true; });
+  await publish([800, 400, 800]);
+  expect(hazes).toEqual([null]);
+  expect(skyHaze(scene)).not.toBeNull();
+});
 
 it("keeps each face's own view around a sky that ignores the far clip, which draws without one", async () => {
   const { scene, publish } = fixture();

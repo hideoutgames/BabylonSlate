@@ -1,6 +1,7 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import type { Scene } from "@babylonjs/core/scene";
+import { Scene } from "@babylonjs/core/scene";
+import { isTwoDViewCamera } from "./ortho-depth-fit";
 
 /** The haze an Atmosphere shows at the horizon, linear: away from the sun, and what the sun's glow adds towards it. */
 export interface SkyFogColors {
@@ -53,8 +54,41 @@ export function setSkyFog(scene: Scene, owner: object, colors: SkyFogColors | nu
   apply(scene, fog);
 }
 
+/**
+ * GLSL: how much of the sun's glow the fog shows (`FOG_GLOW_SHARE`) along a direction `cosine` (an expression) from the
+ * sun: a wide lobe and a narrow one, close to haze's own phase. Surfaces and the sky take the one rule, so they meet.
+ */
+export const FOG_GLOW_SHARE = "(0.4 * toward + 0.6 * narrow * narrow)";
+export const fogGlowSource = (cosine: string): string => `  float toward = max(${cosine}, 0.0);
+  toward *= toward;
+  toward *= toward;
+  float narrow = toward * toward * toward;
+`;
+
 /** The glow the fog takes towards the sun, or null where the scene's own colour fogs it. */
 export function skyFogGlow(scene: Scene): Pick<SkyFogColors, "glow" | "toSun"> | null {
+  const fog = fogs.get(scene);
+  return fog ? sky(fog) : null;
+}
+
+const hazeless = new WeakSet<Scene>();
+
+/** Draws with the sky as the light sees it, without the fog's haze over it (`skyHaze`): a Reflection Probe's capture. */
+export function withoutSkyHaze<T>(scene: Scene, draw: () => T): T {
+  if (hazeless.has(scene)) return draw();
+  hazeless.add(scene);
+  try { return draw(); } finally { hazeless.delete(scene); }
+}
+
+/**
+ * The fog the drawn sky fades into at the horizon: what the scene's distance fog takes a surface toward at any distance
+ * (`sceneFogTint`), so the sea and far ground end without a line. Null where the sky stays as it is: without fog, with
+ * fog that keeps its own colour, in a 2D view, which has none (`bindSceneFog`), and in a Reflection Probe.
+ */
+export function skyHaze(scene: Scene): SkyFogColors | null {
+  if (!scene.fogEnabled || scene.fogMode === Scene.FOGMODE_NONE || hazeless.has(scene)) return null;
+  if (scene.fogMode !== Scene.FOGMODE_LINEAR && !(scene.fogDensity > 0)) return null;
+  if (scene.activeCamera && isTwoDViewCamera(scene.activeCamera)) return null;
   const fog = fogs.get(scene);
   return fog ? sky(fog) : null;
 }

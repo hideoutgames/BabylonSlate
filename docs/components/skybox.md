@@ -17,7 +17,7 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 | Sky | **Atmosphere** (the default) computes the sky from the scene's sun light: its height, color and brightness. **Cubemap** shows six pictures. |
 | Haze | Atmosphere only. Dust and moisture in the air, 0 to 10. 1 is a clear day; higher values whiten the horizon and widen the glow around the sun. Default 1. |
 | Clouds | Atmosphere only. How much of the engine's cloud pictures shows, 0 (a clear sky) to 1. Default 1. |
-| Ground Color | Atmosphere only. The color below the horizon. It also tints the light the ground bounces back up. Default a bluish grey, like hazy ground far below. |
+| Ground Color | Atmosphere only. The color below the horizon. It also tints the light the ground bounces back up. Default a bluish grey, like hazy ground far below. Distance fog with **Match Sky** on covers it in the view. |
 | Size | Cubemap only. Edge length of the sky cube, in centimetres, 100 to 1,000,000. Default 100,000 (1 km). |
 | Positive X, Positive Y, Positive Z | Cubemap only. The Texture for each positive cube face. Empty shows the engine's sky picture for that face. |
 | Negative X, Negative Y, Negative Z | Cubemap only. The Texture for each negative cube face. Empty shows the engine's sky picture for that face. |
@@ -29,8 +29,8 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 - A **Cubemap** follows its actor's position, rotation and scale: rotate the actor to turn the sky. An Atmosphere surrounds the camera and ignores its actor's transform.
 - It always draws behind the scene, even beyond the camera's Far Clip.
 - It cannot be picked in the viewport. Select it in the **Outliner**. The default Skybox is locked, so unlock it first.
-- It does not cast shadows or receive fog. When the scene's **Environment Source** is **Skybox** (as in a new 3D scene), it also provides [environment lighting](../graphics/lighting.md#environment-lighting).
-- [Distance fog](../graphics/sky-and-fog.md#distance-fog) with **Match Sky** on takes an Atmosphere's horizon color, so far objects fade into the sky in every direction.
+- It does not cast shadows. When the scene's **Environment Source** is **Skybox** (as in a new 3D scene), it also provides [environment lighting](../graphics/lighting.md#environment-lighting).
+- [Distance fog](../graphics/sky-and-fog.md#distance-fog) with **Match Sky** on takes an Atmosphere's horizon color, and the sky fades into the fog at the horizon, so far objects and the sea end without a line. The haze lies over the sky you see, not over the light it gives. A Cubemap receives no fog.
 - Scripts can change **Haze**, **Clouds** and **Ground Color** while the game runs. The sky's light is worked out again after a change, so animate them slowly.
 - To cut six face Textures from a single image, use [Skybox Creator](../assets/skybox-creator.md).
 
