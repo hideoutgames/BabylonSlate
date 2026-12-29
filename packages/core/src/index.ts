@@ -78,6 +78,7 @@ export * from "./game-environment";
 export * from "./input-mode";
 export * from "./held-until-released";
 export * from "./frame-map";
+export * from "./kept-vectors";
 export * from "./curve-assets";
 export * from "./camera-shake";
 export * from "./code-asset";

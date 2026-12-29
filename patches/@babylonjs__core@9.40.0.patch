@@ -86,6 +86,39 @@ index 5d41dbf315b7a572d0ef938437ec29508b92aa9a..0bee4d97f63fc2c8ea916dfd17391495
          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rtWrapper._MSAAFramebuffer);
          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rtWrapper._framebuffer);
          for (let i = 0; i < count; i++) {
+diff --git a/Engines/performanceConfigurator.js b/Engines/performanceConfigurator.js
+index 45d79fb8ed27fbcf22582a52355356ce0ce52a61..dd5dcea9b8911766e32ea6dc9dd132040676f9ff 100644
+--- a/Engines/performanceConfigurator.js
++++ b/Engines/performanceConfigurator.js
+@@ -1,3 +1,10 @@
++/**
++ * An Array of zeros that holds doubles from the start. An array of whole numbers, or one a hole was copied into, stores
++ * its elements another way, and where matrices of both ways meet, V8 allocates every number it reads from one.
++ */
++function DoubleArray(length) {
++    return new Array(length).fill(0.5).fill(0);
++}
+ /** @internal */
+ export class PerformanceConfigurator {
+     /**
+@@ -10,7 +17,7 @@ export class PerformanceConfigurator {
+                 for (let m = 0; m < PerformanceConfigurator.MatrixTrackedMatrices.length; ++m) {
+                     const matrix = PerformanceConfigurator.MatrixTrackedMatrices[m];
+                     const values = matrix._m;
+-                    matrix._m = new Array(16);
++                    matrix._m = new DoubleArray(16);
+                     for (let i = 0; i < 16; ++i) {
+                         matrix._m[i] = values[i];
+                     }
+@@ -18,7 +25,7 @@ export class PerformanceConfigurator {
+             }
+         }
+         PerformanceConfigurator.MatrixUse64Bits = use64bits;
+-        PerformanceConfigurator.MatrixCurrentType = PerformanceConfigurator.MatrixUse64Bits ? Array : Float32Array;
++        PerformanceConfigurator.MatrixCurrentType = PerformanceConfigurator.MatrixUse64Bits ? DoubleArray : Float32Array;
+         PerformanceConfigurator.MatrixTrackedMatrices = null; // reclaim some memory, as we don't need _TrackedMatrices anymore
+     }
+ }
 diff --git a/Engines/renderTargetWrapper.js b/Engines/renderTargetWrapper.js
 index 3ceea906f36096bc10e7b7facecc345ffdeed9b7..c3817479d29425c2316863e3fadb28794011957f 100644
 --- a/Engines/renderTargetWrapper.js

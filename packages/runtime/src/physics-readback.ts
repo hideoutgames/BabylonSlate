@@ -1,4 +1,4 @@
-import { FrameMap, namePlaces, type Transform } from "@haptic/core";
+import { FrameMap, KeptRotation, KeptVector, namePlaces, type Transform } from "@haptic/core";
 import { isFlatScale, type PhysicsBackend, type PhysicsTransform } from "@haptic/physics";
 import type { Actor } from "@haptic/object-model";
 import {
@@ -105,10 +105,7 @@ export class PhysicsReadback {
           const actor = this.host.bodyOwners.get(actorId);
           if (!actor || actor.destroyed || !this.hasMovedAncestor(actor)) continue;
           const bodyId = this.deferredBodyIds[i]!;
-          const pose = (this.posePool[this.posesUsed] ??= {
-            position: { x: 0, y: 0, z: 0 },
-            rotation: { x: 0, y: 0, z: 0, w: 1 },
-          });
+          const pose = (this.posePool[this.posesUsed] ??= { position: new KeptVector(), rotation: new KeptRotation() });
           if (!this.readBodyPose(actor, bodyId, pose)) continue;
           poses.set(actorId, pose);
           this.posesUsed++;
@@ -162,7 +159,7 @@ export class PhysicsReadback {
       }
       return;
     }
-    const pose = (this.posePool[this.posesUsed] ??= { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+    const pose = (this.posePool[this.posesUsed] ??= { position: new KeptVector(), rotation: new KeptRotation() });
     if (!this.readBodyPose(owner, bodyId, pose)) return;
     this.bodyPoses.set(actorId, pose);
     this.posesUsed++;

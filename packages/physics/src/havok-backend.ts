@@ -9,7 +9,7 @@ import type {
   Quaternion as HavokQuat,
   Vector3 as HavokVec3,
 } from "@babylonjs/havok";
-import { UNITS_PER_METRE } from "@haptic/core";
+import { KeptRotation, KeptVector, UNITS_PER_METRE } from "@haptic/core";
 import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
@@ -312,8 +312,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         desc: { ...desc, transform },
         hpBodyId,
         pose: {
-          position: { ...transform.position },
-          rotation: { ...transform.rotation },
+          position: new KeptVector(transform.position.x, transform.position.y, transform.position.z),
+          rotation: new KeptRotation(transform.rotation.x, transform.rotation.y, transform.rotation.z, transform.rotation.w),
         },
         worldTransformOffset,
         inWorld: true,

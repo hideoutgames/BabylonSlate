@@ -1,4 +1,4 @@
-import type { Transform } from "@haptic/core";
+import { KeptRotation, KeptVector, type Transform } from "@haptic/core";
 
 export interface ObservedTransformOwner {
   noteTransformChanged(): void;
@@ -7,19 +7,19 @@ export interface ObservedTransformOwner {
 type Vec3 = Transform["position"];
 type Quat = Transform["rotation"];
 
-interface Vec3Raw {
-  x: number;
-  y: number;
-  z: number;
-  readonly owner: ObservedTransformOwner;
+/** The numbers behind a transform's accessors, written over at every move. */
+class Vec3Raw extends KeptVector {
+  constructor(from: Vec3, readonly owner: ObservedTransformOwner) {
+    super();
+    this.x = from.x; this.y = from.y; this.z = from.z;
+  }
 }
 
-interface QuatRaw {
-  x: number;
-  y: number;
-  z: number;
-  w: number;
-  readonly owner: ObservedTransformOwner;
+class QuatRaw extends KeptRotation {
+  constructor(from: Quat, readonly owner: ObservedTransformOwner) {
+    super();
+    this.x = from.x; this.y = from.y; this.z = from.z; this.w = from.w;
+  }
 }
 
 interface TransformRaw {
@@ -144,15 +144,9 @@ export function createObservedTransform(
   initial: Transform | undefined,
   owner: ObservedTransformOwner,
 ): Transform {
-  const posRaw: Vec3Raw = initial
-    ? { x: initial.position.x, y: initial.position.y, z: initial.position.z, owner }
-    : { x: 0, y: 0, z: 0, owner };
-  const rotRaw: QuatRaw = initial
-    ? { x: initial.rotation.x, y: initial.rotation.y, z: initial.rotation.z, w: initial.rotation.w, owner }
-    : { x: 0, y: 0, z: 0, w: 1, owner };
-  const scaleRaw: Vec3Raw = initial
-    ? { x: initial.scale.x, y: initial.scale.y, z: initial.scale.z, owner }
-    : { x: 1, y: 1, z: 1, owner };
+  const posRaw = new Vec3Raw(initial ? initial.position : { x: 0, y: 0, z: 0 }, owner);
+  const rotRaw = new QuatRaw(initial ? initial.rotation : { x: 0, y: 0, z: 0, w: 1 }, owner);
+  const scaleRaw = new Vec3Raw(initial ? initial.scale : { x: 1, y: 1, z: 1 }, owner);
   const position = createObservedVec3(posRaw);
   const rotation = createObservedQuat(rotRaw);
   const scale = createObservedVec3(scaleRaw);
