@@ -1,0 +1,267 @@
+{
+  "theme": "haptic-white",
+  "views": [
+    {
+      "name": "focused-button",
+      "title": "A focused button",
+      "crop": {
+        "x": 0,
+        "y": 34,
+        "width": 400,
+        "height": 200
+      },
+      "pairs": [
+        {
+          "label": "Focus line on the frame",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#e2e2e2",
+          "ratio": 3.92
+        },
+        {
+          "label": "Focus line on the button's fill",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#f0f0f0",
+          "ratio": 4.45
+        }
+      ]
+    },
+    {
+      "name": "focused-field",
+      "title": "A focused text field",
+      "crop": {
+        "x": 110,
+        "y": 34,
+        "width": 400,
+        "height": 200
+      },
+      "pairs": [
+        {
+          "label": "Focus line on the frame",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#e2e2e2",
+          "ratio": 3.92
+        },
+        {
+          "label": "Focus line on the field's fill",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#f0f0f0",
+          "ratio": 4.45
+        }
+      ]
+    },
+    {
+      "name": "tree-row-focus",
+      "title": "A tree row with keyboard focus",
+      "crop": {
+        "x": 0,
+        "y": 96,
+        "width": 400,
+        "height": 200
+      },
+      "pairs": [
+        {
+          "label": "Focus line on the panel",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#fafafa",
+          "ratio": 4.86
+        },
+        {
+          "label": "Focus line on the selected row's fill",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#e6e6e6",
+          "ratio": 4.06
+        }
+      ]
+    },
+    {
+      "name": "selected-tile",
+      "title": "A selected tile in the Content Browser",
+      "crop": {
+        "x": 560,
+        "y": 100,
+        "width": 400,
+        "height": 240
+      },
+      "pairs": [
+        {
+          "label": "Selection line on the panel",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#fafafa",
+          "ratio": 4.86
+        },
+        {
+          "label": "Selection line on the tile's fill",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#f3ebe3",
+          "ratio": 4.3
+        }
+      ]
+    },
+    {
+      "name": "selected-text",
+      "title": "Selected text in a field",
+      "crop": {
+        "x": 110,
+        "y": 34,
+        "width": 400,
+        "height": 200
+      },
+      "pairs": [
+        {
+          "label": "Text selection on the field's fill",
+          "minimum": 3,
+          "mark": "#3064ce",
+          "surface": "#f0f0f0",
+          "ratio": 4.8
+        },
+        {
+          "label": "Selected text on the selection",
+          "minimum": 4.5,
+          "mark": "#ffffff",
+          "surface": "#3064ce",
+          "ratio": 5.47
+        }
+      ]
+    },
+    {
+      "name": "field-validation-error",
+      "title": "A field with a validation error",
+      "crop": {
+        "x": 312,
+        "y": 142,
+        "width": 400,
+        "height": 160
+      },
+      "pairs": [
+        {
+          "label": "Error text on the dialog",
+          "minimum": 4.5,
+          "mark": "#a7252a",
+          "surface": "#ffffff",
+          "ratio": 7.14
+        },
+        {
+          "label": "Field text on the invalid field's fill",
+          "minimum": 4.5,
+          "mark": "#a7252a",
+          "surface": "#f0f0f0",
+          "ratio": 6.27
+        },
+        {
+          "label": "Invalid field's line on the dialog",
+          "minimum": 3,
+          "mark": "#a7252a",
+          "surface": "#ffffff",
+          "ratio": 7.14
+        }
+      ]
+    },
+    {
+      "name": "outliner-selected-row",
+      "title": "A selected row in the Outliner",
+      "crop": {
+        "x": 0,
+        "y": 60,
+        "width": 400,
+        "height": 240
+      },
+      "pairs": [
+        {
+          "label": "Selected row's fill on the panel",
+          "minimum": 3,
+          "mark": "#e6e6e6",
+          "surface": "#fafafa",
+          "ratio": 1.2
+        },
+        {
+          "label": "Row text on the selected row",
+          "minimum": 4.5,
+          "mark": "#1c1c1c",
+          "surface": "#e6e6e6",
+          "ratio": 13.65
+        },
+        {
+          "label": "Chosen tool's icon on its chip",
+          "minimum": 3,
+          "mark": "#ad5700",
+          "surface": "#dedede",
+          "ratio": 3.77
+        }
+      ]
+    },
+    {
+      "name": "output-log",
+      "title": "A warning and an error line in the Output Log",
+      "crop": {
+        "x": 266,
+        "y": 536,
+        "width": 560,
+        "height": 120
+      },
+      "pairs": [
+        {
+          "label": "Error text on its row",
+          "minimum": 4.5,
+          "mark": "#a7252a",
+          "surface": "#f5eded",
+          "ratio": 6.19
+        },
+        {
+          "label": "Warning text on its row",
+          "minimum": 4.5,
+          "mark": "#845716",
+          "surface": "#f0ede8",
+          "ratio": 5.36
+        }
+      ]
+    },
+    {
+      "name": "compiler-results",
+      "title": "Compiler Results with an error",
+      "crop": {
+        "x": 120,
+        "y": 236,
+        "width": 880,
+        "height": 484
+      },
+      "pairs": [
+        {
+          "label": "Error count on the panel",
+          "minimum": 4.5,
+          "mark": "#a7252a",
+          "surface": "#fafafa",
+          "ratio": 6.84
+        },
+        {
+          "label": "Warning count on the panel",
+          "minimum": 4.5,
+          "mark": "#845716",
+          "surface": "#fafafa",
+          "ratio": 6
+        },
+        {
+          "label": "Error count on the frame (status bar)",
+          "minimum": 4.5,
+          "mark": "#a7252a",
+          "surface": "#e2e2e2",
+          "ratio": 5.51
+        },
+        {
+          "label": "Node error count on its badge",
+          "minimum": 4.5,
+          "mark": "#a7252a",
+          "surface": "#e9cfd0",
+          "ratio": 4.86
+        }
+      ]
+    }
+  ]
+}
