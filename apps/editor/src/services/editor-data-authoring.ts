@@ -27,6 +27,7 @@ import {
   type EditorDataResult,
   type StructField,
   type TypeSchemas,
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID,
 } from "@haptic/scripting";
 import type { DocumentContextValue } from "../context/document-context-types";
 import { createProjectAsset } from "../lib/create-project-asset";
@@ -90,6 +91,8 @@ function mergeValues(
     if (field.typeId !== "struct" || !field.typeClassId ||
       field.container === "array" || field.container === "map" ||
       !Object.prototype.hasOwnProperty.call(patch, structFieldKey(field))) continue;
+    // One value: the stored entry's id must not stay beside another entry's path.
+    if (field.typeClassId === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) continue;
     const nested = schemas.structs[field.typeClassId];
     const previous = current[structFieldKey(field)];
     const value = patch[structFieldKey(field)];
