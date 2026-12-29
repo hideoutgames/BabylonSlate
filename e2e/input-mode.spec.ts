@@ -206,7 +206,11 @@ const watchNextKey = (page: Page) => page.evaluate(() => {
   };
   const watch: NonNullable<KeyWatch["__keyWatch"]> = { pressed: null, describe };
   (window as KeyWatch).__keyWatch = watch;
-  window.addEventListener("keydown", (event) => { watch.pressed = `${event.code} with the focus on ${describe()}`; }, { capture: true, once: true });
+  window.addEventListener("keydown", (event) => { 
+    // Ticks can run while the Scene still loads, when its actors take no input yet.
+    const loading = document.querySelector('[data-testid="play-overlay"]')?.getAttribute("data-scene-loading");
+    watch.pressed = `${event.code} with the focus on ${describe()}, Scene loading: ${loading ?? "unknown"}`;
+  }, { capture: true, once: true });
   return (window as unknown as PlayHost).__hapticPlayTest.tickIndex();
 });
 
