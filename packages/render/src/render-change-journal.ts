@@ -415,13 +415,14 @@ const followedPrototypes = new WeakMap<object, boolean>();
  */
 export function journalFollows(node: Node): boolean {
   install();
-  for (const name of HOOKED_NAMES) if (Object.prototype.hasOwnProperty.call(node, name)) return false;
-  let prototype = Object.getPrototypeOf(node) as object | null;
-  const first = prototype;
-  if (!first) return false;
-  const known = followedPrototypes.get(first);
-  if (known !== undefined) return known;
-  let follows = true;
+  for (let index = 0; index < HOOKED_NAMES.length; index++) if (Object.prototype.hasOwnProperty.call(node, HOOKED_NAMES[index]!)) return false;
+  const prototype = Object.getPrototypeOf(node) as object | null;
+  return prototype !== null && (followedPrototypes.get(prototype) ?? followsPrototype(prototype));
+}
+
+/** Apart from `journalFollows`, which passes ask of every mesh: what a closure here captures is allocated at every call. */
+function followsPrototype(first: object): boolean {
+  let prototype: object | null = first, follows = true;
   for (; prototype && !hookedPrototypes.has(prototype); prototype = Object.getPrototypeOf(prototype) as object | null)
     if (HOOKED_NAMES.some((name) => Object.prototype.hasOwnProperty.call(prototype, name))) follows = false;
   if (!prototype) follows = false;

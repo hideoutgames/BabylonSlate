@@ -125,7 +125,8 @@ function reflects(material: Material | null, now: boolean): boolean {
   if (!material) return false;
   const reflection = (material as ReflectiveMaterial)[REFLECTION];
   if (reflection) return !now || reflection.now;
-  return material instanceof MultiMaterial && material.subMaterials.some((part) => reflects(part, now));
+  if (material instanceof MultiMaterial) for (let index = 0; index < material.subMaterials.length; index++) if (reflects(material.subMaterials[index]!, now)) return true;
+  return false;
 }
 
 /** Whether `mesh` draws with a Material that may ever reflect (`planCouldReflect`). */

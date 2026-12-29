@@ -16,7 +16,7 @@ import type { WaterDefinition } from "@haptic/core";
 import { sceneHasWaterRemovals, sceneWaterRemovals, waterRemovalWorldRadius } from "./water-removal-mesh";
 import { waterHazeConstants } from "./water-shader-defines";
 import { smoothstep } from "./water-blend-ownership";
-import { unfittedCameraPlanes } from "./ortho-depth-fit";
+import { unfittedCameraFar } from "./ortho-depth-fit";
 
 /**
  * Per-channel absorption of `water` for `transmittanceSource` (`hapticWaterAbsorb`) into `out` (r, g, b, and Opacity's
@@ -175,7 +175,7 @@ function sceneWaterLighting(scene: Scene, out: WaterLighting): void {
   const skyLight = hemispheres > 0 ? 0.3 * hr + 0.59 * hg + 0.11 * hb : 0.3 * ambient[0]! + 0.59 * ambient[1]! + 0.11 * ambient[2]!;
   out.sunGlitter = smoothstep(1.05, 1.5, toSun[3]! / Math.max(skyLight, 0.05));
   out.overcast = hemispheres > 0 ? 1 - out.sunGlitter : 0;
-  waterHazeConstants(scene.activeCamera ? unfittedCameraPlanes(scene.activeCamera).far : 0, out.haze);
+  waterHazeConstants(scene.activeCamera ? unfittedCameraFar(scene.activeCamera) : 0, out.haze);
 }
 
 /** Each material's ambient: the scene's, plus its environment's share and a low-light floor. Writes `waterAmbient`. */
@@ -223,6 +223,20 @@ const waterBindings = new WeakMap<Scene, WaterBindingData>();
 
 const NO_REMOVALS: WaterRemovalCandidate[] = [];
 
+/** Apart from `sceneWaterBindingData`, which every water draw asks: what a closure here captures is allocated at every call. */
+function keepBindingData(scene: Scene): WaterBindingData {
+  const data: WaterBindingData = {
+    frame: -1, render: -1, removals: NO_REMOVALS,
+    lighting: {
+      ambient: new Float64Array(3), sun: new Float64Array(4), sunColor: new Float64Array(3), sky: new Float64Array(3), horizon: new Float64Array(3),
+      sunShape: new Float64Array(4), subsurfaceLift: 0, sunGlitter: 0, overcast: 0, haze: new Float64Array(4),
+    },
+  };
+  waterBindings.set(scene, data);
+  scene.onDisposeObservable.addOnce(() => waterBindings.delete(scene));
+  return data;
+}
+
 /**
  * Lazy so animations and before-render updates settle before the first water draw. Rewritten in place once per
  * render; a scene without removal volumes allocates nothing.
@@ -236,20 +250,8 @@ export function sceneWaterNodeLighting(scene: Scene): Readonly<Pick<WaterLightin
 }
 
 export function sceneWaterBindingData(scene: Scene): WaterBindingData {
-  let data = waterBindings.get(scene);
-  const frame = scene.getFrameId(), render = scene.getRenderId();
-  if (data?.frame === frame && data.render === render) return data;
-  if (!data) {
-    data = {
-      frame, render, removals: NO_REMOVALS,
-      lighting: {
-        ambient: new Float64Array(3), sun: new Float64Array(4), sunColor: new Float64Array(3), sky: new Float64Array(3), horizon: new Float64Array(3),
-        sunShape: new Float64Array(4), subsurfaceLift: 0, sunGlitter: 0, overcast: 0, haze: new Float64Array(4),
-      },
-    };
-    waterBindings.set(scene, data);
-    scene.onDisposeObservable.addOnce(() => waterBindings.delete(scene));
-  }
+  const data = waterBindings.get(scene) ?? keepBindingData(scene), frame = scene.getFrameId(), render = scene.getRenderId();
+  if (data.frame === frame && data.render === render) return data;
   data.frame = frame; data.render = render;
   sceneWaterLighting(scene, data.lighting);
   data.removals = sceneHasWaterRemovals(scene) ? sceneWaterRemovals(scene).map((entry) => {

@@ -703,21 +703,23 @@ type SceneFft = {
 const scenes = new WeakMap<Scene, SceneFft>();
 
 function sceneFft(scene: Scene): SceneFft {
-  let state = scenes.get(scene);
-  if (!state) {
-    const owned: SceneFft = state = {
-      run: 0, sims: [], work: null, byKey: new Map(), definitions: new WeakMap(), pending: [], deniedUntil: 0,
-      build: null, buildWanted: -1, nextBuild: null,
-      created: 0, retargeted: 0, respectrummed: 0, retired: 0, denied: 0, built: 0,
-    };
-    scenes.set(scene, owned);
-    scene.onDisposeObservable.addOnce(() => {
-      retireAll(owned);
-      owned.build = null;
-      scenes.delete(scene);
-    });
-  }
-  return state;
+  return scenes.get(scene) ?? keepSceneFft(scene);
+}
+
+/** Apart from `sceneFft`, which every water draw asks: what a closure here captures is allocated at every call. */
+function keepSceneFft(scene: Scene): SceneFft {
+  const owned: SceneFft = {
+    run: 0, sims: [], work: null, byKey: new Map(), definitions: new WeakMap(), pending: [], deniedUntil: 0,
+    build: null, buildWanted: -1, nextBuild: null,
+    created: 0, retargeted: 0, respectrummed: 0, retired: 0, denied: 0, built: 0,
+  };
+  scenes.set(scene, owned);
+  scene.onDisposeObservable.addOnce(() => {
+    retireAll(owned);
+    owned.build = null;
+    scenes.delete(scene);
+  });
+  return owned;
 }
 
 function retire(state: SceneFft, index: number): void {

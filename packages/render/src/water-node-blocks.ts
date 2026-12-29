@@ -51,7 +51,7 @@ import {
   WATER_FLOW_VARYING, WATER_SURFACE_DEFINE,
 } from "./water-surface-block";
 import { WATER_DEBUG_NO_FOAM_DEFINE, waterDebugOff } from "./water-debug";
-import { unfittedCameraPlanes } from "./ortho-depth-fit";
+import { unfittedCameraFar } from "./ortho-depth-fit";
 import { bindUniformValues, uniformValues } from "./uniform-values";
 
 /**
@@ -376,7 +376,7 @@ function bindCopy(effect: Effect, scene: Scene, mesh: AbstractMesh | undefined):
   const projection = scene.getProjectionMatrix().m, camera = scene.activeCamera;
   const x = copy ? copy.invSize[0] : 0, y = copy ? copy.invSize[1] : 0;
   v[0] = x; v[1] = y; v[2] = projection[0]!; v[3] = projection[5]!; bindUniformValues(effect, SCREEN_UNIFORM);
-  const far = camera ? unfittedCameraPlanes(camera).far : 0;
+  const far = camera ? unfittedCameraFar(camera) : 0;
   const distance = Math.min(far > 0 ? far : MARCH_DISTANCE, MARCH_DISTANCE);
   v[0] = x; v[1] = y; v[2] = meshWaterNodeSurface(mesh)?.water.refraction ?? 0; v[3] = distance; bindUniformValues(effect, MARCH_UNIFORM);
 }
