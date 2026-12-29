@@ -4,14 +4,15 @@ import type { IMatrixLike } from "@babylonjs/core/Maths/math.like";
 /**
  * Keeps matrices and vector arrays a program already holds from being sent to it again. Babylon caches the scalars and
  * vectors it sends by value, but a matrix by its `updateFlag`, which every write raises whatever it wrote, and an array
- * not at all: every object of a pass with an identity or a shared placement, and every view matrix set for a second
- * camera and back, sent sixteen floats the program had.
+ * not at all: alone it sends sixteen floats the program has for every object of a pass with an identity or a shared
+ * placement, and for every view matrix set for a second camera and back.
  *
  * The values are kept on the program's own pipeline context beside Babylon's cache (a context restored gets a new one),
  * and only while Babylon's entry of that name says the last write was of the same kind.
  *
- * A vector for a uniform the program does not have (its compiler dropped it) is not cached either: Babylon made a list of
- * its values, sent nothing and forgot the list, at each of some hundreds of binds a frame.
+ * A vector for a uniform the program does not have (its compiler dropped it) is skipped before Babylon's cache: alone
+ * Babylon makes a list of its values for the cache, finds nothing to send to and drops the list, at every bind, which
+ * is some hundreds a frame.
  */
 
 type Values = Float32Array;
