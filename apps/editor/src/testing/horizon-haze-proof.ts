@@ -66,7 +66,8 @@ export async function runHorizonHazeProof(views: HorizonView[]) {
     };
     const apply = (view: HorizonView, settings: Partial<SceneSettings> = {}) => {
       const document = createDefaultScene(), sine = Math.sin((view.sun * Math.PI) / 180), beside = (view.beside * Math.PI) / 180;
-      Object.assign(document.settings, { fogEnabled: true, ...view.settings, ...settings });
+      // Lit by the sun alone: the sky's light arrives some frames after the sun moved.
+      Object.assign(document.settings, { fogEnabled: true, environmentSource: "none", ...view.settings, ...settings });
       setSceneRenderSettings(scene, {
         mode: view.look?.mode ?? "pbr", quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 }),
         effects: normalizeRenderEffectsSettings({ colorPipeline: { mode: view.look?.pipeline ?? "sceneLinear" } }),
@@ -77,15 +78,21 @@ export async function runHorizonHazeProof(views: HorizonView[]) {
     };
     /** Rows of the picture from the bottom, as `readPixels` returns them, for a direction so far up. */
     const row = (sine: number) => Math.round(HEIGHT / 2 + (Math.tan(Math.asin(sine)) / Math.tan(FOV / 2)) * (HEIGHT / 2));
+    const mean = (pixels: Uint8Array, y: number, channel: number) => {
+      let sum = 0;
+      for (let x = 0; x < WIDTH; x++) sum += pixels[(y * WIDTH + x) * 4 + channel]!;
+      return sum / WIDTH;
+    };
     /** The largest change between neighbouring rows from `from` to `to`, in levels of the mean over the view's width. */
     const steepest = (pixels: Uint8Array, from: number, to: number) => {
-      const mean = (y: number, channel: number) => {
-        let sum = 0;
-        for (let x = 0; x < WIDTH; x++) sum += pixels[(y * WIDTH + x) * 4 + channel]!;
-        return sum / WIDTH;
-      };
       let most = 0;
-      for (let y = from; y < to; y++) for (let channel = 0; channel < 3; channel++) most = Math.max(most, Math.abs(mean(y + 1, channel) - mean(y, channel)));
+      for (let y = from; y < to; y++) for (let channel = 0; channel < 3; channel++) most = Math.max(most, Math.abs(mean(pixels, y + 1, channel) - mean(pixels, y, channel)));
+      return most;
+    };
+    /** The most the view's mean colour differs between two pictures in a row from `from` to `to`, in levels. */
+    const apart = (a: Uint8Array, b: Uint8Array, from: number, to: number) => {
+      let most = 0;
+      for (let y = from; y <= to; y++) for (let channel = 0; channel < 3; channel++) most = Math.max(most, Math.abs(mean(a, y, channel) - mean(b, y, channel)));
       return most;
     };
     const differing = (a: Uint8Array, b: Uint8Array, from: number) => {
@@ -114,7 +121,8 @@ export async function runHorizonHazeProof(views: HorizonView[]) {
       const hazed = await draw();
       apply(view, { fogEnabled: false });
       const clear = await draw();
-      measured.push({ line: steepest(hazed, line - 3, line + 3), blend: steepest(hazed, line + 3, row(0.4)), above: differing(hazed, clear, row(0.4) + 1) });
+      measured.push({ line: steepest(hazed, line - 3, line + 3), blend: steepest(hazed, line + 3, row(0.4)), above: differing(hazed, clear, row(0.4) + 1),
+        bare: steepest(clear, line - 3, line + 3), hazed: apart(hazed, clear, line + 3, row(0.4)) });
     }
 
     // The sky without fog against the program without the haze, and the light under both.

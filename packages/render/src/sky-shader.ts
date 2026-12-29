@@ -12,7 +12,7 @@ export const SKY_SHADER = "hapticSky";
 export const SKY_CAPTURE_SHADER = "hapticSkyCapture";
 
 export const SKY_UNIFORMS = ["skyLight", "skySun", "skyDisc", "skyClouds"] as const;
-/** The visible sky's own: the fog it fades into at the horizon (`skyHaze`: rgb, a whether it does) and that fog's glow. */
+/** The visible sky's own: the fog it fades into at the horizon (`skyHaze`; a how much of it, `skyHazeAmount`) and that fog's glow. */
 export const SKY_HAZE_UNIFORMS = ["skyFog", "skyFogGlow"] as const;
 export const SKY_SAMPLERS = ["skyTable", "skyPictures"] as const;
 
@@ -131,9 +131,10 @@ export function skyNeutral(color: readonly [number, number, number]): [number, n
 }
 
 /**
- * The haze over the drawn sky: the colour the scene's fog has along each direction, all of it at the horizon and below,
- * where only what is endlessly far would show, and none at the top. The two are mixed as they look (after the Neutral
- * curve), or a bright fog would hold on to the top and end there at an edge. The sun's disc shines through.
+ * The haze over the drawn sky: at the horizon and below the scene's fog takes of the sky what it takes of a surface where
+ * the view ends, in linear light as there, towards the fog's colour along each direction; nothing at the top. Between
+ * them sky and haze are mixed as they look (after the Neutral curve), or a bright fog would hold on to the top and end
+ * there at an edge. The sun's disc shines through.
  */
 const SKY_HAZE_GLSL = `
 #include<helperFunctions>
@@ -161,7 +162,7 @@ vec3 skyUnshown(vec3 color) {
 
 // \`color\` is the sky along \`d\`, as this view shows it (\`skyLight.a\`).
 vec3 skyHazed(vec3 d, vec3 color, float disc) {
-  if (skyFog.a < 0.5 || d.y >= ${HAZE_TOP_MAX}) return color;
+  if (skyFog.a <= 0.0 || d.y >= ${HAZE_TOP_MAX}) return color;
   bool linear = skyLight.a >= 0.5;
   float weight = 1.0;
   if (d.y > 0.0) {
@@ -171,7 +172,8 @@ vec3 skyHazed(vec3 d, vec3 color, float disc) {
   weight *= 1.0 - disc;
   if (weight <= 0.0) return color;
   vec3 fog = skyFogTint(d);
-  if (!linear) return mix(color, toGammaSpace(fog), weight);
+  if (!linear) return mix(color, toGammaSpace(mix(toLinearSpace(color), fog, skyFog.a)), weight);
+  fog = mix(color, fog, skyFog.a);
   return weight >= 1.0 ? fog : skyUnshown(mix(skyShown(color), skyShown(fog), weight));
 }
 `;

@@ -39,7 +39,7 @@ import { setSunTint } from "./sun-tint";
 import { environmentPlaceholder } from "./haptic-lighting-block";
 import { variantSwapsTolerated } from "./variant-swaps";
 import { sceneFogGlowShare } from "./scene-fog-block";
-import { setSkyFog, skyHaze, type SkyFogColors } from "./sky-fog";
+import { setSkyFog, skyHaze, skyHazeAmount, type SkyFogColors } from "./sky-fog";
 import type { ResourceLease } from "./resource-cache";
 
 /** Face size of the cube that lights the Scene: a sky without its disc is smooth, and rough lighting needs no more. */
@@ -284,7 +284,7 @@ export class AtmosphereSky {
       effect.setFloat3("skyFogGlow", 0, 0, 0);
       return;
     }
-    effect.setFloat4("skyFog", haze.color.r, haze.color.g, haze.color.b, 1);
+    effect.setFloat4("skyFog", haze.color.r, haze.color.g, haze.color.b, skyHazeAmount(this.scene));
     effect.setFloat3("skyFogGlow", haze.glow.r, haze.glow.g, haze.glow.b);
   }
 
