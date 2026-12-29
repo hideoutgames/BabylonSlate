@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createRichText2DComponent } from "@haptic/core";
+import { createActor, createRichText2DComponent } from "@haptic/core";
 import { engineScriptApiFor } from "@haptic/object-model";
-import { collectAssetDependencyMetadata } from "./asset-dependencies";
+import { collectAssetDependencyMetadata, sceneComponentAssetGuids } from "./asset-dependencies";
 import { encodeAssetDocument } from "./asset-document";
 import { readHassetHeader } from "./hasset";
 
@@ -984,5 +984,36 @@ describe("a Data Tree Entry's Data Tree", () => {
     expect(saved({ type: "struct", structId: type.typeClassId, defaultValue: ref("saved-tree") })).toEqual([["saved-tree"], []]);
     expect(saved({ type: "struct", structId: type.typeClassId, container: "array", defaultValue: [ref("saved-tree")] })).toEqual([["saved-tree"], []]);
     expect(saved({ type: "struct", structId: "loadout", defaultValue: { "f-main": ref("saved-tree") } })).toEqual([["loadout"], []]);
+  });
+});
+
+describe("sceneComponentAssetGuids", () => {
+  const scene = (...components: Array<[classId: string, properties: Record<string, unknown>]>) => ({
+    actors: components.map(([classId, properties], index) => createActor(`a${index}`, classId, { components: [{ id: "c", classId, properties }] })),
+  });
+
+  it("gives every component's Materials once, by class in the order the Scene viewport reads them, Sprites, Tilemaps and 3D Text included", () => {
+    const shown = scene(
+      ["Text3DComponent", { materialGuid: "text" }], ["SpriteComponent", { assetGuid: "hero", materialGuid: "ink" }], ["TilemapComponent", { assetGuid: "level", materialGuid: "tiles" }],
+      ["2DButtonComponent", { hoveredMaterialGuid: "hover", normalMaterialGuid: "normal" }], ["2DSliderComponent", { trackMaterialGuid: "track", backgroundMaterialGuid: "back" }],
+      ["FoliageComponent", { batches: [{ modelGuid: "oak", materialGuid: "leaves" }, { modelGuid: "pine", materialGuid: "leaves" }] }],
+      ["LandscapeComponent", { materialGuid: "ground" }], ["MeshComponent", { assetGuid: "rock", materialGuid: "ground" }], ["MeshComponent", { materialGuid: "" }],
+    );
+    expect(sceneComponentAssetGuids(shown, "Material")).toEqual(["ground", "leaves", "back", "track", "normal", "hover", "ink", "tiles", "text"]);
+    expect(sceneComponentAssetGuids(shown, "Model")).toEqual(["rock", "oak", "pine"]);
+    expect(sceneComponentAssetGuids(shown, "Sprite")).toEqual(["hero"]);
+    expect(sceneComponentAssetGuids(null, "Material")).toEqual([]);
+  });
+
+  it("keeps the Textures read another way apart: a Skybox's faces and an area light's emission", () => {
+    const shown = scene(
+      ["AreaRectLightComponent", { textureGuid: "panel" }], ["SkyboxComponent", { faces: { px: "right", nz: "back" } }],
+      ["SpriteComponent", { assetGuid: "texture-sprite:robot" }], ["2DRichTextComponent", { text: "[img=coin size=14]" }], ["2DTextureComponent", { textureGuid: "banner" }],
+    );
+    expect(sceneComponentAssetGuids(shown, "Texture")).toEqual(["banner", "coin", "robot"]);
+    expect(sceneComponentAssetGuids(shown, "SkyboxFace")).toEqual(["right", "back"]);
+    expect(sceneComponentAssetGuids(shown, "AreaEmission")).toEqual(["panel"]);
+    // The Scene that holds them needs each.
+    expect(collectAssetDependencyMetadata("Scene", shown as never).requiredDependencies).toEqual(["back", "banner", "coin", "panel", "right", "robot"]);
   });
 });

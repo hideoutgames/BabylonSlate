@@ -3,6 +3,12 @@ import { customEasingCurveClassId, findCodeNames, structFieldKey } from "@haptic
 import { assetRegistryPackageQuery, type QueryGraphNode } from "./asset-registry-queries";
 import {
   areaEmissionTextureGuids,
+  foliageBatchInfos,
+  OVERLAY_BUTTON_MATERIAL_KEYS,
+  parseSkyboxFaces,
+  skyboxFaceGuids,
+  UI_CONTROL_2D_CLASS_IDS,
+  type SerializedScene,
   consoleCommandMetadataFromGraph,
   type ConsoleCommandMetadata,
   assetVariableGuidsFromGraph,
@@ -47,7 +53,7 @@ import { particleAssetDependencies } from "./particle-payload";
 import { skeletonAssetGuids } from "./skeleton-payload";
 import { skyboxCreatorAssetDependencies } from "./skybox-creator-payload";
 import { parseSpriteAnimationPayload, spriteAnimationDependencyGuids } from "./sprite-animation-payload";
-import { spriteValueAssetGuid } from "./texture-sprite";
+import { spriteValueAssetGuid, textureGuidOfSpriteId } from "./texture-sprite";
 
 /** Header dependency metadata layout this engine writes and reads (`.hasset` headers, export catalogs). */
 export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
@@ -192,44 +198,97 @@ const BUILTIN_ASSET_PINS: Readonly<Record<string, string>> = {
   "render-target.setRenderTarget": "value",
 };
 
-/** Typed fields, never a recursive search for arbitrary strings resembling GUIDs. */
-const COMPONENT_ASSET_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  MeshComponent: ["assetGuid", "materialGuid"],
-  DynamicRuntimeMeshComponent: ["materialGuid"],
-  CableComponent: ["materialGuid"],
-  MirrorComponent: ["materialGuid"],
-  PortalComponent: ["materialGuid"],
-  DecalComponent: ["materialGuid"],
-  SpriteComponent: ["assetGuid", "materialGuid"],
-  TilemapComponent: ["assetGuid", "materialGuid"],
-  LandscapeComponent: ["materialGuid"],
-  AreaRectLightComponent: ["textureGuid"],
-  RenderTargetCaptureComponent: ["renderTargetGuid"],
-  Text3DComponent: ["fontAssetGuid", "materialGuid"],
-  AudioComponent: ["audioAssetGuid", "audioChannelGuid", "soundAttenuationGuid"],
-  ParticleComponent: ["assetGuid", "particleSystemGuid"],
-  AnimationGraphComponent: ["assetGuid", "graphGuid"],
-  BehaviourTreeComponent: ["assetGuid", "treeGuid", "blackboardGuid"],
-  CodeComponent: ["codeGuid"],
-  SaveGameComponent: ["definitionGuid"],
-  GlobalWaterVolumeComponent: ["waterGuid", "assetGuid"],
-  WaterOceanComponent: ["waterGuid", "assetGuid"],
-  WaterLakeComponent: ["waterGuid", "assetGuid"],
-  WaterRiverComponent: ["waterGuid", "assetGuid"],
-  WaterPuddleComponent: ["waterGuid", "assetGuid"],
-  "2DMaterialComponent": ["materialGuid"],
-  "2DTextureComponent": ["textureGuid", "assetGuid"],
-  "2DPanelComponent": ["textureGuid", "materialGuid"],
-  // Every state's Material ships: a state can come at any time.
-  "2DButtonComponent": ["normalMaterialGuid", "hoveredMaterialGuid", "pressedMaterialGuid", "disabledMaterialGuid", "focusedMaterialGuid"],
-  // Shipped whether the panel is enabled or not: a script can switch it on.
-  "2DPostProcessingPanelComponent": ["materialGuid"],
+/** What an asset that a component names is read as. A Skybox's faces and an area light's emission are Textures read another way. */
+export type ComponentAssetUse =
+  | "Model" | "Material" | "Texture" | "SkyboxFace" | "AreaEmission" | "Sprite" | "Tilemap" | "Water" | "RenderTarget" | "Font"
+  | "SceneLayer" | "Audio" | "ParticleSystem" | "AnimationGraph" | "BehaviourTree" | "Code" | "SaveGame";
+
+const WATER_FIELDS = { waterGuid: "Water", assetGuid: "Water" } as const;
+const UI_CONTROL_FIELDS: Readonly<Record<string, ComponentAssetUse>> = Object.fromEntries(
+  ["background", "track", "fill", "thumb", "indicator"].flatMap((part) => [[`${part}MaterialGuid`, "Material"], [`${part}TextureGuid`, "Texture"]]));
+
+/**
+ * The one table of the component properties that name an asset, and what each is read as: dependency metadata, the
+ * viewports, Play and thumbnails all read it. Typed fields, never a recursive search for arbitrary strings resembling
+ * GUIDs. A component whose assets sit deeper (`componentListedAssets`) has a row too. `sceneComponentAssetGuids` answers
+ * in the order of the rows, which is the order the Scene viewport reads Materials in.
+ */
+const COMPONENT_ASSET_FIELDS: Readonly<Record<string, Readonly<Record<string, ComponentAssetUse>>>> = {
+  MeshComponent: { assetGuid: "Model", materialGuid: "Material" },
+  DynamicRuntimeMeshComponent: { materialGuid: "Material" },
+  CableComponent: { materialGuid: "Material" },
+  MirrorComponent: { materialGuid: "Material" },
+  PortalComponent: { materialGuid: "Material" },
+  DecalComponent: { materialGuid: "Material" },
+  LandscapeComponent: { materialGuid: "Material" },
+  FoliageComponent: {},
+  SkyboxComponent: {},
+  AreaRectLightComponent: { textureGuid: "AreaEmission" },
+  RenderTargetCaptureComponent: { renderTargetGuid: "RenderTarget" },
+  AudioComponent: { audioAssetGuid: "Audio", audioChannelGuid: "Audio", soundAttenuationGuid: "Audio" },
+  ParticleComponent: { assetGuid: "ParticleSystem", particleSystemGuid: "ParticleSystem" },
+  AnimationGraphComponent: { assetGuid: "AnimationGraph", graphGuid: "AnimationGraph" },
+  BehaviourTreeComponent: { assetGuid: "BehaviourTree", treeGuid: "BehaviourTree", blackboardGuid: "BehaviourTree" },
+  CodeComponent: { codeGuid: "Code" },
+  SaveGameComponent: { definitionGuid: "SaveGame" },
+  GlobalWaterVolumeComponent: WATER_FIELDS,
+  WaterOceanComponent: WATER_FIELDS,
+  WaterLakeComponent: WATER_FIELDS,
+  WaterRiverComponent: WATER_FIELDS,
+  WaterPuddleComponent: WATER_FIELDS,
   // The Scene Layer asset it shows; its Class source is added below as a Class.
-  LayerComponent: ["layerAssetGuid"],
-  "2DTextComponent": ["fontAssetGuid", "materialGuid"],
-  "2DRichTextComponent": ["fontAssetGuid", "materialGuid", "appearSoundAssetGuid"],
-  "2DJoystickComponent": ["backgroundMaterialGuid", "joystickMaterialGuid", "backgroundTextureGuid", "joystickTextureGuid"],
+  LayerComponent: { layerAssetGuid: "SceneLayer" },
+  ...Object.fromEntries(UI_CONTROL_2D_CLASS_IDS.map((classId) => [classId, UI_CONTROL_FIELDS])),
+  "2DJoystickComponent": { backgroundMaterialGuid: "Material", joystickMaterialGuid: "Material", backgroundTextureGuid: "Texture", joystickTextureGuid: "Texture" },
+  "2DMaterialComponent": { materialGuid: "Material" },
+  "2DTextureComponent": { textureGuid: "Texture", assetGuid: "Texture" },
+  "2DPanelComponent": { textureGuid: "Texture", materialGuid: "Material" },
+  // Every state's Material ships: a state can come at any time.
+  "2DButtonComponent": Object.fromEntries(Object.values(OVERLAY_BUTTON_MATERIAL_KEYS).map((key) => [key, "Material"])),
+  // Shipped whether the panel is enabled or not: a script can switch it on.
+  "2DPostProcessingPanelComponent": { materialGuid: "Material" },
+  "2DTextComponent": { fontAssetGuid: "Font", materialGuid: "Material" },
+  "2DRichTextComponent": { fontAssetGuid: "Font", materialGuid: "Material", appearSoundAssetGuid: "Audio" },
+  SpriteComponent: { assetGuid: "Sprite", materialGuid: "Material" },
+  TilemapComponent: { assetGuid: "Tilemap", materialGuid: "Material" },
+  Text3DComponent: { fontAssetGuid: "Font", materialGuid: "Material" },
 };
+
+type ComponentAsset = readonly [use: ComponentAssetUse, guid: string];
+
+/** The assets a component names below its own fields: a Skybox's faces, a Foliage's strokes, a Rich Text's images, and the Texture of a Sprite made from one. */
+function componentListedAssets(classId: string, properties: Row): ComponentAsset[] {
+  switch (classId) {
+    case "SkyboxComponent": return skyboxFaceGuids(parseSkyboxFaces(properties.faces)).map((guid) => ["SkyboxFace", guid]);
+    case "FoliageComponent": return foliageBatchInfos(properties).flatMap(({ modelGuid, materialGuid }): ComponentAsset[] =>
+      [["Model", modelGuid], ...(materialGuid ? [["Material", materialGuid] as const] : [])]);
+    case "2DRichTextComponent": return typeof properties.text === "string" ? richTextImageGuids(properties.text).map((guid) => ["Texture", guid]) : [];
+    case "SpriteComponent": {
+      const texture = textureGuidOfSpriteId(properties.assetGuid);
+      return texture ? [["Texture", texture]] : [];
+    }
+    default: return [];
+  }
+}
+
+/** The distinct assets the components of `scene` name for `use`: by component class in the table's order, then as the actors list them. */
+export function sceneComponentAssetGuids(scene: Pick<SerializedScene, "actors"> | null | undefined, use: ComponentAssetUse): string[] {
+  const byClass = new Map<string, Row[]>();
+  for (const actor of scene?.actors ?? []) for (const { classId, properties } of actor.components) {
+    const known = byClass.get(classId);
+    if (known) known.push(properties);
+    else byClass.set(classId, [properties]);
+  }
+  const guids = new Set<string>();
+  for (const [classId, fields] of Object.entries(COMPONENT_ASSET_FIELDS)) for (const properties of byClass.get(classId) ?? []) {
+    for (const [field, fieldUse] of Object.entries(fields)) {
+      const guid = properties[field];
+      if (fieldUse === use && typeof guid === "string" && guid) guids.add(guid);
+    }
+    for (const [listedUse, guid] of componentListedAssets(classId, properties)) if (listedUse === use) guids.add(guid);
+  }
+  return [...guids];
+}
 
 const fieldIdentity = (field: Row): string => String(field.id);
 
@@ -434,7 +493,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       let current: string | null | undefined = classId;
       while (current && !lineage.has(current)) {
         lineage.add(current);
-        for (const field of COMPONENT_ASSET_FIELDS[current] ?? []) add(properties[field]);
+        for (const field of Object.keys(COMPONENT_ASSET_FIELDS[current] ?? {})) add(properties[field]);
         current = classMap.get(current)?.parentClassId;
       }
       // A Virtualized List or Grid creates its item Class as it lays out, so it loads with its owner.
@@ -452,22 +511,14 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       for (const guid of Object.values(row(properties.materialSlotOverrides))) add(guid);
       for (const slot of rows(properties.materialSlots)) add(slot.materialGuid);
       if (lineage.has("SceneStreamingComponent")) add(properties.sceneGuid, false);
-      if (classId === "SkyboxComponent") for (const face of ["px", "py", "pz", "nx", "ny", "nz"]) add(row(properties.faces)[face]);
-      if (classId === "FoliageComponent") for (const batch of rows(properties.batches)) { add(batch.modelGuid); add(batch.materialGuid); }
-      if (classId === "2DTextComponent" || classId === "2DRichTextComponent") {
-        if (typeof properties.text === "string") addMany(richTextImageGuids(properties.text));
-      }
+      for (const [, guid] of componentListedAssets(classId, properties)) add(guid);
+      if (classId === "2DTextComponent" && typeof properties.text === "string") addMany(richTextImageGuids(properties.text));
       if (classId === "2DRichTextComponent") {
         // Custom Appear Modes are chosen from the project's Classes; an `[fx]` tag is typed, so its name stays a soft reference.
         for (const mode of Array.isArray(properties.appearModes) ? properties.appearModes as unknown[] : []) {
           addClass(text2DCustomAppearModeClassId(mode) ?? undefined);
         }
         if (typeof properties.text === "string") for (const name of richTextCustomEffectNames(properties.text)) addClass(name, false);
-      }
-      if (classId.startsWith("2D")) {
-        for (const part of ["background", "track", "fill", "thumb", "handle", "selection", "indicator", "check", "arrow", "button", "popup", "item"]) {
-          add(properties[`${part}MaterialGuid`]); add(properties[`${part}TextureGuid`]);
-        }
       }
     }
   };

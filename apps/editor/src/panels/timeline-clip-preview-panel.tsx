@@ -12,7 +12,7 @@ import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { prefersReducedMotion } from "@haptic/editor-kit";
 import { selectProxies, selectProxy, TimelineClipAssetSource, useSelectedProxies, useTimelineClipAsset } from "../components/timeline-clip-asset-editor";
 import { usePlay } from "../context/play-context";
-import { useDocumentActions, useProjectState } from "../context/document-context";
+import { useProjectState, useRegistryState } from "../context/document-context";
 import { SceneEditingProvider, useSceneEditing } from "../context/scene-editing-context";
 import { useTimelineClip } from "../context/use-timeline-clip";
 import { attachViewportRenderGate } from "../lib/viewport-render-gate";
@@ -20,7 +20,8 @@ import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useViewportFocus } from "../lib/use-viewport-focus";
 import { editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } from "../lib/public-engine-assets";
 import { createCanvasResizeGuard } from "../lib/canvas-resize-guard";
-import { modelSlotMaterialGuidsFromPayloads, overlayTextureGuidsFromScene } from "../lib/play-content";
+import { collectViewportAssets } from "../lib/collect-viewport-assets";
+import { useViewportAssetCollectors } from "../lib/use-viewport-asset-collectors";
 import { timelineKeyedAssetActors } from "../lib/timeline-keyed-assets";
 import { composeTimelineProxyPreview, timelineProxyGizmoEdit, timelineProxyPreviewScene } from "../lib/timeline-proxy-scene";
 import { useRenderSettings } from "../lib/device-render-settings";
@@ -79,13 +80,8 @@ function ClipPreview(_props: IDockviewPanelProps) {
   flySpeedRef.current = flySpeed;
   const { registerScheduler, playing, preparing, editorViewsPaused, ensureSharedEngine, sharedEngineGeneration } = usePlay();
   const { projectDocument } = useProjectState();
-  const {
-    collectPlayModelBytes,
-    collectPlayModelPayloads,
-    collectPlayMaterialLibrary,
-    collectPlayTextureBytes,
-    collectPlayTexturePixelSizes,
-  } = useDocumentActions();
+  const { assetRegistry } = useRegistryState();
+  const collectors = useViewportAssetCollectors();
   const [sharedEngine, setSharedEngine] = useState<AbstractEngine | null>(null);
   const [engineEpoch, setEngineEpoch] = useState(0);
 
@@ -240,12 +236,11 @@ function ClipPreview(_props: IDockviewPanelProps) {
     let cancelled = false;
     void (async () => {
       try {
-        const modelBytes = await collectPlayModelBytes(content);
-        const modelPayloads = await collectPlayModelPayloads(content);
-        const materials = await collectPlayMaterialLibrary(content, [], modelSlotMaterialGuidsFromPayloads(modelPayloads));
-        const textureGuids = [...materials.textureGuids, ...overlayTextureGuidsFromScene(content)];
-        const textureBytes = await collectPlayTextureBytes(new Map(), new Map(), textureGuids);
-        const texturePixelSizes = collectPlayTexturePixelSizes(new Map(), new Map(), textureGuids);
+        // A proxy draws its components alone, so nothing else its Class uses is read.
+        const drawn = { ...content, actors: content.actors.map((actor) => ({ ...actor, classId: "Actor" })) };
+        const { materials, textureBytes, texturePixelSizes, modelBytes, modelPayloads } = await collectViewportAssets(drawn, {
+          collectors, catalog: assetRegistry?.list() ?? [], surfacesOnly: true,
+        });
         if (cancelled || engineRef.current !== handle) return;
         handle.setMaterialDocuments(materials.documents, materials.functions);
         handle.setMeshAssets({

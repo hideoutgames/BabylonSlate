@@ -737,7 +737,7 @@ describe("PrefabViewportPanel engine", () => {
   });
 
   it("registers only the Fonts its texts draw with, not every Font in the project", async () => {
-    const font = (guid: string, name: string) => ({ path: `assets/Fonts/${name}.hasset`, header: { guid, type: "Font", name, payload: { family: name } } });
+    const font = (guid: string, name: string) => ({ path: `assets/Fonts/${name}.hasset`, header: { guid, type: "Font", name, payload: { family: name }, requiredDependencies: [], dependencies: [] } });
     prefabDocs.assetRegistry = { list: () => [font("font-used", "Used"), font("font-unused", "Unused")] } as never;
     prefabState.components = [
       { id: "label", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: "font-used" } },
@@ -745,6 +745,40 @@ describe("PrefabViewportPanel engine", () => {
     render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
     await waitFor(() => expect(collectPlayFontFaceEntries).toHaveBeenCalled());
     expect(collectPlayFontFaceEntries).toHaveBeenLastCalledWith(new Set(["font-used"]));
+  });
+
+  it("reads no Water or Render Target of the project that its components do not use", async () => {
+    const asset = (type: string, guid: string) => ({ path: `assets/${guid}.hasset`, header: { guid, type, name: guid, payload: {}, chunks: [], requiredDependencies: [], dependencies: [] } });
+    const assets = [asset("Water", "lake"), asset("Water", "sea"), asset("RenderTarget", "monitor"), asset("RenderTarget", "mirror")];
+    prefabDocs.assetRegistry = { list: () => assets } as never;
+    // The collectors as the project answers them: without a list they read every asset of their type.
+    const read: string[] = [];
+    const collect = (type: string) => (async (required?: ReadonlySet<string>) => {
+      const guids = assets.filter(({ header }) => header.type === type && (!required || required.has(header.guid))).map(({ header }) => header.guid);
+      read.push(...guids);
+      return new Map(guids.map((guid) => [guid, { materialGuid: `${guid}-material` }]));
+    }) as never;
+    collectPlayWaterContent.mockImplementation(collect("Water"));
+    collectPlayRenderTargets.mockImplementation((async (required?: ReadonlySet<string>) =>
+      ({ renderTargets: await (collect("RenderTarget") as (required?: ReadonlySet<string>) => Promise<unknown>)(required), renderTargetTextures: new Map() })) as never);
+    try {
+      const { unmount } = render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
+      await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
+      expect(read).toEqual([]);
+      unmount();
+
+      handle.setMeshAssets.mockClear();
+      prefabState.components = [
+        { id: "water", classId: "WaterLakeComponent", properties: { assetGuid: "lake" } },
+        { id: "capture", classId: "RenderTargetCaptureComponent", properties: { renderTargetGuid: "monitor" } },
+      ] as never;
+      render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
+      await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
+      expect(read).toEqual(["lake", "monitor"]);
+    } finally {
+      collectPlayWaterContent.mockImplementation(async () => new Map());
+      collectPlayRenderTargets.mockImplementation(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() }));
+    }
   });
 
   it("does not log a cancelled asset load as a failure but still reports real ones", async () => {
