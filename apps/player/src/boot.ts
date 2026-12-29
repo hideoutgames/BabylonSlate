@@ -31,6 +31,7 @@ import {
   installModelSources,
   createSceneLoadReadiness,
   createSceneStreamingReadiness,
+  sceneLoadFailure,
   navDebugBlockersFromActors,
   postProcessDiagnosticMessage,
   publishGameSceneLoading,
@@ -845,11 +846,7 @@ function initializePlayer(
       // Standalone hosts have no parent preview channel. Keep the underlying
       // exception visible as well as the structured lifecycle diagnostic.
       console.error("[player] Scene loading failed.", error);
-      recordDiagnostic({
-        message: `Scene loading failed: ${error instanceof Error ? error.message : String(error)}`,
-        severity: "error",
-        code: "scene.load.failed",
-      });
+      recordDiagnostic({ ...sceneLoadFailure(scene, error), severity: "error" });
       const sceneLoadPhase = loadingRoot.dataset.sceneLoadPhase;
       try { options.onDiagnostic?.(diagnostics); }
       finally { haltWithError({ kind: "sceneLoad", error, sceneGuid: scene.sceneAssetGuid, sceneLoadPhase }); }
