@@ -225,8 +225,18 @@ export function liveSceneEffectsKey(
   const size = camera.outputRenderTarget?.getSize();
   const engine = scene.getEngine();
   // The geometry repeat (`geometryRepeat`) adds a task and its targets: the graph builds again with it or without it.
-  return `${state.effectsKey}:${camera.uniqueId}:${camera.mode}:${size?.width ?? engine.getRenderWidth(true)}x${size?.height ?? engine.getRenderHeight(true)}:${resolveSceneRenderingQuality(scene).postprocessing.resolutionScale}:${geometryRepeat(scene)}`;
+  const width = size?.width ?? engine.getRenderWidth(true), height = size?.height ?? engine.getRenderHeight(true);
+  const scale = resolveSceneRenderingQuality(scene).postprocessing.resolutionScale, repeat = geometryRepeat(scene);
+  // Asked several times a frame by each view: the key is written again only when what it names changed.
+  let kept = effectsKeys.get(camera);
+  if (!kept || kept.effects !== state.effectsKey || kept.mode !== camera.mode || kept.width !== width || kept.height !== height || kept.scale !== scale || kept.repeat !== repeat) {
+    const key = `${state.effectsKey}:${camera.uniqueId}:${camera.mode}:${width}x${height}:${scale}:${repeat}`;
+    effectsKeys.set(camera, kept = { effects: state.effectsKey, mode: camera.mode, width, height, scale, repeat, key });
+  }
+  return kept.key;
 }
+
+const effectsKeys = new WeakMap<Camera, { effects: string; mode: number; width: number; height: number; scale: number; repeat: ReturnType<typeof geometryRepeat>; key: string }>();
 
 type VolumetricPlan = NonNullable<SceneEffectsPlan["volumetricLighting"]>;
 

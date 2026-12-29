@@ -10,8 +10,9 @@ import { DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, qualityPresetPatch, 
 import { projectionUnprojectParams } from "./ambient-occlusion-shader";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { sceneRenderingSettings, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
-import { createSpatialStages, type SpatialStage } from "./spatial-effects";
+import { createSpatialStages, liveSceneEffectsKey, type SpatialStage } from "./spatial-effects";
 import { occlusionUpsampleGlsl } from "./spatial-compose-shader";
+import { allocatedBytesPerCall } from "./test-support/allocated-bytes";
 
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length) disposers.pop()!(); });
@@ -292,4 +293,17 @@ it("matches full matrix inverse unprojection and projection for perspective and 
       expect(projV, `${name} roundtrip v`).toBeCloseTo(v, 4);
     }
   }
+});
+
+it("writes a view's effects key only when what it names changed", () => {
+  const engine = new NullEngine(), scene = new Scene(engine), camera = scene.activeCamera = new FreeCamera("camera", Vector3.Zero(), scene);
+  disposers.push(() => engine.dispose());
+  updateSceneRenderingSettings(scene, { mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } } });
+  const key = liveSceneEffectsKey(scene, camera);
+  expect(key).toContain(`:${camera.uniqueId}:`);
+  expect(allocatedBytesPerCall(() => { liveSceneEffectsKey(scene, camera); })).toBeLessThan(4);
+  camera.mode = 1;
+  expect(liveSceneEffectsKey(scene, camera)).not.toBe(key);
+  camera.mode = 0;
+  expect(liveSceneEffectsKey(scene, camera)).toBe(key);
 });
