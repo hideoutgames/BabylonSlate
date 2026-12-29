@@ -1,6 +1,6 @@
 import { UNITS_PER_METRE } from "@haptic/core";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { Scene } from "@babylonjs/core/scene";
@@ -249,6 +249,18 @@ export function createColliderVisualMesh(
   // Sprite Collision has no shape of its own: the Sprite and Sprite Animation editors show its shapes.
   const edges = shape.kind === "sprite" ? [] : (options?.bends && shape.kind === "mesh" && bendEdges(shape)) || shapeEdges(shape);
   return createDashedEdgesMesh(scene, name, edges, color, options);
+}
+
+/** Places a collider's visual where its collider is authored, relative to its parent: rotation as a quaternion `[x, y, z, w]`. */
+export function placeColliderVisual(
+  visual: Mesh,
+  { position, rotation, scale }: {
+    position: readonly [number, number, number]; rotation: readonly [number, number, number, number]; scale: readonly [number, number, number];
+  },
+): void {
+  visual.position.set(...position);
+  visual.rotationQuaternion = new Quaternion(...rotation);
+  visual.scaling.set(...scale);
 }
 
 /** Rings of a round shape's pick solid from pole to pole, and points around each. */
