@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MultilineTextField, useThumbnailVersion } from "@haptic/editor-kit";
 import {
   ASSET_DOCUMENT_KINDS,
@@ -3178,7 +3178,7 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
     expect(documents().saveFailed).toEqual({
       purpose: "save",
       documents: [{ id: MAIN_SCENE_ID, path: MAIN_SCENE_FILE, label: openSceneLabel(), holder: "Teammate" }],
-      assets: [],
+      assets: [], moved: [],
     });
     // Recovery keeps only what is still unsaved: the saved Data Definition's edit is not replayed.
     await settleJournal();
@@ -3217,6 +3217,48 @@ describe("DocumentProvider Save All and files someone else has locked", () => {
       .rejects.toThrow(/^Can't change the Skeleton knight_Skeleton\. Locked by Teammate\./);
     expect(registry.getByGuid(skeleton.header.guid)!.header.payload.bones).toHaveLength(2);
     expect(registry.list().filter((asset) => asset.header.name.startsWith("rogue"))).toEqual([]);
+  });
+
+  it.each(["before its tab follows", "with its tab"] as const)("names a document whose asset is renamed %s while the save writes another, keeps it unsaved, and writes it with the next one", async (when) => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const [first, second] = await act(async () => [
+      await createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "DataDefinition", name: "First" }),
+      await createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "DataDefinition", name: "Second" }),
+    ]);
+    act(() => actions.noteAssetsCreated());
+    for (const { path, header } of [first!, second!]) await act(() => actions.openDocument({ kind: "data-definition", path, label: header.name }));
+    await act(() => actions.saveAll());
+    const field = { id: "hp", name: "HP", typeId: "number", defaultValue: 10 };
+    for (const { path } of [first!, second!])
+      await act(() => actions.applyAssetDocumentChange(documentId({ kind: "data-definition", path }), { kind: "dataDefinition", fields: [field] }));
+
+    const write = OpfsStorageAdapter.prototype.writeBinary;
+    let renamed: string | undefined;
+    const writes = vi.spyOn(OpfsStorageAdapter.prototype, "writeBinary").mockImplementation(async function (this: OpfsStorageAdapter, path, bytes, options) {
+      const written = [first!, second!].find((asset) => asset.path === path);
+      if (renamed === undefined && written) {
+        const other = written === first ? second! : first!;
+        renamed = "";
+        renamed = (await registry.renameAsset(other.header.guid, "Renamed")).path;
+        if (when === "with its tab") actions.repathDocument("data-definition", other.path, renamed);
+      }
+      return write.call(this, path, bytes, options);
+    });
+    onTestFinished(() => { writes.mockRestore(); });
+    expect(await act(() => actions.saveAll())).toBe("moved");
+    const label = documents().dirtyDocuments[0]!.ref.label;
+    expect(documents().saveFailed).toEqual({ purpose: "save", documents: [], assets: [], moved: [{ path: renamed, label }] });
+    expect(documents().dirtyDocuments).toHaveLength(1);
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const fields = async () => (await decodeAssetDocument(await storage.readBinary(renamed!), {})).payload.fields;
+    expect(await fields()).toEqual([]);
+
+    if (when === "before its tab follows") act(() => actions.repathDocument("data-definition", documents().dirtyDocuments[0]!.ref.path, renamed!));
+    act(() => actions.dismissSaveFailed());
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    expect(await fields()).toHaveLength(1);
   });
 
   it("settles each document it wrote when a later one fails on a full disk, and names the full disk", async () => {
@@ -4373,7 +4415,7 @@ describe("DocumentProvider unsaved new assets", () => {
       refuse.mockRestore();
     }
     expect(documents().saveFailed).toEqual({
-      purpose: "save", documents: [], assets: [{ path: stats.path, label: "Stats", error: "Disk refused the file." }],
+      purpose: "save", documents: [], assets: [{ path: stats.path, label: "Stats", error: "Disk refused the file." }], moved: [],
     });
     expect(documents().unsavedAssets.map((asset) => asset.path)).toEqual([stats.path]);
     expect((await registry.readAssetDocument(stats.header.guid)).name).toBe("Stats");

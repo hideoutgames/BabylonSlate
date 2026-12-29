@@ -633,6 +633,7 @@ export function HomepageCreateDialog({
                           <ToggleGroup
                             variant="outline"
                             spacing={0}
+                            aria-label="Location"
                             value={[pickFolder ? "folder" : "default"]}
                             disabled={busy}
                             onValueChange={(values) => {
@@ -735,6 +736,7 @@ export function HomepageCreateDialog({
                           <ToggleGroup
                             variant="outline"
                             spacing={0}
+                            aria-label="Pixel Art Size"
                             value={PIXEL_ART_DESIGN_SIZES.some((size) => size.width === width && size.height === height)
                               ? [`${width}x${height}`] : []}
                             disabled={busy}

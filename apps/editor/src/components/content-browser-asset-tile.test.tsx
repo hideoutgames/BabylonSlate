@@ -261,11 +261,11 @@ describe("ContentBrowserAssetTile", () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
-  it("shows a selection mark and a pressed state only in Select mode", () => {
+  it("shows a selection mark only in Select mode and a pressed state wherever it is selected", () => {
     const { rerender } = renderTile({ selected: true });
     const tile = screen.getByTestId("content-item-assets/hero.hasset");
     expect(screen.queryByTestId("content-browser-tile-select-mark")).toBeNull();
-    expect(tile.getAttribute("aria-pressed")).toBeNull();
+    expect(tile.getAttribute("aria-pressed")).toBe("true");
     const item = asset();
     const props = {
       asset: item,

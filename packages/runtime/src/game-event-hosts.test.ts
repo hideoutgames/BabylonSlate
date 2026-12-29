@@ -93,8 +93,17 @@ describe("On Game Loaded and Scalability Changed hosts", () => {
   it("runs Scalability Changed on the Game Instance, Game Subsystems, Scene Layers and Scene Layer Actors only", async () => {
     const { runtime, take } = await boot();
     try {
-      const snapshot = runtime.getScalability();
-      runtime.applyScalabilityStatus({ revision: snapshot.result.revision, status: "applied", message: "Ready", effective: snapshot.requested });
+      const answer = () => {
+        const snapshot = runtime.getScalability();
+        runtime.applyScalabilityStatus({ revision: snapshot.result.revision, status: "applied", message: "Ready", effective: snapshot.requested });
+      };
+      // The settings the session starts with are confirmed on its first frame, whoever exists by then: no request, so no event.
+      answer();
+      expect(runtime.getScalability()).toMatchObject({ appliedRevision: 0, result: { status: "applied" } });
+      expect(take()).toEqual([]);
+      expect(runtime.executeConsoleCommand("quality low").success).toBe(true);
+      expect(take()).toEqual([]);
+      answer();
       expect(take().sort()).toEqual([
         "game-instance:scalability", "game-subsystem:scalability", "scene-layer-actor:scalability", "scene-layer:scalability",
       ]);

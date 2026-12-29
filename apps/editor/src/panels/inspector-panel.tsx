@@ -13,6 +13,7 @@ import {
   PropertyGrid,
   walkAncestry,
   type ClassPickerEntry,
+  ValueButton,
 } from "@haptic/editor-kit";
 import {
   Field,
@@ -20,7 +21,6 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@haptic/ui/components/field";
-import { Button } from "@haptic/ui/components/button";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
@@ -590,11 +590,12 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         <FieldGroup className="px-2 pt-1.5">
           <Field className="gap-1.5">
             <FieldLabel className="font-normal text-foreground/74">Parent Class</FieldLabel>
-            <Button
+            <ValueButton
               type="button"
               variant="outline"
               size="sm"
               className="relative w-full justify-start px-2 text-xs font-normal pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']"
+              aria-label="Parent Class"
               data-testid="inspector-parent-class"
               onClick={() => {
                 setParentClassError(null);
@@ -602,7 +603,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
               }}
             >
               {parentClassName(parentClass ?? "Actor")}
-            </Button>
+            </ValueButton>
             {parentClassError ? (
               <FieldError data-testid="inspector-parent-class-error">
                 {parentClassError}

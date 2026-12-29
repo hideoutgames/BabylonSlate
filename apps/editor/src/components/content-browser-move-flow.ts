@@ -389,14 +389,21 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
           ).catch(noteLockError);
         }
       };
-      for (const move of moves) {
-        try {
-          await moveItem(move);
-        } catch (error) {
-          // An item that cannot move stops the rest; the locks left behind before it are still reported.
-          throw joinedError([error, ...lockErrors]);
+      const items = moves.flatMap((move): Array<{ guid: string } | { rootId: string; folder: string }> => {
+        if (move.kind === "asset") return move.guid ? [{ guid: move.guid }] : [];
+        const from = contentBrowserFolderOps(move.sourcePath, browserRoots);
+        return [{ rootId: from.rootId, folder: from.relative }];
+      });
+      await assetRegistry.notingSelection(items, dest.rootId, destRelative, async () => {
+        for (const move of moves) {
+          try {
+            await moveItem(move);
+          } catch (error) {
+            // An item that cannot move stops the rest; the locks left behind before it are still reported.
+            throw joinedError([error, ...lockErrors]);
+          }
         }
-      }
+      });
       if (lockErrors.length > 0) throw joinedError(lockErrors);
     },
     [

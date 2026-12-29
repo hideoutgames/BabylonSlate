@@ -1,7 +1,7 @@
 import type { DecodedRgbaImage } from "./decode-source-rgba";
 import type { StraightAlphaDecodeReply, StraightAlphaDecodeRequest } from "./straight-alpha-worker";
 
-/** Decodes a PNG with transparency in a worker of its own (`WorkerEncodeOptions.decodeStraightAlpha`). */
+/** Decodes and resizes a PNG with transparency, or an image of colors, in a worker of its own (`WorkerEncodeOptions.decodeStraightAlpha`). */
 export function decodeStraightAlphaInWorker(request: StraightAlphaDecodeRequest, signal: AbortSignal): Promise<DecodedRgbaImage> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./straight-alpha-worker.ts", import.meta.url), { type: "module" });

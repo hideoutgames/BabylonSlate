@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { bindingCodeLabel, bindingCodesForDevice, type InputDevice } from "@haptic/input";
-import { Button } from "@haptic/ui/components/button";
 import { PickerIdentity } from "./picker-identity";
+import { ValueButton } from "./value-button";
 import { SearchDropdown } from "./search-dropdown";
 import type { SearchDialogItem } from "./search-dialog";
 
@@ -84,7 +84,7 @@ export function BindingCodePicker({
       placeholder="Search"
       data-testid={`${testId}-menu`}
     >
-      <Button
+      <ValueButton
         type="button"
         variant="outline"
         size={size}
@@ -94,7 +94,7 @@ export function BindingCodePicker({
         aria-label={pickerTitle(device)}
       >
         <PickerIdentity label={label} />
-      </Button>
+      </ValueButton>
     </SearchDropdown>
   );
 }

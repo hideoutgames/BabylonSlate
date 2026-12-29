@@ -10,7 +10,8 @@ import {
 import { releaseBytes, takeBuffer } from "./bytes";
 import { isStraightAlphaPng } from "./straight-alpha-png";
 import type { StraightAlphaDecodeRequest } from "./straight-alpha-worker";
-import type { TextureEncodeSettings } from "./texture-compression";
+import { sniffSourceImageSize } from "./image-size";
+import { textureEncodeSize, type TextureEncodeSettings } from "./texture-compression";
 
 /**
  * An encode of this many pixels ends its worker, whatever `recycleAfter` says: a wasm heap never shrinks, and this one
@@ -23,7 +24,7 @@ export interface WorkerEncodeOptions {
   workerUrl?: string;
   /** Recycle underlying Worker after this many completed encodes. */
   recycleAfter?: number;
-  /** Decodes a PNG with transparency off this thread (`decodeStraightAlphaInWorker`); omitted, or when it fails, this thread does. */
+  /** Decodes a PNG with transparency, or an image of colors that changes size, off this thread (`decodeStraightAlphaInWorker`); omitted, or when it fails, this thread does. */
   decodeStraightAlpha?: (request: StraightAlphaDecodeRequest, signal: AbortSignal) => Promise<DecodedRgbaImage>;
 }
 
@@ -40,12 +41,21 @@ interface PendingEncode {
   decoding?: AbortController;
 }
 
+/** Whether `source` is encoded at another size than its own; one whose size its header does not tell is not known to be. */
+function changesSize(source: Uint8Array, settings: TextureEncodeSettings): boolean {
+  const size = sniffSourceImageSize(source);
+  if (!size) return false;
+  const encoded = textureEncodeSize(size.width, size.height, settings);
+  return encoded.width !== size.width || encoded.height !== size.height;
+}
+
 /**
  * Browser EncodeFn backed by a dedicated Basis Worker (engineplan §3.5).
  * Transfers source bytes + MIME into the worker for decode/clamp; falls back
  * to main-thread Image.decode when the worker reports decode_unavailable.
  * A PNG with transparency is decoded beside it and handed over as pixels: the
- * worker's canvas would turn the colour of its transparent texels black.
+ * worker's canvas would turn the colour of its transparent texels black. So is
+ * an image of colors that changes size: the canvas would darken its detail.
  * Neither the source nor the pixels stay on this thread while the worker encodes.
  */
 export function createWorkerEncodeFn(
@@ -107,6 +117,7 @@ export function createWorkerEncodeFn(
   const fallbackDecode = (id: number, job: PendingEncode, source: Uint8Array) => {
     void decodeSourceToRgba(source, job.settings.maxDimension, job.mime, {
       blockAlign: job.settings.blockAlign,
+      color: job.settings.holdsColor,
     })
       .then((decoded) => {
         if (!pending.has(id) || !worker) return;
@@ -120,13 +131,13 @@ export function createWorkerEncodeFn(
       });
   };
 
-  /** Decode a PNG with transparency as it is stored, then encode its pixels; any failure leaves the file to the worker. */
-  const postStraightAlphaEncode = async (id: number, job: PendingEncode, source: Uint8Array) => {
+  /** Decode and resize the source beside the worker, then encode its pixels; any failure leaves the file to the worker. */
+  const postPixelsEncode = async (id: number, job: PendingEncode, source: Uint8Array) => {
     const { settings, mime } = job;
-    const { maxDimension, blockAlign } = settings;
+    const { maxDimension, blockAlign, holdsColor: color } = settings;
     const { signal } = job.decoding = new AbortController();
-    let decoded = await options.decodeStraightAlpha?.({ source, mime, maxDimension, blockAlign }, signal).catch(() => null);
-    if (!decoded && !signal.aborted) decoded = await decodeSourceToRgba(source, maxDimension, mime, { blockAlign, straightAlpha: true }).catch(() => null);
+    let decoded = await options.decodeStraightAlpha?.({ source, mime, maxDimension, blockAlign, color }, signal).catch(() => null);
+    if (!decoded && !signal.aborted) decoded = await decodeSourceToRgba(source, maxDimension, mime, { blockAlign, color, straightAlpha: true }).catch(() => null);
     // A job that ended meanwhile was already rejected.
     if (!pending.has(id) || !worker) return;
     if (!decoded) return postSourceEncode(id, job, source);
@@ -240,8 +251,8 @@ export function createWorkerEncodeFn(
             onDecoded,
           };
           pending.set(id, job);
-          if (isStraightAlphaPng(source)) {
-            postStraightAlphaEncode(id, job, source).catch((error: unknown) => { if (pending.delete(id)) reject(error); });
+          if (isStraightAlphaPng(source) || (settings.holdsColor && changesSize(source, settings))) {
+            postPixelsEncode(id, job, source).catch((error: unknown) => { if (pending.delete(id)) reject(error); });
           }
           else postSourceEncode(id, job, source);
         },

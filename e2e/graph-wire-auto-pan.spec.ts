@@ -129,9 +129,7 @@ test.describe("a wire dragged to the canvas edge", () => {
     expect(await viewportTransform(editor)).toBe(settled);
     await page.mouse.up();
     await expect(editor.locator(".react-flow__edge")).toHaveCount(1);
-    const wire = await editor.locator(".react-flow__edge").evaluate((element) => element.getAttribute("aria-label") ?? element.getAttribute("data-id"));
-    expect(wire).toContain("begin");
-    expect(wire).toContain("print");
+    await expect(editor.locator(".react-flow__edge")).toHaveAttribute("aria-label", "Link from Event Begin Play Then to Print Exec");
   });
 
   test("on touch, keeps following the finger after panning its pin out of view and ends on release", {

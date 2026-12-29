@@ -110,19 +110,25 @@ export function mannequinShadowSamples(geometry: MannequinGeometry, state: Shado
       if (w <= 0 || x < 0 || y < 0 || x >= width || y >= height) continue;
       // Classify the center of the pixel we actually read, not the nearby
       // barycentric seed (which can lie on another face or a foreground guide).
-      const cx = (x + 0.5) / width * 2 - 1, cy = 1 - (y + 0.5) / height * 2;
-      const center = solve(
-        [matrix[0]! - cx * matrix[3]!, matrix[4]! - cx * matrix[7]!, matrix[8]! - cx * matrix[11]!],
-        [matrix[1]! - cy * matrix[3]!, matrix[5]! - cy * matrix[7]!, matrix[9]! - cy * matrix[11]!],
-        tri.normal, [cx * matrix[15]! - matrix[12]!, cy * matrix[15]! - matrix[13]!, dot(tri.normal, point)],
-      );
-      // A face seen almost edge-on spans 1-2 px, so the centre often lands on its
-      // plane beyond its edges, where the pixel shows something else. Keep centres
-      // on the face: this part's coplanar triangles, so a shared diagonal stays.
-      if (!triangles.some(other => other.name === tri.name && dot(other.normal, tri.normal) > 1 - 1e-5
-        && Math.abs(dot(tri.normal, sub(other.a, tri.a))) < 1e-3 && within(other, center))) continue;
-      const toCamera = sub(camera, center);
-      if (hit(center, unit(toCamera), Math.hypot(...toCamera))) continue;
+      const onPlane = (sx: number, sy: number) => {
+        const cx = sx / width * 2 - 1, cy = 1 - sy / height * 2;
+        return solve(
+          [matrix[0]! - cx * matrix[3]!, matrix[4]! - cx * matrix[7]!, matrix[8]! - cx * matrix[11]!],
+          [matrix[1]! - cy * matrix[3]!, matrix[5]! - cy * matrix[7]!, matrix[9]! - cy * matrix[11]!],
+          tri.normal, [cx * matrix[15]! - matrix[12]!, cy * matrix[15]! - matrix[13]!, dot(tri.normal, point)],
+        );
+      };
+      const center = onPlane(x + 0.5, y + 0.5);
+      // The face must fill the whole pixel. One seen almost edge-on spans 1-2 px, so the centre can land on its plane
+      // beyond its edges, and along any silhouette anti-aliasing blends the pixel with what lies behind: a bright sky
+      // there reads as light the shadow let through. "On the face" is this part's coplanar triangles, so a shared
+      // diagonal stays, with nothing nearer the camera.
+      const face = triangles.filter(other => other.name === tri.name && dot(other.normal, tri.normal) > 1 - 1e-5
+        && Math.abs(dot(tri.normal, sub(other.a, tri.a))) < 1e-3);
+      if (![center, onPlane(x, y), onPlane(x + 1, y), onPlane(x, y + 1), onPlane(x + 1, y + 1)].every(at => {
+        const toCamera = sub(camera, at);
+        return face.some(other => within(other, at)) && !hit(at, unit(toCamera), Math.hypot(...toCamera));
+      })) continue;
       let blocked = 0;
       if (low) {
         const clip = shadowClip(center), a = sub(shadowClip(add(center, tangent, 1)), clip), b = sub(shadowClip(add(center, bitangent, 1)), clip);

@@ -155,6 +155,9 @@ function texture(index: number): IndexedAsset {
   };
 }
 
+/** `AssetRegistry.notingSelection`, less the note. */
+const notingSelection = (_items: unknown, _rootId: string, _folder: string, work: () => Promise<unknown>) => work();
+
 function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
   const root = projectContentRoot();
   docs.assetRegistry = {
@@ -182,6 +185,7 @@ function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
     }),
     getByGuid: (guid: string) =>
       assets.find((asset) => asset.header.guid === guid),
+    notingSelection,
     // Rename, Rename Folder and New Asset check the path a name gives; these paths fit every host.
     renamedAssetPath: (guid: string) => assets.find((asset) => asset.header.guid === guid)?.path ?? "",
     folderMoveError: () => null,
@@ -597,7 +601,7 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     const root = projectContentRoot();
     const moveAsset = vi.fn(async (guid: string, rootId: string, { folder }: { folder: string }) =>
       ({ ...assets.find((asset) => asset.header.guid === guid)!, rootId, path: `${plugin.contentPath}/${folder}/${guid}.hasset` }));
-    const moveFolder = vi.fn(async () => {});
+    const moveFolder = vi.fn(async () => {}), noted = vi.fn(notingSelection);
     docs.assetRegistry = {
       isCodeSourceMissing: () => false,
       sourceFilePaths: () => new Set<string>(),
@@ -615,8 +619,9 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
       }),
       moveAsset,
       moveFolder,
+      notingSelection: noted,
     };
-    return { moveAsset, moveFolder };
+    return { moveAsset, moveFolder, noted };
   }
 
   /** Mouse-drag one folder tree row onto the middle of another. */
@@ -719,7 +724,7 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
   });
 
   it("drags an asset, or the selection it is in, from the grid onto a folder of the tree, and stays in the open folder", async () => {
-    const { moveAsset } = installPluginRegistry([texture(0), texture(1), texture(2)], {});
+    const { moveAsset, noted } = installPluginRegistry([texture(0), texture(1), texture(2)], {});
     render(<ContentBrowserWorkspace />);
     const open = () => screen.getByTestId("content-browser-asset-grid").parentElement!.textContent;
     const before = open();
@@ -742,6 +747,8 @@ describe("ContentBrowserWorkspace moves into plugins", () => {
     fireEvent.click(screen.getByTestId("content-item-assets/tex-2.hasset"), { ctrlKey: true });
     dragTile("assets/tex-2.hasset", "assets/Characters");
     await waitFor(() => expect(moveAsset.mock.calls.slice(1).map(([guid]) => guid).sort()).toEqual(["tex-1", "tex-2"]));
+    // The selection goes as one, so that one note tells of it.
+    expect(noted.mock.calls[1]!.slice(0, 3)).toEqual([expect.arrayContaining([{ guid: "tex-1" }, { guid: "tex-2" }]), "project", "Characters"]);
     await waitFor(() => expect(docs.refreshAssetRegistry).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("tree-row-assets/Characters").getAttribute("aria-selected")).toBe("false");
     expect(open()).toBe(before);

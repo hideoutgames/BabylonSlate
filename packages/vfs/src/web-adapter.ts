@@ -495,6 +495,11 @@ export class OpfsStorageAdapter implements ProjectStorage {
     return byName(await this.run(path, (dirName) => this.files.readdir(dirName, path)));
   }
 
+  /** What a page that went while it wrote left behind (`NodeStorageAdapter.listStagedWrites`). */
+  async listStagedWrites(path: string): Promise<DirEntry[]> {
+    return byName(await this.run(path, (dirName) => this.files.listStagedWrites(dirName, path)));
+  }
+
   async mkdir(path: string, recursive = true): Promise<void> {
     this.assertNotTaken();
     await this.run(path, (dirName) => this.files.mkdir(dirName, path, recursive));

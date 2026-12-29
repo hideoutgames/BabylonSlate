@@ -37,7 +37,7 @@ import {
   SquareDashedMousePointerIcon,
   VideoIcon,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   useDocumentActions,
   useProjectState,
@@ -158,6 +158,7 @@ export function ViewportToolbar({
   // Grid Settings opens as a context popup under its caret, or under Snap Grid on hold or
   // right-click; Camera Speed under Game Camera on hold or right-click.
   const [popup, setPopup] = useState<null | "grid" | "camera">(null);
+  const snapValueId = useId();
   const [popupAnchor, setPopupAnchor] = useState<{ x: number; y: number } | null>(null);
   const openPopup = (kind: "grid" | "camera", fromTestId: string) => {
     const from = toolbarRef.current?.querySelector(`[data-testid="${testIdPrefix}${fromTestId}"]`);
@@ -693,6 +694,7 @@ export function ViewportToolbar({
                       size="sm"
                       className="toolbar-island-tool"
                       aria-label="Snap Grid"
+                      aria-describedby={labels ? snapValueId : undefined}
                       aria-keyshortcuts={snapChord ? ariaKeyShortcuts(snapChord) : undefined}
                       {...snapMenu}
                       aria-haspopup="dialog"
@@ -701,7 +703,7 @@ export function ViewportToolbar({
                       data-testid={`${testIdPrefix}gizmo-snap-toggle`}
                     >
                       <MagnetIcon />
-                      {labels ? <span className="tabular-nums">{snapIncrement}</span> : null}
+                      {labels ? <span id={snapValueId} className="tabular-nums">{snapIncrement}</span> : null}
                     </Toggle>
                   }
                 />

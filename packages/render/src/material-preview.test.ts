@@ -907,6 +907,30 @@ describe("material preview presenter", () => {
     expect(render).toHaveBeenCalledTimes(2);
   });
 
+  it("names on the canvas the mesh its picture shows, not one chosen since that picture was drawn", async () => {
+    const reads: Array<(pixels: Uint8Array) => void> = [];
+    const read = vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockImplementation(() => new Promise((resolve) => { reads.push(resolve); }));
+    disposers.push(() => read.mockRestore());
+    vi.stubGlobal("ImageData", class {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    });
+    disposers.push(() => vi.unstubAllGlobals());
+    const host = await previewHost(), canvas = new FakeCanvas();
+    const presenter = createMaterialPreviewPresenter(host, canvas as unknown as HTMLCanvasElement, { maxFps: 1, now: () => 0 });
+    disposers.push(() => presenter.dispose());
+    await prime(presenter, host);
+    presenter.present();
+    await host.setMesh("cone");
+    expect(canvas.dataset.drawnMesh).toBeUndefined();
+    reads[0]!(new Uint8Array(320 * 180 * 4));
+    await vi.waitFor(() => expect(canvas.dataset.drawnMesh).toBe("cube"));
+    await host.renderer.prepare();
+    presenter.present({ force: true });
+    expect(canvas.dataset.drawnMesh).toBe("cube");
+    reads[1]!(new Uint8Array(320 * 180 * 4));
+    await vi.waitFor(() => expect(canvas.dataset.drawnMesh).toBe("cone"));
+  });
+
   it("renders through an output RenderTargetTexture instead of the default framebuffer", async () => {
     const created = engine();
     const host = await previewHost(created);

@@ -181,6 +181,8 @@ export interface OpfsFileOps {
   stat(dirName: string, path: string): Promise<OpfsFileStat>;
   exists(dirName: string, path: string): Promise<boolean>;
   readdir(dirName: string, path: string): Promise<OpfsDirEntry[]>;
+  /** What `readdir` leaves out of a write that staged its bytes (`ProjectStorage.listStagedWrites`). */
+  listStagedWrites(dirName: string, path: string): Promise<OpfsDirEntry[]>;
   mkdir(dirName: string, path: string, recursive: boolean): Promise<void>;
   remove(dirName: string, path: string): Promise<void>;
 }
@@ -189,7 +191,7 @@ export const OPFS_MUTATIONS: ReadonlySet<keyof OpfsFileOps> = new Set<keyof Opfs
   "ensureProjectDir", "removeProjectDir", "writeBinary", "mkdir", "remove",
 ]);
 export const OPFS_OPERATIONS: ReadonlySet<keyof OpfsFileOps> = new Set<keyof OpfsFileOps>([
-  ...OPFS_MUTATIONS, "readBinary", "readRange", "stat", "exists", "readdir",
+  ...OPFS_MUTATIONS, "readBinary", "readRange", "stat", "exists", "readdir", "listStagedWrites",
 ]);
 
 /** The origin's OPFS root, requested on first use; a refused request is asked again next time. */
@@ -225,7 +227,7 @@ interface StagedFile {
   handle: FileHandle;
 }
 
-/** Where a write goes: the target itself (`createWritable`), or a staged file moved over it. */
+/** Where a write goes: the target itself (`createWritable`), or a staged file moved into its place. */
 interface WriteTarget {
   parent: FileSystemDirectoryHandle;
   handle?: FileHandle;
@@ -432,23 +434,27 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
   }
 
   /**
-   * Whether this realm's file handles have `createWritable`, learned from the
-   * first file handle a write sees. Where they do not, writes stage the bytes
-   * and never create the target before moving them into place.
+   * Whether this realm's file handles have `createWritable` and `move`,
+   * learned from the first file handle a write sees. Without `createWritable`
+   * every write stages its bytes and moves them into place; with both, a new
+   * file does. It would otherwise exist, empty, until its bytes are committed,
+   * and stay so when the page goes before that.
    */
   let canCreateWritable: boolean | undefined;
+  let canMove: boolean | undefined;
 
   async function createStaged(dir: FileSystemDirectoryHandle): Promise<StagedFile> {
     const name = stagedWriteName();
     return { name, handle: await dir.getFileHandle(name, { create: true }) as FileHandle };
   }
 
-  /** The target for `createWritable`, which needs the file to exist. */
+  /** The target for `createWritable`, which needs the file to exist; a new file's staged one where files can move. */
   async function openWritable(dir: FileSystemDirectoryHandle, name: string): Promise<WriteTarget> {
     try {
       return { parent: dir, handle: await dir.getFileHandle(name) as FileHandle };
     } catch (error) {
       if (errorName(error) !== "NotFoundError") throw error;
+      if (canMove) return { parent: dir, staged: await createStaged(dir) };
       return { parent: dir, created: true, handle: await dir.getFileHandle(name, { create: true }) as FileHandle };
     }
   }
@@ -480,10 +486,26 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
       probe = staged.handle;
     }
     canCreateWritable = typeof probe.createWritable === "function";
+    canMove = typeof probe.move === "function";
     if (!canCreateWritable) return { parent: dir, staged };
     if (!staged) return { parent: dir, handle: probe };
+    if (canMove) return { parent: dir, staged };
     await dir.removeEntry(staged.name).catch(() => {});
     return openWritable(dir, name);
+  }
+
+  /** Replaces `handle`'s bytes, all at once as the stream closes. */
+  async function commitWritable(handle: FileHandle, data: Uint8Array): Promise<void> {
+    const writable = await handle.createWritable();
+    try {
+      // Storage bytes are never SharedArrayBuffer-backed; DOM BufferSource
+      // requires an ArrayBuffer-backed view.
+      await writable.write(data as Uint8Array<ArrayBuffer>);
+      await writable.close();
+    } catch (error) {
+      await writable.abort().catch(() => {});
+      throw error;
+    }
   }
 
   async function stagedWrite(
@@ -491,12 +513,19 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
   ): Promise<void> {
     const temp = staged ?? await createStaged(parent);
     try {
-      if (typeof temp.handle.createSyncAccessHandle !== "function" || typeof temp.handle.move !== "function") {
+      const { createSyncAccessHandle } = temp.handle;
+      if (typeof temp.handle.move !== "function" || (!canCreateWritable && typeof createSyncAccessHandle !== "function")) {
         throw new OpfsFailure({ kind: "failed", path, message: `Could not write ${path}: this browser cannot replace files safely` });
+      }
+      if (canCreateWritable) {
+        // A new file: with `createWritable`, a replacement never comes here.
+        await commitWritable(temp.handle, data);
+        await temp.handle.move(parent, name);
+        return;
       }
       // The handle locks only the staged file and only for this one write; reads never take one,
       // and the target is never opened, so a failure leaves its bytes untouched.
-      const access = await temp.handle.createSyncAccessHandle();
+      const access = await createSyncAccessHandle!.call(temp.handle);
       try {
         let written = 0;
         let nextYield = STAGED_WRITE_CHUNK;
@@ -519,6 +548,43 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
       await parent.removeEntry(temp.name).catch(() => {});
       throw error;
     }
+  }
+
+  /** The entries of a folder that `keeps` wants, with their size and time. */
+  async function list(dirName: string, path: string, keeps: (name: string, handle: FileSystemHandle) => boolean): Promise<OpfsDirEntry[]> {
+    const parts = split(path);
+    const listed = await withDirectory(dirName, parts, path, reading(path, "list"), async (dir) => {
+      const iterable = dir as DirectoryHandle;
+      // An empty listing would let callers treat a full folder as empty.
+      if (!iterable.entries) throw failed(path, `Could not list ${path}: directory iteration is unavailable`);
+      const found: Array<[string, FileSystemHandle]> = [];
+      for await (const listedEntry of iterable.entries()) found.push(listedEntry);
+      return found;
+    }).catch((error: unknown) => { throw asFailure(error, (raw) => own(raw, path)); });
+    const kept = listed.filter(([name, handle]) => keeps(name, handle));
+    const out: Array<OpfsDirEntry | null> = new Array(kept.length).fill(null);
+    let next = 0;
+    const fetchMetadata = async () => {
+      while (next < kept.length) {
+        const index = next++;
+        const [name, handle] = kept[index]!;
+        if (handle.kind === "directory") {
+          out[index] = { name, isDir: true, size: null, mtime: null };
+          continue;
+        }
+        let file: File;
+        try {
+          file = await (handle as FileSystemFileHandle).getFile();
+        } catch (error) {
+          // Removed (or its swap renamed away) after it was listed.
+          if (errorName(error) === "NotFoundError") continue;
+          throw own(error, path);
+        }
+        out[index] = { name, isDir: false, size: file.size, mtime: file.lastModified };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(LISTING_CONCURRENCY, kept.length) }, fetchMetadata));
+    return out.filter((value): value is OpfsDirEntry => value !== null);
   }
 
   return {
@@ -620,16 +686,7 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
         const target = await withDirectory(dirName, parents, path, walk, (dir) => openTarget(dir, name));
         if (target.handle) {
           try {
-            const writable = await target.handle.createWritable();
-            try {
-              // Storage bytes are never SharedArrayBuffer-backed; DOM BufferSource
-              // requires an ArrayBuffer-backed view.
-              await writable.write(data as Uint8Array<ArrayBuffer>);
-              await writable.close();
-            } catch (error) {
-              await writable.abort().catch(() => {});
-              throw error;
-            }
+            await commitWritable(target.handle, data);
           } catch (error) {
             if (target.created) await removeUnwritten(target);
             throw error;
@@ -699,43 +756,11 @@ export function createOpfsFileOps(getRoot: () => Promise<FileSystemDirectoryHand
       }
     },
 
-    async readdir(dirName, path) {
-      const parts = split(path);
-      const listed = await withDirectory(dirName, parts, path, reading(path, "list"), async (dir) => {
-        const iterable = dir as DirectoryHandle;
-        // An empty listing would let callers treat a full folder as empty.
-        if (!iterable.entries) throw failed(path, `Could not list ${path}: directory iteration is unavailable`);
-        const found: Array<[string, FileSystemHandle]> = [];
-        for await (const listedEntry of iterable.entries()) found.push(listedEntry);
-        return found;
-      }).catch((error: unknown) => { throw asFailure(error, (raw) => own(raw, path)); });
-      // Chromium lists a write's `<name>.crswap` swap file until the writable closes;
-      // a staged `.haptic-<uuid>.tmp` is never part of the project.
-      const kept = listed.filter(([name, handle]) => !isStagedWrite(name) && !(handle.kind !== "directory" && name.endsWith(".crswap")));
-      const out: Array<OpfsDirEntry | null> = new Array(kept.length).fill(null);
-      let next = 0;
-      const fetchMetadata = async () => {
-        while (next < kept.length) {
-          const index = next++;
-          const [name, handle] = kept[index]!;
-          if (handle.kind === "directory") {
-            out[index] = { name, isDir: true, size: null, mtime: null };
-            continue;
-          }
-          let file: File;
-          try {
-            file = await (handle as FileSystemFileHandle).getFile();
-          } catch (error) {
-            // Removed (or its swap renamed away) after it was listed.
-            if (errorName(error) === "NotFoundError") continue;
-            throw own(error, path);
-          }
-          out[index] = { name, isDir: false, size: file.size, mtime: file.lastModified };
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(LISTING_CONCURRENCY, kept.length) }, fetchMetadata));
-      return out.filter((value): value is OpfsDirEntry => value !== null);
-    },
+    // Chromium lists a write's `<name>.crswap` swap file until the writable closes;
+    // a staged `.haptic-<uuid>.tmp` is never part of the project.
+    readdir: (dirName, path) => list(dirName, path, (name, handle) => !isStagedWrite(name) && !(handle.kind !== "directory" && name.endsWith(".crswap"))),
+
+    listStagedWrites: (dirName, path) => list(dirName, path, (name, handle) => isStagedWrite(name) && handle.kind !== "directory"),
 
     async mkdir(dirName, path, recursive) {
       const parts = split(path);

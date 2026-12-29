@@ -57,6 +57,7 @@ import {
   type ModelPayload,
   complexCollisionModelGuids,
   cookComplexCollisionMeshes,
+  type TextureSampler,
 } from "@haptic/assets";
 import {
   parseBehaviourTreeDocument,
@@ -132,7 +133,7 @@ export type PackedGameContent = {
   pixelPerfect: boolean;
   nearestTextures: boolean;
   /** Textures with Smooth Filtering on. */
-  smoothTextures: ReadonlySet<string>;
+  textureSamplers: ReadonlyMap<string, TextureSampler>;
   audioLibrary: PackedAudioLibrary;
   particleLibrary: ParticleLibrary;
   modelClipAnimationGuids: Map<string, Map<string, string>>;
@@ -466,7 +467,7 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
     sortingLayers: game.manifest.sortingLayers,
     pixelPerfect: game.manifest.pixelPerfect === true,
     nearestTextures: game.manifest.nearestTextures === true,
-    smoothTextures: new Set(game.manifest.smoothTextures),
+    textureSamplers: new Map(Object.entries(game.manifest.textureSamplers ?? {})),
     audioLibrary: {
       sourceRevisions: new Map((game.manifest.assets ?? []).filter(entry => entry.type === "Audio" && audio.has(entry.guid) && entry.revision).map(entry => [entry.guid, entry.revision!])),
       mixerGuid: game.manifest.audioMixerGuid?.trim() || null,

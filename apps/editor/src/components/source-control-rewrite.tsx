@@ -135,11 +135,12 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
     setUnsavedError(null);
     try {
       // Documents someone else has locked stay unsaved and listed here, under Save Failed: its
-      // Discard Changes moves the flow on, Ignore leaves Discard or Cancel here. Migrations
+      // Discard Changes moves the flow on, Ignore leaves Discard or Cancel here. So do documents whose
+      // asset was renamed or moved during the save: saving again writes them. Migrations
       // that refuse the save open their own prompt; the flow waits for another request.
       const outcome = await saveAll();
       if (outcome === "saved") setStep({ kind: "confirm" });
-      else if (outcome !== "locked" && outcome !== "assets-failed") done();
+      else if (outcome !== "locked" && outcome !== "assets-failed" && outcome !== "moved") done();
     } catch (error) {
       setUnsavedError(`Your changes could not be saved: ${error instanceof Error ? error.message : String(error)}`);
     } finally {

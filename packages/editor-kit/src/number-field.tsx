@@ -11,6 +11,7 @@ import {
   FieldError,
 } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
+import { endFieldEdit, escapeIsDialogs } from "./keyboard-focus";
 import { parseNumberInput } from "./parse-number-input";
 import { evaluateNumericExpression } from "./numeric-expression";
 import { SelectAllInput } from "./select-all-input";
@@ -184,7 +185,8 @@ export function NumberField({
           if (
             event.defaultPrevented ||
             event.nativeEvent.isComposing ||
-            event.keyCode === 229
+            event.keyCode === 229 ||
+            escapeIsDialogs(event, draft !== null)
           )
             return;
           if (event.key === "Escape") {
@@ -195,7 +197,7 @@ export function NumberField({
             liveRef.current = undefined;
             setDraft(null);
             setFeedback(null);
-            event.currentTarget.blur();
+            endFieldEdit(event.currentTarget);
             return;
           }
           if (event.key !== "Enter") return;
@@ -204,7 +206,7 @@ export function NumberField({
             const next = finishDraft();
             if (next !== undefined) onEnter(next);
           } else {
-            event.currentTarget.blur();
+            endFieldEdit(event.currentTarget);
           }
         }}
       />

@@ -154,7 +154,7 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
   const held = await takePendingFiles(storage, host.pendingOf(root), fromPath);
   let folders: string[];
   try {
-    folders = await moveStorageTree(storage, fromPath, toPath);
+    folders = await host.notedMove({ kind: "folder", name: currentName, from: fromPath, to: toPath }, [storage], (id) => moveStorageTree(storage, fromPath, toPath, id));
   } catch (error) {
     held.restore((path) => path);
     throw error;
@@ -232,14 +232,17 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     : { restore: () => {} };
   let folders: string[];
   try {
-    folders = await copyStorageTree(sourceStorage, fromPath, toPath, targetStorage);
-  } catch (error) {
-    held.restore((path) => path);
-    try { await targetStorage.remove(toPath); } catch { /* The source is intact; a leftover copy is only clutter. */ }
-    throw error;
-  }
-  try {
-    await removeMovedTree(sourceStorage, fromPath, targetStorage, toPath);
+    folders = await host.notedMove({ kind: "folder", name: folderName, from: fromPath, to: toPath }, [sourceStorage, targetStorage], async () => {
+      let copied: string[];
+      try {
+        copied = await copyStorageTree(sourceStorage, fromPath, toPath, targetStorage);
+      } catch (error) {
+        try { await targetStorage.remove(toPath); } catch { /* The source is intact; a leftover copy is only clutter. */ }
+        throw error;
+      }
+      await removeMovedTree(sourceStorage, fromPath, targetStorage, toPath);
+      return copied;
+    });
   } catch (error) {
     held.restore((path) => path);
     throw error;

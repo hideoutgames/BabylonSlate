@@ -2,10 +2,19 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { textureEncodeSize } from "@haptic/assets";
+import { DEFAULT_TEXTURE_ENCODE_SETTINGS, textureEncodeSettingsFor, textureEncodeSize } from "@haptic/assets";
 import workerSource from "../../public/basis/encode-worker.js?raw";
 
-type WorkerReply = { type: string; id?: number; error?: string; source?: ArrayBuffer; ktx2?: ArrayBuffer; pixels?: number };
+type WorkerReply = { type: string; id?: number | string; error?: string; source?: ArrayBuffer; ktx2?: ArrayBuffer; pixels?: number };
+/** What the vendored encoder's module has beside the encoder: a KTX2 read back. */
+type BasisModule = {
+  KTX2File: new (bytes: Uint8Array) => {
+    startTranscoding(): number;
+    getLevels(): number;
+    getImageTranscodedSizeInBytes(level: number, layer: number, face: number, format: number): number;
+    transcodeImage(into: Uint8Array, level: number, layer: number, face: number, format: number, alpha: number, channel0: number, channel1: number): number;
+  };
+};
 type EncodeSize = { width: number; height: number };
 
 afterEach(() => {
@@ -39,6 +48,7 @@ async function workerEncodeSize(
       setKTX2UASTCSupercompression() {}
       setUASTC() {}
       setMipGen() {}
+      setMipSRGB() {}
       setPerceptual() {}
       setSliceSourceImage(_slice: number, rgba: Uint8Array, width: number, height: number) {
         // The encoder copies the pixels here; the worker empties its own after.
@@ -116,20 +126,49 @@ describe("Basis encode worker", () => {
     }
   });
 
-  it("gives the same KTX2 for the same pixels with the real encoder, and gives an undecodable source back", async () => {
+  /** The worker with the real encoder: what it was sent and what it replied, and the encoder's own module. */
+  const realWorker = async () => {
     const basis = new URL("../../public/basis/", import.meta.url);
-    const factory = new Function("require", "__dirname", `${readFileSync(new URL("basis_encoder.js", basis), "utf8")};return BASIS;`)(createRequire(import.meta.url), "") as (options: object) => Promise<unknown>;
+    const factory = new Function("require", "__dirname", `${readFileSync(new URL("basis_encoder.js", basis), "utf8")};return BASIS;`)(createRequire(import.meta.url), "") as (options: object) => Promise<BasisModule>;
     const wasmBinary = readFileSync(new URL("basis_encoder.wasm", basis));
     const replies: WorkerReply[] = [];
     const self = { location: { href: "https://editor.test/basis/encode-worker.js" }, postMessage: (message: WorkerReply) => replies.push(message), onmessage: (event: { data: unknown }): void => { throw new Error(`Not started: ${String(event.data)}`); } };
     vi.stubGlobal("self", self);
     vi.stubGlobal("importScripts", () => undefined);
-    vi.stubGlobal("BASIS", (options: object) => factory({ ...options, wasmBinary }));
+    let module: BasisModule | undefined;
+    vi.stubGlobal("BASIS", async (options: object) => (module = await factory({ ...options, wasmBinary })));
     vi.stubGlobal("createImageBitmap", async () => { throw new Error("not an image"); });
     vi.stubGlobal("OffscreenCanvas", class {});
     new Function(workerSource)();
     self.onmessage({ data: { type: "init" } });
     await vi.waitFor(() => expect(replies.map((reply) => reply.type)).toEqual(["loaded"]), { timeout: 20_000 });
+    return { self, replies, module: module! };
+  };
+
+  it("averages the mipmaps of a color in light, and of a normal map or a mask as numbers", async () => {
+    const { self, replies, module } = await realWorker();
+    /** The mean red of each level below the first of a black and white checker of single texels, encoded for `usage`. */
+    const levels = (usage: string) => {
+      const size = 64, rgba = new Uint8Array(size * size * 4).fill(255);
+      for (let at = 0; at < size * size; at++) if ((at + Math.floor(at / size)) % 2) rgba.fill(0, at * 4, at * 4 + 3);
+      const settings = textureEncodeSettingsFor({ usage, width: size, height: size }, DEFAULT_TEXTURE_ENCODE_SETTINGS);
+      self.onmessage({ data: { type: "encode", id: usage, rgba: rgba.buffer, width: size, height: size, settings } });
+      const file = new module.KTX2File(new Uint8Array(replies.at(-1)!.ktx2!));
+      expect(file.startTranscoding()).toBeTruthy();
+      const RGBA32 = 13;
+      return Array.from({ length: file.getLevels() - 1 }, (_, below) => {
+        const texels = new Uint8Array(file.getImageTranscodedSizeInBytes(below + 1, 0, 0, RGBA32));
+        expect(file.transcodeImage(texels, below + 1, 0, 0, RGBA32, 0, -1, -1)).toBeTruthy();
+        const red = texels.filter((_, at) => at % 4 === 0);
+        return Math.round(red.reduce((sum, value) => sum + value, 0) / red.length);
+      });
+    };
+    for (const usage of ["albedo", "emissive", "particle"]) for (const level of levels(usage)) expect(Math.abs(level - 188), usage).toBeLessThanOrEqual(1);
+    for (const usage of ["normal", "orm"]) for (const level of levels(usage)) expect(Math.abs(level - 128), usage).toBeLessThanOrEqual(1);
+  }, 60_000);
+
+  it("gives the same KTX2 for the same pixels with the real encoder, and gives an undecodable source back", async () => {
+    const { self, replies } = await realWorker();
 
     // Numbers that do not compress away, as the encoder's input.
     const rgba = new Uint8Array(64 * 64 * 4);

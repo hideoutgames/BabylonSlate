@@ -84,6 +84,7 @@ import type { PinTypeNames } from "./pin-default-preview";
 import { describePin } from "./pin-type-description";
 import { PIN_MENU_OPEN_ATTRIBUTE } from "./use-node-menu";
 import { GraphEditorProvider, type GraphPreviewedNode } from "./graph-editor-context";
+import { createNameSourcesSelector, nameCanvasEdges, nameCanvasNodes } from "./graph-names";
 import { GraphNodeBodyContext, GraphNodeStateStore, stablePinDisplayTypes } from "./graph-node-state";
 import { buildReferencePins, buildWiredPins } from "./pin-connections";
 import { createGraphClipboard, type GraphClip, type GraphClipboard } from "./graph-clipboard";
@@ -4752,6 +4753,15 @@ function GraphEditorCanvas({
         leaveGraphCutLinks();
         return;
       }
+      if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+        // The menu a right-click on the focused node opens, under its top left corner.
+        const node = event.target instanceof Element && event.target.matches(".react-flow__node") && inside(event.target) ? event.target : null;
+        if (!node) return;
+        event.preventDefault();
+        const { left, top } = node.getBoundingClientRect();
+        node.firstElementChild?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left + 8, clientY: top + 8 }));
+        return;
+      }
       const command = graphCommandForEvent(event, bindings);
       // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
       if (command && locked && !READ_ONLY_GRAPH_COMMANDS.has(command)) return;
@@ -5515,6 +5525,15 @@ function GraphEditorCanvas({
     return result;
   }, sameVisibleGraph);
   const virtualize = hostSize.width > 0 && hostSize.height > 0;
+  const canvasNodes = virtualize ? visibleGraph.nodes : nodes;
+  const canvasEdges = virtualize ? visibleGraph.edges : styledEdges;
+  const [selectNameSources] = useState(createNameSourcesSelector);
+  const nameSources = selectNameSources(nodes);
+  const namedNodes = useMemo(() => nameCanvasNodes(canvasNodes), [canvasNodes]);
+  const namedEdges = useMemo(
+    () => nameCanvasEdges(canvasEdges, nameSources),
+    [canvasEdges, nameSources],
+  );
 
   const paletteSourcePins = useMemo(() => {
     if (!pendingConnect?.pin) return undefined;
@@ -5811,8 +5830,8 @@ function GraphEditorCanvas({
         <ReactFlow
           className="graph-editor-canvas isolate z-0"
           colorMode={colorMode}
-          nodes={virtualize ? visibleGraph.nodes : nodes}
-          edges={virtualize ? visibleGraph.edges : styledEdges}
+          nodes={namedNodes}
+          edges={namedEdges}
           nodeTypes={knownTypes}
           edgeTypes={edgeTypes}
           // Pan never moves a node: `attachGraphPanDrag` pans from it instead.

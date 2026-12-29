@@ -22,9 +22,10 @@ async function targetAliasesSource(storage: ProjectStorage, from: string, to: st
   throw new Error(`A file is already at ${to}. Choose another name or folder.`);
 }
 
-function backupPath(path: string): string {
+/** Where the move `id` keeps what is at `path` while a name that is the same file there makes room; a Code asset's `.ts` has its own. */
+export function moveBackupPath(path: string, id: string): string {
   const slash = path.lastIndexOf("/");
-  return `${slash < 0 ? "" : path.slice(0, slash + 1)}${STORAGE_MOVE_BACKUP_PREFIX}${newAssetGuid()}`;
+  return `${slash < 0 ? "" : path.slice(0, slash + 1)}${STORAGE_MOVE_BACKUP_PREFIX}${id}${path.endsWith(".ts") ? ".ts" : ""}`;
 }
 
 async function removeBackup(storage: ProjectStorage, path: string): Promise<void> {
@@ -68,7 +69,7 @@ export async function removeMovedFile(source: ProjectStorage, from: string, targ
   }
 }
 
-async function filesIn(storage: ProjectStorage, folder: string, relative = ""): Promise<string[]> {
+export async function filesIn(storage: ProjectStorage, folder: string, relative = ""): Promise<string[]> {
   const files: string[] = [];
   for (const { name, isDir } of await storage.readdir(relative ? `${folder}/${relative}` : folder)) {
     const child = relative ? `${relative}/${name}` : name;
@@ -103,6 +104,7 @@ export async function moveStorageFile(
   to: string,
   original: Uint8Array,
   replacement = original,
+  id = newAssetGuid(),
 ): Promise<void> {
   const aliases = await targetAliasesSource(storage, from, to);
   if (!aliases) {
@@ -110,7 +112,7 @@ export async function moveStorageFile(
     await removeMovedFile(storage, from, storage, to);
     return;
   }
-  const backup = backupPath(from);
+  const backup = moveBackupPath(from, id);
   await storage.writeBinary(backup, original);
   try {
     await storage.remove(from);
@@ -127,7 +129,7 @@ export async function moveStorageFile(
   await removeBackup(storage, backup);
 }
 
-export async function moveStorageTree(storage: ProjectStorage, from: string, to: string): Promise<string[]> {
+export async function moveStorageTree(storage: ProjectStorage, from: string, to: string, id = newAssetGuid()): Promise<string[]> {
   const source = await storedPath(storage, from);
   let ancestor = to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "";
   while (ancestor && !(await storage.exists(ancestor))) {
@@ -150,7 +152,7 @@ export async function moveStorageTree(storage: ProjectStorage, from: string, to:
     await removeMovedTree(storage, from, storage, to);
     return folders;
   }
-  const backup = backupPath(from);
+  const backup = moveBackupPath(from, id);
   let folders: string[];
   try { folders = await copyStorageTree(storage, from, backup); }
   catch (error) { await removeBackup(storage, backup); throw error; }

@@ -157,7 +157,7 @@ describe("Water buoyancy with native collision response", { timeout: 30_000 }, (
       if (Number.isFinite(steepest)) expect(fastest).toBeLessThan(steepest);
       else expect(fastest).toBeGreaterThan(0.5);
     } finally { sync.dispose(); }
-  });
+  }, 30_000);
   it("floats a body, dips under a falling rigid body, and retains its added load", async () => {
     const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });

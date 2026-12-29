@@ -10,6 +10,7 @@ import {
 } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
 import { normalizeFontPayload, type IndexedAsset } from "@haptic/assets";
+import { KEYBOARD_SCOPE_ATTRIBUTE } from "../lib/keep-keyboard-focus";
 import { filterAssets } from "../lib/content-browser-filter-sort";
 import type { FileLock } from "@haptic/source-control";
 import {
@@ -1067,6 +1068,7 @@ function ContentBrowserWorkspaceBody({
       ref={workspaceRef}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
       data-testid="content-browser-workspace"
+      {...{ [KEYBOARD_SCOPE_ATTRIBUTE]: "" }}
       onKeyDown={(event) => {
         // Escape leaves Select mode. Menus, dialogs and inline renames take
         // their own Escape first (portaled ones are outside this element).

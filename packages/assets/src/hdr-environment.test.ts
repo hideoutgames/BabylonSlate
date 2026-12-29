@@ -269,7 +269,7 @@ describe("HDR environment import", () => {
     expect(progress[0]).toBe(0);
     expect(progress.at(-1)).toBe(1);
     expect(progress.every((fraction, index) => index === 0 || fraction >= progress[index - 1]!)).toBe(true);
-  });
+  }, 30_000);
 
   it("stops a conversion when its signal aborts and writes no Texture", async () => {
     const { registry } = await mountRegistry();

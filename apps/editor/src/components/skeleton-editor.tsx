@@ -441,6 +441,7 @@ function SkeletonEditor({
       <PropertyGrid rows={rows} />
       <div className="min-h-0 flex-1 p-2">
         <TreeView
+          aria-label="Bones"
           nodes={visible}
           selectedId={selectedId}
           onSelect={(id) => {

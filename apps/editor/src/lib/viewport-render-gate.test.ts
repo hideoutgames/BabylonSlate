@@ -328,6 +328,14 @@ describe("applyLiveEngineSettings", () => {
     expect(applied({})).toEqual([{}, true]);
   });
 
+  it("limits what a viewport holds for its first selection only while the warm-up is not uncapped", () => {
+    const setSelectionWarmUpLimit = vi.fn();
+    const applied = (settings: LiveEngineSettings) => { applyLiveEngineSettings({ setSelectionWarmUpLimit }, settings); return setSelectionWarmUpLimit.mock.lastCall; };
+    expect(applied({ selectionWarmUpUncapped: true, selectionWarmUpLimitMb: 10 })).toEqual([null]);
+    expect(applied({ selectionWarmUpUncapped: false, selectionWarmUpLimitMb: 2.5 })).toEqual([2_500_000]);
+    expect(applied({ selectionWarmUpUncapped: false, selectionWarmUpLimitMb: 0 })).toEqual([0]);
+  });
+
   it.each([[undefined, 1], [false, 0]] as const)("applies the Viewport Frame Cap and Half Rate When Idle, but never to a Play view (applyFrameCap: %s)", (applyFrameCap, calls) => {
     const scheduler = { setFrameCap: vi.fn(), setIdleHalfRate: vi.fn() };
     const setPostProcessingEnabled = vi.fn();

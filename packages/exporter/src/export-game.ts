@@ -1,6 +1,6 @@
 import { packagedZipMtime, SAFE_ZIP_MTIME } from "./zip-time";
 import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSceneSettings, sceneUsesProjectLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
-import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
+import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
   DEFAULT_FILE_COUNT_FAIL,
@@ -501,7 +501,7 @@ export async function exportGame(
         : 100,
     pixelPerfect: options.pixelPerfect === true,
     nearestTextures: options.nearestTextures === true,
-    ...smoothTextureField(options.smoothTextures, new Set(index.map(({ guid }) => guid))),
+    ...textureSamplerField(options.textureSamplers, new Set(index.map(({ guid }) => guid))),
     sortingLayers: normalizeSortingLayers(options.sortingLayers),
     physicsWorld: options.physicsWorld ?? "3d",
     platform: options.platform,
@@ -576,10 +576,13 @@ function normalizeGlobalFallback(value: unknown): string {
 }
 
 
-/** The manifest's `smoothTextures`: those of `guids` the game holds (`packed`), and no field without one. */
-function smoothTextureField(guids: unknown, packed?: ReadonlySet<string>): Pick<GameManifest, "smoothTextures"> {
-  const smooth = Array.isArray(guids) ? guids.filter((guid): guid is string => typeof guid === "string" && (!packed || packed.has(guid))).sort() : [];
-  return smooth.length ? { smoothTextures: smooth } : {};
+/** The manifest's `textureSamplers`: those of the Textures the game holds (`packed`), and no field without one. */
+function textureSamplerField(samplers: unknown, packed?: ReadonlySet<string>): Pick<GameManifest, "textureSamplers"> {
+  const kept = Object.entries(samplers && typeof samplers === "object" ? samplers : {}).flatMap(([guid, stored]) => {
+    const sampler = !packed || packed.has(guid) ? textureSampler(stored) : null;
+    return sampler ? [[guid, sampler] as const] : [];
+  }).sort(([a], [b]) => a < b ? -1 : 1);
+  return kept.length ? { textureSamplers: Object.fromEntries(kept) } : {};
 }
 
 /** Fields `exportGame` always writes; a manifest without one predates the current exporter. */
@@ -647,7 +650,7 @@ export function parseGameManifest(source: string): GameManifest {
         : 44,
     pixelPerfect: parsed.pixelPerfect === true,
     nearestTextures: parsed.nearestTextures === true,
-    ...smoothTextureField(parsed.smoothTextures),
+    ...textureSamplerField(parsed.textureSamplers),
     sortingLayers: [...sortingLayers],
     collisionPresets,
     colorPalettes: normalizeColorPalettes(parsed.colorPalettes),

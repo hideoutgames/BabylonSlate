@@ -49,6 +49,7 @@ export function BrushRailTools({ brush }: { brush: ViewportBrush }) {
         size="sm"
         spacing={0}
         orientation="vertical"
+        aria-label="Brush Tool"
         disabled={brush.disabled}
         value={group.some((tool) => tool.value === active) ? [active] : []}
         onValueChange={(values) => {

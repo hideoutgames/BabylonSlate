@@ -10,7 +10,7 @@ import { SOFTWARE_GL_ARGS } from "./software-gl";
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
-type WarmUp = { settled: boolean; waiting: number; prepared: number } | null | undefined;
+type WarmUp = { settled: boolean; waiting: number; prepared: number; overLimit: boolean } | null | undefined;
 type Hosts = typeof globalThis & {
   __firstTimeWork: { programs: string[]; textures: number };
   __hapticViewportTest?: {
@@ -95,6 +95,35 @@ test("the first selection in a Scene compiles nothing, makes no texture and load
     if (outlined) await expect.poll(() => outlineDraws(page), name).toBeGreaterThan(0);
     else await expect.poll(() => outlineDraws(page), name).toBe(0);
     expect(await workSince(page, before), name).toEqual(NOTHING);
+  }
+});
+
+test("Selection Warm-Up Limit in Engine Settings applies to the open Scene at once, both ways", async ({ page }) => {
+  test.setTimeout(150_000);
+  await withoutThumbnails(page);
+  await openTestProject(page);
+  await openMainScene(page);
+  const warmUp = () => page.evaluate(() => (globalThis as Hosts).__hapticViewportTest?.renderingBaseline()?.render.selectionWarmUp);
+  await expect.poll(warmUp, { timeout: 60_000 }).toMatchObject({ settled: true, overLimit: false });
+
+  const uncapped = page.getByTestId("setting-selection-warm-up-uncapped"), limit = page.getByTestId("setting-selection-warm-up-limit");
+  /** Changes the setting; the viewport draws on once the dialog no longer covers it. */
+  const inViewportSettings = async (change: () => Promise<void>) => {
+    await page.getByTestId("settings-menu").click();
+    await page.getByTestId("engine-settings").click();
+    await page.getByTestId("engine-settings-modal-category-viewport").click();
+    await change();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
+  };
+  // The viewport of a test window holds between 0 and 100 MB.
+  for (const [megabytes, expected] of [["0", { prepared: 0, overLimit: true }], ["100", { settled: true, overLimit: false }]] as const) {
+    await inViewportSettings(async () => {
+      if (await limit.isDisabled()) await uncapped.click();
+      await limit.fill(megabytes);
+      await limit.press("Enter");
+    });
+    await expect.poll(warmUp, { timeout: 60_000, message: `at ${megabytes} MB` }).toMatchObject(expected);
   }
 });
 

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { lowerMaterialDocument, validateMaterialDocument } from "@haptic/shader-graph";
 import { importedGltfMaterial } from "./gltf-material";
-import type { GltfWrap } from "./glb-parse";
 
 describe("imported glTF material graphs", () => {
   it("preserves factors, packed channels, emission, transparency and sidedness", () => {
-    const result = importedGltfMaterial("Paint", { name: "Paint", unlit: false, albedoImageIndex: 0, textureImages: [0, 1], source: {
+    const result = importedGltfMaterial("Paint", { name: "Paint", unlit: false, albedoImageIndex: 0, source: {
       pbrMetallicRoughness: { baseColorFactor: [0.2, 0.4, 0.6, 0.7], baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 }, metallicFactor: 0.3, roughnessFactor: 0.8 },
       emissiveFactor: [0.5, 0, 0], alphaMode: "MASK", alphaCutoff: 0.4, doubleSided: true,
     } }, ["albedo", "packed"]);
@@ -31,7 +30,7 @@ describe("imported glTF material graphs", () => {
   it("multiplies vertex colors into the base color, and their alpha into the opacity of what blends", () => {
     const factors = { baseColorFactor: [0.5, 0.5, 0.5, 0.5] };
     const imported = (vertexColors: "rgb" | "rgba", pbr: Record<string, unknown>, alphaMode = "OPAQUE") =>
-      importedGltfMaterial("Tinted", { name: "Tinted", unlit: false, albedoImageIndex: null, textureImages: [0], vertexColors, source: { alphaMode, pbrMetallicRoughness: pbr } }, ["albedo"]);
+      importedGltfMaterial("Tinted", { name: "Tinted", unlit: false, albedoImageIndex: null, vertexColors, source: { alphaMode, pbrMetallicRoughness: pbr } }, ["albedo"]);
     /** What a pin of the Material Output is the product of. */
     const product = ({ document }: ReturnType<typeof imported>, nodeId: string, pin: string): string[] => {
       const edge = document.edges.find((entry) => entry.targetNodeId === nodeId && entry.targetPinId === pin);
@@ -50,8 +49,8 @@ describe("imported glTF material graphs", () => {
   });
 
   describe("reflection", () => {
-    const TEXELS: Record<string, number[]> = { diffuse: [0.5, 0.5, 0.5, 0.8], gloss: [0.01, 0.04, 0.02, 0.75], strength: [1, 1, 1, 0.5] };
-    const imported = (source: Record<string, unknown>) => importedGltfMaterial("Coat", { name: "Coat", unlit: false, albedoImageIndex: null, textureImages: [0, 1, 2], source }, Object.keys(TEXELS)).document;
+    const TEXELS: Record<string, number[]> = { diffuse: [0.5, 0.5, 0.5, 0.8], gloss: [0.01, 0.04, 0.02, 0.75], strength: [1, 1, 1, 0.5], half: [0.5, 0.5, 0.5, 0.5] };
+    const imported = (source: Record<string, unknown>) => importedGltfMaterial("Coat", { name: "Coat", unlit: false, albedoImageIndex: null, source }, Object.keys(TEXELS)).document;
     /** What an input of the Material Output comes to with the texels above, by each node's own arithmetic; null where nothing is wired. */
     const valueOf = (doc: ReturnType<typeof imported>, pin: string) => {
       const input = (nodeId: string, pinId: string): number[] => {
@@ -68,6 +67,15 @@ describe("imported glTF material graphs", () => {
           case "texture.sample": { const texel = TEXELS[node.properties.textureGuid as string]!; return edge.sourcePinId === "rgb" ? texel.slice(0, 3) : [texel["rgba".indexOf(edge.sourcePinId)]!]; }
           case "math.multiply": return both((a, b) => a * b);
           case "math.max": return both(Math.max);
+          case "math.add": return both((a, b) => a + b);
+          case "math.subtract": return both((a, b) => a - b);
+          case "math.divide": return both((a, b) => a / b);
+          case "math.sqrt": return input(node.id, "value").map(Math.sqrt);
+          case "math.saturate": return input(node.id, "value").map((value) => Math.min(Math.max(value, 0), 1));
+          case "math.step": return input(node.id, "value").map((value) => value < input(node.id, "edge")[0]! ? 0 : 1);
+          case "math.mix": return input(node.id, "a").map((from, axis) => from + (input(node.id, "b")[axis]! - from) * input(node.id, "alpha")[0]!);
+          case "vector.length": return [Math.hypot(...input(node.id, "value"))];
+          case "input.vertexColor": return [1, 0.5, 0.25];
           case "math.oneMinus": return input(node.id, "value").map((value) => 1 - value);
           case "vector.split": return [input(node.id, "value")["xyzw".indexOf(edge.sourcePinId)]!];
           default: throw new Error(node.type);
@@ -90,17 +98,41 @@ describe("imported glTF material graphs", () => {
       expect(specular({ KHR_materials_specular: { specularColorFactor: [1, 0, 0] } })).toBeNull();
     });
 
-    it("reads specular-glossiness colors as those of a non-metal", () => {
-      const doc = imported({ alphaMode: "BLEND", extensions: { KHR_materials_pbrSpecularGlossiness: {
-        diffuseFactor: [0.2, 0.4, 0.6, 0.5], diffuseTexture: { index: 0 }, specularFactor: [1, 1, 1], glossinessFactor: 0.8, specularGlossinessTexture: { index: 1 },
-      } } });
-      expect(["baseColor", "opacity", "metallic", "roughness", "specular"].map((pin) => valueOf(doc, pin)))
-        // Roughness is 1 - 0.8 x 0.75, and Specular the strongest channel, 0.04, of 0.08.
-        .toEqual([[0.1, 0.2, 0.3], [0.4], [0], [0.4], [0.5]]);
-      expect(lowerMaterialDocument(doc).ok).toBe(true);
-      const plain = imported({ extensions: { KHR_materials_pbrSpecularGlossiness: { specularFactor: [0.02, 0.02, 0.02], glossinessFactor: 0.25 } } });
-      expect(["baseColor", "metallic", "roughness", "specular"].map((pin) => valueOf(plain, pin))).toEqual([[1, 1, 1], [0], [0.75], [0.25]]);
-      expect(lowerMaterialDocument(plain).ok).toBe(true);
+    describe("specular-glossiness colors", () => {
+      const glossy = (colors: Record<string, unknown>, others: Record<string, unknown> = {}) => imported({ extensions: { KHR_materials_pbrSpecularGlossiness: colors }, ...others });
+      const PINS = ["baseColor", "metallic", "roughness", "specular"];
+      // The way back is not exact for a color between the two: the notes solve for brightness, not each channel.
+      const near = (values: number[]) => values.map((value) => expect.closeTo(value, 2));
+
+      // The diffuse and specular color of each metallic-roughness pair, by the inverse in the extension's notes:
+      // specular = mix(0.04, base, metallic), diffuse = base x 0.96 x (1 - metallic) / (1 - its strongest channel).
+      it.each([
+        ["gold", [0, 0, 0], [1, 0.77, 0.34], [1, 0.77, 0.34], 1],
+        ["a dark metal", [0, 0, 0], [0.2, 0.18, 0.15], [0.2, 0.18, 0.15], 1],
+        ["red plastic", [0.8, 0.1, 0.05], [0.04, 0.04, 0.04], [0.8, 0.1, 0.05], 0],
+        ["what is half a metal", [0.576, 0.36, 0.144], [0.42, 0.27, 0.12], [0.8, 0.5, 0.2], 0.5],
+        ["black that reflects less than any metal", [0, 0, 0], [0.02, 0.02, 0.02], [0, 0, 0], 0],
+      ])("are those of %s, worked out once or for each pixel", (_, diffuse, specular, baseColor, metallic) => {
+        // Half a metal's diffuse is scaled by what its specular color leaves: 0.8 x 0.96 x 0.5 / 0.58, and so on.
+        const kept = diffuse.map((value) => metallic === 0.5 ? value * (2 / 3) / 0.58 : value);
+        const once = glossy({ diffuseFactor: [...kept, 1], specularFactor: specular, glossinessFactor: 0.25 });
+        expect(PINS.map((pin) => valueOf(once, pin))).toEqual([near(baseColor), near([metallic]), [0.75], null]);
+        // Three constants, and the black emission every imported Material has.
+        expect(once.nodes.map(({ type }) => type).sort()).toEqual(["const.float", "const.float", "const.vec3", "const.vec3", "output.surface"]);
+        // The same colors out of textures: each texel is a half, and the factor makes up for it.
+        const pixels = glossy({ diffuseTexture: { index: 3 }, diffuseFactor: [...kept.map((value) => value * 2), 1], specularGlossinessTexture: { index: 3 }, specularFactor: specular.map((value) => value * 2), glossinessFactor: 0.5 });
+        expect(PINS.map((pin) => valueOf(pixels, pin))).toEqual([near(baseColor), near([metallic]), [0.75], null]);
+        for (const doc of [once, pixels]) expect(lowerMaterialDocument(doc).ok).toBe(true);
+      });
+
+      it("take the opacity of the diffuse color, and its vertex colors, which a metal's reflection does not", () => {
+        const doc = glossy({ diffuseFactor: [0.2, 0.4, 0.6, 0.5], diffuseTexture: { index: 0 }, specularFactor: [0.04, 0.04, 0.04] }, { alphaMode: "BLEND" });
+        expect([valueOf(doc, "baseColor"), valueOf(doc, "opacity")]).toEqual([near([0.1, 0.2, 0.3]), [0.4]]);
+        const painted = (diffuse: number[], specular: number[]) => importedGltfMaterial("Coat", { name: "Coat", unlit: false, albedoImageIndex: null, vertexColors: "rgb",
+          source: { extensions: { KHR_materials_pbrSpecularGlossiness: { diffuseFactor: [...diffuse, 1], specularFactor: specular } } } }, []).document;
+        expect(valueOf(painted([0.8, 0.8, 0.8], [0.04, 0.04, 0.04]), "baseColor")).toEqual(near([0.8, 0.4, 0.2]));
+        expect(valueOf(painted([0, 0, 0], [1, 0.77, 0.34]), "baseColor")).toEqual(near([1, 0.77, 0.34]));
+      });
     });
 
     it("keeps the metallic-roughness colors of a file that has both", () => {
@@ -109,60 +141,8 @@ describe("imported glTF material graphs", () => {
     });
   });
 
-  describe("sampler wrap", () => {
-    type Result = ReturnType<typeof importedGltfMaterial>;
-    const imported = (wraps: readonly [GltfWrap, GltfWrap], reference: Record<string, unknown> = {}, within: number[] = []) =>
-      importedGltfMaterial("Decal", { name: "Decal", unlit: false, albedoImageIndex: 0, textureImages: [0], textureWraps: [wraps], unwrappedUvSets: new Set(within), source: {
-        pbrMetallicRoughness: { baseColorTexture: { index: 0, ...reference } },
-      } }, ["albedo"], undefined, [{ width: 10, height: 20 }]);
-    /** Where the albedo's Texture Sample reads for the mesh's `uv`: its UV wires followed back, with each node's arithmetic. */
-    const readsAt = ({ document }: Result, uv: [number, number]): number[] => {
-      const input = (nodeId: string, pin: string): number[] => {
-        const edge = document.edges.find((entry) => entry.targetNodeId === nodeId && entry.targetPinId === pin);
-        const node = document.nodes.find((entry) => entry.id === (edge?.sourceNodeId ?? nodeId))!;
-        if (!edge) return node.type === "texture.sample" ? uv : node.properties[`default:${pin}`] as number[];
-        const each = (pins: string[], run: (...values: number[]) => number) => {
-          const values = pins.map((entry) => input(node.id, entry));
-          return values[0]!.map((_, axis) => run(...values.map((value) => value[axis]!)));
-        };
-        switch (node.type) {
-          case "input.uv": return uv;
-          case "math.mod": return each(["a", "b"], (a, b) => a % b);
-          case "math.subtract": return each(["a", "b"], (a, b) => a - b);
-          case "math.abs": return each(["value"], Math.abs);
-          case "math.oneMinus": return each(["value"], (value) => 1 - value);
-          case "math.clamp": return each(["value", "min", "max"], (value, min, max) => Math.min(Math.max(value, min), max));
-          case "vector.split": return [input(node.id, "value")["xyzw".indexOf(edge.sourcePinId)]!];
-          case "vector.combine": return [input(node.id, "x")[0]!, input(node.id, "y")[0]!];
-          default: throw new Error(node.type);
-        }
-      };
-      return input("albedo", "uv").map((value) => Math.round(value * 1e4) / 1e4);
-    };
-
-    it.each([
-      // Half a texel of the 10 by 20 image is 0.05 across and 0.025 down.
-      ["clamps", ["clamp", "clamp"], [[0.5, 0.25], [1.7, -3]], [[0.5, 0.25], [0.95, 0.025]]],
-      ["mirrors", ["mirror", "mirror"], [[0.3, 0.6], [1.25, -0.25], [2.4, 1]], [[0.3, 0.6], [0.75, 0.25], [0.4, 0.975]]],
-      ["clamps U and repeats V", ["clamp", "repeat"], [[0.4, 0.5], [1.5, 1.5]], [[0.4, 0.5], [0.95, 1.5]]],
-      ["repeats U and mirrors V", ["repeat", "mirror"], [[1.5, 1.25]], [[1.5, 0.75]]],
-      ["repeats", ["repeat", "repeat"], [[1.5, -1.5]], [[1.5, -1.5]]],
-    ] as const)("%s", (_, wraps, given, expected) => {
-      const result = imported(wraps);
-      expect(given.map((uv) => readsAt(result, [...uv]))).toEqual(expected);
-      expect(lowerMaterialDocument(result.document).ok).toBe(true);
-    });
-
-    it("adds nothing where the coordinates stay inside the image, unless a transform moves them", () => {
-      const types = (result: Result) => result.document.nodes.map((node) => node.type);
-      expect(types(imported(["clamp", "mirror"], {}, [0]))).toEqual(types(imported(["repeat", "repeat"])));
-      expect(types(imported(["clamp", "clamp"], { extensions: { KHR_texture_transform: { scale: [2, 2] } } }, [0]))).toContain("math.clamp");
-      expect(types(imported(["clamp", "clamp"], { texCoord: 1 }, [0]))).toContain("math.clamp");
-    });
-  });
-
   it("darkens only indirect light by the occlusion texture, at its strength", () => {
-    const result = importedGltfMaterial("Stone", { name: "Stone", unlit: false, albedoImageIndex: null, textureImages: [0], source: {
+    const result = importedGltfMaterial("Stone", { name: "Stone", unlit: false, albedoImageIndex: null, source: {
       occlusionTexture: { index: 0, strength: 0.6 },
     } }, ["orm"]);
     expect(result.leaveSlotEmpty).toBe(false);
@@ -175,7 +155,7 @@ describe("imported glTF material graphs", () => {
   });
 
   it("samples UV set 1 and texture transforms through UV and Transform UV nodes, shared by textures that agree", () => {
-    const imported = (albedo: Record<string, unknown>, emission: Record<string, unknown> = {}) => importedGltfMaterial("Paint", { name: "Paint", unlit: false, albedoImageIndex: 0, textureImages: [0, 1], source: {
+    const imported = (albedo: Record<string, unknown>, emission: Record<string, unknown> = {}) => importedGltfMaterial("Paint", { name: "Paint", unlit: false, albedoImageIndex: 0, source: {
       pbrMetallicRoughness: { baseColorTexture: { index: 0, ...albedo } },
       emissiveTexture: { index: 1, ...emission },
     } }, ["albedo", "glow"]);
@@ -211,13 +191,13 @@ describe("imported glTF material graphs", () => {
     const into = (document: ReturnType<typeof importedGltfMaterial>["document"]) =>
       document.edges.filter((edge) => edge.targetNodeId === "output").map((edge) => edge.targetPinId).sort();
     // glTF OPAQUE ignores the base colour's alpha.
-    const opaque = importedGltfMaterial("Crate", { name: "Crate", unlit: false, albedoImageIndex: 0, textureImages: [0], source: {
+    const opaque = importedGltfMaterial("Crate", { name: "Crate", unlit: false, albedoImageIndex: 0, source: {
       pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 0.5], baseColorTexture: { index: 0 } },
     } }, ["albedo"]);
     expect(into(opaque.document)).toEqual(["baseColor", "emissive", "metallic", "roughness"]);
     expect(validateMaterialDocument(opaque.document, { textureExists: () => true })).toEqual([]);
     // KHR_materials_unlit draws the base colour alone: no metallic, roughness or occlusion texture is sampled.
-    const unlit = importedGltfMaterial("Sign", { name: "Sign", unlit: true, albedoImageIndex: 0, textureImages: [0, 1, 2], source: {
+    const unlit = importedGltfMaterial("Sign", { name: "Sign", unlit: true, albedoImageIndex: 0, source: {
       pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 } },
       occlusionTexture: { index: 2 }, alphaMode: "BLEND",
     } }, ["albedo", "packed", "orm"]);
@@ -228,7 +208,7 @@ describe("imported glTF material graphs", () => {
 
   it("places its nodes to be read from left to right, clear of one another", () => {
     const transform = { extensions: { KHR_texture_transform: { offset: [0.5, 0] } } };
-    const { document } = importedGltfMaterial("Wall", { name: "Wall", unlit: false, albedoImageIndex: 0, textureImages: [0, 1, 2, 3], source: {
+    const { document } = importedGltfMaterial("Wall", { name: "Wall", unlit: false, albedoImageIndex: 0, source: {
       pbrMetallicRoughness: { baseColorTexture: { index: 0, ...transform }, metallicRoughnessTexture: { index: 1 } },
       emissiveTexture: { index: 2, ...transform }, occlusionTexture: { index: 1 }, normalTexture: { index: 3 }, alphaMode: "MASK",
     } }, ["albedo", "packed", "glow", "bumps"]);
@@ -245,7 +225,7 @@ describe("imported glTF material graphs", () => {
   });
 
   it("filters a texture whose sampler magnifies NEAREST as nearest, and draws a texture with no image by its factor", () => {
-    const result = importedGltfMaterial("Palette", { name: "Palette", unlit: false, albedoImageIndex: 0, textureImages: [0, null], nearestTextures: [true, false], source: {
+    const result = importedGltfMaterial("Palette", { name: "Palette", unlit: false, albedoImageIndex: 0, nearestTextures: [true, false], source: {
       pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 }, metallicFactor: 0.25 },
     } }, ["palette"]);
     expect(result.leaveSlotEmpty).toBe(false);
