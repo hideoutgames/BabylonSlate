@@ -42,19 +42,25 @@ export function exportedAssetName(entry: GameAssetIndexEntry, find: FindAsset): 
   return name ? `${assetTypeLabel(entry.type)} ${name}` : null;
 }
 
-/** The assets a game asked for, as Play names them: `Scene Layer "HUD", Class "Enemy"`; one the export does not name reads `asset <id>`. */
+/** The assets a game asked for, as Play names them: `Scene Layer "HUD", Class "Enemy"`; an unnamed one by its type, never by its id. */
 export function requestedAssetNames(guids: readonly string[], find: FindAsset): string {
   return guids.map((guid) => {
     const asset = find(guid);
-    return asset?.name ? `${assetTypeLabel(asset.type)} "${asset.name}"` : `asset ${guid}`;
+    if (!asset) return "an asset this game does not include";
+    return asset.name ? `${assetTypeLabel(asset.type)} "${asset.name}"` : `${assetTypeLabel(asset.type)} without a name`;
   }).join(", ");
 }
 
-/** Why a load failed, in the user's terms: the asset it failed on by type and name, unless the cause says it, never an id. */
-export function loadFailureReason(error: unknown, find: FindAsset): string {
-  if (!(error instanceof AssetLoadError)) return error instanceof Error ? error.message : String(error);
-  const name = find(error.assetId)?.name;
-  return !name || error.reason.includes(`"${name}"`) ? error.reason : `${requestedAssetNames([error.assetId], find)}: ${error.reason}`;
+/**
+ * Why a load failed, in the user's terms. Ids the export can name read as names (`withNames`), and the asset the loader
+ * failed on is named unless the reason names it. An id of anything else in the text, which nothing here can tell from a
+ * word, stays.
+ */
+export function loadFailureReason(error: unknown, assets: readonly GameAssetIndexEntry[]): string {
+  if (!(error instanceof AssetLoadError)) return withNames(error instanceof Error ? error.message : String(error), { assets });
+  const failed = requestedAssetNames([error.assetId], (guid) => assets.find((entry) => entry.guid === guid));
+  const reason = withNames(error.reason, { assets }).replace(new RegExp(`(?:[Aa]sset )?${escaped(error.assetId)}(?![\\w-])`, "g"), () => failed);
+  return reason.includes(failed) ? reason : `${failed}: ${reason}`;
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
