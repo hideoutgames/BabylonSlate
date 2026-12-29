@@ -17,6 +17,7 @@ describe("the assets a game in Play loads", () => {
     vi.mocked(createEngine).mockReturnValue(stage.view as unknown as ReturnType<typeof createEngine>);
     const setLoader = vi.fn<(loader: CommandSourceLoader | null) => void>();
     stage.view.setCommandSourceLoader = setLoader;
+    const dependencies = new Map(Object.entries(SOURCE_ASSETS).map(([guid, { deps }]) => [guid, deps]));
     const controls = (): ControlMessage[] => [{ type: "loadSceneContent", assetGuids: stage.live() } as unknown as ControlMessage,
       { type: "loadScripts", replace: true, scripts: stage.scripts() }];
     stage.rendered = (sources) => (sources as { rendered: string[] }).rendered;
@@ -25,13 +26,12 @@ describe("the assets a game in Play loads", () => {
       const { guids: required, release } = await stage.load(guids, request).catch((error: Error) => {
         throw new PlayAssetPreparationError(`Asset preparation for ${request.consumer} failed: ${error.message}`, { assets: describePlayAssetsForMessage(registry, guids), reason: error.message, cause: error });
       });
-      return { sources: { rendered: [...required] } as never, required, dependencies: new Map(Object.entries(SOURCE_ASSETS).map(([guid, { deps }]) => [guid, deps])), release, getControls: controls, controlsAfterRelease: controls };
+      return { sources: { rendered: [...required] } as never, required, coverage: { dependencies, typeOf: (guid) => SOURCE_ASSETS[guid]?.type, current: () => true }, release, getControls: controls, controlsAfterRelease: controls };
     };
     const session = startPlaySession({
       canvas: document.createElement("canvas"),
       sharedEngine: { getLoadedTexturesCache: () => [] } as unknown as Parameters<typeof startPlaySession>[0]["sharedEngine"],
       sceneAssetGuid: "world", scene, scripts: [],
-      assetCatalog: Object.entries(SOURCE_ASSETS).map(([guid, { type, name }]) => ({ guid, type, name }) as never),
       acquireAssetSources: load,
       acquireSceneSources: async (guid, request) => ({ ...await load([guid], request), scene, audioReverb: null }),
       getAssetLoadState: (guid) => stage.live().includes(guid) ? "ready" : "unloaded",

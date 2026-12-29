@@ -17,6 +17,7 @@ import { playAssetPreparationErrorOf } from "./play-asset-problems";
 import type {
   PlaySceneSourceLoader,
   PlaySessionOptions,
+  PlaySourceCoverage,
   PlaySourcePreparation,
 } from "./play-session-types";
 
@@ -109,6 +110,9 @@ function sameContent(a: unknown, b: unknown): boolean {
   if (keys.length !== Object.keys(b).length) return false;
   return keys.every((key) => Object.hasOwn(b, key) && sameContent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
+
+/** Of sources that do not say what they cover: no load uses them instead of its own. */
+const UNKNOWN_COVERAGE: PlaySourceCoverage = { dependencies: new Map(), typeOf: () => undefined, current: () => false };
 
 export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySourceTracker {
   const { options, handle } = ctx;
@@ -209,17 +213,20 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   /** An asset another scope holds ready stays ready, whatever a further preparation of it comes to. */
   const publishUnlessReady = (guids: readonly string[], state: "loading" | "failed" | "unloaded") =>
     publishAssetStates(guids.filter((guid) => publishedAssetStates.get(guid) !== "ready"), state);
-  const typeOf = new Map(options.assetCatalog?.map((entry) => [entry.guid, entry.type]));
-  /** The prepared sources of the game's Scenes, preloads, voices and command loads. */
-  const sourceScopes = createSourceScopes<SourceScope & Pick<PlaySourcePreparation, "dependencies">>({
-    closure: (ids, { dependencies }) => {
+  /**
+   * The prepared sources of the game's Scenes, preloads, voices and command loads. A voice's are not prepared for drawing,
+   * which is enough: a sound requires only what is heard (its mixer, attenuation and curves), so that is all a command can
+   * share of it.
+   */
+  const sourceScopes = createSourceScopes<SourceScope & { coverage: PlaySourceCoverage }>({
+    closure: (ids, { coverage }) => {
       const closure = new Set<string>();
-      const visit = (guid: string) => { if (!closure.has(guid)) { closure.add(guid); dependencies?.get(guid)?.forEach(visit); } };
+      const visit = (guid: string) => { if (!closure.has(guid)) { closure.add(guid); coverage.dependencies.get(guid)?.forEach(visit); } };
       ids.forEach(visit);
       return closure;
     },
-    isFont: (guid) => typeOf.get(guid) === "Font",
-    isModel: (guid) => typeOf.get(guid) === "Model",
+    isFont: (guid, { coverage }) => coverage.typeOf(guid) === "Font",
+    isModel: (guid, { coverage }) => coverage.typeOf(guid) === "Model",
     failed: (guid) => publishedAssetStates.get(guid) === "failed",
     classes: () => scriptUnion.scripts,
   });
@@ -275,7 +282,8 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       await publishSourceBatch(() => prepared.getControls?.() ?? prepared.controls);
       signal.throwIfAborted();
       if (prepare) markSourceReady(prepared);
-      return sourceScopes.hold({ holds: prepared.required ?? new Set(), dependencies: prepared.dependencies, current: prepared.current }, () => {
+      const { required: holds = new Set<string>(), coverage = UNKNOWN_COVERAGE } = prepared;
+      return sourceScopes.hold({ holds, coverage, current: coverage.current }, () => {
         releaseRender?.();
         releaseRender = undefined;
         prepared.release();
