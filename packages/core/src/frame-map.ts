@@ -44,8 +44,11 @@ class KeyVisit<K> implements IterableIterator<K> {
   value: K = undefined as K;
   private at = 0;
   private visiting = false;
+  private readonly visited: Visited<K>;
 
-  constructor(private readonly visited: Visited<K>) {}
+  constructor(visited: Visited<K>) {
+    this.visited = visited;
+  }
 
   [Symbol.iterator](): this {
     return this;
