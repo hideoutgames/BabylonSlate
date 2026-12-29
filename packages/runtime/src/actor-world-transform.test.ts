@@ -10,6 +10,7 @@ import {
 } from "@haptic/core";
 import { ClassRegistry, World, type Actor } from "@haptic/object-model";
 import {
+  actorChainWorldTransform,
   actorWorldTransform,
   composeActorWorldTransforms,
   composeParentChildTransform,
@@ -180,6 +181,22 @@ describe("actor world transforms match the authored matrices", () => {
       { numRuns: 200 },
     );
   });
+});
+
+it("hands out poses of plain objects, attached and sheared ones too, as a save or a comparison needs them", () => {
+  // The second is sheared under the first's scale, so the third composes through its exact matrix.
+  const actors = spawnHierarchy([
+    { parent: -1, transform: transform([1, 2, 3], { x: 0, y: 0, z: 0, w: 1 }, [2, 1, 1]) },
+    { parent: 0, transform: transform([4, 5, 6], { x: 0, y: 0, z: Math.sin(Math.PI / 8), w: Math.cos(Math.PI / 8) }, [1, 1, 1]) },
+    { parent: 1, transform: transform([1, 0, 0], { x: 0, y: 0, z: 0, w: 1 }, [1, 1, 1]) },
+  ]);
+  const index = actorGuidIndex(actors), attached = actors.slice(1);
+  const handed = [
+    ...composeActorWorldTransforms((guid) => index.get(guid), actors).values(),
+    ...attached.map((actor) => actorWorldTransform(actor, index)!),
+    ...attached.map((actor) => actorChainWorldTransform(actor, (guid) => index.get(guid))!),
+  ];
+  for (const { position, rotation, scale } of handed) for (const part of [position, rotation, scale]) expect(Object.getPrototypeOf(part)).toBe(Object.prototype);
 });
 
 describe("WorldTransformComposer", () => {

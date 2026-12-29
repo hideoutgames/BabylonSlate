@@ -150,7 +150,8 @@ export function composeActorWorldTransformsInto(
  * in place, so a steady world allocates nothing per actor; poses equal a fresh
  * `composeActorWorldTransforms` exactly. The returned map and its poses belong
  * to the composer: they hold only the latest pass's guids (earlier ones are
- * released) and change on the next `compose`, so copy any pose kept longer.
+ * released) and change on the next `compose`, so copy the numbers of any pose
+ * kept longer or handed on: its vectors are `KeptVector`s, which nothing may save.
  */
 export class WorldTransformComposer {
   private readonly store = new ReusablePoseStore();
@@ -295,7 +296,10 @@ class ReusablePoseStore implements PoseStore {
   target(guid: string): Transform {
     let entry = this.entries.get(guid);
     if (!entry) {
-      entry = { pose: identityTransform(), pass: 0, matrix: null, sheared: false };
+      // Written over at every pass, so its numbers stay in place. Only the composer's own poses are kept classes: every
+      // other function here hands out plain objects, which scripts save, compare and print.
+      const pose = { position: new KeptVector(), rotation: new KeptRotation(), scale: new KeptVector(1, 1, 1) };
+      entry = { pose, pass: 0, matrix: null, sheared: false };
       this.entries.set(guid, entry);
       this.poses.set(guid, entry.pose);
     }
@@ -466,7 +470,11 @@ export function copyTransformInto(value: Transform, out: Transform): Transform {
 }
 
 function identityTransform(): Transform {
-  return { position: new KeptVector(), rotation: new KeptRotation(), scale: new KeptVector(1, 1, 1) };
+  return {
+    position: { x: 0, y: 0, z: 0 },
+    rotation: { x: 0, y: 0, z: 0, w: 1 },
+    scale: { x: 1, y: 1, z: 1 },
+  };
 }
 
 const parentScratch = createAffineTransform();

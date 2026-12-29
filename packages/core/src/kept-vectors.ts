@@ -3,6 +3,9 @@
  * are written, so once any of them in the program held something that is not a number, every number written into any
  * other is allocated; these classes are shapes of their own, whose numbers are written in place. Each
  * field starts as a number: a declaration alone would make it `undefined` first.
+ *
+ * For storage its owner keeps to itself: a value handed to a script, a save, a command or a message is a plain object,
+ * since a save refuses class instances and a comparison or a printed value tells them apart.
  */
 export class KeptVector {
   x = 0;
