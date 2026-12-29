@@ -118,12 +118,22 @@ export function dataTreeEntryRefByPath(tree: string, path: string, paths: DataEn
   return { Tree: tree, Entry: path, ...(id !== undefined ? { EntryId: id } : {}) };
 }
 
+/**
+ * `tree` with an entry chosen for it, or taken from a value of another tree: the entry with that id when it is one of
+ * `tree`'s, else the one at that path, else none. The one way an editor sets either half of a value.
+ */
+export function dataTreeEntryRefWithEntry(
+  tree: string, entry: { Entry?: unknown; EntryId?: unknown }, paths: DataEntryPaths | undefined,
+): DataTreeEntryRef {
+  const resolved = resolveDataTreeEntryRef({ Tree: tree, Entry: entry.Entry, EntryId: entry.EntryId }, paths);
+  return resolved.status === "found" ? { Tree: tree, Entry: resolved.path, EntryId: resolved.id! } : { Tree: tree, Entry: "" };
+}
+
 /** `value` with another Data Tree: its entry stays when the new tree has one at the same path, else it is cleared. */
 export function dataTreeEntryRefWithTree(value: unknown, tree: string, paths: DataEntryPaths | undefined): DataTreeEntryRef {
   const ref = normalizeDataTreeEntryRef(value);
   if (tree === ref.Tree) return ref;
-  const next = dataTreeEntryRefByPath(tree, resolveDataTreeEntryRef(ref, paths).path, paths);
-  return next.EntryId ? next : { Tree: tree, Entry: "" };
+  return dataTreeEntryRefWithEntry(tree, { Entry: resolveDataTreeEntryRef(ref, paths).path }, paths);
 }
 
 export function isDataDefinitionAsset(value: unknown): value is DataDefinitionAsset {

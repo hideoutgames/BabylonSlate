@@ -1211,8 +1211,18 @@ describe("Data Tree Entry rows", () => {
     const onChange = vi.fn();
     const entry = rowsOf(REF, { Tree: "items", Entry: "" }, onChange)[1] as CustomRow;
     entry.onChange!((rowsOf(REF, stored, vi.fn())[1] as CustomRow).value);
-    expect(onChange).toHaveBeenCalledWith(stored);
+    expect(onChange).toHaveBeenCalledWith({ ...stored, Entry: "Weapons/Blade" });
     expect(variableDefaultPropertyRows("struct", stored, vi.fn(), { typeClassId: REF, schemas })).toEqual([]);
+  });
+
+  it.each([
+    ["the entry at the default's path in the value's own Tree, by its id there", "other", { Entry: "Weapons/Blade", EntryId: "i-sword" }, { Tree: "other", Entry: "Weapons/Blade", EntryId: "o-blade" }],
+    ["no entry when its own Tree has none there", "empty", { Entry: "Weapons/Blade", EntryId: "i-sword" }, { Tree: "empty", Entry: "" }],
+    ["the default's entry when it is of the same Tree", "items", { Entry: "Weapons/Sword", EntryId: "i-sword" }, { Tree: "items", Entry: "Weapons/Blade", EntryId: "i-sword" }],
+  ])("give a Reset of Entry alone, to a default of a level above, %s", (_name, tree, inherited, expected) => {
+    const onChange = vi.fn();
+    (rowsOf(REF, { Tree: tree, Entry: "" }, onChange)[1] as CustomRow).onChange!(inherited);
+    expect(onChange).toHaveBeenCalledWith(expected);
   });
 
   it("offer the entries of the literal Tree to the Entry pin of Make and Set Members of this type alone", () => {
