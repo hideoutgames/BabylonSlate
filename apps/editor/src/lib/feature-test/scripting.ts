@@ -1993,6 +1993,8 @@ async function saveLookProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
 /** The Data Probe's Seeds and the first Random Int in Range (1 to 1000) each gives, from `drawSeeded` in core. */
 const LOOT_SEED = "FeatureTest Loot";
 /** Break Structure on a built-in range: the range nodes take its Min and Max as separate inputs. */
+const DATA_TREE_ENTRY_FIELDS = { structGuid: "engine:DataTreeEntry",
+  fields: [{ name: "Tree", typeId: "asset", typeClassId: "DataTree" }, { name: "Entry", typeId: "string" }] };
 const INT_RANGE_FIELDS = { structGuid: "engine:IntRange", fields: [{ name: "Min", typeId: "int" }, { name: "Max", typeId: "int" }] };
 const FLOAT_RANGE_FIELDS = { structGuid: "engine:FloatRange", fields: [{ name: "Min", typeId: "float" }, { name: "Max", typeId: "float" }] };
 const LOOT_FIRST_ROLL = 113;
@@ -2029,6 +2031,9 @@ async function saveDataProbe(
   const damageFalloff = varMember("ft-data-var-damage-falloff", "DamageFalloff", "struct", {
     Keys: [curveKey(0, 100), curveKey(2, 50), curveKey(4, 0)], Before: "constant", After: "constant",
   }, { typeClassId: "engine:FloatCurve" });
+  // A built-in Data Tree Entry. Its path is one the Sword never had, so reading it proves the entry is found by its id.
+  const startingItem = varMember("ft-data-var-starting-item", "StartingItem", "struct",
+    { Tree: types.itemsTree, Entry: "Weapons/Old Sword", EntryId: "ft-data-sword" }, { typeClassId: "engine:DataTreeEntry" });
   // Random: a Seed variable rolled through a Pass-By-Reference function and rewound with Set By-Ref Var,
   // and the global seed fixed so the normal Random nodes repeat. Expected values come from the seeds.
   const lootSeed = varMember("ft-data-var-loot-seed", "LootSeed", "struct", { Seed: LOOT_SEED, Step: 0 }, {
@@ -2043,7 +2048,7 @@ async function saveDataProbe(
   const rewindLoot = fnMember("ft-data-fn-rewind-loot", "RewindLoot", [seedByReference], { category: "Random" });
   const graph = classGraph({
     actorDefaults: { properties: { [ACTOR_TAGS_PROPERTY]: { Tags: [types.tags.scripting] } } },
-    members: [spawnCount, damageFalloff, lootSeed, lootTable, rollLoot, rewindLoot],
+    members: [spawnCount, damageFalloff, startingItem, lootSeed, lootTable, rollLoot, rewindLoot],
     functionGraphs: {
       [rollLoot.id]: fnGraph(rollLoot, {
         nodes: [gNode("ft-data-roll", "random.seededIntInRange", 400, 240, { "default:min": 1, "default:max": 1000 })],
@@ -2215,6 +2220,14 @@ async function saveDataProbe(
       gNode("assert-sorted-first", "debug.assertEqual", 15100, -200, { "default:expected": 30, "default:message": "Sort Array (Descending) did not put 30 first" }),
       gNode("sorted-last", "array.get", 15340, -380, { "default:index": 2 }),
       gNode("assert-sorted-last", "debug.assertEqual", 15340, -200, { "default:expected": 10, "default:message": "Sort Array (Descending) did not put 10 last" }),
+      // Starting Item broken into the Tree and Entry of a Read whose Data Definition is chosen on the node.
+      getVar("get-starting", startingItem, 15580, -740),
+      gNode("starting-fields", "struct.break", 15580, -560, DATA_TREE_ENTRY_FIELDS),
+      gNode("read-starting", "data.readEntry", 15820, -560, { definitionGuid: types.itemStats }),
+      gNode("assert-starting", "debug.assert", 15820, -200, { "default:message": "Starting Item did not follow the Sword to Weapons/Sword" }),
+      gNode("starting-item", "struct.break", 16060, -560, { structGuid: types.itemStats, fields: ITEM_FIELDS }),
+      format("starting-text", 16300, -560, "Starting Item {entry} is {label}"),
+      printText("print-starting", 16300, -200, "ft-data-starting-item", undefined, 8),
       gNode("assert-found", "debug.assert", 700, 0, { "default:message": "Data Probe could not read Weapons/Sword" }),
       gNode("assert-weapons", "debug.assertEqual", 700, 400, { "default:expected": 2, "default:message": "Data Probe expected two Weapons" }),
       printText("print", 2380, 0, "ft-data-probe", undefined, 8),
@@ -2230,7 +2243,15 @@ async function saveDataProbe(
       gWire("call-rewind-loot", "then", "assert-loot-rewound", "execIn"),
       ...gChain("assert-loot-rewound", "set-global-seed", "assert-global-roll", "assert-global-step", "assert-weighted", "shuffled", "assert-shuffled",
         "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "assert-disabled-skipped",
-        "input-layers", "assert-input-layers", "input-scene", "assert-input-scene", "sort-loot", "assert-sorted-first", "assert-sorted-last", "print"),
+        "input-layers", "assert-input-layers", "input-scene", "assert-input-scene", "sort-loot", "assert-sorted-first", "assert-sorted-last", "assert-starting", "print-starting", "print"),
+      gWire("get-starting", "value", "starting-fields", "in"),
+      gWire("starting-fields", "Tree", "read-starting", "tree"),
+      gWire("starting-fields", "Entry", "read-starting", "entryPath"),
+      gWire("read-starting", "found", "assert-starting", "condition"),
+      gWire("read-starting", "value", "starting-item", "in"),
+      gWire("starting-fields", "Entry", "starting-text", fmtArg("entry")),
+      gWire("starting-item", ITEM_FIELD.label, "starting-text", fmtArg("label")),
+      gWire("starting-text", "out", "print-starting", "inString"),
       gWire("read-input-layers", "mode", "assert-input-layers", "actual"),
       gWire("read-input-scene", "mode", "assert-input-scene", "actual"),
       gWire("sort-table", "value", "sort-loot", "target"),
