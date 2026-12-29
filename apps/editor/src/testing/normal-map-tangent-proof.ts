@@ -11,6 +11,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import "@babylonjs/core/Engines/Extensions/engine.readTexture";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
@@ -30,7 +31,7 @@ import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderEffectsSettings, normalizeRenderingQuality } from "@haptic/core";
 import { compileMaterialPlan, disposeMeshLatticeDeformer, setMeshLatticeDeformer, setSceneRenderSettings } from "@haptic/render";
-import { setUnlitMaterial, type SpatialEffectsGraph } from "@haptic/render/editor-proofs";
+import { setSceneBindsPreviousEffects, setUnlitMaterial, type SpatialEffectsGraph } from "@haptic/render/editor-proofs";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
@@ -554,4 +555,82 @@ export function runTwoSidedLatticeProof() {
     authored.dispose();
     return results;
   });
+}
+
+/**
+ * What the steady frames of a world view show of a one-sided quad while the program of its new cage, which mirrors it,
+ * compiles, and after: the quad as it was, drawn by its previous program, and then its mirror image. The compile is
+ * held back by hand, since a software driver links inside the call.
+ */
+export async function runLatticeSwapProof() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(SIZE, SIZE);
+  const scene = new Scene(engine);
+  scene.clearColor = new Color4(0, 0, 0, 1);
+  setSceneBindsPreviousEffects(scene);
+  const view = new SceneRenderCoordinator(scene, { compileHolds: true });
+  try {
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -300), scene);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -50;
+    camera.orthoRight = camera.orthoTop = 50;
+    scene.activeCamera = camera;
+    const surface = material(scene, "none", false, { twoSided: false });
+    await surface.ready;
+    const quad = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
+    quad.rotation.set(0.15, 0.1, 0.5);
+    quad.material = surface.material;
+    const frame = async (steady: boolean) => {
+      engine.beginFrame();
+      const { rendered } = view.render(!steady);
+      engine.endFrame();
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      const pixels = await engine.readPixels(SIZE / 2, SIZE / 2, 1, 1);
+      return { rendered, shown: Array.from(new Uint8Array(pixels.buffer).slice(0, 3), linear) };
+    };
+    const settle = async () => {
+      for (let attempt = 0; attempt < 500; attempt++) {
+        const { rendered, shown } = await frame(false);
+        if (rendered && view.isReady()) return shown;
+      }
+      throw new Error("The view did not settle");
+    };
+    quad.scaling.x = -1;
+    await settle();
+    const mirrored = await settle();
+    quad.scaling.x = 1;
+    await settle();
+    const plain = await settle();
+    const waiting = new Set<Effect>();
+    let holding = true;
+    const create = engine.createEffect.bind(engine) as (...args: unknown[]) => Effect, known = new Set<Effect>();
+    engine.createEffect = ((...args: unknown[]) => {
+      const effect = create(...args);
+      if (!known.has(effect) && holding && effect.defines.includes("#define HAPTIC_LATTICE")) {
+        waiting.add(effect);
+        const ready = effect.isReady.bind(effect);
+        effect.isReady = () => !waiting.has(effect) && ready();
+      }
+      known.add(effect);
+      return effect;
+    }) as typeof engine.createEffect;
+    setMeshLatticeDeformer(quad, cage(MIRROR));
+    const held = [await frame(true), await frame(true), await frame(true)];
+    const compiling = waiting.size;
+    holding = false;
+    waiting.clear();
+    const released: typeof held = [];
+    for (let count = 0; count < 20; count++) released.push(await frame(true));
+    disposeMeshLatticeDeformer(quad);
+    surface.dispose();
+    return { plain, mirrored, compiling, held, released };
+  } finally {
+    view.dispose();
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
 }
