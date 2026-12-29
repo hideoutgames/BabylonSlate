@@ -213,6 +213,25 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     }
   });
 
+  test("keeps a narrow Outliner's search wide enough to read at every size", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await enableTouchLayout(page);
+    await openMinimalTestProject(page);
+    await openMainScene(page);
+    const panel = page.getByTestId("scene-outliner-panel"), search = page.getByTestId("outliner-search");
+    for (const scale of [1, 1.5, 2]) {
+      await setTouchTargetSize(page, scale);
+      for (const width of [256, 200]) {
+        await panel.evaluate((element, width) => { element.style.width = `${width}px`; }, width);
+        // "Search actors" takes 84px of the room beside the field's icon and clear button.
+        const message = `the search in ${width}px at ${scale}x`;
+        await expect.poll(() => search.evaluate((element) => element.clientWidth), { message }).toBeGreaterThan(84);
+        expect(await faults(page, '[data-testid="scene-outliner-panel"]'), message).toEqual([]);
+      }
+    }
+  });
+
   test("leaves no editor's controls over each other or past their window at 2x", async ({ page }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1194, height: 834 });
