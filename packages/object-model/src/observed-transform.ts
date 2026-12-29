@@ -9,15 +9,21 @@ type Quat = Transform["rotation"];
 
 /** The numbers behind a transform's accessors, written over at every move. */
 class Vec3Raw extends KeptVector {
-  constructor(from: Vec3, readonly owner: ObservedTransformOwner) {
+  readonly owner: ObservedTransformOwner;
+
+  constructor(from: Vec3, owner: ObservedTransformOwner) {
     super();
+    this.owner = owner;
     this.x = from.x; this.y = from.y; this.z = from.z;
   }
 }
 
 class QuatRaw extends KeptRotation {
-  constructor(from: Quat, readonly owner: ObservedTransformOwner) {
+  readonly owner: ObservedTransformOwner;
+
+  constructor(from: Quat, owner: ObservedTransformOwner) {
     super();
+    this.owner = owner;
     this.x = from.x; this.y = from.y; this.z = from.z; this.w = from.w;
   }
 }
