@@ -20,7 +20,7 @@ import { ThinExtractHighlightsPostProcess } from "@babylonjs/core/PostProcesses/
 import { postProcessCover, type FullTargetTask } from "./full-target-clear";
 
 export interface BloomBlurSettings {
-  /** Luminance below which a pixel adds no bloom. */
+  /** Only a pixel brighter than this luminance adds bloom: white, at 1, adds none at a threshold of 1. */
   threshold: number;
   /** Blur kernel relative to the source size; the blurs run at `kernel · scale` texels of their own targets. */
   kernel: number;
@@ -38,8 +38,9 @@ export interface BloomBlurSettings {
 }
 
 const FOGGED_HIGHLIGHTS_SHADER = "hapticFoggedHighlights";
-// Babylon's `extractHighlights.fragment` over the fogged colour. A plain filtered read of the fog, where the picture's
-// own takes four depth-weighted taps: this is a reduced-size source that two blurs then spread.
+// Babylon's `extractHighlights.fragment` over the fogged colour, strict at the threshold as the pinned patch makes it. A
+// plain filtered read of the fog, where the picture's own takes four depth-weighted taps: this is a reduced-size source
+// that two blurs then spread.
 ShaderStore.ShadersStore[`${FOGGED_HIGHLIGHTS_SHADER}PixelShader`] = `#include<helperFunctions>
 varying vec2 vUV;
 uniform sampler2D textureSampler;
@@ -53,7 +54,7 @@ void main(void) {
     gl_FragColor.rgb = gl_FragColor.rgb * fog.a + fog.rgb;
   }
   float luma = dot(LuminanceEncodeApprox, gl_FragColor.rgb);
-  gl_FragColor.rgb = step(threshold, luma) * gl_FragColor.rgb;
+  gl_FragColor.rgb = float(luma > threshold) * gl_FragColor.rgb;
 }
 `;
 
