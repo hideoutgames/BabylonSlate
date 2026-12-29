@@ -228,14 +228,13 @@ export function filterSceneAssets(
   items: readonly SceneAssetItem[],
   filter: SceneAssetFilter,
 ): SceneAssetItem[] {
-  const needle = filter.search.trim().toLowerCase();
-  const words = searchWords(needle);
+  const words = searchWords(filter.search);
   return items.filter((entry) => {
     if (!filter.showPluginContent && entry.pluginName !== null) return false;
     if (!filter.shownKinds.includes(entry.kind)) return false;
     if (filter.folder && entry.folder !== filter.folder) return false;
-    if (!needle) return true;
-    return folderPathMatches(entry.folder, needle) || holdsSearchWords([entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, entry.pluginName ?? "", entry.group ?? "", ...entry.keywords]
+    if (words.length === 0) return true;
+    return folderPathMatches(entry.folder, words) || holdsSearchWords([entry.title, SCENE_ASSET_KIND_LABELS[entry.kind], entry.folder, entry.pluginName ?? "", entry.group ?? "", ...entry.keywords]
       .join(" ")
       .toLowerCase(), words);
   });

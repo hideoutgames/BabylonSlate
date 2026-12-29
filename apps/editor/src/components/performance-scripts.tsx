@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useMemo, useState } from "react";
 import type { PerformanceScriptEntry } from "@haptic/bridge";
 import type { PerformanceProfile } from "@haptic/debugger";
@@ -49,11 +50,11 @@ export function PerformanceScripts({ profile, onOpen }: {
   const classes = useMemo(() => scriptCosts(profile), [profile]);
   const allMs = classes.reduce((sum, row) => sum + row.totalMs, 0);
   const shown = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return classes;
+    const words = searchWords(query);
+    if (words.length === 0) return classes;
     return classes.flatMap((row) => {
-      if (row.label.toLowerCase().includes(needle)) return [row];
-      const entries = row.entries.filter((entry) => entry.label.toLowerCase().includes(needle));
+      if (holdsSearchWords(row.label.toLowerCase(), words)) return [row];
+      const entries = row.entries.filter((entry) => holdsSearchWords(entry.label.toLowerCase(), words));
       return entries.length ? [{ ...row, entries }] : [];
     });
   }, [classes, query]);

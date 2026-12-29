@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadIcon, FolderGit2Icon } from "lucide-react";
-import { isOk, redactUrlCredentials, stripRepositoryUrlCredentials } from "@haptic/core";
+import { isOk, redactUrlCredentials, stripRepositoryUrlCredentials, holdsSearchWords, searchWords } from "@haptic/core";
 import { isSyncError, parseRepositoryUrl } from "@haptic/source-control";
 import type { HostRepository } from "@haptic/source-control/host-api";
 import { SearchInput } from "@haptic/editor-kit";
@@ -128,8 +128,8 @@ export default function CloneProjectDialog({
   }, [cloning, existingNames, nameEdited, repositoryPath]);
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return needle ? repositories.items.filter((repository) => repository.name.toLowerCase().includes(needle)) : repositories.items;
+    const words = searchWords(query);
+    return repositories.items.filter((repository) => holdsSearchWords(repository.name.toLowerCase(), words));
   }, [query, repositories.items]);
 
   const repositoryUrl = host === "url" ? (typedLocation ? typedAddress.url : "") : selected?.repositoryUrl ?? "";

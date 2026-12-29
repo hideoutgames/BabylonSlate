@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react";
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { BoxIcon, FolderIcon, SquareFunctionIcon, WorkflowIcon } from "lucide-react";
@@ -135,11 +136,11 @@ function itemRows(diff: AssetDiff): ItemRow[] {
 /** Rows to show: matches of `query` with their ancestors, or everything not under a collapsed row. */
 function visibleRows(rows: readonly ItemRow[], query: string, collapsed: ReadonlySet<string>): ItemRow[] {
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const needle = query.trim().toLowerCase();
-  if (needle) {
+  const words = searchWords(query);
+  if (words.length > 0) {
     const keep = new Set<string>();
     for (const row of rows) {
-      if (!row.label.toLowerCase().includes(needle)) continue;
+      if (!holdsSearchWords(row.label.toLowerCase(), words)) continue;
       for (let at: ItemRow | undefined = row; at && !keep.has(at.id); at = at.parent ? byId.get(at.parent) : undefined) keep.add(at.id);
     }
     return rows.filter((row) => keep.has(row.id));

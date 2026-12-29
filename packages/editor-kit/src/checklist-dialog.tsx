@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
@@ -57,8 +58,8 @@ export interface ChecklistDialogProps {
   "data-testid"?: string;
 }
 
-const matches = (query: string, ...texts: Array<string | undefined>) =>
-  texts.some((text) => text?.toLowerCase().includes(query));
+const matches = (words: readonly string[], ...texts: Array<string | undefined>) =>
+  holdsSearchWords(texts.join(" ").toLowerCase(), words);
 
 /**
  * A centered dialog listing grouped items to check, with a search field and a
@@ -94,11 +95,11 @@ export function ChecklistDialog({
   }, [open]);
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return groups.filter((group) => group.items.length > 0);
+    const words = searchWords(query);
+    if (words.length === 0) return groups.filter((group) => group.items.length > 0);
     return groups.flatMap((group) => {
-      const items = matches(needle, group.label) ? group.items
-        : group.items.filter((item) => matches(needle, item.label, item.keywords));
+      const items = matches(words, group.label) ? group.items
+        : group.items.filter((item) => matches(words, item.label, item.keywords));
       return items.length ? [{ ...group, items }] : [];
     });
   }, [groups, query]);

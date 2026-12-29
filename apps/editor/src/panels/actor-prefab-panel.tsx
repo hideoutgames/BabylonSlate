@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SerializedGraph } from "@haptic/core";
@@ -89,22 +90,23 @@ export function flattenPrefabComponents(
   const childrenOf = prefabChildrenByParent(components);
   const roots = childrenOf.get(null) ?? [];
   // Search lists the matches flat under Prefab Root, like the Outliner.
-  const needle = search.trim().toLowerCase();
+  const words = searchWords(search);
+  const searching = words.length > 0;
   rows.push({
     id: PREFAB_ROOT_ID,
     label: "Prefab Root",
     depth: 0,
     hasChildren: roots.length > 0,
-    expanded: needle !== "" || !collapsed.has(PREFAB_ROOT_ID),
+    expanded: searching || !collapsed.has(PREFAB_ROOT_ID),
   });
-  if (!needle && collapsed.has(PREFAB_ROOT_ID)) return rows;
+  if (!searching && collapsed.has(PREFAB_ROOT_ID)) return rows;
   // So a row and its variable read alike.
   const numbers = prefabComponentNumbers(components, assetLabel);
 
   const walk = (parentId: string | null, depth: number) => {
     for (const component of childrenOf.get(parentId) ?? []) {
       const kids = childrenOf.get(component.id) ?? [];
-      const expanded = needle !== "" || !collapsed.has(component.id);
+      const expanded = searching || !collapsed.has(component.id);
       const inherited = Boolean(component.inheritedFrom);
       const { name, detail } = prefabComponentLabelParts(component, assetLabel);
       const number = numbers.get(component.id);
@@ -116,15 +118,15 @@ export function flattenPrefabComponents(
       if (!isRenamedComponent(component)) suffixParts.reverse();
       const suffix = suffixParts.map((part) => part.text).join(" ") || undefined;
       const label = suffix ? `${name} ${suffix}` : name;
-      if (!needle || label.toLowerCase().includes(needle)) rows.push({
+      if (holdsSearchWords(label.toLowerCase(), words)) rows.push({
         id: component.id,
         label,
         ...(detail ? { labelParts: [{ text: name }, ...suffixParts] } : {}),
         renamable: true,
         renameValue: name,
         renameSuffix: suffix,
-        depth: needle ? 1 : depth,
-        hasChildren: !needle && kids.length > 0,
+        depth: searching ? 1 : depth,
+        hasChildren: !searching && kids.length > 0,
         expanded,
         icon: (
           <TypeVisualIcon

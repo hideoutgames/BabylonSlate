@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { transformSummary } from "../lib/transform-value-rows";
 import { enumMemberLabel, type EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
-import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
+import { buildDataTreeIndex, type DataTreeEntry, holdsSearchWords, searchWords } from "@haptic/core";
 import { createDataEntryForDefinition, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, structFieldKey, type StructField } from "@haptic/scripting";
 import { normalizePaletteColorValue, normalizeTag, type ColorPalette, type PaletteRgba, type TagContainer, type TagDefinition } from "@haptic/core";
 import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, MISSING_PALETTE_COLOR_LABEL, NestedMenu, NumberField, PanelFrame, PropertyGrid, PropertySectionTitle, SearchInput, SearchDropdown, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, paletteColorSummary, resolveTypeVisual, swatchHex, tagDisplayName, primeSoftKeyboard, useColorPalettes, useContextMenu, useTags, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode, useListRowHeight, ValueButton } from "@haptic/editor-kit";
@@ -332,17 +332,18 @@ export function DataTreeHierarchyPanel(_props: IDockviewPanelProps) {
   useEffect(() => { if (state.focusRequest) setQuery(""); }, [state.focusRequest]);
   const visible = useMemo(() => {
     if (!index) return [];
-    const search = query.trim().toLocaleLowerCase();
+    const words = searchWords(query);
+    const searching = words.length > 0;
     const included = new Set<string>();
-    if (search) for (const entry of index.orderedEntries) {
-      if (!index.pathById.get(entry.id)!.toLocaleLowerCase().includes(search)) continue;
+    if (searching) for (const entry of index.orderedEntries) {
+      if (!holdsSearchWords(index.pathById.get(entry.id)!.toLowerCase(), words)) continue;
       let current: DataTreeEntry | undefined = entry;
       while (current && !included.has(current.id)) { included.add(current.id); current = current.parentId ? index.byId.get(current.parentId) : undefined; }
     }
     let collapsedPath: string | null = null;
     return index.orderedEntries.filter((entry) => {
       const path = index.pathById.get(entry.id)!;
-      if (search) return included.has(entry.id);
+      if (searching) return included.has(entry.id);
       if (collapsedPath && path.startsWith(`${collapsedPath}/`)) return false;
       collapsedPath = collapsedIds.has(entry.id) ? path : null;
       return true;
@@ -425,14 +426,16 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
     enums: catalog.enumMembers, palettes: palettes ?? [], assetName: (assetGuid) => catalog.byGuid.get(assetGuid)?.header.name,
   }), [catalog.enumMembers, catalog.byGuid, palettes]);
   const matching = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase();
+    const words = searchWords(query);
     const result = entries.filter((entry) => {
       if (definitionFilter !== "auto" && index?.effectiveDefinitionById.get(entry.id) !== guid) return false;
       if (filter !== "all" && !state.entryInfo.get(entry.id)?.issues.some((issue) => issue.severity === filter)) return false;
-      if (!search || index?.pathById.get(entry.id)?.toLocaleLowerCase().includes(search)) return true;
+      const path = index?.pathById.get(entry.id)?.toLowerCase() ?? "";
+      const inValues = words.filter((word) => !path.includes(word));
+      if (inValues.length === 0) return true;
       let text = searchCache.get(entry);
-      if (text === undefined) { text = JSON.stringify(entry.values).toLocaleLowerCase(); searchCache.set(entry, text); }
-      return text.includes(search);
+      if (text === undefined) { text = JSON.stringify(entry.values).toLowerCase(); searchCache.set(entry, text); }
+      return holdsSearchWords(text, inValues);
     });
     const field = definition?.fields.find((candidate) => structFieldKey(candidate) === sort?.field);
     if (!sort || (sort.field !== "$name" && !field)) return result;

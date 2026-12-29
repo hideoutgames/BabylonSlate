@@ -54,6 +54,8 @@ import {
   variableOverrideKey,
   PORTAL_CLASS_ID,
   portalLinkValue,
+  holdsSearchWords,
+  searchWords,
 } from "@haptic/core";
 import { PlusIcon } from "lucide-react";
 import {
@@ -219,11 +221,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const [renamingComponentKey, setRenamingComponentKey] = useState<string | null>(null);
   const needle = propertyQuery.trim().toLowerCase();
   // Both sides humanized, so a label typed as shown (`Screen-Space Shadows`) finds itself.
-  const humanizedNeedle = needle ? humanizePropertyLabel(needle).toLowerCase() : "";
+  const words = useMemo(() => searchWords(humanizePropertyLabel(needle)), [needle]);
   const matches = useCallback(
-    (label: string) =>
-      !needle || humanizePropertyLabel(label).toLowerCase().includes(humanizedNeedle),
-    [humanizedNeedle, needle],
+    (label: string) => holdsSearchWords(humanizePropertyLabel(label).toLowerCase(), words),
+    [words],
   );
   const overrideOpen = useCallback(
     (id: string) => (needle ? !filterCollapsedOverrides.has(id) : expandedOverrides.has(id)),
@@ -1188,9 +1189,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     const component = actor.components.find((candidate) => candidate.id === componentId);
     return component ? componentTargets(component) : [];
   };
-  const componentNeedle = componentSearch.trim().toLowerCase();
-  const shownComponentDetails = componentNeedle
-    ? componentDetails.filter(({ title }) => title.toLowerCase().includes(componentNeedle))
+  const componentWords = searchWords(componentSearch);
+  const shownComponentDetails = componentWords.length > 0
+    ? componentDetails.filter(({ title }) => holdsSearchWords(title.toLowerCase(), componentWords))
     : componentDetails;
   const addComponentLabel = `Add Component to ${multiSelection ? `${selectedActors.length} Actors` : actor.name}`;
   // Model Materials is offered when every Mesh the pick changes shows a Model.
@@ -1247,7 +1248,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             <PlusIcon />
           </PanelHeaderAction>
         </div>
-        {componentNeedle && !shownComponentDetails.length && componentDetails.length ? (
+        {componentWords.length > 0 && !shownComponentDetails.length && componentDetails.length ? (
           <p className="mx-2 text-xs text-muted-foreground" data-testid="details-component-search-empty">
             No Matching Components
           </p>
