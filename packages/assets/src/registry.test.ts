@@ -1768,6 +1768,35 @@ describe("AssetRegistry", () => {
     expect(await registry.readChunk("tex", "payload")).toEqual(payload);
   });
 
+  it("leaves a copied Scene's Timeline Clips unbound, as a copied clip is, unless their Timeline is copied with it", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets/Level", true);
+    const clip = (id: string, timelineAsset: string) => ({ id, name: id, timelineAsset, objects: [], eventTracks: [] });
+    const clips = [clip("Intro", "near"), clip("Outro", "far")];
+    const write = (path: string, guid: string, type: string, payload: Record<string, unknown>, headerMeta?: Record<string, unknown>) => encodeAssetDocument(
+      { guid, type, name: guid, version: 1, payload }, headerMeta ? { headerMeta } : undefined).then((bytes) => storage.writeBinary(path, bytes));
+    await write("assets/Level/main.scene.hasset", "scene", "Scene", { actors: [], timelineClips: clips },
+      { timelineClips: clips.map(({ id, name, timelineAsset }) => ({ id, name, timelineAsset })) });
+    await write("assets/Level/near.timeline.hasset", "near", "Timeline", {});
+    await write("assets/far.timeline.hasset", "far", "Timeline", {});
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const bound = async (path: string) => {
+      const { header } = registry.getByPath(path)!;
+      const { payload } = await decodeAssetDocument(await storage.readBinary(path));
+      const of = (value: unknown) => (value as { timelineClips: { timelineAsset?: string }[] }).timelineClips.map((entry) => entry.timelineAsset);
+      return { document: of(payload), header: of(header.payload), dependencies: header.dependencies };
+    };
+
+    const copy = await registry.duplicateAsset("scene", "project", "Level");
+    expect(await bound(copy.path)).toEqual({ document: [undefined, undefined], header: [undefined, undefined], dependencies: [] });
+
+    await registry.copyFolder("project", "Level", "");
+    const near = registry.getByPath("assets/Level_2/near.timeline.hasset")!.header.guid;
+    expect(await bound("assets/Level_2/scene.scene.hasset")).toEqual({ document: [near, undefined], header: [near, undefined], dependencies: [near] });
+    expect((await bound("assets/Level/main.scene.hasset")).document).toEqual(["near", "far"]);
+  });
+
   it("copies a folder past a destination name already on disk but not indexed", async () => {
     const storage = await createStorage();
     await writeAsset(storage, "assets/fx/spark.hasset", { guid: "spark", type: "Material", name: "spark" });
