@@ -26,7 +26,7 @@ import type { SpatialEffectsGraph } from "./spatial-effects-graph";
 import { anyReflectsNow, couldReflect, mayReflectNow } from "./reflective-materials";
 import type { SharedOutlineGroup, SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
-import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
+import { FrameGraphSharedOutlineTask, sharedOutlineTargetBytes } from "./shared-outline-task";
 import { isSelectionVariant, selectionVariantCount } from "./selection-variants";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
@@ -1883,6 +1883,14 @@ export class ForwardSceneFrameGraph {
     const renderSize = grid ? { width: grid.width * grid.samples, height: grid.height * grid.samples }
       : upscaledRenderSize(this.viewEffectsPlan(), viewSize.width, viewSize.height);
     return { viewSize, renderSize, grid };
+  }
+
+  /** What the selection's outline targets take of graphics memory at the size the view draws now, whether its graph has them or not. */
+  selectionTargetBytes(camera: Camera): number {
+    const output = this.output(camera), { renderSize, grid } = this.renderSizes(output);
+    // Pixel Art draws them over its enlarged picture, any other view over its picture before that is enlarged.
+    const { width, height } = grid ? output : renderSize;
+    return sharedOutlineTargetBytes(width, height, SELECTION_OUTLINE_GROUPS.length);
   }
 
   private async prepareGraph(camera: Camera, assertCurrent: () => void, tolerateVariantSwaps: boolean): Promise<ForwardSceneGraphResult> {

@@ -105,6 +105,11 @@ describe("FBX canonical conversion", () => {
     expect(
       (splitGlbJsonBin(bytes)!.json.images as { uri?: string }[]).every((image) => !image.uri),
     ).toBe(true);
+    // What each picture holds decides how its mipmaps average.
+    const imported = await importModel(bytes, { fileName: "metalRough.glb", existingGuids: new Set() });
+    expect(imported.filter(({ type }) => type === "Texture").map(({ name, payload }) => `${/Textures(\w+)/.exec(name)![1]}: ${String(payload.usage)}`)).toEqual([
+      "albedo: albedo", "roughness: orm", "normal: normal", "occlusion: orm", "emission: albedo",
+    ]);
   });
 
   it("converts a static FBX into a loadable GLB in Y-up meters", async () => {

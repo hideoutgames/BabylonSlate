@@ -219,6 +219,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
               labels={{ struct: "Structure / Data Definition" }}
               value={blackboardKeyPickerType(entry)}
               onChange={(type) => setType(index, type)}
+              aria-label={`${entry.name} Type`}
               data-testid={`blackboard-key-type-${index}`}
             />
           ),

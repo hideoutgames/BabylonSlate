@@ -225,6 +225,7 @@ export function DebugInspectDialog({
           </div>
           <div className="min-h-0 flex-1">
             <TreeView
+              aria-label="Actors"
               nodes={treeNodes}
               selectedId={effectiveId}
               onSelect={setSelectedId}

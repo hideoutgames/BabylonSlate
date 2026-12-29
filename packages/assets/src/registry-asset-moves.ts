@@ -1,9 +1,11 @@
-import { CODE_ASSET_TYPE, foldNameCase, isClassAssetType, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_TYPE, foldNameCase, isClassAssetType, SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
 import { renamedAssetHeader } from "./asset-document";
 import type { BlobStore } from "./blob-store";
+import { sha256Hex } from "./bytes";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { contentEntryNameError, joinRootPath, parentPath } from "./registry-paths";
 import { assetFileSuffix } from "./unique-names";
+import type { FileMove } from "./move-notes";
 import type { IndexedAsset, RegistryHost } from "./registry-types";
 import { moveStorageFile, removeMovedFile } from "./storage-move";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
@@ -30,10 +32,7 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
       await assertCompanionFree(storage, newPath, (path) => takenPath(asset, path));
     }
     const companion = await readCompanion(storage, asset.path);
-    await withMovedCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion, async () => {
-      if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, bytes);
-      else await moveStorageFile(storage, asset.path, newPath, bytes);
-    });
+    await movedAsset(host, asset, { path: newPath, storage, pending }, { from: bytes, to: bytes }, companion);
     host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     if (asset.header.type === CODE_ASSET_TYPE) {
       // A Code asset's dependencies are its `.ts`'s as moved, edits made outside the editor included, in the index and the stored copy.
@@ -85,7 +84,7 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     const sourcePending = host.pendingOf(source);
     const targetPending = host.pendingOf(target);
     const companion = await readCompanion(sourceStorage, asset.path);
-    await withMovedCompanion(host, { storage: sourceStorage, pending: sourcePending, assetPath: asset.path },
+    const move = () => withMovedCompanion(host, { storage: sourceStorage, pending: sourcePending, assetPath: asset.path },
       { storage: targetStorage, pending: targetPending, assetPath: newPath }, companion, async () => {
         if (sourcePending?.isPending(asset.path) && targetPending) {
           // An unsaved asset stays unsaved; a target on other storage gets it written.
@@ -93,6 +92,8 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
         } else await targetStorage.writeBinary(newPath, bytes);
         await removeMovedFile(sourceStorage, asset.path, targetStorage, newPath);
       });
+    if (sourcePending?.isPending(asset.path)) await move();
+    else await host.notedMove(await assetMove(asset, newPath, { from: bytes, to: bytes }), [sourceStorage, targetStorage], move);
     host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     const text = companionSource(companion);
     const stored = header.type === CODE_ASSET_TYPE ? await syncStoredCodeReferences(targetStorage, host.blobsOf(target), newPath, bytes, text) : header;
@@ -169,10 +170,7 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     if (foldNameCase(newPath) !== foldNameCase(asset.path)) {
       await assertCompanionFree(storage, newPath, (path) => takenPath(asset, path));
     }
-    await withMovedCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion, async () => {
-      if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);
-      else await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
-    });
+    await movedAsset(host, asset, { path: newPath, storage, pending }, { from: fileBytes, to: encoded }, companion);
     host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     return host.indexHeader(asset.rootId, newPath, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, newPath));
   }
@@ -181,6 +179,23 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
   const mtime = await host.statMtime(storage, asset.path);
   host.reportOwnWrite({ path: asset.path, previousMtime, mtime });
   return host.indexHeader(asset.rootId, asset.path, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, mtime);
+}
+
+/** What the note of a move says; a rename, which writes another header, says by their digests which bytes it leaves. */
+async function assetMove(asset: IndexedAsset, to: string, bytes: { from: Uint8Array; to: Uint8Array }): Promise<FileMove> {
+  const move = { kind: "asset" as const, guid: asset.header.guid, name: asset.header.name, from: asset.path, to };
+  return bytes.to === bytes.from ? move : { ...move, digests: { from: await sha256Hex(bytes.from), to: await sha256Hex(bytes.to) } };
+}
+
+/** Moves an asset's file, `bytes` as it is and as it becomes, and its companion to `to` in the same root. */
+async function movedAsset(host: RegistryHost, asset: IndexedAsset, to: { path: string; storage: ProjectStorage; pending: PendingWrites | null }, bytes: { from: Uint8Array; to: Uint8Array }, companion: Uint8Array | null): Promise<void> {
+  const { path, storage, pending } = to;
+  const move = (id?: string) => withMovedCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: path }, companion, async () => {
+    if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, path, bytes.to);
+    else await moveStorageFile(storage, asset.path, path, bytes.from, bytes.to, id);
+  }, id);
+  if (pending?.isPending(asset.path)) await move();
+  else await host.notedMove(await assetMove(asset, path, bytes), [storage], move);
 }
 
 /** An unsaved asset moves in memory: nothing is written, and the old path stops existing. */

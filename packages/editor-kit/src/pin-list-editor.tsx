@@ -3,6 +3,7 @@ import { CopyPlusIcon, PlusIcon } from "lucide-react";
 import { VALUE_UNITS, assetTypeLabel, humanizePropertyLabel, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
+import { ValueButton } from "./value-button";
 import { EditableName } from "./inline-rename";
 import { LabelHint } from "./label-hint";
 import { DocumentationHeading } from "./documentation-heading";
@@ -390,6 +391,7 @@ export function PinListEditor({
                   if (readOnly) return;
                   onChange(patchRow(rows, row.id, { type }));
                 }}
+                aria-label={`${pinRowLabel(row)} Type`}
                 data-testid={`${testIdPrefix}-${row.id}-type`}
               />
             </div>
@@ -482,7 +484,7 @@ export function PinListEditor({
                     <FieldLabel htmlFor={`${listId}-${row.id}-class-type`}>
                       Class Type
                     </FieldLabel>
-                    <Button
+                    <ValueButton
                       id={`${listId}-${row.id}-class-type`}
                       type="button"
                       variant="outline"
@@ -496,7 +498,7 @@ export function PinListEditor({
                         description={classIdentity.displayType}
                         visual={classIdentity.visual}
                       />
-                    </Button>
+                    </ValueButton>
                   </Field>
                 ) : showAssetType ? (
                   <Field className="min-w-32 flex-1">
@@ -509,17 +511,18 @@ export function PinListEditor({
                       }
                       data-testid={`${testIdPrefix}-${row.id}-asset-type-picker`}
                     >
-                      <Button
+                      <ValueButton
                         type="button"
                         variant="outline"
                         size="sm"
                         className="h-auto min-h-7 justify-start pointer-coarse:min-h-[var(--touch-control)]"
+                        aria-label={`${pinRowLabel(row)} Asset Type`}
                         data-testid={`${testIdPrefix}-${row.id}-asset-type`}
                       >
                         {row.typeClassId?.trim()
                           ? assetTypes.find((assetType) => assetType.id === row.typeClassId)?.label ?? row.typeClassId
                           : "Pick Type"}
-                      </Button>
+                      </ValueButton>
                     </SearchDropdown>
                   </Field>
                 ) : showTypeAsset ? (

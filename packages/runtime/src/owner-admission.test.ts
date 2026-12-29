@@ -16,7 +16,7 @@ function admission(saveBoundary: Gates) {
     sceneLoading: () => saveBoundary.loading === true,
     streams: () => ({ actorReady: () => true, sceneReady: () => true, loading: false, actorLoading: () => false, actorInstance: () => undefined }),
     blocks: () => ({ active: saveBoundary.blocked === true }),
-    layers: () => ({ get: (guid) => ({ ready: saveBoundary.readyLayers?.has(guid) === true }) as never, anyReady: () => false }),
+    layers: () => ({ get: (guid) => ({ ready: saveBoundary.readyLayers?.has(guid) === true }) as never, running: (guid) => saveBoundary.readyLayers?.has(guid) === true, anyReady: () => false }),
     releaseAssets: (guid) => order.push(`assets:${guid}`),
     releaseScriptState: (owner: EngineObject) => order.push(`script state:${owner.guid}`),
     activateScriptState: (owner: EngineObject) => order.push(`active:${owner.guid}`),

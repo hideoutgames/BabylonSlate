@@ -256,6 +256,7 @@ const PinHandle = memo(function PinHandle({
       id={pin.id}
       type={isSource ? "source" : "target"}
       position={isSource ? Position.Right : Position.Left}
+      role="img"
       aria-label={label ?? pinLabel(pin)}
       data-pin-type={pin.type.kind}
       data-graph-pin=""
@@ -329,7 +330,7 @@ function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; colo
 }
 
 /** A pin's name as its row shows it: Title Cased, unless it is the user's own text (`literalLabel`). */
-function pinLabel(pin: Pick<SerializedPin, "name" | "literalLabel">): string {
+export function pinLabel(pin: Pick<SerializedPin, "name" | "literalLabel">): string {
   return pin.literalLabel === true ? pin.name : humanizePropertyLabel(pin.name);
 }
 

@@ -1,3 +1,4 @@
+import type { TextureSampler } from "@haptic/assets";
 import type {
   RenderSettings,
   SerializedGraph,
@@ -190,8 +191,8 @@ export type GameManifest = {
   pixelPerfect: boolean;
   /** Nearest Texture Filtering as the game draws it (`nearestTextureFiltering`: only with Pixel-Perfect Mode). */
   nearestTextures: boolean;
-  /** The packed Textures with Smooth Filtering on, by guid; left out when none has. */
-  smoothTextures?: readonly string[];
+  /** The sampler settings of the packed Textures that have any, by guid; left out when none has. */
+  textureSamplers?: Readonly<Record<string, TextureSampler>>;
   /** The Startup Scene's Physics World; a later Scene brings its own. */
   physicsWorld: "2d" | "3d";
   /**
@@ -252,8 +253,8 @@ export type ExportGameOptions = {
   pixelPerfect?: boolean;
   /** Nearest Texture Filtering as the game draws it (`nearestTextureFiltering`). */
   nearestTextures?: boolean;
-  /** The project's Textures with Smooth Filtering on, by guid; the manifest names those the game packs. */
-  smoothTextures?: readonly string[];
+  /** The sampler settings of the project's Textures, by guid; the manifest holds those of the ones the game packs. */
+  textureSamplers?: Readonly<Record<string, TextureSampler>>;
   /** The Startup Scene's Physics World, which the player starts with; the other Scenes' are read from `assets`. */
   physicsWorld?: "2d" | "3d";
   /** The platform this export is packaged for: its platform modules ship, other platforms' are left out. */

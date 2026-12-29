@@ -32,9 +32,8 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { NestedMenu, prefersReducedMotion, type NestedMenuItem } from "@haptic/editor-kit";
+import { NestedMenu, prefersReducedMotion, ValueButton, type NestedMenuItem } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
-import { Button } from "@haptic/ui/components/button";
 import { Toggle } from "@haptic/ui/components/toggle";
 import {
   ToggleGroup,
@@ -453,7 +452,7 @@ export function ModelPreviewCanvas({
             align="end"
             contentTestId="model-preview-shading-menu"
             trigger={
-              <Button
+              <ValueButton
                 type="button"
                 size="sm"
                 variant="outline"

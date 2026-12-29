@@ -190,6 +190,36 @@ describe("OPFS writes through createWritable", () => {
     expect(await ops.exists(PROJECT, "new.bin")).toBe(false);
   });
 
+  it.each([
+    ["a worker", { syncAccess: true }, false], ["a worker once it has written", { syncAccess: true }, true],
+    ["a page", { moves: true }, false], ["a page once it has written", { moves: true }, true],
+  ] as const)("has a new file only whole: %s that goes before its bytes are committed leaves none", async (_case, options, known) => {
+    const { ops, folder, otherTab } = await setup(options);
+    if (known) await ops.writeBinary(PROJECT, "other.bin", bytes(1));
+    const project = await folder(), getFileHandle = project.getFileHandle.bind(project);
+    let reached!: () => void;
+    const writing = new Promise<void>((resolve) => { reached = resolve; }), never = () => { reached(); return new Promise<never>(() => {}); };
+    const goes = vi.spyOn(project, "getFileHandle").mockImplementation(async (name, lookup) => {
+      const handle = await getFileHandle(name, lookup) as FileSystemFileHandle & { createSyncAccessHandle?: unknown };
+      if (handle.createSyncAccessHandle) handle.createSyncAccessHandle = never;
+      vi.spyOn(handle, "createWritable").mockImplementation(async () => ({ write: async () => {}, close: never }) as never);
+      return handle;
+    });
+    void ops.writeBinary(PROJECT, "new.bin", bytes(1, 2));
+    await writing;
+    goes.mockRestore();
+    // The next page, or another tab.
+    const next = otherTab();
+    expect(await next.exists(PROJECT, "new.bin")).toBe(false);
+    expect((await next.readdir(PROJECT, "")).map(({ name }) => name)).toEqual(known ? ["other.bin"] : []);
+    // Clean Unused Project Storage finds what is left of it.
+    const left = await next.listStagedWrites(PROJECT, "");
+    expect(left).toEqual([expect.objectContaining({ isDir: false })]);
+    expect(isStagedWrite(left[0]!.name)).toBe(true);
+    await next.writeBinary(PROJECT, "new.bin", bytes(3));
+    expect(await next.readBinary(PROJECT, "new.bin")).toEqual(bytes(3));
+  });
+
   it("keeps an existing empty file when a write over it fails", async () => {
     const { ops, folder } = await setup();
     await ops.writeBinary(PROJECT, "empty.txt", bytes());

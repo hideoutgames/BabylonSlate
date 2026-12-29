@@ -420,7 +420,7 @@ export function ContentBrowserNewAssetDialog({
             {isData ? (
               <FieldGroup><Field><FieldLabel>Default Definition</FieldLabel>
                 <AssetPickerControl value={definitionGuid}>
-                  <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setDefinitionPickerOpen(true)} data-testid="new-asset-definition" disabled={busy}>
+                  <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setDefinitionPickerOpen(true)} aria-label="Default Definition" data-testid="new-asset-definition" disabled={busy}>
                     {definitionAssets.find(asset => asset.guid === definitionGuid)?.name ?? "None"}
                   </Button>
                 </AssetPickerControl>
@@ -430,7 +430,7 @@ export function ContentBrowserNewAssetDialog({
             {isClip ? (
               <FieldGroup><Field><LabelHint hint="Scripts reach the clip through this Timeline Asset."><FieldLabel>Timeline Asset</FieldLabel></LabelHint>
                 <AssetPickerControl value={timelineAssetGuid}>
-                  <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setTimelinePickerOpen(true)} data-testid="new-asset-timeline" disabled={busy}>
+                  <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setTimelinePickerOpen(true)} aria-label="Timeline Asset" data-testid="new-asset-timeline" disabled={busy}>
                     {timelineAssets.find((asset) => asset.guid === timelineAssetGuid)?.name ?? "New Timeline Asset"}
                   </Button>
                 </AssetPickerControl>
@@ -451,7 +451,7 @@ export function ContentBrowserNewAssetDialog({
             {type === "AnimationGraph3D" || type === "BlendSpace" ? (
               <FieldGroup><Field><FieldLabel>Skeleton</FieldLabel>
                 <AssetPickerControl value={skeletonGuid}>
-                  <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setSkeletonPickerOpen(true)} data-testid="new-asset-skeleton" disabled={busy}>
+                  <Button variant="outline" size="sm" className="w-full justify-start" onClick={() => setSkeletonPickerOpen(true)} aria-label="Skeleton" data-testid="new-asset-skeleton" disabled={busy}>
                     {skeletonAssets.find((asset) => asset.guid === skeletonGuid)?.name ?? "None"}
                   </Button>
                 </AssetPickerControl>

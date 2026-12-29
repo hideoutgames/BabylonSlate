@@ -878,6 +878,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     const snapshot = this.scalability.snapshot();
     // Drawing has taken a new Water Style just now: what floats follows it from here.
     if (snapshot.effective) this.physics.setWaterStyling(resolveWaterStyling(snapshot.effective.render.water), this.waterClock.time);
+    // Revision 0 is what the session started with, confirmed on its first frame: nobody asked for it, and who exists by
+    // then is timing, so Scalability Changed runs for requests only.
+    if (acknowledgement.revision === 0) return;
     // The Game Instance, GameSubsystems, Scene Layers and Scene Layer Actors handle Scalability Changed; components never do.
     const owners = [this.world.gameInstance, ...this.world.getGameSubsystems(), ...this.world.getSceneLayers(),
       ...this.world.getActors().filter((actor) => this.world.classRegistry.isA(actor.classId, "SceneLayerActor"))];

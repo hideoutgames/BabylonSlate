@@ -21,6 +21,10 @@ export const GLTF_MAX_PRIMITIVE_INDICES = 3 * GLTF_MAX_PRIMITIVE_VERTICES;
 export const GLTF_MAX_MESHOPT_DECODED_BYTES = 1024 * 1024 * 1024;
 /** Depth of a glTF node hierarchy (a root is depth 1); long bone chains such as ropes and tails stay well inside it. */
 export const GLTF_MAX_NODE_DEPTH = 256;
+/** Copies of its objects one glTF file repeats (`EXT_mesh_gpu_instancing`), together: each becomes a node of the Model. */
+export const GLTF_MAX_REPEATED_OBJECTS = 10_000;
+/** Vertices those copies draw together before the Model collides as a box: a hull around more takes minutes. */
+export const GLTF_MAX_REPEATED_HULL_VERTICES = 1_000_000;
 /** Nesting of objects inside one glTF material, which real exporters keep to a handful of levels. */
 export const GLTF_MAX_MATERIAL_DEPTH = 64;
 /** Bytes all `data:` URIs in one glTF file decode to, together. */

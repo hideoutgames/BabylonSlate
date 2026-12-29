@@ -559,6 +559,39 @@ export function EngineSettingsForm({
             />
           </SettingsField>
         </SettingsSection>
+        <SettingsSection id="selection" title="Selection">
+          <SettingsField name="Uncapped Selection Warm-Up" orientation="horizontal" reset={reset("selectionWarmUpUncapped")}>
+            <LabelHint hint="Idle editor viewports prepare their first selection, whatever graphics memory that holds.">
+              <FieldLabel htmlFor="setting-selection-warm-up-uncapped">
+                Uncapped Selection Warm-Up
+              </FieldLabel>
+            </LabelHint>
+            <Switch
+              id="setting-selection-warm-up-uncapped"
+              data-testid="setting-selection-warm-up-uncapped"
+              checked={settings.selectionWarmUpUncapped}
+              onCheckedChange={(checked) => void onChange({ selectionWarmUpUncapped: checked === true })}
+            />
+          </SettingsField>
+          <SettingsField name="Selection Warm-Up Limit (MB)" dependent disabled={settings.selectionWarmUpUncapped} reset={reset("selectionWarmUpLimitMb")}>
+            <LabelHint hint="A viewport that would hold more prepares nothing, so its first selection takes longer.">
+              <FieldLabel htmlFor="setting-selection-warm-up-limit">
+                Selection Warm-Up Limit (MB)
+              </FieldLabel>
+            </LabelHint>
+            <NumberField
+              commitOnEnd
+              id="setting-selection-warm-up-limit"
+              data-testid="setting-selection-warm-up-limit"
+              min={0}
+              step={1}
+              disabled={settings.selectionWarmUpUncapped}
+              className="min-h-[var(--chrome-row,28px)]"
+              value={settings.selectionWarmUpLimitMb}
+              onChange={(selectionWarmUpLimitMb) => void onChange({ selectionWarmUpLimitMb })}
+            />
+          </SettingsField>
+        </SettingsSection>
         <SettingsSection id="editorWorld" title="Editor World">
           <SettingsField name="Drop Editor World During Simulation and Play" orientation="horizontal" reset={reset("dropEditorWorldDuringPlay")}>
             <LabelHint hint="Frees the Scene viewports while Play or a Simulation runs, which uses less memory but rebuilds them when it stops.">

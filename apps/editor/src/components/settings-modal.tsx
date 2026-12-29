@@ -18,6 +18,7 @@ import {
   selectedPickerIdentity,
   type AssetCreateOptions,
   EditorReadOnlyContext,
+  ValueButton,
 } from "@haptic/editor-kit";
 import {
   GARBAGE_COLLECTION_INTERVAL_SECONDS,
@@ -728,6 +729,7 @@ export function SettingsModal({
                   variant="outline"
                     className="min-h-[var(--chrome-row,28px)] h-auto w-full justify-start"
                   onClick={() => setFontPickerOpen(true)}
+                  aria-label="Default Font"
                   data-testid="settings-default-font"
                   id="settings-default-font"
                 >
@@ -826,7 +828,7 @@ export function SettingsModal({
           <SettingsSection id="encoding" title="Encoding">
             <Field orientation="horizontal" className="settings-field">
               <FieldLabel htmlFor="retry-texture-encoding">Failed Encodes</FieldLabel>
-              <Button
+              <ValueButton
                 variant="outline"
                 size="sm"
                 className="min-h-[var(--chrome-row,28px)] w-fit justify-self-end"
@@ -835,7 +837,7 @@ export function SettingsModal({
                 onClick={() => void retryFailedTextureEncoding()}
               >
                 Retry Encoding
-              </Button>
+              </ValueButton>
             </Field>
           </SettingsSection>
         </FieldGroup>

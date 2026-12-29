@@ -43,9 +43,9 @@ type CompanionPlace = { storage: ProjectStorage; pending: PendingWrites | null; 
  * Moves an asset with its companion, which sits beside `to` before `moveAsset` runs and leaves its old place after:
  * a move that fails or is cut short leaves the asset with its source, at worst with a stray copy of it. `bytes` are the
  * companion's as the caller read them (`readCompanion`), the same bytes its dependencies were taken from; a missing
- * one (null) is skipped. An unsaved companion moves in memory.
+ * one (null) is skipped. An unsaved companion moves in memory. `id` is the move's (`RegistryHost.notedMove`).
  */
-export async function withMovedCompanion<T>(host: RegistryHost, from: CompanionPlace, to: CompanionPlace, bytes: Uint8Array | null, moveAsset: () => Promise<T>): Promise<T> {
+export async function withMovedCompanion<T>(host: RegistryHost, from: CompanionPlace, to: CompanionPlace, bytes: Uint8Array | null, moveAsset: () => Promise<T>, id?: string): Promise<T> {
   const source = companionPathFor(from.assetPath);
   const target = companionPathFor(to.assetPath);
   if (!source || !target || source === target || !bytes) return moveAsset();
@@ -53,14 +53,14 @@ export async function withMovedCompanion<T>(host: RegistryHost, from: CompanionP
   // Two names that are one file on some hosts have no place for a copy beside each other.
   const sameFile = !inMemory && to.storage === from.storage && foldNameCase(source) === foldNameCase(target);
   if (inMemory) inMemory.to.stage(target, bytes);
-  else if (sameFile) await moveStorageFile(from.storage, source, target, bytes);
+  else if (sameFile) await moveStorageFile(from.storage, source, target, bytes, bytes, id);
   else await to.storage.writeBinary(target, bytes);
   let moved: T;
   try {
     moved = await moveAsset();
   } catch (error) {
     if (inMemory) inMemory.to.discard([target]);
-    else await (sameFile ? moveStorageFile(from.storage, target, source, bytes) : to.storage.remove(target))
+    else await (sameFile ? moveStorageFile(from.storage, target, source, bytes, bytes, id) : to.storage.remove(target))
       .catch(() => { /* The asset's own failure is the one to report. */ });
     throw error;
   }

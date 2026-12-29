@@ -1153,7 +1153,7 @@ describe("exportGame", () => {
       pixelPerfect: true,
       nearestTextures: true,
       // The first is a Texture this game does not pack.
-      smoothTextures: ["elsewhere", "font-1"],
+      textureSamplers: { elsewhere: { wrapU: "clamp" }, "font-1": { wrapV: "mirror", mipmaps: "off", smoothFiltering: true } },
       touchMinTargetPx: 48,
       scripts: [],
       assets: [
@@ -1179,7 +1179,7 @@ describe("exportGame", () => {
     expect(parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!)).sortingLayers).toEqual(["Default", "Custom", "Props"]);
     expect(result.value.manifest.pixelPerfect).toBe(true);
     expect(parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!)).nearestTextures).toBe(true);
-    expect(parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!)).smoothTextures).toEqual(["font-1"]);
+    expect(parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!)).textureSamplers).toEqual({ "font-1": { wrapV: "mirror", mipmaps: "off", smoothFiltering: true } });
     expect(result.value.manifest.touchMinTargetPx).toBe(48);
     expect(
       result.value.manifest.assets.find((entry) => entry.guid === "font-1")?.name,

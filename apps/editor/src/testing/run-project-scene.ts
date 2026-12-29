@@ -29,7 +29,7 @@ import { projectTypeSchemas, requireSaveGameDefinition } from "../lib/save-game-
  */
 
 /** Save storage with nothing saved; a session overlay keeps the run's writes in memory. */
-const emptySaveStorage: SaveGameStorage = {
+export const emptySaveStorage: SaveGameStorage = {
   read: async () => null,
   write: async () => {},
   remove: async () => {},
@@ -66,6 +66,8 @@ export async function runProjectScene(options: {
   ticks: number;
   /** Link the enabled gameplay extensions, and check Workspace Trust, through the project's extension service. */
   extensions?: boolean;
+  /** Where the game saves; runs given the same one follow each other as launches of a packaged game do, whose saves nothing wipes. */
+  saves?: SaveGameStorage;
   /** Input events pushed before a tick (0-based), as Play's frame signal carries what capture saw since the last frame. */
   input?: (tick: number) => readonly RawInputEvent[];
   /**
@@ -196,7 +198,7 @@ export async function runProjectScene(options: {
       options.observe?.command?.(command);
       // After the command returns, as a host's reply would arrive.
       queueMicrotask(() => answer(command));
-    }, createSessionSaveStorage(emptySaveStorage), {
+    }, options.saves ?? createSessionSaveStorage(emptySaveStorage), {
       acquireScene: async (guid, request) => {
         const source = await acquire([guid], request.consumer, request.signal);
         // Released with the rest when the run ends.

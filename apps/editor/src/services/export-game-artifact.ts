@@ -21,7 +21,7 @@ import {
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
-import { createDefaultMigrationRegistry, playerFilesHaveKtx2Transcoder, smoothTextureGuids, type IndexedAsset } from "@haptic/assets";
+import { createDefaultMigrationRegistry, playerFilesHaveKtx2Transcoder, textureSamplers, type IndexedAsset } from "@haptic/assets";
 import { collectExportReachability, type AppIconImages, type ExportArtifact, type ExportIndexedAsset, type ExportReachability } from "@haptic/exporter";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import { readAppIconSource, renderAppIconImages } from "../lib/app-icon";
@@ -391,7 +391,7 @@ export async function exportProjectGameArtifact(
     sortingLayers: exportDocument?.settings.twoD.sortingLayers,
     pixelPerfect: exportDocument?.settings.twoD.pixelPerfect === true,
     nearestTextures: exportDocument ? nearestTextureFiltering(exportDocument.settings.twoD) : false,
-    smoothTextures: [...smoothTextureGuids(list)],
+    textureSamplers: Object.fromEntries(textureSamplers(list)),
     physicsWorld:
       loaded.sceneByGuid(startupSceneGuid ?? "")?.settings.physicsWorld ===
       "2d"

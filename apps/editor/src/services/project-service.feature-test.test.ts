@@ -31,6 +31,7 @@ import {
   type SerializedActor,
   type SerializedSceneLayer,
   applyScalabilityPatch,
+  createSessionSaveStorage,
   defaultScalabilitySettings,
   overallQualityLabel,
   packagedScalability,
@@ -62,6 +63,7 @@ import {
   tilesetTerrainById,
   tilesetTileById,
   type TilesetPayload,
+  textureSamplers,
 } from "@haptic/assets";
 import { DEFAULT_EDIT_BYTE_BUDGET, EditSession } from "@haptic/edit";
 import {
@@ -114,7 +116,7 @@ import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { ProjectService } from "./project-service";
 import { classIdForGraphPath } from "./script-compiler";
 import { SourceControlService } from "./source-control-service";
-import { runProjectScene } from "../testing/run-project-scene";
+import { emptySaveStorage, runProjectScene } from "../testing/run-project-scene";
 
 /** Three seconds of Play: past every probe's Delay, the Game Instance's spawn and console command, and the streamed room. */
 const PLAY_TICKS = 180;
@@ -238,6 +240,7 @@ describe("FeatureTest starter", () => {
     const settings = textures.map(({ header: { payload } }) => `${String(payload.usage)} ${String(payload.smoothFiltering ?? false)} ${String(payload.downsample ?? 1)}`);
     expect(settings).toContain("pixelArt true 1");
     expect(settings).toContain("albedo false 8");
+    expect([...textureSamplers(textures).values()]).toEqual(expect.arrayContaining([{ wrapU: "mirror", wrapV: "mirror" }, { smoothFiltering: true, mipmaps: "off" }]));
   });
 
   it("reopens an Animation whose authored Duration differs from its clip length", () => {
@@ -1349,4 +1352,15 @@ describe("FeatureTest starter", () => {
       expect(run.logs.filter((log) => log.includes("FT_MatDecal") && log.includes("was not loaded with this"))).toEqual([]);
     }, 120_000);
   }
+
+  // A packaged game keeps its saves, where Play wipes them first (Wipe Preview Saves on Play).
+  it("plays main again on the saves of the time before, as a packaged game's next launch does", async () => {
+    const main = FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "main")!;
+    const saves = createSessionSaveStorage(emptySaveStorage);
+    for (const visits of [1, 2]) {
+      const run = await runProjectScene({ project: reopened, document, scenePath: main.path, ticks: PLAY_TICKS, saves });
+      expect(run.problems).toEqual([]);
+      for (const line of [`Saved visits ${visits}`, `Save Probe loaded Visits ${visits} back from its save`]) expect(run.logs.filter((log) => log.includes(line)), line).not.toEqual([]);
+    }
+  }, 240_000);
 });

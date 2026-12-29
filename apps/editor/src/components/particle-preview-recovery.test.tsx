@@ -396,7 +396,9 @@ describe("Particle preview recovery", () => {
     const service = harness.services[0]!;
     expect(service.setPaused).toHaveBeenLastCalledWith(true);
     const play = screen.getByRole("button", { name: "Play" });
-    expect(play.getAttribute("aria-pressed")).toBe("true");
+    // "Play, pressed" would say it plays; the chip that marks the pause is only drawn.
+    expect(play.hasAttribute("aria-pressed")).toBe(false);
+    expect(play.dataset.on).toBe("true");
     const assigns = service.handleCommand.mock.calls.length;
     fireEvent.click(screen.getByTestId("particle-preview-restart"));
     expect(service.handleCommand).toHaveBeenCalledTimes(assigns + 1);
@@ -557,8 +559,8 @@ describe("Particle preview recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     fireEvent.click(loop);
     await waitFor(() => expect(screen.getByTestId("particle-preview-loop").getAttribute("aria-pressed")).toBe("true"));
+    expect(screen.getByTestId("particle-preview-play").dataset.on).toBe("true");
     for (const id of ["particle-preview-loop", "particle-preview-play"]) {
-      expect(screen.getByTestId(id).getAttribute("aria-pressed")).toBe("true");
       expect(screen.getByTestId(id).classList).toContain("toolbar-island-tool");
     }
     clock.advance(2000);

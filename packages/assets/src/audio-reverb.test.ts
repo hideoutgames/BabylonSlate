@@ -374,7 +374,8 @@ describe("audio reverb bake", () => {
         }
         expect([rise, degrees, x, whole / spots > 0.97, jumps / spots < 0.01]).toEqual([rise, degrees, x, true, true]);
       }
-    });
+      // Eight bakes: two to five seconds on a hosted runner that also measures coverage.
+    }, 30_000);
 
     it("bakes a hall open to its slanted or vaulted roof as closed", () => {
       const width = 900, length = 1200, walls = 300;

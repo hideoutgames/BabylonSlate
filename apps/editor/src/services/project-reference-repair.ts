@@ -17,10 +17,13 @@ import {
   isTracePath,
   moveStorageFile,
   replaceClassAssetReferences,
+  sha256Hex,
   unfollowedCodeClassName,
   type AssetRegistry,
   type ClassAssetReplacement,
+  type ClassNote,
   type IndexedAsset,
+  type MoveNotes,
   type PluginDescriptor,
   type StoredValueTypes,
 } from "@haptic/assets";
@@ -49,6 +52,8 @@ export interface ReferenceRepairHost extends Pick<ProjectService, "loadDocument"
   readDocumentToRewrite(kind: AssetDocumentKind, path: string): Promise<StoredDocument>;
   /** What `loadDocument` makes of a stored payload. */
   documentContent(kind: AssetDocumentKind, raw: StoredDocument): DocumentContent;
+  /** Where a rename that runs is noted for the project's next open; null while there is no such place. */
+  moveNotes(): MoveNotes | null;
   /**
    * Taken before a rewrite of a Code asset's `.ts` from `rewriteOf` to `written`: puts the file back, and the revision
    * its tab knows. Resolves false, leaving the file alone, when it holds neither text (another app saved it).
@@ -275,6 +280,9 @@ export async function rewriteAssetDocuments(
   return plans.flatMap((plan) => pathNow(host, plan.guid) ?? []);
 }
 
+/** A Class rename failed, and what it had written could not all be put back. */
+class ClassRenameLeftError extends Error {}
+
 /** Rename a Class and its name-based referrers as one recoverable file operation. */
 export async function renameAsset(host: ReferenceRepairHost, guid: string, newName: string, options?: {
   /** Validate locks and persist recovery before any files change. */
@@ -316,46 +324,90 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const project = JSON.parse(projectText) as ProjectDocument;
   const settings = replaceClassAssetReferences(project.settings, replacements);
   await options?.beforeWrite?.([before.path, nextPath, ...plans.map((plan) => plan.path), ...(settings.changed ? [PROJECT_FILE] : [])]);
-  const renamed = await registry.renameAsset(guid, newName, rename);
-  // A rename keeps the folder and a move the name, so this is where the asset was just before.
-  const renamedFrom = renamed.path.slice(0, renamed.path.lastIndexOf("/")) + before.path.slice(before.path.lastIndexOf("/"));
-  let attempted = 0;
-  try {
-    // The plans name the class id that was free when they were made.
-    if (classIdFromClassAsset(renamed) !== nextClassId) throw new Error(`Another Class took the name ${nextClassId} while "${before.header.name}" was being renamed. Rename it again.`);
-    // As before a Class delete, each plan replaces its file's own text, so a Code file edited outside before is rewritten, not refused.
-    for (const plan of plans) {
-      attempted += 1;
-      const path = pathNow(host, plan.guid);
-      if (path !== null) await host.saveDocument(plan.kind, path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
+  const notes = host.moveNotes();
+  const renameAll = async (): Promise<IndexedAsset> => {
+    const renamed = await registry.renameAsset(guid, newName, rename);
+    // A rename keeps the folder and a move the name, so this is where the asset was just before.
+    const renamedFrom = renamed.path.slice(0, renamed.path.lastIndexOf("/")) + before.path.slice(before.path.lastIndexOf("/"));
+    let attempted = 0;
+    try {
+      // The plans name the class id that was free when they were made.
+      if (classIdFromClassAsset(renamed) !== nextClassId) throw new Error(`Another Class took the name ${nextClassId} while "${before.header.name}" was being renamed. Rename it again.`);
+      // As before a Class delete, each plan replaces its file's own text, so a Code file edited outside before is rewritten, not refused.
+      for (const plan of plans) {
+        attempted += 1;
+        const path = pathNow(host, plan.guid);
+        if (path !== null) await host.saveDocument(plan.kind, path, plan.content, { parentClass: plan.parentClass, rewriteOf: plan.rewriteOf });
+      }
+      if (settings.changed) await host.storage.writeText(PROJECT_FILE, JSON.stringify({ ...project, settings: settings.value }, null, 2));
+      return registry.getByGuid(guid)!;
+    } catch (error) {
+      // A persistent storage failure must not prevent attempts to restore the
+      // other files. Retain both Class copies if its original cannot be restored.
+      const failures: string[] = [];
+      const restore = async (path: string, write: () => Promise<unknown>) => {
+        try { await write(); return true; }
+        catch { failures.push(path); return false; }
+      };
+      const storage = host.storageFor(renamed.path);
+      // Moved back, not written and removed: a name that differs only by letter case is the same file on
+      // macOS, Windows and iOS disks, where removing the new name would remove the restored original.
+      const moveBack = (from: string, to: string, bytes: Uint8Array, id?: string) =>
+        restore(to, () => (from === to ? storage.writeBinary(to, bytes) : moveStorageFile(storage, from, to, bytes, bytes, id)));
+      const moveFilesBack = async (id?: string) => {
+        const back = await moveBack(renamed.path, renamedFrom, original, id);
+        const sourceBack = !originalSource || await moveBack(codeSourcePathFor(renamed.path), codeSourcePathFor(renamedFrom), originalSource, id);
+        if (!back || !sourceBack) throw new Error("The Class could not be moved back.");
+      };
+      // Its text first, where the file is: the move back leaves two of the same then, if it is cut short.
+      if (originalSource) await restore(codeSourcePathFor(renamed.path), () => storage.writeBinary(codeSourcePathFor(renamed.path), originalSource));
+      const bytes = notes && storage === host.storage && renamed.path !== renamedFrom ? await storage.readBinary(renamed.path).catch(() => null) : null;
+      const digests = bytes && { from: await sha256Hex(bytes), to: await sha256Hex(original) };
+      // What could not be moved is in `failures`.
+      await (digests
+        ? notes!.during(storage, { kind: "asset", guid, name: before.header.name, from: renamed.path, to: renamedFrom, digests }, moveFilesBack)
+        : moveFilesBack()).catch(() => {});
+      for (const backup of backups) {
+        const path = backup && pathNow(host, backup.guid);
+        if (path && backup.guid !== guid) await restore(path, () => backup.storage.writeBinary(path, backup.bytes));
+      }
+      failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
+      await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));
+      await restore("Asset Registry", () => host.remountRegistry({ reread: true }).then(() => {}));
+      if (failures.length) throw new ClassRenameLeftError(`Class rename failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw error;
     }
-    if (settings.changed) await host.storage.writeText(PROJECT_FILE, JSON.stringify({ ...project, settings: settings.value }, null, 2));
-    return registry.getByGuid(guid)!;
-  } catch (error) {
-    // A persistent storage failure must not prevent attempts to restore the
-    // other files. Retain both Class copies if its original cannot be restored.
-    const failures: string[] = [];
-    const restore = async (path: string, write: () => Promise<unknown>) => {
-      try { await write(); return true; }
-      catch { failures.push(path); return false; }
-    };
-    const storage = host.storageFor(renamed.path);
-    // Moved back, not written and removed: a name that differs only by letter case is the same file on
-    // macOS, Windows and iOS disks, where removing the new name would remove the restored original.
-    const moveBack = (from: string, to: string, bytes: Uint8Array) =>
-      restore(to, () => (from === to ? storage.writeBinary(to, bytes) : moveStorageFile(storage, from, to, bytes)));
-    await moveBack(renamed.path, renamedFrom, original);
-    if (originalSource) await moveBack(codeSourcePathFor(renamed.path), codeSourcePathFor(renamedFrom), originalSource);
-    for (const backup of backups) {
-      const path = backup && pathNow(host, backup.guid);
-      if (path && backup.guid !== guid) await restore(path, () => backup.storage.writeBinary(path, backup.bytes));
-    }
-    failures.push(...await restoreCodeSources(backups.slice(0, attempted), error));
-    await restore(PROJECT_FILE, () => host.storage.writeText(PROJECT_FILE, projectText));
-    await restore("Asset Registry", () => host.remountRegistry({ reread: true }).then(() => {}));
-    if (failures.length) throw new Error(`Class rename failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-    throw error;
+  };
+  return notes
+    ? notes.duringClassRename({ kind: "class", guid, name: newName, from: classId, to: nextClassId }, renameAll, (error) => !(error instanceof ClassRenameLeftError))
+    : renameAll();
+}
+
+/**
+ * Ends the rename of a Class that a page left in the middle: whatever names it by the id it does not have takes the one
+ * it has, whichever of the two its file was left with. `message` is for the Output Log, null when nothing was left.
+ */
+export async function settleClassRename(host: ReferenceRepairHost, note: ClassNote): Promise<{ message: string | null; replacements: ClassAssetReplacement[] }> {
+  const nothing = { message: null, replacements: [] };
+  const registry = host.registry(), asset = registry?.getByGuid(note.guid);
+  if (!registry || !asset) return nothing;
+  const classId = classIdFromClassAsset(asset);
+  // Renamed again since, by another app.
+  if (classId !== note.from && classId !== note.to) return nothing;
+  const left = classId === note.to ? note.from : note.to;
+  if (registry.list().some((other) => isClassAssetType(other.header.type) && classIdFromClassAsset(other) === left)) {
+    return { ...nothing, message: `Renaming ${note.from} to ${note.to} had been cut short, and another Class is named ${left} now: what still names ${left} was left as it is.` };
   }
+  const replacements = [{ guid: note.guid, classId: left, replacement: { guid: note.guid, classId } }];
+  const plans = await planClassReferenceReplacements(host, replacements, new Set());
+  await writePlansTogether(host, plans, "Replacing Class references");
+  const project = JSON.parse(await host.storage.readText(PROJECT_FILE)) as ProjectDocument;
+  const settings = replaceClassAssetReferences(project.settings, replacements);
+  if (settings.changed) await host.storage.writeText(PROJECT_FILE, JSON.stringify({ ...project, settings: settings.value }, null, 2));
+  const files = plans.length + (settings.changed ? 1 : 0);
+  if (files === 0) return nothing;
+  const which = files === 1 ? "1 file that still named" : `${files} files that still named`;
+  return { replacements, message: `Renaming ${note.from} to ${note.to} had been cut short: ${which} ${left} now ${files === 1 ? "names" : "name"} ${classId}.` };
 }
 
 /** See `ProjectService.clearDeletedAssetReferences`. */

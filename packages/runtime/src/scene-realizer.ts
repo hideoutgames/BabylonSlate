@@ -65,7 +65,7 @@ interface SceneRealizerHost {
   loadingDeadline(expire: () => void): () => void;
   physics(): Pick<RuntimePhysicsWorlds, "kind" | "gravity" | "main" | "syncLayers" | "replacesNative" | "acquireNative" | "installScene" | "prepareScene">;
   navigation(): Pick<RuntimeNavigation, "needsInitialization" | "prepareScene" | "registerAgents" | "registerObstacles">;
-  layers(): Pick<SceneLayers, "createSteps" | "ownedReady">;
+  layers(): Pick<SceneLayers, "createSteps" | "ownedReady" | "leave">;
   scripts(): Pick<ScriptHost, "bindInterfaceHandlers">;
   /** Lifecycle of the Scene object's SceneScript (`Scene:<guid>`). */
   embeddedScriptHooks(): LifecycleHooks;
@@ -388,6 +388,8 @@ export class SceneRealizer implements RuntimeSubsystem {
     const departingLayers = new Set(departure.layers.map((layer) => layer.guid));
     departure.actors = [...new Set([...departure.actors, ...world.getActors().filter((actor) => !actor.sceneLayerId || departingLayers.has(actor.sceneLayerId))])];
     departure.retiring = true;
+    // Ticks fall between the removals below: a layer that still ran would find its own actors gone.
+    for (const layer of departure.layers) this.host.layers().leave(layer);
     for (const actor of departure.actors) {
       checkpoint();
       this.host.removeActor(actor);

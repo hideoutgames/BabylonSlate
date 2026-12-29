@@ -475,6 +475,7 @@ export function ModelColliders({
       </div>
       <div className="min-h-0 flex-1 p-2">
         <TreeView
+          aria-label="Colliders"
           nodes={nodes}
           selectedId={selectedColliderId}
           onSelect={(id) => setSelectedColliderId(id)}

@@ -2,20 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   authoredTextureMaxDimension,
   resolveTextureTargetEdge,
-  smoothTextureGuids,
   textureDownsampleFromPayload,
   TEXTURE_LOD_FLOOR,
 } from "./texture-lod";
-
-describe("smoothTextureGuids", () => {
-  it("names the Textures whose Smooth Filtering is on", () => {
-    const asset = (guid: string, type: string, payload: Record<string, unknown>) => ({ header: { guid, type, payload } });
-    expect([...smoothTextureGuids([
-      asset("bark", "Texture", { smoothFiltering: true }), asset("leaves", "Texture", {}),
-      asset("sky", "Texture", { smoothFiltering: "true" }), asset("tree", "Model", { smoothFiltering: true }),
-    ])]).toEqual(["bark"]);
-  });
-});
 
 describe("resolveTextureTargetEdge", () => {
   it("leaves 256 maps unchanged when engine LOD is on at 50%", () => {

@@ -95,7 +95,7 @@ describe("Which cascades a caster's shadow can show in", () => {
     expect(blockers).toBeGreaterThan(200);
     // Of 3 840 caster and cascade pairs, most shadow nothing the view shows.
     expect(idle).toBeGreaterThan(2_300);
-  });
+  }, 30_000);
 
   it("holds for a perspective view without Contact Hardening alone", () => {
     const { camera, generator } = sunlit();

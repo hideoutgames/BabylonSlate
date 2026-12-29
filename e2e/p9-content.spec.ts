@@ -504,12 +504,13 @@ test.describe("P9 content systems", () => {
     await expect(renderButton).toBeDisabled();
     await expect(renderButton).toBeEnabled({ timeout: 5_000 });
 
-    // Every primitive is reachable from the overlay mesh ToggleGroup.
+    // Every primitive is reachable from the overlay mesh ToggleGroup, and drawn: the canvas names the mesh its picture
+    // shows, which follows the choice only once that mesh is drawn and read back.
+    const choose = (mesh: string) => page.getByTestId(`material-preview-mesh-${mesh}`).click();
+    const shows = (mesh: string) => expect(canvas).toHaveAttribute("data-drawn-mesh", mesh, { timeout: 15_000 });
     for (const mesh of ["cube", "cylinder", "cone", "plane"]) {
-      await page.getByTestId(`material-preview-mesh-${mesh}`).click();
-      await expect(canvas).toHaveAttribute("data-status", "ready", {
-        timeout: 15000,
-      });
+      await choose(mesh);
+      await shows(mesh);
     }
     await page.getByTestId("material-preview-mesh-custom").click();
     await expect(
@@ -520,13 +521,19 @@ test.describe("P9 content systems", () => {
       0,
     );
 
-    // A static preview must replace its RTT each frame rather than accumulating
-    // prior frames into progressively brighter trails.
-    await page.waitForTimeout(500);
-    const stableFrameA = await canvas.screenshot();
-    await page.waitForTimeout(500);
-    const stableFrameB = await canvas.screenshot();
-    expect(stableFrameB.equals(stableFrameA)).toBe(true);
+    // Read the presented pixels, not an element screenshot that hover chrome can change.
+    const presentedFrame = () =>
+      canvas.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
+    // Each frame must replace the picture before it rather than draw over it: the cube looks exactly the same again
+    // after a sphere, with no trail of it.
+    await shows("cube");
+    const cube = await presentedFrame();
+    await choose("sphere");
+    await shows("sphere");
+    expect(await presentedFrame()).not.toBe(cube);
+    await choose("cube");
+    await shows("cube");
+    expect(await presentedFrame()).toBe(cube);
 
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
@@ -535,9 +542,6 @@ test.describe("P9 content systems", () => {
       await canvas.getAttribute("data-camera-radius"),
     );
     expect(radiusBefore).toBeGreaterThan(0);
-    // Read the presented pixels, not an element screenshot that hover chrome can change.
-    const presentedFrame = () =>
-      canvas.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
     const frameBeforeOrbit = await presentedFrame();
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await page.mouse.down();

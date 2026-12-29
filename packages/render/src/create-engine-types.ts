@@ -483,8 +483,8 @@ export interface CreateEngineOptions {
    * the editor switches it on its shared Engine with `setNearestTextures`.
    */
   nearestTextures?: boolean;
-  /** The Texture assets with Smooth Filtering on, for the whole Engine, set when given (`setSmoothTextures`). */
-  smoothTextures?: ReadonlySet<string>;
+  /** The sampler settings of the Texture assets that have any, for the whole Engine, set when given (`setTextureSamplers`). */
+  textureSamplers?: ReadonlyMap<string, import("@haptic/assets").TextureSampler>;
   /** Texture pixels keyed by Texture asset guid. */
   textureBytes?: ReadonlyMap<string, Uint8Array | Blob>;
   renderTargets?: MeshAssetContext["renderTargets"];
@@ -674,6 +674,12 @@ export interface EditorTools {
    * them and runs no selection outline pass; gizmos, handles, the grid and picking are unchanged.
    */
   setShowOutlines: (visible: boolean) => void;
+  /**
+   * The most graphics memory this view may hold ahead of a selection (the selection's outline targets at the size it
+   * draws), or null for any (default). A view that would hold more prepares nothing: its first selection takes longer,
+   * and so does the next after none.
+   */
+  setSelectionWarmUpLimit: (bytes: number | null) => void;
   /** Session MeshComponent collision dashes (default off). */
   setDrawMeshCollision: (enabled: boolean) => void;
   /** The Layer Component sources the document shows, as their previews' content (`EditorLayerPreviews.set`). */
