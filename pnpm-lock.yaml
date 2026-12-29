@@ -28,7 +28,7 @@ overrides:
 
 patchedDependencies:
   '@babylonjs/core@9.40.0':
-    hash: e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347
+    hash: f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90
     path: patches/@babylonjs__core@9.40.0.patch
   '@xyflow/react@12.12.1':
     hash: 6282b824ec8e369f2cadbcf24cf8180ca955753ff8f190107ac32f82a744c8b7
@@ -205,7 +205,7 @@ importers:
     dependencies:
       '@babylonjs/core':
         specifier: 9.40.0
-        version: 9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347)
+        version: 9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90)
       '@capacitor/android':
         specifier: ^8.0.0
         version: 8.7.1(@capacitor/core@8.7.1)
@@ -410,7 +410,7 @@ importers:
     dependencies:
       '@babylonjs/core':
         specifier: 9.40.0
-        version: 9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347)
+        version: 9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90)
       '@haptic/anim-graph':
         specifier: workspace:*
         version: link:../../packages/anim-graph
@@ -854,13 +854,13 @@ importers:
     dependencies:
       '@babylonjs/core':
         specifier: 9.40.0
-        version: 9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347)
+        version: 9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90)
       '@babylonjs/loaders':
         specifier: 9.40.0
-        version: 9.40.0(@babylonjs/core@9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347))(babylonjs-gltf2interface@9.21.2)
+        version: 9.40.0(@babylonjs/core@9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90))(babylonjs-gltf2interface@9.21.2)
       '@babylonjs/serializers':
         specifier: 9.40.0
-        version: 9.40.0(@babylonjs/core@9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347))(babylonjs-gltf2interface@9.21.2)
+        version: 9.40.0(@babylonjs/core@9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90))(babylonjs-gltf2interface@9.21.2)
       '@haptic/assets':
         specifier: workspace:*
         version: link:../assets
@@ -5365,20 +5365,20 @@ snapshots:
       '@babel/helper-string-parser': 7.29.20
       '@babel/helper-validator-identifier': 7.29.20
 
-  '@babylonjs/core@9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347)': {}
+  '@babylonjs/core@9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90)': {}
 
   '@babylonjs/havok@1.3.14':
     dependencies:
       '@types/emscripten': 1.41.5
 
-  '@babylonjs/loaders@9.40.0(@babylonjs/core@9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347))(babylonjs-gltf2interface@9.21.2)':
+  '@babylonjs/loaders@9.40.0(@babylonjs/core@9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90))(babylonjs-gltf2interface@9.21.2)':
     dependencies:
-      '@babylonjs/core': 9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347)
+      '@babylonjs/core': 9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90)
       babylonjs-gltf2interface: 9.21.2
 
-  '@babylonjs/serializers@9.40.0(@babylonjs/core@9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347))(babylonjs-gltf2interface@9.21.2)':
+  '@babylonjs/serializers@9.40.0(@babylonjs/core@9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90))(babylonjs-gltf2interface@9.21.2)':
     dependencies:
-      '@babylonjs/core': 9.40.0(patch_hash=e6af28b2b589939148a7dbc7fe0c032400dc45eb09ad3e37939f984a82706347)
+      '@babylonjs/core': 9.40.0(patch_hash=f9f79d510515a714fb9bd65d2a6910b9db6abf76e96a69392855609dfc83ad90)
       babylonjs-gltf2interface: 9.21.2
 
   '@base-ui/react@1.9.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':

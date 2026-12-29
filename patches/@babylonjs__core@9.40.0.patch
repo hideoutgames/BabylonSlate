@@ -86,45 +86,6 @@ index 5d41dbf315b7a572d0ef938437ec29508b92aa9a..0bee4d97f63fc2c8ea916dfd17391495
          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rtWrapper._MSAAFramebuffer);
          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rtWrapper._framebuffer);
          for (let i = 0; i < count; i++) {
-diff --git a/Engines/performanceConfigurator.js b/Engines/performanceConfigurator.js
-index 45d79fb8ed27fbcf22582a52355356ce0ce52a61..c0e120b875b63943cd68e73c540a6c1df915b988 100644
---- a/Engines/performanceConfigurator.js
-+++ b/Engines/performanceConfigurator.js
-@@ -1,3 +1,16 @@
-+const Zeros = new Array(16).fill(0.5);
-+for (let i = 0; i < 16; ++i) {
-+    // One by one: filling the whole with zeros would hold them as whole numbers again.
-+    Zeros[i] = 0;
-+}
-+/**
-+ * The array of a 64-bit matrix: zeros, held as doubles. V8 holds a new array's elements as whole numbers, doubles or
-+ * anything at all by what the arrays made at the same place came to hold, and allocates every number written into one of
-+ * the last kind; a copy of an array is of that array's kind.
-+ */
-+function DoubleArray() {
-+    return Zeros.slice();
-+}
- /** @internal */
- export class PerformanceConfigurator {
-     /**
-@@ -10,7 +23,7 @@ export class PerformanceConfigurator {
-                 for (let m = 0; m < PerformanceConfigurator.MatrixTrackedMatrices.length; ++m) {
-                     const matrix = PerformanceConfigurator.MatrixTrackedMatrices[m];
-                     const values = matrix._m;
--                    matrix._m = new Array(16);
-+                    matrix._m = new DoubleArray();
-                     for (let i = 0; i < 16; ++i) {
-                         matrix._m[i] = values[i];
-                     }
-@@ -18,7 +31,7 @@ export class PerformanceConfigurator {
-             }
-         }
-         PerformanceConfigurator.MatrixUse64Bits = use64bits;
--        PerformanceConfigurator.MatrixCurrentType = PerformanceConfigurator.MatrixUse64Bits ? Array : Float32Array;
-+        PerformanceConfigurator.MatrixCurrentType = PerformanceConfigurator.MatrixUse64Bits ? DoubleArray : Float32Array;
-         PerformanceConfigurator.MatrixTrackedMatrices = null; // reclaim some memory, as we don't need _TrackedMatrices anymore
-     }
- }
 diff --git a/Engines/renderTargetWrapper.js b/Engines/renderTargetWrapper.js
 index 3ceea906f36096bc10e7b7facecc345ffdeed9b7..c3817479d29425c2316863e3fadb28794011957f 100644
 --- a/Engines/renderTargetWrapper.js
