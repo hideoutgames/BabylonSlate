@@ -23,15 +23,15 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { MorphTarget } from "@babylonjs/core/Morph/morphTarget";
 import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeRenderEffectsSettings, normalizeRenderingQuality } from "@haptic/core";
-import { compileMaterialPlan, disposeMeshLatticeDeformer, setMeshLatticeDeformer, setSceneRenderSettings } from "@haptic/render";
-import { setSceneBindsPreviousEffects, setUnlitMaterial, type SpatialEffectsGraph } from "@haptic/render/editor-proofs";
+import { applyAuthoredLightProperties, compileMaterialPlan, disposeMeshLatticeDeformer, setMeshLatticeDeformer, setSceneRenderSettings } from "@haptic/render";
+import { sceneShadowController, setSceneBindsPreviousEffects, setUnlitMaterial, type SpatialEffectsGraph } from "@haptic/render/editor-proofs";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
@@ -354,10 +354,11 @@ export function runNormalMapLitProof() {
 }
 
 /**
- * The normal a two-sided unlit Material writes in the geometry pass, which ambient occlusion and reflections read: quads
- * seen from the front and from behind, mirrored as the lit ones are, in one frame of the production frame graph.
+ * The normal an unlit Material, two-sided or one-sided, writes in the geometry pass, which ambient occlusion and
+ * reflections read, and whether it writes any: quads seen from the front and from behind, mirrored as the lit ones are,
+ * in one frame of the production frame graph.
  */
-export async function runUnlitGeometryNormalProof() {
+export async function runUnlitGeometryNormalProof(twoSided = true) {
   const width = 160, height = 96;
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -387,8 +388,8 @@ export async function runUnlitGeometryNormalProof() {
       mesh.position.set((column - 2) * 120, behind ? -70 : 70, 0);
       mesh.scaling.x = scale;
       mesh.rotation.set(0.35, behind ? Math.PI + 0.3 : 0.3, 0.5);
-      setUnlitMaterial(mesh, { textured: false, backFaceCulling: false, fog: false, role: "world" },
-        { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true });
+      setUnlitMaterial(mesh, { textured: false, backFaceCulling: !twoSided, fog: false, role: "world" },
+        { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided });
       if (turn) setMeshLatticeDeformer(mesh, cage(turn));
       mesh.computeWorldMatrix(true);
       return { name: `${by.replace(/^, /, "") || "as it is"}, ${behind ? "back" : "front"}`, mesh, behind };
@@ -422,9 +423,9 @@ export async function runUnlitGeometryNormalProof() {
       const at = Vector3.Project(mesh.position, Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(drawn.width, drawn.height));
       // The rows of a read texture grow upward.
       const pixel = ((drawn.height - 1 - Math.floor(at.y)) * drawn.width + Math.floor(at.x)) * 4;
-      const shown = [0, 1, 2].map((channel) => drawn.values[pixel + channel]! * drawn.scale * 2 - 1);
+      const written = [0, 1, 2].map((channel) => drawn.values[pixel + channel]! * drawn.scale);
       disposeMeshLatticeDeformer(mesh);
-      return { name, shown, behind };
+      return { name, shown: written.map((value) => value * 2 - 1), drawn: written.some((value) => value > 0), behind };
     });
   } finally {
     graph.dispose();
@@ -633,4 +634,84 @@ export async function runLatticeSwapProof() {
     engine.dispose();
     canvas.remove();
   }
+}
+
+/**
+ * The shadow on a floor seen from above of a one-sided triangle that stands out of view and that nothing, its scale or a
+ * cage mirrors: how many of the floor's pixels it darkens, and in how many each shadow differs from the scaled one's.
+ */
+export function runLatticeShadowProof() {
+  return withView(async (scene, draw) => {
+    const camera = scene.activeCamera as FreeCamera, engine = scene.getEngine();
+    // The sun stands at 45 degrees: a shadow falls as far to the right of its caster as the caster is high.
+    camera.position.set(150, 400, 0);
+    camera.setTarget(new Vector3(150, 0, 0.001));
+    const surface = material(scene, "none", true, { twoSided: false });
+    await surface.ready;
+    const floor = MeshBuilder.CreateBox("floor", { width: 600, height: 10, depth: 600 }, scene);
+    floor.position.y = -5;
+    floor.material = surface.material;
+    const sun = new DirectionalLight("sun", new Vector3(1, -1, 0).normalize(), scene);
+    applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
+    const shadows = sceneShadowController(scene);
+    shadows.setParticipation(floor, { castShadows: false, receiveShadows: true });
+    const seen = async (name: string) => {
+      for (let frame = 0; frame < 6; frame++) await draw(name);
+      const pixels = new Uint8Array((await engine.readPixels(0, 0, SIZE, SIZE)).buffer);
+      return Array.from({ length: SIZE * SIZE }, (_, pixel) => pixels[pixel * 4 + 1]!);
+    };
+    const open = await seen("no caster");
+    const cast = async (name: string, scaleX: number, turn?: Matrix) => {
+      const triangle = MeshBuilder.CreateDisc("triangle", { radius: 40, tessellation: 3 }, scene);
+      // Its outside up, toward the sun, and turned so that its mirror image is another shape on the floor.
+      triangle.rotation.set(Math.PI / 2, 0.4, 0);
+      triangle.position.set(0, 150, 0);
+      triangle.scaling.x = scaleX;
+      triangle.material = surface.material;
+      if (turn) setMeshLatticeDeformer(triangle, cage(turn));
+      shadows.setParticipation(triangle, { castShadows: true });
+      const shown = await seen(name);
+      disposeMeshLatticeDeformer(triangle);
+      triangle.dispose();
+      return shown.map((value, pixel) => value < open[pixel]! * 0.75);
+    };
+    const plain = await cast("as it is", 1), scaled = await cast("scale -1", -1), caged = await cast("lattice that mirrors", 1, MIRROR);
+    const count = (dark: boolean[]) => dark.filter(Boolean).length;
+    const apart = (dark: boolean[]) => dark.filter((value, pixel) => value !== scaled[pixel]).length;
+    surface.dispose();
+    return { plain: count(plain), scaled: count(scaled), caged: count(caged), plainApart: apart(plain), cagedApart: apart(caged) };
+  });
+}
+
+/**
+ * Which halves show of a one-sided mesh of two quads, one in a cage that mirrors it and one out of the cage, seen from
+ * the front and from behind. One draw has one winding, which stays the mesh's own: the half in the cage shows its inside.
+ */
+export function runHalfCagedProof() {
+  return withView(async (scene, draw, read) => {
+    scene.clearColor = new Color4(0, 0, 0, 1);
+    const surface = material(scene, "none", false, { twoSided: false });
+    await surface.ready;
+    const results: { side: "front" | "back"; caged: boolean; out: boolean }[] = [];
+    for (const side of ["front", "back"] as const) {
+      const halves = [-25, 25].map((x) => {
+        const half = MeshBuilder.CreatePlane("half", { size: 40 }, scene);
+        half.position.x = x;
+        return half;
+      });
+      const mesh = Mesh.MergeMeshes(halves, true)!;
+      mesh.rotation.y = side === "back" ? Math.PI : 0;
+      mesh.material = surface.material;
+      // Its controls change places from side to side: the half stays where it is, mirrored about its own middle.
+      const offsets = [-60, 60].flatMap(() => [-60, 60].flatMap(() => [50, 0, 0, -50, 0, 0]));
+      setMeshLatticeDeformer(mesh, { enabled: true, resolution: [2, 2, 2], strength: 1, offsets, fitToMesh: false, boundsMin: [-50, -60, -60], boundsMax: [0, 60, 60] });
+      await draw(side);
+      const lit = async (x: number) => Math.max(...await read(side === "back" ? -x : x, 0)) > 0.02;
+      results.push({ side, caged: await lit(-25), out: await lit(25) });
+      disposeMeshLatticeDeformer(mesh);
+      mesh.dispose();
+    }
+    surface.dispose();
+    return results;
+  });
 }
