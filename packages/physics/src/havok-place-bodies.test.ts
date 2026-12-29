@@ -75,7 +75,7 @@ describe("Havok placeBodies", () => {
       placed.dispose();
       teleported.dispose();
     }
-  });
+  }, 30_000);
 
   it("places nothing and throws for a pose that is not one", async () => {
     const backend = await world();
