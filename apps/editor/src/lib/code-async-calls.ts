@@ -11,7 +11,8 @@
  * discarded with `void` is deliberate.
  */
 import { codeColumnMap } from "./code-compile";
-import { isNode, patternNames, type AstNode, type CodeApiParse } from "./code-api-compile";
+import type { CodeApiParse } from "./code-api-compile";
+import { isNode, patternNames, type AstNode } from "./code-ast";
 import type { CodeSourceDiagnostic } from "./code-source";
 
 /** Whether each name declared in one scope is an `async` function. */
