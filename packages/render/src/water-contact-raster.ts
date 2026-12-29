@@ -103,6 +103,8 @@ export function contactRasterTarget(grid: ContactRasterGrid, write: ContactWindo
 /** `rasterContactWindow`'s per-window seeds, inside flags and scanline rows, shared and grown on demand. */
 let scratchSeed = new Float32Array(0), scratchInside = new Uint8Array(0);
 const scratchRows: number[][] = [];
+/** How many of a scanline row's numbers are this fill's: a row keeps its room between fills. */
+let scratchRowCounts = new Int32Array(0);
 
 /**
  * Recomputes every layer of the cells in `job.write`, seeding from `job.pieces`, into `out`: the write window's texels,
@@ -122,6 +124,7 @@ export function rasterContactWindow(job: ContactRasterJob, out: Uint8Array): voi
   // Shared scratch, grown on demand: moving objects rebuild windows many times a second.
   if (scratchSeed.length < cw * ch) { scratchSeed = new Float32Array(cw * ch); scratchInside = new Uint8Array(cw * ch); }
   while (scratchRows.length < ch) scratchRows.push([]);
+  if (scratchRowCounts.length < ch) scratchRowCounts = new Int32Array(ch);
   const seed = scratchSeed.subarray(0, cw * ch), inside = scratchInside.subarray(0, cw * ch), rows = scratchRows;
   // Cell-centre coordinates: cell (i, j) of the window has its centre at u = i, v = j.
   const minX = job.rectMinX, minZ = job.rectMinZ;
@@ -290,28 +293,46 @@ function seedTriangle(seed: Float32Array, width: number, height: number,
   }
 }
 
+const ascending = (a: number, b: number): number => a - b;
+
+/** Sorts a row's first `count` numbers: in place while they are few, as nearly every row's are, without the lists `sort` makes. */
+function sortCrossings(row: number[], count: number): void {
+  if (count > 32) {
+    row.length = count;
+    row.sort(ascending);
+    return;
+  }
+  for (let next = 1; next < count; next++) {
+    const value = row[next]!;
+    let at = next;
+    for (; at > 0 && row[at - 1]! > value; at--) row[at] = row[at - 1]!;
+    row[at] = value;
+  }
+}
+
 /** Even-odd scanline fill of a closed cross-section at cell centres. */
 function fillInside(inside: Uint8Array, rows: number[][], width: number, height: number, segments: Float64Array, u: (x: number) => number, v: (z: number) => number): void {
+  const counts = scratchRowCounts;
   let used = false;
   for (let s = 0; s < segments.length; s += 4) {
     const u0 = u(segments[s]!), v0 = v(segments[s + 1]!), u1 = u(segments[s + 2]!), v1 = v(segments[s + 3]!);
     const first = Math.max(0, Math.ceil(Math.min(v0, v1))), last = Math.min(height - 1, Math.floor(Math.max(v0, v1)));
     for (let j = first; j <= last; j++) {
       if ((v0 <= j) === (v1 <= j)) continue;
-      rows[j]!.push(u0 + (u1 - u0) * (j - v0) / (v1 - v0));
+      rows[j]![counts[j]!++] = u0 + (u1 - u0) * (j - v0) / (v1 - v0);
       used = true;
     }
   }
   if (!used) return;
   for (let j = 0; j < height; j++) {
-    const row = rows[j]!;
+    const row = rows[j]!, count = counts[j]!;
+    counts[j] = 0;
     // An odd count means a gap the endpoint check could not see; leave that row unsigned.
-    if (row.length < 2 || row.length % 2 === 1) { row.length = 0; continue; }
-    row.sort((a, b) => a - b);
-    for (let p = 0; p + 1 < row.length; p += 2) {
+    if (count < 2 || count % 2 === 1) continue;
+    sortCrossings(row, count);
+    for (let p = 0; p + 1 < count; p += 2) {
       const from = Math.max(0, Math.ceil(row[p]!)), to = Math.min(width - 1, Math.floor(row[p + 1]!));
       for (let i = from; i <= to; i++) inside[j * width + i] = 1;
     }
-    row.length = 0;
   }
 }

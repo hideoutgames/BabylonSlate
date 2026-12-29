@@ -253,6 +253,9 @@ describe("AnimGraphRuntime", () => {
     expect(runtime.refusedEnumValue(component, "Ease", "Wobble")).toEqual({ graph: "Loco", members: ["Linear"] });
     expect(runtime.refusedEnumValue(component, "Gone", "x")).toBeUndefined();
     expect(runtime.refusedEnumValue(component, "Speed", "fast")).toBeUndefined();
+    // Asked at every variable a script sets: the graph's names are listed once.
+    expect(runtime.variableNames(component)).toEqual({ graph: "Loco", names: ["Stance", "Ease", "Gone", "Speed"] });
+    expect(runtime.variableNames(component)).toBe(runtime.variableNames(component));
   });
 
   it("reads a variable's default before the graph first runs, and what a script set before then", () => {

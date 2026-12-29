@@ -228,7 +228,7 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
     this._renderer.onBeforeRenderObservable.remove(this._onBeforeRenderObservable);
     this._renderer.onAfterRenderObservable.remove(this._onAfterRenderObservable);
     this._onBeforeRenderObservable = this._renderer.onBeforeRenderObservable.add(() => {
-      changed.clear();
+      if (changed.size > 0) changed.clear();
       for (const light of this._scene.lights) {
         // With no map, the material already resolves to an unshadowed variant.
         // Native 9.40 toggles even these lights, dirtying every receiver twice
@@ -241,6 +241,7 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
       }
     });
     this._onAfterRenderObservable = this._renderer.onAfterRenderObservable.add(() => {
+      if (changed.size === 0) return;
       for (const [light, enabled] of changed) light.shadowEnabled = enabled;
       changed.clear();
     });

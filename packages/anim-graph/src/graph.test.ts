@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import {
   ANIM_EVENT_INITIALIZE_TYPE,
@@ -887,4 +887,22 @@ describe("resolveAnimGraphClips", () => {
     expect(robot).toMatchObject({ assetGuid: "robot", clipName: "", durationMs: 400, frameStarts: [0, 0.25, 0.5, 0.75] });
     expect(resolveAnimGraphClips(doc, [])).toBe(doc);
   });
+});
+
+it("empties what an evaluation kept only where it kept something", () => {
+  const doc = createDefaultAnimGraph("Still");
+  let state = evaluateAnimGraph(doc, null, 0.1, {}), empty = 0, all = 0;
+  const watched = [Map.prototype, Set.prototype].map((prototype) => {
+    const clear = prototype.clear as (this: { size: number }) => void;
+    return vi.spyOn(prototype as Map<unknown, unknown>, "clear").mockImplementation(function (this: { size: number }) {
+      all += 1;
+      if (this.size === 0) empty += 1;
+      clear.call(this);
+    });
+  });
+  for (let tick = 0; tick < 3; tick++) state = evaluateAnimGraph(doc, state, 0.1, {});
+  for (const spy of watched) spy.mockRestore();
+  expect(state.stateId).toBe(doc.stateMachine.entryStateId);
+  expect(all).toBeGreaterThan(0);
+  expect(empty).toBe(0);
 });

@@ -167,6 +167,14 @@ export function toHavokPoint(v: Vec3): HavokVec3 {
   return [v.x * HAVOK_METRES_PER_UNIT, v.y * HAVOK_METRES_PER_UNIT, v.z * HAVOK_METRES_PER_UNIT];
 }
 
+/** `toHavokPoint` written into `out`, for a call that copies what it is handed. */
+export function toHavokPointInto(v: Vec3, out: HavokVec3): HavokVec3 {
+  out[0] = v.x * HAVOK_METRES_PER_UNIT;
+  out[1] = v.y * HAVOK_METRES_PER_UNIT;
+  out[2] = v.z * HAVOK_METRES_PER_UNIT;
+  return out;
+}
+
 /** A Havok vector that carries a length, in world units. */
 export function fromHavokPoint(v: readonly number[]): Vec3 {
   return { x: v[0]! / HAVOK_METRES_PER_UNIT, y: v[1]! / HAVOK_METRES_PER_UNIT, z: v[2]! / HAVOK_METRES_PER_UNIT };

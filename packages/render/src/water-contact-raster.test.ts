@@ -101,4 +101,33 @@ describe("Water contact raster", () => {
     // Cell (8, 6), the post's centre, is inside on every layer.
     for (let k = 0; k < 4; k++) expect(out[(2 * 7 + 3) * 4 + k]).toBeLessThan(128);
   });
+  it("fills between a row's own crossings, many or few, whatever rows filled before it left", () => {
+    const grid: ContactRasterGrid = { width: 200, height: 12, rectMinX: 0, rectMinZ: 0, cell: 0.1, range: 1, amplitude: 0.3, smoothRadius: contactSmoothRadius(1, 0.1) };
+    const write = { x0: 0, z0: 0, x1: 200, z1: 12 };
+    /** Upright bars 0.5 wide, 1 apart, listed from the last to the first: two crossings each in every row they span. */
+    const bars = (count: number): ContactRasterPiece => {
+      const segments: number[] = [];
+      for (let bar = count - 1; bar >= 0; bar--) {
+        const x0 = bar + 0.25, x1 = x0 + 0.5;
+        segments.push(x1, 0.2, x1, 1, x0, 1, x0, 0.2, x0, 0.2, x1, 0.2, x1, 1, x0, 1);
+      }
+      const contours = WATER_CONTACT_LAYER_OFFSETS.map(() => new Float64Array(segments));
+      return { contours, closed: contours.map(() => true), triangles: new Float64Array() };
+    };
+    const built = (count: number) => {
+      const out = new Uint8Array(200 * 12 * 4);
+      rasterContactWindow({ ...grid, target: contactRasterTarget(grid, write), write, pieces: [bars(count)] }, out);
+      return out;
+    };
+    const inside = (texels: Uint8Array, x: number) => texels[(6 * 200 + Math.floor(x / grid.cell)) * 4]! < 128;
+    const few = built(3);
+    for (const count of [20, 12, 3]) {
+      const texels = built(count);
+      for (let bar = 0; bar < 20; bar++) {
+        expect(inside(texels, bar + 0.5), `bar ${bar} of ${count}`).toBe(bar < count);
+        expect(inside(texels, bar + 0.02), `the gap before bar ${bar} of ${count}`).toBe(false);
+      }
+    }
+    expect(built(3)).toEqual(few);
+  });
 });
