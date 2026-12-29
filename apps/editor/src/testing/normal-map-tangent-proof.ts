@@ -34,7 +34,7 @@ interface Shape {
   name: string;
   tangent: Tangent | null;
   scale?: [number, number, number];
-  through?: "instance" | "bone" | "two bones" | "morph" | "bending morph" | "lattice";
+  through?: "instance" | "bone" | "two bones" | "morph" | "bending morph" | "lattice" | "mirroring lattice";
   /** The instance's own scale, which it would otherwise take from its mesh. */
   instanceScale?: [number, number, number];
   /** One thin instance for each entry, side by side, by its own scale. */
@@ -72,12 +72,14 @@ const SHAPES: readonly Shape[] = [
   { name: "turned, scale -1, thin instances, one of them mirrored", tangent: along(40, 1), scale: [-1, 1, 1], thin: [[1, 1, 1], [-1, 1, 1]] },
   { name: "turned, morph target that bends the surface", tangent: along(40, 1), through: "bending morph" },
   { name: "turned, lattice", tangent: along(40, 1), through: "lattice" },
+  { name: "turned, lattice that mirrors", tangent: along(40, 1), through: "mirroring lattice" },
 ];
 /** Two bones hold every vertex, the second bent this far from its bind pose about an axis of no one's own. */
 const BEND = Matrix.RotationAxis(new Vector3(0.3, 1, 0.2).normalize(), -70 * Math.PI / 180);
 const BEND_WEIGHT = 0.6;
-/** What the cage does to the mesh's own space, by rows (what X, Y and Z become), as Babylon's matrices are. */
+/** What the cages do to the mesh's own space, by rows (what X, Y and Z become), as Babylon's matrices are. */
 const SHEAR = Matrix.FromValues(1.5, 0, 0.2, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+const MIRROR = Matrix.Scaling(-1, 1, 1);
 /** `from` turned into `to` by `amount`, each value on its own, as skinning and morph targets blend. */
 const blend = (from: Matrix, to: Matrix, amount: number) => Matrix.FromArray(from.asArray().map((value, index) => value + (to.m[index]! - value) * amount));
 
@@ -237,8 +239,8 @@ export function runNormalMapTangentProof() {
         }
         mesh.morphTargetManager = new MorphTargetManager(scene);
         mesh.morphTargetManager.addTarget(target);
-      } else if (through === "lattice") {
-        pose = SHEAR;
+      } else if (through) {
+        pose = through === "lattice" ? SHEAR : MIRROR;
         setMeshLatticeDeformer(mesh, cage(pose));
       }
       const thin = shape.thin?.map((scale, index) => {
@@ -266,7 +268,7 @@ export function runNormalMapTangentProof() {
         }
         results.push({ name: thin && thin.length > 1 ? `${shape.name}, ${index + 1}` : shape.name, shown, stored, derived: bentNormal(OWN, matrix) });
       }
-      if (through === "lattice") disposeMeshLatticeDeformer(mesh);
+      if (through === "lattice" || through === "mirroring lattice") disposeMeshLatticeDeformer(mesh);
       drawn.dispose();
       mesh.dispose();
       skeleton?.dispose();

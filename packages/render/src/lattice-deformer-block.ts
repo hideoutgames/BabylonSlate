@@ -59,7 +59,8 @@ export class LatticeDeformerBlock extends NodeMaterialBlock {
     state.compilationString += `${state._declareOutput(this.positionOut)} = ${position};\n${state._declareOutput(this.normalOut)} = ${normal};\n`;
     if (this.tangent.isConnected) state.compilationString += `${state._declareOutput(this.tangentOut)} = ${this.tangent.associatedVariableName};\n`;
     state.compilationString += `#ifdef HAPTIC_LATTICE\nHapticLatticeResult ${result} = hapticLattice(${position}.xyz);\n${outPosition} = vec4(${result}.position,${position}.w);\n${outNormal} = vec4(hapticLatticeNormal(${result}.jacobian,${normal}.xyz),${normal}.w);\n`;
-    if (this.tangent.isConnected) state.compilationString += `${this.tangentOut.associatedVariableName} = vec4(hapticLatticeTangent(${result}.jacobian,${this.tangent.associatedVariableName}.xyz,${outNormal}.xyz),${this.tangent.associatedVariableName}.w);\n`;
+    // A cage turned inside out mirrors the surface: the handedness turns over with it, as for a mesh's own matrix.
+    if (this.tangent.isConnected) state.compilationString += `${this.tangentOut.associatedVariableName} = vec4(hapticLatticeTangent(${result}.jacobian,${this.tangent.associatedVariableName}.xyz,${outNormal}.xyz),determinant(${result}.jacobian) < 0.0 ? -${this.tangent.associatedVariableName}.w : ${this.tangent.associatedVariableName}.w);\n`;
     // A unit normal at every vertex, whatever the mesh's scale: the light block reads how short it gets between them.
     state.compilationString += `#endif\n${outNormal}.xyz /= max(length(${outNormal}.xyz), 1e-9);\n`;
     return this;
