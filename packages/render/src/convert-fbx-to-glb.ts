@@ -1,3 +1,4 @@
+import { movableBuffer } from "@haptic/core";
 import type { ModelImportFile } from "./fbx-conversion";
 
 /** Cancellation and per-file phase reporting for the Content Browser's model conversions. */
@@ -17,16 +18,6 @@ type FbxWorkerReply = {
   error?: string;
   consumedSidecars?: string[];
 };
-
-/** The buffer of a file whose bytes span all of it, which can move to the worker instead of being cloned. */
-function movableBuffer(bytes: Uint8Array): ArrayBuffer[] {
-  const { buffer } = bytes;
-  return buffer instanceof ArrayBuffer &&
-    bytes.byteOffset === 0 &&
-    bytes.byteLength === buffer.byteLength
-    ? [buffer]
-    : [];
-}
 
 /**
  * Convert on a worker so large FBX parses cannot stall the editor. One worker
