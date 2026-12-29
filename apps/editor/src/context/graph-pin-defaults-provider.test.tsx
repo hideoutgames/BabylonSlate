@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AssetCreateProvider } from "@haptic/editor-kit";
 import type { PinType } from "@haptic/scripting";
-import { GraphEditor, type PinDefaultEditorRequest } from "@haptic/graph-ui";
+import { GraphEditor, PinDefaultEditorContext, type PinDefaultEditorRequest } from "@haptic/graph-ui";
 import type { SerializedGraph } from "@haptic/core";
 import { GraphPinDefaultEditor, GraphPinDefaultsProvider, type GraphPinDefaultCatalogs } from "./graph-pin-defaults-provider";
 import { classParentLookup } from "../lib/content-browser-helpers";
@@ -310,4 +310,13 @@ it("draws the entry picker on the Entry pin of Make Data Tree Entry, which store
   fireEvent.click(screen.getByTestId("property-make:Entry"));
   fireEvent.click(await screen.findByTestId("search-item-Sword"));
   await waitFor(() => expect((onChange.mock.lastCall?.[0] as SerializedGraph | undefined)?.nodes[0]?.data["default:Entry"]).toBe("Sword"));
+});
+
+it("draws a Data Tree Entry pin's preview, where no picker is drawn, by the entry's current path", () => {
+  const graph: SerializedGraph = { nodes: [{ id: "break", type: "struct.break", position: { x: 0, y: 0 }, data: {
+    __nodeType: "struct.break", structGuid: "engine:DataTreeEntry", "default:in": { Tree: "items", Entry: "Old Sword", EntryId: "stable-sword" },
+    __pins: [{ id: "in", name: "In", direction: "in", kind: "data", type: { kind: "structRef", guid: "engine:DataTreeEntry" } }],
+  } }], edges: [] };
+  render(<GraphPinDefaultsProvider><PinDefaultEditorContext.Provider value={undefined}><GraphEditor initialGraph={graph} onChange={vi.fn()} /></PinDefaultEditorContext.Provider></GraphPinDefaultsProvider>);
+  expect(screen.getByText("Sword")).toBeTruthy();
 });

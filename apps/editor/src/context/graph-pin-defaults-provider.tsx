@@ -8,7 +8,7 @@ import {
   type AssetPickerEntry, type ClassPickerEntry,
 } from "@haptic/editor-kit";
 import {
-  PinDefaultEditorContext, type PinDefaultEditorRenderer, type PinDefaultEditorRequest,
+  PinDefaultDataEntriesContext, PinDefaultEditorContext, type PinDefaultEditorRenderer, type PinDefaultEditorRequest,
 } from "@haptic/graph-ui";
 import { pinDefaultPropertyKey, type PinType } from "@haptic/scripting";
 import { CREATE_OBJECT_NODE_ID } from "@haptic/scripting-nodes";
@@ -240,7 +240,9 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
   return <CatalogContext.Provider value={catalogs}>
     <DataTreesContext.Provider value={dataTrees}>
       <DataEntryPathsContext.Provider value={dataEntryPaths}>
-        <PinDefaultEditorContext.Provider value={render}>{children}</PinDefaultEditorContext.Provider>
+        <PinDefaultDataEntriesContext.Provider value={dataEntryPaths}>
+          <PinDefaultEditorContext.Provider value={render}>{children}</PinDefaultEditorContext.Provider>
+        </PinDefaultDataEntriesContext.Provider>
       </DataEntryPathsContext.Provider>
     </DataTreesContext.Provider>
   </CatalogContext.Provider>;
