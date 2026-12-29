@@ -252,6 +252,8 @@ The restart begins the whole game again, so check what your game does before its
 
 If a packaged game cannot start, cannot load a scene or its game code stops for good, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
 
+An error in one of your scripts does not stop the game, in **Play**, a Preview Build or a packaged game. Only a script caught in an infinite loop ends it, in a [build that detects them](#release-and-debugger-builds).
+
 The report is plain text. It holds:
 
 - the game's name, version and build number, and the platform it was packaged for;

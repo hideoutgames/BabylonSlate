@@ -27,7 +27,6 @@ function start(options: Partial<GameWorkerHostOptions> = {}) {
     describeFailure: (failure) => failure.kind === "error" ? `error ${failure.event.message}` : failure.kind === "timeout" ? `timeout ${failure.seconds}` : failure.kind,
     onTrail: (detail) => trail.push(detail),
     startWait: "creation",
-    errorAfterStart: "continue",
     ...options,
   });
   const failures: string[] = [];
@@ -70,8 +69,8 @@ it("refuses a layout whose shared memory arrived as a copy", () => {
   expect(heard).toEqual([]);
 });
 
-it.each(["fail", "continue"] as const)("reports a worker that errors before it starts once, whatever an error after the start does (%s)", (errorAfterStart) => {
-  const { worker, host, failures, listen, trail } = start({ errorAfterStart });
+it("reports a worker that errors before it starts, once", () => {
+  const { worker, host, failures, listen, trail } = start();
   worker.fail("first");
   expect(host.failed()).toBe(true);
   // A prewarmed worker can fail before anything listens.
@@ -82,14 +81,14 @@ it.each(["fail", "continue"] as const)("reports a worker that errors before it s
   expect(trail).toEqual(["error: first (worker.js:3:7)", "failed: error first", "error: second (worker.js:3:7)"]);
 });
 
-it.each([["fail", ["error late"]], ["continue", []]] as const)("an error after the start: %s", (errorAfterStart, expected) => {
-  const { worker, host, failures, listen, trail } = start({ errorAfterStart });
+it("leaves an error after the start to the worker's own diagnostic", () => {
+  const { worker, host, failures, listen, trail } = start();
   listen();
   worker.receive({ channel: "ready" });
   worker.fail("late");
-  expect(failures).toEqual(expected);
-  expect(host.failed()).toBe(expected.length > 0);
-  expect(trail[0]).toBe("error after its start: late (worker.js:3:7)");
+  expect(failures).toEqual([]);
+  expect(host.failed()).toBe(false);
+  expect(trail).toEqual(["error after its start: late (worker.js:3:7)"]);
 });
 
 it("fails on a message it cannot read, also after the start", () => {

@@ -9,7 +9,7 @@ export type PlayerWorkerHost = Omit<GameWorkerHost, "onFailure"> & {
 function describeFailure(failure: GameWorkerFailure): string {
   if (failure.kind === "messageerror") return "The game worker sent an unreadable message.";
   if (failure.kind === "timeout") return `The game worker did not start within ${failure.seconds} seconds: its module never finished loading.`;
-  // WebKit reports a worker that failed to load or crashed without a message; keep where it was.
+  // WebKit reports a worker that failed to load without a message; keep where it was.
   const { message, filename, lineno, colno } = failure.event;
   const at = filename ? ` (${filename}:${lineno}:${colno})` : "";
   return message ? `${message}${at}` : `The game worker failed to start or stopped unexpectedly${at}.`;
@@ -42,6 +42,6 @@ export function createPlayerWorkerHost(): PlayerWorkerHost {
     { type: "module" },
   );
   // The start wait belongs to the boot that adopts the worker, not to the download it was prewarmed through.
-  const { onFailure, ...host } = createGameWorkerHost({ worker, describeFailure, startWait: "firstFailureHandler", errorAfterStart: "fail" });
+  const { onFailure, ...host } = createGameWorkerHost({ worker, describeFailure, startWait: "firstFailureHandler" });
   return { ...host, onError: (handler) => onFailure((message) => handler(new Error(message))) };
 }
