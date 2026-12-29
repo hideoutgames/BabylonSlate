@@ -64,6 +64,7 @@ export { applyRuntimeSourceControl } from "./source-content-control";
 export { bootRuntimeInProcess } from "./in-process-boot";
 export { createAssetPreloadHost, type AssetPreloadRequest } from "./asset-preload-host";
 export { createAssetStatePublisher } from "./asset-load-states";
+export { createSourceScopes, type SourceScope } from "./source-scopes";
 export { createScriptUnion } from "./script-union";
 export { createGameFramePump, type GameFramePump } from "./game-frame-pump";
 export { createGameSnapshots, type GameSnapshots } from "./game-snapshots";

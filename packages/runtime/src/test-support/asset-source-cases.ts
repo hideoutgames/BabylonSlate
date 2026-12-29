@@ -257,6 +257,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await page.command(["skin"]);
       expect(take()).toEqual(kind === "play" ? ["load skin"] : []);
       await drop("a");
+      // The game's command uses the Texture from what the preload held.
       expect(stage.live()).toEqual(kind === "play" ? ["skin"] : ["enemy", "skin"]);
       expect(state("skin")).toBe("ready");
       release();
@@ -340,6 +341,30 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       release();
       await settle();
       expect(stage.live()).toEqual([]);
+    });
+
+    it("holds everything still in use after each of many releases in any order, and nothing at the end", async () => {
+      // The same sequence every run: loads and releases of preloads, commands, voices and Scenes, drawn by a small generator.
+      let seed = 7;
+      const pick = (count: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * count); };
+      const users: Array<{ uses: string[]; release: () => unknown }> = [];
+      let id = 100;
+      const loads: Array<() => Promise<void>> = [
+        async () => { const name = `mix-${id++}`, guid = ["enemy", "boss", "prop", "sign"][pick(4)]!; await preload(name, guid); users.push({ uses: [guid], release: () => drop(name) }); },
+        async () => { const guid = ["skin", "rock", "near", "enemy", "face"][pick(5)]!; users.push({ uses: [guid], release: await page.command([guid]) }); },
+        async () => { users.push({ uses: ["cry"], release: await page.voice("cry") }); },
+        async () => { const request = id++; await requestScene(request, "level", `stream-${request}`); users.push({ uses: ["level"], release: () => releaseScene(request) }); },
+      ];
+      for (let step = 0; step < 80; step++) {
+        if (users.length < 2 || (users.length < 7 && pick(2))) await loads[pick(4)]!();
+        else await users.splice(pick(users.length), 1)[0]!.release();
+        const live = stage.live();
+        for (const user of users) for (const guid of sourceClosure(user.uses)) expect(live, `step ${step}`).toContain(guid);
+      }
+      while (users.length) await users.splice(pick(users.length), 1)[0]!.release();
+      await settle();
+      expect(stage.live()).toEqual([]);
+      for (const guid of ["enemy", "skin", "rock", "near", "level"]) expect(state(guid), guid).toBe("unloaded");
     });
 
     it("leaves nothing of a Scene that failed to load, and what others hold stays", async () => {
