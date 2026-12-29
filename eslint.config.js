@@ -327,9 +327,6 @@ const appNoBabylonValues = {
   ignores: [
     "apps/editor/src/testing/**",
     "**/*.test.{ts,tsx}",
-    // Its test hook projects a point with Babylon's Vector3. Another change is rewriting the panel; after it, the hook
-    // reads `meshViewFraction` and this line goes.
-    "apps/editor/src/panels/prefab-viewport-panel.tsx",
   ],
 };
 

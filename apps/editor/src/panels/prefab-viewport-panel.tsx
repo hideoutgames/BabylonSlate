@@ -1,5 +1,4 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AssetLoadError } from "@haptic/assets";
@@ -18,8 +17,8 @@ import {
   EDITOR_CANVAS_COLOR_SCHEME,
   editorOverlayLayoutOptions,
   applyViewportJoystickSteer,
+  meshViewFraction,
   syncEditorPlayState,
-  syncSceneRenderTransforms,
   type EditorCameraBounds2D,
   type EngineHandle,
 } from "@haptic/render";
@@ -680,16 +679,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     host.__hapticPrefabViewportTest = {
       actorCanvasFraction: (componentId) => {
         const mesh = engineRef.current?.editor?.sync.meshForActor(componentId);
-        const camera = mesh?.getScene().activeCamera;
-        if (!mesh || !camera) return null;
-        // As the next frame draws it: render transforms are synced before every frame, not on each pose change.
-        syncSceneRenderTransforms(mesh.getScene());
-        mesh.computeWorldMatrix(true);
-        const ndc = Vector3.TransformCoordinates(
-          mesh.getBoundingInfo().boundingBox.centerWorld,
-          camera.getViewMatrix().multiply(camera.getProjectionMatrix()),
-        );
-        return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
+        return mesh ? meshViewFraction(mesh) : null;
       },
       diagnostics: () => {
         const handle = engineRef.current;
