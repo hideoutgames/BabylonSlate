@@ -370,6 +370,10 @@ describe("pinDefaultPreview", () => {
       .toEqual({ kind: "structRef", text: "Weapons/Sword" });
     expect(pinDefaultPreview(entryPin, { "default:ref": { Tree: "items", Entry: "" } }, false)).toEqual({ kind: "structRef", text: "None", placeholder: true });
     expect(pinDefaultPreview(entryPin, {}, false)).toEqual({ kind: "structRef", text: "None", placeholder: true });
+    // Where the host knows the project's Data Trees, a renamed entry's path is the one it has now.
+    const paths = { items: { name: "Items", paths: { e: "Weapons/Blade" } } };
+    expect(pinDefaultPreview(entryPin, { "default:ref": { Tree: "items", Entry: "Weapons/Sword", EntryId: "e" } }, false, undefined, paths))
+      .toEqual({ kind: "structRef", text: "Weapons/Blade" });
   });
 
   it("returns null when the pin is connected", () => {
