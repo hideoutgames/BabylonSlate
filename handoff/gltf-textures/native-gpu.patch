@@ -1,0 +1,39 @@
+diff --git a/e2e/nearest-textures.spec.ts b/e2e/nearest-textures.spec.ts
+index 03b9d5cf..c50d8988 100644
+--- a/e2e/nearest-textures.spec.ts
++++ b/e2e/nearest-textures.spec.ts
+@@ -4,7 +4,7 @@ import { createNodeBasisEncodeFn } from "../packages/assets/src/test-support/nod
+ import { DEFAULT_TEXTURE_ENCODE_SETTINGS } from "../packages/assets/src/texture-compression";
+ import { SOFTWARE_GL_ARGS } from "./software-gl";
+ 
+-test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
++if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI) test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+ 
+ type Proof = typeof runNearestTexturesProof;
+ 
+diff --git a/e2e/texture-ktx2-orientation.spec.ts b/e2e/texture-ktx2-orientation.spec.ts
+index 658295f3..210d91b3 100644
+--- a/e2e/texture-ktx2-orientation.spec.ts
++++ b/e2e/texture-ktx2-orientation.spec.ts
+@@ -22,7 +22,7 @@ import { openMainScene } from "./open-test-project";
+ import { SOFTWARE_GL_ARGS } from "./software-gl";
+ 
+ // The software rasteriser, for a functional proof, not GPU qualification.
+-test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
++if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI) test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+ 
+ const TEXTURE_GUID = "00000000-0000-4000-8000-000000000071";
+ 
+diff --git a/playwright.perf.config.ts b/playwright.perf.config.ts
+index dbb64f57..b8e42014 100644
+--- a/playwright.perf.config.ts
++++ b/playwright.perf.config.ts
+@@ -45,7 +45,7 @@ export function gpuAngleBackend(host: NodeJS.Platform = process.platform): "d3d1
+  */
+ export default defineConfig<{ profileContext: boolean }>({
+   testDir: "./e2e",
+-  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap|memory)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|gpu-targets|shadow-atlas-pages|effects-compose|material-records|material-copies|large-world|quality-large-view|pixel-art|visual-fidelity|play-gpu-steps|play-frame-cost|depth-fade)\.spec\.ts$/,
++  testMatch: /(?:play-(performance|sustained)-route|feature-test-(?:perf|flythrough|load|heap|memory)-route|large-project-route|editor-edit-profile|rendering-baseline|shared-outline|scalability-play|lattice-deformer|geometry-pass-lighting|main-pass-exactness|gpu-targets|shadow-atlas-pages|effects-compose|material-records|material-copies|nearest-textures|texture-ktx2-orientation|large-world|quality-large-view|pixel-art|visual-fidelity|play-gpu-steps|play-frame-cost|depth-fade)\.spec\.ts$/,
+   timeout: 600_000,
+   fullyParallel: false,
+   retries: 0,

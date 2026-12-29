@@ -1,0 +1,31 @@
+// Counts, per starter, the Textures its Materials read as Color, as Data or as both. It is a Vitest file: see README.md.
+import { it } from "vitest"; import fs from "node:fs";
+import { MemoryStorageAdapter } from "@haptic/vfs"; import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
+import { lowerMaterialDocument } from "@haptic/shader-graph";
+import { BUILT_IN_STARTER_KINDS } from "../lib/create-project"; import { ProjectService } from "./project-service";
+type Use = { color: Set<string>; data: Set<string>; other: Set<string> };
+it("count", async () => {
+  const engine = await engineContentStorage(); const log = (o: unknown) => fs.appendFileSync(".cache/handoff/texture-uses.jsonl", JSON.stringify(o) + "\n");
+  for (const kind of BUILT_IN_STARTER_KINDS) {
+    const p = new ProjectService(new MemoryStorageAdapter("documents"), { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) }); p.setEnginePluginStorage(engine);
+    await p.createEmptyProject("P", { kind });
+    const reg = p.registry!, all = reg.list(), docs = new Map<string, any>();
+    for (const a of all) if (["Material", "MaterialInstance", "MaterialFunction"].includes(a.header.type)) docs.set(a.header.guid, { type: a.header.type, name: a.header.name, d: (await reg.readAssetDocument(a.header.guid) as any).payload });
+    const functions = Object.fromEntries([...docs].filter(([, v]) => v.type === "MaterialFunction").map(([g, v]) => [g, v.d]));
+    const use = new Map<string, Use>(), roots = new Map<string, Array<[string, keyof Use]>>(); let failed = 0, samples = 0; const kinds: Record<string, number> = {};
+    const note = (g: string, k: keyof Use, n: string) => { if (!use.has(g)) use.set(g, { color: new Set(), data: new Set(), other: new Set() }); use.get(g)![k].add(n); };
+    for (const [guid, v] of docs) { if (v.type !== "Material") continue; const l = lowerMaterialDocument(v.d, { functions } as any) as any; if (!l.ok) { failed++; log([v.name, l.diagnostics?.[0]]); continue; }
+      const ops = new Map<string, any>(l.plan.operations.map((o: any) => [o.id, o])), bound = new Map<string, string>(l.plan.textures.map((t: any) => [t.operationId, t.textureGuid])), params: Array<[string, keyof Use]> = [];
+      for (const o of l.plan.operations) { const glsl = /glsl/i.test(o.nodeType); if (!glsl && !/^texture\.(sample|triplanar|flipbook)/.test(o.nodeType)) continue; samples++; kinds[o.nodeType] = (kinds[o.nodeType] ?? 0) + 1;
+        const k: keyof Use = glsl ? "other" : o.properties.colorSpace === "data" ? "data" : "color"; const seen = new Set(); const up = (x: any) => Object.values(x.inputs).flatMap((i: any) => i?.kind === "operation" ? [ops.get(i.operationId)] : []).filter((s: any) => s && (s.nodeType === "param.texture" || bound.has(s.id)));
+        const queue: any[] = o.inputs.texture?.kind === "operation" ? [ops.get(o.inputs.texture.operationId)] : glsl ? up(o) : [o];
+        while (queue.length) { const s = queue.pop(); if (!s || seen.has(s.id)) continue; seen.add(s.id); if (bound.has(s.id)) note(bound.get(s.id)!, k, v.name); if (s.nodeType === "param.texture") params.push([String(s.properties.name), k]); else if (s !== o && s.inputs.texture?.kind === "operation") queue.push(ops.get(s.inputs.texture.operationId)); } }
+      roots.set(guid, params); }
+    for (const [, v] of docs) if (v.type === "MaterialInstance") { let parent = v.d.parentGuid; while (parent && docs.get(parent)?.type === "MaterialInstance") parent = docs.get(parent).d.parentGuid; for (const [n, k] of roots.get(parent) ?? []) { const val = v.d.parameters?.[n]; if (val?.kind === "texture" && val.textureAssetGuid) note(val.textureAssetGuid, k, v.name); } }
+    const head = (g: string) => reg.getByGuid(g)?.header, rows = [...use];
+    log({ kind, textures: all.filter((a) => a.header.type === "Texture").length, materials: [...docs.values()].filter((v) => v.type === "Material").length, instances: [...docs.values()].filter((v) => v.type === "MaterialInstance").length, failed, samples, kinds, sampled: rows.length,
+      colorOnly: rows.filter(([, u]) => u.color.size && !u.data.size).length, dataOnly: rows.filter(([, u]) => u.data.size && !u.color.size).map(([g, u]) => [head(g)?.name, [...u.data][0]]),
+      both: rows.filter(([, u]) => u.color.size && u.data.size).map(([g, u]) => ({ name: head(g)?.name, size: [head(g)?.payload.width, head(g)?.payload.height], color: [...u.color], data: [...u.data] })), glsl: rows.filter(([, u]) => u.other.size).map(([g]) => head(g)?.name) });
+    p.dispose();
+  }
+}, 400000);
