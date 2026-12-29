@@ -30,6 +30,7 @@ import { geometryBufferLayout, journalFollows, openRenderChangeReader, RenderCha
 import { framePoses, heldWorldMatrix, type FramePoses } from "./settled-poses";
 import { shadowMapChanges, type ShadowChangeRegion } from "./shadow-change-journal";
 import { ShadowTileChanges } from "./shadow-tile-changes";
+import { WORLD_BOUNDS_LENGTH } from "./world-bounds";
 import {
   boundsWithinShadowRange, casterWithinShadowRange, deformsWithinBounds, hasDeformingShadowBounds, posesWithinBounds, spotShadowCone, type ShadowCone,
 } from "./shadow-mesh-policy";
@@ -272,18 +273,17 @@ type SeenCaster = { revision: number; level: number | undefined; stamp: number; 
 
 /**
  * Whether a world sphere may touch the light-space rectangle of one cascade (its transform matrix, with the world
- * scales of its x and y axes at `2 * cascade` of `scales`). Depth is ignored: casters toward the light are clamped
+ * scales of its x and y axes at `2 * cascade` of `scales`). The sphere is where `worldBounds` keeps it, at 6 to 9: every
+ * caster is asked for every cascade, and numbers passed one by one would each be allocated. Depth is ignored: casters toward the light are clamped
  * into the map.
  */
 function reachesCascadeRectangle(
   m: ArrayLike<number>,
   scales: Float64Array,
   cascade: number,
-  centerX: number,
-  centerY: number,
-  centerZ: number,
-  radius: number,
+  sphere: ArrayLike<number>,
 ): boolean {
+  const centerX = sphere[6]!, centerY = sphere[7]!, centerZ = sphere[8]!, radius = sphere[9]!;
   const x = centerX * m[0]! + centerY * m[4]! + centerZ * m[8]! + m[12]!;
   const y = centerX * m[1]! + centerY * m[5]! + centerZ * m[9]! + m[13]!;
   // Negated so a non-finite value stays inside, never wrongly outside.
@@ -297,11 +297,10 @@ function reachesCascadeRectangle(
 function reachesCascade(
   matrices: readonly ArrayLike<number>[],
   scales: Float64Array,
-  center: Vector3,
-  radius: number,
+  sphere: ArrayLike<number>,
 ): boolean {
   for (let cascade = 0; cascade < matrices.length; cascade++)
-    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, center.x, center.y, center.z, radius)) return true;
+    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, sphere)) return true;
   return false;
 }
 
@@ -313,16 +312,14 @@ function reachesCascade(
 function cascadesDrawnInto(
   matrices: readonly ArrayLike<number>[],
   scales: Float64Array,
-  centerX: number,
-  centerY: number,
-  centerZ: number,
-  radius: number,
+  sphere: ArrayLike<number>,
   sizes: readonly number[],
   minTexels: number,
 ): number {
+  const radius = sphere[9]!;
   let reached = 0;
   for (let cascade = 0; cascade < matrices.length; cascade++)
-    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, centerX, centerY, centerZ, radius) &&
+    if (reachesCascadeRectangle(matrices[cascade]!, scales, cascade, sphere) &&
       // The cascade's axis scales are those `castsIntoCascade` takes the larger of (`cascadeTexelScale`).
       (!minTexels || cascade === 0 || castsIntoCascade(Math.max(scales[2 * cascade]!, scales[2 * cascade + 1]!), radius, sizes[cascade]!, minTexels)))
       reached |= 1 << cascade;
@@ -391,6 +388,8 @@ export class ShadowMapRefresh {
   private localVisitCount = 0;
   private localVisit = 0;
   private readonly checkBox = new Float64Array(6);
+  /** Where the cascades' tests read a caster's bounds that no record holds, laid out as `worldBounds` gives them: numbers passed one by one would each be allocated. */
+  private readonly askedBounds = new Float64Array(WORLD_BOUNDS_LENGTH);
   /** Per cascaded map whose last refresh skipped its casters, the change log's end then (`trackCascades`). */
   private readonly cascadeSkipped = new WeakMap<RenderTargetTexture, number>();
   /** The cascaded refresh running found nothing changed since the frames it skipped. */
@@ -1586,23 +1585,26 @@ export class ShadowMapRefresh {
         reach = all;
         const bounds = matrices.length ? this.heldBounds(record) : null;
         if (bounds) {
-          reach = cascadesDrawnInto(matrices, this.cascadeScales, bounds[6]!, bounds[7]!, bounds[8]!, bounds[9]!, sizes, minTexels);
+          reach = cascadesDrawnInto(matrices, this.cascadeScales, bounds, sizes, minTexels);
           // As below: it is safe and rigid, so out of reach it is not drawn, and only its thin instances leave its bounds.
           if (!reach) continue;
           if (record.sourceShared?.thin) reach = all;
-          else if (shows && !(reach = shows.mask(reach, bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!, bounds[4]!, bounds[5]!))) continue;
+          else if (shows && !(reach = shows.mask(reach, bounds))) continue;
         } else if (matrices.length) {
           const sphere = mesh.getBoundingInfo().boundingSphere;
           const center = sphere.centerWorld;
           const radius = sphere.radiusWorld;
-          reach = cascadesDrawnInto(matrices, this.cascadeScales, center.x, center.y, center.z, radius, sizes, minTexels);
+          const asked = this.askedBounds;
+          asked[6] = center.x; asked[7] = center.y; asked[8] = center.z; asked[9] = radius;
+          reach = cascadesDrawnInto(matrices, this.cascadeScales, asked, sizes, minTexels);
           if (!reach) {
             // Deforming geometry is drawn into the cascades whatever its bounds: no
             // plane culls it, and its skin can leave its bind-pose bounds anywhere.
             // So a visible one within the shadow distance of the camera (or near a
             // rectangle) reaches; any other caster out of reach is not drawn.
             if (!record.unsafe || !hasDeformingShadowBounds(mesh)) continue;
-            if (!reachesCascade(matrices, this.cascadeScales, center, 2 * radius) && eye && !orthographic) {
+            asked[9] = 2 * radius;
+            if (!reachesCascade(matrices, this.cascadeScales, asked) && eye && !orthographic) {
               const limit = generator.shadowMaxZ + 2 * radius;
               const dx = center.x - eye.x;
               const dy = center.y - eye.y;
@@ -1618,7 +1620,8 @@ export class ShadowMapRefresh {
             reach = all;
           } else if (shows) {
             const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
-            if (!(reach = shows.mask(reach, min.x, min.y, min.z, max.x, max.y, max.z))) continue;
+            asked[0] = min.x; asked[1] = min.y; asked[2] = min.z; asked[3] = max.x; asked[4] = max.y; asked[5] = max.z;
+            if (!(reach = shows.mask(reach, asked))) continue;
           }
         }
         this.note(seen, mesh, record, level, quiet && !record.unsafe ? null : region, everywhere ? -1 : reach);

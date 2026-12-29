@@ -430,11 +430,14 @@ export function createShadowGenerator(
   return generator;
 }
 
+const askedBox = new Float64Array(6);
+
 /** Whether the shadow of `mesh`, whose bounds hold what it draws, can show where `cascade` is read (`CascadeReach.reaches`). */
 function reachesInBox(reach: CascadeReach, cascade: number, mesh: AbstractMesh, bounds: Float64Array | null): boolean {
-  if (bounds) return reach.reaches(cascade, bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!, bounds[4]!, bounds[5]!);
-  const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
-  return reach.reaches(cascade, min.x, min.y, min.z, max.x, max.y, max.z);
+  if (bounds) return reach.reaches(cascade, bounds);
+  const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox, box = askedBox;
+  box[0] = min.x; box[1] = min.y; box[2] = min.z; box[3] = max.x; box[4] = max.y; box[5] = max.z;
+  return reach.reaches(cascade, box);
 }
 
 /**

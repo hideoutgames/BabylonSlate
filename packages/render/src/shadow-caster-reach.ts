@@ -82,9 +82,10 @@ export class CascadeReach {
     return true;
   }
 
-  /** Whether a caster in the world box may shadow something `cascade` is read at. */
-  reaches(cascade: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
+  /** Whether a caster in the world box (its least x, y, z, then its greatest) may shadow something `cascade` is read at. */
+  reaches(cascade: number, box: ArrayLike<number>): boolean {
     if (cascade >= this.count) return true;
+    const minX = box[0]!, minY = box[1]!, minZ = box[2]!, maxX = box[3]!, maxY = box[4]!, maxZ = box[5]!;
     // How far the shadow of its highest point travels before nothing lies below it; without end where the sun does not shine down.
     const far = this.travel ? Math.max(0, maxY - this.floor) * this.travel : Infinity;
     const planes = this.planes;
@@ -98,9 +99,9 @@ export class CascadeReach {
   }
 
   /** `reached` (a bit per cascade) without the cascades the box's shadow cannot show in. */
-  mask(reached: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): number {
+  mask(reached: number, box: ArrayLike<number>): number {
     for (let cascade = 0; cascade < this.count; cascade++)
-      if (reached & (1 << cascade) && !this.reaches(cascade, minX, minY, minZ, maxX, maxY, maxZ)) reached &= ~(1 << cascade);
+      if (reached & (1 << cascade) && !this.reaches(cascade, box)) reached &= ~(1 << cascade);
     return reached;
   }
 }

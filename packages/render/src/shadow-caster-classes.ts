@@ -4,6 +4,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
+import { FrameSet } from "@haptic/core";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import { castsNoShadowDepth, drawsNoShadow } from "./shadow-mesh-policy";
 
@@ -38,7 +39,7 @@ export class ShadowCasterClasses {
   private readonly asked = new Set<AbstractMesh>();
   private readonly batches = new Map<AbstractMesh, Batch>();
   /** Casters to place at the next classification: new ones, and those the journal named. */
-  private readonly unplaced = new Set<AbstractMesh>();
+  private readonly unplaced = new FrameSet<AbstractMesh>();
   private blended: boolean | null = null;
   private checking: IterableIterator<AbstractMesh> | null = null;
   /** Answers the rotating check found changed with nothing having named them. */
