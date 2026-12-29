@@ -121,6 +121,7 @@ export { createSessionBoundaryClient } from "./session-boundary-client";
 export {
   GAME_WORKER_START_TIMEOUT_MS,
   GAME_WORKER_STOP_TIMEOUT_MS,
+  GAME_PAGE_STOP_TIMEOUT_MS,
   createGameWorkerHost,
   endGameWorker,
   type GameWorkerFailure,

@@ -196,6 +196,12 @@ export function createGameWorkerHost({ worker, describeFailure, onTrail, startWa
 export const GAME_WORKER_STOP_TIMEOUT_MS = 3_000;
 
 /**
+ * How long a page waits for a game it stops in another page, as the editor does for a Preview Build: that page's clock
+ * starts later, and the last save still comes through this one.
+ */
+export const GAME_PAGE_STOP_TIMEOUT_MS = GAME_WORKER_STOP_TIMEOUT_MS + 1_000;
+
+/**
  * Ends a game its host stops: End Play and On Game End run in the worker's stop phase and may write saves, so the worker
  * goes on until it reports `runtimeStopped` (the host then calls `finish`) or its time is up. `release` runs then, before
  * the worker is terminated: it lets go of what the saves needed. `ended` settles once the game can write no more.
