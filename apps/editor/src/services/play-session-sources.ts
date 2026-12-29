@@ -13,7 +13,7 @@ import { risingProgress, sourceFilesProgress, sourcePreparationProgress, type Ru
 import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
-import { playAssetPreparationErrorOf } from "./play-asset-problems";
+import { PlayAssetPreparationError, playAssetPreparationErrorOf } from "./play-asset-problems";
 import type {
   PlaySceneSourceLoader,
   PlaySessionOptions,
@@ -347,8 +347,15 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     ready: (guid) => publishedAssetStates.get(guid) === "ready",
     unavailable: "This Play session has no asset source loader.",
     // A preload is a latent spawn's (Spawn Actor, a Class load): it resolves with the actor's variants compiled.
-    load: options.acquireAssetSources ? async ({ assetGuids, ownerId, signal, priority, filesRead, prepared }) =>
-      prepareSources(await options.acquireAssetSources!([...assetGuids], { consumer: ownerId, signal, priority, onProgress: filesRead }), signal, true, priority, true, prepared) : null,
+    load: options.acquireAssetSources ? async ({ assetGuids, ownerId, signal, priority, filesRead, prepared }) => {
+      const sources = await options.acquireAssetSources!([...assetGuids], { consumer: ownerId, signal, priority, onProgress: filesRead });
+      try { return await prepareSources(sources, signal, true, priority, true, prepared); }
+      catch (error) {
+        // The loader's errors name their assets themselves; what fails after it, in the renderer or the game, names none.
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new PlayAssetPreparationError(reason, { assets: sources.coverage.describe(assetGuids), reason, cause: error });
+      }
+    } : null,
     failure: preloadFailure,
     started: ({ assetGuids }) => publishUnlessReady(assetGuids, "loading"),
     loaded: ({ assetGuids }) => publishAssetStates(assetGuids, "ready"),

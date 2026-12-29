@@ -100,6 +100,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   let finishesLate: boolean;
   /** The error the loads of an asset end with. */
   let failures: Map<string, Error>;
+  /** What the renderer ends its next preparation with. */
+  let drawFailure: Error | null;
   let present: ((error?: Error) => void) | null;
   let stage: SourceStage;
   let stopped: boolean;
@@ -161,7 +163,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   const holdDrawing = () => gated((wait) => { drawGate = wait; });
 
   beforeEach(async () => {
-    log = []; held = []; drawn = []; faults = []; scripts = new Map(); failures = new Map(); present = null;
+    log = []; held = []; drawn = []; faults = []; scripts = new Map(); failures = new Map(); present = drawFailure = null;
     gate = drawGate = SourceTestWorker.takes = null;
     finishesLate = stopped = false;
     asked = new Map(); users = new Set();
@@ -177,6 +179,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
           const entry = { guids: stage.rendered(sources) };
           if (drawGate) await drawGate;
           if (!finishesLate) signal?.throwIfAborted();
+          if (drawFailure) throw drawFailure;
           drawn.push(entry);
           return () => { if (drawn.includes(entry)) drawn.splice(drawn.indexOf(entry), 1); else faults.push(`drawn twice: ${entry.guids.join()}`); };
         },
@@ -326,6 +329,14 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await preload("b", "enemy", "broken");
       expect(results("b").at(-1)).toMatchObject({ assetLabel: 'Class "Enemy", Texture "Broken"' });
       expect(stage.live()).toEqual([]);
+    });
+
+    it("name the assets the game asked for when the renderer fails to prepare them", async () => {
+      drawFailure = new Error("Device lost.");
+      await preload("a", "enemy", "boss");
+      expect(results("a").at(-1)).toEqual({ type: "assetPreloadResult", preloadId: "a", success: false, error: "Device lost.", assetLabel: 'Class "Enemy", Class "Boss"' });
+      expect(state("enemy")).toBe("failed");
+      holdsNothing();
     });
 
     it("are loaded once when Play is asked twice under one name, and again in the player", async () => {
