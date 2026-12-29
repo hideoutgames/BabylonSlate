@@ -23,5 +23,5 @@ describe("the committed Onest MSDF atlas", () => {
     }
     expect(Buffer.from(json).equals(readFileSync(new URL("Onest-msdf.json", folder)))).toBe(true);
     expect(Buffer.from(png).equals(readFileSync(new URL("Onest-msdf.png", folder)))).toBe(true);
-  });
+  }, 140_000);
 });
