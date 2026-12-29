@@ -836,6 +836,8 @@ export function createMaterialPreviewPresenter(
     suspended?: () => boolean;
     /** Engine Settings Half Rate When Idle, polled by `present`. */
     idleHalfRate?: () => boolean;
+    /** The time, in ms, of the content the next frame draws; null while it has none. */
+    drawnTime?: () => number | null;
   } = {},
 ): MaterialPreviewPresenter {
   const maxSize = options.maxSize ?? MATERIAL_PREVIEW_MAX_SIZE;
@@ -922,6 +924,7 @@ export function createMaterialPreviewPresenter(
    */
   const drawnFrame = (size: { width: number; height: number }) => ({
     size, contentRevision, globalParameters: globalParameterDefaults.revision, mesh: host.meshKind,
+    timeMs: options.drawnTime?.() ?? null,
     settles: staticContent && options.settleWhen?.() !== false,
   });
 
@@ -984,6 +987,11 @@ export function createMaterialPreviewPresenter(
         blitter.put(ctx, buffer, width, height);
         // e2e telemetry: the mesh of the picture on the canvas, which follows the choice only frames later.
         if (frame.mesh && canvas.dataset.drawnMesh !== frame.mesh) canvas.dataset.drawnMesh = frame.mesh;
+        // e2e telemetry: the time of the picture on the canvas, which follows the playhead only frames later.
+        if (frame.timeMs !== null) {
+          const drawnMs = String(Math.round(frame.timeMs));
+          if (canvas.dataset.drawnMs !== drawnMs) canvas.dataset.drawnMs = drawnMs;
+        }
         readbackError = null;
         reportFailure();
         settle(frame);

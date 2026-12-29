@@ -200,6 +200,8 @@ test.describe("3D Empty Kenney Mannequin", () => {
       const match = /Frame (\d+)\/(\d+), (\d+)\/(\d+) ms/.exec((await position.textContent()) ?? "");
       return match ? { frame: Number(match[1]), frames: Number(match[2]), ms: Number(match[3]), duration: Number(match[4]) } : null;
     };
+    // The picture follows the playhead only once its frame is read back, which a slow GPU takes long over.
+    const playheadDrawn = async () => expect(canvas).toHaveAttribute("data-drawn-ms", String((await readout())!.ms), { timeout: 15_000 });
     const playing = (await readout())!;
     expect(playing.frames).toBeGreaterThan(1);
     await expect.poll(async () => (await readout())!.ms).not.toBe(playing.ms);
@@ -212,7 +214,7 @@ test.describe("3D Empty Kenney Mannequin", () => {
     await expect.poll(async () => (await readout())!.ms).toBe(0);
     await page.getByTestId("animation-preview-step").click();
     await expect.poll(async () => (await readout())!.frame).toBe(2);
-    await page.waitForTimeout(300);
+    await playheadDrawn();
     const start = await canvas.screenshot();
 
     // Halfway through the clip the Mannequin holds another pose; back at the same frame, the same one.
@@ -220,13 +222,13 @@ test.describe("3D Empty Kenney Mannequin", () => {
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(async () => (await readout())!.ms).toBeGreaterThan(playing.duration / 4);
     await expect(canvas).toHaveAttribute("data-playing", "false");
-    await page.waitForTimeout(300);
+    await playheadDrawn();
     expect((await canvas.screenshot()).equals(start)).toBe(false);
     await scrubber.focus();
     await page.keyboard.press("Home");
     await page.getByTestId("animation-preview-step").click();
     await expect.poll(async () => (await readout())!.frame).toBe(2);
-    await page.waitForTimeout(300);
+    await playheadDrawn();
     expect((await canvas.screenshot()).equals(start)).toBe(true);
   });
 });
