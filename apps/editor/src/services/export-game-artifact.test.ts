@@ -389,11 +389,15 @@ describe("exportProjectGameArtifact graph compile errors", () => {
     ({ guid, type: "Class", name, path: `assets/${folder}/${name}.class.hasset`, payload: wrongWire("flow.event.tick"), parentClass: "Actor" });
   const brokenAnimGraph: Saved = { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "assets/Game/Loco.anim3d.hasset",
     payload: { ...createDefaultAnimGraph("Loco", { dimension: "3d" }), animationObject: wrongWire("anim.event.update") } };
-  /** Exports the startup Scene Arena with `script` as its SceneScript, and every saved asset in assets/Game, which is always packaged. */
-  async function exportGame(saved: Saved[], { previewBuild = false, script }: { previewBuild?: boolean; script?: object } = {}) {
+  /**
+   * Exports the startup Scene Arena with `script` as its SceneScript, and every saved asset in assets/Game, which is always
+   * packaged. `fileCountWarn` is the export preset's File Count Warn.
+   */
+  async function exportGame(saved: Saved[], { previewBuild = false, script, fileCountWarn }: { previewBuild?: boolean; script?: object; fileCountWarn?: number } = {}) {
     const project = createEmptyProject("Compile Errors");
     project.settings.startupSceneGuid = "scene";
     project.settings.alwaysPackageFolders = ["assets/Game"];
+    if (fileCountWarn !== undefined) project.settings.exportPresets = [{ ...defaultExportPreset(), fileCountWarn }];
     const documents: Saved[] = [
       { guid: "scene", type: "Scene", name: "Arena", path: "assets/Arena.scene.hasset", payload: { ...createDefaultScene("3d"), ...(script ? { script } : {}) } },
       ...saved,
@@ -422,12 +426,15 @@ describe("exportProjectGameArtifact graph compile errors", () => {
 
   it.each([["a package", false], ["a Preview Build", true]])(
     "%s of a Class, a Scene script and an Animation Graph whose wire does not fit is made, and lists each error as Play's Compile Errors names it", async (_name, previewBuild) => {
-      const game = await exportGame([brokenClass("broken", "Broken", "Game"), brokenAnimGraph], { previewBuild, script: wrongWire("flow.event.tick") });
-      // The errors come first and alone: the Animation Graph's own warning (a Sequence Player with no Animation) is not one.
+      const game = await exportGame([brokenClass("broken", "Broken", "Game"), brokenAnimGraph],
+        { previewBuild, script: wrongWire("flow.event.tick"), fileCountWarn: 1 });
+      // The errors come first, before the export's own warnings, and alone: the Animation Graph's own warning (a
+      // Sequence Player with no Animation) is not one.
       expect(game.warnings).toEqual([
         classError("Broken"),
         'Scene "Arena" has a compile error at "Branch": "Delta Seconds" of Event Tick is a Float, which does not connect to "Condition" (Bool) on Branch.',
         '3D Animation Graph "Loco" has a compile error at "Branch": "Delta Seconds" of Event Update Animation is a Float, which does not connect to "Condition" (Bool) on Branch.',
+        expect.stringMatching(/^Export file count \d+ exceeds the warning threshold of 1\.$/),
       ]);
       // The game holds every script, the faulty ones included.
       expect(game.manifest.assets.filter((entry) => entry.type === "CompiledScript")).toHaveLength(3);
@@ -441,10 +448,21 @@ describe("exportProjectGameArtifact graph compile errors", () => {
     expect((await exportGame([fine])).warnings).toEqual([]);
   });
 
-  it("leaves out an error that does not stop Play: a wire to a pin its node no longer has", async () => {
-    // Compiler Results lists it, Play's Compile Errors does not (`isBlockingError`).
+  it("names the asset alone for an error that is at no node, and ends it as a sentence", async () => {
+    // Two Event Dispatchers whose names give one identifier: the message itself has no full stop.
+    const twins = { nodes: [], edges: [], members: [
+      { id: "d1", kind: "dispatcher", name: "On Hit", pins: [] },
+      { id: "d2", kind: "dispatcher", name: "On_Hit", pins: [] },
+    ] };
+    expect((await exportGame([{ ...brokenClass("twins", "Twins", "Game"), payload: twins }])).warnings).toEqual([
+      'Class "Twins" has a compile error: Event Dispatchers "On Hit" and "On_Hit" compile to the same name "On_Hit"; rename one of them.',
+    ]);
+  });
+
+  it("leaves out an error that does not stop Play: an execution wire to a pin its node no longer has", async () => {
+    // Compiler Results lists it as an error, Play's Compile Errors does not (`isBlockingError`).
     const stale = { ...wrongWire("flow.event.tick") };
-    stale.edges = [stale.edges[0]!, { ...stale.edges[1]!, sourceHandle: "gone" }];
+    stale.edges = [{ ...stale.edges[0]!, targetHandle: "gone" }];
     expect((await exportGame([{ ...brokenClass("stale", "Stale", "Game"), payload: stale }])).warnings).toEqual([]);
   });
 });
