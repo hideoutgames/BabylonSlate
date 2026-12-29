@@ -16,7 +16,9 @@ Choose **Play** under **Play Mode** to return to normal Play.
 2. The **Preparing Preview** dialog steps through **Saving**, **Collecting Assets**, **Compiling**, **Writing Pack** and **Launching**. You can cancel until the game launches.
 3. The packaged game opens over the editor.
 
-If packaging fails, **Preview Build Failed** names the step and the reason, with **Retry** and **Close**. Warnings, such as a high file count, go to the **Output Log**.
+If packaging fails, **Preview Build Failed** names the step and the reason, with **Retry** and **Close**. Warnings, such as a high file count, go to the **Output Log**, each on a line that starts with **Preview Build warning**.
+
+A graph with compile errors does not stop a Preview Build, though it stops Play with **Compile Errors**: the game starts at once, with the errors as they are, and each one is among those warnings ([which errors stop packaging](index.md#package-the-game)).
 
 The game starts from the open scene while **Start in Open Scene** is on, and from the **Startup Scene** otherwise. Without a usable scene, Haptic asks you to set a Startup Scene.
 

@@ -19,9 +19,16 @@
 
 The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the **Display Name** from **App Identity**, or the project name when it is empty. For desktop ZIPs, see [Desktop games](#desktop-games).
 
-If packaging fails, the reason appears in the **Packaging** window. A part of the player that does not download fails the packaging and is named there, so check your connection and package again. An error in something the game includes, such as a graph that does not compile, a [Behaviour Tree](../assets/behaviour-tree.md) with a node that has no children or a Timeline Clip error, stops packaging and a [Preview Build](preview-build.md), as it stops Play. The message names the asset.
+If packaging fails, the reason appears in the **Packaging** window. A part of the player that does not download fails the packaging and is named there, so check your connection and package again. An error that would leave the game unable to be built or to start stops packaging and a [Preview Build](preview-build.md), and the message names the asset. These errors do:
+
+- A graph that cannot be turned into code, or a [Code](../scripting/code.md) asset with an error in its source.
+- A Save Game node that names a field the default Save Game no longer has.
+- An error in a Scene, Scene Layer or Timeline Clip the game includes, or in a [Behaviour Tree](../assets/behaviour-tree.md) it includes, such as a node that has no children. Play lists these as **Content Errors**.
+- A Project Setting that names an asset that no longer exists, or an asset the game requires that is missing or cannot be read.
 
 Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **N Packaging Warnings**, and each one also goes to the **Output Log**.
+
+A graph's other compile errors are warnings here, though they stop Play. They are the errors Play's **Compile Errors** dialog lists, such as a wire between two pins whose types do not fit, in a Class, a Scene's or Scene Layer's script or an Animation Graph the game includes. Packaging and a Preview Build make the game with them, as **Play Anyway** plays with them, and list each one first among the warnings with its asset and node: `Class "Hero" has a compile error at "Branch":`, then the message **Compiler Results** shows. A graph the game leaves out is not listed. Fix them before you ship: [Diagnostics](../scripting/diagnostics.md) says what each one means.
 
 A Material that does not compile is a warning too, naming the Material and the node at fault. The package still runs: objects that use the Material draw a [pink and black checkerboard](../graphics/materials.md#materials-that-do-not-compile). Packaging does not compile shaders itself: it knows of an error that already appeared since you opened Haptic, in a preview, the viewport or Play, so run each Scene in Play before you package.
 

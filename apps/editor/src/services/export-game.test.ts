@@ -1072,7 +1072,8 @@ describe("collectAndExportGame", () => {
       nodes: [{ id: "start", type: event, position: at, data: {} }, { id: "broken", type: "test.exportCodegenFailure", position: at, data: {} }],
       edges: [{ id: "exec", source: "start", target: "broken", sourceHandle: "execOut", targetHandle: "execIn" }],
     });
-    // Delta Seconds, a number, into a Branch's Bool.
+    // Delta Seconds, a number, into a Branch's Bool: a compile error Play stops on. This compile exports it; the export
+    // that calls it then lists the error with its warnings (`exportCompileErrors`, tested with `exportProjectGameArtifact`).
     const mismatch = (event: string) => ({
       nodes: [{ id: "start", type: event, position: at, data: {} }, { id: "branch", type: "flow.branch", position: at, data: {} }],
       edges: [
