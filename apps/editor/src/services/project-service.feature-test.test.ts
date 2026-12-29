@@ -72,7 +72,7 @@ import {
   validateParticleGraphDocument,
 } from "@haptic/particle-graph";
 import { physicsActorsDiagnostics } from "@haptic/physics";
-import { loadCompiledModule, ScriptHost } from "@haptic/runtime";
+import { createInProcessRuntime, loadCompiledModule, ScriptHost } from "@haptic/runtime";
 import { requiredGameAssets, type GameManifest } from "@haptic/exporter";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
 import {
@@ -115,10 +115,10 @@ import { createPlayContentService } from "./play-content-service";
 import { CONTENT_DIAGNOSTIC_TYPES } from "../lib/content-diagnostics";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { ProjectService } from "./project-service";
-import { classIdForGraphPath } from "./script-compiler";
+import { classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
 import { SourceControlService } from "./source-control-service";
 import { compileBothWays } from "../testing/compile-both-ways";
-import { emptySaveStorage, runProjectScene } from "../testing/run-project-scene";
+import { emptySaveStorage, runProjectScene, standInPose } from "../testing/run-project-scene";
 
 /** Three seconds of Play: past every probe's Delay, the Game Instance's spawn and console command, and the streamed room. */
 const PLAY_TICKS = 180;
@@ -1373,6 +1373,51 @@ describe("FeatureTest starter", () => {
       expect(run.logs.filter((log) => log.includes("FT_MatDecal") && log.includes("was not loaded with this"))).toEqual([]);
     }, 120_000);
   }
+
+  // Its ragdoll falls to the same side each round and it stands up where it lies, so without a way back it walks off
+  // its floor within minutes of Play, long after the headless play of the whole scene above has ended.
+  it("starts every round of the Stumbler on its place, however far it fell to one side", async () => {
+    const ROUNDS = 40; // It left the floor in the 34th.
+    const main = FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "main")!;
+    const scene = (await reopened.loadDocument("scene", main.path)) as SerializedScene;
+    const actors = ["ft-movement-floor", "ft-phys-stumbler"].map((id) => scene.actors.find((entry) => entry.id === id)!);
+    const asset = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === "FT_PhysStumbler")!;
+    const content = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+    const problems: string[] = [];
+    let rounds = 0;
+    const runtime = createInProcessRuntime({ seed: 1, playScene: { ...scene, actors }, onCommand: (command) => {
+      if (command.type === "diagnostic") problems.push(command.message);
+      if (command.type === "print" && command.message === "FT_PhysStumbler went limp, stood up and walked on") rounds += 1;
+      if (command.type !== "captureRagdollPose") return;
+      // Each bone 5 cm further to the side than the one below: the body topples that way.
+      const pose = standInPose(runtime, command);
+      pose.bones?.forEach((bone, index) => { bone.position.x += index * 5; });
+      queueMicrotask(() => runtime.applyRagdollPoseCaptured(pose));
+    } });
+    try {
+      await runtime.loadScripts(compileGraphDocuments([{ path: asset.path, content, parentClassId: "Actor" }]));
+      await runtime.loadPhysics();
+      runtime.realizePlayWorld();
+      runtime.start();
+      const stumbler = runtime.getWorld().findActor("ft-phys-stumbler")!;
+      const [x, , z] = actors[1]!.transform.position;
+      let farthest = 0;
+      for (let tick = 0, seen = 0; tick < 200 * ROUNDS && rounds < ROUNDS && problems.length === 0; tick++) {
+        runtime.tick();
+        // The graph's waits go on in microtasks.
+        for (let turn = 0; turn < 3; turn++) await Promise.resolve();
+        if (rounds === seen) continue;
+        seen = rounds;
+        farthest = Math.max(farthest, Math.hypot(stumbler.transform.position.x - x, stumbler.transform.position.z - z));
+      }
+      expect(problems).toEqual([]);
+      expect(rounds).toBe(ROUNDS);
+      // Centimetres; a step of its walk is 2.5.
+      expect(farthest).toBeLessThan(10);
+    } finally {
+      runtime.stop();
+    }
+  }, 30_000);
 
   // A packaged game keeps its saves, where Play wipes them first (Wipe Preview Saves on Play).
   it("plays main again on the saves of the time before, as a packaged game's next launch does", async () => {

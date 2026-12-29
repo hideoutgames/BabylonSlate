@@ -625,11 +625,13 @@ async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<Pla
  * Movement beside a Ragdoll: the Mannequin walks, goes limp in its stride, stands up where it lies and walks back,
  * over and over. Its Tick holds the Movement input throughout, which moves nothing while the body is limp. Begin Play
  * asserts that Movement rests then and that it walks again on the ground after; the round waits for the ragdoll to be
- * active, since the renderer captures its pose first.
+ * active, since the renderer captures its pose first. Each round ends back where it was placed: it stands up where its
+ * body slid to, a little to the side each time, and would otherwise walk off its floor within minutes.
  */
 async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
   const setInput = movementFunction("Set Movement Input");
   const heading = varMember("ft-phys-var-stumbler-direction", "Direction", "float", 1, { category: "Stumbler" });
+  const origin = varMember("ft-phys-var-stumbler-origin", "Origin", "vec3", { x: 0, y: 0, z: 0 }, { category: "Stumbler" });
   const ragdoll = comp("prefab-ragdoll", "RagdollComponent", { enabled: false }, undefined, { name: "Ragdoll" });
   parseRagdollProperties(ragdoll.properties);
   const components: SerializedComponent[] = [
@@ -642,7 +644,7 @@ async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
     ragdoll,
   ];
   const graph = classGraph({
-    members: [heading],
+    members: [heading, origin],
     components,
     nodes: [
       gNode("tick", "flow.event.tick", 0, 0),
@@ -651,7 +653,9 @@ async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("movement", "component.getNamed", 220, 320, { componentClassId: "MovementComponent", implicitSelf: true }),
       componentCall("drive", 460, 0, "MovementComponent", setInput),
 
-      gNode("begin", "flow.event.beginPlay", 0, 560),
+      gNode("begin", "flow.event.beginPlay", -480, 560),
+      gNode("placed", "transform.getLocation", -480, 720),
+      setVar("set-origin", origin, -240, 560),
       gNode("walk", "timers.delay", 240, 560, { "default:duration": STUMBLER.walkSeconds }),
       gNode("ragdoll", "component.getNamed", 480, 720, { componentClassId: "RagdollComponent", implicitSelf: true }),
       setComponentVar("go-limp", "RagdollComponent", "enabled", 720, 560, true),
@@ -679,6 +683,8 @@ async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
       getComponentVar("grounded", "MovementComponent", "isGrounded", 3360, 860),
       gNode("assert-grounded", "debug.assert", 3360, 560, { "default:message": "The Stumbler did not stand up on the ground" }),
       printString("heard", 3600, 560, "FT_PhysStumbler went limp, stood up and walked on"),
+      getVar("get-origin", origin, 3840, 720),
+      gNode("return", "transform.setLocation", 3840, 560),
     ],
     edges: [
       gWire("tick", "execOut", "drive", "exec"),
@@ -686,7 +692,9 @@ async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
       gWire("forward", "out", "drive", "direction"),
       gWire("movement", "out", "drive", "target"),
 
-      gExec("begin", "walk"),
+      gExec("begin", "set-origin"),
+      gWire("placed", "out", "set-origin", "value"),
+      gExec("set-origin", "walk"),
       gExec("walk", "go-limp"),
       gWire("ragdoll", "out", "go-limp", "target"),
       gExec("go-limp", "lie"),
@@ -720,7 +728,9 @@ async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
       gWire("movement", "out", "grounded", "target"),
       gWire("grounded", "value", "assert-grounded", "condition"),
       gExec("assert-grounded", "heard"),
-      gExec("heard", "walk"),
+      gExec("heard", "return"),
+      gWire("get-origin", "value", "return", "location"),
+      gExec("return", "walk"),
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysStumbler", parentClass: "Actor", graph });
