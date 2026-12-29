@@ -19,7 +19,7 @@ import { sceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { createPooledPrimitiveVisual, setScenePrimitiveLods } from "./pooled-primitive-visual";
 import { pooledLeafOf } from "./pooled-visuals";
 import { updateSceneRenderingSettings } from "./render-settings";
-import { setMeshWindingTurned } from "./lattice-deformer-binding";
+import { setLatticeBinding, setMeshWindingTurned, type LatticeBinding } from "./lattice-deformer-binding";
 import { noteRenderChange } from "./render-change-journal";
 
 type Internals = {
@@ -404,7 +404,8 @@ describe("lean render preparation", () => {
     w.list.length = 0;
     const [first, second, third] = ["first", "second", "third"].map((name) => source.createInstance(name));
     w.list.push(first!, second!, third!);
-    const cage = {};
+    const cage: LatticeBinding = { active: true, revision: () => 0, widens: () => true, bindEffect() {}, bindBuffer() {} };
+    for (const mesh of [source, first!, second!, third!]) setLatticeBinding(mesh, cage);
     const turn = (turned: boolean, ...meshes: AbstractMesh[]) => { for (const mesh of meshes) setMeshWindingTurned(mesh, cage, turned); };
     for (let frame = 0; frame < 3; frame++) w.prepare();
     expect(w.opaque()).toEqual(["source"]);

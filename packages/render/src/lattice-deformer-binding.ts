@@ -69,27 +69,30 @@ export function hasBoundedLatticeDeformer(mesh: AbstractMesh): boolean {
 /** Babylon's sign of a mesh's world matrix, which every pass that culls by winding asks. */
 type Determined = { _getWorldMatrixDeterminant(): number };
 /** The meshes whose winding is turned round, each with the cage that turns it. */
-const turnedBy = new WeakMap<AbstractMesh, object>();
+const turnedBy = new WeakMap<AbstractMesh, LatticeBinding>();
+/** Whether a cage turns `mesh` itself, as long as the mesh is still under it: one re-parented away is right at once. */
+function turnedItself(mesh: AbstractMesh): boolean {
+  const cage = turnedBy.get(mesh);
+  return cage !== undefined && meshLatticeBinding(mesh) === cage;
+}
 /** Whether the draws of `mesh` turn its winding for a cage. A level of detail answers by its master, as Babylon does. */
 export function meshWindingTurned(mesh: AbstractMesh): boolean {
-  return turnedBy.has(mesh) || (!!mesh._masterMesh && turnedBy.has(mesh._masterMesh));
+  return turnedItself(mesh) || (!!mesh._masterMesh && turnedItself(mesh._masterMesh));
 }
-/** Stands in for `_getWorldMatrixDeterminant` on a turned mesh: Babylon's own answer with its sign turned, once. */
+/**
+ * Stands in for `_getWorldMatrixDeterminant` on a mesh that a cage turned once, for good (a property taken off again
+ * slows every read of the mesh): Babylon's own answer, with its sign turned once while a cage turns the mesh.
+ */
 function turnedDeterminant(this: AbstractMesh & Determined): number {
   const own = (Object.getPrototypeOf(this) as Determined)._getWorldMatrixDeterminant.call(this);
-  return this._masterMesh && turnedBy.has(this._masterMesh) ? own : -own;
+  return (this._masterMesh && turnedItself(this._masterMesh)) || !turnedItself(this) ? own : -own;
 }
 /** Has every pass draw `mesh` with its winding turned round, for a `cage` that turns the whole of it into its mirror image, or no longer. */
-export function setMeshWindingTurned(mesh: AbstractMesh, cage: object, turned: boolean): void {
+export function setMeshWindingTurned(mesh: AbstractMesh, cage: LatticeBinding, turned: boolean): void {
   if (turned === (turnedBy.get(mesh) === cage)) return;
-  const determined = mesh as unknown as Partial<Determined>;
-  if (turned) {
-    turnedBy.set(mesh, cage);
-    determined._getWorldMatrixDeterminant = turnedDeterminant;
-  } else {
-    turnedBy.delete(mesh);
-    delete determined._getWorldMatrixDeterminant;
-  }
+  if (!turned) { turnedBy.delete(mesh); return; }
+  turnedBy.set(mesh, cage);
+  (mesh as unknown as Determined)._getWorldMatrixDeterminant = turnedDeterminant;
 }
 /** `hapticLatticeEnabled`: 0 without a cage, 1 under one, 2 under one whose mirror the draw's winding follows already. */
 function latticeState(binding: LatticeBinding | undefined, mesh: AbstractMesh | undefined): number {
