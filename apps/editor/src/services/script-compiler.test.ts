@@ -1348,6 +1348,19 @@ describe("script compiler service", () => {
 });
 
 describe("graphCompileSignature", () => {
+  it("writes out where a Data Tree's entries are once, and still changes with them", () => {
+    let written = 0;
+    const paths = (sword: string) => Object.defineProperty({ e: sword }, "toJSON", { value() { written += 1; return { e: sword }; } }) as { e: string };
+    const signature = (dataEntryPaths: object) => graphCompileSignature([{ path: "a.class.hasset", content: tickToLog }], undefined, undefined, undefined, { enums: {}, structs: {}, dataEntryPaths } as never);
+    const sword = { name: "Items", paths: paths("Sword") };
+    const first = signature({ items: sword });
+    // A new index around the same tree, as every keystroke builds one.
+    expect(signature({ items: sword })).toBe(first);
+    expect(written).toBe(1);
+    expect(signature({ items: { name: "Items", paths: paths("Blade") } })).not.toBe(first);
+    expect(signature({ items: { ...sword, name: "Things" } })).not.toBe(first);
+  });
+
   it("requires recompilation after tag changes but ignores registry order and allocation state", () => {
     const documents = [{ path: "assets/Tags.class.hasset", content: tagMatchGraph() }];
     const compiled = graphCompileSignature(documents, undefined, stateTags);

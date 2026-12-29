@@ -312,6 +312,31 @@ export function slotValueForRuntime(slot: TypedValueSlot, value: unknown, schema
   return mapTypedValuesInSlot(slot, value, schemaFieldsOf(schemas), (entry, guid) => enumValueForRuntime(entry, guid, schemas.enums), runtimeFieldKeys(schemas));
 }
 
+/** Per set of Structures, whether each one's values can hold a Data Tree Entry. */
+const entryHolders = new WeakMap<object, Map<string, boolean>>();
+
+/** Whether a value of `slot` can hold a Data Tree Entry at any depth, by its type alone: most values need no look inside. */
+function slotHoldsDataTreeEntries(slot: TypedValueSlot, structs: TypeSchemas["structs"]): boolean {
+  let known = entryHolders.get(structs);
+  if (!known) entryHolders.set(structs, known = new Map());
+  const reached = new Set<string>();
+  const holds = (typed: TypedValueSlot): boolean => [[typed.typeId, typed.typeClassId], [typed.keyTypeId, typed.keyTypeClassId]].some(([type, guid]) => {
+    if (type !== "struct" || !guid) return false;
+    if (guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) return true;
+    const verdict = known.get(guid);
+    if (verdict !== undefined) return verdict;
+    if (reached.has(guid)) return false;
+    reached.add(guid);
+    const found = structs[guid]?.fields.some(holds) ?? false;
+    if (found) known.set(guid, true);
+    return found;
+  });
+  const found = holds(slot);
+  // Only a whole search that found nothing rules out every Structure it reached.
+  if (!found) for (const guid of reached) known.set(guid, false);
+  return found;
+}
+
 /** What translating stored values reads: Enums, Structures and where Data Tree entries are now. */
 type ValueSchemas = Pick<TypeSchemas, "enums" | "structs" | "dataEntryPaths">;
 
@@ -327,18 +352,22 @@ function dataTreeEntryRecords(next: (record: Record<string, unknown>) => Record<
 
 /**
  * `RUNTIME_FIELD_KEYS`, a Data Tree Entry holds its entry's current path and no id, and a field whose stored value its
- * retyped field no longer takes holds the field's default as the game reads it.
+ * retyped field no longer takes holds the field's default as the game reads it. `onDataTreeEntry` hears the path of each
+ * Data Tree Entry met: all that the result takes from `dataEntryPaths`.
  */
-export function runtimeFieldKeys(schemas: ValueSchemas): FieldKeys {
+export function runtimeFieldKeys(schemas: ValueSchemas, onDataTreeEntry?: (path: string) => void): FieldKeys {
   return {
     ...RUNTIME_FIELD_KEYS,
-    visitRecord: dataTreeEntryRecords((record) =>
-      ({ Tree: normalizeDataTreeEntryRef(record).Tree, Entry: resolveDataTreeEntryRef(record, schemas.dataEntryPaths).path })),
+    visitRecord: dataTreeEntryRecords((record) => {
+      const { path } = resolveDataTreeEntryRef(record, schemas.dataEntryPaths);
+      onDataTreeEntry?.(path);
+      return { Tree: normalizeDataTreeEntryRef(record).Tree, Entry: path };
+    }),
     misfitField: (field, structGuid) => {
       const declared = schemas.structs[structGuid]?.fields.find((entry) => structFieldKey(entry) === structFieldKey(field));
       if (!declared) return null;
       const stored = structInstanceDefault([declared], schemas as TypeSchemas, new Set([structGuid]))[structFieldKey(declared)];
-      return slotValueForRuntime(declared, stored, schemas);
+      return mapTypedValuesInSlot(declared, stored, schemaFieldsOf(schemas), (entry, guid) => enumValueForRuntime(entry, guid, schemas.enums), runtimeFieldKeys(schemas, onDataTreeEntry));
     },
   };
 }
@@ -362,7 +391,7 @@ export function documentFromRuntimeFieldKeys(schemas: Pick<TypeSchemas, "dataEnt
  * values naming one entry by its old and its new path are the same value in this form. Otherwise `value` itself.
  */
 export function currentDataEntriesIn(slot: TypedValueSlot, value: unknown, schemas: Pick<TypeSchemas, "structs" | "dataEntryPaths">): unknown {
-  if (!schemas.dataEntryPaths || !slotHoldsTypedValues(slot)) return value;
+  if (!schemas.dataEntryPaths || !slotHoldsDataTreeEntries(slot, schemas.structs)) return value;
   return mapTypedValuesInSlot(slot, value, schemaFieldsOf(schemas), (entry) => entry, {
     ...DOCUMENT_FIELD_KEYS, visitRecord: dataTreeEntryRecords((record) => currentDataTreeEntryRef(record, schemas.dataEntryPaths)),
   });
@@ -435,7 +464,7 @@ export function missingDataEntryIn(
   value: unknown,
   schemas: Pick<TypeSchemas, "structs" | "dataEntryPaths">,
 ): MissingDataEntry | null {
-  if (!schemas.dataEntryPaths || !slotHoldsTypedValues(slot)) return null;
+  if (!schemas.dataEntryPaths || !slotHoldsDataTreeEntries(slot, schemas.structs)) return null;
   let missing: MissingDataEntry | null = null;
   mapTypedValuesInSlot(slot, value, schemaFieldsOf(schemas), (entry) => entry, {
     ...DOCUMENT_FIELD_KEYS,

@@ -24,7 +24,7 @@ import { useExtensionAssetTypes } from "../components/use-extension-asset-types"
 import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
 import { DataEntryPathsContext, DataTreesContext } from "./data-tree-catalog-context";
-import { collectDataGraphAssets, dataEntryPathsOf, dataGraphAssetCreateOptions, type DataGraphAssetEntry } from "../lib/data-graph";
+import { collectDataGraphAssets, dataEntryPathsOf, dataGraphAssetCreateOptions, sameDataEntryPaths, type DataGraphAssetEntry } from "../lib/data-graph";
 
 const ENUM_KINDS = ["enum"] as const;
 const DATA_TREE_KINDS = ["data-tree"] as const;
@@ -222,7 +222,7 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
   const lastPaths = useRef<DataEntryPaths | undefined>(undefined);
   const dataEntryPaths = useMemo(() => {
     const next = dataEntryPathsOf(dataTrees);
-    if (JSON.stringify(next) !== JSON.stringify(lastPaths.current)) lastPaths.current = next;
+    if (!sameDataEntryPaths(next, lastPaths.current)) lastPaths.current = next;
     return lastPaths.current;
   }, [dataTrees]);
   const catalogs = useMemo<GraphPinDefaultCatalogs>(() => ({

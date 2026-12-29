@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { capturedDocumentValues, documentValuesForDocument, documentValuesForRuntime, missingEnumMembersInDocument, runtimeValueContextFromAssets, runtimeValueContextKey, structValueProblemsInDocument } from "./runtime-document-values";
+import { capturedDocumentValues, documentValuesForDocument, documentValuesForRuntime, missingEnumMembersInDocument, runtimeValueContextFromAssets, runtimeValueContextKey, storedRecordProblemsInDocument } from "./runtime-document-values";
 import { classGraphFromHeaderPayload } from "./logic-graph-document";
 
 /** Team (Red `m-red`, Navy `m-blue`), Hero (Side, Team) and a Blackboard with a Team key. */
@@ -89,7 +89,7 @@ describe("Timeline Clip assets", () => {
     const copies = vi.spyOn(globalThis, "structuredClone");
     try {
       expect(missingEnumMembersInDocument(clip, context)).toHaveLength(1);
-      expect(structValueProblemsInDocument(clip, context)).toEqual([]);
+      expect(storedRecordProblemsInDocument(clip, context).structs).toEqual([]);
       expect(copies).not.toHaveBeenCalled();
     } finally {
       copies.mockRestore();
@@ -186,11 +186,12 @@ describe("Data Tree Entry values", () => {
   const REF = { typeId: "struct", typeClassId: "engine:DataTreeEntry" };
   const items = (sword: string) => ({ kind: "dataTree", defaultDefinitionGuid: null, entries: [
     { id: "e-sword", parentId: null, name: sword, values: {} }, { id: "e-axe", parentId: null, name: "Axe", values: {} }] });
+  const HERO = { guid: "hero-class", type: "Class", path: "assets/Hero.class.hasset", payload: { nodes: [], edges: [], members: [
+      { id: "weapon", kind: "variable", name: "Weapon", ...REF }] } };
   /** A project with a Data Tree and a Class, and no Enum or Structure. */
   const project = runtimeValueContextFromAssets([
     { guid: "items", type: "DataTree", name: "Items", payload: items("Blade") },
-    { guid: "hero-class", type: "Class", path: "assets/Hero.class.hasset", payload: { nodes: [], edges: [], members: [
-      { id: "weapon", kind: "variable", name: "Weapon", ...REF }] } },
+    HERO,
     { guid: "board", type: "Blackboard", payload: { keys: [{ name: "Goal", type: { kind: "structRef", guid: REF.typeClassId } }] } },
   ], classGraphFromHeaderPayload);
   const stored = { Tree: "items", Entry: "Sword", EntryId: "e-sword" };
@@ -216,11 +217,17 @@ describe("Data Tree Entry values", () => {
     expect(read("TimelineClip3D", clip(stored))).toEqual(clip(now));
   });
 
-  it("changes its cache key when an entry is renamed, not when an entry's values change", () => {
-    const key = (payload: object) => runtimeValueContextKey(runtimeValueContextFromAssets([{ guid: "items", type: "DataTree", name: "Items", payload }], classGraphFromHeaderPayload));
-    const valued = items("Blade");
-    expect(key({ ...valued, entries: valued.entries.map((entry) => ({ ...entry, values: { x: 1 } })) })).toBe(key(valued));
-    expect(key(items("Sword"))).not.toBe(key(valued));
+  it("leaves Data Trees out of its cache key, and tells the translation's caller the path of each entry it handed the game", () => {
+    const from = (payload: object) => runtimeValueContextFromAssets([{ guid: "items", type: "DataTree", name: "Items", payload }, HERO], classGraphFromHeaderPayload);
+    expect(runtimeValueContextKey(from(items("Sword")))).toBe(runtimeValueContextKey(from(items("Blade"))));
+    const handed = (payload: unknown, sword: string) => {
+      const paths: string[] = [];
+      documentValuesForRuntime("Scene", payload, from(items(sword)), (path) => paths.push(path));
+      return paths;
+    };
+    expect(handed(scene(stored), "Blade")).toEqual(["Blade"]);
+    expect(handed(scene(stored), "Saber")).toEqual(["Saber"]);
+    expect(handed({ actors: [] }, "Blade")).toEqual([]);
   });
 
   it("Keep Simulation Changes keeps a value the game left alone, id included, and gives a changed one its own entry's id or none", () => {

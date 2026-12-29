@@ -5,6 +5,7 @@ import type { PinType } from "@haptic/scripting";
 import { GraphEditor, PinDefaultEditorContext, type PinDefaultEditorRequest } from "@haptic/graph-ui";
 import type { SerializedGraph } from "@haptic/core";
 import { GraphPinDefaultEditor, GraphPinDefaultsProvider, type GraphPinDefaultCatalogs } from "./graph-pin-defaults-provider";
+import { useDataEntryPaths } from "./data-tree-catalog-context";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -319,4 +320,25 @@ it("draws a Data Tree Entry pin's preview, where no picker is drawn, by the entr
   } }], edges: [] };
   render(<GraphPinDefaultsProvider><PinDefaultEditorContext.Provider value={undefined}><GraphEditor initialGraph={graph} onChange={vi.fn()} /></PinDefaultEditorContext.Provider></GraphPinDefaultsProvider>);
   expect(screen.getByText("Sword")).toBeTruthy();
+});
+
+it("hands its readers the same entry paths while only values change, without writing any out", () => {
+  const seen: unknown[] = [];
+  const Reader = () => { seen.push(useDataEntryPaths()); return null; };
+  const show = () => <GraphPinDefaultsProvider><Reader /></GraphPinDefaultsProvider>;
+  const edit = (name: string, x: number) => {
+    documents.openDocuments = [{ ref: { kind: "data-tree", path: "assets/Items.hasset" }, content: { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "stable-sword", parentId: null, name, values: { x } }] } }];
+  };
+  edit("Sword", 1);
+  const view = render(show());
+  const stringify = vi.spyOn(JSON, "stringify");
+  edit("Sword", 2);
+  view.rerender(show());
+  expect(seen.at(-1)).toBe(seen[0]);
+  edit("Blade", 2);
+  view.rerender(show());
+  expect(seen.at(-1)).toEqual({ items: { name: "Items", paths: { "stable-sword": "Blade" } } });
+  const written = stringify.mock.calls.filter(([value]) => seen.includes(value));
+  stringify.mockRestore();
+  expect(written).toEqual([]);
 });

@@ -918,6 +918,8 @@ async function acquirePlayAssetSourcesAttempt(
     });
     // Stored Enum values are member ids; the runtime reads names (`documentValuesForRuntime`, shared with Export).
     const runtimeValues = playRuntimeValueContext(host, documents);
+    // The entry paths each document took from the project's Data Trees; packed content depends on these alone of them.
+    const dataTreeEntries: Array<[guid: string, paths: string[]]> = [];
     const contentDiagnostics = await host.checkContent?.(order.map((guid) => {
       const { document } = documents.get(guid)!;
       return { guid, type: document.type, name: document.name, path: host.registry.getByGuid(guid)!.path, payload: document.payload };
@@ -935,7 +937,9 @@ async function acquirePlayAssetSourcesAttempt(
       documentBytes += documentByteEstimate(host, guid, document.payload);
       revisions.push([guid, preparedDocument.revision]);
       const type = document.type;
-      const payload = documentValuesForRuntime(type, document.payload, runtimeValues) as Record<string, unknown>;
+      const entryPaths: string[] = [];
+      const payload = documentValuesForRuntime(type, document.payload, runtimeValues, (path) => entryPaths.push(path)) as Record<string, unknown>;
+      if (entryPaths.length > 0) dataTreeEntries.push([guid, entryPaths]);
       (game.decodedPayloads as Map<string, unknown>).set(guid, payload);
       if (type === "Scene") {
         const landscape = collectLandscapeChunksForPlay(normalizeScene(payload), value.chunks);
@@ -1018,7 +1022,7 @@ async function acquirePlayAssetSourcesAttempt(
     options.signal.throwIfAborted();
     const cpuBytes = documentBytes * 8;
     const cachedContent = root ? await scope.acquire(root, {
-      key: `play-content:metadata-v2:${JSON.stringify([revisions.sort(([a], [b]) => a.localeCompare(b)), workingInputs, playPrefabTemplateInputs(host, documents), [...fontModes].sort(([a], [b]) => a.localeCompare(b)).map(([guid, modes]) => [guid, [...modes].sort()]), project.settings.fonts, project.settings.twoD, project.settings.audio.audioMixerGuid, runtimeValueContextKey(runtimeValues)])}`,
+      key: `play-content:metadata-v2:${JSON.stringify([revisions.sort(([a], [b]) => a.localeCompare(b)), workingInputs, playPrefabTemplateInputs(host, documents), [...fontModes].sort(([a], [b]) => a.localeCompare(b)).map(([guid, modes]) => [guid, [...modes].sort()]), project.settings.fonts, project.settings.twoD, project.settings.audio.audioMixerGuid, runtimeValueContextKey(runtimeValues), dataTreeEntries.sort(([a], [b]) => a.localeCompare(b))])}`,
       // Packing reads the documents decoded above and no source chunk, so the closure's source bytes are not its
       // working memory: charged here, every closure over the temporary budget would be refused whatever its files.
       estimate: { sourceBytes: 0, decodedBytes: cpuBytes, temporaryBytes: 0 },

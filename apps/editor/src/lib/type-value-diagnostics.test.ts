@@ -130,3 +130,15 @@ it("reports a stored Data Tree Entry whose entry is gone, by its place and its t
     ["warning", "data.missing_entry", "Progress › Favourite: 'Items' has no entry at 'Sword'. Choose an existing entry."],
   ]);
 });
+
+it("reads a document as often in a project with Data Trees as in one without", () => {
+  const items = { guid: "items", type: "DataTree", name: "Items", payload: { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "e", parentId: null, name: "Blade", values: {} }] } };
+  const stats = { guid: "stats", type: "Structure", name: "Stats", payload: { kind: "structure", fields: [{ id: "f", name: "Power", typeId: "int" }] } };
+  const reads = (...assets: Array<typeof items | typeof stats>) => {
+    let count = 0;
+    const payload = { get actors() { count += 1; return []; } };
+    storedTypeValueDiagnostics([{ type: "Scene", path: "a", name: "Arena", graphId: "g", payload }], runtimeValueContextFromAssets(assets, classGraphFromHeaderPayload));
+    return count;
+  };
+  expect(reads(stats, items)).toBe(reads(stats));
+});

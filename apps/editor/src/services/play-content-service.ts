@@ -1453,7 +1453,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * Play, out of the Homepage's preload.
    */
   const checkPlayContent = async (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Promise<Diagnostic[]> => {
-    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
+    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, dataTreeKeyOfRows, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
     const registry = projectService.registry;
     // An Animation Graph's variable defaults are among its own checks (`checkAnimGraphDocuments`).
     const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type) && !isAnimGraphAssetType(document.type));
@@ -1466,11 +1466,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path), knownClassLookup(assets));
     return [...treeDiagnostics, ...checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
-      if (cached && cached.key === `${key}\0${document.path}\0${document.name}`) return [...cached.diagnostics];
+      const rowsKey = () => `${key}\0${document.path}\0${document.name}\0${dataTreeKeyOfRows(document.payload, values)}`;
+      if (cached && cached.key === rowsKey()) return [...cached.diagnostics];
       const kind = documentKindForAssetType(document.type);
       const graphId = kind ? documentId({ kind, path: document.path }) : document.path;
       const diagnostics = contentDiagnostics({ type: document.type, path: document.path, name: document.name, graphId, payload: document.payload }, context);
-      contentCache.set(document.payload, { key: `${key}\0${document.path}\0${document.name}`, diagnostics });
+      contentCache.set(document.payload, { key: rowsKey(), diagnostics });
       return [...diagnostics];
     })];
   };

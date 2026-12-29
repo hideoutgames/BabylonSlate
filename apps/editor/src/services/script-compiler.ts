@@ -50,7 +50,7 @@ import {
 import { codeComponentMembers } from "../lib/component-graph-members";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
 import type { ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
-import { dataEntryPathsOf } from "../lib/data-graph";
+import { dataEntryPathsDigest, dataEntryPathsOf } from "../lib/data-graph";
 import { parentLookup } from "./graph-class-symbols";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { animVariableLookup, animVariablesFingerprint, type AnimVariableLookup } from "./anim-variable-nodes";
@@ -614,7 +614,7 @@ export function graphCompileSignature(
   inputAssets?: HydrateGraphOptions["inputAssets"],
   tagRegistry?: TagRegistry,
   dataAssets?: HydrateGraphOptions["dataAssets"],
-  typeSchemas?: Pick<HydrateGraphOptions, "enums" | "structs" | "dataDefinitions">,
+  typeSchemas?: Partial<TypeSchemas>,
   /** The project's Global Events: a graph using one compiles differently once its fields change. */
   globalEvents?: HydrateGraphOptions["globalEvents"],
   /** The default Save Game: a Get or Set Save node compiles differently once its field's type changes. */
@@ -635,7 +635,7 @@ export function graphCompileSignature(
   return JSON.stringify(
     inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined && globalEvents === undefined && saveGameDefinition === undefined
       ? (nodes === "[]" ? payload : { graphs: payload, ...extensionNodes })
-      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, saveGame: saveGameFingerprint(saveGameDefinition), ...(animGraphs?.some((entry) => Object.keys(entry.enums).length > 0) ? { animGraphs: fnv1a(JSON.stringify(animGraphs)) } : {}), ...extensionNodes },
+      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas: typeSchemas && { ...typeSchemas, dataEntryPaths: dataEntryPathsDigest(typeSchemas.dataEntryPaths) }, globalEvents, saveGame: saveGameFingerprint(saveGameDefinition), ...(animGraphs?.some((entry) => Object.keys(entry.enums).length > 0) ? { animGraphs: fnv1a(JSON.stringify(animGraphs)) } : {}), ...extensionNodes },
   );
 }
 

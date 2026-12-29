@@ -195,10 +195,11 @@ export const RUNTIME_VALUE_DOCUMENT_TYPES: ReadonlySet<string> = new Set([
 /**
  * `payload` (an asset document of `type`) with every stored Enum value as the game reads it, the member's name, and
  * every Structure value keyed by field name (a key no field has is left out). The input is never changed; a document
- * without any is returned as it is.
+ * without any is returned as it is. `onDataTreeEntry` hears the path of each Data Tree Entry the game is handed: all that
+ * the result takes from the project's Data Trees, for a cache of it beside `runtimeValueContextKey`.
  */
-export function documentValuesForRuntime(type: string, payload: unknown, context: RuntimeValueContext): unknown {
-  return translateDocumentValues(type, payload, context, "runtime");
+export function documentValuesForRuntime(type: string, payload: unknown, context: RuntimeValueContext, onDataTreeEntry?: (path: string) => void): unknown {
+  return translateDocumentValues(type, payload, context, "runtime", onDataTreeEntry);
 }
 
 /**
@@ -253,13 +254,13 @@ export function capturedDocumentValues(type: string, captured: unknown, stored: 
   return merge(translated, handed, stored, 0);
 }
 
-function translateDocumentValues(type: string, payload: unknown, context: RuntimeValueContext, direction: Direction): unknown {
+function translateDocumentValues(type: string, payload: unknown, context: RuntimeValueContext, direction: Direction, onDataTreeEntry?: (path: string) => void): unknown {
   if (!isRecord(payload) || !RUNTIME_VALUE_DOCUMENT_TYPES.has(type) || (!hasProjectTypes(context) && !holdsClassVariableReferences(payload))) return payload;
   const enums = context.schemas.enums;
   return mapDocumentTypedValues(payload, walkContext(context), direction === "runtime"
     ? (value, guid) => enumValueForRuntime(value, guid, enums)
     : (value, guid) => enumValueForDocument(value, guid, enums), undefined,
-  direction === "runtime" ? runtimeFieldKeys(context.schemas) : documentFromRuntimeFieldKeys(context.schemas));
+  direction === "runtime" ? runtimeFieldKeys(context.schemas, onDataTreeEntry) : documentFromRuntimeFieldKeys(context.schemas));
 }
 
 /**
@@ -603,45 +604,46 @@ export function missingEnumMembersInDocument(
   return found;
 }
 
+/** What one walk over a document's Structure records finds (`storedRecordProblemsInDocument`). */
+export type StoredRecordProblems = {
+  structs: Array<StructValueProblem & { location: StoredValueLocation }>;
+  dataEntries: Array<MissingDataEntry & { location: StoredValueLocation }>;
+  /** Whether the document holds a Data Tree Entry value: only then do the project's Data Trees decide these problems. */
+  holdsDataTreeEntries: boolean;
+};
+
 /**
  * The stored Structure values in a document that hold a key no field has (a deleted field's, which the game ignores) or
- * a value a retyped field no longer takes (the game uses the field's default): the same places `documentValuesForRuntime`
- * translates. Data entries are left to the Data editor's own issues (`unknown-field`, `type-mismatch`).
+ * a value a retyped field no longer takes (the game uses the field's default), and its Data Tree Entry values whose tree
+ * has the entry neither by id nor by path (`data.missing_entry`, once per place and entry): the same places
+ * `documentValuesForRuntime` translates. Data entries' fields are left to the Data editor's own issues (`unknown-field`,
+ * `type-mismatch`).
  */
-export function structValueProblemsInDocument(payload: unknown, context: RuntimeValueContext): Array<StructValueProblem & { location: StoredValueLocation }> {
-  const found: Array<StructValueProblem & { location: StoredValueLocation }> = [];
+export function storedRecordProblemsInDocument(payload: unknown, context: RuntimeValueContext): StoredRecordProblems {
+  const structs: StoredRecordProblems["structs"] = [];
+  const dataEntries = new Map<string, StoredRecordProblems["dataEntries"][number]>();
+  let holdsDataTreeEntries = false;
   let location: StoredValueLocation = { kind: "default", parts: [] };
-  const walk = { ...walkContext(context), onSlot: (next: StoredValueLocation) => { location = next; } };
+  const walk = { ...walkContext(context), entryFieldPlaces: true, onSlot: (next: StoredValueLocation) => { location = next; } };
   const schemas = { structs: { ...context.schemas.structs, ...context.schemas.dataDefinitions } };
   readDocumentTypedValues(payload, walk, () => {}, (record, structGuid) => {
+    if (structGuid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+      holdsDataTreeEntries = true;
+      const missing = missingDataEntryOf(record, context.schemas);
+      if (missing) dataEntries.set(JSON.stringify([location, missing.treeGuid, missing.path]), { ...missing, location });
+      return record;
+    }
     if (context.schemas.dataDefinitions?.[structGuid]) return record;
+    // A Data entry's Structure problems are named by the entry, whose field the Data editor shows.
+    const at = location.kind === "dataEntry" ? { ...location, parts: location.parts.slice(0, -1) } : location;
     for (const problem of structValueProblemsIn({ typeId: "struct", typeClassId: structGuid }, record, schemas)) {
-      if (problem.structGuid === structGuid && !found.some((entry) => JSON.stringify({ ...entry, location: undefined }) === JSON.stringify(problem))) {
-        found.push({ ...problem, location });
+      if (problem.structGuid === structGuid && !structs.some((entry) => JSON.stringify({ ...entry, location: undefined }) === JSON.stringify(problem))) {
+        structs.push({ ...problem, location: at });
       }
     }
     return record;
   });
-  return found;
-}
-
-/**
- * The stored Data Tree Entry values in a document whose entry is in its tree neither by id nor by path
- * (`data.missing_entry`), once per place and entry: the same places `documentValuesForRuntime` translates.
- */
-export function missingDataEntriesInDocument(
-  payload: unknown,
-  context: RuntimeValueContext,
-): Array<MissingDataEntry & { location: StoredValueLocation }> {
-  if (!context.schemas.dataEntryPaths) return [];
-  const found = new Map<string, MissingDataEntry & { location: StoredValueLocation }>();
-  let location: StoredValueLocation = { kind: "default", parts: [] };
-  readDocumentTypedValues(payload, { ...walkContext(context), entryFieldPlaces: true, onSlot: (next) => { location = next; } }, () => {}, (record, structGuid) => {
-    const missing = structGuid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID ? missingDataEntryOf(record, context.schemas) : null;
-    if (missing) found.set(JSON.stringify([location, missing.treeGuid, missing.path]), { ...missing, location });
-    return record;
-  });
-  return [...found.values()];
+  return { structs, dataEntries: [...dataEntries.values()], holdsDataTreeEntries };
 }
 
 /** Each Data Tree entry's Definition: its own, else the nearest ancestor's that has one (None is passed), else the tree's default. */
@@ -658,7 +660,11 @@ function dataTreeDefinitions(entries: readonly Record<string, unknown>[], treeDe
   return out;
 }
 
-/** A fingerprint of what the translation reads of project Enums, Structures and Data Trees, for caches of translated documents. */
+/**
+ * A fingerprint of what the translation reads of project Enums and Structures, for caches of translated documents. Data
+ * Trees are left out: a cache adds what its documents took from them (`onDataTreeEntry`, `dataEntryPathsDigest`), so a
+ * renamed entry leaves every other document's result in place.
+ */
 export function runtimeValueContextKey(context: RuntimeValueContext): string {
   const byGuid = <T,>(entries: Readonly<Record<string, T>>, engine: (guid: string) => boolean) => Object.entries(entries)
     .filter(([guid]) => !engine(guid))
@@ -666,6 +672,5 @@ export function runtimeValueContextKey(context: RuntimeValueContext): string {
   return JSON.stringify([
     byGuid(context.schemas.enums, isEngineEnumGuid).map(([guid, schema]) => [guid, schema.members.map((member) => [member.id ?? null, member.name])]),
     byGuid(context.schemas.structs, isEngineStructGuid).map(([guid, schema]) => [guid, schema.fields.map((field) => [field.id, field.name, field.typeId, field.typeClassId ?? null, field.container ?? null])]),
-    Object.entries(context.schemas.dataEntryPaths ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([guid, tree]) => [guid, tree.paths]),
   ]);
 }
