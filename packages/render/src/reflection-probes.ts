@@ -39,6 +39,7 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { admittedSceneMeshes } from "./scene-stream-admission";
 import { isSkyboxMesh } from "./skybox";
+import { withoutSkyHaze } from "./sky-fog";
 import { drawingMesh, isInstanceSource } from "./instance-source";
 
 /** Edits and mesh changes settle this long before probes recapture, so a drag recaptures once. */
@@ -581,7 +582,7 @@ export class ReflectionProbes {
     try {
       // A probe's capture samples nearest textures as without Pixel Art.
       setPixelArtTextureFilter(this.scene.getEngine(), false);
-      drawn = withDrawPass(this.scene.getEngine(), "probes", () => drawOutsideSceneView(this.scene, () => {
+      drawn = withDrawPass(this.scene.getEngine(), "probes", () => withoutSkyHaze(this.scene, () => drawOutsideSceneView(this.scene, () => {
         let ready = false;
         drawBorrowedTarget(this.scene, face, () => {
           const engine = this.scene.getEngine();
@@ -616,7 +617,7 @@ export class ReflectionProbes {
           engine.generateMipMapsForCubemap(texture.getInternalTexture()!);
         }, { restoreAlpha: true, wrapDrawFailure: false, message: "Reflection probe capture failed." });
         return ready;
-      }));
+      })));
     } catch (error) {
       probe.failed = true;
       console.warn(`[render] Reflection probe ${probe.id} capture failed: ${String(error)}`);

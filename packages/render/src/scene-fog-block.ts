@@ -15,7 +15,7 @@ import "@babylonjs/core/Shaders/ShadersInclude/fogFragmentDeclaration";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { isTwoDViewCamera } from "./ortho-depth-fit";
-import { skyFogGlow } from "./sky-fog";
+import { FOG_GLOW_SHARE, fogGlowSource, skyFogGlow } from "./sky-fog";
 import { bindUniformValues, uniformValues } from "./uniform-values";
 
 /** The scene's fog (mode, start, end, density), for Babylon's fog factor (`emitSceneFogFactor`). */
@@ -54,7 +54,7 @@ export function bindSceneFogColor(effect: Effect, scene: Scene): void {
   v[0] = viewSun.x; v[1] = viewSun.y; v[2] = viewSun.z; v[3] = 0; bindUniformValues(effect, SCENE_FOG_SUN_UNIFORM);
 }
 
-/** The glow's share at the cosine to the sun: a wide lobe and a narrow one, close to haze's own phase. The shader has the same. */
+/** The glow's share at the cosine to the sun, as the shaders have it (`fogGlowSource`). */
 export function sceneFogGlowShare(cosine: number): number {
   const toward = Math.max(0, cosine) ** 4;
   return 0.4 * toward + 0.6 * toward ** 6;
@@ -84,11 +84,7 @@ export function emitSceneFogTint(state: NodeMaterialBuildState): void {
   for (const uniform of [SCENE_FOG_COLOR_UNIFORM, SCENE_FOG_GLOW_UNIFORM, SCENE_FOG_SUN_UNIFORM]) state._emitUniformFromString(uniform, Types.Vector4);
   state._emitFunction("sceneFogTint", `#ifdef FOG
 vec3 sceneFogTint(vec3 viewPosition) {
-  float toward = max(dot(viewPosition, ${SCENE_FOG_SUN_UNIFORM}.xyz) / max(length(viewPosition), 0.0001), 0.0);
-  toward *= toward;
-  toward *= toward;
-  float narrow = toward * toward * toward;
-  return ${SCENE_FOG_COLOR_UNIFORM}.rgb + ${SCENE_FOG_GLOW_UNIFORM}.rgb * (0.4 * toward + 0.6 * narrow * narrow);
+${fogGlowSource(`dot(viewPosition, ${SCENE_FOG_SUN_UNIFORM}.xyz) / max(length(viewPosition), 0.0001)`)}  return ${SCENE_FOG_COLOR_UNIFORM}.rgb + ${SCENE_FOG_GLOW_UNIFORM}.rgb * ${FOG_GLOW_SHARE};
 }
 #endif
 `, "");
