@@ -189,8 +189,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await preload("a", "enemy");
       await preload("b", "boss");
       const sent = sentScripts().at(-1)!;
-      expect(sent.scripts.map((script) => script.classId).sort()).toEqual(kind === "play" ? ["boss"] : ["boss", "enemy"]);
-      expect(sent.retain).toEqual(kind === "play" ? [expect.stringContaining("enemy")] : undefined);
+      expect(sent.scripts.map((script) => script.classId).sort()).toEqual(["boss"]);
+      expect(sent.retain).toEqual([expect.stringContaining("enemy")]);
     });
 
     it("are told to the game when a Class goes, and not when nothing changed", async () => {
