@@ -1,0 +1,185 @@
+import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage, ControlMessage } from "./channels";
+import { dispatchCommandBatch } from "./command-batch";
+import { controlTransferables } from "./control-transfers";
+import { createFrameSignalPoster, type FrameSignal } from "./frame-signal";
+import { isSharedSnapshot } from "./seq-lock";
+
+/** The page's side of a game worker: editor Play and the player each drive their game through one. */
+export interface GameWorkerHost {
+  postControl: (message: ControlMessage) => void;
+  /** Send one frame signal with its input (`frame`): the host's `HostFrameDriver` target. */
+  postFrame: (signal: Readonly<FrameSignal>) => void;
+  /** The worker answered frame `serial` (`frameDone`); its poses up to `frameId` may be shown. */
+  onFrameDone: (handler: (serial: number, frameId: number) => void) => void;
+  onCommand: (handler: (command: CommandMessage) => void) => void;
+  onSnapshot: (handler: (buffer: Float32Array) => void) => void;
+  /** A shared-memory snapshot was published outside a frame (paused, before held markers), up to frame `frameId`. */
+  onSnapshotNotify?: (handler: (frameId: number) => void) => void;
+  /**
+   * The worker cannot run: it failed to load or evaluate, never started, or cannot read a message. Reported once, and to
+   * a handler attached after it too.
+   */
+  onFailure: (handler: (message: string) => void) => void;
+  /** Whether the worker has failed, with or without a handler attached: a prewarmed host is then replaced. */
+  failed: () => boolean;
+  terminate: () => void;
+}
+
+/** Why a worker cannot run, which each host words for its users. */
+export type GameWorkerFailure =
+  | { kind: "error"; event: ErrorEvent }
+  | { kind: "messageerror" }
+  | { kind: "timeout"; seconds: number };
+
+export interface GameWorkerHostOptions {
+  /** The worker, which each app makes itself: the bundler must see the `new Worker(new URL(…))` in the app's own source. */
+  worker: Worker;
+  describeFailure: (failure: GameWorkerFailure) => string;
+  /** What becomes of the worker, for a report of a page that stops after it. */
+  onTrail?: (detail: string) => void;
+  /**
+   * When the wait for the worker's start begins: as the host is made, or once its first failure handler is attached, so
+   * that a worker prewarmed through a long download gets the whole time once the game adopts it.
+   */
+  startWait: "creation" | "firstFailureHandler";
+  /** An error that fails the worker is this host's to report: it does not go on to the page's own error handlers. */
+  claimsErrors?: boolean;
+  /** An uncaught error after the start: a failure, or left to the diagnostic the worker itself reports it as. */
+  errorAfterStart: "fail" | "continue";
+}
+
+/** How long a worker may take to evaluate its module: the session boundary timeout, which a live worker answers well within. */
+export const GAME_WORKER_START_TIMEOUT_MS = 10_000;
+
+export function createGameWorkerHost({ worker, describeFailure, onTrail, startWait, claimsErrors, errorAfterStart }: GameWorkerHostOptions): GameWorkerHost {
+  const commandHandlers: Array<(command: CommandMessage) => void> = [];
+  const snapshotHandlers: Array<(buffer: Float32Array) => void> = [];
+  const snapshotNotifyHandlers: Array<(frameId: number) => void> = [];
+  const frameDoneHandlers: Array<(serial: number, frameId: number) => void> = [];
+  const failureHandlers: Array<(message: string) => void> = [];
+  let installedGeneration = 0;
+  let terminated = false;
+  let started = false;
+  let failure: string | null = null;
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
+  const fail = (cause: GameWorkerFailure) => {
+    // One cause per worker: an error before the start timeout already said why it never started.
+    if (terminated || failure !== null) return;
+    const message = describeFailure(cause);
+    failure = message;
+    onTrail?.(`failed: ${message}`);
+    clearTimeout(startTimer);
+    for (const handler of [...failureHandlers]) handler(message);
+  };
+  // A worker whose module never evaluates posts nothing and may raise no error.
+  const armStartTimer = () => {
+    if (started || terminated || failure !== null || startTimer !== undefined) return;
+    startTimer = setTimeout(() => {
+      if (!started) fail({ kind: "timeout", seconds: GAME_WORKER_START_TIMEOUT_MS / 1000 });
+    }, GAME_WORKER_START_TIMEOUT_MS);
+  };
+  if (startWait === "creation") armStartTimer();
+
+  // A module worker that fails to fetch, parse or evaluate reports it only here: its own handlers never installed.
+  worker.onerror = (event: ErrorEvent) => {
+    const where = event.filename ? ` (${event.filename}:${event.lineno ?? 0}:${event.colno ?? 0})` : "";
+    onTrail?.(`error${started ? " after its start" : ""}: ${event.message || "no message"}${where}`);
+    if (started && errorAfterStart === "continue") return;
+    if (claimsErrors) event.preventDefault?.();
+    fail({ kind: "error", event });
+  };
+  worker.onmessageerror = () => {
+    onTrail?.("messageerror: a message could not be read");
+    fail({ kind: "messageerror" });
+  };
+
+  // Never written: `postMessage` only reads its transfer list.
+  const noTransfer: Transferable[] = [];
+  const post = (message: BridgeHostMessage, transfer: Transferable[] = noTransfer) => {
+    worker.postMessage(message, transfer);
+  };
+  const dispatchCommand = (command: CommandMessage) => {
+    if (command.type === "snapshotLayout") {
+      if (command.shared && !isSharedSnapshot(command.shared)) {
+        post({ channel: "snapshotLayoutRefused", generation: command.generation });
+        return;
+      }
+      installedGeneration = command.generation;
+      post({ channel: "snapshotLayoutAck", generation: installedGeneration });
+    }
+    for (const handler of commandHandlers) handler(command);
+  };
+  const isTerminated = () => terminated;
+  // Per-frame posts reuse their envelope and transfer list: a post clones and detaches before it returns.
+  const recycleMessage: Extract<BridgeHostMessage, { channel: "recycleSnapshot" }> = { channel: "recycleSnapshot", payload: new ArrayBuffer(0) };
+  const recycleTransfer: [ArrayBuffer] = [recycleMessage.payload];
+  const recycle = (buffer: ArrayBuffer) => {
+    recycleMessage.payload = recycleTransfer[0] = buffer;
+    post(recycleMessage, recycleTransfer);
+  };
+
+  worker.onmessage = (event: MessageEvent<BridgeWorkerMessage>) => {
+    if (terminated) return;
+    const msg = event.data;
+    if (msg.channel === "ready") {
+      started = true;
+      clearTimeout(startTimer);
+      return;
+    }
+    if (msg.channel === "command") {
+      dispatchCommand(msg.payload);
+      return;
+    }
+    if (msg.channel === "commands") {
+      dispatchCommandBatch(msg.payload, dispatchCommand, isTerminated);
+      return;
+    }
+    if (msg.channel === "frameDone") {
+      for (const handler of frameDoneHandlers) handler(msg.serial, msg.frameId);
+      return;
+    }
+    if (msg.channel === "snapshotNotify") {
+      if (msg.generation !== installedGeneration) return;
+      for (const handler of snapshotNotifyHandlers) handler(msg.frameId);
+      return;
+    }
+    if (msg.channel === "snapshot") {
+      const ab = msg.payload;
+      if (msg.generation !== installedGeneration) {
+        recycle(ab);
+        return;
+      }
+      const buffer = new Float32Array(ab);
+      // Consumers (SnapshotSampler.push) copy synchronously, so the buffer goes straight back for the worker's next
+      // frame. The worker caps unreturned snapshots, so a throwing consumer must still return it.
+      try {
+        for (const handler of snapshotHandlers) handler(buffer);
+      } finally {
+        recycle(ab);
+      }
+    }
+  };
+
+  return {
+    postControl: (message) => post({ channel: "control", payload: message }, controlTransferables(message)),
+    postFrame: createFrameSignalPoster(post),
+    onFrameDone: (handler) => { frameDoneHandlers.push(handler); },
+    onCommand: (handler) => { commandHandlers.push(handler); },
+    onSnapshot: (handler) => { snapshotHandlers.push(handler); },
+    onSnapshotNotify: (handler) => { snapshotNotifyHandlers.push(handler); },
+    onFailure: (handler) => {
+      failureHandlers.push(handler);
+      if (failure !== null) handler(failure);
+      else armStartTimer();
+    },
+    failed: () => failure !== null,
+    terminate: () => {
+      if (terminated) return;
+      terminated = true;
+      clearTimeout(startTimer);
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      for (const handlers of [commandHandlers, snapshotHandlers, snapshotNotifyHandlers, frameDoneHandlers, failureHandlers]) handlers.length = 0;
+      worker.terminate();
+    },
+  };
+}
