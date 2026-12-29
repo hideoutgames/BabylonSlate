@@ -249,7 +249,7 @@ const assetFormats = createDefaultMigrationRegistry();
  * asset fails at once. Either way the failure is a `PlayRequiredAssetError`, built only then.
  */
 async function currentRequiredPlayAssets(host: PlayAssetSourceHost, roots: readonly string[], signal: AbortSignal,
-  known?: ReadonlyMap<string, string>, trust = false, referrers = new Map<string, string>()): Promise<Map<string, string>> {
+  known?: ReadonlyMap<string, string>, trust = false, referrers = new Map<string, string>(), dependenciesOf?: Map<string, readonly string[]>): Promise<Map<string, string>> {
   const { registry } = host;
   const revisions = new Map<string, string>();
   const failures: PlayAssetFailure[] = [];
@@ -335,6 +335,7 @@ async function currentRequiredPlayAssets(host: PlayAssetSourceHost, roots: reado
         failures.push({ guid: classId, code: PLAY_MISSING_ASSET_CODE, unresolvedClass: ambiguous ? "ambiguous" : "missing" });
       });
       for (const dependency of dependencies) if (!referrers.has(dependency) && !rootSet.has(dependency)) referrers.set(dependency, guid);
+      dependenciesOf?.set(guid, dependencies);
       pending.push(...dependencies);
       prefetch(dependencies);
     }
@@ -603,7 +604,8 @@ async function acquirePlayAssetSourcesAttempt(
   referrers: Map<string, string>,
   scriptsFrom?: object,
 ) {
-  const catalogRevisions = await currentRequiredPlayAssets(host, roots, options.signal, undefined, trust, referrers);
+  const dependencies = new Map<string, readonly string[]>();
+  const catalogRevisions = await currentRequiredPlayAssets(host, roots, options.signal, undefined, trust, referrers, dependencies);
   const required = new Set(catalogRevisions.keys());
   const scope = host.createScope(options.consumer);
   const project = host.project;
@@ -677,7 +679,7 @@ async function acquirePlayAssetSourcesAttempt(
     const order = [...required];
     /** Adds `guids` and what they require to the closure; documents new to it are read after the current ones. */
     const requireAssets = async (guids: readonly string[], what: string) => {
-      for (const [dependency, revision] of await currentRequiredPlayAssets(host, guids, options.signal, catalogRevisions, trust, referrers)) {
+      for (const [dependency, revision] of await currentRequiredPlayAssets(host, guids, options.signal, catalogRevisions, trust, referrers, dependencies)) {
         const previous = catalogRevisions.get(dependency);
         if (previous && previous !== revision) throw new SourceRevisionChangedError(`${describePlayAssetForMessage(host.registry, dependency)} changed while resolving ${what}; retry`);
         catalogRevisions.set(dependency, revision);
@@ -1086,7 +1088,15 @@ async function acquirePlayAssetSourcesAttempt(
       return cookModelCollision(guid, source, game.modelPayloads.get(guid) ?? normalizeModelPayload({}), options.signal);
     };
     // `contentDiagnostics`: the rows of `diagnostics` the content checks made, which Play's dialog words apart from compile errors.
-    const result = { game, content, sources, controls, required, audioChunks, diagnostics, contentDiagnostics, release, cookComplexCollision };
+    let checked = { generation: host.registry.generation - 1, current: true };
+    // An asset open at the start of Play is read from that copy all session, so saving it changes nothing for the game.
+    const current = () => {
+      const { generation } = host.registry;
+      if (checked.current && checked.generation !== generation) checked = { generation, current: [...catalogRevisions].every(([guid, revision]) =>
+        host.documentOverrides?.has(guid) || host.registry.getByGuid(guid)?.locator?.revision === revision) };
+      return checked.current;
+    };
+    const result = { game, content, sources, controls, required, dependencies, current, audioChunks, diagnostics, contentDiagnostics, release, cookComplexCollision };
     if (compiledSource) compiledScriptsSources.set(result, compiledSource);
     return result;
   } catch (error) {

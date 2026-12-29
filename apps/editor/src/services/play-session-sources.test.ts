@@ -220,6 +220,26 @@ describe("Play source tracker: asset load states", () => {
     expect(states().slice(published).flat()).toEqual([{ guid: "item", state: "unloaded" }, { guid: "texture", state: "unloaded" }]);
   });
 
+  it("loads an asset saved during Play again for a command, though a held preload covers it", async () => {
+    let loader: CommandSourceLoader | null = null, current = true;
+    const acquireAssetSources = vi.fn(async (guids: readonly string[]) => ({ sources: {}, required: new Set(guids), current: () => current, release: () => {} }));
+    const posted: ControlMessage[] = [];
+    const sources = createPlaySourceTracker({
+      options: { acquireAssetSources, getAssetLoadState: () => "ready" } as unknown as PlaySessionOptions,
+      handle: { acquireSceneSources: vi.fn(async () => () => {}), setCommandSourceLoader: (next: typeof loader) => { loader = next; } } as unknown as EngineHandle,
+      worker: () => ({ postControl: (control: ControlMessage) => posted.push(control) }) as unknown as GameWorkerHost, runtime: () => null, stopped: () => false,
+      loadControl: () => { throw new Error("unused"); },
+    });
+    const command = async () => (await loader!(["texture"], { slotId: 1, consumer: "item", signal: new AbortController().signal }))();
+    sources.receive({ type: "assetPreload", preloadId: "class", ownerId: "rt-1", assetGuids: ["texture"], priority: "preload" });
+    await vi.waitFor(() => expect(posted).toContainEqual({ type: "assetPreloadResult", preloadId: "class", success: true, progress: 1 }));
+    await command();
+    expect(acquireAssetSources).toHaveBeenCalledTimes(1);
+    current = false;
+    await command();
+    expect(acquireAssetSources).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the first Scene's sources until an actor spawned from a Class they made ready holds it itself", async () => {
     const posted: ControlMessage[] = [];
     const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;

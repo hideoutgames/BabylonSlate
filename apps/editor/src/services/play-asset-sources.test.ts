@@ -1621,11 +1621,14 @@ describe("Play prepared sets", () => {
     expect(slot.game.modelBytes.get("model")).toEqual(fixture.model);
     expect(slot.content.materialDocuments.get("material")?.name).toBe("Stone");
     expect(slot.game.scripts.map((script) => script.classId)).toEqual(["Script"]);
+    const reads = [startup, slot].map((set) => set.current());
     // An editor save during the session indexes a new revision: the next slot reads that asset, and only that one.
     await fixture.writeMaterial("Granite");
     await fixture.registry.reindexPath("assets/material.hasset");
     const requests = fixture.registry.payloadLoader.snapshot().requests;
     const later = await acquirePlayAssetSources(host, ["model", "material"], options("Scene Layer"));
+    // What was read before no longer stands in for a load now, which finds the new one.
+    expect([reads, startup.current(), slot.current(), later.current()]).toEqual([[true, true], false, false, true]);
     expect(later.content.materialDocuments.get("material")?.name).toBe("Granite");
     expect(fixture.payloadReadsSince(requests)).toEqual(["assets/material.hasset"]);
     // Non-script closures skip host.compile and reuse the cached installed Blob reference for unchanged Model bytes.

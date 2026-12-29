@@ -24,7 +24,7 @@ describe("the assets a game in Play loads", () => {
       const { guids: required, release } = await stage.load(guids, request).catch((error: Error) => {
         throw new PlayAssetPreparationError(`Asset preparation for ${request.consumer} failed: ${error.message}`, { assets: describePlayAssetsForMessage(registry, guids), reason: error.message, cause: error });
       });
-      return { sources: {}, required, release, getControls: controls, controlsAfterRelease: controls };
+      return { sources: {}, required, dependencies: new Map(Object.entries(SOURCE_ASSETS).map(([guid, { deps }]) => [guid, deps])), release, getControls: controls, controlsAfterRelease: controls };
     };
     const session = startPlaySession({
       canvas: document.createElement("canvas"),
