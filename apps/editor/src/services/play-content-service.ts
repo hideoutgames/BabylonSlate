@@ -54,7 +54,6 @@ import {
 } from "../lib/owned-actor-gets";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
 import type { ScriptGraphRows } from "../lib/script-graph-diagnostics";
-import { typeScriptStripperFor } from "../lib/typescript-strip";
 import { timelineScriptAssets, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
 import {
   downsampleTextureToRawRgba,
@@ -82,8 +81,6 @@ import { refreshAnimGraphEvents } from "../lib/anim-graph-events";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import { defaultSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
-  collectClassGraphsForPalette,
-  collectScriptInterfacesForPalette,
   collectGraphTypeAssets,
   collectSceneDocumentsForPalette,
   collectSubsystemClassesForPalette,
@@ -695,27 +692,18 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       }
     }
     const selected = selectEditorUtilityGraphs(documents, { headers, parentOf, classIds: wanted });
-    const typeSchemas = collectGraphTypeSchemas();
-    const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
     // Code compiles as Play compiles it.
     const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
-    return [...compileGraphDocuments(selected, {
+    const settings = options.projectDocument()?.settings;
+    const { classes } = await graphCompileInputs({
+      assets,
+      documents: [...documentService.getState().openDocuments.values()],
+      settings,
+      loadDocument: (kind, path) => projectService.loadDocument(kind, path),
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
-      spawnClassGraphs: collectClassGraphsForPalette({
-        assets,
-        openDocuments: documentService.getOpenDocumentsOrdered(),
-        classIdForPath: classIdForGraphPath,
-      }),
-      scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments: documentService.getOpenDocumentsOrdered() }),
-      transformScriptBody,
-      inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
-      dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
-      cache: compileCache,
-      enums: typeSchemas.enums,
-      structs: typeSchemas.structs,
-      dataDefinitions: typeSchemas.dataDefinitions,
-      tagRegistry: options.projectDocument()?.settings.tags,
-    }), ...code.bundles];
+      scripts: selected.map((document) => document.content),
+    });
+    return [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles];
   };
 
   const collectPlayPreviewScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{
