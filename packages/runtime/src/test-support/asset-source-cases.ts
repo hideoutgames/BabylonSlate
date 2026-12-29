@@ -124,7 +124,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     }
     expect(faults, when).toEqual([]);
   };
-  const settle = async (when?: string) => { for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); check(when); };
+  const settle = async (when?: string) => { for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => { setImmediate(resolve); }); check(when); };
   const holdsNothing = () => { expect(stage.live()).toEqual([]); expect(drawn).toEqual([]); };
   const take = () => log.splice(0);
   const states = (guid: string) => worker().controls.flatMap((control) => control.type === "assetLoadStates" ? control.states.filter((entry) => entry.guid === guid).map((entry) => entry.state) : []);
