@@ -1,0 +1,60 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { runUnlitNormalCaptureProof, runUnlitNormalReaderProof } from "../apps/editor/src/testing/unlit-geometry-normal-proof";
+import { SOFTWARE_GL_ARGS } from "./software-gl";
+
+test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+
+type Proofs = { __unlitNormalReaderProof: typeof runUnlitNormalReaderProof; __unlitNormalCaptureProof: typeof runUnlitNormalCaptureProof };
+type Picture = Awaited<ReturnType<typeof runUnlitNormalReaderProof>>;
+
+async function draw(page: Page, ...args: Parameters<typeof runUnlitNormalReaderProof>): Promise<Picture> {
+  const picture = await page.evaluate((passed) => (window as unknown as Proofs).__unlitNormalReaderProof(...passed), args);
+  expect(picture.problems).toEqual([]);
+  return picture;
+}
+const colour = ({ pixels }: Picture, at: number) => pixels.slice(at * 4, at * 4 + 3);
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/?test=1&unlitGeometryNormalProof=1");
+  await page.waitForFunction(() => "__unlitNormalReaderProof" in window);
+});
+
+test("the geometry pass holds an unlit quad's normal opposite to a lit one's, which a Post-Process Material shows as an edge", async ({ page }) => {
+  test.setTimeout(120_000);
+  // What it does now, not what it should: an unlit normal that agrees with a lit one's changes the signs and the edge here.
+  for (const behind of [false, true]) {
+    const outside = behind ? 1 : -1;
+    for (const [kind, sign] of [["lit", outside], ["unlit", -outside]] as const) {
+      const picture = await draw(page, "normal", kind, false, behind);
+      const [, , z] = colour(picture, picture.onQuad).map((byte) => byte / 127.5 - 1);
+      expect(z, `${kind}, ${behind ? "back" : "front"}`).toBeCloseTo(sign, 1);
+    }
+  }
+  /** Orange pixels in the quad's middle row, from its middle to the wall beside it. */
+  const edges = async (kind: "unlit" | "lit") => {
+    const picture = await draw(page, "edges", kind), row = picture.onQuad - picture.onQuad % picture.width;
+    let orange = 0;
+    for (let x = picture.onWall % picture.width; x < picture.onQuad % picture.width; x++) {
+      const [r, , b] = colour(picture, row + x);
+      if (r! - b! > 100) orange++;
+    }
+    return orange;
+  };
+  expect(await edges("lit")).toBe(0);
+  expect(await edges("unlit")).toBeGreaterThan(0);
+});
+
+for (const reader of ["occlusion", "reflections"] as const)
+  test(`${reader === "occlusion" ? "Ambient Occlusion" : "Real-Time Reflections"} draws the same picture whichever way the unlit normal points`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const [plain, turned] = [await draw(page, reader, "unlit"), await draw(page, reader, "unlit", true)];
+    // A normal of eight bits has no exact opposite: a few pixels round to the next value or the one after.
+    expect(plain.pixels.reduce((most, byte, index) => Math.max(most, Math.abs(byte - turned.pixels[index]!)), 0)).toBeLessThanOrEqual(3);
+  });
+
+test("a World Normal capture shows an unlit quad as a lit one, on both sides", async ({ page }) => {
+  test.setTimeout(120_000);
+  const quads = await page.evaluate(() => (window as unknown as Proofs).__unlitNormalCaptureProof());
+  expect(quads.map(({ name }) => name)).toEqual(["unlit, front", "unlit, back", "lit, front", "lit, back"]);
+  expect(quads.slice(0, 2).map(({ normal }) => normal)).toEqual(quads.slice(2).map(({ normal }) => normal));
+});
