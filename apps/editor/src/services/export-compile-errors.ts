@@ -49,6 +49,8 @@ export async function exportCompileErrors(options: {
     if (!asset) return [];
     const content = contents.get(asset.path);
     const at = entry.nodeId && content != null ? sessionReportNodeTitle(asset.header.type, content, entry.nodeId) : null;
-    return [`${assetTypeLabel(asset.header.type)} "${asset.header.name}" has a compile error${at ? ` at "${at}"` : ""}: ${entry.message}`];
+    // The line is a sentence, also where the message leaves its full stop out.
+    const message = /[.!?]$/.test(entry.message) ? entry.message : `${entry.message}.`;
+    return [`${assetTypeLabel(asset.header.type)} "${asset.header.name}" has a compile error${at ? ` at "${at}"` : ""}: ${message}`];
   });
 }
