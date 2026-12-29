@@ -181,6 +181,11 @@ export function unfittedCameraPlanes(camera: Camera): { near: number; far: numbe
   return { near: camera.minZ, far: camera.maxZ };
 }
 
+/** The far plane of `unfittedCameraPlanes`, for the draws that read it each frame. */
+export function unfittedCameraFar(camera: Camera): number {
+  return (fitsOrthographicDepth(camera) ? unfittedPlanes.get(camera)?.far : undefined) ?? camera.maxZ;
+}
+
 /**
  * Whether `camera`'s planes are fitted to its Scene's content: an orthographic 2D view (a camera marked as one, or any
  * orthographic camera of a 2D Scene, `cameraFitsTwoDDepth`). A perspective camera and a 3D Scene's camera keep theirs.

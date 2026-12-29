@@ -224,19 +224,20 @@ export function screenShadowsForPass(scene: Scene, renderPassId: number): ThinTe
 
 /** A lit 1 × 1 texture every program declaring the screen shadows binds where its pass has none. */
 export function screenShadowsPlaceholder(scene: Scene): ThinTexture {
-  let texture = placeholders.get(scene);
-  if (!texture) {
-    const raw = RawTexture.CreateRGBATexture(new Uint8Array([255, 0, 0, 255]), 1, 1, scene.getEngine(), false, false,
-      Constants.TEXTURE_NEAREST_SAMPLINGMODE);
-    raw.name = "haptic:screenShadowsPlaceholder";
-    texture = raw;
-    placeholders.set(scene, raw);
-    scene.onDisposeObservable.addOnce(() => {
-      placeholders.delete(scene);
-      raw.dispose();
-    });
-  }
-  return texture;
+  return placeholders.get(scene) ?? makePlaceholder(scene);
+}
+
+/** Apart from `screenShadowsPlaceholder`, which every lit draw asks: what a closure here captures is allocated at every call. */
+function makePlaceholder(scene: Scene): ThinTexture {
+  const raw = RawTexture.CreateRGBATexture(new Uint8Array([255, 0, 0, 255]), 1, 1, scene.getEngine(), false, false,
+    Constants.TEXTURE_NEAREST_SAMPLINGMODE);
+  raw.name = "haptic:screenShadowsPlaceholder";
+  placeholders.set(scene, raw);
+  scene.onDisposeObservable.addOnce(() => {
+    placeholders.delete(scene);
+    raw.dispose();
+  });
+  return raw;
 }
 
 class ScreenShadowsTask extends FrameGraphPostProcessTask {

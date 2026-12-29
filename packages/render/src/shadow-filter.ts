@@ -19,20 +19,34 @@ export function shadowKernelRatio(referenceTexel: { x: number; y: number }, texe
 
 /**
  * Per view (tile) of `shadow`, its texel ratio (`shadowKernelRatio`): a cascade's world texel from its extents over its
- * tile, against the first cascade's; a local light's tiles against its requested map size (`filterReferenceSize`).
+ * tile, against the first cascade's; a local light's tiles against its requested map size (`filterReferenceSize`). Into
+ * `out`, a caller's kept list, which the light block passes at each write.
  */
-export function shadowViewTexelRatios(shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator): number[] {
+export function shadowViewTexelRatios(shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator, out: number[] = []): number[] {
+  const { tiles } = shadow;
   if (shadow instanceof AtlasCascadedShadowGenerator) {
-    const texel = (index: number) => {
-      const size = shadow.tiles[index]!.size;
-      const min = shadow.getCascadeMinExtents(index), max = shadow.getCascadeMaxExtents(index);
-      return min && max ? { x: (max.x - min.x) / size, y: (max.y - min.y) / size } : { x: 0, y: 0 };
-    };
-    const reference = texel(0);
-    return shadow.tiles.map((_, index) => shadowKernelRatio(reference, texel(index)));
+    cascadeTexel(shadow, 0, referenceTexel);
+    for (let index = 0; index < tiles.length; index++) out[index] = shadowKernelRatio(referenceTexel, cascadeTexel(shadow, index, viewTexel));
+  } else {
+    const requested = shadow.filterReferenceSize;
+    referenceTexel.x = referenceTexel.y = 1 / requested;
+    for (let index = 0; index < tiles.length; index++) {
+      viewTexel.x = viewTexel.y = 1 / tiles[index]!.size;
+      out[index] = requested > 0 ? shadowKernelRatio(referenceTexel, viewTexel) : 1;
+    }
   }
-  const requested = shadow.filterReferenceSize;
-  return shadow.tiles.map((tile) => requested > 0 ? shadowKernelRatio({ x: 1 / requested, y: 1 / requested }, { x: 1 / tile.size, y: 1 / tile.size }) : 1);
+  out.length = tiles.length;
+  return out;
+}
+
+const referenceTexel = { x: 0, y: 0 }, viewTexel = { x: 0, y: 0 };
+
+/** A cascade's world texel, into `out`; zero before its extents are known. */
+function cascadeTexel(shadow: AtlasCascadedShadowGenerator, index: number, out: { x: number; y: number }): { x: number; y: number } {
+  const { size } = shadow.tiles[index]!, min = shadow.getCascadeMinExtents(index), max = shadow.getCascadeMaxExtents(index);
+  out.x = min && max ? (max.x - min.x) / size : 0;
+  out.y = min && max ? (max.y - min.y) / size : 0;
+  return out;
 }
 
 /**

@@ -1043,5 +1043,58 @@ describe("runtime Save Game", () => {
       expect(session.service.getSaveData()).toEqual({ Coins: 5 });
       expect(session.diagnostics()).toEqual([["error", "badSet", expect.stringContaining("Coins")]]);
     });
+
+    it("saves every world transform a graph reads, each a plain object as the saves, comparisons and prints of scripts expect", async () => {
+      const at = (position: [number, number, number], scale: [number, number, number]) => ({ position, rotation: [0, 0, 0, 1] as [number, number, number, number], scale });
+      const place = { x: 120, y: 0, z: 0 }, size = { x: 2, y: 2, z: 2 }, turn = { pitch: 0, yaw: 0, roll: 0 };
+      // The actor is attached and the component offset in it, so each value is composed and none is the actor's own.
+      const reads = [
+        ["transform.getWorldLocation", "vec3", place], ["transform.getWorldRotation", "rotator", turn], ["transform.getWorldScale", "vec3", size],
+        ["transform.getComponentWorldLocation", "vec3", { x: 130, y: 0, z: 0 }], ["transform.getComponentWorldRotation", "rotator", turn],
+        ["transform.getComponentWorldScale", "vec3", size],
+        ["transform.getComponentWorldTransform", "transform", { position: { x: 130, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: size }],
+      ] as const;
+      const nine = { x: 9, y: 9, z: 9 };
+      const unset = { vec3: nine, rotator: { pitch: 9, yaw: 9, roll: 9 }, transform: { position: nine, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: nine } };
+      const nodes = [graphNode(registry, "begin", "flow.event.beginPlay"), graphNode(registry, "box", "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true })];
+      const edges: ReturnType<typeof wire>[] = [];
+      let previous = "begin";
+      reads.forEach(([typeId, type], index) => {
+        nodes.push(graphNode(registry, `read${index}`, typeId),
+          graphNode(registry, `keep${index}`, "variables.set", { variableName: `value${index}`, typeId: type, implicitSelf: true }),
+          graphNode(registry, `save${index}`, "saveGame.setField", { fieldId: `f${index}`, fieldName: `f${index}`, typeId: type }));
+        if (typeId.includes("Component")) edges.push(wire("box", "out", `read${index}`, "target"));
+        for (const step of [`keep${index}`, `save${index}`]) {
+          edges.push(wire(previous, "execOut", step, "execIn"), wire(`read${index}`, "out", step, "value"));
+          previous = step;
+        }
+      });
+      const script = compileClassScript({ registry, classId: "Saver", graph: { id: "event-graph", kind: "event", nodes, edges } as LogicGraph });
+      const scene = { ...createDefaultScene(), actors: [
+        createActor("parent", "Parent", { transform: at([100, 0, 0], [2, 2, 2]) }),
+        createActor("saver", "Saver", { classId: "Saver", parentId: "parent", transform: at([10, 0, 0], [1, 1, 1]),
+          components: [{ id: "box", classId: "MeshComponent", properties: {}, transform: at([5, 0, 0], [1, 1, 1]) }] }),
+      ] };
+      const problems: string[] = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level",
+        onCommand: (command) => { if (command.type === "diagnostic") problems.push(command.message); } });
+      const service = runtime.configureSaveGame({ projectId: "project", storage: new MemoryStorage(),
+        definition: { id: "progress", schemaVersion: 1, fields: reads.map(([, type], index) => ({ id: `f${index}`, name: `f${index}`, type: type === "vec3" ? "vector3" as const : type, defaultValue: unset[type] })) } });
+      try {
+        await runtime.loadScripts([script]);
+        await runtime.realizePlayWorld();
+        runtime.start();
+        runtime.tick();
+        const saver = runtime.getWorld().findActor("saver")!;
+        reads.forEach(([typeId, , expected], index) => {
+          const value = saver.getVariable(`value${index}`) as Record<string, unknown>;
+          expect(value, typeId).toEqual(expected);
+          // `toEqual` takes a class instance for the object it looks like.
+          for (const part of [value, ...Object.values(value).filter((entry) => typeof entry === "object")]) expect(Object.getPrototypeOf(part), typeId).toBe(Object.prototype);
+        });
+        expect(problems).toEqual([]);
+        expect(service.getSaveData()).toEqual(Object.fromEntries(reads.map(([, , expected], index) => [`f${index}`, expected])));
+      } finally { runtime.stop(); }
+    });
   });
 });

@@ -21,7 +21,9 @@ const surfaces = new WeakMap<Mesh, Surface>();
 export function hasRevisionTrackedDynamicMesh(mesh: Mesh): boolean {
   const state = surfaces.get(mesh);
   if (state && !state.indices.length && !mesh.geometry) return true;
-  return !!state && state.channels.every((channel) => mesh.getVerticesData(channel.kind) === channel.data) && mesh.getIndices() === state.indices;
+  if (!state) return false;
+  for (let index = 0; index < state.channels.length; index++) if (mesh.getVerticesData(state.channels[index]!.kind) !== state.channels[index]!.data) return false;
+  return mesh.getIndices() === state.indices;
 }
 
 function sceneState(scene: Scene): SceneState {

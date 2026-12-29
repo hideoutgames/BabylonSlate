@@ -222,7 +222,8 @@
 | `code.unreachable_member` | A field has the name of an engine member, so other objects cannot reach it. Rename it. |
 | `code.tick_setting` | The class sets a tick setting, but its base does not tick. Remove the setting. |
 | `code.class_instanceof` | `instanceof` is used with a class value, which always throws. Use `Engine.Casting.castToObject`. |
-| `code.library_function` | A Function Library has no function of that name. Call a function it has, or check its spelling. |
+| `code.library_function` | A Function Library function that does not exist is called, which throws. Call a function it has, or check its spelling. |
+| `code.library_member` | A Function Library has no function of the name that is read, so it is undefined. Name a function it has, or check its spelling. |
 | `code.editor_library` | An Editor Function Library is called outside editor utilities. Call it only from Editor Utility Objects and Editor Function Libraries. |
 | `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists, or check its spelling. |
 | `code.engine_await` | An engine function that waits is called without `await`. Await it inside an `async` method. |

@@ -461,7 +461,7 @@ export class LayerDrawList {
     }
     named.clear();
     // Babylon asks a mesh that was not ready every frame, and one the journal cannot hear changes unheard.
-    for (const entry of [...this.notReady]) this.reread(renderer, entry, true);
+    if (this.notReady.size) for (const entry of [...this.notReady]) this.reread(renderer, entry, true);
     for (const entry of this.polled) this.reread(renderer, entry, true);
     for (const entry of this.entries.values()) this.poll(renderer, entry);
     // Paint keys are read by name when a blended list is keyed: a new key set re-sorts the lists.

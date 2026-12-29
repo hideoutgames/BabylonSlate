@@ -207,6 +207,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   /** Per-component maps pruned against `liveGraphByComponent` after a completed tick. */
   private readonly pruneMaps: readonly Map<string, unknown>[];
   /** Each document's Enum variables, name to Enum guid. */
+  private readonly namedVariables = new WeakMap<AnimGraphDocument, { graph: string; names: readonly string[] }>();
   private readonly enumVariables = new WeakMap<AnimGraphDocument, ReadonlyMap<string, string>>();
   /** The document and variables revision each component's graph variables were last filled at. */
   private readonly seededVariables = new WeakMap<ActorComponent, { document: AnimGraphDocument; revision: number }>();
@@ -487,7 +488,10 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
 
   variableNames(target: unknown): { graph: string; names: readonly string[] } | undefined {
     const document = this.resolveControlTarget(target)?.document;
-    return document ? { graph: document.name, names: document.variables.map((variable) => variable.name) } : undefined;
+    if (!document) return undefined;
+    let named = this.namedVariables.get(document);
+    if (!named) this.namedVariables.set(document, named = { graph: document.name, names: document.variables.map((variable) => variable.name) });
+    return named;
   }
 
   refusedEnumValue(target: unknown, name: string, value: unknown): { graph: string; members: readonly string[] } | undefined {

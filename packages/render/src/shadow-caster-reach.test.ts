@@ -75,7 +75,7 @@ describe("Which cascades a caster's shadow can show in", () => {
           const size = between(20, 600), x = between(-4_000, 4_000), z = between(-4_000, 4_000), y = between(0, 800);
           const box = [x, y, z, x + size, y + size * between(0.2, 3), z + size];
           for (let cascade = 0; cascade < 4; cascade++) {
-            const reaches = reach.reaches(cascade, box[0]!, box[1]!, box[2]!, box[3]!, box[4]!, box[5]!);
+            const reaches = reach.reaches(cascade, box);
             let blocks = false;
             for (let sample = 0; sample < 1_200 && !blocks; sample++) {
               // A point of the slice at or above the floor, where a surface or the air could be shaded.
@@ -108,7 +108,7 @@ describe("Which cascades a caster's shadow can show in", () => {
     generator.useContactHardeningShadow = true;
     expect(reach.fit(generator, camera, 0, projectionOf(camera))).toBe(false);
     // Refused, it leaves nothing out.
-    expect(reach.reaches(3, 0, 0, -9_000, 10, 10, -8_990)).toBe(true);
+    expect(reach.reaches(3, [0, 0, -9_000, 10, 10, -8_990])).toBe(true);
   });
 });
 

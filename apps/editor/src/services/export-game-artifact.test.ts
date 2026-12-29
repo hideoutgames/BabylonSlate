@@ -393,7 +393,7 @@ describe("exportProjectGameArtifact graph compile errors", () => {
    * Exports the startup Scene Arena with `script` as its SceneScript, and every saved asset in assets/Game, which is always
    * packaged. `fileCountWarn` is the export preset's File Count Warn.
    */
-  async function exportGame(saved: Saved[], { previewBuild = false, script, fileCountWarn }: { previewBuild?: boolean; script?: object; fileCountWarn?: number } = {}) {
+  async function exportGame(saved: Saved[], { previewBuild = false, script, fileCountWarn, registryReversed = false }: { previewBuild?: boolean; script?: object; fileCountWarn?: number; registryReversed?: boolean } = {}) {
     const project = createEmptyProject("Compile Errors");
     project.settings.startupSceneGuid = "scene";
     project.settings.alwaysPackageFolders = ["assets/Game"];
@@ -408,7 +408,7 @@ describe("exportProjectGameArtifact graph compile errors", () => {
     const read = async (_kind: string, path: string) => structuredClone(documents.find((entry) => entry.path === path)!.payload);
     const projectService = {
       guid: "project-guid", plugins: [],
-      registry: registryOf(assets),
+      registry: registryOf(registryReversed ? [...assets].reverse() : assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
       listExportAssets: async () => assets,
       loadDocument: read,
@@ -475,12 +475,31 @@ describe("exportProjectGameArtifact graph compile errors", () => {
     expect((await exportGame([door("door", "Door", "Game"), gate])).warnings).toEqual([]);
   });
 
-  it("lists a call of a function its library lacks after the graphs' errors, among the Code assets' own in the order the game holds them", async () => {
+  it("lists a call of a function its library lacks after the graphs' errors, and an Animation Graph's, among the Code assets' own in the registry's order", async () => {
     const library = code("math", "MathLib", "Game", "export default class MathLib extends FunctionLibrary {\n  static echo(value: number): number { return value; }\n}\n", "FunctionLibrary");
     const typo = (name: string) => code(name, name, "Game", `export default class ${name} extends Actor {\n  override beginPlay() {\n    this.log(MathLib.ecko(1));\n  }\n}\n`);
     const missing = (name: string) => `Code "${name}" has a compile error: Line 3: MathLib has no function ecko. Call a function it has, or check its spelling.`;
-    expect((await exportGame([typo("Zeta"), door("door", "Door", "Game"), door("spare", "SpareDoor", "Unused"), gate, typo("Alpha"), library, brokenClass("broken", "Broken", "Game")])).warnings)
-      .toEqual([classError("Broken"), missing("Zeta"), ambiguousGate, missing("Alpha")]);
+    const saved = [typo("Zeta"), door("door", "Door", "Game"), door("spare", "SpareDoor", "Unused"), gate, typo("Alpha"), library, brokenAnimGraph, brokenClass("broken", "Broken", "Game")];
+    const animGraph = expect.stringMatching(/^3D Animation Graph "Loco" has a compile error/);
+    expect((await exportGame(saved)).warnings).toEqual([classError("Broken"), animGraph, missing("Zeta"), ambiguousGate, missing("Alpha")]);
+    // The registry lists them the other way round, while the export is still given its assets in the same order.
+    expect((await exportGame(saved, { registryReversed: true })).warnings).toEqual([classError("Broken"), animGraph, missing("Alpha"), ambiguousGate, missing("Zeta")]);
+  });
+
+  it("lists the Code warnings of lines that always throw, and none of a line that only reads undefined", async () => {
+    const library = code("math", "MathLib", "Game", "export default class MathLib extends FunctionLibrary {\n  static echo(value: number): number { return value; }\n}\n", "FunctionLibrary");
+    const lines = code("lines", "Lines", "Game", `export default class Lines extends Actor {
+  override beginPlay() {
+    if (MathLib.ecko) this.log(1);
+    this.log((this as any) instanceof Door);
+    Engine.Input.getAxisValue(this.pick());
+  }
+  pick(): string { return ""; }
+}
+`);
+    expect((await exportGame([door("door", "Door", "Game"), library, lines])).warnings).toEqual([
+      'Code "Lines" has a compile error: Line 4: Door is a class value (its class id), not a JavaScript class: instanceof always throws. Use Engine.Casting.castToObject(value, Door).',
+    ]);
   });
 
   it("leaves out an error that does not stop Play: an execution wire to a pin its node no longer has", async () => {

@@ -137,6 +137,8 @@ interface NodeState {
   applied: Matrix;
   /** The actor part (`actor · inherit`) of the last sync, which flat children inherit. */
   actorPart: Matrix;
+  /** The last sync's laid-out world of the TRS frame: a node it inherits from syncs while it is still read. */
+  trsWorld: Matrix;
   stamp: number;
 }
 
@@ -152,6 +154,8 @@ const scenes = new WeakMap<Scene, SceneState>();
 const scratchTrs = new Matrix();
 const scratchInverse = new Matrix();
 const scratchFrame = new Matrix();
+const scratchParentFrame = new Matrix();
+const scratchVisual = new Matrix();
 const scratchPart = new Matrix();
 const scratchPivot = new Matrix();
 const scratchBoxFrame = new Matrix();
@@ -204,13 +208,22 @@ export function renderLayoutWorldMatrix(node: TransformNode, out: Matrix = new M
   layoutLocalToRef(node, out);
   const parent = node.parent;
   if (isTransformNode(parent)) {
-    const parentWorld = renderLayoutWorldMatrix(parent, scratchFrame.clone());
-    out.multiplyToRef(parentWorld, out);
+    multiplyByLayoutWorld(out, parent);
   } else if (parent) {
     out.multiplyToRef(parent.getWorldMatrix(), out);
   }
   return out;
 }
+
+/** `out` times the laid-out world of `parent`, whose own parents are asked in turn: one kept matrix for each of them. */
+function multiplyByLayoutWorld(out: Matrix, parent: TransformNode): void {
+  const world = layoutWorlds[layoutDepth] ??= new Matrix();
+  layoutDepth += 1;
+  try { out.multiplyToRef(renderLayoutWorldMatrix(parent, world), out); } finally { layoutDepth -= 1; }
+}
+
+const layoutWorlds: Matrix[] = [];
+let layoutDepth = 0;
 
 /** The laid-out world of the node's TRS frame (`TRS · parent`, without its own pivot): what child actors and boxes are posed in. */
 export function renderLayoutFrameWorld(node: TransformNode, out: Matrix = new Matrix()): Matrix {
@@ -297,7 +310,7 @@ export function setNodeRenderTransform(node: TransformNode, spec: NodeRenderTran
     return;
   }
   if (!state) {
-    state = { spec, base: node.getPivotMatrix().clone(), applied: node.getPivotMatrix().clone(), actorPart: Matrix.Identity(), stamp: -1 };
+    state = { spec, base: node.getPivotMatrix().clone(), applied: node.getPivotMatrix().clone(), actorPart: Matrix.Identity(), trsWorld: new Matrix(), stamp: -1 };
     states.set(node, state);
     sceneState.nodes.add(node);
     node.onDisposeObservable.addOnce(() => {
@@ -348,12 +361,6 @@ export function syncSceneRenderTransforms(scene: Scene): void {
   for (const node of state.nodes) syncNodeRenderTransform(node, stamp);
 }
 
-/** World-axis scale lengths of a frame's X and Y axes. */
-function frameScale(frame: Matrix): [number, number] {
-  const m = frame.m;
-  return [Math.hypot(m[0]!, m[1]!, m[2]!), Math.hypot(m[4]!, m[5]!, m[6]!)];
-}
-
 /** Whether a mesh draws a rectangle of its own (vertices, such as a text's pick plane or a panel's quad). */
 const drawsOwnRect = (node: Node): node is AbstractMesh => node instanceof AbstractMesh && node.getTotalVertices() > 0;
 
@@ -361,37 +368,42 @@ const drawsOwnRect = (node: Node): node is AbstractMesh => node instanceof Abstr
  * Bounds, in `frame`'s unit space, of the sources' local boxes at their laid-out pose. A source without vertices
  * stands for the meshes under it that draw (each where its own drawing starts: a text's glyphs stay under its plane).
  */
-function rectIn(frameWorld: Matrix, sources: readonly Node[]): RenderTransformRect {
-  frameWorld.invertToRef(scratchInverse);
-  const inverse = scratchInverse.clone();
-  const rect = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
-  const visit = (node: Node) => {
-    if (!drawsOwnRect(node)) {
-      for (const child of node.getChildren()) visit(child);
-      return;
-    }
-    const world = renderLayoutWorldMatrix(node, new Matrix());
-    for (const corner of node.getBoundingInfo().boundingBox.vectors) {
-      Vector3.TransformCoordinatesToRef(corner, world, scratchPoint);
-      Vector3.TransformCoordinatesToRef(scratchPoint, inverse, scratchCorner);
-      rect.minX = Math.min(rect.minX, scratchCorner.x); rect.maxX = Math.max(rect.maxX, scratchCorner.x);
-      rect.minY = Math.min(rect.minY, scratchCorner.y); rect.maxY = Math.max(rect.maxY, scratchCorner.y);
-    }
-  };
-  for (const source of sources) visit(source);
-  return Number.isFinite(rect.minX) && Number.isFinite(rect.minY) ? rect : EMPTY_RECT;
+function rectIn(frameWorld: Matrix, sources: readonly Node[]): Readonly<RenderTransformRect> {
+  frameWorld.invertToRef(rectInverse);
+  drawnRect.minX = drawnRect.minY = Infinity;
+  drawnRect.maxX = drawnRect.maxY = -Infinity;
+  for (const source of sources) addDrawnRect(source);
+  return Number.isFinite(drawnRect.minX) && Number.isFinite(drawnRect.minY) ? drawnRect : EMPTY_RECT;
+}
+
+/** `rectIn`'s answer, read before it is asked again, and what it works with. */
+const drawnRect: RenderTransformRect = { minX: 0, maxX: 0, minY: 0, maxY: 0 }, rectInverse = new Matrix(), rectWorld = new Matrix();
+
+function addDrawnRect(node: Node): void {
+  if (!drawsOwnRect(node)) {
+    for (const child of node.getChildren()) addDrawnRect(child);
+    return;
+  }
+  renderLayoutWorldMatrix(node, rectWorld);
+  for (const corner of node.getBoundingInfo().boundingBox.vectors) {
+    Vector3.TransformCoordinatesToRef(corner, rectWorld, scratchPoint);
+    Vector3.TransformCoordinatesToRef(scratchPoint, rectInverse, scratchCorner);
+    drawnRect.minX = Math.min(drawnRect.minX, scratchCorner.x); drawnRect.maxX = Math.max(drawnRect.maxX, scratchCorner.x);
+    drawnRect.minY = Math.min(drawnRect.minY, scratchCorner.y); drawnRect.maxY = Math.max(drawnRect.maxY, scratchCorner.y);
+  }
 }
 
 /**
  * The render transform as a pivot in a frame's unit space: `S⁻¹ · A · S` with `S` the frame's world scale and `A`
  * the transform about its pivot on the rectangle scaled into layer units, in Babylon's row-vector layout.
  */
-function unitPivotToRef(transform: RenderTransform2D, frameWorld: Matrix, unitRect: RenderTransformRect, out: Matrix): Matrix {
-  const [lengthX, lengthY] = frameScale(frameWorld);
+function unitPivotToRef(transform: RenderTransform2D, frameWorld: Matrix, unitRect: Readonly<RenderTransformRect>, out: Matrix): Matrix {
+  const m = frameWorld.m;
+  // World-axis scale lengths of the frame's X and Y axes.
+  const lengthX = Math.hypot(m[0]!, m[1]!, m[2]!), lengthY = Math.hypot(m[4]!, m[5]!, m[6]!);
   if (!(lengthX > 1e-12) || !(lengthY > 1e-12)) return out.copyFrom(Matrix.IdentityReadOnly);
   // A mirrored frame (negative determinant) takes its mirror on X, so S⁻¹ leaves a proper rotation: the transform then
   // turns counter-clockwise on screen, and its pivot and translation follow the element as drawn, whatever mirrors it.
-  const m = frameWorld.m;
   const sx = m[0]! * m[5]! - m[1]! * m[4]! < 0 ? -lengthX : lengthX, sy = lengthY;
   const scaled: RenderTransformRect = {
     minX: Math.min(unitRect.minX * sx, unitRect.maxX * sx), maxX: Math.max(unitRect.minX * sx, unitRect.maxX * sx),
@@ -454,8 +466,8 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   // The TRS frame's laid-out world (`TRS · parent`), the frame the actor transform and child actors live in.
   const parent = node.parent;
   trsToRef(node, scratchTrs);
-  const trsWorld = scratchTrs.clone();
-  if (isTransformNode(parent)) trsWorld.multiplyToRef(renderLayoutWorldMatrix(parent), trsWorld);
+  const trsWorld = state.trsWorld.copyFrom(scratchTrs);
+  if (isTransformNode(parent)) multiplyByLayoutWorld(trsWorld, parent);
   else if (parent) trsWorld.multiplyToRef(parent.getWorldMatrix(), trsWorld);
   // Actor part: a whole-actor component's transform, the own actor transform, the boxes it is placed in, then what a
   // flat root inherits.
@@ -476,8 +488,8 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
     const parentPart = syncNodeRenderTransform(inherit, stamp);
     if (!parentPart.isIdentity()) {
       trsToRef(inherit, scratchFrame);
-      const parentFrame = scratchFrame.clone();
-      if (isTransformNode(inherit.parent)) parentFrame.multiplyToRef(renderLayoutWorldMatrix(inherit.parent), parentFrame);
+      const parentFrame = scratchParentFrame.copyFrom(scratchFrame);
+      if (isTransformNode(inherit.parent)) multiplyByLayoutWorld(parentFrame, inherit.parent);
       parentFrame.invertToRef(scratchInverse);
       trsWorld.multiplyToRef(scratchInverse, scratchPart);
       scratchPart.multiplyToRef(parentPart, scratchPart);
@@ -490,7 +502,7 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   // Component part, in the drawn visual's frame (`base · TRS · parent`), about its own rectangle.
   scratchPivot.copyFrom(Matrix.IdentityReadOnly);
   if (spec.component && !isIdentityRenderTransform(spec.component)) {
-    const visualWorld = state.base.multiply(trsWorld);
+    const visualWorld = state.base.multiplyToRef(trsWorld, scratchVisual);
     unitPivotToRef(spec.component, visualWorld, spec.componentRect ?? rectIn(visualWorld, [node]), scratchPivot);
   }
   scratchPivot.multiplyToRef(state.base, scratchPivot);

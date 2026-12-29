@@ -273,8 +273,11 @@ function releaseClusterSlot(engine: AbstractEngine, slot: ClusterSlot): void {
 
 /** `camera`'s cluster slot, made at its first draw and released with the camera. */
 function clusterSlot(scene: Scene, state: SceneLights, camera: Camera | null): ClusterSlot {
-  let slot = state.clusterSlots.get(camera);
-  if (slot) return slot;
+  return state.clusterSlots.get(camera) ?? keepClusterSlot(scene, state, camera);
+}
+
+/** Apart from `clusterSlot`, which every lit draw asks: what a closure here captures is allocated at every call. */
+function keepClusterSlot(scene: Scene, state: SceneLights, camera: Camera | null): ClusterSlot {
   const made = createClusterSlot(scene);
   state.clusterSlots.set(camera, made);
   camera?.onDisposeObservable.addOnce(() => {
@@ -283,8 +286,7 @@ function clusterSlot(scene: Scene, state: SceneLights, camera: Camera | null): C
     if (state.clusterLastCamera === camera) state.clusterLastCamera = null;
     releaseClusterSlot(scene.getEngine(), made);
   });
-  slot = made;
-  return slot;
+  return made;
 }
 
 /** Scratch block for the slot verifier (`verifyLightClusterSlots`). */
@@ -482,6 +484,7 @@ function sunShadowMap(scene: Scene, light: DirectionalLight): AtlasCascadedShado
   return shadow instanceof AtlasCascadedShadowGenerator ? shadow : null;
 }
 
+const viewRatios: number[] = [];
 /** Writes `shadow`'s views from `first` on (`writeShadowViews`), its tiles in pages of `edge` texels. */
 function writeViews(state: SceneLights, shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator, first: number, edge: number): void {
   const offset = state.origin;
@@ -489,7 +492,7 @@ function writeViews(state: SceneLights, shadow: AtlasShadowGenerator | AtlasCasc
   const filter = quality + (shadow.useContactHardeningShadow ? 3 : 0);
   const size = shadow.contactHardeningLightSizeUVRatio;
   const cascaded = shadow instanceof AtlasCascadedShadowGenerator;
-  const ratios = shadowViewTexelRatios(shadow);
+  const ratios = shadowViewTexelRatios(shadow, viewRatios);
   const views = state.shadowViews;
   const tiles = shadow.tiles;
   const drawn = shadow.drawnViews;

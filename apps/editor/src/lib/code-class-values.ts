@@ -41,8 +41,19 @@ const RESERVED_GLOBALS = new Set([
   "globalThis", "Infinity", "NaN", "undefined", "console", "Engine", "EventDispatcher",
 ]);
 
+/** `throws`: what is done with the member fails when there is none, where reading it alone gives undefined. */
+type MemberRead = { object: string; property: string; line: number; column: number; throws: boolean };
+
+/** Whether the module throws where `member`, at `key` of `parent`, is undefined: called, made with `new`, read from, or set on a frozen library. */
+function needsMember(parent: AstNode | null, key: string): boolean {
+  if (!parent) return false;
+  if (parent.type === "CallExpression") return key === "callee" && parent.optional !== true;
+  if (parent.type === "MemberExpression") return key === "object" && parent.optional !== true;
+  return (parent.type === "NewExpression" && key === "callee") || (parent.type === "TaggedTemplateExpression" && key === "tag") ||
+    (parent.type === "AssignmentExpression" && key === "left") || (parent.type === "UpdateExpression" && key === "argument");
+}
+
 /** Every name the module declares, in any scope, and every name it reads, with where `instanceof` reads one. */
-type MemberRead = { object: string; property: string; line: number; column: number };
 
 function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; instanceofs: Array<{ name: string; line: number; column: number }>; members: MemberRead[] } {
   const declared = new Set<string>();
@@ -68,7 +79,7 @@ function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; 
         break;
       case "MemberExpression":
         if (!node.computed && isNode(node.object) && node.object.type === "Identifier" && isNode(node.property) && node.property.type === "Identifier") {
-          members.push({ object: String(node.object.name), property: String(node.property.name), line: node.property.loc.start.line, column: node.property.loc.start.column + 1 });
+          members.push({ object: String(node.object.name), property: String(node.property.name), line: node.property.loc.start.line, column: node.property.loc.start.column + 1, throws: needsMember(parent, key) });
         }
         break;
     }
@@ -160,13 +171,16 @@ export function applyCodeClassValues(
     length: use.name.length,
   }));
   // A library function that is not there reads as undefined, as a member another object does not have; calling it throws.
+  // The two have codes of their own: an export lists the one that throws (`export-compile-errors.ts`).
   for (const use of members) {
     const value = bound.includes(use.object) ? classValues.get(use.object)! : null;
     if (value?.kind !== "library" || !value.functions || value.functions.includes(use.property)) continue;
     warnings.push({
-      code: "code.library_function",
+      code: use.throws ? "code.library_function" : "code.library_member",
       severity: "warning",
-      message: `${use.object} has no function ${use.property}. Call a function it has, or check its spelling.`,
+      message: use.throws
+        ? `${use.object} has no function ${use.property}. Call a function it has, or check its spelling.`
+        : `${use.object} has no function ${use.property}, so this is undefined. Name a function it has, or check its spelling.`,
       line: use.line,
       column: use.column,
       length: use.property.length,

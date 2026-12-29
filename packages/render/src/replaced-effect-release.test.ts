@@ -54,3 +54,29 @@ it("gives back one reference when an owned post process replaces its program, an
   pass.dispose();
   await pass.whenReleased();
 });
+
+it("reads its image processing's defines alone while neither they nor its formats change", async () => {
+  const engine = nullEngine();
+  const configuration = new ImageProcessingConfiguration();
+  const pass = new ThinDisplayColorPostProcess("display colour", engine, { imageProcessing: { configuration, fromLinearSpace: true } } as never);
+  const half = () => pass.compileFor(Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_UNSIGNED_BYTE);
+  half();
+  const { effect } = pass;
+  const lists = vi.spyOn(ImageProcessingConfiguration, "PrepareUniforms");
+  try {
+    half();
+    half();
+    expect(lists).not.toHaveBeenCalled();
+    expect(pass.effect).toBe(effect);
+    configuration.vignetteEnabled = true;
+    half();
+    expect(lists).toHaveBeenCalledTimes(1);
+    expect(pass.effect.defines).toContain("#define VIGNETTE;");
+    pass.compileFor(Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTURETYPE_UNSIGNED_BYTE);
+    expect(lists).toHaveBeenCalledTimes(2);
+  } finally {
+    lists.mockRestore();
+  }
+  await Promise.all(pass.retirements.map((retirement) => retirement.released));
+  pass.dispose();
+});

@@ -7,14 +7,20 @@ import { EMBEDDED_SCRIPT_OWNER_TYPES, SCRIPT_ASSET_TYPES } from "./play-asset-so
 import { createPlayContentService } from "./play-content-service";
 import type { ProjectService } from "./project-service";
 
-/** Warnings listed with the errors: the game goes wrong where it runs them, as a call of a function a library lacks throws. */
-const LISTED_WARNINGS: ReadonlySet<string> = new Set(["code.library_function"]);
+/**
+ * Warnings listed with the errors: those of a line that always throws where the game runs it. Not `code.async_dropped`,
+ * whose method fails only if it calls an engine function after a wait, nor a reference that is no literal.
+ */
+const LISTED_WARNINGS: ReadonlySet<string> = new Set([
+  "code.library_function", "code.class_instanceof", "code.input_missing", "code.input_kind", "code.asset_missing",
+]);
 
 /**
  * The compile errors of the documents a game includes, one line each: the errors Play lists in Compile Errors and lets
  * through with Play Anyway. Play's own compile check finds them (`collectPlayPreviewScripts`, over no open tabs: an
  * export reads saved files), so an export and Play cannot disagree about what an error is. A package and a Preview
- * Build are made with them and report each as a warning. `LISTED_WARNINGS` are listed too, in the check's own order. `contentOf` is an included asset's document as the export
+ * Build are made with them and report each as a warning. `LISTED_WARNINGS` are listed too. The order is the
+ * check's: graphs, Animation Graphs, then Code assets, each as the asset registry lists them. `contentOf` is an included asset's document as the export
  * loaded it, which the check then does not read again.
  */
 export async function exportCompileErrors(options: {

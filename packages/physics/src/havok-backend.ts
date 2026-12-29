@@ -9,7 +9,7 @@ import type {
   Quaternion as HavokQuat,
   Vector3 as HavokVec3,
 } from "@babylonjs/havok";
-import { UNITS_PER_METRE } from "@haptic/core";
+import { KeptRotation, KeptVector, UNITS_PER_METRE } from "@haptic/core";
 import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
@@ -71,6 +71,7 @@ import {
   HAVOK_METRES_PER_UNIT,
   toHavokLength,
   toHavokPoint,
+  toHavokPointInto,
   toHavokQuat,
   toHavokVec3,
   ZERO_HAVOK_VEC3,
@@ -123,6 +124,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   readonly supportsConstraints = true;
   readonly havok: HavokPhysicsWithBindings;
   readonly worldId: HP_WorldId;
+  /** An impulse and its point as Havok reads them: it copies both during the call. */
+  private readonly impulse: [number, number, number] = [0, 0, 0];
+  private readonly impulsePoint: [number, number, number] = [0, 0, 0];
   private readonly bodies = new Map<string, BodyRecord>();
   /** Non-static bodies so `syncSteppedBodyTransforms` skips static level geometry in O(0). */
   private readonly activeMotionBodies = new Set<BodyRecord>();
@@ -308,8 +312,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         desc: { ...desc, transform },
         hpBodyId,
         pose: {
-          position: { ...transform.position },
-          rotation: { ...transform.rotation },
+          position: new KeptVector(transform.position.x, transform.position.y, transform.position.z),
+          rotation: new KeptRotation(transform.rotation.x, transform.rotation.y, transform.rotation.z, transform.rotation.w),
         },
         worldTransformOffset,
         inWorld: true,
@@ -625,10 +629,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   addImpulseAtPoint(bodyId: string, impulse: Vec3, point: Vec3): void {
     const record = this.bodies.get(bodyId);
     if (!record || record.desc.motionType !== "dynamic") return;
-    if (![impulse.x, impulse.y, impulse.z, point.x, point.y, point.z].every(Number.isFinite)) return;
+    if (!Number.isFinite(impulse.x) || !Number.isFinite(impulse.y) || !Number.isFinite(impulse.z) ||
+      !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) return;
     checked(
       this.havok,
-      this.havok.HP_Body_ApplyImpulse(record.hpBodyId, toHavokPoint(point), toHavokPoint(impulse)),
+      this.havok.HP_Body_ApplyImpulse(record.hpBodyId, toHavokPointInto(point, this.impulsePoint), toHavokPointInto(impulse, this.impulse)),
       "apply impulse at point",
     );
     this.markBodyAwake(record);

@@ -38,7 +38,7 @@ export const emptySaveStorage: SaveGameStorage = {
 };
 
 /** What the renderer captures for a ragdoll, without its Model: a person's spine and head above the actor's origin. */
-function standInPose(
+export function standInPose(
   runtime: RuntimeDriver, { slotId, requestId, boneNames }: Extract<CommandMessage, { type: "captureRagdollPose" }>,
 ): Parameters<RuntimeDriver["applyRagdollPoseCaptured"]>[0] {
   const actor = runtime.getWorld().getActors().find((entry) => runtime.actorSlot(entry) === slotId);

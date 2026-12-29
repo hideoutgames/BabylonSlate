@@ -184,7 +184,11 @@ function sameWaveFields(w: WaterDefinition, values: readonly number[]): boolean 
  */
 export function waterSpectrum(water: WaterDefinition): WaterSpectrum {
   const cached = spectra.get(water);
-  if (cached && sameWaveFields(water, cached.values)) return cached.spectrum;
+  return cached && sameWaveFields(water, cached.values) ? cached.spectrum : keepSpectrum(water);
+}
+
+/** Apart from `waterSpectrum`, which every water draw asks: what a closure here captures is allocated at every call. */
+function keepSpectrum(water: WaterDefinition): WaterSpectrum {
   const fields = fieldsOf(water);
   let spectrum = interned.get(fields);
   if (spectrum) interned.delete(fields);
