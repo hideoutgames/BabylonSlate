@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ControlMessage } from "@haptic/bridge";
 import type { RuntimeDriver } from "./driver";
 import { readinessToRuntime, runtimePort, viewToRuntimeCallbacks } from "./runtime-port";
@@ -48,29 +48,32 @@ function recordingRuntime() {
   return { calls, runtime };
 }
 
-/** What `fire` calls on the runtime of a real game worker entry that has taken `message`. */
-async function inWorker(message: unknown) {
-  vi.resetModules();
-  const { calls, runtime } = recordingRuntime();
-  const scope: { onmessage?: (event: unknown) => void } = {};
-  vi.stubGlobal("self", Object.assign(scope, { addEventListener: () => {}, setTimeout, clearTimeout }));
+/** The runtime the game worker's next `load` makes. */
+const loaded = vi.hoisted(() => ({ runtime: null as unknown }));
+vi.mock("./play-load", () => ({ createRuntimeFromLoad: () => loaded.runtime }));
+
+const workerScope: { onmessage?: (event: unknown) => void } = {};
+beforeAll(async () => {
+  vi.stubGlobal("self", Object.assign(workerScope, { addEventListener: () => {}, setTimeout, clearTimeout }));
   vi.stubGlobal("postMessage", () => {});
-  vi.doMock("./play-load", () => ({ createRuntimeFromLoad: () => runtime }));
   await import("./worker-entry");
-  scope.onmessage!({ data: { channel: "control", payload: { type: "load", sceneAssetGuid: "level" } } });
+  // The worker's whole module graph, which a cold CI runner takes many times longer to load.
+}, 60_000);
+afterAll(() => { vi.unstubAllGlobals(); });
+
+/** What the game worker calls on its runtime once it takes `message`. */
+function inWorker(message: unknown) {
+  const { calls, runtime } = recordingRuntime();
+  loaded.runtime = runtime;
+  workerScope.onmessage!({ data: { channel: "control", payload: { type: "load", sceneAssetGuid: "level" } } });
   calls.length = 0;
-  scope.onmessage!({ data: { channel: "control", payload: structuredClone(message) } });
+  workerScope.onmessage!({ data: { channel: "control", payload: structuredClone(message) } });
   // `nextTask` marks every message, whatever it holds.
   return calls.filter(([method]) => method !== "nextTask");
 }
 
-afterEach(() => {
-  vi.doUnmock("./play-load");
-  vi.unstubAllGlobals();
-});
-
 describe("what the view tells the game", () => {
-  it.each(Object.entries(cases))("%s reaches a worker and an in-process runtime alike", async (name, [args, message, method, call]) => {
+  it.each(Object.entries(cases))("%s reaches a worker and an in-process runtime alike", (name, [args, message, method, call]) => {
     const posted: ControlMessage[] = [];
     const inProcess = recordingRuntime();
     const fire = (worker: { postControl(control: ControlMessage): void } | null) => {
@@ -83,7 +86,7 @@ describe("what the view tells the game", () => {
     expect(inProcess.calls).toEqual([]);
     fire(null);
     expect(inProcess.calls).toEqual([[method, ...call]]);
-    expect(await inWorker(posted[0])).toEqual([[method, ...call]]);
+    expect(inWorker(posted[0])).toEqual([[method, ...call]]);
   });
 
   it("goes nowhere before a session has a game, and after it", () => {
