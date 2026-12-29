@@ -455,6 +455,18 @@ it("turns the winding of a mirrored mesh round for a Material that draws both si
   }
 });
 
+it("sends the mirror of a cage between the stages only in a program drawn under one", async () => {
+  const result = compileMaterialPlan(planFor(createDefaultMaterialDocument("Uncaged")), { scene: host(), name: "uncaged" });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  disposers.push(result.dispose);
+  expect(await result.ready).toEqual([]);
+  // The parts of the source between `#ifdef HAPTIC_LATTICE` and its `#else` or `#endif`, which a program without a cage drops.
+  const caged = /#ifdef HAPTIC_LATTICE\n(?:(?!#(?:if|else|endif)).*\n)*/g;
+  const source = result.material.compiledShaders;
+  expect(source).toContain("varying float vHapticLatticeMirror;");
+  expect(source.replace(caged, "")).not.toContain("vHapticLatticeMirror");
+});
+
 it("scales only indirect surface lighting with a live Environment Influence parameter", async () => {
   const scene = host();
   const doc = createDefaultMaterialDocument();
