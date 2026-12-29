@@ -8124,3 +8124,33 @@ describe("GraphEditor change notification", () => {
     expect(second).toEqual(first);
   });
 });
+
+describe("wires as Tab stops", () => {
+  const wired: GraphDocument = {
+    nodes: ["a", "b"].map((id, index) => ({
+      id,
+      type: "test.node",
+      position: { x: index * 400, y: 0 },
+      data: {
+        __pins: [
+          { id: "in", name: "in", kind: "exec", direction: "in", type: { kind: "exec" } },
+          { id: "out", name: "out", kind: "exec", direction: "out", type: { kind: "exec" } },
+        ],
+      },
+    })),
+    edges: [{ id: "a-b", source: "a", sourceHandle: "out", target: "b", targetHandle: "in" }],
+  };
+
+  it.each([
+    ["are none where a node's Disconnect lists them", undefined, null],
+    ["stay where the host builds each wire itself, which has no such list", () => null, "0"],
+  ])("%s", (_name, connectDraggedToNode, tabindex) => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const { container } = render(<GraphEditor initialGraph={wired} connectDraggedToNode={connectDraggedToNode} />);
+      expect(container.querySelector(".react-flow__edge")!.getAttribute("tabindex")).toBe(tabindex);
+    } finally {
+      restoreLayout();
+    }
+  });
+});

@@ -113,7 +113,7 @@ Each kind keeps its own copy: copying in a Material does not replace what you co
 
 ### Connect pins with the keyboard
 
-You can wire a graph without a pointer. <kbd>Tab</kbd> moves the focus from node to node in reading order: rows from the top, each from the left. It stops at each node and then at the fields inside it, and never at a wire. A node far from the view scrolls into it when it takes the focus. The Menu key or <kbd>Shift</kbd>+<kbd>F10</kbd> opens the focused node's menu.
+You can wire a graph without a pointer. <kbd>Tab</kbd> moves the focus from node to node in reading order: rows from the top, each from the left. It stops at each node and then at the fields inside it, and never at a wire; only in an Animation Graph's State Machine do transitions take the focus too. A node far from the view scrolls into it when it takes the focus. The Menu key or <kbd>Shift</kbd>+<kbd>F10</kbd> opens the focused node's menu.
 
 **Connect to…** in that menu, or <kbd>Alt</kbd>+<kbd>K</kbd>, starts a wire from the node that has the focus (or, when no node has it, from the one selected node):
 

@@ -97,6 +97,11 @@
   outline-width: 8px;
 }
 
+.graph-editor-canvas .react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--ring) !important;
+  stroke-width: calc(var(--graph-edge-exec, 5px) + 3px) !important;
+}
+
 .graph-editor-canvas .react-flow__node [data-slot="asset-picker-control"] {
   width: 6rem;
   grid-template-columns: minmax(0, 1fr);

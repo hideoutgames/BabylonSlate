@@ -6032,8 +6032,9 @@ function GraphEditorCanvas({
           // Unset, a held Shift would take every press for XYFlow's own selection box, a tap on a node included.
           selectionKeyCode={null}
           nodesFocusable={nodesFocusable}
-          // Tab stops at nodes only; a node's Disconnect list is the keyboard's way to remove a link.
-          edgesFocusable={false}
+          // Tab stops at nodes only: a node's Disconnect list is the keyboard's way to remove a link. A host that
+          // builds its wires itself (transitions between states) has no such list, so its wires stay stops.
+          edgesFocusable={nodesFocusable && connectDraggedToNode !== undefined}
           fitView={mountViewport.fitView}
           fitViewOptions={graphViewport.fitViewOptions}
           defaultViewport={mountViewport.defaultViewport}
