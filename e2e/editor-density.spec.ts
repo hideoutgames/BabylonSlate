@@ -1,7 +1,7 @@
 import { openMinimalTestProject as openTestProject } from "./minimal-project";
 import { expect, test, type Page } from "@playwright/test";
 import { closeProjectViaSettings } from "./close-project";
-import { createContentBrowserAsset, createContentBrowserFolder } from "./open-test-project";
+import { createContentBrowserAsset, createContentBrowserFolder, openMainScene } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
 /** Selects exactly `tiles` with the Content Browser's Select mode, starting it afresh. */
@@ -333,6 +333,24 @@ test.describe("Editor density and IA", () => {
     await expect(
       page.locator('[data-asset-path="assets/Main_2.scene.hasset"]'),
     ).toBeVisible();
+  });
+
+  test("a slider row's number field shows the largest value it takes", async ({ page }) => {
+    await openTestProject(page);
+    await openMainScene(page);
+    await page.evaluate(async () => {
+      const hooks = (globalThis as unknown as { __hapticTest: { activeSceneContent(): { actors: { components: unknown[] }[] }; setActiveSceneContent(scene: unknown): Promise<boolean> } }).__hapticTest;
+      const scene = structuredClone(hooks.activeSceneContent());
+      scene.actors[0]!.components.push({ id: "sky", classId: "SkyboxComponent", properties: { sky: "cubemap", size: 1_000_000 } });
+      await hooks.setActiveSceneContent(scene);
+    });
+    await page.locator('[data-testid^="tree-row-actor:"]').first().click();
+    const size = page.locator('input[data-testid$="-sky-size"]');
+    await expect(size).toHaveValue("1000000");
+    const { shown, text } = await size.evaluate((input) => ({ shown: input.clientWidth, text: input.scrollWidth }));
+    expect(shown).toBeGreaterThanOrEqual(text);
+    // The slider keeps a track to drag along.
+    expect((await page.locator('[data-testid$="-sky-size-slider"]').boundingBox())!.width).toBeGreaterThan(24);
   });
 
   test("multi-select Duplicate copies every asset as Name 2; mixed menu hides Show References", async ({
