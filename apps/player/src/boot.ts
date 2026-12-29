@@ -1169,6 +1169,7 @@ function initializePlayer(
       else if (command.type === "runtimeStopped") finishWorkerStop?.();
       else if (ending && command.type === "log") options.onConsoleEvent?.(command);
       else if (ending && command.type === "diagnostic") {
+        options.onConsoleEvent?.(command);
         receiveDiagnostic(command);
         options.onDiagnostic?.(diagnostics);
       }
