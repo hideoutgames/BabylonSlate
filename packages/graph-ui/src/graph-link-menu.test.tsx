@@ -179,12 +179,16 @@ describe("Connect to", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("opens from its key for the node that has the focus, and hands the focus back to that node", async () => {
+  it("opens from its key for the node that has the focus, selects that node and hands the focus back to it", async () => {
     const { container } = render(<GraphEditor initialGraph={graph()} />);
     const print = nodeEl(container, "print");
+    fireEvent.click(nodeEl(container, "delay"));
     act(() => print.focus());
     fireEvent.keyDown(print, { key: "k", code: "KeyK", altKey: true });
     expect(dialogNamed("Pin to Connect")).not.toBeNull();
+    expect(screen.getByTestId("graph-link-menu-subject").textContent).toBe("Print String");
+    // The focused node, not the selected one, is what the list is for, and it becomes the selection.
+    expect([...container.querySelectorAll(".react-flow__node.selected")].map((entry) => entry.getAttribute("data-id"))).toEqual(["print"]);
     await waitFor(() => expect(document.activeElement).toBe(search()));
     fireEvent.keyDown(search(), { key: "Enter" });
     fireEvent.keyDown(search(), { key: "Enter" });
@@ -192,13 +196,20 @@ describe("Connect to", () => {
     await waitFor(() => expect(document.activeElement).toBe(print));
   });
 
-  it("is not offered where the host builds each wire itself, on a read-only canvas, or for a node without pins", () => {
-    const hostWired = render(<GraphEditor initialGraph={graph()} connectDraggedToNode={() => null} />);
-    fireEvent.contextMenu(nodeEl(hostWired.container, "print").firstElementChild!);
-    expect(menuItem("break-links")).not.toBeNull();
-    expect(menuItem("connect-to")).toBeNull();
-    expect(menuItem("disconnect")).toBeNull();
-    hostWired.unmount();
+  it("is not offered where the host builds each wire itself, where nodes take no focus, on a read-only canvas, or for a node without pins", () => {
+    for (const host of [{ connectDraggedToNode: () => null }, { nodesFocusable: false }] satisfies Array<Partial<GraphEditorProps>>) {
+      const { container, unmount } = render(<GraphEditor initialGraph={graph()} {...host} />);
+      fireEvent.contextMenu(nodeEl(container, "print").firstElementChild!);
+      expect(menuItem("break-links")).not.toBeNull();
+      expect(menuItem("connect-to")).toBeNull();
+      expect(menuItem("disconnect")).toBeNull();
+      // The node is selected now, and its key opens nothing either.
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      fireEvent.pointerDown(nodeEl(container, "print"));
+      fireEvent.keyDown(nodeEl(container, "print"), { key: "k", code: "KeyK", altKey: true });
+      expect(screen.queryByTestId("graph-link-menu")).toBeNull();
+      unmount();
+    }
 
     const readOnly = render(<GraphEditor initialGraph={graph()} readOnly contextMenuItemsForNode={() => [{ id: "host", label: "Host", onSelect: () => {} }]} />);
     fireEvent.contextMenu(nodeEl(readOnly.container, "print").firstElementChild!);

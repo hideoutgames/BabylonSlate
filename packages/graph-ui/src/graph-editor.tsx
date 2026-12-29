@@ -4655,8 +4655,9 @@ function GraphEditorCanvas({
   }, [refreshMenuItem]);
 
   // Wiring without a pointer: a node's Connect to and Disconnect lists (`GraphLinkMenu`). Only where a wire joins
-  // two pins; a host that builds a dragged wire itself (a transition between states) has no pin to list.
-  const keyboardLinks = !readOnly && !connectDraggedToNode;
+  // two pins of nodes the keyboard can focus: a host that builds a dragged wire itself (a transition between
+  // states) has no pin to list, and one whose nodes take no focus (a Behaviour Tree) has no node to start from.
+  const keyboardLinks = !readOnly && !connectDraggedToNode && nodesFocusable;
   const [linkMenu, setLinkMenu] = useState<GraphLinkMenuRequest | null>(null);
   const [linkMenuAnchor, setLinkMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   // The node the command started from: the focus goes back to it as the list closes.
@@ -4752,7 +4753,14 @@ function GraphEditorCanvas({
           const focused = document.activeElement?.closest<HTMLElement>(".react-flow__node");
           const selected = graphStateRef.current.nodes.filter((node) => node.selected);
           const nodeId = focused && root?.contains(focused) ? focused.dataset.id : selected.length === 1 ? selected[0]!.id : undefined;
-          return keyboardLinks && nodeId !== undefined && openLinkMenu("connect", nodeId);
+          if (!keyboardLinks || nodeId === undefined || !openLinkMenu("connect", nodeId)) return false;
+          // The node the list is for is the selection, as when its menu opens on it: it stays marked under the list.
+          if (!selected.some((node) => node.id === nodeId)) {
+            setNodes((current) =>
+              current.map((node) => (Boolean(node.selected) === (node.id === nodeId) ? node : { ...node, selected: node.id === nodeId })));
+            setEdges(withoutEdgeSelection);
+          }
+          return true;
         }
         case "refreshNodes": {
           const selected = graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id);
