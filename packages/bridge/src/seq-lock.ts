@@ -56,6 +56,9 @@ function seqIntView(buf: Float32Array): Int32Array {
 /** One buffer of the pair with its sequence word's and dirty tail's views, made once so reads and writes allocate nothing. */
 type SeqBuffer = {
   readonly floats: Float32Array;
+  readonly header: Float32Array;
+  /** Each actor row's floats, made at its first read: a moving row is copied every frame. */
+  readonly rows: (Float32Array | undefined)[];
   readonly seq: Int32Array;
   readonly dirty: Uint32Array | null;
   readonly atomic: boolean;
@@ -87,6 +90,8 @@ export class SeqLockSnapshotPair {
     this.dirtyOffset = snapshotDirtyMetaOffset(maxActors);
     const entry = (floats: Float32Array): SeqBuffer => ({
       floats,
+      header: floats.subarray(0, SNAPSHOT_HEADER_FLOATS),
+      rows: new Array<Float32Array | undefined>(maxActors),
       seq: seqIntView(floats),
       dirty: snapshotDirtyView(floats, maxActors),
       atomic: useAtomics && isSharedMemory(floats.buffer),
@@ -292,7 +297,7 @@ export class SeqLockSnapshotPair {
         dirtyRowsOut.length >= actorCount;
 
       if (canIncremental) {
-        out.set(src.subarray(0, SNAPSHOT_HEADER_FLOATS));
+        out.set(entry.header);
         const words = snapshotDirtyBitsetWords(actorCount);
         let dirtyCount = 0;
         for (let w = 0; w < words; w++) {
@@ -303,7 +308,7 @@ export class SeqLockSnapshotPair {
             const row = (w << 5) + bit;
             if (row < actorCount) {
               const offset = actorSlotOffset(row);
-              out.set(src.subarray(offset, offset + SNAPSHOT_ACTOR_STRIDE), offset);
+              out.set(entry.rows[row] ??= src.subarray(offset, offset + SNAPSHOT_ACTOR_STRIDE), offset);
               dirtyRowsOut[dirtyCount++] = row;
             }
             bits ^= lsb;
