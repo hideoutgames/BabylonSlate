@@ -17,6 +17,18 @@ const GRAPH: SerializedGraph = {
   edges: [{ id: "run", source: "begin", sourceHandle: "execOut", target: "print", targetHandle: "execIn" }],
 };
 
+/** Opens the Class whose Event Graph is `graph`. */
+async function openGraph(page: Page, graph: SerializedGraph): Promise<void> {
+  await openTestProject(page);
+  const installed = await page.evaluate(
+    (next) => (globalThis as unknown as { __hapticTest: { setMainGraphContent: (graph: SerializedGraph) => Promise<boolean> } })
+      .__hapticTest.setMainGraphContent(next),
+    graph,
+  );
+  expect(installed).toBe(true);
+  await openAssetFromBrowser(page, GRAPH_PATH);
+}
+
 /** What has the focus, as a class a test can tell a node from a link by, and its accessible name. */
 async function focused(page: Page): Promise<{ kind: "node" | "link" | "other"; name: string }> {
   return page.evaluate(() => {
@@ -36,14 +48,7 @@ async function arrowTo(page: Page, name: RegExp): Promise<void> {
 }
 
 test("a graph is wired and unwired with the keyboard alone, and Tab walks its nodes without stopping at a link", async ({ page }) => {
-  await openTestProject(page);
-  const installed = await page.evaluate(
-    (graph) => (globalThis as unknown as { __hapticTest: { setMainGraphContent: (graph: SerializedGraph) => Promise<boolean> } })
-      .__hapticTest.setMainGraphContent(graph),
-    GRAPH,
-  );
-  expect(installed).toBe(true);
-  await openAssetFromBrowser(page, GRAPH_PATH);
+  await openGraph(page, GRAPH);
   const editor = page.getByTestId("graph-editor");
   const links = editor.locator(".react-flow__edge");
   const node = (name: string) => editor.getByRole("group", { name, exact: true });
@@ -129,4 +134,39 @@ test("a graph is wired and unwired with the keyboard alone, and Tab walks its no
     await expect(node("Print String")).toBeFocused();
     await expect(page.locator("body")).not.toBeFocused();
   });
+});
+
+test("Tab and Shift+Tab bring a node far outside the view into it, and keep the focus", async ({ page }) => {
+  // Far enough apart that the canvas unmounts the nodes the view is not at.
+  await openGraph(page, {
+    nodes: [12_000, 6_000, 0].map((x) => ({ id: `delay-${x}`, type: "timers.delay", position: { x, y: 0 }, data: {} })),
+    edges: [],
+  });
+  const editor = page.getByTestId("graph-editor");
+  const node = (x: number) => editor.locator(`.react-flow__node[data-id="delay-${x}"]`);
+  const field = (x: number) => node(x).getByLabel("Duration").and(node(x).locator("input"));
+  await expect(node(0)).toBeVisible();
+  await node(0).focus();
+  await page.keyboard.press("Shift+0");
+  await expect(node(6_000)).toHaveCount(0);
+
+  await page.keyboard.press("Tab");
+  await expect(field(0)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(node(6_000)).toBeFocused();
+  await expect(node(6_000)).toBeInViewport();
+  await expect(node(0)).toHaveCount(0);
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(field(0)).toBeFocused();
+  await expect(field(0)).toBeInViewport();
+  await expect(node(6_000)).toHaveCount(0);
+  await expect(field(0)).toBeFocused();
+
+  // Forward again, to a node the canvas has already mounted and measured once.
+  await page.keyboard.press("Tab");
+  await expect(node(6_000)).toBeFocused();
+  await expect(node(6_000)).toBeInViewport();
+  await expect(node(0)).toHaveCount(0);
+  await expect(node(6_000)).toBeFocused();
 });

@@ -38,7 +38,9 @@ export function focusGraphNode(root: HTMLElement, nodeId: string, end: "first" |
   const node = graphNodeElement(root, nodeId);
   if (!node || !shown(node)) return false;
   // React Flow brings a node the keyboard focuses into view itself; the browser's own scroll would shift the canvas.
-  (end === "last" ? stopsOf(node).at(-1)! : node).focus({ preventScroll: true });
+  // It does so for the node alone, never for a control inside it, so the node takes the focus first either way.
+  node.focus({ preventScroll: true });
+  if (end === "last") stopsOf(node).at(-1)!.focus({ preventScroll: true });
   return true;
 }
 
