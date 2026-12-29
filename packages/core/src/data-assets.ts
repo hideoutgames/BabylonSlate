@@ -90,7 +90,9 @@ export function normalizeDataTreeEntryRef(value: unknown): DataTreeEntryRef {
   const ref = record(value) ? value : {};
   const text = (entry: unknown) => typeof entry === "string" ? entry : "";
   const Tree = text(ref.Tree);
-  const EntryId = Tree ? text(ref.EntryId) : "";
+  // An entry says nothing without its tree: clearing a deleted tree's guid alone leaves such a record.
+  if (!Tree) return { Tree: "", Entry: "" };
+  const EntryId = text(ref.EntryId);
   return { Tree, Entry: text(ref.Entry), ...(EntryId ? { EntryId } : {}) };
 }
 

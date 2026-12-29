@@ -177,6 +177,10 @@ describe("Data Tree Entry values", () => {
     expect(slotValueForRuntime(single, stored, { enums: {}, structs: typed.structs })).toEqual({ Tree: "items", Entry: "Weapons/Sword" });
   });
 
+  it("hands the game an empty value for one whose deleted tree was cleared alone", () => {
+    expect(slotValueForRuntime(single, { ...stored, Tree: null }, typed)).toEqual({ Tree: "", Entry: "" });
+  });
+
   it("follows the entry inside a Structure, an Array and a Map's keys and values", () => {
     expect(slotValueForRuntime({ typeId: "struct", typeClassId: "loadout" }, { "f-main": stored }, typed)).toEqual({ Main: now });
     expect(slotValueForRuntime({ ...single, container: "array" }, [stored], typed)).toEqual([now]);
