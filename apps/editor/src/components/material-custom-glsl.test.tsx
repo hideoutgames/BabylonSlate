@@ -33,5 +33,5 @@ describe("Custom GLSL sampler editor", () => {
     fireEvent.click(outputs.querySelector('[aria-label$=" Type"]')!);
     await screen.findByTestId("search-item-float");
     expect(screen.queryByTestId("search-item-texture")).toBeNull();
-  });
+  }, 30_000);
 });

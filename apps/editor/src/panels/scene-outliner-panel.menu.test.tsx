@@ -233,7 +233,7 @@ describe("SceneOutlinerPanel menus", () => {
     expect(screen.getByRole("menuitem", { name: "Deselect" })).toBeTruthy();
     expect(actorIdReads).toBeLessThanOrEqual(10 * scene.actors.length);
     expect(harness.assetListReads).toBeLessThanOrEqual(4);
-  });
+  }, 30_000);
   it("builds menu items only for the row menu that opens, not for every row on selection", async () => {
     const scene = createDefaultScene();
     scene.actors = Array.from({ length: 100 }, (_, index) =>

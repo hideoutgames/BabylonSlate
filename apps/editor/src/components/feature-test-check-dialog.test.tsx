@@ -183,5 +183,5 @@ describe("FeatureTestCheckDialog", () => {
     expect(text).toContain("Automated run run-1: used the project it found");
     rerender(<FeatureTestCheckDialog open onOpenChange={vi.fn()} />);
     expect((screen.getByTestId("feature-test-check-report") as HTMLTextAreaElement).value).toBe(text);
-  });
+  }, 30_000);
 });

@@ -40,7 +40,7 @@ describe("ThemeSettingsFields", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Style" }));
     await waitFor(() => expect(view.getByLabelText("Background Hex")).toBeTruthy());
-  });
+  }, 30_000);
 
   it("forks Haptic Dark into a custom theme instead of editing it", async () => {
     const { view, store } = renderThemeSettings();

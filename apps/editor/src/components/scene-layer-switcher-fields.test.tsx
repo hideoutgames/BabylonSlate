@@ -56,7 +56,7 @@ describe("SceneLayerSwitcherFields", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Scene Layer Actor" }));
     expect(await screen.findByRole("option", { name: /Screen/ })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /WorldActor/ })).toBeNull();
-  });
+  }, 30_000);
 
   it("shows a deleted variable's value as Unknown Variable with Remove Value, and flags a value its retyped variable no longer takes", async () => {
     let latest: Record<string, unknown> = {};

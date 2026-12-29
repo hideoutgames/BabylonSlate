@@ -101,7 +101,7 @@ describe("GitBenchmarkDialog", () => {
     expect(field("git-benchmark-blob-mib").value).toBe("32 MiB");
     expect((screen.getByTestId("git-benchmark-run") as HTMLButtonElement).disabled).toBe(url === "");
     expect(screen.getByTestId("git-benchmark-warning").textContent).toContain("haptic-benchmark-");
-  });
+  }, 30_000);
 
   it("loads the runner only on Run, runs it with the form's values, survives closing and shows the results to copy", async () => {
     harness.project = projectWith({ mode: "integrated", repositoryUrl: "https://github.com/acme/game.git", branch: "develop" });

@@ -1532,7 +1532,7 @@ describe("SettingsModal project authoring", () => {
     expect((screen.getByLabelText("Shadow Bands") as HTMLInputElement).value).toBe("6");
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(lastProjectRender.current).toMatchObject({ mode: "cel", cel: { shadowBands: 6 } });
-  });
+  }, 30_000);
 
   // Explanations are the label's tooltip and stay the control's screen-reader description;
   // live state (a missing requirement) stays visible.

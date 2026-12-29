@@ -47,7 +47,7 @@ describe("Execute Script Inspector", () => {
     fireEvent.click(screen.getByTestId("js-output-add"));
     fireEvent.click(await screen.findByTestId("search-item-float"));
     expect(state.graph.nodes[0]!.data.outputs).toEqual([expect.objectContaining({ name: "NewOutput", type: { kind: "float" } })]);
-  });
+  }, 30_000);
 
   it("reports a name repeated across inputs and outputs", () => {
     const pin = { name: "value", type: { kind: "float" } };

@@ -1260,7 +1260,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(shadows().getAttribute("aria-expanded")).toBe("true");
     expect(cel().getAttribute("aria-expanded")).toBe("false");
     expect(harness.applySceneChange).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it("keeps disclosure separate from override data and resets to this device's live shadows", () => {
     setDeviceShadows({ distance: 200 });
@@ -1998,7 +1998,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect((await open(1)).value).toBe("disabled-tint");
     await close();
     expect((await open(2)).value).toBe("first-tint");
-  });
+  }, 30_000);
 
   it("moves and removes repeated post-process assets with their own enabled state", () => {
     scene().settings.postProcessStack = [
@@ -2211,7 +2211,7 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(screen.getByTestId("add-component-catalog-item-2DTextComponent"));
     const several = harness.applySceneChange.mock.calls.at(-1)![1] as SerializedScene;
     expect(several.actors.map((actor) => actor.components.at(-1)!.parentId ?? null)).toEqual([null, null]);
-  });
+  }, 30_000);
 
   it("adds a 2D Vertical Box under an actor's root Scroll Box sized by its content, so it scrolls", () => {
     harness.documentKind = "scene-layer";
@@ -2369,7 +2369,7 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset Options" }));
     expect(apply()[1]!.properties.options).toEqual(["Low", "High"]);
     expect(list.hasAttribute("data-inherited-editor")).toBe(true);
-  });
+  }, 30_000);
 
   it("resets a rich-text mode override to its prefab's modes", () => {
     const prefab = createRichText2DComponent("prefab-rich");

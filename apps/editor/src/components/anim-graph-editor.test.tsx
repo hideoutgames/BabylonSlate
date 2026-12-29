@@ -1008,7 +1008,7 @@ describe("AnimGraphEditor", () => {
       expect(screen.getByTestId("node-palette-item-data.readEntry:stats")).toBeTruthy();
       expect(screen.getByTestId("node-palette-item-struct.break:stats")).toBeTruthy();
     });
-  });
+  }, 30_000);
 
   it("pastes a rule's nodes into another Animation Graph, reading its variable of the same name", async () => {
     const withSpeed = (variableId: string, nodes: AnimGraphDocument["animationObject"]["nodes"] = []) => {

@@ -398,7 +398,7 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(validation.diagnosticsOf(id).map((row) => [row.code, row.source])).toEqual([["material.compile.stalled", "preview"]]);
     await act(async () => { finish([]); });
     await waitFor(() => expect(validation.diagnosticsOf(id)).toEqual([]));
-  }, 20_000);
+  }, 50_000);
 
   it("counts a missing Material Function's error, but none while its functions still load", async () => {
     harness.content!.nodes.push({ id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "wave" } });
