@@ -355,11 +355,27 @@ describe("the winding of a mesh under a cage that mirrors", () => {
     setMeshLatticeDeformer(root, MIRRORED);
     expect([turned(mesh), turned(lod), turned(mesh, instance), turned(guest)]).toEqual([true, true, true, true]);
     expect([enabled(lod), enabled(instance)]).toEqual([2, 2]);
+    // Out of the component, it draws as it is at once: nothing tells the cage before its next refresh.
     guest.parent = null;
+    expect([turned(guest), enabled(guest)]).toEqual([false, 0]);
     refreshMeshLatticeDeformer(root);
     expect([turned(mesh), turned(guest)]).toEqual([true, false]);
     root.dispose(true);
     expect([turned(mesh), turned(lod), turned(mesh, instance)]).toEqual([false, false, false]);
+  });
+
+  it("keeps one shared answer on every mesh a cage once turned: taking it off again would slow every read of the mesh", () => {
+    const { root, mesh, scene } = fixture();
+    const other = MeshBuilder.CreateBox("other", { size: 1 }, scene); other.material = mesh.material; other.parent = root;
+    const own = (part: Mesh) => Object.getOwnPropertyDescriptor(part, "_getWorldMatrixDeterminant")?.value as unknown;
+    setMeshLatticeDeformer(root, MIRRORED);
+    const answer = own(mesh);
+    expect(answer).toBeTypeOf("function");
+    expect(own(other)).toBe(answer);
+    disposeMeshLatticeDeformer(root);
+    expect([own(mesh), turned(mesh)]).toEqual([answer, false]);
+    setMeshLatticeDeformer(root, MIRRORED);
+    expect([own(mesh), turned(mesh)]).toEqual([answer, true]);
   });
 
   it("leaves a mesh that stands out of the cage as it is, and follows one that moves in and out", () => {

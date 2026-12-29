@@ -360,11 +360,15 @@ describe("a mask over compiled Materials", () => {
       pass();
       const states = vi.spyOn(scene.getEngine(), "setState");
       const reversed = () => { states.mockClear(); expect(pass()).toBe(0); return states.mock.calls.at(-1)![3]; };
-      const plain = reversed(), cage = {};
+      const plain = reversed();
+      // Inactive, so that the program stays the one it is: only the winding changes.
+      const cage = { active: false, revision: () => 0, widens: () => false, bindEffect() {}, bindBuffer() {} };
+      setLatticeBinding(box, cage);
       setMeshWindingTurned(box, cage, true);
       expect(reversed()).toBe(!plain);
       setMeshWindingTurned(box, cage, false);
       expect(reversed()).toBe(plain);
+      setLatticeBinding(box);
     } finally { await dispose(); }
   });
 
