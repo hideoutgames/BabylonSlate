@@ -601,7 +601,6 @@ function initializePlayer(
     // Logged as editor Play logs it, and no session problem: one slow frame must not open the report at Stop.
     logStall: (message) => options.onConsoleEvent?.({ type: "log", severity: "warning", message }),
     onSecond: () => emitHudStats(applyPlayerFpsSample(hudStats, handle.scheduler.stats().renderedFps, handle.scheduler.gameFrameIntervalMs())),
-    samplesStoppingFrame: false,
   });
   let acknowledgedPaused = false;
   let editorInputSuppressed = false;

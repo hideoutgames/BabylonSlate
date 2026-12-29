@@ -328,8 +328,7 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       const attached = source;
       runs = () => { page.stop(); };
       frame(1500);
-      // Play still reads its Stats once: the overlay that would show them is closing.
-      expect(only("stats")).toHaveLength(kind === "play" ? 1 : 0);
+      expect(only("stats")).toEqual([]);
       expect(only("pushed")).toEqual([]);
       take();
       attached?.beforeSample(now + 20);

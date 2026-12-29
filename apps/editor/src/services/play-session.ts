@@ -587,7 +587,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         markSessionTrailStatus("play", `${options.mode ?? "play"}: running at tick ${snapshots.tick}, ${Math.round(renderedFps)} fps`);
       }
     },
-    samplesStoppingFrame: true,
   });
   const reportRuntimeLog = (command: Extract<CommandMessage, { type: "log" }>) => {
     const severity = command.severity ?? "log";

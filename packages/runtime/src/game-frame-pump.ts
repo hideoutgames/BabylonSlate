@@ -52,8 +52,6 @@ export interface GameFramePumpOptions {
   logStall(message: string): void;
   /** About once a second, with a frame. */
   onSecond(nowMs: number): void;
-  /** Whether a frame that stops the game in the page still counts for `onSecond`. */
-  samplesStoppingFrame: boolean;
 }
 
 export type GameFramePump = ReturnType<typeof createGameFramePump>;
@@ -107,10 +105,7 @@ export function createGameFramePump(options: GameFramePumpOptions) {
       // which disposes the view.
       try { runtime.frame(signal.deltaSeconds, { frameTimeMs: signal.frameTimeMs }); }
       catch (error) { if (!stopped()) runtime.reportError(error); }
-      if (stopped() || options.runtime() !== runtime) {
-        if (options.samplesStoppingFrame) countSecond();
-        return;
-      }
+      if (stopped() || options.runtime() !== runtime) return;
       snapshots.showFrame(runtime);
       if (!stopped()) options.onAnswered?.(runtime.frameId);
       countSecond();

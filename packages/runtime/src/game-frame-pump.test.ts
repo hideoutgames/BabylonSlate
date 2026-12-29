@@ -29,7 +29,7 @@ describe.each<FrameHostKind>(["play", "exported", "preview"])("the shared frames
     const pump = createGameFramePump({
       view, snapshots, worker: () => worker, runtime: () => runtime, input: () => null, stopped: () => stopped,
       logStall: (message) => { stage.log.push(`warning ${message}`); },
-      onSecond: () => { stage.log.push("stats"); }, samplesStoppingFrame: kind === "play",
+      onSecond: () => { stage.log.push("stats"); },
     });
     const stop = () => { stopped = true; pump.stop(); };
     if (FrameTestWorker.refuses) { runtime = stage.runtime; stage.emit = receive; }
