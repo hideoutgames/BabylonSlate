@@ -36,6 +36,10 @@ const BACKGROUND_HEX = "#272b35";
 const BACKGROUND = Color3.FromHexString(BACKGROUND_HEX).asArray() as [number, number, number];
 const BACKGROUND_FOCUSED = Color3.FromHexString("#3a485d").asArray() as [number, number, number];
 
+/** What marks selected text, and the selected option of an open Dropdown. */
+const SELECTION_HEX = "#539ce3";
+const SELECTION_ALPHA = 0.4;
+
 const controls = new WeakMap<AbstractMesh, UIControl2DMesh>();
 export function uiControl2DMesh(mesh: AbstractMesh): UIControl2DMesh | undefined { return controls.get(mesh); }
 
@@ -89,7 +93,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     const upperThumb = surface("thumb", `${name}:upper-thumb`, "#eeeeee");
     const indicator = surface("indicator", `${name}:indicator`, "#539ce3");
     const caret = surface("indicator", `${name}:caret`, "#eeeeee");
-    const selection = surface("indicator", `${name}:selection`, "#539ce3", 0.4);
+    const selection = surface("indicator", `${name}:selection`, SELECTION_HEX, SELECTION_ALPHA);
     for (const [index, child] of [track, fill, thumb, upperThumb, indicator, caret, selection].entries()) {
       child.parent = mesh;
       child.position.z = -0.002 * (index + 1);
@@ -97,6 +101,14 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     }
     // Keep the parent at unit scale: component transforms and authored layout
     // apply to it, while vertex dimensions provide its intrinsic hit rectangle.
+    // Over the selected option's row in an open list, as selected text is marked: any row look shows through it.
+    const selectedOption = bundle.ownRenderUser(createEnginePlane(`${name}:selected-option`, { size: 1 }, scene));
+    applyUserInterfaceFallback(selectedOption, Color3.FromHexString(SELECTION_HEX).asArray() as [number, number, number], SELECTION_ALPHA);
+    selectedOption.parent = mesh;
+    selectedOption.isPickable = false;
+    selectedOption.alphaIndex = 31;
+    selectedOption.metadata = { uiControl2DDecoration: true };
+    selectedOption.setEnabled(false);
     let dimensions = "";
     let editingText: string | null = null;
     let selectionStart = 0;
@@ -238,12 +250,18 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
             label(`option-label:${index}`, option, p.width * 0.94, p.height * 0.9, 0, -(index + 1) * p.height, "ellipsis");
             const text = labels.get(`option-label:${index}`)!.mesh;
             text.position.z = -0.05;
-            for (const child of text.getChildMeshes()) child.alphaIndex = 31;
+            for (const child of text.getChildMeshes()) child.alphaIndex = 32;
           });
         }
       } else if (visual.expanded) {
         p.options.forEach((_option, index) => labels.get(`option-label:${index}`)?.mesh.setEnabled(true));
       }
+      const selectedRow = menu[p.selectedIndex];
+      if (selectedRow) {
+        place(selectedOption, p.width, p.height, 0, selectedRow.position.y);
+        selectedOption.position.z = -0.045;
+        applyOverlayVisualStyle(selectedOption, p);
+      } else selectedOption.setEnabled(false);
       for (const row of menu) {
         row.isPickable = interactive;
         row.metadata = { ...row.metadata, overlayHitTest: interactive ? "block" : "ignore" };
