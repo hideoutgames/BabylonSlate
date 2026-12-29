@@ -49,6 +49,9 @@ for (const mode of ["Play"] as const) {
       createActor("text-input", "Text Input", { classId: "SceneLayerActor", transform: { position: [0, -300, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
         id: "text-control", classId: "2DTextInputComponent", properties: { width: 800, height: 100, text: "Initial", maxLength: 12 },
       }] }),
+      createActor("dropdown", "Dropdown", { classId: "SceneLayerActor", transform: { position: [1100, 300, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
+        id: "dropdown-control", classId: "2DDropdownComponent", properties: { width: 400, height: 100, options: ["a", "b", "c"], selectedIndex: 1, backgroundMaterialGuid: redGuid },
+      }] }),
     ];
     files.set("assets/Controls.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Controls",
       version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
@@ -103,6 +106,14 @@ for (const mode of ["Play"] as const) {
     await nativeInput.press("Enter");
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 2 / 3);
     await expect(nativeInput).toHaveValue("Edited Text");
+    // An open Dropdown marks its selected option over the rows' own Material, and the mark follows the selection.
+    const rows = () => Promise.all([200, 100, 0].map((y) => colorAt(canvas, 920, y)));
+    const press = (x: number, y: number) => page.mouse.click(box.x + box.width * (0.5 + x / 3200), box.y + box.height * (0.5 - y / 1800));
+    await press(1100, 300);
+    await expect.poll(rows).toEqual(["red", "other", "red"]);
+    await press(1100, 0);
+    await press(1100, 300);
+    await expect.poll(rows).toEqual(["red", "red", "other"]);
     await page.getByTestId("play-overlay-close").click();
   });
 }
