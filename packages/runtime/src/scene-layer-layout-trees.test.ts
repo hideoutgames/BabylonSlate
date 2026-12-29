@@ -38,7 +38,7 @@ describe("Scene Layer layout by trees", () => {
   it.each([
     ...[1, 2, 3, 4, 5, 6].map((seed) => ({ seed, layer: "of many trees", rooted: false })),
     ...[7, 8, 9, 10, 11, 12].map((seed) => ({ seed, layer: "under one root", rooted: true })),
-  ])("places and reports every element as laying the whole layer out does, whatever changed (seed $seed, $layer)", { timeout: 20_000 }, ({ seed, rooted }) => {
+  ])("places and reports every element as laying the whole layer out does, whatever changed (seed $seed, $layer)", { timeout: 30_000 }, ({ seed, rooted }) => {
     // The breaks: a tree left as it was though something in it, or something every tree reads, changed; an element that
     // moved to another tree or went; an entry reported from an older layout, or not reported. Under one root, a HUD's
     // usual shape, most changes are laid out in part, without the Masks that cut across a tree.

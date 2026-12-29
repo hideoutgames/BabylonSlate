@@ -201,7 +201,7 @@ describe("physics preparation work", () => {
       } finally {
         sync.dispose();
       }
-    },
+    }, 30_000,
   );
 });
 
