@@ -17,6 +17,7 @@ import {
   createGameSnapshots,
   createSceneSourceHost,
   createScriptUnion,
+  createSourceScopes,
   createRuntimeFromLoad,
   captureConsoleLogs,
   diagnosticSourceKey,
@@ -306,7 +307,7 @@ function initializePlayer(
         request.signal.throwIfAborted();
         // A held scope that covers these sources (their Scene's, another voice's) has them loaded and published, and
         // keeps them, so a sound costs the same in a large game. The voice holds its own: it may outlast that scope.
-        if (!coveringSources([guid], undefined)) {
+        if (!sourceScopes.covers([guid])) {
           clearResourceFailures(closure);
           await refreshSourceContent();
           request.signal.throwIfAborted();
@@ -316,7 +317,7 @@ function initializePlayer(
           releaseRender?.();
           source.release();
           if (halted) return;
-          if (!coveringSources([guid], undefined)) refreshSourceContent();
+          if (!sourceScopes.covers([guid])) refreshSourceContent();
           publishAssetStates(closure);
         });
       } catch (error) { releaseRender?.(); source.release(); throw error; }
@@ -927,12 +928,6 @@ function initializePlayer(
       spawnableLights: spawnableLightsOf(sources.scripts, sources.manifest.assets),
     };
   };
-  /**
-   * The prepared source scopes (command sources, preloads, Scenes, voices) a command source load may share, each by the
-   * required closure of its roots. A scope's release waits for every load sharing it.
-   */
-  type HeldSources = { closure: ReadonlySet<string>; scripts: readonly unknown[]; references: number; release: () => void };
-  const heldSources = new Set<HeldSources>();
   const requiredClosures = new Map<string, ReadonlySet<string>>();
   const requiredClosure = (ids: readonly string[]): ReadonlySet<string> => {
     const key = [...ids].sort().join("\0");
@@ -940,47 +935,23 @@ function initializePlayer(
     if (!closure) requiredClosures.set(key, closure = requiredGameAssets(manifest, ids));
     return closure;
   };
-  const dropHeldSources = (held: HeldSources) => {
-    if (--held.references > 0) return;
-    heldSources.delete(held);
-    held.release();
-  };
-  /** Holds a prepared scope for sharing; the returned release is its owner's. */
-  const holdSources = (ids: readonly string[], release: () => void): () => void => {
-    const held: HeldSources = { closure: requiredClosure(ids), scripts: [...game.scripts], references: 1, release };
-    heldSources.add(held);
-    let released = false;
-    return () => { if (!released) { released = true; dropHeldSources(held); } };
-  };
   const modelIds = new Set(manifest.assets.flatMap(entry => entry.type === "Model" ? [entry.guid] : []));
-  /**
-   * A held scope that loaded and prepared everything a command source load of `ids` would: the load's required
-   * closure is within the scope's, so the artifact's preparation of it acquires a subset of the scope's. Not for a
-   * load that asks for Font representations or names a Font itself, which select representations a scope may not
-   * hold, nor for Models once the Classes have changed since the scope prepared (which Models cook Complex
-   * Collision follows them), nor for an asset whose load failed since.
-   */
-  const coveringSources = (ids: readonly string[], fontModes: ReadonlyMap<string, unknown> | undefined): HeldSources | null => {
-    if (fontModes?.size || ids.some(id => fontIds.has(id))) return null;
-    const closure = requiredClosure(ids);
-    for (const id of closure) if (resourceFailures.has(id)) return null;
-    const models = [...closure].some(id => modelIds.has(id));
-    for (const held of heldSources) {
-      if (models && (held.scripts.length !== game.scripts.length || held.scripts.some((script, index) => script !== game.scripts[index]))) continue;
-      let covered = true;
-      for (const id of closure) if (!held.closure.has(id)) { covered = false; break; }
-      if (covered) return held;
-    }
-    return null;
-  };
+  /** The prepared sources of the game's Scenes, preloads, voices and command loads, each by the required closure of its roots. */
+  const sourceScopes = createSourceScopes({
+    closure: requiredClosure,
+    isFont: (guid) => fontIds.has(guid),
+    isModel: (guid) => modelIds.has(guid),
+    failed: (guid) => resourceFailures.has(guid),
+    classes: () => game.scripts,
+  });
+  const holdSources = (ids: readonly string[], release: () => void) => sourceScopes.hold({ holds: requiredClosure(ids) }, release);
   if (game.acquireAssets) handle.setCommandSourceLoader?.(async (ids, request) => {
     // Sources a held scope covers stay loaded, prepared and published while it is held: share it.
-    const covering = coveringSources(ids, request.fontModes);
-    if (covering) {
+    const shared = sourceScopes.share(ids, request.fontModes);
+    if (shared) {
+      if (request.signal.aborted) shared();
       request.signal.throwIfAborted();
-      covering.references += 1;
-      let released = false;
-      return () => { if (!released) { released = true; dropHeldSources(covering); } };
+      return shared;
     }
     const source = await game.acquireAssets!([...ids], { ...request, priority: "gameplay" });
     let releaseRender: (() => void) | undefined;
@@ -1033,7 +1004,7 @@ function initializePlayer(
   const publishAssetStates = (changed: Iterable<string> = catalogGuids) => {
     const preparing = new Set([...preparingPreloads.values()].flatMap(ids => [...ids]));
     // An asset a held scope has prepared stays ready while a preload prepares it again.
-    if (preparing.size) for (const held of heldSources) for (const id of held.closure) preparing.delete(id);
+    for (const id of preparing) if (sourceScopes.holds(id)) preparing.delete(id);
     assetStates.publish(changed, (guid) => preparing.has(guid) ? "loading" : resourceFailures.has(guid) ? "failed" : game.assets.getLoadState(guid));
   };
   if (game.onSourcesChanged) own(game.onSourcesChanged(() => { if (!halted) { refreshSourceContent(); publishAssetStates(); } }));
@@ -1072,7 +1043,7 @@ function initializePlayer(
       publishAssetStates();
     },
     loaded: ({ preloadId }) => { preparingPreloads.delete(preloadId); publishAssetStates(); },
-    failing: ({ assetGuids }) => { for (const id of assetGuids) if (![...heldSources].some(held => held.closure.has(id))) resourceFailures.add(id); },
+    failing: ({ assetGuids }) => { for (const id of assetGuids) if (!sourceScopes.holds(id)) resourceFailures.add(id); },
     dropped: ({ preloadId }) => {
       preparingPreloads.delete(preloadId);
       if (!halted) { refreshSourceContent(); publishAssetStates(); }
