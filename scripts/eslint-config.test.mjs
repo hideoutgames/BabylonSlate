@@ -54,6 +54,26 @@ test("tests, like production code, may take only types from the Babylon package 
   }
 });
 
+test("the editor takes only types from Babylon, its tests and proof hooks values too", async () => {
+  const source = [
+    'import { Vector3 } from "@babylonjs/core/Maths/math.vector";',
+    'import type { Scene } from "@babylonjs/core/scene";',
+    "export const at = (_scene: Scene) => Vector3.Zero();",
+    "",
+  ].join("\n");
+  for (const [filePath, lines] of [
+    ["apps/editor/src/components/example.tsx", [1]],
+    ["apps/editor/src/panels/example.tsx", [1]],
+    ["apps/editor/src/lib/example.ts", [1]],
+    ["apps/editor/src/panels/example.test.tsx", []],
+    ["apps/editor/src/testing/example.ts", []],
+  ]) {
+    const [result] = await eslint.lintText(source, { filePath });
+    const restricted = result.messages.filter((message) => message.ruleId === "no-restricted-imports");
+    assert.deepEqual(restricted.map((message) => message.line), lines, `${filePath}: ${JSON.stringify(result.messages)}`);
+  }
+});
+
 test("packages/physics may import @babylonjs/havok only and rejects @babylonjs/core", async () => {
   const source = [
     'import type { HavokPhysicsWithBindings } from "@babylonjs/havok";',

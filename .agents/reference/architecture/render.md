@@ -13,7 +13,7 @@ Contributor reference for Haptic's main-thread Babylon renderer: Engine ownershi
 | Water/cable/wave math shared with the worker | [`packages/core/src/`](../../../packages/core/src/) (`water.ts`, `water-blend.ts`, `cable-simulation.ts`), [`packages/runtime/src/water-world.ts`](../../../packages/runtime/src/water-world.ts) |
 
 - The game worker ([`packages/runtime/`](../../../packages/runtime/)) never imports Babylon. It sends render commands (`assignMesh`, `assignMaterial`, `assignParticle`, `debugDraw`, …) and snapshot buffers through [`packages/bridge/`](../../../packages/bridge/); render applies them.
-- UI packages (`ui`, `editor-kit`, `graph-ui`) never import Babylon (ESLint `boundary/ui-packages`); they talk through the engine command bus.
+- UI packages (`ui`, `editor-kit`, `graph-ui`) never import Babylon (ESLint `boundary/ui-packages`), and the editor app imports only its types (`boundary/app-babylon-values`): it draws through this package's functions. `engineCommandBus` carries only light messages, such as logs and drop queries.
 - Babylon-free IR packages (`shader-graph`, `particle-graph`, `assets`) own schemas; render lowers or applies them. Never store Babylon serialization as an asset payload.
 - Construct `Texture` only in [`resource-cache.ts`](../../../packages/render/src/resource-cache.ts) (ESLint `boundary/render-texture-cache`).
 - The game HUD / UserInterface system is removed; Print HUD is DOM (`print-hud` in core). SceneLayers are the only in-game UI path; the Layer Component draws a hosted Scene Layer on a world quad or at a world point ([scene-layers.md](scene-layers.md#hosted-layers-layer-component)).
