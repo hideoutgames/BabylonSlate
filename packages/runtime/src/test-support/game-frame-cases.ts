@@ -80,6 +80,25 @@ function standIn(members: Record<string, unknown>): Record<string, unknown> {
 }
 
 const STEP = 1000 / 60;
+
+/** The renderer's stand-in: it notes in `log` what a page shows, and has nothing to wait for. */
+export function createViewStandIn(log: string[], members: Record<string, unknown>): Record<string, unknown> {
+  return standIn({
+    engine: standIn({ onEndFrameObservable: { add: (callback: () => void) => callback, remove: () => {} } }),
+    scheduler: standIn({ acquireObstruction: () => () => {}, gateState: () => ({ frameCap: 60 }), stats: () => ({ renderedFps: 60 }), gameFrameIntervalMs: () => STEP }),
+    resourceCache: standIn({ accountedBytes: () => 0 }),
+    pushSnapshot: (buffer: Float32Array) => { log.push(`pushed ${tickOf(buffer)}`); },
+    notifySharedSnapshot: (frameId: number) => { log.push(`notified ${frameId}`); },
+    releaseSnapshotFrame: (frameId: number) => { log.push(`released ${frameId}`); },
+    prepareSceneStream: async ([slot]: readonly number[]) => { log.push(`stream ${slot}`); },
+    liveObjectCounts: () => ({ meshes: 0, textures: 0 }), accountedGeometryBytes: () => 0, drawCalls: () => 0,
+    scalabilityStatus: () => null, ownedScenes: () => [], sceneLayerScenes: () => [], playVisualStates: () => [], playMeshMaterialNames: () => [],
+    isFreeCamEnabled: () => false, ownsGamePointer: () => false, locksMouse: () => false,
+    acquireSceneSources: async () => () => {}, whenReleased: async () => {}, whenEditorModelsReady: async () => {}, whenMaterialTexturesReady: async () => {},
+    prewarmSceneMaterials: async () => {}, unlockAudio: async () => {},
+    ...members,
+  });
+}
 const STREAMS = { door: 1, window: 2 };
 
 /** Runs every case on the host `start` starts. */
@@ -132,20 +151,8 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       getDiagnostics: () => diagnostics,
       savesSettled: async () => {}, loadPhysics: async () => {}, loadScripts: async () => {}, play: async () => {}, requestSessionBoundary: () => new Promise(() => {}),
     }) as unknown as RuntimeDriver;
-    stage = { log, runtime, emit: () => {}, view: standIn({
-      engine: standIn({ onEndFrameObservable: { add: (callback: () => void) => callback, remove: () => {} } }),
-      scheduler: standIn({ acquireObstruction: () => () => {}, gateState: () => ({ frameCap: 60 }), stats: () => ({ renderedFps: 60 }), gameFrameIntervalMs: () => STEP }),
-      resourceCache: standIn({ accountedBytes: () => 0 }),
-      pushSnapshot: (buffer: Float32Array) => { log.push(`pushed ${tickOf(buffer)}`); },
-      notifySharedSnapshot: (frameId: number) => { log.push(`notified ${frameId}`); },
-      releaseSnapshotFrame: (frameId: number) => { log.push(`released ${frameId}`); },
+    stage = { log, runtime, emit: () => {}, view: createViewStandIn(log, {
       attachGameFrames: (next: GameFrameSource | null) => { source = next; },
-      prepareSceneStream: async ([slot]: readonly number[]) => { log.push(`stream ${slot}`); },
-      liveObjectCounts: () => ({ meshes: 0, textures: 0 }), accountedGeometryBytes: () => 0, drawCalls: () => 0,
-      scalabilityStatus: () => null, ownedScenes: () => [], sceneLayerScenes: () => [], playVisualStates: () => [], playMeshMaterialNames: () => [],
-      isFreeCamEnabled: () => false, ownsGamePointer: () => false, locksMouse: () => false,
-      acquireSceneSources: async () => () => {}, whenReleased: async () => {}, whenEditorModelsReady: async () => {}, whenMaterialTexturesReady: async () => {},
-      prewarmSceneMaterials: async () => {}, unlockAudio: async () => {},
       presentFirstFrame: () => new Promise<void>((resolve, reject) => { present = (error) => { if (error) reject(error); else resolve(); }; }),
     }) };
   });

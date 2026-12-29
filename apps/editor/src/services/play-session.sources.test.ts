@@ -1,0 +1,41 @@
+import { describe, vi } from "vitest";
+import { createDefaultScene } from "@haptic/core";
+import type { ControlMessage } from "@haptic/bridge";
+import { createEngine, RenderingContextLostError, type CommandSourceLoader } from "@haptic/render";
+import { describeAssetSources, SOURCE_ASSETS } from "@haptic/runtime/test-support/asset-source-cases";
+import { startPlaySession } from "./play-session";
+import type { PlayAssetSourceLoader } from "./play-session-types";
+
+vi.mock("@haptic/render", async (importOriginal) => ({ ...(await importOriginal<typeof import("@haptic/render")>()), createEngine: vi.fn() }));
+
+describe("the assets a game in Play loads", () => {
+  describeAssetSources("play", async (stage) => {
+    const scene = { ...createDefaultScene(), actors: [] };
+    vi.mocked(createEngine).mockReturnValue(stage.view as unknown as ReturnType<typeof createEngine>);
+    const setLoader = vi.fn<(loader: CommandSourceLoader | null) => void>();
+    stage.view.setCommandSourceLoader = setLoader;
+    const controls = (): ControlMessage[] => [{ type: "loadSceneContent", assetGuids: stage.live() } as unknown as ControlMessage,
+      { type: "loadScripts", replace: true, scripts: stage.scripts() }];
+    const load: PlayAssetSourceLoader = async (guids, request) => {
+      const { guids: required, release } = await stage.load(guids, request);
+      return { sources: {}, required, release, getControls: controls, controlsAfterRelease: controls };
+    };
+    const session = startPlaySession({
+      canvas: document.createElement("canvas"),
+      sharedEngine: { getLoadedTexturesCache: () => [] } as unknown as Parameters<typeof startPlaySession>[0]["sharedEngine"],
+      sceneAssetGuid: "world", scene, scripts: [],
+      assetCatalog: Object.entries(SOURCE_ASSETS).map(([guid, { type, name }]) => ({ guid, type, name }) as never),
+      acquireAssetSources: load,
+      acquireSceneSources: async (guid, request) => ({ ...await load([guid], request), scene, audioReverb: null }),
+      getAssetLoadState: (guid) => stage.live().includes(guid) ? "ready" : "unloaded",
+      releaseInitialSources: () => { stage.log.push("free first"); },
+    });
+    const signal = new AbortController().signal;
+    return {
+      stop: () => { session.stop(); },
+      command: (guids, fontModes) => setLoader.mock.calls[0]![0]!(guids, { slotId: 1, consumer: "item", signal, ...(fontModes ? { fontModes } : {}) }),
+      voice: (guid) => vi.mocked(createEngine).mock.calls.at(-1)![1]!.prepareAudioAsset!(guid, { consumer: "voice", signal }),
+      graphicsLost: () => new RenderingContextLostError("Rendering context was lost during scene loading."),
+    };
+  });
+});
