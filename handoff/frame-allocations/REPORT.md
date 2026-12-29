@@ -49,6 +49,12 @@ Tried and taken out again: a Babylon patch that makes matrices as arrays of doub
 - The animation evaluator makes a new state for each actor at every tick, about half of the `FT_Stress` worker's objects. Keeping them needs two states an actor that take turns: a change of its own.
 - Recast's polygon query, 8 percent of the `main` worker, is the library's.
 
+## Play's and the player's frame wiring: left alone
+
+No file of Play's or the player's frame wiring is changed here. What its measured path allocates on the page is small: the worker's message handler with what the browser makes for each message 4.3 KB a frame in `main`, 2.3 in `FT_World`, 2.9 in `FT_Stress` (about 1 percent of the frame); handing commands on, 1 to 1.5 KB; polling gamepads under 0.1 KB. The frame signal itself is below what the profile shows. The test readouts of the Play overlay (0.2 to 2.6 KB) exist only in test builds.
+
+Beside the frame pump's batch branch (`origin/agent/arch-batch9-p4k7` as of this report) a trial merge conflicts only in `pnpm-lock.yaml`, over the hash of the Babylon patch: run `pnpm install` after taking either side.
+
 ## Two questions looked into
 
 **Animation frames that drew nothing.** On the desktop there was 1 in 240 s of `main`, while the scene was still getting ready, and none in the measured windows (1,800 of 1,800 drawn in each). The 30 a minute seen on an iPad do not happen here and need the iPad.
@@ -61,4 +67,4 @@ Tried and taken out again: a Babylon patch that makes matrices as arrays of doub
 - Type checks of the changed packages and the editor, eslint, the policy checks.
 - Browser specs, software rendering: `p4-play`, `play-repeated-frames`, `viewport-repeated-frames`, `play-frame-cost` (one of its tests skips itself) and four more of Play, 15 passed; shadows, lights, reflections, effects, 21 passed and 1 failed; Scene Layers, physics and animation, 26 passed; water, portals, mirrors, particles, colour: not run yet, the shared browser is in use.
 - The failure is `haptic-lights.spec.ts:64`, two mirror pixels. It fails on the commit before this branch in the same way, two runs of two, on the same computer.
-- Not checked: an iPad or any other Safari, and pictures of the Feature Test scenes before and after side by side.
+- Not confirmed: anything on an iPad or another Safari (the smaller share of objects, whether the hitches get rarer, the frames that drew nothing). Not checked: pictures of the Feature Test scenes before and after side by side.
