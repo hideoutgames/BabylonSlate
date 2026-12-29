@@ -316,9 +316,9 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       streamLoaded("door");
       pose = 1;
       streamLoaded("window");
-      expect(only("stream")).toEqual(["stream 1", "stream 2"]);
+      expect(take()).toEqual(["pushed 1", "stream 1", "stream 2"]);
       frame();
-      expect(only("stream")).toEqual(["stream 1", "stream 2"]);
+      expect(take()).toEqual(["ran", "pushed 1", "sampled"]);
     });
 
     it("shows nothing more of a frame that stops it", () => {
@@ -328,6 +328,7 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       const attached = source;
       runs = () => { page.stop(); };
       frame(1500);
+      expect(only("ran")).toEqual(["ran"]);
       expect(only("stats")).toEqual([]);
       expect(only("pushed")).toEqual([]);
       take();

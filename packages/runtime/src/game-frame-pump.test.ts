@@ -9,10 +9,10 @@ import { describeGameFrames, FrameTestWorker, type FrameHostKind } from "./test-
 type View = FramePumpView & SnapshotView & { prepareSceneStream(slots: readonly number[]): Promise<void>; presentFirstFrame(): Promise<void>; attachGameFrames(source: GameFrameSource | null): void };
 
 /*
- * The shared parts alone, with each host's arguments: what this table holds here and not in a host's own run of it, that
- * host does itself.
+ * The shared parts alone, on the smallest page of each host: what this table holds here and not in a host's own run of
+ * it, that host does itself.
  */
-describe.each<FrameHostKind>(["play", "exported", "preview"])("the shared frames with the arguments of %s", (kind) => {
+describe.each<FrameHostKind>(["play", "exported", "preview"])("the shared frames on the smallest page of %s", (kind) => {
   describeGameFrames(kind, async (stage) => {
     const view = stage.view as unknown as View;
     let stopped = false;
