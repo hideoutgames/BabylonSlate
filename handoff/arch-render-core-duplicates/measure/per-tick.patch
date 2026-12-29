@@ -1,0 +1,560 @@
+diff --git a/packages/core/src/raw-quaternion.test.ts b/packages/core/src/raw-quaternion.test.ts
+index 7c4f89c245..5d33c30d4b 100644
+--- a/packages/core/src/raw-quaternion.test.ts
++++ b/packages/core/src/raw-quaternion.test.ts
+@@ -1,36 +1,86 @@
+ import { describe, expect, it } from "vitest";
+-import { multiplyQuats } from "./euler";
+ import { createSeededRng } from "./math-rng";
+-import { multiplyQuatTuplesRaw } from "./raw-quaternion";
+-
+-type Tuple = [number, number, number, number];
+-
+-/** The Prefab preview's own copy, before; the root motion's was the same but for its names. */
+-function before(a: Tuple, b: Tuple): Tuple {
+-  return [
+-    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+-    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+-    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+-    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+-  ];
++import { quatRotateVector } from "./euler";
++import { multiplyQuatTuplesRaw, multiplyQuatsRawInto, rotateVectorByUnitRawInto, rotateVectorRawInto } from "./raw-quaternion";
++
++type Q = { x: number; y: number; z: number; w: number };
++type V = { x: number; y: number; z: number };
++
++/** The poses' (`runtime`), as it stood in `actor-world-transform.ts` and, spelled alike, in `script-host-helpers.ts`. */
++function runtimeRotate({ x, y, z, w }: Q, v: V): V {
++  const ix = w * v.x + y * v.z - z * v.y;
++  const iy = w * v.y + z * v.x - x * v.z;
++  const iz = w * v.z + x * v.y - y * v.x;
++  const iw = -x * v.x - y * v.y - z * v.z;
++  return {
++    x: ix * w + iw * -x + iy * -z - iz * -y,
++    y: iy * w + iw * -y + iz * -x - ix * -z,
++    z: iz * w + iw * -z + ix * -y - iy * -x,
++  };
++}
++
++/** The colliders' (`physics`). */
++function physicsRotate({ x, y, z, w }: Q, o: V): V {
++  const tx = 2 * (y * o.z - z * o.y), ty = 2 * (z * o.x - x * o.z), tz = 2 * (x * o.y - y * o.x);
++  return { x: o.x + w * tx + (y * tz - z * ty), y: o.y + w * ty + (z * tx - x * tz), z: o.z + w * tz + (x * ty - y * tx) };
++}
++
++function physicsMultiply(a: Q, b: Q): Q {
++  return {
++    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
++    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
++    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
++    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
++  };
++}
++
++/** The root motion's (`assets`) and the Prefab preview's (`editor`). */
++function tupleMultiply(a: readonly number[], b: readonly number[]): number[] {
++  const [ax, ay, az, aw] = a as [number, number, number, number], [bx, by, bz, bw] = b as [number, number, number, number];
++  return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
++}
++
++const random = createSeededRng(19);
++/** A number over many magnitudes, at times a zero of either sign. */
++const number = () => {
++  const kind = random.nextFloat();
++  if (kind < 0.08) return kind < 0.04 ? 0 : -0;
++  return (random.nextFloat() * 2 - 1) * 10 ** Math.floor(random.nextFloat() * 5 - 1);
++};
++/** A rotation of length 1, or of any length. */
++function rotation(unit: boolean): Q {
++  const q = { x: number(), y: number(), z: number(), w: number() };
++  const length = unit ? Math.hypot(q.x, q.y, q.z, q.w) || 1 : 1;
++  return { x: q.x / length, y: q.y / length, z: q.z / length, w: q.w / length };
+ }
++const same = (now: object, was: object) => {
++  const a = Object.values(now) as number[], b = Object.values(was) as number[];
++  if (a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]))) throw new Error(`${JSON.stringify(now)} is not ${JSON.stringify(was)}`);
++};
+ 
+-describe("raw quaternion product", () => {
+-  it("gives both former copies' numbers to the last bit, at any length, the sign of zero included", () => {
+-    const random = createSeededRng(19);
+-    const number = () => {
+-      const kind = random.nextFloat();
+-      return kind < 0.08 ? (kind < 0.04 ? 0 : -0) : (random.nextFloat() * 2 - 1) * 10 ** Math.floor(random.nextFloat() * 5 - 1);
+-    };
++describe("raw quaternion arithmetic", () => {
++  it("gives every former copy's numbers to the last bit, the sign of zero included", () => {
+     for (let index = 0; index < 20_000; index += 1) {
+-      const a: Tuple = [number(), number(), number(), number()], b: Tuple = [number(), number(), number(), number()];
+-      const now = multiplyQuatTuplesRaw(a, b), was = before(a, b);
+-      if (now.some((value, axis) => !Object.is(value, was[axis]))) throw new Error(`${now.join()} is not ${was.join()}`);
++      const a = rotation(index % 2 === 0), b = rotation(index % 3 === 0), v = { x: number(), y: number(), z: number() };
++      same(rotateVectorRawInto(a, v.x, v.y, v.z, { x: 0, y: 0, z: 0 }), runtimeRotate(a, v));
++      same(rotateVectorByUnitRawInto(a, v.x, v.y, v.z, { x: 0, y: 0, z: 0 }), physicsRotate(a, v));
++      same(multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 }), physicsMultiply(a, b));
++      const tupleA = Object.values(a), tupleB = Object.values(b);
++      same(multiplyQuatTuplesRaw(tupleA, tupleB), tupleMultiply(tupleA, tupleB));
++      // In place, as poses are composed.
++      const expectedProduct = physicsMultiply(a, b), expectedTurn = runtimeRotate(b, v);
++      same(multiplyQuatsRawInto(a, b, a), expectedProduct);
++      same(rotateVectorRawInto(b, v.x, v.y, v.z, v), expectedTurn);
+     }
+   });
+ 
+-  it("takes all zeros as they are, where a script's product reads the identity", () => {
+-    expect(multiplyQuatTuplesRaw([0, 0, 0, 0], [1, 2, 3, 4])).toEqual([0, 0, 0, 0]);
+-    expect(multiplyQuats({ x: 0, y: 0, z: 0, w: 0 }, { x: 1, y: 2, z: 3, w: 4 })).toEqual({ x: 1, y: 2, z: 3, w: 4 });
++  it("differs from the scripts' rotation, and between its two rotations, for a quaternion that is not of length 1", () => {
++    const twice = { x: 0, y: 0, z: 0, w: 2 };
++    expect(quatRotateVector(twice, { x: 1, y: 0, z: 0 })).toEqual({ x: 1, y: 0, z: 0 });
++    expect(rotateVectorRawInto(twice, 1, 0, 0, { x: 0, y: 0, z: 0 }).x).toBe(4);
++    expect(rotateVectorByUnitRawInto(twice, 1, 0, 0, { x: 0, y: 0, z: 0 }).x).toBe(1);
++    const turned = { x: 0, y: 2, z: 0, w: 2 };
++    expect(rotateVectorRawInto(turned, 0, 0, 1, { x: 0, y: 0, z: 0 }).x).toBe(8);
++    expect(rotateVectorByUnitRawInto(turned, 0, 0, 1, { x: 0, y: 0, z: 0 })).toEqual({ x: 8, y: 0, z: -7 });
+   });
+ });
+diff --git a/packages/core/src/raw-quaternion.ts b/packages/core/src/raw-quaternion.ts
+index a8f35fdfb1..1ecbf5085b 100644
+--- a/packages/core/src/raw-quaternion.ts
++++ b/packages/core/src/raw-quaternion.ts
+@@ -1,15 +1,55 @@
+ import type { QuaternionTuple } from "./euler";
++import type { Quat, Vec3 } from "./math-rng";
+ 
+ /**
+- * `a × b` for `[x, y, z, w]` tuples, on the numbers as they are: no component is defaulted and all zeros are not read as
+- * the identity, as `multiplyQuats` does for a script's values.
++ * Quaternion arithmetic on the numbers as they are, written into a given object: nothing is defaulted, all zeros are not
++ * read as the identity, and no length is made 1 first, as `quatRotateVector` and the other functions of `euler.ts` do for
++ * a script's values. Poses are composed with these, so a change of the order of a sum changes a pose's last bits.
++ *
++ * The two rotations agree for a quaternion of length 1 but for rounding, and for no other: a caller keeps the one it has.
+  */
++
++/** `a × b` into `out`, which may be either input. */
++export function multiplyQuatsRawInto(a: Readonly<Quat>, b: Readonly<Quat>, out: Quat): Quat {
++  const x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y;
++  const y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x;
++  const z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w;
++  const w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z;
++  out.x = x;
++  out.y = y;
++  out.z = z;
++  out.w = w;
++  return out;
++}
++
++/** `multiplyQuatsRawInto` for `[x, y, z, w]` tuples, as a new tuple. */
+ export function multiplyQuatTuplesRaw(a: readonly number[], b: readonly number[]): QuaternionTuple {
+   const [ax, ay, az, aw] = a as QuaternionTuple, [bx, by, bz, bw] = b as QuaternionTuple;
+-  return [
+-    aw * bx + ax * bw + ay * bz - az * by,
+-    aw * by - ax * bz + ay * bw + az * bx,
+-    aw * bz + ax * by - ay * bx + az * bw,
+-    aw * bw - ax * bx - ay * by - az * bz,
+-  ];
++  const { x, y, z, w } = multiplyQuatsRawInto({ x: ax, y: ay, z: az, w: aw }, { x: bx, y: by, z: bz, w: bw }, { x: 0, y: 0, z: 0, w: 1 });
++  return [x, y, z, w];
++}
++
++/** `(vx, vy, vz)` rotated as `q v q*` into `out`: a `q` of another length than 1 also scales it, by that length squared. */
++export function rotateVectorRawInto(q: Readonly<Quat>, vx: number, vy: number, vz: number, out: Vec3): Vec3 {
++  const { x, y, z, w } = q;
++  const ix = w * vx + y * vz - z * vy;
++  const iy = w * vy + z * vx - x * vz;
++  const iz = w * vz + x * vy - y * vx;
++  const iw = -x * vx - y * vy - z * vz;
++  out.x = ix * w + iw * -x + iy * -z - iz * -y;
++  out.y = iy * w + iw * -y + iz * -x - ix * -z;
++  out.z = iz * w + iw * -z + ix * -y - iy * -x;
++  return out;
++}
++
++/** `(vx, vy, vz)` rotated by `q`, taken to be of length 1, into `out`: with fewer multiplications than `rotateVectorRawInto`. */
++export function rotateVectorByUnitRawInto(q: Readonly<Quat>, vx: number, vy: number, vz: number, out: Vec3): Vec3 {
++  const { x, y, z, w } = q;
++  const tx = 2 * (y * vz - z * vy);
++  const ty = 2 * (z * vx - x * vz);
++  const tz = 2 * (x * vy - y * vx);
++  out.x = vx + w * tx + (y * tz - z * ty);
++  out.y = vy + w * ty + (z * tx - x * tz);
++  out.z = vz + w * tz + (x * ty - y * tx);
++  return out;
+ }
+diff --git a/packages/physics/src/collider-bake.ts b/packages/physics/src/collider-bake.ts
+index 30d397ed51..aa004c2d79 100644
+--- a/packages/physics/src/collider-bake.ts
++++ b/packages/physics/src/collider-bake.ts
+@@ -1,3 +1,4 @@
++import { multiplyQuatsRawInto, rotateVectorByUnitRawInto } from "@haptic/core";
+ import type { ColliderShape, Quat, Vec3 } from "./types";
+ import { normalizedPhysicsPose } from "./collider-validation";
+ 
+@@ -12,24 +13,11 @@ export function identityQuat(): Quat {
+ }
+ 
+ export function rotateQuatVec(rotation: Quat, offset: Vec3): Vec3 {
+-  const { x, y, z, w } = rotation;
+-  const tx = 2 * (y * offset.z - z * offset.y);
+-  const ty = 2 * (z * offset.x - x * offset.z);
+-  const tz = 2 * (x * offset.y - y * offset.x);
+-  return {
+-    x: offset.x + w * tx + (y * tz - z * ty),
+-    y: offset.y + w * ty + (z * tx - x * tz),
+-    z: offset.z + w * tz + (x * ty - y * tx),
+-  };
++  return rotateVectorByUnitRawInto(rotation, offset.x, offset.y, offset.z, { x: 0, y: 0, z: 0 });
+ }
+ 
+ export function multiplyQuat(a: Quat, b: Quat): Quat {
+-  return {
+-    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+-    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+-    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+-    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+-  };
++  return multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
+ }
+ 
+ export function isIdentityQuat(rotation: Quat | undefined): boolean {
+diff --git a/packages/runtime/src/actor-world-transform.test.ts b/packages/runtime/src/actor-world-transform.test.ts
+index ffaa7a691a..22de9293fd 100644
+--- a/packages/runtime/src/actor-world-transform.test.ts
++++ b/packages/runtime/src/actor-world-transform.test.ts
+@@ -3,6 +3,7 @@ import * as fc from "fast-check";
+ import {
+   AFFINE_SHEAR_TOLERANCE,
+   composeAffineTransform,
++  createSeededRng,
+   multiplyAffineTransforms,
+   type AffineTransform,
+   type Quat,
+@@ -16,6 +17,7 @@ import {
+   actorGuidIndex,
+   multiplyQuaternion,
+   relativeTransform,
++  transformPointInto,
+   WorldTransformComposer,
+ } from "./actor-world-transform";
+ 
+@@ -283,3 +285,50 @@ describe("relativeTransform", () => {
+     );
+   });
+ });
++
++describe("a point through a transform", () => {
++  type V = { x: number; y: number; z: number };
++  /** The script host's, before: the position added last. */
++  function hostBefore({ position, rotation: q, scale }: Transform, point: V): V {
++    const x = point.x * scale.x, y = point.y * scale.y, z = point.z * scale.z;
++    const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x, iw = -q.x * x - q.y * y - q.z * z;
++    const turned = {
++      x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y,
++      y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z,
++      z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x,
++    };
++    return { x: turned.x + position.x, y: turned.y + position.y, z: turned.z + position.z };
++  }
++  /** The cables' and the dynamic mesh collision's, before: the position added first. */
++  function positionFirstBefore({ position, rotation: q, scale }: Transform, point: V): V {
++    const x = point.x * scale.x, y = point.y * scale.y, z = point.z * scale.z;
++    const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x, iw = -q.x * x - q.y * y - q.z * z;
++    return {
++      x: position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y,
++      y: position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z,
++      z: position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x,
++    };
++  }
++
++  it("gives each former copy's numbers to the last bit, in place or not, and the two orders do differ", () => {
++    const random = createSeededRng(191);
++    const number = (size: number) => random.nextFloat() < 0.05 ? -0 : (random.nextFloat() * 2 - 1) * size;
++    let differ = 0;
++    for (let index = 0; index < 20_000; index += 1) {
++      const length = index % 2 ? 1 : 0.5 + random.nextFloat();
++      const raw = [number(1), number(1), number(1), number(1)], size = (Math.hypot(...raw) || 1) / length;
++      const transform: Transform = {
++        position: { x: number(5000), y: number(5000), z: number(5000) },
++        rotation: { x: raw[0]! / size, y: raw[1]! / size, z: raw[2]! / size, w: raw[3]! / size },
++        scale: { x: number(3), y: number(3), z: number(3) },
++      };
++      const point = { x: number(200), y: number(200), z: number(200) };
++      const last = hostBefore(transform, point), first = positionFirstBefore(transform, point);
++      const same = (now: V, was: V) => Object.is(now.x, was.x) && Object.is(now.y, was.y) && Object.is(now.z, was.z);
++      if (!same(transformPointInto(transform, point.x, point.y, point.z, { x: 0, y: 0, z: 0 }), last)) throw new Error(`position last changed at ${index}`);
++      if (!same(transformPointInto(transform, point.x, point.y, point.z, point, true), first)) throw new Error(`position first changed at ${index}`);
++      if (!same(last, first)) differ += 1;
++    }
++    expect(differ).toBeGreaterThan(1_000);
++  });
++});
+diff --git a/packages/runtime/src/actor-world-transform.ts b/packages/runtime/src/actor-world-transform.ts
+index a049e3163c..f536d1ab7c 100644
+--- a/packages/runtime/src/actor-world-transform.ts
++++ b/packages/runtime/src/actor-world-transform.ts
+@@ -4,6 +4,8 @@ import {
+   decomposeAffineTransform,
+   invertAffineTransform,
+   multiplyAffineTransforms,
++  multiplyQuatsRawInto,
++  rotateVectorRawInto,
+   type AffineTransform,
+   type Transform,
+ } from "@haptic/core";
+@@ -537,7 +539,7 @@ function composeWorldPoseInto(
+   signScratch.x = sx * local.scale.x;
+   signScratch.y = sy * local.scale.y;
+   signScratch.z = sz * local.scale.z;
+-  const reference = multiplyQuaternionInto(parent.rotation, rotation, referenceScratch);
++  const reference = multiplyQuatsRawInto(parent.rotation, rotation, referenceScratch);
+   return decomposeAffineTransform(world, reference, out, signScratch) ? world : undefined;
+ }
+ 
+@@ -589,7 +591,7 @@ function composeCommutingTransformInto(
+   local: Transform,
+   out: Transform,
+ ): void {
+-  const position = rotateInto(
++  const position = rotateVectorRawInto(
+     parent.rotation,
+     local.position.x * parent.scale.x,
+     local.position.y * parent.scale.y,
+@@ -599,7 +601,7 @@ function composeCommutingTransformInto(
+   position.x = parent.position.x + position.x;
+   position.y = parent.position.y + position.y;
+   position.z = parent.position.z + position.z;
+-  multiplyQuaternionInto(parent.rotation, local.rotation, out.rotation);
++  multiplyQuatsRawInto(parent.rotation, local.rotation, out.rotation);
+   out.scale.x = parent.scale.x * local.scale.x;
+   out.scale.y = parent.scale.y * local.scale.y;
+   out.scale.z = parent.scale.z * local.scale.z;
+@@ -609,24 +611,7 @@ export function multiplyQuaternion(
+   a: Transform["rotation"],
+   b: Transform["rotation"],
+ ): Transform["rotation"] {
+-  return multiplyQuaternionInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
+-}
+-
+-/** `a × b` into `out`, which may alias either input. */
+-function multiplyQuaternionInto(
+-  a: Transform["rotation"],
+-  b: Transform["rotation"],
+-  out: Transform["rotation"],
+-): Transform["rotation"] {
+-  const x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y;
+-  const y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x;
+-  const z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w;
+-  const w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z;
+-  out.x = x;
+-  out.y = y;
+-  out.z = z;
+-  out.w = w;
+-  return out;
++  return multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
+ }
+ 
+ export function inverseQuaternion(
+@@ -663,33 +648,39 @@ export function rotateVector(
+   quaternion: Transform["rotation"],
+   value: Transform["position"],
+ ): Transform["position"] {
+-  return rotateInto(quaternion, value.x, value.y, value.z, { x: 0, y: 0, z: 0 });
+-}
+-
+-/** `rotateVector` written into `out`, which may be `value`. */
+-export function rotateVectorInto(
+-  quaternion: Transform["rotation"],
+-  value: Transform["position"],
+-  out: Transform["position"],
+-): Transform["position"] {
+-  return rotateInto(quaternion, value.x, value.y, value.z, out);
++  return rotateVectorRawInto(quaternion, value.x, value.y, value.z, { x: 0, y: 0, z: 0 });
+ }
+ 
+-/** `quaternion` applied to (vx, vy, vz), into `out`. */
+-function rotateInto(
+-  quaternion: Transform["rotation"],
+-  vx: number,
+-  vy: number,
+-  vz: number,
++/**
++ * `(x, y, z)` of `transform`'s local space in its parent's (scale, then rotation, then position), into `out`. A rotation is
++ * taken as it is, so one of another length than 1 also scales the point.
++ *
++ * `positionFirst` starts each sum with the position instead of ending it there, which rounds differently in the last bits:
++ * a caller keeps the order its results have always had.
++ */
++export function transformPointInto(
++  transform: Pick<Transform, "position" | "rotation" | "scale">,
++  x: number,
++  y: number,
++  z: number,
+   out: Transform["position"],
++  positionFirst = false,
+ ): Transform["position"] {
+-  const { x, y, z, w } = quaternion;
+-  const ix = w * vx + y * vz - z * vy;
+-  const iy = w * vy + z * vx - x * vz;
+-  const iz = w * vz + x * vy - y * vx;
+-  const iw = -x * vx - y * vy - z * vz;
+-  out.x = ix * w + iw * -x + iy * -z - iz * -y;
+-  out.y = iy * w + iw * -y + iz * -x - ix * -z;
+-  out.z = iz * w + iw * -z + ix * -y - iy * -x;
++  const { position, rotation: q, scale } = transform;
++  const vx = x * scale.x, vy = y * scale.y, vz = z * scale.z;
++  if (!positionFirst) {
++    rotateVectorRawInto(q, vx, vy, vz, out);
++    out.x += position.x;
++    out.y += position.y;
++    out.z += position.z;
++    return out;
++  }
++  const ix = q.w * vx + q.y * vz - q.z * vy;
++  const iy = q.w * vy + q.z * vx - q.x * vz;
++  const iz = q.w * vz + q.x * vy - q.y * vx;
++  const iw = -q.x * vx - q.y * vy - q.z * vz;
++  out.x = position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
++  out.y = position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
++  out.z = position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
+   return out;
+ }
+diff --git a/packages/runtime/src/cable-sync.ts b/packages/runtime/src/cable-sync.ts
+index 1adda32d8f..faaceaa9c9 100644
+--- a/packages/runtime/src/cable-sync.ts
++++ b/packages/runtime/src/cable-sync.ts
+@@ -2,6 +2,7 @@ import { CableSimulation, cablePropertiesEqual, parseCableProperties, type Cable
+ import type { CommandMessage } from "@haptic/bridge";
+ import type { Actor, ActorComponent, World } from "@haptic/object-model";
+ import type { PhysicsBackend, SphereSweepQuery, PhysicsTransform } from "@haptic/physics";
++import { transformPointInto } from "./actor-world-transform";
+ import type { RuntimeSubsystem } from "./runtime-subsystems";
+ import { springArmSocketOffset } from "./spring-arm-socket";
+ 
+@@ -172,7 +173,7 @@ function worldPoint(world: World, actor: Actor, component: ActorComponent | null
+   let depth = 0;
+   while (current) {
+     if (++depth > 128) return false;
+-    transformPoint(current.transform, out);
++    liftPoint(current.transform, out);
+     const parentId = current.parentId;
+     current = parentId ? findComponent(actor, parentId) : null;
+     const socket = current ? springArmSocketOffset(current) : null;
+@@ -182,23 +183,18 @@ function worldPoint(world: World, actor: Actor, component: ActorComponent | null
+   let owner: Actor | undefined = actor;
+   while (owner) {
+     if (++depth > 256 || owner.destroyed) return false;
+-    transformPoint(owner.transform, out);
++    liftPoint(owner.transform, out);
+     const parentId = owner.getVariable("parentId");
+     owner = typeof parentId === "string" ? world.findActor(parentId) : undefined;
+   }
+   return Number.isFinite(out[0]) && Number.isFinite(out[1]) && Number.isFinite(out[2]);
+ }
+ 
+-function transformPoint(transform: Transform, point: [number, number, number]): void {
+-  const x = point[0] * transform.scale.x, y = point[1] * transform.scale.y, z = point[2] * transform.scale.z;
+-  const q = transform.rotation;
+-  const ix = q.w * x + q.y * z - q.z * y;
+-  const iy = q.w * y + q.z * x - q.x * z;
+-  const iz = q.w * z + q.x * y - q.y * x;
+-  const iw = -q.x * x - q.y * y - q.z * z;
+-  point[0] = transform.position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
+-  point[1] = transform.position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
+-  point[2] = transform.position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
++const pointScratch = { x: 0, y: 0, z: 0 };
++
++function liftPoint(transform: Transform, point: [number, number, number]): void {
++  const lifted = transformPointInto(transform, point[0], point[1], point[2], pointScratch, true);
++  point[0] = lifted.x; point[1] = lifted.y; point[2] = lifted.z;
+ }
+ 
+ const NO_TRIGGERS = { includeTriggers: false } as const;
+diff --git a/packages/runtime/src/dynamic-mesh-collision.ts b/packages/runtime/src/dynamic-mesh-collision.ts
+index 55ad07a740..0521261dfa 100644
+--- a/packages/runtime/src/dynamic-mesh-collision.ts
++++ b/packages/runtime/src/dynamic-mesh-collision.ts
+@@ -1,6 +1,7 @@
+ import type { ActorComponent } from "@haptic/object-model";
+ import { prepareColliderShape, type ColliderShape, type Vec3 } from "@haptic/physics";
+-import { collisionIndexArray, type DynamicRuntimeMeshGeometry, type Transform } from "@haptic/core";
++import { collisionIndexArray, type DynamicRuntimeMeshGeometry } from "@haptic/core";
++import { transformPointInto } from "./actor-world-transform";
+ import { componentChain } from "./component-actor-transform";
+ import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
+ import { sameDescriptor, transformDescriptor } from "./physics-preparation";
+@@ -36,7 +37,7 @@ export class DynamicMeshCollisionCache {
+     const point = { x: 0, y: 0, z: 0 };
+     for (let i = 0; i < vertexCount; i++) {
+       point.x = geometry.positions[i * 3]!; point.y = geometry.positions[i * 3 + 1]!; point.z = geometry.positions[i * 3 + 2]!;
+-      for (const entry of chain) transformPoint(point, entry.transform);
++      for (const entry of chain) transformPointInto(entry.transform, point.x, point.y, point.z, point, true);
+       positions[i * 3] = point.x * actorScale.x;
+       positions[i * 3 + 1] = point.y * actorScale.y;
+       positions[i * 3 + 2] = point.z * actorScale.z;
+@@ -59,13 +60,3 @@ export class DynamicMeshCollisionCache {
+     return shape;
+   }
+ }
+-
+-function transformPoint(point: Vec3, transform: Transform): void {
+-  const x = point.x * transform.scale.x, y = point.y * transform.scale.y, z = point.z * transform.scale.z;
+-  const q = transform.rotation;
+-  const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x;
+-  const iw = -q.x * x - q.y * y - q.z * z;
+-  point.x = transform.position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
+-  point.y = transform.position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
+-  point.z = transform.position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
+-}
+diff --git a/packages/runtime/src/physics-collider-sets.ts b/packages/runtime/src/physics-collider-sets.ts
+index 2809002709..ab0d078b4b 100644
+--- a/packages/runtime/src/physics-collider-sets.ts
++++ b/packages/runtime/src/physics-collider-sets.ts
+@@ -1,4 +1,4 @@
+-import { MIN_BLOCKING_VOLUME_HALF_EXTENT, VOLUME_UNIT_SIZE } from "@haptic/core";
++import { MIN_BLOCKING_VOLUME_HALF_EXTENT, rotateVectorRawInto, VOLUME_UNIT_SIZE } from "@haptic/core";
+ import {
+   normalizeWaterBuoyancy,
+   resolveCollisionFilter,
+@@ -22,7 +22,7 @@ import {
+   type Vec3,
+ } from "@haptic/physics";
+ import type { Actor, ActorComponent } from "@haptic/object-model";
+-import { actorParentGuid, composeParentChildTransform, inverseQuaternionInto, rotateVector, rotateVectorInto } from "./actor-world-transform";
++import { actorParentGuid, composeParentChildTransform, inverseQuaternionInto, rotateVector } from "./actor-world-transform";
+ import { componentActorTransform } from "./component-actor-transform";
+ import { dynamicMeshCollisionDescriptor } from "./dynamic-mesh-collision";
+ import { parsedMovementProperties } from "./movement-settings";
+@@ -675,7 +675,7 @@ function uprightCapsuleRotation(
+   rotation: PhysicsTransform["rotation"],
+   out: PhysicsTransform["rotation"] = { x: 0, y: 0, z: 0, w: 1 },
+ ): PhysicsTransform["rotation"] {
+-  const up = rotateVectorInto(inverseQuaternionInto(rotation, inverseScratch), WORLD_UP, upScratch);
++  const up = rotateVectorRawInto(inverseQuaternionInto(rotation, inverseScratch), WORLD_UP.x, WORLD_UP.y, WORLD_UP.z, upScratch);
+   const length = Math.hypot(up.x, up.y, up.z);
+   if (length === 0) return setQuaternion(out, 0, 0, 0, 1);
+   const x = up.z / length, z = -up.x / length, w = 1 + up.y / length;
+diff --git a/packages/runtime/src/script-host-helpers.ts b/packages/runtime/src/script-host-helpers.ts
+index 2f4cd346b9..855e15c53e 100644
+--- a/packages/runtime/src/script-host-helpers.ts
++++ b/packages/runtime/src/script-host-helpers.ts
+@@ -1,7 +1,7 @@
+ import { SaveGameError, type SaveGameResult, type SaveGameService } from "@haptic/core";
+ import { Actor, ActorComponent, Scene, SceneLayer, type EngineObject, type World } from "@haptic/object-model";
+ import type { Vec3 } from "@haptic/physics";
+-import { actorLabel, rotateVector } from "./actor-world-transform";
++import { actorLabel, rotateVector, transformPointInto } from "./actor-world-transform";
+ import { componentsOfClass } from "./script-class-queries";
+ import { worldComponentIndex } from "./world-component-index";
+ import type { ScriptHostServices } from "./script-host-services";
+@@ -393,8 +393,7 @@ type PointTransform = {
+ 
+ /** A point of `transform`'s local space in its parent's (scale, then rotation, then position). */
+ export function transformPoint(transform: PointTransform, point: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+-  const r = rotateVector(transform.rotation, { x: point.x * transform.scale.x, y: point.y * transform.scale.y, z: point.z * transform.scale.z });
+-  return { x: r.x + transform.position.x, y: r.y + transform.position.y, z: r.z + transform.position.z };
++  return transformPointInto(transform, point.x, point.y, point.z, { x: 0, y: 0, z: 0 });
+ }
+ 
+ /** A point of `transform`'s parent space in its local space; an axis scaled to 0 reads 0. */
