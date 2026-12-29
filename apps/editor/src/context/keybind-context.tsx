@@ -211,6 +211,7 @@ export function KeybindProvider({
       delete: bindings.get("edit.delete") ?? [],
       selectAll: bindings.get("edit.selectAll") ?? [],
       breakLinks: bindings.get("graph.breakLinks") ?? [],
+      connectTo: bindings.get("graph.connectTo") ?? [],
       refreshNodes: bindings.get("graph.refreshNode") ?? [],
       toggleCutLinks: bindings.get("graph.cutLinks") ?? [],
       toggleBreakpoint: bindings.get("graph.toggleBreakpoint") ?? [],
