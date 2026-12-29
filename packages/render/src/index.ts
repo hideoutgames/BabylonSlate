@@ -155,6 +155,7 @@ export { drawOcclusionOverlay } from "./occlusion-overlay";
 export { composeSpatialEffectsApart, displayColorHalfFloat, drawWholeSpatialGeometry } from "./render-settings";
 export { forceOcclusionEveryFrame, verifyKeptOcclusionBuffers } from "./view-occlusion";
 export { estimateTextureMemory } from "./texture-memory-estimate";
+export { isEngineRenderLoop, isRenderingContextLost, sceneHoldings, shaderHoldings, textureHoldings } from "./engine-holdings";
 export { formatGlErrorTrace, glErrorTraceActive, glErrorTraceEntries, installGlErrorTrace, type GlErrorTraceEntry } from "./gl-error-trace";
 export { captureShadowDiagnostics, type ShadowDiagnosticOptions, type ShadowDiagnostics } from "./shadow-diagnostics";
 export { shadowCasterWalks } from "./shadow-controller";
