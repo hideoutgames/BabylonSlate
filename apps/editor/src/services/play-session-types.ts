@@ -162,6 +162,10 @@ export type PlaySourcePreparation = {
   release(): void;
   controlsAfterRelease?: () => ControlMessage[];
   required?: ReadonlySet<string>;
+  /** What each asset of `required` requires itself. */
+  dependencies?: ReadonlyMap<string, readonly string[]>;
+  /** Whether a load now would read the same; false once one of its assets was saved again. */
+  current?: () => boolean;
 };
 export type PlaySceneSourceLoader = (guid: string, options: {
   consumer: string; signal: AbortSignal;

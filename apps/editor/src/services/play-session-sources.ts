@@ -4,8 +4,10 @@ import {
   createSceneSourceHost,
   applyRuntimeSourceControl,
   createScriptUnion,
+  createSourceScopes,
   type AcquireRuntimeScene,
   type RuntimeDriver,
+  type SourceScope,
 } from "@haptic/runtime";
 import { risingProgress, sourceFilesProgress, sourcePreparationProgress, type RuntimeAssetPreloadHostResult, type SerializedScene } from "@haptic/core";
 import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
@@ -207,6 +209,20 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   /** An asset another scope holds ready stays ready, whatever a further preparation of it comes to. */
   const publishUnlessReady = (guids: readonly string[], state: "loading" | "failed" | "unloaded") =>
     publishAssetStates(guids.filter((guid) => publishedAssetStates.get(guid) !== "ready"), state);
+  const typeOf = new Map(options.assetCatalog?.map((entry) => [entry.guid, entry.type]));
+  /** The prepared sources of the game's Scenes, preloads, voices and command loads. */
+  const sourceScopes = createSourceScopes<SourceScope & Pick<PlaySourcePreparation, "dependencies">>({
+    closure: (ids, { dependencies }) => {
+      const closure = new Set<string>();
+      const visit = (guid: string) => { if (!closure.has(guid)) { closure.add(guid); dependencies?.get(guid)?.forEach(visit); } };
+      ids.forEach(visit);
+      return closure;
+    },
+    isFont: (guid) => typeOf.get(guid) === "Font",
+    isModel: (guid) => typeOf.get(guid) === "Model",
+    failed: (guid) => publishedAssetStates.get(guid) === "failed",
+    classes: () => scriptUnion.scripts,
+  });
   const markSourceReady = (prepared: PlaySourcePreparation) => {
     const scope = preparedSourceScopes.get(prepared);
     if (!scope) return;
@@ -259,16 +275,13 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       await publishSourceBatch(() => prepared.getControls?.() ?? prepared.controls);
       signal.throwIfAborted();
       if (prepare) markSourceReady(prepared);
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
+      return sourceScopes.hold({ holds: prepared.required ?? new Set(), dependencies: prepared.dependencies, current: prepared.current }, () => {
         releaseRender?.();
         releaseRender = undefined;
         prepared.release();
         releaseState();
         publishReleasedSources(prepared.controlsAfterRelease);
-      };
+      });
     } catch (error) {
       releaseRender?.();
       prepared.release();
@@ -314,8 +327,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       release();
     } };
   } : undefined;
-  handle.setCommandSourceLoader?.(options.acquireAssetSources ? async (guids, request) =>
-    prepareSources(await options.acquireAssetSources!([...guids], request), request.signal, true) : null);
+  handle.setCommandSourceLoader?.(options.acquireAssetSources ? async (guids, request) => {
+    request.signal.throwIfAborted();
+    // What a held scope covers stays loaded, prepared and published while it is held: the command uses that.
+    return sourceScopes.share(guids, request.fontModes)
+      ?? prepareSources(await options.acquireAssetSources!([...guids], request), request.signal, true);
+  } : null);
   const sceneSources = acquireScene ? createSceneSourceHost({ acquireScene,
     send: (control) => ctx.worker()?.postControl(control),
   }) : undefined;

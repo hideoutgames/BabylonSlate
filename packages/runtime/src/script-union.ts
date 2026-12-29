@@ -49,6 +49,8 @@ export function createScriptUnion(boot: readonly ScriptBundleEntry[]) {
   return {
     /** Whether what the runtime holds is known. */
     get known(): boolean { return held !== null; },
+    /** The scripts the runtime holds, the same objects while they stay; unlike any other list while that is not known. */
+    get scripts(): readonly object[] { return held ? [...held.values()] : [{}]; },
     /** What to send for `control`; null when the runtime holds exactly its union. */
     delta: (control: LoadScripts): LoadScripts | null => scriptDelta(held, control),
     /** The runtime took `control`, whole or as its delta. */
