@@ -41,6 +41,9 @@ for (const variant of ["bare", "editor"] as const) test(VARIANTS[variant], async
     expect(picks.leftEdgeOccluded, projection).toEqual({ gpu: "Near", cpu: "Near" });
     // A pickable mesh hidden through visibility is picked, as by the CPU ray, rather than hiding the box behind it.
     expect(picks.hiddenProxy, projection).toEqual({ gpu: "Hidden Proxy", cpu: "Hidden Proxy" });
+    // A one-sided plane mirrored by a Lattice is picked where its outside shows, and not through its inside.
+    expect(picks.mirroredFront, projection).toBe("Mirrored Front");
+    expect(picks.mirroredBack, projection).toBeNull();
   }
   // Taps right after in-place changes still select the mesh in front.
   expect(report.inPlace.before).toEqual({ gpu: "Plain", cpu: "Plain" });

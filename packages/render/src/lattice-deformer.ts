@@ -19,7 +19,7 @@ import { ensureNativeLatticeShadowDepthWrapper, releaseNativeLatticeShadowDepthW
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { isEditorHelperMesh } from "./helper-mesh";
 import { materialBaseBounds, setMaterialBoundsExpansion } from "./material-bounds";
-import { ensureLatticeShadowAdapter, isLatticeComponentRoot, latticeMarksRevision, markLatticeComponentRoot, meshLatticeBinding, releaseLatticeShadowAdapter, setLatticeBinding } from "./lattice-deformer-binding";
+import { ensureLatticeShadowAdapter, isLatticeComponentRoot, latticeMarksRevision, markLatticeComponentRoot, meshLatticeBinding, releaseLatticeShadowAdapter, setLatticeBinding, setMeshWindingTurned } from "./lattice-deformer-binding";
 import { ensureLatticeDeformerPlugin } from "./lattice-deformer-native";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 export { markLatticeComponentRoot } from "./lattice-deformer-binding";
@@ -113,6 +113,22 @@ export function latticeFitBounds(root: AbstractMesh): { min: Vector3; max: Vecto
   return fitPartBounds(root, parts.map((mesh) => [mesh, materialBaseBounds(mesh._masterMesh ?? mesh)]));
 }
 
+const EDGE_X = Vector3.Zero(), EDGE_Y = Vector3.Zero(), EDGE_Z = Vector3.Zero(), NORMAL = Vector3.Zero();
+/** Whether the cage turns all it holds into its mirror image: its map has a negative determinant at every corner of every cell. */
+function mirrorsWhole({ data, resolutionX, resolutionY, resolutionZ }: Lattice): boolean {
+  for (let x = 1; x < resolutionX; x++) for (let y = 1; y < resolutionY; y++) for (let z = 1; z < resolutionZ; z++)
+    for (let corner = 0; corner < 8; corner++) {
+      const a = x - (corner & 1), b = y - (corner >> 1 & 1), c = z - (corner >> 2);
+      data[x]![b]![c]!.subtractToRef(data[x - 1]![b]![c]!, EDGE_X);
+      data[a]![y]![c]!.subtractToRef(data[a]![y - 1]![c]!, EDGE_Y);
+      data[a]![b]![z]!.subtractToRef(data[a]![b]![z - 1]!, EDGE_Z);
+      if (!(Vector3.Dot(EDGE_X, Vector3.CrossToRef(EDGE_Y, EDGE_Z, NORMAL)) < 0)) return false;
+    }
+  return true;
+}
+/** How far past the cage, as a share of its size, a mesh may reach and still count as wholly in it: rounding of a cage fit to it. */
+const INSIDE_TOLERANCE = 0.001;
+
 type Part = {
   minimum: Vector3; maximum: Vector3; matrixFlag: number; bounds: BoundingInfo;
   material: Material | null; slots: readonly (Material | null)[];
@@ -169,6 +185,8 @@ class LatticeOwner {
   resource?: CageResource;
   get active(): boolean { return !!this.resource; }
   private cageKey = "";
+  /** Whether the cage as it stands, Strength applied, mirrors all it holds (`mirrorsWhole`). */
+  private mirrors = false;
   private config?: LatticeDeformerConfig;
   private readonly parts = new Map<AbstractMesh, Part>();
   private readonly instanceSources = new Set<Mesh>();
@@ -271,7 +289,7 @@ class LatticeOwner {
         part.minimum.copyFrom(base.minimum); part.maximum.copyFrom(base.maximum); part.matrixFlag = -1;
       }
     }
-    for (const [mesh, part] of this.parts) if (!found.has(mesh)) { mesh.onMaterialChangedObservable.remove(part.materialObserver); setMaterialBoundsExpansion(mesh, null); this.parts.delete(mesh); this.fit = undefined; }
+    for (const [mesh, part] of this.parts) if (!found.has(mesh)) { mesh.onMaterialChangedObservable.remove(part.materialObserver); setMaterialBoundsExpansion(mesh, null); setMeshWindingTurned(mesh, this, false); this.parts.delete(mesh); this.fit = undefined; }
     this.instanceSources.clear();
     for (const mesh of this.parts.keys()) {
       const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh instanceof Mesh ? mesh : undefined;
@@ -286,7 +304,7 @@ class LatticeOwner {
       this.nativeShadowMaterials.clear();
       for (const material of this.authoredShadowMaterials) releaseLatticeShadowAdapter(material);
       this.authoredShadowMaterials.clear();
-      for (const mesh of this.parts.keys()) setMaterialBoundsExpansion(mesh, null);
+      for (const mesh of this.parts.keys()) { setMaterialBoundsExpansion(mesh, null); setMeshWindingTurned(mesh, this, false); }
     } else {
       this.validateInstanceOwners();
       const caps = this.root.getEngine().getCaps();
@@ -316,6 +334,7 @@ class LatticeOwner {
         lattice.position.copyFrom(position); lattice.size.copyFrom(size); lattice.update();
         this.applyOffsets(lattice, config); this.resource!.plugin.refreshData();
       }
+      if (cageKey !== this.cageKey) this.mirrors = mirrorsWhole(lattice);
       this.updateBounds(cageKey !== this.cageKey);
       this.cageKey = cageKey;
     }
@@ -424,7 +443,21 @@ class LatticeOwner {
       }
       part.bounds.reConstruct(this.minimum, this.maximum, world);
       setMaterialBoundsExpansion(mesh, part.bounds);
+      setMeshWindingTurned(mesh, this, this.mirrors && this.holds(part, world));
     }
+  }
+  /** Whether all of `part`, drawn by `world`, lies in the cage: what stands out of it is not mirrored. */
+  private holds(part: Part, world: Matrix): boolean {
+    const { position, size } = this.resource!.lattice;
+    this.root.computeWorldMatrix().invertToRef(this.inverse); world.multiplyToRef(this.inverse, this.relative);
+    for (let corner = 0; corner < 8; corner++) {
+      this.point.set(corner & 1 ? part.maximum.x : part.minimum.x, corner & 2 ? part.maximum.y : part.minimum.y, corner & 4 ? part.maximum.z : part.minimum.z);
+      Vector3.TransformCoordinatesToRef(this.point, this.relative, this.point);
+      this.point.subtractInPlace(position);
+      const reach = 0.5 + INSIDE_TOLERANCE;
+      if (Math.abs(this.point.x) > size.x * reach || Math.abs(this.point.y) > size.y * reach || Math.abs(this.point.z) > size.z * reach) return false;
+    }
+    return true;
   }
   private matrices(): void {
     const world = this.root.computeWorldMatrix();
@@ -456,7 +489,7 @@ class LatticeOwner {
     for (const material of this.authoredShadowMaterials) releaseLatticeShadowAdapter(material);
     this.authoredShadowMaterials.clear();
     if (wasActive) this.invalidateMaterials();
-    for (const [mesh, part] of this.parts) { mesh.onMaterialChangedObservable.remove(part.materialObserver); setMaterialBoundsExpansion(mesh, null); }
+    for (const [mesh, part] of this.parts) { mesh.onMaterialChangedObservable.remove(part.materialObserver); setMaterialBoundsExpansion(mesh, null); setMeshWindingTurned(mesh, this, false); }
     this.parts.clear();
     this.instanceSources.clear();
     this.acceptedBatches.clear();

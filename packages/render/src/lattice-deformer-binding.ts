@@ -66,14 +66,43 @@ export function activeMeshLatticeBinding(mesh?: AbstractMesh): LatticeBinding | 
 export function hasBoundedLatticeDeformer(mesh: AbstractMesh): boolean {
   return activeMeshLatticeBinding(mesh)?.widens(mesh) === true;
 }
+/** Babylon's sign of a mesh's world matrix, which every pass that culls by winding asks. */
+type Determined = { _getWorldMatrixDeterminant(): number };
+/** The meshes whose winding is turned round, each with the cage that turns it. */
+const turnedBy = new WeakMap<AbstractMesh, object>();
+/** Whether the draws of `mesh` turn its winding for a cage. A level of detail answers by its master, as Babylon does. */
+export function meshWindingTurned(mesh: AbstractMesh): boolean {
+  return turnedBy.has(mesh) || (!!mesh._masterMesh && turnedBy.has(mesh._masterMesh));
+}
+/** Stands in for `_getWorldMatrixDeterminant` on a turned mesh: Babylon's own answer with its sign turned, once. */
+function turnedDeterminant(this: AbstractMesh & Determined): number {
+  const own = (Object.getPrototypeOf(this) as Determined)._getWorldMatrixDeterminant.call(this);
+  return this._masterMesh && turnedBy.has(this._masterMesh) ? own : -own;
+}
+/** Has every pass draw `mesh` with its winding turned round, for a `cage` that turns the whole of it into its mirror image, or no longer. */
+export function setMeshWindingTurned(mesh: AbstractMesh, cage: object, turned: boolean): void {
+  if (turned === (turnedBy.get(mesh) === cage)) return;
+  const determined = mesh as unknown as Partial<Determined>;
+  if (turned) {
+    turnedBy.set(mesh, cage);
+    determined._getWorldMatrixDeterminant = turnedDeterminant;
+  } else {
+    turnedBy.delete(mesh);
+    delete determined._getWorldMatrixDeterminant;
+  }
+}
+/** `hapticLatticeEnabled`: 0 without a cage, 1 under one, 2 under one whose mirror the draw's winding follows already. */
+function latticeState(binding: LatticeBinding | undefined, mesh: AbstractMesh | undefined): number {
+  return !binding?.active ? 0 : meshWindingTurned(mesh!) ? 2 : 1;
+}
 export function bindMeshLatticeDeformer(effect: Effect, mesh?: AbstractMesh): void {
   const binding = meshLatticeBinding(mesh);
-  effect.setFloat("hapticLatticeEnabled", binding?.active ? 1 : 0);
+  effect.setFloat("hapticLatticeEnabled", latticeState(binding, mesh));
   if (binding?.active) binding.bindEffect(effect);
 }
 export function bindMeshLatticeDeformerBuffer(buffer: UniformBuffer, mesh?: AbstractMesh): void {
   const binding = meshLatticeBinding(mesh);
-  buffer.updateFloat("hapticLatticeEnabled", binding?.active ? 1 : 0);
+  buffer.updateFloat("hapticLatticeEnabled", latticeState(binding, mesh));
   if (binding?.active) binding.bindBuffer(buffer);
 }
 let authoredShadowAdapter: ((material: Material) => boolean) | undefined;

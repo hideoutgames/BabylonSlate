@@ -301,6 +301,14 @@ export async function runLatticeDeformerProof() {
     await pair("wpo-parameter-update", [authored], [editedReference], false);
     compiled.resetParameter("Shift");
 
+    const lowerOneSided = lowerMaterialDocument(createDefaultMaterialDocument());
+    if (!lowerOneSided.ok) throw new Error(JSON.stringify(lowerOneSided.diagnostics));
+    const oneSided = compileMaterialPlan(lowerOneSided.plan, { scene, name: "One Sided" });
+    if (oneSided.ok === false) throw new Error(JSON.stringify(oneSided.diagnostics));
+    releases.push(() => oneSided.dispose());
+    const oneSidedErrors = await oneSided.ready; if (oneSidedErrors.length) throw new Error(JSON.stringify(oneSidedErrors));
+    const authoredOneSided = oneSided.material;
+
     const manager = new MorphTargetManager(scene); authored.morphTargetManager = manager;
     const morph = MorphTarget.FromMesh(authored, "Shift Morph", 1);
     const morphed = Array.from(morph.getPositions()!);
@@ -315,6 +323,22 @@ export async function runLatticeDeformerProof() {
     bone.setPosition(new Vector3(0.2, 0, 0));
     const animatedReference = makeBox("Animated Reference"); transformReference(animatedReference, 0.75, 1);
     await pair("morph-skin-wpo-lattice", [authored], [animatedReference], false);
+
+    // A cage that turns a mesh into its mirror image, against the mesh mirrored by its scale: a one-sided Material shows
+    // the outside of both. The triangle is lost if its winding is not turned round, and the box shows its inside.
+    const mirrorOffsets = [-2, 2].flatMap(() => [-2, 2].flatMap(() => [-2, 2].flatMap((x) => [-2 * x, 0, 0])));
+    for (const [name, make] of [
+      ["triangle", () => MeshBuilder.CreateDisc("Mirrored Triangle", { radius: 1, tessellation: 3 }, scene)],
+      ["box", () => MeshBuilder.CreateBox("Mirrored Box", { width: 0.8, height: 1, depth: 0.4 }, scene)],
+    ] as const) for (const surface of [material, authoredOneSided]) {
+      const mirrored = make(), reference = make();
+      meshes.push(mirrored, reference);
+      mirrored.material = reference.material = surface;
+      mirrored.rotation.set(0.3, 0.5, 0.4); reference.rotation.copyFrom(mirrored.rotation);
+      reference.scaling.x = -1;
+      setMeshLatticeDeformer(mirrored, { ...config(), offsets: mirrorOffsets });
+      await pair(`mirrored-${name}-${surface === material ? "native" : "authored"}`, [mirrored], [reference]);
+    }
 
     const geometryUnchanged = sourcePositions.every((value, i) => native.getVerticesData(VertexBuffer.PositionKind)![i] === value);
     for (const mesh of meshes) disposeMeshLatticeDeformer(mesh);
