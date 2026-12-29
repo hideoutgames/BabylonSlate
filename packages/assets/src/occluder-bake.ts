@@ -15,6 +15,7 @@
 
 import type { CollisionTriangleMesh } from "@haptic/core";
 import { extractGltfCollisionMesh } from "./glb-geometry";
+import { triangleTouchesBox } from "./triangle-box";
 
 export interface ModelOccluderBox {
   readonly min: readonly [number, number, number];
@@ -93,6 +94,7 @@ export function bakeModelOccluderBox(
       b[axis] = positions[indices[corner + 1]! * 3 + axis]!;
       c[axis] = positions[indices[corner + 2]! * 3 + axis]!;
     }
+    const triangle = { ax: a[0]!, ay: a[1]!, az: a[2]!, bx: b[0]!, by: b[1]!, bz: b[2]!, cx: c[0]!, cy: c[1]!, cz: c[2]! };
     const from = [0, 1, 2].map((axis) => Math.max(0, Math.floor((Math.min(a[axis]!, b[axis]!, c[axis]!) - origin[axis]!) / size) - 1));
     const to = [0, 1, 2].map((axis) => Math.min(dims[axis]! - 1, Math.floor((Math.max(a[axis]!, b[axis]!, c[axis]!) - origin[axis]!) / size) + 1));
     for (let z = from[2]!; z <= to[2]!; z++)
@@ -100,8 +102,8 @@ export function bakeModelOccluderBox(
         for (let x = from[0]!; x <= to[0]!; x++) {
           const index = cell(x, y, z);
           if (state[index] === SURFACE) continue;
-          const centre = [origin[0] + (x + 0.5) * size, origin[1] + (y + 0.5) * size, origin[2] + (z + 0.5) * size];
-          if (triangleTouchesBox(a, b, c, centre, half)) state[index] = SURFACE;
+          if (triangleTouchesBox(origin[0] + (x + 0.5) * size, origin[1] + (y + 0.5) * size, origin[2] + (z + 0.5) * size,
+            half, triangle, 0)) state[index] = SURFACE;
         }
   }
 
@@ -189,35 +191,3 @@ export function bakeModelOccluderBox(
     max: [origin[0] + (hi[0]! + 1) * size, origin[1] + (hi[1]! + 1) * size, origin[2] + (hi[2]! + 1) * size],
   };
 }
-
-/** Whether triangle (a, b, c) touches the cube of half-size `half` at `centre` (separating-axis test). */
-function triangleTouchesBox(a: number[], b: number[], c: number[], centre: number[], half: number): boolean {
-  const v0 = [a[0]! - centre[0]!, a[1]! - centre[1]!, a[2]! - centre[2]!];
-  const v1 = [b[0]! - centre[0]!, b[1]! - centre[1]!, b[2]! - centre[2]!];
-  const v2 = [c[0]! - centre[0]!, c[1]! - centre[1]!, c[2]! - centre[2]!];
-  const edges = [sub(v1, v0), sub(v2, v1), sub(v0, v2)];
-  // The nine cross products of the box axes with the triangle's edges.
-  for (const edge of edges)
-    for (let axis = 0; axis < 3; axis++) {
-      const separating = [0, 0, 0];
-      separating[(axis + 1) % 3] = -edge[(axis + 2) % 3]!;
-      separating[(axis + 2) % 3] = edge[(axis + 1) % 3]!;
-      if (separates(separating, v0, v1, v2, half)) return false;
-    }
-  // The box's own axes.
-  for (let axis = 0; axis < 3; axis++)
-    if (Math.min(v0[axis]!, v1[axis]!, v2[axis]!) > half || Math.max(v0[axis]!, v1[axis]!, v2[axis]!) < -half) return false;
-  // The triangle's plane.
-  const normal = cross(edges[0]!, edges[1]!);
-  return !separates(normal, v0, v1, v2, half);
-}
-
-function separates(axis: number[], v0: number[], v1: number[], v2: number[], half: number): boolean {
-  const p0 = dot(axis, v0), p1 = dot(axis, v1), p2 = dot(axis, v2);
-  const radius = half * (Math.abs(axis[0]!) + Math.abs(axis[1]!) + Math.abs(axis[2]!));
-  return Math.min(p0, p1, p2) > radius || Math.max(p0, p1, p2) < -radius;
-}
-
-const sub = (p: number[], q: number[]) => [p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!];
-const dot = (p: number[], q: number[]) => p[0]! * q[0]! + p[1]! * q[1]! + p[2]! * q[2]!;
-const cross = (p: number[], q: number[]) => [p[1]! * q[2]! - p[2]! * q[1]!, p[2]! * q[0]! - p[0]! * q[2]!, p[0]! * q[1]! - p[1]! * q[0]!];
