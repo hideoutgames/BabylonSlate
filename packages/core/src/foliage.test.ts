@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
   appendFoliageInstance, applyFoliageModelEdit, chooseFoliageModel, decodeFoliageChunk, encodeFoliageChunk, foliageInstancesFingerprint,
-  normalizeFoliageGroups, normalizeSerializedFoliageProperties, parseFoliageProperties, serializeFoliageProperties,
+  encodeFoliageBase64, normalizeFoliageGroups, normalizeSerializedFoliageProperties, parseFoliageProperties, serializeFoliageProperties,
   type FoliageModel, type FoliageProperties,
 } from "./foliage";
 import { createActor, identitySerializedTransform, normalizeScene } from "./scene";
@@ -122,6 +122,15 @@ it("drops a batch that lost its Model with its instances, and still reports data
   expect(loaded.batches.map((entry) => [entry.modelGuid, Array.from(entry.transforms.subarray(0, 3))])).toEqual([["oak", [1, 0.5, -1]], ["pine", [2, 0.5, -2]]]);
   // One batch too few for the data's three: which instances are whose is not known.
   expect(parseFoliageProperties(normalizeSerializedFoliageProperties({ ...stroke, batches: [{ ...rock, modelGuid: null }, others[0]] })).unreadable).toBe(true);
+});
+
+it("draws no batch past the 128th, from typed instances or from stored data", () => {
+  const batches = Array.from({ length: 130 }, (_value, index) => ({ modelGuid: `model-${index}`, transforms: transforms(...instance(index)) }));
+  const models = batches.map((batch) => batch.modelGuid);
+  expect(parseFoliageProperties({ groupId: "forest", batches }).batches.map((batch) => batch.modelGuid)).toEqual(models.slice(0, 128));
+  // Data that holds more batches than are read matches none of them.
+  const stored = { groupId: "forest", batches: models.map((modelGuid) => ({ modelGuid })), data: encodeFoliageBase64(batches) };
+  expect(parseFoliageProperties(stored)).toMatchObject({ batches: [], unreadable: true });
 });
 
 it("normalizes stored JSON without decoding, and fingerprints instances without serializing them", () => {
