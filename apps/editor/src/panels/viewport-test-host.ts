@@ -1,18 +1,19 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { EngineStore } from "@babylonjs/core/Engines/engineStore";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { RefObject } from "react";
 import { isSceneLayerPreviewActorId, UNITS_PER_METRE, type SerializedScene } from "@haptic/core";
 import {
+  aimOrbitCamera,
   applyGizmoMultiSelectDrag,
   beginGizmoMultiSelectDrag,
   captureShadowDiagnostics,
+  drawnTexts2D,
+  liveEngineCount,
+  meshViewFraction,
   mirrorDiagnostics,
   portalDiagnostics,
   selectionGizmoRoots,
   setDirectViewPresentationEnabled,
   setPlanarFootprintCulling,
-  syncSceneRenderTransforms,
   type EngineHandle,
 } from "@haptic/render";
 import { subscribeAppSettings } from "../context/app-settings-context";
@@ -318,19 +319,13 @@ export function installViewportTestHost({
     },
     setRenderSettings: (settings) => engineRef.current?.setRenderSettings(settings),
     setDirectViewPresentation: (enabled) => setDirectViewPresentationEnabled(enabled),
-    engineCount: () => EngineStore.Instances.length,
-    text2dRenderers: () => EngineStore.Instances.flatMap((engine) => engine.scenes).flatMap((scene) => scene.meshes).flatMap((mesh) => {
-      const metadata = mesh.metadata as { text2d?: boolean; text2dRenderer?: string; text2dFontStack?: string; text2dLayoutWidth?: number } | null;
-      return metadata?.text2d === true && !mesh.isDisposed()
-        ? [{ name: mesh.name, renderer: metadata.text2dRenderer ?? "", fontStack: metadata.text2dFontStack ?? "", width: metadata.text2dLayoutWidth ?? 0 }]
-        : [];
-    }),
+    engineCount: liveEngineCount,
+    text2dRenderers: drawnTexts2D,
     setShadowCaptureView: (position, target, fov) => {
       const handle = engineRef.current;
       const camera = handle?.editor?.camera.camera;
       if (!handle || !camera) throw new Error("No editor camera for shadow capture");
-      camera.setTarget(Vector3.FromArray(target));
-      camera.setPosition(Vector3.FromArray(position));
+      aimOrbitCamera(camera, position, target);
       camera.fov = fov;
       // 10 cm to 100 m, in centimetres.
       camera.minZ = 0.1 * UNITS_PER_METRE;
@@ -343,7 +338,7 @@ export function installViewportTestHost({
       const caps = handle.engine.getCaps();
       return {
         userAgent: navigator.userAgent,
-        engineCount: EngineStore.Instances.length,
+        engineCount: liveEngineCount(),
         webGLVersion: "webGLVersion" in handle.engine ? handle.engine.webGLVersion : null,
         glInfo: "getGlInfo" in handle.engine && typeof handle.engine.getGlInfo === "function" ? handle.engine.getGlInfo() : null,
         gpuInfo: "getInfo" in handle.engine && typeof handle.engine.getInfo === "function" ? handle.engine.getInfo() : null,
@@ -409,20 +404,10 @@ export function installViewportTestHost({
       if (!mesh) return null;
       return [mesh.position.x, mesh.position.y, mesh.position.z];
     },
-    // Where the actor's mesh centre falls in the canvas, as 0-1 fractions of its width and height
-    // (top-left origin), for a test to tap it. Render transforms are synced first, as the next frame does before it
-    // draws: between frames a node's pivot can still be the one made for its previous scale (mid-drag, for example).
+    // Where the actor's mesh centre falls in the canvas, for a test to tap it.
     actorCanvasFraction: (actorId) => {
       const mesh = engineRef.current?.editor?.sync.meshForActor(actorId);
-      const camera = mesh?.getScene().activeCamera;
-      if (!mesh || !camera) return null;
-      syncSceneRenderTransforms(mesh.getScene());
-      mesh.computeWorldMatrix(true);
-      const ndc = Vector3.TransformCoordinates(
-        mesh.getBoundingInfo().boundingBox.centerWorld,
-        camera.getViewMatrix().multiply(camera.getProjectionMatrix()),
-      );
-      return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
+      return mesh ? meshViewFraction(mesh) : null;
     },
     visualBounds2D: (actorIds) => engineRef.current?.editor?.visualBounds2D(actorIds) ?? null,
     text2DLayoutWidth: (actorId) => {
