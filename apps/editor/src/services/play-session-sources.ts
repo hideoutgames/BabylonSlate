@@ -352,7 +352,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     failure: preloadFailure,
     started: ({ assetGuids }) => publishUnlessReady(assetGuids, "loading"),
     loaded: ({ assetGuids }) => publishAssetStates(assetGuids, "ready"),
-    failed: ({ assetGuids }) => publishUnlessReady(assetGuids, "failed"),
+    failing: ({ assetGuids }) => publishUnlessReady(assetGuids, "failed"),
     dropped: ({ assetGuids }) => { if (options.getAssetLoadState) publishAssetStates(assetGuids, "unloaded", true); },
     repeated: "ignore",
     waitersFirst: true,
