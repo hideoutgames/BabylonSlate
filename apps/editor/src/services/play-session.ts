@@ -578,7 +578,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       recordSessionTrailEvent(SessionTrailEventKind.worker, `frame ${serial} unanswered after ${Math.round(waitedMs)} ms`);
     },
     logStall: (message) => options.onLog?.(message, "warning"),
-    stallSubject: "Play",
     // The HUD's rendered rate, and the session trail's status (a session that freezes ends near when it did).
     onSecond: (now) => {
       const { renderedFps } = handle.scheduler.stats();

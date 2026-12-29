@@ -171,8 +171,7 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
 
     it("goes on with the next frame when one stays unanswered, and says so once in ten seconds", () => {
       for (let i = 0; i < 4; i++) frame(300);
-      const wording = kind === "play" ? "Play went on with the next frame." : "it went on with the next frame.";
-      expect(take()).toEqual(["sampled", "sent 1", "sampled", `warning The game did not answer frame 1 within 300 ms; ${wording}`,
+      expect(take()).toEqual(["sampled", "sent 1", "sampled", "warning The game did not answer frame 1 within 300 ms; it went on with the next frame.",
         "sent 2", "sampled", "sent 3", "sampled", "sent 4", "stats"]);
       frame(12_000);
       expect(only("warning")).toHaveLength(1);

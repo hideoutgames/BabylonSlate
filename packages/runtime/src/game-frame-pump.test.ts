@@ -28,7 +28,7 @@ describe.each<FrameHostKind>(["play", "exported", "preview"])("the shared frames
     });
     const pump = createGameFramePump({
       view, snapshots, worker: () => worker, runtime: () => runtime, input: () => null, stopped: () => stopped,
-      logStall: (message) => { stage.log.push(`warning ${message}`); }, stallSubject: kind === "play" ? "Play" : "it",
+      logStall: (message) => { stage.log.push(`warning ${message}`); },
       onSecond: () => { stage.log.push("stats"); }, samplesStoppingFrame: kind === "play",
     });
     const stop = () => { stopped = true; pump.stop(); };

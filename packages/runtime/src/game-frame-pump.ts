@@ -48,10 +48,8 @@ export interface GameFramePumpOptions {
   onAnswered?(frameId: number): void;
   /** Every unanswered frame. */
   onStall?(serial: number, waitedMs: number): void;
-  /** The line for the log about an unanswered frame, at most one in ten seconds; `next` is how the host goes on. */
+  /** The line for the log about an unanswered frame, at most one in ten seconds. */
   logStall(message: string): void;
-  /** What the log says went on without the answer: `Play`, or `it` for the game. */
-  stallSubject: "Play" | "it";
   /** About once a second, with a frame. */
   onSecond(nowMs: number): void;
   /** Whether a frame that stops the game in the page still counts for `onSecond`. */
@@ -82,7 +80,7 @@ export function createGameFramePump(options: GameFramePumpOptions) {
       const now = performance.now();
       if (now - stallLoggedAt < FRAME_STALL_LOG_INTERVAL_MS) return;
       stallLoggedAt = now;
-      options.logStall(`The game did not answer frame ${serial} within ${Math.round(waitedMs)} ms; ${options.stallSubject} went on with the next frame.`);
+      options.logStall(`The game did not answer frame ${serial} within ${Math.round(waitedMs)} ms; it went on with the next frame.`);
     },
   });
   const countSecond = () => {
