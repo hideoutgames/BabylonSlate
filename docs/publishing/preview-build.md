@@ -18,7 +18,7 @@ Choose **Play** under **Play Mode** to return to normal Play.
 
 If packaging fails, **Preview Build Failed** names the step and the reason, with **Retry** and **Close**. Warnings, such as a high file count, go to the **Output Log**, each on a line that starts with **Preview Build warning**.
 
-A graph with compile errors does not stop a Preview Build, though it stops Play with **Compile Errors**: the game starts at once, with the errors as they are, and each one is among those warnings ([which errors stop packaging](index.md#package-the-game)).
+Most compile errors of a graph do not stop a Preview Build, though they stop Play with **Compile Errors**: the game starts at once, with the errors as they are, and each one is among those warnings. [Publishing](index.md#package-the-game) says which errors stop it.
 
 The game starts from the open scene while **Start in Open Scene** is on, and from the **Startup Scene** otherwise. Without a usable scene, Haptic asks you to set a Startup Scene.
 
