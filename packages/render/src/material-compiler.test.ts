@@ -1131,7 +1131,7 @@ describe("material compiler", () => {
     const adapter = blockAdapterFor("shading.normalMap")!;
     const transform = new TransformBlock("worldNormal");
     const built = adapter({ name: "bump", plumbing: { worldNormal4: transform.output }, operation: { inputs: {}, properties: {} } } as never);
-    const perturb = built.blocks.find((block) => block.getClassName() === "PerturbNormalBlock")!;
+    const perturb = built.blocks.find((block) => block.getClassName() === "SurfacePerturbNormalBlock")!;
     const normal = perturb.getInputByName("worldNormal")!.connectedPoint!.ownerBlock;
     expect(normal.getClassName()).toBe("NormalizeBlock");
     expect(normal.getInputByName("input")!.connectedPoint).toBe(transform.output);
@@ -1148,7 +1148,7 @@ describe("material compiler", () => {
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
     disposers.push(result.dispose);
     expect(await result.ready).toEqual([]);
-    const perturb = result.material.attachedBlocks.find((block) => block.getClassName() === "PerturbNormalBlock")!;
+    const perturb = result.material.attachedBlocks.find((block) => block.getClassName() === "SurfacePerturbNormalBlock")!;
     // Dividing by a Strength of 0 left no normal at all, and the surface black.
     expect((perturb.getInputByName("strength")!.connectedPoint!.ownerBlock as InputBlock).value).toBe(1);
     expect(perturb.getInputByName("normalMapColor")!.connectedPoint!.ownerBlock).toBeInstanceOf(NormalMapStrengthBlock);
