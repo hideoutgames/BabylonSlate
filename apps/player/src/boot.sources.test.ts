@@ -19,13 +19,23 @@ describe("the assets a game in the player loads", () => {
     for (const [guid, { type, name, deps }] of Object.entries(SOURCE_ASSETS))
       if (guid !== "world") game.manifest.assets.push({ guid, type, name, requiredDependencies: [...deps] } as never);
     game.scenes.set("level", scene);
+    // What the renderer is given holds the Textures of a load by id, so every asset has one here to be known by.
+    for (const guid of Object.keys(SOURCE_ASSETS)) game.textureBytes.set(guid, new Uint8Array([1]));
+    stage.rendered = (sources) => [...(sources as rendering.SceneSourceAssets).assets!.textureBytes!.keys()];
     const load = async (ids: string[], request: { signal: AbortSignal; onProgress?: (progress: { completed: number; total: number }) => void }) => {
       const source = await stage.load(ids, { signal: request.signal, onProgress: (share) => request.onProgress?.({ completed: share, total: 1 }) });
       const scripts = () => { game.scripts.splice(0, game.scripts.length, ...stage.scripts()); };
       scripts();
-      return { assetGuids: source.guids, release: () => { source.release(); scripts(); } };
+      return { assetGuids: source.guids, release: () => {
+        source.release();
+        scripts();
+        // The loader says so once an asset left it (`evict`).
+        queueMicrotask(() => changed?.());
+      } };
     };
     game.acquireAssets = load;
+    let changed: (() => void) | undefined;
+    game.onSourcesChanged = (listener) => { changed = listener; return () => { changed = undefined; }; };
     game.acquireScene = async (guid, request) => ({ ...await load([guid], request), scene });
     game.releaseStartup = () => { stage.log.push("free first"); };
     vi.spyOn(game.assets, "getLoadState").mockImplementation((guid) => guid === "world" || stage.live().includes(guid) ? "ready" : "unloaded");
@@ -35,11 +45,10 @@ describe("the assets a game in the player loads", () => {
     const setLoader = vi.fn<(loader: rendering.CommandSourceLoader | null) => void>();
     stage.view.setCommandSourceLoader = setLoader;
     const session = startPlayer({ game, canvas });
-    const signal = new AbortController().signal;
     return {
       stop: () => { session.stop(); },
-      command: (guids, fontModes) => setLoader.mock.calls[0]![0]!(guids, { slotId: 1, consumer: "item", signal, ...(fontModes ? { fontModes } : {}) }),
-      voice: (guid) => vi.mocked(rendering.createGameEngine).mock.calls.at(-1)![1]!.prepareAudioAsset!(guid, { consumer: "voice", signal }),
+      command: (guids, request) => setLoader.mock.calls[0]![0]!(guids, { slotId: 1, consumer: "item", ...request }),
+      voice: (guid) => vi.mocked(rendering.createGameEngine).mock.calls.at(-1)![1]!.prepareAudioAsset!(guid, { consumer: "voice", signal: new AbortController().signal }),
       graphicsLost: () => new rendering.RenderingContextLostError("Rendering context was lost during scene loading."),
     };
   });

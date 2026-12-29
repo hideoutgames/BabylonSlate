@@ -19,12 +19,13 @@ describe("the assets a game in Play loads", () => {
     stage.view.setCommandSourceLoader = setLoader;
     const controls = (): ControlMessage[] => [{ type: "loadSceneContent", assetGuids: stage.live() } as unknown as ControlMessage,
       { type: "loadScripts", replace: true, scripts: stage.scripts() }];
+    stage.rendered = (sources) => (sources as { rendered: string[] }).rendered;
     const load: PlayAssetSourceLoader = async (guids, request) => {
       // As Play's own loader words a failure (`acquirePlayAssetSources`).
       const { guids: required, release } = await stage.load(guids, request).catch((error: Error) => {
         throw new PlayAssetPreparationError(`Asset preparation for ${request.consumer} failed: ${error.message}`, { assets: describePlayAssetsForMessage(registry, guids), reason: error.message, cause: error });
       });
-      return { sources: {}, required, dependencies: new Map(Object.entries(SOURCE_ASSETS).map(([guid, { deps }]) => [guid, deps])), release, getControls: controls, controlsAfterRelease: controls };
+      return { sources: { rendered: [...required] } as never, required, dependencies: new Map(Object.entries(SOURCE_ASSETS).map(([guid, { deps }]) => [guid, deps])), release, getControls: controls, controlsAfterRelease: controls };
     };
     const session = startPlaySession({
       canvas: document.createElement("canvas"),
@@ -36,11 +37,16 @@ describe("the assets a game in Play loads", () => {
       getAssetLoadState: (guid) => stage.live().includes(guid) ? "ready" : "unloaded",
       releaseInitialSources: () => { stage.log.push("free first"); },
     });
-    const signal = new AbortController().signal;
     return {
       stop: () => { session.stop(); },
-      command: (guids, fontModes) => setLoader.mock.calls[0]![0]!(guids, { slotId: 1, consumer: "item", signal, ...(fontModes ? { fontModes } : {}) }),
-      voice: (guid) => vi.mocked(createEngine).mock.calls.at(-1)![1]!.prepareAudioAsset!(guid, { consumer: "voice", signal }),
+      command: (guids, request) => setLoader.mock.calls[0]![0]!(guids, { slotId: 1, consumer: "item", ...request }),
+      voice: async (guid) => {
+        const engine = vi.mocked(createEngine).mock.calls.at(-1)![1]!;
+        const release = await engine.prepareAudioAsset!(guid, { consumer: "voice", signal: new AbortController().signal });
+        // The renderer says so once it decoded the sound.
+        engine.onAudioAssetReady!(guid);
+        return release;
+      },
       graphicsLost: () => new RenderingContextLostError("Rendering context was lost during scene loading."),
     };
   });
