@@ -167,6 +167,10 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
   private sourceType: number | undefined;
   private targetType: number | undefined;
   private compiledDefines: string | undefined;
+  /** What they were written from (`sameInputs`). */
+  private compiledSource: number | undefined;
+  private compiledTarget: number | undefined;
+  private readonly compiledImage: Record<string, unknown> = {};
 
   constructor(name: string, engine: AbstractEngine, stages: DisplayColorStages) {
     if (!stages.bloom && !stages.imageProcessing) throw new Error("A Display Color pass needs bloom or image processing.");
@@ -206,6 +210,7 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
     if (this.sourceType === undefined) return;
     // Given back: the pass that shares it goes first of two (`FrameGraphDisplayColorTask.plain`), and neither draws again.
     if (this.imageProcessing && !this.imageProcessing.configuration.applyByPostProcess) return;
+    if (this.sameInputs()) return;
     let defines = "";
     const uniforms = ["scale"];
     const samplers = ["textureSampler"];
@@ -244,6 +249,27 @@ export class ThinDisplayColorPostProcess extends EffectWrapper {
     this.compiledDefines = defines;
     const retirement = retireReplacedEffect(() => this.effect, () => this.updateEffect(defines, uniforms, samplers));
     if (retirement) this.retirements.push(retirement);
+  }
+
+  /**
+   * Whether `compile` would write the defines it last wrote: they follow from the source's and target's types and the
+   * image processing's defines alone, the stages being the pass's own. Asked every frame, so nothing is written to tell.
+   */
+  private sameInputs(): boolean {
+    let same = this.compiledSource === this.sourceType && this.compiledTarget === this.targetType;
+    this.compiledSource = this.sourceType;
+    this.compiledTarget = this.targetType;
+    const image = this.imageProcessing;
+    if (!image) return same;
+    this.imageDefines.FROMLINEARSPACE = image.fromLinearSpace;
+    image.configuration.prepareDefines(this.imageDefines, true);
+    const defines = this.imageDefines as unknown as Record<string, unknown>, compiled = this.compiledImage;
+    for (const name in defines) {
+      if (compiled[name] === defines[name]) continue;
+      compiled[name] = defines[name];
+      same = false;
+    }
+    return same;
   }
 
   override bind(noDefaultBindings = false): void {

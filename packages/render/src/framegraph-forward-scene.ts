@@ -1664,7 +1664,8 @@ export class ForwardSceneFrameGraph {
     } finally {
       if (!this.auxiliary) this.scene.frameGraph = null;
       this.scene.activeCamera = this.auxiliary ? previousCamera : camera;
-      this.scene.activeCameras = cameras;
+      // Babylon observes a list afresh at each write, the same one too.
+      if (this.scene.activeCameras !== cameras) this.scene.activeCameras = cameras;
       this.scene.setSceneUniformBuffer(ubo);
       this.scene._depthPeelingRenderer = oit;
       this.scene._intermediateRendering = intermediate;
@@ -2732,7 +2733,8 @@ export class ForwardSceneFrameGraph {
       if (spatial && spatialObjects) spatial.objectList = spatialObjects;
       // ObjectRenderer's shadow toggles also lack finally around readiness
       // hooks. The common guard owns camera/matrices/UBO/Engine state.
-      this.scene.activeCameras = cameras;
+      // Babylon observes a list afresh at each write, the same one too.
+      if (this.scene.activeCameras !== cameras) this.scene.activeCameras = cameras;
       for (let index = 0; index < probeLights.length; index += 1)
         probeLights[index]!.shadowEnabled = probeFlags[index]!;
       probeLights.length = probeFlags.length = 0;
@@ -2829,7 +2831,8 @@ export class ForwardSceneFrameGraph {
       return ready;
     } finally {
       // Same guard as isReady: readiness hooks must not leak camera or light state.
-      this.scene.activeCameras = cameras;
+      // Babylon observes a list afresh at each write, the same one too.
+      if (this.scene.activeCameras !== cameras) this.scene.activeCameras = cameras;
       for (let index = 0; index < probeLights.length; index += 1)
         probeLights[index]!.shadowEnabled = probeFlags[index]!;
       probeLights.length = probeFlags.length = 0;
