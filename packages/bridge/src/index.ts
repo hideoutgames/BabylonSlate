@@ -116,3 +116,11 @@ export type { RuntimeMaterialEditPreparation, RuntimeMaterialEditResponse } from
 export type { SimulationQuiesceRequest, SimulationCaptureRequest, SimulationCaptureSummary, SimulationCaptureIdentity } from "./simulation-capture";
 
 export { createSessionBoundaryClient } from "./session-boundary-client";
+
+export {
+  GAME_WORKER_START_TIMEOUT_MS,
+  createGameWorkerHost,
+  type GameWorkerFailure,
+  type GameWorkerHost,
+  type GameWorkerHostOptions,
+} from "./game-worker-host";
