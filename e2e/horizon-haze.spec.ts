@@ -18,6 +18,12 @@ const THIN_FOG: ReadonlyArray<{ density: number; kept: number }> = [
   { density: 0.000001, kept: 0.978 }, { density: 0.000004, kept: 0.695 }, { density: 0.00001, kept: 0.111 },
 ];
 
+/** Fog that keeps its own Fog Color: near the sky's, and in a view without a tone curve. */
+const OWN_FOG: HorizonView[] = [
+  { sun: 35, beside: 100, settings: { fogMatchesSky: false, fogColor: [0.75, 0.85, 0.95] } },
+  { sun: 20, beside: 60, settings: { fogMatchesSky: false, fogColor: [0.75, 0.85, 0.95] }, look: { mode: "cel", pipeline: "displaySpace" } },
+];
+
 test("fogged ground ends in the sky without a line or an edge above it, and fog changes nothing else the sky shows or lights", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/?test=1&horizonHazeProof=1");
@@ -53,5 +59,18 @@ test("thin fog hazes the sky as little as the far ground, from nothing at no den
   measured.forEach(({ line, bare }, index) => {
     // The ground's own step against the sky without fog, as much of it as the fog leaves, in display colour.
     expect(line, `the step at density ${THIN_FOG[index]!.density}`).toBeLessThanOrEqual(bare * THIN_FOG[index]!.kept ** (1 / 2.4) + 1.2);
+  });
+});
+
+test("the sky meets fog that keeps its own Fog Color too", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/?test=1&horizonHazeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __horizonHazeProof?: unknown }).__horizonHazeProof === "function");
+  const { measured } = await page.evaluate((views) =>
+    (window as unknown as { __horizonHazeProof: typeof runHorizonHazeProof }).__horizonHazeProof(views), OWN_FOG);
+  expect(measured).toHaveLength(OWN_FOG.length);
+  measured.forEach(({ line, above }, index) => {
+    expect(line, `the step where the ground ends, ${JSON.stringify(OWN_FOG[index])}`).toBeLessThanOrEqual(1.2);
+    expect(above).toBe(0);
   });
 });
