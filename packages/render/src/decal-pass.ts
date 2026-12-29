@@ -39,6 +39,7 @@ import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { resolveSceneRenderingQuality, sceneLodDistanceScale } from "./render-settings";
 import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
 import type { LateSurfaces } from "./material-scene-depth";
+import { sphereFrustumSide } from "./sphere-frustum-side";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { renewOnCompileProgress } from "./driver-compile";
 
@@ -159,16 +160,6 @@ function encloseDecal(entry: AuthoredDecalEntry, world: Matrix): void {
   entry.radius = Math.sqrt(farthest);
 }
 
-function sphereFrustumSide(planes: readonly Plane[], center: Vector3, radius: number): -1 | 0 | 1 {
-  const reach = radius + radius * 1e-6 + 1e-4;
-  let inside = true;
-  for (let index = 0; index < planes.length; index++) {
-    const distance = planes[index]!.dotCoordinate(center);
-    if (distance < -reach) return -1;
-    if (!(distance >= reach)) inside = false;
-  }
-  return inside ? 1 : 0;
-}
 
 /**
  * Capacity of the dynamic decal pool: 64 on the Low and Medium Geometry tiers, 128 on High and Ultra. The tier is the
