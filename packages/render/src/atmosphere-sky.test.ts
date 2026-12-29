@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
@@ -10,7 +11,7 @@ import { atmosphereSkyOf } from "./atmosphere-sky";
 import { setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
 import { ReflectedContent } from "./reflected-content";
 import { createSkyboxMeshFor, isSkyboxMesh, skyboxLightingCube } from "./skybox";
-import { setSceneFogColor, skyFogGlow, skyHaze, withoutSkyHaze } from "./sky-fog";
+import { setSceneFogColor, skyFogGlow, skyHaze, skyHazeAmount, withoutSkyHaze } from "./sky-fog";
 import { sunTint } from "./sun-tint";
 import { createTestEngine } from "./test-support/test-engine";
 import { probeVariantSwaps } from "./variant-swaps";
@@ -124,6 +125,32 @@ it("fades the drawn sky into the fog surfaces take, only while there is such a f
   // The Layer Camera's view has no fog.
   scene.activeCamera = createWorldLayerCamera(scene).camera;
   expect(skyHaze(scene)).toBeNull();
+});
+
+it("hazes the sky as much as fog hides a surface at the camera's far plane", () => {
+  const { scene } = skyScene();
+  const camera = new FreeCamera("camera", Vector3.Zero(), scene);
+  scene.activeCamera = camera;
+  scene.fogStart = 0;
+  scene.fogEnd = 200_000;
+  const amount = (mode: number, density: number, far: number) => {
+    scene.fogMode = mode;
+    scene.fogDensity = density;
+    camera.maxZ = far;
+    return skyHazeAmount(scene);
+  };
+  // The fog keeps 1/e, in display colour: about 0.11 of the light.
+  expect(amount(Scene.FOGMODE_EXP2, 0.00001, 100_000)).toBeCloseTo(0.89, 2);
+  expect(amount(Scene.FOGMODE_EXP, 0.00001, 100_000)).toBeCloseTo(0.89, 2);
+  // Half way: half in display colour, 0.21 of the light.
+  expect(amount(Scene.FOGMODE_LINEAR, 0, 100_000)).toBeCloseTo(0.784, 2);
+  expect(amount(Scene.FOGMODE_LINEAR, 0, 200_000)).toBe(1);
+  expect(amount(Scene.FOGMODE_LINEAR, 0, 300_000)).toBe(1);
+  // The same fog ten times as far, and in a view without a far plane.
+  expect(amount(Scene.FOGMODE_EXP2, 0.00001, 1_000_000)).toBe(1);
+  expect(amount(Scene.FOGMODE_EXP2, 0.00001, 0)).toBe(1);
+  // Next to no density, next to no haze.
+  expect(amount(Scene.FOGMODE_EXP2, 1e-9, 100_000)).toBeLessThan(1e-6);
 });
 
 it("draws around the eye wherever its actor stands, behind the scene and never fogged, shadowed or picked", () => {

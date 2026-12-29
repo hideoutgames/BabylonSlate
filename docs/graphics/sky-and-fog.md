@@ -53,7 +53,7 @@ Distance fog is set per scene in **Scene Settings**. A new 3D scene, and a **Bas
 | **Fog Start**, **Fog End** | 0, 10,000 | Linear only. Distances from the camera, in world units (centimetres): the default ends at 100 m. |
 | **Fog Density** | 0.000015 in 3D | Exponential modes only, per world unit (0.0015 per metre). Higher values hide nearer objects. 0 shows no fog. |
 
-With **Match Sky** on, the horizon of an Atmosphere is hazy too: the sky fades into the fog's color over about the lowest 7 degrees, and higher up beside a low sun, so a sea or far ground ends without a line. Reflection Probes and the light the sky gives do not change with this haze.
+With **Match Sky** on, the horizon of an Atmosphere is hazy too: the sky fades into the fog's color over about the lowest 7 degrees, and higher up beside a low sun, so a sea or far ground ends without a line. The haze is as strong as the fog on ground at the camera's **Far Clip**: thin fog leaves the sky nearly clear. The editor's 3D viewport sees 10 km and a Camera 1 km by default, so thin fog looks stronger at the horizon in the editor than in Play, on the ground and in the sky alike. Reflection Probes and the light the sky gives do not change with this haze.
 
 Every surface fades alike: Materials, water, 3D Text and sprites take the same amount of fog at the same distance, and what you see through water keeps its own fog only.
 

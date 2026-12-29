@@ -13,6 +13,11 @@ const VIEWS: HorizonView[] = [
   { sun: 8, beside: 60, look: { mode: "pbr", pipeline: "displaySpace" } }, { sun: 20, beside: 60, look: { mode: "cel", pipeline: "displaySpace" } },
 ];
 
+/** Fog between none and whole, by its density: what it leaves of ground 1 km out, by hand from exp(-(density x distance)^2) decoded from sRGB. */
+const THIN_FOG: ReadonlyArray<{ density: number; kept: number }> = [
+  { density: 0.000001, kept: 0.978 }, { density: 0.000004, kept: 0.695 }, { density: 0.00001, kept: 0.111 },
+];
+
 test("fogged ground ends in the sky without a line or an edge above it, and fog changes nothing else the sky shows or lights", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/?test=1&horizonHazeProof=1");
@@ -31,4 +36,22 @@ test("fogged ground ends in the sky without a line or an edge above it, and fog 
   expect(unfogged).toEqual([0, 0]);
   expect(light.texels).toBeGreaterThan(0);
   expect(light.differing).toBe(0);
+});
+
+test("thin fog hazes the sky as little as the far ground, from nothing at no density", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/?test=1&horizonHazeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __horizonHazeProof?: unknown }).__horizonHazeProof === "function");
+  const { measured } = await page.evaluate((views) =>
+    (window as unknown as { __horizonHazeProof: typeof runHorizonHazeProof }).__horizonHazeProof(views),
+  THIN_FOG.map(({ density }): HorizonView => ({ sun: 8, beside: 60, settings: { fogMode: "exponentialSquared", fogDensity: density } })));
+  const [thinnest, thin, dense] = measured.map(({ hazed }) => hazed);
+  // Whole fog changes this sky by dozens of levels.
+  expect(thinnest).toBeLessThanOrEqual(3);
+  expect(thin).toBeGreaterThan(thinnest! + 5);
+  expect(dense).toBeGreaterThan(thin! + 5);
+  measured.forEach(({ line, bare }, index) => {
+    // The ground's own step against the sky without fog, as much of it as the fog leaves, in display colour.
+    expect(line, `the step at density ${THIN_FOG[index]!.density}`).toBeLessThanOrEqual(bare * THIN_FOG[index]!.kept ** (1 / 2.4) + 1.2);
+  });
 });
