@@ -372,15 +372,20 @@ function acquireEvalScratch(): AnimEvalScratch {
   };
 }
 
+/** Emptying a Map or Set makes it a new table even when it is empty already, as most of these are for most actors. */
+function emptied(kept: Map<unknown, unknown> | Set<unknown>): void {
+  if (kept.size > 0) kept.clear();
+}
+
 function releaseEvalScratch(scratch: AnimEvalScratch): void {
-  scratch.cachedPoses.clear();
-  scratch.stateFacts.clear();
-  scratch.blendSpaces.clear();
-  scratch.syncGroups.clear();
-  scratch.playing.clear();
-  scratch.open.clear();
-  scratch.totals.clear();
-  scratch.placed.clear();
+  emptied(scratch.cachedPoses);
+  emptied(scratch.stateFacts);
+  emptied(scratch.blendSpaces);
+  emptied(scratch.syncGroups);
+  emptied(scratch.playing);
+  emptied(scratch.open);
+  emptied(scratch.totals);
+  emptied(scratch.placed);
   if (evalScratchPool.length < 4) evalScratchPool.push(scratch);
 }
 
@@ -1874,7 +1879,7 @@ function resolveCachedPoseEvents(
   placed: Set<string>,
 ): readonly Pending[] {
   if (ctx.cachedPoses.size === 0) return pending;
-  totals.clear();
+  emptied(totals);
   const total = (items: readonly Pending[], scale: number, depth: number) => {
     for (const item of items) {
       if (!("cached" in item)) continue;
@@ -1886,7 +1891,7 @@ function resolveCachedPoseEvents(
   };
   total(pending, 1, 0);
   const resolved: Pending[] = [];
-  placed.clear();
+  emptied(placed);
   const place = (items: readonly Pending[], scale: number) => {
     for (const item of items) {
       if (!("cached" in item)) {
