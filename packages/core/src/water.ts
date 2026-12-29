@@ -168,15 +168,23 @@ export function normalizeWaterDefinition(value: unknown): WaterDefinition {
   };
 }
 
+const WATER_KINDS = {
+  GlobalWaterVolumeComponent: "global",
+  WaterOceanComponent: "ocean",
+  WaterLakeComponent: "lake",
+  WaterRiverComponent: "river",
+  WaterPuddleComponent: "puddle",
+} as const satisfies Record<string, WaterKind>;
+export type WaterBodyClassId = keyof typeof WATER_KINDS;
+
+export function isWaterBodyClass(classId: string): classId is WaterBodyClassId {
+  return Object.hasOwn(WATER_KINDS, classId);
+}
+
+export function waterKindForClass(classId: WaterBodyClassId): WaterKind;
+export function waterKindForClass(classId: string): WaterKind | null;
 export function waterKindForClass(classId: string): WaterKind | null {
-  switch (classId) {
-    case "GlobalWaterVolumeComponent": return "global";
-    case "WaterOceanComponent": return "ocean";
-    case "WaterLakeComponent": return "lake";
-    case "WaterRiverComponent": return "river";
-    case "WaterPuddleComponent": return "puddle";
-    default: return null;
-  }
+  return isWaterBodyClass(classId) ? WATER_KINDS[classId] : null;
 }
 
 /** What a water body's numbers are held to by the Inspector and by a write while the game runs. */

@@ -13,7 +13,7 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { createEngineBox, createEngineCylinder, createEngineGround, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, PORTAL_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
+  BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, isWaterBodyClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, PORTAL_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
   OVERLAY_SURFACE_SIZE, parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, PRIMITIVE_MESH_DIMENSIONS, UNITS_PER_METRE, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
@@ -58,7 +58,7 @@ import { markEmptySurface } from "./overlay-empty-surface";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { backgroundBlurSettingsOf, createBackgroundBlurMesh } from "./overlay-background-blur";
 import { createPainter2DMesh } from "./painter2d-mesh";
-import { parentStreamingComponentOf, stringProp, type SceneActorSource } from "./scene-visual-classify";
+import { parentStreamingComponentOf, stringProp, type EditorVisualClassId, type SceneActorSource } from "./scene-visual-classify";
 import { sceneShadowController } from "./shadow-controller";
 import { createSkyboxMeshFor } from "./skybox";
 import { applyComponentSorting } from "./sorting";
@@ -270,57 +270,57 @@ function createComponentMesh(
   assets?: MeshAssetContext,
   allActors?: SceneActorSource,
 ): Mesh {
-  if (isOverlayLayoutClass(component.classId)) {
+  const classId = component.classId as EditorVisualClassId;
+  if (isOverlayLayoutClass(classId)) {
     const props = parseOverlayLayoutProperties(component.properties, component.classId);
     const mesh = CreatePlane(name, { width: Number(component.properties.layoutResolvedWidth ?? props.width) || 0.001, height: Number(component.properties.layoutResolvedHeight ?? props.height) || 0.001 }, scene);
     mesh.visibility = 0;
-    if (component.classId !== "2DMaskComponent") layoutBoxPlanes.add(mesh);
+    if (classId !== "2DMaskComponent") layoutBoxPlanes.add(mesh);
     return mesh;
   }
-  if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) {
+  if (classId === POST_PROCESSING_PANEL_CLASS_ID) {
     // The panel's rectangle: the actor's centred `OVERLAY_SURFACE_SIZE` square, sized by its scale. It draws nothing in
     // the editor; its Material runs only in Play.
     const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     mesh.visibility = 0;
     return mesh;
   }
-  if (component.classId === "CableComponent") {
+  if (classId === "CableComponent") {
     const properties = parseCableProperties(component.properties);
     const mesh = createCableMesh(scene, name, properties);
     if (properties.materialGuid) mesh.material = assets?.resolveMaterial?.(properties.materialGuid, { scene }) ?? null;
     sceneShadowController(scene).setParticipation(mesh, component.properties);
     return mesh;
   }
-  if (component.classId === "DynamicRuntimeMeshComponent") return createDynamicRuntimeMesh(scene, name);
-  if (component.classId === MIRROR_CLASS_ID) return createMirrorSurfaceMesh(scene, name, parseMirrorProperties(component.properties));
-  if (component.classId === PORTAL_CLASS_ID) return createPortalSurfaceMesh(scene, name, authoredPortalSurface(actor.id, component));
-  if (component.classId === "SplineComponent") return createSplineMesh(scene, name, component.properties);
-  if (component.classId === "SceneStreamingComponent") return createEditorBillboard(scene, name, "default");
-  const waterKind = waterKindForClass(component.classId);
-  if (waterKind) {
-    const body = normalizeWaterBody(component.properties, waterKind);
+  if (classId === "DynamicRuntimeMeshComponent") return createDynamicRuntimeMesh(scene, name);
+  if (classId === MIRROR_CLASS_ID) return createMirrorSurfaceMesh(scene, name, parseMirrorProperties(component.properties));
+  if (classId === PORTAL_CLASS_ID) return createPortalSurfaceMesh(scene, name, authoredPortalSurface(actor.id, component));
+  if (classId === "SplineComponent") return createSplineMesh(scene, name, component.properties);
+  if (classId === "SceneStreamingComponent") return createEditorBillboard(scene, name, "default");
+  if (isWaterBodyClass(classId)) {
+    const body = normalizeWaterBody(component.properties, waterKindForClass(classId));
     const definition = body.assetGuid ? assets?.waters?.get(body.assetGuid) : undefined;
     const material = definition?.materialGuid ? assets?.resolveMaterial?.(definition.materialGuid, { scene }) : null;
     return createWaterMesh(scene, name, body, definition, material ?? builtInWaterMaterial(scene));
   }
-  if (component.classId === "WaterRemovalVolumeComponent") return createWaterRemovalMesh(scene, name, component.properties, { editor: true });
-  if (component.classId === "FogVolumeComponent") return createFogVolumeGuide(scene, name, component.properties);
-  if (component.classId === "DecalComponent") return createDecalGuide(scene, name, component.properties);
-  if (component.classId === "ReflectionProbeComponent") return createReflectionProbeGuide(scene, name, component.properties);
-  if (component.classId === "LandscapeComponent") return createLandscapeMesh(scene, name, component.properties, assets);
-  if (component.classId === "FoliageComponent") return createFoliageMesh(scene, name, component.properties, assets);
-  if (component.classId === "SpriteComponent") {
+  if (classId === "WaterRemovalVolumeComponent") return createWaterRemovalMesh(scene, name, component.properties, { editor: true });
+  if (classId === "FogVolumeComponent") return createFogVolumeGuide(scene, name, component.properties);
+  if (classId === "DecalComponent") return createDecalGuide(scene, name, component.properties);
+  if (classId === "ReflectionProbeComponent") return createReflectionProbeGuide(scene, name, component.properties);
+  if (classId === "LandscapeComponent") return createLandscapeMesh(scene, name, component.properties, assets);
+  if (classId === "FoliageComponent") return createFoliageMesh(scene, name, component.properties, assets);
+  if (classId === "SpriteComponent") {
     return createSpriteComponentMesh(scene, name, component, assets);
   }
-  if (component.classId === "TilemapComponent") {
+  if (classId === "TilemapComponent") {
     return createTilemapComponentMesh(scene, name, component, assets);
   }
-  if (component.classId === "HemisphericFillLightComponent") {
+  if (classId === "HemisphericFillLightComponent") {
     const mesh = createEditorBillboard(scene, name, "directional_light");
     applyEditorBillboardFromActor(mesh, actor);
     return mesh;
   }
-  if (component.classId === "LightComponent") {
+  if (classId === "LightComponent") {
     const mesh = createEditorBillboard(
       scene,
       name,
@@ -329,29 +329,29 @@ function createComponentMesh(
     applyEditorBillboardFromActor(mesh, actor);
     return mesh;
   }
-  if (component.classId === LIGHT_2D_CLASS_ID) {
+  if (classId === LIGHT_2D_CLASS_ID) {
     const mesh = createEditorBillboard(scene, name, light2DBillboardIcon(component.properties.lightKind));
     applyEditorBillboardFromActor(mesh, actor);
     return mesh;
   }
-  if (component.classId === "CameraComponent" || component.classId === "RenderTargetCaptureComponent") {
+  if (classId === "CameraComponent" || classId === "RenderTargetCaptureComponent") {
     return createEditorCameraModel(scene, name);
   }
-  if (component.classId === SPRING_ARM_COMPONENT_CLASS_ID) {
+  if (classId === SPRING_ARM_COMPONENT_CLASS_ID) {
     return createEditorSpringArmMesh(
       scene,
       name,
       parseSpringArmProperties(component.properties).armLength,
     );
   }
-  if (component.classId === "AudioComponent") {
+  if (classId === "AudioComponent") {
     return createEditorBillboard(scene, name, "audio");
   }
-  if (component.classId === "SkyboxComponent") {
+  if (classId === "SkyboxComponent") {
     return createSkyboxMeshFor(scene, name, parseSkyboxProperties(component.properties), assets);
   }
-  if (component.classId === "LayerComponent") return createEditorLayerComponentMesh(scene, name, component.properties, assets);
-  if (component.classId === "Text3DComponent") {
+  if (classId === "LayerComponent") return createEditorLayerComponentMesh(scene, name, component.properties, assets);
+  if (classId === "Text3DComponent") {
     const mesh = createText3DMesh(scene, name, component.properties, assets);
     if (component.properties.editorOnly === true && (actor.components.some((entry) => entry.classId === "SceneStreamingComponent") || parentStreamingComponentOf(actor, allActors))) {
       mesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
@@ -360,15 +360,15 @@ function createComponentMesh(
     return mesh;
   }
   if (
-    component.classId === "2DTextComponent" ||
-    component.classId === "2DRichTextComponent"
+    classId === "2DTextComponent" ||
+    classId === "2DRichTextComponent"
   ) {
     return createText2DMesh(scene, name, { ...component.properties, appearProgress: 1 }, assets, {
-      rich: component.classId === "2DRichTextComponent",
+      rich: classId === "2DRichTextComponent",
       bitmapLimits: { retainedBytes: assets?.retainedTextBitmapBytes },
     });
   }
-  if (component.classId === "2DTextureComponent") {
+  if (classId === "2DTextureComponent") {
     return createOverlayTextureQuad(
       scene,
       name,
@@ -376,7 +376,7 @@ function createComponentMesh(
       assets,
     );
   }
-  if (component.classId === "2DMaterialComponent") {
+  if (classId === "2DMaterialComponent") {
     const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyUserInterfaceFallback(mesh);
     // Without a User Interface Material it draws nothing.
@@ -388,7 +388,7 @@ function createComponentMesh(
     }
     return mesh;
   }
-  if (component.classId === "2DPanelComponent") {
+  if (classId === "2DPanelComponent") {
     const dest = overlayPanelDest(
       component.properties,
       actor.transform.scale[0],
@@ -405,10 +405,10 @@ function createComponentMesh(
       assets,
     );
   }
-  if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
+  if (classId === BACKGROUND_BLUR_CLASS_ID) {
     return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties));
   }
-  if (component.classId === "2DButtonComponent") {
+  if (classId === "2DButtonComponent") {
     // Its surface is its hit area, drawn with its Normal Material (Disabled while Is Enabled is off) when it names one.
     const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyUserInterfaceFallback(mesh);
@@ -420,27 +420,27 @@ function createComponentMesh(
     }
     return mesh;
   }
-  if (isUIControl2DClass(component.classId)) return createUIControl2DMesh(scene, name, component, assets, component.id);
-  if (component.classId === "2DJoystickComponent") return createJoystick2DMesh(scene, name, component.properties, assets);
-  if (component.classId === "2DPainterComponent") return createPainter2DMesh(scene, name, component.properties);
-  if (component.classId === "ParticleComponent") {
+  if (isUIControl2DClass(classId)) return createUIControl2DMesh(scene, name, component, assets, component.id);
+  if (classId === "2DJoystickComponent") return createJoystick2DMesh(scene, name, component.properties, assets);
+  if (classId === "2DPainterComponent") return createPainter2DMesh(scene, name, component.properties);
+  if (classId === "ParticleComponent") {
     return createEditorBillboard(scene, name, "particle");
   }
-  if (component.classId === "NavMeshComponent") {
+  if (classId === "NavMeshComponent") {
     return createEditorBillboard(scene, name, "navmesh");
   }
-  if (component.classId === "NavMeshBlockerComponent") {
+  if (classId === "NavMeshBlockerComponent") {
     const kind: EditorVolumeKind =
       component.properties.kind === "cylinder" ? "cylinder" : "box";
     return createEditorVolumeMesh(scene, name, kind, NAV_BLOCKER_VOLUME_COLOR);
   }
-  if (component.classId === "BlockingVolumeComponent") {
+  if (classId === "BlockingVolumeComponent") {
     return createEditorVolumeMesh(scene, name, "box", BLOCKING_VOLUME_COLOR);
   }
-  if (component.classId === TIMELINE_PROXY_SHAPE_CLASS_ID) {
+  if (classId === TIMELINE_PROXY_SHAPE_CLASS_ID) {
     return createTimelineProxyShapeMesh(scene, name, timelineProxyShapeOptions(component.properties));
   }
-  if (component.classId === "ColliderComponent") {
+  if (classId === "ColliderComponent") {
     const world =
       colliderWorldKindFromShape(component.properties.shape) ?? "3d";
     return createColliderVisualMesh(
@@ -451,6 +451,8 @@ function createComponentMesh(
       parseColliderProperties(component.properties, world, { validation: "authoring" }).shape,
     );
   }
+  // Only a Mesh is left: a component drawn in the editor without a line above fails the type check here.
+  classId satisfies "MeshComponent";
   const assetGuid = stringProp(component.properties.assetGuid);
   const visual = assetGuid
     ? createModelActorRoot(scene, name)
