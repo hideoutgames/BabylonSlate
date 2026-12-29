@@ -225,6 +225,26 @@ describe("loadGameFromFiles", () => {
     expect(game.textureBytes.has("texture")).toBe(false);
     game.dispose!();
   });
+  it("names the asset whose download the connection cut, and keeps a cancelled load a cancelled one", async () => {
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
+      { guid: "scene", type: "Scene", sceneGuid: "scene", requiredDependencies: [], bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
+      { guid: "texture", type: "Texture", name: "Bricks", sceneGuid: "scene", bytes: new Uint8Array([1]) },
+    ] });
+    if (!exported.ok) throw new Error(exported.error);
+    const texture = exported.value.manifest.assets.find(asset => asset.guid === "texture")!.path!;
+    let cut: () => void = () => {};
+    const game = await loadGameFromHttp("https://game.example/", async input => {
+      const path = new URL(String(input)).pathname.slice(1);
+      if (path === texture) { cut(); throw new TypeError("Failed to fetch"); }
+      return new Response(body(exported.value.files.get(path)));
+    });
+    await expect(game.acquireAssets!(["texture"], { consumer: "test", signal: new AbortController().signal }))
+      .rejects.toThrow('Texture "Bricks" could not be downloaded. Check the connection to where the game is hosted.');
+    const cancelled = new AbortController();
+    cut = () => cancelled.abort(new Error("dropped"));
+    await expect(game.acquireAssets!(["texture"], { consumer: "test", signal: cancelled.signal })).rejects.not.toThrow(/could not be downloaded/);
+    game.dispose!();
+  });
   it("loads prepared emission independently of visual texture bytes", async () => {
     const emission = await encodeAreaEmission(new Uint8Array(AREA_EMISSION_EDGE ** 2 * 4).fill(200), "a".repeat(64));
     const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [

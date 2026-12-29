@@ -44,6 +44,7 @@ import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { pageFileUrl } from "./build-id";
+import { loadFailureReason, requestedAssetNames } from "./asset-names";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
@@ -1061,8 +1062,10 @@ function initializePlayer(
         return holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
       } catch (error) { releaseRender?.(); source.release(); throw error; }
     } : null,
-    // The loader's errors name the damaged asset themselves; the label names the ones the game asked for.
-    failure: (error) => ({ error: error instanceof Error ? error.message : String(error) }),
+    failure: (error, { assetGuids }) => {
+      const find = (guid: string) => manifest.assets.find(entry => entry.guid === guid);
+      return { error: loadFailureReason(error, find), assetLabel: requestedAssetNames(assetGuids, find) };
+    },
     started: ({ preloadId, assetGuids }) => {
       preparingPreloads.set(preloadId, requiredGameAssets(manifest, [...assetGuids]));
       clearResourceFailures(assetGuids);

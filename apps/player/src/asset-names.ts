@@ -1,4 +1,5 @@
 import { assetTypeLabel, humanizePropertyLabel } from "@haptic/core";
+import { AssetLoadError } from "@haptic/assets";
 import { NAVMESH_EXPORT_TYPE, type GameAssetIndexEntry } from "@haptic/exporter";
 
 /** What turns the ids in an error into names: the export's catalog, and the name of the actor in a render slot. */
@@ -39,6 +40,21 @@ export function exportedAssetName(entry: GameAssetIndexEntry, find: FindAsset): 
   if (ownerName) return `${generatedTypeLabel(entry.type)} of ${assetTypeLabel(owner.type)} ${ownerName}`;
   const name = assetNameAndPath(entry);
   return name ? `${assetTypeLabel(entry.type)} ${name}` : null;
+}
+
+/** The assets a game asked for, as Play names them: `Scene Layer "HUD", Class "Enemy"`; one the export does not name reads `asset <id>`. */
+export function requestedAssetNames(guids: readonly string[], find: FindAsset): string {
+  return guids.map((guid) => {
+    const asset = find(guid);
+    return asset?.name ? `${assetTypeLabel(asset.type)} "${asset.name}"` : `asset ${guid}`;
+  }).join(", ");
+}
+
+/** Why a load failed, in the user's terms: the asset it failed on by type and name, unless the cause says it, never an id. */
+export function loadFailureReason(error: unknown, find: FindAsset): string {
+  if (!(error instanceof AssetLoadError)) return error instanceof Error ? error.message : String(error);
+  const name = find(error.assetId)?.name;
+  return !name || error.reason.includes(`"${name}"`) ? error.reason : `${requestedAssetNames([error.assetId], find)}: ${error.reason}`;
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

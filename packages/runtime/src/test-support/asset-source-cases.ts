@@ -232,10 +232,12 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(state("enemy")).not.toBe("ready");
     });
 
-    it("say why they failed", async () => {
+    it("say why they failed, with the assets the game asked for by type and name", async () => {
       failures.set("broken", new Error("The file is damaged."));
       await preload("a", "broken");
-      expect(results("a").at(-1)).toEqual({ type: "assetPreloadResult", preloadId: "a", success: false, error: "The file is damaged." });
+      expect(results("a").at(-1)).toEqual({ type: "assetPreloadResult", preloadId: "a", success: false, error: "The file is damaged.", assetLabel: 'Texture "Broken"' });
+      await preload("b", "enemy", "broken");
+      expect(results("b").at(-1)).toMatchObject({ assetLabel: 'Class "Enemy", Texture "Broken"' });
       expect(stage.live()).toEqual([]);
     });
 
