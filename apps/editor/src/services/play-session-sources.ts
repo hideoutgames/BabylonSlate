@@ -2,14 +2,14 @@ import {
   createAssetStatePublisher,
   createSceneSourceHost,
   applyRuntimeSourceControl,
-  compiledScriptKey,
+  createScriptUnion,
   ReliantLoads,
   type AcquireRuntimeScene,
   type RuntimeDriver,
 } from "@haptic/runtime";
 import { risingProgress, sourceFilesProgress, sourcePreparationProgress, type RuntimeAssetPreloadHostResult, type SerializedScene } from "@haptic/core";
 import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
-import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
 import { playAssetPreparationErrorOf } from "./play-asset-problems";
 import type {
@@ -108,41 +108,6 @@ function sameContent(a: unknown, b: unknown): boolean {
   return keys.every((key) => Object.hasOwn(b, key) && sameContent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
-/** Same module and metadata: the runtime keeps a held script that compares equal. */
-function sameScript(held: ScriptBundleEntry | undefined, next: ScriptBundleEntry): boolean {
-  return held === next || (held !== undefined && held.source === next.source &&
-    JSON.stringify({ ...held, source: "" }) === JSON.stringify({ ...next, source: "" }));
-}
-
-/**
- * A replacing `loadScripts` reduced to the scripts the runtime does not hold, retaining the held ones that stay;
- * null when the runtime already holds exactly this union. Anything else is sent as it is.
- */
-function scriptDelta(held: ReadonlyMap<string, ScriptBundleEntry> | null,
-  control: Extract<ControlMessage, { type: "loadScripts" }>): Extract<ControlMessage, { type: "loadScripts" }> | null {
-  if (!held || !control.replace || control.retain || control.spawn?.length) return control;
-  const union = new Set(control.scripts.map(compiledScriptKey));
-  const changed = control.scripts.filter((script) => !sameScript(held.get(compiledScriptKey(script)), script));
-  if (!changed.length && [...held.keys()].every((key) => union.has(key))) return null;
-  const sent = new Set(changed.map(compiledScriptKey));
-  return { ...control, scripts: changed, retain: [...union].filter((key) => held.has(key) && !sent.has(key)) };
-}
-
-/** What the runtime holds once `control` is delivered. */
-function heldScriptsAfter(held: ReadonlyMap<string, ScriptBundleEntry> | null,
-  control: Extract<ControlMessage, { type: "loadScripts" }>): Map<string, ScriptBundleEntry> | null {
-  if (control.replace) {
-    if (control.retain && !held) return null;
-    const next = new Map(control.retain?.flatMap((key) => held?.has(key) ? [[key, held.get(key)!] as const] : []) ?? []);
-    for (const script of control.scripts) next.set(compiledScriptKey(script), script);
-    return next;
-  }
-  if (!held) return null;
-  const next = new Map(held);
-  for (const script of control.scripts) next.set(compiledScriptKey(script), script);
-  return next;
-}
-
 export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySourceTracker {
   const { options, handle } = ctx;
   let releaseSessionSources: (() => void) | undefined;
@@ -157,15 +122,11 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const sceneSourceOwners = new Map<string, number>();
   let nextSourceRequestId = 0;
   const sourceRequests = new Map<number, { resolve(): void; reject(error: Error): void }>();
-  /**
-   * The script union the runtime holds, by `compiledScriptKey`: the boot scripts, then each union a
-   * `loadScripts` delivered. Null after a failed delivery, so the next one sends its whole union again.
-   */
-  let heldScripts: Map<string, ScriptBundleEntry> | null = new Map((options.scripts ?? []).map((script) => [compiledScriptKey(script), script]));
+  const scriptUnion = createScriptUnion(options.scripts ?? []);
   /** The last content control of each type the runtime applied; a failed delivery forgets its type. */
   const appliedContent = new Map<ControlMessage["type"], ControlMessage>();
   const publishSourceControl = async (requested: ControlMessage) => {
-    const control = requested.type === "loadScripts" ? scriptDelta(heldScripts, requested) : requested;
+    const control = requested.type === "loadScripts" ? scriptUnion.delta(requested) : requested;
     // The runtime holds exactly this union already.
     if (!control) return;
     const content = SOURCE_CONTENT_CONTROLS.has(control.type);
@@ -191,11 +152,11 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       else if (runtime && !await applyRuntimeSourceControl(runtime, control))
         throw new Error(`Unsupported source preparation control: ${control.type}.`);
     } catch (error) {
-      if (control.type === "loadScripts") heldScripts = null;
+      if (control.type === "loadScripts") scriptUnion.forget();
       if (content) appliedContent.delete(control.type);
       throw error;
     }
-    if (requested.type === "loadScripts") heldScripts = heldScriptsAfter(heldScripts, requested);
+    if (requested.type === "loadScripts") scriptUnion.delivered(requested);
     if (content) appliedContent.set(control.type, control);
   };
   // Runtime fallback for a Complex Collision Model the content scan missed. The
@@ -258,12 +219,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     const work = sourceControlWork.catch(() => {}).then(async () => {
       if (ctx.stopped()) return;
       const controls = options.getSourceControls?.() ?? getControls() ?? [];
-      if (controls.length > 0 && controls === lastPublishedBatch && heldScripts !== null) return;
+      if (controls.length > 0 && controls === lastPublishedBatch && scriptUnion.known) return;
       lastPublishedBatch = null;
       for (const control of controls) {
         await publishSourceControl(control);
       }
-      if (heldScripts !== null) lastPublishedBatch = controls;
+      if (scriptUnion.known) lastPublishedBatch = controls;
     });
     sourceControlWork = work;
     return work;
