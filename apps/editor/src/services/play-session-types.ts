@@ -164,6 +164,8 @@ export interface PlaySourceCoverage {
    * Font rules, which ask about the assets a command names and their edges.
    */
   dependencies: ReadonlyMap<string, readonly string[]>;
+  /** How a message names assets, by type and name. */
+  describe(guids: readonly string[]): string;
   /** The type of an asset of `required`, from the registry. */
   typeOf(guid: string): string | undefined;
   /**
