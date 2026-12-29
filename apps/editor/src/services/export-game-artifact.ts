@@ -36,6 +36,7 @@ import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnostics, projectContentDiagnosticC
 import { materialPackageWarnings } from "../lib/material-package-warnings";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { isBakedNavMesh, unreadableNavMeshMessage } from "@haptic/navigation/chunk";
+import { exportCompileErrors } from "./export-compile-errors";
 import {
   assetsFromIndexed,
   collectAndExportGame,
@@ -413,6 +414,18 @@ export async function exportProjectGameArtifact(
     assertTrustGatedNodesAllowed: (findings) => projectService.extensions.assertTrustGatedNodesAllowed(findings),
     ...(appIcon ? { appIcon } : {}),
   });
-  if (!isErr(packed)) packed.value.warnings.push(...references.warnings, ...content.map((entry) => entry.message), ...unreadableNavMeshes, ...materialWarnings);
+  if (isErr(packed)) return packed;
+  // Play stops on a graph's compile errors and offers Play Anyway; a package and a Preview Build are made with them, as
+  // Play Anyway plays with them, and list each first among the warnings. Checked once the game is made, so whatever
+  // stops an export (a code generation failure among them) has stopped it by now.
+  const compileErrors = await exportCompileErrors({
+    projectService,
+    projectDocument: exportDocument,
+    included,
+    contentOf: (asset) => asset.header.type === "Scene" ? loaded.sceneByGuid(asset.header.guid)
+      : asset.header.type === "Class" ? loaded.graphByGuid(asset.header.guid) : loaded.payloadByGuid(asset.header.guid),
+  });
+  packed.value.warnings.unshift(...compileErrors);
+  packed.value.warnings.push(...references.warnings, ...content.map((entry) => entry.message), ...unreadableNavMeshes, ...materialWarnings);
   return packed;
 }
