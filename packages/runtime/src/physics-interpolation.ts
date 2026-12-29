@@ -1,4 +1,4 @@
-import { mapPortalPoint, mapPortalRotation, type PortalMap } from "@haptic/core";
+import { KeptRotation, KeptVector, mapPortalPoint, mapPortalRotation, type PortalMap } from "@haptic/core";
 import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
@@ -52,8 +52,8 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   /** Between `present` and the next `beginSteps`: tracked actors hold their blends, not their true poses. */
   private presented = false;
   private unsubscribe: (() => void) | null = null;
-  private readonly position = { x: 0, y: 0, z: 0 };
-  private readonly rotation = { x: 0, y: 0, z: 0, w: 1 };
+  private readonly position = new KeptVector();
+  private readonly rotation = new KeptRotation();
   private readonly observer: WorldChangeObserver = {
     onActorTransformChanged: (actor, source) => {
       // `"physics"` is readback, a motor, a ragdoll or this store itself; anything else is a script's pose.

@@ -22,7 +22,7 @@ import {
   type ActorSlot,
   type SharedSnapshotBuffers,
 } from "@haptic/bridge";
-import { inversePortalMap, mapPortalPoint, mapPortalRotation, type PortalMap, type Quat, type Vec3 } from "@haptic/core";
+import { inversePortalMap, KeptRotation, KeptVector, mapPortalPoint, mapPortalRotation, type PortalMap, type Quat, type Vec3 } from "@haptic/core";
 import type { AudioPose } from "./audio-playback-backend";
 import { SnapshotPresentationClock } from "./snapshot-presentation-clock";
 
@@ -86,13 +86,7 @@ function carryPose(poses: Float64Array, at: number, map: PortalMap): void {
 }
 
 function emptySlot(): ActorSlot {
-  return {
-    slotId: 0,
-    position: { x: 0, y: 0, z: 0 },
-    rotation: { x: 0, y: 0, z: 0, w: 1 },
-    scale: { x: 1, y: 1, z: 1 },
-    flags: 0,
-  };
+  return { slotId: 0, position: new KeptVector(), rotation: new KeptRotation(), scale: new KeptVector(1, 1, 1), flags: 0 };
 }
 
 /**
