@@ -23,6 +23,7 @@ import { createWorkerScheduler } from "./worker-scheduler";
 import { captureConsoleLogs } from "./console-capture";
 import { createSceneSnapshotDelivery } from "./scene-snapshot-delivery";
 import { createSceneSourceClient } from "./scene-source";
+import { applyViewControl } from "./runtime-port";
 import { applyRuntimeContentControl } from "./source-content-control";
 import { preloadPhysicsEngine } from "@haptic/physics";
 
@@ -512,79 +513,35 @@ function handleControl(msg: ControlMessage): void {
       applyInspectControl(ensureRuntime(), msg, onCommand);
       return;
     case "sceneLayerScroll":
-      ensureRuntime().applySceneLayerScroll(msg.layerId, msg.actorId, msg.componentId, msg.deltaX, msg.deltaY);
-      break;
     case "sceneLayerPointer":
-      ensureRuntime().applySceneLayerPointer(msg);
-      return;
     case "sceneLayerControl":
-      ensureRuntime().applySceneLayerControl(msg);
-      return;
     case "sceneLayerFocusNavigate":
-      ensureRuntime().applySceneLayerFocusNavigate(msg.reverse);
-      return;
     case "sceneLayerView":
-      ensureRuntime().applySceneLayerView(msg.layerId, msg.view);
-      return;
     case "gameView":
-      ensureRuntime().applyGameView(msg.view);
-      return;
     case "sceneLayerResize":
-      ensureRuntime().applySceneLayerResize(
-        msg.outputWidth,
-        msg.outputHeight,
-        msg.canvasWidth,
-        msg.canvasHeight,
-        msg.safeAreaInsets,
-      );
-      return;
     case "audioVoiceEnded":
-      ensureRuntime().applyAudioVoiceEnded(msg);
-      return;
     case "particlePlaybackEnded":
-      ensureRuntime().applyParticlePlaybackEnded(msg);
-      return;
     case "scalabilityStatus":
-      ensureRuntime().applyScalabilityStatus(msg.acknowledgement);
+      applyViewControl(ensureRuntime(), msg);
       return;
     case "ragdollPoseCaptured":
-      runtime?.applyRagdollPoseCaptured(msg);
-      return;
     case "sceneLoadingPainted":
-      runtime?.notifySceneLoadingPainted(msg.sceneAssetGuid, msg.sceneLoadId);
-      return;
     case "sceneModelsReady":
-      runtime?.notifySceneModelsReady(msg.sceneAssetGuid, msg.sceneLoadId);
-      return;
     case "sceneLoadProgress":
-      runtime?.notifySceneLoadProgress(msg.sceneAssetGuid, msg.sceneLoadId, msg.progress);
-      return;
     case "sceneStreamReady":
-      runtime?.notifySceneStreamReady(msg.actorGuid, msg.streamLoadId);
+    case "sceneStreamProgress":
+    case "sceneStreamFailed":
+    case "sceneLayerLoadingPainted":
+    case "sceneLayerReady":
+    case "animVisibility":
+    case "insideFrustum":
+      if (runtime) applyViewControl(runtime, msg);
       return;
     case "assetPreloadResult":
       runtime?.notifyAssetPreloadResult(msg);
       return;
     case "assetLoadStates":
       runtime?.setAssetLoadStates(msg.states);
-      return;
-    case "sceneStreamProgress":
-      runtime?.notifySceneStreamProgress(msg.actorGuid, msg.streamLoadId, msg.progress);
-      return;
-    case "sceneStreamFailed":
-      runtime?.notifySceneStreamFailed(msg.actorGuid, msg.streamLoadId, msg.message);
-      return;
-    case "sceneLayerLoadingPainted":
-      runtime?.notifySceneLayerLoadingPainted(msg.layerId, msg.layerLoadId);
-      return;
-    case "sceneLayerReady":
-      runtime?.notifySceneLayerReady(msg.layerId, msg.layerLoadId);
-      return;
-    case "animVisibility":
-      runtime?.setAnimVisibility(msg.visible, msg.maxSlotId);
-      return;
-    case "insideFrustum":
-      runtime?.applyInsideFrustum(msg.inside, msg.serial);
       return;
   }
 }
