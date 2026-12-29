@@ -63,7 +63,7 @@ export interface SourceHostPage {
 class SourceTestWorker extends FrameTestWorker {
   static last: SourceTestWorker;
   readonly controls: ControlMessage[] = [];
-  /** The state the game was last told of each asset. */
+  /** The state the game was last told of each asset since the case began. */
   readonly told = new Map<string, string>();
   /** The names of the preloads and `scene <request>` it was answered that are ready. */
   readonly answered = new Set<string>();
@@ -204,7 +204,9 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     page = await start(stage);
     await settle();
     take();
+    // What the page said as it started, such as the player's whole catalog, is no answer to what a case does.
     worker().controls.length = 0;
+    worker().told.clear();
   });
   afterEach(async () => {
     try {
@@ -293,8 +295,9 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(progress).toEqual([...progress].sort((a, b) => a - b));
       expect(results("a").at(-1)).toMatchObject({ success: true, progress: 1 });
       const at = (test: (control: ControlMessage) => boolean) => worker().controls.findIndex(test);
-      expect(at((control) => control.type === "assetLoadStates" && control.states.some((entry) => entry.guid === "enemy" && entry.state === "ready")))
-        .toBeLessThan(at((control) => control.type === "assetPreloadResult" && control.progress === 1));
+      const ready = at((control) => control.type === "assetLoadStates" && control.states.some((entry) => entry.guid === "enemy" && entry.state === "ready"));
+      expect(ready).toBeGreaterThanOrEqual(0);
+      expect(at((control) => control.type === "assetPreloadResult" && control.progress === 1)).toBeGreaterThan(ready);
     });
 
     it.each([
@@ -511,7 +514,10 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       while (users.length) await leave(leaver());
       await settle();
       holdsNothing();
-      for (const guid of ["enemy", "boss", "skin", "rock", "cry", "near", "level"]) expect(state(guid), guid).toBe("unloaded");
+      for (const guid of ["enemy", "boss", "skin", "rock", "cry", "near", "level"]) {
+        expect(states(guid), guid).toContain("ready");
+        expect(state(guid), guid).toBe("unloaded");
+      }
     }, 60_000);
 
     it("leaves nothing of a Scene that failed to load, and what others hold stays", async () => {
