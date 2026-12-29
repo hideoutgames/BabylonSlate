@@ -45,3 +45,14 @@ it("shares nothing a load of its own could read differently", () => {
   current = false;
   expect(held.covers(["skin"])).toBe(false);
 });
+
+it("works out what a load needs, and lists the Classes, once however many scopes it looks at", () => {
+  const closure = vi.fn((ids: readonly string[]) => new Set([...ids, "rock"])), classes = vi.fn((): readonly unknown[] => ["Enemy"]);
+  const held = createSourceScopes<SourceScope>({ closure, isFont: () => false, isModel: (guid) => guid === "rock", failed: () => false, classes });
+  for (let i = 0; i < 5; i++) held.hold({ holds: new Set(["enemy"]) }, () => {});
+  classes.mockClear();
+  expect(held.share(["enemy"])).toBeNull();
+  held.hold({ holds: ENEMY }, () => {});
+  expect(held.covers(["enemy"])).toBe(true);
+  expect([closure.mock.calls.length, classes.mock.calls.length]).toEqual([2, 3]);
+});

@@ -13,15 +13,25 @@ export interface SourceScope {
 export interface SourceScopesOptions<Scope extends SourceScope> {
   /** `ids` and everything they require. `scope` holds `ids`. */
   closure(ids: readonly string[], scope: Scope): ReadonlySet<string>;
-  isFont(guid: string): boolean;
-  isModel(guid: string): boolean;
+  isFont(guid: string, scope: Scope): boolean;
+  isModel(guid: string, scope: Scope): boolean;
   /** Whether the load of `guid` failed since. */
   failed(guid: string): boolean;
-  /** The game's Classes, the same objects while they stay: which Models collide as they look follows them. */
+  /**
+   * The game's Classes, the same objects while they stay, in a list nobody changes later: which Models collide as they
+   * look follows them. The same list for as long as they do not change costs nothing to compare.
+   */
   classes(): readonly unknown[];
 }
 
 type Held<Scope> = { scope: Scope; classes: readonly unknown[]; users: number; release: () => void };
+
+const holdsAll = ({ holds }: SourceScope, ids: Iterable<string>): boolean => {
+  for (const id of ids) if (!holds.has(id)) return false;
+  return true;
+};
+const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean =>
+  a === b || (a.length === b.length && a.every((entry, index) => entry === b[index]));
 
 const once = (run: () => void): (() => void) => {
   let done = false;
@@ -41,25 +51,30 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
    * asset whose load failed since.
    */
   const covering = (ids: readonly string[], fontModes?: ReadonlyMap<string, unknown>): Held<Scope> | null => {
-    if (fontModes?.size || ids.some(options.isFont)) return null;
+    if (fontModes?.size) return null;
+    // What the load needs, and the Classes when it needs a Model: built once, whichever scope is looked at. Every scope that
+    // is current read the same requirements, so the first one that holds `ids` says what they are.
+    let closure: ReadonlySet<string> | undefined;
     let classes: readonly unknown[] | undefined;
     for (const held of scopes) {
-      if (!ids.every((id) => held.scope.holds.has(id))) continue;
-      const closure = [...options.closure(ids, held.scope)];
-      if (closure.some((id) => !held.scope.holds.has(id) || options.failed(id))) continue;
-      if (closure.some(options.isModel)) {
-        const now = classes ??= options.classes();
-        if (held.classes.length !== now.length || held.classes.some((entry, index) => entry !== now[index])) continue;
+      const { scope } = held;
+      if (!holdsAll(scope, ids) || (scope.current && !scope.current())) continue;
+      if (!closure) {
+        if (ids.some((id) => options.isFont(id, scope))) return null;
+        closure = options.closure(ids, scope);
+        for (const id of closure) {
+          if (options.failed(id)) return null;
+          if (!classes && options.isModel(id, scope)) classes = options.classes();
+        }
       }
-      if (held.scope.current && !held.scope.current()) continue;
-      return held;
+      if (holdsAll(scope, closure) && (!classes || sameList(held.classes, classes))) return held;
     }
     return null;
   };
   return {
     /** Holds a prepared scope, which others may share. What comes back is its owner's release: `release` runs with the last user's. */
     hold(scope: Scope, release: () => void): () => void {
-      const held: Held<Scope> = { scope, classes: [...options.classes()], users: 1, release };
+      const held: Held<Scope> = { scope, classes: options.classes(), users: 1, release };
       scopes.add(held);
       return once(() => leave(held));
     },

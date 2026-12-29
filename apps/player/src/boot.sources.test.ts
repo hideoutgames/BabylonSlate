@@ -20,7 +20,7 @@ describe("the assets a game in the player loads", () => {
       if (guid !== "world") game.manifest.assets.push({ guid, type, name, requiredDependencies: [...deps] } as never);
     game.scenes.set("level", scene);
     // What the renderer is given holds the Textures of a load by id, so every asset has one here to be known by.
-    for (const guid of Object.keys(SOURCE_ASSETS)) game.textureBytes.set(guid, new Uint8Array([1]));
+    for (const guid of Object.keys(SOURCE_ASSETS)) game.textureBytes.set(guid, new Blob([new Uint8Array([1])]));
     stage.rendered = (sources) => [...(sources as rendering.SceneSourceAssets).assets!.textureBytes!.keys()];
     const load = async (ids: string[], request: { signal: AbortSignal; onProgress?: (progress: { completed: number; total: number }) => void }) => {
       const source = await stage.load(ids, { signal: request.signal, onProgress: (share) => request.onProgress?.({ completed: share, total: 1 }) });

@@ -46,16 +46,18 @@ function heldScriptsAfter(held: ReadonlyMap<string, ScriptBundleEntry> | null,
 export function createScriptUnion(boot: readonly ScriptBundleEntry[]) {
   /** Null after a failed delivery, so the next one sends its whole union again. */
   let held: Map<string, ScriptBundleEntry> | null = new Map(boot.map((script) => [compiledScriptKey(script), script]));
+  /** `held` as a list, made when it is first asked for after a delivery. */
+  let listed: readonly object[] | null = null;
   return {
     /** Whether what the runtime holds is known. */
     get known(): boolean { return held !== null; },
     /** The scripts the runtime holds, the same objects while they stay; unlike any other list while that is not known. */
-    get scripts(): readonly object[] { return held ? [...held.values()] : [{}]; },
+    get scripts(): readonly object[] { return listed ??= held ? [...held.values()] : [{}]; },
     /** What to send for `control`; null when the runtime holds exactly its union. */
     delta: (control: LoadScripts): LoadScripts | null => scriptDelta(held, control),
     /** The runtime took `control`, whole or as its delta. */
-    delivered(control: LoadScripts): void { held = heldScriptsAfter(held, control); },
+    delivered(control: LoadScripts): void { held = heldScriptsAfter(held, control); listed = null; },
     /** A delivery failed. */
-    forget(): void { held = null; },
+    forget(): void { held = listed = null; },
   };
 }

@@ -936,13 +936,18 @@ function initializePlayer(
     return closure;
   };
   const modelIds = new Set(manifest.assets.flatMap(entry => entry.type === "Model" ? [entry.guid] : []));
+  /** The game's scripts as they were last looked at: its own list changes in place. */
+  let classes: readonly unknown[] = [];
   /** The prepared sources of the game's Scenes, preloads, voices and command loads, each by the required closure of its roots. */
   const sourceScopes = createSourceScopes({
     closure: requiredClosure,
     isFont: (guid) => fontIds.has(guid),
     isModel: (guid) => modelIds.has(guid),
     failed: (guid) => resourceFailures.has(guid),
-    classes: () => game.scripts,
+    classes: () => {
+      if (classes.length !== game.scripts.length || classes.some((script, index) => script !== game.scripts[index])) classes = [...game.scripts];
+      return classes;
+    },
   });
   const holdSources = (ids: readonly string[], release: () => void) => sourceScopes.hold({ holds: requiredClosure(ids) }, release);
   if (game.acquireAssets) handle.setCommandSourceLoader?.(async (ids, request) => {
