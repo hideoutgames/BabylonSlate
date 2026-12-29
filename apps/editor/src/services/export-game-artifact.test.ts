@@ -384,7 +384,7 @@ describe("exportProjectGameArtifact graph compile errors", () => {
       { id: "delta", source: "start", target: "branch", sourceHandle: "deltaSeconds", targetHandle: "condition" },
     ],
   });
-  type Saved = { guid: string; type: string; name: string; path: string; payload: object; parentClass?: string };
+  type Saved = { guid: string; type: string; name: string; path: string; payload: object; parentClass?: string; header?: Record<string, unknown> };
   const brokenClass = (guid: string, name: string, folder: string): Saved =>
     ({ guid, type: "Class", name, path: `assets/${folder}/${name}.class.hasset`, payload: wrongWire("flow.event.tick"), parentClass: "Actor" });
   const brokenAnimGraph: Saved = { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "assets/Game/Loco.anim3d.hasset",
@@ -402,7 +402,8 @@ describe("exportProjectGameArtifact graph compile errors", () => {
       { guid: "scene", type: "Scene", name: "Arena", path: "assets/Arena.scene.hasset", payload: { ...createDefaultScene("3d"), ...(script ? { script } : {}) } },
       ...saved,
     ];
-    const assets = documents.map(({ guid, type, name, path, parentClass }) => indexedAsset(guid, type, name, path, parentClass ? { parentClass } : {}));
+    const assets = documents.map(({ guid, type, name, path, parentClass, header }) =>
+      indexedAsset(guid, type, name, path, { ...(parentClass ? { parentClass } : {}), ...(header ? { payload: header } : {}) }));
     // Each read is a copy, as a file read is.
     const read = async (_kind: string, path: string) => structuredClone(documents.find((entry) => entry.path === path)!.payload);
     const projectService = {
@@ -457,6 +458,29 @@ describe("exportProjectGameArtifact graph compile errors", () => {
     expect((await exportGame([{ ...brokenClass("twins", "Twins", "Game"), payload: twins }])).warnings).toEqual([
       'Class "Twins" has a compile error: Event Dispatchers "On Hit" and "On_Hit" compile to the same name "On_Hit"; rename one of them.',
     ]);
+  });
+
+  const code = (guid: string, name: string, folder: string, source: string, parentClass = "Actor"): Saved => ({
+    guid, type: "Code", name, path: `assets/${folder}/${name}.code.hasset`, parentClass, payload: { kind: "code", source },
+    // What the source declares, as saving it writes to the header.
+    header: { codeClassName: /class (\w+)/.exec(source)![1], codeMethods: [...source.matchAll(/static (\w+)\(/g)].map((match) => ({ name: match[1] })) },
+  });
+
+  const door = (guid: string, name: string, folder: string) => code(guid, name, folder, "export default class Door extends Actor {}\n");
+  const gate = code("gate", "Gate", "Game", "export default class Gate extends Door {}\n", "Door");
+  const ambiguousGate = 'Code "Gate" has a compile error: Line 1: Door is ambiguous: assets/Game/Door.code.hasset and assets/Unused/SpareDoor.code.hasset both declare it. Rename one of the classes.';
+
+  it("lists an extends that a Code class the game leaves out makes ambiguous", async () => {
+    expect((await exportGame([door("door", "Door", "Game"), door("spare", "SpareDoor", "Unused"), gate])).warnings).toEqual([ambiguousGate]);
+    expect((await exportGame([door("door", "Door", "Game"), gate])).warnings).toEqual([]);
+  });
+
+  it("lists a call of a function its library lacks after the graphs' errors, among the Code assets' own in the order the game holds them", async () => {
+    const library = code("math", "MathLib", "Game", "export default class MathLib extends FunctionLibrary {\n  static echo(value: number): number { return value; }\n}\n", "FunctionLibrary");
+    const typo = (name: string) => code(name, name, "Game", `export default class ${name} extends Actor {\n  override beginPlay() {\n    this.log(MathLib.ecko(1));\n  }\n}\n`);
+    const missing = (name: string) => `Code "${name}" has a compile error: Line 3: MathLib has no function ecko. Call a function it has, or check its spelling.`;
+    expect((await exportGame([typo("Zeta"), door("door", "Door", "Game"), door("spare", "SpareDoor", "Unused"), gate, typo("Alpha"), library, brokenClass("broken", "Broken", "Game")])).warnings)
+      .toEqual([classError("Broken"), missing("Zeta"), ambiguousGate, missing("Alpha")]);
   });
 
   it("leaves out an error that does not stop Play: an execution wire to a pin its node no longer has", async () => {
