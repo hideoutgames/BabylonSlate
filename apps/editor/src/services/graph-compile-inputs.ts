@@ -69,6 +69,8 @@ export async function graphCompileInputs({ assets, documents, settings, loadDocu
     dataAssets: collectDataGraphAssets(assets, documents),
     ...typeSchemas,
     tagRegistry: settings?.tags,
+    // Implementations and Call Interface nodes follow their interfaces by id.
+    scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
     // A Call of an `async` Code method waits for it.
     codeClasses,
     // Loaded only when a body needs it; the same transform compiles every document.
@@ -81,8 +83,6 @@ export async function graphCompileInputs({ assets, documents, settings, loadDocu
       ...animations,
       // Anim Graph Variable nodes compile with the Enum of the variable they name.
       animGraphs: collectAnimGraphCatalog(assets, documents),
-      // Implementations and Call Interface nodes follow their interfaces by id.
-      scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
       // Spawn nodes and Calls take the inputs of Classes that are not compiled with them, such as those Play loads on demand.
       spawnClassGraphs: collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }),
     },

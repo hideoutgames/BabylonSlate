@@ -61,7 +61,7 @@ it("compiles for the Code the game ships, so Code it leaves out costs its graphs
   expect(exported.source.replace("getVariable", "keepVariable")).toBe(play.source);
 });
 
-it("calls an interface function by its current name from an exported Animation Object", async () => {
+it("calls an interface function by its current name from an Animation Object", async () => {
   const { add, compiled } = await newProject();
   const talks = await add("ScriptInterface", "Talks", null);
   await project.saveDocument("script-interface", talks.path, {
@@ -73,6 +73,7 @@ it("calls an interface function by its current name from an exported Animation O
   graph.animationObject.nodes.push(call);
   const loco = await add("AnimationGraph3D", "Loco", "anim-graph-3d", graph);
   const actor = createActor("hero", "Hero", { components: [{ id: "anim", classId: "AnimationGraphComponent", properties: { graphGuid: loco.header.guid } }] });
-  const { exported } = await compiled([actor], (script) => script.classId === `AnimGraph:${loco.header.guid}`);
-  expect(exported.source).toContain('"Speak Up"');
+  const { play, exported } = await compiled([actor], (script) => script.classId === `AnimGraph:${loco.header.guid}`);
+  expect(play.source).toContain('"Speak Up"');
+  expect(exported).toEqual(play);
 });

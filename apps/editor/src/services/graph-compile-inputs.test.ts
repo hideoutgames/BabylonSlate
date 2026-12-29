@@ -39,8 +39,8 @@ it("gives Classes and Animation Graphs every catalog their nodes compile against
   });
   // Sucrase loads only for a script that has a body to strip.
   expect(classes.transformScriptBody).toBeUndefined();
-  const { spawnClassGraphs, scriptInterfaces, animGraphs, ...shared } = classes;
-  void [spawnClassGraphs, scriptInterfaces, animGraphs];
+  const { spawnClassGraphs, animGraphs, ...shared } = classes;
+  void [spawnClassGraphs, animGraphs];
   expect(animations).toEqual(shared);
 });
 
