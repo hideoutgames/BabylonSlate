@@ -1,0 +1,7 @@
+// node size.mjs <base export dir> <export dir> : bytes by kind and by asset type, with growth.
+import fs from "node:fs"; import path from "node:path";
+const scan = (dir) => { const k = {}, files = {}; const w = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) w(p); else { const r = path.relative(dir, p), n = fs.statSync(p).size; files[r] = n; } } }; w(dir);
+  const m = JSON.parse(fs.readFileSync(dir + "/game.json")), type = {}; for (const a of m.assets) if (a.path) type[a.path] = a.type;
+  for (const [r, n] of Object.entries(files)) { const kind = type[r] ? "asset " + type[r] : r === "game.json" ? "game.json" : r.endsWith(".js") ? "player js" : r.endsWith(".wasm") ? "wasm" : "other"; k[kind] = (k[kind] ?? 0) + n; } k.TOTAL = Object.values(files).reduce((a, b) => a + b, 0); k["assets, all"] = Object.entries(k).filter(([x]) => x.startsWith("asset ")).reduce((a, [, n]) => a + n, 0); return { k, files }; };
+const [a, b] = [scan(process.argv[2]), scan(process.argv[3])]; for (const x of [...new Set([...Object.keys(a.k), ...Object.keys(b.k)])].sort()) { const p = a.k[x] ?? 0, q = b.k[x] ?? 0; console.log(x.padEnd(34), String(p).padStart(10), String(q).padStart(10), String(q - p).padStart(9), p ? ((q / p - 1) * 100).toFixed(1) + "%" : "new"); }
+const js = (o) => Object.entries(o.files).filter(([n]) => n.endsWith(".js") && !/asset/.test("")).filter(([, n]) => n > 60000).sort((x, y) => y[1] - x[1]).slice(0, 14); console.log(js(a), js(b));

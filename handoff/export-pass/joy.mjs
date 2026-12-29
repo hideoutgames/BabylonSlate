@@ -1,0 +1,6 @@
+// OUT node joy.mjs : drags the 2D Joystick by touch in the packaged game on the iPad profile.
+import { say, sleep, OUT, devices } from "./lib.mjs"; import { runExport } from "./exp.mjs";
+process.env.MODE = "joy"; await runExport("main", { ticks: 100, dir: OUT + "/export-dbg", ctxOptions: { ...devices["iPad Pro 11 landscape"], defaultBrowserType: undefined }, after: async ({ page, ctx }) => {
+  const H = await page.evaluate(() => innerHeight), c = await ctx.newCDPSession(page), s = (type, x, y) => c.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 2 }] }); const n = await page.evaluate(() => __xp.log.length);
+  await s("touchStart", 69, H - 64); for (let i = 1; i <= 6; i++) { await s("touchMove", 69 + i * 6, H - 64); await sleep(300); } await sleep(2500); await page.screenshot({ path: OUT + "/joy.png", clip: { x: 0, y: H - 200, width: 260, height: 200 } }); await s("touchEnd"); await sleep(2500); await page.screenshot({ path: OUT + "/joy-end.png", clip: { x: 0, y: H - 200, width: 260, height: 200 } });
+  say("log", [...new Set(await page.evaluate((n) => __xp.log.slice(n).map((l) => l.msg), n))].filter((m) => !/Stumbler|UICard/.test(m)).slice(0, 12)); } }); process.exit(0);

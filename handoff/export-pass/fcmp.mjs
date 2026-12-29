@@ -1,0 +1,3 @@
+// node fcmp.mjs <A log> <B log> : the function steps whose answer differs, numbers aside.
+import fs from "node:fs"; const rd = (f) => Object.fromEntries(fs.readFileSync(f, "utf8").split("\n").filter((l) => l.includes(" STEP ")).map((l) => { const s = l.replace(/^.*? STEP \w+ /, ""), i = s.search(/ \[/); return [s.slice(0, 40).replace(/[\d.]+/g, "#"), s.replace(/[\d.]+/g, "#").slice(0, 600)]; }));
+const [a, b] = process.argv.slice(2).map(rd); console.log(Object.keys(a).length, Object.keys(b).length, "steps; missing:", Object.keys(a).filter((k) => !(k in b)), "extra:", Object.keys(b).filter((k) => !(k in a)));

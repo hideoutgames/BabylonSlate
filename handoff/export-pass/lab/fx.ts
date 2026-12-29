@@ -1,0 +1,18 @@
+import fs from "node:fs";
+import { createActor, createDefaultScene, createMeshComponent } from "@haptic/core";
+import { encodeAssetDocument, collectAssetDependencyMetadata, createDefaultMigrationRegistry, normalizeParticleEmitterPayload, createDefaultParticleSystemPayload } from "@haptic/assets";
+import { defaultComponentAuthoringProperties } from "@haptic/runtime";
+const V = createDefaultMigrationRegistry(), out: Record<string, string> = {}, g = (n: number) => `1ab00000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`;
+const game = JSON.parse(fs.readFileSync(process.argv[2]!, "utf8")), mat = game.assets.find((e: any) => e.type === "Material" && e.name === "FT_MatParticleGlow").guid;
+const put = async (path: string, type: string, name: string, id: string, payload: any) => { out[path] = Buffer.from(await encodeAssetDocument({ guid: id, type, name, version: V.currentVersion(type as never), payload } as never, collectAssetDependencyMetadata(type, payload) as never)).toString("base64"); };
+let k = 0; const scene: any = createDefaultScene("3d"), cam = scene.actors.find((a: any) => a.id === scene.settings.defaultCameraActorId); cam.transform = { position: [0, 250, -1300], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+const fx = async (name: string, x: number, roll: number, space: string, emitter: any) => { const e = g(++k), s = g(++k);
+  await put(`assets/Fx/${name}E.hasset`, "ParticleEmitter", name + "E", e, normalizeParticleEmitterPayload({ render: { materialGuid: mat, blendMode: "add", billboard: "all" }, ...emitter })); await put(`assets/Fx/${name}S.hasset`, "ParticleSystem", name + "S", s, { ...createDefaultParticleSystemPayload(), emitterGuids: [e], space });
+  const r = roll * Math.PI / 360, box: any = createMeshComponent(name + "b", "box"); box.transform = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [.2, .2, .2] };
+  scene.actors.push(createActor(name, name, { transform: { position: [x, 300, 0], rotation: [0, 0, Math.sin(r), Math.cos(r)], scale: [1, 1, 1] } as never, components: [box, { id: name + "p", classId: "ParticleComponent", properties: { ...defaultComponentAuthoringProperties("ParticleComponent", "3d", "3d"), particleSystemGuid: s, playOnStart: true }, parentId: null, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] as never })); };
+const init = (speed: number, size = 12, life = 1.5) => ({ lifetime: { mode: "constant", value: life }, speed: { mode: "constant", value: speed }, size: { mode: "constant", value: size }, color: { mode: "constant", color: [1, .7, .2, 1] } }), rate = (value: number) => ({ rate: { mode: "constant", value } }), loop = (capacity = 512) => ({ loop: "infinite", duration: 2, prewarm: 0, capacity });
+// Speed 100 cm/s for 1.5 s from a hemisphere of radius 100 cm: the shell ends 250 cm out. Divided by the radius it would stay at 100.
+await fx("Hemi", -550, 0, "world", { emitter: loop(), spawn: rate(200), shape: { kind: "hemisphere", radius: 100, radiusRange: 0, randomizer: 0 }, initialize: init(100) });
+// Actors rolled 90 degrees, a straight launch along their own up, Gravity 400 down: world gravity bends the stream down, Local Gravity back along it.
+for (const [n, x, space, local] of [["LocalWorldG", -100, "local", false], ["LocalLocalG", 200, "local", true], ["WorldG", 500, "world", false]] as const) await fx(n, x, 90, space, { emitter: loop(), spawn: rate(80), shape: { kind: "point", direction1: [0, 1, 0], direction2: [0, 1, 0] }, initialize: init(200), forces: { gravity: { enabled: true, acceleration: [0, -400, 0], local } } });
+await put("assets/Fx/FXLAB.scene.hasset", "Scene", "FXLAB", g(90), scene); fs.writeFileSync(process.argv[3]!, JSON.stringify(out)); console.log(Object.keys(out).length);
