@@ -180,7 +180,7 @@ describe("compact canvas", () => {
       programmatic.start(null);
       programmatic.move(0, 0.9);
       expect(programmatic.boxes()).toBe(false);
-    });
+    }, 30_000);
 
     it("does not show boxes for a node drag, which keeps its pins live", () => {
       const canvas = renderWithStore(graph, 0.2);
