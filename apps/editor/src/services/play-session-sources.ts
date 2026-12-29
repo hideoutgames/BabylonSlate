@@ -1,4 +1,5 @@
 import {
+  createAssetStatePublisher,
   createSceneSourceHost,
   applyRuntimeSourceControl,
   compiledScriptKey,
@@ -230,31 +231,17 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const preparedSourceScopes = new Map<PlaySourcePreparation, { guids: string[]; ready: boolean }>();
   const sceneSourceScopes = new Map<string, Set<PlaySourcePreparation>>();
   const streamSceneAssets = new Map<string, { guid: string; loadId: number; prepared?: PlaySourcePreparation }>();
-  /**
-   * What the current receiver holds of each published state: the runtime merges published states and changes none
-   * itself, so each publish posts only the states that changed since its receiver last took one.
-   */
-  let postedAssetStates = new Map<string, import("@haptic/core").RuntimeAssetLoadState>();
-  let postedTo: GameWorkerHost | RuntimeDriver | null = null;
+  const assetStates = createAssetStatePublisher({ worker: ctx.worker, runtime: ctx.runtime });
   const publishAssetStates = (guids: readonly string[], fallback: import("@haptic/core").RuntimeAssetLoadState, queryCache = false) => {
-    const states = guids.map((guid) => {
+    for (const guid of guids) {
       knownAssetGuids.add(guid);
       if (!queryCache && fallback === "ready") preparedAssetGuids.add(guid);
       const cached = queryCache ? options.getAssetLoadState?.(guid) : undefined;
       let state = cached === "ready" && !preparedAssetGuids.has(guid) ? "unloaded" as const : cached ?? fallback;
       if (state === "unloaded" && publishedAssetStates.get(guid) === "failed") state = "failed";
       publishedAssetStates.set(guid, state);
-      return { guid, state };
-    });
-    const worker = ctx.worker();
-    const target = worker ?? ctx.runtime();
-    if (!target) return;
-    if (target !== postedTo) { postedTo = target; postedAssetStates = new Map(); }
-    const changed = states.filter(({ guid, state }) => postedAssetStates.get(guid) !== state);
-    if (!changed.length) return;
-    for (const { guid, state } of changed) postedAssetStates.set(guid, state);
-    if (worker) worker.postControl({ type: "assetLoadStates", states: changed });
-    else ctx.runtime()?.setAssetLoadStates(changed);
+    }
+    assetStates.publish(guids, (guid) => publishedAssetStates.get(guid)!);
   };
   /** An asset another scope holds ready stays ready, whatever a further preparation of it comes to. */
   const publishUnlessReady = (guids: readonly string[], state: "loading" | "failed" | "unloaded") =>
