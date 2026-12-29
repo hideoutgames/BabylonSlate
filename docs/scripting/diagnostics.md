@@ -143,7 +143,7 @@
 | `data.dynamic_inherited_values` | Inherited values need a known Tree and parent. Use **Override** for a wired Tree or Parent Path. |
 | `data.missing_asset` | The Data Tree chosen is no longer in the project. Choose another Data Tree. |
 | `data.invalid_tree` | The Data Tree cannot be read as a tree. Open it and fix the entries it reports. |
-| `data.missing_entry` | No entry of the Data Tree has the path given. Choose an existing entry. |
+| `data.missing_entry` | No entry of the Data Tree has the path given on a node, or the entry a [Data Tree Entry](data.md#an-entry-in-a-variable) value names is gone. The message names where the value is. Choose an existing entry. |
 | `data.invalid-values` | The stored Values are not field values. Set **Values** again. |
 | `data.missing-definition` | The entry names no existing Data Definition. Choose one. |
 | `data.required` | A required field or collection has no value. Give it one. |
