@@ -8,6 +8,7 @@ import {
   type createPlayPauseGate,
   createRuntimeFromLoad,
   captureConsoleLogs,
+  createGameSnapshots,
   runtimePort,
   SessionDiagnosticAggregator,
   viewToRuntimeCallbacks,
@@ -25,11 +26,9 @@ import {
 import { spawnableLightsFromScripts } from "@haptic/render/spawnable-lights";
 import { encodeInputEvents } from "@haptic/input";
 import {
-  applySnapshotTick,
   createSessionBoundaryClient,
   endGameWorker,
   HostFrameDriver,
-  snapshotFloatCount,
   type CommandMessage,
   type HostFrameTarget,
 } from "@haptic/bridge";
@@ -202,9 +201,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       if (result.success && result.payload?.kind === "mutation") {
         // Apply the authoritative edited pose before acknowledging it. This is
         // snapshot publication only: paused edits never advance a game tick.
-        if (!owner.copySnapshot(snapBuf)) throw new Error("The runtime edit applied, but its presentation snapshot is unavailable.");
-        lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, snapBuf);
-        handle.pushSnapshot(snapBuf);
+        if (!snapshots.show(owner)) throw new Error("The runtime edit applied, but its presentation snapshot is unavailable.");
         if (acknowledgedPaused) handle.requestPausedRedraw();
       }
       inspectorClient.receive(result);
@@ -377,9 +374,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       if (options.mode === "simulate" && suppressGameInput()) return;
       viewCallbacks.onSceneLayerControl(event);
     },
-    onSharedSnapshotTick: (tickIndex) => {
-      lastWorkerTickIndex = tickIndex;
-    },
+    onSharedSnapshotTick: (tickIndex) => snapshots.noteTick(tickIndex),
     onRuntimeOutputChanged: (settings) => {
       if (options.onRenderOutputChanged) options.onRenderOutputChanged(settings);
       else options.onSetRenderResolution?.(settings.width, settings.height);
@@ -478,7 +473,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     pageCollections = enabled ? new CollectionCounter() : null;
     workerCollections = null;
   };
-  let lastWorkerTickIndex = 0;
   /** The worker runtime's frame id (one per tick) as of the last frame it answered. */
   let answeredWorkerFrameId = 0;
   const tickWaiters = createPlayTickWaiters(() => runtime ? runtime.frameId : answeredWorkerFrameId);
@@ -576,17 +570,12 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       else runtime?.applyRuntimeMaterialEditResult(response);
     },
   });
-  // In-process, a completed Scene, layer or stream reaches readiness with the
-  // snapshot that shows it. When none can be copied yet, the next pumped
-  // snapshot delivers it, as the worker's scene snapshot delivery does.
-  let realizedAwaitingSnapshot: CommandMessage[] = [];
-  const deliverRealized = () => {
-    const realized = realizedAwaitingSnapshot;
-    realizedAwaitingSnapshot = [];
-    for (const command of realized) {
-      sceneLoads.receive(command);
-    }
-  };
+  /** What the game shows: every snapshot goes to the view, and an in-process load is ready with the pose that shows it. */
+  const snapshots = createGameSnapshots<CommandMessage>({
+    view: handle,
+    deliver: (command) => sceneLoads.receive(command),
+    heldMarkers: "together",
+  });
   const reportRuntimeLog = (command: Extract<CommandMessage, { type: "log" }>) => {
     const severity = command.severity ?? "log";
     reportConsoleLog?.(command.message, severity);
@@ -666,8 +655,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     if (command.type === "activeScene") { inspectorClient.invalidateScene(); materialEditHost.invalidate(); }
     if (command.type === "despawn") { inspectorClient.invalidateActor(command.actorGuid); materialEditHost.invalidateActor(command.actorGuid); }
     if (command.type === "simulationBlocking") handle.setSceneStreamingPaused(command.blocking);
-    if (command.type === "snapshotLayout" && runtime)
-      snapBuf = new Float32Array(snapshotFloatCount(command.capacity));
+    if (command.type === "snapshotLayout" && runtime) snapshots.resize(command.capacity);
     if (command.type === "spawn" && recordSpawns) spawnedActorGuids.push(command.actorGuid);
     if (
       command.type === "snapshotLayout" ||
@@ -677,10 +665,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     }
     if ((command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized" ||
       command.type === "sceneBegan" || command.type === "sceneStreamBegan") && runtime) {
-      realizedAwaitingSnapshot.push(command);
-      if (!runtime.copySnapshot(snapBuf)) return;
-      handle.pushSnapshot(snapBuf);
-      deliverRealized();
+      snapshots.mark(runtime, command);
       return;
     }
     sceneLoads.receive(command);
@@ -703,7 +688,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
           phaseMs: command.phaseMs,
           frameId: command.frameId ?? 0,
           // A dropped snapshot must not leave the count behind the simulation.
-          ticks: command.tickIndex ?? lastWorkerTickIndex,
+          ticks: command.tickIndex ?? snapshots.tick,
           liveActors: command.liveActors,
           live: command.live,
           snapshotCapacity: command.snapshotCapacity,
@@ -781,8 +766,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     worker.onSnapshot((buffer) => {
       if (stopped) return;
       markPlayBootPhase("firstSnapshotMs");
-      lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, buffer);
-      handle.pushSnapshot(buffer);
+      snapshots.receive(buffer);
     });
     worker.onSnapshotNotify?.((frameId) => {
       if (stopped) return;
@@ -832,7 +816,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     onFailure: (error) => options.onLog?.(`Audio unlock: ${error instanceof Error ? error.message : String(error)}`, "warning"),
   });
 
-  let snapBuf = new Float32Array(snapshotFloatCount(256));
   let fpsWindowStart = performance.now();
   let trailStatusAt = fpsWindowStart;
   let sessionDiagnostics: SessionReportEntry[] = [];
@@ -848,7 +831,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     fpsWindowStart = now;
     if (now - trailStatusAt >= PLAY_TRAIL_STATUS_MS) {
       trailStatusAt = now;
-      markSessionTrailStatus("play", `${options.mode ?? "play"}: running at tick ${lastWorkerTickIndex}, ${Math.round(renderedFps)} fps`);
+      markSessionTrailStatus("play", `${options.mode ?? "play"}: running at tick ${snapshots.tick}, ${Math.round(renderedFps)} fps`);
     }
   };
   // The view's game-frame cadence sends one frame per presented frame, with the input captured since the last.
@@ -880,11 +863,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       if (signal.input) rt.pushInputBuffer(signal.input);
       try { rt.frame(signal.deltaSeconds, { frameTimeMs: signal.frameTimeMs }); }
       catch (error) { if (!stopped) rt.reportError(error); }
-      if (!stopped && rt.copySnapshot(snapBuf)) {
-        lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, snapBuf);
-        handle.pushSnapshot(snapBuf);
-        deliverRealized();
-      }
+      if (!stopped) snapshots.showFrame(rt);
       if (!stopped) tickWaiters.completed(rt.frameId);
       sampleFrameStats();
     },
@@ -984,7 +963,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       return lastObservedMoveX;
     },
     lastActorPositions: () => handle.lastActorPositions(),
-    lastTickIndex: () => runtime?.getWorld().clock.tickIndex ?? lastWorkerTickIndex,
+    lastTickIndex: () => runtime?.getWorld().clock.tickIndex ?? snapshots.tick,
     snapshotMismatches: () => snapshotMismatches,
     allocationReports: () => allocationReports,
     setFrameCap: (fps: number) => {
