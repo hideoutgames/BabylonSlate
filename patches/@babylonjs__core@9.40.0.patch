@@ -343,7 +343,7 @@ index e9b7db89b862fc9abb62e955da36e782c93d8006..30d1552babfa4cb5343edba423dc1c61
              /**
               * Serializes the block
 diff --git a/Materials/Node/nodeMaterial.pure.js b/Materials/Node/nodeMaterial.pure.js
-index 640e672c41f22462deca2f38c6193bc4c0b8a8f9..67d831091dfd360d6a6b85d32ddb2a049a2ecf9d 100644
+index 640e672c41f22462deca2f38c6193bc4c0b8a8f9..5b63b8594eed44be8d146fd0609c072d93fca5c4 100644
 --- a/Materials/Node/nodeMaterial.pure.js
 +++ b/Materials/Node/nodeMaterial.pure.js
 @@ -1122,7 +1122,7 @@ let NodeMaterial = (() => {
@@ -355,6 +355,20 @@ index 640e672c41f22462deca2f38c6193bc4c0b8a8f9..67d831091dfd360d6a6b85d32ddb2a04
                          particleSystem.setCustomEffect(effect, blendMode);
                          this._createEffectForParticles(particleSystem, blendMode, onCompiled, onError, effect, defines, particleSystemDefinesJoined); // add the effect.onBindObservable observer
                          return;
+@@ -1292,8 +1292,11 @@ let NodeMaterial = (() => {
+                 const engine = scene.getEngine();
+                 this._prepareDefinesForAttributes(mesh, defines);
+                 // Check if blocks are ready
+-                if (this._sharedData.blockingBlocks.some((b) => !b.isReady(mesh, this, defines, useInstances))) {
+-                    return false;
++                // Haptic: a closure here would have every call allocate what it captures, the early returns above too.
++                for (const block of this._sharedData.blockingBlocks) {
++                    if (!block.isReady(mesh, this, defines, useInstances)) {
++                        return false;
++                    }
+                 }
+                 if (!AreLightsTexturesReady(scene, mesh, this.maxSimultaneousLights)) {
+                     return false;
 diff --git a/Materials/drawWrapper.js b/Materials/drawWrapper.js
 index 40cb80de8dc483501d307428df8d869f2dfeed3d..39355efd1a4db5cdc535327bf4c69b2a980c42c9 100644
 --- a/Materials/drawWrapper.js
@@ -572,7 +586,7 @@ index 05f4aea33f4c3e2ce45d2da8ff11ea6fd6372388..852d1fa87f83b778cf4a68bf75f0a990
                  }
              }
 diff --git a/Meshes/mesh.pure.js b/Meshes/mesh.pure.js
-index 661793b133cc5d6504e01de38461f45099287f19..12f2b6de68af8454eeef6b5b39213478fd8597d9 100644
+index 661793b133cc5d6504e01de38461f45099287f19..5ef3c0da9e21576ecfd18b31b4f610b08d6e0f97 100644
 --- a/Meshes/mesh.pure.js
 +++ b/Meshes/mesh.pure.js
 @@ -1249,6 +1249,18 @@ export class Mesh extends AbstractMesh {
@@ -627,6 +641,30 @@ index 661793b133cc5d6504e01de38461f45099287f19..12f2b6de68af8454eeef6b5b39213478
                  if (this._scene.needsPreviousWorldMatrices && (!this._instanceDataStorage.manualUpdate || this._instanceDataStorage.previousManualUpdate)) {
                      instancesPreviousBuffer.updateDirectly(instanceStorage.instancesPreviousData, 0, instancesCount);
                  }
+@@ -2628,8 +2652,9 @@ export class Mesh extends AbstractMesh {
+             drawWrapper = this._internalMeshDataInfo._effectiveMaterial._getDrawWrapper();
+         }
+         const effect = drawWrapper?.effect ?? null;
+-        for (const step of scene._beforeRenderingMeshStage) {
+-            step.action(this, subMesh, batch, effect);
++        // Haptic: by index, a stage is no plain array and its iterator allocates at every draw.
++        for (let index = 0; index < scene._beforeRenderingMeshStage.length; index++) {
++            scene._beforeRenderingMeshStage[index].action(this, subMesh, batch, effect);
+         }
+         if (!drawWrapper || !effect) {
+             if (oldCamera) {
+@@ -2686,8 +2711,9 @@ export class Mesh extends AbstractMesh {
+             drawWrapper._recordedReverse = reverse;
+             this._keepRecordedDraw(drawWrapper, subMesh, effectiveMaterial, effectiveMesh, true);
+         }
+-        for (const step of scene._afterRenderingMeshStage) {
+-            step.action(this, subMesh, batch, effect);
++        // Haptic: by index, a stage is no plain array and its iterator allocates at every draw.
++        for (let index = 0; index < scene._afterRenderingMeshStage.length; index++) {
++            scene._afterRenderingMeshStage[index].action(this, subMesh, batch, effect);
+         }
+         if (this._internalMeshDataInfo._onAfterRenderObservable) {
+             this._internalMeshDataInfo._onAfterRenderObservable.notifyObservers(this);
 diff --git a/Meshes/subMesh.pure.js b/Meshes/subMesh.pure.js
 index bde32e144f4ad58f50b9765d45a75dd33750a79d..e697901ccb1d50f4c1a1ba40d62c43a376cb9df3 100644
 --- a/Meshes/subMesh.pure.js

@@ -66,3 +66,18 @@ it("keeps a source's visible instances for the current frame's passes only when 
   renderer.dispose();
   scene.dispose();
 });
+
+it("runs a draw's mesh stages without asking them for an iterator", async () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine), mesh = MeshBuilder.CreateBox("box", {}, scene);
+  mesh.material = new StandardMaterial("surface", scene);
+  new FreeCamera("camera", new Vector3(0, 0, -5), scene);
+  const seen = new Set<string>(), asked: string[] = [];
+  for (const stage of ["_beforeRenderingMeshStage", "_afterRenderingMeshStage"] as const) {
+    scene[stage].registerStep(0, { name: stage } as never, () => { seen.add(stage); });
+    Object.defineProperty(scene[stage], Symbol.iterator, { get: () => { asked.push(stage); return Array.prototype[Symbol.iterator]; } });
+  }
+  await vi.waitFor(() => { scene.render(); expect([...seen]).toEqual(["_beforeRenderingMeshStage", "_afterRenderingMeshStage"]); });
+  expect(asked).toEqual([]);
+});
