@@ -681,7 +681,8 @@ export type GraphCompileCacheOptions = {
   codeClasses?: readonly CodeGraphCompileClass[];
   /**
    * The project's Script Interfaces: implementations take their interface functions' names and pins, and Call
-   * Interface nodes theirs, by id. The stamped document is the cache key, so this needs no key of its own.
+   * Interface nodes theirs, by id. A Class's cache key is its stamped document, so only an Animation Graph's needs one
+   * of its own (`namedInterfacesFingerprint`).
    */
   scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
 };
@@ -703,6 +704,14 @@ function typeSchemasFingerprint(
 /** A project without Global Events adds nothing to a cache key; otherwise their catalog as a fingerprint, never embedded. */
 function globalEventsFingerprint(globalEvents: GraphCompileCacheOptions["globalEvents"]): string | undefined {
   return globalEvents && globalEvents.length > 0 ? fnv1a(JSON.stringify(globalEvents)) : undefined;
+}
+
+/** The functions of the Script Interfaces an Animation Graph names: another interface's edit keeps its compile. */
+function namedInterfacesFingerprint(document: unknown, scriptInterfaces: GraphCompileCacheOptions["scriptInterfaces"]): string | undefined {
+  if (!scriptInterfaces?.length) return undefined;
+  const text = JSON.stringify(document) ?? "";
+  const named = scriptInterfaces.filter(({ guid }) => text.includes(guid)).map(({ guid, methods }) => ({ guid, methods }));
+  return named.length > 0 ? fnv1a(JSON.stringify(named)) : undefined;
 }
 
 /**
@@ -1248,6 +1257,7 @@ function animGraphCompileCacheKey(
     latent: parsed ? latentCallFingerprint(parsed.animationObject, options.latentFunctions, options.parentOf, "Object") : "",
     inputAssets: options.inputAssets,
     globalEvents: globalEventsFingerprint(options.globalEvents),
+    interfaces: namedInterfacesFingerprint(entry.document, options.scriptInterfaces),
     saveGame: saveGameFingerprint(options.saveGameDefinition),
     stripsTypeScript: options.transformScriptBody !== undefined,
     document,

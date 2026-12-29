@@ -851,8 +851,7 @@ export async function collectAndExportGame(
         // Exported Animation Graph scripts are keyed by guid, as the pack is.
         ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), {
           ...inputs.animations, ...compileOptions, classDocuments,
-          // An Animation Object's Call Interface nodes follow their interface too, which Play's do not yet.
-          scriptInterfaces: inputs.classes.scriptInterfaces, animGraphs: inputs.classes.animGraphs,
+          animGraphs: inputs.classes.animGraphs,
         }),
       );
     } catch (error) {
