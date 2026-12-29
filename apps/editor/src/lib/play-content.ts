@@ -2,8 +2,8 @@ import {
   modelMaterialGuids,
   normalizeAnimationPayload,
   retargetAnimationLoadsFromAnimations,
+  sceneComponentAssetGuids,
   spriteAnimationTextureGuids,
-  textureGuidOfSpriteId,
   type ModelPayload,
   type SpriteAnimationPayload,
   type SpritePayload,
@@ -18,13 +18,8 @@ import {
   tilemapTilesetGuids,
 } from "@haptic/assets";
 import {
-  UI_CONTROL_2D_CLASS_IDS,
   isEditorOnlyAsset,
-  parseSkyboxFaces,
   sceneEnvironmentTextureGuid,
-  skyboxFaceGuids,
-  text2dImageGuidsFromScene,
-  waterKindForClass,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
@@ -79,73 +74,14 @@ export type PlayAnimGraphEntry = { guid: string; document: unknown };
 export type PlayBehaviourTreeEntry = { guid: string; document: unknown };
 export type PlayBlackboardEntry = { guid: string; document: unknown };
 
-function stringGuid(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function componentGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-  classId: string,
-  keys: readonly string[],
-): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const actor of scene?.actors ?? []) {
-    for (const component of actor.components) {
-      if (component.classId !== classId) continue;
-      for (const key of keys) {
-        const guid = stringGuid(component.properties[key]);
-        if (!guid || seen.has(guid)) continue;
-        seen.add(guid);
-        found.push(guid);
-      }
-    }
-  }
-  return found;
-}
-
 /** Sprite asset guids referenced by scene SpriteComponents. */
-export function spriteAssetGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  return componentGuidsFromScene(scene, "SpriteComponent", ["assetGuid"]);
-}
-
-/** Textures the components name themselves: overlay 2DTexture components, RichText `[img]` tags and Sprites made from a Texture. */
-export function overlayTextureGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const guid of [
-    ...UI_CONTROL_2D_CLASS_IDS.flatMap(classId => componentGuidsFromScene(scene, classId, ["backgroundTextureGuid", "trackTextureGuid", "fillTextureGuid", "thumbTextureGuid", "indicatorTextureGuid"])),
-    ...componentGuidsFromScene(scene, "2DTextureComponent", ["textureGuid"]),
-    ...componentGuidsFromScene(scene, "2DPanelComponent", ["textureGuid"]),
-    ...text2dImageGuidsFromScene(scene),
-    ...spriteAssetGuidsFromScene(scene).flatMap((guid) => textureGuidOfSpriteId(guid) ?? []),
-  ]) {
-    if (seen.has(guid)) continue;
-    seen.add(guid);
-    found.push(guid);
-  }
-  return found;
-}
-
-/** Render Targets that captures draw into and Water assets that water bodies use. */
-export function renderTargetAndWaterGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  return (scene?.actors ?? []).flatMap((actor) => actor.components.flatMap(({ classId, properties }) =>
-    stringGuid(classId === "RenderTargetCaptureComponent" ? properties.renderTargetGuid
-      : waterKindForClass(classId) ? properties.assetGuid : null) ?? []));
-}
+export const spriteAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Sprite");
 
 /** Tilemap asset guids referenced by scene TilemapComponents. */
-export function tilemapAssetGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  return componentGuidsFromScene(scene, "TilemapComponent", ["assetGuid"]);
-}
+export const tilemapAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Tilemap");
+
+/** Model asset guids of scene Meshes and Foliage strokes. */
+export const modelAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Model");
 
 /** Compile inputs for Animation Object + transition-rule scripts. */
 export function collectAnimGraphCompileDocuments(
@@ -229,37 +165,6 @@ export function textureGuidsFromPlayPayloads(
   return guids;
 }
 
-/** Material asset guids referenced by world and overlay rendering components. */
-export function materialAssetGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  const guids: string[] = [];
-  const seen = new Set<string>();
-  for (const guid of [
-    ...componentGuidsFromScene(scene, "MeshComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "DynamicRuntimeMeshComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "CableComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "MirrorComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "PortalComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "DecalComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "LandscapeComponent", ["materialGuid"]),
-    ...(scene?.actors.flatMap((actor) => actor.components.flatMap((component) => component.classId === "FoliageComponent" ? foliageBatchInfos(component.properties).flatMap((batch) => batch.materialGuid ? [batch.materialGuid] : []) : [])) ?? []),
-    ...UI_CONTROL_2D_CLASS_IDS.flatMap(classId => componentGuidsFromScene(scene, classId, ["backgroundMaterialGuid", "trackMaterialGuid", "fillMaterialGuid", "thumbMaterialGuid", "indicatorMaterialGuid"])),
-    ...componentGuidsFromScene(scene, "2DJoystickComponent", ["backgroundMaterialGuid", "joystickMaterialGuid"]),
-    ...componentGuidsFromScene(scene, "2DMaterialComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "2DPanelComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "2DButtonComponent", Object.values(OVERLAY_BUTTON_MATERIAL_KEYS)),
-    ...componentGuidsFromScene(scene, "2DPostProcessingPanelComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "2DTextComponent", ["materialGuid"]),
-    ...componentGuidsFromScene(scene, "2DRichTextComponent", ["materialGuid"]),
-  ]) {
-    if (seen.has(guid)) continue;
-    seen.add(guid);
-    guids.push(guid);
-  }
-  return guids;
-}
-
 /** Surface instance textures are scoped to the component's current assignment. */
 export function materialInstanceTextureGuidsFromScenes(
   scenes: readonly (SerializedScene | null | undefined)[],
@@ -305,7 +210,7 @@ export function materialGuidsFromScenes(
   const seen = new Set<string>();
   for (const scene of scenes) {
     for (const guid of [
-      ...materialAssetGuidsFromScene(scene),
+      ...sceneComponentAssetGuids(scene, "Material"),
       ...postProcessMaterialGuidsFromScene(scene),
     ]) {
       if (seen.has(guid)) continue;
@@ -395,16 +300,6 @@ export function materialClosureFromGuids(
   return { materials, instances, functions, textures: [...textures].sort(), referenced: [...seen] };
 }
 
-/** Model asset guids on MeshComponent.assetGuid (imported GLB). */
-export function modelAssetGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  return [...new Set([
-    ...componentGuidsFromScene(scene, "MeshComponent", ["assetGuid"]),
-    ...(scene?.actors.flatMap((actor) => actor.components.flatMap((component) => component.classId === "FoliageComponent" ? foliageBatchInfos(component.properties).map((batch) => batch.modelGuid) : [])) ?? []),
-  ])];
-}
-
 /**
  * Scene Models plus the Models whose files hold the clips they play from elsewhere: retargeted Animations, and other
  * Models' Animations on the same Skeleton. `modelSkeletons` gives each Model's Skeleton guid.
@@ -451,27 +346,6 @@ export function environmentTextureGuidsFromScenes(scenes: readonly (SerializedSc
   return [...guids];
 }
 
-/** Texture guids on SkyboxComponent faces. Engine default faces are not assets. */
-export function skyboxFaceGuidsFromScene(
-  scene: SerializedScene | null | undefined,
-): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const actor of scene?.actors ?? []) {
-    for (const component of actor.components) {
-      if (component.classId !== "SkyboxComponent") continue;
-      for (const guid of skyboxFaceGuids(
-        parseSkyboxFaces(component.properties.faces),
-      )) {
-        if (seen.has(guid)) continue;
-        seen.add(guid);
-        found.push(guid);
-      }
-    }
-  }
-  return found;
-}
-
 export function playTilesetPayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
@@ -484,5 +358,3 @@ export function playTilesetPayloadsFromGuids(
   }
   return map;
 }
-
-import { foliageBatchInfos, OVERLAY_BUTTON_MATERIAL_KEYS } from "@haptic/core";

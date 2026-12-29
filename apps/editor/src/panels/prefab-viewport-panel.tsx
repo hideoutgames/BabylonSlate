@@ -77,13 +77,8 @@ import {
   editorMeshoptPublicBase,
 } from "../lib/public-engine-assets";
 import { createCanvasResizeGuard } from "../lib/canvas-resize-guard";
-import {
-  materialInstanceTextureGuidsFromScenes,
-  modelSlotMaterialGuidsFromPayloads,
-  overlayTextureGuidsFromScene,
-  skyboxFaceGuidsFromScene,
-} from "../lib/play-content";
-import { fontGuidsForSceneRepresentation, fontMsdfMapsFromPairs } from "../lib/play-fonts";
+import { collectViewportAssets, viewportMeshAssets } from "../lib/collect-viewport-assets";
+import { useViewportAssetCollectors } from "../lib/use-viewport-asset-collectors";
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
 import { overlayOwnSizeResize } from "../lib/overlay-size-rows";
 import { sceneViewportRootGuids, VIEWPORT_WORKING_DOCUMENT_KINDS, viewportWorkingDocumentKey } from "../lib/scene-viewport-assets";
@@ -141,22 +136,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   const audioLibrary = useEditorAudioDebug(components.some((component) =>
     component.classId === "AudioComponent" && selectedIds.includes(component.id),
   ));
-  const {
-    collectPlaySpritePayloads,
-    collectPlayWaterContent,
-    collectPlayRenderTargets,
-    collectPlayTilemapContent,
-    collectPlayTextureBytes,
-    collectPlayTexturePixelSizes,
-    collectPlayFontFacetypeBytes,
-    collectPlayAreaEmissions,
-    collectPlayFontMsdfPair,
-    collectPlayFontFaceEntries,
-    collectPlayFontCssStacks,
-    collectPlayModelBytes,
-    collectPlayModelPayloads,
-    collectPlayMaterialLibrary,
-  } = useDocumentActions();
+  const collectors = useViewportAssetCollectors();
   const { projectDocument } = useProjectState();
   const { applyGraphChange } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
@@ -499,72 +479,20 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     let cancelled = false;
     void (async () => {
       try {
-        const sprites = await collectPlaySpritePayloads(scene);
-        const tileContent = await collectPlayTilemapContent(scene);
-        const waters = await collectPlayWaterContent();
-        const renderTargetAssets = await collectPlayRenderTargets();
-        const modelBytes = await collectPlayModelBytes(scene);
-        const modelPayloads = await collectPlayModelPayloads(scene);
-        const materials = await collectPlayMaterialLibrary(
-          scene,
-          [],
-          [...modelSlotMaterialGuidsFromPayloads(modelPayloads), ...[...waters.values()].flatMap((water) => water.materialGuid ? [water.materialGuid] : [])],
-        );
-        const extraTextureGuids = [
-          ...materials.textureGuids,
-          // A component's own Material Instance values (a Mesh's or a Decal's) may sample other Textures.
-          ...materialInstanceTextureGuidsFromScenes([scene]),
-          ...skyboxFaceGuidsFromScene(scene),
-          ...overlayTextureGuidsFromScene(scene),
-        ];
-        const textureBytes = await collectPlayTextureBytes(
-          sprites,
-          tileContent.tilesets,
-          extraTextureGuids,
-        );
-        const texturePixelSizes = collectPlayTexturePixelSizes(
-          sprites,
-          tileContent.tilesets,
-          extraTextureGuids,
-        );
-        const fontFacetypeBytes = await collectPlayFontFacetypeBytes(scene);
-        const areaEmissions = await collectPlayAreaEmissions([scene]);
-        const msdf = fontMsdfMapsFromPairs(
-          await collectPlayFontMsdfPair(scene),
-        );
-        // Only the faces this Prefab's texts draw with (their Fonts, fallbacks and the Default Font for an empty
-        // Font), so opening a Prefab never reads every Font's bytes, built-in ones included.
-        const fontSources = (assetRegistry?.list({ type: "Font" }) ?? []).map((asset) => ({
-          guid: asset.header.guid, path: asset.path, type: asset.header.type, payload: asset.header.payload,
-        }));
-        const fontFaceEntries = await collectPlayFontFaceEntries(
-          new Set(fontGuidsForSceneRepresentation([scene], fontSources, "source", defaultFontGuid)),
-        );
-        const fontCss = collectPlayFontCssStacks();
+        const viewportAssets = await collectViewportAssets(scene, {
+          collectors,
+          catalog: assetRegistry?.list() ?? [],
+          defaultFontGuid,
+          followUnsavedReferences: true,
+        });
+        const { materials } = viewportAssets;
         if (cancelled || engineRef.current !== handle) return;
         handle.setMaterialDocuments(materials.documents, materials.functions);
-        await handle.registerFonts(fontFaceEntries);
+        await handle.registerFonts(viewportAssets.fontFaceEntries);
         if (cancelled || engineRef.current !== handle) return;
         const assets = {
           resourceCache: handle.resourceCache,
-          spritePayloads: sprites,
-          tilemaps: tileContent.tilemaps,
-          waters,
-          ...renderTargetAssets,
-          tilesets: tileContent.tilesets,
-          textureBytes,
-          texturePixelSizes,
-          fontFacetypeBytes,
-          areaEmissions,
-          fontMsdfJson: msdf.json,
-          fontMsdfPng: msdf.png,
-          fontDefaultGuid: fontCss.fontDefaultGuid,
-          fontCssStack: fontCss.fontCssStack,
-          fontCssStackByGuid: fontCss.fontCssStackByGuid,
-          fontPixelSize: fontCss.fontPixelSize,
-          fontPixelSizeByGuid: fontCss.fontPixelSizeByGuid,
-          modelBytes,
-          modelPayloads,
+          ...viewportMeshAssets(viewportAssets, collectors.collectPlayFontCssStacks()),
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
           // A SceneLayerActor's units are design pixels: its Sprites and Tilemaps draw one per texel.
           layerSpace: overlayPrefabRef.current === true,
@@ -600,20 +528,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     dropLoadKey,
     prefabPhysicsWorld,
     sharedEngine,
-    collectPlaySpritePayloads,
-    collectPlayWaterContent,
-    collectPlayRenderTargets,
-    collectPlayTilemapContent,
-    collectPlayTextureBytes,
-    collectPlayTexturePixelSizes,
-    collectPlayFontFacetypeBytes,
-    collectPlayAreaEmissions,
-    collectPlayFontMsdfPair,
-    collectPlayFontFaceEntries,
-    collectPlayFontCssStacks,
-    collectPlayModelBytes,
-    collectPlayModelPayloads,
-    collectPlayMaterialLibrary,
+    collectors,
     projectDocument?.settings.twoD.pixelsPerUnit,
     projectDocument?.settings.twoD.sortingLayers,
     assetRegistry,

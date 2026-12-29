@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import type { IndexedAsset } from "@haptic/assets";
+import { createActor, createDefaultScene, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { collectViewportAssets, type ViewportAssetCollectors, type ViewportAssetOptions } from "./collect-viewport-assets";
+
+const asset = (type: string, guid: string, requiredDependencies: string[] = []) => ({
+  rootId: "project", path: `assets/${guid}.hasset`,
+  header: { guid, type, name: guid, version: 1, payload: {}, chunks: [], requiredDependencies, dependencies: requiredDependencies },
+}) as unknown as IndexedAsset;
+const sceneWith = (...components: Array<[classId: string, properties: Record<string, unknown>]>): SerializedScene => ({
+  ...createDefaultScene(),
+  actors: components.map(([classId, properties], index) => createActor(`a${index}`, classId, { components: [{ id: `c${index}`, classId, properties } as SerializedComponent] })),
+});
+
+/** The project's collectors, each held until `release`, with what they were asked for in the order they were asked. */
+function heldCollectors(openDocuments: unknown[] = []) {
+  const asked: Array<[name: string, guids: string[]]> = [];
+  let open = () => {};
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  const answer = <T>(name: string, value: T, guids: Iterable<string> = []) => { asked.push([name, [...guids]]); return gate.then(() => value); };
+  const collectors = {
+    collectPlaySpritePayloads: () => answer("sprites", new Map()),
+    collectPlayTilemapContent: () => answer("tilemaps", { tilemaps: new Map(), tilesets: new Map() }),
+    collectPlayWaterContent: (required) => answer("waters", new Map(required?.has("lake") ? [["lake", { materialGuid: "lake-surface" }]] : []) as never, required),
+    collectPlayRenderTargets: (required) => answer("render targets", { renderTargets: new Map(), renderTargetTextures: new Map() }, required),
+    collectPlayModelBytes: () => answer("model bytes", new Map()),
+    collectPlayModelPayloads: () => answer("model payloads", new Map()),
+    collectPlayMaterialLibrary: (_scene, _extraScenes, guids) => answer("materials", { documents: new Map(), functions: new Map(), textureGuids: ["bark", "moss"] }, guids),
+    collectPlayTextureBytes: (_sprites, _tilesets, guids = []) => answer("textures", new Map(guids.map((guid) => [guid, new Uint8Array(1)])), guids),
+    collectPlayTexturePixelSizes: () => new Map(),
+    collectPlayFontFacetypeBytes: () => answer("facetype", new Map()),
+    collectPlayAreaEmissions: () => answer("emissions", new Map()),
+    collectPlayFontMsdfPair: () => answer("msdf", new Map()),
+    collectPlayFontFaceEntries: () => answer("font faces", []),
+    collectPlayFontCssStacks: () => { throw new Error("not read while collecting"); },
+    getOpenDocuments: () => openDocuments as never,
+  } satisfies ViewportAssetCollectors;
+  return { asked, names: () => asked.map(([name]) => name), collectors, release: () => open() };
+}
+const CATALOG = [
+  asset("Material", "wood", ["bark", "unwanted"]), asset("Texture", "bark"), asset("Texture", "moss"), asset("Texture", "unwanted"),
+  asset("Water", "lake", ["lake-surface"]), asset("Water", "sea"), asset("Material", "lake-surface"),
+];
+const collect = (held: ReturnType<typeof heldCollectors>, scene: SerializedScene, options: Partial<ViewportAssetOptions> = {}) =>
+  collectViewportAssets(scene, { collectors: held.collectors, catalog: CATALOG, ...options });
+
+describe("collectViewportAssets", () => {
+  it("starts every read at once, Materials and Textures included, and reads the Textures only the Materials name after", async () => {
+    const held = heldCollectors();
+    const work = collect(held, sceneWith(["MeshComponent", { materialGuid: "wood" }]));
+    // Nothing has answered: the Scene viewport's loading time is these reads side by side, in this order.
+    expect(held.names()).toEqual([
+      "sprites", "tilemaps", "waters", "render targets", "model bytes", "model payloads", "materials", "textures", "facetype", "emissions", "msdf", "font faces",
+    ]);
+    expect(new Map(held.asked).get("materials")).toEqual(["wood"]);
+    expect([...new Map(held.asked).get("textures")!].sort()).toEqual(["bark", "unwanted"]);
+    held.release();
+    // `unwanted` was read ahead from the saved header, but the Material no longer samples it.
+    expect([...(await work).textureBytes.keys()].sort()).toEqual(["bark", "moss"]);
+    expect(held.asked.at(-1)).toEqual(["textures", ["moss"]]);
+  });
+
+  it("waits for Models and Waters before Materials while one is open, whose unsaved Material no header names", async () => {
+    const held = heldCollectors([{ ref: { kind: "water", path: "assets/lake.hasset" }, content: {} }]);
+    const work = collect(held, sceneWith(["WaterLakeComponent", { assetGuid: "lake" }]));
+    expect(held.names()).not.toContain("materials");
+    held.release();
+    expect([...(await work).waters.keys()]).toEqual(["lake"]);
+    expect(new Map(held.asked).get("materials")).toEqual(["lake-surface"]);
+  });
+
+  it("follows what an open tab names before it is saved only when asked to", async () => {
+    const open = [{ ref: { kind: "material", path: "assets/wood.hasset" }, content: { nodes: [{ id: "t", type: "param.texture", properties: { textureGuid: "monitor" } }], edges: [] } }];
+    const scene = sceneWith(["MeshComponent", { materialGuid: "wood" }]);
+    const required = async (options: Partial<ViewportAssetOptions>) => {
+      const held = heldCollectors(open);
+      const work = collect(held, scene, { catalog: [...CATALOG, asset("RenderTargetTexture", "monitor")], ...options });
+      held.release();
+      await work;
+      return new Map(held.asked).get("render targets")!.includes("monitor");
+    };
+    expect(await required({ followUnsavedReferences: true })).toBe(true);
+    expect(await required({})).toBe(false);
+  });
+
+  it("reads Models, Materials and Textures alone for a preview of surfaces only", async () => {
+    const held = heldCollectors();
+    held.release();
+    await collect(held, sceneWith(["WaterLakeComponent", { assetGuid: "lake" }], ["2DTextureComponent", { textureGuid: "moss" }]), { surfacesOnly: true });
+    expect([...new Set(held.names())]).toEqual(["model bytes", "model payloads", "materials", "textures"]);
+  });
+
+  it("stops between its steps when the load is aborted", async () => {
+    const held = heldCollectors();
+    const controller = new AbortController();
+    const work = collect(held, sceneWith(), { signal: controller.signal });
+    controller.abort(new Error("superseded"));
+    held.release();
+    await expect(work).rejects.toThrow("superseded");
+  });
+});

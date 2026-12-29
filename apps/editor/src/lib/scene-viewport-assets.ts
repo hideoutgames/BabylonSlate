@@ -1,9 +1,7 @@
-import type { IndexedAsset } from "@haptic/assets";
+import { sceneComponentAssetGuids, type ComponentAssetUse, type IndexedAsset } from "@haptic/assets";
 import { areaEmissionTextureGuids, componentTextFont, text2DEffectiveFontGuid, type SerializedScene, type TextFontMode } from "@haptic/core";
 import {
-  environmentTextureGuidsFromScenes, materialGuidsFromScenes, modelAssetGuidsFromScene,
-  overlayTextureGuidsFromScene, postProcessTextureGuidsFromScenes, materialInstanceTextureGuidsFromScenes,
-  renderTargetAndWaterGuidsFromScene, skyboxFaceGuidsFromScene, spriteAssetGuidsFromScene, tilemapAssetGuidsFromScene,
+  environmentTextureGuidsFromScenes, materialGuidsFromScenes, materialInstanceTextureGuidsFromScenes, postProcessTextureGuidsFromScenes,
 } from "./play-content";
 import { assetHeaderDependencyMetadata } from "./content-browser-helpers";
 import { textureContentSignature, textureEncodingSignature } from "./texture-upload-signature";
@@ -11,8 +9,17 @@ import { textureContentSignature, textureEncodingSignature } from "./texture-upl
 const resourceTypes = new Set(["Water", "Material", "MaterialInstance", "MaterialFunction", "RenderTarget", "RenderTargetTexture", "Model", "Texture", "Sprite",
   "SpriteAnimation", "Tilemap", "Tileset", "Font", "Animation", "Skeleton"]);
 
-/** Live authored values choose roots; deferred Scene/prefab references stay cold. */
-export function sceneViewportRequiredAssets(scene: SerializedScene, assets: readonly IndexedAsset[], extraGuids: readonly string[] = []): Set<string> {
+/**
+ * Live authored values choose roots; deferred Scene/prefab references stay cold. Saved headers say what each asset
+ * needs in turn; with `openDocuments`, an open tab's unsaved content does too.
+ */
+export function sceneViewportRequiredAssets(
+  scene: SerializedScene,
+  assets: readonly IndexedAsset[],
+  extraGuids: readonly string[] = [],
+  openDocuments: readonly { ref: { kind: string; path: string }; content?: unknown }[] = [],
+): Set<string> {
+  const open = openWorkingDocuments(openDocuments);
   const byGuid = new Map(assets.map((asset) => [asset.header.guid, asset]));
   const pending = [...assetHeaderDependencyMetadata("Scene", scene as unknown as Record<string, unknown>, assets).requiredDependencies, ...extraGuids];
   const result = new Set<string>();
@@ -21,7 +28,10 @@ export function sceneViewportRequiredAssets(scene: SerializedScene, assets: read
     if (result.has(guid)) continue;
     result.add(guid);
     const asset = byGuid.get(guid);
-    if (asset && !asset.placeholder) pending.push(...asset.header.requiredDependencies);
+    if (!asset || asset.placeholder) continue;
+    pending.push(...asset.header.requiredDependencies);
+    const content = open.get(asset.path);
+    if (content) pending.push(...openDocumentDependencies(asset.header.type, content, assets));
   }
   return result;
 }
@@ -48,15 +58,15 @@ export function sceneViewportFonts(scene: SerializedScene | null, defaultFontGui
   return [...fonts].sort(([left], [right]) => (left < right ? -1 : 1)).map(([, font]) => font);
 }
 
+/** The component assets a viewport reads besides Materials, Fonts and emissions, which `sceneViewportRootGuids` takes with their other sources. */
+const VIEWPORT_COMPONENT_ASSET_USES: readonly ComponentAssetUse[] = ["Model", "Sprite", "Tilemap", "Texture", "SkyboxFace", "Water", "RenderTarget"];
+
 /** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. A 2D Text without a Font and a labelled control read `defaultFontGuid`. */
 export function sceneViewportRootGuids(scene: SerializedScene | null, defaultFontGuid?: string | null): Set<string> {
   return new Set([
-    ...spriteAssetGuidsFromScene(scene), ...tilemapAssetGuidsFromScene(scene),
-    ...modelAssetGuidsFromScene(scene), ...materialGuidsFromScenes([scene]),
+    ...VIEWPORT_COMPONENT_ASSET_USES.flatMap((use) => sceneComponentAssetGuids(scene, use)), ...materialGuidsFromScenes([scene]),
     ...sceneViewportFonts(scene, defaultFontGuid).map(([guid]) => guid), ...environmentTextureGuidsFromScenes([scene]),
-    ...postProcessTextureGuidsFromScenes([scene]), ...materialInstanceTextureGuidsFromScenes([scene]), ...skyboxFaceGuidsFromScene(scene),
-    ...overlayTextureGuidsFromScene(scene), ...areaEmissionTextureGuids(scene),
-    ...renderTargetAndWaterGuidsFromScene(scene),
+    ...postProcessTextureGuidsFromScenes([scene]), ...materialInstanceTextureGuidsFromScenes([scene]), ...areaEmissionTextureGuids(scene),
   ]);
 }
 
@@ -122,6 +132,15 @@ export const VIEWPORT_WORKING_DOCUMENT_KINDS = [
 ] as const;
 const WORKING_KINDS: ReadonlySet<string> = new Set(VIEWPORT_WORKING_DOCUMENT_KINDS);
 
+/** The open documents whose unsaved content a viewport's collectors read, by path. */
+function openWorkingDocuments(openDocuments: readonly { ref: { kind: string; path: string }; content?: unknown }[]): Map<string, object> {
+  const open = new Map<string, object>();
+  for (const { ref, content } of openDocuments) {
+    if (WORKING_KINDS.has(ref.kind) && content && typeof content === "object") open.set(ref.path, content);
+  }
+  return open;
+}
+
 /** An open document's own references, read once per document object (an edit replaces it). */
 const workingDependencies = new WeakMap<object, readonly string[]>();
 function openDocumentDependencies(type: string, content: object, assets: readonly IndexedAsset[]): readonly string[] {
@@ -145,10 +164,7 @@ export function viewportWorkingDocumentKey(
   assets: readonly IndexedAsset[],
   openDocuments: readonly { ref: { kind: string; path: string }; content?: unknown }[],
 ): string {
-  const open = new Map<string, object>();
-  for (const { ref, content } of openDocuments) {
-    if (WORKING_KINDS.has(ref.kind) && content && typeof content === "object") open.set(ref.path, content);
-  }
+  const open = openWorkingDocuments(openDocuments);
   if (open.size === 0) return "";
   const byGuid = new Map(assets.map((asset) => [asset.header.guid, asset]));
   const visited = new Set<string>();
