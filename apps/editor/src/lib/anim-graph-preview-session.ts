@@ -14,6 +14,7 @@ import type { GraphRunEvent, GraphRunTrace } from "@haptic/graph-ui";
 import { ClassRegistry } from "@haptic/object-model";
 import { enumMemberById, enumValueOrFirstMember, slotValueForRuntime, type TypeSchemas } from "@haptic/scripting";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
+import { PreviewSession, type PreviewPlayback } from "./preview-session";
 
 /** What compiled Get Variable nodes read (the runtime's variable store): values by variable name. */
 type VariableStore = { getVariable(name: string): unknown; setVariable(name: string, value: unknown): void };
@@ -22,14 +23,10 @@ type VariableStore = { getVariable(name: string): unknown; setVariable(name: str
 export const ANIM_PREVIEW_STEP_SECONDS = 1 / 60;
 /** A transition whose rule is not loaded. */
 const CLOSED_RULE = { enter: false, exit: false } as const;
-/** A frame that took longer (a hidden tab, a breakpoint) advances no further than this. */
-const MAX_FRAME_SECONDS = 0.1;
 
-export interface AnimGraphPreviewSnapshot {
+export interface AnimGraphPreviewSnapshot extends PreviewPlayback {
   /** The last evaluation: active state, its facts, blend weights and clip layers. Null before the first. */
   readonly state: AnimEvalState | null;
-  readonly playing: boolean;
-  readonly speed: number;
   /** Preview Values: each variable's value by name as documents store it (an Enum's a member id), standing in for what the Animation Object would set. */
   readonly values: Readonly<Record<string, unknown>>;
   /** True while the Preview window runs the session, so the State Machine canvas lights what it plays. */
@@ -76,7 +73,7 @@ function previewHostServices(): ScriptHostServices {
  * rules and pose-data modules, on Preview Values instead of the Animation Object (which needs an actor in a world).
  * The Preview window drives `tick` from its clock; the State Machine canvas reads `runTrace`.
  */
-export class AnimGraphPreviewSession {
+export class AnimGraphPreviewSession extends PreviewSession<AnimGraphPreviewSnapshot> {
   private doc: AnimGraphDocument | null = null;
   private graphGuid = "";
   private host: ScriptHost | null = null;
@@ -85,10 +82,6 @@ export class AnimGraphPreviewSession {
   /** `values` as the compiled scripts read them: an Enum's member by name. */
   private runtimeValues: Record<string, unknown> = {};
   private enums: EnumSchemas = {};
-  private snapshot: AnimGraphPreviewSnapshot = { state: null, playing: true, speed: 1, values: {}, active: false };
-  private readonly listeners = new Set<() => void>();
-  /** How often the person changed something, against the graph playing on: an idle preview draws at half its rate. */
-  changes = 0;
   private readonly runListeners = new Set<(run: GraphRunEvent) => void>();
   private readonly holdListeners = new Set<(held: boolean) => void>();
   private cachedCallbacks: {
@@ -118,12 +111,9 @@ export class AnimGraphPreviewSession {
     },
   };
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
-  readonly getSnapshot = (): AnimGraphPreviewSnapshot => this.snapshot;
+  constructor() {
+    super({ state: null, playing: true, speed: 1, values: {}, active: false });
+  }
 
   /**
    * The graph to run (clips resolved, so players know their lengths). Preview Values follow its variables: a new
@@ -240,22 +230,10 @@ export class AnimGraphPreviewSession {
     this.tick(0);
   }
 
-  /** Feeds a frame of real time from the Preview window's clock; nothing advances while paused. */
-  advanceRealTime(seconds: number): void {
-    if (!this.snapshot.playing) return;
-    this.tick(Math.min(MAX_FRAME_SECONDS, Math.max(0, seconds)) * this.snapshot.speed);
-  }
-
-  setPlaying(playing: boolean): void {
+  override setPlaying(playing: boolean): void {
     if (this.snapshot.playing === playing) return;
-    this.changes += 1;
-    this.publish({ playing });
+    super.setPlaying(playing);
     for (const listener of this.holdListeners) listener(!playing);
-  }
-
-  setSpeed(speed: number): void {
-    this.changes += 1;
-    this.publish({ speed });
   }
 
   setValue(name: string, value: unknown): void {
@@ -284,10 +262,5 @@ export class AnimGraphPreviewSession {
     this.listeners.clear();
     this.runListeners.clear();
     this.holdListeners.clear();
-  }
-
-  private publish(patch: Partial<AnimGraphPreviewSnapshot>): void {
-    this.snapshot = { ...this.snapshot, ...patch };
-    for (const listener of this.listeners) listener();
   }
 }

@@ -188,6 +188,11 @@ it("lists script costs by Class and opens an entry's graph at its entry node", a
   fireEvent.click(screen.getByRole("button", { name: "Scripts" }));
   expect(screen.getAllByTestId("profile-script-class").map((row) => row.querySelector("th")?.textContent)).toEqual(["Door"]);
   expect(screen.getAllByTestId("profile-script-entry").map((row) => row.querySelector("th")?.textContent)).toEqual(["Event Tick", "Transition Rule"]);
+  // Words in another order find the entry.
+  const search = screen.getByRole("textbox", { name: "Search Classes, Events and Functions" });
+  fireEvent.change(search, { target: { value: "tick event" } });
+  expect(screen.getAllByTestId("profile-script-entry").map((row) => row.querySelector("th")?.textContent)).toEqual(["Event Tick"]);
+  fireEvent.change(search, { target: { value: "" } });
   // An entry recorded without its node has nothing to open.
   expect(screen.queryByRole("button", { name: "Transition Rule" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Event Tick" }));
@@ -210,6 +215,9 @@ it("opens an exported frame report again without replacing the recording", async
   Object.defineProperty(file, "text", { value: async () => text });
   fireEvent.change(screen.getByLabelText("Open saved result"), { target: { files: [file] } });
   await waitFor(() => expect(screen.getByText(/Frame 12, Tick 40/)).toBeTruthy());
+  expect(within(screen.getByRole("list", { name: "Executed Frame Stages" })).getAllByRole("button")).toHaveLength(1);
+  // Words in another order find the stage.
+  fireEvent.change(screen.getByRole("textbox", { name: "Search Stages" }), { target: { value: "scene main" } });
   expect(within(screen.getByRole("list", { name: "Executed Frame Stages" })).getAllByRole("button")).toHaveLength(1);
   // The frame's own details stand beside the stages until one is chosen.
   expect(screen.getByRole("region", { name: "This Frame" }).textContent).toContain("BackendWebGL 2");

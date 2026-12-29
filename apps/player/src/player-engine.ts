@@ -12,7 +12,7 @@ const VIEW_RELEASE_DEADLINE_MS = 5_000;
 
 /** One private graphics context for this player, released after its runtime/views. */
 export async function startPlayerWithEngine(
-  options: Omit<PlayerBootOptions, "sharedEngine" | "content" | "onStopped"> & { signal?: AbortSignal; onStopped?: () => void },
+  options: Omit<PlayerBootOptions, "sharedEngine" | "content" | "onStopped"> & { signal?: AbortSignal; onStopped?: (gameEnded?: Promise<void>) => void },
 ): Promise<PlayerBootHandle> {
   options.signal?.throwIfAborted();
   const content = packedContentFromGame(options.game);
@@ -57,7 +57,7 @@ export async function startPlayerWithEngine(
       .catch(reportDeferredFailure);
     engine.runRenderLoop(drain);
   };
-  const releaseOwner = (viewReleased?: Promise<void>) => {
+  const releaseOwner = (viewReleased?: Promise<void>, gameEnded?: Promise<void>) => {
     if (released) return;
     released = true;
     const errors: unknown[] = [];
@@ -66,7 +66,7 @@ export async function startPlayerWithEngine(
     } else {
       try { owner.dispose(); } catch (error) { errors.push(error); }
     }
-    try { options.onStopped?.(); } catch (error) { errors.push(error); }
+    try { options.onStopped?.(gameEnded); } catch (error) { errors.push(error); }
     if (errors.length) {
       releaseFailure = errors.length === 1 ? errors[0] : new AggregateError(errors, "Player engine cleanup failed.");
       throw releaseFailure;
@@ -86,7 +86,7 @@ export async function startPlayerWithEngine(
     throw error;
   }
   let stopped = false;
-  let result: ReturnType<PlayerBootHandle["stop"]> = { diagnostics: [] };
+  let result: ReturnType<PlayerBootHandle["stop"]> = { diagnostics: [], ended: Promise.resolve() };
   return {
     ...player,
     stop() {

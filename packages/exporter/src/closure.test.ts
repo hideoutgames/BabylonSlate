@@ -12,7 +12,7 @@ import {
   createDefaultParticleEmitterPayload,
   createDefaultParticleSystemPayload,
 } from "@haptic/assets";
-import { collectExportReachability, collectHeaderReachability } from "./closure";
+import { collectExportReachability, collectHeaderReachability, startupAssets } from "./closure";
 import { MISSING_STARTUP_SCENE_MESSAGE } from "./constants";
 import type { ExportIndexedAsset } from "./types";
 
@@ -29,6 +29,28 @@ function asset(
     ...partial,
   };
 }
+
+describe("startupAssets", () => {
+  const parents: Record<string, string> = { Base: "GameSubsystem", System: "Base", Session: "GameInstance", Tag: "RichText2DDecorator" };
+  const start = (settings: Partial<Parameters<typeof startupAssets>[0]> = {}) => startupAssets({
+    pluginEnabledGuids: new Set(["on"]), parentOf: (id) => parents[id], ...settings,
+    assets: [
+      ...Object.entries(parents).map(([name, parentClass]) => asset({ guid: name.toLowerCase(), type: "Class", name, parentClass })),
+      asset({ guid: "hero", type: "Class", name: "Hero", parentClass: "Actor" }),
+      asset({ guid: "jump", type: "InputAction", name: "Jump" }),
+      asset({ guid: "off-jump", type: "InputAction", name: "Off", rootId: "plugin:off" }),
+    ],
+  });
+  it("lists the Input assets, subsystem Classes with their bases, Classes named only by text and what the settings name", () => {
+    expect(start({ gameInstanceClass: "Session", audioMixerGuid: "mixer", renderAssetGuids: ["lut"] })).toEqual({
+      inputAssets: ["jump"], subsystemClasses: ["base", "system"], namedClasses: ["tag"], gameInstance: "session", settingAssets: ["mixer", "lut"],
+    });
+  });
+  it("has no Game Instance when no Class asset is the one the project names", () => {
+    expect(start({ gameInstanceClass: "Vanished" }).gameInstance).toBeNull();
+    expect(start().gameInstance).toBeNull();
+  });
+});
 
 describe("collectExportReachability", () => {
   it("packs the assets a Code class loads, and the Global Events it calls, by a literal Asset Reference, as its saved dependencies list them", () => {
@@ -122,6 +144,26 @@ describe("collectExportReachability", () => {
       ] } : null, payloadByGuid: (guid) => payloads[guid] ?? null });
     expect(result).toMatchObject({ ok: true, value: { guids: ["fallback-texture", "grade", "hero", "host", "override", "override-texture", "scene", "stats", "texture", "tree", "weapon"] } });
   });
+  it("packs the Data Tree a Save Game's Data Tree Entry field names, as it packs an asset field's value", () => {
+    const ref = (Tree: string) => ({ Tree, Entry: "Weapons/Sword", EntryId: "e-sword" });
+    const field = { type: "struct", structId: "engine:DataTreeEntry" };
+    const progress = { id: "progress", schemaVersion: 1, fields: [
+      { id: "one", name: "One", ...field, defaultValue: ref("items") },
+      { id: "many", name: "Many", ...field, container: "array", defaultValue: [ref("armor"), ref("")] },
+      { id: "badge", name: "Badge", type: "asset", defaultValue: "badge" },
+    ] };
+    const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null,
+      assets: [
+        asset({ guid: "scene", name: "Scene", type: "Scene", dependencies: ["save"] }),
+        asset({ guid: "save", name: "Progress", type: "SaveGame" }),
+        asset({ guid: "badge", name: "Badge", type: "Texture" }),
+        ...["items", "armor", "unused"].map((guid) => asset({ guid, name: guid, type: "DataTree" })),
+      ],
+      sceneByGuid: () => null, graphByGuid: () => null, payloadByGuid: (guid) => guid === "save" ? progress : null,
+    });
+    expect(result.ok && result.value.guids).toEqual(["armor", "badge", "items", "save", "scene"]);
+  });
+
   it("resolves a class reference by the compile id of the Class file, never by a display name", () => {
     const scene = { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "main" })] };
     const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => "Actor",

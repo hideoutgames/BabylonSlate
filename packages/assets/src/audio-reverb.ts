@@ -21,9 +21,12 @@ import {
   AUDIO_OCCUPANCY_GRID_MAX_Z,
   AUDIO_VOXEL_SIZE,
 } from "./audio-payload";
+import { triangleTouchesBox } from "./triangle-box";
 
 export const AUDIO_REVERB_CHUNK_ID = "audioReverb";
 const AUDIO_OCCLUSION_WALLS_TO_SATURATE = 2;
+/** How far short of a voxel a triangle still marks it, for a face that lies on the border (`triangleTouchesBox`). */
+const TOUCH_TOLERANCE = 1e-9;
 export const AUDIO_MUFFLE_LOWPASS_HZ = 700;
 
 const MAGIC = new TextEncoder().encode("HPAR");
@@ -712,9 +715,7 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
   const indexOf = (ix: number, iy: number, iz: number) =>
     ix + iy * grid.sizeX + iz * grid.sizeX * grid.sizeY;
   // Slightly wide, so rounding never leaves a face on the grid's far border just outside its last cell.
-  const halfX = grid.voxelX / 2 + 1e-6;
-  const halfY = grid.voxelY / 2 + 1e-6;
-  const halfZ = grid.voxelZ / 2 + 1e-6;
+  const half = [grid.voxelX / 2 + 1e-6, grid.voxelY / 2 + 1e-6, grid.voxelZ / 2 + 1e-6] as const;
   const lows = [grid.originX, grid.originY, grid.originZ], sizes = [grid.voxelX, grid.voxelY, grid.voxelZ];
   // Mark the voxels of the triangle's bounds that the triangle itself touches:
   // a slanted wall marks a band of voxels, not the box around it.
@@ -753,7 +754,7 @@ function buildOccupancy(geometry: AudioReverbGeometry): InternalGrid {
             grid.originY + (iy + 0.5) * grid.voxelY,
             grid.originZ + (iz + 0.5) * grid.voxelZ,
           ] as const;
-          if (!triangleTouchesBox(center[0], center[1], center[2], halfX, halfY, halfZ, triangle)) continue;
+          if (!triangleTouchesBox(center[0], center[1], center[2], half, triangle, TOUCH_TOLERANCE)) continue;
           occupied[index] = 1;
           if (!square) {
             slanted[index] = 1;
@@ -869,44 +870,6 @@ function squareAxis(t: AudioReverbTriangle): { axis: number; at: (point: readonl
     for (let other = 0; other < 3; other += 1) if (other !== axis) offset += normal[other]! * (point[other]! - corner[other]!);
     return corner[axis]! - offset / normal[axis]!;
   } };
-}
-
-/** Separating-axis triangle / axis-aligned box test; touching counts as overlap. */
-function triangleTouchesBox(
-  centerX: number,
-  centerY: number,
-  centerZ: number,
-  halfX: number,
-  halfY: number,
-  halfZ: number,
-  triangle: AudioReverbTriangle,
-): boolean {
-  const eps = 1e-9;
-  const v0x = triangle.ax - centerX, v0y = triangle.ay - centerY, v0z = triangle.az - centerZ;
-  const v1x = triangle.bx - centerX, v1y = triangle.by - centerY, v1z = triangle.bz - centerZ;
-  const v2x = triangle.cx - centerX, v2y = triangle.cy - centerY, v2z = triangle.cz - centerZ;
-  const separated = (ax: number, ay: number, az: number): boolean => {
-    const p0 = v0x * ax + v0y * ay + v0z * az;
-    const p1 = v1x * ax + v1y * ay + v1z * az;
-    const p2 = v2x * ax + v2y * ay + v2z * az;
-    const radius = halfX * Math.abs(ax) + halfY * Math.abs(ay) + halfZ * Math.abs(az);
-    return Math.min(p0, p1, p2) > radius + eps || Math.max(p0, p1, p2) < -radius - eps;
-  };
-  // The box's face normals.
-  if (separated(1, 0, 0) || separated(0, 1, 0) || separated(0, 0, 1)) return false;
-  // Each triangle edge crossed with each box axis.
-  const edges: Array<[number, number, number]> = [
-    [v1x - v0x, v1y - v0y, v1z - v0z],
-    [v2x - v1x, v2y - v1y, v2z - v1z],
-    [v0x - v2x, v0y - v2y, v0z - v2z],
-  ];
-  for (const [ex, ey, ez] of edges) {
-    if (separated(0, -ez, ey) || separated(ez, 0, -ex) || separated(-ey, ex, 0)) return false;
-  }
-  // The triangle's plane.
-  const [e0x, e0y, e0z] = edges[0]!;
-  const [e1x, e1y, e1z] = edges[1]!;
-  return !separated(e0y * e1z - e0z * e1y, e0z * e1x - e0x * e1z, e0x * e1y - e0y * e1x);
 }
 
 const NEIGHBORS: ReadonlyArray<readonly [number, number, number]> = [

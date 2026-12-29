@@ -45,13 +45,14 @@ import {
   typedValueSlotOfPinType,
   isLatentFunctionKey,
   graphNodeTitle,
+  missingDataEntryIn,
   missingEnumMemberIn,
   structValueProblemsIn,
   type TypedValueSlot,
   pinDefaultPropertyKey,
   readPinDefault,
 } from "@haptic/scripting";
-import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "../lib/enum-member-messages";
+import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, missingDataEntryMessage, structFieldTypeMismatchMessage } from "../lib/enum-member-messages";
 import {
   TICKABLE_OBJECT_INTERFACE_GUID,
   engineEventTypeClassIds,
@@ -88,7 +89,7 @@ import { engineClassDisplayName } from "../lib/code-members";
 import type { SubsystemClassEntry } from "../lib/logic-graph-document";
 import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 import { missingAssetLocation, type AssetLocations } from "../lib/asset-locations";
-import { dataGraphDefinitionGuid, dataGraphMetadata, inheritedDataGraphDefinition, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
+import { dataEntryPathsOf, dataGraphDefinitionGuid, dataGraphMetadata, inheritedDataGraphDefinition, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
 import { editorLatentFunctions, parentLookup } from "./graph-class-symbols";
 import { animVariableLookup } from "./anim-variable-nodes";
 import type { AnimGraphCatalogEntry } from "../lib/anim-graph-catalog";
@@ -336,7 +337,8 @@ function globalEventDiagnostics(
  * variable's or a function input's default. The value is kept and the game reads the Enum's first member; a warning
  * names the Enum by its display name (`enum.missing_member`). Stored Structure values in the same places holding a
  * deleted field's key (`struct.missing_field`, ignored by the game) or a value a retyped field no longer takes
- * (`struct.value_type_mismatch`, the field's default in the game) are reported too.
+ * (`struct.value_type_mismatch`, the field's default in the game) are reported too, and a Data Tree Entry there whose
+ * tree has no such entry (`data.missing_entry`).
  */
 function enumMemberDiagnostics(
   content: SerializedGraph,
@@ -345,7 +347,7 @@ function enumMemberDiagnostics(
 ): Diagnostic[] {
   const enums = options.enums;
   if (!enums) return [];
-  const schemas = { enums, structs: options.structs ?? {} };
+  const schemas = { enums, structs: options.structs ?? {}, dataEntryPaths: dataEntryPathsOf(options.dataAssets) };
   const out: Diagnostic[] = [];
   const report = (missing: { enumGuid: string } | null, where: string, graphId: string, nodeId?: string) => {
     if (!missing) return;
@@ -388,18 +390,31 @@ function enumMemberDiagnostics(
       ...(nodeId ? { nodeId } : {}),
     }));
   };
+  const reportEntry = (slot: TypedValueSlot, value: unknown, where: string, graphId: string, nodeId?: string, pinId?: string) => {
+    const missing = missingDataEntryIn(slot, value, schemas);
+    if (missing) out.push(diagnostic({
+      severity: "warning", code: "data.missing_entry", message: missingDataEntryMessage(where, missing),
+      assetGuid: options.assetGuid, graphId, ...(nodeId ? { nodeId, pinId } : {}),
+    }));
+  };
   for (const graph of graphs) {
     for (const node of graph.nodes) {
       const title = typeof node.properties.title === "string" && node.properties.title ? node.properties.title : node.typeId;
       for (const pin of node.pins) {
         if (pin.direction !== "in" || pin.kind !== "data") continue;
         const slot = typedValueSlotOfPinType(pin.type);
-        if (slot) reportStruct(slot, node.properties[pinDefaultPropertyKey(pin.id)], `${title} ${humanizePropertyLabel(pin.name)}`, graph.id, node.id);
+        if (!slot) continue;
+        const stored = node.properties[pinDefaultPropertyKey(pin.id)];
+        const where = `${title} ${humanizePropertyLabel(pin.name)}`;
+        reportStruct(slot, stored, where, graph.id, node.id);
+        reportEntry(slot, stored ?? pin.defaultValue, where, graph.id, node.id, pin.id);
       }
     }
   }
   for (const member of content.members ?? []) {
-    if (member.kind === "variable") reportStruct(member, member.defaultValue, member.name, member.functionId ?? options.graphId);
+    if (member.kind !== "variable") continue;
+    reportStruct(member, member.defaultValue, member.name, member.functionId ?? options.graphId);
+    reportEntry(member, member.defaultValue, member.name, member.functionId ?? options.graphId);
   }
   return out;
 }

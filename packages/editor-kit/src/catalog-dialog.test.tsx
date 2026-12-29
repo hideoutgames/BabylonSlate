@@ -1,12 +1,22 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { CatalogDialog } from "./catalog-dialog";
+import { CatalogDialog, useCatalogFilter } from "./catalog-dialog";
 import { CatalogMenu } from "./catalog-menu";
 import { announceDocumentationOpened } from "./documentation";
 
 afterEach(() => {
   cleanup();
+});
+
+describe("useCatalogFilter", () => {
+  it("finds a row by its words in another order", () => {
+    const rows = ["Move to Actor", "Move to Point"];
+    const { result, rerender } = renderHook(({ query }) => useCatalogFilter(rows, query, String), { initialProps: { query: "actor move" } });
+    expect(result.current).toEqual(["Move to Actor"]);
+    rerender({ query: " " });
+    expect(result.current).toEqual(rows);
+  });
 });
 
 describe("CatalogDialog", () => {

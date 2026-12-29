@@ -11,18 +11,15 @@ import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGr
 import type { FrameGraphCullObjectsTask } from "@babylonjs/core/FrameGraph/Tasks/Misc/cullObjectsTask";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Material } from "@babylonjs/core/Materials/material";
-import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Node } from "@babylonjs/core/node";
-import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import type { Scene } from "@babylonjs/core/scene";
 import {
@@ -39,6 +36,8 @@ import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { resolveSceneRenderingQuality, sceneLodDistanceScale } from "./render-settings";
 import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
 import type { LateSurfaces } from "./material-scene-depth";
+import { sphereFrustumSide } from "./sphere-frustum-side";
+import { TransparentSplitList } from "./transparent-split-list";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
 import { renewOnCompileProgress } from "./driver-compile";
 
@@ -157,17 +156,6 @@ function encloseDecal(entry: AuthoredDecalEntry, world: Matrix): void {
     farthest = Math.max(farthest, Vector3.DistanceSquared(corner, center));
   }
   entry.radius = Math.sqrt(farthest);
-}
-
-function sphereFrustumSide(planes: readonly Plane[], center: Vector3, radius: number): -1 | 0 | 1 {
-  const reach = radius + radius * 1e-6 + 1e-4;
-  let inside = true;
-  for (let index = 0; index < planes.length; index++) {
-    const distance = planes[index]!.dotCoordinate(center);
-    if (distance < -reach) return -1;
-    if (!(distance >= reach)) inside = false;
-  }
-  return inside ? 1 : 0;
 }
 
 /**
@@ -1093,25 +1081,6 @@ export class FrameGraphDecalTask extends FrameGraphTask {
   }
 }
 
-function blendsForMesh(mesh: AbstractMesh, scene: Scene): boolean {
-  if (mesh.visibility < 1 || mesh.hasVertexAlpha) return true;
-  const material = mesh.material ?? scene.defaultMaterial;
-  if (!material) return false;
-  if (material instanceof MultiMaterial) {
-    const subMaterials = material.subMaterials;
-    for (let index = 0; index < subMaterials.length; index += 1) {
-      if (subMaterials[index]?.needAlphaBlendingForMesh(mesh)) return true;
-    }
-    return false;
-  }
-  return material.needAlphaBlendingForMesh(mesh);
-}
-
-function listed(list: readonly AbstractMesh[], count: number, mesh: AbstractMesh): boolean {
-  for (let index = 0; index < count; index += 1) if (list[index] === mesh) return true;
-  return false;
-}
-
 class DecalSplitTask extends FrameGraphTask {
   private readonly onSplit: () => void;
   constructor(name: string, graph: FrameGraph, onSplit: () => void) {
@@ -1157,12 +1126,7 @@ export class DecalSplitGraph {
   private readonly scene: Scene;
   private readonly cull: FrameGraphCullObjectsTask;
   private readonly objects: ManagedShadowObjectRendererTask;
-  private readonly transparentMeshes: AbstractMesh[] = [];
-  private readonly noParticles: IParticleSystem[] = [];
-  private readonly transparentList: FrameGraphObjectList;
-  private readonly probeMeshes: AbstractMesh[] = [];
-  private readonly probeList: FrameGraphObjectList = { meshes: null, particleSystems: null };
-  private probing: FrameGraphObjectList | undefined;
+  private readonly transparentList: TransparentSplitList;
   private camera: Camera;
   private visible: boolean | undefined;
   private readonly late: LateSurfaces | undefined;
@@ -1173,7 +1137,6 @@ export class DecalSplitGraph {
     this.camera = camera;
     this.cull = options.cull;
     this.objects = options.objects;
-    this.transparentList = { meshes: this.transparentMeshes, particleSystems: this.noParticles };
 
     this.late = options.late;
     if (options.decals) {
@@ -1196,7 +1159,7 @@ export class DecalSplitGraph {
     for (let group = RenderingManager.MIN_RENDERINGGROUPS; group < RenderingManager.MAX_RENDERINGGROUPS; group += 1) {
       transparent.objectRenderer.setRenderingAutoClearDepthStencil(group, false);
     }
-    transparent.objectList = this.transparentList;
+    this.transparentList = new TransparentSplitList({ scene: this.scene, task: transparent, late: options.late, listsFadedOpaques: true });
     this.late?.attach(transparent);
 
     this.split = new DecalSplitTask("Decal split", graph, () => this.splitFrame());
@@ -1212,28 +1175,11 @@ export class DecalSplitGraph {
   }
 
   beginProbe(all: FrameGraphObjectList): void {
-    if (this.probing) return;
-    this.probing = this.transparent.objectList;
-    const meshes = all.meshes ?? this.scene.meshes;
-    const probe = this.probeMeshes;
-    let count = 0;
-    for (let index = 0; index < meshes.length; index += 1) {
-      const mesh = meshes[index]!;
-      if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) probe[count++] = mesh;
-    }
-    probe.length = count;
-    this.probeList.meshes = probe;
-    this.probeList.particleSystems = all.particleSystems ?? this.noParticles;
-    this.transparent.objectList = this.probeList;
+    this.transparentList.beginProbe(all);
   }
 
   endProbe(): void {
-    const saved = this.probing;
-    if (!saved) return;
-    this.probing = undefined;
-    this.transparent.objectList = saved;
-    this.probeMeshes.length = 0;
-    this.probeList.meshes = null;
+    this.transparentList.endProbe();
   }
 
   private splitFrame(): void {
@@ -1243,26 +1189,8 @@ export class DecalSplitGraph {
     const meshes = culled.meshes ?? this.scene.meshes;
     const visible = this.late?.prepare(meshes) === true || decals;
     if (this.decalTask) this.decalTask.disabled = !decals;
-    const list = this.transparentMeshes;
-    if (visible) {
-      let count = 0;
-      for (let index = 0; index < meshes.length; index += 1) {
-        const mesh = meshes[index]!;
-        if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) list[count++] = mesh;
-      }
-      const systems = culled.particleSystems ?? this.scene.particleSystems;
-      for (let index = 0; index < systems.length; index += 1) {
-        const system = systems[index]!;
-        const emitter = system.emitter;
-        if (!emitter || !("position" in emitter) || !system.isStarted()) continue;
-        if (listed(list, count, emitter) || meshes.indexOf(emitter) === -1) continue;
-        list[count++] = emitter;
-      }
-      list.length = count;
-      this.transparentList.particleSystems = systems;
-    } else if (list.length) {
-      list.length = 0;
-    }
+    if (visible) this.transparentList.splitFrame(culled);
+    else this.transparentList.clear();
     this.apply(visible);
   }
 

@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -349,15 +350,15 @@ export function CatalogDialog({
   );
 }
 
+/** The items whose text holds every typed word, in any order. `getText` keeps its identity between renders. */
 export function useCatalogFilter<T>(
   items: T[],
   query: string,
   getText: (item: T) => string,
 ): T[] {
   return useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter((item) => getText(item).toLowerCase().includes(needle));
+    const words = searchWords(query);
+    return words.length === 0 ? items : items.filter((item) => holdsSearchWords(getText(item).toLowerCase(), words));
   }, [items, query, getText]);
 }
 

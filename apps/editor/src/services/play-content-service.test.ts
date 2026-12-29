@@ -318,6 +318,32 @@ describe("createPlayContentService", () => {
     ]);
   });
 
+  it("reads the project's assets as often for several Classes with Class Defaults as for one", async () => {
+    const readsFor = async (names: readonly string[]) => {
+      const { playContent, project } = createPlayContent(names.map((name) => (
+        { guid: name, type: "Class", name, path: `${name}.hasset`, content: { ...logGraph(name), classDefaults: { "var-gone": 2 } }, parentClass: "Actor" })));
+      const list = vi.spyOn(project.registry!, "list");
+      const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(names));
+      expect(diagnostics.filter((entry) => entry.code === "member.missing_variable")).toHaveLength(names.length);
+      return list.mock.calls.length;
+    };
+    // The names the rows give Classes are gathered once, not once per Class.
+    expect(await readsFor(["One", "Two", "Three", "Four"])).toBe(await readsFor(["One"]));
+  });
+
+  it("names an open Class's parent by its asset's current name at the next Play, though the Class itself did not change", async () => {
+    const child: SerializedGraph = { ...logGraph("child"), classDefaults: { "var-gone": 2 } };
+    const { playContent, project, open } = createPlayContent([
+      { guid: "base", type: "Class", name: "Base", path: "Base.hasset", content: logGraph("base") },
+      { guid: "child", type: "Class", name: "Child", path: "Child.hasset", content: child, parentClass: "Base" },
+    ]);
+    await open({ kind: "graph", path: "Child.hasset", label: "Child" });
+    const messages = async () => (await playContent.collectPlayPreviewScripts(new Set(["base", "child"]))).diagnostics.map((entry) => entry.message);
+    expect(await messages()).toEqual([expect.stringContaining("a variable Base no longer has")]);
+    project.registry!.getByPath("Base.hasset")!.header.name = "Fighter";
+    expect(await messages()).toEqual([expect.stringContaining("a variable Fighter no longer has")]);
+  });
+
   it("checks a Play closure's Scenes and Timeline Clip assets as Compiler Results does: values, Timeline keys and tracks", async () => {
     const { playContent } = createPlayContent(CONTENT_ASSETS);
     const rows = (await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues())).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.actorId ?? null, entry.message]);
@@ -343,6 +369,25 @@ describe("createPlayContentService", () => {
     // The Enum gains the member back: nothing dangles any more.
     const restored = contentValues({ kind: "enum", members: [...TEAM.members, { id: "m-gone", name: "Blue", value: 1 }] });
     expect((await playContent.checkPlayContent(CONTENT_DOCUMENTS, restored)).filter((entry) => entry.code === "enum.missing_member")).toEqual([]);
+  });
+
+  it("keeps a document's rows when an entry of a Data Tree is renamed, unless it holds a Data Tree Entry value", async () => {
+    const { playContent } = createPlayContent(CONTENT_ASSETS);
+    const values = (sword: string) => runtimeValueContextFromAssets([{ guid: "items", type: "DataTree", name: "Items",
+      payload: { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "e", parentId: null, name: sword, values: {} }] } }], classGraphFromHeaderPayload);
+    const structure = (name: string, fields: unknown[]) => {
+      const reads = { count: 0 };
+      return { reads, document: { guid: name, type: "Structure", name, path: `${name}.hasset`, payload: { kind: "structure", get fields() { reads.count += 1; return fields; } } as Record<string, unknown> } };
+    };
+    const plain = structure("Plain", [{ id: "f", name: "Power", typeId: "int", defaultValue: 1 }]);
+    const holder = structure("Holder", [{ id: "f", name: "Weapon", typeId: "struct", typeClassId: "engine:DataTreeEntry", defaultValue: { Tree: "items", Entry: "Sword" } }]);
+    const check = async (sword: string) => (await playContent.checkPlayContent([plain.document, holder.document], values(sword))).map((entry) => entry.message);
+    expect(await check("Sword")).toEqual([]);
+    const [plainReads, holderReads] = [plain.reads.count, holder.reads.count];
+    expect(await check("Sword")).toEqual([]);
+    expect([plain.reads.count, holder.reads.count]).toEqual([plainReads, holderReads]);
+    expect(await check("Blade")).toEqual(["Holder › Weapon: 'Items' has no entry at 'Sword'. Choose an existing entry."]);
+    expect(plain.reads.count).toBe(plainReads);
   });
 
   describe("Animation Graphs of Play's closure", () => {
@@ -576,6 +621,26 @@ describe("createPlayContentService", () => {
     } finally { generated.mockRestore(); }
   });
 
+  it("reuses the Animation Graph Compile on Save compiled, whose Animation Object waits for an async Code method", async () => {
+    const graph = createDefaultAnimGraph("Loco");
+    const [start] = graph.animationObject.nodes;
+    graph.animationObject.nodes.push({ id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { classId: "Door", functionName: "Open", implicitSelf: false,
+      pins: [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }] } });
+    graph.animationObject.edges.push({ id: "e", source: start!.id, sourceHandle: "execOut", target: "call", targetHandle: "exec" });
+    const { playContent, open } = createPlayContent([
+      { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content: graph },
+      { guid: "door", type: "Code", name: "Door", path: "Door.hasset", content: {}, parentClass: "Actor", header: { functions: [{ id: "code:open", name: "Open", async: true }] } },
+    ]);
+    await open({ kind: "anim-graph-3d", path: "Loco.hasset", label: "Loco" });
+    const generated = vi.spyOn(GraphScriptCompileCache.prototype, "retainAnimation");
+    try {
+      await playContent.compileOpenGraphs(undefined);
+      const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { traceExecution: true });
+      expect(bundles.find((bundle) => bundle.classId === "AnimGraph:loco")!.source).toMatch(/\(yield ctx\.invokeFunction\([^,]+,\s*"Open"/);
+      expect(generated).toHaveBeenCalledOnce();
+    } finally { generated.mockRestore(); }
+  });
+
   it("compiles a closed Class from the stored document Play preparation handed it, without reading it again", async () => {
     const { project, playContent } = createPlayContent([
       { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: logGraph("on disk") },
@@ -776,6 +841,52 @@ describe("collectEditorUtilityScripts", () => {
     for (const script of scripts) await host.load(script);
     fireEditorUtilityEvent(host, createEditorUtilityObjects(classes, scripts, listed), EDITOR_UTILITY_EVENTS.startup);
     expect(printed).toEqual(["from the library", "from the library it calls", "from the library Code calls"]);
+  });
+
+  it("compiles a Function Library as Play does, so one that names a Global Event, a Save field or an Animation Graph's variable follows them", async () => {
+    // Saved before the event gained Bonus, Coins became a Float and Stance an Enum.
+    const library = utility("Shared", "FunctionLibrary", {
+      nodes: [], edges: [], members: [{ id: "fn-report", kind: "function", name: "Report", pins }], functionGraphs: { "fn-report": {
+        nodes: [
+          { id: "in", type: "flow.function.input", position, data: { __protected: true, pins } },
+          { id: "ping", type: "globalEvent.call", position, data: { globalEventGuid: "ping", globalEventName: "Ping", pins: [{ id: "points", name: "Points", typeId: "int", direction: "in" }] } },
+          { id: "coins", type: "saveGame.getField", position, data: { fieldId: "coins", fieldName: "Coins", typeId: "int" } },
+          { id: "log", type: "debug.log", position, data: {} },
+          { id: "anim", type: "variables.get", position, data: { variableId: "component:anim", variableName: "Anim", componentId: "anim", typeId: "object", typeClassId: "AnimationGraphComponent", classId: "Walker" } },
+          { id: "stance", type: "anim.actor.setVariable", position, data: { "default:name": "Stance", "default:value": "m-stand" } },
+          { id: "out", type: "flow.function.output", position, data: { __protected: true, pins } },
+        ],
+        edges: [wire("e1", "in", "ping", "exec"), wire("e2", "ping", "log"), wire("e3", "coins", "log", "value", "message"),
+          wire("e4", "log", "stance"), wire("e5", "anim", "stance", "value", "target"), wire("e6", "stance", "out", "execOut", "then")],
+      } },
+    } as SerializedGraph);
+    const walker = { components: [{ id: "anim", name: "Anim", classId: "AnimationGraphComponent", parentId: null, properties: { graphGuid: "loco" } }] };
+    const stance = { kind: "enum", members: [{ id: "m-stand", name: "Standing", value: 0 }] };
+    const event = { name: "Ping", fields: [{ id: "points", name: "Points", typeId: "int" }, { id: "bonus", name: "Bonus", typeId: "int" }] };
+    const loco = { variables: [{ name: "Stance", typeId: "enum", typeClassId: "stance" }] };
+    const assets: Asset[] = [library,
+      { ...utility("Walker", "Actor", { nodes: [], edges: [] }), header: walker },
+      utility("Caller", "EditorUtilityObject", {
+        nodes: [
+          { id: "startup", type: "flow.event.editorStartup", position, data: {} },
+          { id: "call", type: "functions.call", position, data: { functionName: "Report", memberId: "fn-report", classId: "Shared", implicitSelf: true, static: true, pins } },
+        ],
+        edges: [wire("e1", "startup", "call", "execOut", "exec")],
+      }),
+      { guid: "ping", type: "GlobalEvent", name: "Ping", path: "Ping.hasset", content: event, header: event },
+      { guid: "stance", type: "Enum", name: "Stance", path: "Stance.hasset", content: stance, header: stance },
+      { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content: {}, header: loco },
+      { guid: "save", type: "SaveGame", name: "Save", path: "Save.hasset", content: { id: "save", schemaVersion: 1, fields: [{ id: "coins", name: "Coins", type: "float", defaultValue: 0 }] } },
+    ];
+    const settings = { settings: { editorUtilityObjects: ["Caller"], saveGame: { definitionGuid: "save" } } } as unknown as ProjectDocument;
+    const { playContent } = createPlayContent(assets, undefined, settings);
+    const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["guid-Shared"]));
+    const utilityScripts = await createPlayContent(assets, undefined, settings).playContent.collectEditorUtilityScripts();
+    const compiled = utilityScripts.find((script) => script.classId === "Shared")!;
+    expect(compiled.source).toContain("points: 0, bonus: 0");
+    expect(compiled.source).toContain('getSaveField("coins", "float"');
+    expect(compiled.source).toContain('"Stance", "Standing"');
+    expect(compiled).toEqual(bundles.find((script) => script.classId === "Shared"));
   });
 
   it("loads nothing for a project that lists no utility", async () => {

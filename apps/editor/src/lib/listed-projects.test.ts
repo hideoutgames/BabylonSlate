@@ -172,6 +172,10 @@ describe("filterListedProjects", () => {
     ).toEqual(["external:Beta.hproject"]);
   });
 
+  it("finds a project by the words of its name in another order", () => {
+    expect(filterListedProjects(mixed, { search: "alpha pretty", locationFilters: [] }).map((entry) => entry.id)).toEqual(["opfs:Alpha.hproject"]);
+  });
+
   it("keeps every location when filters are empty and hides Chosen folder when asked", () => {
     expect(
       filterListedProjects(mixed, {

@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { formatStatBytes, type TracePayload } from "@haptic/debugger";
 
 export const TRACE_LOG_WINDOW_FRAMES = 30;
@@ -148,13 +149,11 @@ export function matchesTraceLogFilter(line: Pick<TraceLogLine, "severity">, filt
 }
 
 export function filterTraceLogs(lines: TraceLogLine[], query: string, filter: TraceLogFilter): TraceLogLine[] {
-  const q = query.trim().toLowerCase();
+  const words = searchWords(query);
   return lines.filter(
     (line) =>
       matchesTraceLogFilter(line, filter) &&
-      `${line.tickIndex} ${line.kind} ${line.severity} ${line.category} ${line.key ?? ""} ${line.text}`
-        .toLowerCase()
-        .includes(q),
+      holdsSearchWords(`${line.tickIndex} ${line.kind} ${line.severity} ${line.category} ${line.key ?? ""} ${line.text}`.toLowerCase(), words),
   );
 }
 

@@ -233,6 +233,10 @@ describe("Trace document panels", () => {
     fireEvent.change(search, { target: { value: " 75 " } });
     expect(changes()).toContain("Health");
     expect(changes()).not.toContain("Removed");
+    // Words in another order find the same change.
+    fireEvent.change(search, { target: { value: "75 health" } });
+    expect(changes()).toContain("Health");
+    expect(changes()).not.toContain("Removed");
     fireEvent.change(search, { target: { value: "no such change" } });
     expect(screen.getByText("No Matching Changes")).toBeTruthy();
     fireEvent.change(search, { target: { value: "" } });

@@ -2,7 +2,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 
 /**
  * A scene or SceneLayer load that the graphics context's loss ended. A mobile browser drops the context under memory
- * pressure; Play reports it as `scene.loading.contextLost`, which the Feature Test Check retries once.
+ * pressure; every host reports it as `scene.loading.contextLost` (`sceneLoadFailure`), which the Feature Test Check retries once.
  */
 export class RenderingContextLostError extends Error {
   override readonly name = "RenderingContextLostError";

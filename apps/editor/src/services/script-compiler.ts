@@ -30,6 +30,7 @@ import {
   collectLatentFunctions,
   enumValueOrFirstMember,
   slotValueForRuntime,
+  type TypeSchemas,
   isLatentFunctionKey,
   isLogicGraphPayload,
   jsIdent,
@@ -50,6 +51,7 @@ import {
 import { codeComponentMembers } from "../lib/component-graph-members";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
 import type { ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
+import { dataEntryPathsDigest, dataEntryPathsOf } from "../lib/data-graph";
 import { parentLookup } from "./graph-class-symbols";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { animVariableLookup, animVariablesFingerprint, type AnimVariableLookup } from "./anim-variable-nodes";
@@ -235,7 +237,7 @@ export function compileGraphDocument(
   const instrumentInfiniteLoops =
     options.instrumentInfiniteLoops ?? options.stripDevelopmentOnly !== true;
   const runtimeValues = runtimeValueContext({
-    schemas: { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions },
+    schemas: { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions, dataEntryPaths: dataEntryPathsOf(options.dataAssets) },
     classGraph: (id) => id === classId ? serialized : options.otherClassGraphs?.[id] ?? options.spawnClassGraphs?.[id],
     parentOf,
   });
@@ -613,7 +615,7 @@ export function graphCompileSignature(
   inputAssets?: HydrateGraphOptions["inputAssets"],
   tagRegistry?: TagRegistry,
   dataAssets?: HydrateGraphOptions["dataAssets"],
-  typeSchemas?: Pick<HydrateGraphOptions, "enums" | "structs" | "dataDefinitions">,
+  typeSchemas?: Partial<TypeSchemas>,
   /** The project's Global Events: a graph using one compiles differently once its fields change. */
   globalEvents?: HydrateGraphOptions["globalEvents"],
   /** The default Save Game: a Get or Set Save node compiles differently once its field's type changes. */
@@ -634,7 +636,7 @@ export function graphCompileSignature(
   return JSON.stringify(
     inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined && globalEvents === undefined && saveGameDefinition === undefined
       ? (nodes === "[]" ? payload : { graphs: payload, ...extensionNodes })
-      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, saveGame: saveGameFingerprint(saveGameDefinition), ...(animGraphs?.some((entry) => Object.keys(entry.enums).length > 0) ? { animGraphs: fnv1a(JSON.stringify(animGraphs)) } : {}), ...extensionNodes },
+      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas: typeSchemas && { ...typeSchemas, dataEntryPaths: dataEntryPathsDigest(typeSchemas.dataEntryPaths) }, globalEvents, saveGame: saveGameFingerprint(saveGameDefinition), ...(animGraphs?.some((entry) => Object.keys(entry.enums).length > 0) ? { animGraphs: fnv1a(JSON.stringify(animGraphs)) } : {}), ...extensionNodes },
   );
 }
 
@@ -679,7 +681,8 @@ export type GraphCompileCacheOptions = {
   codeClasses?: readonly CodeGraphCompileClass[];
   /**
    * The project's Script Interfaces: implementations take their interface functions' names and pins, and Call
-   * Interface nodes theirs, by id. The stamped document is the cache key, so this needs no key of its own.
+   * Interface nodes theirs, by id. A Class's cache key is its stamped document, so only an Animation Graph's needs one
+   * of its own (`namedInterfacesFingerprint`).
    */
   scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
 };
@@ -701,6 +704,14 @@ function typeSchemasFingerprint(
 /** A project without Global Events adds nothing to a cache key; otherwise their catalog as a fingerprint, never embedded. */
 function globalEventsFingerprint(globalEvents: GraphCompileCacheOptions["globalEvents"]): string | undefined {
   return globalEvents && globalEvents.length > 0 ? fnv1a(JSON.stringify(globalEvents)) : undefined;
+}
+
+/** The functions of the Script Interfaces an Animation Graph names: another interface's edit keeps its compile. */
+function namedInterfacesFingerprint(document: unknown, scriptInterfaces: GraphCompileCacheOptions["scriptInterfaces"]): string | undefined {
+  if (!scriptInterfaces?.length) return undefined;
+  const text = JSON.stringify(document) ?? "";
+  const named = scriptInterfaces.filter(({ guid }) => text.includes(guid)).map(({ guid, methods }) => ({ guid, methods }));
+  return named.length > 0 ? fnv1a(JSON.stringify(named)) : undefined;
 }
 
 /**
@@ -1246,6 +1257,7 @@ function animGraphCompileCacheKey(
     latent: parsed ? latentCallFingerprint(parsed.animationObject, options.latentFunctions, options.parentOf, "Object") : "",
     inputAssets: options.inputAssets,
     globalEvents: globalEventsFingerprint(options.globalEvents),
+    interfaces: namedInterfacesFingerprint(entry.document, options.scriptInterfaces),
     saveGame: saveGameFingerprint(options.saveGameDefinition),
     stripsTypeScript: options.transformScriptBody !== undefined,
     document,
@@ -1259,7 +1271,7 @@ function compileAnimGraphDocument(
   const scripts: ScriptBundleEntry[] = [];
   const doc = parseAnimGraphDocument(entry.document);
   if (!doc) return scripts;
-  const typeSchemas = { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions };
+  const typeSchemas = { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions, dataEntryPaths: dataEntryPathsOf(options.dataAssets) };
   const objectScript = compileGraphDocument(doc.animationObject, {
     ...options,
     path: entry.path,

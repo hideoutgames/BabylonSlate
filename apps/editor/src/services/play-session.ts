@@ -3,12 +3,14 @@ import {
   SessionTrailEventKind,
 } from "@haptic/core";
 import { createSaveGameStorage, isTestModeEnabled } from "@haptic/vfs";
-import { resolvePlayFrameCap, type ScalabilityAcknowledgement } from "@haptic/core";
+import { resolvePlayFrameCap } from "@haptic/core";
 import {
   type createPlayPauseGate,
   createRuntimeFromLoad,
   captureConsoleLogs,
+  runtimePort,
   SessionDiagnosticAggregator,
+  viewToRuntimeCallbacks,
   type RuntimeDriver,
   type SessionReportEntry,
 } from "@haptic/runtime";
@@ -25,6 +27,7 @@ import { encodeInputEvents } from "@haptic/input";
 import {
   applySnapshotTick,
   createSessionBoundaryClient,
+  endGameWorker,
   HostFrameDriver,
   snapshotFloatCount,
   type CommandMessage,
@@ -118,8 +121,6 @@ export type {
   PlayHudStats,
 } from "./play-session-types";
 
-/** How long a stopped worker may take to run End Play and finish its save writes. */
-const WORKER_STOP_TIMEOUT_MS = 3000;
 /** How often a running session renews its status in the session trail. */
 const PLAY_TRAIL_STATUS_MS = 5000;
 /** The most often an unanswered frame signal is logged. */
@@ -152,6 +153,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   const hostDiagnostics = new SessionDiagnosticAggregator();
   let worker: GameWorkerHost | null = null;
   let runtime: RuntimeDriver | null = null;
+  const port = runtimePort(() => worker, () => runtime);
   // eslint-disable-next-line prefer-const -- runtime command handlers installed first may run before assignment.
   let performanceDiagnostics: SessionDiagnostics<import("@haptic/render").RenderFrameReport> | undefined;
   const diagnosticClient = createDiagnosticOperationClient({
@@ -250,14 +252,11 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     if (!stopped) options.onLog?.(String(error), "error");
   };
 
-  const publishScalabilityStatus = (acknowledgement: ScalabilityAcknowledgement) => {
-    if (worker) worker.postControl({ type: "scalabilityStatus", acknowledgement });
-    else runtime?.applyScalabilityStatus(acknowledgement);
-  };
+  const viewCallbacks = viewToRuntimeCallbacks(port);
 
   markPlayBootPhase("sessionStartMs");
   const boot = playSessionLoad(options, options.acquireSceneSources !== undefined);
-  const { loadControl, scripts, animGraphs } = boot;
+  const { loadControl } = boot;
   // The worker takes its boot content before the view is built, so its module, content parsing and physics
   // engine load while the Engine is created. Its messages arrive as tasks, after the handlers below are installed.
   let workerUnavailable: unknown = null;
@@ -368,71 +367,15 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       deviceMotionRequested = true;
       input?.enableMotion();
     },
+    ...viewCallbacks,
+    // A Simulation in Edit mode or paused hands the game no scroll and no control value.
     onSceneLayerScroll: (event) => {
       if (options.mode === "simulate" && suppressGameInput()) return;
-      const control = { type: "sceneLayerScroll" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerScroll(event.layerId, event.actorId, event.componentId, event.deltaX, event.deltaY);
+      viewCallbacks.onSceneLayerScroll(event);
     },
     onSceneLayerControl: (event) => {
       if (options.mode === "simulate" && suppressGameInput()) return;
-      const control = { type: "sceneLayerControl" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerControl(control);
-    },
-    onSceneLayerFocusNavigate: (reverse) => {
-      const control = { type: "sceneLayerFocusNavigate" as const, reverse };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerFocusNavigate(reverse);
-    },
-    onSceneLayerPointer: (event) => {
-      const control = { type: "sceneLayerPointer" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerPointer(control);
-    },
-    onSceneLayerView: (layerId, view) => {
-      const control = { type: "sceneLayerView" as const, layerId, view: { width: view.width, height: view.height, center: [view.center[0], view.center[1]] as [number, number] } };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerView(layerId, view);
-    },
-    onGameView: (view) => {
-      if (worker) worker.postControl({ type: "gameView", view });
-      else runtime?.applyGameView(view);
-    },
-    onSceneLayerResize: (size) => {
-      const control = { type: "sceneLayerResize" as const, ...size };
-      if (worker) worker.postControl(control);
-      else
-        runtime?.applySceneLayerResize(
-          size.outputWidth,
-          size.outputHeight,
-          size.canvasWidth,
-          size.canvasHeight,
-          size.safeAreaInsets,
-        );
-    },
-    onAudioVoiceEnded: (voiceId, dropped) => {
-      const control = { type: "audioVoiceEnded" as const, voiceId, ...(dropped ? { dropped: true } : {}) };
-      if (worker) worker.postControl(control);
-      else runtime?.applyAudioVoiceEnded(control);
-    },
-    onParticlePlaybackEnded: (report) => {
-      const control = { type: "particlePlaybackEnded" as const, ...report };
-      if (worker) worker.postControl(control);
-      else runtime?.applyParticlePlaybackEnded(control);
-    },
-    onScalabilityApplied: publishScalabilityStatus,
-    onRagdollPoseCaptured: (result) => {
-      if (worker) worker.postControl(result);
-      else runtime?.applyRagdollPoseCaptured(result);
-    },
-    onAnimVisibility: (visible, maxSlotId) => {
-      if (worker) worker.postControl({ type: "animVisibility", visible, maxSlotId });
-      else runtime?.setAnimVisibility(visible, maxSlotId);
-    },
-    onInsideFrustum: (inside, maxWatchId, serial) => {
-      if (worker) worker.postControl({ type: "insideFrustum", inside, maxWatchId, serial });
-      else runtime?.applyInsideFrustum(inside, serial);
+      viewCallbacks.onSceneLayerControl(event);
     },
     onSharedSnapshotTick: (tickIndex) => {
       lastWorkerTickIndex = tickIndex;
@@ -861,7 +804,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       saveStorage,
       sourceTracker.acquireScene ? { acquireScene: sourceTracker.acquireScene } : undefined,
     );
-    ({ pauseGate, resetBoot } = bootInProcessPlay(runtime, { options, scripts, animGraphs, stopped: () => stopped }));
+    ({ pauseGate, resetBoot } = bootInProcessPlay(runtime, options, boot, () => stopped));
     options.onLog?.(
       `Play worker unavailable (${err instanceof Error ? err.message : String(err)}); using in-process.`,
       "warning",
@@ -871,7 +814,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   markPlayBootPhase("engineCreatedMs");
   handle.publishSceneLayerSize();
   const initialScalability = handle.scalabilityStatus?.();
-  if (initialScalability) publishScalabilityStatus(initialScalability);
+  if (initialScalability) port.send({ type: "scalabilityStatus", acknowledgement: initialScalability });
 
   input = attachInputCapture(canvas, {
     skipPointerAndKeyboard: () => handle.isFreeCamEnabled(),
@@ -1138,22 +1081,14 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       // Settles once the stopped session can no longer write saves.
       let workerStopped: Promise<void> = Promise.resolve();
       if (worker) {
-        // End Play and On Game End run in the worker's stop phase and may write
-        // saves: keep the worker and its save server until it reports stopped.
-        const stopping = worker;
-        stopping.postControl({ type: "stop" });
-        workerStopped = new Promise<void>((resolve) => {
-          const timeout = setTimeout(() => finishWorkerStop?.(), WORKER_STOP_TIMEOUT_MS);
-          finishWorkerStop = () => {
-            finishWorkerStop = null;
-            clearTimeout(timeout);
-            saveServer.dispose();
-            stopping.terminate();
-            markPlayStopPhase("workerStoppedMs");
-            markSessionTrail(`${options.mode ?? "play"}: game worker stopped`);
-            resolve();
-          };
+        // The worker and its save server stay until the game has ended (End Play and On Game End may write saves).
+        const ending = endGameWorker(worker, () => {
+          saveServer.dispose();
+          markPlayStopPhase("workerStoppedMs");
+          markSessionTrail(`${options.mode ?? "play"}: game worker stopped`);
         });
+        finishWorkerStop = ending.finish;
+        workerStopped = ending.ended;
       } else {
         saveServer.dispose();
         workerStopped = runtime?.savesSettled() ?? workerStopped;

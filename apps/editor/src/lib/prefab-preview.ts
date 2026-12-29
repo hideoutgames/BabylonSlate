@@ -5,6 +5,7 @@ import {
   createDefaultSceneSettings,
   deformerBindings,
   identitySerializedTransform,
+  multiplyQuatTuplesRaw,
   normalizeMaterialInstanceOverrides,
   springArmChildOffset,
   isOverlayGridClass,
@@ -26,6 +27,7 @@ import {
   type SerializedTransform,
 } from "@haptic/core";
 import type { TreeDropPlacement } from "@haptic/editor-kit";
+import { listedParent } from "./listed-parent";
 import { moveIdsRelativeTo } from "./move-ids-relative-to";
 import { withInheritedOverrides } from "./component-overrides";
 
@@ -153,21 +155,9 @@ export function prefabChildrenByParent<T extends SerializedComponent>(
   const parentById = new Map(
     components.map((component) => [component.id, component.parentId ?? null]),
   );
-  const listedParent = (id: string): string | null => {
-    const parent = parentById.get(id) ?? null;
-    if (parent === null || !parentById.has(parent)) return null;
-    const seen = new Set<string>();
-    let cursor: string | null = parent;
-    while (cursor !== null && parentById.has(cursor) && !seen.has(cursor)) {
-      if (cursor === id) return null;
-      seen.add(cursor);
-      cursor = parentById.get(cursor) ?? null;
-    }
-    return parent;
-  };
   const children = new Map<string | null, T[]>();
   for (const component of components) {
-    const parent = listedParent(component.id);
+    const parent = listedParent(component.id, parentById);
     const bucket = children.get(parent) ?? [];
     bucket.push(component);
     children.set(parent, bucket);
@@ -331,24 +321,12 @@ function quatConjugate(
   return [-q[0], -q[1], -q[2], q[3]];
 }
 
-function quatMul(
-  a: [number, number, number, number],
-  b: [number, number, number, number],
-): [number, number, number, number] {
-  return [
-    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-  ];
-}
-
 function rotateVec(
   q: [number, number, number, number],
   v: [number, number, number],
 ): [number, number, number] {
   const p: [number, number, number, number] = [v[0], v[1], v[2], 0];
-  const rotated = quatMul(quatMul(q, p), quatConjugate(q));
+  const rotated = multiplyQuatTuplesRaw(multiplyQuatTuplesRaw(q, p), quatConjugate(q));
   return [rotated[0], rotated[1], rotated[2]];
 }
 
@@ -368,7 +346,7 @@ function invertHelperOnLocal(
   const sz = helper.scale[2] === 0 ? 1 : helper.scale[2];
   return {
     position: [rotated[0] / sx, rotated[1] / sy, rotated[2] / sz],
-    rotation: quatMul(invR, local.rotation),
+    rotation: multiplyQuatTuplesRaw(invR, local.rotation),
     scale: [local.scale[0] / sx, local.scale[1] / sy, local.scale[2] / sz],
   };
 }

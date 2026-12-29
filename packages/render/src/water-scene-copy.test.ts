@@ -5,6 +5,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine, NullEngineOptions } from "@babylonjs/core/Engines/nullEngine";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
+import { Material } from "@babylonjs/core/Materials/material";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Effect } from "@babylonjs/core/Materials/effect";
@@ -991,5 +992,35 @@ it("degrades to the plain graph with a warning when the shared budget refuses th
   expect(graph.readiness(camera)).toEqual({ path: "frameGraph", ready: true });
   expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
   expect(warn).toHaveBeenCalledTimes(1);
+  graph.dispose();
+});
+
+it.each(["decals", "water"] as const)("draws a faded mesh of an opaque Material once in a view split for %s", async (split) => {
+  const { scene, camera } = host();
+  const faded = box(scene, "faded"), blended = box(scene, "blended", 0.5);
+  // As every compiled Material does, it states its mode, which Babylon asks before the mesh's visibility.
+  faded.material!.transparencyMode = Material.MATERIAL_OPAQUE;
+  faded.visibility = 0.5;
+  if (split === "water") lake(scene);
+  else {
+    upsertDecals(scene, "decal", new TransformNode("decal", scene), decalBindings([{ id: "decal", classId: DECAL_CLASS_ID, properties: { materialGuid: "decal" } }]));
+    vi.spyOn(sceneDecalHost(scene), "prepare").mockReturnValue(true);
+  }
+  const graph = new ForwardSceneFrameGraph(scene);
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect(graph.taskNames()).toContain(split === "water" ? "Water split" : "Decal split");
+  await settle(graph, camera);
+  const passes = { faded: drawnBy(scene, faded), blended: drawnBy(scene, blended) };
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(passes.faded.map((pass) => pass.split(" → ")[0])).toEqual(["Forward objects"]);
+  expect(passes.blended.map((pass) => pass.split(" → ")[0])).toEqual(["Forward transparent"]);
+  // What the two splits do differ in: the decals' prepares the faded mesh for the later pass too, here with the
+  // program it already has.
+  const effectIn = (pass: string) => {
+    const id = scene.objectRenderers.find((renderer) => renderer.name === pass)!.renderPassId;
+    return faded.subMeshes[0]!._getDrawWrapper(id)?.effect ?? null;
+  };
+  expect(effectIn("Forward objects")).not.toBeNull();
+  expect(effectIn("Forward transparent")).toBe(split === "decals" ? effectIn("Forward objects") : null);
   graph.dispose();
 });

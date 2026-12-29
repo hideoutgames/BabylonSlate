@@ -1,3 +1,4 @@
+import { useDataEntryPaths } from "../context/data-tree-catalog-context";
 import { useMemo } from "react";
 import type { EnumMemberChoices } from "./graph-inspector";
 import { enumMemberId } from "@haptic/scripting";
@@ -18,7 +19,8 @@ export function useDataCatalog() {
   }, [assetRegistry, registryEpoch]);
   const byGuid = useMemo(() => new Map(assets.map((asset) => [asset.header.guid, asset])), [assets]);
   const types = useMemo(() => collectGraphTypeAssets({ assets, openDocuments: typeDocuments }), [assets, typeDocuments]);
-  const schemas = useMemo(() => typeSchemasFromGraphAssets(types), [types]);
+  const dataEntryPaths = useDataEntryPaths();
+  const schemas = useMemo(() => typeSchemasFromGraphAssets(types, dataEntryPaths), [types, dataEntryPaths]);
   const enumMembers = useMemo((): EnumMemberChoices => Object.fromEntries(types.enums.map((entry) =>
     [entry.guid, entry.members.map((member) => ({ id: enumMemberId(member), name: member.name }))])), [types]);
   const pickerAssets = useMemo(() => assets.map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path })), [assets]);

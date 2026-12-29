@@ -1,8 +1,6 @@
 import type { CodeGraphCompileClass } from "./script-compiler";
 import type { PlayFrameCap, SaveGameConfiguration } from "@haptic/core";
-import { dataTypeSchemas } from "@haptic/scripting";
-import type { DataAssetCatalogEntry } from "@haptic/core";
-import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, assetTypeLabel, isExtensionAssetType, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, classIdForAssetPath, isAnimGraphAssetType, isClassAssetType, isEditorOnlyAsset, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, assetTypeLabel, isExtensionAssetType, areaEmissionTextureGuids, classIdForAssetPath, isAnimGraphAssetType, isClassAssetType, isEditorOnlyAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
   exportAssetForm,
@@ -73,10 +71,9 @@ import { trustGateFindings, untrustedNodesMessage, type TrustGateFinding } from 
 
 /** The pack entry type the player loads as compiled script code (`packages/exporter` `export-game.ts`, `apps/player` `artifact.ts`). */
 const COMPILED_SCRIPT_EXPORT_TYPE = "CompiledScript";
-import { projectSaveGameDefinitionFrom, requireSaveGameDefinition, runtimeSaveGameDefinition } from "../lib/save-game-catalog";
+import { requireSaveGameDefinition, runtimeSaveGameDefinition } from "../lib/save-game-catalog";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
-import { classGraphFromHeaderPayload, collectScriptInterfacesForPalette } from "../lib/logic-graph-document";
-import { animGraphEnumVariables } from "../lib/anim-graph-catalog";
+import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { documentValuesForRuntime, runtimeValueContextFromAssets, RUNTIME_VALUE_CONTEXT_TYPES, RUNTIME_VALUE_DOCUMENT_TYPES, type RuntimeValueContext } from "../lib/runtime-document-values";
 
 /** A JSON document's bytes as the game reads them (`documentValuesForRuntime`); the same bytes when nothing changes. */
@@ -172,6 +169,8 @@ export type CollectExportGameParams = {
   /** Pre-verified chunk SHA-256 hex digest for `bytesByGuid(guid)` when unmodified. */
   sha256ByGuid?: (guid: string) => string | undefined;
   payloadByGuid?: (guid: string) => unknown | null;
+  /** An asset's saved header payload, which scripts compile against where the game does not ship its document. */
+  headerPayloadByGuid?: (guid: string) => Record<string, unknown> | undefined;
   navmeshByGuid?: (guid: string) => Uint8Array | null;
   fontFacetypeBytesByGuid?: (guid: string) => Uint8Array | null;
   areaEmissionBytesByGuid?: (guid: string) => Uint8Array | null;
@@ -751,39 +750,29 @@ export async function collectAndExportGame(
     if (!isInputAssetType(asset.type) || !closure.value.guids.includes(asset.guid)) return [];
     return [{ ...normalizeInputAssetPayload(asset.type, params.payloadByGuid?.(asset.guid)), guid: asset.guid, name: asset.name, type: asset.type }];
   });
-  // Global Event nodes compile against their asset's fields; the game itself never reads the asset.
-  const globalEvents = params.assets.flatMap((asset) => {
-    const stored = asset.type === GLOBAL_EVENT_ASSET_TYPE ? params.payloadByGuid?.(asset.guid) : undefined;
-    if (stored === undefined) return [];
-    const payload = normalizeGlobalEventPayload(stored, asset.name);
-    return [{ guid: asset.guid, name: payload.name, fields: payload.fields }];
+  // What graphs and Code compile against: every asset as the project holds it now, whether or not the game ships it.
+  const compileAssets = params.assets.map((asset) => ({
+    path: asset.path ?? asset.name,
+    header: {
+      guid: asset.guid, type: asset.type, name: asset.name, parentClass: asset.parentClass,
+      // A Class lists its members in its header; the graph the game ships compiles with it.
+      payload: (asset.type === CODE_ASSET_TYPE ? asset.codeHeader
+        : (asset.type === "Class" ? undefined : params.payloadByGuid?.(asset.guid)) ?? params.headerPayloadByGuid?.(asset.guid)) as Record<string, unknown> | undefined,
+    },
+  }));
+  // Built once, before Code compiles: graphs, Code and the Save Game read the project's types alike.
+  const { graphCompileInputs } = await import("./graph-compile-inputs");
+  const inputs = await graphCompileInputs({
+    assets: compileAssets,
+    documents: [],
+    settings: { tags: params.tagRegistry, saveGame: params.saveGameSettings },
+    loadDocument: async () => params.payloadByGuid?.(params.saveGameSettings?.definitionGuid ?? ""),
+    // Execute Script bodies ship as JavaScript: their types are stripped here, so the player never transpiles.
+    scripts: [graphDocs, animDocs, embeddedDocs],
   });
-  // Anim Graph Variable nodes compile with the Enum of the variable they name.
-  const animGraphs = params.assets.flatMap((asset) => isAnimGraphAssetType(asset.type)
-    ? [{ guid: asset.guid, enums: animGraphEnumVariables(params.payloadByGuid?.(asset.guid)) }] : []);
-  const dataCatalog: DataAssetCatalogEntry[] = params.assets.flatMap((asset) => {
-    const type = asset.type;
-    if (type !== "DataDefinition" && type !== "DataTree" && type !== "Structure" && type !== "Enum") return [];
-    return [{ guid: asset.guid, name: asset.name, type, payload: params.payloadByGuid?.(asset.guid) }];
-  });
-  const typeSchemas = dataTypeSchemas(dataCatalog);
-  const dataAssets = dataCatalog.flatMap((asset) => {
-    if (asset.type !== "DataTree") return [];
-    const index = isDataTreeAsset(asset.payload) ? buildDataTreeIndex(asset.payload).index : null;
-    const entries = index ? index.orderedEntries.map(entry => ({
-      id: entry.id, path: index.pathById.get(entry.id)!,
-      parentPath: entry.parentId === null ? "" : index.pathById.get(entry.parentId)!,
-      effectiveDefinitionGuid: index.effectiveDefinitionById.get(entry.id) ?? null,
-    })) : [];
-    return [{ guid: asset.guid, name: asset.name, type: asset.type,
-      defaultDefinitionGuid: isDataTreeAsset(asset.payload) ? asset.payload.defaultDefinitionGuid : null,
-      entries, ...(!index ? { invalid: true } : {}) }];
-  });
-  // Get and Set Save nodes compile with their field's current type; one naming a deleted field fails the export,
-  // as `saveGame.missing_field` does in the editor.
-  const saveGameDefinition = params.saveGameSettings?.definitionGuid
-    ? projectSaveGameDefinitionFrom(params.payloadByGuid?.(params.saveGameSettings.definitionGuid), typeSchemas)
-    : undefined;
+  const { typeSchemas } = inputs;
+  // A Get or Set Save node naming a deleted field fails the export, as `saveGame.missing_field` does in the editor.
+  const { saveGameDefinition } = inputs.classes;
   if (saveGameDefinition) {
     for (const doc of [...graphDocs.map((entry) => ({ ...entry, name: params.assets.find((candidate) => candidate.guid === entry.guid)?.name ?? entry.path })), ...embeddedDocs.map((entry) => ({ ...entry, name: entry.className }))]) {
       const slices = [doc.content, ...Object.values(doc.content.functionGraphs ?? {})];
@@ -804,6 +793,7 @@ export async function collectAndExportGame(
     // and a Code asset whose source has an error fails the export instead of shipping without it.
     const { codeGraphCompileClasses, compileCodeDocuments } = await import("./code-compiler");
     const { classIdForGraphPath } = await import("./script-compiler");
+    const { codeTypeAssetNames } = await import("../lib/code-header");
     const codeClassIds = new Set(params.assets.filter((asset) => asset.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path ?? asset.name)));
     const code = await compileCodeDocuments(codeDocs, {
       parentOf: params.parentOf,
@@ -811,7 +801,7 @@ export async function collectAndExportGame(
       stripDevelopmentOnly: !bundleDebugger,
       tagRegistry: params.tagRegistry,
       typeSchemas,
-      globalEvents,
+      globalEvents: inputs.classes.globalEvents,
       assetOf: (guid) => {
         const asset = params.assets.find((entry) => entry.guid === guid);
         return asset ? { type: asset.type } : undefined;
@@ -819,6 +809,8 @@ export async function collectAndExportGame(
       codeClassIds,
       // `extends` names a Code class by its class id here; a graph Class is a class value by its id (`spawnActor(Door)`).
       parentCatalog: {
+        // A field typed as one of the project's Enums or Structures keeps that type, as in Play.
+        ...codeTypeAssetNames(params.assets.map((asset) => ({ header: asset }))),
         codeClasses: new Map([...codeClassIds].map((id) => [id, [{ classId: id, path: id }]])),
         graphClasses: new Set(params.assets.filter((asset) => asset.type === "Class").map((asset) => classIdForGraphPath(asset.path ?? asset.name))),
         // `implements Interactable`: the Script Interfaces with their functions, as the editor's compile reads them.
@@ -843,31 +835,11 @@ export async function collectAndExportGame(
   }
   if (graphDocs.length || animDocs.length || embeddedDocs.length) {
     const { compileAnimGraphScripts, compileGraphDocuments, classIdForGraphPath, classDisplayNameForGraphPath } = await import("./script-compiler");
-    // Execute Script bodies ship as JavaScript: their types are stripped here, so the player never transpiles.
-    const { typeScriptStripperFor } = await import("../lib/typescript-strip");
-    const transformScriptBody = await typeScriptStripperFor([graphDocs, animDocs, embeddedDocs]);
     // A script that fails codegen fails the export instead of shipping without it.
     const compileOptions = {
-      transformScriptBody,
-      stripDevelopmentOnly: !bundleDebugger,
-      inputAssets,
-      globalEvents,
-      animGraphs,
-      saveGameDefinition,
-      dataAssets,
-      ...typeSchemas,
-      tagRegistry: params.tagRegistry,
-      // A Call of an `async` Code method waits for it.
+      stripDevelopmentOnly: !bundleDebugger, throwOnError: true,
+      // Only the Code the game ships: Code it leaves out cannot change its values, as Play's, which may load it later, can.
       codeClasses,
-      // Implementations and Call Interface nodes follow their interfaces by id.
-      scriptInterfaces: collectScriptInterfacesForPalette({
-        assets: params.assets.flatMap((asset) => {
-          const payload = asset.type === "ScriptInterface" ? params.payloadByGuid?.(asset.guid) as Record<string, unknown> | null | undefined : undefined;
-          return payload ? [{ header: { type: asset.type, guid: asset.guid, name: asset.name, payload } }] : [];
-        }),
-        openDocuments: [],
-      }),
-      throwOnError: true,
     };
     try {
       const classDocuments = [
@@ -875,9 +847,12 @@ export async function collectAndExportGame(
         ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
       ];
       scripts.push(
-        ...compileGraphDocuments(classDocuments, compileOptions),
+        ...compileGraphDocuments(classDocuments, { ...inputs.classes, ...compileOptions }),
         // Exported Animation Graph scripts are keyed by guid, as the pack is.
-        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), { ...compileOptions, classDocuments }),
+        ...compileAnimGraphScripts(animDocs.map(document => ({ ...document, path: document.guid })), {
+          ...inputs.animations, ...compileOptions, classDocuments,
+          animGraphs: inputs.classes.animGraphs,
+        }),
       );
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };

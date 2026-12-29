@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CheckIcon,
@@ -379,9 +380,9 @@ export function HomepageAccountCenter({
 }) {
   const [section, setSection] = useState<SectionId>("account");
   const [search, setSearch] = useState("");
-  const query = search.trim().toLocaleLowerCase();
+  const words = searchWords(search);
   const visible = SECTIONS.filter(
-    (item) => !query || `${item.label} ${item.keywords}`.toLocaleLowerCase().includes(query),
+    (item) => holdsSearchWords(`${item.label} ${item.keywords}`.toLowerCase(), words),
   );
   const active = visible.some((item) => item.id === section)
     ? section

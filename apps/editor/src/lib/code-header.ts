@@ -30,16 +30,23 @@ export interface CodeParentCatalog extends CodeTypeNames {
   classFunctions?: ReadonlyMap<string, readonly string[]>;
 }
 
+/** The project's Enums and Structures by the names a Code field's type writes, with every asset's guid of that name. */
+export function codeTypeAssetNames(assets: ReadonlyArray<ClassAssetRef>): Required<Pick<CodeTypeNames, "enums" | "structures">> {
+  const enums = new Map<string, string[]>();
+  const structures = new Map<string, string[]>();
+  for (const { header } of assets) {
+    const named = header.type === "Enum" ? enums : header.type === "Structure" ? structures : null;
+    if (named && header.guid) named.set(header.name, [...named.get(header.name) ?? [], header.guid]);
+  }
+  return { enums, structures };
+}
+
 /** The catalog of `assets` (the project's and its enabled plugins'), from their headers alone. */
 export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodeParentCatalog {
   const codeClasses = new Map<string, Array<{ classId: string; path: string }>>();
   const graphClasses = new Set<string>();
-  const enums = new Map<string, string[]>();
-  const structures = new Map<string, string[]>();
   for (const asset of assets) {
     if (asset.header.type === "Class") graphClasses.add(classIdFromClassAsset(asset));
-    const named = asset.header.type === "Enum" ? enums : asset.header.type === "Structure" ? structures : null;
-    if (named && asset.header.guid) named.set(asset.header.name, [...named.get(asset.header.name) ?? [], asset.header.guid]);
     if (asset.header.type !== "Code") continue;
     const classId = classIdFromClassAsset(asset);
     const name = codeClassNameFromAsset(asset);
@@ -56,7 +63,7 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
       classFunctions.set(classIdFromClassAsset(asset), payload.codeMethods.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [(fn as { name: string }).name] : []));
     }
   }
-  return { codeClasses, graphClasses, enums, structures, interfaces: codeInterfaceCatalog(assets), classFunctions };
+  return { codeClasses, graphClasses, ...codeTypeAssetNames(assets), interfaces: codeInterfaceCatalog(assets), classFunctions };
 }
 
 /** Whether `name` is an engine class: a base a class can extend, any other the engine defines, by its id or its name in Code. */

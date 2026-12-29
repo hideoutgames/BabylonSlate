@@ -26,7 +26,7 @@ export {
   fontGuidFromFontMsdfExport,
   fontGuidFromFontMsdfAtlasExport,
 } from "./constants";
-export { collectExportReachability, collectHeaderReachability, isPackagedInputAsset, NAMED_BY_STRING_CLASS_BASES } from "./closure";
+export { collectExportReachability, collectHeaderReachability, isPackagedInputAsset, startupAssets, type StartupAssets } from "./closure";
 export { runtimeAssetCatalogFromIndexed, runtimeAssetCatalogFromManifest } from "./asset-catalog";
 export { selectPlayerRuntimeFiles } from "./player-files";
 export {
@@ -35,6 +35,7 @@ export {
   PREVIEW_DIAGNOSTICS_MESSAGE,
   PREVIEW_ERROR_MESSAGE,
   PREVIEW_STOP_MESSAGE,
+  PREVIEW_STOPPED_MESSAGE,
   isPreviewPackMessage,
   isPreviewDiagnosticsMessage,
   isPreviewRequestPackMessage,
@@ -83,7 +84,7 @@ export * from "./preview-diagnostics";
 
 export { createPreviewAssetClient, createPreviewAssetServer } from "./preview-assets";
 
-export { packedContentFromGame, packedPlayControls, packedBootControls, packedSourceControls, unionText2DLayoutFonts, type PackedAudioLibrary, type PackedGameContent } from "./hydrate";
+export { packedContentFromGame, packedPlayControls, packedBootControls, packedSourceControls, unionText2DLayoutFonts, type PackedAudioLibrary, type PackedGameContent, type PlayControlContent } from "./hydrate";
 export { gameSourceSubset, requiredGameAssets, type GameSourceContent } from "./source-content";
 export { desktopGameNames, packageDesktopGame, type DesktopGameNames, type DesktopGamePackageInput, type DesktopGameTarget } from "./native-desktop";
 export { readZipEntries, writeZip, type ZipCopy, type ZipEntry } from "./zip-merge";

@@ -73,7 +73,7 @@ describe("packed player Engine lifetime", () => {
       setRenderSettings: vi.fn(),
       executeConsoleCommand: async () => ({ success: true, output: "" }),
       inspectWorld: async () => { throw new Error("No inspection in this fixture"); },
-      stop: vi.fn(() => { events.push("player"); return { diagnostics: [] }; }),
+      stop: vi.fn(() => { events.push("player"); return { diagnostics: [], ended: Promise.resolve() }; }),
     };
     createSession.mockResolvedValue(owner);
     start.mockReturnValue(player);

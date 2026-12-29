@@ -32,6 +32,80 @@ export function shouldEmitStatsCommand(nowMs: number, lastEmitMs: number | null)
   return nowMs - lastEmitMs >= STATS_COMMAND_INTERVAL_MS;
 }
 
+/** What every host shows of a game's `stats` commands, with the frame rate the page itself measures. */
+export interface GameStats {
+  /** The rendered frame rate, which only the page knows. */
+  fps: number;
+  /** The game's tick index. */
+  ticks: number;
+  /** Mean script time per game frame. */
+  scriptMs: number;
+  /** Mean physics time per game frame, all of its steps. */
+  physicsMs: number;
+  /** The interval the game's frames are paced at (0 until measured), which sets the frame budget. */
+  frameIntervalMs: number;
+  /** Game frames and physics steps per second, and physics time per step, once the worker reports them. */
+  framesPerSecond?: number;
+  physicsStepsPerSecond?: number;
+  physicsStepMs?: number;
+  /** Snapshot publish time, apart from the tick's script and physics budget. */
+  publishMs: number;
+  /** The last tick's milliseconds per timed phase (`TICK_TIMING_PHASES`), when the worker reports them. */
+  phaseMs?: readonly number[];
+  liveActors: number;
+  snapshotCapacity: number;
+  collectableObjects?: number;
+  garbageCollectionMs?: number;
+}
+
+/** The parts of a `stats` command every host reads; `frameIntervalMs` is the host's. Its `fps` is the worker's own and never shown. */
+export type GameStatsCommand = Pick<GameStats, "scriptMs" | "physicsMs" | "frameIntervalMs"> & Partial<GameStats>;
+
+const known = <T extends object>(values: T): Partial<T> =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
+
+/** The game's own rates and object counts, each absent until reported. */
+const reportedStats = (stats: Partial<GameStats> | undefined) => known({
+  framesPerSecond: stats?.framesPerSecond,
+  physicsStepsPerSecond: stats?.physicsStepsPerSecond,
+  physicsStepMs: stats?.physicsStepMs,
+  collectableObjects: stats?.collectableObjects,
+  garbageCollectionMs: stats?.garbageCollectionMs,
+});
+
+/** Worker `stats` commands are the source of truth for the game's timings; the measured frame rate stays. */
+export function mergeStatsCommand(previous: Partial<GameStats> | undefined, command: GameStatsCommand): GameStats {
+  return {
+    fps: previous?.fps ?? 0,
+    ticks: command.ticks ?? previous?.ticks ?? 0,
+    scriptMs: command.scriptMs,
+    physicsMs: command.physicsMs,
+    frameIntervalMs: command.frameIntervalMs,
+    ...reportedStats(previous),
+    ...reportedStats(command),
+    publishMs: command.publishMs ?? 0,
+    ...(command.phaseMs ? { phaseMs: command.phaseMs } : {}),
+    liveActors: command.liveActors ?? previous?.liveActors ?? 0,
+    snapshotCapacity: command.snapshotCapacity ?? previous?.snapshotCapacity ?? 0,
+  };
+}
+
+/** The page's frame rate sample, with the frame interval it paces the game at, must not zero the worker's timings. */
+export function mergeFpsSample(previous: Partial<GameStats> | undefined, fps: number, frameIntervalMs: number): GameStats {
+  return {
+    fps,
+    ticks: previous?.ticks ?? 0,
+    scriptMs: previous?.scriptMs ?? 0,
+    physicsMs: previous?.physicsMs ?? 0,
+    frameIntervalMs,
+    ...reportedStats(previous),
+    publishMs: previous?.publishMs ?? 0,
+    ...(previous?.phaseMs ? { phaseMs: previous.phaseMs } : {}),
+    liveActors: previous?.liveActors ?? 0,
+    snapshotCapacity: previous?.snapshotCapacity ?? 0,
+  };
+}
+
 /** Optional Stats sections enabled with `stat <group>`; the frame rate and frame time always show. */
 export const STAT_GROUPS = ["unit", "memory", "draws", "threads"] as const;
 export type StatGroup = (typeof STAT_GROUPS)[number];

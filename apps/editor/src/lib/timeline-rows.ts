@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import type {
   CurveInterpolation,
   SerializedActor,
@@ -216,21 +217,21 @@ export function timelineRows(options: TimelineRowsOptions): readonly TimelineRow
  */
 export function timelineRowStructure(options: TimelineRowStructureOptions, previous: readonly TimelineRowModel[] = []): TimelineRowModel[] {
   const { scene, clip, collapsed, filter, actorName, context } = options;
-  const needle = filter.trim().toLowerCase();
+  const words = searchWords(filter);
   const rows: TimelineRowModel[] = [];
   for (const object of clip.objects) {
     const actor = scene.actors.find((entry) => entry.id === object.actorId);
     const label = actor ? actorName(actor) : "Missing Actor";
-    const groupMatches = !needle || label.toLowerCase().includes(needle);
+    const groupMatches = holdsSearchWords(label.toLowerCase(), words);
     const entries = timelinePropertyEntries(actor, context);
     const labels = new Map([...entries].map(([key, entry]) => [key, entry.label]));
     const tracks = object.tracks
       .map((track) => ({ track, label: timelineTrackLabel(actor, track, labels), problem: timelineTrackProblem(actor, track, entries) }))
-      .filter((entry) => groupMatches || entry.label.toLowerCase().includes(needle));
+      .filter((entry) => groupMatches || holdsSearchWords(entry.label.toLowerCase(), words));
     if (!groupMatches && tracks.length === 0) continue;
     const frames = new Map<number, number>();
     for (const track of object.tracks) for (const key of track.keys) frames.set(frameAt(key.Time, clip.frameRate), key.Time);
-    const expanded = !collapsed.has(object.id) || Boolean(needle);
+    const expanded = !collapsed.has(object.id) || words.length > 0;
     rows.push({
       id: object.id,
       kind: "group",
@@ -271,13 +272,13 @@ function eventKeyLabel(track: TimelineEventTrack, key: TimelineEventTrack["keys"
 function eventRows(options: TimelineRowStructureOptions): TimelineRowModel[] {
   const { clip, collapsed, filter } = options;
   if (clip.eventTracks.length === 0) return [];
-  const needle = filter.trim().toLowerCase();
-  const groupMatches = !needle || "events".includes(needle);
-  const tracks = clip.eventTracks.filter((track) => groupMatches || track.name.toLowerCase().includes(needle));
+  const words = searchWords(filter);
+  const groupMatches = holdsSearchWords("events", words);
+  const tracks = clip.eventTracks.filter((track) => groupMatches || holdsSearchWords(track.name.toLowerCase(), words));
   if (!groupMatches && tracks.length === 0) return [];
   const frames = new Map<number, number>();
   for (const track of clip.eventTracks) for (const key of track.keys) frames.set(frameAt(key.time, clip.frameRate), key.time);
-  const expanded = !collapsed.has(TIMELINE_EVENTS_ROW_ID) || Boolean(needle);
+  const expanded = !collapsed.has(TIMELINE_EVENTS_ROW_ID) || words.length > 0;
   const rows: TimelineRowModel[] = [{
     id: TIMELINE_EVENTS_ROW_ID,
     kind: "group",

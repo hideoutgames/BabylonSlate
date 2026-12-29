@@ -19,6 +19,7 @@ import { CODE_ENGINE_CLASSES } from "@haptic/object-model";
 import type { DefaultSchemas } from "@haptic/scripting";
 import type { CodeCompileResult } from "./code-compile";
 import { CODE_API_SCOPE, type CodeApiParse } from "./code-api-compile";
+import { isNode, isReference, patternNames, type AstNode } from "./code-ast";
 import { CODE_EVENT_DISPATCHER, type CodeSourceDiagnostic } from "./code-source";
 import { codeInterfaceIdentifier, codeInterfaceValueSource, type CodeInterfaceAsset } from "./code-interfaces";
 
@@ -39,33 +40,6 @@ const RESERVED_GLOBALS = new Set([
   "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array",
   "globalThis", "Infinity", "NaN", "undefined", "console", "Engine", "EventDispatcher",
 ]);
-
-type AstNode = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<string, unknown>;
-
-function isNode(value: unknown): value is AstNode {
-  return value !== null && typeof value === "object" && typeof (value as { type?: unknown }).type === "string";
-}
-
-/** Names a binding pattern declares (`const { a, b: [c] } = …`). */
-function patternNames(pattern: unknown, into: Set<string>): void {
-  if (!isNode(pattern)) return;
-  if (pattern.type === "Identifier") into.add(String(pattern.name));
-  else if (pattern.type === "ObjectPattern") for (const property of pattern.properties as AstNode[]) patternNames(property.type === "RestElement" ? property.argument : property.value, into);
-  else if (pattern.type === "ArrayPattern") for (const element of pattern.elements as unknown[]) patternNames(element, into);
-  else if (pattern.type === "RestElement") patternNames(pattern.argument, into);
-  else if (pattern.type === "AssignmentPattern") patternNames(pattern.left, into);
-}
-
-/** Whether an Identifier at `key` of `parent` reads a binding (rather than naming a property, key or label). */
-function isReference(parent: AstNode | null, key: string): boolean {
-  if (!parent) return true;
-  if (parent.type === "MemberExpression" && key === "property" && !parent.computed) return false;
-  if ((parent.type === "Property" || parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && key === "key" && !parent.computed) {
-    return parent.type === "Property" && parent.shorthand === true;
-  }
-  if ((parent.type === "LabeledStatement" || parent.type === "BreakStatement" || parent.type === "ContinueStatement") && key === "label") return false;
-  return true;
-}
 
 /** Every name the module declares, in any scope, and every name it reads, with where `instanceof` reads one. */
 type MemberRead = { object: string; property: string; line: number; column: number };

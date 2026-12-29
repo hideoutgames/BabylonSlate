@@ -1,3 +1,4 @@
+import { useDataEntryPaths } from "../context/data-tree-catalog-context";
 import { isClassAssetType } from "@haptic/core";
 import { useMemo } from "react";
 import { isEditorGraphHost } from "@haptic/core";
@@ -101,9 +102,10 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
     },
     [assetRegistry, registryEpoch, typeDocuments],
   );
+  const dataEntryPaths = useDataEntryPaths();
   const typeSchemas = useMemo(
-    () => typeSchemasFromGraphAssets(typeCatalog),
-    [typeCatalog],
+    () => typeSchemasFromGraphAssets(typeCatalog, dataEntryPaths),
+    [typeCatalog, dataEntryPaths],
   );
   const typeAssets = typeAssetPickerEntries(typeCatalog);
   const extensionAssetTypes = useExtensionAssetTypes();

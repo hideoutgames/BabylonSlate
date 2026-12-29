@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { DEFAULT_SORTING_LAYERS } from "@haptic/core";
+import { DEFAULT_SORTING_LAYERS, holdsSearchWords, searchWords } from "@haptic/core";
 import {
   BrushIcon,
   CheckIcon,
@@ -172,6 +172,7 @@ import { useTilemapSelectTool } from "../lib/use-tilemap-select-tool";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import type { EditorCommandId } from "../lib/editor-keybinds";
 import { IconActionButton } from "./icon-action-button";
+import { useRegistryPickerAssets } from "./use-registry-picker-assets";
 
 /** The pivot marker's hit square for a finger or pen, in CSS pixels. */
 const PIVOT_TOUCH_TARGET = 44;
@@ -770,7 +771,7 @@ export function TilemapPalette({
     });
   }), [payloads, tilemap.tilesets]);
   const autotiles = needle
-    ? allAutotiles.filter((entry) => tilesetName(entry.ref.guid).toLowerCase().includes(needle) || entry.name.toLowerCase().includes(needle))
+    ? allAutotiles.filter((entry) => holdsSearchWords(`${tilesetName(entry.ref.guid)} ${entry.name}`.toLowerCase(), searchWords(needle)))
     : allAutotiles;
   const selectedGid = selectedTerrain ? -1 : selectedTileGid(tilemap, selection?.selectedTile ?? null);
   const selectTile = session?.setSelectedTile;
@@ -991,9 +992,13 @@ const PaletteGroup = memo(function PaletteGroup({
   const touch = useTouchUi();
   const gridRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState({ width: 0, top: 0 });
-  const nameMatches = !needle || name.toLowerCase().includes(needle);
+  const nameMatches = holdsSearchWords(name.toLowerCase(), searchWords(needle));
   const tiles = useMemo(
-    () => (nameMatches ? tileset.tiles : tileset.tiles.filter((tile) => `tile ${tile.id}`.includes(needle))),
+    () => {
+      if (nameMatches) return tileset.tiles;
+      const words = searchWords(needle);
+      return tileset.tiles.filter((tile) => holdsSearchWords(`tile ${tile.id}`, words));
+    },
     [nameMatches, needle, tileset.tiles],
   );
   const shown = tiles.length > 0;
@@ -2313,20 +2318,6 @@ function selectedTileGid(
   const ref = tilemap.tilesets.find((entry) => entry.guid === selected.guid);
   if (!ref || selected.localId > ref.tileCount) return -1;
   return encodeTileGid(ref.firstGid, selected.localId);
-}
-
-/** Picker rows for every indexed asset, rebuilt when the registry changes rather than per edit. */
-function useRegistryPickerAssets() {
-  const { assetRegistry, registryEpoch } = useRegistryState();
-  return useMemo(() => {
-    void registryEpoch;
-    return (assetRegistry?.list() ?? []).map((asset) => ({
-      guid: asset.header.guid,
-      name: asset.header.name,
-      type: asset.header.type,
-      path: asset.path,
-    }));
-  }, [assetRegistry, registryEpoch]);
 }
 
 const TILESET_KINDS = ["tileset"] as const;

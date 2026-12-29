@@ -9,7 +9,7 @@ import { encodePackedAudioAsset } from "@haptic/assets";
 import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
-import type { BridgeHostMessage, BridgeWorkerMessage, GameFrameSource } from "@haptic/bridge";
+import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage, GameFrameSource } from "@haptic/bridge";
 import type { AbstractEngine } from "@babylonjs/core";
 import { loadGameFromFiles } from "./artifact";
 import { startPlayer, type PlayerBootHandle } from "./boot";
@@ -21,6 +21,8 @@ const attachInputCapture = inputs.attachInputCapture;
 class TestWorker {
   static instances: TestWorker[] = [];
   static failPost = false;
+  /** Whether a stopped worker reports its game's end by itself, as the game worker does. */
+  static endsGame = true;
   readonly messages: BridgeHostMessage[] = [];
   onmessage: ((event: MessageEvent<BridgeWorkerMessage>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
@@ -31,6 +33,8 @@ class TestWorker {
   postMessage(message: BridgeHostMessage) {
     if (TestWorker.failPost) throw new Error("Worker transport unavailable");
     this.messages.push(message);
+    if (TestWorker.endsGame && message.channel === "control" && message.payload.type === "stop")
+      queueMicrotask(() => this.command({ channel: "command", payload: { type: "runtimeStopped" } }));
   }
   command(payload: BridgeWorkerMessage & { channel: "command" }) {
     this.onmessage?.({ data: payload } as MessageEvent<BridgeWorkerMessage>);
@@ -44,6 +48,7 @@ let frameId = 0;
 beforeEach(() => {
   TestWorker.instances = [];
   TestWorker.failPost = false;
+  TestWorker.endsGame = true;
   vi.stubGlobal("Worker", TestWorker);
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.set(++frameId, callback); return frameId; });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
@@ -171,7 +176,7 @@ describe("player startup and Stop ownership", () => {
     const session = startPlayer({ game: first.game, canvas: first.canvas, worker: healthy });
     expect(TestWorker.instances).toHaveLength(1);
     expect(loads(TestWorker.instances[0]!)).toBe(1);
-    session.stop();
+    await session.stop().ended;
     expect(TestWorker.instances[0]!.terminated).toBe(true);
 
     // Its failure arrived before the boot attached a handler: a fresh worker runs the game instead.
@@ -541,6 +546,42 @@ describe("player startup and Stop ownership", () => {
       .toContain("Failed: game worker\nError: Uncaught TypeError: <b>x</b> is not a function\n");
     expect(screen.querySelector('[data-testid="player-error-details"]')?.textContent)
       .toContain("Worker stack:\nTypeError: <b>x</b> is not a function\n    at tick (worker.js:3:4)\n");
+  });
+
+  it("ends a game whose worker raises an error while it loads, with that error, though the worker had started", async () => {
+    const { game, canvas, handle } = await backendFixture();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onDiagnostic = vi.fn();
+    sessions.push(await startPlayerWithEngine({ game, canvas, onDiagnostic }));
+    const worker = TestWorker.instances[0]!;
+    // The worker answers once its module has evaluated, before it handles the start message it was sent.
+    worker.onmessage?.({ data: { channel: "ready" } } as MessageEvent<BridgeWorkerMessage>);
+    worker.onerror?.(new ErrorEvent("error", { message: "Uncaught Error: the start message is broken" }));
+    expect(worker.terminated).toBe(true);
+    expect(handle.dispose).toHaveBeenCalledOnce();
+    expect(onDiagnostic.mock.lastCall![0]).toEqual([{ code: "player.worker.failed", severity: "error", message: "Uncaught Error: the start message is broken" }]);
+    const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
+    expect(screen.hidden).toBe(false);
+    expect(screen.textContent).toContain("the start message is broken");
+  });
+
+  it("reports an uncaught error of a running game's worker once and keeps the game running", async () => {
+    const { game, canvas, handle } = await backendFixture();
+    const session = await startPlayerWithEngine({ game, canvas });
+    sessions.push(session);
+    const worker = TestWorker.instances[0]!;
+    worker.onmessage?.({ data: { channel: "ready" } } as MessageEvent<BridgeWorkerMessage>);
+    for (const type of ["activeScene", "sceneRealized"] as const) worker.command({ channel: "command", payload: { type, sceneAssetGuid: "world", sceneLoadId: 1 } });
+    // The startup Scene is ready: the game runs.
+    await vi.waitFor(() => { flushFrames(1); expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "sceneModelsReady", sceneAssetGuid: "world", sceneLoadId: 1 } }); });
+    // The worker's own listener reports the error first; the same error then reaches the page as a worker error event.
+    worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", frameId: 1, message: "late is not a function" } });
+    worker.onerror?.(new ErrorEvent("error", { message: "Uncaught TypeError: late is not a function" }));
+    expect(worker.terminated).toBe(false);
+    expect(handle.dispose).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="player-error"]:not([hidden])')).toBeNull();
+    const reported = session.stop().diagnostics;
+    expect(reported.map(({ code, message, count }) => [code, message, count ?? 1])).toEqual([["runtime.uncaught", "late is not a function", 1]]);
   });
 
   it("stops on a detected infinite loop and shows the script's stack", async () => {
@@ -1184,6 +1225,71 @@ describe("player startup and Stop ownership", () => {
       expect(controls.findIndex((message) => message.type === "loadWater")).toBeLessThan(controls.findIndex((message) => message.type === "play"));
     }
   });
+  describe("the end of a stopped game", () => {
+    /** A game whose worker says itself when it has ended, with what it asks the save storage for. */
+    async function stopping() {
+      TestWorker.endsGame = false;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { game, canvas, handle } = await backendFixture();
+      const write = vi.fn(async () => {});
+      const saveStorage: SaveGameStorage = { read: async () => null, write, remove: async () => {}, list: async () => [], withLock: (_key, work) => work() };
+      const onDiagnostic = vi.fn();
+      const onConsoleEvent = vi.fn();
+      const onStopped = vi.fn();
+      const session = await startPlayerWithEngine({ game, canvas, saveStorage, onDiagnostic, onConsoleEvent, onStopped });
+      sessions.push(session);
+      const worker = TestWorker.instances[0]!;
+      const say = (payload: CommandMessage) => worker.command({ channel: "command", payload });
+      const controls = () => worker.messages.flatMap((message) => message.channel === "control" ? [message.payload.type] : []);
+      return { session, worker, handle, say, controls, write, onDiagnostic, onConsoleEvent, onStopped };
+    }
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("runs in the worker after Stop has released the view, and its saves, logs and errors still arrive", async () => {
+      const { session, worker, handle, say, controls, write, onDiagnostic, onConsoleEvent, onStopped } = await stopping();
+      let ended = false;
+      const result = session.stop();
+      void result.ended.then(() => { ended = true; });
+      expect(controls().at(-1)).toBe("stop");
+      expect(handle.dispose).toHaveBeenCalledOnce();
+      // The page keeps answering the game's saves until this settles.
+      expect(onStopped).toHaveBeenCalledWith(result.ended);
+      say({ type: "saveStorageRequest", request: { id: 1, operation: "write", key: "save-games/end", text: "saved" } });
+      await vi.waitFor(() => expect(controls().at(-1)).toBe("saveStorageResponse"));
+      expect(write).toHaveBeenCalledOnce();
+      say({ type: "log", message: "goodbye", severity: "log", category: "game", frameId: 1 });
+      expect(onConsoleEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: "log", message: "goodbye" }));
+      say({ type: "diagnostic", code: "runtime.uncaught", severity: "error", message: "end failed", frameId: 1 });
+      expect(onDiagnostic.mock.lastCall![0]).toEqual([expect.objectContaining({ message: "end failed" })]);
+      // A Preview Build's console lists it too, as it does while the game runs.
+      expect(onConsoleEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: "diagnostic", message: "end failed" }));
+      expect(ended).toBe(false);
+      expect(worker.terminate).not.toHaveBeenCalled();
+      say({ type: "runtimeStopped" });
+      await result.ended;
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      expect(result.diagnostics).toEqual([expect.objectContaining({ message: "end failed" })]);
+    });
+
+    it("is cut off after the 3 seconds Play gives it", async () => {
+      const { session, worker } = await stopping();
+      const { ended } = session.stop();
+      vi.advanceTimersByTime(2_999);
+      expect(worker.terminate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await ended;
+      expect(worker.terminate).toHaveBeenCalledOnce();
+    });
+
+    it("does not run for a game that stopped because it failed", async () => {
+      const { worker, say, controls } = await stopping();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      say({ type: "diagnostic", code: "runtime.infinite_loop", severity: "error", message: "Infinite loop detected", frameId: 1 });
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      expect(controls()).not.toContain("stop");
+    });
+  });
+
   it("stops before the worker's first loading token and detaches late commands and input", async () => {
     const { game, canvas, handle, input, owner } = await backendFixture();
     const onStopped = vi.fn();
@@ -1196,7 +1302,7 @@ describe("player startup and Stop ownership", () => {
     const worker = TestWorker.instances[0]!;
     const staleMessage = worker.onmessage!;
     input().ring.drain();
-    session.stop();
+    await session.stop().ended;
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(worker.onmessage).toBeNull();
     expect(handle.dispose).toHaveBeenCalledOnce();
@@ -1340,7 +1446,7 @@ describe("player startup and Stop ownership", () => {
     expect(handle.dispose).toHaveBeenCalledOnce();
     await expectEngineReleased(owner);
     expect(document.querySelector("dialog")).toBeNull();
-    expect(session.stop().diagnostics).toContainEqual(expect.objectContaining({ code: "scene.load.failed" }));
+    expect(session.stop().diagnostics).toContainEqual(expect.objectContaining({ code: "scene.loading.failed", assetGuid: "world" }));
     expect(owner.dispose).toHaveBeenCalledOnce();
   });
 
@@ -1362,6 +1468,20 @@ describe("player startup and Stop ownership", () => {
     expect(report).toContain('Failed: scene load\nScene: "World" (assets/Levels/World.scene.hasset)\nLoad phase: Preparing Scene\n');
     expect(report).toContain("Error stack:\n");
     expect(report).toContain("Packaged for: web\n");
+  });
+
+  it.each([
+    ["a failed load", new Error("First frame shader pipeline unavailable"), "scene.loading.failed"],
+    ["a lost graphics context", new rendering.RenderingContextLostError("Rendering context was lost during scene loading."), "scene.loading.contextLost"],
+  ] as const)("reports a Scene load that failed as Play does, with the Scene to open, for %s", async (_cause, failure, code) => {
+    const { game, canvas, handle } = await backendFixture();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    handle.presentFirstFrame.mockRejectedValueOnce(failure);
+    const onDiagnostic = vi.fn();
+    sessions.push(await startPlayerWithEngine({ game, canvas, onDiagnostic }));
+    for (const type of ["activeScene", "sceneRealized"] as const) TestWorker.instances[0]!.command({ channel: "command", payload: { type, sceneAssetGuid: "world", sceneLoadId: 1 } });
+    await vi.waitFor(() => expect(onDiagnostic).toHaveBeenCalled());
+    expect(onDiagnostic.mock.lastCall![0]).toEqual([{ code, assetGuid: "world", severity: "error", message: `Scene loading failed: ${failure.message}` }]);
   });
 
   describe("a graphics context lost in a scene load", () => {

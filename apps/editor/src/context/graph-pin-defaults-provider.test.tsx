@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AssetCreateProvider } from "@haptic/editor-kit";
 import type { PinType } from "@haptic/scripting";
-import { GraphEditor, type PinDefaultEditorRequest } from "@haptic/graph-ui";
+import { GraphEditor, PinDefaultEditorContext, type PinDefaultEditorRequest } from "@haptic/graph-ui";
 import type { SerializedGraph } from "@haptic/core";
 import { GraphPinDefaultEditor, GraphPinDefaultsProvider, type GraphPinDefaultCatalogs } from "./graph-pin-defaults-provider";
+import { useDataEntryPaths } from "./data-tree-catalog-context";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -281,4 +282,63 @@ describe("project-backed inline pin defaults", () => {
     fireEvent.click(option);
     expect(input.onChange).toHaveBeenCalledWith({ Name: "Jump", Asset: "vehicle-jump" });
   });
+});
+
+it("draws the Tree and Entry pickers on a Data Tree Entry pin, and stores the picked entry with its id", async () => {
+  const onChange = vi.fn();
+  const graph: SerializedGraph = { nodes: [{ id: "break", type: "struct.break", position: { x: 0, y: 0 }, data: {
+    __nodeType: "struct.break", structGuid: "engine:DataTreeEntry", "default:in": { Tree: "items", Entry: "" },
+    __pins: [{ id: "in", name: "In", direction: "in", kind: "data", type: { kind: "structRef", guid: "engine:DataTreeEntry" } }],
+  } }], edges: [] };
+  render(<GraphPinDefaultsProvider><GraphEditor initialGraph={graph} onChange={onChange} /></GraphPinDefaultsProvider>);
+  expect(screen.getByTestId("property-break:in:break:in:Tree").textContent).toContain("Items");
+  fireEvent.click(screen.getByTestId("property-break:in:Entry"));
+  fireEvent.click(await screen.findByTestId("search-item-Sword"));
+  await waitFor(() => expect((onChange.mock.lastCall?.[0] as SerializedGraph | undefined)?.nodes[0]?.data["default:in"])
+    .toEqual({ Tree: "items", Entry: "Sword", EntryId: "stable-sword" }));
+});
+
+it("draws the entry picker on the Entry pin of Make Data Tree Entry, which stores a plain path", async () => {
+  const onChange = vi.fn();
+  const graph: SerializedGraph = { nodes: [{ id: "make", type: "struct.make", position: { x: 0, y: 0 }, data: {
+    __nodeType: "struct.make", structGuid: "engine:DataTreeEntry", "default:Tree": "items",
+    __pins: [
+      { id: "Tree", name: "Tree", direction: "in", kind: "data", type: { kind: "assetRef", assetType: "DataTree" } },
+      { id: "Entry", name: "Entry", direction: "in", kind: "data", type: { kind: "string" } },
+    ],
+  } }], edges: [] };
+  render(<GraphPinDefaultsProvider><GraphEditor initialGraph={graph} onChange={onChange} /></GraphPinDefaultsProvider>);
+  fireEvent.click(screen.getByTestId("property-make:Entry"));
+  fireEvent.click(await screen.findByTestId("search-item-Sword"));
+  await waitFor(() => expect((onChange.mock.lastCall?.[0] as SerializedGraph | undefined)?.nodes[0]?.data["default:Entry"]).toBe("Sword"));
+});
+
+it("draws a Data Tree Entry pin's preview, where no picker is drawn, by the entry's current path", () => {
+  const graph: SerializedGraph = { nodes: [{ id: "break", type: "struct.break", position: { x: 0, y: 0 }, data: {
+    __nodeType: "struct.break", structGuid: "engine:DataTreeEntry", "default:in": { Tree: "items", Entry: "Old Sword", EntryId: "stable-sword" },
+    __pins: [{ id: "in", name: "In", direction: "in", kind: "data", type: { kind: "structRef", guid: "engine:DataTreeEntry" } }],
+  } }], edges: [] };
+  render(<GraphPinDefaultsProvider><PinDefaultEditorContext.Provider value={undefined}><GraphEditor initialGraph={graph} onChange={vi.fn()} /></PinDefaultEditorContext.Provider></GraphPinDefaultsProvider>);
+  expect(screen.getByText("Sword")).toBeTruthy();
+});
+
+it("hands its readers the same entry paths while only values change, without writing any out", () => {
+  const seen: unknown[] = [];
+  const Reader = () => { seen.push(useDataEntryPaths()); return null; };
+  const show = () => <GraphPinDefaultsProvider><Reader /></GraphPinDefaultsProvider>;
+  const edit = (name: string, x: number) => {
+    documents.openDocuments = [{ ref: { kind: "data-tree", path: "assets/Items.hasset" }, content: { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "stable-sword", parentId: null, name, values: { x } }] } }];
+  };
+  edit("Sword", 1);
+  const view = render(show());
+  const stringify = vi.spyOn(JSON, "stringify");
+  edit("Sword", 2);
+  view.rerender(show());
+  expect(seen.at(-1)).toBe(seen[0]);
+  edit("Blade", 2);
+  view.rerender(show());
+  expect(seen.at(-1)).toEqual({ items: { name: "Items", paths: { "stable-sword": "Blade" } } });
+  const written = stringify.mock.calls.filter(([value]) => seen.includes(value));
+  stringify.mockRestore();
+  expect(written).toEqual([]);
 });

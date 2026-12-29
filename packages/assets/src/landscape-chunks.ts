@@ -1,4 +1,5 @@
 import {
+  bytesToBase64,
   decodeLandscapeBase64ToBytes,
   decodeLandscapeField,
   isLandscapeChunkId,
@@ -7,7 +8,6 @@ import {
   type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
-import { bytesToBase64 } from "./chunk-base64";
 import type { ChunkInput } from "./hasset";
 
 export const LANDSCAPE_CHUNK_KIND = "landscape";

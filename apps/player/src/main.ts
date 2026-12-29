@@ -11,10 +11,11 @@ import { createDecoderPrefetch } from "./decoder-prefetch";
 import { preloadPlayerWorkerPhysics, prewarmPlayerWorker, type PlayerWorkerHost } from "./worker-host";
 import { startPlayerWithEngine } from "./player-engine";
 import { previewConsoleCatalog } from "./console-catalog";
-import type { PlayerTestHandle } from "./boot";
+import type { PlayerDiagnostic, PlayerTestHandle } from "./boot";
 import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from "./hud";
 import { applyPlayerLayout } from "./layout";
 import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
+import { createGameStop } from "./game-stop";
 import { endGameOnQuit } from "./quit";
 import { createStartupRestart } from "./startup-restart";
 import {
@@ -30,6 +31,7 @@ import {
   PREVIEW_READY_MESSAGE,
   PREVIEW_REQUEST_PACK_MESSAGE,
   PREVIEW_STOP_MESSAGE,
+  PREVIEW_STOPPED_MESSAGE,
   isPreviewConsoleRequest,
   createPreviewSaveStorageClient,
 } from "@haptic/exporter";
@@ -60,14 +62,31 @@ const startupRestart = previewMode ? undefined : createStartupRestart();
 const startupAbort = new AbortController();
 /** The build identity a boot failure reports, once the download has read it. */
 let bootManifest: GameManifest | undefined;
-let stopCurrentPlayer: (() => void) | undefined;
+/** What the game has reported to its Preview host, and what this page found wrong after it: the host keeps the newest list alone. */
+let gameDiagnostics: readonly PlayerDiagnostic[] = [];
+const pageDiagnostics: PlayerDiagnostic[] = [];
+function reportToPreviewHost(): void {
+  if (window.parent === window) return;
+  window.parent.postMessage(
+    { type: PREVIEW_DIAGNOSTICS_MESSAGE, diagnostics: [...gameDiagnostics, ...pageDiagnostics] },
+    previewHostOrigin,
+  );
+}
+/** The running game's stop, and its end (Event On End, its saves). */
+const gameStop = createGameStop((error) => {
+  console.error("[player] The game did not stop cleanly.", error);
+  pageDiagnostics.push({ code: "player.cleanup.failed", severity: "error", message: `Player cleanup failed: ${error instanceof Error ? error.message : String(error)}` });
+  reportToPreviewHost();
+});
 // Install before pack loading, fonts or asynchronous Engine initialization.
 window.addEventListener("message", (event) => {
   if (!isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin)) return;
   if (event.data?.type !== PREVIEW_STOP_MESSAGE) return;
   startupAbort.abort();
-  try { stopCurrentPlayer?.(); }
-  finally { rootEl().dataset.booted = "false"; }
+  const stopped = gameStop.stop();
+  rootEl().dataset.booted = "false";
+  // Also after a stop that failed, which `gameStop` reports: the host waits for the answer.
+  void stopped.then(() => window.parent.postMessage({ type: PREVIEW_STOPPED_MESSAGE }, previewHostOrigin));
 });
 
 function rootEl(): HTMLElement {
@@ -211,15 +230,18 @@ async function launchLoaded(
   const receiveSaveMessage = (event: MessageEvent) => previewSaves?.receive(event);
   if (previewSaves) window.addEventListener("message", receiveSaveMessage);
   let layoutObserver: ResizeObserver | null = null;
-  const cleanupPage = () => {
+  const cleanupPage = (ended?: Promise<void>) => {
     if (stopped) return;
     stopped = true;
-    stopCurrentPlayer = undefined;
+    // The ending game still saves through the Preview host.
+    const releaseSaves = () => {
+      window.removeEventListener("message", receiveSaveMessage);
+      previewSaves?.dispose();
+    };
     rootEl().dataset.booted = "false";
     const errors: unknown[] = [];
     for (const release of [
-      () => window.removeEventListener("message", receiveSaveMessage),
-      () => previewSaves?.dispose(),
+      () => gameStop.ending(ended, releaseSaves),
       () => window.removeEventListener("message", onSessionMessage),
       () => window.clearInterval(memoryInterval),
       () => layoutObserver?.disconnect(),
@@ -246,7 +268,7 @@ async function launchLoaded(
       hud.applyCommand(command);
       // `quit` stops a standalone game here, and closes a desktop or Android package's window; a Preview host stops its player itself.
       if (command.type === "sessionEnded" && !previewHosted) {
-        queueMicrotask(() => endGameOnQuit(game.manifest.platform, { stop: () => stopCurrentPlayer?.(), closeWindow: () => window.close() }));
+        queueMicrotask(() => endGameOnQuit(game.manifest.platform, { stop: () => { void gameStop.stop(); }, closeWindow: () => window.close() }));
       }
       if (!previewHosted || !PREVIEW_CONSOLE_EVENTS.has(command.type)) return;
       window.parent.postMessage(
@@ -270,11 +292,8 @@ async function launchLoaded(
       });
     },
     onDiagnostic: (diagnostics) => {
-      if (window.parent === window) return;
-      window.parent.postMessage(
-        { type: PREVIEW_DIAGNOSTICS_MESSAGE, diagnostics },
-        previewHostOrigin,
-      );
+      gameDiagnostics = diagnostics;
+      reportToPreviewHost();
     },
   }).catch((error: unknown) => {
     const failures: unknown[] = [error];
@@ -362,18 +381,16 @@ async function launchLoaded(
         if (inspectAgain && !stopped) refreshActorCatalog();
       });
   };
-  const stop = () => {
+  const stop = async () => {
     if (stopped) return;
     let result: ReturnType<typeof session.stop>;
     try { result = session.stop(); } finally { cleanupPage(); }
-    if (window.parent !== window && result.diagnostics.length > 0) {
-      window.parent.postMessage(
-        { type: PREVIEW_DIAGNOSTICS_MESSAGE, diagnostics: result.diagnostics },
-        previewHostOrigin,
-      );
+    if (result.diagnostics.length > 0) {
+      gameDiagnostics = result.diagnostics;
+      reportToPreviewHost();
     }
   };
-  stopCurrentPlayer = stop;
+  gameStop.started(stop);
   function onSessionMessage(event: MessageEvent) {
     if (!isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin))
       return;

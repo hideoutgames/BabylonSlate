@@ -212,6 +212,13 @@ describe("flattenPrefabComponents", () => {
       ["arm", 1, false],
     ]);
   });
+
+  it("finds a component by its words in another order", () => {
+    const arm = { ...createMeshComponent("arm", "box"), name: "Left Arm" };
+    const leg = { ...createMeshComponent("leg", "box"), name: "Left Leg" };
+    const nodes = flattenPrefabComponents([arm, leg], new Set(), undefined, undefined, "arm left");
+    expect(nodes.map((node) => node.id)).toEqual([PREFAB_ROOT_ID, "arm"]);
+  });
 });
 
 describe("ActorPrefabPanel", () => {

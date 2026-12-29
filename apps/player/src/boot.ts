@@ -5,24 +5,21 @@ import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { applySnapshotTick, createSessionBoundaryClient, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
+import { applySnapshotTick, createSessionBoundaryClient, endGameWorker, gameLoadControl, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
 import { encodeInputEvents } from "@haptic/input";
 import { attachInputCapture } from "@haptic/input/dom";
-import { parseAnimGraphDocument } from "@haptic/anim-graph";
-import {
-  parseBehaviourTreeDocument,
-  parseBlackboardDocument,
-} from "@haptic/behaviour-tree";
 import {
   applyRuntimeSourceControl,
+  bootRuntimeInProcess,
   createSceneSourceHost,
-  createPlayBootCoordinator,
-  createPlayPauseGate,
   createRuntimeFromLoad,
   captureConsoleLogs,
   diagnosticSourceKey,
+  readinessToRuntime,
   ReliantLoads,
+  runtimePort,
+  viewToRuntimeCallbacks,
   type RuntimeDriver,
 } from "@haptic/runtime";
 import {
@@ -31,6 +28,7 @@ import {
   installModelSources,
   createSceneLoadReadiness,
   createSceneStreamingReadiness,
+  sceneLoadFailure,
   navDebugBlockersFromActors,
   postProcessDiagnosticMessage,
   publishGameSceneLoading,
@@ -101,6 +99,8 @@ const PINNED_DIAGNOSTICS = 100;
 /** The most often an unanswered frame signal is logged, as in Play. */
 const FRAME_STALL_LOG_INTERVAL_MS = 10_000;
 
+export type PlayerStopResult = { diagnostics: PlayerDiagnostic[]; ended: Promise<void> };
+
 export type PlayerBootHandle = {
   previewDiagnostics?: PlayerPreviewDiagnosticPorts;
   ticks: () => number;
@@ -120,7 +120,11 @@ export type PlayerBootHandle = {
     line: string,
   ) => Promise<{ success: boolean; output: string }>;
   inspectWorld: () => Promise<DebugInspectSnapshot>;
-  stop: () => { diagnostics: PlayerDiagnostic[] };
+  /**
+   * Stops the game as editor Play's Stop does: the view goes at once, and Event On End runs. `ended` settles once the
+   * game has ended and can write no more saves; `diagnostics` is live until then.
+   */
+  stop: () => PlayerStopResult;
 };
 
 /**
@@ -153,9 +157,11 @@ export type PlayerBootOptions = {
    * Runs after every player resource has attempted cleanup, including startup
    * rollback. `viewReleased` is present once a view was created: a shared-Engine
    * view releases its Scene only after native work settles, so the shared
-   * Engine must stay alive until that promise settles.
+   * Engine must stay alive until that promise settles. `gameEnded` is present
+   * when the game is still ending (`PlayerBootHandle.stop`): `saveStorage` must
+   * answer until it settles.
    */
-  onStopped?: (viewReleased?: Promise<void>) => void;
+  onStopped?: (viewReleased?: Promise<void>, gameEnded?: Promise<void>) => void;
   onRenderOutputChanged?: (settings: RenderSettings) => void;
   onStats?: (stats: PlayerHudStats) => void;
   /** Whether the host's Stats show more than the frame rate; memory, object counts and render timings are read only then. */
@@ -191,9 +197,10 @@ export function startPlayer(options: PlayerBootOptions): PlayerBootHandle {
   // First acquired, last released: the backend owner must outlive every view,
   // including a shared-Engine view's deferred Scene release.
   let viewReleased: Promise<void> | undefined;
-  own(() => options.onStopped?.(viewReleased));
+  let gameEnded: Promise<void> | undefined;
+  own(() => options.onStopped?.(viewReleased, gameEnded));
   try {
-    return initializePlayer(options, own, releaseAll, (released) => { viewReleased = released; });
+    return initializePlayer(options, own, releaseAll, (released) => { viewReleased = released; }, (ended) => { gameEnded = ended; });
   } catch (error) {
     const errors = releaseAll();
     if (errors.length) throw new AggregateError([error, ...errors], "Player startup and cleanup failed.", { cause: error });
@@ -206,6 +213,7 @@ function initializePlayer(
   own: (cleanup: () => void) => () => void,
   releaseAll: () => unknown[],
   onViewReleased: (released: Promise<void>) => void,
+  onGameEnding: (ended: Promise<void>) => void,
 ): PlayerBootHandle {
   const { canvas, game } = options;
   own(() => game.dispose?.());
@@ -260,10 +268,7 @@ function initializePlayer(
   });
 
   own(() => consoleHost.dispose());
-  const publishScalabilityStatus = (acknowledgement: ScalabilityAcknowledgement) => {
-    if (worker) worker.postControl({ type: "scalabilityStatus", acknowledgement });
-    else runtime?.applyScalabilityStatus(acknowledgement);
-  };
+  const port = runtimePort(() => worker, () => runtime);
   let runtimeOutput = manifest.render;
   const sessionFrameCap = resolvePlayFrameCap(manifest.playFrameCap);
   /** Set once the view exists: a runtime output change that extends the framebuffer resizes it. */
@@ -426,70 +431,7 @@ function initializePlayer(
       // Stamped with the frame it travels in.
       else input?.ring.push({ kind: "touchAxis", controlId, value, tick: frames.serial + 1 });
     },
-    onSceneLayerScroll: (event) => {
-      const control = { type: "sceneLayerScroll" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerScroll(event.layerId, event.actorId, event.componentId, event.deltaX, event.deltaY);
-    },
-    onSceneLayerControl: (event) => {
-      const control = { type: "sceneLayerControl" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerControl(control);
-    },
-    onSceneLayerFocusNavigate: (reverse) => {
-      const control = { type: "sceneLayerFocusNavigate" as const, reverse };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerFocusNavigate(reverse);
-    },
-    onSceneLayerPointer: (event) => {
-      const control = { type: "sceneLayerPointer" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerPointer(control);
-    },
-    onSceneLayerView: (layerId, view) => {
-      const control = { type: "sceneLayerView" as const, layerId, view: { width: view.width, height: view.height, center: [view.center[0], view.center[1]] as [number, number] } };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerView(layerId, view);
-    },
-    onGameView: (view) => {
-      if (worker) worker.postControl({ type: "gameView", view });
-      else runtime?.applyGameView(view);
-    },
-    onSceneLayerResize: (size) => {
-      const control = { type: "sceneLayerResize" as const, ...size };
-      if (worker) worker.postControl(control);
-      else
-        runtime?.applySceneLayerResize(
-          size.outputWidth,
-          size.outputHeight,
-          size.canvasWidth,
-          size.canvasHeight,
-          size.safeAreaInsets,
-        );
-    },
-    onAudioVoiceEnded: (voiceId, dropped) => {
-      const control = { type: "audioVoiceEnded" as const, voiceId, ...(dropped ? { dropped: true } : {}) };
-      if (worker) worker.postControl(control);
-      else runtime?.applyAudioVoiceEnded(control);
-    },
-    onParticlePlaybackEnded: (report) => {
-      const control = { type: "particlePlaybackEnded" as const, ...report };
-      if (worker) worker.postControl(control);
-      else runtime?.applyParticlePlaybackEnded(control);
-    },
-    onScalabilityApplied: publishScalabilityStatus,
-    onRagdollPoseCaptured: (result) => {
-      if (worker) worker.postControl(result);
-      else runtime?.applyRagdollPoseCaptured(result);
-    },
-    onAnimVisibility: (visible, maxSlotId) => {
-      if (worker) worker.postControl({ type: "animVisibility", visible, maxSlotId });
-      else runtime?.setAnimVisibility(visible, maxSlotId);
-    },
-    onInsideFrustum: (inside, maxWatchId, serial) => {
-      if (worker) worker.postControl({ type: "insideFrustum", inside, maxWatchId, serial });
-      else runtime?.applyInsideFrustum(inside, serial);
-    },
+    ...viewToRuntimeCallbacks(port),
     onSharedSnapshotTick: (tickIndex) => {
       lastWorkerTickIndex = tickIndex;
       ticks = tickIndex;
@@ -568,12 +510,14 @@ function initializePlayer(
   }));
   // The game's Global Parameter defaults, which its Materials and Particle Graphs draw until set.
   setGlobalParameterCatalog(content.globalParameterCatalog);
-  const loadControl = {
-    sessionMode: options.previewDiagnostics ? "preview" as const : "play" as const,
+  const loopGuard = loopGuardLoadFields(manifest);
+  const loadControl = gameLoadControl({
+    sessionMode: options.previewDiagnostics ? "preview" : "play",
     sessionGeneration: 0,
-    ...sessionFrameCap,
+    frameCap: sessionFrameCap.frameCap,
+    frameCapAutomatic: sessionFrameCap.frameCapAutomatic,
     // The view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
-    frameSource: "host" as const,
+    frameSource: "host",
     garbageCollectionIntervalSeconds: manifest.garbageCollectionIntervalSeconds,
     physicsRate: manifest.physicsRate,
     maxPhysicsStepsPerFrame: manifest.maxPhysicsStepsPerFrame,
@@ -586,7 +530,6 @@ function initializePlayer(
     seed: newSessionSeed(),
     thirdPartyNoticesUrl: pageFileUrl("legal/THIRD-PARTY-NOTICES.txt"),
     saveGame: manifest.saveGame,
-    type: "load" as const,
     sceneAssetGuid: startup,
     scene,
     physicsWorld: manifest.physicsWorld,
@@ -600,9 +543,10 @@ function initializePlayer(
     focusNavigation: manifest.focusNavigation,
     sceneLayerPostProcessStack: manifest.sceneLayerPostProcessStack,
     pixelsPerUnit: content.pixelsPerUnit,
-    ...(pixelMatched ? { pixelMatchedCameras: true } : {}),
+    pixelMatchedCameras: pixelMatched || undefined,
     texturePixelSizes: Object.fromEntries(content.texturePixelSizes),
     // This page measures the layout fonts once its Font faces load, after the game starts (below): layers wait for them.
+    text2dLayoutFonts: undefined,
     text2dLayoutFontsPending: true,
     gravity: scene.settings.gravity,
     collisionPresets: manifest.collisionPresets,
@@ -617,12 +561,14 @@ function initializePlayer(
       return classId ? [[classId, entry.guid]] : [];
     })),
     consoleCommands: manifestConsoleCommands(manifest, game.scripts),
-    ...(manifest.extensionLibraries?.length ? { extensionLibraries: manifest.extensionLibraries } : {}),
-    ...(game.acquireScene ? { sceneCatalog: manifest.assets.filter(entry => entry.type === "Scene").map(entry => ({ guid: entry.guid, name: entry.name ?? entry.guid })) } : {}),
+    extensionLibraries: manifest.extensionLibraries?.length ? manifest.extensionLibraries : undefined,
+    sceneCatalog: game.acquireScene ? manifest.assets.filter(entry => entry.type === "Scene").map(entry => ({ guid: entry.guid, name: entry.name ?? entry.guid })) : undefined,
     sceneLayers,
     sceneNavmeshBytes: Object.fromEntries(content.navmeshByScene),
-    ...(content.componentChunks.size > 0 ? { sceneComponentChunks: Object.fromEntries(content.componentChunks) } : {}),
-    ...loopGuardLoadFields(manifest),
+    sceneComponentChunks: content.componentChunks.size > 0 ? Object.fromEntries(content.componentChunks) : undefined,
+    includeDebugCommands: loopGuard.includeDebugCommands,
+    infiniteLoopDetection: loopGuard.infiniteLoopDetection,
+    loopCount: loopGuard.loopCount,
     // Export compiles with stripDevelopmentOnly exactly when bundleDebugger is false: trace and cursor debug lines go with it.
     traceDebugDraw: manifest.bundleDebugger,
     audioAssetGuids: manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
@@ -632,11 +578,23 @@ function initializePlayer(
     renderTargets: Object.fromEntries(content.renderTargets),
     renderTargetTextures: Object.fromEntries(content.renderTargetTextures),
     animClipCatalog: content.animClipCatalog,
-  };
+    // Editor sessions only: Simulation's edits, errors and breakpoints, what the package leaves out, and a debugging aid.
+    deferMaterialEdits: undefined,
+    simulationAssetGuids: undefined,
+    pauseOnErrors: undefined,
+    breakpoints: undefined,
+    unpackagedAssetCatalog: undefined,
+    verifySnapshotPublishes: undefined,
+  });
 
   let ticks = 0;
   let lastWorkerTickIndex = 0;
   let halted = false;
+  /** A deliberate Stop runs the game's end: its saves, logs and diagnostics still arrive. Never set by a failure. */
+  let ending = false;
+  /** Settles once the stopped game can write no more saves. */
+  let gameEnded: Promise<void> = Promise.resolve();
+  let finishWorkerStop: (() => void) | undefined;
   let lifecyclePaused = false;
   /** The game's frames, one per presented frame of the view's game-frame cadence, with the input captured since the last. */
   const frames = new HostFrameDriver({
@@ -726,7 +684,7 @@ function initializePlayer(
   };
   const pauseState = createPlayerPauseState();
   let detachLifecycle = () => {};
-  let pauseGate: ReturnType<typeof createPlayPauseGate> | null = null;
+  let pauseGate: ReturnType<typeof bootRuntimeInProcess>["pauseGate"] | null = null;
   let resetBoot = () => {};
   let hudStats: PlayerHudStats | undefined;
   let snapBuf = new Float32Array(snapshotFloatCount(256));
@@ -769,7 +727,7 @@ function initializePlayer(
   };
 
   const haltPlayback = () => {
-    if (!halted) stopPlayer();
+    if (!halted) stopPlayer(true);
   };
   // The newest error the worker reported, with its stack: a worker that then dies has nothing better to say.
   let lastWorkerError: { message: string; stack?: string } | undefined;
@@ -801,20 +759,15 @@ function initializePlayer(
     publishGameSceneLoading(loadingRoot, state);
   let hostSceneGuid: string | null = startup;
   let receivedActiveScene = false;
+  const tellGame = readinessToRuntime(port);
   const sceneReadiness = createSceneLoadReadiness({
     handle,
     loading: {
       acquire: () => () => {},
       progress: publishSceneLoading,
       paint: (signal) => waitForGameLoadingPaint(handle.engine, signal),
-      layerPainted: ({ layerId, layerLoadId }) => {
-        worker?.postControl({ type: "sceneLayerLoadingPainted", layerId, layerLoadId });
-        runtime?.notifySceneLayerLoadingPainted(layerId, layerLoadId);
-      },
-      painted: ({ sceneAssetGuid, sceneLoadId }) => {
-        worker?.postControl({ type: "sceneLoadingPainted", sceneAssetGuid, sceneLoadId });
-        runtime?.notifySceneLoadingPainted(sceneAssetGuid, sceneLoadId);
-      },
+      layerPainted: tellGame.layerPainted,
+      painted: tellGame.painted,
     },
     activate: ({ sceneAssetGuid }) => {
       if (!applyPlayerActiveScene(handle, game.scenes, { type: "activeScene", sceneAssetGuid }, hostSceneGuid, receivedActiveScene, content.audioReverbByScene)) {
@@ -824,32 +777,23 @@ function initializePlayer(
       hostSceneGuid = sceneAssetGuid;
       receivedActiveScene = true;
     },
-    onProgress: ({ sceneAssetGuid, sceneLoadId }, progress) => {
-      worker?.postControl({ type: "sceneLoadProgress", sceneAssetGuid, sceneLoadId, progress });
-      runtime?.notifySceneLoadProgress(sceneAssetGuid, sceneLoadId, progress);
-    },
-    onReady: ({ sceneAssetGuid, sceneLoadId }) => {
+    onProgress: tellGame.progress,
+    onReady: (scene) => {
       if (startupLoading) {
         startupLoading = false;
+        // From here on the game runs: an uncaught error is reported, and the game goes on.
+        worker?.gameRunning();
         options.startupRestart?.end();
       }
-      worker?.postControl({ type: "sceneModelsReady", sceneAssetGuid, sceneLoadId });
-      runtime?.notifySceneModelsReady(sceneAssetGuid, sceneLoadId);
+      tellGame.ready(scene);
     },
-    onLayerReady: ({ layerId, layerLoadId }) => {
-      worker?.postControl({ type: "sceneLayerReady", layerId, layerLoadId });
-      runtime?.notifySceneLayerReady(layerId, layerLoadId);
-    },
+    onLayerReady: tellGame.layerReady,
     onFailed: (scene, error) => {
       if (restartStartup(error)) return;
       // Standalone hosts have no parent preview channel. Keep the underlying
       // exception visible as well as the structured lifecycle diagnostic.
       console.error("[player] Scene loading failed.", error);
-      recordDiagnostic({
-        message: `Scene loading failed: ${error instanceof Error ? error.message : String(error)}`,
-        severity: "error",
-        code: "scene.load.failed",
-      });
+      recordDiagnostic({ ...sceneLoadFailure(scene, error), severity: "error" });
       const sceneLoadPhase = loadingRoot.dataset.sceneLoadPhase;
       try { options.onDiagnostic?.(diagnostics); }
       finally { haltWithError({ kind: "sceneLoad", error, sceneGuid: scene.sceneAssetGuid, sceneLoadPhase }); }
@@ -858,24 +802,15 @@ function initializePlayer(
   own(() => sceneReadiness.dispose());
   const streamReadiness = createSceneStreamingReadiness({
     handle,
-    onProgress: ({ actorGuid, streamLoadId }, progress) => {
-      worker?.postControl({ type: "sceneStreamProgress", actorGuid, streamLoadId, progress });
-      runtime?.notifySceneStreamProgress(actorGuid, streamLoadId, progress);
-    },
-    onReady: ({ actorGuid, streamLoadId }) => {
-      worker?.postControl({ type: "sceneStreamReady", actorGuid, streamLoadId });
-      runtime?.notifySceneStreamReady(actorGuid, streamLoadId);
-    },
-    onFailed: ({ actorGuid, streamLoadId }, error) => {
-      const message = error instanceof Error ? error.message : String(error);
-      worker?.postControl({ type: "sceneStreamFailed", actorGuid, streamLoadId, message });
-      runtime?.notifySceneStreamFailed(actorGuid, streamLoadId, message);
-    },
+    onProgress: tellGame.streamProgress,
+    onReady: tellGame.streamReady,
+    onFailed: tellGame.streamFailed,
   });
   own(() => streamReadiness.dispose());
   const saveStorage = options.saveStorage ?? createSaveGameStorage();
   const saveServer = createSaveStorageServer(saveStorage, (response) => worker?.postControl({ type: "saveStorageResponse", response }));
-  own(() => saveServer.dispose());
+  // The ending game disposes it once its worker has written its last save.
+  own(() => { if (!finishWorkerStop) saveServer.dispose(); });
   const syncMap = <K, V>(target: Map<K, V>, source: ReadonlyMap<K, V>) => {
     target.clear();
     for (const [key, value] of source) target.set(key, value);
@@ -1208,8 +1143,38 @@ function initializePlayer(
     if (worker) worker.postControl(control);
     else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
   });
+  /** Records a diagnostic the game reported, and returns its stack. */
+  const receiveDiagnostic = (command: Record<string, unknown>): string | undefined => {
+    const stack = typeof command.stack === "string" ? command.stack : undefined;
+    recordDiagnostic({
+      message: String(command.message ?? ""),
+      severity: String(command.severity ?? "error"),
+      code: typeof command.code === "string" ? command.code : undefined,
+      assetGuid: command.assetGuid as string | undefined,
+      graphId: command.graphId as string | undefined,
+      nodeId: command.nodeId as string | undefined,
+      btNodeId: command.btNodeId as string | undefined,
+      bodyLine:
+        typeof command.bodyLine === "number" ? command.bodyLine : undefined,
+      bodyColumn: typeof command.bodyColumn === "number" ? command.bodyColumn : undefined,
+      stack,
+    });
+    return stack;
+  };
   const onCommand = (command: { type: string } & Record<string, unknown>) => {
     if (diagnosticListeners) for (const listener of diagnosticListeners) listener(command);
+    // As in Play, only the end of a stopped game still counts: its saves, what it logs and what it reports.
+    if (halted) {
+      if (command.type === "saveStorageRequest") saveServer.receive(command.request as import("@haptic/core").SaveStorageRequest);
+      else if (command.type === "runtimeStopped") finishWorkerStop?.();
+      else if (ending && command.type === "log") options.onConsoleEvent?.(command);
+      else if (ending && command.type === "diagnostic") {
+        options.onConsoleEvent?.(command);
+        receiveDiagnostic(command);
+        options.onDiagnostic?.(diagnostics);
+      }
+      return;
+    }
     if (command.type === "sessionBoundaryResult") { boundaryClient?.receive(command as SessionBoundaryResult & { type: string }); return; }
     if (command.type === "assetSourcesReady") {
       const requestId = Number(command.requestId);
@@ -1221,7 +1186,6 @@ function initializePlayer(
     if (sceneSources?.receive(command as never)) return;
     if (command.type === "saveStorageRequest") { saveServer.receive(command.request as import("@haptic/core").SaveStorageRequest); return; }
     bridgeRate.note();
-    if (halted) return;
     if (command.type === "requestComplexCollision") { answerComplexCollision(String(command.assetGuid)); return; }
     if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests as import("@haptic/core").Text2DGlyphRequest[]); return; }
     if (command.type === "simulationBlocking") handle.setSceneStreamingPaused(command.blocking === true);
@@ -1289,20 +1253,7 @@ function initializePlayer(
       );
     }
     if (command.type === "diagnostic") {
-      const stack = typeof command.stack === "string" ? command.stack : undefined;
-      recordDiagnostic({
-        message: String(command.message ?? ""),
-        severity: String(command.severity ?? "error"),
-        code: typeof command.code === "string" ? command.code : undefined,
-        assetGuid: command.assetGuid as string | undefined,
-        graphId: command.graphId as string | undefined,
-        nodeId: command.nodeId as string | undefined,
-        btNodeId: command.btNodeId as string | undefined,
-        bodyLine:
-          typeof command.bodyLine === "number" ? command.bodyLine : undefined,
-        bodyColumn: typeof command.bodyColumn === "number" ? command.bodyColumn : undefined,
-        stack,
-      });
+      const stack = receiveDiagnostic(command);
       if (String(command.severity ?? "error") === "error") lastWorkerError = { message: String(command.message ?? ""), stack };
       try { options.onDiagnostic?.(diagnostics); } finally {
         if (shouldHaltPlayerOnDiagnostic(command.code)) {
@@ -1321,7 +1272,7 @@ function initializePlayer(
     if (prewarmed?.failed()) { prewarmed.terminate(); prewarmed = undefined; }
     const ownedWorker = prewarmed ?? createPlayerWorkerHost();
     worker = ownedWorker;
-    releaseWorker = own(() => ownedWorker.terminate());
+    releaseWorker = own(() => { if (!finishWorkerStop) ownedWorker.terminate(); });
     worker.onError((error) => {
       if (halted) return;
       recordDiagnostic({ code: "player.worker.failed", severity: "error", message: error.message });
@@ -1366,66 +1317,14 @@ function initializePlayer(
     runtime = inProcess;
     publishAssetStates();
     own(() => inProcess.stop());
-    pauseGate = createPlayPauseGate({
-      pause: () => inProcess.pause(),
-      resume: () => inProcess.resume(),
-    });
-    const boot = createPlayBootCoordinator();
-    resetBoot = () => boot.reset();
-    if (game.scripts.length > 0) {
-      boot.queueScripts(inProcess, game.scripts, []);
-    }
-    for (const entry of content.animGraphs) {
-      const document = parseAnimGraphDocument(entry.document);
-      if (document) inProcess.registerAnimGraph(entry.guid, document);
-    }
-    for (const entry of content.behaviourTrees) {
-      const document = parseBehaviourTreeDocument(entry.document);
-      if (document) inProcess.registerBehaviourTree(entry.guid, document);
-    }
-    for (const entry of content.blackboards) {
-      const document = parseBlackboardDocument(entry.document);
-      if (document) inProcess.registerBlackboard(entry.guid, document);
-    }
-    inProcess.registerWaterContent(content.waterPayloads);
-    if (content.tilemapPayloads.size > 0 || content.tilesetPayloads.size > 0) {
-      inProcess.registerTileContent({
-        tilemaps: content.tilemapPayloads,
-        tilesets: content.tilesetPayloads,
-        pixelsPerUnit: content.pixelsPerUnit,
-      });
-    }
-    if (
-      content.spritePayloads.size > 0 ||
-      content.spriteAnimationPayloads.size > 0
-    ) {
-      inProcess.registerSpriteContent({
-        sprites: content.spritePayloads,
-        spriteAnimations: content.spriteAnimationPayloads,
-        pixelsPerUnit: content.pixelsPerUnit,
-      });
-    }
-    if (content.modelPayloads.size > 0) {
-      inProcess.registerModelContent({
-        models: content.modelPayloads,
-        complexMeshes: content.complexMeshes,
-      });
-    }
-    if (content.navmeshBytes && content.navmeshBytes.byteLength > 0) {
-      boot.queueNavMesh(inProcess, content.navmeshBytes);
-    }
-    void pauseGate
-      .beginPlay((onStarted) => boot.play(inProcess, onStarted))
-      .catch((error: unknown) => {
-        if (!halted) inProcess.reportError(error);
-      });
+    ({ pauseGate, resetBoot } = bootRuntimeInProcess(inProcess, packedBootControls(content, game.scripts), () => halted));
   }
   // The load is marked `text2dLayoutFontsPending`, so no layer is ready before the first measure arrives.
   void measureLayoutFonts();
   // The view size too: two-finger drags, cursor projection and Scene Layers measure against it.
   handle.publishSceneLayerSize();
   const initialScalability = handle.scalabilityStatus?.();
-  if (initialScalability) publishScalabilityStatus(initialScalability);
+  if (initialScalability) port.send({ type: "scalabilityStatus", acknowledgement: initialScalability });
 
   if (halted) return playerHandle();
   input = attachInputCapture(canvas, {
@@ -1518,10 +1417,27 @@ function initializePlayer(
     if (!held) frames.resetClock();
   };
 
-  function stopPlayer(): { diagnostics: PlayerDiagnostic[] } {
+  /**
+   * Releases the player. `failed` (the error screen, the startup restart) ends the worker at once; a deliberate Stop lets
+   * the game run its end first, and only the worker and the save server wait for it.
+   */
+  function stopPlayer(failed = false): PlayerStopResult {
+    if (!halted && !failed) {
+      halted = ending = true;
+      if (worker) {
+        const stop = endGameWorker(worker, () => { finishWorkerStop = undefined; worker = null; saveServer.dispose(); });
+        finishWorkerStop = stop.finish;
+        gameEnded = stop.ended;
+      } else if (runtime) {
+        // Stopped by its own release, below: its last saves go straight to the storage.
+        const stopping = runtime;
+        gameEnded = Promise.resolve().then(() => stopping.savesSettled()).then(() => {}, () => {});
+      }
+      onGameEnding(gameEnded);
+    }
     halted = true;
     const errors = releaseAll();
-    worker = null;
+    if (!finishWorkerStop) worker = null;
     runtime = null;
     input = null;
     if (errors.length) {
@@ -1529,7 +1445,7 @@ function initializePlayer(
         message: `Player cleanup failed: ${errors.map((error) => error instanceof Error ? error.message : String(error)).join("; ")}` });
       options.onDiagnostic?.(diagnostics);
     }
-    return { diagnostics };
+    return { diagnostics, ended: gameEnded };
   }
 
   function playerHandle(): PlayerBootHandle {
@@ -1583,7 +1499,7 @@ function initializePlayer(
       },
       executeConsoleCommand: (line) => consoleHost.execute(line),
       inspectWorld: () => consoleHost.inspectWorld(),
-      stop: stopPlayer,
+      stop: () => stopPlayer(),
     };
   }
   return playerHandle();

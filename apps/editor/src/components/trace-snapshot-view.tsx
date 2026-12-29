@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useMemo, type ReactNode } from "react";
 import type { TracePayload } from "@haptic/debugger";
 import {
@@ -96,10 +97,10 @@ export function TraceSnapshotView({
   }, [frame, previousFrame, previous, parsed, roots]);
   /** The changes a search finds, each under the object it belongs to. */
   const changeRows = useMemo(() => {
-    const query = state.query.trim().toLowerCase();
+    const words = searchWords(state.query);
     const groups = new Map<string, typeof changes>();
     for (const change of changes) {
-      if (!change.text.includes(query)) continue;
+      if (!holdsSearchWords(change.text, words)) continue;
       const entries = groups.get(change.owner);
       if (entries) entries.push(change);
       else groups.set(change.owner, [change]);

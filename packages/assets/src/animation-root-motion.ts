@@ -1,3 +1,4 @@
+import { multiplyQuatTuplesRaw } from "@haptic/core";
 import { accessorValues, GltfGeometryUnreadableError, multiplyMat, nodeMatrix } from "./glb-geometry";
 import { gltfAnimationClips, splitGlbJsonBin } from "./importers/glb-parse";
 
@@ -132,17 +133,6 @@ function matrixRotation(m: Float64Array): number[] {
   return [(r02 + r20) / s, (r12 + r21) / s, s / 4, (r10 - r01) / s];
 }
 
-function multiplyQuat(a: readonly number[], b: readonly number[]): number[] {
-  const [ax, ay, az, aw] = a as [number, number, number, number];
-  const [bx, by, bz, bw] = b as [number, number, number, number];
-  return [
-    aw * bx + ax * bw + ay * bz - az * by,
-    aw * by - ax * bz + ay * bw + az * bx,
-    aw * bz + ax * by - ay * bx + az * bw,
-    aw * bw - ax * bx - ay * by - az * bz,
-  ];
-}
-
 const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
 
 /**
@@ -222,12 +212,12 @@ export function extractAnimationRootMotion(
       parent[1]! * t[0]! + parent[5]! * t[1]! + parent[9]! * t[2]! + parent[13]!,
       parent[2]! * t[0]! + parent[6]! * t[1]! + parent[10]! * t[2]! + parent[14]!,
     ];
-    const turn = multiplyQuat(parentRotation, r);
+    const turn = multiplyQuatTuplesRaw(parentRotation, r);
     origin ??= position;
     firstTurn ??= turn;
     // The turn since the first sample, and its twist about Y.
     const inverseFirst = [-firstTurn[0]!, -firstTurn[1]!, -firstTurn[2]!, firstTurn[3]!];
-    const delta = multiplyQuat(turn, inverseFirst);
+    const delta = multiplyQuatTuplesRaw(turn, inverseFirst);
     let degrees = (2 * Math.atan2(delta[1]!, delta[3]!) * 180) / Math.PI;
     // Unwrapped, so a full turn reads as 360 rather than jumping back.
     while (degrees - previousYaw > 180) degrees -= 360;

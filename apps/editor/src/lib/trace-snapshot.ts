@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import type { TraceFrame } from "@haptic/debugger";
 import { humanizePropertyLabel } from "@haptic/editor-kit";
 import { inspectNodeName } from "./play-inspect-tree";
@@ -382,30 +383,31 @@ export function flattenTraceSnapshot(
   expanded: ReadonlySet<string>,
   query: string,
 ): TraceSnapshotRow[] {
-  const q = query.trim().toLowerCase();
+  const words = searchWords(query);
+  const searching = words.length > 0;
   const matches = new Set<string>();
   const mark = (node: TraceValueNode): boolean => {
-    const own =
-      `${node.label} ${node.path} ${node.children.length ? "" : exactTraceValue(node.value)}`
-        .toLowerCase()
-        .includes(q);
+    const own = holdsSearchWords(
+      `${node.label} ${node.path} ${node.children.length ? "" : exactTraceValue(node.value)}`.toLowerCase(),
+      words,
+    );
     let childMatches = false;
     for (const child of node.children)
       childMatches = mark(child) || childMatches;
     if (own || childMatches) matches.add(node.id);
     return own || childMatches;
   };
-  if (q) roots.forEach(mark);
+  if (searching) roots.forEach(mark);
   const rows: TraceSnapshotRow[] = [];
   const visit = (
     node: TraceValueNode,
     depth: number,
     parentMatches = false,
   ) => {
-    if (q && !parentMatches && !matches.has(node.id)) return;
+    if (searching && !parentMatches && !matches.has(node.id)) return;
     const ownMatch =
-      !!q && `${node.label} ${node.path}`.toLowerCase().includes(q);
-    const open = q ? true : expanded.has(node.id);
+      searching && holdsSearchWords(`${node.label} ${node.path}`.toLowerCase(), words);
+    const open = searching ? true : expanded.has(node.id);
     // Copying the node would build its children; a row reads them only when asked.
     rows.push({
       id: node.id,

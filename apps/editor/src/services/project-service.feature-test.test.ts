@@ -3,6 +3,7 @@ import { projectPathDiagnostics, projectRootFilePaths } from "../lib/project-pat
 import {
   documentId,
   documentKindForAssetType,
+  isInputAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
   OVERLAY_SURFACE_SIZE,
   componentRenderTransformOf,
@@ -116,6 +117,7 @@ import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { ProjectService } from "./project-service";
 import { classIdForGraphPath } from "./script-compiler";
 import { SourceControlService } from "./source-control-service";
+import { compileBothWays } from "../testing/compile-both-ways";
 import { emptySaveStorage, runProjectScene } from "../testing/run-project-scene";
 
 /** Three seconds of Play: past every probe's Delay, the Game Instance's spawn and console command, and the streamed room. */
@@ -1236,12 +1238,29 @@ describe("FeatureTest starter", () => {
     const startupScripts = new Set(manifest.assets.flatMap((entry) => entry.type === "CompiledScript" && startup.has(entry.guid) ? [entry.classId] : []));
     const named = ["FT_RichTextHintTag", "FT_RichTextTiltEffect", "FT_RichTextRiseMode", "FT_ScriptEaseSquare"];
     // Play loads every Class named only by a string with any Scene (`requiredProjectAssets`).
-    const playClasses = requiredProjectAssets(registry, document).flatMap((guid) => {
+    const playRoots = requiredProjectAssets(registry, document);
+    const playClasses = playRoots.flatMap((guid) => {
       const asset = registry.getByGuid(guid);
       return asset?.header.type === "Class" ? [classIdFromClassAsset(asset)] : [];
     });
     expect(playClasses).toEqual(expect.arrayContaining(named));
     expect(named.filter((classId) => !startupScripts.has(classId))).toEqual([]);
+    // Both start the same assets. Play reads the Input assets beside its roots, and a subsystem Class brings its bases.
+    const starts = manifest.assets.flatMap((entry) => entry.startupRequired && !isInputAssetType(entry.type) ? [entry.guid] : []);
+    expect(starts.length).toBeGreaterThan(named.length);
+    expect(playRoots.filter((guid) => !starts.includes(guid))).toEqual([]);
+    const playStarts = requiredGameAssets(manifest, playRoots);
+    expect(starts.filter((guid) => !playStarts.has(guid))).toEqual([]);
+  }, 300_000);
+
+  it("generates the same code for every script of the exported game as Play does", async () => {
+    const trusted = Object.create(reopened, {
+      extensions: { value: Object.create(reopened.extensions, { assertTrustGatedNodesAllowed: { value: () => {} } }) },
+    }) as ProjectService;
+    const { play, exported } = await compileBothWays(trusted, document);
+    expect(exported.length).toBeGreaterThan(200);
+    expect(exported.map((script) => script.classId)).toEqual(play.map((script) => script.classId));
+    expect(exported.filter((script, index) => JSON.stringify(script) !== JSON.stringify(play[index]))).toEqual([]);
   }, 300_000);
 
   // Each scene plays headlessly as in editor Play: its probes assert what they check, so a broken feature fails here.
@@ -1286,6 +1305,8 @@ describe("FeatureTest starter", () => {
       "FT_LayerSign found its Layer Actor and Scene Layer",
       // Scripting. The Data Probe's report follows every assert in its chain (data, curves, random, tags, Input Mode, Sort Array).
       "Iron Sword: 25 dmg, 3.5 kg (found true, 2 weapons, Math Expression 5)",
+      // Its Data Tree Entry variable names the Sword by id, beside a path no entry has.
+      "Starting Item Weapons/Sword is Iron Sword",
       // The Interface Probe's report follows its asserts: the Fast Spinner's override calling its parent's ComputeWave.
       "Describe Fast Spinner (override) | Spinner - Game Instance booted true, object class FT_ScriptDataObject",
       // Save Game, then Load Game restoring the Save Game Component's variable; the Game Instance hears On Game Loaded.

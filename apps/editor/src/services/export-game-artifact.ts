@@ -371,6 +371,7 @@ export async function exportProjectGameArtifact(
       return payload && type && isAnimGraphAssetType(type)
         ? refreshAnimGraphEvents(payload, type === "AnimationGraph2D" ? "2d" : "3d", projectService.registry?.list() ?? list) : payload;
     },
+    headerPayloadByGuid: (guid) => assetByGuid.get(guid)?.header.payload,
     bytesByGuid: loaded.bytesByGuid,
     sha256ByGuid: loaded.sha256ByGuid,
     fontFacetypeBytesByGuid: loaded.fontFacetypeBytesByGuid,

@@ -78,6 +78,55 @@ test("editor Play and Preview Build share persistent preview progress", async ({
   await page.getByTestId("preview-build-close").click();
 });
 
+/** Loads the save and prints it at the start; adds a visit and saves only as the game ends. */
+const endSaveGraph: SerializedGraph = {
+  nodes: [
+    { id: "loaded", type: "flow.event.firstSceneLoaded", position: { x: 0, y: 0 }, data: {} },
+    { id: "load", type: "debug.executeScript", position: { x: 300, y: 0 }, data: { async: true, body: `
+const loaded = await ctx.loadGame();
+ctx.print(loaded.ok || loaded.error.code === "missing" ? "Loaded Visits: " + ctx.getSaveData().visits : "Load Failed: " + loaded.error.code, "load", 60, { x: 1, y: 1, z: 1, w: 1 });
+` } },
+    { id: "end", type: "flow.event.end", position: { x: 0, y: 300 }, data: {} },
+    { id: "save", type: "debug.executeScript", position: { x: 300, y: 300 }, data: { async: true, body: `
+ctx.getSaveData().visits += 1;
+await ctx.saveGame();
+` } },
+  ],
+  edges: [
+    { id: "load-start", source: "loaded", sourceHandle: "execOut", target: "load", targetHandle: "execIn" },
+    { id: "end-save", source: "end", sourceHandle: "execOut", target: "save", targetHandle: "execIn" },
+  ],
+};
+
+test("Stop runs Event On End in Play and in a Preview Build, and the next start finds what it saved", async ({ page }) => {
+  test.setTimeout(180_000);
+  const files = await minimalProjectFiles();
+  const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!));
+  project.guid = "save-at-end-project";
+  project.settings.gameInstanceClass = "SaveFlow";
+  project.settings.saveGame = { definitionGuid: "save-parity-definition", defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false };
+  files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
+  files.set("assets/Progress.savegame.hasset", await encodeAssetDocument({ guid: definition.id, name: "Progress", type: "SaveGame", version: 1, payload: { ...definition } }));
+  files.set("assets/SaveFlow.class.hasset", await encodeAssetDocument({ guid: "save-flow-class", name: "SaveFlow", type: "Class", version: createDefaultMigrationRegistry().currentVersion("Class"), payload: { ...endSaveGraph } }, { parentClass: "GameInstance" }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await expectPlayRefusedUntilTrusted(page, ["SaveFlow"]);
+  await trustProject(page);
+  await clickPlayAndWaitForOverlay(page);
+  await expect(page.getByTestId("print-overlay")).toContainText("Loaded Visits: 0", { timeout: 30_000 });
+  await page.getByTestId("play-overlay-close").click();
+  await page.getByTestId("debug-menu").click();
+  await page.getByTestId("preview-build-toggle").click();
+  const preview = page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("print-overlay");
+  // Started again right after each Stop: the save the last game makes as it ends must be in place by then.
+  for (const visits of [1, 2]) {
+    await page.getByTestId("play-preview").click();
+    await waitForPreviewBuildBoot(page);
+    await expect(preview).toContainText(`Loaded Visits: ${visits}`, { timeout: 30_000 });
+    await page.getByTestId("preview-build-close").click();
+  }
+});
+
 /** Inspect only this fixture's known slot through public OPFS APIs. */
 async function savedGenerations(page: Page, projectId: string, corruptNewest = false) {
   return page.evaluate(async ({ projectId, corruptNewest }) => {

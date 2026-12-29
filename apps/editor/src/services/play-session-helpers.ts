@@ -18,7 +18,7 @@ import {
   type SessionPauseCause,
   type Breakpoint,
 } from "@haptic/bridge";
-import { INFINITE_LOOP_DIAGNOSTIC_CODE } from "@haptic/debugger";
+import { INFINITE_LOOP_DIAGNOSTIC_CODE, mergeFpsSample, mergeStatsCommand, type GameStatsCommand } from "@haptic/debugger";
 import type { PlayHudStats, PlayPrintEntry } from "./play-session-types";
 
 /**
@@ -279,61 +279,13 @@ export function printEntryFromCommand(command: CommandMessage): PlayPrintEntry |
 /** Worker `stats` commands are the source of truth for script/physics/publish ms; `frameIntervalMs` is the host's. */
 export function applyWorkerPlayStats(
   previous: PlayHudStats | undefined,
-  command: {
-    fps?: number;
-    scriptMs: number;
-    physicsMs: number;
-    frameIntervalMs: number;
-    framesPerSecond?: number;
-    physicsStepsPerSecond?: number;
-    physicsStepMs?: number;
-    publishMs?: number;
-    phaseMs?: readonly number[];
-    frameId: number;
-    ticks?: number;
-    liveActors?: number;
-    live?: PlayHudStats["live"];
-    snapshotCapacity?: number;
-    collectableObjects?: number;
-    garbageCollectionMs?: number;
-  },
+  command: GameStatsCommand & Pick<PlayHudStats, "frameId" | "live">,
 ): PlayHudStats {
-  return {
-    fps: previous?.fps ?? 0,
-    scriptMs: command.scriptMs,
-    physicsMs: command.physicsMs,
-    frameIntervalMs: command.frameIntervalMs,
-    ...frameRates(command.framesPerSecond ?? previous?.framesPerSecond, command.physicsStepsPerSecond ?? previous?.physicsStepsPerSecond,
-      command.physicsStepMs ?? previous?.physicsStepMs),
-    publishMs: command.publishMs ?? 0,
-    ...(command.phaseMs ? { phaseMs: command.phaseMs } : {}),
-    frameId: command.frameId,
-    ticks: command.ticks ?? previous?.ticks ?? 0,
-    liveActors: command.liveActors ?? previous?.liveActors ?? 0,
-    ...liveCounts(command.live ?? previous?.live),
-    snapshotCapacity:
-      command.snapshotCapacity ?? previous?.snapshotCapacity ?? 0,
-    ...objectLifetimeStats(command.collectableObjects ?? previous?.collectableObjects, command.garbageCollectionMs ?? previous?.garbageCollectionMs),
-  };
-}
-
-function frameRates(framesPerSecond: number | undefined, physicsStepsPerSecond: number | undefined, physicsStepMs: number | undefined) {
-  return {
-    ...(framesPerSecond === undefined ? {} : { framesPerSecond }),
-    ...(physicsStepsPerSecond === undefined ? {} : { physicsStepsPerSecond }),
-    ...(physicsStepMs === undefined ? {} : { physicsStepMs }),
-  };
+  return { ...mergeStatsCommand(previous, command), frameId: command.frameId, ...liveCounts(command.live ?? previous?.live) };
 }
 
 function liveCounts(live: PlayHudStats["live"]) {
   return live ? { live } : {};
-}
-
-function objectLifetimeStats(collectableObjects: number | undefined, garbageCollectionMs: number | undefined) {
-  return {
-    ...(collectableObjects === undefined ? {} : { collectableObjects }),
-    ...(garbageCollectionMs === undefined ? {} : { garbageCollectionMs }),
-  };
 }
 
 /** Main-thread FPS sample (with the host's paced frame interval) must not zero worker timings. */
@@ -342,19 +294,5 @@ export function applyPlayFpsSample(
   fps: number,
   frameIntervalMs: number,
 ): PlayHudStats {
-  return {
-    fps,
-    scriptMs: previous?.scriptMs ?? 0,
-    physicsMs: previous?.physicsMs ?? 0,
-    frameIntervalMs,
-    ...frameRates(previous?.framesPerSecond, previous?.physicsStepsPerSecond, previous?.physicsStepMs),
-    publishMs: previous?.publishMs ?? 0,
-    ...(previous?.phaseMs ? { phaseMs: previous.phaseMs } : {}),
-    frameId: previous?.frameId ?? 0,
-    ticks: previous?.ticks ?? 0,
-    liveActors: previous?.liveActors ?? 0,
-    ...liveCounts(previous?.live),
-    snapshotCapacity: previous?.snapshotCapacity ?? 0,
-    ...objectLifetimeStats(previous?.collectableObjects, previous?.garbageCollectionMs),
-  };
+  return { ...mergeFpsSample(previous, fps, frameIntervalMs), frameId: previous?.frameId ?? 0, ...liveCounts(previous?.live) };
 }

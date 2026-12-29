@@ -60,6 +60,7 @@ import {
   mergePropertyRows,
   pinPickerColorVar,
   pinPickerLabel,
+  useCatalogFilter,
   useCatalogSearchState,
   type NestedMenuItem,
   type PropertyRow,
@@ -676,6 +677,8 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   );
 }
 
+const catalogEntryText = (entry: { title: string; classId: string }) => `${entry.title} ${entry.classId}`;
+
 function AttachmentCatalogDialog({
   selectedNodeId,
 }: {
@@ -687,13 +690,7 @@ function AttachmentCatalogDialog({
   const catalogSearch = useCatalogSearchState();
   const catalogEntries =
     attachmentCatalog === "service" ? serviceCatalog : decoratorCatalog;
-  const filteredCatalog = useMemo(() => {
-    const needle = catalogSearch.search.trim().toLowerCase();
-    if (!needle) return catalogEntries;
-    return catalogEntries.filter((entry) =>
-      `${entry.title} ${entry.classId}`.toLowerCase().includes(needle),
-    );
-  }, [catalogEntries, catalogSearch.search]);
+  const filteredCatalog = useCatalogFilter(catalogEntries, catalogSearch.search, catalogEntryText);
 
   return (
     <CatalogDialog

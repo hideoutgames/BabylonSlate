@@ -1,3 +1,4 @@
+import { useDataEntryPaths } from "../context/data-tree-catalog-context";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SaveGameDefinition, SerializedScene } from "@haptic/core";
 import {
@@ -204,9 +205,10 @@ export function useGraphPanelCatalogs() {
       openDocuments: typeDocuments,
     });
   }, [assetRegistry, registryEpoch, typeDocuments]);
+  const dataEntryPaths = useDataEntryPaths();
   const typeSchemas = useMemo(
-    () => typeSchemasFromGraphAssets(typeAssets),
-    [typeAssets],
+    () => typeSchemasFromGraphAssets(typeAssets, dataEntryPaths),
+    [typeAssets, dataEntryPaths],
   );
   // A Save Game linked to a Data Definition takes its fields from it, so editing the Data Definition updates these nodes.
   const resolvedSaveGameDefinition = useMemo(() => {

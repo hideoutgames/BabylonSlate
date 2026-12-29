@@ -1,23 +1,9 @@
 import { simulationCaptureChunks } from "./simulation-capture-transport";
-import { createSaveStorageClient, normalizeWaterDefinition } from "@haptic/core";
+import { createSaveStorageClient } from "@haptic/core";
 /**
  * Game worker entry. Hosts create a Worker from this module URL and post
  * control / input messages. In-process Play uses `createInProcessRuntime`.
  */
-import { parseAnimGraphDocument } from "@haptic/anim-graph";
-import {
-  parseBehaviourTreeDocument,
-  parseBlackboardDocument,
-} from "@haptic/behaviour-tree";
-import {
-  normalizeModelPayload,
-  normalizeTilemapPayload,
-  normalizeTilesetPayload,
-  parseSpriteAnimationPayload,
-  parseSpritePayload,
-  type ModelPayload,
-  type SpritePayload,
-} from "@haptic/assets";
 import {
   FrameDeltaSmoother,
   TransferablePingPong,
@@ -37,7 +23,8 @@ import { createWorkerScheduler } from "./worker-scheduler";
 import { captureConsoleLogs } from "./console-capture";
 import { createSceneSnapshotDelivery } from "./scene-snapshot-delivery";
 import { createSceneSourceClient } from "./scene-source";
-import { cookedCollisionMeshMap } from "./source-content-control";
+import { applyViewControl } from "./runtime-port";
+import { applyRuntimeContentControl } from "./source-content-control";
 import { preloadPhysicsEngine } from "@haptic/physics";
 
 let runtime: RuntimeDriver | null = null;
@@ -374,7 +361,6 @@ function handleControl(msg: ControlMessage): void {
       });
       return;
     }
-    case "loadSceneContent": ensureRuntime().registerSceneContent(msg); return;
     case "preloadPhysics":
       // The session's own load reports a failure; this only warms the module cache it shares.
       void preloadPhysicsEngine(msg.physicsWorld, { havokWasmUrl: msg.havokWasmUrl }).catch(() => undefined);
@@ -431,94 +417,18 @@ function handleControl(msg: ControlMessage): void {
       });
       return;
     }
-    case "loadAnimGraphs": {
-      const rt = ensureRuntime();
-      for (const entry of msg.graphs) {
-        const document = parseAnimGraphDocument(entry.document);
-        if (document) rt.registerAnimGraph(entry.guid, document);
-      }
+    case "loadSceneContent":
+    case "loadAnimGraphs":
+    case "loadBehaviourTrees":
+    case "loadWater":
+    case "loadText2DLayoutFonts":
+    case "loadText2DGlyphs":
+    case "loadTilemaps":
+    case "loadSprites":
+    case "loadModels":
+    case "loadComplexCollision":
+      applyRuntimeContentControl(ensureRuntime(), msg);
       return;
-    }
-    case "loadBehaviourTrees": {
-      const rt = ensureRuntime();
-      for (const entry of msg.trees) {
-        const document = parseBehaviourTreeDocument(entry.document);
-        if (document) rt.registerBehaviourTree(entry.guid, document);
-      }
-      for (const entry of msg.blackboards ?? []) {
-        const document = parseBlackboardDocument(entry.document);
-        if (document) rt.registerBlackboard(entry.guid, document);
-      }
-      return;
-    }
-    case "loadWater": {
-      ensureRuntime().registerWaterContent(new Map(msg.waters.map((entry) => [entry.guid, normalizeWaterDefinition(entry.document)])));
-      return;
-    }
-    case "loadText2DLayoutFonts": {
-      ensureRuntime().addText2DLayoutFonts(msg.fonts);
-      return;
-    }
-    case "loadText2DGlyphs": {
-      ensureRuntime().addText2DGlyphs(msg.table);
-      return;
-    }
-    case "loadTilemaps": {
-      const rt = ensureRuntime();
-      const tilemaps: Record<string, ReturnType<typeof normalizeTilemapPayload>> =
-        {};
-      const tilesets: Record<string, ReturnType<typeof normalizeTilesetPayload>> =
-        {};
-      for (const entry of msg.tilemaps) {
-        tilemaps[entry.guid] = normalizeTilemapPayload(entry.document);
-      }
-      for (const entry of msg.tilesets) {
-        tilesets[entry.guid] = normalizeTilesetPayload(entry.document);
-      }
-      rt.registerTileContent({
-        tilemaps,
-        tilesets,
-        pixelsPerUnit: msg.pixelsPerUnit,
-      });
-      return;
-    }
-    case "loadSprites": {
-      const rt = ensureRuntime();
-      const sprites: Record<string, SpritePayload> = {};
-      const spriteAnimations: Record<
-        string,
-        ReturnType<typeof parseSpriteAnimationPayload>
-      > = {};
-      for (const entry of msg.sprites) {
-        const document = entry.document;
-        if (!document || typeof document !== "object") continue;
-        sprites[entry.guid] = parseSpritePayload(document);
-      }
-      for (const entry of msg.spriteAnimations) {
-        spriteAnimations[entry.guid] = parseSpriteAnimationPayload(
-          entry.document,
-        );
-      }
-      rt.registerSpriteContent({
-        sprites,
-        spriteAnimations,
-        pixelsPerUnit: msg.pixelsPerUnit,
-      });
-      return;
-    }
-    case "loadModels": {
-      const rt = ensureRuntime();
-      const models: Record<string, ModelPayload> = {};
-      for (const entry of msg.models) {
-        models[entry.guid] = normalizeModelPayload(entry.document);
-      }
-      rt.registerModelContent({ models, complexMeshes: cookedCollisionMeshMap(msg.complexMeshes) });
-      return;
-    }
-    case "loadComplexCollision": {
-      ensureRuntime().registerComplexCollisionMeshes(cookedCollisionMeshMap(msg.meshes), msg.unavailable);
-      return;
-    }
     case "loadNavMesh": {
       const rt = ensureRuntime();
       boot.queueNavMesh(rt, msg.bytes ? new Uint8Array(msg.bytes) : undefined);
@@ -603,79 +513,35 @@ function handleControl(msg: ControlMessage): void {
       applyInspectControl(ensureRuntime(), msg, onCommand);
       return;
     case "sceneLayerScroll":
-      ensureRuntime().applySceneLayerScroll(msg.layerId, msg.actorId, msg.componentId, msg.deltaX, msg.deltaY);
-      break;
     case "sceneLayerPointer":
-      ensureRuntime().applySceneLayerPointer(msg);
-      return;
     case "sceneLayerControl":
-      ensureRuntime().applySceneLayerControl(msg);
-      return;
     case "sceneLayerFocusNavigate":
-      ensureRuntime().applySceneLayerFocusNavigate(msg.reverse);
-      return;
     case "sceneLayerView":
-      ensureRuntime().applySceneLayerView(msg.layerId, msg.view);
-      return;
     case "gameView":
-      ensureRuntime().applyGameView(msg.view);
-      return;
     case "sceneLayerResize":
-      ensureRuntime().applySceneLayerResize(
-        msg.outputWidth,
-        msg.outputHeight,
-        msg.canvasWidth,
-        msg.canvasHeight,
-        msg.safeAreaInsets,
-      );
-      return;
     case "audioVoiceEnded":
-      ensureRuntime().applyAudioVoiceEnded(msg);
-      return;
     case "particlePlaybackEnded":
-      ensureRuntime().applyParticlePlaybackEnded(msg);
-      return;
     case "scalabilityStatus":
-      ensureRuntime().applyScalabilityStatus(msg.acknowledgement);
+      applyViewControl(ensureRuntime(), msg);
       return;
     case "ragdollPoseCaptured":
-      runtime?.applyRagdollPoseCaptured(msg);
-      return;
     case "sceneLoadingPainted":
-      runtime?.notifySceneLoadingPainted(msg.sceneAssetGuid, msg.sceneLoadId);
-      return;
     case "sceneModelsReady":
-      runtime?.notifySceneModelsReady(msg.sceneAssetGuid, msg.sceneLoadId);
-      return;
     case "sceneLoadProgress":
-      runtime?.notifySceneLoadProgress(msg.sceneAssetGuid, msg.sceneLoadId, msg.progress);
-      return;
     case "sceneStreamReady":
-      runtime?.notifySceneStreamReady(msg.actorGuid, msg.streamLoadId);
+    case "sceneStreamProgress":
+    case "sceneStreamFailed":
+    case "sceneLayerLoadingPainted":
+    case "sceneLayerReady":
+    case "animVisibility":
+    case "insideFrustum":
+      if (runtime) applyViewControl(runtime, msg);
       return;
     case "assetPreloadResult":
       runtime?.notifyAssetPreloadResult(msg);
       return;
     case "assetLoadStates":
       runtime?.setAssetLoadStates(msg.states);
-      return;
-    case "sceneStreamProgress":
-      runtime?.notifySceneStreamProgress(msg.actorGuid, msg.streamLoadId, msg.progress);
-      return;
-    case "sceneStreamFailed":
-      runtime?.notifySceneStreamFailed(msg.actorGuid, msg.streamLoadId, msg.message);
-      return;
-    case "sceneLayerLoadingPainted":
-      runtime?.notifySceneLayerLoadingPainted(msg.layerId, msg.layerLoadId);
-      return;
-    case "sceneLayerReady":
-      runtime?.notifySceneLayerReady(msg.layerId, msg.layerLoadId);
-      return;
-    case "animVisibility":
-      runtime?.setAnimVisibility(msg.visible, msg.maxSlotId);
-      return;
-    case "insideFrustum":
-      runtime?.applyInsideFrustum(msg.inside, msg.serial);
       return;
   }
 }

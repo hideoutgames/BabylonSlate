@@ -5,11 +5,9 @@ import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraph
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { ThinTexture } from "@babylonjs/core/Materials/Textures/thinTexture";
 import { EffectWrapper } from "@babylonjs/core/Materials/effectRenderer";
-import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import type { Scene } from "@babylonjs/core/scene";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
@@ -34,6 +32,7 @@ import {
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { sceneWaterQualityDeviceClamp } from "./render-settings";
 import { managedRenderTextureResource, renderTargetAllocationBytes } from "./render-target-resource-cost";
+import { TransparentSplitList } from "./transparent-split-list";
 import { sceneWaterSamplesSceneCopy, waterMeshSamplesSceneCopy } from "./water-mesh";
 import type { WaterQualityDeviceClamp } from "./water-quality-device";
 import { sceneViewRenderSize } from "./scene-output-scale";
@@ -152,24 +151,6 @@ function copyTaps(scale: number): number {
  */
 function centredColor(scale: number): boolean {
   return scale < 1 && Math.abs(1 / scale - Math.round(1 / scale)) > 1e-6;
-}
-
-/** Whether any sub-material of `mesh` draws in the transparent queue (RenderingGroup.dispatch's test). */
-function blendsForMesh(mesh: AbstractMesh, scene: Scene): boolean {
-  const material = mesh.material ?? scene.defaultMaterial;
-  if (material instanceof MultiMaterial) {
-    const subMaterials = material.subMaterials;
-    for (let index = 0; index < subMaterials.length; index += 1)
-      if (subMaterials[index]?.needAlphaBlendingForMesh(mesh)) return true;
-    return false;
-  }
-  return material.needAlphaBlendingForMesh(mesh);
-}
-
-/** Whether `mesh` is among the first `count` entries of `list`. */
-function listed(list: readonly AbstractMesh[], count: number, mesh: AbstractMesh): boolean {
-  for (let index = 0; index < count; index += 1) if (list[index] === mesh) return true;
-  return false;
 }
 
 function registerWaterSceneCopyShaders(): void {
@@ -456,12 +437,7 @@ export class WaterSceneCopyGraph {
   private height: number;
   private readonly entry: RegistryEntry;
   private readonly passId: number;
-  private readonly transparentMeshes: AbstractMesh[] = [];
-  private readonly noParticles: IParticleSystem[] = [];
-  private readonly transparentList: FrameGraphObjectList;
-  private readonly probeMeshes: AbstractMesh[] = [];
-  private readonly probeList: FrameGraphObjectList = { meshes: null, particleSystems: null };
-  private probing: FrameGraphObjectList | undefined;
+  private readonly transparentList: TransparentSplitList;
   private visible: boolean | undefined;
   private extraVisible: boolean | undefined;
   private lateVisible: boolean | undefined;
@@ -510,7 +486,6 @@ export class WaterSceneCopyGraph {
     this.screenSpace = screenSpaceDemand(clamp);
     this.extraSplitDemand = options.extraSplitDemand;
     this.late = options.late;
-    this.transparentList = { meshes: this.transparentMeshes, particleSystems: this.noParticles };
     const textures = graph.textureManager;
     const handles = specs.map((spec) => {
       const handle = textures.createRenderTargetTexture(spec.name, {
@@ -553,7 +528,7 @@ export class WaterSceneCopyGraph {
     // The opaque pass already wrote this frame's depth; any group clear here would wipe it.
     for (let group = RenderingManager.MIN_RENDERINGGROUPS; group < RenderingManager.MAX_RENDERINGGROUPS; group += 1)
       transparent.objectRenderer.setRenderingAutoClearDepthStencil(group, false);
-    transparent.objectList = this.transparentList;
+    this.transparentList = new TransparentSplitList({ scene, task: transparent, late: options.late });
     // Keep the copy alive (unaliased) through the pass that samples it.
     transparent.setOwnedTextureDependencies("water", [this.copy.outputTexture]);
     this.shadowReceivers.push(transparent);
@@ -647,28 +622,11 @@ export class WaterSceneCopyGraph {
 
   /** Probe with every current candidate: the transparent pass only with those it can draw. */
   beginProbe(all: FrameGraphObjectList): void {
-    if (this.probing) return;
-    this.probing = this.transparent.objectList;
-    const meshes = all.meshes ?? this.scene.meshes;
-    const probe = this.probeMeshes;
-    let count = 0;
-    for (let index = 0; index < meshes.length; index += 1) {
-      const mesh = meshes[index]!;
-      if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) probe[count++] = mesh;
-    }
-    probe.length = count;
-    this.probeList.meshes = probe;
-    this.probeList.particleSystems = all.particleSystems ?? this.noParticles;
-    this.transparent.objectList = this.probeList;
+    this.transparentList.beginProbe(all);
   }
 
   endProbe(): void {
-    const saved = this.probing;
-    if (!saved) return;
-    this.probing = undefined;
-    this.transparent.objectList = saved;
-    this.probeMeshes.length = 0;
-    this.probeList.meshes = null;
+    this.transparentList.endProbe();
   }
 
   /** Per frame, after culling: no allocation, and only flag writes when visibility changes. */
@@ -683,31 +641,9 @@ export class WaterSceneCopyGraph {
     const lateVisible = this.late?.prepare(meshes) === true;
     const splitActive = waterVisible || extraVisible || lateVisible;
     this.frames += 1;
-    const list = this.transparentMeshes;
     if (waterVisible) this.visibleFrames += 1;
-    if (splitActive) {
-      let count = 0;
-      for (let index = 0; index < meshes.length; index += 1) {
-        const mesh = meshes[index]!;
-        if (blendsForMesh(mesh, this.scene) || this.late?.draws(mesh)) list[count++] = mesh;
-      }
-      // Babylon draws a mesh-emitted particle system only while its emitter is
-      // in the pass's list (RenderingGroup._renderParticles), so add the culled
-      // emitters exactly as the direct path's full culled list holds them.
-      const systems = culled.particleSystems ?? this.scene.particleSystems;
-      for (let index = 0; index < systems.length; index += 1) {
-        const system = systems[index]!;
-        const emitter = system.emitter;
-        if (!emitter || !("position" in emitter) || !system.isStarted()) continue;
-        if (listed(list, count, emitter) || meshes.indexOf(emitter) === -1) continue;
-        list[count++] = emitter;
-      }
-      list.length = count;
-      this.transparentList.particleSystems = systems;
-    } else if (list.length) {
-      // Release references held for a pass that will not run.
-      list.length = 0;
-    }
+    if (splitActive) this.transparentList.splitFrame(culled);
+    else this.transparentList.clear();
     this.apply(waterVisible, extraVisible, lateVisible);
   }
 

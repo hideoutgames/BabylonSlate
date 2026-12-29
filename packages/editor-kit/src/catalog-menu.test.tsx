@@ -48,6 +48,16 @@ function renderMenu(rankedSearch: boolean, onSelect = vi.fn()) {
   return { ...view, search, categories, onSelect };
 }
 
+describe("CatalogMenu default search", () => {
+  it("finds an item by its words in another order, over its title and description", () => {
+    render(<CatalogMenu open onOpenChange={() => {}} title="Pick" items={items} onSelect={() => {}} searchLabel="Search" searchPlaceholder="Search"
+      treeLabel="Entries" data-testid="menu" />);
+    fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "beta late" } });
+    expect(screen.getByTestId("menu-item-mentions")).toBeTruthy();
+    expect(screen.queryByTestId("menu-item-named")).toBeNull();
+  });
+});
+
 describe("CatalogMenu ranked search", () => {
   it("lists categories by best match and highlights the row Enter adds", () => {
     const { search, categories, getByTestId, onSelect } = renderMenu(true);

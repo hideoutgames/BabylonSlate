@@ -191,11 +191,12 @@ it("strokes with the next finger after one whose release the page never heard, i
 it("paints mixed Models as one component per stroke and erases them together with undo", async () => {
   const f = fixture("foliage");
   // Instances are encoded once, on release, and the stroke is one history entry however many dabs it makes.
-  const encode = vi.spyOn(globalThis, "btoa");
+  const toString = vi.spyOn(Buffer.prototype, "toString");
+  const encodes = () => toString.mock.calls.filter(([encoding]) => encoding === "base64").length;
   f.pointer("pointerdown"); f.pointer("pointermove", 1); f.pointer("pointermove", 2); f.pointer("pointermove", 3); f.pointer("pointerup", 3);
   await Promise.resolve();
-  expect(encode).toHaveBeenCalledTimes(1);
-  encode.mockRestore();
+  expect(encodes()).toBe(1);
+  toString.mockRestore();
   expect(f.committed).toHaveLength(1);
   const painted = f.state.scene!;
   expect(painted.actors).toHaveLength(2);

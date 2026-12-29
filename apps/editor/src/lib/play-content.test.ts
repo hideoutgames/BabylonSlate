@@ -7,22 +7,16 @@ import {
   sceneLayerToEditorScene,
 } from "@haptic/core";
 import {
-  buildBoxGlbFixture,
-  cookComplexCollisionMeshes,
   createDefaultSpriteAnimationPayload,
   createDefaultSpritePayload,
   createDefaultTilemapPayload,
   createDefaultTilesetPayload,
   normalizeTilemapPayload,
-  setTile,
 } from "@haptic/assets";
 import {
   collectPlayScriptDocuments,
   collectAnimGraphCompileDocuments,
-  playLoadTilemapsControl,
   playSpritePayloadsFromGuids,
-  playLoadSpritesControl,
-  playLoadModelsControl,
   spriteAssetGuidsFromScene,
   skyboxFaceGuidsFromScene,
   environmentTextureGuidsFromScenes,
@@ -146,46 +140,6 @@ describe("scene-referenced Play content", () => {
     expect(map.get("ghost")?.width).toBeUndefined();
   });
 
-  it("builds a worker loadSprites control from sprite and Sprite Animation payloads", () => {
-    const sprite = createDefaultSpritePayload();
-    const animation = createDefaultSpriteAnimationPayload();
-    expect(
-      playLoadSpritesControl(
-        new Map([["hero-sprite", sprite]]),
-        new Map([["walk-anim", animation]]),
-        16,
-      ),
-    ).toEqual({
-      type: "loadSprites",
-      sprites: [{ guid: "hero-sprite", document: sprite }],
-      spriteAnimations: [{ guid: "walk-anim", document: animation }],
-      pixelsPerUnit: 16,
-    });
-    expect(playLoadSpritesControl(new Map(), new Map())).toBeNull();
-  });
-
-  it("builds a worker loadModels control from Model payloads and cooked meshes", () => {
-    const payload = {
-      materialSlots: [],
-      skeletonGuid: null,
-      importScale: 1,
-      simpleColliders: [],
-      autoLod: true,
-    };
-    const cooked = cookComplexCollisionMeshes(
-      new Map([["hero-model", buildBoxGlbFixture(1)]]),
-      new Map([["hero-model", payload]]),
-    );
-    expect(
-      playLoadModelsControl(new Map([["hero-model", payload]]), cooked),
-    ).toMatchObject({
-      type: "loadModels",
-      models: [{ guid: "hero-model", document: payload }],
-      complexMeshes: [{ guid: "hero-model", positions: expect.any(Float32Array), indices: expect.any(Uint16Array) }],
-    });
-    expect(playLoadModelsControl(new Map())).toBeNull();
-  });
-
   it("collects tileset guids from loaded tilemaps", () => {
     const tilemap = {
       ...createDefaultTilemapPayload(),
@@ -207,26 +161,6 @@ describe("scene-referenced Play content", () => {
       "ground",
       "deco",
     ]);
-  });
-
-  it("builds a worker loadTilemaps control whose Tilemap chunks cross run-length encoded", () => {
-    const tilemap = setTile(createDefaultTilemapPayload(), "layer-1", 2, 0, 5);
-    const tileset = createDefaultTilesetPayload();
-    const control = playLoadTilemapsControl(
-      new Map([["overworld", tilemap]]),
-      new Map([["overworld-set", tileset]]),
-      16,
-    );
-    expect(control).toMatchObject({
-      type: "loadTilemaps",
-      tilesets: [{ guid: "overworld-set", document: tileset }],
-      pixelsPerUnit: 16,
-    });
-    const sent = control!.tilemaps[0]!.document as { layers: Array<{ chunks: Array<Record<string, unknown>> }> };
-    expect(sent.layers[0]!.chunks).toEqual([{ cx: 0, cy: 0, runs: [2, 0, 1, 5, 1021, 0] }]);
-    // The worker normalizes it back to the same cells.
-    expect(normalizeTilemapPayload(sent)).toEqual(tilemap);
-    expect(playLoadTilemapsControl(new Map(), new Map())).toBeNull();
   });
 
   it("collects texture guids from sprite and tileset payloads", () => {

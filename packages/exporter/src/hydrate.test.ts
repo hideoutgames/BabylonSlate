@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COLLISION_PRESETS, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings, type Text2DLayoutFonts } from "@haptic/core";
-import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload, getTile, resolveSpritePayload, TERRAIN_E, TERRAIN_W, textureSpriteId } from "@haptic/assets";
+import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload, createDefaultTilemapPayload, getTile, normalizeModelPayload, normalizeTilemapPayload, resolveSpritePayload, setTile, TERRAIN_E, TERRAIN_W, textureSpriteId } from "@haptic/assets";
 import { createDefaultMaterialDocument, createDefaultMaterialInstanceDocument } from "@haptic/shader-graph";
-import { packedContentFromGame, packedSourceControls } from "./hydrate";
+import { packedContentFromGame, packedPlayControls, packedSourceControls, type PlayControlContent } from "./hydrate";
 import { gameSourceSubset, type GameSourceContent } from "./source-content";
 import type { GameAssetIndexEntry } from "./types";
 
@@ -191,5 +191,34 @@ describe("gameSourceSubset", () => {
     expect([...subset.audioBytes.keys()]).toEqual(["jump", "jump:source", "jump:loop"]);
     expect([...subset.navmeshBytes.keys()]).toEqual(["scene"]);
     expect(subset.manifest.assets.map(entry => entry.guid)).toEqual(["jump", "navmesh:scene"]);
+  });
+});
+
+describe("packedPlayControls", () => {
+  const empty: PlayControlContent = {
+    animGraphs: [], behaviourTrees: [], blackboards: [], spritePayloads: new Map(), spriteAnimationPayloads: new Map(), waterPayloads: new Map(),
+    tilemapPayloads: new Map(), tilesetPayloads: new Map(), modelPayloads: new Map(), complexMeshes: new Map(), pixelsPerUnit: 0, navmeshBytes: null,
+  };
+
+  it("sends no control for content a game does not have", () => {
+    expect(packedPlayControls(empty)).toEqual([]);
+  });
+
+  it("sends Sprites and Models as they are, and Tilemap chunks run-length encoded", () => {
+    const sprite = createDefaultSpritePayload();
+    const tilemap = setTile(createDefaultTilemapPayload(), "layer-1", 2, 0, 5);
+    const model = normalizeModelPayload({});
+    const mesh = { positions: new Float32Array(9), indices: new Uint16Array(3) };
+    const controls = packedPlayControls({ ...empty, pixelsPerUnit: 16, spritePayloads: new Map([["hero", sprite]]),
+      tilemapPayloads: new Map([["overworld", tilemap]]), modelPayloads: new Map([["rock", model]]), complexMeshes: new Map([["rock", mesh]]) });
+    const runs = [{ cx: 0, cy: 0, runs: [2, 0, 1, 5, 1021, 0] }];
+    expect(controls).toEqual([
+      { type: "loadSprites", sprites: [{ guid: "hero", document: sprite }], spriteAnimations: [], pixelsPerUnit: 16 },
+      { type: "loadTilemaps", tilemaps: [{ guid: "overworld", document: expect.objectContaining({ layers: [expect.objectContaining({ chunks: runs })] }) }], tilesets: [], pixelsPerUnit: 16 },
+      { type: "loadModels", models: [{ guid: "rock", document: model }], complexMeshes: [{ guid: "rock", ...mesh }] },
+    ]);
+    // The runtime normalizes the chunks back to the same cells.
+    const sent = controls.flatMap((control) => control.type === "loadTilemaps" ? control.tilemaps : []);
+    expect(normalizeTilemapPayload(sent[0]!.document)).toEqual(tilemap);
   });
 });

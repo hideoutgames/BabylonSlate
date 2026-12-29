@@ -4,12 +4,14 @@ import {
   enumValueForDocument,
   enumValueForRuntime,
   mapTypedValuesInSlot,
+  missingDataEntryIn,
   missingEnumMemberIn,
   slotValueForDocument,
   slotValueForRuntime,
   structFieldKey,
 } from "./type-member-values";
-import { firstEnumMember, type TypeSchemas } from "./type-defaults";
+import { firstEnumMember, hydrateStructInstance, mergeEngineTypeSchemas, type TypeSchemas } from "./type-defaults";
+import { structFieldDefaultLiteral } from "./type-default-literal";
 
 const TEAM = "team-guid";
 const schemas: Pick<TypeSchemas, "enums" | "structs"> = {
@@ -148,5 +150,72 @@ describe("Structure values by field id", () => {
   it("returns a document's value itself when the walk keeps document keys and changes nothing", () => {
     const value = structuredClone(stored);
     expect(mapTypedValuesInSlot({ typeId: "struct", typeClassId: HIT }, value, (guid) => fieldSchemas.structs[guid]?.fields, (entry) => entry)).toBe(value);
+  });
+});
+
+describe("Data Tree Entry values", () => {
+  const REF = "engine:DataTreeEntry";
+  const typed = mergeEngineTypeSchemas({
+    structs: { loadout: { name: "Loadout", fields: [{ id: "f-main", name: "Main", typeId: "struct", typeClassId: REF }] } },
+    dataEntryPaths: { items: { name: "Items", paths: { "e-sword": "Weapons/Blade", "e-axe": "Weapons/Axe" } } },
+  });
+  const single = { typeId: "struct", typeClassId: REF };
+  const stored = { Tree: "items", Entry: "Weapons/Sword", EntryId: "e-sword" };
+  const now = { Tree: "items", Entry: "Weapons/Blade" };
+
+  it.each([
+    ["the entry with the id, wherever it is now", stored, now],
+    ["the stored path when no entry has the id", { ...stored, Entry: "Weapons/Axe", EntryId: "gone" }, { Tree: "items", Entry: "Weapons/Axe" }],
+    ["the stored path without an id", { Tree: "items", Entry: "Weapons/Axe" }, { Tree: "items", Entry: "Weapons/Axe" }],
+    ["the stored path of an entry that is gone", { Tree: "items", Entry: "Weapons/Old", EntryId: "gone" }, { Tree: "items", Entry: "Weapons/Old" }],
+    ["the stored path in a tree nobody knows", { ...stored, Tree: "elsewhere" }, { Tree: "elsewhere", Entry: "Weapons/Sword" }],
+  ])("hands the game %s", (_name, value, expected) => {
+    expect(slotValueForRuntime(single, value, typed)).toEqual(expected);
+  });
+
+  it("never hands the game the id, also without knowing the project's Data Trees", () => {
+    expect(slotValueForRuntime(single, stored, { enums: {}, structs: typed.structs })).toEqual({ Tree: "items", Entry: "Weapons/Sword" });
+  });
+
+  it("hands the game an empty value for one whose deleted tree was cleared alone", () => {
+    expect(slotValueForRuntime(single, { ...stored, Tree: null }, typed)).toEqual({ Tree: "", Entry: "" });
+  });
+
+  it("follows the entry inside a Structure, an Array and a Map's keys and values", () => {
+    expect(slotValueForRuntime({ typeId: "struct", typeClassId: "loadout" }, { "f-main": stored }, typed)).toEqual({ Main: now });
+    expect(slotValueForRuntime({ ...single, container: "array" }, [stored], typed)).toEqual([now]);
+    expect(slotValueForRuntime({ ...single, container: "map", keyTypeId: "struct", keyTypeClassId: REF }, [{ key: stored, value: stored }], typed))
+      .toEqual([{ key: now, value: now }]);
+  });
+
+  it("stores what the game wrote with the id of the entry at that path, never with one it came with", () => {
+    expect(slotValueForDocument(single, { Tree: "items", Entry: "Weapons/Axe" }, typed)).toEqual({ Tree: "items", Entry: "Weapons/Axe", EntryId: "e-axe" });
+    expect(slotValueForDocument(single, { Tree: "items", Entry: "Weapons/Old", EntryId: "e-axe" }, typed)).toEqual({ Tree: "items", Entry: "Weapons/Old" });
+  });
+
+  it("finds an entry its tree has neither by id nor by path, at any depth, and says nothing of an unknown tree or no entry", () => {
+    const gone = { Tree: "items", Entry: "Weapons/Old", EntryId: "gone" };
+    expect(missingDataEntryIn({ typeId: "struct", typeClassId: "loadout", container: "array" }, [{ "f-main": stored }, { "f-main": gone }], typed))
+      .toEqual({ treeGuid: "items", treeName: "Items", path: "Weapons/Old" });
+    for (const fine of [stored, { Tree: "items", Entry: "" }, { Tree: "elsewhere", Entry: "X" }, { Tree: "", Entry: "" }]) {
+      expect(missingDataEntryIn(single, fine, typed)).toBeNull();
+    }
+  });
+
+  it("does not look into a value whose type cannot hold one", () => {
+    const structs = { ...typed.structs, plain: { name: "Plain", fields: [{ id: "f", name: "Self", typeId: "struct", typeClassId: "plain" }] } };
+    const unread = { get f(): unknown { throw new Error("read"); } };
+    expect(missingDataEntryIn({ typeId: "struct", typeClassId: "plain" }, unread, { ...typed, structs })).toBeNull();
+    expect(missingDataEntryIn({ typeId: "struct", typeClassId: "loadout" }, { "f-main": { Tree: "items", Entry: "Gone" } }, { ...typed, structs })).not.toBeNull();
+  });
+
+  it("completes a Structure holding the value with its id and its current path, which an edit of another field then stores", () => {
+    expect(hydrateStructInstance(typed.structs.loadout!.fields, { "f-main": stored }, typed)).toEqual({ "f-main": { ...now, EntryId: "e-sword" } });
+    expect(hydrateStructInstance(typed.structs.loadout!.fields, { "f-main": stored }, { enums: {}, structs: typed.structs })).toEqual({ "f-main": stored });
+  });
+
+  it("writes a Structure field's default into compiled code with the entry's current path and no id", () => {
+    const schemas = { ...typed, structs: { ...typed.structs, kit: { name: "Kit", fields: [{ id: "f-item", name: "Item", typeId: "struct", typeClassId: REF, defaultValue: stored }] } } };
+    expect(structFieldDefaultLiteral("kit", "Item", schemas)).toBe('{ "Tree": "items", "Entry": "Weapons/Blade" }');
   });
 });

@@ -6,6 +6,7 @@ import {
   consoleCommandMetadataFromGraph,
   type ConsoleCommandMetadata,
   assetVariableGuidsFromGraph,
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID,
   buildDataTreeIndex,
   carriesLoadingPolicy,
   isDataTreeAsset,
@@ -338,7 +339,9 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     else if (spec.kind === "objectRef") addClass(spec.classId, false);
     else if (spec.kind === "enumRef" || spec.kind === "structRef") {
       add(spec.guid, schemaNeeded);
-      if (spec.kind === "structRef" && spec.guid === "engine:InputType") add(row(value).Asset, needed);
+      // Reading the entry needs its tree, and the type has no Loading to choose.
+      if (spec.kind === "structRef" && spec.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) add(row(value).Tree);
+      else if (spec.kind === "structRef" && spec.guid === "engine:InputType") add(row(value).Asset, needed);
       else if (spec.kind === "structRef" && spec.guid === "engine:InputBinding") add(row(row(value).Input).Asset, needed);
       else if (spec.kind === "structRef" && typeof spec.guid === "string" && !seen.has(spec.guid)) {
         const next = new Set(seen).add(spec.guid);
@@ -784,16 +787,18 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   } else if (assetType === "Blackboard") for (const key of rows(payload.keys)) keyValue(key, key.defaultValue);
   else if (assetType === "SaveGame") {
     // Asset and Class values sit in single values, Array items, and Map keys and values.
-    const savedReferences = (type: unknown, keyType: unknown, container: unknown, value: unknown) => {
+    const savedReferences = (type: unknown, keyType: unknown, container: unknown, value: unknown, structs: readonly [value: unknown, key: unknown]) => {
       const entries = container === "map" ? rows(value) : undefined;
       const values = entries ? entries.map(entry => entry.value) : container === "array" && Array.isArray(value) ? value : [value];
-      for (const [kind, list] of [[type, values], [keyType, entries?.map(entry => entry.key) ?? []]] as const) {
+      for (const [kind, struct, list] of [[type, structs[0], values], [keyType, structs[1], entries?.map(entry => entry.key) ?? []]] as const) {
         if (kind === "asset") addMany(list, false);
+        // A Data Tree Entry names its tree as an asset value names its asset.
+        else if (kind === "struct" && struct === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) addMany(list.map(entry => row(entry).Tree), false);
         else if (kind === "class") for (const id of list) addClass(id, false);
       }
     };
     for (const field of rows(payload.fields)) {
-      savedReferences(field.type, field.keyType, field.container, field.defaultValue);
+      savedReferences(field.type, field.keyType, field.container, field.defaultValue, [field.structId, field.keyStructId]);
       // Its Enum and Structure types: their members and fields name the values it stores.
       for (const type of [field.enumId, field.structId, field.keyEnumId, field.keyStructId]) add(type, false);
     }
@@ -803,7 +808,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       const overrides = row(payload.defaults);
       for (const declared of context.definitionFields?.(payload.dataDefinitionId) ?? []) {
         const field = row(declared);
-        if (typeof field.id === "string" && Object.hasOwn(overrides, field.id)) savedReferences(field.typeId, field.keyTypeId, field.container, overrides[field.id]);
+        if (typeof field.id === "string" && Object.hasOwn(overrides, field.id)) savedReferences(field.typeId, field.keyTypeId, field.container, overrides[field.id], [field.typeClassId, field.keyTypeClassId]);
       }
     }
   }

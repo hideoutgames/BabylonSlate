@@ -24,13 +24,12 @@ import { codeApiMemberNames, codeApiMembers, codeApiMembersOf } from "./code-api
 import { engineClassDisplayName } from "./code-members";
 import { codeFunctionWorksInEditorTool } from "./editor-tool-nodes";
 import type { CodeCompileResult } from "./code-compile";
+import { isNode, isReference, patternNames, type AstNode } from "./code-ast";
 import { codeLoopGuardEdits, insertMapped, type CodeSourceEdit } from "./code-loop-guard";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
 
 /** Parses stripped JavaScript as acorn does (`CodeTools.parse`). */
 export type CodeApiParse = (code: string) => unknown;
-
-export type AstNode = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<string, unknown>;
 
 /** The second parameter of a Code module's `__define`: the runtime's `CodeApiScope`. */
 export const CODE_API_SCOPE = "__hapticScope";
@@ -63,22 +62,8 @@ interface CodeApiReferences {
   calls: Array<{ key: string; line: number; column: number; args: AstNode[] }>;
 }
 
-export function isNode(value: unknown): value is AstNode {
-  return value !== null && typeof value === "object" && typeof (value as { type?: unknown }).type === "string";
-}
-
 function identifierName(node: unknown): string | null {
   return isNode(node) && node.type === "Identifier" ? String(node.name) : null;
-}
-
-/** Names a pattern declares (`const { a, b: [c] } = …`). */
-export function patternNames(pattern: unknown, into: Set<string>): void {
-  if (!isNode(pattern)) return;
-  if (pattern.type === "Identifier") into.add(String(pattern.name));
-  else if (pattern.type === "ObjectPattern") for (const property of pattern.properties as AstNode[]) patternNames(property.type === "RestElement" ? property.argument : property.value, into);
-  else if (pattern.type === "ArrayPattern") for (const element of pattern.elements as unknown[]) patternNames(element, into);
-  else if (pattern.type === "RestElement") patternNames(pattern.argument, into);
-  else if (pattern.type === "AssignmentPattern") patternNames(pattern.left, into);
 }
 
 /** The module's own top-level names: a user's `Engine` or `Math` wins over the API's. */
@@ -97,18 +82,6 @@ function topLevelNames(program: AstNode): Set<string> {
     }
   }
   return names;
-}
-
-/** Whether an Identifier at `key` of `parent` names a binding rather than a property or key. */
-function isReference(parent: AstNode | null, key: string): boolean {
-  if (!parent) return true;
-  if (parent.type === "MemberExpression" && key === "property" && !parent.computed) return false;
-  if ((parent.type === "Property" || parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && key === "key" && !parent.computed) {
-    // `{ Engine }` is a key and a reference at once.
-    return parent.type === "Property" && parent.shorthand === true;
-  }
-  if ((parent.type === "LabeledStatement" || parent.type === "BreakStatement" || parent.type === "ContinueStatement") && key === "label") return false;
-  return true;
 }
 
 function findReferences(program: AstNode): CodeApiReferences {

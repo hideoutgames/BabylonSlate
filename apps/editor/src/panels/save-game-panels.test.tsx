@@ -225,6 +225,13 @@ describe("Save Game authoring", () => {
     expect(screen.getByTestId("property-name-score-id")).toHaveProperty("value", "Score");
   });
 
+  it("finds a field by its words in another order", () => {
+    harness.definition.fields.push({ id: "level-id", name: "Best Level", type: "int", defaultValue: 1 }, { id: "lives-id", name: "Best Lives", type: "int", defaultValue: 3 });
+    render(editor());
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Fields" }), { target: { value: "level best" } });
+    expect(within(screen.getByRole("tree", { name: "Save Fields" })).getAllByRole("treeitem").map((row) => row.dataset.testid)).toEqual(["tree-row-level-id"]);
+  });
+
   it("asks before removing a field a Get Save Field node reads, then removes it from the Save Game as edited meanwhile", async () => {
     harness.defaultGuid = "definition";
     harness.user = { nodes: [{ id: "get", type: "saveGame.getField", position: { x: 0, y: 0 }, data: { fieldId: "score-id", fieldName: "Score" } }], edges: [] };
@@ -238,6 +245,20 @@ describe("Save Game authoring", () => {
     view.rerender(editor());
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
     await waitFor(() => expect(harness.definition.fields).toEqual([added]));
+  });
+
+  it("picks the Data Tree of a Data Tree Entry field, and only a Data Tree", async () => {
+    harness.assets = [
+      { path: "Items.hasset", header: { guid: "items", name: "Items", type: "DataTree", payload: { kind: "dataTree", defaultDefinitionGuid: null, entries: [] } } },
+      { path: "Brick.hasset", header: { guid: "brick", name: "Brick", type: "Texture", payload: {} } },
+    ];
+    harness.definition.fields = [{ id: "f", name: "Favourite", type: "struct", structId: "engine:DataTreeEntry", defaultValue: { Tree: "", Entry: "" } }];
+    render(editor());
+    expect(screen.getByRole("combobox", { name: "Entry" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
+    expect(screen.queryByTestId("search-item-brick")).toBeNull();
+    fireEvent.click(await screen.findByTestId("search-item-items"));
+    await waitFor(() => expect(harness.definition.fields[0]!.defaultValue).toEqual({ Tree: "items", Entry: "" }));
   });
 
   it("shows the Missing Member issue on a field's default naming a deleted Enum member", () => {

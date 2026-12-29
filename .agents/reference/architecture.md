@@ -18,7 +18,7 @@ Product decisions and their reasons: [engine-plan.md](engine-plan.md). Per-subsy
 | [input](../../packages/input/src/) | Raw input ring, action/axis mapping model, `InputResolver` |
 | [runtime](../../packages/runtime/src/) | Game worker entry and in-process driver (`driver.ts`; its subsystem wiring in `runtime-composition*.ts`, tick phases in `runtime-tick-phases.ts`, error and breakpoint reporting in `runtime-error-reporting.ts`), ScriptHost, snapshot publisher, runtime subsystems |
 | [physics](../../packages/physics/src/) | Body/shape protocol; direct `@babylonjs/havok` WASM 3D backend (zero `@babylonjs/core`), Rapier 2D, software test backend |
-| [bridge](../../packages/bridge/src/) | SAB seq-lock and transferable transports, snapshot layout, typed channel messages |
+| [bridge](../../packages/bridge/src/) | SAB seq-lock and transferable transports, snapshot layout, typed channel messages, the page's side of the game worker (`createGameWorkerHost`) |
 | [render](../../packages/render/src/) | Babylon view: Engine/Scene lifecycle (`createSceneEngine`; the editor's `createEngine` adds `editorEngineFeatures`, the game's `createGameEngine` none), snapshot apply, ResourceCache, render scheduler, editor tools and gizmos, OBJ/STL conversion (`@haptic/render/convert-obj-to-glb`, `/convert-stl-to-glb`, editor-only), material/particle lowering, audio and particle services, KTX2 transcode, font registry |
 | [debugger](../../packages/debugger/src/) | Console command registry, parser, tiers, `DebugCommand` helpers, stats, trace recorder |
 | [anim-graph](../../packages/anim-graph/src/) | Animation Graph model and worker evaluator |

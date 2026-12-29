@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyProject, createSceneStreamingActor } from "@haptic/core";
+import { createEmptyProject, createSceneStreamingActor, normalizeDataTreeEntryRef } from "@haptic/core";
 import {
   clearDeletedAssetRefs,
   clearDeletedRefsFromProjectSettings,
@@ -192,6 +192,23 @@ describe("clearDeletedRefsFromProjectSettings", () => {
     expect(result.value.editorUtilityObjects).toEqual(["KeepTools"]);
     expect(result.value.startupSceneGuid).toBe("scene-keep");
   });
+});
+
+it("empties a Data Tree Entry variable with its deleted tree, and touches nothing but the asset in records a project named Tree and Entry", () => {
+  const value = { Tree: "hud-1", Entry: "Weapons/Sword", EntryId: "e-sword" };
+  const kept = { ...value, Tree: "other" };
+  const graph = { members: [{ id: "a", kind: "variable", container: "array", typeId: "struct", typeClassId: "engine:DataTreeEntry", defaultValue: [value, kept] }] };
+  const cleared = clearDeletedAssetRefs(graph, deleted).value.members[0]!.defaultValue;
+  expect(cleared.map(normalizeDataTreeEntryRef)).toEqual([{ Tree: "", Entry: "" }, kept]);
+  // A Timeline event's values by input name, a Behaviour Tree node's properties and an Actor Switcher's defaults.
+  const own = { Tree: "hud-1", Entry: "Intro", Count: 3 };
+  const scene = {
+    timelineClips: [{ eventTracks: [{ inputs: [{ name: "Tree", typeId: "asset" }, { name: "Entry", typeId: "string" }, { name: "Count", typeId: "int" }], keys: [{ id: "k", values: own }] }] }],
+    nodes: [{ id: "n", properties: own }], sceneLayerActors: [{ classId: "Card", defaults: own }],
+  };
+  const left = { Tree: null, Entry: "Intro", Count: 3 };
+  const next = clearDeletedAssetRefs(scene, deleted).value;
+  expect([next.timelineClips[0]!.eventTracks[0]!.keys[0]!.values, next.nodes[0]!.properties, next.sceneLayerActors[0]!.defaults]).toEqual([left, left, left]);
 });
 
 describe("fallbackParentClass", () => {

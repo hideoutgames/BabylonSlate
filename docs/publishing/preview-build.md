@@ -30,7 +30,7 @@ A small toolbar over the game has these buttons. Hover or long-press one to see 
 | --- | --- |
 | **Stats** | The frame rate and frame time. See [Stats](../debugging/index.md#stats). |
 | **Debug Tools** | Opens the [console](../debugging/console.md), which runs debug-only commands too, and the [Profiler](../debugging/profiler.md). |
-| **Stop** | Ends the preview and returns to the editor, which loads its open Scenes again. <kbd>Esc</kbd> does not stop a preview: like a packaged game, the preview gives it to the game. |
+| **Stop** | Ends the preview, with the game's [Event On End](../scripting/class/event-on-end.md) and what it saves there, as Stop in **Play** does, and returns to the editor, which loads its open Scenes again. <kbd>Esc</kbd> does not stop a preview: like a packaged game, the preview gives it to the game. |
 
 There is no Pause or Step button and no Inspector. Use the `pause`, `resume` and `step` commands in the console instead.
 

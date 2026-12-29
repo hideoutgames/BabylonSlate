@@ -121,4 +121,22 @@ describe("Animation data graph compilation", () => {
     }
     expect(cache.compiles).toBe(2);
   });
+
+  it("generates an Animation Object again when a function it calls through an interface is renamed, and not for another interface", () => {
+    const [entry] = animationWithData(node("text", "literal.string", { value: "hi" }), { nodes: [], edges: [] });
+    entry!.document.animationObject = {
+      nodes: [node("update", "anim.event.update"), node("call", "interface.call", { interfaceGuid: "talks", methodId: "say", method: "Speak", pins: [] })],
+      edges: [{ id: "exec", source: "update", sourceHandle: "execOut", target: "call", targetHandle: "execIn" }],
+    };
+    const cache = new GraphScriptCompileCache();
+    const compiled = (method: string, other: string) => compileAnimGraphScripts([entry!], { cache, scriptInterfaces: [
+      { guid: "talks", name: "Talks", methods: [{ id: "say", name: method, pins: [] }] },
+      { guid: "doors", name: "Doors", methods: [{ id: "open", name: other, pins: [] }] },
+    ] })[0]!.source;
+    expect(compiled("Speak", "Open")).toContain('"Speak"');
+    expect(compiled("Speak Up", "Open")).toContain('"Speak Up"');
+    expect(cache.compiles).toBe(2);
+    compiled("Speak Up", "Unlock");
+    expect(cache.compiles).toBe(2);
+  });
 });

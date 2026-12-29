@@ -18,6 +18,7 @@ import { projectTimelineClips, type ProjectTimelineClip } from "./timeline-asset
 import { classIdForGraphPath } from "../services/script-compiler";
 import { timelineClipAssetDiagnostics, timelineClipBindingDiagnostics, timelineClipDiagnostics, timelineTrackDiagnostics } from "./timeline-clip-diagnostics";
 import { timelineProxyScene } from "./timeline-proxy-scene";
+export { dataTreeKeyOfRows } from "./type-value-diagnostics";
 import { storedTypeValueDiagnostics, TYPE_VALUE_DIAGNOSTIC_TYPES } from "./type-value-diagnostics";
 
 export type ContentDiagnosticContext = {
@@ -64,7 +65,7 @@ export function projectContentDiagnosticContext(input: {
   };
 }
 
-/** A fingerprint of what the checks read beyond each document, for caches of their rows. */
+/** A fingerprint of what the checks read beyond each document, for caches of their rows, which add `dataTreeKeyOfRows` per document. */
 export function contentDiagnosticContextKey(context: ContentDiagnosticContext, timelineAssets: ReadonlyArray<readonly [string, string]>): string {
   return JSON.stringify([
     runtimeValueContextKey(context.values),

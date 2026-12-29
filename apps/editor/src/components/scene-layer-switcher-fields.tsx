@@ -1,3 +1,4 @@
+import { useDataEntryPaths } from "../context/data-tree-catalog-context";
 import { useEffect, useMemo, useState } from "react";
 import type { EnumMemberChoices } from "../lib/graph-inspector";
 import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, InheritanceReset, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
@@ -15,7 +16,7 @@ import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
 import { collectEnumMembers, variableDefaultPropertyRows } from "../lib/graph-inspector";
-import { danglingVariableValueRows, valueFitsVariable, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
+import { danglingVariableValueRows, valueFitsVariable, valueTypeMismatchMessage, sameStoredValue } from "../lib/class-variable-value-rows";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 
 /** Open type tabs override saved Structures, Enums and Data Definitions. */
@@ -47,6 +48,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const { loadGraphDocument } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const typeDocuments = useOpenDocumentsOfKinds(TYPE_KINDS);
+  const dataEntryPaths = useDataEntryPaths();
   const classDocuments = useOpenDocumentsOfKinds(CLASS_KINDS);
   const [picking, setPicking] = useState<number | null>(null);
   const assets = useMemo(() => { void registryEpoch; return assetRegistry?.list() ?? []; }, [assetRegistry, registryEpoch]);
@@ -76,7 +78,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const previewed = stored !== undefined && stored >= -1 && stored < entries.length ? stored : playStart;
   const className = (id: string) => classNames.get(id) ?? id;
   const entryClassIds = [...entries.map(entry => entry.classId), ...(classId ? [classId] : [])].join("\n");
-  const schemas = useMemo(() => typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments: typeDocuments })), [assets, typeDocuments]);
+  const schemas = useMemo(() => typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments: typeDocuments }), dataEntryPaths), [assets, typeDocuments, dataEntryPaths]);
   const enumMembers = useMemo(() => collectEnumMembers(typeDocuments, assets), [assets, typeDocuments]);
   useEffect(() => {
     let active = true;
@@ -138,7 +140,7 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
     : (Object.hasOwn(stored, member.id) && valueFitsVariable(member, stored[member.id]) ? stored[member.id] : member.defaultValue);
   const write = (member: GraphClassMember) => (value: unknown) => {
     // Its Class's default again is no value of its own.
-    const follows = jsonEqual(value, member.defaultValue);
+    const follows = jsonEqual(value, member.defaultValue) || sameStoredValue(member, value, member.defaultValue, schemas);
     if (member.propertyKey) {
       const next = { ...defaults, [member.propertyKey]: value };
       return setDefaults(follows ? withoutOverride(next, member.propertyKey) : next);

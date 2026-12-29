@@ -15,32 +15,13 @@ import {
   normalizeExtensionPinType,
   type ExtensionPinScope,
 } from "./extension-pin-types";
+import { list, optionalText, record, text } from "./manifest-readers";
 
 /** Enum ids: the field id rule. */
 const ENUM_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 /** Class ids, which are also file stems and what class pickers show. */
 const CLASS_ID = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${what} must be an object.`);
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${what} is required.`);
-  return value.trim();
-}
-
-function optionalText(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function list(value: unknown, what: string): unknown[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error(`${what} must be a list.`);
-  return value;
-}
 
 function normalizeEnum(value: unknown, index: number): ExtensionEnumContribution {
   const raw = record(value, `Extension enum ${index + 1}`);

@@ -18,7 +18,8 @@ import {
 import type { NodeApiFunction } from "@haptic/scripting";
 import { codeNodeApi } from "./code-api";
 import { CODE_API_CLASS_GENERICS } from "./code-api-class-generics";
-import { isNode, patternNames, type AstNode, type CodeApiParse } from "./code-api-compile";
+import type { CodeApiParse } from "./code-api-compile";
+import { isNode, patternNames, type AstNode } from "./code-ast";
 import { codeObjectMembersOf } from "./code-api-members";
 import { engineClassDisplayName } from "./code-members";
 import type { CodeSourceDiagnostic } from "./code-source";

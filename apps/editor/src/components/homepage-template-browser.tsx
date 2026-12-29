@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useMemo, useState } from "react";
 import {
   ArrowUpDownIcon,
@@ -116,8 +117,8 @@ export function HomepageTemplateBrowser({
   const debugMode = useDebugMode();
   const all = useMemo(() => homepageTemplates(templates, { debugMode }), [templates, debugMode]);
   const choices = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    const filtered = all.filter((template) => template.name.toLocaleLowerCase().includes(query));
+    const words = searchWords(search);
+    const filtered = all.filter((template) => holdsSearchWords(template.name.toLowerCase(), words));
     return filtered.sort((a, b) =>
       sort === "name"
         ? a.name.localeCompare(b.name)

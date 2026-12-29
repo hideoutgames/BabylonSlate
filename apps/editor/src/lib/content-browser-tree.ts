@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 /**
  * Content paths and folder-tree shape for the Content Browser: the assets
  * root, parent and joined folder paths, folder guid collection, and the
@@ -78,24 +79,25 @@ export function parentFolderPath(
 }
 
 /**
- * Whether a lowercase search names a folder: a part of its path or, once the search spans folders, of the path as it
- * is shown. Every folder is shown in Content, so a single word never looks there.
+ * Whether a folder's path holds every word of a search or, once the search spans folders, that path and the one shown
+ * do. Every folder is shown in Content, so a search without a slash never looks there.
  */
-export function folderPathMatches(path: string, needle: string): boolean {
-  return path.toLowerCase().includes(needle) || (needle.includes("/") && folderPathLabel(path).toLowerCase().includes(needle));
+export function folderPathMatches(path: string, words: readonly string[]): boolean {
+  const spansFolders = words.some((word) => word.includes("/"));
+  return holdsSearchWords((spansFolders ? `${path} ${folderPathLabel(path)}` : path).toLowerCase(), words);
 }
 
 export function filterFolderTreeRows<T extends { path: string; label: string }>(
   rows: T[],
   query: string,
 ): T[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return rows;
+  const words = searchWords(query);
+  if (words.length === 0) return rows;
   const matching = new Set<string>();
   for (const row of rows) {
     if (
-      row.label.toLowerCase().includes(needle) ||
-      folderPathMatches(row.path, needle)
+      holdsSearchWords(row.label.toLowerCase(), words) ||
+      folderPathMatches(row.path, words)
     ) {
       matching.add(row.path);
     }

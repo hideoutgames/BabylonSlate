@@ -15,7 +15,7 @@ import { animScriptRows, withoutVariableDefaults } from "./anim-graph-variables"
 import { assetLocations } from "./asset-locations";
 import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "./class-variable-value-diagnostics";
 import { mergedPrefabViewsForGraph } from "./component-graph-members";
-import type { PaletteSceneDocument, typeSchemasFromGraphAssets } from "./logic-graph-document";
+import { withEngineClassGraphs, type PaletteSceneDocument, type typeSchemasFromGraphAssets } from "./logic-graph-document";
 import { collectImplementedInterfaceContexts, collectParentFunctionSignatures } from "./overridable-functions";
 import {
   ownedGetDiagnostics,
@@ -42,8 +42,19 @@ export interface ScriptGraphCatalogs extends Pick<ValidationOptions,
   sceneLayerNames: Readonly<Record<string, string>>;
   timelineAssets: TimelineScriptAsset[];
   typeSchemas: ReturnType<typeof typeSchemasFromGraphAssets>;
+  /** A project Class's name in messages (`classAssetLabels`), built once by a check of several scripts; one of a single script reads it from the registry. */
+  classLabel?: (classId: string) => string | undefined;
   /** An Animation Object's own: the Animation Events its graph can fire. */
   animEvents?: readonly AnimGraphEventEntry[];
+}
+
+/** Each Class of `assets` by its asset's name, as messages name it. Gathered at the first one asked for. */
+export function classAssetLabels(assets: readonly IndexedAsset[]): (classId: string) => string | undefined {
+  let names: Map<string, string> | undefined;
+  return (classId) => {
+    names ??= new Map(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
+    return names.get(classId);
+  };
 }
 
 /** The members a script's nodes can name: every Class's, its owner's Timeline Clips' and the Timeline Assets'. */
@@ -122,16 +133,36 @@ export interface ScriptGraphCheck {
   ownedTimelineClips: OwnedTimelineClipEntry[] | undefined;
   transformScriptBody: ValidationOptions["transformScriptBody"];
   colorPalettes: ValidationOptions["colorPalettes"];
-  assetRegistry: AssetRegistry | null | undefined;
-  modelDocuments: readonly OpenDocument[];
+  assetRegistry: Pick<AssetRegistry, "list" | "listRoots" | "folderTree" | "generation" | "getByGuid"> | null | undefined;
+  /** The open Models, whose unsaved collision the check of components that need each other reads. Without them that check does not run. */
+  modelDocuments: readonly OpenDocument[] | undefined;
+}
+
+/** What `scriptGraphDiagnostics` finds, by the check that found it. */
+export interface ScriptGraphRows {
+  graph: Diagnostic[];
+  /** Get nodes of a Scene's or Scene Layer's own Actors and Timeline Clips. */
+  owned: Diagnostic[];
+  timelines: Diagnostic[];
+  /** Class Defaults and a Class's own Actor Switcher entries. */
+  values: Diagnostic[];
+  /** Components that need each other; none without `modelDocuments`. */
+  pairing: Diagnostic[];
 }
 
 /**
  * Every problem of one script document's graphs: a Class's or Function Library's, a Scene's or Scene Layer's script, or
- * an Animation Graph's Animation Object. The graph panel's live check and a compile's check of the open documents both
- * call it, so a row has the same identity whichever found it, and a fix clears the row a compile showed.
+ * an Animation Graph's Animation Object. The graph panel's live check, a compile's check of the open documents and Play's
+ * check of the scripts it runs all use it, so a row has the same identity whichever found it, and a fix clears the row a
+ * compile showed.
  */
 export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
+  const { graph, owned, timelines, values, pairing } = scriptGraphRows(check);
+  return [...graph, ...owned, ...timelines, ...values, ...pairing];
+}
+
+/** `scriptGraphDiagnostics` by check, for Play, which lists each check's rows of all its scripts together. */
+export function scriptGraphRows(check: ScriptGraphCheck): ScriptGraphRows {
   const { content, classId, parentClass, assetGuid, documentId, documentKind, assetRegistry, catalogs } = check;
   // An Animation Object's variables are the graph's, which `animGraphDocumentDiagnostics` checks once.
   const animationObject = isAnimGraphDocumentKind(documentKind);
@@ -139,15 +170,13 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
   const { parentOf, otherClassGraphs, scriptInterfaces, typeSchemas, timelineAssets } = catalogs;
   const anchor = { assetGuid, graphId: documentId };
   const classValues = (): Diagnostic[] => {
-    if (documentKind !== "graph" || !classId || !content) return [];
-    // Messages name a project Class by its asset's name.
-    const classNames = new Map((assetRegistry?.list() ?? []).flatMap((asset) =>
-      isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
-    const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas, classLabel: (id: string) => classNames.get(id) };
+    const switcher = content?.actorDefaults?.properties;
+    if (documentKind !== "graph" || !classId || !content || (!content.classDefaults && !switcher)) return [];
+    const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas, classLabel: catalogs.classLabel ?? classAssetLabels(assetRegistry?.list() ?? []) };
     const name = check.asset?.header.name ?? classId;
     return [
       ...classDefaultsDiagnostics(content, name, parentClass ?? parentOf(classId), values, anchor),
-      ...switcherEntryValueDiagnostics(content.actorDefaults?.properties, name, values, anchor),
+      ...switcherEntryValueDiagnostics(switcher, name, values, anchor),
     ];
   };
   const scriptRows = validateSerializedGraph(graph, {
@@ -164,7 +193,7 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
       parentGraphs: otherClassGraphs,
       scriptInterfaces,
     }),
-    parentFunctionSignatures: collectParentFunctionSignatures({ classId, parentOf, parentGraphs: otherClassGraphs }),
+    parentFunctionSignatures: collectParentFunctionSignatures({ classId, parentOf, parentGraphs: withEngineClassGraphs(otherClassGraphs) }),
     scriptInterfaces,
     enums: typeSchemas.enums,
     inputAssets: catalogs.inputAssets,
@@ -183,17 +212,19 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
     assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
     classNames: check.classNames,
   });
-  return [
-    ...(animationObject ? animScriptRows(scriptRows) : scriptRows),
-    ...(animationObject ? animEventDiagnostics(graph, catalogs.animEvents, anchor) : []),
-    ...(check.ownedActors
+  return {
+    graph: [
+      ...(animationObject ? animScriptRows(scriptRows) : scriptRows),
+      ...(animationObject ? animEventDiagnostics(graph, catalogs.animEvents, anchor) : []),
+    ],
+    owned: check.ownedActors
       ? ownedGetDiagnostics(graph, check.ownedActors, anchor, documentKind === "scene" ? "Scene" : "Scene Layer", check.ownedTimelineClips)
-      : []),
-    ...timelineGraphDiagnostics(graph, timelineAssets, anchor),
-    // A Class's Class Defaults and its own Actor Switcher entries, as Play checks them: a value whose variable is
-    // gone or no longer takes it, or that names a deleted Enum member.
-    ...classValues(),
-    ...classPhysicsDiagnostics(
+      : [],
+    timelines: timelineGraphDiagnostics(graph, timelineAssets, anchor),
+    // A Class's Class Defaults and its own Actor Switcher entries: a value whose variable is gone or no longer takes it,
+    // or that names a deleted Enum member.
+    values: classValues(),
+    pairing: check.modelDocuments ? classPhysicsDiagnostics(
       content?.components,
       mergedPrefabViewsForGraph({ graph: content, classId, parentClass, parentOf, parentGraphs: otherClassGraphs }),
       {
@@ -201,6 +232,6 @@ export function scriptGraphDiagnostics(check: ScriptGraphCheck): Diagnostic[] {
         modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, check.modelDocuments),
         spriteGraphName: spriteGraphNamer(assetRegistry),
       },
-    ),
-  ];
+    ) : [],
+  };
 }

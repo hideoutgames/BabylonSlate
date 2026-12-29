@@ -1,14 +1,14 @@
 import { cn } from "@haptic/ui/lib/utils";
 import type { EnumMemberChoices } from "../lib/graph-inspector";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PinNameEditor, isPinNameRequest } from "../components/pin-name-editor";
-import { isEditorGraphClass } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, isEditorGraphClass, type DataEntryPaths } from "@haptic/core";
 import {
   AssetPicker, ClassPicker, PropertyGrid, humanizePropertyLabel,
   type AssetPickerEntry, type ClassPickerEntry,
 } from "@haptic/editor-kit";
 import {
-  PinDefaultEditorContext, type PinDefaultEditorRenderer, type PinDefaultEditorRequest,
+  PinDefaultDataEntriesContext, PinDefaultEditorContext, type PinDefaultEditorRenderer, type PinDefaultEditorRequest,
 } from "@haptic/graph-ui";
 import { pinDefaultPropertyKey, type PinType } from "@haptic/scripting";
 import { CREATE_OBJECT_NODE_ID } from "@haptic/scripting-nodes";
@@ -23,7 +23,8 @@ import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-ope
 import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
-import { collectDataGraphAssets, dataGraphAssetCreateOptions, type DataGraphAssetEntry } from "../lib/data-graph";
+import { DataEntryPathsContext, DataTreesContext } from "./data-tree-catalog-context";
+import { collectDataGraphAssets, dataEntryPathsOf, dataGraphAssetCreateOptions, sameDataEntryPaths, type DataGraphAssetEntry } from "../lib/data-graph";
 
 const ENUM_KINDS = ["enum"] as const;
 const DATA_TREE_KINDS = ["data-tree"] as const;
@@ -95,6 +96,12 @@ function isInputAssetPin(request: Pick<PinDefaultEditorRequest, "nodeType" | "pi
     (request.nodeType === "input.actionEvent" || request.nodeType === "input.axisEvent");
 }
 
+/** A pin of the Data Tree Entry type: its Tree and Entry pickers, one above the other. */
+function isDataTreeEntryPin(request: Pick<PinDefaultEditorRequest, "pin">): boolean {
+  const type = request.pin.type as PinType;
+  return type.kind === "structRef" && type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID;
+}
+
 /** Project-backed pin controls share the same rows and pickers as Inspector. */
 export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEditorGraph = false }: {
   request: PinDefaultEditorRequest;
@@ -124,6 +131,7 @@ export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEdit
       onPickAsset: (rowId, assetType) => { if (!disabled) setPick({ kind: "asset", rowId, assetType, source: valueSignature }); },
       inputAssetTypes: inputTypeAssetTypes(request.nodeType),
       extensionAssetTypes: catalogs.extensionAssetTypes,
+      schemas: { enums: {}, structs: {}, dataEntryPaths: dataEntryPathsOf(catalogs.dataTrees) },
     },
   );
   // The event's pin holds a whole Input Binding; its dropdown is the Inspector's, which sets only its Input.
@@ -162,12 +170,12 @@ export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEdit
     <DataTreeEntryField {...pathOptions} value={typeof value === "string" ? value : ""} onChange={onChange}
       disabled={disabled} hideLabel label={pin.name} testId={`property-${rootId}`} />
   </div>;
-  if (type.kind !== "enumRef" && type.kind !== "classRef" && type.kind !== "assetRef" && !isInputAssetPin(request)) return null;
+  if (type.kind !== "enumRef" && type.kind !== "classRef" && type.kind !== "assetRef" && !isInputAssetPin(request) && !isDataTreeEntryPin(request)) return null;
   // An Input picker keeps its fixed width; enum, Class and asset pickers fit their label.
   const sizedLabel = isInputAssetPin(request) || controls.length !== 1 ? undefined : pickerLabel(controls[0]);
   return (
     // The grid's container query gives it no content width: an Input picker takes a fixed one that fits typical names.
-    <div className={cn("min-w-24", sizedLabel ? "max-w-none" : "max-w-(--graph-pin-default-max-width)", isInputAssetPin(request) && "w-44")}
+    <div className={cn("min-w-24", sizedLabel ? "max-w-none" : "max-w-(--graph-pin-default-max-width)", (isInputAssetPin(request) || isDataTreeEntryPin(request)) && "w-44")}
       style={sizedLabel ? { width: pickerWidth(sizedLabel) } : undefined}
       data-pin-default={type.kind} data-pin-default-sized={sizedLabel ? "" : undefined}>
       <PropertyGrid rows={controls} hideLabels density="compact" orientation="horizontal" readOnly={disabled} />
@@ -210,6 +218,13 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
   const extensionAssetTypes = useExtensionAssetTypes();
   const enumMembers = useMemo(() => collectEnumMembers(enumDocuments, assets), [enumDocuments, assets]);
   const dataTrees = useMemo(() => collectDataGraphAssets(assets, treeDocuments), [assets, treeDocuments]);
+  // Edits of entry values leave every path as it is: the readers of the paths then keep what they made from them.
+  const lastPaths = useRef<DataEntryPaths | undefined>(undefined);
+  const dataEntryPaths = useMemo(() => {
+    const next = dataEntryPathsOf(dataTrees);
+    if (!sameDataEntryPaths(next, lastPaths.current)) lastPaths.current = next;
+    return lastPaths.current;
+  }, [dataTrees]);
   const catalogs = useMemo<GraphPinDefaultCatalogs>(() => ({
     ...registryCatalogs, assets, materialDocuments, enumMembers, dataTrees, extensionAssetTypes,
   }), [registryCatalogs, assets, materialDocuments, enumMembers, dataTrees, extensionAssetTypes]);
@@ -218,11 +233,17 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
   const render = useCallback<PinDefaultEditorRenderer>((request) => {
     const kind = request.pin.type.kind;
     if (isPinNameRequest(request)) return <PinNameEditor key={`${request.nodeId}:${request.pin.id}`} request={request} />;
-    if (kind !== "enumRef" && kind !== "classRef" && kind !== "assetRef" && !isInputAssetPin(request) &&
+    if (kind !== "enumRef" && kind !== "classRef" && kind !== "assetRef" && !isInputAssetPin(request) && !isDataTreeEntryPin(request) &&
       entryPathOptions(request, dataTrees) === undefined) return null;
     return <ProjectPinEditor key={`${request.nodeId}:${request.pin.id}`} request={request} />;
   }, [dataTrees]);
   return <CatalogContext.Provider value={catalogs}>
-    <PinDefaultEditorContext.Provider value={render}>{children}</PinDefaultEditorContext.Provider>
+    <DataTreesContext.Provider value={dataTrees}>
+      <DataEntryPathsContext.Provider value={dataEntryPaths}>
+        <PinDefaultDataEntriesContext.Provider value={dataEntryPaths}>
+          <PinDefaultEditorContext.Provider value={render}>{children}</PinDefaultEditorContext.Provider>
+        </PinDefaultDataEntriesContext.Provider>
+      </DataEntryPathsContext.Provider>
+    </DataTreesContext.Provider>
   </CatalogContext.Provider>;
 }

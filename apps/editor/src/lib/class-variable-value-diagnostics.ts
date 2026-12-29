@@ -3,12 +3,13 @@
  * component's value, or a child Class's Class Default, whose variable is gone (`member.missing_variable`, a warning
  * here: the value is kept and ignored) or whose variable's type no longer takes it (`member.value_type_mismatch`: the
  * game uses the default). A Structure value is also checked for a deleted field's key (`struct.missing_field`) and a
- * value its retyped field no longer takes (`struct.value_type_mismatch`). Worded by display names, cause first; an
+ * value its retyped field no longer takes (`struct.value_type_mismatch`), a Data Tree Entry for an entry its tree does
+ * not have (`data.missing_entry`). Worded by display names, cause first; an
  * actor's warning opens the actor.
  */
 import type { SerializedActor, SerializedGraph } from "@haptic/core";
-import { diagnostic, missingEnumMemberIn, structValueProblemsIn, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
-import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
+import { diagnostic, missingDataEntryIn, missingEnumMemberIn, structValueProblemsIn, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
+import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, missingDataEntryMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
 import { engineClassDisplayName } from "./code-members";
 import { lineageVariables, valueFitsVariable, valueTypeMismatchMessage, type LineageVariable } from "./class-variable-value-rows";
 
@@ -16,7 +17,7 @@ export type ClassVariableValueContext = {
   graphs: Readonly<Record<string, SerializedGraph>>;
   parentOf: (id: string) => string | null | undefined;
   /** Project Enums and Structures: a value naming a member its Enum no longer has is reported (`enum.missing_member`). */
-  schemas?: Pick<TypeSchemas, "enums" | "structs">;
+  schemas?: Pick<TypeSchemas, "enums" | "structs" | "dataEntryPaths">;
   /** A project Class's display name by its id; an engine class reads as its spaced name. */
   classLabel?: (classId: string) => string | undefined;
 };
@@ -58,6 +59,13 @@ function storedValueDiagnostics(
         severity: "warning",
         code: "enum.missing_member",
         message: danglingEnumValueDiagnosticMessage(`${words.owner}'s ${variable.name}`, missing.enumGuid, schemas?.enums),
+        ...anchor,
+      }));
+      const entry = schemas ? missingDataEntryIn(variable, value, schemas) : null;
+      if (entry) out.push(diagnostic({
+        severity: "warning",
+        code: "data.missing_entry",
+        message: missingDataEntryMessage(`${words.owner}'s ${variable.name}`, entry),
         ...anchor,
       }));
       for (const problem of schemas ? structValueProblemsIn(variable, value, schemas) : []) {

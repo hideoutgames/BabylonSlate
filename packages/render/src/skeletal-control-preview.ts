@@ -9,7 +9,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { animBoneAxisVector, type AnimBoneModifier, type AnimSpringCollider } from "@haptic/core";
 import { actorRootOf, removeScale, worldPoint, type BoneNode } from "./anim-bone-modifiers";
 import { markEditorHelperMesh } from "./helper-mesh";
-import { isRigJointNode } from "./skeleton-preview";
+import { rigBoneNode, rigExtent } from "./rig-preview-nodes";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
 const MARKER_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: true, role: "preview" };
@@ -35,20 +35,6 @@ export interface SkeletalControlPreviewHandle {
   /** How many colliders show. */
   readonly colliderCount: number;
   dispose(): void;
-}
-
-function boneNodeOf(root: TransformNode, name: string): TransformNode | null {
-  for (const mesh of root.getChildMeshes(false)) {
-    const linked = mesh.skeleton?.bones.find((bone) => bone.name === name)?.getTransformNode();
-    if (linked) return linked;
-  }
-  return root.getChildTransformNodes(false).find((node) => node.name === name && isRigJointNode(node)) ?? null;
-}
-
-function rigExtent(root: TransformNode): number {
-  const { min, max } = root.getHierarchyBoundingVectors(true);
-  const extent = Math.max(max.x - min.x, max.y - min.y, max.z - min.z);
-  return Number.isFinite(extent) && extent > 0 ? extent : 1;
 }
 
 /** A collider's shape as a key: a pooled mesh is rebuilt only when its shape changes. */
@@ -106,7 +92,7 @@ export function attachSkeletalControlPreview(root: TransformNode, scene: Scene):
     return entry.mesh;
   };
   const boneOf = (name: string) => {
-    if (!bones.has(name)) bones.set(name, boneNodeOf(root, name));
+    if (!bones.has(name)) bones.set(name, rigBoneNode(root, name));
     return bones.get(name) ?? null;
   };
   const axis = new Vector3();

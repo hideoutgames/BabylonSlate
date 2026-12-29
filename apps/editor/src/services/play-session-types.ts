@@ -7,7 +7,7 @@ import type {
 } from "@haptic/core";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import type { RuntimeDriver, SessionReportEntry } from "@haptic/runtime";
-import type { CollectionCounts } from "@haptic/debugger";
+import type { CollectionCounts, GameStats } from "@haptic/debugger";
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 import type {
   SpriteAnimationPayload,
@@ -183,32 +183,11 @@ export interface PlayPrintEntry {
   color: string;
 }
 
-export interface PlayHudStats {
-  fps: number;
-  /** Mean script time per game frame. */
-  scriptMs: number;
-  /** Mean physics time per game frame, all of its steps. */
-  physicsMs: number;
-  /** The interval the game's frames are paced at (0 until measured), which sets the frame budget. */
-  frameIntervalMs?: number;
-  /** Game frames and physics steps per second, and physics time per step, when the worker reports them. */
-  framesPerSecond?: number;
-  physicsStepsPerSecond?: number;
-  physicsStepMs?: number;
-  /** Snapshot publish time, reported apart from the tick's script/physics budget. */
-  publishMs: number;
-  /** The last tick's milliseconds per timed phase (`TICK_TIMING_PHASES`), when the worker reports them. */
-  phaseMs?: readonly number[];
+export type PlayHudStats = Pick<GameStats, "fps" | "scriptMs" | "physicsMs" | "publishMs"> & Partial<GameStats> & {
   frameId: number;
-  /** The worker's tick index, from its latest `stats` command. */
-  ticks?: number;
-  liveActors?: number;
-  snapshotCapacity?: number;
-  collectableObjects?: number;
-  garbageCollectionMs?: number;
   /** What the runtime holds that can grow (the `stats` command's `live`). */
   live?: import("@haptic/bridge").RuntimeLiveCounts;
-}
+};
 
 /** The game thread as the page sees it (`PlayProbe.gameThread`). */
 export interface PlayGameThread {

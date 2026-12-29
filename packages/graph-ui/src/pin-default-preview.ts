@@ -1,4 +1,4 @@
-import { fitVectorComponents, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, type PaletteColorValue, type TagContainer } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, fitVectorComponents, resolveDataTreeEntryRef, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, type DataEntryPaths, type PaletteColorValue, type TagContainer } from "@haptic/core";
 import {
   customEasingCurveEnumLabel,
   defaultJsValue,
@@ -177,6 +177,8 @@ export function pinDefaultPreview(
   properties: Record<string, unknown>,
   connected: boolean,
   pinTypeNames?: PinTypeNames,
+  /** Where the project's Data Tree entries are now (`PinDefaultDataEntriesContext`); a stored path stands without it. */
+  dataEntryPaths?: DataEntryPaths,
 ): PinDefaultPreview | null {
   if (connected) return null;
   if (pin.reference === "required") return null;
@@ -204,6 +206,10 @@ export function pinDefaultPreview(
   if (pin.type.kind === "structRef" && pin.type.guid === "engine:InputType") {
     const input = readPinDefaultValue(pin, properties) as { Name?: string } | undefined;
     return input?.Name ? { kind: "structRef", text: input.Name } : { kind: "structRef", text: "None", placeholder: true };
+  }
+  if (pin.type.kind === "structRef" && pin.type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+    const { path: Entry } = resolveDataTreeEntryRef(readPinDefaultValue(pin, properties), dataEntryPaths);
+    return Entry ? { kind: "structRef", text: Entry } : { kind: "structRef", text: "None", placeholder: true };
   }
   if (pin.type.kind === "structRef" && pin.type.guid === "engine:InputBinding") {
     const binding = readPinDefaultValue(pin, properties) as { Input?: { Name?: string } } | undefined;

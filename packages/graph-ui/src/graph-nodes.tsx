@@ -56,6 +56,7 @@ import { NodeRenameField, useNodeTitleGestures } from "./node-title";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import { pinDefaultPreview, readPinDefaultValue } from "./pin-default-preview";
 import { PinDefaultEditor } from "./pin-default-editor";
+import { PinDefaultDataEntriesContext } from "./pin-default-editor-context";
 import { NodeAddPinButton } from "./node-add-pin-button";
 import { GRAPH_HINT_DELAY_MS } from "./graph-pin-hint";
 
@@ -401,6 +402,7 @@ const PinRow = memo(function PinRow({
 }) {
   const label = (pin: SerializedPin) => literalLabels ? pin.name : pinLabel(pin);
   const { pinTypeNames, onPinDefaultChange, renderPinDefaultEditor } = useGraphEditorContext();
+  const dataEntryPaths = useContext(PinDefaultDataEntriesContext);
   const connectedInputIds = useConnectedInputs(nodeId);
   const incomingDisplayType = usePinDisplayType(nodeId, incoming?.id ?? "");
   const pendingPinId = usePendingPinId(nodeId);
@@ -420,7 +422,7 @@ const PinRow = memo(function PinRow({
   const outgoingConnected = usePinWired(nodeId, outgoing?.direction ?? "out", outgoing?.id);
   const displayedIncoming = incoming ? { ...incoming, type: incomingDisplayType ?? incoming.type } : undefined;
   const preview = displayedIncoming
-    ? pinDefaultPreview(displayedIncoming, data, incomingConnected, pinTypeNames)
+    ? pinDefaultPreview(displayedIncoming, data, incomingConnected, pinTypeNames, dataEntryPaths)
     : null;
 
   const isPending = (pin: SerializedPin | undefined) => Boolean(pin && pendingPinId === pin.id);

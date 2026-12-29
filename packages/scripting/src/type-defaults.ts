@@ -2,7 +2,7 @@ import { defaultJsValue } from "./pin-defaults";
 import type { PinType } from "./types";
 import { pinTypeForMember, pinTypeForVariable } from "./member-pin-type";
 import { ENGINE_ENUMS, ENGINE_STRUCTS, rangeKindForStruct } from "./engine-types";
-import { normalizeRange } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, currentDataTreeEntryRef, normalizeRange, type DataEntryPaths } from "@haptic/core";
 import type { EnumMember, StructField } from "./type-assets";
 import { enumMemberId, structFieldKey } from "./type-member-values";
 import type { DataFieldSnapshot } from "@haptic/core";
@@ -23,6 +23,8 @@ export type TypeSchemas = {
   structs: Readonly<Record<string, StructSchema>>;
   /** Authoritative Data Definition identities, also projected into structs for pins. */
   dataDefinitions?: Readonly<Record<string, StructSchema>>;
+  /** Where the project's Data Trees have their entries now: a Data Tree Entry value is read by its entry's id through it. */
+  dataEntryPaths?: DataEntryPaths;
 };
 
 export function mergeEngineTypeSchemas(
@@ -36,7 +38,8 @@ export function mergeEngineTypeSchemas(
   for (const entry of ENGINE_STRUCTS) {
     structs[entry.id] = { name: entry.name, fields: entry.fields };
   }
-  return { enums, structs, ...(project?.dataDefinitions ? { dataDefinitions: project.dataDefinitions } : {}) };
+  return { enums, structs, ...(project?.dataDefinitions ? { dataDefinitions: project.dataDefinitions } : {}),
+    ...(project?.dataEntryPaths ? { dataEntryPaths: project.dataEntryPaths } : {}) };
 }
 
 export function knownGuidsFromSchemas(schemas: TypeSchemas): Set<string> {
@@ -175,6 +178,8 @@ function hydrateValue(type: PinType, value: unknown, schemas?: TypeSchemas): unk
     // A loaded range whose ends cross reads as swapped, as every range node treats it.
     const range = rangeKindForStruct(type.guid);
     if (range) return normalizeRange(range, value);
+    // Its id is no declared field, so rebuilding the record from its fields would lose it.
+    if (type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) return currentDataTreeEntryRef(value, schemas?.dataEntryPaths);
     const nested = type.guid ? schemas?.structs[type.guid] : undefined;
     return nested ? hydrateStructInstance(nested.fields, value, schemas) : value;
   }

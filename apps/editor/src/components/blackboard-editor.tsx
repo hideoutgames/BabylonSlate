@@ -1,3 +1,4 @@
+import { useDataEntryPaths } from "../context/data-tree-catalog-context";
 import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { CopyPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -264,7 +265,8 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
     () => collectGraphTypeAssets({ assets: registryAssets, openDocuments }),
     [openDocuments, registryAssets],
   );
-  const typeSchemas = useMemo(() => typeSchemasFromGraphAssets(typeCatalog), [typeCatalog]);
+  const dataEntryPaths = useDataEntryPaths();
+  const typeSchemas = useMemo(() => typeSchemasFromGraphAssets(typeCatalog, dataEntryPaths), [typeCatalog, dataEntryPaths]);
   const typeAssets = useMemo(() => typeAssetPickerEntries(typeCatalog), [typeCatalog]);
   const pickerAssets = useMemo(
     () =>

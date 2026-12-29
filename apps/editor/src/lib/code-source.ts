@@ -267,15 +267,16 @@ function topLevelOffset(text: string, chars: string, from = 0): number {
   return text.length;
 }
 
-/** Splits at commas that are not inside brackets. */
-function splitTopLevel(text: string): string[] {
+/** The parts of `text` between the `separator`s that are code outside every bracket, untrimmed and empty ones included. */
+export function splitTopLevel(text: string, separator: string): string[] {
   const parts: string[] = [];
-  let start = 0;
-  for (let end = 0; end < text.length; start = end + 1) {
-    end = topLevelOffset(text, ",", start);
+  let start = 0, end: number;
+  do {
+    end = topLevelOffset(text, separator, start);
     parts.push(text.slice(start, end));
-  }
-  return parts.filter((part) => part.trim());
+    start = end + 1;
+  } while (end < text.length);
+  return parts;
 }
 
 /** Reads `name?: Type = default` (modifiers and decorators aside) into its name, annotation and optionality. */
@@ -304,7 +305,7 @@ function authoredSignature(source: string, offset: number, name: string): { para
   if (source[index] !== "(") return { params: [], returnAnnotation: "" };
   const list = balanced(source, index);
   if (!list) return { params: [], returnAnnotation: "" };
-  const params = splitTopLevel(withoutComments(list.inner)).map(readParam).filter((param): param is CodeMethodParam => param !== null);
+  const params = splitTopLevel(withoutComments(list.inner), ",").map(readParam).filter((param): param is CodeMethodParam => param !== null);
   const rest = source.slice(list.end);
   const returnMatch = /^\s*:\s*([^{]*?)\s*\{/.exec(rest);
   return { params, returnAnnotation: returnMatch ? returnMatch[1]!.trim() : "" };
@@ -778,7 +779,7 @@ function authoredDispatcherValues(source: string, offset: number, name: string):
     return { error: `Write ${name}'s values as a tuple in the code, new EventDispatcher<[name: Type, …]>(); Haptic cannot read ${written || "its type"}.` };
   }
   const values: CodeDispatcherValue[] = [];
-  for (const element of splitTopLevel(tuple.inner).map((part) => part.trim()).filter(Boolean)) {
+  for (const element of splitTopLevel(tuple.inner, ",").map((part) => part.trim()).filter(Boolean)) {
     const spread = /^\.\.\.\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)?/u.exec(element);
     if (spread) return { error: `${name}'s value ${spread[1] ?? element} is a rest element; an Event Dispatcher has a fixed list of values.` };
     const labelled = /^([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*(\?)?\s*:(?!:)\s*([\s\S]+)$/u.exec(element);

@@ -9,6 +9,7 @@ import {
   type ExtensionPinType,
   type ExtensionPinValueType,
 } from "./extension-fields";
+import { optionalText, record, text } from "./manifest-readers";
 
 /** What pins of one extension are checked against: its own enums and asset types. */
 export interface ExtensionPinScope {
@@ -29,20 +30,6 @@ export interface ExtensionPinTypeSpec {
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const RESERVED_PIN_IDS = new Set(["execIn", "execOut"]);
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${what} must be an object.`);
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${what} is required.`);
-  return value.trim();
-}
-
-function optionalText(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
 
 function isPrimitive(type: unknown): type is ExtensionNodePinType {
   return typeof type === "string" && (EXTENSION_NODE_PIN_TYPES as readonly string[]).includes(type);

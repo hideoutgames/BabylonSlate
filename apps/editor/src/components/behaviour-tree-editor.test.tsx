@@ -746,6 +746,14 @@ describe("BehaviourTreeEditor", () => {
     );
   });
 
+  it("finds a decorator by its words in another order", () => {
+    renderTree();
+    fireEvent.click(screen.getByTestId("bt-add-decorator"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "value compare" } });
+    expect(screen.getByTestId("bt-attachment-item-bt.decorator.compareBlackboardValue")).toBeTruthy();
+    expect(screen.queryByTestId("bt-attachment-item-bt.decorator.loop")).toBeNull();
+  });
+
   it("offers Abort Mode on a decorator whose condition can change, not on a Loop or a Time Limit", () => {
     const doc = treeWithWait();
     doc.nodes.find((node) => node.id === "task")!.decorators = ["loop", "timeLimit", "cooldown"].map((kind) => ({

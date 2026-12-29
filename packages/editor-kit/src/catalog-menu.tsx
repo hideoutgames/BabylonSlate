@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
@@ -69,7 +70,7 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
    * would hand that panel's first button the focus, tooltip included.
    */
   focusHost?: RefObject<HTMLElement | null>;
-  /** Defaults to a title / category / description substring match. */
+  /** Defaults to the items whose title, category, description and detail hold every typed word, in any order. */
   filterItems?: (items: readonly T[], query: string) => T[];
   /**
    * Treat the order `filterItems` returns as relevance while a query is typed:
@@ -135,12 +136,13 @@ function defaultFilter<T extends CatalogMenuItem>(
   query: string,
   formatCategory: (category: string) => string,
 ): T[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [...items];
+  const words = searchWords(query);
+  if (words.length === 0) return [...items];
   return items.filter((item) =>
-    `${item.title} ${formatCategory(item.category)} ${item.description ?? ""} ${item.detail ?? ""}`
-      .toLowerCase()
-      .includes(needle),
+    holdsSearchWords(
+      `${item.title} ${formatCategory(item.category)} ${item.description ?? ""} ${item.detail ?? ""}`.toLowerCase(),
+      words,
+    ),
   );
 }
 

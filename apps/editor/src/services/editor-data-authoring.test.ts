@@ -123,6 +123,25 @@ describe("Editor Utility data authoring", () => {
     expect(registry.list().filter((entry) => !["DataDefinition", "Structure"].includes(entry.header.type))).toHaveLength(1);
   });
 
+  it("reads a Data Tree Entry by its entry's current path, and stores a written one with that entry's id or none", async () => {
+    const { api, tree, changeDefinition } = await fixture();
+    await changeDefinition([{ id: "ammo", name: "Ammo", typeId: "struct", typeClassId: "engine:DataTreeEntry" }]);
+    const items = (await api.createTree("Items", "other")).value!;
+    await api.addEntry(items, "", "Arrow", "other");
+    await api.addEntry(items, "", "Bolt", "other");
+    const [arrow, bolt] = tree(items).entries.map((entry) => entry.id);
+    const shop = (await api.createTree("Shop", "item")).value!;
+    expect(await api.addEntry(shop, "", "Bow", "item", { Ammo: { Tree: items, Entry: "Arrow" } })).toMatchObject({ success: true });
+    const stored = () => tree(shop).entries[0]!.values.ammo;
+    expect(stored()).toEqual({ Tree: items, Entry: "Arrow", EntryId: arrow });
+    expect((await api.moveEntry(items, "Arrow", "Bolt")).success).toBe(true);
+    expect((await api.readEntry(shop, "Bow", "item")).value).toEqual({ Ammo: { Tree: items, Entry: "Bolt/Arrow" } });
+    await api.updateEntry(shop, "Bow", "item", { Ammo: { Tree: items, Entry: "Bolt" } });
+    expect(stored()).toEqual({ Tree: items, Entry: "Bolt", EntryId: bolt });
+    await api.updateEntry(shop, "Bow", "item", { Ammo: { Tree: items, Entry: "Nowhere" } });
+    expect(stored()).toEqual({ Tree: items, Entry: "Nowhere" });
+  });
+
   it("rejects wrong definitions, cross-tree entries, duplicate names and invalid reorder without changing data", async () => {
     const { api, tree } = await fixture();
     const guid = (await api.createTree("Shop", "item")).value!;

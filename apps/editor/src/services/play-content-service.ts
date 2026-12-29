@@ -1,5 +1,4 @@
 import { assetLocations } from "../lib/asset-locations";
-import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
@@ -48,15 +47,14 @@ import { embeddedScriptHost } from "../lib/embedded-script";
 import { extensionNodesFingerprint } from "./extension-nodes";
 import {
   ownedActorsOfScene,
-  ownedGetDiagnostics,
   ownedTimelineClipDispatcherSymbols,
   ownedTimelineClipsOfScene,
   type OwnedActorEntry,
   type OwnedTimelineClipEntry,
 } from "../lib/owned-actor-gets";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
-import { typeScriptStripperFor } from "../lib/typescript-strip";
-import { timelineGraphDiagnostics, timelineScriptAssets, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
+import type { ScriptGraphRows } from "../lib/script-graph-diagnostics";
+import { timelineScriptAssets, timelineScriptClassIds, timelineScriptSymbols } from "../lib/timeline-script-catalog";
 import {
   downsampleTextureToRawRgba,
   supportsWorkerTextureDownsample,
@@ -81,10 +79,8 @@ import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { refreshAnimGraphEvents } from "../lib/anim-graph-events";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
-import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
+import { defaultSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
-  collectClassGraphsForPalette,
-  collectScriptInterfacesForPalette,
   collectGraphTypeAssets,
   collectSceneDocumentsForPalette,
   collectSubsystemClassesForPalette,
@@ -119,10 +115,10 @@ import {
   classMemberSymbolsFromGraphs,
   knownClassIdSet,
   uniqueMemberSymbols,
-  validateSerializedGraph,
 } from "./graph-validation";
 import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
+import { graphCompileInputs } from "./graph-compile-inputs";
 import { codeGraphCompileClasses, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import { codeParentCatalog } from "../lib/code-header";
 import { codeClassNameFromAsset } from "../lib/class-asset-lookup";
@@ -298,8 +294,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   const { documents: documentService, project: projectService, readAssetChunk } = options;
   const compileCache = new GraphScriptCompileCache();
   // Memoize graph validation per SerializedGraph object & validation catalog fingerprint so
-  // repeat Play starts with unchanged graphs skip re-running validateSerializedGraph.
-  const validationCache = new WeakMap<SerializedGraph, { key: string; diagnostics: readonly Diagnostic[] }>();
+  // repeat Play starts with unchanged graphs skip re-running their checks.
+  const validationCache = new WeakMap<SerializedGraph, { key: string; rows: ScriptGraphRows }>();
   /**
    * Per Animation Graph path of the last closure Play compiled: the content its rows were checked in, what else the check
    * read, and the rows.
@@ -352,16 +348,6 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     typeSchemas,
   );
 
-  /** The default Save Game Get and Set Save nodes compile and check against (`loadProjectSaveGameDefinition`). */
-  const loadGraphSaveGameDefinition = (
-    project: ProjectDocument | null | undefined,
-    assets: Parameters<typeof defaultSaveGameDefinition>[1],
-    openDocuments: readonly OpenDocument[],
-    typeSchemas: ReturnType<typeof collectGraphTypeSchemas>,
-    stored?: ReadonlyMap<string, StoredPlayDocument>,
-  ) => loadProjectSaveGameDefinition(project?.settings.saveGame?.definitionGuid, assets, openDocuments, typeSchemas,
-    (kind, path) => closedDocumentContent(kind, path, project?.settings.saveGame?.definitionGuid ?? undefined, stored));
-
   /** The signature of the open documents as they are now. */
   const graphSignature = (tags: ProjectDocument["settings"]["tags"] | undefined) =>
     graphSignatureOf(tags, [...documentService.getState().openDocuments.values()]);
@@ -392,37 +378,25 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         path: doc.ref.path,
         document: doc.content,
       }));
-    const typeSchemas = collectGraphTypeSchemas();
-    const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
-    const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
-    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
-    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
-    const saveGameDefinition = await loadGraphSaveGameDefinition(options.projectDocument(), assets, openDocuments, typeSchemas);
-    const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     // Open Code assets are read and checked too, so Play reuses their analysis; graphs wait for their `async` methods.
     const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
     const openCode = await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
       path: doc.ref.path, content: doc.content, parentClassId: codeAssets.get(doc.ref.path)?.header.parentClass ?? null,
     })), codeCompileOptions(registryClassParentLookup(projectService.registry)));
-    compileGraphDocuments(graphs, {
-      ...EDITOR_PLAY_COMPILE,
+    const definitionGuid = options.projectDocument()?.settings.saveGame?.definitionGuid;
+    // As Play compiles them, so the warmed keys match.
+    const inputs = await graphCompileInputs({
+      assets,
+      documents: openDocuments,
+      settings: { tags, saveGame: { definitionGuid } },
+      loadDocument: (kind, path) => closedDocumentContent(kind, path, definitionGuid ?? undefined, undefined),
       codeClasses: codeGraphCompileClasses(openCode.bundles, assets),
-      // As Play compiles them, so the warmed keys match.
-      spawnClassGraphs: collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }),
-      scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
-      inputAssets,
-      globalEvents,
-      animGraphs: animGraphCatalog,
-      saveGameDefinition,
-      dataAssets,
-      cache: compileCache,
-      enums: typeSchemas.enums,
-      structs: typeSchemas.structs,
-      dataDefinitions: typeSchemas.dataDefinitions,
-      tagRegistry: tags,
-      transformScriptBody,
+      scripts: [graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)],
     });
-    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, globalEvents, saveGameDefinition, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
+    const { typeSchemas } = inputs;
+    const { inputAssets, dataAssets, globalEvents, animGraphs: animGraphCatalog } = inputs.classes;
+    compileGraphDocuments(graphs, { ...inputs.classes, ...EDITOR_PLAY_COMPILE, cache: compileCache });
+    compileAnimGraphScripts(animGraphs, { ...inputs.animations, ...EDITOR_PLAY_COMPILE, cache: compileCache });
     return graphCompileSignature(
       [...graphs, ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssets,
@@ -718,27 +692,18 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       }
     }
     const selected = selectEditorUtilityGraphs(documents, { headers, parentOf, classIds: wanted });
-    const typeSchemas = collectGraphTypeSchemas();
-    const transformScriptBody = await typeScriptStripperFor(selected.map((document) => document.content));
     // Code compiles as Play compiles it.
     const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
-    return [...compileGraphDocuments(selected, {
+    const settings = options.projectDocument()?.settings;
+    const { classes } = await graphCompileInputs({
+      assets,
+      documents: [...documentService.getState().openDocuments.values()],
+      settings,
+      loadDocument: (kind, path) => projectService.loadDocument(kind, path),
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
-      spawnClassGraphs: collectClassGraphsForPalette({
-        assets,
-        openDocuments: documentService.getOpenDocumentsOrdered(),
-        classIdForPath: classIdForGraphPath,
-      }),
-      scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments: documentService.getOpenDocumentsOrdered() }),
-      transformScriptBody,
-      inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
-      dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
-      cache: compileCache,
-      enums: typeSchemas.enums,
-      structs: typeSchemas.structs,
-      dataDefinitions: typeSchemas.dataDefinitions,
-      tagRegistry: options.projectDocument()?.settings.tags,
-    }), ...code.bundles];
+      scripts: selected.map((document) => document.content),
+    });
+    return [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles];
   };
 
   const collectPlayPreviewScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{
@@ -770,30 +735,24 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Code assets compile on their own path (stripped and parsed, not code generated from a graph) into the same entries.
     const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
     const assets = projectService.registry?.list() ?? [];
-    // Loaded only when a body needs it; the same transform validates and compiles every document.
-    const transformScriptBody = await typeScriptStripperFor([
-      documents.map((doc) => doc.content),
-      animDocuments.map((doc) => doc.document),
-    ]);
+    const settings = (sourceProject ?? options.projectDocument())?.settings;
     // Every document validates and compiles against the same catalogs: build each once.
-    const inputAssets = inputAssetCatalog(assets, openDocuments);
-    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
-    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
-    const dataAssets = collectDataGraphAssets(assets, openDocuments);
-    const materialDomains = materialDomainsFromAssets(assets, openDocuments);
-    // Implementations and Call Interface nodes follow their interfaces; Play checks them as the graph panel does.
-    const scriptInterfaces = collectScriptInterfacesForPalette({ assets, openDocuments });
-    const hierarchy = classHierarchyFromParentOf(parentOf);
-    const classGraphs = collectClassGraphsForPalette({
+    const inputs = await graphCompileInputs({
       assets,
-      openDocuments,
-      classIdForPath: classIdForGraphPath,
+      documents: openDocuments,
+      settings,
+      loadDocument: (kind, path) => closedDocumentContent(kind, path, settings?.saveGame?.definitionGuid ?? undefined, stored),
+      codeClasses: codeGraphCompileClasses(code.bundles, assets),
+      scripts: [documents.map((doc) => doc.content), animDocuments.map((doc) => doc.document)],
     });
+    const { typeSchemas } = inputs;
+    const { inputAssets, globalEvents, animGraphs, dataAssets, scriptInterfaces, saveGameDefinition, transformScriptBody } = inputs.classes;
+    const materialDomains = materialDomainsFromAssets(assets, openDocuments);
+    const hierarchy = classHierarchyFromParentOf(parentOf);
+    const classGraphs = { ...inputs.classes.spawnClassGraphs };
     for (const doc of documents) {
       classGraphs[doc.classId ?? classIdForGraphPath(doc.path)] = doc.content;
     }
-    const typeSchemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
-    const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas, stored);
     const sceneDocuments = collectSceneDocumentsForPalette({
       assets,
       openDocuments,
@@ -827,16 +786,19 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...ownedClips.map((clip) => clip.classId),
       ...timelineScriptClassIds(timelineAssets),
     ]);
-    const colorPalettes = (sourceProject ?? options.projectDocument())?.settings.colorPalettes ?? [];
+    const colorPalettes = settings?.colorPalettes ?? [];
     const locations = projectService.registry ? assetLocations(projectService.registry) : undefined;
     const validationCatalogKey = fnv1a64(JSON.stringify({
       members: memberSymbols,
       scriptInterfaces,
       knownClassIds: [...knownClassIds].sort(),
       classNames,
+      // Rows about Class Defaults name a Class by its asset, and Timeline nodes name what the Timeline Assets hold.
+      classAssetNames: assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [[asset.path, asset.header.name]] : []),
+      timelineAssets,
       inputAssets,
       globalEvents,
-      animGraphs: animGraphCatalog,
+      animGraphs,
       saveGameDefinition,
       dataAssets,
       colorPalettes,
@@ -852,75 +814,56 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([id, graph]) => [id, parentOf(id) ?? null, objectIdentity(graph)]),
     }));
-    const diagnostics = documents.flatMap((doc) => {
-      const assetGuid = doc.path;
-      const graphId = documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path });
+    // The editor's own check, loaded with the first compile. Play passes its own Classes and names, and no Model documents:
+    // the warnings about components that need each other stay in the editor.
+    const { classAssetLabels, scriptGraphRows } = await import("../lib/script-graph-diagnostics");
+    const catalogs = {
+      parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs, sceneDocuments,
+      sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
+      classLabel: classAssetLabels(assets),
+    };
+    const checks = documents.map((doc): ScriptGraphRows => {
+      const embedded = "documentKind" in doc ? doc as EmbeddedScriptDocument : undefined;
+      const documentKind = embedded?.documentKind ?? "graph";
+      const graphId = documentId({ kind: documentKind, path: doc.path });
       const classId = doc.classId ?? classIdForGraphPath(doc.path);
-      const cacheKey = `${validationCatalogKey}\0${assetGuid}\0${graphId}\0${classId}`;
+      const cacheKey = `${validationCatalogKey}\0${doc.path}\0${graphId}\0${classId}\0${doc.parentClassId ?? ""}`;
       const cached = validationCache.get(doc.content);
-      if (cached && cached.key === cacheKey) return [...cached.diagnostics];
-      const computed = validateSerializedGraph(doc.content, {
-        assetGuid,
-        graphId,
+      if (cached && cached.key === cacheKey) return cached.rows;
+      const rows = scriptGraphRows({
+        graph: doc.content,
+        content: doc.content,
+        documentKind,
+        documentId: graphId,
+        assetGuid: doc.path,
+        asset: projectService.registry?.getByPath(doc.path),
         classId,
-        hierarchy,
+        parentClass: doc.parentClassId ?? null,
+        catalogs,
         members: memberSymbols,
         knownClassIds,
         classNames,
-        scriptInterfaces,
-        inputAssets,
-        globalEvents,
-        animGraphs: animGraphCatalog,
-        saveGameDefinition,
-        dataAssets,
-        enums: typeSchemas.enums,
-        structs: typeSchemas.structs,
-        dataDefinitions: typeSchemas.dataDefinitions,
-        materialDomains,
-        parentOf,
-        otherClassGraphs: classGraphs,
-        subsystemClasses,
+        ownedActors: embedded?.ownedActors,
+        ownedTimelineClips: embedded?.ownedTimelineClips,
         transformScriptBody,
         colorPalettes,
-        assetLocations: locations,
+        assetRegistry: projectService.registry,
+        modelDocuments: undefined,
       });
-      validationCache.set(doc.content, { key: cacheKey, diagnostics: computed });
-      return [...computed];
+      // A Scene's script is read as a new object each time, so only a Class's rows are found again.
+      if (!embedded) validationCache.set(doc.content, { key: cacheKey, rows });
+      return rows;
     });
-    for (const doc of documents) {
-      diagnostics.push(...timelineGraphDiagnostics(doc.content, timelineAssets, {
-        assetGuid: doc.path,
-        graphId: documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path }),
-      }));
-    }
-    // Class Defaults and a Class's own Switcher entries whose variable is gone or no longer takes them, or that name a
-    // deleted Enum member: warnings. Scenes' and raw documents' stored values are Play's content checks (`checkPlayContent`).
-    const classAssetNames = new Map((projectService.registry?.list() ?? [])
-      .filter((asset) => isClassAssetType(asset.header.type)).map((asset) => [classIdForGraphPath(asset.path), asset.header.name]));
-    const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas, classLabel: (classId: string) => classAssetNames.get(classId) };
-    for (const doc of classDocuments) {
-      const switcher = doc.content.actorDefaults?.properties;
-      if (!doc.content.classDefaults && !switcher) continue;
-      const classId = doc.classId ?? classIdForGraphPath(doc.path);
-      const className = projectService.registry?.getByPath(doc.path)?.header.name ?? classId;
-      const anchor = { assetGuid: doc.path, graphId: documentId({ kind: "graph", path: doc.path }) };
-      diagnostics.push(...classDefaultsDiagnostics(doc.content, className, doc.parentClassId ?? parentOf(classId), valueContext, anchor));
-      // A Switcher Class's own entries (its Prefab Root's Scene Layer Actors).
-      diagnostics.push(...switcherEntryValueDiagnostics(switcher, className, valueContext, anchor));
-    }
-    for (const doc of embeddedDocuments) {
-      diagnostics.push(...ownedGetDiagnostics(doc.content, doc.ownedActors,
-        { assetGuid: doc.path, graphId: documentId({ kind: doc.documentKind, path: doc.path }) },
-        doc.documentKind === "scene" ? "Scene" : "Scene Layer", doc.ownedTimelineClips));
-    }
+    // Each check's rows of every script together, as Play's dialog lists them.
+    const diagnostics = (["graph", "timelines", "values", "owned"] as const).flatMap((found) => checks.flatMap((rows) => rows[found]));
     if (compileOptions?.checkAnimGraphs && animDocuments.length > 0) {
       diagnostics.push(...await checkAnimGraphDocuments(animDocuments, openDocuments, sourceProject ?? options.projectDocument()));
     }
     // Play's closure compiles through the same codegen cache: a graph whose key matches an earlier
     // compile (a previous Play, the whole project, Compile on Save) is not generated again.
-    const codeClasses = codeGraphCompileClasses(code.bundles, assets);
     const bundles: ScriptBundleEntry[] = compileOptions?.diagnosticsOnly ? [] : [
       ...compileGraphDocuments(documents, {
+        ...inputs.classes,
         // A graph validation passed whose code generation still failed blocks Play like a validation error.
         onCodegenError: (doc, error) => {
           const embedded = "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : null;
@@ -928,25 +871,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
           const name = projectService.registry?.getByPath(doc.path)?.header.name ?? doc.className ?? classIdForGraphPath(doc.path);
           diagnostics.push(codegenFailure(kind, name, doc.path, documentId({ kind: embedded ?? "graph", path: doc.path }), error));
         },
-        // A Call of an `async` Code method waits for it.
-        codeClasses,
-        // Spawn nodes take the Expose on Spawn inputs of Classes Play loads on demand.
-        spawnClassGraphs: classGraphs,
-        scriptInterfaces,
-        inputAssets,
-        globalEvents,
-        animGraphs: animGraphCatalog,
-        saveGameDefinition,
-        dataAssets,
-        enums: typeSchemas.enums,
-        structs: typeSchemas.structs,
-        dataDefinitions: typeSchemas.dataDefinitions,
-        tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
         instrumentExecutionTrace: compileOptions?.traceExecution,
         cache: compileCache,
-        transformScriptBody,
       }),
       ...compileAnimGraphScripts(animDocuments, {
+        ...inputs.animations,
         // As a Class's: the failure blocks Play and shows at Compile.
         onCodegenError: (doc, error) => {
           const asset = projectService.registry?.getByPath(doc.path);
@@ -956,16 +885,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         },
         // Its Calls wait for the latent functions and `async` methods of the Classes above.
         classDocuments: documents,
-        codeClasses,
         cache: compileCache,
         instrumentExecutionTrace: compileOptions?.traceExecution,
-        inputAssets,
-        globalEvents,
-        saveGameDefinition,
-        dataAssets,
-        ...typeSchemas,
-        tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
-        transformScriptBody,
       }),
     ];
     bundles.push(...code.bundles);
@@ -1458,7 +1379,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * Play, out of the Homepage's preload.
    */
   const checkPlayContent = async (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Promise<Diagnostic[]> => {
-    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
+    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, dataTreeKeyOfRows, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
     const registry = projectService.registry;
     // An Animation Graph's variable defaults are among its own checks (`checkAnimGraphDocuments`).
     const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type) && !isAnimGraphAssetType(document.type));
@@ -1471,11 +1392,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path), knownClassLookup(assets));
     return [...treeDiagnostics, ...checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
-      if (cached && cached.key === `${key}\0${document.path}\0${document.name}`) return [...cached.diagnostics];
+      const rowsKey = () => `${key}\0${document.path}\0${document.name}\0${dataTreeKeyOfRows(document.payload, values)}`;
+      if (cached && cached.key === rowsKey()) return [...cached.diagnostics];
       const kind = documentKindForAssetType(document.type);
       const graphId = kind ? documentId({ kind, path: document.path }) : document.path;
       const diagnostics = contentDiagnostics({ type: document.type, path: document.path, name: document.name, graphId, payload: document.payload }, context);
-      contentCache.set(document.payload, { key: `${key}\0${document.path}\0${document.name}`, diagnostics });
+      contentCache.set(document.payload, { key: rowsKey(), diagnostics });
       return [...diagnostics];
     })];
   };

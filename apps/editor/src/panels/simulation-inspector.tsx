@@ -3,7 +3,14 @@ import { engineClassDisplayName } from "../lib/code-members";
 import { useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { RUNTIME_VISIBILITY_TYPE_ID, runtimeIdentityKey, type RuntimeInspectorValue, type RuntimeObjectIdentity, type RuntimePropertyDescriptor } from "@haptic/bridge";
-import { assetTypeLabel, type MaterialParameterValue, type SerializedTransform, type ViewportMode } from "@haptic/core";
+import {
+  assetTypeLabel,
+  type MaterialParameterValue,
+  type SerializedTransform,
+  type ViewportMode,
+  holdsSearchWords,
+  searchWords,
+} from "@haptic/core";
 import { AssetPicker, DocumentationOwnerContext, EditorReadOnlyContext, PanelFrame, PropertyGrid, SearchInput, type AssetPickerEntry, type DocumentationOwner, type PropertyRow, type ScrollMemoryBinding } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { useRegistryState } from "../context/document-context";
@@ -256,7 +263,7 @@ export function SimulationInspector({ store, panel, scrollView }: {
           disabled={selection.transformCapability !== "live"} reason={selection.transformReason} />
       </DocumentationOwnerContext.Provider> : null}
       <DocumentationOwnerContext.Provider value={propertyDocumentation}>
-      {selection.properties.filter(property => `${property.name} ${property.typeId}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(descriptor =>
+      {selection.properties.filter(property => holdsSearchWords(`${property.name} ${property.typeId}`.toLowerCase(), searchWords(search))).map(descriptor =>
         <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets} authored={authoredRows?.get(descriptor.key)}
           materialGuid={typeof materialGuid === "string" ? materialGuid : undefined} materialDomain={componentMaterialDomain(selection.classId)} domainOf={domainOf} />)}
       </DocumentationOwnerContext.Provider>

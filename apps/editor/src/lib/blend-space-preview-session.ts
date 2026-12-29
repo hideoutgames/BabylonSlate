@@ -9,16 +9,13 @@ import {
   type AnimGraphDocument,
   type BlendSpaceNodeData,
 } from "@haptic/anim-graph";
+import { PreviewSession, type PreviewPlayback } from "./preview-session";
 
-/** A long frame (a hidden tab) advances the Preview at most this much. */
-const MAX_FRAME_SECONDS = 0.1;
 const PLAYER_ID = "blend-space";
 
-export type BlendSpacePreviewSnapshot = {
-  state: AnimEvalState | null;
-  playing: boolean;
-  speed: number;
-};
+export interface BlendSpacePreviewSnapshot extends PreviewPlayback {
+  readonly state: AnimEvalState | null;
+}
 
 /** A one-state graph whose state is the (Sprite) Blend Space Player, as the evaluator plays it in a game. */
 function previewGraph(blendSpace: BlendSpaceNodeData, dimension: AnimGraphDimension): AnimGraphDocument {
@@ -56,17 +53,13 @@ function previewGraph(blendSpace: BlendSpaceNodeData, dimension: AnimGraphDimens
  * The Blend Space editor's Preview: the Blend Space played by the game's evaluator at the Grid's preview point, so
  * weights, time sync and smoothing look as they will in a game.
  */
-export class BlendSpacePreviewSession {
+export class BlendSpacePreviewSession extends PreviewSession<BlendSpacePreviewSnapshot> {
   private doc: AnimGraphDocument;
   private point = { x: 0, y: 0 };
-  private snapshot: BlendSpacePreviewSnapshot = { state: null, playing: true, speed: 1 };
-  private readonly listeners = new Set<() => void>();
-  /** How often the person changed something, against the blend playing on: an idle preview draws at half its rate. */
-  changes = 0;
-
   private readonly dimension: AnimGraphDimension;
 
   constructor(dimension: AnimGraphDimension = "3d") {
+    super({ state: null, playing: true, speed: 1 });
     this.dimension = dimension;
     this.doc = previewGraph({ axes: [], samples: [] }, dimension);
   }
@@ -85,44 +78,16 @@ export class BlendSpacePreviewSession {
     this.tick(0);
   }
 
-  /** Real time × Speed while playing, at most a tenth of a second at once. */
-  advanceRealTime(seconds: number): void {
-    if (!this.snapshot.playing) return;
-    this.tick(Math.min(MAX_FRAME_SECONDS, Math.max(0, seconds)) * this.snapshot.speed);
-  }
-
   tick(dtSeconds: number): void {
     const point = this.point;
     const state = evaluateAnimGraph(this.doc, this.snapshot.state, dtSeconds, {
       poseData: () => ({ [PLAYER_ID]: { x: point.x, y: point.y } }),
     });
-    this.emit({ ...this.snapshot, state });
+    this.publish({ state });
   }
-
-  setPlaying(playing: boolean): void {
-    this.changes += 1;
-    this.emit({ ...this.snapshot, playing });
-  }
-
-  setSpeed(speed: number): void {
-    this.changes += 1;
-    this.emit({ ...this.snapshot, speed });
-  }
-
-  getSnapshot = (): BlendSpacePreviewSnapshot => this.snapshot;
 
   getState = (): AnimEvalState | null => this.snapshot.state;
 
   /** The Animation Events the latest evaluation fired, which the Preview flashes. */
   firedEvents = (): AnimEvalState["events"] => this.snapshot.state?.events;
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
-  private emit(snapshot: BlendSpacePreviewSnapshot): void {
-    this.snapshot = snapshot;
-    for (const listener of [...this.listeners]) listener();
-  }
 }

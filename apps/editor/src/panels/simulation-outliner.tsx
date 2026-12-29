@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { PanelFrame, SearchInput, TreeView, TypeVisualIcon, resolveTypeVisual, type TreeViewNode } from "@haptic/editor-kit";
@@ -21,23 +22,24 @@ export function SimulationOutliner({ store, panel }: { store: SimulationInspecti
     }
     const result: TreeViewNode[] = [];
     const seen = new Set<string>();
-    const query = search.trim().toLocaleLowerCase();
+    const words = searchWords(search);
+    const searching = words.length > 0;
     const visit = (key: string, depth: number) => {
       if (seen.has(key)) return;
       seen.add(key);
       const row = byId.get(key)!;
       const descendants = children.get(key) ?? [];
       const label = inspectNodeName({ label: row.name || row.classId, classId: row.classId });
-      if (!query || `${label} ${row.classId}`.toLocaleLowerCase().includes(query)) result.push({
-        id: key, label, depth: query ? 0 : depth,
-        hasChildren: !query && descendants.length > 0, expanded: !collapsed.has(key),
+      if (holdsSearchWords(`${label} ${row.classId}`.toLowerCase(), words)) result.push({
+        id: key, label, depth: searching ? 0 : depth,
+        hasChildren: !searching && descendants.length > 0, expanded: !collapsed.has(key),
         icon: <TypeVisualIcon visual={resolveTypeVisual({ classId: row.classId, parentClass: row.kind === "actor" ? "Actor" : "ActorComponent" })} />,
       });
-      if (query || !collapsed.has(key)) for (const child of descendants) visit(child, depth + 1);
+      if (searching || !collapsed.has(key)) for (const child of descendants) visit(child, depth + 1);
     };
     for (const root of children.get(null) ?? []) visit(root, 0);
     // Paging may temporarily omit a parent. Never lose an explicitly delivered identity.
-    for (const key of byId.keys()) if (!seen.has(key) && query) visit(key, 0);
+    for (const key of byId.keys()) if (!seen.has(key) && searching) visit(key, 0);
     return result;
   }, [byId, collapsed, search]);
   // One scroller: the tree scrolls its own rows, so the frame's body only lays them out.

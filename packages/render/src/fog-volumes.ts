@@ -10,6 +10,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import type { FogVolumeBinding, FogVolumeProperties } from "@haptic/core";
 import { setSceneFogVolumesPresent } from "./render-settings";
+import { sphereFrustumSide } from "./sphere-frustum-side";
 
 /** One shared ray march admits at most eight nearby visible local media. */
 export const MAX_FOG_VOLUMES = 8;
@@ -70,23 +71,6 @@ function encloseVolume(volume: Volume, world: Matrix): void {
   let farthest = 0;
   for (const corner of volume.bounds.boundingBox.vectorsWorld) farthest = Math.max(farthest, Vector3.DistanceSquared(corner, center));
   volume.radius = Math.sqrt(farthest);
-}
-
-/**
- * -1 when the sphere lies wholly outside one plane, 1 when wholly inside every plane, else 0.
- * The margin absorbs float rounding, so a verdict never contradicts the exact corner test:
- * -1 implies every corner is behind that plane and 1 implies every corner is in front of all.
- */
-function sphereFrustumSide(planes: readonly Plane[], center: Vector3, radius: number): -1 | 0 | 1 {
-  const reach = radius + radius * 1e-6 + 1e-4;
-  let inside = true;
-  for (let index = 0; index < planes.length; index++) {
-    const distance = planes[index]!.dotCoordinate(center);
-    if (distance < -reach) return -1;
-    // Negated so a NaN distance falls back to the corner test.
-    if (!(distance >= reach)) inside = false;
-  }
-  return inside ? 1 : 0;
 }
 
 /** CPU-only owner: local fog does not allocate geometry, textures or shadow maps. */
