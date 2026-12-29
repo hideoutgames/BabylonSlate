@@ -61,6 +61,11 @@ const nativePlugins = new Set<unknown>([
   LatticeDeformerPlugin,
 ]);
 
+function sameEntries(a: readonly unknown[], b: readonly unknown[]): boolean {
+  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
+  return true;
+}
+
 /**
  * True when nothing the material or its plugins do can move vertices off the mesh's geometry:
  * Babylon's stock PBR/Standard vertex stage with native or surface-only plugins, or a compiled
@@ -68,12 +73,8 @@ const nativePlugins = new Set<unknown>([
  * Custom, Cel, partly compiled and shader-authored materials are not.
  */
 export function hasStockVertexStage(material: Material): boolean {
-  if (
-    material.pluginManager?._plugins.some(
-      (plugin) => !nativePlugins.has(plugin.constructor),
-    )
-  )
-    return false;
+  const plugins = material.pluginManager?._plugins;
+  if (plugins) for (let index = 0; index < plugins.length; index++) if (!nativePlugins.has(plugins[index]!.constructor)) return false;
   const constructor = material.constructor;
   if (constructor === NodeMaterial) {
     const node = material as NodeMaterial;
@@ -85,10 +86,7 @@ export function hasStockVertexStage(material: Material): boolean {
       shape.buildId === node.buildId &&
       shape.resolver === node.customShaderNameResolve &&
       shape.observers.length === node.onBindObservable.observers.length &&
-      shape.observers.every(
-        (observer, index) =>
-          observer === node.onBindObservable.observers[index],
-      )
+      sameEntries(shape.observers, node.onBindObservable.observers)
     );
   }
   return (
