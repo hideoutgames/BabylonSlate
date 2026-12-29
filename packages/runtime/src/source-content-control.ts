@@ -5,15 +5,13 @@ import { normalizeModelPayload, normalizeTilemapPayload, normalizeTilesetPayload
 import type { ControlMessage, CookedCollisionMeshEntry } from "@haptic/bridge";
 import type { RuntimeDriver } from "./driver";
 
-/** Apply the same prepared source controls in worker and in-process hosts. */
-export async function applyRuntimeSourceControl(runtime: RuntimeDriver, control: ControlMessage): Promise<boolean> {
+/**
+ * Registers a content control's assets with a runtime, in the game worker and in process alike; false for any other
+ * control. Scripts and the navigation mesh are not among them: they load over time, which the boot waits for.
+ */
+export function applyRuntimeContentControl(runtime: RuntimeDriver, control: ControlMessage): boolean {
   switch (control.type) {
     case "loadSceneContent": runtime.registerSceneContent(control); return true;
-    case "loadScripts":
-      if (control.replace) await runtime.replaceScriptSources(control.scripts, control.retain);
-      else await runtime.loadScripts(control.scripts);
-      for (const entry of control.spawn ?? []) runtime.spawnScriptedActor(entry);
-      return true;
     case "loadAnimGraphs":
       for (const entry of control.graphs) { const document = parseAnimGraphDocument(entry.document); if (document) runtime.registerAnimGraph(entry.guid, document); }
       return true;
@@ -35,12 +33,24 @@ export async function applyRuntimeSourceControl(runtime: RuntimeDriver, control:
       runtime.registerModelContent({ models: new Map(control.models.map(entry => [entry.guid, normalizeModelPayload(entry.document)])), complexMeshes: cookedCollisionMeshMap(control.complexMeshes) });
       return true;
     case "loadComplexCollision": runtime.registerComplexCollisionMeshes(cookedCollisionMeshMap(control.meshes), control.unavailable); return true;
-    case "loadNavMesh": await runtime.loadNavMesh(control.bytes ? new Uint8Array(control.bytes) : undefined); return true;
     default: return false;
   }
 }
 
+/** Apply the same prepared source controls in worker and in-process hosts. */
+export async function applyRuntimeSourceControl(runtime: RuntimeDriver, control: ControlMessage): Promise<boolean> {
+  switch (control.type) {
+    case "loadScripts":
+      if (control.replace) await runtime.replaceScriptSources(control.scripts, control.retain);
+      else await runtime.loadScripts(control.scripts);
+      for (const entry of control.spawn ?? []) runtime.spawnScriptedActor(entry);
+      return true;
+    case "loadNavMesh": await runtime.loadNavMesh(control.bytes ? new Uint8Array(control.bytes) : undefined); return true;
+    default: return applyRuntimeContentControl(runtime, control);
+  }
+}
+
 /** Index cooked collision entries by Model guid without copying their typed arrays. */
-export function cookedCollisionMeshMap(entries: readonly CookedCollisionMeshEntry[] | undefined): Map<string, CollisionTriangleMesh> {
+function cookedCollisionMeshMap(entries: readonly CookedCollisionMeshEntry[] | undefined): Map<string, CollisionTriangleMesh> {
   return new Map((entries ?? []).map(entry => [entry.guid, { positions: entry.positions, indices: entry.indices }]));
 }

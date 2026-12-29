@@ -61,6 +61,7 @@ export { ReliantLoads } from "./reliant-loads";
 export { createSceneSourceHost, type AcquireRuntimeScene, type RuntimeSceneSource } from "./scene-source";
 
 export { applyRuntimeSourceControl } from "./source-content-control";
+export { bootRuntimeInProcess } from "./in-process-boot";
 export {
   resetSnapshotPublishVerification,
   snapshotPublishVerification,

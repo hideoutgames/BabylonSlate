@@ -9,16 +9,10 @@ import { applySnapshotTick, createSessionBoundaryClient, endGameWorker, HostFram
 import { createMessageRateMeter } from "@haptic/debugger";
 import { encodeInputEvents } from "@haptic/input";
 import { attachInputCapture } from "@haptic/input/dom";
-import { parseAnimGraphDocument } from "@haptic/anim-graph";
-import {
-  parseBehaviourTreeDocument,
-  parseBlackboardDocument,
-} from "@haptic/behaviour-tree";
 import {
   applyRuntimeSourceControl,
+  bootRuntimeInProcess,
   createSceneSourceHost,
-  createPlayBootCoordinator,
-  createPlayPauseGate,
   createRuntimeFromLoad,
   captureConsoleLogs,
   diagnosticSourceKey,
@@ -742,7 +736,7 @@ function initializePlayer(
   };
   const pauseState = createPlayerPauseState();
   let detachLifecycle = () => {};
-  let pauseGate: ReturnType<typeof createPlayPauseGate> | null = null;
+  let pauseGate: ReturnType<typeof bootRuntimeInProcess>["pauseGate"] | null = null;
   let resetBoot = () => {};
   let hudStats: PlayerHudStats | undefined;
   let snapBuf = new Float32Array(snapshotFloatCount(256));
@@ -1394,59 +1388,7 @@ function initializePlayer(
     runtime = inProcess;
     publishAssetStates();
     own(() => inProcess.stop());
-    pauseGate = createPlayPauseGate({
-      pause: () => inProcess.pause(),
-      resume: () => inProcess.resume(),
-    });
-    const boot = createPlayBootCoordinator();
-    resetBoot = () => boot.reset();
-    if (game.scripts.length > 0) {
-      boot.queueScripts(inProcess, game.scripts, []);
-    }
-    for (const entry of content.animGraphs) {
-      const document = parseAnimGraphDocument(entry.document);
-      if (document) inProcess.registerAnimGraph(entry.guid, document);
-    }
-    for (const entry of content.behaviourTrees) {
-      const document = parseBehaviourTreeDocument(entry.document);
-      if (document) inProcess.registerBehaviourTree(entry.guid, document);
-    }
-    for (const entry of content.blackboards) {
-      const document = parseBlackboardDocument(entry.document);
-      if (document) inProcess.registerBlackboard(entry.guid, document);
-    }
-    inProcess.registerWaterContent(content.waterPayloads);
-    if (content.tilemapPayloads.size > 0 || content.tilesetPayloads.size > 0) {
-      inProcess.registerTileContent({
-        tilemaps: content.tilemapPayloads,
-        tilesets: content.tilesetPayloads,
-        pixelsPerUnit: content.pixelsPerUnit,
-      });
-    }
-    if (
-      content.spritePayloads.size > 0 ||
-      content.spriteAnimationPayloads.size > 0
-    ) {
-      inProcess.registerSpriteContent({
-        sprites: content.spritePayloads,
-        spriteAnimations: content.spriteAnimationPayloads,
-        pixelsPerUnit: content.pixelsPerUnit,
-      });
-    }
-    if (content.modelPayloads.size > 0) {
-      inProcess.registerModelContent({
-        models: content.modelPayloads,
-        complexMeshes: content.complexMeshes,
-      });
-    }
-    if (content.navmeshBytes && content.navmeshBytes.byteLength > 0) {
-      boot.queueNavMesh(inProcess, content.navmeshBytes);
-    }
-    void pauseGate
-      .beginPlay((onStarted) => boot.play(inProcess, onStarted))
-      .catch((error: unknown) => {
-        if (!halted) inProcess.reportError(error);
-      });
+    ({ pauseGate, resetBoot } = bootRuntimeInProcess(inProcess, packedBootControls(content, game.scripts), () => halted));
   }
   // The load is marked `text2dLayoutFontsPending`, so no layer is ready before the first measure arrives.
   void measureLayoutFonts();
