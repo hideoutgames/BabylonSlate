@@ -30,6 +30,7 @@ import {
   PREVIEW_READY_MESSAGE,
   PREVIEW_REQUEST_PACK_MESSAGE,
   PREVIEW_STOP_MESSAGE,
+  PREVIEW_STOPPED_MESSAGE,
   isPreviewConsoleRequest,
   createPreviewSaveStorageClient,
 } from "@haptic/exporter";
@@ -60,14 +61,20 @@ const startupRestart = previewMode ? undefined : createStartupRestart();
 const startupAbort = new AbortController();
 /** The build identity a boot failure reports, once the download has read it. */
 let bootManifest: GameManifest | undefined;
-let stopCurrentPlayer: (() => void) | undefined;
+/** Stops the running game; the promise settles once it has ended (Event On End, its saves). */
+let stopCurrentPlayer: (() => Promise<void>) | undefined;
+/** The end of a game this page has stopped, which a stop that comes meanwhile waits for too. */
+let gameEnded: Promise<void> = Promise.resolve();
 // Install before pack loading, fonts or asynchronous Engine initialization.
 window.addEventListener("message", (event) => {
   if (!isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin)) return;
   if (event.data?.type !== PREVIEW_STOP_MESSAGE) return;
   startupAbort.abort();
-  try { stopCurrentPlayer?.(); }
-  finally { rootEl().dataset.booted = "false"; }
+  try { void stopCurrentPlayer?.(); }
+  finally {
+    rootEl().dataset.booted = "false";
+    void gameEnded.then(() => window.parent.postMessage({ type: PREVIEW_STOPPED_MESSAGE }, previewHostOrigin));
+  }
 });
 
 function rootEl(): HTMLElement {
@@ -211,15 +218,20 @@ async function launchLoaded(
   const receiveSaveMessage = (event: MessageEvent) => previewSaves?.receive(event);
   if (previewSaves) window.addEventListener("message", receiveSaveMessage);
   let layoutObserver: ResizeObserver | null = null;
-  const cleanupPage = () => {
+  const cleanupPage = (ended?: Promise<void>) => {
     if (stopped) return;
     stopped = true;
+    // The ending game still saves through the Preview host.
+    const releaseSaves = () => {
+      window.removeEventListener("message", receiveSaveMessage);
+      previewSaves?.dispose();
+    };
+    if (ended) gameEnded = ended.then(releaseSaves);
     stopCurrentPlayer = undefined;
     rootEl().dataset.booted = "false";
     const errors: unknown[] = [];
     for (const release of [
-      () => window.removeEventListener("message", receiveSaveMessage),
-      () => previewSaves?.dispose(),
+      () => { if (!ended) releaseSaves(); },
       () => window.removeEventListener("message", onSessionMessage),
       () => window.clearInterval(memoryInterval),
       () => layoutObserver?.disconnect(),
@@ -246,7 +258,7 @@ async function launchLoaded(
       hud.applyCommand(command);
       // `quit` stops a standalone game here, and closes a desktop or Android package's window; a Preview host stops its player itself.
       if (command.type === "sessionEnded" && !previewHosted) {
-        queueMicrotask(() => endGameOnQuit(game.manifest.platform, { stop: () => stopCurrentPlayer?.(), closeWindow: () => window.close() }));
+        queueMicrotask(() => endGameOnQuit(game.manifest.platform, { stop: () => { void stopCurrentPlayer?.(); }, closeWindow: () => window.close() }));
       }
       if (!previewHosted || !PREVIEW_CONSOLE_EVENTS.has(command.type)) return;
       window.parent.postMessage(
@@ -362,7 +374,7 @@ async function launchLoaded(
         if (inspectAgain && !stopped) refreshActorCatalog();
       });
   };
-  const stop = () => {
+  const stop = async () => {
     if (stopped) return;
     let result: ReturnType<typeof session.stop>;
     try { result = session.stop(); } finally { cleanupPage(); }
@@ -372,6 +384,7 @@ async function launchLoaded(
         previewHostOrigin,
       );
     }
+    await gameEnded;
   };
   stopCurrentPlayer = stop;
   function onSessionMessage(event: MessageEvent) {

@@ -25,6 +25,7 @@ import { encodeInputEvents } from "@haptic/input";
 import {
   applySnapshotTick,
   createSessionBoundaryClient,
+  endGameWorker,
   HostFrameDriver,
   snapshotFloatCount,
   type CommandMessage,
@@ -118,8 +119,6 @@ export type {
   PlayHudStats,
 } from "./play-session-types";
 
-/** How long a stopped worker may take to run End Play and finish its save writes. */
-const WORKER_STOP_TIMEOUT_MS = 3000;
 /** How often a running session renews its status in the session trail. */
 const PLAY_TRAIL_STATUS_MS = 5000;
 /** The most often an unanswered frame signal is logged. */
@@ -1138,22 +1137,14 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       // Settles once the stopped session can no longer write saves.
       let workerStopped: Promise<void> = Promise.resolve();
       if (worker) {
-        // End Play and On Game End run in the worker's stop phase and may write
-        // saves: keep the worker and its save server until it reports stopped.
-        const stopping = worker;
-        stopping.postControl({ type: "stop" });
-        workerStopped = new Promise<void>((resolve) => {
-          const timeout = setTimeout(() => finishWorkerStop?.(), WORKER_STOP_TIMEOUT_MS);
-          finishWorkerStop = () => {
-            finishWorkerStop = null;
-            clearTimeout(timeout);
-            saveServer.dispose();
-            stopping.terminate();
-            markPlayStopPhase("workerStoppedMs");
-            markSessionTrail(`${options.mode ?? "play"}: game worker stopped`);
-            resolve();
-          };
+        // The worker and its save server stay until the game has ended (End Play and On Game End may write saves).
+        const ending = endGameWorker(worker, () => {
+          saveServer.dispose();
+          markPlayStopPhase("workerStoppedMs");
+          markSessionTrail(`${options.mode ?? "play"}: game worker stopped`);
         });
+        finishWorkerStop = ending.finish;
+        workerStopped = ending.ended;
       } else {
         saveServer.dispose();
         workerStopped = runtime?.savesSettled() ?? workerStopped;

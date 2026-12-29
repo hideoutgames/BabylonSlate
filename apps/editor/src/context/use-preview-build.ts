@@ -16,10 +16,12 @@ import {
   isPreviewRequestPackMessage,
   previewPackFromFiles,
   PREVIEW_STOP_MESSAGE,
+  PREVIEW_STOPPED_MESSAGE,
   PREVIEW_READY_MESSAGE,
   createPreviewSaveStorageHost,
   createPreviewAssetServer,
 } from "@haptic/exporter";
+import { GAME_WORKER_STOP_TIMEOUT_MS } from "@haptic/bridge";
 import type { SessionReportEntry } from "@haptic/runtime";
 import { createSaveGameStorage } from "@haptic/vfs";
 import type { PreviewPreparePhase } from "../components/preparing-preview-dialog";
@@ -118,34 +120,46 @@ export function usePreviewBuild({
   const previewTraceByteBudgetRef = useRef<number | undefined>(undefined);
   const previewRequestRef = useRef(0);
   const previewClosingRef = useRef(false);
+  /** The player runs a game, which a stop lets end; before that, there is nothing to wait for. */
+  const previewRunningRef = useRef(false);
+  /** Closes a stopping Preview Build; set while its game ends. */
+  const previewCloseRef = useRef<(() => void) | null>(null);
   const previewDiagnosticsRef = useRef<SessionReportEntry[]>([]);
 
   const finishPreviewPresentation = useCallback(() => {
     previewClosingRef.current = true;
     previewAssetHostRef.current?.dispose();
     previewAssetHostRef.current = null;
-    previewSaveHostRef.current?.dispose();
-    previewSaveHostRef.current = null;
-    const frame = previewIframeRef.current;
-    if (frame?.contentWindow) {
-      frame.contentWindow.postMessage({ type: PREVIEW_STOP_MESSAGE }, previewOriginRef.current);
-    }
     previewFilesRef.current = null;
     previewTraceByteBudgetRef.current = undefined;
-    setPreviewOpen(false);
-    setPreviewPhase(null);
-    setPreviewError(null);
-    setPreviewCanCancel(true);
-    setPlayOpen(false);
-    setSessionPlayScene(null);
-    window.setTimeout(() => {
-      previewClosingRef.current = false;
-      const diagnostics = previewDiagnosticsRef.current;
-      previewDiagnosticsRef.current = [];
-      if (diagnostics.length > 0) {
-        showPreviewReport(diagnostics);
-      }
-    }, 100);
+    const close = () => {
+      window.clearTimeout(timeout);
+      previewCloseRef.current = null;
+      previewSaveHostRef.current?.dispose();
+      previewSaveHostRef.current = null;
+      setPreviewOpen(false);
+      setPreviewPhase(null);
+      setPreviewError(null);
+      setPreviewCanCancel(true);
+      setPlayOpen(false);
+      setSessionPlayScene(null);
+      window.setTimeout(() => {
+        previewClosingRef.current = false;
+        const diagnostics = previewDiagnosticsRef.current;
+        previewDiagnosticsRef.current = [];
+        if (diagnostics.length > 0) {
+          showPreviewReport(diagnostics);
+        }
+      }, 100);
+    };
+    // The game's end (Event On End, its saves) runs in the frame: the frame and its save host stay until the player says
+    // it is over, or for as long as Play waits for a worker that never does.
+    const timeout = window.setTimeout(() => previewCloseRef.current?.(), GAME_WORKER_STOP_TIMEOUT_MS);
+    previewCloseRef.current = close;
+    const player = previewIframeRef.current?.contentWindow;
+    player?.postMessage({ type: PREVIEW_STOP_MESSAGE }, previewOriginRef.current);
+    if (!player || !previewRunningRef.current) close();
+    previewRunningRef.current = false;
   }, [setPlayOpen, setSessionPlayScene, showPreviewReport]);
 
   const closePreview = useCallback(() => {
@@ -200,7 +214,12 @@ export function usePreviewBuild({
       )) return;
       if (previewAssetHostRef.current?.receive(event.data)) return;
       previewSaveHostRef.current?.receive(event);
+      if (event.data?.type === PREVIEW_STOPPED_MESSAGE) {
+        previewCloseRef.current?.();
+        return;
+      }
       if (event.data?.type === PREVIEW_READY_MESSAGE) {
+        previewRunningRef.current = true;
         lifecycle.sync();
         return;
       }
@@ -299,6 +318,7 @@ export function usePreviewBuild({
       appendLog(`Preview Build failed: ${reason}`);
     };
     previewClosingRef.current = false;
+    previewRunningRef.current = false;
     preparingRef.current = true;
     setPreparing(true);
     setPreviewCanCancel(true);

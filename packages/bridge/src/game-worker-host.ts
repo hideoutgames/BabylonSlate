@@ -182,3 +182,30 @@ export function createGameWorkerHost({ worker, describeFailure, onTrail, startWa
     },
   };
 }
+
+/** How long a stopped worker may take to run End Play and finish its save writes. */
+export const GAME_WORKER_STOP_TIMEOUT_MS = 3_000;
+
+/**
+ * Ends a game its host stops: End Play and On Game End run in the worker's stop phase and may write saves, so the worker
+ * goes on until it reports `runtimeStopped` (the host then calls `finish`) or its time is up. `release` runs then, before
+ * the worker is terminated: it lets go of what the saves needed. `ended` settles once the game can write no more.
+ */
+export function endGameWorker(worker: Pick<GameWorkerHost, "postControl" | "terminate">, release: () => void): { finish: () => void; ended: Promise<void> } {
+  let settle = () => {};
+  const ended = new Promise<void>((resolve) => { settle = resolve; });
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timeout);
+    try { release(); } finally {
+      worker.terminate();
+      settle();
+    }
+  };
+  const timeout = setTimeout(finish, GAME_WORKER_STOP_TIMEOUT_MS);
+  // A worker that can take no message can end nothing.
+  try { worker.postControl({ type: "stop" }); } catch { finish(); }
+  return { finish, ended };
+}

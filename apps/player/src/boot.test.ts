@@ -9,7 +9,7 @@ import { encodePackedAudioAsset } from "@haptic/assets";
 import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
-import type { BridgeHostMessage, BridgeWorkerMessage, GameFrameSource } from "@haptic/bridge";
+import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage, GameFrameSource } from "@haptic/bridge";
 import type { AbstractEngine } from "@babylonjs/core";
 import { loadGameFromFiles } from "./artifact";
 import { startPlayer, type PlayerBootHandle } from "./boot";
@@ -21,6 +21,8 @@ const attachInputCapture = inputs.attachInputCapture;
 class TestWorker {
   static instances: TestWorker[] = [];
   static failPost = false;
+  /** Whether a stopped worker reports its game's end by itself, as the game worker does. */
+  static endsGame = true;
   readonly messages: BridgeHostMessage[] = [];
   onmessage: ((event: MessageEvent<BridgeWorkerMessage>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
@@ -31,6 +33,8 @@ class TestWorker {
   postMessage(message: BridgeHostMessage) {
     if (TestWorker.failPost) throw new Error("Worker transport unavailable");
     this.messages.push(message);
+    if (TestWorker.endsGame && message.channel === "control" && message.payload.type === "stop")
+      queueMicrotask(() => this.command({ channel: "command", payload: { type: "runtimeStopped" } }));
   }
   command(payload: BridgeWorkerMessage & { channel: "command" }) {
     this.onmessage?.({ data: payload } as MessageEvent<BridgeWorkerMessage>);
@@ -44,6 +48,7 @@ let frameId = 0;
 beforeEach(() => {
   TestWorker.instances = [];
   TestWorker.failPost = false;
+  TestWorker.endsGame = true;
   vi.stubGlobal("Worker", TestWorker);
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.set(++frameId, callback); return frameId; });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
@@ -171,7 +176,7 @@ describe("player startup and Stop ownership", () => {
     const session = startPlayer({ game: first.game, canvas: first.canvas, worker: healthy });
     expect(TestWorker.instances).toHaveLength(1);
     expect(loads(TestWorker.instances[0]!)).toBe(1);
-    session.stop();
+    await session.stop().ended;
     expect(TestWorker.instances[0]!.terminated).toBe(true);
 
     // Its failure arrived before the boot attached a handler: a fresh worker runs the game instead.
@@ -1200,6 +1205,69 @@ describe("player startup and Stop ownership", () => {
       expect(controls.findIndex((message) => message.type === "loadWater")).toBeLessThan(controls.findIndex((message) => message.type === "play"));
     }
   });
+  describe("the end of a stopped game", () => {
+    /** A game whose worker says itself when it has ended, with what it asks the save storage for. */
+    async function stopping() {
+      TestWorker.endsGame = false;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { game, canvas, handle } = await backendFixture();
+      const write = vi.fn(async () => {});
+      const saveStorage: SaveGameStorage = { read: async () => null, write, remove: async () => {}, list: async () => [], withLock: (_key, work) => work() };
+      const onDiagnostic = vi.fn();
+      const onConsoleEvent = vi.fn();
+      const onStopped = vi.fn();
+      const session = await startPlayerWithEngine({ game, canvas, saveStorage, onDiagnostic, onConsoleEvent, onStopped });
+      sessions.push(session);
+      const worker = TestWorker.instances[0]!;
+      const say = (payload: CommandMessage) => worker.command({ channel: "command", payload });
+      const controls = () => worker.messages.flatMap((message) => message.channel === "control" ? [message.payload.type] : []);
+      return { session, worker, handle, say, controls, write, onDiagnostic, onConsoleEvent, onStopped };
+    }
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("runs in the worker after Stop has released the view, and its saves, logs and errors still arrive", async () => {
+      const { session, worker, handle, say, controls, write, onDiagnostic, onConsoleEvent, onStopped } = await stopping();
+      let ended = false;
+      const result = session.stop();
+      void result.ended.then(() => { ended = true; });
+      expect(controls().at(-1)).toBe("stop");
+      expect(handle.dispose).toHaveBeenCalledOnce();
+      // The page keeps answering the game's saves until this settles.
+      expect(onStopped).toHaveBeenCalledWith(result.ended);
+      say({ type: "saveStorageRequest", request: { id: 1, operation: "write", key: "save-games/end", text: "saved" } });
+      await vi.waitFor(() => expect(controls().at(-1)).toBe("saveStorageResponse"));
+      expect(write).toHaveBeenCalledOnce();
+      say({ type: "log", message: "goodbye", severity: "log", category: "game", frameId: 1 });
+      expect(onConsoleEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: "log", message: "goodbye" }));
+      say({ type: "diagnostic", code: "runtime.uncaught", severity: "error", message: "end failed", frameId: 1 });
+      expect(onDiagnostic.mock.lastCall![0]).toEqual([expect.objectContaining({ message: "end failed" })]);
+      expect(ended).toBe(false);
+      expect(worker.terminate).not.toHaveBeenCalled();
+      say({ type: "runtimeStopped" });
+      await result.ended;
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      expect(result.diagnostics).toEqual([expect.objectContaining({ message: "end failed" })]);
+    });
+
+    it("is cut off after the 3 seconds Play gives it", async () => {
+      const { session, worker } = await stopping();
+      const { ended } = session.stop();
+      vi.advanceTimersByTime(2_999);
+      expect(worker.terminate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await ended;
+      expect(worker.terminate).toHaveBeenCalledOnce();
+    });
+
+    it("does not run for a game that stopped because it failed", async () => {
+      const { worker, say, controls } = await stopping();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      say({ type: "diagnostic", code: "runtime.infinite_loop", severity: "error", message: "Infinite loop detected", frameId: 1 });
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      expect(controls()).not.toContain("stop");
+    });
+  });
+
   it("stops before the worker's first loading token and detaches late commands and input", async () => {
     const { game, canvas, handle, input, owner } = await backendFixture();
     const onStopped = vi.fn();
@@ -1212,7 +1280,7 @@ describe("player startup and Stop ownership", () => {
     const worker = TestWorker.instances[0]!;
     const staleMessage = worker.onmessage!;
     input().ring.drain();
-    session.stop();
+    await session.stop().ended;
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(worker.onmessage).toBeNull();
     expect(handle.dispose).toHaveBeenCalledOnce();
