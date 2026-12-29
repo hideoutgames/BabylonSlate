@@ -1195,8 +1195,12 @@ function initializePlayer(
         // The game's own pause alone: the runtime holds a hidden page's under its own reason.
         pauseGate?.setPaused(consolePaused);
         worker?.postControl({ type: "setPaused", paused: consolePaused });
-        // The pause reset the runtime's input: send the pads again, so a held stick moves the game at once.
-        if (!paused) input?.resyncGamepads();
+        if (!paused) {
+          // The pause reset the runtime's input: send the pads again, so a held stick moves the game at once.
+          input?.resyncGamepads();
+          // The game's time stood still: the first frame back carries none, as in Play.
+          frames.resetClock();
+        }
       }
     }
     consoleHost.receive(command);

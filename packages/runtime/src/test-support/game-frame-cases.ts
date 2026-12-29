@@ -222,8 +222,7 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       await page.pause(false); await settle();
       frame();
       expect(only("sent")).toEqual(["sent 2", "sent 3"]);
-      // The frames of the pause went on, so an exported game's first one stands for one frame's time.
-      expect(worker().deltas[2]).toBeCloseTo(kind === "exported" ? STEP / 1000 : 0, 5);
+      expect(worker().deltas[2]).toBe(0);
     });
 
     it("sends no frame from a hidden page that hears of it, and carries no time over when it shows again", async () => {

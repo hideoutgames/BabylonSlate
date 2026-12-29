@@ -43,7 +43,7 @@ describe.each<FrameHostKind>(["play", "exported", "preview"])("the shared frames
     return {
       tick: () => snapshots.tick,
       stop,
-      pause: (paused) => { if (!paused && kind !== "exported") pump.resetClock(); },
+      pause: (paused) => { if (!paused) pump.resetClock(); },
       hide: (hidden) => { if (kind !== "play") pump.setSuspended(hidden); else if (!hidden) pump.resetClock(); },
       graphicsLost: () => new Error("lost"),
     };
