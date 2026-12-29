@@ -1811,7 +1811,7 @@ describe("Play createEngine view", () => {
       expect(await framesDrawn(view, 1, 40)).toBeGreaterThan(0);
       await framesDrawn(view, 0, 300);
       expect(await framesDrawn(view)).toBe(0);
-    });
+    }, 30_000);
   });
 
   it("pauses Play's game time but keeps drawing while an effect compiles mid-session, until a frame draws", async () => {

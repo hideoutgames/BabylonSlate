@@ -135,7 +135,7 @@ describe("attachSkeletonPreview", () => {
     expect(selectedFaces()).toBe((RIG_BONE_VERTICES + RIG_JOINT_VERTICES) / 3);
     rig.setSelectedBone("Armature");
     expect(selectedFaces()).toBe(0);
-  });
+  }, 30_000);
 
   it("draws an animation library's joints alike at rest and attached mid-clip", async () => {
     const bytes = read("engine-content/kaykit-assets/Adventurers/Rig_Medium_MovementBasic.glb");

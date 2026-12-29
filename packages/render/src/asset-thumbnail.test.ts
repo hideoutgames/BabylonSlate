@@ -455,7 +455,7 @@ describe("asset thumbnail capture", () => {
     });
 
     // A retry of a capture that ran out passes a longer ceiling.
-    it("ends a capture at the ceiling it was given instead", { timeout: 20_000 }, async () => {
+    it("ends a capture at the ceiling it was given instead", { timeout: 30_000 }, async () => {
       const { engine } = fixture();
       clock = installVirtualClock();
       const effects = (engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects;

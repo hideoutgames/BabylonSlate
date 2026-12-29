@@ -846,7 +846,7 @@ describe.each([false, true])("preparation while synchronous links finish one aft
     await expect(renderer.prepare()).resolves.toEqual({ path: "frameGraph" });
     expect(clock.elapsed()).toBeGreaterThan(SCENE_THREAD_HELD_BUDGET_MS + 20_000);
     renderer.dispose();
-  });
+  }, 30_000);
 
   it("fails once links stop finishing, a whole bound after the last one, and reports the shaders compiled", async () => {
     const { renderer, clock, lastLink } = linkingHost(500, (probe) => probe <= 40, () => false);

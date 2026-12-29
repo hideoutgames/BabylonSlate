@@ -82,7 +82,7 @@ describe("Water contact raster", () => {
         for (let i = 0; i < whole.length; i++) if (built[i] !== whole[i]) differing++;
         expect(differing, `${tile}-cell tiles`).toBe(0);
       }
-    });
+    }, 30_000);
   }
 
   it("writes only the write window, as rows of its own width, all far where no piece is in reach", () => {

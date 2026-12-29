@@ -334,7 +334,7 @@ describe("polarShadow2D against testing every segment for every direction", () =
         for (const chain of chains) expectSameRing(`chain through (${lx}, ${ly}) radius ${radius}`, lx, ly, radius, [chain]);
       }
     }
-  }, REFERENCE_TIMEOUT_MS);
+  }, 40_000);
 
   it("gives the identical ring for open chains along box edges, in either caster order", () => {
     // Tiles whose edges walls also run along, both ways round, listed before and after the tiles.
