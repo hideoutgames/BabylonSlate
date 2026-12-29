@@ -131,6 +131,8 @@ const INSIDE_TOLERANCE = 0.001;
 
 type Part = {
   minimum: Vector3; maximum: Vector3; matrixFlag: number; bounds: BoundingInfo;
+  /** Whether it counts as in the cage (`holds`): since it last lay wholly in the box, until its centre leaves it. */
+  held: boolean;
   material: Material | null; slots: readonly (Material | null)[];
   materialObserver: ReturnType<AbstractMesh["onMaterialChangedObservable"]["add"]>;
 };
@@ -187,6 +189,9 @@ class LatticeOwner {
   private cageKey = "";
   /** Whether the cage as it stands, Strength applied, mirrors all it holds (`mirrorsWhole`). */
   private mirrors = false;
+  /** The cage's box when its parts were last judged against it (`Part.held`). */
+  private readonly judgedSize = Vector3.Zero();
+  private readonly judgedPosition = Vector3.Zero();
   private config?: LatticeDeformerConfig;
   private readonly parts = new Map<AbstractMesh, Part>();
   private readonly instanceSources = new Set<Mesh>();
@@ -281,11 +286,12 @@ class LatticeOwner {
     for (const node of found) {
       if (!this.parts.has(node)) {
         const box = materialBaseBounds(node._masterMesh ?? node);
-        this.parts.set(node, { minimum: box.minimum.clone(), maximum: box.maximum.clone(), matrixFlag: -1, bounds: new BoundingInfo(box.minimum, box.maximum), material: node.material, slots: [], materialObserver: node.onMaterialChangedObservable.add(() => { this.materialsDirty = true; }) });
+        this.parts.set(node, { minimum: box.minimum.clone(), maximum: box.maximum.clone(), matrixFlag: -1, held: false, bounds: new BoundingInfo(box.minimum, box.maximum), material: node.material, slots: [], materialObserver: node.onMaterialChangedObservable.add(() => { this.materialsDirty = true; }) });
         this.fit = undefined;
         this.materialsDirty = true;
       } else if (geometryChanged) {
         const base = materialBaseBounds(node._masterMesh ?? node), part = this.parts.get(node)!;
+        if (!part.minimum.equals(base.minimum) || !part.maximum.equals(base.maximum)) part.held = false;
         part.minimum.copyFrom(base.minimum); part.maximum.copyFrom(base.maximum); part.matrixFlag = -1;
       }
     }
@@ -424,6 +430,10 @@ class LatticeOwner {
     if (!lattice) return;
     const rootMatrix = this.root.computeWorldMatrix();
     force ||= this.rootFlag !== rootMatrix.updateFlag; this.rootFlag = rootMatrix.updateFlag;
+    if (!this.judgedSize.equals(lattice.size) || !this.judgedPosition.equals(lattice.position)) {
+      this.judgedSize.copyFrom(lattice.size); this.judgedPosition.copyFrom(lattice.position);
+      for (const part of this.parts.values()) part.held = false;
+    }
     const scene = this.root.getScene();
     this.boundsFrame = scene.getFrameId(); this.boundsRender = scene.getRenderId();
     for (const [mesh, part] of this.parts) {
@@ -443,18 +453,23 @@ class LatticeOwner {
       }
       part.bounds.reConstruct(this.minimum, this.maximum, world);
       setMaterialBoundsExpansion(mesh, part.bounds);
-      setMeshWindingTurned(mesh, this, this.mirrors && this.holds(part, world));
+      part.held = this.holds(part, world);
+      setMeshWindingTurned(mesh, this, this.mirrors && part.held);
     }
   }
-  /** Whether all of `part`, drawn by `world`, lies in the cage: what stands out of it is not mirrored. */
+  /**
+   * Whether `part`, drawn by `world`, counts as in the cage, which mirrors nothing outside it: all of it has to lie in
+   * the box, and from then on only its centre, or one that turns in a box fit to it would change back and forth.
+   */
   private holds(part: Part, world: Matrix): boolean {
     const { position, size } = this.resource!.lattice;
     this.root.computeWorldMatrix().invertToRef(this.inverse); world.multiplyToRef(this.inverse, this.relative);
-    for (let corner = 0; corner < 8; corner++) {
-      this.point.set(corner & 1 ? part.maximum.x : part.minimum.x, corner & 2 ? part.maximum.y : part.minimum.y, corner & 4 ? part.maximum.z : part.minimum.z);
+    const reach = 0.5 + INSIDE_TOLERANCE;
+    for (let corner = 0; corner < (part.held ? 1 : 8); corner++) {
+      if (part.held) part.minimum.addToRef(part.maximum, this.point).scaleInPlace(0.5);
+      else this.point.set(corner & 1 ? part.maximum.x : part.minimum.x, corner & 2 ? part.maximum.y : part.minimum.y, corner & 4 ? part.maximum.z : part.minimum.z);
       Vector3.TransformCoordinatesToRef(this.point, this.relative, this.point);
       this.point.subtractInPlace(position);
-      const reach = 0.5 + INSIDE_TOLERANCE;
       if (Math.abs(this.point.x) > size.x * reach || Math.abs(this.point.y) > size.y * reach || Math.abs(this.point.z) > size.z * reach) return false;
     }
     return true;

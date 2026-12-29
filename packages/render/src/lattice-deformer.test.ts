@@ -378,18 +378,43 @@ describe("the winding of a mesh under a cage that mirrors", () => {
     expect([own(mesh), turned(mesh)]).toEqual([answer, true]);
   });
 
-  it("leaves a mesh that stands out of the cage as it is, and follows one that moves in and out", () => {
+  it("leaves a mesh that stands out of the cage as it is until it is wholly in, and then turns it until its centre leaves", () => {
     const { root, mesh, scene } = fixture();
     const beside = MeshBuilder.CreateBox("beside", { size: 1 }, scene);
     beside.material = mesh.material; beside.parent = root; beside.position.x = 0.8;
     setMeshLatticeDeformer(root, MIRRORED);
     expect([turned(mesh), turned(beside)]).toEqual([true, false]);
-    beside.position.x = 0.5;
+    // Half a unit to each side of its centre, in a cage that ends at 1.
+    for (const [x, winding] of [[0.6, false], [0.5, true], [0.8, true], [0.99, true], [1.1, false], [0.8, false], [0.5, true]] as const) {
+      beside.position.x = x;
+      scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
+      expect([turned(beside), enabled(beside)], `at ${x}`).toEqual([winding, winding ? 2 : 1]);
+    }
+    // Another box is judged afresh: the mesh stands out of this one, though its centre does not.
+    beside.position.x = 0.8;
     scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
-    expect([turned(beside), enabled(beside)]).toEqual([true, 2]);
-    beside.position.x = 0.6;
-    scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
-    expect([turned(beside), enabled(beside)]).toEqual([false, 1]);
+    expect(turned(beside)).toBe(true);
+    setMeshLatticeDeformer(root, { ...MIRRORED, boundsMin: [-1.1, -1, -1], boundsMax: [1.1, 1, 1] });
+    expect(turned(beside)).toBe(false);
+  });
+
+  it("keeps a part turned as it turns in place in a cage fit to it, whose corners it sweeps out of, while Strength changes too", () => {
+    const { root, mesh, scene } = fixture();
+    mesh.setEnabled(false);
+    mesh.parent = null;
+    const bar = MeshBuilder.CreateBox("bar", { width: 2, height: 0.5, depth: 0.5 }, scene);
+    bar.material = mesh.material; bar.parent = root;
+    // Mirrored along X whole: the ends of a cage 2 wide change places.
+    const mirror = (strength: number): LatticeDeformerConfig => ({ ...MIRRORED, fitToMesh: true, strength });
+    setMeshLatticeDeformer(root, mirror(1));
+    for (let step = 0; step <= 24; step++) {
+      bar.rotation.z = step * Math.PI / 12;
+      scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
+      expect(turned(bar), `${step * 15} degrees`).toBe(true);
+      // The box stays the one it was, so the part is not judged again where it stands out of it.
+      setMeshLatticeDeformer(root, mirror(step % 2 ? 1 : 0.9));
+      expect(turned(bar), `${step * 15} degrees, another Strength`).toBe(true);
+    }
   });
 
   it("keeps the winding another component's cage turned when a part becomes that component's", () => {
