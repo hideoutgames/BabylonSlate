@@ -66,7 +66,7 @@ No bounded case is above 0.3 s, so none needed a limit of its own. The two heavi
 | A frame's own set and map | 34 ms | 153 ms |
 | A caster's defines | 50 ms | 69 ms |
 
-The other cases take 5 to 46 ms plain and up to 85 ms under coverage. The package's remaining new tests take under 10 ms each. The coverage run was here, not on a CI runner.
+The other cases take 5 to 46 ms plain and up to 85 ms under coverage. The package's remaining new tests take 31 ms or less each, plain. The coverage run was here, not on a CI runner.
 
 ## 4. Untested paths
 
