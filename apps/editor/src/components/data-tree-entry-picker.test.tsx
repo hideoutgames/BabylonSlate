@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { DataTreeEntryField } from "./data-tree-entry-picker";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DataEntryPathsContext, DataTreesContext } from "../context/data-tree-catalog-context";
+import { dataEntryPathsOf } from "../lib/data-graph";
+import { DataTreeEntryField, DataTreeEntryValueField } from "./data-tree-entry-picker";
 
 afterEach(cleanup);
 
@@ -30,4 +32,35 @@ it("offers the virtual root only when allowed and does not emit disabled edits",
   fireEvent.click(screen.getByRole("combobox", { name: "Entry Path" }));
   expect(screen.queryByTestId("search-item-/")).toBeNull();
   expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+describe("the Entry of a Data Tree Entry value", () => {
+  const trees = [{ guid: "items", name: "Items", type: "DataTree" as const, entries: [
+    { id: "e-sword", path: "Weapons/Blade", parentPath: "Weapons", effectiveDefinitionGuid: null },
+    { id: "e-axe", path: "Weapons/Axe", parentPath: "Weapons", effectiveDefinitionGuid: null },
+  ] }];
+  const show = (value: unknown, onChange = vi.fn()) => {
+    render(<DataTreesContext.Provider value={trees}><DataEntryPathsContext.Provider value={dataEntryPathsOf(trees)}>
+      <DataTreeEntryValueField value={value} onChange={onChange} testId="entry" />
+    </DataEntryPathsContext.Provider></DataTreesContext.Provider>);
+    return { onChange, field: screen.getByRole("combobox", { name: "Entry" }) as HTMLButtonElement };
+  };
+
+  it("shows where a renamed entry is now, and stores a picked entry's path and id", () => {
+    const { field, onChange } = show({ Tree: "items", Entry: "Weapons/Sword", EntryId: "e-sword" });
+    expect(field.textContent).toBe("Weapons/Blade");
+    fireEvent.click(field);
+    fireEvent.click(screen.getByTestId("search-item-Weapons/Axe"));
+    expect(onChange).toHaveBeenCalledWith({ Tree: "items", Entry: "Weapons/Axe", EntryId: "e-axe" });
+  });
+
+  it("names an entry its tree no longer has as missing", () => {
+    expect(show({ Tree: "items", Entry: "Weapons/Old", EntryId: "gone" }).field.textContent).toBe("Missing Entry (Weapons/Old)");
+  });
+
+  it("is disabled until a Tree is chosen", () => {
+    expect(show({ Tree: "", Entry: "" }).field.disabled).toBe(true);
+    cleanup();
+    expect(show({ Tree: "items", Entry: "" }).field.disabled).toBe(false);
+  });
 });

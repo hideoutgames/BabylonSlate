@@ -7,6 +7,7 @@ import {
   connectedEnumGuidFromSerialized,
   connectedInputPinIds,
   containerConstructorPropertyRows,
+  dataNodePathOptions,
   nodeStatePropertyRows,
   enumNodePropertyRows,
   flowSwitchCaseListValues,
@@ -1161,5 +1162,68 @@ describe("variableDefaultPropertyRows", () => {
     const row = rows[0];
     if (row?.kind === "asset") row.onPick();
     expect(onPickClass).toHaveBeenCalledWith("item-0", "Actor");
+  });
+});
+
+describe("Data Tree Entry rows", () => {
+  const REF = "engine:DataTreeEntry";
+  const schemas = mergeEngineTypeSchemas({
+    structs: { loadout: { name: "Loadout", fields: [{ id: "f-main", name: "Main", typeId: "struct", typeClassId: REF }] } },
+    dataEntryPaths: {
+      items: { name: "Items", paths: { "i-sword": "Weapons/Blade" } },
+      other: { name: "Other", paths: { "o-blade": "Weapons/Blade" } },
+      empty: { name: "Empty", paths: {} },
+    },
+  });
+  const stored = { Tree: "items", Entry: "Weapons/Sword", EntryId: "i-sword" };
+  const rowsOf = (typeClassId: string, value: unknown, onChange: (value: unknown) => void, onPickAsset: ((id: string, type: string) => void) | undefined = vi.fn()) =>
+    variableDefaultPropertyRows("struct", value, onChange, { typeClassId, schemas, onPickAsset });
+  type AssetRow = Extract<PropertyRow, { kind: "asset" }>;
+  type CustomRow = Extract<PropertyRow, { kind: "custom" }>;
+
+  it("are a Tree of Data Trees and an Entry, named after the field that holds them", () => {
+    const pick = vi.fn();
+    const [tree, entry] = rowsOf(REF, stored, vi.fn(), pick) as [AssetRow, CustomRow];
+    expect([tree.label, tree.kind, tree.value, tree.assetTypes]).toEqual(["Tree", "asset", "items", ["DataTree"]]);
+    expect([entry.label, entry.kind]).toEqual(["Entry", "custom"]);
+    tree.onPick?.();
+    expect(pick).toHaveBeenCalledWith(tree.id, "DataTree");
+    expect(rowsOf("loadout", { "f-main": stored }, vi.fn()).map((row) => row.label)).toEqual(["Main Tree", "Main Entry"]);
+    expect(pinDefaultPropertyRows([{ pinId: "in", name: "In", type: { kind: "structRef", guid: REF }, value: stored }], vi.fn(), { onPickAsset: pick }).map((row) => row.label))
+      .toEqual(["In Tree", "In Entry"]);
+  });
+
+  it.each([
+    ["keeps the entry, by its new id, when the other tree has one at its current path", "other", { Tree: "other", Entry: "Weapons/Blade", EntryId: "o-blade" }],
+    ["clears the entry when the other tree has none there", "empty", { Tree: "empty", Entry: "" }],
+    ["clears the value for None", "", { Tree: "", Entry: "" }],
+    ["changes nothing for the same tree", "items", stored],
+  ])("another Tree %s", (_name, tree, expected) => {
+    const onChange = vi.fn();
+    (rowsOf(REF, stored, onChange)[0] as AssetRow).onChange(tree);
+    expect(onChange).toHaveBeenCalledWith(expected);
+    const nested = vi.fn();
+    (rowsOf("loadout", { "f-main": stored }, nested)[0] as AssetRow).onChange(tree);
+    expect(nested).toHaveBeenCalledWith({ "f-main": expected });
+  });
+
+  it("give Entry's Reset the default's entry with its id, and no rows where no asset can be picked", () => {
+    const onChange = vi.fn();
+    const entry = rowsOf(REF, { Tree: "items", Entry: "" }, onChange)[1] as CustomRow;
+    entry.onChange!((rowsOf(REF, stored, vi.fn())[1] as CustomRow).value);
+    expect(onChange).toHaveBeenCalledWith(stored);
+    expect(variableDefaultPropertyRows("struct", stored, vi.fn(), { typeClassId: REF, schemas })).toEqual([]);
+  });
+
+  it("offer the entries of the literal Tree to the Entry pin of Make and Set Members of this type alone", () => {
+    const trees = [{ guid: "items", name: "Items", type: "DataTree" as const, entries: [{ id: "i", path: "Sword", parentPath: "", effectiveDefinitionGuid: null }] }];
+    const data = { structGuid: REF, "default:Tree": "items" };
+    for (const type of ["struct.make", "struct.setMembers"]) {
+      expect(dataNodePathOptions(type, "Entry", data, trees)).toEqual({ entries: trees[0]!.entries, includeRoot: false });
+      expect(dataNodePathOptions(type, "Tree", data, trees)).toBeUndefined();
+      expect(dataNodePathOptions(type, "Entry", { structGuid: REF }, trees)).toBeUndefined();
+      expect(dataNodePathOptions(type, "Entry", { ...data, structGuid: "loadout" }, trees)).toBeUndefined();
+      expect(dataNodePathOptions(type, "Entry", data, trees, (pin) => pin === "Tree")).toBeUndefined();
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { useDataEntryPaths } from "../context/data-tree-catalog-context";
 import { useEffect, useMemo, useState } from "react";
 import type { EnumMemberChoices } from "../lib/graph-inspector";
 import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, InheritanceReset, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
@@ -47,6 +48,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const { loadGraphDocument } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const typeDocuments = useOpenDocumentsOfKinds(TYPE_KINDS);
+  const dataEntryPaths = useDataEntryPaths();
   const classDocuments = useOpenDocumentsOfKinds(CLASS_KINDS);
   const [picking, setPicking] = useState<number | null>(null);
   const assets = useMemo(() => { void registryEpoch; return assetRegistry?.list() ?? []; }, [assetRegistry, registryEpoch]);
@@ -76,7 +78,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const previewed = stored !== undefined && stored >= -1 && stored < entries.length ? stored : playStart;
   const className = (id: string) => classNames.get(id) ?? id;
   const entryClassIds = [...entries.map(entry => entry.classId), ...(classId ? [classId] : [])].join("\n");
-  const schemas = useMemo(() => typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments: typeDocuments })), [assets, typeDocuments]);
+  const schemas = useMemo(() => typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments: typeDocuments }), dataEntryPaths), [assets, typeDocuments, dataEntryPaths]);
   const enumMembers = useMemo(() => collectEnumMembers(typeDocuments, assets), [assets, typeDocuments]);
   useEffect(() => {
     let active = true;

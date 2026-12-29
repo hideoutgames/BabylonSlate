@@ -1,3 +1,4 @@
+import { useDataEntryPaths } from "../context/data-tree-catalog-context";
 import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { carriesLoadingPolicy } from "@haptic/core";
@@ -70,7 +71,8 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
     void registryEpoch;
     return collectGraphTypeAssets({ assets: assetRegistry?.list() ?? [], openDocuments: typeDocuments });
   }, [assetRegistry, registryEpoch, typeDocuments]);
-  const typeSchemas = typeSchemasFromGraphAssets(typeCatalog);
+  const dataEntryPaths = useDataEntryPaths();
+  const typeSchemas = typeSchemasFromGraphAssets(typeCatalog, dataEntryPaths);
   const typeAssets = typeAssetPickerEntries(typeCatalog);
   const pickerAssets = (assetRegistry?.list() ?? []).map((asset) => ({
     guid: asset.header.guid,

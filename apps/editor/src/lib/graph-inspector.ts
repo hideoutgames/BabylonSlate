@@ -1,6 +1,9 @@
 import {
   ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID, dataTreeEntryRefWithTree, normalizeDataTreeEntryRef,
 } from "@haptic/core";
+import { createElement } from "react";
+import { DataTreeEntryValueField } from "../components/data-tree-entry-picker";
 import { transformValueRows } from "./transform-value-rows";
 import { assetRefTypeLabel } from "./asset-ref-picker-types";
 import { danglingEnumValueMessage } from "./enum-member-messages";
@@ -296,6 +299,36 @@ function builtInStructRow(id: string, label: string, structId: string, value: un
   return rangeStructRow(id, label, structId, value, onChange, unit) ?? curveStructRow(id, label, structId, value, onChange, enumMembers);
 }
 
+/**
+ * A Data Tree Entry (`DataTreeEntryRef`) as its two rows: the Tree, an asset row of Data Trees, and the Entry, picked
+ * among that tree's entries. Another Tree keeps the Entry only when it has one at the same path. A host without an
+ * asset picker gets no rows, as nothing could be chosen there.
+ */
+function dataTreeEntryRows(
+  id: string, label: string, value: unknown, onChange: (value: Record<string, unknown>) => void, mapping: PinDefaultMapping | undefined,
+): PropertyRow[] {
+  if (!mapping?.onPickAsset) return [];
+  const ref = normalizeDataTreeEntryRef(value);
+  const named = (field: string) => label ? `${label} ${field}` : field;
+  const treeId = `${id}:Tree`;
+  const { Entry, EntryId } = ref;
+  return [
+    ...pinDefaultPropertyRows([{ pinId: treeId, name: named("Tree"), type: { kind: "assetRef", assetType: "DataTree" }, value: ref.Tree }],
+      (patch) => {
+        const tree = patch[pinDefaultPropertyKey(treeId)];
+        onChange(dataTreeEntryRefWithTree(ref, typeof tree === "string" ? tree : "", mapping.schemas?.dataEntryPaths));
+      }, mapping),
+    {
+      kind: "custom", id: `${id}:Entry`, label: named("Entry"),
+      value: { Entry, ...(EntryId ? { EntryId } : {}) }, defaultValue: { Entry: "" },
+      onChange: (entry) => onChange(normalizeDataTreeEntryRef({ Tree: ref.Tree, ...entry as object })),
+      render: (control) => createElement(DataTreeEntryValueField, {
+        id: control.id, label: control.name, disabled: control.disabled, testId: `property-${id}:Entry`, value: ref, onChange,
+      }),
+    },
+  ];
+}
+
 function flattenStructFieldRows(
   fields: readonly StructField[],
   value: unknown,
@@ -319,6 +352,10 @@ function flattenStructFieldRows(
     const fieldValue = instance[key];
     if (type.kind === "structRef" && type.guid === "engine:InputType") {
       rows.push(inputTypeRow(fieldValue, (next) => onChange({ ...instance, [key]: next }), mapping?.assetEntries, label, mapping?.inputAssetTypes));
+      continue;
+    }
+    if (type.kind === "structRef" && type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+      rows.push(...dataTreeEntryRows(`${labelPrefix}:${field.name}`, label, fieldValue, (next) => onChange({ ...instance, [key]: next }), mapping));
       continue;
     }
     if (type.kind === "transform" && mapping?.transformRows) {
@@ -665,6 +702,11 @@ function pushPinDefaultRows(
           rows.push(inputTypeRow(entry.value, (next) => onPatch({ [pinDefaultPropertyKey(entry.pinId)]: next }), mappingNames?.assetEntries, entry.name, mappingNames?.inputAssetTypes));
           break;
         }
+        if (entry.type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+          rows.push(...dataTreeEntryRows(entry.pinId, entry.name === "Default" ? "" : humanizePropertyLabel(entry.name), entry.value,
+            (next) => onPatch({ [key]: next }), mappingNames));
+          break;
+        }
         const schema = entry.type.guid
           ? mappingNames?.schemas?.structs[entry.type.guid]
           : undefined;
@@ -729,6 +771,9 @@ export function variableDefaultPropertyRows(
   };
   if (type.kind === "transform") return transformValueRows({ id: pinId, label: label === "Default" ? "" : label, value, onChange });
   if (type.kind === "structRef" && type.guid === "engine:InputType") return [inputTypeRow(value, onChange, options?.assetEntries, label)];
+  if (type.kind === "structRef" && type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+    return dataTreeEntryRows(pinId, label === "Default" ? "" : label, value, onChange, mapping);
+  }
   if (type.kind === "structRef" && (rangeKindForStruct(type.guid) || curveKindForStruct(type.guid))) {
     const row = builtInStructRow(pinId, label, type.guid, value, onChange, options?.unit, options?.enumMembers);
     return row ? [row] : [];
@@ -861,9 +906,16 @@ export function structNodePropertyRows(
   }];
 }
 
-/** Literal trees expose canonical paths; wired tree inputs ignore stale defaults. */
+/**
+ * Literal trees expose canonical paths; wired tree inputs ignore stale defaults. Beside the data nodes' path pins, the
+ * Entry pin of a Data Tree Entry's Make and Set Members, by its Tree pin.
+ */
 export function dataNodePathOptions(typeId: string, pinId: string, data: Record<string, unknown>,
   trees: readonly DataGraphAssetEntry[], wired: (pinId: string) => boolean = () => false) {
+  if ((typeId === "struct.make" || typeId === "struct.setMembers") && data.structGuid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+    const tree = pinId === "Entry" && !wired("Tree") && !wired("Entry") ? trees.find((entry) => entry.guid === data["default:Tree"]) : undefined;
+    return tree ? { entries: tree.entries, includeRoot: false } : undefined;
+  }
   const path = dataGraphMetadata(typeId)?.pathPins?.find((entry) => entry.pinId === pinId);
   if (!path || wired("tree") || wired(pinId)) return undefined;
   const tree = trees.find((entry) => entry.guid === data["default:tree"]);

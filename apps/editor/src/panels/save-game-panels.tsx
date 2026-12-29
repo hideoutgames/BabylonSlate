@@ -40,7 +40,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
 import { useSaveGameEditing } from "../context/save-game-editing-context";
 import { ENGINE_TAG_CONTAINER_STRUCT_ID } from "@haptic/scripting";
-import { variableDefaultPropertyRows } from "../lib/graph-inspector";
+import { assetPickerAllowedTypes, variableDefaultPropertyRows } from "../lib/graph-inspector";
 import {
   resolveSaveGameDefinition, saveFieldDefault, saveFieldPinTypeId, saveTypeDefault, saveableStructures, type ResolvedSaveGame,
 } from "../lib/save-game-catalog";
@@ -175,6 +175,8 @@ function DefaultValueEditor({ field, value, followed, pinned, onChange, label = 
 }) {
   const { assetRegistry } = useRegistryState();
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** The row of a Structure that asked for an asset. */
+  const [assetPick, setAssetPick] = useState<{ rowId: string; allowedTypes: string[] } | null>(null);
   const catalog = useDataCatalog();
   const id = `default-${field.id}-${label}`;
   // The field's own Default Value row explains when it applies; array items do not.
@@ -222,6 +224,8 @@ function DefaultValueEditor({ field, value, followed, pinned, onChange, label = 
         typeClassId: field.structId ?? field.enumId, schemas: catalog.schemas, enumMembers: catalog.enumMembers, pinId: id,
         // A Structure's rows are its fields, named after the item they belong to.
         label: structure && label === "Default Value" ? "Default" : label,
+        assetEntries: catalog.propertyAssets,
+        onPickAsset: (rowId: string, type: string) => setAssetPick({ rowId, allowedTypes: assetPickerAllowedTypes(type) }),
       };
       const own = variableDefaultPropertyRows(saveFieldPinTypeId(field.type), value, (next) => onChange(cloneSaveGameValue(next)), options);
       const from = inherits ? variableDefaultPropertyRows(saveFieldPinTypeId(field.type), followed, () => undefined, options) : [];
@@ -229,7 +233,15 @@ function DefaultValueEditor({ field, value, followed, pinned, onChange, label = 
         const same = from.find((candidate) => candidate.id === entry.id);
         return same && "value" in same ? { ...entry, ...follows, defaultValue: same.value } as PropertyRow : entry;
       });
-      return <PropertyGrid rows={decorateRows(structure || !description ? rows : rows.map((entry) => ({ ...entry, description })))} />;
+      return <>
+        <PropertyGrid rows={decorateRows(structure || !description ? rows : rows.map((entry) => ({ ...entry, description })))} />
+        {assetPick ? <AssetPicker open onOpenChange={(open) => { if (!open) setAssetPick(null); }} title="Pick Default Asset" allowNone
+          assets={catalog.pickerAssets} allowedTypes={assetPick.allowedTypes} onPick={(guid) => {
+            const picked = own.find((entry) => entry.id === assetPick.rowId);
+            if (picked?.kind === "asset") picked.onChange(guid ?? "");
+            setAssetPick(null);
+          }} /> : null}
+      </>;
     }
   }
   return <PropertyGrid rows={decorateRows([row])} />;
