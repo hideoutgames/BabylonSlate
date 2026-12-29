@@ -5,7 +5,7 @@ import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import type { SkeletonSocket } from "@haptic/assets";
 import { axisScale, socketPositionInBone } from "./bone-attachment";
-import { isRigJointNode } from "./skeleton-preview";
+import { rigBoneNode, rigExtent } from "./rig-preview-nodes";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
 const SOCKET_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: true, role: "preview" };
@@ -27,21 +27,6 @@ export interface SkeletonSocketPreviewHandle {
   /** The socket's offset after a gizmo moved its marker, in centimetres along its bone's axes. */
   offsetOf(name: string): { position: [number, number, number]; rotation: [number, number, number, number] } | null;
   dispose(): void;
-}
-
-/** The node a bone's socket hangs from: a skinned bone's linked node, or a hierarchy rig's joint of that name. */
-function boneNode(root: TransformNode, name: string): TransformNode | null {
-  for (const mesh of root.getChildMeshes(false)) {
-    const linked = mesh.skeleton?.bones.find((bone) => bone.name === name)?.getTransformNode();
-    if (linked) return linked;
-  }
-  return root.getChildTransformNodes(false).find((node) => node.name === name && isRigJointNode(node)) ?? null;
-}
-
-function rigExtent(root: TransformNode): number {
-  const { min, max } = root.getHierarchyBoundingVectors(true);
-  const extent = Math.max(max.x - min.x, max.y - min.y, max.z - min.z);
-  return Number.isFinite(extent) && extent > 0 ? extent : 1;
 }
 
 export function attachSkeletonSocketPreview(
@@ -72,7 +57,7 @@ export function attachSkeletonSocketPreview(
   const build = (list: readonly SkeletonSocket[]) => {
     clear();
     for (const socket of list) {
-      const parent = boneNode(root, socket.bone);
+      const parent = rigBoneNode(root, socket.bone);
       if (!parent) continue;
       const mesh = CreatePolyhedron(`socket_${socket.name}`, { type: 1, size: 1 }, scene);
       mesh.parent = parent;
