@@ -83,13 +83,6 @@ describe("collectViewportAssets", () => {
     expect(await required({})).toBe(false);
   });
 
-  it("reads Models, Materials and Textures alone for a preview of surfaces only", async () => {
-    const held = heldCollectors();
-    held.release();
-    await collect(held, sceneWith(["WaterLakeComponent", { assetGuid: "lake" }], ["2DTextureComponent", { textureGuid: "moss" }]), { surfacesOnly: true });
-    expect([...new Set(held.names())]).toEqual(["model bytes", "model payloads", "materials", "textures"]);
-  });
-
   it("stops between its steps when the load is aborted", async () => {
     const held = heldCollectors();
     const controller = new AbortController();

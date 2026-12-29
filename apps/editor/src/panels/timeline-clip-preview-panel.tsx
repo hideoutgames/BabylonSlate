@@ -20,7 +20,7 @@ import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useViewportFocus } from "../lib/use-viewport-focus";
 import { editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } from "../lib/public-engine-assets";
 import { createCanvasResizeGuard } from "../lib/canvas-resize-guard";
-import { collectViewportAssets } from "../lib/collect-viewport-assets";
+import { collectViewportAssets, viewportMeshAssets } from "../lib/collect-viewport-assets";
 import { useViewportAssetCollectors } from "../lib/use-viewport-asset-collectors";
 import { timelineKeyedAssetActors } from "../lib/timeline-keyed-assets";
 import { composeTimelineProxyPreview, timelineProxyGizmoEdit, timelineProxyPreviewScene } from "../lib/timeline-proxy-scene";
@@ -51,7 +51,7 @@ export function TimelineClipPreviewPanel(props: IDockviewPanelProps) {
 
 /** The scene the viewport loads: every asset a representation draws, so a scrub never re-collects them. */
 function previewLoadKey(scene: SerializedScene): string {
-  return JSON.stringify(scene.actors.map((actor) => [actor.id, actor.components.map((component) => [component.id, component.classId, component.properties])]));
+  return JSON.stringify(scene.actors.map((actor) => [actor.id, actor.components.map((component) => [component.id, component.classId, component.properties, component.materialInstance])]));
 }
 
 function ClipPreview(_props: IDockviewPanelProps) {
@@ -80,6 +80,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
   flySpeedRef.current = flySpeed;
   const { registerScheduler, playing, preparing, editorViewsPaused, ensureSharedEngine, sharedEngineGeneration } = usePlay();
   const { projectDocument } = useProjectState();
+  const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid ?? null;
   const { assetRegistry } = useRegistryState();
   const collectors = useViewportAssetCollectors();
   const [sharedEngine, setSharedEngine] = useState<AbstractEngine | null>(null);
@@ -229,7 +230,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
   // Scrubbing and playback move the proxies without React state.
   useEffect(() => tools.timelinePlayhead.subscribe(showAtPlayhead), [showAtPlayhead, tools.timelinePlayhead]);
 
-  // The Models, Materials and Textures the representations draw and the clip's keys set.
+  // Everything the representations draw with and the clip's keys set.
   useEffect(() => {
     const handle = engineRef.current;
     if (!handle || !content) return;
@@ -238,18 +239,18 @@ function ClipPreview(_props: IDockviewPanelProps) {
       try {
         // A proxy draws its components alone, so nothing else its Class uses is read.
         const drawn = { ...content, actors: content.actors.map((actor) => ({ ...actor, classId: "Actor" })) };
-        const { materials, textureBytes, texturePixelSizes, modelBytes, modelPayloads } = await collectViewportAssets(drawn, {
-          collectors, catalog: assetRegistry?.list() ?? [], surfacesOnly: true,
-        });
+        const viewportAssets = await collectViewportAssets(drawn, { collectors, catalog: assetRegistry?.list() ?? [], defaultFontGuid });
+        const { materials } = viewportAssets;
         if (cancelled || engineRef.current !== handle) return;
         handle.setMaterialDocuments(materials.documents, materials.functions);
+        await handle.registerFonts(viewportAssets.fontFaceEntries);
+        if (cancelled || engineRef.current !== handle) return;
         handle.setMeshAssets({
           resourceCache: handle.resourceCache,
-          textureBytes,
-          texturePixelSizes,
-          modelBytes,
-          modelPayloads,
+          ...viewportMeshAssets(viewportAssets, collectors.collectPlayFontCssStacks()),
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
+          // A 2D clip's units are design pixels, as in a Scene Layer: its Sprites and Tilemaps draw one per texel.
+          layerSpace: twoD,
           sortingLayers: projectDocument?.settings.twoD.sortingLayers,
         });
       } catch (error) {
@@ -263,7 +264,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
     };
     // Keyed on what the representations draw, not on the scene's identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadKey, engineEpoch, projectDocument?.settings.twoD.pixelsPerUnit, projectDocument?.settings.twoD.sortingLayers]);
+  }, [loadKey, engineEpoch, defaultFontGuid, projectDocument?.settings.twoD.pixelsPerUnit, projectDocument?.settings.twoD.sortingLayers]);
 
   useEffect(() => {
     engineRef.current?.editor?.setSelectedActors([...selectedProxies]);
