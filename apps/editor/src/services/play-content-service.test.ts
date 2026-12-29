@@ -318,6 +318,19 @@ describe("createPlayContentService", () => {
     ]);
   });
 
+  it("names an open Class's parent by its asset's current name at the next Play, though the Class itself did not change", async () => {
+    const child: SerializedGraph = { ...logGraph("child"), classDefaults: { "var-gone": 2 } };
+    const { playContent, project, open } = createPlayContent([
+      { guid: "base", type: "Class", name: "Base", path: "Base.hasset", content: logGraph("base") },
+      { guid: "child", type: "Class", name: "Child", path: "Child.hasset", content: child, parentClass: "Base" },
+    ]);
+    await open({ kind: "graph", path: "Child.hasset", label: "Child" });
+    const messages = async () => (await playContent.collectPlayPreviewScripts(new Set(["base", "child"]))).diagnostics.map((entry) => entry.message);
+    expect(await messages()).toEqual([expect.stringContaining("a variable Base no longer has")]);
+    project.registry!.getByPath("Base.hasset")!.header.name = "Fighter";
+    expect(await messages()).toEqual([expect.stringContaining("a variable Fighter no longer has")]);
+  });
+
   it("checks a Play closure's Scenes and Timeline Clip assets as Compiler Results does: values, Timeline keys and tracks", async () => {
     const { playContent } = createPlayContent(CONTENT_ASSETS);
     const rows = (await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues())).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.actorId ?? null, entry.message]);

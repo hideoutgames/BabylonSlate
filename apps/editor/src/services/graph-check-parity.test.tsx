@@ -6,6 +6,7 @@ import { ANIM_POSE_LAYERED_BLEND_TYPE, createDefaultAnimGraph, createDefaultTran
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
 import { documentId, type DocumentRef } from "@haptic/core";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
+import { OWNED_ACTOR_GET_NODE_ID, TIMELINE_CREATE_CLIP_NODE_ID } from "@haptic/scripting-nodes";
 import type { Diagnostic } from "@haptic/scripting";
 import { createDefaultMaterialDocument, createDefaultMaterialFunctionDocument } from "@haptic/shader-graph";
 import { AnimGraphDocumentProvider } from "../context/anim-graph-document-context";
@@ -85,6 +86,33 @@ const SCRIPT = {
     { id: "e2", source: "tick", target: "branch", sourceHandle: "deltaSeconds", targetHandle: "condition" },
     { id: "e3", source: "branch", target: "create", sourceHandle: "true", targetHandle: "execIn" },
   ],
+};
+
+/** `SCRIPT` with a Get of an actor and a Create of a Timeline Clip that are gone. */
+const OWNER_SCRIPT = {
+  ...SCRIPT,
+  nodes: [
+    ...SCRIPT.nodes,
+    { id: "gone-actor", type: OWNED_ACTOR_GET_NODE_ID, position: { x: 0, y: 600 }, data: { actorId: "gone", actorName: "Door" } },
+    { id: "gone-clip", type: TIMELINE_CREATE_CLIP_NODE_ID, position: { x: 0, y: 900 }, data: { clipName: "Intro" } },
+  ],
+};
+const OWNER_FINDS = ["type.mismatch", "scene.owned_actor_missing", "timeline.clip_not_in_asset"];
+
+/** A variable of one Enum compared with a variable of another. */
+const enumWire = (enumGuid: string) => {
+  const get = (id: string, typeClassId: string) => ({ id: `get-${id}`, type: "variables.get", position: { x: 0, y: 0 },
+    data: { variableId: id, variableName: id, implicitSelf: true, typeId: "enum", typeClassId } });
+  return {
+    members: [
+      { id: "stance", kind: "variable", name: "Stance", typeId: "enum", typeClassId: enumGuid, defaultValue: "m-gone" },
+      { id: "touch", kind: "variable", name: "Touch", typeId: "enum", typeClassId: "engine:TouchPhase", defaultValue: "" },
+    ],
+    nodes: [SCRIPT.nodes[0], { ...SCRIPT.nodes[1]! }, get("stance", enumGuid), get("touch", "engine:TouchPhase"),
+      { id: "equal", type: "enum.equals", position: { x: 0, y: 0 }, data: { enumGuid } }],
+    edges: [SCRIPT.edges[0], ...[["get-stance", "value", "equal", "a"], ["get-touch", "value", "equal", "b"], ["equal", "out", "branch", "condition"]]
+      .map(([source, sourceHandle, target, targetHandle]) => ({ id: `${source}-${targetHandle}`, source, sourceHandle, target, targetHandle }))],
+  };
 };
 
 function animGraph(dimension: "3d" | "2d") {
@@ -187,8 +215,13 @@ const KINDS: { type: AssetType; kind: DocumentRef["kind"]; broken: (content: Rec
     broken: (content) => ({ ...content, nodes: [SCRIPT.nodes[0], { id: "attach", type: "actor.attachToBone", position: { x: 300, y: 0 }, data: {} }],
       edges: [{ id: "e1", source: "tick", target: "attach", sourceHandle: "execOut", targetHandle: "execIn" }] }),
   },
-  { type: "Scene", kind: "scene", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
-  { type: "SceneLayer", kind: "scene-layer", broken: (content) => ({ ...content, script: SCRIPT }), editor: graphPanel },
+  {
+    // Class Defaults of a variable that is gone, a wire between two Enums, and one Enum's deleted member.
+    type: "Class", kind: "graph", uses: "Enum", finds: ["member.missing_variable", "type.mismatch", "enum.missing_member"], editor: graphPanel,
+    broken: (content, enumGuid) => ({ ...content, ...enumWire(enumGuid), classDefaults: { gone: 1 } }),
+  },
+  { type: "Scene", kind: "scene", finds: OWNER_FINDS, broken: (content) => ({ ...content, script: OWNER_SCRIPT }), editor: graphPanel },
+  { type: "SceneLayer", kind: "scene-layer", finds: OWNER_FINDS, broken: (content) => ({ ...content, script: OWNER_SCRIPT }), editor: graphPanel },
   { type: "AnimationGraph3D", kind: "anim-graph-3d", broken: () => animGraph("3d"), editor: animEditor },
   { type: "AnimationGraph2D", kind: "anim-graph-2d", broken: () => animGraph("2d"), editor: animEditor },
   { type: "AnimationGraph3D", kind: "anim-graph-3d", broken: layeredAnimGraph, finds: ["anim.missingBranch"], editor: animEditor },
@@ -260,10 +293,14 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
   expect(check!.rows.length).toBeGreaterThan(0);
   // An Animation Graph's variable takes its Enum in Variables, wherever a node reads it.
   expect(check!.rows.filter((row) => /has no Enum chosen.*Inspector/.test(row.message))).toEqual([]);
-  if (kind.startsWith("anim-graph")) {
-    // Play checks the graphs its game uses by the same function, so its dialog and lists hold the same rows.
+  if (kind.startsWith("anim-graph") || kind === "graph" || kind === "scene" || kind === "scene-layer") {
+    // Play checks the graphs its game uses by the same function, so its dialog and lists hold the same rows, but for the
+    // warnings about components that need each other, which only the editor lists.
     const { diagnostics } = await act(() => actions.collectPlayPreviewScripts(new Set([asset.header.guid]), undefined, undefined, { checkAnimGraphs: true }));
-    expect(diagnostics.map(keyOf)).toEqual(check!.rows.map(keyOf));
+    const listed = check!.rows.filter((row) => !row.componentId).map(keyOf);
+    if (kind.startsWith("anim-graph")) expect(diagnostics.map(keyOf)).toEqual(listed);
+    // Play lists a Scene's Timeline rows before those of its Actors.
+    else expect(diagnostics.map(keyOf).sort()).toEqual(listed.sort());
   }
   if (finds) expect(check!.rows.map((row) => row.code)).toEqual(expect.arrayContaining(finds));
   // A row of this graph no check finds: the live check has run once it is gone.
