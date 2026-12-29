@@ -1,0 +1,29 @@
+diff --git a/packages/render/src/create-engine.ts b/packages/render/src/create-engine.ts
+index f43b814e51..b853c022f9 100644
+--- a/packages/render/src/create-engine.ts
++++ b/packages/render/src/create-engine.ts
+@@ -1085,8 +1085,10 @@ function initializeEngine(
+           scheduler.invalidate("camera");
+         }
+       }
+-      if (!noLayout && (engine.getRenderWidth(true) !== size.width || engine.getRenderHeight(true) !== size.height))
++      if (!noLayout && (engine.getRenderWidth(true) !== size.width || engine.getRenderHeight(true) !== size.height)) {
+         engine.setSize(size.width, size.height);
++        fitCamerasToOutput();
++      }
+       admittedSnapshot = prepareSnapshot();
+       snapshotAdmitted = true;
+       const loadingFrame = !noLayout && hasLoadingFrame();
+@@ -1254,6 +1256,12 @@ function initializeEngine(
+   const fitWorldLayerCamera = () =>
+     worldLayerCamera?.fit(cameraRenderAspect(engine.getRenderWidth(), engine.getRenderHeight()), sceneCameraLensExtent(scene));
+   fitWorldLayerCamera();
++  const fitCamerasToOutput = () => {
++    sceneLayerCompositor?.resize(true);
++    refreshAuthoredCameraLenses(scene);
++    fitWorldLayerCamera();
++    syncPixelMatchedCameras();
++  };
+   if (options.nearestTextures !== undefined) setNearestTextures(engine, options.nearestTextures);
+   if (options.smoothTextures) setSmoothTextures(engine, options.smoothTextures);
+   // The Engine's other views (the editor's settings) switch it too: this view redraws with the new sampling.

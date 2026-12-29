@@ -1,0 +1,39 @@
+diff --git a/e2e/feature-test-perf-route.spec.ts b/e2e/feature-test-perf-route.spec.ts
+index ab4f2587ed..8b9ecc7e26 100644
+--- a/e2e/feature-test-perf-route.spec.ts
++++ b/e2e/feature-test-perf-route.spec.ts
+@@ -1045,7 +1045,7 @@ async function waitForViewDrawing(page: Page): Promise<number> {
+       steady = last >= 0 && drawn > last ? steady + 1 : 0;
+       last = drawn;
+       return steady >= 3;
+-    }, { timeout: 360_000, intervals: [500] })
++    }, { timeout: 360_000, intervals: [3_000] })
+     .toBe(true);
+   return Date.now() - started;
+ }
+diff --git a/e2e/play-performance-route.spec.ts b/e2e/play-performance-route.spec.ts
+index 9b94597afe..a19a8a03b5 100644
+--- a/e2e/play-performance-route.spec.ts
++++ b/e2e/play-performance-route.spec.ts
+@@ -189,7 +189,13 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
+     )
+     .toBeGreaterThan(30);
+   const playBootMs = Date.now() - playStarted;
++  if (process.env.HAPTIC_PERF_STUB_DRAWS === "1") await page.evaluate(() => (globalThis as any).__hapticPlayTest.stubWebGlDraws(true));
+   await page.waitForTimeout(WARMUP_MS);
++  const frameCpu: number[] = await page.evaluate(() => new Promise((resolve) => {
++    const read: number[] = [], end = performance.now() + 10_000;
++    const step = () => { const cpu = (globalThis as any).__hapticPlayTest?.rendering()?.cpuMs; if (typeof cpu === "number") read.push(cpu); if (performance.now() < end) setTimeout(step, 100); else resolve(read); };
++    step();
++  }));
+ 
+   // Optional main-thread CPU profile of steady-state Play (HAPTIC_PERF_PROFILE=1, HAPTIC_PERF_PROFILE_MS default 10000).
+   let profilePath: string | null = null;
+@@ -250,6 +256,7 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
+     pageErrors: errors,
+     profilePath,
+     rendererWork,
++    frameCpu,
+     samples,
+   };
+   await testInfo.attach("play-performance-route", {

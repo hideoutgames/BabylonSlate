@@ -1,0 +1,48 @@
+diff --git a/apps/editor/src/lib/feature-test/scene-layers.ts b/apps/editor/src/lib/feature-test/scene-layers.ts
+index 86e82fae59..c06af2e529 100644
+--- a/apps/editor/src/lib/feature-test/scene-layers.ts
++++ b/apps/editor/src/lib/feature-test/scene-layers.ts
+@@ -1414,7 +1414,7 @@ function painterCommands(): PainterCommand[] {
+     {
+       kind: "cutout",
+       fillRule: "nonzero",
+-      path: [{ kind: "ellipse", center: [-24, -6], radius: [9, 9], rotation: 0, start: 0, end: full, anticlockwise: false }],
++      path: [{ kind: "ellipse", center: [-24, -6], radius: [9, 9], rotation: 0, start: 0, end: full, clockwise: false }],
+     },
+     // Even-odd ring.
+     {
+@@ -1424,10 +1424,10 @@ function painterCommands(): PainterCommand[] {
+       fillRule: "evenodd",
+       style: { fillColor: [1, 0.45, 0.1, 1], strokeColor: [0, 0, 0, 1], strokeWidth: 0, lineCap: "butt", lineJoin: "miter" },
+       path: [
+-        { kind: "ellipse", center: [57, 18], radius: [30, 30], rotation: 0, start: 0, end: full, anticlockwise: false },
++        { kind: "ellipse", center: [57, 18], radius: [30, 30], rotation: 0, start: 0, end: full, clockwise: false },
+         { kind: "close" },
+         { kind: "move", point: [73.8, 18] },
+-        { kind: "ellipse", center: [57, 18], radius: [16.8, 16.8], rotation: 0, start: 0, end: full, anticlockwise: false },
++        { kind: "ellipse", center: [57, 18], radius: [16.8, 16.8], rotation: 0, start: 0, end: full, clockwise: false },
+         { kind: "close" },
+       ],
+     },
+@@ -1435,7 +1435,7 @@ function painterCommands(): PainterCommand[] {
+     {
+       kind: "pushMask",
+       fillRule: "nonzero",
+-      path: [{ kind: "ellipse", center: [-66, 33], radius: [18, 18], rotation: 0, start: 0, end: full, anticlockwise: false }],
++      path: [{ kind: "ellipse", center: [-66, 33], radius: [18, 18], rotation: 0, start: 0, end: full, clockwise: false }],
+     },
+     {
+       kind: "draw",
+diff --git a/apps/editor/src/lib/feature-test/scripting.ts b/apps/editor/src/lib/feature-test/scripting.ts
+index 06b964fdcc..e87d1b37c4 100644
+--- a/apps/editor/src/lib/feature-test/scripting.ts
++++ b/apps/editor/src/lib/feature-test/scripting.ts
+@@ -1950,7 +1950,7 @@ async function saveDataProbe(
+       }),
+       // Time nodes: the simulation step and wall clock read sane values; nothing prints them, so output stays deterministic.
+       gNode("delta", "time.getDeltaSeconds", 2860, -380),
+-      gNode("delta-positive", "math.greater", 3100, -380),
++      gNode("delta-positive", "math.greaterEqual", 3100, -380),
+       gNode("assert-delta", "debug.assert", 2860, -200, { "default:message": "Get Delta Seconds read no simulation step" }),
+       gNode("frame-count", "time.getCurrentFrameCount", 3340, -380),
+       gNode("frame-counted", "math.greaterEqual", 3580, -380),
