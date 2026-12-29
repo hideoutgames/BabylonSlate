@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import {
   normalizeModelPayload,
   simpleColliderToPhysicsShape,
@@ -20,6 +19,7 @@ import {
   installPreviewEnvironment,
   loadModelPreviewSource,
   mapCanvasPointer,
+  placeColliderVisual,
   reportGlbLoadFailure,
   type GizmoHost,
   type MaterialPreviewPresenter,
@@ -328,18 +328,7 @@ export function ModelPreviewCanvas({
           solid.parent = visual;
           solids.set(solid, collider.id);
         }
-        visual.position.set(
-          collider.position[0],
-          collider.position[1],
-          collider.position[2],
-        );
-        visual.rotationQuaternion = new Quaternion(
-          collider.rotation[0],
-          collider.rotation[1],
-          collider.rotation[2],
-          collider.rotation[3],
-        );
-        visual.scaling.set(collider.scale[0], collider.scale[1], collider.scale[2]);
+        placeColliderVisual(visual, collider);
         visuals.set(collider.id, visual);
       }
     }
