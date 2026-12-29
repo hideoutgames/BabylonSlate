@@ -1,6 +1,6 @@
 import {
   ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
-  ENGINE_DATA_TREE_ENTRY_STRUCT_ID, dataTreeEntryRefWithEntry, dataTreeEntryRefWithTree, normalizeDataTreeEntryRef, type DataTreeEntryRef,
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID, dataTreeEntryRefWithEntry, dataTreeEntryRefWithTree, currentDataTreeEntryRef, type DataTreeEntryRef,
 } from "@haptic/core";
 import { createElement } from "react";
 import { DataTreeEntryValueField } from "../components/data-tree-entry-picker";
@@ -308,7 +308,8 @@ function dataTreeEntryRows(
   id: string, label: string, value: unknown, onChange: (value: Record<string, unknown>) => void, mapping: PinDefaultMapping | undefined,
 ): PropertyRow[] {
   if (!mapping?.onPickAsset) return [];
-  const ref = normalizeDataTreeEntryRef(value);
+  // The current path, so any edit stores it, and a value that follows its default reads as it does after a rename.
+  const ref = currentDataTreeEntryRef(value, mapping.schemas?.dataEntryPaths);
   const named = (field: string) => label ? `${label} ${field}` : field;
   const treeId = `${id}:Tree`;
   const { Entry, EntryId } = ref;

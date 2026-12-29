@@ -12,7 +12,7 @@
  * alone, from `TypeSchemas.dataEntryPaths`.
  */
 import {
-  ENGINE_DATA_TREE_ENTRY_STRUCT_ID, dataTreeEntryRefByPath, normalizeDataTreeEntryRef, resolveDataTreeEntryRef, structFieldKey,
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID, currentDataTreeEntryRef, dataTreeEntryRefByPath, normalizeDataTreeEntryRef, resolveDataTreeEntryRef, structFieldKey,
 } from "@haptic/core";
 import { ENGINE_ENUMS } from "./engine-types";
 import { structInstanceDefault } from "./type-defaults";
@@ -355,6 +355,17 @@ export function documentFromRuntimeFieldKeys(schemas: Pick<TypeSchemas, "dataEnt
       return dataTreeEntryRefByPath(Tree, Entry, schemas.dataEntryPaths);
     }),
   };
+}
+
+/**
+ * A stored value of `slot` with every Data Tree Entry in it as an edit writes it now (`currentDataTreeEntryRef`): two
+ * values naming one entry by its old and its new path are the same value in this form. Otherwise `value` itself.
+ */
+export function currentDataEntriesIn(slot: TypedValueSlot, value: unknown, schemas: Pick<TypeSchemas, "structs" | "dataEntryPaths">): unknown {
+  if (!schemas.dataEntryPaths || !slotHoldsTypedValues(slot)) return value;
+  return mapTypedValuesInSlot(slot, value, schemaFieldsOf(schemas), (entry) => entry, {
+    ...DOCUMENT_FIELD_KEYS, visitRecord: dataTreeEntryRecords((record) => currentDataTreeEntryRef(record, schemas.dataEntryPaths)),
+  });
 }
 
 /** A problem with a stored Structure value: a key no field has (a deleted field's), or a value its retyped field no longer takes. */

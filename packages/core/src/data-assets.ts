@@ -112,6 +112,13 @@ export function resolveDataTreeEntryRef(
   return id === undefined ? { status: ref.Entry ? "missing" : "none", path: ref.Entry } : { status: "found", path: ref.Entry, id };
 }
 
+/** `value` as an editor writes it: its entry's current path with its id; a value whose entry is not found stays as it is. */
+export function currentDataTreeEntryRef(value: unknown, paths: DataEntryPaths | undefined): DataTreeEntryRef {
+  const ref = normalizeDataTreeEntryRef(value);
+  const resolved = resolveDataTreeEntryRef(ref, paths);
+  return resolved.status === "found" ? { Tree: ref.Tree, Entry: resolved.path, EntryId: resolved.id! } : ref;
+}
+
 /** A value read by its path alone, as documents store it: with the id of the entry at that path, when there is one. */
 export function dataTreeEntryRefByPath(tree: string, path: string, paths: DataEntryPaths | undefined): DataTreeEntryRef {
   const { id } = resolveDataTreeEntryRef({ Tree: tree, Entry: path }, paths);
@@ -132,7 +139,7 @@ export function dataTreeEntryRefWithEntry(
 /** `value` with another Data Tree: its entry stays when the new tree has one at the same path, else it is cleared. */
 export function dataTreeEntryRefWithTree(value: unknown, tree: string, paths: DataEntryPaths | undefined): DataTreeEntryRef {
   const ref = normalizeDataTreeEntryRef(value);
-  if (tree === ref.Tree) return ref;
+  if (tree === ref.Tree) return currentDataTreeEntryRef(ref, paths);
   return dataTreeEntryRefWithEntry(tree, { Entry: resolveDataTreeEntryRef(ref, paths).path }, paths);
 }
 

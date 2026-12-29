@@ -59,7 +59,7 @@ To read the entry, wire the variable into **Break Data Tree Entry**, then its **
 
 - A value you pick in the editor follows its entry: rename or move the entry, and the value shows the new path and your game reads the same entry.
 - The tree loads with whatever holds the value: a Class, a Scene, a node or another Data Tree. In a Save Game field it does not, as with an Asset field.
-- When the entry is removed, **Entry** shows **Missing Entry** with the path it was picked at, and **Compiler Results** shows a warning that names where the value is. When the Data Tree is deleted, the value is cleared.
+- When the entry is removed, **Entry** shows **Missing Entry** with the path last stored, and **Compiler Results** shows a warning that names where the value is. The path is stored when you pick or change the value, so after a rename it can be the old one. When the Data Tree is deleted, the value is cleared.
 - A value your game builds while it runs, with Make or Set Members, holds the path alone, so it does not follow a rename. A path typed or picked on one of those nodes does not either.
 - A saved game keeps the path it was saved with: renaming the entry in a later version of your game does not change saves already on a device.
 

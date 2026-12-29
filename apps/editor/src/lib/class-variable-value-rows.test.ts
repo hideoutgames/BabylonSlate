@@ -21,7 +21,8 @@ function rowsOf(variable: Omit<LineageVariable, "id" | "classId">, stored?: unkn
     ...(inherited === undefined ? {} : { inherited: { v: inherited } }),
     update: (_, value) => written.push(value),
     editors: {
-      schemas: mergeEngineTypeSchemas({ enums: { mood: { name: "Mood", members: MOOD } }, structs: { stats: { name: "Stats", fields: STATS } } }),
+      schemas: mergeEngineTypeSchemas({ enums: { mood: { name: "Mood", members: MOOD } }, structs: { stats: { name: "Stats", fields: STATS } },
+        dataEntryPaths: { items: { name: "Items", paths: { "e-sword": "Blade", "e-axe": "Axe" } } } }),
       enumMembers: { mood: MOOD },
       assetEntries: [{ id: "tex-1", name: "Atlas", type: "Texture" }],
       classEntries: [{ id: "Sword", name: "Sword" }],
@@ -34,6 +35,17 @@ function rowsOf(variable: Omit<LineageVariable, "id" | "classId">, stored?: unkn
 }
 
 describe("Class variable value rows", () => {
+  it("shows a placed Data Tree Entry that names its Class's renamed entry as following, and stores nothing for a Reset to it", () => {
+    const variable = { name: "Weapon", typeId: "struct", typeClassId: "engine:DataTreeEntry", defaultValue: { Tree: "items", Entry: "Sword", EntryId: "e-sword" } };
+    const { row, written } = rowsOf(variable, { Tree: "items", Entry: "Axe", EntryId: "e-axe" });
+    const entry = row("custom", "Weapon Entry");
+    expect(entry.defaultValue).toEqual({ Entry: "Blade", EntryId: "e-sword" });
+    entry.onChange!(entry.defaultValue);
+    expect(written).toEqual([undefined]);
+    const same = rowsOf(variable, { Tree: "items", Entry: "Blade", EntryId: "e-sword" }).row("custom", "Weapon Entry");
+    expect(same.value).toEqual(same.defaultValue);
+  });
+
   it("lists an Enum's members, reads an unset one as the first, and stores nothing for it", () => {
     const { row, written } = rowsOf({ name: "Mood", typeId: "enum", typeClassId: "mood" }, "angry");
     expect(row("enum", "Mood")).toMatchObject({
