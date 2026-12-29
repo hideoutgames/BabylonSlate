@@ -65,6 +65,7 @@ render: snapshot apply + command handlers on the Play Scene of the shared Engine
 
 ### Core routing rules
 
+- **Drawing** goes through functions of `@haptic/render`: editor components, panels and hooks import only Babylon's types (ESLint `boundary/app-babylon-values`), so what the editor asks of Babylon is one function, named for it, in that package.
 - **`engineCommandBus`** ([command-bus.ts](../../packages/core/src/command-bus.ts)) carries light, synchronous UI → editor-viewport messages (logs, drop queries). It is not a Play path; Play traffic goes through the bridge.
 - **`ProjectStorage`** ([storage-port.ts](../../packages/core/src/storage-port.ts)) obtained from `createStorage()` is the only file access: binary, range-capable, adapter-agnostic. Panels never call OPFS, Electron or Capacitor directly.
 - **`getHostPlatform()`** ([platform.ts](../../packages/vfs/src/platform.ts)) is the only platform detection; it reads the Capacitor bridge global the native shells inject, so it loads no Capacitor code. Capacitor imports stay inside `vfs` adapters; the ones games use (`save-game-mobile.ts`, `device-memory-mobile.ts`, `device-state-mobile.ts`) are `WITH_MOBILE` platform modules loaded with `import()`.
