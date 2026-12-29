@@ -9,6 +9,9 @@ import type { IMatrixLike } from "@babylonjs/core/Maths/math.like";
  *
  * The values are kept on the program's own pipeline context beside Babylon's cache (a context restored gets a new one),
  * and only while Babylon's entry of that name says the last write was of the same kind.
+ *
+ * A vector for a uniform the program does not have (its compiler dropped it) is not cached either: Babylon made a list of
+ * its values, sent nothing and forgot the list, at each of some hundreds of binds a frame.
  */
 
 type Values = Float32Array;
@@ -17,6 +20,9 @@ interface PipelineInternals {
   _valueCache: Record<string, unknown>;
   _cacheMatrix(this: PipelineInternals, name: string, matrix: IMatrixLike): boolean;
   setArray4(this: PipelineInternals, name: string, array: number[] | Float32Array): void;
+  _cacheFloat2(this: PipelineInternals, name: string, x: number, y: number): boolean;
+  _cacheFloat3(this: PipelineInternals, name: string, x: number, y: number, z: number): boolean;
+  _cacheFloat4(this: PipelineInternals, name: string, x: number, y: number, z: number, w: number): boolean;
   _hapticMatrices?: Record<string, Values | undefined>;
 }
 
@@ -44,8 +50,8 @@ export function keepUniformValues(): void {
   if (installed) return;
   installed = true;
   const prototype = WebGLPipelineContext.prototype as unknown as PipelineInternals;
-  const { _cacheMatrix: cacheMatrix, setArray4 } = prototype;
-  if (typeof cacheMatrix !== "function" || typeof setArray4 !== "function") throw new Error("Babylon 9.40 uniform value cache not found");
+  const { _cacheMatrix: cacheMatrix, setArray4, _cacheFloat2: cacheFloat2, _cacheFloat3: cacheFloat3, _cacheFloat4: cacheFloat4 } = prototype;
+  if ([cacheMatrix, setArray4, cacheFloat2, cacheFloat3, cacheFloat4].some((method) => typeof method !== "function")) throw new Error("Babylon 9.40 uniform value cache not found");
   prototype._cacheMatrix = function (name, matrix) {
     const last = this._valueCache[name];
     if (!cacheMatrix.call(this, name, matrix)) return false;
@@ -59,6 +65,10 @@ export function keepUniformValues(): void {
     }
     return !holds(kept, matrix.asArray()) || !enabled;
   };
+  // False: nothing to send, as the Engine finds for a missing uniform. `setInt2` to `setUInt4` ask these too.
+  prototype._cacheFloat2 = function (name, x, y) { return !!this._uniforms[name] && cacheFloat2.call(this, name, x, y); };
+  prototype._cacheFloat3 = function (name, x, y, z) { return !!this._uniforms[name] && cacheFloat3.call(this, name, x, y, z); };
+  prototype._cacheFloat4 = function (name, x, y, z, w) { return !!this._uniforms[name] && cacheFloat4.call(this, name, x, y, z, w); };
   prototype.setArray4 = function (name, array) {
     const last = this._valueCache[name];
     if (!this._uniforms[name] || array.length > COMPARED_FLOATS) return setArray4.call(this, name, array);

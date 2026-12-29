@@ -72,3 +72,16 @@ it("sends everything while switched off, and compares with what was sent meanwhi
   context.setMatrix("world", Matrix.Identity());
   expect(take()).toBe(1);
 });
+
+it("keeps no values for a vector the program does not have, and sends one it has as before", () => {
+  const { context, take } = program();
+  const cache = (context as unknown as { _valueCache: Record<string, unknown> })._valueCache;
+  for (const set of [() => context.setFloat2("gone", 1, 2), () => context.setFloat3("gone", 1, 2, 3), () => context.setFloat4("gone", 1, 2, 3, 4), () => context.setInt4("gone", 1, 2, 3, 4)]) set();
+  expect(take()).toBe(0);
+  expect(cache.gone).toBeUndefined();
+  context.setFloat4("world", 1, 2, 3, 4);
+  context.setFloat4("world", 1, 2, 3, 4);
+  context.setFloat4("world", 1, 2, 3, 5);
+  expect(take()).toBe(2);
+  expect(cache.world).toEqual([1, 2, 3, 5]);
+});
