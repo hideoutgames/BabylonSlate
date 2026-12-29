@@ -17,11 +17,13 @@ export interface GameWorkerHost {
   onSnapshotNotify?: (handler: (frameId: number) => void) => void;
   /**
    * The worker cannot run: it failed to load or evaluate, never started, or cannot read a message. Reported once, and to
-   * a handler attached after it too. An uncaught error after the start is no failure: the worker reports it itself.
+   * a handler attached after it too. From `errorsFailUntil` on, an uncaught error is no failure: the worker reports it itself.
    */
   onFailure: (handler: (message: string) => void) => void;
   /** Whether the worker has failed, with or without a handler attached: a prewarmed host is then replaced. */
   failed: () => boolean;
+  /** The game runs: from now on an uncaught error does not end it (`errorsFailUntil: "running"`). */
+  gameRunning: () => void;
   terminate: () => void;
 }
 
@@ -42,6 +44,11 @@ export interface GameWorkerHostOptions {
    * that a worker prewarmed through a long download gets the whole time once the game adopts it.
    */
   startWait: "creation" | "firstFailureHandler";
+  /**
+   * How long an uncaught error is a failure: until the worker has started, which is before it handles its first message, or
+   * until the host says that the game runs (`gameRunning`), so that an error while it loads is one too.
+   */
+  errorsFailUntil: "start" | "running";
   /** An error that fails the worker is this host's to report: it does not go on to the page's own error handlers. */
   claimsErrors?: boolean;
 }
@@ -49,7 +56,7 @@ export interface GameWorkerHostOptions {
 /** How long a worker may take to evaluate its module: the session boundary timeout, which a live worker answers well within. */
 export const GAME_WORKER_START_TIMEOUT_MS = 10_000;
 
-export function createGameWorkerHost({ worker, describeFailure, onTrail, startWait, claimsErrors }: GameWorkerHostOptions): GameWorkerHost {
+export function createGameWorkerHost({ worker, describeFailure, onTrail, startWait, errorsFailUntil, claimsErrors }: GameWorkerHostOptions): GameWorkerHost {
   const commandHandlers: Array<(command: CommandMessage) => void> = [];
   const snapshotHandlers: Array<(buffer: Float32Array) => void> = [];
   const snapshotNotifyHandlers: Array<(frameId: number) => void> = [];
@@ -58,6 +65,7 @@ export function createGameWorkerHost({ worker, describeFailure, onTrail, startWa
   let installedGeneration = 0;
   let terminated = false;
   let started = false;
+  let running = false;
   let failure: string | null = null;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   const fail = (cause: GameWorkerFailure) => {
@@ -79,11 +87,11 @@ export function createGameWorkerHost({ worker, describeFailure, onTrail, startWa
   if (startWait === "creation") armStartTimer();
 
   // A module worker that fails to fetch, parse or evaluate reports it only here: its own handlers never installed.
-  // Once started, the worker reports its own uncaught errors as runtime diagnostics, and the game goes on.
+  // A started worker reports its own uncaught errors as runtime diagnostics as well, and a running game goes on.
   worker.onerror = (event: ErrorEvent) => {
     const where = event.filename ? ` (${event.filename}:${event.lineno ?? 0}:${event.colno ?? 0})` : "";
     onTrail?.(`error${started ? " after its start" : ""}: ${event.message || "no message"}${where}`);
-    if (started) return;
+    if (errorsFailUntil === "running" ? running : started) return;
     if (claimsErrors) event.preventDefault?.();
     fail({ kind: "error", event });
   };
@@ -172,6 +180,7 @@ export function createGameWorkerHost({ worker, describeFailure, onTrail, startWa
       else armStartTimer();
     },
     failed: () => failure !== null,
+    gameRunning: () => { running = true; },
     terminate: () => {
       if (terminated) return;
       terminated = true;

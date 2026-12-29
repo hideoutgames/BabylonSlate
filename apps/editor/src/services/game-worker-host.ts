@@ -1,8 +1,8 @@
 import { createGameWorkerHost as createSharedGameWorkerHost, type GameWorkerFailure, type GameWorkerHost as SharedGameWorkerHost } from "@haptic/bridge";
 import { recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
 
-/** What a session drives its game through; whether a kept worker failed is this module's to ask. */
-export type GameWorkerHost = Omit<SharedGameWorkerHost, "failed">;
+/** What a session drives its game through; whether a kept worker failed is this module's to ask, and an error counts by the worker's start. */
+export type GameWorkerHost = Omit<SharedGameWorkerHost, "failed" | "gameRunning">;
 
 /** A worker error event as the host Worker reports it: where the module failed to load or evaluate. */
 function describeWorkerError(event: ErrorEvent): string {
@@ -83,6 +83,7 @@ function spawnGameWorkerHost(): SharedGameWorkerHost {
     describeFailure,
     onTrail: (detail) => recordSessionTrailEvent(SessionTrailEventKind.worker, detail),
     startWait: "creation",
+    errorsFailUntil: "start",
     claimsErrors: true,
   });
   liveWorkers.add(worker);

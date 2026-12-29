@@ -27,6 +27,7 @@ function start(options: Partial<GameWorkerHostOptions> = {}) {
     describeFailure: (failure) => failure.kind === "error" ? `error ${failure.event.message}` : failure.kind === "timeout" ? `timeout ${failure.seconds}` : failure.kind,
     onTrail: (detail) => trail.push(detail),
     startWait: "creation",
+    errorsFailUntil: "start",
     ...options,
   });
   const failures: string[] = [];
@@ -89,6 +90,21 @@ it("leaves an error after the start to the worker's own diagnostic", () => {
   expect(failures).toEqual([]);
   expect(host.failed()).toBe(false);
   expect(trail).toEqual(["error after its start: late (worker.js:3:7)"]);
+});
+
+it("fails on an error until the game runs, for a host that asks for it, though the worker has started", () => {
+  const loading = start({ errorsFailUntil: "running" });
+  loading.listen();
+  loading.worker.receive({ channel: "ready" });
+  loading.worker.fail("load");
+  expect(loading.failures).toEqual(["error load"]);
+  const running = start({ errorsFailUntil: "running" });
+  running.listen();
+  running.worker.receive({ channel: "ready" });
+  running.host.gameRunning();
+  running.worker.fail("late");
+  expect(running.failures).toEqual([]);
+  expect(running.host.failed()).toBe(false);
 });
 
 it("fails on a message it cannot read, also after the start", () => {

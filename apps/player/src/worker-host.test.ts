@@ -195,11 +195,20 @@ it("remembers a failure no handler saw, and starts the start wait only once the 
   } finally { vi.useRealTimers(); }
 });
 
-it("leaves a started worker's uncaught errors to its own runtime diagnostics", () => {
+it("counts a prewarmed worker that errors after its start, before a game runs in it, as failed", () => {
+  const host = createPlayerWorkerHost();
+  FakeWorker.instance.receive({ channel: "ready" });
+  FakeWorker.instance.onerror?.({ message: "the physics engine did not load" } as ErrorEvent);
+  // The boot then starts another one in its place.
+  expect(host.failed()).toBe(true);
+});
+
+it("leaves the uncaught errors of a running game's worker to its own runtime diagnostics", () => {
   const host = createPlayerWorkerHost();
   const failures: string[] = [];
   host.onError((error) => failures.push(error.message));
   FakeWorker.instance.receive({ channel: "ready" });
+  host.gameRunning();
   FakeWorker.instance.onerror?.({ message: "TypeError: x is undefined", preventDefault() {} } as unknown as ErrorEvent);
   expect(failures).toEqual([]);
   expect(host.failed()).toBe(false);
