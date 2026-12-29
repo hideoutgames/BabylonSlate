@@ -1084,12 +1084,12 @@ vec3 hapticRadiance(vec3 P, vec3 N, vec3 V, float alpha) {
 /** The block's fragment code: its four outputs (declared zero) from the surface inputs. Arguments are GLSL expressions. */
 export function hapticLightingGlsl(input: {
   worldPosition: string; worldNormal: string; normal: string; cameraPosition: string; viewDirection: string;
-  baseColor: string; metallic: string; specular: string; roughness: string; environmentInfluence: string;
+  baseColor: string; metallic: string; specular: string; roughness: string; environmentInfluence: string; frontFacing: string;
 }, output: { diffuseDirect: string; specularDirect: string; diffuseIndirect: string; specularIndirect: string }): string {
   return `vec3 hapticN = normalize(${input.normal});
 vec3 hapticGeometricN = normalize(${input.worldNormal}.xyz);
 #ifdef HAPTIC_TWO_SIDED
-if (!gl_FrontFacing) { hapticN = -hapticN; hapticGeometricN = -hapticGeometricN; }
+if (!${input.frontFacing}) { hapticN = -hapticN; hapticGeometricN = -hapticGeometricN; }
 #endif
 vec3 hapticP = ${input.worldPosition}.xyz;
 #ifdef HAPTIC_SMOOTH_SURFACE_SHADOWS
