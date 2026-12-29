@@ -5,13 +5,14 @@ import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { applySnapshotTick, createSessionBoundaryClient, endGameWorker, gameLoadControl, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
+import { createSessionBoundaryClient, endGameWorker, gameLoadControl, HostFrameDriver, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
 import { encodeInputEvents } from "@haptic/input";
 import { attachInputCapture } from "@haptic/input/dom";
 import {
   applyRuntimeSourceControl,
   bootRuntimeInProcess,
+  createGameSnapshots,
   createSceneSourceHost,
   createRuntimeFromLoad,
   captureConsoleLogs,
@@ -432,10 +433,7 @@ function initializePlayer(
       else input?.ring.push({ kind: "touchAxis", controlId, value, tick: frames.serial + 1 });
     },
     ...viewToRuntimeCallbacks(port),
-    onSharedSnapshotTick: (tickIndex) => {
-      lastWorkerTickIndex = tickIndex;
-      ticks = tickIndex;
-    },
+    onSharedSnapshotTick: (tickIndex) => snapshots.noteTick(tickIndex),
     onRuntimeOutputChanged: (settings) => { runtimeOutput = settings; outputChanged(settings); options.onRenderOutputChanged?.(settings); },
   });
   own(() => { try { handle.dispose(); } finally { onViewReleased(handle.whenReleased()); } });
@@ -587,8 +585,6 @@ function initializePlayer(
     verifySnapshotPublishes: undefined,
   });
 
-  let ticks = 0;
-  let lastWorkerTickIndex = 0;
   let halted = false;
   /** A deliberate Stop runs the game's end: its saves, logs and diagnostics still arrive. Never set by a failure. */
   let ending = false;
@@ -687,10 +683,15 @@ function initializePlayer(
   let pauseGate: ReturnType<typeof bootRuntimeInProcess>["pauseGate"] | null = null;
   let resetBoot = () => {};
   let hudStats: PlayerHudStats | undefined;
-  let snapBuf = new Float32Array(snapshotFloatCount(256));
-  // In-process Scene markers wait for a complete Actor pose, as the worker
-  // transport holds them; a missed copy defers readiness instead of losing it.
-  const heldRealized: Array<{ type: string } & Record<string, unknown>> = [];
+  /** What the game shows: every snapshot goes to the view, and an in-process load is ready with the pose that shows it. */
+  const snapshots = createGameSnapshots<{ type: string } & Record<string, unknown>>({
+    view: handle,
+    deliver: (command) => {
+      sceneReadiness.receive(command);
+      streamReadiness.receive(command);
+    },
+    heldMarkers: "nextFrame",
+  });
   own(() => { halted = true; handle.attachGameFrames(null); frames.attach(null); });
   own(() => resetBoot());
   own(() => pauseGate?.reset());
@@ -1209,16 +1210,14 @@ function initializePlayer(
     }
     consoleHost.receive(command);
     options.onConsoleEvent?.(command);
-    if (command.type === "snapshotLayout" && runtime)
-      snapBuf = new Float32Array(snapshotFloatCount(Number(command.capacity)));
+    if (command.type === "snapshotLayout" && runtime) snapshots.resize(Number(command.capacity));
     if (command.type === "snapshotLayout")
       handle.applyCommand(command as never);
     applyPlayerEngineCommand(handle, command);
     const realized = (command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized" ||
       command.type === "sceneBegan" || command.type === "sceneStreamBegan") && runtime;
-    if (realized && !runtime!.copySnapshot(snapBuf)) heldRealized.push(command);
+    if (realized) snapshots.mark(runtime!, command);
     else {
-      if (realized) handle.pushSnapshot(snapBuf);
       sceneReadiness.receive(command);
       streamReadiness.receive(command);
     }
@@ -1234,7 +1233,7 @@ function initializePlayer(
       emitHudStats(
         applyWorkerPlayerStats(hudStats, {
           // A dropped snapshot must not leave the count behind the simulation.
-          ticks: typeof command.tickIndex === "number" ? command.tickIndex : lastWorkerTickIndex,
+          ticks: typeof command.tickIndex === "number" ? command.tickIndex : snapshots.tick,
           fps: Number(command.fps ?? 0),
           scriptMs: Number(command.scriptMs ?? 0),
           physicsMs: Number(command.physicsMs ?? 0),
@@ -1282,12 +1281,7 @@ function initializePlayer(
     worker.onCommand((cmd) => onCommand(cmd as never));
     worker.onSnapshot((buffer) => {
       if (halted) return;
-      lastWorkerTickIndex = applySnapshotTick(
-        lastWorkerTickIndex,
-        buffer,
-      );
-      ticks = lastWorkerTickIndex;
-      handle.pushSnapshot(buffer);
+      snapshots.receive(buffer);
     });
     worker.onSnapshotNotify?.((frameId) => {
       if (halted) return;
@@ -1370,15 +1364,7 @@ function initializePlayer(
       try { rt.frame(signal.deltaSeconds, { frameTimeMs: signal.frameTimeMs }); }
       catch (error) { if (!halted) rt.reportError(error); }
       if (halted || runtime !== rt) return;
-      if (rt.copySnapshot(snapBuf)) {
-        lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, snapBuf);
-        ticks = lastWorkerTickIndex;
-        handle.pushSnapshot(snapBuf);
-        for (const command of heldRealized.splice(0)) {
-          sceneReadiness.receive(command);
-          streamReadiness.receive(command);
-        }
-      }
+      snapshots.showFrame(rt);
       sampleFrameStats();
     },
   };
@@ -1484,7 +1470,7 @@ function initializePlayer(
         },
         own,
       } satisfies PlayerPreviewDiagnosticPorts } : {}),
-      ticks: () => ticks,
+      ticks: () => snapshots.tick,
       rendering: () => halted ? null : handle.renderDiagnostics(),
       scalability: () => handle.scalabilityStatus?.(),
       shadowDiagnostics: () => halted ? null : captureShadowDiagnostics(handle.scene, { host: "player", meshes: handle.scene.meshes }),

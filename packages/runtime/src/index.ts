@@ -62,6 +62,7 @@ export { createSceneSourceHost, type AcquireRuntimeScene, type RuntimeSceneSourc
 
 export { applyRuntimeSourceControl } from "./source-content-control";
 export { bootRuntimeInProcess } from "./in-process-boot";
+export { createGameSnapshots, type GameSnapshots } from "./game-snapshots";
 export { readinessToRuntime, runtimePort, viewToRuntimeCallbacks, type RuntimePort, type ViewControl } from "./runtime-port";
 export {
   resetSnapshotPublishVerification,
