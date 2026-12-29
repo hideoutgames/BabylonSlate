@@ -1,6 +1,7 @@
 /**
  * Raw documents as the game reads them: every stored Enum value (a member id) becomes its member's name, and every
- * stored Structure value (a record keyed by field id) is keyed by field name, before Play or Export hands the document
+ * stored Structure value (a record keyed by field id) is keyed by field name and every Data Tree Entry holds its entry's
+ * current path, before Play or Export hands the document
  * to the runtime, which only ever sees names. One translation for both paths
  * (`play-asset-sources.ts`, `export-game.ts`) so the two cannot drift; compiled graphs translate at codegen instead
  * (`materializeLogicGraph`, `script-compiler.ts`, both through `slotValueForRuntime`).
@@ -18,7 +19,7 @@
  */
 import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
 import { walkAncestry } from "@haptic/editor-kit";
-import { CODE_ASSET_TYPE, classIdForAssetPath, inheritedDataDefinition, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
+import { CODE_ASSET_TYPE, ENGINE_DATA_TREE_ENTRY_STRUCT_ID, classIdForAssetPath, inheritedDataDefinition, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
   dataTypeSchemas,
   typedValueSlotOfPinType,
@@ -29,7 +30,9 @@ import {
   enumValueForRuntime,
   mapTypedValuesInSlot,
   DOCUMENT_FIELD_KEYS,
-  DOCUMENT_FROM_RUNTIME_FIELD_KEYS,
+  documentFromRuntimeFieldKeys,
+  missingDataEntryOf,
+  type MissingDataEntry,
   runtimeFieldKeys,
   isEngineStructGuid,
   valueFitsSlot,
@@ -50,7 +53,7 @@ import {
 export type RuntimeVariableSlot = TypedValueSlot & { id: string; name: string };
 
 export type RuntimeValueContext = {
-  schemas: Pick<TypeSchemas, "enums" | "structs" | "dataDefinitions">;
+  schemas: Pick<TypeSchemas, "enums" | "structs" | "dataDefinitions" | "dataEntryPaths">;
   /** The variables a Class has, its own and its ancestors'. */
   classVariables: (classId: string) => readonly RuntimeVariableSlot[];
   /** Whether the Class is a project Class (graph or Code) the context reads: only then is a member id it lacks dangling. */
@@ -94,7 +97,7 @@ export function runtimeValueContext(input: {
 }
 
 /** The asset types a translation context reads (`runtimeValueContextFromAssets`). */
-export const RUNTIME_VALUE_CONTEXT_TYPES: ReadonlySet<string> = new Set(["Enum", "Structure", "DataDefinition", "Class", CODE_ASSET_TYPE, "Blackboard"]);
+export const RUNTIME_VALUE_CONTEXT_TYPES: ReadonlySet<string> = new Set(["Enum", "Structure", "DataDefinition", "DataTree", "Class", CODE_ASSET_TYPE, "Blackboard"]);
 
 /**
  * An asset Play or Export reads: its catalog identity and its payload (a Class's whole graph or its header payload; a
@@ -111,14 +114,14 @@ export type RuntimeValueAsset = {
 
 /**
  * The context Play and Export both translate with, from the same kind of input: every Enum, Structure, Data
- * Definition, Class and Blackboard the project has, as stored or as their open tabs hold them.
+ * Definition, Data Tree, Class and Blackboard the project has, as stored or as their open tabs hold them.
  */
 export function runtimeValueContextFromAssets(
   assets: readonly RuntimeValueAsset[],
   classGraph: (payload: Record<string, unknown>) => ClassMembers,
 ): RuntimeValueContext {
   const catalog: DataAssetCatalogEntry[] = assets.flatMap((asset) =>
-    asset.type === "Enum" || asset.type === "Structure" || asset.type === "DataDefinition"
+    asset.type === "Enum" || asset.type === "Structure" || asset.type === "DataDefinition" || asset.type === "DataTree"
       ? [{ guid: asset.guid, name: asset.name ?? asset.guid, type: asset.type, payload: asset.payload }] : []);
   const classes = new Map<string, { parent: string | null; payload: Record<string, unknown> }>();
   const blackboards = new Map<string, unknown>();
@@ -150,9 +153,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether any project Enum or Structure is known: without one there is no member or field id to translate. */
+/** Whether any project Enum, Structure or Data Tree is known: without one there is no member, field or entry id to translate. */
 function hasProjectTypes(context: RuntimeValueContext): boolean {
-  return Object.keys(context.schemas.enums).some((guid) => !isEngineEnumGuid(guid))
+  return context.schemas.dataEntryPaths !== undefined
+    || Object.keys(context.schemas.enums).some((guid) => !isEngineEnumGuid(guid))
     || Object.keys(context.schemas.structs).some((guid) => !isEngineStructGuid(guid));
 }
 
@@ -232,6 +236,8 @@ export function capturedDocumentValues(type: string, captured: unknown, stored: 
       });
     }
     if (isRecord(next) && isRecord(original) && isRecord(before)) {
+      // A Data Tree Entry is one value: the stored entry's id does not belong to the entry the game chose.
+      if (typeof before.Tree === "string" && typeof before.Entry === "string" && Object.hasOwn(before, "EntryId")) return next;
       const out: Record<string, unknown> = {};
       for (const key of Object.keys(next)) {
         out[key] = Object.hasOwn(original, key) && Object.hasOwn(before, key) ? merge(next[key], original[key], before[key], depth + 1) : next[key];
@@ -253,7 +259,7 @@ function translateDocumentValues(type: string, payload: unknown, context: Runtim
   return mapDocumentTypedValues(payload, walkContext(context), direction === "runtime"
     ? (value, guid) => enumValueForRuntime(value, guid, enums)
     : (value, guid) => enumValueForDocument(value, guid, enums), undefined,
-  direction === "runtime" ? runtimeFieldKeys(context.schemas) : DOCUMENT_FROM_RUNTIME_FIELD_KEYS);
+  direction === "runtime" ? runtimeFieldKeys(context.schemas) : documentFromRuntimeFieldKeys(context.schemas));
 }
 
 /**
@@ -283,6 +289,8 @@ export type StoredValueWalkContext = {
    * id) hold values of. Without it a Class's Class Defaults are not walked.
    */
   classDefaultsClassId?: string | null;
+  /** Data entries are read field by field, so each value's place names its field, though records are visited too. */
+  entryFieldPlaces?: boolean;
   /** Hears where each stored value is, just before the walk visits the Enum values in it. */
   onSlot?: (location: StoredValueLocation) => void;
 };
@@ -491,7 +499,7 @@ function walkDocumentTypedValues(
       const entryGuid = `entry:${record.id}`;
       const entryFieldsOf: StructFieldsOf = (guid) => guid === entryGuid ? snapshot : fieldsOf(guid);
       const entryFields = definition && fieldsOf(definition) ? fieldsOf(definition) : snapshot;
-      if (entryFields && keys.from === "id" && keys.to === "id" && !keys.visitRecord && !keys.missingField && isRecord(record.values)) {
+      if (entryFields && keys.from === "id" && keys.to === "id" && (!keys.visitRecord || context.entryFieldPlaces) && !keys.missingField && isRecord(record.values)) {
         // Read as stored, field by field, so each value's place names its field (`Units › Scout › Team`).
         const values = record.values;
         for (const field of entryFields) {
@@ -617,6 +625,25 @@ export function structValueProblemsInDocument(payload: unknown, context: Runtime
   return found;
 }
 
+/**
+ * The stored Data Tree Entry values in a document whose entry is in its tree neither by id nor by path
+ * (`data.missing_entry`), once per place and entry: the same places `documentValuesForRuntime` translates.
+ */
+export function missingDataEntriesInDocument(
+  payload: unknown,
+  context: RuntimeValueContext,
+): Array<MissingDataEntry & { location: StoredValueLocation }> {
+  if (!context.schemas.dataEntryPaths) return [];
+  const found = new Map<string, MissingDataEntry & { location: StoredValueLocation }>();
+  let location: StoredValueLocation = { kind: "default", parts: [] };
+  readDocumentTypedValues(payload, { ...walkContext(context), entryFieldPlaces: true, onSlot: (next) => { location = next; } }, () => {}, (record, structGuid) => {
+    const missing = structGuid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID ? missingDataEntryOf(record, context.schemas) : null;
+    if (missing) found.set(JSON.stringify([location, missing.treeGuid, missing.path]), { ...missing, location });
+    return record;
+  });
+  return [...found.values()];
+}
+
 /** Each Data Tree entry's Definition: its own, else the nearest ancestor's that has one (None is passed), else the tree's default. */
 function dataTreeDefinitions(entries: readonly Record<string, unknown>[], treeDefault: string | null): Map<string, string> {
   const byId = new Map(entries.flatMap((entry) => typeof entry.id === "string" ? [[entry.id, entry] as const] : []));
@@ -631,7 +658,7 @@ function dataTreeDefinitions(entries: readonly Record<string, unknown>[], treeDe
   return out;
 }
 
-/** A fingerprint of what the translation reads of project Enums and Structures, for caches of translated documents. */
+/** A fingerprint of what the translation reads of project Enums, Structures and Data Trees, for caches of translated documents. */
 export function runtimeValueContextKey(context: RuntimeValueContext): string {
   const byGuid = <T,>(entries: Readonly<Record<string, T>>, engine: (guid: string) => boolean) => Object.entries(entries)
     .filter(([guid]) => !engine(guid))
@@ -639,5 +666,6 @@ export function runtimeValueContextKey(context: RuntimeValueContext): string {
   return JSON.stringify([
     byGuid(context.schemas.enums, isEngineEnumGuid).map(([guid, schema]) => [guid, schema.members.map((member) => [member.id ?? null, member.name])]),
     byGuid(context.schemas.structs, isEngineStructGuid).map(([guid, schema]) => [guid, schema.fields.map((field) => [field.id, field.name, field.typeId, field.typeClassId ?? null, field.container ?? null])]),
+    Object.entries(context.schemas.dataEntryPaths ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([guid, tree]) => [guid, tree.paths]),
   ]);
 }

@@ -3,14 +3,15 @@
  * Scenes and Scene Layers (Timeline keys and event-track values), Data assets, Structures, Blackboards, Behaviour
  * Trees, Animation Graphs, Timeline Clip assets and Save Games, worded by display names. A value naming a deleted Enum member is
  * `enum.missing_member`; a Structure value holding a deleted field's key is `struct.missing_field`, one whose retyped
- * field no longer takes its value `struct.value_type_mismatch`. Every place comes from the one stored-value walk
+ * field no longer takes its value `struct.value_type_mismatch`; a Data Tree Entry whose tree has no such entry is
+ * `data.missing_entry`. Every place comes from the one stored-value walk
  * (`mapDocumentTypedValues`). A placed actor's, component's or Actor Switcher entry's values are reported per actor
  * instead (`class-variable-value-diagnostics.ts`, which opens the actor), and graphs by validation (`graph-validation.ts`).
  */
 import { diagnostic, type Diagnostic } from "@haptic/scripting";
 import { diagnosticLocation } from "./diagnostic-details";
-import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
-import { missingEnumMembersInDocument, structValueProblemsInDocument, type RuntimeValueContext, type StoredValueLocation } from "./runtime-document-values";
+import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, missingDataEntryMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
+import { missingDataEntriesInDocument, missingEnumMembersInDocument, structValueProblemsInDocument, type RuntimeValueContext, type StoredValueLocation } from "./runtime-document-values";
 
 /** Document types whose stored Enum and Structure values this reports. */
 export const TYPE_VALUE_DIAGNOSTIC_TYPES: ReadonlySet<string> = new Set([
@@ -41,6 +42,15 @@ export function storedTypeValueDiagnostics(
         severity: "warning",
         code: "enum.missing_member",
         message: danglingEnumValueDiagnosticMessage(placeWords(document.name, missing.location), missing.enumGuid, context.schemas.enums),
+        ...anchor,
+      }));
+    }
+    for (const missing of missingDataEntriesInDocument(document.payload, context)) {
+      if (!reported(missing.location)) continue;
+      out.push(diagnostic({
+        severity: "warning",
+        code: "data.missing_entry",
+        message: missingDataEntryMessage(placeWords(document.name, missing.location), missing),
         ...anchor,
       }));
     }

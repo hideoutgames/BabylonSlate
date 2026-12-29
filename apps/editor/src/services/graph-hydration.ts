@@ -34,7 +34,7 @@ import { ANIM_POSE_SAVE_CACHED_TYPE, ANIM_POSE_USE_CACHED_TYPE, cachedPoseNodeTi
 import { engineEventTypeClassIds } from "@haptic/object-model";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
 import { createDefaultNodeRegistry, isGlobalEventNodeType } from "@haptic/scripting-nodes";
-import { isDataGraphNode } from "../lib/data-graph";
+import { dataEntryPathsOf, isDataGraphNode } from "../lib/data-graph";
 import { addPinControlFor } from "../lib/graph-pin-lists";
 import { applySaveFieldNodeSchema } from "../lib/save-game-field-nodes";
 import {
@@ -554,7 +554,7 @@ function fillEmptyEnumInputs(
  */
 function pinDefaultsForRuntime(node: LogicGraph["nodes"][number], options: HydrateGraphOptions | undefined): LogicGraph["nodes"][number] {
   if ((!options?.enums && !options?.structs) || options?.storedEnumValues) return node;
-  const schemas = { enums: options?.enums ?? {}, structs: options?.structs ?? {} };
+  const schemas = { enums: options?.enums ?? {}, structs: options?.structs ?? {}, dataEntryPaths: dataEntryPathsOf(options?.dataAssets) };
   const properties = { ...node.properties };
   let pins = node.pins;
   node.pins.forEach((pin, index) => {
@@ -709,7 +709,7 @@ function wildcardDefaultsForRuntime(logic: LogicGraph, options: HydrateGraphOpti
     pin.type.kind === "resolvingWildcard" && node.properties[pinDefaultPropertyKey(pin.id)] !== undefined));
   if (holders.length === 0) return;
   const { resolved } = resolveWildcardPinTypes({ nodes: logic.nodes, edges: logic.edges });
-  const schemas = { enums, structs: options?.structs ?? {} };
+  const schemas = { enums, structs: options?.structs ?? {}, dataEntryPaths: dataEntryPathsOf(options?.dataAssets) };
   for (const node of holders) {
     const index = logic.nodes.indexOf(node);
     let properties = node.properties;

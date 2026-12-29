@@ -1,4 +1,4 @@
-import { buildDataTreeIndex, inheritedDataDefinition, isDataTreeAsset, normalizeDataTreeAsset, type SerializedGraph } from "@haptic/core";
+import { buildDataTreeIndex, inheritedDataDefinition, isDataTreeAsset, normalizeDataTreeAsset, type DataEntryPaths, type SerializedGraph } from "@haptic/core";
 import { dataDefinitionPinGuid } from "@haptic/scripting-nodes";
 
 type DataGraphMetadata = {
@@ -100,6 +100,25 @@ export function collectDataGraphAssets(
     if (type !== "DataTree") return [];
     return [{ guid, name, type, ...summarizeDataTree(open.get(asset.path) ?? asset.header.payload) }];
   });
+}
+
+// Memoized per list, and per tree within it: a summary's entries are kept while its payload is.
+const pathsOfTrees = new WeakMap<object, { paths: DataEntryPaths | undefined }>();
+const pathsOfEntries = new WeakMap<object, Readonly<Record<string, string>>>();
+
+/** Where the entries of `trees` are now, for Data Tree Entry values (`TypeSchemas.dataEntryPaths`); undefined without a readable tree. */
+export function dataEntryPathsOf(trees: readonly DataGraphAssetEntry[] | undefined): DataEntryPaths | undefined {
+  if (!trees) return undefined;
+  const cached = pathsOfTrees.get(trees);
+  if (cached) return cached.paths;
+  const readable = trees.filter((tree) => !tree.invalid);
+  const paths = readable.length === 0 ? undefined : Object.fromEntries(readable.map((tree) => {
+    let byId = pathsOfEntries.get(tree.entries);
+    if (!byId) pathsOfEntries.set(tree.entries, byId = Object.fromEntries(tree.entries.map((entry) => [entry.id, entry.path])));
+    return [tree.guid, { name: tree.name, paths: byId }];
+  }));
+  pathsOfTrees.set(trees, { paths });
+  return paths;
 }
 
 export function selectedDataGraphEntry(typeId: string, properties: Record<string, unknown>, assets: readonly DataGraphAssetEntry[]) {

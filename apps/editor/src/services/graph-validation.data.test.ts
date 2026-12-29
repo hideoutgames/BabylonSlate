@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
-import type { TypeSchemas } from "@haptic/scripting";
+import { mergeEngineTypeSchemas, type TypeSchemas } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { hydrateSerializedGraphForEditor, materializeLogicGraph, scriptPaletteNodes, validateSerializedGraph } from "./graph-validation";
 import type { DataGraphAssetEntry } from "../lib/data-graph";
@@ -276,5 +276,38 @@ describe("Enum values whose member is gone", () => {
     // The editor keeps the stored ids; only the compiled form reads names.
     expect(hydrateSerializedGraphForEditor(graph, undefined, { enums }).nodes[0]?.data["default:value"]).toBe("m-gone");
     expect(materializeLogicGraph(graph, "main", "event", { enums }).nodes[1]?.properties["default:b"]).toBe("Red");
+  });
+});
+
+describe("Data Tree Entry values whose entry is gone", () => {
+  it("warn on a pin literal and a variable default with their place and the tree's name, follow the id, and let Read take a Definition with its pins wired", () => {
+    const at = { x: 0, y: 0 };
+    const REF = "engine:DataTreeEntry";
+    const gone = { Tree: "sword", Entry: "Weapons/Old", EntryId: "gone" };
+    const typed = mergeEngineTypeSchemas({ structs: structures, dataDefinitions: structures });
+    const fields = typed.structs[REF]!.fields;
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "break", type: "struct.break", position: at, data: { structGuid: REF, fields, "default:in": gone } },
+        { id: "renamed", type: "struct.break", position: at, data: { structGuid: REF, fields, "default:in": { ...gone, EntryId: "sword" } } },
+        { id: "read", type: "data.readEntry", position: at, data: { definitionGuid: "weapon" } },
+      ],
+      edges: [
+        { id: "tree", source: "renamed", sourceHandle: "Tree", target: "read", targetHandle: "tree" },
+        { id: "path", source: "renamed", sourceHandle: "Entry", target: "read", targetHandle: "entryPath" },
+      ],
+      members: [
+        { id: "a", kind: "variable", name: "Favourite", typeId: "struct", typeClassId: REF, defaultValue: gone },
+        { id: "b", kind: "variable", name: "Fine", typeId: "struct", typeClassId: REF, defaultValue: { ...gone, EntryId: "sword" } },
+      ],
+    };
+    const diagnostics = validateSerializedGraph(graph, { ...options, ...typed });
+    expect(diagnostics.filter((entry) => entry.code.startsWith("data.")).map((entry) => [entry.severity, entry.code, entry.nodeId, entry.pinId, entry.message])).toEqual([
+      ["warning", "data.missing_entry", "break", "in", "Break Data Tree Entry In: 'Sword' has no entry at 'Weapons/Old'. Choose an existing entry."],
+      ["warning", "data.missing_entry", undefined, undefined, "Favourite: 'Sword' has no entry at 'Weapons/Old'. Choose an existing entry."],
+    ]);
+    // Wired from the value's Break, the Read still gives the Data Definition chosen on the node.
+    expect(materializeLogicGraph(graph, "graph", "event", { ...options, ...typed }).nodes.find((entry) => entry.id === "read")?.pins.find((pin) => pin.id === "value")?.type)
+      .toEqual({ kind: "structRef", guid: "weapon" });
   });
 });

@@ -1149,6 +1149,44 @@ describe("collectAndExportGame", () => {
     expect(saver.source).toContain('ctx.getSaveField("coins", "float", "single")');
   });
 
+  it("ships Data Tree Entry values with the entry's current path and no id: a placed value, a script's default and a Save Game field", async () => {
+    const REF = { typeId: "struct", typeClassId: "engine:DataTreeEntry" };
+    const stored = { Tree: "items", Entry: "Sword", EntryId: "e-sword" };
+    const now = { Tree: "items", Entry: "Blade" };
+    const weapon = { id: "weapon", kind: "variable" as const, name: "Weapon", ...REF, defaultValue: stored };
+    const graph: SerializedGraph = {
+      nodes: [{ id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} }, { id: "log", type: "debug.log", position: { x: 200, y: 0 }, data: {} }],
+      edges: [{ id: "exec", source: "begin", target: "log", sourceHandle: "execOut", targetHandle: "execIn" }], members: [weapon],
+    };
+    const scene = { ...createDefaultScene(), actors: [{ ...createActor("hero", "Hero 1"), classId: "Hero", variables: { weapon: stored } }] };
+    const items = { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "e-sword", parentId: null, name: "Blade", values: {} }] };
+    const progress = { id: "progress", schemaVersion: 1, fields: [{ id: "favourite", name: "Favourite", type: "struct", structId: REF.typeClassId, defaultValue: stored }] };
+    const documents: Record<string, unknown> = { "scene-1": scene, "class-hero": graph, items, "save-progress": progress };
+    const result = await collectAndExportGame({
+      platform: "web", startupSceneGuid: "scene-1",
+      assets: [
+        asset({ guid: "scene-1", type: "Scene", name: "Main", dependencies: ["class-hero", "items"] }),
+        asset({ guid: "class-hero", type: "Class", name: "Hero", parentClass: "Actor", dependencies: ["items"] }),
+        asset({ guid: "items", type: "DataTree", name: "Items" }),
+        asset({ guid: "save-progress", type: "SaveGame", name: "Progress" }),
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: (id) => id === "Hero" ? "Actor" : null, projectId: "project",
+      saveGameSettings: { definitionGuid: "save-progress", defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false },
+      sceneByGuid: (guid) => (guid === "scene-1" ? scene : null) as never,
+      graphByGuid: (guid) => (guid === "class-hero" ? graph : null),
+      payloadByGuid: (guid) => (documents[guid] ?? null) as never,
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(documents[guid])),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    if (!isOk(result)) throw new Error(result.error);
+    const shipped = (guid: string) => JSON.parse(new TextDecoder().decode(result.value.files.get(result.value.manifest.assets.find((entry) => entry.guid === guid)!.path!)));
+    expect(shipped("scene-1").actors[0].variables).toEqual({ weapon: now });
+    expect(shipped("items").entries[0].name).toBe("Blade");
+    expect(compiledScripts(result.value).find((script) => script.classId === "Hero")?.variables?.[0]?.defaultValue).toEqual(now);
+    expect(JSON.stringify(result.value.manifest)).toContain(JSON.stringify(now));
+    expect(JSON.stringify(result.value.manifest)).not.toContain("EntryId");
+  });
+
   it("packs a sprite textureGuid reached through the sprite payload", async () => {
     const scene = {
       ...createDefaultScene(),

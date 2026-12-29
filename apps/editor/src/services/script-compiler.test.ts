@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
+import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import {
   type GraphClassMemberPin,
   type SerializedGraph,
@@ -212,6 +213,40 @@ describe("script compiler service", () => {
     expect(after?.variables?.[0]?.defaultValue).toEqual({ Heading: "x", Team: "Red" });
     expect(runTagScript(after!.source, "onTick")).toEqual(["boss", "Navy"]);
     expect(after!.source).not.toContain("f-title");
+  });
+
+  it("reads a Data Tree Entry by its entry's current path in variable defaults, Class Defaults, component values and pin literals", () => {
+    const REF = { typeId: "struct", typeClassId: "engine:DataTreeEntry" };
+    const typed = mergeEngineTypeSchemas();
+    const fields = typed.structs[REF.typeClassId]!.fields;
+    const dataAssets = [{ guid: "items", name: "Items", type: "DataTree" as const, entries: [{ id: "e", path: "Weapons/Blade", parentPath: "Weapons", effectiveDefinitionGuid: null }] }];
+    const stored = { Tree: "items", Entry: "Weapons/Sword", EntryId: "e" };
+    const now = { Tree: "items", Entry: "Weapons/Blade" };
+    const base: SerializedGraph = { nodes: [], edges: [], members: [{ id: "weapon", kind: "variable", name: "Weapon", ...REF }] };
+    const content: SerializedGraph = {
+      nodes: [
+        { id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} },
+        { id: "break", type: "struct.break", position: { x: 0, y: 200 }, data: { structGuid: REF.typeClassId, fields, "default:in": stored } },
+        { id: "log", type: "debug.log", position: { x: 200, y: 0 }, data: {} },
+      ],
+      edges: [
+        { id: "e1", source: "tick", target: "log", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "e2", source: "break", target: "log", sourceHandle: "Entry", targetHandle: "message" },
+      ],
+      members: [{ id: "list", kind: "variable", name: "List", ...REF, container: "array", defaultValue: [stored] }],
+      classDefaults: { weapon: stored },
+      components: [{ id: "c", classId: "Holder", name: "Holder", properties: {}, variables: { weapon: stored } }],
+    };
+    const compiled = compileGraphDocument(content, {
+      path: "assets/Hero.class.hasset", parentClassId: "Base", parentOf: (id) => id === "Hero" ? "Base" : id === "Base" ? "Actor" : id === "Holder" ? "ActorComponent" : null,
+      otherClassGraphs: { Base: base, Holder: base }, ...typed, dataAssets,
+    })!;
+    expect(compiled.variables?.find((variable) => variable.name === "List")?.defaultValue).toEqual([now]);
+    expect(Object.values(compiled.classDefaults ?? {})).toEqual([now]);
+    expect(runTagScript(compiled.source, "onTick")).toEqual(["Weapons/Blade"]);
+    const shipped = JSON.stringify(compiled);
+    expect(shipped).not.toContain("EntryId");
+    expect(shipped).not.toContain("Weapons/Sword");
   });
 
   it("compiles a stored value whose Enum member is gone as the Enum's first member", () => {
