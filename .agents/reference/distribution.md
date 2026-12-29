@@ -121,7 +121,7 @@ Optional repository variables `VITE_REVENUECAT_WEB_API_KEY` (Windows, macOS, Lin
 
 ## Invoking an authorized operation
 
-Use only after an explicit request naming channel and platforms. `SOURCE_SHA` is the exact 40-character commit on protected `main` with the asserted checked-in version; omitted source uses the dispatch commit. A dry run validates source/checks/versions/destinations without a native build or Apple authentication, so it certifies neither signing credentials nor TestFlight availability.
+Use only after an explicit request naming channel and platforms. The `source_sha` input is the exact 40-character commit on protected `main` with the asserted checked-in version; omitted source uses the dispatch commit. A dry run validates source/checks/versions/destinations without a native build or Apple authentication, so it certifies neither signing credentials nor TestFlight availability.
 
 ```sh
 # Read-only preflight for every platform.
