@@ -227,6 +227,25 @@ describe("SceneLayer controls", () => {
     }
   });
 
+  it("marks the selected option's row in an open Dropdown, and follows the selection", () => {
+    const { visual } = setup("2DDropdownComponent", { height: 60, options: ["a", "b", "c"], selectedIndex: 1 });
+    const mark = visual.mesh.getChildMeshes().find((child) => child.name.endsWith(":selected-option"))!;
+    const row = (index: number) => visual.mesh.getChildMeshes().find((child) => child.name.endsWith(`:option:${index}`))!;
+    expect(mark.isEnabled()).toBe(false);
+    visual.setExpanded(true);
+    expect(mark.isEnabled()).toBe(true);
+    expect(mark.position.y).toBe(row(1).position.y);
+    // Over the row's own look, whatever Material it has, and under its text.
+    const text = visual.mesh.getChildMeshes().filter((child) => child.name.includes("option-label:1:glyphs"));
+    expect(text.length).toBeGreaterThan(0);
+    expect(mark.alphaIndex).toBeGreaterThan(row(1).alphaIndex);
+    for (const glyphs of text) expect(glyphs.alphaIndex).toBeGreaterThan(mark.alphaIndex);
+    visual.update({ classId: "2DDropdownComponent", properties: { ...visual.properties, selectedIndex: 2 } });
+    expect(mark.position.y).toBe(row(2).position.y);
+    visual.update({ classId: "2DDropdownComponent", properties: { ...visual.properties, selectedIndex: -1 } });
+    expect(mark.isEnabled()).toBe(false);
+  });
+
   it("walks an open Dropdown's list with Up and Down, stopping at its first and last option", () => {
     const { visual, input, key } = setup("2DDropdownComponent", { options: ["a", "b", "c"], selectedIndex: 0 });
     input.syncFocus(visual.mesh, true);
