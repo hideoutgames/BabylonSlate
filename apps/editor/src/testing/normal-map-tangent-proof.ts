@@ -10,6 +10,8 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
+import "@babylonjs/core/Engines/Extensions/engine.readTexture";
+import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -20,7 +22,10 @@ import { MorphTarget } from "@babylonjs/core/Morph/morphTarget";
 import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { Scene } from "@babylonjs/core/scene";
-import { compileMaterialPlan, disposeMeshLatticeDeformer, setMeshLatticeDeformer } from "@haptic/render";
+import { normalizeRenderEffectsSettings, normalizeRenderingQuality } from "@haptic/core";
+import { compileMaterialPlan, disposeMeshLatticeDeformer, setMeshLatticeDeformer, setSceneRenderSettings } from "@haptic/render";
+import { setUnlitMaterial, type SpatialEffectsGraph } from "@haptic/render/editor-proofs";
+import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 import "@haptic/render/babylon-registrations";
@@ -74,6 +79,8 @@ const SHAPES: readonly Shape[] = [
   { name: "turned, lattice", tangent: along(40, 1), through: "lattice" },
   { name: "turned, lattice that mirrors", tangent: along(40, 1), through: "mirroring lattice" },
   { name: "no tangents, lattice that mirrors", tangent: null, through: "mirroring lattice" },
+  { name: "turned, scale -1, lattice that mirrors it back", tangent: along(40, 1), scale: [-1, 1, 1], through: "mirroring lattice" },
+  { name: "no tangents, scale -1, lattice that mirrors it back", tangent: null, scale: [-1, 1, 1], through: "mirroring lattice" },
 ];
 /** Two bones hold every vertex, the second bent this far from its bind pose about an axis of no one's own. */
 const BEND = Matrix.RotationAxis(new Vector3(0.3, 1, 0.2).normalize(), -70 * Math.PI / 180);
@@ -81,6 +88,12 @@ const BEND_WEIGHT = 0.6;
 /** What the cages do to the mesh's own space, by rows (what X, Y and Z become), as Babylon's matrices are. */
 const SHEAR = Matrix.FromValues(1.5, 0, 0.2, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
 const MIRROR = Matrix.Scaling(-1, 1, 1);
+/** It keeps the UV axes square, as the direction expected without stored tangents takes them to be. */
+const TURN = Matrix.RotationZ(25 * Math.PI / 180);
+/** How the lit quads are mirrored: by the mesh's X scale, by a cage, by both (which cancel), or by neither. */
+const LIT_BY: readonly (readonly [name: string, scale: number, turn: Matrix | null])[] = [
+  ["", 1, null], [", scale -1", -1, null], [", lattice that turns", 1, TURN], [", lattice that mirrors", 1, MIRROR], [", scale -1, lattice that mirrors it back", -1, MIRROR],
+];
 /** `from` turned into `to` by `amount`, each value on its own, as skinning and morph targets blend. */
 const blend = (from: Matrix, to: Matrix, amount: number) => Matrix.FromArray(from.asArray().map((value, index) => value + (to.m[index]! - value) * amount));
 
@@ -113,7 +126,7 @@ const linear = (byte: number) => (byte / 255) ** 2.2;
 /** The turn a bone and a morph target add, about the quad's facing. */
 const POSE = 25 * Math.PI / 180;
 
-function material(scene: Scene, uv: "none" | "tiled" | "own", lit = false) {
+function material(scene: Scene, uv: "none" | "tiled" | "own", lit = false, polished = false) {
   const doc = createDefaultMaterialDocument("Normal");
   if (!lit) doc.shadingModel = "unlit";
   doc.twoSided = true;
@@ -126,7 +139,7 @@ function material(scene: Scene, uv: "none" | "tiled" | "own", lit = false) {
   if (lit) {
     const output = doc.nodes.find((entry) => entry.id === "output")!.properties;
     // Rough, without a reflection of its own: what is left is as bright as the light is square to it.
-    for (const [pin, value] of [["baseColor", [0.8, 0.8, 0.8]], ["roughness", [1]], ["specular", [0]]] as const) output[materialPinDefaultPropertyKey(pin)] = [...value];
+    for (const [pin, value] of [["baseColor", [0.8, 0.8, 0.8]], ["roughness", [polished ? 0.05 : 1]], ["specular", [0]], ["metallic", [polished ? 1 : 0]]] as const) output[materialPinDefaultPropertyKey(pin)] = [...value];
     wire("bump", "normal", "output", "normal");
   } else {
     node("half", "math.multiply", { b: [0.5] });
@@ -291,18 +304,16 @@ export function runNormalMapLitProof() {
     const sun = new DirectionalLight("sun", new Vector3(0, 0, 1), scene);
     const results: { name: string; shown: number[]; expected: number[]; unturned: number[] }[] = [];
     for (const [tangents, tangent] of [["no tangents", null], ["turned", along(40, 1)]] as const) {
-      for (const mirror of ["", ", scale -1", ", lattice that mirrors"]) for (const behind of [false, true]) {
-        const name = `${tangents}${mirror}, ${behind ? "back" : "front"}`;
-        const caged = mirror === ", lattice that mirrors";
+      for (const [by, scale, turn] of LIT_BY) for (const behind of [false, true]) {
+        const name = `${tangents}${by}, ${behind ? "back" : "front"}`;
         const mesh = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
         if (tangent) mesh.setVerticesData(VertexBuffer.TangentKind, Array.from({ length: mesh.getTotalVertices() }, () => tangent).flat());
-        if (mirror === ", scale -1") mesh.scaling.x = -1;
+        mesh.scaling.x = scale;
         mesh.rotation.set(0.15, behind ? Math.PI + 0.1 : 0.1, 0.5);
         mesh.material = lit.material;
-        // The same mirror, by the cage instead of the mesh's scale: both are to be lit alike.
-        if (caged) setMeshLatticeDeformer(mesh, cage(MIRROR));
-        const world = mesh.computeWorldMatrix(true);
-        const outward = Vector3.FromArray(bentNormal(tangent ?? OWN, caged ? MIRROR.multiply(world) : world));
+        if (turn) setMeshLatticeDeformer(mesh, cage(turn));
+        const own = mesh.computeWorldMatrix(true), world = turn ? turn.multiply(own) : own;
+        const outward = Vector3.FromArray(bentNormal(tangent ?? OWN, world));
         const expected = behind ? outward.negate() : outward;
         const side = Vector3.Cross(expected, new Vector3(0, 1, 0)).normalize(), up = Vector3.Cross(side, expected);
         const toSuns = [0, 1, 2].map((index) => {
@@ -323,14 +334,96 @@ export function runNormalMapLitProof() {
         const [a, b, c] = toSuns as [Vector3, Vector3, Vector3];
         const shown = Vector3.Cross(b, c).scale(bright[0]!).add(Vector3.Cross(c, a).scale(bright[1]!)).add(Vector3.Cross(a, b).scale(bright[2]!)).scale(Math.sign(Vector3.Dot(a, Vector3.Cross(b, c))));
         // What it would be if only the surface turned round and not its bend.
-        const flat = Vector3.TransformNormal(new Vector3(0, 0, -1), mesh.getWorldMatrix()).normalize();
+        const flat = Vector3.TransformNormal(new Vector3(0, 0, -1), Matrix.Transpose(Matrix.Invert(world))).normalize();
         const unturned = outward.subtract(flat.scale(2 * Vector3.Dot(outward, flat)));
         results.push({ name, shown: shown.asArray(), expected: expected.asArray(), unturned: unturned.asArray() });
-        if (caged) disposeMeshLatticeDeformer(mesh);
+        if (turn) disposeMeshLatticeDeformer(mesh);
         mesh.dispose();
       }
     }
     lit.dispose();
     return results;
   });
+}
+
+/**
+ * The normal a two-sided unlit Material writes in the geometry pass, which ambient occlusion and reflections read: quads
+ * seen from the front and from behind, mirrored as the lit ones are, in one frame of the production frame graph.
+ */
+export async function runUnlitGeometryNormalProof() {
+  const width = 160, height = 96;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(width, height);
+  const scene = new Scene(engine);
+  const graph = new ForwardSceneFrameGraph(scene);
+  try {
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -900), scene);
+    camera.minZ = 10;
+    camera.maxZ = 3000;
+    scene.activeCamera = camera;
+    setSceneRenderSettings(scene, {
+      effects: normalizeRenderEffectsSettings({ ambientOcclusion: { enabled: true, radius: 60, strength: 1 }, reflections: { enabled: true, maxSteps: 16, thickness: 30 } }),
+      quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
+    });
+    // Reflections write the normals, while a mesh in view reflects.
+    const mirror = MeshBuilder.CreatePlane("mirror", { size: 30 }, scene);
+    mirror.position.set(0, 0, 20);
+    const polished = material(scene, "none", true, true);
+    await polished.ready;
+    mirror.material = polished.material;
+    const quads = LIT_BY.flatMap(([by, scale, turn], column) => [false, true].map((behind) => {
+      const mesh = MeshBuilder.CreatePlane("plane", { size: 80 }, scene);
+      mesh.position.set((column - 2) * 120, behind ? -70 : 70, 0);
+      mesh.scaling.x = scale;
+      mesh.rotation.set(0.35, behind ? Math.PI + 0.3 : 0.3, 0.5);
+      setUnlitMaterial(mesh, { textured: false, backFaceCulling: false, fog: false, role: "world" },
+        { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true });
+      if (turn) setMeshLatticeDeformer(mesh, cage(turn));
+      mesh.computeWorldMatrix(true);
+      return { name: `${by.replace(/^, /, "") || "as it is"}, ${behind ? "back" : "front"}`, mesh, behind };
+    }));
+    const deadline = performance.now() + 30_000;
+    const wait = async () => {
+      if (performance.now() > deadline) throw new Error("The geometry pass did not draw");
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      await graph.prepare(camera);
+    };
+    await graph.prepare(camera);
+    while (!graph.readiness(camera).ready) await wait();
+    const internals = graph as unknown as { graph?: FrameGraph; effectsGraph?: { spatial?: SpatialEffectsGraph } };
+    const geometry = internals.effectsGraph!.spatial!.geometry!;
+    let normals: { values: ArrayLike<number>; width: number; height: number; scale: number } | undefined;
+    const observer = geometry.onAfterTaskExecute.add(() => {
+      const texture = internals.graph!.textureManager.getTextureFromHandle(geometry.geometryWorldNormalTexture)!;
+      const values = engine._readTexturePixelsSync(texture, texture.width, texture.height) as Uint8Array | Float32Array;
+      normals = { values, width: texture.width, height: texture.height, scale: values instanceof Uint8Array ? 1 / 255 : 1 };
+    });
+    for (let presented = 0; presented < 3;) {
+      engine.beginFrame();
+      let rendered: boolean;
+      try { rendered = graph.render(camera, false).rendered !== false; } finally { engine.endFrame(); }
+      if (rendered) presented++;
+      else await wait();
+    }
+    geometry.onAfterTaskExecute.remove(observer);
+    const drawn = normals!;
+    return quads.map(({ name, mesh, behind }) => {
+      const at = Vector3.Project(mesh.position, Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(drawn.width, drawn.height));
+      // The rows of a read texture grow upward.
+      const pixel = ((drawn.height - 1 - Math.floor(at.y)) * drawn.width + Math.floor(at.x)) * 4;
+      const shown = [0, 1, 2].map((channel) => drawn.values[pixel + channel]! * drawn.scale * 2 - 1);
+      disposeMeshLatticeDeformer(mesh);
+      return { name, shown, behind };
+    });
+  } finally {
+    graph.dispose();
+    await graph.whenReleased();
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
 }
