@@ -157,6 +157,7 @@ export { forceOcclusionEveryFrame, verifyKeptOcclusionBuffers } from "./view-occ
 export { estimateTextureMemory } from "./texture-memory-estimate";
 export { prewarmModelMaterial } from "./model-material-prewarm";
 export { aimOrbitCamera, drawnTexts2D, liveEngineCount, meshViewFraction } from "./viewport-probe";
+export { stageWaterPreview } from "./water-preview";
 export { isEngineRenderLoop, isRenderingContextLost, sceneHoldings, shaderHoldings, textureHoldings } from "./engine-holdings";
 export { formatGlErrorTrace, glErrorTraceActive, glErrorTraceEntries, installGlErrorTrace, type GlErrorTraceEntry } from "./gl-error-trace";
 export { captureShadowDiagnostics, type ShadowDiagnosticOptions, type ShadowDiagnostics } from "./shadow-diagnostics";

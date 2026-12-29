@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -12,7 +10,7 @@ import {
 } from "@haptic/core";
 import {
   attachMaterialPreviewGestures, builtInWaterMaterial,
-  createParticlePreviewScene, createWaterMesh, setSceneRenderSettings, setSceneWaterTime, updateWaterMeshDefinition,
+  createParticlePreviewScene, createWaterMesh, setSceneRenderSettings, setSceneWaterTime, stageWaterPreview, updateWaterMeshDefinition,
   MaterialLibrary, installTextureBytes, acquireMaterialTexture, materialTextureSampling, resourceCacheForEngine, type RenderShadingSettings,
 } from "@haptic/render";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
@@ -230,13 +228,7 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
     const host = createParticlePreviewScene(engine, { skybox: true });
     setSceneRenderSettings(host.scene, previewRenderSettings(renderSettingsRef.current));
     sceneRef.current = host.scene;
-    const sun = new DirectionalLight("water-preview-sun", new Vector3(-0.3, -1, 0.6), host.scene);
-    sun.intensity = 1.4;
-    host.camera.radius = 28 * M;
-    host.camera.lowerRadiusLimit = 8 * M;
-    host.camera.upperRadiusLimit = 80 * M;
-    // Orbit pivots on the lake's centre, above or below its surface.
-    host.camera.target = Vector3.Zero();
+    stageWaterPreview(host);
     const presenter = presenterRef.current = createEditorPreviewPresenter(host, canvas, { onError: setError });
     // Drag orbits about the centre, pinch, wheel and the zoom buttons zoom. The running loop redraws while the water
     // animates; a zoom also draws at once, so it shows before the water has loaded.
