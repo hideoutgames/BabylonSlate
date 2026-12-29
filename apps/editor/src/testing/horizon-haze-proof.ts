@@ -16,6 +16,8 @@ import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene"
 
 const WIDTH = 64, HEIGHT = 720, FOV = (50 * Math.PI) / 180;
 const EYE = 5200, FAR = 100_000;
+/** The highest the haze reaches anywhere, in direction height. */
+const HAZE_TOP = 0.26;
 /** The visible sky's program without the haze, and so the sky every fog setting showed before it. */
 const BARE = "horizonProofBareSky";
 
@@ -25,6 +27,8 @@ export interface HorizonView {
   beside: number;
   look?: { mode: RenderMode; pipeline: "displaySpace" | "sceneLinear" };
   settings?: Partial<SceneSettings>;
+  /** With the sky's clouds: how much they stand out in the fog against without it (`clouds`). */
+  clouds?: boolean;
 }
 
 export async function runHorizonHazeProof(views: HorizonView[]) {
@@ -43,8 +47,10 @@ export async function runHorizonHazeProof(views: HorizonView[]) {
     scene.activeCamera = camera;
     const sun = new DirectionalLight("sun", Vector3.Down(), scene);
     sun.intensity = 4;
-    // Without clouds, whose edges are the pictures'.
+    // Without clouds, whose edges are the pictures'; and the same sky with them, shown for `clouds` alone.
     const sky = createSkyboxMeshFor(scene, "sky", parseSkyboxProperties({ clouds: 0 }));
+    const cloudy = views.some(({ clouds }) => clouds) ? createSkyboxMeshFor(scene, "cloudy", parseSkyboxProperties({})) : null;
+    cloudy?.setEnabled(false);
     const ground = MeshBuilder.CreateGround("ground", { width: 4 * FAR, height: 4 * FAR }, scene);
     ground.material = createEngineDefaultMaterial(scene);
     const graph = new ForwardSceneFrameGraph(scene);
@@ -114,20 +120,39 @@ export async function runHorizonHazeProof(views: HorizonView[]) {
       return faces;
     };
 
+    /** How much the clouds change the picture where the haze reaches, in levels, summed over its pixels. */
+    const cloudContrast = async () => {
+      const clear = await draw();
+      for (const deadline = performance.now() + 30_000; !engine.getLoadedTexturesCache().every(({ isReady }) => isReady);) {
+        if (performance.now() > deadline) throw new Error("The sky's clouds never loaded");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      sky.setEnabled(false);
+      cloudy!.setEnabled(true);
+      const clouded = await draw();
+      sky.setEnabled(true);
+      cloudy!.setEnabled(false);
+      let sum = 0;
+      for (let at = row(0) * WIDTH * 4; at < row(HAZE_TOP) * WIDTH * 4; at++) sum += Math.abs(clouded[at]! - clear[at]!);
+      return sum;
+    };
+
     const line = row(-EYE / FAR);
     const measured = [];
     for (const view of views) {
       apply(view);
       const hazed = await draw();
+      const fogged = view.clouds ? await cloudContrast() : 0;
       apply(view, { fogEnabled: false });
       const clear = await draw();
-      measured.push({ line: steepest(hazed, line - 3, line + 3), blend: steepest(hazed, line + 3, row(0.4)), above: differing(hazed, clear, row(0.4) + 1),
-        bare: steepest(clear, line - 3, line + 3), hazed: apart(hazed, clear, line + 3, row(0.4)) });
+      const unhazed = view.clouds ? await cloudContrast() : 0;
+      measured.push({ line: steepest(hazed, line - 3, line + 3), blend: steepest(hazed, line + 3, row(HAZE_TOP)), above: differing(hazed, clear, row(HAZE_TOP) + 1),
+        bare: steepest(clear, line - 3, line + 3), hazed: apart(hazed, clear, line + 3, row(HAZE_TOP)), clouds: view.clouds ? { fogged, unhazed } : undefined });
     }
 
     // The sky without fog against the program without the haze, and the light under both.
     const view: HorizonView = { sun: 8, beside: 60 }, material = sky.material as ShaderMaterial;
-    const source = ShaderStore.ShadersStore.hapticSkyFragmentShader!, bare = source.replace("skyHazed(d, color, disc)", "color");
+    const source = ShaderStore.ShadersStore.hapticSkyFragmentShader!, bare = source.replace("skyHazed(d, color, front)", "color");
     if (bare === source) throw new Error("The sky's program has no haze to take out");
     ShaderStore.ShadersStore[`${BARE}FragmentShader`] = ShaderStore.ShadersStore[`${BARE}PixelShader`] = bare;
     const unfogged = [];

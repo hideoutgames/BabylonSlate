@@ -18,13 +18,13 @@ export const SKY_SAMPLERS = ["skyTable", "skyPictures"] as const;
 
 /**
  * How high the haze over the drawn sky reaches (the sine of the elevation): this far away from the sun, further towards
- * it by what its glow brightens the fog (`_GLOW`, for black to white), so that a low sun's bright fog leaves the sky as
- * gently as any; and nowhere above `_MAX`. Its height follows the glow alone: one that followed how far fog and sky
- * differ dips where they happen to be alike, a notch beside the sun.
+ * it by what its glow brightens the fog (`_GLOW`, for black to white), so that a low sun's bright fog leaves the sky
+ * without an edge; and nowhere above `_MAX`, which keeps a sunset's sky clear. Its height follows the glow alone: one
+ * that followed how far fog and sky differ dips where they happen to be alike, a notch beside the sun.
  */
 const HAZE_TOP = 0.12;
-const HAZE_TOP_GLOW = 0.6;
-const HAZE_TOP_MAX = 0.4;
+const HAZE_TOP_GLOW = 0.3;
+const HAZE_TOP_MAX = 0.26;
 
 const g = SKY_HAZE_ANISOTROPY;
 const float = (value: number) => (Number.isInteger(value) ? `${value}.0` : `${value}`);
@@ -92,16 +92,17 @@ vec3 skyClouded(vec3 d, vec3 color, out float cover) {
   return mix(color, skyClouds.rgb * mix(0.92, dot(picture, vec3(1.0 / 3.0)), cover), cover);
 }
 
-// \`inside\`: how much of the sun's disc shows.
-vec3 skyRadiance(vec3 d, bool disc, out float inside) {
+// \`front\`: how much of what the haze lies behind shows (\`skyHazed\`), the clouds and the sun's disc.
+vec3 skyRadiance(vec3 d, bool disc, out float front) {
   float cover;
-  inside = 0.0;
   vec3 color = skyClouded(d, skyAir(d, dot(d, skySun.xyz)) * skyLight.rgb, cover);
+  front = cover;
   if (disc) {
     // The chord to the sun keeps its precision where a cosine near 1 loses it. The disc dims towards its edge.
     float from = length(d - skySun.xyz) / skySun.w;
-    inside = (1.0 - smoothstep(0.86, 1.0, from)) * smoothstep(-0.004, 0.004, d.y) * (1.0 - cover);
+    float inside = (1.0 - smoothstep(0.86, 1.0, from)) * smoothstep(-0.004, 0.004, d.y) * (1.0 - cover);
     color += skyDisc * inside * (0.55 + 0.45 * sqrt(max(0.0, 1.0 - from * from)));
+    front += inside;
   }
   return color;
 }
@@ -134,7 +135,8 @@ export function skyNeutral(color: readonly [number, number, number]): [number, n
  * The haze over the drawn sky: at the horizon and below the scene's fog takes of the sky what it takes of a surface where
  * the view ends, in linear light as there, towards the fog's colour along each direction; nothing at the top. Between
  * them sky and haze are mixed as they look (after the Neutral curve), or a bright fog would hold on to the top and end
- * there at an edge. The sun's disc shines through.
+ * there at an edge. It thins fast at first and slowly towards its top. The clouds and the sun's disc stand before it, or
+ * the bright fog of a low sun would wash them out.
  */
 const SKY_HAZE_GLSL = `
 #include<helperFunctions>
@@ -161,15 +163,16 @@ vec3 skyUnshown(vec3 color) {
 }
 
 // \`color\` is the sky along \`d\`, as this view shows it (\`skyLight.a\`).
-vec3 skyHazed(vec3 d, vec3 color, float disc) {
+vec3 skyHazed(vec3 d, vec3 color, float front) {
   if (skyFog.a <= 0.0 || d.y >= ${HAZE_TOP_MAX}) return color;
   bool linear = skyLight.a >= 0.5;
   float weight = 1.0;
   if (d.y > 0.0) {
     vec3 glow = skyFogShown(skyFogTint(normalize(vec3(d.x, 0.0, d.z)))) - skyFogShown(skyFog.rgb);
     weight -= smoothstep(0.0, min(${HAZE_TOP} + ${HAZE_TOP_GLOW} * max(glow.r, max(glow.g, glow.b)), ${HAZE_TOP_MAX}), d.y);
+    weight *= weight;
   }
-  weight *= 1.0 - disc;
+  weight *= 1.0 - front;
   if (weight <= 0.0) return color;
   vec3 fog = skyFogTint(d);
   if (!linear) return mix(color, toGammaSpace(mix(toLinearSpace(color), fog, skyFog.a)), weight);
@@ -206,11 +209,11 @@ ${SKY_NEUTRAL_GLSL}
 ${SKY_HAZE_GLSL}
 void main(void) {
   vec3 d = normalize(vDirection);
-  float disc;
-  vec3 color = skyRadiance(d, true, disc);
+  float front;
+  vec3 color = skyRadiance(d, true, front);
   // A display-space view has no tone curve after it.
   if (skyLight.a < 0.5) color = pow(skyNeutral(color), vec3(1.0 / 2.2));
-  gl_FragColor = vec4(skyHazed(d, color, disc), 1.0);
+  gl_FragColor = vec4(skyHazed(d, color, front), 1.0);
 }
 `;
 
@@ -231,7 +234,7 @@ ${SKY_FUNCTIONS}
 void main(void) {
   // Without the disc: the sun's light reaches surfaces from its Directional Light. Nor the haze the fog lays over the
   // drawn sky: the light comes from the sky behind it.
-  float disc;
-  gl_FragColor = vec4(skyRadiance(normalize(axisZ + axisX * (vUV.x * 2.0 - 1.0) + axisY * (vUV.y * 2.0 - 1.0)), false, disc), 1.0);
+  float front;
+  gl_FragColor = vec4(skyRadiance(normalize(axisZ + axisX * (vUV.x * 2.0 - 1.0) + axisY * (vUV.y * 2.0 - 1.0)), false, front), 1.0);
 }
 `;

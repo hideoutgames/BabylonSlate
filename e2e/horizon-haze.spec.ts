@@ -62,6 +62,21 @@ test("thin fog hazes the sky as little as the far ground, from nothing at no den
   });
 });
 
+test("the clouds of a sunset stand out as much through the haze as without fog", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/?test=1&horizonHazeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __horizonHazeProof?: unknown }).__horizonHazeProof === "function");
+  // Beside the sun and, on its other side, a cloud nearer the horizon, where the haze is thicker.
+  const { measured } = await page.evaluate((views) =>
+    (window as unknown as { __horizonHazeProof: typeof runHorizonHazeProof }).__horizonHazeProof(views),
+  [{ sun: 3, beside: 10, clouds: true }, { sun: 3, beside: -20, clouds: true }] satisfies HorizonView[]);
+  expect(measured).toHaveLength(2);
+  for (const { clouds } of measured) {
+    expect(clouds!.unhazed).toBeGreaterThan(50_000);
+    expect(clouds!.fogged / clouds!.unhazed).toBeGreaterThan(0.9);
+  }
+});
+
 test("the sky meets fog that keeps its own Fog Color too", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/?test=1&horizonHazeProof=1");
