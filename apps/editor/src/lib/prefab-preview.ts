@@ -26,6 +26,7 @@ import {
   type SerializedTransform,
 } from "@haptic/core";
 import type { TreeDropPlacement } from "@haptic/editor-kit";
+import { listedParent } from "./listed-parent";
 import { moveIdsRelativeTo } from "./move-ids-relative-to";
 import { withInheritedOverrides } from "./component-overrides";
 
@@ -153,21 +154,9 @@ export function prefabChildrenByParent<T extends SerializedComponent>(
   const parentById = new Map(
     components.map((component) => [component.id, component.parentId ?? null]),
   );
-  const listedParent = (id: string): string | null => {
-    const parent = parentById.get(id) ?? null;
-    if (parent === null || !parentById.has(parent)) return null;
-    const seen = new Set<string>();
-    let cursor: string | null = parent;
-    while (cursor !== null && parentById.has(cursor) && !seen.has(cursor)) {
-      if (cursor === id) return null;
-      seen.add(cursor);
-      cursor = parentById.get(cursor) ?? null;
-    }
-    return parent;
-  };
   const children = new Map<string | null, T[]>();
   for (const component of components) {
-    const parent = listedParent(component.id);
+    const parent = listedParent(component.id, parentById);
     const bucket = children.get(parent) ?? [];
     bucket.push(component);
     children.set(parent, bucket);

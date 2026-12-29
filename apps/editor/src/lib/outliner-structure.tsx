@@ -2,6 +2,7 @@ import { holdsSearchWords, overlayActorVisibility, overlayVisibilityDrawn, searc
 import type { SerializedActor, SerializedComponent, SerializedOutlinerFolder, SerializedScene } from "@haptic/core";
 import { engineParentOf, TreeFolderIcon, type TreeViewNode } from "@haptic/editor-kit";
 import { OutlinerActorIcon } from "./outliner-actor-icon";
+import { listedParent } from "./listed-parent";
 import { actorRowId, folderRowId } from "./outliner-drop";
 import { componentAssetGuid } from "../panels/add-component-catalog";
 
@@ -11,26 +12,6 @@ import { sceneActorLabels, type ActorLabelNames } from "./scene-actor-labels";
 
 const defaultParentOf = (id: string): string | null => engineParentOf(id) ?? null;
 const NO_ASSET_NAMES: ActorLabelNames = { classAssetName: () => undefined, assetName: () => undefined };
-
-/**
- * The parent a row is listed under. A parent that is not in the scene, or a
- * chain that loops back to the row, lists it at the root so it stays visible.
- */
-function listedParent(
-  id: string,
-  parentById: ReadonlyMap<string, string | null>,
-): string | null {
-  const parent = parentById.get(id) ?? null;
-  if (parent === null || !parentById.has(parent)) return null;
-  const seen = new Set<string>();
-  let cursor: string | null = parent;
-  while (cursor !== null && parentById.has(cursor) && !seen.has(cursor)) {
-    if (cursor === id) return null;
-    seen.add(cursor);
-    cursor = parentById.get(cursor) ?? null;
-  }
-  return parent;
-}
 
 /**
  * Depth-first walk so children follow their parent in the flattened list.
