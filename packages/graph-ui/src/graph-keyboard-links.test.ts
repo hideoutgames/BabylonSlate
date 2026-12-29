@@ -12,6 +12,7 @@ import {
   readingOrder,
   type LinkEdge,
   type LinkNode,
+  type ProposedConnection,
 } from "./graph-keyboard-links";
 import type { SerializedPin } from "./graph-types";
 
@@ -113,7 +114,7 @@ describe("the pins Connect to lists for a node", () => {
 describe("the pins Connect to offers for a chosen pin", () => {
   it("asks the connection rule about every other pin and lists exactly those it accepts, by node in reading order", () => {
     const accepted = new Set(["print.exec", "print-2.exec", "delay.exec", "name.length"]);
-    const accepts = vi.fn((connection: { target: string; targetHandle: string }) => accepted.has(`${connection.target}.${connection.targetHandle}`));
+    const accepts = vi.fn((connection: ProposedConnection) => accepted.has(`${connection.target}.${connection.targetHandle}`));
     const targets = connectTargets({ nodes, edges, from: { nodeId: "begin", pinId: "then", direction: "out" }, accepts });
     expect(targets.map((target) => [target.nodeId, target.node, target.name, target.type, target.links])).toEqual([
       ["print", "Print String", "Exec", "Exec", 1],
@@ -131,6 +132,16 @@ describe("the pins Connect to offers for a chosen pin", () => {
     const accepts = vi.fn(() => true);
     const targets = connectTargets({ nodes: [print], edges: [], from: { nodeId: "print", pinId: "then", direction: "out" }, accepts });
     expect(targets.map((target) => target.pinId)).toEqual(["exec", "text", "duration"]);
+  });
+
+  it("lists the pins of the chosen pin's own node after every other node's", () => {
+    const targets = connectTargets({
+      nodes,
+      edges,
+      from: { nodeId: "print", pinId: "then", direction: "out" },
+      accepts: ({ targetHandle }) => targetHandle === "exec",
+    });
+    expect(targets.map((target) => target.node)).toEqual(["Print String (2)", "Delay", "Print String"]);
   });
 
   it("agrees with the pin rule a dragged wire follows, and marks a pin reached through a conversion node", () => {
@@ -179,12 +190,12 @@ describe("the links Disconnect lists for a node", () => {
   it("offers every link of the node, and of a pin, only where there are several", () => {
     const looped: LinkEdge[] = [...edges, { id: "loop", source: "delay", sourceHandle: "done", target: "print", targetHandle: "exec" }];
     expect(nodeLinkGroups(nodeLinks(print, nodes, looped))).toEqual([
-      { pinId: null, name: "All Links", edgeIds: ["run", "loop", "say"] },
-      { pinId: "exec", name: "All Links of Exec", edgeIds: ["run", "loop"] },
+      { pinId: null, direction: null, name: "All Links", edgeIds: ["run", "loop", "say"] },
+      { pinId: "exec", direction: "in", name: "All Links of Exec", edgeIds: ["run", "loop"] },
     ]);
     // One pin holds both links, so a row for the pin would only repeat the node's.
     expect(nodeLinkGroups(nodeLinks(getName, nodes, edges))).toEqual([
-      { pinId: null, name: "All Links", edgeIds: ["say", "say-again"] },
+      { pinId: null, direction: null, name: "All Links", edgeIds: ["say", "say-again"] },
     ]);
     expect(nodeLinkGroups(nodeLinks(beginPlay, nodes, edges))).toEqual([]);
   });

@@ -12,6 +12,7 @@ export type GraphCommand =
   | "delete"
   | "selectAll"
   | "breakLinks"
+  | "connectTo"
   | "refreshNodes"
   | "toggleCutLinks"
   | "toggleBreakpoint"
@@ -30,6 +31,7 @@ export const DEFAULT_GRAPH_KEYBINDS: GraphKeybinds = {
   delete: ["Delete", "Backspace"],
   selectAll: ["Mod+A"],
   breakLinks: ["Alt+L"],
+  connectTo: ["Alt+K"],
   refreshNodes: ["Alt+Shift+R"],
   toggleCutLinks: ["Alt+X"],
   toggleBreakpoint: ["F9"],

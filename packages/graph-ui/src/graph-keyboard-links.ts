@@ -136,7 +136,8 @@ export type ConnectTarget = {
 /**
  * Every pin the chosen pin connects to, by node in reading order. `accepts` is the rule a dragged wire follows, asked
  * about each other pin of the graph, so the list and the mouse can never disagree; `conversionLabel` is what the
- * wire's end shows over a pin.
+ * wire's end shows over a pin. The chosen pin's own node comes last: a wire back into the same node is the rarest
+ * choice, and the first row is the one Enter takes.
  */
 export function connectTargets({
   nodes,
@@ -154,7 +155,7 @@ export function connectTargets({
   const ordered = readingOrder(nodes);
   const names = nodeNames(ordered);
   const targets: ConnectTarget[] = [];
-  for (const node of ordered) {
+  for (const node of [...ordered.filter((entry) => entry.id !== from.nodeId), ...ordered.filter((entry) => entry.id === from.nodeId)]) {
     for (const { pin, name, type } of listedPins(node.pins)) {
       if (node.id === from.nodeId && pin.id === from.pinId && pin.direction === from.direction) continue;
       if (!accepts({ source: from.nodeId, sourceHandle: from.pinId, target: node.id, targetHandle: pin.id })) continue;
@@ -209,7 +210,12 @@ export function nodeLinks(node: LinkNode, nodes: readonly LinkNode[], edges: rea
 }
 
 /** Several links removed at once: every link of the node (`pinId` null) or of one of its pins. */
-export type NodeLinkGroup = { pinId: string | null; name: string; edgeIds: string[] };
+export type NodeLinkGroup = {
+  pinId: string | null;
+  direction: SerializedPin["direction"] | null;
+  name: string;
+  edgeIds: string[];
+};
 
 /**
  * The keyboard's Break Links: every link of the node, then of each pin that has several. Listed only where it
@@ -218,7 +224,7 @@ export type NodeLinkGroup = { pinId: string | null; name: string; edgeIds: strin
 export function nodeLinkGroups(links: readonly NodeLink[]): NodeLinkGroup[] {
   const all = [...new Set(links.map((link) => link.edgeId))];
   if (all.length < 2) return [];
-  const groups: NodeLinkGroup[] = [{ pinId: null, name: "All Links", edgeIds: all }];
+  const groups: NodeLinkGroup[] = [{ pinId: null, direction: null, name: "All Links", edgeIds: all }];
   const byPin = new Map<string, NodeLink[]>();
   for (const link of links) {
     const key = `${link.direction}\0${link.pinId}`;
@@ -226,7 +232,8 @@ export function nodeLinkGroups(links: readonly NodeLink[]): NodeLinkGroup[] {
   }
   for (const pinLinks of byPin.values()) {
     if (pinLinks.length < 2 || pinLinks.length === all.length) continue;
-    groups.push({ pinId: pinLinks[0]!.pinId, name: `All Links of ${pinLinks[0]!.pin}`, edgeIds: pinLinks.map((link) => link.edgeId) });
+    const { pinId, direction, pin } = pinLinks[0]!;
+    groups.push({ pinId, direction, name: `All Links of ${pin}`, edgeIds: pinLinks.map((link) => link.edgeId) });
   }
   return groups;
 }

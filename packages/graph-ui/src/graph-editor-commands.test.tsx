@@ -578,10 +578,10 @@ describe("node context menu", () => {
     expect(selectedIds(container)).toEqual(["log-c"]);
     const entries = [...screen.getByTestId("context-menu-panel").querySelectorAll('[data-testid^="context-menu-item-"]')];
     expect(entries.map((entry) => entry.getAttribute("data-testid"))).toEqual(
-      ["rename-event", "copy", "paste", "duplicate", "delete", "break-links", "refresh-node"].map((id) => `context-menu-item-${id}`),
+      ["rename-event", "copy", "paste", "duplicate", "delete", "connect-to", "disconnect", "break-links", "refresh-node"].map((id) => `context-menu-item-${id}`),
     );
     // Each label may be followed by its shortcut's keycaps.
-    ["Rename Event", "Copy", "Paste", "Duplicate", "Delete", "Break Links", "Refresh Node"].forEach((label, index) => {
+    ["Rename Event", "Copy", "Paste", "Duplicate", "Delete", "Connect to…", "Disconnect…", "Break Links", "Refresh Node"].forEach((label, index) => {
       expect(entries[index]!.textContent).toMatch(new RegExp(`^${label}`));
     });
     expect(item("copy")!.disabled).toBe(false);
