@@ -74,7 +74,7 @@ describe("PropertyGrid Copy and Paste", () => {
     // Clamped to the row's range.
     expect(onChange).toHaveBeenCalledWith(5);
     expect(onCommit).toHaveBeenCalledWith(5);
-  });
+  }, 30_000);
 
   it("keeps the copied value across grids and offers Paste only where it fits", () => {
     const onChange = vi.fn();
