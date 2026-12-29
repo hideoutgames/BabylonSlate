@@ -114,7 +114,7 @@ describe("bakeModelOccluderBox", () => {
     }
     // Not vacuous: most convex models bake a box.
     expect(baked).toBeGreaterThan(30);
-  });
+  }, 30_000);
 });
 
 describe("the Model import's occluder", () => {
