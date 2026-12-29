@@ -157,8 +157,11 @@ export interface PlaySession {
 
 export interface PlaySourceCoverage {
   /**
-   * What each asset of `required` requires by the registry. A Font or lookup Texture that only a document's text or the
-   * project's settings name is in `required` without an edge here: whoever holds the document holds it too.
+   * What each asset of `required` requires by the registry. `required` also holds what only a document as Play reads it
+   * names, without an edge here: the Fonts of its texts, the project's lookup Texture, and assets of any type that a
+   * placed instance takes from its Class or Prefab since the document was saved. A load of the document itself is covered
+   * by what loaded it, which read the same document, so these are there; none of them is looked at for the Model and
+   * Font rules, which ask about the assets a command names and their edges.
    */
   dependencies: ReadonlyMap<string, readonly string[]>;
   /** The type of an asset of `required`, from the registry. */
@@ -176,8 +179,8 @@ export type PlaySourcePreparation = {
   release(): void;
   controlsAfterRelease?: () => ControlMessage[];
   required?: ReadonlySet<string>;
-  /** What a further load needs to know to use these instead of its own; without it, none does. */
-  coverage?: PlaySourceCoverage;
+  /** What a further load needs to know to use these instead of its own. */
+  coverage: PlaySourceCoverage;
 };
 export type PlaySceneSourceLoader = (guid: string, options: {
   consumer: string; signal: AbortSignal;

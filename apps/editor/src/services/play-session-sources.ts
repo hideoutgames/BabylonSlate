@@ -111,9 +111,6 @@ function sameContent(a: unknown, b: unknown): boolean {
   return keys.every((key) => Object.hasOwn(b, key) && sameContent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
-/** Of sources that do not say what they cover: no load uses them instead of its own. */
-const UNKNOWN_COVERAGE: PlaySourceCoverage = { dependencies: new Map(), typeOf: () => undefined, current: () => false };
-
 export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySourceTracker {
   const { options, handle } = ctx;
   let releaseSessionSources: (() => void) | undefined;
@@ -282,7 +279,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       await publishSourceBatch(() => prepared.getControls?.() ?? prepared.controls);
       signal.throwIfAborted();
       if (prepare) markSourceReady(prepared);
-      const { required: holds = new Set<string>(), coverage = UNKNOWN_COVERAGE } = prepared;
+      const { required: holds = new Set<string>(), coverage } = prepared;
       return sourceScopes.hold({ holds, coverage, current: coverage.current }, () => {
         releaseRender?.();
         releaseRender = undefined;

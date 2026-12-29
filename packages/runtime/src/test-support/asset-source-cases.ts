@@ -452,7 +452,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const pick = (count: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * count); };
       type Owner = "preload" | "voice" | "scene" | "stream";
       /** `loaded` is what this user's own load holds, undefined for a command that shares another's. */
-      type User = { kind: Owner | "command"; uses: string[]; loaded?: { guids: Set<string> }; release: () => unknown };
+      type User = { kind: Owner | "command"; uses: string[]; loaded?: (typeof held)[number]; release: () => unknown };
       const users: User[] = [];
       /** How often what an owner of each kind loaded stayed for a command after that owner left. */
       const outlived: Record<Owner, number> = { preload: 0, voice: 0, scene: 0, stream: 0 };

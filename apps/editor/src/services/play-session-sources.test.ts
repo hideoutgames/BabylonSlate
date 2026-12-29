@@ -4,6 +4,7 @@ import type { Text2DGlyphRequest } from "@haptic/core";
 import type { CommandSourceLoader, EngineHandle } from "@haptic/render";
 import type { GameWorkerHost } from "./game-worker-host";
 import type { PlaySessionOptions } from "./play-session-types";
+import { TEXTURE_COVERAGE } from "../testing/play-source-coverage";
 
 const measured = vi.hoisted(() => ({ requests: [] as Text2DGlyphRequest[][], none: false }));
 vi.mock("@haptic/render", () => ({
@@ -119,7 +120,7 @@ describe("Play source tracker: load progress", () => {
     } as unknown as EngineHandle;
     const files = (guids: readonly string[], options: { onProgress?: (progress: number) => void }) => {
       for (const progress of [1 / 3, 2 / 3, 1 / 3, 1]) options.onProgress?.(progress);
-      return { sources: {}, required: new Set(guids), release: () => {} };
+      return { sources: {}, coverage: TEXTURE_COVERAGE, required: new Set(guids), release: () => {} };
     };
     const sources = createPlaySourceTracker({
       options: {
@@ -165,7 +166,7 @@ describe("Play source tracker: asset load states", () => {
       options: {
         acquireAssetSources: vi.fn(async (guids: readonly string[]) => {
           if (guids.includes("broken")) throw new Error("The file is damaged.");
-          return { sources: {}, required: new Set(guids), release: () => {} };
+          return { sources: {}, coverage: TEXTURE_COVERAGE, required: new Set(guids), release: () => {} };
         }),
         getAssetLoadState: () => "ready",
       } as unknown as PlaySessionOptions,
@@ -199,7 +200,7 @@ describe("Play source tracker: asset load states", () => {
     const required = new Set(["item", "texture"]);
     const sources = createPlaySourceTracker({
       options: {
-        acquireAssetSources: vi.fn(async () => ({ sources: {}, required, release: () => {} })),
+        acquireAssetSources: vi.fn(async () => ({ sources: {}, coverage: TEXTURE_COVERAGE, required, release: () => {} })),
         getAssetLoadState: () => "ready",
       } as unknown as PlaySessionOptions,
       handle, worker: () => worker, runtime: () => null, stopped: () => false,
@@ -222,7 +223,7 @@ describe("Play source tracker: asset load states", () => {
 
   it("loads an asset saved during Play again for a command, though a held preload covers it", async () => {
     let loader: CommandSourceLoader | null = null, current = true;
-    const acquireAssetSources = vi.fn(async (guids: readonly string[]) => ({ sources: {}, required: new Set(guids), coverage: { dependencies: new Map(), typeOf: () => "Texture", current: () => current }, release: () => {} }));
+    const acquireAssetSources = vi.fn(async (guids: readonly string[]) => ({ sources: {}, required: new Set(guids), coverage: { ...TEXTURE_COVERAGE, current: () => current }, release: () => {} }));
     const posted: ControlMessage[] = [];
     const sources = createPlaySourceTracker({
       options: { acquireAssetSources, getAssetLoadState: () => "ready" } as unknown as PlaySessionOptions,
@@ -247,7 +248,7 @@ describe("Play source tracker: asset load states", () => {
     const releaseInitial = vi.fn(() => { union = []; });
     const sources = createPlaySourceTracker({
       options: {
-        acquireAssetSources: vi.fn(async (guids: readonly string[]) => ({ sources: {}, required: new Set(guids), release: () => {} })),
+        acquireAssetSources: vi.fn(async (guids: readonly string[]) => ({ sources: {}, coverage: TEXTURE_COVERAGE, required: new Set(guids), release: () => {} })),
         getSourceControls: () => [{ type: "loadSceneContent", assetGuids: union }],
         releaseInitialSources: releaseInitial,
         getAssetLoadState: () => "ready",
@@ -289,7 +290,7 @@ describe("Play source tracker: asset load states", () => {
       ? control.states.filter((entry) => entry.guid === guid).map((entry) => entry.state) : []);
     sources.sceneReady("first");
     expect(states("enemy")).toEqual(["ready"]);
-    await sources.prepareSources({ sources: {}, required: new Set(["shared", "boss"]), release: () => {} }, new AbortController().signal, true);
+    await sources.prepareSources({ sources: {}, coverage: TEXTURE_COVERAGE, required: new Set(["shared", "boss"]), release: () => {} }, new AbortController().signal, true);
     sources.releaseInitialSources();
     // Spawning the first Scene's Class now has to load it again.
     expect(states("enemy")).toEqual(["ready", "unloaded"]);
