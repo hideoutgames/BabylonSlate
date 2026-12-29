@@ -116,6 +116,7 @@ import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { ProjectService } from "./project-service";
 import { classIdForGraphPath } from "./script-compiler";
 import { SourceControlService } from "./source-control-service";
+import { compileBothWays } from "../testing/compile-both-ways";
 import { emptySaveStorage, runProjectScene } from "../testing/run-project-scene";
 
 /** Three seconds of Play: past every probe's Delay, the Game Instance's spawn and console command, and the streamed room. */
@@ -1242,6 +1243,16 @@ describe("FeatureTest starter", () => {
     });
     expect(playClasses).toEqual(expect.arrayContaining(named));
     expect(named.filter((classId) => !startupScripts.has(classId))).toEqual([]);
+  }, 300_000);
+
+  it("generates the same code for every script of the exported game as Play does", async () => {
+    const trusted = Object.create(reopened, {
+      extensions: { value: Object.create(reopened.extensions, { assertTrustGatedNodesAllowed: { value: () => {} } }) },
+    }) as ProjectService;
+    const { play, exported } = await compileBothWays(trusted, document);
+    expect(exported.length).toBeGreaterThan(200);
+    expect(exported.map((script) => script.classId)).toEqual(play.map((script) => script.classId));
+    expect(exported.filter((script, index) => JSON.stringify(script) !== JSON.stringify(play[index]))).toEqual([]);
   }, 300_000);
 
   // Each scene plays headlessly as in editor Play: its probes assert what they check, so a broken feature fails here.
