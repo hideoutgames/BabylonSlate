@@ -234,12 +234,10 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     it("say failed for a preload that failed, until it loads after all", async () => {
       failures.set("broken", new Error("The file is damaged."));
       await preload("a", "broken");
-      // Play lets go of the load's own hold before it says why it ended.
-      const failed = kind === "play" ? ["loading", "unloaded", "failed"] : ["loading", "failed"];
-      expect(states("broken")).toEqual(failed);
+      expect(states("broken")).toEqual(["loading", "failed"]);
       failures.clear();
       await preload("b", "broken");
-      expect(states("broken")).toEqual([...failed, "loading", "ready"]);
+      expect(states("broken")).toEqual(["loading", "failed", "loading", "ready"]);
     });
 
     it("stay ready for an asset something holds while another load prepares it, and when that one fails", async () => {

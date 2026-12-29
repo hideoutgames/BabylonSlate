@@ -29,11 +29,10 @@ export interface AssetPreloadHostOptions {
   unavailable: string;
   /** Why a load failed, in the user's terms. */
   failure(error: unknown, request: AssetPreloadRequest): Pick<RuntimeAssetPreloadHostResult, "error" | "assetLabel" | "sources">;
-  /** The host's own book-keeping of load states. `failing` comes before a failed load is dropped, `failed` after it. */
+  /** The host's own book-keeping of load states. `failing` comes before a failed load is dropped, which then stays failed. */
   started(request: AssetPreloadRequest): void;
   loaded(request: AssetPreloadRequest): void;
-  failing?(request: AssetPreloadRequest): void;
-  failed?(request: AssetPreloadRequest): void;
+  failing(request: AssetPreloadRequest): void;
   dropped(request: AssetPreloadRequest): void;
   /** A preload asked for under a name that one has already: `ignore` keeps that one, `restart` drops it for the new one. */
   repeated: "ignore" | "restart";
@@ -90,9 +89,8 @@ export function createAssetPreloadHost(options: AssetPreloadHostOptions) {
       if (!options.waitersFirst) reliant.settle(preloadId);
     }).catch((error: unknown) => {
       if (!current()) return;
-      options.failing?.(request);
+      options.failing(request);
       drop(preloadId);
-      options.failed?.(request);
       answer({ preloadId, success: false, ...options.failure(error, request) });
     });
   };
