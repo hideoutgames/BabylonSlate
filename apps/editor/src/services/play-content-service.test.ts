@@ -318,6 +318,19 @@ describe("createPlayContentService", () => {
     ]);
   });
 
+  it("reads the project's assets as often for several Classes with Class Defaults as for one", async () => {
+    const readsFor = async (names: readonly string[]) => {
+      const { playContent, project } = createPlayContent(names.map((name) => (
+        { guid: name, type: "Class", name, path: `${name}.hasset`, content: { ...logGraph(name), classDefaults: { "var-gone": 2 } }, parentClass: "Actor" })));
+      const list = vi.spyOn(project.registry!, "list");
+      const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(names));
+      expect(diagnostics.filter((entry) => entry.code === "member.missing_variable")).toHaveLength(names.length);
+      return list.mock.calls.length;
+    };
+    // The names the rows give Classes are gathered once, not once per Class.
+    expect(await readsFor(["One", "Two", "Three", "Four"])).toBe(await readsFor(["One"]));
+  });
+
   it("names an open Class's parent by its asset's current name at the next Play, though the Class itself did not change", async () => {
     const child: SerializedGraph = { ...logGraph("child"), classDefaults: { "var-gone": 2 } };
     const { playContent, project, open } = createPlayContent([
