@@ -202,6 +202,13 @@ describe("Data Tree Entry values", () => {
     }
   });
 
+  it("does not look into a value whose type cannot hold one", () => {
+    const structs = { ...typed.structs, plain: { name: "Plain", fields: [{ id: "f", name: "Self", typeId: "struct", typeClassId: "plain" }] } };
+    const unread = { get f(): unknown { throw new Error("read"); } };
+    expect(missingDataEntryIn({ typeId: "struct", typeClassId: "plain" }, unread, { ...typed, structs })).toBeNull();
+    expect(missingDataEntryIn({ typeId: "struct", typeClassId: "loadout" }, { "f-main": { Tree: "items", Entry: "Gone" } }, { ...typed, structs })).not.toBeNull();
+  });
+
   it("completes a Structure holding the value with its id and its current path, which an edit of another field then stores", () => {
     expect(hydrateStructInstance(typed.structs.loadout!.fields, { "f-main": stored }, typed)).toEqual({ "f-main": { ...now, EntryId: "e-sword" } });
     expect(hydrateStructInstance(typed.structs.loadout!.fields, { "f-main": stored }, { enums: {}, structs: typed.structs })).toEqual({ "f-main": stored });

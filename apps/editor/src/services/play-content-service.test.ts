@@ -371,6 +371,25 @@ describe("createPlayContentService", () => {
     expect((await playContent.checkPlayContent(CONTENT_DOCUMENTS, restored)).filter((entry) => entry.code === "enum.missing_member")).toEqual([]);
   });
 
+  it("keeps a document's rows when an entry of a Data Tree is renamed, unless it holds a Data Tree Entry value", async () => {
+    const { playContent } = createPlayContent(CONTENT_ASSETS);
+    const values = (sword: string) => runtimeValueContextFromAssets([{ guid: "items", type: "DataTree", name: "Items",
+      payload: { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "e", parentId: null, name: sword, values: {} }] } }], classGraphFromHeaderPayload);
+    const structure = (name: string, fields: unknown[]) => {
+      const reads = { count: 0 };
+      return { reads, document: { guid: name, type: "Structure", name, path: `${name}.hasset`, payload: { kind: "structure", get fields() { reads.count += 1; return fields; } } as Record<string, unknown> } };
+    };
+    const plain = structure("Plain", [{ id: "f", name: "Power", typeId: "int", defaultValue: 1 }]);
+    const holder = structure("Holder", [{ id: "f", name: "Weapon", typeId: "struct", typeClassId: "engine:DataTreeEntry", defaultValue: { Tree: "items", Entry: "Sword" } }]);
+    const check = async (sword: string) => (await playContent.checkPlayContent([plain.document, holder.document], values(sword))).map((entry) => entry.message);
+    expect(await check("Sword")).toEqual([]);
+    const [plainReads, holderReads] = [plain.reads.count, holder.reads.count];
+    expect(await check("Sword")).toEqual([]);
+    expect([plain.reads.count, holder.reads.count]).toEqual([plainReads, holderReads]);
+    expect(await check("Blade")).toEqual(["Holder › Weapon: 'Items' has no entry at 'Sword'. Choose an existing entry."]);
+    expect(plain.reads.count).toBe(plainReads);
+  });
+
   describe("Animation Graphs of Play's closure", () => {
     const position = { x: 0, y: 0 };
     const LOCO_ID = "anim-graph-3d:Loco.hasset";

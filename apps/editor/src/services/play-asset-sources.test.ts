@@ -205,6 +205,41 @@ describe("Play source ownership", () => {
     loading.dispose();
   });
 
+  it("reuses a closure's packed content when a Data Tree's entry is renamed, unless the closure holds a value naming it", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    const write = async (guid: string, type: string, version: number, payload: Record<string, unknown>, path = `assets/${guid}.hasset`) => storage.writeBinary(path, await encodeHasset({
+      header: { guid, name: guid, type, version, engineVersion: "0.0.0", mode: "thin", payload, dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1, requiredVariableNames: [] }, chunks: [] }));
+    const tree = (sword: string) => ({ kind: "dataTree", defaultDefinitionGuid: null, entries: [
+      { id: "e", parentId: null, name: sword, values: {} }, { id: "other", parentId: null, name: "Axe", values: {} }] });
+    const hero = (weapon?: unknown) => ({ name: "Scene", actors: [{ id: "a", name: "Hero", classId: "Hero", components: [], ...(weapon ? { variables: { weapon } } : {}) }] });
+    await write("plain", "Scene", SCENE_SCHEMA_VERSION, hero());
+    await write("holder", "Scene", SCENE_SCHEMA_VERSION, hero({ Tree: "items", Entry: "Sword", EntryId: "e" }));
+    await write("items", "DataTree", 1, tree("Sword"));
+    await write("hero", "Class", 1, { variables: [{ id: "weapon", name: "Weapon", typeId: "struct", typeClassId: "engine:DataTreeEntry" }] }, "assets/Hero.class.hasset");
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "entries" });
+    const host = { registry, project: createEmptyProject("Entries"), createScope: (owner: string) => loading.createScope(owner), compile: vi.fn(async () => ({ bundles: [], diagnostics: [] })) };
+    const ref = createDocumentRef("data-tree", "assets/items.hasset");
+    /** The packed content entries the cache holds for `scene` once it was prepared with the open tree. */
+    const packed = async (scene: string, content: Record<string, unknown>) => {
+      const open: OpenDocument = { id: documentId(ref), ref, content, dirty: true, layout: null };
+      const prepared = await acquirePlayAssetSources({ ...host, documentOverrides: playDocumentOverrides(registry, [open]) }, [scene], { consumer: "Entries", signal: new AbortController().signal });
+      const weapon = (prepared.game.scenes.get(scene)!.actors[0] as { variables?: Record<string, unknown> }).variables?.weapon;
+      prepared.release();
+      return [loading.snapshot().entries.filter((entry) => entry.assetId === scene && JSON.stringify(entry).includes("play-content:")).length, weapon];
+    };
+    const renamedAxe = { ...tree("Sword"), entries: tree("Sword").entries.map((entry) => entry.id === "other" ? { ...entry, name: "Hatchet" } : entry) };
+    expect([await packed("plain", tree("Sword")), await packed("plain", tree("Blade"))]).toEqual([[1, undefined], [1, undefined]]);
+    expect(await packed("holder", tree("Sword"))).toEqual([1, { Tree: "items", Entry: "Sword" }]);
+    // Another entry's rename changes nothing this closure was handed.
+    expect(await packed("holder", renamedAxe)).toEqual([1, { Tree: "items", Entry: "Sword" }]);
+    expect(await packed("holder", tree("Blade"))).toEqual([2, { Tree: "items", Entry: "Blade" }]);
+    loading.dispose();
+  });
+
   it("uses fixed unsaved scene dependencies without writing or reusing another working document's packed content", async () => {
     const storage = new MemoryStorageAdapter();
     await storage.pickProjectFolder();

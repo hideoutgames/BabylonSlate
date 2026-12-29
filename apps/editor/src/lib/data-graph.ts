@@ -1,4 +1,4 @@
-import { buildDataTreeIndex, inheritedDataDefinition, isDataTreeAsset, normalizeDataTreeAsset, type DataEntryPaths, type SerializedGraph } from "@haptic/core";
+import { buildDataTreeIndex, fnv1a, inheritedDataDefinition, isDataTreeAsset, normalizeDataTreeAsset, type DataEntryPaths, type SerializedGraph } from "@haptic/core";
 import { dataDefinitionPinGuid } from "@haptic/scripting-nodes";
 
 type DataGraphMetadata = {
@@ -119,6 +119,35 @@ export function dataEntryPathsOf(trees: readonly DataGraphAssetEntry[] | undefin
   }));
   pathsOfTrees.set(trees, { paths });
   return paths;
+}
+
+const digests = new WeakMap<object, string>();
+
+/** A short fingerprint of `index`, for cache keys. Each tree's paths are written out once, however many indexes hold them. */
+export function dataEntryPathsDigest(index: DataEntryPaths | undefined): string {
+  if (!index) return "";
+  const text = Object.entries(index).sort(([a], [b]) => (a < b ? -1 : 1)).map(([guid, tree]) => {
+    let digest = digests.get(tree.paths);
+    if (digest === undefined) {
+      const written = JSON.stringify(tree.paths);
+      digests.set(tree.paths, digest = `${written.length}:${fnv1a(written)}`);
+    }
+    return `${guid}\0${tree.name}\0${digest}`;
+  }).join("\n");
+  return `${text.length}:${fnv1a(text)}`;
+}
+
+/** Whether two indexes name the same trees with the same entries. Only a tree whose own entries were read anew is compared entry by entry. */
+export function sameDataEntryPaths(a: DataEntryPaths | undefined, b: DataEntryPaths | undefined): boolean {
+  if (a === b) return true;
+  const guids = a && b ? Object.keys(a) : [];
+  return Boolean(a && b) && guids.length === Object.keys(b!).length && guids.every((guid) => {
+    const [left, right] = [a![guid]!, Object.hasOwn(b!, guid) ? b![guid] : undefined];
+    if (!right || left.name !== right.name) return false;
+    if (left.paths === right.paths) return true;
+    const ids = Object.keys(left.paths);
+    return ids.length === Object.keys(right.paths).length && ids.every((id) => left.paths[id] === right.paths[id]);
+  });
 }
 
 export function selectedDataGraphEntry(typeId: string, properties: Record<string, unknown>, assets: readonly DataGraphAssetEntry[]) {

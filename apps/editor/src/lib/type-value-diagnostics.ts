@@ -9,9 +9,10 @@
  * instead (`class-variable-value-diagnostics.ts`, which opens the actor), and graphs by validation (`graph-validation.ts`).
  */
 import { diagnostic, type Diagnostic } from "@haptic/scripting";
+import { dataEntryPathsDigest } from "./data-graph";
 import { diagnosticLocation } from "./diagnostic-details";
 import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, missingDataEntryMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
-import { missingDataEntriesInDocument, missingEnumMembersInDocument, structValueProblemsInDocument, type RuntimeValueContext, type StoredValueLocation } from "./runtime-document-values";
+import { missingEnumMembersInDocument, storedRecordProblemsInDocument, type RuntimeValueContext, type StoredValueLocation } from "./runtime-document-values";
 
 /** Document types whose stored Enum and Structure values this reports. */
 export const TYPE_VALUE_DIAGNOSTIC_TYPES: ReadonlySet<string> = new Set([
@@ -25,6 +26,16 @@ const PER_ACTOR_TYPES: ReadonlySet<string> = new Set(["Scene", "SceneLayer"]);
 /** A place as messages name it: the document, then the location's parts (`Arena › Intro › Door › State`). */
 function placeWords(document: string, location: StoredValueLocation): string {
   return diagnosticLocation(document, ...location.parts) ?? document;
+}
+
+const entryHolders = new WeakMap<object, boolean>();
+
+/**
+ * What the rows `storedTypeValueDiagnostics` last gave for `payload` depend on of the project's Data Trees: nothing
+ * unless it holds a Data Tree Entry value. For caches of those rows, whose key it completes.
+ */
+export function dataTreeKeyOfRows(payload: object, context: RuntimeValueContext): string {
+  return entryHolders.get(payload) ? dataEntryPathsDigest(context.schemas.dataEntryPaths) : "";
 }
 
 export function storedTypeValueDiagnostics(
@@ -45,7 +56,9 @@ export function storedTypeValueDiagnostics(
         ...anchor,
       }));
     }
-    for (const missing of missingDataEntriesInDocument(document.payload, context)) {
+    const records = storedRecordProblemsInDocument(document.payload, context);
+    if (typeof document.payload === "object" && document.payload !== null) entryHolders.set(document.payload, records.holdsDataTreeEntries);
+    for (const missing of records.dataEntries) {
       if (!reported(missing.location)) continue;
       out.push(diagnostic({
         severity: "warning",
@@ -54,7 +67,7 @@ export function storedTypeValueDiagnostics(
         ...anchor,
       }));
     }
-    for (const problem of structValueProblemsInDocument(document.payload, context)) {
+    for (const problem of records.structs) {
       if (!reported(problem.location)) continue;
       const structName = context.schemas.structs[problem.structGuid]?.name;
       const owner = placeWords(document.name, problem.location);
