@@ -1,5 +1,6 @@
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { Constants } from "@babylonjs/core/Engines/constants";
 import { NodeMaterialModes } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialModes";
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import type { Material } from "@babylonjs/core/Materials/material";
@@ -35,7 +36,7 @@ import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { withCaptureEffects } from "./effect-bridge";
 import { isEnvironmentLightingReady } from "./environment-lighting";
 import { lightThumbnailFromSky } from "./thumbnail-sky";
-import { readDrawnTarget, transparentImageRgba } from "./flip-read-pixels";
+import { multipliedImageRgba, readDrawnTarget, transparentImageRgba } from "./flip-read-pixels";
 import { encodeRgbaPngCompressed } from "./png-encode";
 import { thumbnailMiss, type ThumbnailCaptureResult } from "./thumbnail-capture";
 
@@ -261,11 +262,14 @@ async function captureThumbnailFrame(
   }, binding.cache);
   let sync: EditorSceneSync | undefined;
   let target: RenderTargetTexture | undefined;
+  /** The Material a Material's own thumbnail shows. */
+  let shown: Material | undefined;
   try {
     let meshes: AbstractMesh[];
     if (request.kind === "Material") {
       const material = resolveMaterial(request.materialGuid);
       if (!material) return thumbnailMiss(shouldContinue());
+      shown = material;
       if (acceptsUserInterfaceMaterial(material)) {
         // A User Interface Material fills the frame on the preview's flat quad, as in the Material editor.
         host.applyMaterial(material);
@@ -328,7 +332,9 @@ async function captureThumbnailFrame(
       return ranOut();
     }
     // Scene sync applies the authored background; captures remain transparent.
-    host.scene.clearColor = new Color4(0, 0, 0, 0);
+    // What a Multiply Material does shows only over something: white, where its colour is seen as it is.
+    const multiplies = !!shown && !isDecalDomainMaterial(shown) && shown.alphaMode === Constants.ALPHA_MULTIPLY;
+    host.scene.clearColor = multiplies ? new Color4(1, 1, 1, 0) : new Color4(0, 0, 0, 0);
     host.scene.activeCamera = host.camera;
     const size = Number.isFinite(maxEdge) ? Math.max(1, Math.min(512, Math.floor(maxEdge))) : DEFAULT_THUMBNAIL_MAX_EDGE;
     target = createPreviewRenderTarget("assetThumbnail", { width: size, height: size }, host.scene);
@@ -342,7 +348,8 @@ async function captureThumbnailFrame(
     const pixels = readback instanceof ArrayBuffer ? new Uint8Array(readback)
       : new Uint8Array(readback.buffer, readback.byteOffset, readback.byteLength);
     if (pixels.byteLength < size * size * 4) return thumbnailMiss(shouldContinue());
-    return { outcome: "captured", png: await encodeRgbaPngCompressed(size, size, transparentImageRgba(pixels.subarray(0, size * size * 4), size, size)) };
+    const image = (multiplies ? multipliedImageRgba : transparentImageRgba)(pixels.subarray(0, size * size * 4), size, size);
+    return { outcome: "captured", png: await encodeRgbaPngCompressed(size, size, image) };
   } catch (error) {
     // A wait that reached the ceiling rejects without saying why (ranOut tells it
     // by the clock), unlike the frame graph's own preparation bound.
