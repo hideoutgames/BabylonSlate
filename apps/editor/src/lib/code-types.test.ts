@@ -4,6 +4,7 @@ import { classHeaderMeta, createDefaultScene, type GraphClassMember } from "@hap
 import { createInProcessRuntime } from "@haptic/runtime";
 import { loadCodeTools } from "./code-tools";
 import { codeComponentPropertyRows } from "./asset-component-property-rows";
+import { codeAnnotationValueType } from "./code-types";
 import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
 import { codeParentCatalog } from "./code-header";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "../services/graph-validation";
@@ -281,5 +282,44 @@ describe("Code containers at runtime, beside a graph Class's", () => {
     ]);
     const observed = await run(code, "Lamp");
     expect(observed.logs).toEqual(["2 2"]);
+  });
+});
+
+describe("annotations with several parts", () => {
+  // `Actor` stands beside or inside each one, so a wrong split would read it as the type.
+  it.each([
+    "(() => void) | null",
+    "() => Actor",
+    "() => Actor | null",
+    "(() => Actor)[]",
+    "Array<() => Actor>",
+    "Array<() => Actor> | null",
+    "Map<string, () => Actor>",
+    "Map<() => void, Actor>",
+    "Map<string, () => Actor> | undefined",
+    "Promise<() => Actor>",
+    "{ done: () => void } | Actor",
+    "\"a|b\" | \"c\"",
+    "Map<\"a,b\", Actor>",
+    "Map<Actor>",
+  ])("reads %s as a Wildcard", (annotation) => {
+    expect(codeAnnotationValueType(annotation)).toEqual({ typeId: "wildcard" });
+  });
+
+  // The arrow closes no bracket, so what follows the class reference is still read.
+  it.each([
+    ["Class<() => Actor>", { typeId: "class" }],
+    ["Class<() => Actor> | null", { typeId: "class" }],
+    ["Array<Class<() => Actor>> | null", { typeId: "class", container: "array" }],
+    ["Map<Class<() => Actor>, Actor>", { typeId: "object", typeClassId: "Actor", container: "map", keyTypeId: "class" }],
+  ])("reads %s, whose class is given as a function type", (annotation, type) => {
+    expect(codeAnnotationValueType(annotation)).toEqual(type);
+  });
+
+  it("reads the type beside null and undefined, and inside containers", () => {
+    const actor = { typeId: "object", typeClassId: "Actor" };
+    expect(codeAnnotationValueType("null | Actor | undefined")).toEqual(actor);
+    expect(codeAnnotationValueType("(Actor | null)[]")).toEqual({ ...actor, container: "array" });
+    expect(codeAnnotationValueType("Map<string, Actor | null> | null")).toEqual({ ...actor, container: "map", keyTypeId: "string" });
   });
 });

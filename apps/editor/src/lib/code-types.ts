@@ -8,6 +8,7 @@
 import { ASSET_TYPES, parseMapDefaultEntries } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
 import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import { splitTopLevel } from "./code-source";
 
 /** A member's type in a graph Class's terms (`GraphClassMember` / `ScriptBundleEntry.variables`). */
 export interface CodeValueType {
@@ -38,26 +39,10 @@ const VALUE_TYPES: Readonly<Record<string, string>> = {
   PaletteColor: "paletteColor", Transform: "transform",
 };
 
-/** Splits `text` at top-level `separator`s (outside `<>`, `()`, `[]` and `{}`). */
-function splitTopLevel(text: string, separator: string): string[] {
-  const parts: string[] = [];
-  let depth = 0, current = "";
-  for (const char of text) {
-    if ("<([{".includes(char)) depth++;
-    else if (">)]}".includes(char)) depth--;
-    if (char === separator && depth === 0) {
-      parts.push(current);
-      current = "";
-    } else current += char;
-  }
-  parts.push(current);
-  return parts.map((part) => part.trim());
-}
-
 /** `Name<A, B>` read as its name and arguments, or null for another shape. */
 function generic(text: string): { name: string; args: string[] } | null {
   const match = /^([A-Za-z_$][\w$]*)\s*<([\s\S]*)>$/.exec(text);
-  return match ? { name: match[1]!, args: splitTopLevel(match[2]!, ",") } : null;
+  return match ? { name: match[1]!, args: splitTopLevel(match[2]!, ",").map((part) => part.trim()) } : null;
 }
 
 function only<T>(list: readonly T[] | undefined): T | undefined {
@@ -102,7 +87,7 @@ function arrayElement(text: string): string | null {
 
 /** An annotation without `| null` and `| undefined` (an object field that starts empty). */
 function withoutEmpty(text: string): string {
-  const parts = splitTopLevel(text, "|").filter((part) => part !== "null" && part !== "undefined");
+  const parts = splitTopLevel(text, "|").map((part) => part.trim()).filter((part) => part !== "null" && part !== "undefined");
   return parts.join(" | ");
 }
 
