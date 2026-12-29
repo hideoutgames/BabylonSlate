@@ -161,15 +161,6 @@ export {
 
 export function DocumentProvider({ children }: { children: ReactNode }) {
   const projectStorage = useMemo(() => createStorage(), []);
-  const projectService = useMemo(
-    () => new ProjectService(projectStorage),
-    [projectStorage],
-  );
-  useEffect(() => {
-    projectService.initialize();
-    return () => projectService.dispose();
-  }, [projectService]);
-  const settingsStore = useMemo(() => createAppSettingsStore(), []);
   const derivedStorageRef = useRef<ProjectStorage | null>(null);
   const ensureDerived = useCallback(async () => {
     if (!derivedStorageRef.current) {
@@ -177,6 +168,15 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     }
     return derivedStorageRef.current;
   }, []);
+  const projectService = useMemo(
+    () => new ProjectService(projectStorage, { derivedStorage: ensureDerived }),
+    [projectStorage, ensureDerived],
+  );
+  useEffect(() => {
+    projectService.initialize();
+    return () => projectService.dispose();
+  }, [projectService]);
+  const settingsStore = useMemo(() => createAppSettingsStore(), []);
   const documentServiceRef = useRef(new DocumentService());
   const documentTransitions = useRef(new DocumentTransitionGate()).current;
   const registerBeforeTransition = useCallback<DocumentTransitionGate["register"]>(handler => documentTransitions.register(handler), [documentTransitions]);

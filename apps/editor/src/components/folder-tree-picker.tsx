@@ -58,6 +58,7 @@ export function FolderTreePicker({
       />
       <div ref={bodyRef} tabIndex={-1} className="h-64 min-h-0 rounded-md border border-border outline-none">
         <TreeView
+          aria-label="Folders"
           nodes={nodes}
           selectedId={selectedPath}
           onSelect={(id) => {

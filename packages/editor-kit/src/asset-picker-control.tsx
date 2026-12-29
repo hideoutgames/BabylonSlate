@@ -1,8 +1,12 @@
 import {
   Children,
+  cloneElement,
   createContext,
   isValidElement,
   useContext,
+  useId,
+  type ComponentProps,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { SquareArrowOutUpRightIcon } from "lucide-react";
@@ -47,6 +51,21 @@ function triggerTestId(children: ReactNode): string | undefined {
   return typeof testId === "string" && testId.length > 0 ? testId : undefined;
 }
 
+/**
+ * The trigger with its picked asset in an element of its own, which describes Open Asset, and the trigger too when a
+ * label names it: that name replaces the asset's.
+ */
+function describedTrigger(children: ReactNode, valueId: string): ReactNode {
+  const child = Children.count(children) === 1 ? Children.only(children) : null;
+  if (!isValidElement(child) || child.type !== Button) return null;
+  const { id, "aria-label": label, "aria-describedby": describedBy, children: value } = child.props as ComponentProps<typeof Button>;
+  return cloneElement(
+    child as ReactElement<ComponentProps<typeof Button>>,
+    id || label ? { "aria-describedby": describedBy ? `${valueId} ${describedBy}` : valueId } : {},
+    <span id={valueId} className="contents">{value}</span>,
+  );
+}
+
 /** Closed AssetPicker trigger plus a square Open Asset control when the guid can open a tab. */
 export function AssetPickerControl({
   value,
@@ -59,6 +78,8 @@ export function AssetPickerControl({
   const guid = value?.trim() ?? "";
   const showOpen = Boolean(api && guid && api.canOpen(guid));
   const testId = triggerTestId(children);
+  const valueId = useId();
+  const trigger = describedTrigger(children, valueId);
 
   return (
     <div
@@ -72,7 +93,7 @@ export function AssetPickerControl({
       )}
     >
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
-        <PickerAssetGuidContext.Provider value={guid || null}>{children}</PickerAssetGuidContext.Provider>
+        <PickerAssetGuidContext.Provider value={guid || null}>{trigger ?? children}</PickerAssetGuidContext.Provider>
       </div>
       {showOpen && api ? (
         <Tooltip>
@@ -83,6 +104,7 @@ export function AssetPickerControl({
                 variant="ghost"
                 size="icon"
                 aria-label="Open Asset"
+                aria-describedby={trigger ? valueId : undefined}
                 className="size-full text-muted-foreground"
                 data-testid={testId ? `${testId}-open` : "asset-picker-open"}
                 onClick={() => {

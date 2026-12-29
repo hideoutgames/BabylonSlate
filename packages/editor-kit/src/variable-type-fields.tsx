@@ -6,6 +6,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@haptic/ui/components/toggle-group";
+import { ValueButton } from "./value-button";
 import { PinTypePicker } from "./pin-type-picker";
 import { PinShapeGlyph } from "./pin-shape-glyph";
 import { ClassPicker, type ClassPickerEntry } from "./class-picker";
@@ -142,6 +143,7 @@ export function VariableTypeFields({
                 keyTypeClassId: keep ? value.keyTypeClassId : undefined,
               });
             }}
+            aria-label="Key Type"
             data-testid="inspector-member-key-type"
           />
         </Field>
@@ -149,10 +151,11 @@ export function VariableTypeFields({
       {container === "map" && needsClassType(keyTypeId) ? (
         <Field>
           <FieldLabel>Key Class Type</FieldLabel>
-          <Button
+          <ValueButton
             type="button"
             variant="outline"
             className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+            aria-label="Key Class Type"
             data-testid="inspector-member-key-class-type"
             onClick={() => setKeyClassOpen(true)}
           >
@@ -162,7 +165,7 @@ export function VariableTypeFields({
                 keyClassId,
               ),
             )}
-          </Button>
+          </ValueButton>
         </Field>
       ) : null}
       {container === "map" && needsTypeAsset(keyTypeId) ? (
@@ -175,6 +178,7 @@ export function VariableTypeFields({
               type="button"
               variant="outline"
               className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+              aria-label={keyTypeId === "enum" ? "Key Enum Type" : `Key ${structLabel} Type`}
               data-testid="inspector-member-key-type-asset"
               onClick={() => setKeyAssetOpen(true)}
             >

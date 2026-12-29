@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
+import { sceneLayerAssetClassId } from "@haptic/object-model";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import type { CompiledScript } from "./script-host";
 
@@ -192,6 +193,59 @@ describe("runtime departing Scene loading", () => {
       runtime.tick();
       expect(booms()).toBe(2);
     } finally { runtime.stop(); }
+  });
+
+  it("stops a departing Scene's layers before their actors go, runs their On Destroyed, and keeps a global layer running", async () => {
+    const script = (classId: string, parentClassId: string, body: string, assetGuid = classId): CompiledScript => ({ assetGuid, classId, parentClassId, anchors: [],
+      source: `export function tick(ctx) { ${body} }
+        export function end(ctx) { ctx.log("log", "Script", "${classId} destroyed"); }`,
+      entryPoints: [{ name: "tick", event: "onTick", isAsync: false }, { name: "end", event: "onDestroyed", isAsync: false }] });
+    const say = (line: string) => `ctx.log("log", "Script", "${line}");`;
+    const layer = (...classIds: string[]) => ({ ...createDefaultSceneLayer(), actors: classIds.map((classId) => createActor(classId, classId, { classId })) });
+    const first = { ...createDefaultScene(), name: "First", actors: [createActor("prop", "Prop")] };
+    first.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
+    const resumes: Array<() => void> = [];
+    let hold = false;
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: first, playSceneGuid: "first",
+      sceneLibrary: { next: { ...createDefaultScene(), name: "Next" } }, sceneLayerLibrary: { hud: layer("Stick", "Badge"), pause: layer("Clock") },
+      // One object a step, so ticks fall between the actors a departing layer loses.
+      cooperativeSceneLoading: { stepsPerYield: 1, yieldControl: () => hold ? new Promise<void>((resolve) => { resumes.push(resolve); }) : Promise.resolve() },
+      onCommand: (command) => commands.push(command) });
+    const take = () => commands.splice(0).flatMap((command) => command.type === "log" && command.category === "Script" ? [command.message] : []);
+    try {
+      await runtime.loadScripts([script(sceneLayerAssetClassId("hud"), "SceneLayer", say("hud"), "hud"), script("Stick", "SceneLayerActor", say("stick")),
+        script("Badge", "SceneLayerActor", say("badge")), script("Clock", "SceneLayerActor", say("clock"))]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      runtime.createSceneLayer("pause");
+      await vi.waitFor(() => { take(); runtime.tick(); expect(take().sort()).toEqual(["badge", "clock", "hud", "stick"]); });
+      hold = true;
+      const change = runtime.changeSceneAsync("next");
+      const world = runtime.getWorld(), hud = () => world.getSceneLayers().some((entry) => entry.assetGuid === "hud");
+      // Tick after every single removal until the layer itself has gone.
+      const heard: string[] = [], ended: string[] = [];
+      let partly = 0;
+      while (hud()) {
+        await vi.waitFor(() => expect(resumes.length).toBeGreaterThan(0));
+        const left = world.getActors().filter((actor) => actor.classId === "Stick" || actor.classId === "Badge").length;
+        if (left < 2 && hud()) partly++;
+        ended.push(...take());
+        runtime.tick();
+        heard.push(...take());
+        resumes.shift()!();
+        await Promise.resolve();
+      }
+      expect(partly).toBeGreaterThan(0);
+      expect(new Set(heard)).toEqual(new Set(["clock"]));
+      hold = false;
+      for (const resume of resumes.splice(0)) resume();
+      await change;
+      ended.push(...take());
+      expect(ended.filter((line) => line.endsWith("destroyed")).sort()).toEqual(["Badge destroyed", "Stick destroyed", "SceneLayer:hud destroyed"].sort());
+      runtime.tick();
+      expect(take()).toEqual(["clock"]);
+    } finally { hold = false; for (const resume of resumes.splice(0)) resume(); runtime.stop(); }
   });
 
   it("fails a missing host paint at the deadline without reporting the Scene ready", async () => {

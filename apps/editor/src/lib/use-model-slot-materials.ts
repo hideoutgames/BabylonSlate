@@ -9,6 +9,7 @@ import {
 import {
   MaterialLibrary,
   acquireMaterialTexture,
+  textureSamplerIdentity,
   applyModelMaterialSlots,
   bindResourceCacheToHandle,
   installTextureBytes,
@@ -82,7 +83,7 @@ export function useModelSlotMaterials({
         if (cancelled || hostRef.current !== host) return;
         const lease = bindResourceCacheToHandle(resourceCacheForEngine(engine));
         const library = new MaterialLibrary({
-          textureIdentity: (guid) => { const source = textureBytes.get(guid); return source ? installedAssetIdentity(source) : undefined; },
+          textureIdentity: (guid) => { const source = textureBytes.get(guid); return source ? `${installedAssetIdentity(source)}${textureSamplerIdentity(engine, guid)}` : undefined; },
           functions: () => Object.fromEntries(materials.functions),
           acquireTexture: (guid, _scene, filter) => {
             const data = textureBytes.get(guid);

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectSamePicture, takePicture } from "./canvas-pixels";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
@@ -41,17 +42,17 @@ test("an idle viewport runs every frame and submits none that repeats the last, 
 
   // Anything done to the view has every frame submitted again: the same picture as the one held.
   const canvas = page.getByTestId("viewport-canvas");
-  const held = await canvas.screenshot();
+  const held = await takePicture(canvas, () => read(page));
   await canvas.hover();
   expect((await read(page)).holding).toBe(false);
   await page.mouse.move(1, 1);
   await waitForHold(page);
-  expect((await canvas.screenshot()).equals(held)).toBe(true);
+  await expectSamePicture(canvas, held, await takePicture(canvas, () => read(page)));
 
   // An edit shows, and the view comes to rest on it.
   expect(await page.evaluate(() => (globalThis as unknown as { __hapticViewportTest: { commitGizmoNudge(): Promise<boolean> } })
     .__hapticViewportTest.commitGizmoNudge())).toBe(true);
-  await expect.poll(async () => (await canvas.screenshot()).equals(held), { timeout: 15_000 }).toBe(false);
+  await expect.poll(async () => (await canvas.screenshot()).equals(held.png), { timeout: 15_000 }).toBe(false);
   await waitForHold(page);
-  expect((await canvas.screenshot()).equals(held)).toBe(false);
+  expect((await canvas.screenshot()).equals(held.png)).toBe(false);
 });

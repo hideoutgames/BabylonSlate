@@ -449,7 +449,7 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
           <ToggleGroupItem value="map"><PinShapeGlyph shape="map" connected data-icon="inline-start" />Map</ToggleGroupItem>
         </ToggleGroup></Field>
         {selectedField.container === "map" ? <>
-          <Field><FieldLabel>Key Type</FieldLabel><PinTypePicker types={keyTypes} labels={FIELD_PICKER_LABELS} value={keyPicker} disabled={linked} onChange={(value) => {
+          <Field><FieldLabel>Key Type</FieldLabel><PinTypePicker aria-label="Key Type" types={keyTypes} labels={FIELD_PICKER_LABELS} value={keyPicker} disabled={linked} onChange={(value) => {
             if (value === keyPicker) return;
             const changes = typeChanges(value as FieldPickerType, undefined);
             if (changes) patch({ keyType: changes.type as SaveGameMapKeyType, keyStructId: changes.structId, keyEnumId: changes.enumId, defaultValue: [] });

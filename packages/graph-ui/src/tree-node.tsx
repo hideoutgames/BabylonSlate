@@ -72,6 +72,7 @@ const TreePinHandle = memo(function TreePinHandle({
       id={pinId}
       type={direction === "out" ? "source" : "target"}
       position={position}
+      role="img"
       aria-label={label}
       data-pin-type="exec"
       className={cn(

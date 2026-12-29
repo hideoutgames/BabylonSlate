@@ -174,7 +174,8 @@ export interface TreeViewProps {
   rowHeight?: number;
   emptyLabel?: string;
   "data-testid"?: string;
-  "aria-label"?: string;
+  /** What the rows are: a page holds several trees, so none is named only "Tree". */
+  "aria-label": string;
 }
 
 /**
@@ -252,7 +253,7 @@ export function TreeView({
   rowHeight: ownRowHeight,
   emptyLabel = "Nothing here yet",
   "data-testid": testId,
-  "aria-label": accessibleName = "Tree",
+  "aria-label": accessibleName,
 }: TreeViewProps) {
   const scaledRowHeight = useScaledHeight(touchRows ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT);
   const rowHeight = ownRowHeight ?? scaledRowHeight;
@@ -482,6 +483,11 @@ export function TreeView({
     } else if (event.key === "F2" && activeNode.renamable && onRenameRequest) {
       onSelect?.(activeNode.id);
       onRenameRequest(activeNode.id);
+    } else if (onContextMenu && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
+      const row = document.getElementById(rowId(activeNode.id));
+      if (!row) return;
+      const { left, bottom } = row.getBoundingClientRect();
+      onContextMenu(activeNode.id, left, bottom);
     } else if (event.key === "Enter") {
       onSelect?.(activeNode.id);
       onActivate?.(activeNode.id);

@@ -37,7 +37,7 @@ const MOST_WAITING_STEPS = 1200;
 const RANK = { everyPick: 0, pickInView: 1, composition: 2, outlineInView: 3, rest: 4 } as const;
 type Entry = { rank: number; steps: number } & ({ pass: "pick" | "outline"; mesh: AbstractMesh } | { pass: "composition"; mesh?: undefined });
 
-export interface SelectionWarmUpDiagnostics { settled: boolean; waiting: number; prepared: number }
+export interface SelectionWarmUpDiagnostics { settled: boolean; waiting: number; prepared: number; overLimit: boolean }
 
 export interface SelectionWarmUpContext {
   scene: Scene;
@@ -47,6 +47,8 @@ export interface SelectionWarmUpContext {
   outlined: () => ReadonlySet<AbstractMesh>;
   /** Has the gizmos' programs draw once in the view's next frames, at no size. */
   rehearseGizmos: () => void;
+  /** Whether what it would hold is more than the view may (`SceneOutlineHost.limitSelectionTargets`): then it prepares nothing. */
+  overLimit: () => boolean;
 }
 
 /**
@@ -65,7 +67,11 @@ export interface SelectionWarmUpContext {
  */
 export class SelectionWarmUp {
   private readonly context: SelectionWarmUpContext;
-  private readonly changes: RenderChangeReader;
+  /**
+   * Open, as `detach` is set, from the first step, which looks at every mesh, to a release: followed before a step reads
+   * them, a load's changes and added meshes would keep what it disposed.
+   */
+  private changes: RenderChangeReader | undefined;
   /** Meshes to look at: new ones, and ones whose Material, geometry or visibility changed. */
   private readonly unseen = new Set<AbstractMesh>();
   private readonly standIns = new Map<string, AbstractMesh>();
@@ -84,36 +90,33 @@ export class SelectionWarmUp {
   private disposed = false;
   /** Programs drawn since the graphics context was restored, which lost every program the Engine had drawn before. */
   private redrawn: WeakSet<Effect> | undefined;
-  private readonly detach: () => void;
+  private detach: (() => void) | undefined;
 
   constructor(context: SelectionWarmUpContext) {
     this.context = context;
-    const { scene } = context;
-    this.changes = openRenderChangeReader(scene, RenderChange.Material | RenderChange.Geometry | RenderChange.Visibility | RenderChange.Enabled);
-    const added = scene.onNewMeshAddedObservable.add((mesh) => { this.unseen.add(mesh); });
-    const removed = scene.onMeshRemovedObservable.add((mesh) => this.forget(mesh));
-    this.detach = () => {
-      scene.onNewMeshAddedObservable.remove(added);
-      scene.onMeshRemovedObservable.remove(removed);
-    };
   }
 
   /** Whether nothing is left to prepare. */
   get settled(): boolean {
-    return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes.pending() && !this.context.outlines.rehearsalAsked;
+    return this.started && !this.again && this.unseen.size === 0 && this.waiting.length === 0 && !this.changes?.pending() && !this.context.outlines.rehearsalAsked;
   }
 
-  /** How far it is: `settled`, the programs still waited for, and the Material and vertex layout pairs prepared. */
+  /** How far it is: `settled`, the programs still waited for, the Material and vertex layout pairs prepared, and `overLimit`. */
   diagnostics(): SelectionWarmUpDiagnostics {
-    return { settled: this.settled, waiting: this.waiting.length, prepared: this.standIns.size };
+    return { settled: this.settled, waiting: this.waiting.length, prepared: this.standIns.size, overLimit: this.context.overLimit() };
   }
 
   step(): void {
     const { scene } = this.context;
     const camera = scene.activeCamera;
-    if (this.disposed || this.settled || !camera || scene.isDisposed) return;
+    if (this.disposed || scene.isDisposed) return;
+    if (this.context.overLimit()) {
+      if (this.started) this.release();
+      return;
+    }
+    if (this.settled || !camera) return;
     if (!this.started) this.start();
-    if (!this.changes.drain((node) => { if (node instanceof AbstractMesh) this.unseen.add(node); })) this.again = true;
+    if (!this.changes!.drain((node) => { if (node instanceof AbstractMesh) this.unseen.add(node); })) this.again = true;
     if (this.again) this.lookAgain(camera);
     const engine = scene.getEngine(), budget = Math.max(STEP_BUDGET_MS, engine.getDeltaTime() * STEP_BUDGET_SHARE);
     this.look(performance.now() + budget);
@@ -122,6 +125,10 @@ export class SelectionWarmUp {
 
   /** Lets go of everything prepared, for a view whose resources go (a game takes the Engine); later steps prepare it again. */
   release(): void {
+    this.detach?.();
+    this.detach = undefined;
+    this.changes?.dispose();
+    this.changes = undefined;
     this.mask?.dispose();
     this.mask = undefined;
     releasePick(this.context.scene);
@@ -146,8 +153,6 @@ export class SelectionWarmUp {
     if (this.disposed) return;
     this.release();
     this.disposed = true;
-    this.detach();
-    this.changes.dispose();
   }
 
   /**
@@ -155,13 +160,22 @@ export class SelectionWarmUp {
    * draws, as the press may as well be an orbit, which a first draw would hold up.
    */
   press(x: number, y: number): void {
-    if (this.disposed) return;
+    if (this.disposed || this.context.overLimit()) return;
     compilePickAhead(this.context.scene, x, y);
     this.context.outlines.rehearsePasses("compile");
   }
 
   private start(): void {
     this.started = true;
+    const { scene } = this.context;
+    // Babylon announces an added mesh on a later task, by when it may have gone.
+    const added = scene.onNewMeshAddedObservable.add((mesh) => { if (!mesh.isDisposed()) this.unseen.add(mesh); });
+    const removed = scene.onMeshRemovedObservable.add((mesh) => this.forget(mesh));
+    this.detach = () => {
+      scene.onNewMeshAddedObservable.remove(added);
+      scene.onMeshRemovedObservable.remove(removed);
+    };
+    this.changes = openRenderChangeReader(scene, RenderChange.Material | RenderChange.Geometry | RenderChange.Visibility | RenderChange.Enabled);
     this.queue({ rank: RANK.composition, pass: "composition", steps: 0 });
     this.again = true;
   }

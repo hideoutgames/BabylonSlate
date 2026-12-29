@@ -355,6 +355,8 @@ export {
   type AssetPickerEntry,
   type AssetPickerProps,
 } from "./asset-picker";
+export { endFieldEdit, focusCameByKeyboard, lastInputWasKeyboard, trackKeyboardFocus } from "./keyboard-focus";
+export { ValueButton } from "./value-button";
 export {
   AssetOpenProvider,
   AssetPickerControl,

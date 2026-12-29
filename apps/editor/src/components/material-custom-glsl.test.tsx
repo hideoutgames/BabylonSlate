@@ -30,7 +30,7 @@ describe("Custom GLSL sampler editor", () => {
     fireEvent.click(addMenu.getByTestId("search-item-float"));
     const outputs = screen.getAllByTestId("pin-list-editor")[1]!;
     expect((within(outputs).getByRole("textbox", { name: "Output 1 name" }) as HTMLInputElement).value).toBe("NewOutput");
-    fireEvent.click(outputs.querySelector('[aria-label="Pin type"]')!);
+    fireEvent.click(outputs.querySelector('[aria-label$=" Type"]')!);
     await screen.findByTestId("search-item-float");
     expect(screen.queryByTestId("search-item-texture")).toBeNull();
   });

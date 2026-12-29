@@ -2332,7 +2332,7 @@ async function saveDataProbe(
  * Load Game, increment the Visits Save Field, store a range and a curve in Structure Save Fields and a Tag and an
  * Enum member in their own fields, Save Game, then read them back and assert them; a Save Game Component keeps Visits.
  * It then clears Visits and runs Load Game again, asserting it reports the actors restored (the save is this Scene's),
- * the component restored Visits and the field reads 1.
+ * the component restored Visits and the field reads what was saved.
  */
 async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, font: string, materialGuid: string | null): Promise<PlacedClass> {
   const savedSpeed = savedSpeedField(types.speedMode.guid);
@@ -2384,11 +2384,12 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       setVar("clear-visits", visits, 1860, 0, 0),
       gNode("reload", "saveGame.loadGame", 2100, 0),
       getVar("reloaded-visits", visits, 2340, 220),
-      gNode("assert-reloaded-visits", "debug.assertEqual", 2340, 0, { "default:expected": 1, "default:message": "Load Game did not restore the saved Visits" }),
+      gNode("assert-reloaded-visits", "debug.assertEqual", 2340, 0, { "default:message": "Load Game did not restore the saved Visits" }),
       gNode("reloaded-field", "saveGame.getField", 2580, 220, VISITS_FIELD),
-      gNode("assert-reloaded-field", "debug.assertEqual", 2580, 0, { "default:expected": 1, "default:message": "Load Game did not read back the Visits Save Field" }),
+      gNode("assert-reloaded-field", "debug.assertEqual", 2580, 0, { "default:message": "Load Game did not read back the Visits Save Field" }),
       gNode("assert-actors-restored", "debug.assert", 2820, 0, { "default:message": "Load Game reported this Scene's saved actors as skipped" }),
-      printText("reloaded", 3060, 0, "ft-data-reload", "Save Probe loaded Visits 1 back from its save", 8),
+      format("reloaded-text", 3060, 220, "Save Probe loaded Visits {visits} back from its save"),
+      printText("reloaded", 3060, 0, "ft-data-reload", undefined, 8),
       gNode("assert-reload", "debug.assert", 2340, 380, { "default:condition": false }),
       format("failed-text", 1380, 380, "Save failed: {error}"),
       gNode("assert-saved", "debug.assert", 1380, 540, { "default:condition": false }),
@@ -2426,6 +2427,11 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gWire("clear-visits", "execOut", "reload", "execIn"),
       gWire("reload", "completed", "assert-reloaded-visits", "execIn"),
       gWire("reloaded-visits", "value", "assert-reloaded-visits", "actual"),
+      // Against the count this Play saved: a packaged game keeps its saves, so its next launch counts on.
+      gWire("set-visits", "out", "assert-reloaded-visits", "expected"),
+      gWire("set-visits", "out", "assert-reloaded-field", "expected"),
+      gWire("reloaded-visits", "value", "reloaded-text", fmtArg("visits")),
+      gWire("reloaded-text", "out", "reloaded", "inString"),
       ...gChain("assert-reloaded-visits", "assert-reloaded-field", "assert-actors-restored", "reloaded"),
       gWire("reload", "actorsRestored", "assert-actors-restored", "condition"),
       gWire("reloaded-field", "value", "assert-reloaded-field", "actual"),

@@ -111,7 +111,10 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
 
   const colormap = await host.loadBytes(HOLIDAY_COLORMAP_PATH);
   // File names choose the usage: plain → compressed albedo, `_tileset` → pixel art, `ui_` → UI.
-  assets.textures.colormap = single(await ctx.importFile(TEXTURES, "FT_Colormap.png", colormap), "Texture").header.guid;
+  const colormapAssets = await ctx.importFile(TEXTURES, "FT_Colormap.png", colormap);
+  assets.textures.colormap = single(colormapAssets, "Texture").header.guid;
+  // The lit decal reads it at twice its UV, so its other three quarters are mirror images.
+  await changeTextures(ctx, colormapAssets, { wrapU: "mirror", wrapV: "mirror" }, TEXTURES);
   assets.textures.colormapPixelArt = single(
     await ctx.importFile(TEXTURES, "FT_Colormap_tileset.png", colormap),
     "Texture",
@@ -193,7 +196,7 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
   });
   assets.collisionPresent = single(presentAssets, "Model").header.guid;
   // As the pack made it, asking for hard texels, which its Texture's Smooth Filtering overrules.
-  await changeTextures(ctx, presentAssets, { smoothFiltering: true });
+  await changeTextures(ctx, presentAssets, { smoothFiltering: true, mipmaps: "off" });
 
   await importKayKit(ctx);
   await importVelociraptor(ctx, await velociraptorGlb);
@@ -239,10 +242,10 @@ function withLinearTextures(glb: Uint8Array): Uint8Array {
 
 /** Saves the Textures among `created` with `settings` changed. */
 async function changeTextures(
-  ctx: FeatureTestContext, created: Awaited<ReturnType<FeatureTestContext["importFile"]>>, settings: Record<string, unknown>,
+  ctx: FeatureTestContext, created: Awaited<ReturnType<FeatureTestContext["importFile"]>>, settings: Record<string, unknown>, folder = MODELS,
 ): Promise<void> {
   for (const texture of created.filter((asset) => asset.header.type === "Texture"))
-    await ctx.saveDocument("texture", MODELS, texture.path.slice(texture.path.lastIndexOf("/") + 1), { ...texture.header.payload, ...settings });
+    await ctx.saveDocument("texture", folder, texture.path.slice(texture.path.lastIndexOf("/") + 1), { ...texture.header.payload, ...settings });
 }
 
 /**

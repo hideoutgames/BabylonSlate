@@ -21,9 +21,10 @@ import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group
 import { cn } from "@haptic/ui/lib/utils";
 import { useAppSettings } from "../context/app-settings-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
-import { useProjectState, useRegistryState } from "../context/document-context";
+import { useProjectState, useRegistryState, useSaveState } from "../context/document-context";
 import { useAndroidPackaging } from "../lib/android-packaging";
 import { groupsFollowingDevice, loweredResolutionScale, qualityGroupList, qualityLevelName } from "../lib/device-render-settings";
+import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 import { packagingTargets, type PackagingTarget } from "../lib/packaging-targets";
 import { AppIconImage, appIconShape, useAppIconPreviewUrl } from "./app-icon-preview";
 import { PLATFORM_MARKS } from "./platform-marks";
@@ -113,6 +114,9 @@ export function PackagingDialog({
   const android = useAndroidPackaging(open && target.id === "android" && target.available);
   const androidProblems = [...(android.status?.toolchain.problems ?? []), ...(android.error ? [android.error] : [])];
   const androidReady = android.status !== null && androidProblems.length === 0;
+  // The package reads documents as saved, and Project Settings as they are now.
+  const { dirtyDocuments, unsavedAssets } = useSaveState();
+  const unsaved = unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty: false });
   const settings = projectDocument?.settings;
   const projectName = projectDocument?.metadata.name ?? "";
   const { macSigning, scalability } = useAppSettings().settings;
@@ -366,6 +370,16 @@ export function PackagingDialog({
                     <dd className="font-medium">{folderCount(settings?.alwaysPackageFolders.length ?? 0)}</dd>
                   </div>
                 </dl>
+                {unsaved.length > 0 ? (
+                  <Alert data-testid="packaging-unsaved">
+                    <TriangleAlertIcon className="text-(--warning)" />
+                    <AlertTitle>Unsaved Changes</AlertTitle>
+                    <AlertDescription>
+                      <p>Packaging uses the saved project, not unsaved edits in open tabs. Save All to include them.</p>
+                      <p className="max-h-24 overflow-y-auto break-words">{unsaved.join(", ")}</p>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
                 {lowered ? (
                   <Alert data-testid="packaging-resolution-scale">
                     <TriangleAlertIcon className="text-(--warning)" />

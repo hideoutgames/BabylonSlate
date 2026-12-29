@@ -183,6 +183,7 @@ export function createOpfsWorkerClient(spawn: () => OpfsWorkerLike, mainThread: 
     stat: (dirName, path) => call("stat", [dirName, path]),
     exists: (dirName, path) => call("exists", [dirName, path]),
     readdir: (dirName, path) => call("readdir", [dirName, path]),
+    listStagedWrites: (dirName, path) => call("listStagedWrites", [dirName, path]),
     mkdir: (dirName, path, recursive) => call("mkdir", [dirName, path, recursive]),
     remove: (dirName, path) => call("remove", [dirName, path]),
   };

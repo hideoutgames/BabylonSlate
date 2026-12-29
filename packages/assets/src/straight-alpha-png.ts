@@ -210,8 +210,22 @@ function axisWeights(source: number, target: number): { from: Int32Array; count:
  * Resamples straight-alpha pixels. A texel's colour weighs as much as it is opaque, so transparent texels never tint a
  * visible edge; where every texel is transparent their plain average keeps the colour.
  */
-export function resizeStraightAlpha(rgba: Uint8Array, width: number, height: number, size: { width: number; height: number }): Uint8Array {
+export function resizeStraightAlpha(rgba: Uint8Array, width: number, height: number, size: { width: number; height: number }, color = false): Uint8Array {
   if (size.width === width && size.height === height) return rgba;
+  return resizeRows((y) => rgba.subarray(y * width * 4, (y + 1) * width * 4), width, height, size, color);
+}
+
+/** The light of each stored sRGB value, 0 to 1. */
+const LIGHT = Float32Array.from({ length: 256 }, (_, value) => value <= 10 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4);
+const storedLight = (light: number) => 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055);
+
+/**
+ * `resizeStraightAlpha` of an image whose rows `readRow` gives, asked for from the top down. With `color`, texels average
+ * the light their sRGB values stand for, else the values themselves.
+ */
+export function resizeRows(
+  readRow: (y: number) => ArrayLike<number>, width: number, height: number, size: { width: number; height: number }, color: boolean,
+): Uint8Array {
   const CHANNEL_COUNT = 7; // Weighted RGB, alpha, plain RGB.
   const columns = axisWeights(width, size.width), rows = axisWeights(height, size.height);
   const out = new Uint8ClampedArray(size.width * size.height * 4);
@@ -221,15 +235,17 @@ export function resizeStraightAlpha(rgba: Uint8Array, width: number, height: num
     let row = across.get(y);
     if (row) return row;
     row = new Float32Array(size.width * CHANNEL_COUNT);
+    const source = readRow(y);
     for (let x = 0; x < size.width; x++) {
       const to = x * CHANNEL_COUNT;
       for (let index = 0; index < columns.count[x]!; index++) {
         const weight = columns.weights[x * columns.stride + index]!;
-        const at = (y * width + columns.from[x]! + index) * 4;
-        const alpha = rgba[at + 3]! * weight;
+        const at = (columns.from[x]! + index) * 4;
+        const alpha = source[at + 3]! * weight;
         for (let channel = 0; channel < 3; channel++) {
-          row[to + channel]! += rgba[at + channel]! * alpha;
-          row[to + 4 + channel]! += rgba[at + channel]! * weight;
+          const value = color ? LIGHT[source[at + channel]!]! : source[at + channel]!;
+          row[to + channel]! += value * alpha;
+          row[to + 4 + channel]! += value * weight;
         }
         row[to + 3]! += alpha;
       }
@@ -249,7 +265,10 @@ export function resizeStraightAlpha(rgba: Uint8Array, width: number, height: num
     for (let x = 0; x < size.width; x++) {
       const at = x * CHANNEL_COUNT, to = (y * size.width + x) * 4;
       const alpha = sum[at + 3]!;
-      for (let channel = 0; channel < 3; channel++) out[to + channel] = alpha > 0 ? sum[at + channel]! / alpha : sum[at + 4 + channel]!;
+      for (let channel = 0; channel < 3; channel++) {
+        const value = alpha > 0 ? sum[at + channel]! / alpha : sum[at + 4 + channel]!;
+        out[to + channel] = color ? storedLight(value) : value;
+      }
       out[to + 3] = alpha;
     }
   }

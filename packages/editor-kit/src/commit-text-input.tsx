@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
+import { endFieldEdit, escapeIsDialogs } from "./keyboard-focus";
 import { useDraftFlush } from "./text-draft";
 
 export interface CommitTextInputProps {
@@ -57,10 +58,10 @@ export function CommitTextInput({ value, onCommit, validate, id, className, plac
       }}
       onBlur={() => { finish(); }}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || escapeIsDialogs(event, draft !== null)) return;
         if (event.key === "Enter") {
           event.preventDefault();
-          event.currentTarget.blur();
+          endFieldEdit(event.currentTarget);
         } else if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
@@ -68,7 +69,7 @@ export function CommitTextInput({ value, onCommit, validate, id, className, plac
           setError(null);
           // Blurring after the reset commits nothing: the field shows the stored text again.
           const input = event.currentTarget;
-          requestAnimationFrame(() => input.blur());
+          requestAnimationFrame(() => endFieldEdit(input));
         }
       }}
     />

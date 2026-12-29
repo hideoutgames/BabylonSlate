@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
-import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { acquireTextureVariant, ResourceCache } from "./resource-cache";
 import { setTestTextureBudget } from "./test-support/resource-cache-budget";
@@ -90,6 +90,26 @@ it("admits a sampling variant that shares a live upload while over budget", asyn
   expect(cache.resourceStats()).toMatchObject({ wrappers: 2, pending: 0 });
   variant?.release();
   working.release();
+});
+
+it("keeps each sampling's own wrap where they share an upload that was drawn before", async () => {
+  const { cache, engine } = host();
+  const mirrored = cache.acquireTexture("label", engine, ktx2(), { wrapU: Texture.MIRROR_ADDRESSMODE, wrapV: Texture.CLAMP_ADDRESSMODE });
+  uploaded(mirrored.resource, Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_4x4);
+  // A draw notes on the GPU texture the wrap it set, which Babylon gives to a texture that loads on the same one.
+  const internal = mirrored.resource.getInternalTexture()!;
+  internal._cachedWrapU = Texture.MIRROR_ADDRESSMODE;
+  internal._cachedWrapV = Texture.CLAMP_ADDRESSMODE;
+  const plain = cache.acquireTexture("label", engine, ktx2());
+  await plain.ready;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const wraps = ({ resource }: typeof plain) => [resource.wrapU, resource.wrapV];
+  expect(plain.resource.getInternalTexture()).toBe(internal);
+  expect([wraps(plain), wraps(mirrored)]).toEqual([
+    [Texture.WRAP_ADDRESSMODE, Texture.WRAP_ADDRESSMODE], [Texture.MIRROR_ADDRESSMODE, Texture.CLAMP_ADDRESSMODE],
+  ]);
+  plain.release();
+  mirrored.release();
 });
 
 it.each([

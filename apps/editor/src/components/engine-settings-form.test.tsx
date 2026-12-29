@@ -512,6 +512,23 @@ describe("EngineSettingsForm assets", () => {
     expect(onChange).toHaveBeenCalledWith({ viewportIdleHalfRate: false });
   });
 
+  it("has the selection warm-up uncapped, and its limit editable only once it is not", () => {
+    const onChange = vi.fn();
+    const form = (settings = defaultEngineSettings()) => <EngineSettingsForm settings={settings} onChange={onChange} categoryId="viewport" />;
+    const view = render(form());
+    const uncapped = view.getByRole("switch", { name: "Uncapped Selection Warm-Up" });
+    const limit = () => view.getByLabelText("Selection Warm-Up Limit (MB)") as HTMLInputElement;
+    expect(uncapped.getAttribute("aria-checked")).toBe("true");
+    expect([limit().value, limit().disabled]).toEqual(["10", true]);
+    fireEvent.click(uncapped);
+    expect(onChange).toHaveBeenLastCalledWith({ selectionWarmUpUncapped: false });
+    view.rerender(form({ ...defaultEngineSettings(), selectionWarmUpUncapped: false }));
+    expect(limit().disabled).toBe(false);
+    fireEvent.change(limit(), { target: { value: "4" } });
+    fireEvent.blur(limit());
+    expect(onChange).toHaveBeenLastCalledWith({ selectionWarmUpLimitMb: 4 });
+  });
+
   it("shows Drop Editor World During Simulation and Play off by default and reports turning it on", () => {
     const onChange = vi.fn();
     const { getByTestId } = render(

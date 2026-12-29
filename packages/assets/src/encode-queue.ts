@@ -179,6 +179,7 @@ function sameEncodeRequest(existing: EncodeJob, next: EncodeJob): boolean {
     a.quality === b.quality &&
     a.maxDimension === b.maxDimension &&
     a.generateMipmaps === b.generateMipmaps &&
+    a.holdsColor === b.holdsColor &&
     a.blockAlign === b.blockAlign
   );
 }

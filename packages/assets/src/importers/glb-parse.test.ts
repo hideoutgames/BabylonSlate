@@ -677,7 +677,7 @@ describe("parseGlbForBrowse", () => {
       },
       webp,
     );
-    expect(parseGlbForBrowse(glb)!.materials[0]).toMatchObject({ albedoImageIndex: 1, textureImages: [1, 0, 2] });
+    expect(parseGlbForBrowse(glb)).toMatchObject({ materials: [{ albedoImageIndex: 1 }], textureImages: [1, 0, 2] });
     const results = await importModel(glb, { fileName: "leaf.glb", existingGuids: new Set() });
     const [fallback, leaf, palette] = results.filter((result) => result.type === "Texture");
     const nodes = results.find((result) => result.type === "Material")!.payload.nodes as Array<{ id: string; properties: Record<string, unknown> }>;

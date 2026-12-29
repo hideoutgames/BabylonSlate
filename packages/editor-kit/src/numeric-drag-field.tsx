@@ -2,6 +2,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type PointerEven
 import { FieldDescription, FieldError } from "@haptic/ui/components/field";
 import { GripVerticalIcon } from "lucide-react";
 import { cn } from "@haptic/ui/lib/utils";
+import { endFieldEdit, escapeIsDialogs } from "./keyboard-focus";
 import {
   evaluateNumericExpression,
   formatNumericDisplay,
@@ -444,7 +445,8 @@ export function NumericDragField({
           onKeyDown={(event) => {
             if (
               event.nativeEvent.isComposing ||
-              event.keyCode === 229
+              event.keyCode === 229 ||
+              escapeIsDialogs(event, draft !== null)
             )
               return;
             if (event.key === "Escape") {
@@ -456,10 +458,10 @@ export function NumericDragField({
               setDraft(null);
               setError(null);
               setNotice(null);
-              event.currentTarget.blur();
+              endFieldEdit(event.currentTarget);
             } else if (event.key === "Enter") {
               event.preventDefault();
-              event.currentTarget.blur();
+              endFieldEdit(event.currentTarget);
             }
           }}
           onBlur={() => {

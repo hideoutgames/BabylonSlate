@@ -213,6 +213,20 @@ describe("createWorkerEncodeFn", () => {
       encode.dispose();
     });
 
+    it("shares that worker with an opaque image of colors that changes size, which the canvas would darken", async () => {
+      const { basis, decoders } = stubWorkers(pixels);
+      const encode = createWorkerEncodeFn(options);
+      const opaque = (width: number) => pngFixture({ width, height: 1, colorType: 2, bitDepth: 8, rows: [Array.from({ length: width * 3 }, () => 7)] });
+      await encode(opaque(128), { ...settings, holdsColor: true }, "image/png");
+      expect(decoders[0]!.postMessage).toHaveBeenCalledWith({ source: opaque(128), mime: "image/png", maxDimension: 64, blockAlign: 4, color: true }, [expect.any(ArrayBuffer)]);
+      // Data averages as numbers, as the Basis worker's canvas does, and an unchanged size averages nothing.
+      await encode(opaque(128), settings, "image/png");
+      await encode(opaque(64), { ...settings, blockAlign: undefined, holdsColor: true }, "image/png");
+      expect(decoders).toHaveLength(1);
+      expect(basis[0]!.postMessage.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === "encode").map(isRgba)).toEqual([true, false, false]);
+      encode.dispose();
+    });
+
     it("is decoded on this thread when the worker cannot, and left to the Basis worker when neither can", async () => {
       const { basis } = stubWorkers("broken");
       const encode = createWorkerEncodeFn(options);

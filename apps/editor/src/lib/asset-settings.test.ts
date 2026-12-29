@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  patchTextureSampler,
   addEnumMember,
   addScriptInterfaceMethod,
   addStructureField,
@@ -24,6 +25,14 @@ import {
 } from "./asset-settings";
 
 describe("asset settings payloads", () => {
+  it("writes a Texture's sampler setting, and nothing at its default", () => {
+    const clamped = patchTextureSampler({ usage: "albedo" }, "wrapU", "clamp");
+    expect(clamped).toEqual({ usage: "albedo", wrapU: "clamp" });
+    expect(patchTextureSampler(clamped, "mipmaps", "off")).toEqual({ usage: "albedo", wrapU: "clamp", mipmaps: "off" });
+    expect(patchTextureSampler(clamped, "wrapU", "repeat")).toEqual({ usage: "albedo" });
+    expect(patchTextureSampler({ mipmaps: "on" }, "mipmaps", "auto")).toEqual({});
+  });
+
   it("appends, patches, reorders, and removes enum members", () => {
     let asset = addEnumMember({
       kind: "enum",
@@ -166,7 +175,7 @@ describe("asset settings payloads", () => {
     });
   });
 
-  it("re-encodes when Usage needs an encode the Texture may lack: from an uncompressed Usage, or into or out of Particle", () => {
+  it("re-encodes when Usage needs an encode the Texture may lack: from an uncompressed Usage, into or out of Particle, or where its mipmaps average otherwise", () => {
     const requeues = (from: string, to: string) =>
       applyTextureUsageChange({ usage: from, compressionState: "compressed" }, to);
     expect(requeues("albedo", "particle")).toEqual({
@@ -179,8 +188,10 @@ describe("asset settings payloads", () => {
     expect(requeues("particle", "pixelArt").shouldRequeue).toBe(false);
     // A Texture that stayed uncompressed until now has no encode to draw.
     expect(requeues("pixelArt", "albedo").shouldRequeue).toBe(true);
-    // Other Usage edits keep their current behaviour.
-    expect(requeues("albedo", "normal").shouldRequeue).toBe(false);
+    // Mipmaps of color and of data are not alike.
+    expect(requeues("albedo", "normal").shouldRequeue).toBe(true);
+    expect(requeues("orm", "albedo").shouldRequeue).toBe(true);
+    expect(requeues("normal", "orm").shouldRequeue).toBe(false);
     expect(requeues("particle", "particle").shouldRequeue).toBe(false);
   });
 

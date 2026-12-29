@@ -57,7 +57,7 @@ A clip asset never plays by itself: a script creates an instance of it, and each
 4. Play it with the [Timeline Clip nodes](../scenes/timeline.md#control-a-clip-from-a-script), and Bind to its events, such as **On Swing Open**, or to the Timeline's **On Swing Open (Door Swing)**.
 
 - Create binds each connected proxy **Relative**: transform keys offset the object from where it stood when it was bound, turned with it, so one swing works on every door whatever its position and facing. Scale keys multiply its scale.
-- A proxy with nothing connected is unbound: its tracks are skipped, and the **Output Log** warns once, such as **Door Swing: the Handle Glow proxy is not bound.** A bound object that is destroyed unbinds itself; the proxy's other objects keep playing.
+- A proxy with nothing connected is unbound: its tracks are skipped, and the **Output Log** warns once, such as **Door Swing: the Handle Glow proxy is not bound.** A bound object that is destroyed unbinds itself, without a warning; the proxy's other objects keep playing. The clip plays on, so stop one that loops when what it animates goes, for example in [Event On Actor Destroyed](../scripting/class/event-on-actor-destroyed.md).
 - An instance lives while a variable, array, map or structure holds it, or while it plays, and is then collected. Every placed actor that creates one gets its own; there is no limit.
 - The clip asset ships with the game when a script creates it. Play and exports carry its keys, events and proxies, never its Editor Preview.
 

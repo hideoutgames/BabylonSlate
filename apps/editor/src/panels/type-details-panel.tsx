@@ -250,6 +250,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
                   type="button"
                   variant="outline"
                   className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+                  aria-label={isEnum ? "Enum Type" : "Record Type"}
                   data-testid="structure-field-type-asset"
                   onClick={() => setTypeAssetPickerOpen(true)}
                 >

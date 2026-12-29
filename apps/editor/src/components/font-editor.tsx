@@ -451,6 +451,7 @@ export function FontInspector({
                 variant="outline"
                 size="sm"
                 className="h-auto min-h-7 w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
+                aria-label={`Fallback ${index + 1}`}
                 data-testid={`font-fallback-${index}`}
                 onClick={() => setFallbackPick(index)}
               >

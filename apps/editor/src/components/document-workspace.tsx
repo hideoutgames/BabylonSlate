@@ -47,6 +47,7 @@ import { AnimationEditingProvider } from "../context/animation-editing-context";
 import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { TracePlaybackProvider } from "../context/trace-playback-context";
 import { ModelColliderSessionProvider } from "../context/model-collider-session";
+import { KEYBOARD_SCOPE_ATTRIBUTE } from "../lib/keep-keyboard-focus";
 import { opensScriptMode, sceneFocusActorId } from "../lib/search-navigation";
 import type { OpenDocument } from "../services/document-service";
 import { navMeshAutoBakeProperties } from "../lib/nav-bake-save";
@@ -253,6 +254,7 @@ function DocumentShell({
       ref={shellRef}
       className={active ? "flex min-h-0 flex-1 flex-col outline-none" : "hidden"}
       data-testid={testId}
+      {...{ [KEYBOARD_SCOPE_ATTRIBUTE]: "" }}
     >
       {/* An authoring lock (Simulation, a pull) outranks source control: offer no Edit Anyway under it. */}
       {authoringLock.readOnly ? null : <DocumentLockBanner path={path} sourceControl={sourceControl} />}

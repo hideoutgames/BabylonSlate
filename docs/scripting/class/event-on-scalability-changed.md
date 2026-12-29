@@ -15,6 +15,7 @@ Runs when the renderer confirms or rejects the latest quality request.
 
 ## Notes
 
+- It runs for requests only, never for the quality the game starts with. To know that, read [Get Effective Scalability](get-effective-scalability.md), whose requested settings are there from Begin Play.
 - Read **Settings** for the result and the settings now in effect.
 - Results for a request that a newer one has replaced are ignored.
 - Runs on the Game Instance, Game Subsystems, Scene Layers (in their [Scene Layer Script](../scene-scripts.md)) and Scene Layer Actors. Other actors, components, the Scene and Scene Subsystems do not get it.

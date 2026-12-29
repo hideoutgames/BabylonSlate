@@ -188,6 +188,8 @@ describe("Game Subsystems", () => {
       runtime.start();
       runtime.tick();
       expect(take()).toEqual(["gi:tick", "audio:tick", "save:tick"]);
+      // An answer to a request; the starting settings' own sends no event.
+      runtime.executeConsoleCommand("quality low");
       const scalability = runtime.getScalability();
       runtime.applyScalabilityStatus({
         revision: scalability.result.revision, status: "applied", message: "Ready", effective: scalability.requested,
