@@ -19,6 +19,7 @@ import { deviceProfile, isTileBasedGpu } from "./device-profile";
 import { ShadowAtlasAllocator, type ShadowAtlasTile } from "./shadow-atlas-allocator";
 import { recordShadowMapPass, type ShadowTileView } from "./shadow-change-journal";
 import { shadowDebugOff } from "./shadow-debug";
+import { keepShadowDefines } from "./shadow-defines";
 import { applyRasterDepthClamp, applyVertexDepthClamp, cascadeDepthClamp, rasterDepthClampAvailable } from "./shadow-vertex-clamp";
 
 /**
@@ -879,10 +880,12 @@ function place(scene: Scene, sizes: readonly number[], edge: number): Placement 
 }
 
 /** Builds a generator into `placement`'s tiles, giving them back if its construction fails. */
-function construct<T>(placement: Placement, build: () => T): T {
+function construct<T extends ShadowGenerator>(placement: Placement, build: () => T): T {
   placing = placement;
   try {
-    return build();
+    const generator = build();
+    keepShadowDefines(generator);
+    return generator;
   } catch (error) {
     for (const tile of placement.tiles) placement.atlas.tiles.free(tile);
     throw error;
