@@ -198,6 +198,21 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     await page.keyboard.press("Escape");
   });
 
+  test("shows a layer's whole name at every size, its buttons under it where both do not fit", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await enableTouchLayout(page);
+    await openMinimalTestProject(page, await editorProjectFiles());
+    const name = page.locator('[data-testid="tilemap-layers"] .truncate').first();
+    for (const scale of [1, 1.5, 2]) {
+      await setTouchTargetSize(page, scale);
+      await openAssetFromBrowser(page, "assets/Ground.tilemap.hasset");
+      await expect(name).toBeVisible();
+      await expect.poll(() => name.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `hidden at ${scale}x` }).toBe(0);
+      expect(await faults(page, '[data-testid="tilemap-layers"]')).toEqual([]);
+    }
+  });
+
   test("leaves no editor's controls over each other or past their window at 2x", async ({ page }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1194, height: 834 });
