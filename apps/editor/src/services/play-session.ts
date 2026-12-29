@@ -558,7 +558,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   const snapshots = createGameSnapshots<CommandMessage>({
     view: handle,
     deliver: (command) => sceneLoads.receive(command),
-    heldMarkers: "together",
   });
   let trailStatusAt = 0;
   /** The session's game frames, driven by the Play view's game-frame cadence once input capture exists. */

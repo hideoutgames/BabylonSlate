@@ -18,16 +18,11 @@ export interface GameSnapshotsOptions<Marker> {
   view: SnapshotView;
   /** A finished Scene, layer or stream whose pose the view has. */
   deliver(marker: Marker): void;
-  /**
-   * When a marker finds a pose while earlier ones still wait: `together` delivers all of them, in order (Play), and
-   * `nextFrame` only this one, the earlier ones with the next frame's pose (the player).
-   */
-  heldMarkers: "together" | "nextFrame";
 }
 
 export type GameSnapshots<Marker> = ReturnType<typeof createGameSnapshots<Marker>>;
 
-export function createGameSnapshots<Marker>({ view, deliver, heldMarkers }: GameSnapshotsOptions<Marker>) {
+export function createGameSnapshots<Marker>({ view, deliver }: GameSnapshotsOptions<Marker>) {
   let tick = 0;
   /** What a runtime in the page copies into; a worker's snapshots arrive in buffers of their own. */
   let buffer = new Float32Array(snapshotFloatCount(256));
@@ -65,15 +60,16 @@ export function createGameSnapshots<Marker>({ view, deliver, heldMarkers }: Game
       receive(buffer);
       deliverHeld();
     },
-    /** A load of the runtime finished: `marker` is delivered with the pose that shows it, now or with a later frame's. */
+    /**
+     * A load of the runtime finished: `marker` is delivered with the pose that shows it, now or with a later frame's, after
+     * the ones that already wait.
+     */
     mark(source: SnapshotSource, marker: Marker): void {
-      const copied = source.copySnapshot(buffer);
-      if (!copied || heldMarkers === "together") held.push(marker);
-      if (!copied) return;
+      held.push(marker);
+      if (!source.copySnapshot(buffer)) return;
       // Between frames: the tick this pose shows was counted with its own frame, or is with the next.
       view.pushSnapshot(buffer);
-      if (heldMarkers === "together") deliverHeld();
-      else deliver(marker);
+      deliverHeld();
     },
   };
 }

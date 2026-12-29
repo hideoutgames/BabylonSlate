@@ -313,13 +313,13 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       expect(take()).toEqual(["ran", "pushed 1", "sampled"]);
     });
 
-    it("shows a stream it held with the next one that has a pose, in Play, and in a game with the next frame", () => {
+    it("shows a stream it held with the next one that has a pose, in the order they loaded", () => {
       streamLoaded("door");
       pose = 1;
       streamLoaded("window");
-      expect(only("stream")).toEqual(kind === "play" ? ["stream 1", "stream 2"] : ["stream 2"]);
+      expect(only("stream")).toEqual(["stream 1", "stream 2"]);
       frame();
-      expect(only("stream")).toEqual(kind === "play" ? ["stream 1", "stream 2"] : ["stream 2", "stream 1"]);
+      expect(only("stream")).toEqual(["stream 1", "stream 2"]);
     });
 
     it("shows nothing more of a frame that stops it", () => {

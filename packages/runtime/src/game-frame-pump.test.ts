@@ -23,7 +23,7 @@ describe.each<FrameHostKind>(["play", "exported", "preview"])("the shared frames
       if (command.type === "sceneRealized") void view.presentFirstFrame().catch(() => { stage.log.push("failed"); if (kind !== "play") stop(); });
     };
     const snapshots = createGameSnapshots<CommandMessage>({
-      view, heldMarkers: kind === "play" ? "together" : "nextFrame",
+      view,
       deliver: (command) => { if (command.type === "sceneStreamRealized") void view.prepareSceneStream(command.slotIds); },
     });
     const pump = createGameFramePump({

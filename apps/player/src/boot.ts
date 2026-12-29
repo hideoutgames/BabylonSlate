@@ -681,7 +681,6 @@ function initializePlayer(
       sceneReadiness.receive(command);
       streamReadiness.receive(command);
     },
-    heldMarkers: "nextFrame",
   });
   own(() => { halted = true; frames.stop(); });
   own(() => resetBoot());
