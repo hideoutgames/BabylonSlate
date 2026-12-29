@@ -1072,7 +1072,7 @@ describe("player startup and Stop ownership", () => {
     expect(state()).toBe("loading");
     fail(new Error("Required native resource could not decode."));
     await vi.waitFor(() => expect(state()).toBe("failed"));
-    expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "first", success: false, error: "Required native resource could not decode." } });
+    expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "first", success: false, error: "Required native resource could not decode.", assetLabel: 'Scene "World"' } });
     worker.command({ channel: "command", payload: { type: "assetPreload", preloadId: "retry", ownerId: "actor", assetGuids: ["world"], priority: "preload" } });
     await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "retry", success: true, progress: 1 } }));
     expect(state()).toBe("ready");
@@ -1091,7 +1091,7 @@ describe("player startup and Stop ownership", () => {
     await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
     expect(publishedState(worker, "jump")).toBe("ready");
     fail(new Error("Device lost."));
-    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "second", success: false, error: "Device lost." } }));
+    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "second", success: false, error: "Device lost.", assetLabel: "asset jump" } }));
     expect(publishedState(worker, "jump")).toBe("ready");
   });
   it.each(["command source", "audio"] as const)("publishes the ready state when a %s load completes", async (path) => {

@@ -224,7 +224,11 @@ export async function loadGameFromFiles(
     else if (inMemory) bytes = inMemory;
     else if (entry.path && options.readFile) bytes = await options.readFile(entry.path, signal);
     else if (entry.path && fetchAsset && options.baseUrl) {
-      const response = await fetchAsset(new URL(entry.path, options.baseUrl).href, { signal });
+      const response = await fetchAsset(new URL(entry.path, options.baseUrl).href, { signal }).catch((error: unknown) => {
+        // A browser says no more than "Failed to fetch".
+        signal.throwIfAborted();
+        throw new Error(`${named(entry)} could not be downloaded. Check the connection to where the game is hosted.`, { cause: error });
+      });
       if (!response.ok) throw new Error(`${named(entry)} has no data file ${entry.path} where the game is hosted (HTTP ${response.status}).`);
       accounted = true;
       bytes = await readResponse(entry, response);
