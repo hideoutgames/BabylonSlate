@@ -2147,6 +2147,46 @@ describe("GraphEditor", () => {
     }
   });
 
+  it("offers and adds from Connect to's Add Node… what a wire dropped from the same pin does", () => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const openings: Array<(container: HTMLElement) => void> = [
+        (container) => act(() => dragHandle(mockPinDragLayout(container), { x: 22, y: 22 }, farDrop)),
+        (container) => {
+          mockPinDragLayout(container);
+          const node = container.querySelector<HTMLElement>('.react-flow__node[data-id="log-a"]')!;
+          fireEvent.contextMenu(node.firstElementChild!);
+          fireEvent.click(screen.getByTestId("context-menu-item-connect-to"));
+          const pin = screen.queryByTestId("graph-link-menu-item-pin-execOut-out");
+          if (pin) fireEvent.click(pin);
+          fireEvent.click(screen.getByTestId("graph-link-menu-item-add-node"));
+        },
+      ];
+      const results = openings.map((open) => {
+        const onChange = vi.fn();
+        const { container, unmount } = render(<GraphEditor initialGraph={graphWithPins()} paletteNodes={pinDragPalette} onChange={onChange} />);
+        const before = new Set(graphWithPins().nodes.map((node) => node.id));
+        open(container);
+        const offered = [...document.querySelectorAll('[data-testid^="node-palette-item-"]')].map((row) => row.getAttribute("data-testid"));
+        onChange.mockClear();
+        fireEvent.click(screen.getByTestId("node-palette-item-debug.log"));
+        expect(onChange).toHaveBeenCalledTimes(1);
+        const graph = onChange.mock.calls[0]![0] as GraphDocument;
+        unmount();
+        const nameOf = (id: string) => (before.has(id) ? id : "added");
+        return {
+          offered,
+          nodes: graph.nodes.map((node) => ({ id: nameOf(node.id), type: node.type, data: node.data })),
+          edges: graph.edges.map((edge) => [nameOf(edge.source), edge.sourceHandle, nameOf(edge.target), edge.targetHandle]),
+        };
+      });
+      expect(results[1]).toEqual(results[0]);
+      expect(results[0]!.edges).toContainEqual(["log-a", "execOut", "added", "execIn"]);
+    } finally {
+      restoreLayout();
+    }
+  });
+
   it("keeps the released wire drawn from its pin while Add Node is open, and drops it when the menu closes", () => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {

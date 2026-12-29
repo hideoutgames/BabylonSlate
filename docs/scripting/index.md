@@ -120,7 +120,9 @@ You can wire a graph without a pointer. <kbd>Tab</kbd> moves the focus from node
 1. **Pin to Connect** lists the node's pins under **Execution**, **Outputs** and **Inputs**, each with its type and how many links it has. Use the arrow keys and press <kbd>Enter</kbd>, or type to filter the list first. A node with exactly one pin that has no link skips this list.
 2. **Connect to** lists every pin in the graph that pin can connect to, grouped by node in reading order, with the node you started from last. It holds exactly the pins a dragged wire would connect to. A pin that already has a link says so, and a pin reached through an added node shows the same **Convert to** label a dragged wire shows. Type part of a node's name, a pin's name or a type to filter, then press <kbd>Enter</kbd>.
 
-The wire is made as if you had dragged it, as one step to undo, and the focus returns to the node you started from. <kbd>Esc</kbd> goes back from the second list to the first, and then closes it.
+The second list always ends with **Add Node…**, also while you filter it, and is all that is left when no pin fits. It opens the **Add Node** menu for the pin, with the nodes that have a pin for it, as dropping a wire on the empty canvas does. The node you pick is placed beside the pin and connected to it in one step to undo, and takes the focus. <kbd>Esc</kbd> in that menu goes back to the list.
+
+The wire is made as if you had dragged it, as one step to undo, and the focus returns to the node you started from. In the lists, <kbd>Esc</kbd> goes back from the second list to the first, and then closes it.
 
 **Disconnect…** lists the node's links, each named by the node's pin and the pin at its other end, such as **Then to Delay › Exec**. <kbd>Enter</kbd> removes the highlighted link. Under **Break Links**, **All Links** removes every link of the node at once, and a pin with several links has a row for all of its own.
 

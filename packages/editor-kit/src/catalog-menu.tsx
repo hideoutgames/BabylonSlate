@@ -91,6 +91,11 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
    * on something that exists (removes a link) shows what it will take before the key is pressed.
    */
   highlightFirst?: boolean;
+  /**
+   * A row that ends the list whatever is typed, under every category, such as a step to somewhere else (Add Node… in the
+   * graph's Connect to). With nothing else listed it is the row Enter takes, and `renderNotice` says why it stands alone.
+   */
+  lastItem?: T;
   /** Visible category label; defaults to `humanizePropertyLabel` for camelCase ids. */
   formatCategory?: (category: string) => string;
   /** Categories listed after the A–Z categories, in the given order. */
@@ -215,6 +220,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   step = "",
   onBack,
   highlightFirst = false,
+  lastItem,
   formatCategory = humanizePropertyLabel,
   trailingCategories,
   leadingCategories,
@@ -290,7 +296,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const ranked = rankedSearch && search.trim() !== "";
   const listed = { query: search, category: sidebar ? sidebarCategory : null, focusSearch: () => searchRef.current?.focus() };
 
-  const rows = useMemo((): MenuRow<T>[] => {
+  const listedRows = useMemo((): MenuRow<T>[] => {
     if (flat) {
       return filtered.map((item) => ({ kind: "item", key: item.id, item, nested: false }));
     }
@@ -326,6 +332,10 @@ export function CatalogMenu<T extends CatalogMenuItem>({
     }
     return result;
   }, [collapsed, compareCategories, filtered, flat, ranked, sidebar, sidebarCategory]);
+  const rows = useMemo(
+    (): MenuRow<T>[] => (lastItem ? [...listedRows, { kind: "item", key: lastItem.id, item: lastItem, nested: false, flatCategory: true }] : listedRows),
+    [lastItem, listedRows],
+  );
 
   const stripedRows = useMemo(() => {
     const striped = new Set<number>();

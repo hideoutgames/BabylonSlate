@@ -326,3 +326,97 @@ describe("Disconnect", () => {
     expect(menuItem("connect-to")!.disabled).toBe(false);
   });
 });
+
+describe("Add Node… at the end of Connect to", () => {
+  const wait: PaletteNode = {
+    id: "test.wait",
+    title: "Wait",
+    category: "flow",
+    pins: [pin("in", "exec", "exec", "in"), pin("seconds", "seconds", "data", "in"), pin("done", "completed", "exec", "out")],
+  };
+  const constant: PaletteNode = { id: "test.constant", title: "Constant", category: "math", pins: [pin("value", "value", "data", "out")] };
+  const palette = [wait, constant];
+  const last = () => rowIds().at(-1);
+  const addNodeSearch = () => screen.getByTestId("node-palette-search");
+
+  it("ends the list with pins, under a filter that leaves some or none, and stands under the message where no pin fits", () => {
+    const { container, unmount } = render(<GraphEditor initialGraph={graph()} paletteNodes={palette} />);
+    openFromMenu(container, "clock", "connect-to");
+    expect(rowIds()).toEqual(["to-print-seconds-in", "to-delay-duration-in", "add-node"]);
+    expect(screen.getByTestId("graph-link-menu-item-add-node").textContent).toBe("Add Node…");
+    fireEvent.change(search(), { target: { value: "delay" } });
+    expect(rowIds()).toEqual(["to-delay-duration-in", "add-node"]);
+    fireEvent.change(search(), { target: { value: "no such pin" } });
+    expect(rowIds()).toEqual(["add-node"]);
+    expect(screen.getByTestId("graph-link-menu").textContent).toContain("No matches");
+    unmount();
+
+    const alone = { nodes: graph([]).nodes.filter((entry) => entry.id === "clock"), edges: [] };
+    const single = render(<GraphEditor initialGraph={alone} paletteNodes={palette} />);
+    openFromMenu(single.container, "clock", "connect-to");
+    expect(rowIds()).toEqual(["add-node"]);
+    expect(screen.getByTestId("graph-link-menu").textContent).toContain("No pin in this graph connects to Get Game Time › Seconds.");
+    // It is what Enter takes.
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(screen.getByTestId("node-palette")).toBeTruthy();
+  });
+
+  it("is on no other list, nor where the graph has no nodes to add", () => {
+    const { container, unmount } = render(<GraphEditor initialGraph={graph()} paletteNodes={palette} />);
+    openFromMenu(container, "print", "connect-to");
+    expect(last()).not.toBe("add-node");
+    fireEvent.keyDown(search(), { key: "Escape" });
+    openFromMenu(container, "print", "disconnect");
+    expect(last()).not.toBe("add-node");
+    unmount();
+    const bare = render(<GraphEditor initialGraph={graph()} />);
+    openFromMenu(bare.container, "clock", "connect-to");
+    expect(last()).not.toBe("add-node");
+  });
+
+  it("lists the nodes that fit the pin, wires the one taken as one change, says so and gives it the focus", async () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={graph()} paletteNodes={palette} onChange={onChange} />);
+    openFromMenu(container, "clock", "connect-to");
+    fireEvent.click(screen.getByTestId("graph-link-menu-item-add-node"));
+    expect(screen.queryByTestId("graph-link-menu")).toBeNull();
+    // Constant has only an output: nothing on it takes the clock's.
+    expect(screen.getByTestId("node-palette-item-test.wait")).toBeTruthy();
+    expect(screen.queryByTestId("node-palette-item-test.constant")).toBeNull();
+    onChange.mockClear();
+    fireEvent.keyDown(addNodeSearch(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const added = lastGraph(onChange).nodes.find((entry) => entry.type === "test.wait")!;
+    expect(wires(lastGraph(onChange))).toEqual(["begin.then > print.exec", `clock.seconds > ${added.id}.seconds`]);
+    expect(screen.getByTestId("graph-notice").textContent).toBe("Added Wait. Connected Get Game Time › Seconds to Wait › Seconds.");
+    await waitFor(() => expect(document.activeElement).toBe(nodeEl(container, added.id)));
+  });
+
+  it("puts a node for an input on the input's side, and keeps it clear of the nodes there", () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={graph()} paletteNodes={palette} onChange={onChange} />);
+    openFromMenu(container, "delay", "connect-to");
+    fireEvent.click(screen.getByTestId("graph-link-menu").querySelector('[data-catalog-item="pin-duration-in"]')!);
+    fireEvent.click(screen.getByTestId("graph-link-menu-item-add-node"));
+    fireEvent.click(screen.getByTestId("node-palette-item-test.constant"));
+    const { nodes } = lastGraph(onChange);
+    const added = nodes.find((entry) => entry.type === "test.constant")!;
+    expect(wires(lastGraph(onChange))).toContain(`${added.id}.value > delay.duration`);
+    // Left of Delay (at 800), and not over Print String, which stands there from 400.
+    expect(added.position.x + 320).toBeLessThan(800);
+    expect(added.position.y < -96 || added.position.y > 200).toBe(true);
+  });
+
+  it("goes back to the list on Escape, with nothing added", async () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={graph()} paletteNodes={palette} onChange={onChange} />);
+    openFromMenu(container, "clock", "connect-to");
+    fireEvent.click(screen.getByTestId("graph-link-menu-item-add-node"));
+    fireEvent.keyDown(addNodeSearch(), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("node-palette")).toBeNull());
+    expect(dialogNamed("Connect to")).not.toBeNull();
+    expect(screen.getByTestId("graph-link-menu-subject").textContent).toBe("Get Game Time › Seconds");
+    expect(last()).toBe("add-node");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
