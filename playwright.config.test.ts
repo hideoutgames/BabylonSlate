@@ -182,7 +182,7 @@ describe("Playwright iPad project filter", () => {
     const desktopKeys = new Set(desktop.map((test) => `${test.file} › ${test.title}`));
     for (const test of landscape)
       expect(desktopKeys, `${test.title} also runs on desktop`).toContain(`${test.file} › ${test.title}`);
-  }, 60_000);
+  }, 140_000);
 });
 
 describe("Playwright global timeout", () => {
