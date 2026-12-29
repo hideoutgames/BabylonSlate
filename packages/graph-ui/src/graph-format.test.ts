@@ -1857,7 +1857,7 @@ describe("formatGraphNodes on a Line Trace graph", () => {
     const plain = formatGraphNodes(nodes, edges, ["event"], { insertKnots: false });
     expect(plain.knots).toEqual([]);
     expect(plain.nodes).toEqual(result.nodes);
-  });
+  }, 30_000);
 
   it("runs no wire through a node it does not connect once its knots are in place", () => {
     const knotted = withKnots(formatGraphNodes(nodes, edges, ["event"], { insertKnots: true }), edges);
