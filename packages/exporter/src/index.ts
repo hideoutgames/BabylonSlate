@@ -35,6 +35,7 @@ export {
   PREVIEW_DIAGNOSTICS_MESSAGE,
   PREVIEW_ERROR_MESSAGE,
   PREVIEW_STOP_MESSAGE,
+  PREVIEW_STOPPED_MESSAGE,
   isPreviewPackMessage,
   isPreviewDiagnosticsMessage,
   isPreviewRequestPackMessage,
