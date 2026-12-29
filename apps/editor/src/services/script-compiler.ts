@@ -30,6 +30,7 @@ import {
   collectLatentFunctions,
   enumValueOrFirstMember,
   slotValueForRuntime,
+  type TypeSchemas,
   isLatentFunctionKey,
   isLogicGraphPayload,
   jsIdent,
