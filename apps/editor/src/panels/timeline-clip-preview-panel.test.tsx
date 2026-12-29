@@ -9,7 +9,11 @@ import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-contex
 import { selectProxies, useSelectedProxies } from "../components/timeline-clip-asset-editor";
 import { NumericDragField } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
-import { materialGuidsFromScenes } from "../lib/play-content";
+import { normalizeTilesetPayload, type SpritePayload, type TilesetPayload } from "@haptic/assets";
+import {
+  materialGuidsFromScenes, playSpritePayloadsFromGuids, playTilemapPayloadsFromGuids, spriteAssetGuidsFromScene, textureGuidsFromPlayPayloads,
+  tilemapAssetGuidsFromScene, tilesetGuidsFromTilemaps,
+} from "../lib/play-content";
 import { TimelineClipPreviewPanel } from "./timeline-clip-preview-panel";
 
 const DOC = "timeline-clip-3d:assets/Swing.timelineclip3d.hasset";
@@ -34,6 +38,7 @@ const harness = vi.hoisted(() => {
     resourceCache: {},
     loadScene: vi.fn(),
     setMeshAssets: vi.fn(),
+    registerFonts: vi.fn(async () => {}),
     setMaterialDocuments: vi.fn(),
     setRenderSettings: vi.fn(),
     setPaused: vi.fn(),
@@ -49,6 +54,11 @@ const harness = vi.hoisted(() => {
       return true;
     }),
     assets: [] as unknown[],
+    /** The saved Sprites, Tilemaps and Tilesets, by guid. */
+    saved: new Map<string, unknown>(),
+    classGraphs: [] as unknown[],
+    /** Every Texture read, in order. */
+    textureReads: [] as string[],
     kind: "timeline-clip-3d" as "timeline-clip-2d" | "timeline-clip-3d",
   };
 });
@@ -67,7 +77,7 @@ vi.mock("../context/play-context", () => {
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: DOC }) }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   get openDocuments() {
-    return [{ id: DOC, ref: { kind: harness.kind, path: "assets/Swing.timelineclip3d.hasset" }, content: harness.content }];
+    return [{ id: DOC, ref: { kind: harness.kind, path: "assets/Swing.timelineclip3d.hasset" }, content: harness.content }, ...harness.classGraphs];
   },
   assetRegistry: { generation: 1, list: () => harness.assets, getByPath: () => undefined } as never,
   applyAssetDocumentChange: harness.applyAssetDocumentChange,
@@ -76,13 +86,25 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   collectPlayModelPayloads: async () => new Map(),
   collectPlayMaterialLibrary: async (scene: SerializedScene, _extraScenes?: unknown, extraGuids: readonly string[] = []) =>
     ({ documents: new Map([...materialGuidsFromScenes([scene]), ...extraGuids].map((guid) => [guid, {}])), functions: new Map(), textureGuids: [] }),
-  collectPlayTextureBytes: async () => new Map(),
+  collectPlaySpritePayloads: async (scene: SerializedScene) => playSpritePayloadsFromGuids(spriteAssetGuidsFromScene(scene), (guid) => harness.saved.get(guid) ?? null, () => null),
+  collectPlayTilemapContent: async (scene: SerializedScene) => {
+    const tilemaps = playTilemapPayloadsFromGuids(tilemapAssetGuidsFromScene(scene), (guid) => harness.saved.get(guid) ?? null);
+    return { tilemaps, tilesets: new Map(tilesetGuidsFromTilemaps(tilemaps).map((guid) => [guid, normalizeTilesetPayload(harness.saved.get(guid))])) };
+  },
+  collectPlayTextureBytes: async (sprites: Map<string, SpritePayload>, tilesets: Map<string, TilesetPayload>, guids: readonly string[] = []) => {
+    const read = new Set([...textureGuidsFromPlayPayloads(sprites, tilesets), ...guids]);
+    harness.textureReads.push(...read);
+    return new Map([...read].map((guid) => [guid, new Uint8Array(1)]));
+  },
   collectPlayTexturePixelSizes: () => new Map(),
 })));
 vi.mock("../components/viewport-toolbar", () => ({ ViewportToolbar: () => null }));
 vi.mock("../lib/viewport-render-gate", () => ({ attachViewportRenderGate: () => () => {} }));
 
 const key = (id: string, Time: number, Value: unknown) => ({ id, Time, Value, Interpolation: "linear" as const, ArriveTangent: 0, LeaveTangent: 0 });
+const asset = (type: string, guid: string, requiredDependencies: string[] = []) => ({
+  path: `assets/${guid}.hasset`, rootId: "project", header: { guid, type, name: guid, parentClass: "Actor", payload: {}, chunks: [], requiredDependencies, dependencies: requiredDependencies },
+});
 const panel = {} as IDockviewPanelProps;
 let tools: ReturnType<typeof useSceneTools> | null = null;
 let selected: readonly string[] = [];
@@ -141,9 +163,6 @@ describe("TimelineClipPreviewPanel", () => {
   });
 
   it("reads nothing of what a proxy's Class uses but its preview does not draw", async () => {
-    const asset = (type: string, guid: string, requiredDependencies: string[]) => ({
-      path: `assets/${guid}.hasset`, rootId: "project", header: { guid, type, name: guid, parentClass: "Actor", payload: {}, chunks: [], requiredDependencies, dependencies: requiredDependencies },
-    });
     // The Door's graph sets a Material when it opens; the clip's proxy of it draws as a Shape.
     harness.assets = [asset("Class", "Door", ["glow"]), asset("Material", "glow", [])];
     harness.content = { ...harness.content, proxies: [{ ...harness.content.proxies[0]!, classId: "Door" }] };
@@ -154,6 +173,41 @@ describe("TimelineClipPreviewPanel", () => {
       expect([...(harness.handle.setMaterialDocuments.mock.calls.at(-1)![0] as Map<string, unknown>).keys()]).toEqual([]);
     } finally { harness.assets = []; }
   });
+
+  it.each([["3D", "timeline-clip-3d", false], ["2D", "timeline-clip-2d", true]] as const)(
+    "gives a %s clip's proxies shown as their Class the Sprite, Tilemap, Tileset and Textures they draw, and reads no other Texture", async (_name, kind, layerSpace) => {
+      harness.kind = kind;
+      harness.classGraphs = [["Hero", "SpriteComponent", "hero-sprite"], ["Level", "TilemapComponent", "level-map"]].map(([name, classId, assetGuid]) => ({
+        id: `graph:assets/${name}.hasset`, ref: { kind: "graph", path: `assets/${name}.hasset` },
+        content: { nodes: [], edges: [], members: [], components: [{ id: "visual", classId, properties: { assetGuid } }] },
+      }));
+      harness.saved = new Map<string, unknown>([
+        ["hero-sprite", { textureGuid: "hero-sheet" }],
+        ["level-map", { tilesets: [{ guid: "ground", firstGid: 1, tileCount: 1 }], tileWidth: 16, tileHeight: 16, chunkSize: 4, width: 4, height: 4,
+          layers: [{ id: "l", name: "L", visible: true, chunks: [{ cx: 0, cy: 0, tiles: new Array(16).fill(1) }] }] }],
+        ["ground", { textureGuid: "ground-sheet", tileWidth: 16, tileHeight: 16 }],
+      ]);
+      // The saved headers, from which Textures are read ahead.
+      harness.assets = [asset("Sprite", "hero-sprite", ["hero-sheet"]), asset("Tilemap", "level-map", ["ground"]), asset("Tileset", "ground", ["ground-sheet"]),
+        asset("Texture", "hero-sheet"), asset("Texture", "ground-sheet"), asset("Texture", "other-sheet")];
+      harness.textureReads = [];
+      const shownAsClass = { ...defaultTimelineProxyPreview(0), representation: "class" as const };
+      harness.content = { ...harness.content, proxies: ["Hero", "Level"].map((name) => ({ id: name, name, represents: "actor", classId: name, tracks: [] })),
+        editorPreview: { proxies: { Hero: shownAsClass, Level: shownAsClass } } };
+      harness.handle.setMeshAssets.mockClear();
+      try {
+        render(<SceneToolsProvider><Probe /><TimelineClipPreviewPanel {...panel} /></SceneToolsProvider>);
+        await waitFor(() => expect(harness.handle.setMeshAssets).toHaveBeenCalled());
+        const installed = harness.handle.setMeshAssets.mock.calls.at(-1)![0] as Record<string, Map<string, unknown> | undefined>;
+        const keys = (field: string) => [...installed[field]?.keys() ?? []].sort();
+        expect({ sprites: keys("spritePayloads"), tilemaps: keys("tilemaps"), tilesets: keys("tilesets"), textures: keys("textureBytes") })
+          .toEqual({ sprites: ["hero-sprite"], tilemaps: ["level-map"], tilesets: ["ground"], textures: ["ground-sheet", "hero-sheet"] });
+        // Each Texture is read once, and none is read and then dropped.
+        expect([...harness.textureReads].sort()).toEqual(["ground-sheet", "hero-sheet"]);
+        // A 2D clip draws them one unit per texel, as a Scene Layer does.
+        expect(installed.layerSpace).toBe(layerSpace);
+      } finally { harness.assets = []; harness.classGraphs = []; harness.saved = new Map(); }
+    });
 
   it("moves the proxies with the playhead, and a pick selects the proxy", async () => {
     render(<SceneToolsProvider><Probe /><TimelineClipPreviewPanel {...panel} /></SceneToolsProvider>);

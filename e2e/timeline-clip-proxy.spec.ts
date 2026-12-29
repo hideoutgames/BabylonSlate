@@ -1,8 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { classHeaderMeta } from "../packages/core/src/index.ts";
+import { createDefaultSpritePayload } from "../packages/assets/src/sprite-payload";
+import { createDefaultTilesetPayload } from "../packages/assets/src/tileset-payload";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { createDefaultTimelineClipAsset, timelineClipAssetSummaries } from "../packages/core/src/timeline-clip-assets";
+import { canvasInk } from "./canvas-pixels";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForEditorInteractive } from "./open-test-project";
 
@@ -94,7 +98,72 @@ async function clip2DProjectFiles() {
   return files;
 }
 
+/** A 2D clip whose two proxies show as their Classes: Hero, a 64 x 32 red Sprite, and Level, a Tilemap of 4 x 4 green 16 px tiles. */
+async function classLookProjectFiles() {
+  const files = await minimalProjectFiles();
+  files.set("assets/Story.timeline.hasset", await encodeAssetDocument({ guid: "story-guid", type: "Timeline", name: "Story", version: 1, payload: { description: "" } }));
+  const solidTexture = async (guid: string, name: string, width: number, height: number, colour: [number, number, number]) => {
+    const texture = { width, height, usage: "pixelArt", downsample: 1 };
+    const rgba = new Uint8Array(width * height * 4);
+    for (let index = 0; index < rgba.length; index += 4) rgba.set([...colour, 255], index);
+    files.set(`assets/${name}.hasset`, await encodeAssetDocument({ guid, name, type: "Texture", version: 1, payload: texture }, {
+      headerPayload: texture, extraChunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: await encodeRgbaPng(width, height, rgba) }],
+    }));
+  };
+  await solidTexture("hero-sheet", "HeroSheet", 64, 32, [255, 0, 0]);
+  await solidTexture("ground-sheet", "GroundSheet", 16, 16, [0, 255, 0]);
+  files.set("assets/HeroSprite.sprite.hasset", await encodeAssetDocument({ guid: "hero-sprite", type: "Sprite", name: "HeroSprite", version: 1,
+    payload: { ...createDefaultSpritePayload(), textureGuid: "hero-sheet" } as unknown as Record<string, unknown> }, { dependencies: ["hero-sheet"] }));
+  files.set("assets/Ground.tileset.hasset", await encodeAssetDocument({ guid: "ground", type: "Tileset", name: "Ground", version: 1,
+    payload: { ...createDefaultTilesetPayload(), textureGuid: "ground-sheet", atlasWidth: 16, atlasHeight: 16, tileWidth: 16, tileHeight: 16 } }, { dependencies: ["ground-sheet"] }));
+  files.set("assets/LevelMap.tilemap.hasset", await encodeAssetDocument({ guid: "level-map", type: "Tilemap", name: "LevelMap", version: 1, payload: {
+    tilesets: [{ guid: "ground", firstGid: 1, tileCount: 1 }], tileWidth: 16, tileHeight: 16, chunkSize: 4, width: 4, height: 4,
+    layers: [{ id: "ground", name: "Ground", visible: true, collision: false, sortingLayer: "Default", orderInLayer: 0, parallax: { x: 1, y: 1 },
+      chunks: [{ cx: 0, cy: 0, tiles: new Array(16).fill(1) }] }],
+  } }, { dependencies: ["ground"] }));
+  for (const [name, classId, assetGuid] of [["Hero", "SpriteComponent", "hero-sprite"], ["Level", "TilemapComponent", "level-map"]] as const) {
+    const graph = { nodes: [], edges: [], members: [], components: [{ id: "visual", classId, properties: { assetGuid } }] };
+    // The clip editor reads a Class's components from its header, as the editor saves it.
+    files.set(`assets/${name}.class.hasset`, await encodeAssetDocument({ guid: `${name}-class`, type: "Class", name, version: 1, payload: graph },
+      { parentClass: "SceneLayerActor", dependencies: [assetGuid], headerMeta: classHeaderMeta(graph) as unknown as Record<string, unknown> }));
+  }
+  const shown = { color: "#f97316", representation: "class", rotation: [0, 0, 0], previewAs: "relative" };
+  const payload = {
+    ...createDefaultTimelineClipAsset("story-guid"),
+    length: 2,
+    proxies: [
+      { id: "hero", name: "Hero", represents: "actor", classId: "Hero", tracks: [] },
+      { id: "level", name: "Level", represents: "actor", classId: "Level", tracks: [] },
+    ],
+    editorPreview: { proxies: { hero: { ...shown, location: [-450, 0, 0], scale: [10, 10, 1] }, level: { ...shown, location: [100, -250, 0], scale: [8, 8, 1] } } },
+  };
+  files.set("assets/Looks.timelineclip2d.hasset", await encodeAssetDocument(
+    { guid: "looks-guid", type: "TimelineClip2D", name: "Looks", version: 1, payload: payload as unknown as Record<string, unknown> },
+    { headerMeta: timelineClipAssetSummaries(payload as never, "") },
+  ));
+  return files;
+}
+
 test.describe("Timeline Clip asset proxies", () => {
+  test("draw the Sprite and the Tilemap of the Classes they show as", async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await openMinimalTestProject(page, await classLookProjectFiles());
+    await waitForEditorInteractive(page);
+    await openAssetFromBrowser(page, "assets/Looks.timelineclip2d.hasset");
+    const canvas = page.getByTestId("timeline-clip-preview-canvas");
+    await expect(canvas).toBeVisible();
+    /** The shares of the preview's pixels that are the Sprite's red and the tiles' green. */
+    const drawn = async () => {
+      const whole = { left: 0, top: 0, right: 1, bottom: 1 };
+      const [red, green] = [await canvasInk(canvas, whole, [255, 0, 0], 40), await canvasInk(canvas, whole, [0, 255, 0], 40)];
+      return { sprite: red.ink / red.pixels > 0.01, tilemap: green.ink / green.pixels > 0.01 };
+    };
+    await expect.poll(drawn, { timeout: 30_000 }).toEqual({ sprite: true, tilemap: true });
+    // The Sprite draws one unit per texel, times the preview Scale.
+    await expect.poll(() => framing(page, "hero").then(({ bounds }) => bounds), { timeout: 10_000 }).toEqual({ center: [-450, 0], size: [640, 320] });
+    await page.screenshot({ path: testInfo.outputPath("class-looks.png") });
+  });
+
   test("follow the clip in every representation, and stay where the gizmo drops them", async ({ page }) => {
     test.setTimeout(180_000);
     await openMinimalTestProject(page, await clipProjectFiles());
