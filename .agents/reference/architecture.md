@@ -47,7 +47,8 @@ Product decisions and their reasons: [engine-plan.md](engine-plan.md). Per-subsy
 ```
 React UI ── edit commands ──▶ DocumentEditingService / DocumentService ──▶ edit stacks + journal ──▶ ProjectStorage
    │  light UI → viewport messages: engineCommandBus ──▶ editor viewport (render)
-   │  Play: PlayContentService collects the open scene, assets and compiled scripts
+   │  Play: acquirePlayStartupSources reads and compiles the startup Scene and the project systems (requiredProjectAssets)
+   │        with the closure each names, open tabs over saved files, against the inputs every compile shares (graphCompileInputs)
    ▼
 bridge host (game-worker-host.ts) ── control msgs + one frame signal per presented frame (with its input) ──▶ game worker
                                                          (driver, once per frame: input → scripts → 0–4 fixed physics steps → physics display blend → publish)
