@@ -9,6 +9,8 @@ import {
   type ProjectMetadata,
   type ProjectStorage,
   type StorageTier,
+  holdsSearchWords,
+  searchWords,
 } from "@haptic/core";
 import type { EngineSettings } from "@haptic/vfs";
 
@@ -188,10 +190,7 @@ function matchesListedProjectSearch(
   project: ListedProject,
   search: string,
 ): boolean {
-  const query = search.trim().toLowerCase();
-  if (!query) return true;
-  const haystacks = [project.label, project.name];
-  return haystacks.some((value) => value.toLowerCase().includes(query));
+  return holdsSearchWords(`${project.label} ${project.name}`.toLowerCase(), searchWords(search));
 }
 
 export function filterListedProjects(

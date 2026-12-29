@@ -27,6 +27,8 @@ import {
   PHYSICS_RATE_HZ,
   normalizeRenderEffectsSettings,
   pixelatedUpscaling,
+  holdsSearchWords,
+  searchWords,
 } from "@haptic/core";
 import {
   Empty,
@@ -300,14 +302,15 @@ export function SettingsModal({
   }, [extensionCategories, scope, showSourceControl]);
 
   const searchResults = useMemo((): SettingSearchField[] => {
-    const words = search.trim().toLowerCase().split(/\s+/);
+    const words = searchWords(search);
+    // Hyphens are optional: "autosave" finds Auto-Save.
+    const unhyphenated = words.map((word) => word.replace(/-/g, ""));
     const available = source.filter((category) => category.id !== "sourceControl" || showSourceControl);
     const settingFields = scope === "engine" ? ENGINE_SETTING_FIELDS : [...PROJECT_SETTING_FIELDS, ...extensionSettingsSearchFields(extensionCategories)];
     return available.flatMap((category) => {
       const matches = settingFields.filter((field) =>
         field.categoryId === category.id &&
-        // Hyphens are optional: "autosave" finds Auto-Save.
-        words.every((word) => `${category.label} ${field.sectionTitle ?? ""} ${field.label} ${field.keywords ?? ""}`.toLowerCase().replace(/-/g, "").includes(word.replace(/-/g, ""))),
+        holdsSearchWords(`${category.label} ${field.sectionTitle ?? ""} ${field.label} ${field.keywords ?? ""}`.toLowerCase().replace(/-/g, ""), unhyphenated),
       );
       if (matches.length) return matches;
       return words.every((word) => matchesSearch(category.label, category.keywords, word))

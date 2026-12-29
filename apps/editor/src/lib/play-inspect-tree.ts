@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { engineClassIds } from "@haptic/editor-kit";
 import type { DebugInspectNode } from "@haptic/object-model";
 import { engineClassDisplayName } from "./code-members";
@@ -15,17 +16,8 @@ export function inspectNodeName(node: Pick<DebugInspectNode, "label" | "classId"
   return engineClassDisplayName(node.classId.replace(/Component$/, ""));
 }
 
-function nodeMatchesQuery(node: DebugInspectNode, query: string): boolean {
-  if (!query) {
-    return true;
-  }
-  const q = query.toLowerCase();
-  return (
-    node.label.toLowerCase().includes(q) ||
-    inspectNodeName(node).toLowerCase().includes(q) ||
-    node.classId.toLowerCase().includes(q) ||
-    node.id.toLowerCase().includes(q)
-  );
+function nodeMatchesWords(node: DebugInspectNode, words: readonly string[]): boolean {
+  return holdsSearchWords(`${node.label} ${inspectNodeName(node)} ${node.classId} ${node.id}`.toLowerCase(), words);
 }
 
 export function flattenInspectTree(
@@ -44,11 +36,12 @@ export function flattenInspectTree(
   }
 
   const trimmed = query.trim();
+  const words = searchWords(query);
   const matchingIds = new Set<string>();
   const ancestorIds = new Set<string>();
   if (trimmed) {
     for (const node of nodes) {
-      if (!nodeMatchesQuery(node, trimmed)) {
+      if (!nodeMatchesWords(node, words)) {
         continue;
       }
       matchingIds.add(node.id);

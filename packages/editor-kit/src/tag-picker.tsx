@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isValidTagPath, type Tag, type TagContainer, type TagDefinition } from "@haptic/core";
+import { isValidTagPath, type Tag, type TagContainer, type TagDefinition, holdsSearchWords, searchWords } from "@haptic/core";
 import { ChevronDownIcon, TagsIcon, TagIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
@@ -134,11 +134,12 @@ export function TagPicker(props: TagPickerProps) {
   }, [byId, indexed, selected]);
   const nodes = useMemo(() => {
     if (!indexed) return [];
-    const needle = query.trim().toLowerCase();
+    const words = searchWords(query);
+    const searching = words.length > 0;
     const visible = new Set<number>();
-    if (needle) {
+    if (searching) {
       for (const entry of entries) {
-        if (!entry.path.toLowerCase().includes(needle)) continue;
+        if (!holdsSearchWords(entry.path.toLowerCase(), words)) continue;
         let current: TagDefinition | undefined = entry;
         while (current && !visible.has(current.id)) {
           visible.add(current.id);
@@ -150,7 +151,7 @@ export function TagPicker(props: TagPickerProps) {
     for (let index = 0; index < indexed.ordered.length; index++) {
       const { entry, depth } = indexed.ordered[index]!;
       const subtreeSize = indexed.subtreeSizes.get(entry.id) ?? 1;
-      if (needle && !visible.has(entry.id)) {
+      if (searching && !visible.has(entry.id)) {
         index += subtreeSize - 1;
         continue;
       }
@@ -158,7 +159,7 @@ export function TagPicker(props: TagPickerProps) {
       const checked = multiple ? count === subtreeSize : selected.has(entry.id);
       const indeterminate = count > 0 && !checked;
       const hasChildren = (indexed.children.get(entry.id)?.length ?? 0) > 0;
-      const expanded = needle.length > 0 || !collapsed.has(entry.id);
+      const expanded = searching || !collapsed.has(entry.id);
       rows.push({
         id: String(entry.id),
         label: entry.path.slice(entry.path.lastIndexOf(".") + 1),

@@ -11,6 +11,8 @@ import {
   type SaveGameFieldType,
   type SaveGameMapKeyType,
   type SaveGameValue,
+  holdsSearchWords,
+  searchWords,
 } from "@haptic/core";
 import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
@@ -264,8 +266,8 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
   const touchRows = usePhoneTouchSizing();
-  const needle = query.trim().toLocaleLowerCase();
-  const fields = definition?.fields.filter((field) => `${field.name} ${fieldTypeLabel(field)}`.toLocaleLowerCase().includes(needle)) ?? [];
+  const words = searchWords(query);
+  const fields = definition?.fields.filter((field) => holdsSearchWords(`${field.name} ${fieldTypeLabel(field)}`.toLowerCase(), words)) ?? [];
   const source = linked ? dataDefinitions.find((entry) => entry.guid === stored?.dataDefinitionId) : undefined;
   // Like a new Class Variable: a generated name of the picked type, renamed inline.
   const addField = (picker: FieldPickerType) => {

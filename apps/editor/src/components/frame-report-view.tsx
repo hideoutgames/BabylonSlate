@@ -1,3 +1,4 @@
+import { holdsSearchWords, searchWords } from "@haptic/core";
 import { useState, type KeyboardEvent } from "react";
 import type { RenderFrameReport } from "@haptic/render";
 import { humanizePropertyLabel, PropertySectionTitle, SearchInput, SelectableText } from "@haptic/editor-kit";
@@ -28,7 +29,8 @@ const resourceText = (resource: RenderFrameReport["resources"][number]) => [
 export function FrameReportView({ report }: { report: RenderFrameReport }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
-  const stages = report.stages.filter(stage => `${stage.name} ${stage.kind}`.toLowerCase().includes(query.toLowerCase()));
+  const words = searchWords(query);
+  const stages = report.stages.filter(stage => holdsSearchWords(`${stage.name} ${stage.kind}`.toLowerCase(), words));
   const stage = report.stages.find(entry => entry.id === selected);
   const origin = Math.min(...report.stages.map(entry => entry.startedAtMs));
   const span = Math.max(0.001, ...report.stages.map(entry => entry.startedAtMs - origin + (entry.submissionMs ?? 0)));
