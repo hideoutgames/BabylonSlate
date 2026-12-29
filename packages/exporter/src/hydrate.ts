@@ -486,7 +486,16 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
   };
 }
 
-export function packedPlayControls(content: PackedGameContent): ControlMessage[] {
+/** What a runtime's content controls are built from: a packed game's content, or editor Play's. */
+export type PlayControlContent = {
+  readonly [Kind in "animGraphs" | "spritePayloads" | "spriteAnimationPayloads" | "behaviourTrees" | "blackboards" | "waterPayloads"
+    | "tilemapPayloads" | "tilesetPayloads" | "modelPayloads" | "complexMeshes" | "pixelsPerUnit" | "navmeshBytes"]:
+  PackedGameContent[Kind] extends Map<infer Guid, infer Payload> ? ReadonlyMap<Guid, Payload>
+    : PackedGameContent[Kind] extends Array<infer Entry> ? readonly Entry[] : PackedGameContent[Kind];
+};
+
+/** The controls that hand a runtime its content, at boot and with every later load; an empty kind has none. */
+export function packedPlayControls(content: PlayControlContent): ControlMessage[] {
   const controls: ControlMessage[] = [];
   if (content.animGraphs.length > 0) {
     controls.push({ type: "loadAnimGraphs", graphs: [...content.animGraphs] });

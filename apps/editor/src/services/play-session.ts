@@ -256,7 +256,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
 
   markPlayBootPhase("sessionStartMs");
   const boot = playSessionLoad(options, options.acquireSceneSources !== undefined);
-  const { loadControl, scripts, animGraphs } = boot;
+  const { loadControl } = boot;
   // The worker takes its boot content before the view is built, so its module, content parsing and physics
   // engine load while the Engine is created. Its messages arrive as tasks, after the handlers below are installed.
   let workerUnavailable: unknown = null;
@@ -860,7 +860,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       saveStorage,
       sourceTracker.acquireScene ? { acquireScene: sourceTracker.acquireScene } : undefined,
     );
-    ({ pauseGate, resetBoot } = bootInProcessPlay(runtime, { options, scripts, animGraphs, stopped: () => stopped }));
+    ({ pauseGate, resetBoot } = bootInProcessPlay(runtime, options, boot, () => stopped));
     options.onLog?.(
       `Play worker unavailable (${err instanceof Error ? err.message : String(err)}); using in-process.`,
       "warning",

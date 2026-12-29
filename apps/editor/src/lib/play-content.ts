@@ -1,4 +1,3 @@
-import type { ControlMessage } from "@haptic/bridge";
 import {
   modelMaterialGuids,
   normalizeAnimationPayload,
@@ -13,7 +12,6 @@ import {
 } from "@haptic/assets";
 import {
   applyTexturePixelSizeToSprite,
-  compactTilemapPayload,
   normalizeTilemapPayload,
   normalizeTilesetPayload,
   parseSpritePayload,
@@ -27,7 +25,6 @@ import {
   skyboxFaceGuids,
   text2dImageGuidsFromScene,
   waterKindForClass,
-  type CollisionTriangleMesh,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
@@ -488,83 +485,4 @@ export function playTilesetPayloadsFromGuids(
   return map;
 }
 
-function guidDocuments<T>(
-  payloads: ReadonlyMap<string, T> | undefined,
-): Array<{ guid: string; document: unknown }> {
-  if (!payloads) return [];
-  return [...payloads.entries()].map(([guid, document]) => ({ guid, document }));
-}
-
-/** Worker `loadSprites` control, or null when Play has no sprite content. */
-export function playLoadSpritesControl(
-  sprites: ReadonlyMap<string, SpritePayload> | undefined,
-  spriteAnimations: ReadonlyMap<string, SpriteAnimationPayload> | undefined,
-  pixelsPerUnit?: number,
-): {
-  type: "loadSprites";
-  sprites: Array<{ guid: string; document: unknown }>;
-  spriteAnimations: Array<{ guid: string; document: unknown }>;
-  pixelsPerUnit?: number;
-} | null {
-  if (
-    (!sprites || sprites.size === 0) &&
-    (!spriteAnimations || spriteAnimations.size === 0)
-  ) {
-    return null;
-  }
-  return {
-    type: "loadSprites",
-    sprites: guidDocuments(sprites),
-    spriteAnimations: guidDocuments(spriteAnimations),
-    ...(typeof pixelsPerUnit === "number" && pixelsPerUnit > 0
-      ? { pixelsPerUnit }
-      : {}),
-  };
-}
-
-/** Worker `loadModels` control, or null when Play has no Model payloads. */
-export function playLoadModelsControl(
-  models: ReadonlyMap<string, ModelPayload> | undefined,
-  complexMeshes?: ReadonlyMap<string, CollisionTriangleMesh>,
-): Extract<ControlMessage, { type: "loadModels" }> | null {
-  if (!models || models.size === 0) return null;
-  return {
-    type: "loadModels",
-    models: guidDocuments(models),
-    ...(complexMeshes && complexMeshes.size > 0
-      ? {
-          complexMeshes: [...complexMeshes.entries()].map(([guid, mesh]) => ({
-            guid,
-            positions: mesh.positions,
-            indices: mesh.indices,
-          })),
-        }
-      : {}),
-  };
-}
-
-/** Worker `loadTilemaps` control, or null when Play has no tile content. */
-export function playLoadTilemapsControl(
-  tilemaps: ReadonlyMap<string, TilemapPayload> | undefined,
-  tilesets: ReadonlyMap<string, TilesetPayload> | undefined,
-  pixelsPerUnit?: number,
-): {
-  type: "loadTilemaps";
-  tilemaps: Array<{ guid: string; document: unknown }>;
-  tilesets: Array<{ guid: string; document: unknown }>;
-  pixelsPerUnit?: number;
-} | null {
-  if ((!tilemaps || tilemaps.size === 0) && (!tilesets || tilesets.size === 0)) {
-    return null;
-  }
-  return {
-    type: "loadTilemaps",
-    // Chunks cross to the game worker run-length encoded; the worker decodes each once.
-    tilemaps: [...(tilemaps ?? new Map()).entries()].map(([guid, map]) => ({ guid, document: compactTilemapPayload(map) })),
-    tilesets: guidDocuments(tilesets),
-    ...(typeof pixelsPerUnit === "number" && pixelsPerUnit > 0
-      ? { pixelsPerUnit }
-      : {}),
-  };
-}
 import { foliageBatchInfos, OVERLAY_BUTTON_MATERIAL_KEYS } from "@haptic/core";

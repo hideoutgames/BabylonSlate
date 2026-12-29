@@ -2,19 +2,14 @@ import { defaultGravity } from "@haptic/core";
 import type { ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { parseAnimGraphDocument, resolveAnimGraphClips } from "@haptic/anim-graph";
-import { parseBehaviourTreeDocument, parseBlackboardDocument } from "@haptic/behaviour-tree";
+import { parseBehaviourTreeDocument } from "@haptic/behaviour-tree";
 import {
-  createPlayBootCoordinator,
-  createPlayPauseGate,
+  bootRuntimeInProcess,
   type RuntimeDriver,
   type SessionDiagnosticAggregator,
 } from "@haptic/runtime";
 import { buildParticleParameterCatalog, materialParameterTextureAssetGuids } from "@haptic/assets";
-import {
-  playLoadModelsControl,
-  playLoadSpritesControl,
-  playLoadTilemapsControl,
-} from "../lib/play-content";
+import { packedPlayControls } from "@haptic/exporter";
 import { editorThirdPartyNoticesUrl } from "../lib/public-engine-assets";
 import { snapshotVerificationRequested } from "../lib/snapshot-verification-setting";
 import type { GameWorkerHost } from "./game-worker-host";
@@ -81,13 +76,8 @@ function buildMaterialParameterCatalogCached(
 export function playSessionBootControls(options: {
   load: Extract<ControlMessage, { type: "load" }>;
   scripts?: readonly ScriptBundleEntry[];
-  animGraphs?: ReadonlyArray<{ guid: string; document: unknown }>;
-  behaviourTrees?: ReadonlyArray<{ guid: string; document: unknown }>;
-  blackboards?: ReadonlyArray<{ guid: string; document: unknown }>;
-  waters?: Extract<ControlMessage, { type: "loadWater" }> | null;
-  tilemaps?: Extract<ControlMessage, { type: "loadTilemaps" }> | null;
-  sprites?: Extract<ControlMessage, { type: "loadSprites" }> | null;
-  models?: Extract<ControlMessage, { type: "loadModels" }> | null;
+  /** The session's content controls (`packedPlayControls`). */
+  content?: readonly ControlMessage[];
   navmeshBytes?: Uint8Array | null;
   pauseOnPlay?: boolean;
 }): ControlMessage[] {
@@ -99,26 +89,7 @@ export function playSessionBootControls(options: {
       spawn: [],
     });
   }
-  if ((options.animGraphs?.length ?? 0) > 0) {
-    controls.push({
-      type: "loadAnimGraphs",
-      graphs: [...(options.animGraphs ?? [])],
-    });
-  }
-  if (
-    (options.behaviourTrees?.length ?? 0) > 0 ||
-    (options.blackboards?.length ?? 0) > 0
-  ) {
-    controls.push({
-      type: "loadBehaviourTrees",
-      trees: [...(options.behaviourTrees ?? [])],
-      blackboards: [...(options.blackboards ?? [])],
-    });
-  }
-  if (options.waters) controls.push(options.waters);
-  if (options.tilemaps) controls.push(options.tilemaps);
-  if (options.sprites) controls.push(options.sprites);
-  if (options.models) controls.push(options.models);
+  controls.push(...options.content ?? []);
   const navmesh = options.navmeshBytes;
   if (navmesh && navmesh.byteLength > 0) {
     // `load` already clones every Scene's mesh into the worker, the startup one included; asking the
@@ -245,34 +216,33 @@ export function playSessionWorkerControls(
   return playSessionBootControls({
     load: loadControl,
     scripts,
-    animGraphs,
-    behaviourTrees: options.behaviourTrees,
-    blackboards: options.blackboards,
-    waters: { type: "loadWater", waters: [...(options.waterPayloads ?? [])].map(([guid, document]) => ({ guid, document })) },
-    tilemaps: playLoadTilemapsControl(
-      options.tilemapPayloads,
-      options.tilesetPayloads,
-      options.pixelsPerUnit,
-    ),
-    sprites: playLoadSpritesControl(
-      options.spritePayloads,
-      options.spriteAnimationPayloads,
-      options.pixelsPerUnit,
-    ),
-    models: playLoadModelsControl(options.modelPayloads, options.complexMeshes),
+    content: packedPlayControls({
+      animGraphs: animGraphs ?? [],
+      behaviourTrees: options.behaviourTrees ?? [],
+      blackboards: options.blackboards ?? [],
+      waterPayloads: options.waterPayloads ?? new Map(),
+      tilemapPayloads: options.tilemapPayloads ?? new Map(),
+      tilesetPayloads: options.tilesetPayloads ?? new Map(),
+      spritePayloads: options.spritePayloads ?? new Map(),
+      spriteAnimationPayloads: options.spriteAnimationPayloads ?? new Map(),
+      modelPayloads: options.modelPayloads ?? new Map(),
+      complexMeshes: options.complexMeshes ?? new Map(),
+      pixelsPerUnit: options.pixelsPerUnit ?? 0,
+      // Sent below: the load's catalog may not hold it.
+      navmeshBytes: null,
+    }),
     navmeshBytes: options.navmeshBytes,
     pauseOnPlay: options.pauseOnPlay,
   });
 }
 
-/** Register the session's content with the in-process fallback runtime and start its Play boot. */
-export function bootInProcessPlay(inProcess: RuntimeDriver, ctx: {
-  options: PlaySessionOptions;
-  scripts: readonly ScriptBundleEntry[];
-  animGraphs: ReadonlyArray<{ guid: string; document: unknown }> | undefined;
-  stopped(): boolean;
-}): { pauseGate: ReturnType<typeof createPlayPauseGate>; resetBoot: () => void } {
-  const { options, scripts, animGraphs } = ctx;
+/** Boot the session's in-process fallback runtime from the controls its worker would have taken. */
+export function bootInProcessPlay(
+  inProcess: RuntimeDriver,
+  options: PlaySessionOptions,
+  load: PlaySessionLoad,
+  stopped: () => boolean,
+): ReturnType<typeof bootRuntimeInProcess> {
   inProcess.registerAnchors(FIXTURE_ASSET, [
     {
       line: 1,
@@ -282,68 +252,7 @@ export function bootInProcessPlay(inProcess: RuntimeDriver, ctx: {
       nodeId: FIXTURE_NODE,
     },
   ]);
-  const boot = createPlayBootCoordinator();
-  const resetBoot = () => boot.reset();
-  const pauseGate = createPlayPauseGate({
-    pause: () => inProcess.pause(),
-    resume: () => inProcess.resume(),
-  });
-  if (scripts.length > 0) {
-    // The coordinator reports a failed load and holds Play until the load settles.
-    void boot.queueScripts(inProcess, scripts, []);
-  }
-  for (const entry of animGraphs ?? []) {
-    const document = parseAnimGraphDocument(entry.document);
-    if (document) inProcess.registerAnimGraph(entry.guid, document);
-  }
-  for (const entry of options.behaviourTrees ?? []) {
-    const document = parseBehaviourTreeDocument(entry.document);
-    if (document) inProcess.registerBehaviourTree(entry.guid, document);
-  }
-  inProcess.registerWaterContent(options.waterPayloads ?? new Map());
-  for (const entry of options.blackboards ?? []) {
-    const document = parseBlackboardDocument(entry.document);
-    if (document) inProcess.registerBlackboard(entry.guid, document);
-  }
-  if (
-    (options.tilemapPayloads && options.tilemapPayloads.size > 0) ||
-    (options.tilesetPayloads && options.tilesetPayloads.size > 0)
-  ) {
-    inProcess.registerTileContent({
-      tilemaps: options.tilemapPayloads ?? new Map(),
-      tilesets: options.tilesetPayloads ?? new Map(),
-      pixelsPerUnit: options.pixelsPerUnit,
-    });
-  }
-  if (
-    (options.spritePayloads && options.spritePayloads.size > 0) ||
-    (options.spriteAnimationPayloads &&
-      options.spriteAnimationPayloads.size > 0)
-  ) {
-    inProcess.registerSpriteContent({
-      sprites: options.spritePayloads ?? new Map(),
-      spriteAnimations: options.spriteAnimationPayloads ?? new Map(),
-      pixelsPerUnit: options.pixelsPerUnit,
-    });
-  }
-  if (options.modelPayloads && options.modelPayloads.size > 0) {
-    inProcess.registerModelContent({
-      models: options.modelPayloads,
-      complexMeshes: options.complexMeshes,
-    });
-  }
-  if (options.navmeshBytes && options.navmeshBytes.byteLength > 0) {
-    boot.queueNavMesh(inProcess, options.navmeshBytes);
-  }
-  void pauseGate
-    .beginPlay((onStarted) => boot.play(inProcess, onStarted))
-    .catch((error: unknown) => {
-      if (!ctx.stopped()) inProcess.reportError(error);
-    });
-  if (options.pauseOnPlay) {
-    pauseGate.setPaused(true);
-  }
-  return { pauseGate, resetBoot };
+  return bootRuntimeInProcess(inProcess, playSessionWorkerControls(options, load), stopped);
 }
 
 /**
