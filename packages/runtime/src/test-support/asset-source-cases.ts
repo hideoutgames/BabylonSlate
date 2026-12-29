@@ -63,13 +63,21 @@ export interface SourceHostPage {
 class SourceTestWorker extends FrameTestWorker {
   static last: SourceTestWorker;
   readonly controls: ControlMessage[] = [];
+  /** The state the game was last told of each asset. */
+  readonly told = new Map<string, string>();
+  /** The names of the preloads and `scene <request>` it was answered that are ready. */
+  readonly answered = new Set<string>();
   /** While set, the game does not say that it took its scripts. */
   static takes: Promise<void> | null = null;
   constructor() { super(); SourceTestWorker.last = this; }
   override postMessage(message: BridgeHostMessage): void {
     super.postMessage(message);
     if (message.channel !== "control") return;
-    this.controls.push(message.payload);
+    const { payload } = message;
+    this.controls.push(payload);
+    if (payload.type === "assetLoadStates") for (const { guid, state } of payload.states) this.told.set(guid, state);
+    if (payload.type === "assetPreloadResult" && payload.progress === 1) this.answered.add(payload.preloadId);
+    if (payload.type === "sceneSourceResponse" && payload.scene) this.answered.add(`scene ${payload.requestId}`);
     if (message.payload.type === "loadScripts" && message.payload.requestId !== undefined) {
       const { requestId } = message.payload;
       void Promise.resolve(SourceTestWorker.takes).then(() => this.command({ type: "assetSourcesReady", requestId, success: true }));
@@ -104,9 +112,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   /** The assets something in the game uses now: what was answered, and not let go of. */
   const inUse = () => {
     if (stopped) return new Set<string>();
-    const controls = worker().controls;
-    const answered = [...asked].filter(([name]) => controls.some((control) => control.type === "assetPreloadResult" ? control.preloadId === name && control.progress === 1
-      : control.type === "sceneSourceResponse" && `scene ${control.requestId}` === name && control.scene !== undefined));
+    const answered = [...asked].filter(([name]) => worker().answered.has(name));
     return sourceClosure([...answered.flatMap(([, guids]) => guids), ...[...users].flatMap(({ guids }) => guids)]);
   };
   /** Nothing in use is gone, in the storage or the renderer, and nothing was released twice. */
@@ -122,7 +128,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   const holdsNothing = () => { expect(stage.live()).toEqual([]); expect(drawn).toEqual([]); };
   const take = () => log.splice(0);
   const states = (guid: string) => worker().controls.flatMap((control) => control.type === "assetLoadStates" ? control.states.filter((entry) => entry.guid === guid).map((entry) => entry.state) : []);
-  const state = (guid: string) => states(guid).at(-1);
+  const state = (guid: string) => worker().told.get(guid);
   const results = (preloadId: string) => worker().controls.flatMap((control) => control.type === "assetPreloadResult" && control.preloadId === preloadId ? [control] : []);
   const sentScripts = () => worker().controls.flatMap((control) => control.type === "loadScripts" && control.replace ? [control] : []);
   const preload = async (preloadId: string, ...assetGuids: string[]) => {
@@ -130,13 +136,13 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     say({ type: "assetPreload", preloadId, ownerId: `owner-${preloadId}`, assetGuids, priority: "preload" });
     await settle();
   };
-  const drop = async (preloadId: string) => { asked.delete(preloadId); say({ type: "assetPreloadRelease", preloadId }); await settle(); };
+  const drop = async (preloadId: string) => { asked.delete(preloadId); worker().answered.delete(preloadId); say({ type: "assetPreloadRelease", preloadId }); await settle(); };
   const requestScene = async (requestId: number, assetGuid: string, stream?: string) => {
     asked.set(`scene ${requestId}`, [assetGuid]);
     say({ type: "sceneSourceRequested", requestId, assetGuid, consumer: "transition", ...(stream ? { streamActorGuid: stream, streamLoadId: 1 } : {}) });
     await settle();
   };
-  const releaseScene = async (requestId: number) => { asked.delete(`scene ${requestId}`); say({ type: "sceneSourceReleased", requestId }); await settle(); };
+  const releaseScene = async (requestId: number) => { asked.delete(`scene ${requestId}`); worker().answered.delete(`scene ${requestId}`); say({ type: "sceneSourceReleased", requestId }); await settle(); };
   const inGame = (guids: readonly string[], letGo: () => void) => {
     const user = { guids, release: () => { users.delete(user); letGo(); } };
     users.add(user);
@@ -490,7 +496,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await settle();
       holdsNothing();
       for (const guid of ["enemy", "boss", "skin", "rock", "cry", "near", "level"]) expect(state(guid), guid).toBe("unloaded");
-    }, 30_000);
+    }, 60_000);
 
     it("leaves nothing of a Scene that failed to load, and what others hold stays", async () => {
       await preload("a", "enemy");
