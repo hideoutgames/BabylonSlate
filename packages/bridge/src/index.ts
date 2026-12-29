@@ -105,6 +105,7 @@ export {
 export { dynamicMeshTransferables } from "./dynamic-mesh-transfers";
 export { controlTransferables } from "./control-transfers";
 export { dispatchCommandBatch } from "./command-batch";
+export { gameLoadControl, type GameLoad } from "./game-load";
 
 export { RUNTIME_VISIBILITY_TYPE_ID, runtimeIdentityKey } from "./runtime-inspector";
 export type { RuntimeObjectIdentity, RuntimeInspectorValue, RuntimePropertyCapability, RuntimePropertyDescriptor, RuntimeIdentityRow, RuntimeIdentityCursor, RuntimeInspectorAction, RuntimeInspectorRequest, RuntimeInspectorPayload, RuntimeInspectorResult } from "./runtime-inspector";

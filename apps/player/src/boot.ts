@@ -5,7 +5,7 @@ import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { applySnapshotTick, createSessionBoundaryClient, endGameWorker, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
+import { applySnapshotTick, createSessionBoundaryClient, endGameWorker, gameLoadControl, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
 import { encodeInputEvents } from "@haptic/input";
 import { attachInputCapture } from "@haptic/input/dom";
@@ -510,12 +510,14 @@ function initializePlayer(
   }));
   // The game's Global Parameter defaults, which its Materials and Particle Graphs draw until set.
   setGlobalParameterCatalog(content.globalParameterCatalog);
-  const loadControl = {
-    sessionMode: options.previewDiagnostics ? "preview" as const : "play" as const,
+  const loopGuard = loopGuardLoadFields(manifest);
+  const loadControl = gameLoadControl({
+    sessionMode: options.previewDiagnostics ? "preview" : "play",
     sessionGeneration: 0,
-    ...sessionFrameCap,
+    frameCap: sessionFrameCap.frameCap,
+    frameCapAutomatic: sessionFrameCap.frameCapAutomatic,
     // The view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
-    frameSource: "host" as const,
+    frameSource: "host",
     garbageCollectionIntervalSeconds: manifest.garbageCollectionIntervalSeconds,
     physicsRate: manifest.physicsRate,
     maxPhysicsStepsPerFrame: manifest.maxPhysicsStepsPerFrame,
@@ -528,7 +530,6 @@ function initializePlayer(
     seed: newSessionSeed(),
     thirdPartyNoticesUrl: pageFileUrl("legal/THIRD-PARTY-NOTICES.txt"),
     saveGame: manifest.saveGame,
-    type: "load" as const,
     sceneAssetGuid: startup,
     scene,
     physicsWorld: manifest.physicsWorld,
@@ -542,9 +543,10 @@ function initializePlayer(
     focusNavigation: manifest.focusNavigation,
     sceneLayerPostProcessStack: manifest.sceneLayerPostProcessStack,
     pixelsPerUnit: content.pixelsPerUnit,
-    ...(pixelMatched ? { pixelMatchedCameras: true } : {}),
+    pixelMatchedCameras: pixelMatched || undefined,
     texturePixelSizes: Object.fromEntries(content.texturePixelSizes),
     // This page measures the layout fonts once its Font faces load, after the game starts (below): layers wait for them.
+    text2dLayoutFonts: undefined,
     text2dLayoutFontsPending: true,
     gravity: scene.settings.gravity,
     collisionPresets: manifest.collisionPresets,
@@ -559,12 +561,14 @@ function initializePlayer(
       return classId ? [[classId, entry.guid]] : [];
     })),
     consoleCommands: manifestConsoleCommands(manifest, game.scripts),
-    ...(manifest.extensionLibraries?.length ? { extensionLibraries: manifest.extensionLibraries } : {}),
-    ...(game.acquireScene ? { sceneCatalog: manifest.assets.filter(entry => entry.type === "Scene").map(entry => ({ guid: entry.guid, name: entry.name ?? entry.guid })) } : {}),
+    extensionLibraries: manifest.extensionLibraries?.length ? manifest.extensionLibraries : undefined,
+    sceneCatalog: game.acquireScene ? manifest.assets.filter(entry => entry.type === "Scene").map(entry => ({ guid: entry.guid, name: entry.name ?? entry.guid })) : undefined,
     sceneLayers,
     sceneNavmeshBytes: Object.fromEntries(content.navmeshByScene),
-    ...(content.componentChunks.size > 0 ? { sceneComponentChunks: Object.fromEntries(content.componentChunks) } : {}),
-    ...loopGuardLoadFields(manifest),
+    sceneComponentChunks: content.componentChunks.size > 0 ? Object.fromEntries(content.componentChunks) : undefined,
+    includeDebugCommands: loopGuard.includeDebugCommands,
+    infiniteLoopDetection: loopGuard.infiniteLoopDetection,
+    loopCount: loopGuard.loopCount,
     // Export compiles with stripDevelopmentOnly exactly when bundleDebugger is false: trace and cursor debug lines go with it.
     traceDebugDraw: manifest.bundleDebugger,
     audioAssetGuids: manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
@@ -574,7 +578,14 @@ function initializePlayer(
     renderTargets: Object.fromEntries(content.renderTargets),
     renderTargetTextures: Object.fromEntries(content.renderTargetTextures),
     animClipCatalog: content.animClipCatalog,
-  };
+    // Editor sessions only: Simulation's edits, errors and breakpoints, what the package leaves out, and a debugging aid.
+    deferMaterialEdits: undefined,
+    simulationAssetGuids: undefined,
+    pauseOnErrors: undefined,
+    breakpoints: undefined,
+    unpackagedAssetCatalog: undefined,
+    verifySnapshotPublishes: undefined,
+  });
 
   let ticks = 0;
   let lastWorkerTickIndex = 0;
