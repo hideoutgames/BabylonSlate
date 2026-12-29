@@ -556,13 +556,15 @@ const worldFlag = (mesh: AbstractMesh): number => (mesh as unknown as { _worldMa
 
 /** The record of the level `member`, whose source has automatic levels, draws; nothing is selected yet for a new one. */
 export function memberLevel(member: InstancedMesh): MemberLevel {
-  const { members } = lodsFor(member.getScene());
-  let record = members.get(member);
-  if (record?.member !== member) {
-    record = { member, view: null, stamp: 0, matrix: 0, binding: null, level: 0, drawn: member.sourceMesh };
-    members.set(member, record);
-    member.onDisposeObservable.addOnce(() => { if (members.get(member) === record) members.set(member, undefined); });
-  }
+  const { members } = lodsFor(member.getScene()), record = members.get(member);
+  return record?.member === member ? record : keepMember(members, member);
+}
+
+/** Apart from `memberLevel`, which each pass asks of every member: what a closure here captures is allocated at every call. */
+function keepMember(members: NodeTable<MemberLevel>, member: InstancedMesh): MemberLevel {
+  const record: MemberLevel = { member, view: null, stamp: 0, matrix: 0, binding: null, level: 0, drawn: member.sourceMesh };
+  members.set(member, record);
+  member.onDisposeObservable.addOnce(() => { if (members.get(member) === record) members.set(member, undefined); });
   return record;
 }
 
@@ -606,8 +608,11 @@ export function isAutoLodSelector(selector: unknown): boolean {
 }
 
 function lodsFor(scene: Scene): SceneLods {
-  const lods = sceneLods.get(scene);
-  if (lods) return lods;
+  return sceneLods.get(scene) ?? keepLods(scene);
+}
+
+/** Apart from `lodsFor`, which each pass asks for every member: what a closure here captures is allocated at every call. */
+function keepLods(scene: Scene): SceneLods {
   const state: SceneLods = { bindings: new Set(), masters: new WeakMap(), members: new NodeTable() };
   sceneLods.set(scene, state);
   // Babylon consults the Scene selector in direct Scene.render calls and in

@@ -1,7 +1,7 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
-import { isTwoDViewCamera, unfittedCameraPlanes } from "./ortho-depth-fit";
+import { isTwoDViewCamera, unfittedCameraFar } from "./ortho-depth-fit";
 
 /** The haze an Atmosphere shows at the horizon, linear: away from the sun, and what the sun's glow adds towards it. */
 export interface SkyFogColors {
@@ -105,7 +105,7 @@ export function skyHaze(scene: Scene): SkyFogColors | null {
  * So thin fog hazes the sky as little as the far ground before it, and the thinnest leaves both as they are.
  */
 export function skyHazeAmount(scene: Scene): number {
-  const camera = scene.activeCamera, far = camera ? unfittedCameraPlanes(camera).far : 0;
+  const camera = scene.activeCamera, far = camera ? unfittedCameraFar(camera) : 0;
   // A far plane of 0 is none: the view never ends.
   const distance = far > 0 ? far : Infinity, { fogMode, fogDensity, fogStart, fogEnd } = scene;
   const kept = fogMode === Scene.FOGMODE_LINEAR ? (fogEnd - distance) / (fogEnd - fogStart)
