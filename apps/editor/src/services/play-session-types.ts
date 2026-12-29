@@ -265,6 +265,8 @@ export type PlaySessionOptions = {
   audioAssetGuids?: string[];
   acquireSceneSources?: PlaySceneSourceLoader;
   acquireAssetSources?: PlayAssetSourceLoader;
+  /** Whether what Play started with is still as it was read; false once one of its assets was saved. */
+  initialSourcesCurrent?: () => boolean;
   releaseInitialSources?: () => void | ControlMessage[];
   sessionSources?: SceneSourceAssets;
   getAssetLoadState?: (guid: string) => import("@haptic/core").RuntimeAssetLoadState;

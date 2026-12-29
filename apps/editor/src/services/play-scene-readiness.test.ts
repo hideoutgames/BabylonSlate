@@ -125,4 +125,22 @@ describe("Play Scene readiness", () => {
     expect(hostDiagnostics.push).not.toHaveBeenCalled();
     readiness.dispose();
   });
+
+  it("shows the first Scene as it was loaded again, not as Play started with it", () => {
+    const started = createDefaultScene(), saved = { ...createDefaultScene(), actors: [] };
+    const loadScene = vi.fn(), releaseInitialSources = vi.fn();
+    const preparedScenes = new Map<string, unknown>();
+    const readiness = createPlaySceneReadiness({
+      handle: { loadScene, applySceneEnvironment() {}, resetAudioSession() {}, resetParticleSession() {}, engine: {} } as unknown as EngineHandle,
+      options: { sceneAssetGuid: "world", scene: started, acquireSceneSources: vi.fn() } as unknown as PlaySessionOptions,
+      sources: { preparedScenes, preparedSceneReverbs: new Map(), releaseInitialSources } as unknown as PlaySourceTracker,
+      hostDiagnostics: { push: vi.fn() } as unknown as SessionDiagnosticAggregator, worker: () => null, runtime: () => null,
+    });
+    readiness.receive({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 1 });
+    preparedScenes.set("world", saved);
+    readiness.receive({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 2 });
+    expect(loadScene.mock.lastCall![0]).toBe(saved);
+    expect(releaseInitialSources).not.toHaveBeenCalled();
+    readiness.dispose();
+  });
 });
