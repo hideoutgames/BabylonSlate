@@ -59,3 +59,10 @@ describe("inline numeric default storage", () => {
     expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:InputBinding" }), {}, { Key: "Space" })).toBeUndefined();
   });
 });
+
+it("stores a Data Tree Entry with its entry's id, and drops keys the value does not have", () => {
+  const entry = pin({ kind: "structRef", guid: "engine:DataTreeEntry" });
+  expect(inlinePinDefaultStorageValue(entry, {}, { Tree: "items", Entry: "Weapons/Sword", EntryId: "e-sword", Extra: 1 }))
+    .toEqual({ Tree: "items", Entry: "Weapons/Sword", EntryId: "e-sword" });
+  expect(inlinePinDefaultStorageValue(entry, {}, { Tree: "items", Entry: "Weapons/Sword" })).toEqual({ Tree: "items", Entry: "Weapons/Sword" });
+});

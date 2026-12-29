@@ -8,7 +8,7 @@ import { enumMemberId, slotValueForRuntime } from "./type-member-values";
 import { defaultValueLiteral, type PinType } from "./types";
 
 /** The project's Enums, Structures and Data Definitions, as its documents store them; engine ones need no entry. */
-export type DefaultSchemas = Pick<TypeSchemas, "enums" | "structs" | "dataDefinitions">;
+export type DefaultSchemas = Pick<TypeSchemas, "enums" | "structs" | "dataDefinitions" | "dataEntryPaths">;
 
 function structFields(guid: string, schemas: DefaultSchemas | undefined): readonly StructField[] | undefined {
   return (schemas?.structs[guid] ?? schemas?.dataDefinitions?.[guid] ?? ENGINE_STRUCTS.find((entry) => entry.id === guid))?.fields;

@@ -13,6 +13,8 @@ import {
   isEditorOnlyAsset,
   isInputAssetType,
   isFolderWithin,
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID,
+  normalizeDataTreeEntryRef,
   normalizeAlwaysPackageFolders,
   normalizeAssetFolderPath,
   materialParameterTextureGuidsFromGraph,
@@ -445,10 +447,14 @@ export function collectExportReachability(
         refs.add(payload.dataDefinitionId);
       }
       if (asset.type === "SaveGame" && typeof payload === "object" && "fields" in payload && Array.isArray(payload.fields)) {
-        for (const field of payload.fields as Array<{ type?: string; defaultValue?: unknown }>) {
-          if (field.type !== "asset") continue;
+        for (const field of payload.fields as Array<{ type?: string; structId?: string; defaultValue?: unknown }>) {
+          const entries = field.type === "struct" && field.structId === ENGINE_DATA_TREE_ENTRY_STRUCT_ID;
+          if (field.type !== "asset" && !entries) continue;
           const values = Array.isArray(field.defaultValue) ? field.defaultValue : [field.defaultValue];
-          for (const value of values) if (typeof value === "string" && value) refs.add(value);
+          for (const stored of values) {
+            const value = entries ? normalizeDataTreeEntryRef(stored).Tree : stored;
+            if (typeof value === "string" && value) refs.add(value);
+          }
         }
       }
       if (["DataDefinition", "DataTree", "Structure", "Enum"].includes(asset.type)) {

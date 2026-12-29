@@ -1,4 +1,4 @@
-import { normalizePaletteColorValue, normalizeTag, normalizeTagContainer } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, normalizeDataTreeEntryRef, normalizePaletteColorValue, normalizeTag, normalizeTagContainer } from "@haptic/core";
 import {
   pinDefaultAsBoolean,
   pinDefaultAsNumber,
@@ -58,6 +58,7 @@ export function inlinePinDefaultStorageValue(pin: SerializedPin, nodeData: Recor
     case "structRef":
       if (type.guid === "engine:TagContainer") return normalizeTagContainer(value);
       if (type.guid === "engine:InputType") return inputTypeLiteral(value);
+      if (type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) return normalizeDataTreeEntryRef(value);
       // An Input Binding's picker sets its Input and keeps the binding's other fields.
       if (type.guid === "engine:InputBinding") {
         const input = isRecord(value) ? inputTypeLiteral(value.Input) : undefined;

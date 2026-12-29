@@ -1,4 +1,5 @@
 import {
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID,
   createDataTreeEntry,
   buildDataTreeIndex,
   softLoadingProperty,
@@ -418,6 +419,12 @@ function projectFieldValue(
   if (field.typeId === "struct") {
     const nested = structureSchema(schemas, field.typeClassId);
     if (!nested) issue(issues, "missing-structure", path, "Choose an existing Data Definition or engine type for this field.");
+    if (nested && record(value) && field.typeClassId === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) {
+      // One value: its fields are checked, and the entry's id beside them is no field the Definition lost.
+      const { EntryId, ...declared } = value;
+      const projected = projectFields(nested.fields, [], declared, schemas, issues, options, path, depth + 1);
+      return EntryId === undefined ? projected : { ...projected, EntryId };
+    }
     if (nested && record(value)) return projectFields(nested.fields, previous?.fields ?? [], value, schemas, issues, options, path, depth + 1);
   }
   return value;
@@ -641,7 +648,8 @@ function reconcileFieldValue(
     });
     return { value: result, ...(fields ? { fields } : {}), ...(keyFields ? { keyFields } : {}) };
   }
-  const nested = field.typeId === "struct" ? structureSchema(schemas, field.typeClassId) : undefined;
+  // A Data Tree Entry is one value: the entry's id beside its fields is kept and reported as no change.
+  const nested = field.typeId === "struct" && field.typeClassId !== ENGINE_DATA_TREE_ENTRY_STRUCT_ID ? structureSchema(schemas, field.typeClassId) : undefined;
   if (nested && record(value)) {
     const result = reconcileFields(nested.fields, previous?.fields ?? [], value, schemas, changes, issues, path, previousPath,
       new Set([...visiting, field.typeClassId!]), depth + 1, mode);

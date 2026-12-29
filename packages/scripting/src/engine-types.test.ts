@@ -46,3 +46,10 @@ it("exposes native input asset references and readable runtime binding labels", 
     ENGINE_STRUCTS.find((entry) => entry.id === "engine:InputBinding")?.fields,
   ).toContainEqual({ id: "engine:InputBinding.Label", name: "Label", typeId: "string", defaultValue: "" });
 });
+
+it("offers a Data Tree Entry whose Tree picks Data Trees only, and whose fields never include the entry's id", () => {
+  const schema = mergeEngineTypeSchemas().structs["engine:DataTreeEntry"];
+  expect(schema?.name).toBe("Data Tree Entry");
+  expect(schema?.fields.map(({ name, typeId, typeClassId, defaultValue }) => [name, typeId, typeClassId, defaultValue]))
+    .toEqual([["Tree", "asset", "DataTree", ""], ["Entry", "string", undefined, ""]]);
+});

@@ -275,3 +275,15 @@ describe("Data Definition and owned entry reference lifecycle", () => {
       .toEqual({ "default:definition": "", "default:entryPath": "weapon" });
   });
 });
+
+it("lists a Data Tree Entry's tree, follows it through an import and clears the whole value with a deleted tree", () => {
+  const value = { Tree: "items", Entry: "Weapons/Sword", EntryId: "e-sword" };
+  const quiver = { kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "bow", parentId: null, name: "Bow",
+    schema: [{ id: "f-ammo", name: "Ammo", typeId: "struct", typeClassId: "engine:DataTreeEntry" }], values: { "f-ammo": value } }] };
+  expect(dataAssetDependencies("DataTree", quiver)).toEqual(["items"]);
+  const [mapped, items] = remapImportResultGuids([imported("DataTree", "quiver", quiver), imported("DataTree", "items", {})], new Set(["items"]));
+  expect(items!.guid).not.toBe("items");
+  expect(body(mapped!)).toMatchObject({ entries: [{ values: { "f-ammo": { ...value, Tree: items!.guid } } }] });
+  expect(clearDeletedAssetRefs(quiver, new Set(["items"])).value.entries[0]!.values).toEqual({ "f-ammo": { Tree: "", Entry: "" } });
+  expect(clearDeletedAssetRefs(quiver, new Set(["other"])).changed).toBe(false);
+});
