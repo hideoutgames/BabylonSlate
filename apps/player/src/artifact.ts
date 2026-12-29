@@ -196,7 +196,7 @@ export async function loadGameFromFiles(
     const expected = entry.byteLength;
     const length = response.headers.get("Content-Length");
     if (expected !== undefined && length !== null && !response.headers.has("Content-Encoding") && Number(length) !== expected) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => {});
       throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${length}).`);
     }
     if (expected === undefined || !response.body) {
@@ -218,7 +218,7 @@ export async function loadGameFromFiles(
         offset += chunk.value.byteLength;
         for (const arrival of arrivals) arrival(entry.guid, offset);
       }
-      if (offset !== expected) throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${offset}).`);
+      if (offset !== expected) throw new Error(`${named(entry)} arrived incomplete: its data file ${entry.path} ended after ${offset} of ${expected} bytes.`);
       return bytes;
     } catch (error) { await reader.cancel().catch(() => {}); throw error; }
     finally { reader.releaseLock(); }
@@ -235,7 +235,7 @@ export async function loadGameFromFiles(
     else if (entry.path && fetchAsset && options.baseUrl) {
       const response = await fetchAsset(new URL(entry.path, options.baseUrl).href, { signal })
         .catch((error: unknown) => { throw downloadError(entry, signal, error); });
-      if (!response.ok) throw new Error(`${named(entry)} has no data file ${entry.path} where the game is hosted (HTTP ${response.status}).`);
+      if (!response.ok) throw new Error(`${named(entry)} could not be downloaded: where the game is hosted, its data file ${entry.path} was not handed out (HTTP ${response.status}).`);
       accounted = true;
       bytes = await readResponse(entry, response, signal);
     } else throw new Error(`${named(entry)} has no data file${entry.path ? ` ${entry.path}` : ""} in this export.`);
