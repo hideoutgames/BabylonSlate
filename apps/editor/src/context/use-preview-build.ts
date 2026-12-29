@@ -21,7 +21,7 @@ import {
   createPreviewSaveStorageHost,
   createPreviewAssetServer,
 } from "@haptic/exporter";
-import { GAME_WORKER_STOP_TIMEOUT_MS } from "@haptic/bridge";
+import { GAME_PAGE_STOP_TIMEOUT_MS } from "@haptic/bridge";
 import type { SessionReportEntry } from "@haptic/runtime";
 import { createSaveGameStorage } from "@haptic/vfs";
 import type { PreviewPreparePhase } from "../components/preparing-preview-dialog";
@@ -153,8 +153,8 @@ export function usePreviewBuild({
       }, 100);
     };
     // The game's end (Event On End, its saves) runs in the frame: the frame and its save host stay until the player says
-    // it is over, or for as long as Play waits for a worker that never does.
-    const timeout = window.setTimeout(() => previewCloseRef.current?.(), GAME_WORKER_STOP_TIMEOUT_MS);
+    // it is over, or for a little longer than the player waits for a worker that never does.
+    const timeout = window.setTimeout(() => previewCloseRef.current?.(), GAME_PAGE_STOP_TIMEOUT_MS);
     previewCloseRef.current = close;
     const player = previewIframeRef.current?.contentWindow;
     player?.postMessage({ type: PREVIEW_STOP_MESSAGE }, previewOriginRef.current);
