@@ -3,7 +3,7 @@ import { ChevronDownIcon, FolderTreeIcon } from "lucide-react";
 import { SearchDialog } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
-import { normalizeDataTreeEntryRef, resolveDataTreeEntryRef, type DataTreeEntryRef } from "@haptic/core";
+import { dataTreeEntryRefWithEntry, normalizeDataTreeEntryRef, resolveDataTreeEntryRef, type DataTreeEntryRef } from "@haptic/core";
 import { useDataEntryPaths, useDataTrees } from "../context/data-tree-catalog-context";
 import type { DataGraphTreeEntry } from "../lib/data-graph";
 
@@ -58,10 +58,8 @@ export function DataTreeEntryValueField({ value, onChange, label = "Entry", disa
 }) {
   const ref = normalizeDataTreeEntryRef(value);
   const entries = useDataTrees().find((tree) => tree.guid === ref.Tree)?.entries ?? [];
-  const { path } = resolveDataTreeEntryRef(ref, useDataEntryPaths());
+  const paths = useDataEntryPaths();
+  const { path } = resolveDataTreeEntryRef(ref, paths);
   return <DataTreeEntryField value={path} entries={entries} disabled={disabled || !ref.Tree} hideLabel label={label} id={id} testId={testId}
-    onChange={(picked) => {
-      const entry = entries.find((candidate) => candidate.path === picked);
-      if (entry) onChange({ Tree: ref.Tree, Entry: entry.path, EntryId: entry.id });
-    }} />;
+    onChange={(picked) => onChange(dataTreeEntryRefWithEntry(ref.Tree, { Entry: picked }, paths))} />;
 }

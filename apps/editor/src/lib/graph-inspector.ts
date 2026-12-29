@@ -1,6 +1,6 @@
 import {
   ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
-  ENGINE_DATA_TREE_ENTRY_STRUCT_ID, dataTreeEntryRefWithTree, normalizeDataTreeEntryRef,
+  ENGINE_DATA_TREE_ENTRY_STRUCT_ID, dataTreeEntryRefWithEntry, dataTreeEntryRefWithTree, normalizeDataTreeEntryRef, type DataTreeEntryRef,
 } from "@haptic/core";
 import { createElement } from "react";
 import { DataTreeEntryValueField } from "../components/data-tree-entry-picker";
@@ -321,7 +321,8 @@ function dataTreeEntryRows(
     {
       kind: "custom", id: `${id}:Entry`, label: named("Entry"),
       value: { Entry, ...(EntryId ? { EntryId } : {}) }, defaultValue: { Entry: "" },
-      onChange: (entry) => onChange(normalizeDataTreeEntryRef({ Tree: ref.Tree, ...entry as object })),
+      // A default of the level above may name an entry of another Tree than this value's.
+      onChange: (entry) => onChange(dataTreeEntryRefWithEntry(ref.Tree, entry as DataTreeEntryRef, mapping.schemas?.dataEntryPaths)),
       render: (control) => createElement(DataTreeEntryValueField, {
         id: control.id, label: control.name, disabled: control.disabled, testId: `property-${id}:Entry`, value: ref, onChange,
       }),
