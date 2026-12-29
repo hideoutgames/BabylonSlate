@@ -82,7 +82,9 @@ function journalOf(target: object): Journal | undefined {
  * entry no reader has reached yet joins that entry). Readers keep their own cursors; entries all have read are dropped.
  */
 class Journal {
-  readonly nodes: Node[] = [];
+  /** Entries 0 to `count`; past them empty places kept for later ones, since a list cut short grows afresh every frame. */
+  readonly nodes: (Node | null)[] = [];
+  count = 0;
   /** The absolute position of each node's last entry, which holds only while the log has the node there. */
   private readonly places = new NodeTable<number>();
   readonly kinds: number[] = [];
@@ -95,7 +97,7 @@ class Journal {
   wanted = 0;
 
   get end(): number {
-    return this.base + this.nodes.length;
+    return this.base + this.count;
   }
 
   note(node: Node, kinds: number): void {
@@ -109,7 +111,7 @@ class Journal {
       this.kinds[index] = this.kinds[index]! | kind;
       return;
     }
-    if (this.nodes.length >= MAX_ENTRIES) {
+    if (this.count >= MAX_ENTRIES) {
       // Only the readers in the older half lose entries, not one that is merely between its drains: the log drops that
       // half for them, so it is dropped whole at most once per half a log of changes.
       const kept = this.base + MAX_ENTRIES / 2;
@@ -117,15 +119,14 @@ class Journal {
       this.settle();
     }
     this.places.set(node, this.end);
-    this.nodes.push(node);
-    this.kinds.push(kind);
+    this.nodes[this.count] = node;
+    this.kinds[this.count++] = kind;
   }
 
   clear(): void {
     this.base = this.end;
     this.frontier = this.base;
-    this.nodes.length = 0;
-    this.kinds.length = 0;
+    this.shorten(0);
   }
 
   /** After a reader moved or lost its place: drops what every reader that still has one has read. */
@@ -143,17 +144,22 @@ class Journal {
     if (lowest >= this.end) this.clear();
     // Readers that drain at different points of a frame, with changes noted in between, may never all be caught up at
     // once: what they have all read goes once it is most of the log.
-    else if (lowest - this.base >= TRIM_ENTRIES && (lowest - this.base) * 2 >= this.nodes.length) this.trim(lowest - this.base);
+    else if (lowest - this.base >= TRIM_ENTRIES && (lowest - this.base) * 2 >= this.count) this.trim(lowest - this.base);
   }
 
   /** Drops the first `count` entries, which every reader has read. */
   private trim(count: number): void {
     const { nodes, kinds } = this;
-    nodes.copyWithin(0, count);
-    kinds.copyWithin(0, count);
-    nodes.length -= count;
-    kinds.length -= count;
+    nodes.copyWithin(0, count, this.count);
+    kinds.copyWithin(0, count, this.count);
+    this.shorten(this.count - count);
     this.base += count;
+  }
+
+  /** Keeps the first `count` entries. A place given up holds no node, which may be disposed long before it is used again. */
+  private shorten(count: number): void {
+    this.nodes.fill(null, count, this.count);
+    this.count = count;
   }
 }
 
@@ -196,7 +202,7 @@ class Reader implements RenderChangeReader {
       return false;
     }
     // Read the length each time: a visit may note further changes, which this drain then also reads.
-    for (let at = this.cursor - journal.base; at < journal.nodes.length; at++) {
+    for (let at = this.cursor - journal.base; at < journal.count; at++) {
       const kinds = journal.kinds[at]! & this.kinds;
       if (kinds) visit(journal.nodes[at]!, kinds);
     }
@@ -259,7 +265,7 @@ export function renderChangeJournalStats(scene: Scene): { entries: number; reade
     if (reader.overflowed) overflowed += 1;
     else maxLag = Math.max(maxLag, journal.end - reader.cursor);
   }
-  return { entries: journal.nodes.length, readers: journal.readers.size, maxLag, overflowed };
+  return { entries: journal.count, readers: journal.readers.size, maxLag, overflowed };
 }
 
 /** Records a change of Haptic-owned state that no Babylon write reaches (`RenderChange.Other` unless `kinds` says). */
