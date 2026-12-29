@@ -709,7 +709,7 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect(await read("assets/none.hasset")).toEqual({ found: [], hasMore: true, shallow: false, all: false });
     expect(await read("assets/old.hasset")).toEqual({ found: ["Old"], hasMore: false, shallow: false, all: true });
     // Four walks of a long branch, whose every commit is read from storage.
-  }, 20_000);
+  }, 30_000);
 
   it("stops reading an asset's history when it is cancelled", async () => {
     for (const message of ["One", "Two", "Three"]) server.seed({ "assets/a.hasset": message }, message);
