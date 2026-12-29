@@ -27,6 +27,7 @@ import { _WebAudioMainOut } from "@babylonjs/core/AudioV2/webAudio/webAudioMainO
 import { _WebAudioStaticSound } from "@babylonjs/core/AudioV2/webAudio/webAudioStaticSound";
 import { _WebAudioStreamingSound } from "@babylonjs/core/AudioV2/webAudio/webAudioStreamingSound";
 import { Camera } from "@babylonjs/core/Cameras/camera";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -82,6 +83,7 @@ import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { ThinDepthPeelingRenderer } from "@babylonjs/core/Rendering/thinDepthPeelingRenderer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -423,8 +425,10 @@ const INVENTORY: Record<string, Row[]> = {
   ],
   "ktx2-image.ts": [method("KhronosTextureContainer2", "_decodeAsync", 2)],
   "landscape-mesh.ts": [field("SubMesh", "_id", "number")],
-  // Every pass that culls by winding asks a mesh's own answer, which stands in for its class's under a cage that mirrors.
-  "lattice-deformer-binding.ts": [field("AbstractMesh", "_masterMesh", "null"), method("AbstractMesh", "_getWorldMatrixDeterminant", 0)],
+  // That they exist; that Babylon's passes ask the mesh itself for them is checked below ("a mesh's own answers").
+  "lattice-deformer-binding.ts": [
+    field("AbstractMesh", "_masterMesh", "null"), method("AbstractMesh", "_getWorldMatrixDeterminant", 0), method("Mesh", "_getDrawSideOrientation"),
+  ],
   "lattice-deformer-block.ts": [method("NodeMaterialBlock", "_deserialize", 4)],
   "lattice-deformer-native.ts": [method("MaterialPluginBase", "_enable"), referenced("MaterialPluginBase", "_material")],
   "lattice-deformer.ts": [field("AbstractMesh", "_masterMesh", "null")],
@@ -912,5 +916,72 @@ describe("Babylon 9.40 CPU particle vertex layout", () => {
       expect([layout._vertexData[base + 8], layout._vertexData[base + 9]]).toEqual([6, 10]);
     }
     system.dispose();
+  });
+});
+
+/**
+ * A Lattice cage that mirrors a mesh stands in for methods of that one mesh (`setMeshWindingTurned`). Each case gives a
+ * mesh an own property and checks that Babylon follows it: a pass that kept the determinant, or asked the class,
+ * would cull the wrong side with no other sign.
+ */
+describe("a mesh's own answers about its winding, which Babylon's passes ask", () => {
+  type Winding = { _getWorldMatrixDeterminant(): number; _getDrawSideOrientation(material: StandardMaterial, effective?: AbstractMesh): number };
+  const own = (mesh: AbstractMesh) => mesh as unknown as Winding;
+  function fixture() {
+    const engine = new NullEngine(), scene = new Scene(engine);
+    scene.activeCamera = new FreeCamera("camera", new Vector3(0, 0, -10), scene);
+    scene.updateTransformMatrix(true);
+    const box = MeshBuilder.CreateBox("box", {}, scene), material = new StandardMaterial("material", scene);
+    box.material = material;
+    const states = vi.spyOn(engine, "setState");
+    /** Whether the last draw `draw` made was told to turn the winding round. */
+    const reversed = (draw: () => void) => {
+      states.mockClear();
+      scene.incrementRenderId();
+      draw();
+      expect(states).toHaveBeenCalled();
+      return states.mock.calls.at(-1)![3];
+    };
+    return { engine, scene, box, material, reversed };
+  }
+
+  it("Mesh.render turns the winding for a negative determinant of the mesh it draws, by the mesh's own side", async () => {
+    const { engine, box, material, reversed } = fixture();
+    await material.forceCompilationAsync(box);
+    const draw = () => { box.render(box.subMeshes[0]!, false); };
+    const plain = reversed(draw), side = own(box)._getDrawSideOrientation(material);
+    own(box)._getWorldMatrixDeterminant = () => -1;
+    expect(own(box)._getDrawSideOrientation(material)).not.toBe(side);
+    expect(reversed(draw)).toBe(!plain);
+    own(box)._getDrawSideOrientation = () => side;
+    expect(reversed(draw)).toBe(plain);
+    engine.dispose();
+  });
+
+  it("ShadowGenerator turns the winding for a negative determinant of the mesh it draws", () => {
+    const { engine, scene, box, reversed } = fixture();
+    const generator = new ShadowGenerator(64, new DirectionalLight("sun", new Vector3(0, -1, 0), scene));
+    const shadow = generator as unknown as { _renderSubMeshForShadowMap(subMesh: SubMesh): void };
+    const draw = () => shadow._renderSubMeshForShadowMap(box.subMeshes[0]!);
+    const plain = reversed(draw);
+    own(box)._getWorldMatrixDeterminant = () => -1;
+    expect(reversed(draw)).toBe(!plain);
+    engine.dispose();
+  });
+
+  it("InstancedMesh._activate batches an instance while its answer and its source's have one sign", () => {
+    const { engine, scene, box } = fixture();
+    const instance = box.createInstance("instance");
+    const alone = () => {
+      instance.getLOD(scene.activeCamera!);
+      instance._activate(scene.getRenderId(), false);
+      return instance._internalAbstractMeshDataInfo._actAsRegularMesh;
+    };
+    expect(alone()).toBe(false);
+    own(instance)._getWorldMatrixDeterminant = () => -1;
+    expect(alone()).toBe(true);
+    own(box)._getWorldMatrixDeterminant = () => -1;
+    expect(alone()).toBe(false);
+    engine.dispose();
   });
 });
