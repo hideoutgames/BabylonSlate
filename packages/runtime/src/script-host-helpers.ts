@@ -1,7 +1,7 @@
 import { SaveGameError, type SaveGameResult, type SaveGameService } from "@haptic/core";
 import { Actor, ActorComponent, Scene, SceneLayer, type EngineObject, type World } from "@haptic/object-model";
 import type { Vec3 } from "@haptic/physics";
-import { actorLabel } from "./actor-world-transform";
+import { actorLabel, rotateVector } from "./actor-world-transform";
 import { componentsOfClass } from "./script-class-queries";
 import { worldComponentIndex } from "./world-component-index";
 import type { ScriptHostServices } from "./script-host-services";
@@ -385,19 +385,6 @@ export function ownedSceneActor(
 }
 
 
-/** `q` rotating `v` (`q v q*`). */
-function rotateByQuat(q: { x: number; y: number; z: number; w: number }, vx: number, vy: number, vz: number): { x: number; y: number; z: number } {
-  const ix = q.w * vx + q.y * vz - q.z * vy;
-  const iy = q.w * vy + q.z * vx - q.x * vz;
-  const iz = q.w * vz + q.x * vy - q.y * vx;
-  const iw = -q.x * vx - q.y * vy - q.z * vz;
-  return {
-    x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y,
-    y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z,
-    z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x,
-  };
-}
-
 type PointTransform = {
   position: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number; w: number };
@@ -406,14 +393,14 @@ type PointTransform = {
 
 /** A point of `transform`'s local space in its parent's (scale, then rotation, then position). */
 export function transformPoint(transform: PointTransform, point: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
-  const r = rotateByQuat(transform.rotation, point.x * transform.scale.x, point.y * transform.scale.y, point.z * transform.scale.z);
+  const r = rotateVector(transform.rotation, { x: point.x * transform.scale.x, y: point.y * transform.scale.y, z: point.z * transform.scale.z });
   return { x: r.x + transform.position.x, y: r.y + transform.position.y, z: r.z + transform.position.z };
 }
 
 /** A point of `transform`'s parent space in its local space; an axis scaled to 0 reads 0. */
 export function inverseTransformPoint(transform: PointTransform, point: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
   const q = transform.rotation;
-  const r = rotateByQuat({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, point.x - transform.position.x, point.y - transform.position.y, point.z - transform.position.z);
+  const r = rotateVector({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, { x: point.x - transform.position.x, y: point.y - transform.position.y, z: point.z - transform.position.z });
   const divide = (value: number, by: number) => (by === 0 ? 0 : value / by);
   return { x: divide(r.x, transform.scale.x), y: divide(r.y, transform.scale.y), z: divide(r.z, transform.scale.z) };
 }
