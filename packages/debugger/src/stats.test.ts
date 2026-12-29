@@ -4,6 +4,8 @@ import {
   createMessageRateMeter,
   gameFrameBudgetMs,
   isFrameOverBudget,
+  mergeFpsSample,
+  mergeStatsCommand,
   shouldEmitStatsCommand,
   STATS_GRAPH,
   statsGraphPaths,
@@ -13,6 +15,32 @@ import {
   type StatsHudMetric,
   type StatsHudModel,
 } from "./stats";
+
+describe("merging a game's stats", () => {
+  const reported = {
+    scriptMs: 4.2, physicsMs: 1.8, frameIntervalMs: 0, framesPerSecond: 120, physicsStepsPerSecond: 60, physicsStepMs: 0.9,
+    publishMs: 0.6, phaseMs: [1, 2], ticks: 40, liveActors: 300, snapshotCapacity: 512, collectableObjects: 7, garbageCollectionMs: 0.3,
+  };
+
+  it("takes the worker's numbers but never its frame rate, which the page measures", () => {
+    const measured = mergeFpsSample(undefined, 30, 1000 / 30);
+    expect(measured).toEqual({ fps: 30, ticks: 0, scriptMs: 0, physicsMs: 0, frameIntervalMs: 1000 / 30, publishMs: 0, liveActors: 0, snapshotCapacity: 0 });
+    expect(mergeStatsCommand(measured, { ...reported, fps: 60 })).toEqual({ ...reported, fps: 30 });
+  });
+
+  it("keeps every worker number over a frame rate sample, which brings the page's frame interval", () => {
+    const fromWorker = mergeStatsCommand(undefined, reported);
+    expect(mergeFpsSample(fromWorker, 120, 1000 / 120)).toEqual({ ...reported, fps: 120, frameIntervalMs: 1000 / 120 });
+  });
+
+  it("keeps the counts and rates a later command leaves out, but not its publish time and phases, which are the last tick's", () => {
+    const next = mergeStatsCommand(mergeStatsCommand(undefined, reported), { scriptMs: 1, physicsMs: 0, frameIntervalMs: 8, garbageCollectionMs: 0 });
+    expect(next).toEqual({
+      fps: 0, scriptMs: 1, physicsMs: 0, frameIntervalMs: 8, framesPerSecond: 120, physicsStepsPerSecond: 60, physicsStepMs: 0.9,
+      publishMs: 0, ticks: 40, liveActors: 300, snapshotCapacity: 512, collectableObjects: 7, garbageCollectionMs: 0,
+    });
+  });
+});
 
 describe("gameFrameBudgetMs", () => {
   it.each([

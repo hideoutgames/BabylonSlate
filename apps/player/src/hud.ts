@@ -1,5 +1,7 @@
 import {
   isStatGroup,
+  mergeFpsSample,
+  mergeStatsCommand,
   nextStatGroups,
   STAT_GROUP_LABELS,
   STATS_GRAPH,
@@ -9,6 +11,8 @@ import {
   statsHudBlocks,
   statsHudModel,
   withGraphSample,
+  type GameStats,
+  type GameStatsCommand,
   type StatGroup,
   type StatsGraphSample,
   type StatsHudMetric,
@@ -22,25 +26,10 @@ import {
   geometryByteCeilingWarning,
 } from "@haptic/render";
 
-export type PlayerHudStats = {
+export type PlayerHudStats = Pick<GameStats, "fps" | "ticks" | "scriptMs" | "physicsMs"> & Partial<GameStats> & {
   lightsDebugText?: string | null;
   /** `showocclusion`: the occlusion buffer to draw (null while culling is off) and its caption; null while off. */
   occlusionOverlay?: { buffer: { width: number; height: number; depth: Float32Array } | null; text: string } | null;
-  ticks: number;
-  fps: number;
-  /** Mean script time per game frame. */
-  scriptMs: number;
-  /** Mean physics time per game frame, all of its steps. */
-  physicsMs: number;
-  /** The interval the game's frames are paced at (0 until measured), which sets the frame budget. */
-  frameIntervalMs?: number;
-  framesPerSecond?: number;
-  physicsStepsPerSecond?: number;
-  physicsStepMs?: number;
-  /** Snapshot publish ms from the worker, apart from the script/physics tick. */
-  publishMs?: number;
-  /** The last tick's ms per timed phase, for `stat unit`. */
-  phaseMs?: readonly number[];
   draws: number;
   geometryBytes?: number;
   /** Accounted texture bytes; sampled only while Stats shows. */
@@ -50,10 +39,6 @@ export type PlayerHudStats = {
   /** Sampled only while Stats shows. */
   rendering?: StatsHudRendering;
   bridgeMessagesPerSec?: number;
-  liveActors?: number;
-  snapshotCapacity?: number;
-  collectableObjects?: number;
-  garbageCollectionMs?: number;
   /** Real JS heap (Chromium/Electron); absent on WKWebView. */
   jsHeapBytes?: number;
   /** Host app-process footprint on iOS; excludes the WebContent process. */
@@ -64,62 +49,21 @@ export type PlayerHudStats = {
   systemAvailableBytes?: number;
 };
 
-function frameRates(framesPerSecond: number | undefined, physicsStepsPerSecond: number | undefined, physicsStepMs: number | undefined) {
+/** What this host shows beside the game's own numbers, kept between its samples. */
+function hostStats(previous: PlayerHudStats | undefined) {
   return {
-    ...(framesPerSecond === undefined ? {} : { framesPerSecond }),
-    ...(physicsStepsPerSecond === undefined ? {} : { physicsStepsPerSecond }),
-    ...(physicsStepMs === undefined ? {} : { physicsStepMs }),
-  };
-}
-
-function lifetimeStats(collectableObjects: number | undefined, garbageCollectionMs: number | undefined) {
-  return {
-    ...(collectableObjects === undefined ? {} : { collectableObjects }),
-    ...(garbageCollectionMs === undefined ? {} : { garbageCollectionMs }),
-  };
-}
-
-/** Worker `stats` commands are the source of truth for script/physics/publish ms; `frameIntervalMs` is the host's. */
-export function applyWorkerPlayerStats(
-  previous: PlayerHudStats | undefined,
-  command: {
-    ticks?: number;
-    fps?: number;
-    scriptMs: number;
-    physicsMs: number;
-    frameIntervalMs: number;
-    framesPerSecond?: number;
-    physicsStepsPerSecond?: number;
-    physicsStepMs?: number;
-    publishMs?: number;
-    phaseMs?: readonly number[];
-    liveActors?: number;
-    snapshotCapacity?: number;
-    collectableObjects?: number;
-    garbageCollectionMs?: number;
-  },
-): PlayerHudStats {
-  return {
-    ticks: command.ticks ?? previous?.ticks ?? 0,
-    fps: previous?.fps ?? 0,
-    scriptMs: command.scriptMs,
-    physicsMs: command.physicsMs,
-    frameIntervalMs: command.frameIntervalMs,
-    ...frameRates(command.framesPerSecond ?? previous?.framesPerSecond, command.physicsStepsPerSecond ?? previous?.physicsStepsPerSecond,
-      command.physicsStepMs ?? previous?.physicsStepMs),
-    publishMs: command.publishMs ?? 0,
-    ...(command.phaseMs ? { phaseMs: command.phaseMs } : {}),
     draws: previous?.draws ?? 0,
     geometryBytes: previous?.geometryBytes,
-    liveActors: command.liveActors ?? previous?.liveActors ?? 0,
-    snapshotCapacity:
-      command.snapshotCapacity ?? previous?.snapshotCapacity ?? 0,
-    ...lifetimeStats(command.collectableObjects ?? previous?.collectableObjects, command.garbageCollectionMs ?? previous?.garbageCollectionMs),
     jsHeapBytes: previous?.jsHeapBytes,
     appFootprintBytes: previous?.appFootprintBytes,
     appAvailableBytes: previous?.appAvailableBytes,
     systemAvailableBytes: previous?.systemAvailableBytes,
   };
+}
+
+/** Worker `stats` commands are the source of truth for script/physics/publish ms; `frameIntervalMs` is the host's. */
+export function applyWorkerPlayerStats(previous: PlayerHudStats | undefined, command: GameStatsCommand): PlayerHudStats {
+  return { ...mergeStatsCommand(previous, command), ...hostStats(previous) };
 }
 
 /** Main-thread FPS sample (with the host's paced frame interval) must not zero worker timings. */
@@ -128,25 +72,7 @@ export function applyPlayerFpsSample(
   fps: number,
   frameIntervalMs: number,
 ): PlayerHudStats {
-  return {
-    ticks: previous?.ticks ?? 0,
-    fps,
-    scriptMs: previous?.scriptMs ?? 0,
-    physicsMs: previous?.physicsMs ?? 0,
-    frameIntervalMs,
-    ...frameRates(previous?.framesPerSecond, previous?.physicsStepsPerSecond, previous?.physicsStepMs),
-    publishMs: previous?.publishMs ?? 0,
-    ...(previous?.phaseMs ? { phaseMs: previous.phaseMs } : {}),
-    draws: previous?.draws ?? 0,
-    geometryBytes: previous?.geometryBytes,
-    liveActors: previous?.liveActors ?? 0,
-    snapshotCapacity: previous?.snapshotCapacity ?? 0,
-    ...lifetimeStats(previous?.collectableObjects, previous?.garbageCollectionMs),
-    jsHeapBytes: previous?.jsHeapBytes,
-    appFootprintBytes: previous?.appFootprintBytes,
-    appAvailableBytes: previous?.appAvailableBytes,
-    systemAvailableBytes: previous?.systemAvailableBytes,
-  };
+  return { ...mergeFpsSample(previous, fps, frameIntervalMs), ...hostStats(previous) };
 }
 
 /** The graph's color for the number, shown before its name. */
