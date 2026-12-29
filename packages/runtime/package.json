@@ -11,7 +11,8 @@
     ".": "./src/index.ts",
     "./worker-entry": "./src/worker-entry.ts",
     "./component-authoring": "./src/component-authoring.ts",
-    "./simulation-capture-transport": "./src/simulation-capture-transport.ts"
+    "./simulation-capture-transport": "./src/simulation-capture-transport.ts",
+    "./test-support/*": "./src/test-support/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
