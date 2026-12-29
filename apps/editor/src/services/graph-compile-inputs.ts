@@ -1,6 +1,6 @@
 /**
- * What a game's graphs compile against, for Play, Simulation, Compile on Save, Preview Build and packaging. A catalog
- * added here reaches all of them, so none can compile a node differently for want of one.
+ * What a project's graphs compile against, for Play, Simulation, Compile on Save, Preview Build, packaging and the
+ * editor's utilities. A catalog added here reaches all of them, so none can compile a node differently for want of one.
  */
 import type { ProjectDocument } from "@haptic/core";
 import type { TypeSchemas } from "@haptic/scripting";

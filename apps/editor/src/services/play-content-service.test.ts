@@ -824,6 +824,52 @@ describe("collectEditorUtilityScripts", () => {
     expect(printed).toEqual(["from the library", "from the library it calls", "from the library Code calls"]);
   });
 
+  it("compiles a Function Library as Play does, so one that names a Global Event, a Save field or an Animation Graph's variable follows them", async () => {
+    // Saved before the event gained Bonus, Coins became a Float and Stance an Enum.
+    const library = utility("Shared", "FunctionLibrary", {
+      nodes: [], edges: [], members: [{ id: "fn-report", kind: "function", name: "Report", pins }], functionGraphs: { "fn-report": {
+        nodes: [
+          { id: "in", type: "flow.function.input", position, data: { __protected: true, pins } },
+          { id: "ping", type: "globalEvent.call", position, data: { globalEventGuid: "ping", globalEventName: "Ping", pins: [{ id: "points", name: "Points", typeId: "int", direction: "in" }] } },
+          { id: "coins", type: "saveGame.getField", position, data: { fieldId: "coins", fieldName: "Coins", typeId: "int" } },
+          { id: "log", type: "debug.log", position, data: {} },
+          { id: "anim", type: "variables.get", position, data: { variableId: "component:anim", variableName: "Anim", componentId: "anim", typeId: "object", typeClassId: "AnimationGraphComponent", classId: "Walker" } },
+          { id: "stance", type: "anim.actor.setVariable", position, data: { "default:name": "Stance", "default:value": "m-stand" } },
+          { id: "out", type: "flow.function.output", position, data: { __protected: true, pins } },
+        ],
+        edges: [wire("e1", "in", "ping", "exec"), wire("e2", "ping", "log"), wire("e3", "coins", "log", "value", "message"),
+          wire("e4", "log", "stance"), wire("e5", "anim", "stance", "value", "target"), wire("e6", "stance", "out", "execOut", "then")],
+      } },
+    } as SerializedGraph);
+    const walker = { components: [{ id: "anim", name: "Anim", classId: "AnimationGraphComponent", parentId: null, properties: { graphGuid: "loco" } }] };
+    const stance = { kind: "enum", members: [{ id: "m-stand", name: "Standing", value: 0 }] };
+    const event = { name: "Ping", fields: [{ id: "points", name: "Points", typeId: "int" }, { id: "bonus", name: "Bonus", typeId: "int" }] };
+    const loco = { variables: [{ name: "Stance", typeId: "enum", typeClassId: "stance" }] };
+    const assets: Asset[] = [library,
+      { ...utility("Walker", "Actor", { nodes: [], edges: [] }), header: walker },
+      utility("Caller", "EditorUtilityObject", {
+        nodes: [
+          { id: "startup", type: "flow.event.editorStartup", position, data: {} },
+          { id: "call", type: "functions.call", position, data: { functionName: "Report", memberId: "fn-report", classId: "Shared", implicitSelf: true, static: true, pins } },
+        ],
+        edges: [wire("e1", "startup", "call", "execOut", "exec")],
+      }),
+      { guid: "ping", type: "GlobalEvent", name: "Ping", path: "Ping.hasset", content: event, header: event },
+      { guid: "stance", type: "Enum", name: "Stance", path: "Stance.hasset", content: stance, header: stance },
+      { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content: {}, header: loco },
+      { guid: "save", type: "SaveGame", name: "Save", path: "Save.hasset", content: { id: "save", schemaVersion: 1, fields: [{ id: "coins", name: "Coins", type: "float", defaultValue: 0 }] } },
+    ];
+    const settings = { settings: { editorUtilityObjects: ["Caller"], saveGame: { definitionGuid: "save" } } } as unknown as ProjectDocument;
+    const { playContent } = createPlayContent(assets, undefined, settings);
+    const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["guid-Shared"]));
+    const utilityScripts = await createPlayContent(assets, undefined, settings).playContent.collectEditorUtilityScripts();
+    const compiled = utilityScripts.find((script) => script.classId === "Shared")!;
+    expect(compiled.source).toContain("points: 0, bonus: 0");
+    expect(compiled.source).toContain('getSaveField("coins", "float"');
+    expect(compiled.source).toContain('"Stance", "Standing"');
+    expect(compiled).toEqual(bundles.find((script) => script.classId === "Shared"));
+  });
+
   it("loads nothing for a project that lists no utility", async () => {
     expect(await collect([])).toEqual([]);
   });
