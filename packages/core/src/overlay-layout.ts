@@ -27,7 +27,8 @@ import type { ValueRange } from "./value-range";
 
 export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", OVERLAY_NAMED_SLOT_CLASS_ID, ...OVERLAY_CONTAINER_CLASSES,
   ...OVERLAY_PANEL_BOX_CLASSES] as const;
-export function isOverlayLayoutClass(classId: string): boolean { return (OVERLAY_LAYOUT_CLASSES as readonly string[]).includes(classId); }
+export type OverlayLayoutClassId = (typeof OVERLAY_LAYOUT_CLASSES)[number];
+export function isOverlayLayoutClass(classId: string): classId is OverlayLayoutClassId { return (OVERLAY_LAYOUT_CLASSES as readonly string[]).includes(classId); }
 export type OverlayLayoutRect = { x: number; y: number; width: number; height: number };
 /** A box's own size on one axis: its Width or Height, or its children's desired size. Fill is a slot's, never a box's. */
 export type OverlayLayoutMode = "fixed" | "content";

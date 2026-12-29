@@ -1,5 +1,5 @@
 import { cameraProjectionMode } from "@haptic/core";
-import { meshKindOf } from "./component-assets";
+import { isPlayRenderable, playMeshKindOf } from "./play-component-visuals";
 import { playPortalOf } from "./portal-links";
 import type { CommandMessage, PlayLightProperties } from "@haptic/bridge";
 import {
@@ -40,7 +40,6 @@ import {
   overlayButtons,
   type OverlayButtons,
   TEXT2D_LINE_WRAP_KEY,
-  LAYER_COMPONENT_CLASS_ID,
   POST_PROCESSING_PANEL_CLASS_ID,
   BACKGROUND_BLUR_CLASS_ID,
   parseBackgroundBlurProperties,
@@ -796,49 +795,6 @@ function overlayPanelVariables(component: ActorComponent): Record<string, unknow
   };
 }
 
-function isPlayRenderable(
-  component: ActorComponent,
-  buttons: OverlayButtons | undefined,
-): boolean {
-  if (component.destroyed || component.getVariable("editorOnly") === true) return false;
-  if (isUIControl2DClass(component.classId)) return !!component.owner?.sceneLayerId;
-  if (isOverlayLayoutClass(component.classId)) return true;
-  // An empty node that carries the panel actor's pose, from which the compositor frames the panel.
-  if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return !!component.owner?.sceneLayerId;
-  // An empty node that carries the component's pose: the renderer shows its hosted layer from it.
-  if (component.classId === LAYER_COMPONENT_CLASS_ID) return !component.owner?.sceneLayerId;
-  if (component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" || component.classId === "CameraComponent" || component.classId === SPRING_ARM_COMPONENT_CLASS_ID) return true;
-  if (waterKindForClass(component.classId) || component.classId === "WaterRemovalVolumeComponent") return true;
-  if (component.classId === "2DButtonComponent") return buttons?.drawn.has(component.guid) === true;
-  if (
-    component.classId === "LandscapeComponent" ||
-    component.classId === "FoliageComponent" ||
-    component.classId === "CableComponent" ||
-    component.classId === "MirrorComponent" ||
-    component.classId === PORTAL_CLASS_ID ||
-    component.classId === "DynamicRuntimeMeshComponent" ||
-    component.classId === "MeshComponent" ||
-    component.classId === "SpriteComponent" ||
-    component.classId === "TilemapComponent" ||
-    component.classId === "SkyboxComponent" ||
-    component.classId === "Text3DComponent" ||
-    component.classId === "2DJoystickComponent" ||
-    component.classId === "2DTextureComponent" ||
-    component.classId === "2DMaterialComponent" ||
-    component.classId === "2DPanelComponent" ||
-    component.classId === BACKGROUND_BLUR_CLASS_ID ||
-    component.classId === "2DPainterComponent" ||
-    component.classId === "2DTextComponent" ||
-    component.classId === "2DRichTextComponent"
-  ) {
-    return true;
-  }
-  return (
-    component.classId === "ColliderComponent" &&
-    component.getVariable("renderInGame") === true
-  );
-}
-
 /** Components that contribute visuals, illumination or camera poses to Play. */
 function playRenderablesOf(
   components: readonly ActorComponent[],
@@ -904,52 +860,6 @@ function playSpriteLookOf(component: ActorComponent): { spriteLook?: SpriteLook 
 /** A Sprite component's Tint, Flip X and Flip Y as it holds them now. */
 export function spriteLookOfComponent(component: ActorComponent): SpriteLook {
   return parseSpriteLook({ tint: component.getVariable("tint"), flipX: component.getVariable("flipX"), flipY: component.getVariable("flipY") });
-}
-
-function playMeshKindOf(component: ActorComponent): string | null {
-  if (isUIControl2DClass(component.classId)) return "2dcontrol";
-  if (isOverlayLayoutClass(component.classId)) return "2dlayout";
-  if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return "2dpostprocesspanel";
-  if (component.classId === LAYER_COMPONENT_CLASS_ID) return "layercomponent";
-  if (component.classId === "CableComponent") return "cable";
-  if (component.classId === "MirrorComponent") return "mirror";
-  if (component.classId === PORTAL_CLASS_ID) return "portal";
-  if (component.classId === "DynamicRuntimeMeshComponent") return "dynamicRuntimeMesh";
-  if (waterKindForClass(component.classId)) return "water";
-  if (component.classId === "WaterRemovalVolumeComponent") return "waterRemoval";
-  if (component.classId === "LandscapeComponent") return "landscape";
-  if (component.classId === "FoliageComponent") return "foliage";
-  if (component.classId === "SpriteComponent") return "sprite";
-  if (component.classId === "TilemapComponent") return "tilemap";
-  if (component.classId === "SkyboxComponent") return "skybox";
-  if (component.classId === "Text3DComponent") return "text3d";
-  if (component.classId === "2DTextComponent") return "2dtext";
-  if (component.classId === "2DRichTextComponent") return "2drichtext";
-  if (component.classId === "2DJoystickComponent") return "2djoystick";
-  if (component.classId === "2DTextureComponent") return "2dtexture";
-  if (component.classId === "2DMaterialComponent") return "2dmaterial";
-  if (component.classId === "2DPanelComponent") return "2dpanel";
-  if (component.classId === BACKGROUND_BLUR_CLASS_ID) return "2dbackgroundblur";
-  if (component.classId === "2DPainterComponent") return "2dpainter";
-  if (component.classId === "2DButtonComponent") return "2dbutton";
-  if (component.classId === "ColliderComponent") {
-    const shape = component.getVariable("shape");
-    return `collider:${JSON.stringify(shape ?? {})}`;
-  }
-  if (component.classId === "HemisphericFillLightComponent") {
-    return "light:hemispheric";
-  }
-  if (component.classId === "LightComponent") {
-    const kind = component.getVariable("lightKind");
-    return `light:${typeof kind === "string" ? kind : "point"}`;
-  }
-  if (component.classId === "CameraComponent") return "camera";
-  if (component.classId === "RenderTargetCaptureComponent") return "renderTargetCapture";
-  if (component.classId === SPRING_ARM_COMPONENT_CLASS_ID) return "springarm";
-  if (component.classId === "AudioComponent") return "audio";
-  if (component.classId === "ParticleComponent") return "particle";
-  if (component.classId === "RigidBodyComponent") return "rigidbody";
-  return component.classId === "MeshComponent" ? meshKindOf(component) : null;
 }
 
 function isIdentityTransform({ position, rotation, scale }: Transform): boolean {

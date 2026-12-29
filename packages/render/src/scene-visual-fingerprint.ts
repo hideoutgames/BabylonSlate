@@ -1,6 +1,7 @@
 /**
  * Visual fingerprints: `EditorSceneSync` rebuilds an actor's meshes when its fingerprint changes, so a component's kind
- * must change whenever `createComponentMesh` in `scene-component-mesh.ts` would build a different mesh.
+ * must change whenever `createComponentMesh` in `scene-component-mesh.ts` would build a different mesh. Both are typed over
+ * the components the editor draws (`EditorVisualClassId`), so a new one missing from either fails the type check.
  * `scene-loader.ts` re-exports the public names.
  */
 import {
@@ -12,7 +13,7 @@ import {
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseReflectionProbeProperties, parseSkyboxProperties, parseSpringArmProperties, parseText2DProperties,
   parseText3DProperties,
-  parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
+  parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, isWaterBodyClass, type SerializedActor,
   type SerializedComponent,
   overlayButtonCurrentMaterial,
 } from "@haptic/core";
@@ -25,7 +26,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { overlayPanelVisualKind } from "./overlay-panel-mesh";
 import { overlayTextureVisualKind } from "./overlay-texture-quad";
 import {
-  drawnOverlayButtons, helperBillboardIconOf, needsOriginRoot, parentVisualComponentId, stringProp, visualComponentsOf, type SceneActorSource,
+  drawnOverlayButtons, helperBillboardIconOf, needsOriginRoot, parentVisualComponentId, stringProp, visualComponentsOf, type EditorVisualClassId, type SceneActorSource,
 } from "./scene-visual-classify";
 
 function withoutRenderTransform(properties: Record<string, unknown>): Record<string, unknown> {
@@ -40,14 +41,15 @@ function componentVisualKind(
   assets?: MeshAssetContext,
   actor?: SerializedActor,
 ): string {
-  if (isOverlayLayoutClass(component.classId)) {
+  const classId = component.classId as EditorVisualClassId;
+  if (isOverlayLayoutClass(classId)) {
     const props = parseOverlayLayoutProperties(component.properties, component.classId);
     return `layout:${component.classId}:${component.properties.layoutResolvedWidth ?? props.width}:${component.properties.layoutResolvedHeight ?? props.height}`;
   }
-  if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return "postProcessingPanel";
-  if (component.classId === "SceneStreamingComponent") return editorBillboardKind("default");
+  if (classId === POST_PROCESSING_PANEL_CLASS_ID) return "postProcessingPanel";
+  if (classId === "SceneStreamingComponent") return editorBillboardKind("default");
   const asset = stringProp(component.properties.assetGuid) ?? "";
-  if (component.classId === "CableComponent") {
+  if (classId === "CableComponent") {
     // Only topology, Enabled (which the frozen active-mesh queue must see) and
     // Material rebuild the tube; other edits apply live in syncEditorCablePreviews.
     // Construction assigns the Material, and editor material binding restores a
@@ -56,25 +58,25 @@ function componentVisualKind(
     const cable = parseCableProperties(component.properties);
     return `cable:${cable.enabled}:${cable.numSegments}:${cable.numSides}:${cable.tileMaterial}:${JSON.stringify(cable.materialGuid)}`;
   }
-  if (component.classId === "DynamicRuntimeMeshComponent") return "dynamicRuntimeMesh";
+  if (classId === "DynamicRuntimeMeshComponent") return "dynamicRuntimeMesh";
   // Every property but the Material rebuilds the surface; editor material binding applies the override.
-  if (component.classId === MIRROR_CLASS_ID) return `mirror:${JSON.stringify({ ...parseMirrorProperties(component.properties), materialGuid: null })}`;
-  if (component.classId === PORTAL_CLASS_ID) return `portal:${JSON.stringify({ ...parsePortalProperties(component.properties), materialGuid: null })}`;
-  if (component.classId === "SplineComponent") return `spline:${JSON.stringify(component.properties)}`;
-  if (waterKindForClass(component.classId)) return `water:${component.classId}:${JSON.stringify(component.properties)}`;
-  if (component.classId === "WaterRemovalVolumeComponent") return `waterRemoval:${JSON.stringify(component.properties)}`;
-  if (component.classId === "FogVolumeComponent") {
+  if (classId === MIRROR_CLASS_ID) return `mirror:${JSON.stringify({ ...parseMirrorProperties(component.properties), materialGuid: null })}`;
+  if (classId === PORTAL_CLASS_ID) return `portal:${JSON.stringify({ ...parsePortalProperties(component.properties), materialGuid: null })}`;
+  if (classId === "SplineComponent") return `spline:${JSON.stringify(component.properties)}`;
+  if (isWaterBodyClass(classId)) return `water:${component.classId}:${JSON.stringify(component.properties)}`;
+  if (classId === "WaterRemovalVolumeComponent") return `waterRemoval:${JSON.stringify(component.properties)}`;
+  if (classId === "FogVolumeComponent") {
     const volume = parseFogVolumeProperties(component.properties);
     return `fogVolume:${volume.shape}:${volume.size.join(",")}`;
   }
-  if (component.classId === "DecalComponent") {
+  if (classId === "DecalComponent") {
     const decal = parseDecalProperties(component.properties);
     return `decal:${decal.size.join(",")}`;
   }
-  if (component.classId === "ReflectionProbeComponent") return `reflectionProbe:${parseReflectionProbeProperties(component.properties).size.join(",")}`;
-  if (component.classId === "LandscapeComponent") return `landscape:${component.properties.subdivisions}`;
-  if (component.classId === "FoliageComponent") return `foliage:${foliagePropertiesFingerprint(component.properties)}:${foliageSourceFingerprint(component.properties, assets)}`;
-  if (component.classId === "MeshComponent") {
+  if (classId === "ReflectionProbeComponent") return `reflectionProbe:${parseReflectionProbeProperties(component.properties).size.join(",")}`;
+  if (classId === "LandscapeComponent") return `landscape:${component.properties.subdivisions}`;
+  if (classId === "FoliageComponent") return `foliage:${foliagePropertiesFingerprint(component.properties)}:${foliageSourceFingerprint(component.properties, assets)}`;
+  if (classId === "MeshComponent") {
     const kind =
       typeof component.properties.meshKind === "string"
         ? component.properties.meshKind
@@ -85,45 +87,45 @@ function componentVisualKind(
     );
     return `mesh:${kind}:${asset}:${collision}`;
   }
-  if (component.classId === "SpriteComponent") return `sprite:${asset}:${parseSurfaceShadingMode(component.properties.shadingMode)}${spriteLookKey(component.properties)}`;
-  if (component.classId === "TilemapComponent") return `tilemap:${asset}:${parseSurfaceShadingMode(component.properties.shadingMode)}`;
-  if (component.classId === "HemisphericFillLightComponent") {
+  if (classId === "SpriteComponent") return `sprite:${asset}:${parseSurfaceShadingMode(component.properties.shadingMode)}${spriteLookKey(component.properties)}`;
+  if (classId === "TilemapComponent") return `tilemap:${asset}:${parseSurfaceShadingMode(component.properties.shadingMode)}`;
+  if (classId === "HemisphericFillLightComponent") {
     return editorBillboardKind("directional_light");
   }
-  if (component.classId === LIGHT_2D_CLASS_ID) return editorBillboardKind(light2DBillboardIcon(component.properties.lightKind));
-  if (component.classId === "LightComponent") {
+  if (classId === LIGHT_2D_CLASS_ID) return editorBillboardKind(light2DBillboardIcon(component.properties.lightKind));
+  if (classId === "LightComponent") {
     return editorBillboardKind(lightBillboardIcon(component.properties.lightKind));
   }
-  if (component.classId === "CameraComponent" || component.classId === "RenderTargetCaptureComponent") return EDITOR_CAMERA_MODEL_KIND;
-  if (component.classId === SPRING_ARM_COMPONENT_CLASS_ID) {
+  if (classId === "CameraComponent" || classId === "RenderTargetCaptureComponent") return EDITOR_CAMERA_MODEL_KIND;
+  if (classId === SPRING_ARM_COMPONENT_CLASS_ID) {
     return `springarm:${parseSpringArmProperties(component.properties).armLength}`;
   }
-  if (component.classId === "AudioComponent") return editorBillboardKind("audio");
-  if (component.classId === "SkyboxComponent") {
+  if (classId === "AudioComponent") return editorBillboardKind("audio");
+  if (classId === "SkyboxComponent") {
     const { sky, atmosphere, size, faces } = parseSkyboxProperties(component.properties);
     return sky === "atmosphere"
       ? `skybox:atmosphere:${atmosphere.haze}:${atmosphere.clouds}:${atmosphere.groundColor.join(",")}`
       : `skybox:${size}:${SKYBOX_FACE_KEYS.map((key) => faces[key] ?? "").join(",")}`;
   }
   // Draw Size, Pivot and Space shape the quad; its source's preview texture is the same object for one source and size.
-  if (component.classId === "LayerComponent") {
+  if (classId === "LayerComponent") {
     const parsed = parseLayerComponentProperties(component.properties);
     return `layercomponent:${parsed.layerActorClassId ?? ""}:${parsed.layerAssetGuid ?? ""}:${parsed.space}:${parsed.drawSize.join("x")}:${parsed.pivot.join(",")}:${parsed.pixelsPerUnit}:${parsed.twoSided}`;
   }
-  if (component.classId === "Text3DComponent") {
+  if (classId === "Text3DComponent") {
     const parsed = parseText3DProperties(component.properties);
     return `text3d:${parsed.text}:${parsed.size}:${parsed.color.join(",")}:${parsed.fontAssetGuid ?? ""}:${parsed.alignment}`;
   }
   if (
-    component.classId === "2DTextComponent" ||
-    component.classId === "2DRichTextComponent"
+    classId === "2DTextComponent" ||
+    classId === "2DRichTextComponent"
   ) {
     const parsed = parseText2DProperties(component.properties, {
-      rich: component.classId === "2DRichTextComponent",
+      rich: classId === "2DRichTextComponent",
     });
     return `2dtext:${component.classId}:${parsed.text}:${parsed.size}:${parsed.pixelScale}:${parsed.renderer}:${parsed.fontAssetGuid ?? ""}:${parsed.color.join(",")}:${parsed.alignment}:${parsed.verticalAlignment}:${parsed.bold}:${parsed.italic}:${parsed.underline}:${parsed.outline}:${parsed.outlineColor.join(",")}:${parsed.wrapWidth}:${parsed.wrapHeight}:${parsed.layoutLineWrap ?? ""}:${parsed.overflowPolicy}:${parsed.hitTest}:${parsed.materialGuid ?? ""}:${parsed.materialUv}`;
   }
-  if (component.classId === "2DTextureComponent") {
+  if (classId === "2DTextureComponent") {
     return overlayTextureVisualKind(
       stringProp(component.properties.textureGuid),
       component.properties.hitTest,
@@ -131,20 +133,20 @@ function componentVisualKind(
       assets?.texturePixelSizes,
     );
   }
-  if (component.classId === "2DMaterialComponent") {
+  if (classId === "2DMaterialComponent") {
     return `2dmaterial:${stringProp(component.properties.materialGuid) ?? ""}:${String(component.properties.hitTest ?? "ignore")}`;
   }
-  if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
+  if (classId === BACKGROUND_BLUR_CLASS_ID) {
     const { blurStrength, cornerRadius } = parseBackgroundBlurProperties(component.properties);
     return `2dbackgroundblur:${blurStrength}:${cornerRadius}:${String(component.properties.hitTest ?? "ignore")}`;
   }
   // A render transform is a pivot on the built visual (`render-transform.ts`), never a rebuild.
-  if (isUIControl2DClass(component.classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
-  if (component.classId === "2DJoystickComponent" || component.classId === "2DPainterComponent") {
+  if (isUIControl2DClass(classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
+  if (classId === "2DJoystickComponent" || classId === "2DPainterComponent") {
     const structural = Object.fromEntries(Object.entries(component.properties).filter(([key]) => key !== "opacity" && key !== "tint" && key !== "renderTransform"));
-    return `${component.classId === "2DJoystickComponent" ? "2djoystick" : "2dpainter"}:${JSON.stringify(structural)}`;
+    return `${classId === "2DJoystickComponent" ? "2djoystick" : "2dpainter"}:${JSON.stringify(structural)}`;
   }
-  if (component.classId === "2DPanelComponent") {
+  if (classId === "2DPanelComponent") {
     const dest = overlayPanelDest(
       component.properties,
       actor?.transform.scale[0] ?? 1,
@@ -158,30 +160,32 @@ function componentVisualKind(
       },
     );
   }
-  if (component.classId === "2DButtonComponent") {
+  if (classId === "2DButtonComponent") {
     return `2dbutton:${String(component.properties.hitTest ?? "block")}:${overlayButtonCurrentMaterial(component.properties) ?? ""}`;
   }
-  if (component.classId === "ParticleComponent") {
+  if (classId === "ParticleComponent") {
     return editorBillboardKind("particle");
   }
-  if (component.classId === "NavMeshComponent") {
+  if (classId === "NavMeshComponent") {
     return editorBillboardKind("navmesh");
   }
-  if (component.classId === "NavMeshBlockerComponent") {
+  if (classId === "NavMeshBlockerComponent") {
     const kind =
       component.properties.kind === "cylinder" ? "cylinder" : "box";
     return `volume:navblocker:${kind}`;
   }
-  if (component.classId === "BlockingVolumeComponent") {
+  if (classId === "BlockingVolumeComponent") {
     return "volume:blocking";
   }
-  if (component.classId === "TimelineProxyShapeComponent") {
+  if (classId === "TimelineProxyShapeComponent") {
     const { color, twoD } = timelineProxyShapeOptions(component.properties);
     return `proxyShape:${twoD ? "2d" : "3d"}:${color}`;
   }
-  if (component.classId === "ColliderComponent") {
+  if (classId === "ColliderComponent") {
     return `collider:${JSON.stringify(component.properties.shape ?? {})}`;
   }
+  // A component drawn in the editor needs a line above: without one, this fails the type check.
+  classId satisfies never;
   return component.classId;
 }
 

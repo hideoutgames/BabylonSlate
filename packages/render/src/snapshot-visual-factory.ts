@@ -18,6 +18,7 @@ import {
   OVERLAY_SURFACE_SIZE,
   parseMirrorProperties,
   parseOverlayPanelProperties,
+  type PlayMeshKind,
   type SpriteLook,
   type SurfaceShadingMode,
   type Text2DProperties,
@@ -195,19 +196,26 @@ export function applyPlayVisualSorting(root: Mesh, slotId: number, binding: Snap
     `${actorId}|${binding.primaryComponentIds.get(slotId) ?? part?.componentId ?? ""}`);
 }
 
+/**
+ * How `createPlayMesh` makes the visual of every mesh kind a component can have (`PlayMeshKind`): a branch of its own, a
+ * helper node, or a primitive or Model. A new kind has no answer here until `createPlayMesh` builds it, so it fails the
+ * type check.
+ */
+const PLAY_MESH_BUILDS: Readonly<Record<PlayMeshKind, "branch" | "helper" | "primitive">> = {
+  mesh: "primitive",
+  camera: "helper", audio: "helper", particle: "helper", rigidbody: "helper", [SPRING_ARM_MESH_KIND]: "helper", renderTargetCapture: "helper",
+  light: "helper", "light:hemispheric": "helper",
+  collider: "branch", landscape: "branch", foliage: "branch", dynamicRuntimeMesh: "branch", cable: "branch", mirror: "branch", portal: "branch",
+  sprite: "branch", tilemap: "branch", skybox: "branch", text3d: "branch", layercomponent: "branch", water: "branch", waterRemoval: "branch",
+  "2dlayout": "branch", "2dpostprocesspanel": "branch", "2dcontrol": "branch", "2djoystick": "branch", "2dpainter": "branch", "2dbackgroundblur": "branch",
+  "2dbutton": "branch", "2dmaterial": "branch", "2dtexture": "branch", "2dpanel": "branch", "2dtext": "branch", "2drichtext": "branch",
+};
+const HELPER_MESH_KINDS: ReadonlySet<string> = new Set(Object.entries(PLAY_MESH_BUILDS).flatMap(([kind, build]) => build === "helper" ? [kind] : []));
+
 export function isPlayHelperMeshKind(
   meshKind: string | null | undefined,
 ): boolean {
-  if (!meshKind) return true;
-  return (
-    meshKind === "camera" ||
-    meshKind === "audio" ||
-    meshKind === "particle" ||
-    meshKind === "rigidbody" ||
-    meshKind === SPRING_ARM_MESH_KIND ||
-    meshKind === "renderTargetCapture" ||
-    meshKind.startsWith("light:")
-  );
+  return !meshKind || HELPER_MESH_KINDS.has(meshKind) || meshKind.startsWith("light:");
 }
 
 /** Collider kinds only a 2D physics world accepts; every other kind parses as 3D. */

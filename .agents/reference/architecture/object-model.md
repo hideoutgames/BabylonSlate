@@ -6,7 +6,7 @@ Headless runtime object graph: World, Actors, components, subsystems, tick order
 
 - [`packages/object-model/src/`](../../../packages/object-model/src/) (`@haptic/object-model`) depends only on `@haptic/core`. Never import React, Babylon or Capacitor here.
 - Runtime systems that drive it: [`packages/runtime/src/`](../../../packages/runtime/src/) (driver, script host, `PhysicsWorldSync` in `physics-sync.ts`, `world-component-index.ts`, `actor-world-transform.ts`).
-- Component placement (`world` / `overlay` / `any`) is declared once in `ENGINE_COMPONENT_DESCRIPTORS` ([`packages/core/src/engine-components.ts`](../../../packages/core/src/engine-components.ts)); SceneLayer allow/deny lists and object-model ids derive from it.
+- Component placement (`world` / `overlay` / `any`) is declared once in `ENGINE_COMPONENT_DESCRIPTORS` ([`packages/core/src/engine-components.ts`](../../../packages/core/src/engine-components.ts)); SceneLayer allow/deny lists and object-model ids derive from it. So do the lists of visible components: `inPlay` and `playMeshKind` (when the game runtime sends a visual and the mesh kind it names, [`play-component-visuals.ts`](../../../packages/runtime/src/play-component-visuals.ts)), `inEditor` (what the viewports build, `VISUAL_COMPONENT_CLASS_IDS`) and the kinds only a Scene Layer draws (`isLayerOnlyMeshKind`, from the `overlay` placement). The builders stay code, typed over those ids: a component missing from `componentVisualKind`, `createComponentMesh` or `PLAY_MESH_BUILDS` (beside `createPlayMesh`) fails the type check.
 - Deterministic harness: `runDeterministicScenario` in [`packages/test-kit/src/harness.ts`](../../../packages/test-kit/src/harness.ts) (seed, fixed dt, N ticks, canonical snapshot golden).
 
 ## Types
