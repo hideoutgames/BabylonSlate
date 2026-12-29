@@ -1096,7 +1096,7 @@ async function acquirePlayAssetSourcesAttempt(
         host.documentOverrides?.has(guid) || host.registry.getByGuid(guid)?.locator?.revision === revision) };
       return checked.current;
     };
-    const result = { game, content, sources, controls, required, dependencies, current, audioChunks, diagnostics, contentDiagnostics, release, cookComplexCollision };
+    const result = { game, content, sources, controls, required, coverage: { dependencies, typeOf: (guid: string) => host.registry.getByGuid(guid)?.header.type, current }, audioChunks, diagnostics, contentDiagnostics, release, cookComplexCollision };
     if (compiledSource) compiledScriptsSources.set(result, compiledSource);
     return result;
   } catch (error) {

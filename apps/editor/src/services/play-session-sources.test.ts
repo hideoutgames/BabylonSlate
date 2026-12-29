@@ -222,7 +222,7 @@ describe("Play source tracker: asset load states", () => {
 
   it("loads an asset saved during Play again for a command, though a held preload covers it", async () => {
     let loader: CommandSourceLoader | null = null, current = true;
-    const acquireAssetSources = vi.fn(async (guids: readonly string[]) => ({ sources: {}, required: new Set(guids), current: () => current, release: () => {} }));
+    const acquireAssetSources = vi.fn(async (guids: readonly string[]) => ({ sources: {}, required: new Set(guids), coverage: { dependencies: new Map(), typeOf: () => "Texture", current: () => current }, release: () => {} }));
     const posted: ControlMessage[] = [];
     const sources = createPlaySourceTracker({
       options: { acquireAssetSources, getAssetLoadState: () => "ready" } as unknown as PlaySessionOptions,

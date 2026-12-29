@@ -155,6 +155,20 @@ export interface PlaySession {
   stop: () => PlaySessionResult;
 }
 
+export interface PlaySourceCoverage {
+  /**
+   * What each asset of `required` requires by the registry. A Font or lookup Texture that only a document's text or the
+   * project's settings name is in `required` without an edge here: whoever holds the document holds it too.
+   */
+  dependencies: ReadonlyMap<string, readonly string[]>;
+  /** The type of an asset of `required`, from the registry. */
+  typeOf(guid: string): string | undefined;
+  /**
+   * Whether the registry still has every asset at the revision read. It does not see a Code asset's `.ts` saved on its
+   * own: the loads that ask are an actor's Textures, Materials, Models and particles, which no source is part of.
+   */
+  current(): boolean;
+}
 export type PlaySourcePreparation = {
   sources: SceneSourceAssets;
   controls?: ControlMessage[];
@@ -162,10 +176,8 @@ export type PlaySourcePreparation = {
   release(): void;
   controlsAfterRelease?: () => ControlMessage[];
   required?: ReadonlySet<string>;
-  /** What each asset of `required` requires itself. */
-  dependencies?: ReadonlyMap<string, readonly string[]>;
-  /** Whether a load now would read the same; false once one of its assets was saved again. */
-  current?: () => boolean;
+  /** What a further load needs to know to use these instead of its own; without it, none does. */
+  coverage?: PlaySourceCoverage;
 };
 export type PlaySceneSourceLoader = (guid: string, options: {
   consumer: string; signal: AbortSignal;
