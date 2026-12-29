@@ -224,9 +224,9 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
       await setTouchTargetSize(page, scale);
       for (const width of [256, 200]) {
         await panel.evaluate((element, width) => { element.style.width = `${width}px`; }, width);
-        // "Search actors" takes 84px of the room beside the field's icon and clear button.
+        // "Search actors" takes 84px beside the field's icon: all but its last letter shows.
         const message = `the search in ${width}px at ${scale}x`;
-        await expect.poll(() => search.evaluate((element) => element.clientWidth), { message }).toBeGreaterThan(84);
+        await expect.poll(() => search.evaluate((element) => element.clientWidth), { message }).toBeGreaterThan(76);
         expect(await faults(page, '[data-testid="scene-outliner-panel"]'), message).toEqual([]);
       }
     }

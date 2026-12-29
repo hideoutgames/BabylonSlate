@@ -32,7 +32,8 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
           ref={ref}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={cn("pr-8 pl-7", className)}
+          // Room for the clear button only while it shows: a narrow field needs it for its placeholder.
+          className={cn("pl-7", value ? "pr-8" : "pr-2.5", className)}
           data-testid={testId}
         />
         {value ? (
