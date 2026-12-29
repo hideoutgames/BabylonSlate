@@ -3,11 +3,15 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { readActorSlotInto } from "@haptic/bridge";
 import { FrameMap, FrameSet, KeptRotation, KeptVector } from "@haptic/core";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { createDynamicRuntimeMesh, hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
+import { compileMaterialPlan } from "./material-compiler";
 import { memberLevel } from "./model-lod";
 import { mayReflectNow } from "./reflective-materials";
 import { journalFollows } from "./render-change-journal";
@@ -22,6 +26,12 @@ function sceneOf(): Scene {
   const engine = new NullEngine();
   engines.push(engine);
   return new Scene(engine);
+}
+
+function drawn() {
+  const scene = sceneOf(), mesh = MeshBuilder.CreateBox("box", {}, scene);
+  mesh.material = new StandardMaterial("material", scene);
+  return { scene, mesh };
 }
 
 /**
@@ -54,6 +64,44 @@ it.each([
   for (let call = 0; call < 500; call++) known();
   for (let fresh = 0; fresh < 30; fresh++) subject()();
   expect(allocatedBytesPerCall(known)).toBeLessThan(4);
+});
+
+const KINDS = [VertexBuffer.PositionKind, VertexBuffer.NormalKind, VertexBuffer.UVKind];
+
+it("tells a runtime's own mesh by the data it still holds, without allocating", () => {
+  const { scene, mesh } = drawn();
+  const data = (length: number) => ({ offset: 0, data: new Float32Array(length).fill(1) });
+  const own = createDynamicRuntimeMesh(scene, "own", { meshId: 1, update: { revision: 1, reset: true, vertexCount: 3, indexCount: 3,
+    positions: data(9), normals: data(9), uvs: data(6), indices: new Uint32Array([0, 1, 2]), bounds: { min: [0, 0, 0], max: [1, 1, 1] } } });
+  expect(hasRevisionTrackedDynamicMesh(mesh)).toBe(false);
+  expect(hasRevisionTrackedDynamicMesh(own)).toBe(true);
+  // Beyond what Babylon allocates to hand out the data, which is nothing but under a coverage run.
+  const babylon = allocatedBytesPerCall(() => { for (let kind = 0; kind < KINDS.length; kind++) own.getVerticesData(KINDS[kind]!); own.getIndices(); });
+  expect(allocatedBytesPerCall(() => { hasRevisionTrackedDynamicMesh(own); }) - babylon).toBeLessThan(4);
+  // The last of its channels, so every one is compared.
+  own.setVerticesData(VertexBuffer.UVKind, new Float32Array(6));
+  expect(hasRevisionTrackedDynamicMesh(own)).toBe(false);
+});
+
+it("asks whether a graph Material is ready without allocating once it is, and each of its blocks until then", async () => {
+  const { scene, mesh } = drawn();
+  const lowered = lowerMaterialDocument(createDefaultMaterialDocument());
+  if (!lowered.ok) throw new Error("The default Material does not lower");
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "graph" });
+  if (!compiled.ok) throw new Error("The default Material does not compile");
+  const { material } = compiled, [subMesh] = mesh.subMeshes;
+  mesh.material = material;
+  await compiled.ready;
+  const blocks = (material as unknown as { _sharedData: { blockingBlocks: { isReady(): boolean }[] } })._sharedData.blockingBlocks;
+  const asked: string[] = [], block = (name: string, ready: boolean) => ({ isReady: () => { asked.push(name); return ready; } });
+  const late = block("late", false);
+  blocks.push(block("first", true), late, block("after", true));
+  expect(material.isReadyForSubMesh(mesh, subMesh!)).toBe(false);
+  expect(asked).toEqual(["first", "late"]);
+  late.isReady = () => true;
+  await material.forceCompilationAsync(mesh);
+  expect(material.isReadyForSubMesh(mesh, subMesh!)).toBe(true);
+  expect(allocatedBytesPerCall(() => { material.isReadyForSubMesh(mesh, subMesh!); })).toBeLessThan(4);
 });
 
 it("fills, visits and empties a frame's own set and map in the room they keep", () => {
