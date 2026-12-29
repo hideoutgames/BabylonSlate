@@ -27,7 +27,7 @@
 ## Architecture and documentation
 
 - Product decisions: [engine-plan.md](../reference/engine-plan.md). Package map and coding standards: [architecture.md](../reference/architecture.md), with per-subsystem notes in [architecture/](../reference/architecture/). Package import boundaries are enforced by `no-restricted-imports` in `eslint.config.js`.
-- UI talks to Babylon through `engineCommandBus` in `@haptic/core`; graph execution emits commands and never touches Babylon; file access goes through `ProjectStorage` / `createStorage()` and platform detection through `getHostPlatform()` in `@haptic/vfs`. Never call Capacitor plugins from UI.
+- Editor components and panels draw through functions of `@haptic/render` and import only Babylon's types; `engineCommandBus` in `@haptic/core` carries light messages to the viewport, such as logs and drop queries; graph execution emits commands and never touches Babylon; file access goes through `ProjectStorage` / `createStorage()` and platform detection through `getHostPlatform()` in `@haptic/vfs`. Never call Capacitor plugins from UI.
 - Update `docs/` and `.agents/reference/` in the same change as the behaviour they describe ([docs.md](docs.md)).
 
 ## Git: commit and push
