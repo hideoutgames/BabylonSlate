@@ -10,7 +10,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { defaultVertexShader } from "@babylonjs/core/Shaders/default.vertex";
 import { pbrVertexShader } from "@babylonjs/core/Shaders/pbr.vertex";
 import { bumpFragment } from "@babylonjs/core/Shaders/ShadersInclude/bumpFragment";
-import { bindMeshLatticeDeformerBuffer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
+import { bindMeshLatticeDeformerBuffer, effectDeforms, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { checkedShader } from "./checked-shader";
 import { LATTICE_SAMPLER, LATTICE_WORLD_POSITION_PATTERN, latticeNormalShaderFunction, latticeShaderDeclarations, latticeShaderFunctions, latticeWorldPositionCode } from "./lattice-deformer-shader";
 
@@ -30,8 +30,10 @@ export class LatticeDeformerPlugin extends MaterialPluginBase {
     (defines as MaterialDefines & { HAPTIC_LATTICE: boolean }).HAPTIC_LATTICE = hasMeshLatticeDeformer(mesh);
   }
   override hardBindForSubMesh(buffer: UniformBuffer, _scene: Scene, _engine: unknown, subMesh: SubMesh): void {
-    // Only an effect compiled with the cage reads it: ordinary draws skip the parent walk and the uniform write.
-    if (!(subMesh.materialDefines as (MaterialDefines & { HAPTIC_LATTICE?: boolean }) | null)?.HAPTIC_LATTICE) return;
+    // Only an effect compiled with the cage reads it: ordinary draws skip the parent walk and the uniform write. The
+    // effect, not the defines: one drawn on after its cage went, while the next compiles, is told that it is gone.
+    const effect = subMesh.effect;
+    if (!effect || !effectDeforms(effect)) return;
     bindMeshLatticeDeformerBuffer(buffer, subMesh.getEffectiveMesh());
   }
   override getSamplers(samplers: string[]): void { samplers.push(LATTICE_SAMPLER); }

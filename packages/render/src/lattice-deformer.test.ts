@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -8,6 +9,9 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -17,9 +21,10 @@ import type { MaterialPluginBase } from "@babylonjs/core/Materials/materialPlugi
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
 import { InternalTexture, InternalTextureSource } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { LatticePluginMaterial } from "@babylonjs/core/Meshes/lattice.material";
-import { LatticeDeformerPlugin } from "./lattice-deformer-native";
+import { ensureLatticeDeformerPlugin, LatticeDeformerPlugin } from "./lattice-deformer-native";
 import { disposeMeshLatticeDeformer, flushSceneLatticeDeformers, markLatticeComponentRoot, refreshMeshLatticeDeformer, setMeshLatticeDeformer, type LatticeDeformerConfig } from "./lattice-deformer";
 import { bindMeshLatticeDeformer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
+import { compileMaterialPlan } from "./material-compiler";
 import { applyMaterialBounds, setMaterialBoundsExpansion, updateDynamicMaterialBounds } from "./material-bounds";
 import { managedRenderReservations } from "./managed-render-resources";
 import { onSceneReadinessDirty } from "./scene-readiness-signal";
@@ -425,6 +430,118 @@ describe("the winding of a mesh under a cage that mirrors", () => {
     expect(turned(mesh)).toBe(true);
     disposeMeshLatticeDeformer(mesh);
     expect(turned(mesh)).toBe(false);
+  });
+});
+
+describe("the winding while a cage's program compiles", () => {
+  const MIRRORED: LatticeDeformerConfig = { ...cage(0), offsets: Array.from({ length: 24 }, (_, index) => index % 3 !== 0 ? 0 : index % 6 === 0 ? 2 : -2) };
+  /** A driver whose new programs stay unready until `release`, and what each draw of a sub-mesh was given. */
+  function held() {
+    const context = fixture(), { engine, scene, mesh } = context;
+    scene.activeCamera = new FreeCamera("camera", new Vector3(0, 0, -10), scene);
+    scene.updateTransformMatrix(true);
+    // As a Material another cage draws already: the plugin's arrival itself drops every program the Material had.
+    ensureLatticeDeformerPlugin(mesh.material!);
+    const waiting = new Set<Effect>(), known = new Set<Effect>();
+    let holding = false;
+    const create = engine.createEffect.bind(engine) as (...args: unknown[]) => Effect;
+    vi.spyOn(engine, "createEffect").mockImplementation(((...args: unknown[]) => {
+      const effect = create(...args);
+      if (known.has(effect)) return effect;
+      known.add(effect);
+      if (holding) waiting.add(effect);
+      const ready = effect.isReady.bind(effect);
+      effect.isReady = () => !waiting.has(effect) && ready();
+      return effect;
+    }) as typeof engine.createEffect);
+    const states = vi.spyOn(engine, "setState");
+    /** Draws `subMesh`: whether by a program that deforms, and with its winding turned from an unmirrored mesh's. */
+    const draw = (subMesh: SubMesh, alone?: InstancedMesh) => {
+      states.mockClear();
+      scene.incrementRenderId();
+      subMesh.getRenderingMesh().render(subMesh, false, alone);
+      const reversed = states.mock.calls.map((call) => call[3]);
+      if (!reversed.length) return "not drawn";
+      return [subMesh.effect!.defines.includes("#define HAPTIC_LATTICE") ? "deformed" : "as it is", reversed.at(-1) ? "turned" : "own"].join(", ");
+    };
+    return { ...context, draw, hold: () => { holding = true; }, release: (only: (effect: Effect) => boolean = () => true) => {
+      for (const effect of [...waiting]) if (only(effect)) waiting.delete(effect);
+    } };
+  }
+  const authored = async (scene: Scene) => {
+    const lowered = lowerMaterialDocument(createDefaultMaterialDocument());
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const compiled = compileMaterialPlan(lowered.plan, { scene, name: "authored" });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    expect(await compiled.ready).toEqual([]);
+    return compiled.material;
+  };
+
+  it.each(["Standard", "authored"])("draws a %s Material's previous program with the mesh's own winding, and the new one turned from its first draw on", async (kind) => {
+    const { root, mesh, scene, draw, hold, release } = held();
+    if (kind === "authored") mesh.material = await authored(scene);
+    const [part] = mesh.subMeshes as [SubMesh];
+    const plain = draw(part), other = plain === "as it is, own" ? "turned" : "own", own = plain.split(", ")[1]!;
+    expect(plain).toMatch(/^as it is/);
+    hold();
+    setMeshLatticeDeformer(root, MIRRORED);
+    expect([draw(part), draw(part)]).toEqual([plain, plain]);
+    release();
+    expect([draw(part), draw(part)]).toEqual([`deformed, ${other}`, `deformed, ${other}`]);
+    disposeMeshLatticeDeformer(root);
+    expect(draw(part)).toBe(plain);
+    expect(own).not.toBe(other);
+  });
+
+  it("follows each part of a mesh by its own Material's program", () => {
+    const { root, mesh, scene, draw, hold, release } = held();
+    const first = new StandardMaterial("first", scene), second = new StandardMaterial("second", scene);
+    second.linkEmissiveWithDiffuse = true;
+    for (const material of [first, second]) ensureLatticeDeformerPlugin(material);
+    const both = new MultiMaterial("both", scene); both.subMaterials = [first, second];
+    mesh.material = both;
+    const vertices = mesh.getTotalVertices();
+    mesh.subMeshes = [];
+    const parts = [0, 1].map((index) => new SubMesh(index, 0, vertices, index * 18, 18, mesh));
+    const plain = parts.map((part) => draw(part));
+    hold();
+    setMeshLatticeDeformer(root, MIRRORED);
+    expect(parts.map((part) => draw(part))).toEqual(plain);
+    release((effect) => !effect.defines.includes("LINKEMISSIVEWITHDIFFUSE"));
+    const [a, b] = parts.map((part) => draw(part));
+    expect(a).toMatch(/^deformed/);
+    expect(a!.split(", ")[1]).not.toBe(plain[0]!.split(", ")[1]);
+    expect(b).toBe(plain[1]);
+  });
+
+  it("follows an instance drawn alone by its own program, whatever its source draws", () => {
+    const { root, mesh, draw, hold, release } = held();
+    const instance = mesh.createInstance("mirrored"); instance.parent = root; instance.scaling.x = -1; instance.computeWorldMatrix(true);
+    const own = instance.subMeshes[0]!;
+    const plain = draw(own, instance);
+    hold();
+    setMeshLatticeDeformer(root, MIRRORED);
+    expect(draw(own, instance)).toBe(plain);
+    release();
+    expect(draw(own, instance)).toMatch(/^deformed/);
+    expect(draw(own, instance).split(", ")[1]).not.toBe(plain.split(", ")[1]);
+  });
+
+  it("tells a Standard Material's program of a cage that is gone, while the program without it compiles", () => {
+    const { root, mesh, draw, hold, release } = held();
+    const [part] = mesh.subMeshes as [SubMesh];
+    setMeshLatticeDeformer(root, MIRRORED);
+    const deformed = draw(part);
+    const written = vi.spyOn((mesh.material as unknown as { _uniformBuffer: UniformBuffer })._uniformBuffer, "updateFloat");
+    hold();
+    disposeMeshLatticeDeformer(root);
+    // Still the cage's program, which must put every vertex back where it is, with the mesh's own winding.
+    const between = draw(part);
+    expect(between).toMatch(/^deformed/);
+    expect(between).not.toBe(deformed);
+    expect(written.mock.calls.filter(([name]) => name === "hapticLatticeEnabled").at(-1)?.[1]).toBe(0);
+    release();
+    expect(draw(part)).toMatch(/^as it is/);
   });
 });
 

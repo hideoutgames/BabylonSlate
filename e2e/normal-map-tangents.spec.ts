@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { runNormalMapLitProof, runNormalMapTangentProof, runUnlitGeometryNormalProof, runOneSidedLatticeProof, runTwoSidedLatticeProof } from "../apps/editor/src/testing/normal-map-tangent-proof";
+import type { runLatticeSwapProof, runNormalMapLitProof, runNormalMapTangentProof, runUnlitGeometryNormalProof, runOneSidedLatticeProof, runTwoSidedLatticeProof } from "../apps/editor/src/testing/normal-map-tangent-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -74,4 +74,20 @@ test("a two-sided Standard, PBR or frozen Material under a Lattice that mirrors 
     expect.soft(Math.min(...reference), `${name}: the scaled mesh is lit`).toBeGreaterThan(0.1);
     for (const channel of [0, 1, 2]) expect.soft(Math.abs(shown[channel]! - reference[channel]!), name).toBeLessThan(0.02);
   }
+});
+
+test("a one-sided Material shows its outside in every frame while the program of a Lattice that mirrors its mesh compiles, and after", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&normalMapTangentProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __latticeSwapProof?: unknown }).__latticeSwapProof === "function");
+  const { plain, mirrored, compiling, held, released } = await page.evaluate(() => (window as unknown as { __latticeSwapProof: typeof runLatticeSwapProof }).__latticeSwapProof());
+  const near = (a: readonly number[], b: readonly number[]) => a.every((value, channel) => Math.abs(value - b[channel]!) < 0.02);
+  const look = ({ shown }: { shown: number[] }) => near(shown, plain) ? "as it was" : near(shown, mirrored) ? "mirrored" : `other ${shown}`;
+  expect(near(plain, mirrored)).toBe(false);
+  expect(compiling).toBeGreaterThan(0);
+  expect(held.map(({ rendered }) => rendered)).toEqual([true, true, true]);
+  expect(held.map(look)).toEqual(["as it was", "as it was", "as it was"]);
+  const after = released.map(look), first = after.indexOf("mirrored");
+  expect(first).toBeGreaterThanOrEqual(0);
+  expect(after).toEqual(after.map((_, index) => index < first ? "as it was" : "mirrored"));
 });
