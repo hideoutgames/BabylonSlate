@@ -42,6 +42,6 @@ export function createPlayerWorkerHost(): PlayerWorkerHost {
     { type: "module" },
   );
   // The start wait belongs to the boot that adopts the worker, not to the download it was prewarmed through.
-  const { onFailure, ...host } = createGameWorkerHost({ worker, describeFailure, startWait: "firstFailureHandler" });
+  const { onFailure, ...host } = createGameWorkerHost({ worker, describeFailure, startWait: "firstFailureHandler", errorsFailUntil: "running" });
   return { ...host, onError: (handler) => onFailure((message) => handler(new Error(message))) };
 }

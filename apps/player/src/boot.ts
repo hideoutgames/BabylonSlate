@@ -781,6 +781,8 @@ function initializePlayer(
     onReady: (scene) => {
       if (startupLoading) {
         startupLoading = false;
+        // From here on the game runs: an uncaught error is reported, and the game goes on.
+        worker?.gameRunning();
         options.startupRestart?.end();
       }
       tellGame.ready(scene);

@@ -548,12 +548,32 @@ describe("player startup and Stop ownership", () => {
       .toContain("Worker stack:\nTypeError: <b>x</b> is not a function\n    at tick (worker.js:3:4)\n");
   });
 
-  it("reports an uncaught error of a started worker once and keeps the game running", async () => {
+  it("ends a game whose worker raises an error while it loads, with that error, though the worker had started", async () => {
+    const { game, canvas, handle } = await backendFixture();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onDiagnostic = vi.fn();
+    sessions.push(await startPlayerWithEngine({ game, canvas, onDiagnostic }));
+    const worker = TestWorker.instances[0]!;
+    // The worker answers once its module has evaluated, before it handles the start message it was sent.
+    worker.onmessage?.({ data: { channel: "ready" } } as MessageEvent<BridgeWorkerMessage>);
+    worker.onerror?.(new ErrorEvent("error", { message: "Uncaught Error: the start message is broken" }));
+    expect(worker.terminated).toBe(true);
+    expect(handle.dispose).toHaveBeenCalledOnce();
+    expect(onDiagnostic.mock.lastCall![0]).toEqual([{ code: "player.worker.failed", severity: "error", message: "Uncaught Error: the start message is broken" }]);
+    const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
+    expect(screen.hidden).toBe(false);
+    expect(screen.textContent).toContain("the start message is broken");
+  });
+
+  it("reports an uncaught error of a running game's worker once and keeps the game running", async () => {
     const { game, canvas, handle } = await backendFixture();
     const session = await startPlayerWithEngine({ game, canvas });
     sessions.push(session);
     const worker = TestWorker.instances[0]!;
     worker.onmessage?.({ data: { channel: "ready" } } as MessageEvent<BridgeWorkerMessage>);
+    for (const type of ["activeScene", "sceneRealized"] as const) worker.command({ channel: "command", payload: { type, sceneAssetGuid: "world", sceneLoadId: 1 } });
+    // The startup Scene is ready: the game runs.
+    await vi.waitFor(() => { flushFrames(1); expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "sceneModelsReady", sceneAssetGuid: "world", sceneLoadId: 1 } }); });
     // The worker's own listener reports the error first; the same error then reaches the page as a worker error event.
     worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", frameId: 1, message: "late is not a function" } });
     worker.onerror?.(new ErrorEvent("error", { message: "Uncaught TypeError: late is not a function" }));
