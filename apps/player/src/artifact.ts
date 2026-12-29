@@ -180,7 +180,16 @@ export async function loadGameFromFiles(
   const named = (entry: GameAssetIndexEntry) => exportedAssetName(entry, (guid) => entries.get(guid)) ?? `${entry.type} ${entry.guid}`;
   /** Loads that show progress, told how much of a data file is here as it downloads. */
   const arrivals = new Set<FileProgress["arrived"]>();
-  async function readResponse(entry: GameAssetIndexEntry, response: Response): Promise<Uint8Array> {
+  /**
+   * The error of a data file whose download failed, before or within its body. A browser does not say whether the
+   * connection, a blocked cross-origin request, a content policy or a missing file was why, so this passes on what it says.
+   */
+  function downloadError(entry: GameAssetIndexEntry, signal: AbortSignal, cause: unknown): Error {
+    signal.throwIfAborted();
+    const reason = cause instanceof Error ? cause.message.trim().replace(/\.$/, "") : "";
+    return new Error(`${named(entry)} could not be downloaded${reason ? ` (${reason})` : ""}.`, { cause });
+  }
+  async function readResponse(entry: GameAssetIndexEntry, response: Response, signal: AbortSignal): Promise<Uint8Array> {
     readMetrics.operations++;
     readMetrics.fullReads++;
     readMetrics.requestedBytes += entry.byteLength ?? 0;
@@ -191,7 +200,7 @@ export async function loadGameFromFiles(
       throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${length}).`);
     }
     if (expected === undefined || !response.body) {
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = new Uint8Array(await response.arrayBuffer().catch((error: unknown) => { throw downloadError(entry, signal, error); }));
       readMetrics.actualBytesRead += bytes.byteLength;
       if (expected === undefined) readMetrics.requestedBytes += bytes.byteLength;
       return bytes;
@@ -201,7 +210,7 @@ export async function loadGameFromFiles(
     let offset = 0;
     try {
       while (true) {
-        const chunk = await reader.read();
+        const chunk = await reader.read().catch((error: unknown) => { throw downloadError(entry, signal, error); });
         if (chunk.done) break;
         readMetrics.actualBytesRead += chunk.value.byteLength;
         if (offset + chunk.value.byteLength > expected) throw new Error(`${named(entry)} has a data file ${entry.path} longer than its catalog byte length (${expected}).`);
@@ -224,14 +233,11 @@ export async function loadGameFromFiles(
     else if (inMemory) bytes = inMemory;
     else if (entry.path && options.readFile) bytes = await options.readFile(entry.path, signal);
     else if (entry.path && fetchAsset && options.baseUrl) {
-      const response = await fetchAsset(new URL(entry.path, options.baseUrl).href, { signal }).catch((error: unknown) => {
-        // A browser says no more than "Failed to fetch".
-        signal.throwIfAborted();
-        throw new Error(`${named(entry)} could not be downloaded. Check the connection to where the game is hosted.`, { cause: error });
-      });
+      const response = await fetchAsset(new URL(entry.path, options.baseUrl).href, { signal })
+        .catch((error: unknown) => { throw downloadError(entry, signal, error); });
       if (!response.ok) throw new Error(`${named(entry)} has no data file ${entry.path} where the game is hosted (HTTP ${response.status}).`);
       accounted = true;
-      bytes = await readResponse(entry, response);
+      bytes = await readResponse(entry, response, signal);
     } else throw new Error(`${named(entry)} has no data file${entry.path ? ` ${entry.path}` : ""} in this export.`);
     if (!accounted) { readMetrics.operations++; readMetrics.fullReads++; readMetrics.requestedBytes += entry.byteLength ?? bytes.byteLength; readMetrics.actualBytesRead += bytes.byteLength; }
     signal.throwIfAborted();
