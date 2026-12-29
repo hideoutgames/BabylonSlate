@@ -47,12 +47,12 @@ import {
 import {
   useDocumentActions,
   useOpenDocument,
-  useRegistryState,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { TexturePreviewStatus, useTexturePreview } from "./texture-preview-status";
 import { useOptionalTilesetEditing } from "../context/tileset-editing-context";
 import { TileSwatch } from "./tileset-autotiles-window";
+import { useRegistryPickerAssets } from "./use-registry-picker-assets";
 
 /** The Autotiles window's dock id, opened from the Inspector. */
 const AUTOTILES_WINDOW = "tileset-autotiles";
@@ -122,7 +122,7 @@ export function TilesetPreview({
   const previewTool = editing?.previewTool ?? localTool;
   const setPreviewTool = editing?.setPreviewTool ?? setLocalTool;
   const [pickerOpen, setPickerOpen] = useState(false);
-  const assets = useAssetOptions();
+  const assets = useRegistryPickerAssets();
   const preview = useTexturePreview(tileset.textureGuid);
   const { url } = preview;
   const selected =
@@ -331,7 +331,7 @@ export function TilesetEditor({
     editing?.selectedTileIds ?? [],
   );
   const selectedId = selectedIds[0] ?? 1;
-  const assets = useAssetOptions();
+  const assets = useRegistryPickerAssets();
   const textureName = assets.find(
     (asset) => asset.guid === tileset.textureGuid,
   )?.name;
@@ -624,20 +624,6 @@ function collisionEnum(value: Collision2D | undefined): "none" | "full" | null {
 
 function collisionPreset(value: string): Collision2D {
   return value === "full" ? [fullCollision2DBox()] : [];
-}
-
-/** Picker rows for every indexed asset, rebuilt when the registry changes rather than per render. */
-function useAssetOptions() {
-  const { assetRegistry, registryEpoch } = useRegistryState();
-  return useMemo(() => {
-    void registryEpoch;
-    return (assetRegistry?.list() ?? []).map((asset) => ({
-      guid: asset.header.guid,
-      name: asset.header.name,
-      type: asset.header.type,
-      path: asset.path,
-    }));
-  }, [assetRegistry, registryEpoch]);
 }
 
 function tileGridLabel(tileset: TilesetPayload, tileId: number): string {

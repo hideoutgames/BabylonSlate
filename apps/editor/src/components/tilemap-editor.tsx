@@ -172,6 +172,7 @@ import { useTilemapSelectTool } from "../lib/use-tilemap-select-tool";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import type { EditorCommandId } from "../lib/editor-keybinds";
 import { IconActionButton } from "./icon-action-button";
+import { useRegistryPickerAssets } from "./use-registry-picker-assets";
 
 /** The pivot marker's hit square for a finger or pen, in CSS pixels. */
 const PIVOT_TOUCH_TARGET = 44;
@@ -2317,20 +2318,6 @@ function selectedTileGid(
   const ref = tilemap.tilesets.find((entry) => entry.guid === selected.guid);
   if (!ref || selected.localId > ref.tileCount) return -1;
   return encodeTileGid(ref.firstGid, selected.localId);
-}
-
-/** Picker rows for every indexed asset, rebuilt when the registry changes rather than per edit. */
-function useRegistryPickerAssets() {
-  const { assetRegistry, registryEpoch } = useRegistryState();
-  return useMemo(() => {
-    void registryEpoch;
-    return (assetRegistry?.list() ?? []).map((asset) => ({
-      guid: asset.header.guid,
-      name: asset.header.name,
-      type: asset.header.type,
-      path: asset.path,
-    }));
-  }, [assetRegistry, registryEpoch]);
 }
 
 const TILESET_KINDS = ["tileset"] as const;
