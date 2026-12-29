@@ -1,3 +1,4 @@
+import { setFlagsFromString } from "node:v8";
 import { afterEach, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -76,4 +77,15 @@ it("reads a snapshot's rows into places of their own shape, so no literal elsewh
   // A row's ten numbers are 120 bytes when each is allocated.
   expect(allocatedBytesPerCall(() => { readActorSlotInto(buffer, at % 300, rows[at % 300]!); at += 1; })).toBeLessThan(40);
   expect(others).toHaveLength(2);
+});
+
+it("makes every matrix's array hold doubles, whatever the matrices before it came to hold", () => {
+  PerformanceConfigurator.SetMatrixPrecision(true);
+  setFlagsFromString("--allow-natives-syntax");
+  const holdsDoubles = new Function("array", "return %HasDoubleElements(array)") as (array: unknown) => boolean;
+  setFlagsFromString("--no-allow-natives-syntax");
+  // Arrays made at one place begin as what earlier ones made there became.
+  for (let spoiled = 0; spoiled < 50; spoiled += 1) (new Matrix().m as unknown[])[0] = null;
+  expect([new Matrix(), Matrix.Identity(), Matrix.Translation(1, 2, 3), new Matrix().copyFrom(new Matrix())].map((matrix) => holdsDoubles(matrix.m)))
+    .toEqual([true, true, true, true]);
 });
