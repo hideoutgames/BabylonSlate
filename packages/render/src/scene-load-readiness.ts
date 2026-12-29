@@ -1,4 +1,5 @@
 import { risingProgress } from "@haptic/core";
+import { isRenderingContextLostError } from "./context-lost-error";
 import { countFraction, openCountFraction, sceneResourceProgress, type SceneLoadCount, type SceneResourcePart } from "./scene-resource-progress";
 
 export type { SceneLoadCount } from "./scene-resource-progress";
@@ -78,6 +79,20 @@ interface PendingScene extends SceneLoadIdentity {
   progress: SceneLoadProgress;
   controller: AbortController;
   release: (() => void) | null;
+}
+
+/** How every host reports a Scene load that failed: what its Session Report row says and the Scene that row opens. */
+export function sceneLoadFailure(scene: Pick<SceneLoadIdentity, "sceneAssetGuid">, error: unknown): {
+  code: "scene.loading.failed" | "scene.loading.contextLost";
+  message: string;
+  assetGuid: string;
+} {
+  return {
+    // A lost graphics context gets its own code: the device dropped it (memory pressure), and a retry may load.
+    code: isRenderingContextLostError(error) ? "scene.loading.contextLost" : "scene.loading.failed",
+    message: `Scene loading failed: ${error instanceof Error ? error.message : String(error)}`,
+    assetGuid: scene.sceneAssetGuid,
+  };
 }
 
 /** Share complete-batch, warming, presentation, and loading ownership across hosts. */

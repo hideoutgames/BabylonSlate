@@ -1356,7 +1356,7 @@ describe("player startup and Stop ownership", () => {
     expect(handle.dispose).toHaveBeenCalledOnce();
     await expectEngineReleased(owner);
     expect(document.querySelector("dialog")).toBeNull();
-    expect(session.stop().diagnostics).toContainEqual(expect.objectContaining({ code: "scene.load.failed" }));
+    expect(session.stop().diagnostics).toContainEqual(expect.objectContaining({ code: "scene.loading.failed", assetGuid: "world" }));
     expect(owner.dispose).toHaveBeenCalledOnce();
   });
 
@@ -1378,6 +1378,20 @@ describe("player startup and Stop ownership", () => {
     expect(report).toContain('Failed: scene load\nScene: "World" (assets/Levels/World.scene.hasset)\nLoad phase: Preparing Scene\n');
     expect(report).toContain("Error stack:\n");
     expect(report).toContain("Packaged for: web\n");
+  });
+
+  it.each([
+    ["a failed load", new Error("First frame shader pipeline unavailable"), "scene.loading.failed"],
+    ["a lost graphics context", new rendering.RenderingContextLostError("Rendering context was lost during scene loading."), "scene.loading.contextLost"],
+  ] as const)("reports a Scene load that failed as Play does, with the Scene to open, for %s", async (_cause, failure, code) => {
+    const { game, canvas, handle } = await backendFixture();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    handle.presentFirstFrame.mockRejectedValueOnce(failure);
+    const onDiagnostic = vi.fn();
+    sessions.push(await startPlayerWithEngine({ game, canvas, onDiagnostic }));
+    for (const type of ["activeScene", "sceneRealized"] as const) TestWorker.instances[0]!.command({ channel: "command", payload: { type, sceneAssetGuid: "world", sceneLoadId: 1 } });
+    await vi.waitFor(() => expect(onDiagnostic).toHaveBeenCalled());
+    expect(onDiagnostic.mock.lastCall![0]).toEqual([{ code, assetGuid: "world", severity: "error", message: `Scene loading failed: ${failure.message}` }]);
   });
 
   describe("a graphics context lost in a scene load", () => {
