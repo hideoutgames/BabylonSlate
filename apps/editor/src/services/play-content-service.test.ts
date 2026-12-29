@@ -589,6 +589,26 @@ describe("createPlayContentService", () => {
     } finally { generated.mockRestore(); }
   });
 
+  it("reuses the Animation Graph Compile on Save compiled, whose Animation Object waits for an async Code method", async () => {
+    const graph = createDefaultAnimGraph("Loco");
+    const [start] = graph.animationObject.nodes;
+    graph.animationObject.nodes.push({ id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { classId: "Door", functionName: "Open", implicitSelf: false,
+      pins: [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }] } });
+    graph.animationObject.edges.push({ id: "e", source: start!.id, sourceHandle: "execOut", target: "call", targetHandle: "exec" });
+    const { playContent, open } = createPlayContent([
+      { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content: graph },
+      { guid: "door", type: "Code", name: "Door", path: "Door.hasset", content: {}, parentClass: "Actor", header: { functions: [{ id: "code:open", name: "Open", async: true }] } },
+    ]);
+    await open({ kind: "anim-graph-3d", path: "Loco.hasset", label: "Loco" });
+    const generated = vi.spyOn(GraphScriptCompileCache.prototype, "retainAnimation");
+    try {
+      await playContent.compileOpenGraphs(undefined);
+      const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { traceExecution: true });
+      expect(bundles.find((bundle) => bundle.classId === "AnimGraph:loco")!.source).toMatch(/\(yield ctx\.invokeFunction\([^,]+,\s*"Open"/);
+      expect(generated).toHaveBeenCalledOnce();
+    } finally { generated.mockRestore(); }
+  });
+
   it("compiles a closed Class from the stored document Play preparation handed it, without reading it again", async () => {
     const { project, playContent } = createPlayContent([
       { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: logGraph("on disk") },
