@@ -341,6 +341,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     setSessionSources,
     acquireAssetSources,
     acquireSceneSources,
+    initialSourcesCurrent,
     releaseInitialSources,
     cookPlayComplexCollision,
     releaseAllSources,
@@ -1452,6 +1453,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             getSourceControls={mergedSourceControls}
             acquireSceneSources={acquireSceneSources}
             acquireAssetSources={acquireAssetSources}
+            initialSourcesCurrent={initialSourcesCurrent}
             releaseInitialSources={releaseInitialSources}
             sessionSources={sessionSources}
             cookComplexCollision={cookPlayComplexCollision}

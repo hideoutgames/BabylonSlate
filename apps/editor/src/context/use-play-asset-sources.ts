@@ -59,6 +59,7 @@ export function usePlayAssetSources({
     }
     return { ...prepared, scene, audioReverb: prepared.game.audioReverbBytes.get(guid) ?? null };
   }, [acquireAssetSources]);
+  const initialSourcesCurrent = useCallback(() => initialPlaySourceRef.current?.coverage.current() ?? true, []);
   const releaseInitialSources = useCallback(() => {
     const prepared = initialPlaySourceRef.current;
     if (prepared) {
@@ -96,6 +97,7 @@ export function usePlayAssetSources({
     setSessionSources,
     acquireAssetSources,
     acquireSceneSources,
+    initialSourcesCurrent,
     releaseInitialSources,
     cookPlayComplexCollision,
     releaseAllSources,

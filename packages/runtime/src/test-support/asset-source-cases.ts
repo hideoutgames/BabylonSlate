@@ -45,6 +45,8 @@ export interface SourceStage {
   load(ids: readonly string[], request: { signal: AbortSignal; onProgress?: (share: number) => void }): Promise<{ guids: Set<string>; release: () => void }>;
   /** Every asset the storage holds for the page, sorted. */
   live(): string[];
+  /** Whether an asset the page started with was saved since, which only Play can see. */
+  savedSinceStart: boolean;
   /** The assets in what the page gives the renderer (`acquireSceneSources`), which each host packs its own way. */
   rendered: (sources: unknown) => string[];
   /** The scripts of the Classes something holds, the same objects while they stay. */
@@ -172,6 +174,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     vi.stubGlobal("Worker", SourceTestWorker);
     stage = {
       log,
+      savedSinceStart: false,
       rendered: () => [],
       view: createViewStandIn([], {
         presentFirstFrame: () => new Promise<void>((resolve, reject) => { present = (error) => { if (error) reject(error); else resolve(); }; }),
@@ -412,6 +415,27 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await settle();
       expect(stage.live()).toEqual([]);
       expect(state("level")).toBe("unloaded");
+    });
+
+    it("keeps the first Scene's sources while the game loads that Scene again, until another one", async () => {
+      say({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 1 });
+      await requestScene(1, "world");
+      say({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 2 });
+      await settle();
+      expect(take()).toEqual(["load world"]);
+      await requestScene(2, "level");
+      say({ type: "activeScene", sceneAssetGuid: "level", sceneLoadId: 3 });
+      await settle();
+      expect(take()).toEqual(["load level", "free first"]);
+    });
+
+    it.runIf(kind === "play")("lets go of the first Scene's sources as it loads that Scene again when one of them was saved since", async () => {
+      say({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 1 });
+      await requestScene(1, "world");
+      stage.savedSinceStart = true;
+      say({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId: 2 });
+      await settle();
+      expect(take()).toEqual(["load world", "free first"]);
     });
 
     it("goes with a stream that left, but for what another stream of the same Scene holds", async () => {

@@ -107,16 +107,20 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
       painted: tellGame.painted,
     },
     activate: ({ sceneAssetGuid }) => {
+      // Loaded again, a Scene is what that load read; the one Play started with may have been saved since.
+      const again = receivedActiveScene && options.acquireSceneSources && sources.preparedScenes.has(sceneAssetGuid);
       hostSceneGuid = applyPlayActiveScene({
         handle,
         command: { type: "activeScene", sceneAssetGuid },
         scenes: [...sources.preparedScenes].map(([guid, scene]) => ({ guid, scene })),
-        boot: { guid: options.sceneAssetGuid, scene: options.scene },
+        boot: again ? {} : { guid: options.sceneAssetGuid, scene: options.scene },
         currentSceneGuid: hostSceneGuid,
         forceReload: receivedActiveScene,
         audioReverbByScene: sources.preparedSceneReverbs,
       });
-      if (receivedActiveScene && options.acquireSceneSources) sources.releaseInitialSources();
+      // The first Scene loaded again still uses what Play started with, unless some of it was saved since.
+      if (options.acquireSceneSources && (sceneAssetGuid !== options.sceneAssetGuid || (receivedActiveScene && options.initialSourcesCurrent?.() === false)))
+        sources.releaseInitialSources();
       receivedActiveScene = true;
     },
     onProgress: tellGame.progress,

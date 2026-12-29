@@ -153,6 +153,7 @@ export interface PlayOverlayProps {
   sessionSources?: import("@haptic/render").SceneSourceAssets;
   getAssetLoadState?: (guid: string) => import("@haptic/core").RuntimeAssetLoadState;
   getSourceControls?: () => import("@haptic/bridge").ControlMessage[];
+  initialSourcesCurrent?: () => boolean;
   releaseInitialSources?: () => void | import("@haptic/bridge").ControlMessage[];
   sceneLayers?: Array<{ guid: string; layer: SerializedSceneLayer }>;
   /** Project `playFrameCap` applied once when the session starts. */
@@ -449,6 +450,7 @@ function PlayOverlayView({
   sessionSources,
   getAssetLoadState,
   getSourceControls,
+  initialSourcesCurrent,
   releaseInitialSources,
   sceneLayers,
   frameCap = DEFAULT_PLAY_FRAME_CAP,
@@ -995,6 +997,7 @@ function PlayOverlayView({
     sessionSources,
     getAssetLoadState,
     getSourceControls,
+    initialSourcesCurrent,
     releaseInitialSources,
     sceneLayers,
   });
@@ -1014,6 +1017,7 @@ function PlayOverlayView({
     sessionSources,
     getAssetLoadState,
     getSourceControls,
+    initialSourcesCurrent,
     releaseInitialSources,
     sceneLayers,
   };
@@ -1152,6 +1156,7 @@ function PlayOverlayView({
           sessionSources: sceneRef.current.sessionSources,
           getAssetLoadState: sceneRef.current.getAssetLoadState,
           getSourceControls: sceneRef.current.getSourceControls,
+          initialSourcesCurrent: sceneRef.current.initialSourcesCurrent,
           releaseInitialSources: sceneRef.current.releaseInitialSources,
           sceneLayers: sceneRef.current.sceneLayers,
           frameCap: initialFrameCapRef.current,
