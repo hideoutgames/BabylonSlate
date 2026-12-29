@@ -164,7 +164,7 @@ async function assetGraphDocumentDiagnostics(doc: OpenDocument, assets: readonly
     const materialFunction = kind === "material-function" ? normalizeMaterialFunctionDocument(doc.content) : null;
     const functions = await materialFunctions(materialDependencies((material ?? materialFunction)!).functions, assets, context);
     return assetGraphDiagnostics(materialDocumentDiagnostics({ material, materialFunction, instance: null },
-      { functions, textureExists: registryTextureExists(project.registry), globalParameters }), doc.id, path);
+      { functions, textureExists: registryTextureExists(project.registry), globalParameters, functionGuid: header?.guid }), doc.id, path);
   }
   if (kind === "particle-graph") {
     return assetGraphDiagnostics(validateParticleGraphDocument(normalizeParticleGraphDocument(doc.content ?? {}), {

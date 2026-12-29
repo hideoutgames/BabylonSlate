@@ -855,6 +855,24 @@ describe("material validation", () => {
   });
 });
 
+describe("Material Functions that call each other in a loop", () => {
+  it("reports what is wrong in the open function once, not again through the call that leads back to it", () => {
+    const calling = (name: string, guid: string) => {
+      const fn = createDefaultMaterialFunctionDocument(name);
+      fn.nodes.push(
+        { id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: guid } },
+        { id: "mask", type: "texture.sample", position: { x: 0, y: 0 }, properties: {} },
+      );
+      return fn;
+    };
+    const a = calling("A", "b"), b = calling("B", "a");
+    const missing = validateMaterialFunctionDocument(a, { functions: { a, b }, functionGuid: "a" })
+      .filter((row) => row.code === "material.missingInput").map((row) => row.nodeId);
+    // Its own and, through the call, B's.
+    expect(missing).toEqual(["mask", "call/mask"]);
+  });
+});
+
 describe("Named Reroute validation", () => {
   const wire = (id: string, sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
     ({ id, sourceNodeId, sourcePinId, targetNodeId, targetPinId });

@@ -834,8 +834,8 @@ export function MaterialEditingProvider({
   const textureExists = useMemo(() => registryTextureExists(assetRegistry), [assetRegistry]);
   const globalParameters = useGlobalParameterCatalog();
   const validationDiagnostics = useMemo(
-    () => materialDocumentDiagnostics({ material: sourceDocument, materialFunction: normalizedFunctionDocument, instance }, { functions, textureExists, globalParameters }),
-    [functions, globalParameters, instance, normalizedFunctionDocument, sourceDocument, textureExists],
+    () => materialDocumentDiagnostics({ material: sourceDocument, materialFunction: normalizedFunctionDocument, instance }, { functions, textureExists, globalParameters, functionGuid: documentId }),
+    [documentId, functions, globalParameters, instance, normalizedFunctionDocument, sourceDocument, textureExists],
   );
   /** The preview has built the Material as it is now, so what the build reported holds. */
   const previewBuilt = previewState.status === "ready" || previewState.status === "error";
