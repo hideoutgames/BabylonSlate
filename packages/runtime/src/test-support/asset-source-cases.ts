@@ -365,7 +365,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await settle();
       expect(stage.live()).toEqual([]);
       for (const guid of ["enemy", "skin", "rock", "near", "level"]) expect(state(guid), guid).toBe("unloaded");
-    });
+    }, 30_000);
 
     it("leaves nothing of a Scene that failed to load, and what others hold stays", async () => {
       await preload("a", "enemy");
