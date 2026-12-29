@@ -1,9 +1,9 @@
 import {
+  createAssetPreloadHost,
   createAssetStatePublisher,
   createSceneSourceHost,
   applyRuntimeSourceControl,
   createScriptUnion,
-  ReliantLoads,
   type AcquireRuntimeScene,
   type RuntimeDriver,
 } from "@haptic/runtime";
@@ -65,11 +65,11 @@ export interface PlaySourceTracker {
  * and where the cause lies (a node that does not compile, a missing asset's reference), so the runtime names the
  * assets and reports the failure there. Never the requester's object id, which means nothing to the user.
  */
-export function preloadFailure(preloadId: string, error: unknown): RuntimeAssetPreloadHostResult {
+export function preloadFailure(error: unknown): Pick<RuntimeAssetPreloadHostResult, "error" | "assetLabel" | "sources"> {
   const preparation = playAssetPreparationErrorOf(error);
-  if (!preparation) return { preloadId, success: false, error: error instanceof Error ? error.message : String(error) };
+  if (!preparation) return { error: error instanceof Error ? error.message : String(error) };
   return {
-    preloadId, success: false, error: preparation.reason, assetLabel: preparation.assets,
+    error: preparation.reason, assetLabel: preparation.assets,
     ...(preparation.diagnostics.length ? { sources: preparation.diagnostics.map((entry) => ({
       code: entry.code, message: entry.message, assetGuid: entry.assetGuid, graphId: entry.graphId,
       ...(entry.nodeId ? { nodeId: entry.nodeId } : {}), ...(entry.bodyLine !== undefined ? { bodyLine: entry.bodyLine } : {}),
@@ -319,61 +319,27 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const sceneSources = acquireScene ? createSceneSourceHost({ acquireScene,
     send: (control) => ctx.worker()?.postControl(control),
   }) : undefined;
-  const preloads = new Map<string, { controller: AbortController; release?: () => void; guids: string[] }>();
-  /** A global Scene Layer's actor outlives the first Scene, whose sources its own load may still rely on. */
-  const reliant = new ReliantLoads();
-  const publishPreloadResult = (result: RuntimeAssetPreloadHostResult) => {
-    const worker = ctx.worker();
-    if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
-    else ctx.runtime()?.notifyAssetPreloadResult(result);
-  };
-  const releasePreload = (preloadId: string) => {
-    const request = preloads.get(preloadId);
-    if (!request) return;
-    preloads.delete(preloadId);
-    request.controller.abort(new Error("Asset preload was released."));
-    request.release?.();
-    reliant.settle(preloadId);
-    if (options.getAssetLoadState) publishAssetStates(request.guids, "unloaded", true);
-  };
-  const receivePreload = (command: CommandMessage) => {
-    if (command.type === "assetPreloadRelease") { releasePreload(command.preloadId); return true; }
-    if (command.type !== "assetPreload") return false;
-    const { preloadId, assetGuids, ownerId, priority } = command;
-    if (preloads.has(preloadId)) return true;
-    if (!options.acquireAssetSources) {
-      publishPreloadResult({ preloadId, success: false, error: "This Play session has no asset source loader." });
-      return true;
-    }
-    const request: { controller: AbortController; release?: () => void; guids: string[] } = {
-      controller: new AbortController(), guids: assetGuids,
-    };
-    preloads.set(preloadId, request);
-    if (assetGuids.length && assetGuids.every((guid) => publishedAssetStates.get(guid) === "ready")) reliant.begin(preloadId);
-    publishUnlessReady(assetGuids, "loading");
-    const report = risingProgress((progress) => { if (preloads.get(preloadId) === request) publishPreloadResult({ preloadId, success: true, progress }); });
-    void options.acquireAssetSources(assetGuids, { consumer: ownerId, signal: request.controller.signal, priority,
-      onProgress: (progress) => report(sourceFilesProgress(progress)),
+  const preloads = createAssetPreloadHost({
+    worker: ctx.worker,
+    runtime: ctx.runtime,
+    ready: (guid) => publishedAssetStates.get(guid) === "ready",
+    unavailable: "This Play session has no asset source loader.",
     // A preload is a latent spawn's (Spawn Actor, a Class load): it resolves with the actor's variants compiled.
-    }).then((prepared) => prepareSources(prepared, request.controller.signal, true, priority, true, (progress) => report(sourcePreparationProgress(progress)))).then((release) => {
-      if (preloads.get(preloadId) !== request) { release(); return; }
-      request.release = release;
-      reliant.settle(preloadId);
-      publishAssetStates(assetGuids, "ready");
-      publishPreloadResult({ preloadId, success: true, progress: 1 });
-    }).catch((error: unknown) => {
-      if (preloads.get(preloadId) !== request) return;
-      releasePreload(preloadId);
-      publishUnlessReady(assetGuids, "failed");
-      publishPreloadResult(preloadFailure(preloadId, error));
-    });
-    return true;
-  };
+    load: options.acquireAssetSources ? async ({ assetGuids, ownerId, signal, priority, filesRead, prepared }) =>
+      prepareSources(await options.acquireAssetSources!([...assetGuids], { consumer: ownerId, signal, priority, onProgress: filesRead }), signal, true, priority, true, prepared) : null,
+    failure: preloadFailure,
+    started: ({ assetGuids }) => publishUnlessReady(assetGuids, "loading"),
+    loaded: ({ assetGuids }) => publishAssetStates(assetGuids, "ready"),
+    failed: ({ assetGuids }) => publishUnlessReady(assetGuids, "failed"),
+    dropped: ({ assetGuids }) => { if (options.getAssetLoadState) publishAssetStates(assetGuids, "unloaded", true); },
+    repeated: "ignore",
+    waitersFirst: true,
+  });
   let initialSourcesReleased = false;
   const releaseInitialSources = () => {
     if (initialSourcesReleased) return;
     initialSourcesReleased = true;
-    reliant.after(dropInitialSources);
+    preloads.afterReliant(dropInitialSources);
   };
   const dropInitialSources = () => {
     handle.releaseInitialSources();
@@ -430,14 +396,14 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     }
     if (command.type === "requestComplexCollision") { answerComplexCollision(command.assetGuid); return true; }
     if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests); return true; }
-    if (receivePreload(command)) return true;
+    if (preloads.receive(command)) return true;
     return sceneSources?.receive(command) ?? false;
   };
   const dispose = () => {
     for (const request of sourceRequests.values()) request.reject(new Error("Play stopped during script preparation."));
     sourceRequests.clear();
     sceneSources?.dispose();
-    for (const preloadId of preloads.keys()) releasePreload(preloadId);
+    preloads.dispose();
     preparedScenes.clear();
     preparedSceneReverbs.clear();
     sceneSourceOwners.clear();

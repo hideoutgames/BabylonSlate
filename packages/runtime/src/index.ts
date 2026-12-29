@@ -62,6 +62,7 @@ export { createSceneSourceHost, type AcquireRuntimeScene, type RuntimeSceneSourc
 
 export { applyRuntimeSourceControl } from "./source-content-control";
 export { bootRuntimeInProcess } from "./in-process-boot";
+export { createAssetPreloadHost, type AssetPreloadRequest } from "./asset-preload-host";
 export { createAssetStatePublisher } from "./asset-load-states";
 export { createScriptUnion } from "./script-union";
 export { createGameFramePump, type GameFramePump } from "./game-frame-pump";
