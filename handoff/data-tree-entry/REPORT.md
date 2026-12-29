@@ -4,6 +4,64 @@ Branch `agent/data-tree-entry-s9a1`, cut from `main` at `aa60f46d`. Head before 
 
 Skills used: editor-ui-components, shadcn, writing-tests.
 
+## Review fixes
+
+The sections after this one describe the branch at `f7e6c824`, before the review. Where they disagree with this one, this one holds. Head of the fixes: `a1b37b3d`. All six are built.
+
+| Fix | Commit | What changed |
+| --- | --- | --- |
+| 1 | `8ed20a15` | The untyped clear no longer knows this type: it clears a deleted tree's guid and no other key. A value without a Tree reads as empty in the editor and in the game (`normalizeDataTreeEntryRef`). |
+| 2 | `ab0f0172` | Keep Simulation Changes translates back by the open documents, unsaved edits included. |
+| 3 | `0ca9e010` | One function, `dataTreeEntryRefWithEntry`, sets either half of a value: an id of the value's own Tree, else the entry at that path there, else none. The Entry's Reset, its picker and a change of Tree all use it. |
+| 6 | `3d050edb` | Every edit stores the entry's current path. |
+| 5 | `a11a55b1` | The pin preview takes the index from a context that the pin defaults provider fills; without one the stored path stands. |
+| 4 | `e06982c9` | The four costs, below. |
+
+`f4a1ee44` corrects a name in the agent reference. **`e06982c9` and `f4a1ee44` do not pass the editor's type check** (a missing type import); `a1b37b3d` fixes it.
+
+**Fix 2 also covers Enum members** and Structure fields renamed in an unsaved tab, since they are read from the same open documents. The test holds an Enum member beside the entry. Documents are locked while a Simulation runs, so the open documents at Keep are those Play read.
+
+**Fix 4, each cost and how I know:**
+
+- **(a) The third walk.** The check rides the Structure walk. The test counts how often a Scene is read: 9 times before with a Data Tree in the project and 6 without, now 6 either way. Beyond the brief: the per-value check of placed values, Class Defaults, variables and pins now looks inside a value only when its type can hold an entry; a test holds it with a value that throws when read.
+- **(b) The Play caches.** The index has left `runtimeValueContextKey`. Packed content is keyed by the entry paths its documents were handed, not by a digest of the whole index, so even a closure that holds such a value is reused when some other entry is renamed. One closure is one cache entry, so a changed path misses it for the whole closure. The content checks add a digest of the index per document, and only for a document that holds such a value. Tests count the cache's entries and the reads of a document. When the tree itself is in the closure and open, its own change still misses the packed cache, as any changed document does.
+- **(c) The graph signature.** It takes a digest. The digest is kept per tree, not per index object, because each keystroke builds a new index around the same trees. A test holds that a tree's paths are written out once over two signatures. The signature still writes out all of `dataAssets`, entry paths included, on each keystroke; `main` does that too and I left it.
+- **(d) The provider.** Trees are compared by identity; only a tree whose own payload changed is compared entry by entry, and nothing is written out. The test watches `JSON.stringify` and holds the identity its readers get.
+
+(b) needed four changed lines in `play-content-service.ts`, which holds the checks' cache and which the brief asked to keep out of.
+
+**Fix 6, details:**
+
+- An edit of another field of a Structure that holds the value stores the current path too. Pasting onto the Tree row counts as a change of Tree; the Entry row cannot be copied or pasted, as no custom row can.
+- **Not covered:** copying whole things (actors, components, variables, nodes) carries the value as it was stored, and editing one item of an Array or Map leaves its other items' stored paths. These still follow by id; only the name shown after a removal can be old.
+- A value and its default are now compared by the entry they name, so a Reset to a default stored before a rename stores nothing. The Actor Switcher's fields use the same comparison but have no test of their own.
+
+**A cheaper place for the last known path, not built.** A Data Tree could keep a short list of removed entries, id to last path, written when an entry is removed: that document is being written anyway. The index would carry it, and the row and the warning would name the last path for every value without touching their documents. It costs a new key in the Data Tree format, a rule for when to forget an entry, and Undo of a removal taking it out again. Keeping the list in memory only would need no format change, but would forget on reload.
+
+**The missing picture** (`missing-entry.png`) shows the state as it was and as it still is: Weapon was picked as Sword and never edited after the rename, so the last stored path is Sword.
+
+### Checks
+
+Each new case failed before its fix.
+
+| Check | Result | Ran on |
+| --- | --- | --- |
+| Unit tests: changed files, their users, the three always-run files, the Feature Test gate | 203 files, 4694 passed | `f4a1ee44` |
+| `script-compiler.test.ts` again | 81 passed | `a1b37b3d` |
+| Type check: six packages, editor (4 programs), player | passed | `a1b37b3d` |
+| eslint on changed files | 0 errors, 7 warnings (fast refresh, on lines that were there before) | `f4a1ee44`, the last changed file on `a1b37b3d` |
+| `pnpm lint:promises`, the six policy tests, docs site build | passed | `f4a1ee44` |
+| `check-public-hygiene.mjs` | no violations | `a1b37b3d` |
+| Browser specs, 11 files | 30 passed, 1 skipped, 0 failed | `a1b37b3d` |
+
+`a1b37b3d` adds one type import, so the results from `f4a1ee44` still hold.
+
+Browser specs: `data-tree-entry`, `data-assets`, `save-game-parity`, `save-game-workflow`, `p8-trace`, `feature-test-smoke`, those that delete an asset (`qa-references`, `keyboard-main-paths`, `editor-density`) and Simulation (`simulation-play`, `simulation-stepping`). The skipped test is in `simulation-play`; I did not look into why it skips itself. No browser spec uses Keep Simulation Changes, so fix 2 is held by its unit test alone. `large-project-route` also deletes an asset; it is an opt-in performance route that needs a generated project, and was not run.
+
+A trial merge with `main` at `a12dbaec`, and with `origin/agent/arch-compile-inputs-s8a2`, shows no conflicts. The merged result was not built.
+
+New cases take 46 ms at most locally.
+
 ## Commits
 
 | Commit | Holds |
