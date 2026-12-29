@@ -15,13 +15,15 @@ interface SceneFog {
   authored: Color3;
   matchesSky: boolean;
   skies: Map<object, SkyFogColors>;
+  /** `authored` as the drawn sky fades into it (`skyHaze`): linear, without a glow. */
+  haze: SkyFogColors;
 }
 
 const fogs = new WeakMap<Scene, SceneFog>();
 
 function sceneFog(scene: Scene): SceneFog {
   let fog = fogs.get(scene);
-  if (!fog) fogs.set(scene, (fog = { authored: scene.fogColor.clone(), matchesSky: false, skies: new Map() }));
+  if (!fog) fogs.set(scene, (fog = { authored: scene.fogColor.clone(), matchesSky: false, skies: new Map(), haze: { color: new Color3(), glow: Color3.Black(), toSun: Vector3.Zero() } }));
   return fog;
 }
 
@@ -82,15 +84,19 @@ export function withoutSkyHaze<T>(scene: Scene, draw: () => T): T {
 
 /**
  * The fog the drawn sky fades into at the horizon, by `skyHazeAmount`: what the scene's distance fog takes a surface
- * toward (`sceneFogTint`), so the sea and far ground end without a line. Null where the sky stays as it is: without fog, with
- * fog that keeps its own colour, in a 2D view, which has none (`bindSceneFog`), and in a Reflection Probe.
+ * toward (`sceneFogTint`), the sky's own colour or the authored one, so the sea and far ground end without a line. Null
+ * where the sky stays as it is: without fog, in a 2D view, which has none (`bindSceneFog`), and in a Reflection Probe.
  */
 export function skyHaze(scene: Scene): SkyFogColors | null {
   if (!scene.fogEnabled || scene.fogMode === Scene.FOGMODE_NONE || hazeless.has(scene)) return null;
   if (scene.fogMode !== Scene.FOGMODE_LINEAR && !(scene.fogDensity > 0)) return null;
   if (scene.activeCamera && isTwoDViewCamera(scene.activeCamera)) return null;
   const fog = fogs.get(scene);
-  return fog ? sky(fog) : null;
+  if (!fog) return null;
+  const own = sky(fog);
+  if (own) return own;
+  fog.authored.toLinearSpaceToRef(fog.haze.color, scene.getEngine().useExactSrgbConversions);
+  return fog.haze;
 }
 
 /**

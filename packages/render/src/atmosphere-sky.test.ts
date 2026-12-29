@@ -127,6 +127,22 @@ it("fades the drawn sky into the fog surfaces take, only while there is such a f
   expect(skyHaze(scene)).toBeNull();
 });
 
+it("fades the drawn sky into the authored Fog Color where the fog keeps it", () => {
+  const { scene } = skyScene();
+  scene.fogEnabled = true;
+  scene.fogMode = Scene.FOGMODE_EXP2;
+  scene.fogDensity = 0.000015;
+  setSceneFogColor(scene, new Color3(1, 0.5, 0), false);
+  const { color, glow } = skyHaze(scene)!;
+  expect(color.r).toBeCloseTo(1, 5);
+  // Linear, as surfaces take it: half in display colour is about a fifth of the light.
+  expect(color.g).toBeCloseTo(scene.getEngine().useExactSrgbConversions ? 0.2140 : 0.2176, 3);
+  expect(color.b).toBe(0);
+  expect([glow.r, glow.g, glow.b]).toEqual([0, 0, 0]);
+  setSceneFogColor(scene, new Color3(1, 0.5, 0), true);
+  expect(skyHaze(scene)!.glow.r).toBeGreaterThan(0);
+});
+
 it("hazes the sky as much as fog hides a surface at the camera's far plane", () => {
   const { scene } = skyScene();
   const camera = new FreeCamera("camera", Vector3.Zero(), scene);
