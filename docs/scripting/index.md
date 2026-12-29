@@ -81,7 +81,7 @@ In Class, Material and Particle graphs, Add Node learns from the nodes you add. 
 
 Where a node can be renamed, such as a custom event or an Animation Graph state, double-click its title (double-tap on touch) to edit the name in place; press Enter to keep it or Esc to cancel.
 
-Right-click a node (long-press on touch) for a menu with **Copy**, **Paste**, **Duplicate**, **Delete**, **Break Links** and **Refresh Node**, plus actions such as **Rename Event** where they apply. Opening the menu on an unselected node selects only that node; opening it on a selected node keeps the whole selection. **Refresh Node** rebuilds the selected nodes from what they are now: their pins and title follow the node's current definition, the function or variable it uses and the wires around it, wires to pins that no longer exist are removed, and the canvas draws the nodes again. Values you typed into pins, pins you added and wires that still fit are kept, and a node that is already up to date is left unchanged, with nothing to undo. Use it when a node looks out of date or stuck. **Paste** and **Duplicate** add new nodes with the same values and the wires that ran between the copied nodes. The pasted nodes keep their layout and are centred where you paste:
+Right-click a node (long-press on touch) for a menu with **Copy**, **Paste**, **Duplicate**, **Delete**, **Connect to…**, **Disconnect…**, **Break Links** and **Refresh Node**, plus actions such as **Rename Event** where they apply. **Connect to…** and **Disconnect…** open lists for wiring the node without dragging; see [Connect pins with the keyboard](#connect-pins-with-the-keyboard). Opening the menu on an unselected node selects only that node; opening it on a selected node keeps the whole selection. **Refresh Node** rebuilds the selected nodes from what they are now: their pins and title follow the node's current definition, the function or variable it uses and the wires around it, wires to pins that no longer exist are removed, and the canvas draws the nodes again. Values you typed into pins, pins you added and wires that still fit are kept, and a node that is already up to date is left unchanged, with nothing to undo. Use it when a node looks out of date or stuck. **Paste** and **Duplicate** add new nodes with the same values and the wires that ran between the copied nodes. The pasted nodes keep their layout and are centred where you paste:
 
 | Paste with | Where the nodes go |
 | --- | --- |
@@ -110,6 +110,21 @@ Each kind keeps its own copy: copying in a Material does not replace what you co
 - A node the graph cannot use is left out with its wires, such as **Event On Hit** in a Game Instance or a node of another **Material Domain**. A notice names it: **Event On Hit isn't available in this graph.**
 - In another class or Animation Graph, a node of a variable, function, custom event or Event Dispatcher follows the rule for [copied functions](classes.md#select-copy-and-paste-members): it uses the member there of the same name and type, or the custom event you pasted with it, and keeps its values and wires. A call of a Function Library function keeps calling that library. Where there is none, the node stays as it was and **Compiler Results** reports it.
 - A function's [local variable](variables.md#local-variables) is only found in that function. In another one the node uses the local variable of the same name and type, if there is one.
+
+### Connect pins with the keyboard
+
+You can wire a graph without a pointer. <kbd>Tab</kbd> moves the focus from node to node in reading order: rows from the top, each from the left. It stops at each node and then at the fields inside it, and never at a wire. A node far from the view scrolls into it when it takes the focus. The Menu key or <kbd>Shift</kbd>+<kbd>F10</kbd> opens the focused node's menu.
+
+**Connect to…** in that menu, or <kbd>Alt</kbd>+<kbd>K</kbd>, starts a wire from the node that has the focus (or, when no node has it, from the one selected node):
+
+1. **Pin to Connect** lists the node's pins under **Execution**, **Outputs** and **Inputs**, each with its type and how many links it has. Use the arrow keys and press <kbd>Enter</kbd>, or type to filter the list first. A node with exactly one pin that has no link skips this list.
+2. **Connect to** lists every pin in the graph that pin can connect to, grouped by node in reading order, with the node you started from last. It holds exactly the pins a dragged wire would connect to. A pin that already has a link says so, and a pin reached through an added node shows the same **Convert to** label a dragged wire shows. Type part of a node's name, a pin's name or a type to filter, then press <kbd>Enter</kbd>.
+
+The wire is made as if you had dragged it, as one step to undo, and the focus returns to the node you started from. <kbd>Esc</kbd> goes back from the second list to the first, and then closes it.
+
+**Disconnect…** lists the node's links, each named by the node's pin and the pin at its other end, such as **Then to Delay › Exec**. <kbd>Enter</kbd> removes the highlighted link. Under **Break Links**, **All Links** removes every link of the node at once, and a pin with several links has a row for all of its own.
+
+A message at the bottom of the graph says what was connected or removed. Nodes that share a title are told apart by a number in these lists, counted in reading order, such as **Print String (2)**. The lists also work with a mouse or on touch, from the node's menu. They are not offered in a read-only graph, or where a wire is not a link between two pins: an Animation Graph's State Machine and a Behaviour Tree.
 
 ## Reroute nodes
 
