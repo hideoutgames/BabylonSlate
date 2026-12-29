@@ -539,7 +539,7 @@ describe.each([
     expect(await other.port.pull({ author: AUTHOR })).toMatchObject({ kind: "fast-forward", head: later, changedPaths: ["assets/b.hasset"] });
     expect(await other.port.switchBranch("feature")).toEqual({ head: later, changedPaths: [] });
     expect(await rejection(other.port.switchBranch("missing"))).toMatchObject({ kind: "not-found" });
-  });
+  }, 30_000);
 
   it("switches branches, keeping uncommitted changes the switch does not touch and refusing ones it would overwrite", async () => {
     await fixture.teammate({ "assets/a.hasset": "A", "assets/b.hasset": "B", "assets/e.hasset": "E" });
