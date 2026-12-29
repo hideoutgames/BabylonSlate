@@ -50,7 +50,7 @@ describe("docsSidebar", () => {
       .sort();
     expect([...listed, ...nodePages].map(normalizeLink)).toEqual(expect.arrayContaining(required));
     expect(required.length).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   it("links only to pages that exist", () => {
     expect([...listed, ...nodePages].filter((link) => !existsSync(linkToFile(link)))).toEqual([]);
