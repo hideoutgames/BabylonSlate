@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE,
+  createActor, createDefaultRenderTargetCaptureProperties, createDefaultScene, createDefaultSceneLayer, createMeshComponent, MAIN_CLASS_FILE, MAIN_SCENE_FILE,
   type SerializedComponent,
 } from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
@@ -148,4 +148,71 @@ test("an unsaved Tileset edit reaches a Tilemap shown in an open Scene", async (
   await expect.poll(() => viewportShare(page, [0, 255, 0]), { timeout: 30_000 }).toBeGreaterThan(0.005);
   expect(await viewportShare(page, [255, 0, 0])).toBeLessThan(0.001);
   await page.screenshot({ path: testInfo.outputPath("tileset-chain-after.png") });
+});
+
+test("the Render Target Texture an unsaved Material names reaches a mesh shown in an open Scene", async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  const files = await minimalProjectFiles();
+  const TARGET = "00000000-0000-4000-8000-000000000050";
+  const MONITOR = "00000000-0000-4000-8000-000000000051";
+  const SCREEN = "00000000-0000-4000-8000-000000000052";
+  const FILMED = "00000000-0000-4000-8000-000000000053";
+  files.set("assets/Target.hasset", await encodeAssetDocument({
+    guid: TARGET, type: "RenderTarget", name: "Target", version: versions.currentVersion("RenderTarget"), payload: { mode: "SceneColor", width: 64, height: 64 },
+  }));
+  files.set("assets/Monitor.hasset", await encodeAssetDocument({
+    guid: MONITOR, type: "RenderTargetTexture", name: "Monitor", version: versions.currentVersion("RenderTargetTexture"), payload: { renderTargetGuid: TARGET },
+  }, { dependencies: [TARGET] }));
+  const unlit = (name: string, colour: [number, number, number]) => {
+    const material = createDefaultMaterialDocument(name);
+    material.shadingModel = "unlit";
+    material.twoSided = true;
+    material.nodes.find((node) => node.id === "baseColor")!.properties.value = colour;
+    return material;
+  };
+  const screen = unlit("Screen", [0, 1, 0]);
+  for (const [guid, name, payload] of [[SCREEN, "Screen", screen], [FILMED, "Filmed", unlit("Filmed", [1, 0, 0])]] as const) {
+    files.set(`assets/${name}.material.hasset`, await encodeAssetDocument({
+      guid, type: "Material", name, version: versions.currentVersion("Material"), payload: payload as unknown as Record<string, unknown>,
+    }));
+  }
+  const mesh = (id: string, kind: string, materialGuid: string, position: [number, number, number], scale: [number, number, number]) => {
+    const component = createMeshComponent(`${id}-mesh`, kind);
+    component.properties.materialGuid = materialGuid;
+    return createActor(id, id, { transform: { position, rotation: [0, 0, 0, 1], scale }, components: [component] });
+  };
+  // The Screen stands in view and starts green. The red box the capture films stands 200 m away, out of view.
+  const scene = createDefaultScene("2d");
+  scene.actors = [...scene.actors, mesh("screen", "plane", SCREEN, [0, 0, 0], [4, 4, 1]), mesh("filmed", "box", FILMED, [20_000, 0, 0], [20, 20, 1]),
+    createActor("capture", "Capture", { transform: { position: [20_000, 0, -500], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [{ id: "lens", classId: "RenderTargetCaptureComponent", properties: { ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: TARGET } }] })];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
+    guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown>,
+  }, { dependencies: [SCREEN, FILMED, TARGET] }));
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await waitForSceneViewportReady(page);
+  await expect.poll(() => viewportShare(page, [0, 255, 0]), { timeout: 30_000 }).toBeGreaterThan(0.005);
+  expect(await viewportShare(page, [255, 0, 0])).toBeLessThan(0.001);
+  await page.screenshot({ path: testInfo.outputPath("render-target-texture-before.png") });
+
+  // The Screen's Material samples the Render Target Texture in its own tab and is not saved.
+  await openAssetFromBrowser(page, "assets/Screen.material.hasset");
+  await expect.poll(() => page.evaluate((path) => (globalThis as TestHost).__hapticTest.openDocumentContent(path) !== null, "assets/Screen.material.hasset"),
+    { timeout: 15_000 }).toBe(true);
+  const output = screen.nodes.find((node) => node.type === "output.surface")!;
+  expect(await setOpenAsset(page, "assets/Screen.material.hasset", { ...screen,
+    nodes: [output,
+      { id: "image", type: "param.texture", position: { x: -700, y: 0 }, properties: { textureGuid: MONITOR, name: "Image" } },
+      { id: "sample", type: "texture.sample", position: { x: -350, y: 0 }, properties: {} }],
+    edges: [
+      { id: "e1", sourceNodeId: "image", sourcePinId: "out", targetNodeId: "sample", targetPinId: "texture" },
+      { id: "e2", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: output.id, targetPinId: "baseColor" },
+    ] } as unknown as Record<string, unknown>)).toBe(true);
+  await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
+  await waitForSceneViewportReady(page);
+  await expect.poll(() => viewportShare(page, [255, 0, 0]), { timeout: 30_000 }).toBeGreaterThan(0.005);
+  expect(await viewportShare(page, [0, 255, 0])).toBeLessThan(0.001);
+  await expect(page.locator('[data-testid="document-tab"][data-document-kind="material"]').getByLabel("Unsaved Changes", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("render-target-texture-after.png") });
 });
