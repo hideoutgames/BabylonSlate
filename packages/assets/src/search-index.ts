@@ -606,14 +606,14 @@ function searchRecord(entry: SearchEntry, description = ""): SearchRecord {
 
 const MATCH_TIERS = 6;
 
-/** `needle` typed as one text ranks first; several words in another order, or spread over the row's texts, come last. */
+/** `needle` typed as one text ranks first; several words that the label holds apart or in another order come last. */
 function matchTier(record: SearchRecord, needle: string, words: readonly string[]): number | null {
   if (record.label === needle) return 0;
   if (record.label.startsWith(needle)) return 1;
   if (record.label.includes(needle)) return 2;
   if (record.description.includes(needle)) return 3;
   if (record.keywords.some((keyword) => keyword.includes(needle))) return 4;
-  if (words.length > 1 && holdsSearchWords([record.label, record.description, ...record.keywords].join(" "), words)) return 5;
+  if (words.length > 1 && holdsSearchWords(record.label, words)) return 5;
   return null;
 }
 

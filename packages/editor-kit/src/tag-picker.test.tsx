@@ -99,6 +99,15 @@ describe("TagPicker", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("finds a Tag by the words of its path in another order", () => {
+    render(<TagPicker mode="single" value={0} onChange={() => {}} entries={entries} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select Tag" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Tags" }), { target: { value: "running state" } });
+    const tree = screen.getByRole("tree", { name: "Tags" });
+    expect(within(tree).getByText("Running")).toBeTruthy();
+    expect(within(tree).queryByText("Idle")).toBeNull();
+  });
+
   it("navigates the hierarchy without changing selection until Enter", () => {
     const onChange = vi.fn();
     render(<TagPicker mode="single" value={0} onChange={onChange} entries={entries} />);

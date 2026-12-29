@@ -62,6 +62,10 @@ describe("flattenInspectTree", () => {
     expect(rows.map((row) => row.id)).toEqual(["hero", "mesh"]);
   });
 
+  it("finds an object by its words in another order, over its name, class and guid", () => {
+    expect(flattenInspectTree(nodes, new Set(["hero"]), "actor sword").map((row) => row.id)).toEqual(["hero", "sword"]);
+  });
+
   it("offers to open only the rows a search leaves something under", () => {
     const opens = (query: string) => flattenInspectTree(nodes, new Set(["hero"]), query).map((row) => [row.id, row.hasChildren]);
     // Hero matches; neither its Mesh nor its Sword does.

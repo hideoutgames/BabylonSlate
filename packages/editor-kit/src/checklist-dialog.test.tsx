@@ -47,6 +47,17 @@ describe("ChecklistDialog", () => {
     expect(onConfirm).toHaveBeenCalledWith(["visible"]);
   });
 
+  it("finds an item by its words in another order, and a group by its own", () => {
+    render(<ChecklistDialog open onOpenChange={() => {}} title="Add Track" groups={groups} confirmLabel="Add Tracks" onConfirm={() => {}} searchPlaceholder="Search Properties" />);
+    const search = screen.getByLabelText("Search Properties");
+    fireEvent.change(search, { target: { value: "brightness intensity" } });
+    expect(screen.getByText("Intensity")).toBeTruthy();
+    expect(screen.queryByText("Scale")).toBeNull();
+    fireEvent.change(search, { target: { value: "component glow" } });
+    expect(screen.getByText("Intensity")).toBeTruthy();
+    expect(screen.queryByText("Scale")).toBeNull();
+  });
+
   it("focuses the search field, or in the touch layout the list, so it scrolls at once without a keyboard", async () => {
     const first = render(<ChecklistDialog open onOpenChange={() => {}} title="Add Track" groups={groups} confirmLabel="Add Tracks" onConfirm={() => {}} searchPlaceholder="Search Properties" />);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Search Properties")));

@@ -108,6 +108,18 @@ describe("timelineRows", () => {
     expect(timelineRows({ ...options, filter: "vis" }).map((row) => row.label)).toEqual(["Door", "Visible"]);
     expect(timelineRows({ ...options, filter: "lamp" }).map((row) => row.label)).toEqual(["Lamp", "Glow › Color"]);
   });
+
+  it("finds a track, an actor and an event track by their words in another order", () => {
+    const labels = (filter: string) => timelineRows({
+      ...options,
+      actorName: (actor: { name: string }) => (actor.name === "Door" ? "Front Door" : actor.name),
+      clip: { ...clip, eventTracks: [{ id: "steps", name: "Left Step", inputs: [], keys: [] }] },
+      filter,
+    }).map((row) => row.label);
+    expect(labels("color glow")).toEqual(["Lamp", "Glow › Color"]);
+    expect(labels("door front")).toEqual(["Front Door", "Location", "Visible"]);
+    expect(labels("step left")).toEqual(["Events", "Left Step"]);
+  });
 });
 
 describe("key selection", () => {

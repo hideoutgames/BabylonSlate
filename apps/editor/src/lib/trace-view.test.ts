@@ -103,6 +103,8 @@ describe("trace view helpers", () => {
     expect(
       filterTraceLogs(lines, "print-a", "all").map((line) => line.key),
     ).toEqual(["a"]);
+    // Words in another order find the same line.
+    expect(filterTraceLogs(lines, "second game", "all").map((line) => line.text)).toEqual(["second"]);
     const mixed = [{ ...lines[0]!, severity: "error" }, { ...lines[0]!, severity: "warn" }, lines[0]!];
     expect(filterTraceLogs(mixed, "", "errors")).toEqual([mixed[0]]);
     expect(filterTraceLogs(mixed, "", "warnings")).toEqual([mixed[1]]);

@@ -533,6 +533,26 @@ it("keeps matching ancestors visible in tree search and reveals hidden paths fro
   expect(document.activeElement).toBe(screen.getByLabelText("Damage"));
 });
 
+it("finds an entry by words in another order, over its path and values together", () => {
+  configureEntries([...fields, { id: "label", name: "Label", typeId: "string" }], [
+    { id: "sword", name: "Sword", values: { damage: 25, label: "Training" } },
+    { id: "armor", name: "Armor", values: { damage: 0, label: "Training" } },
+  ]);
+  render(<TreeViewFixture />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search Entries" }), { target: { value: "training sword" } });
+  expect(screen.getByTestId("data-tree-entry-sword")).toBeTruthy();
+  expect(screen.queryByTestId("data-tree-entry-armor")).toBeNull();
+});
+
+it("finds a branch by the words of its path in another order", () => {
+  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }, { id: "armor", name: "Armor", values: { damage: 0 } }]);
+  tree().entries[1]!.parentId = "weapons";
+  render(<TreeViewFixture />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search Tree" }), { target: { value: "sword weapons" } });
+  expect(screen.getByTestId("tree-row-sword")).toBeTruthy();
+  expect(screen.queryByTestId("tree-row-armor")).toBeNull();
+});
+
 it("rejects cyclic reparenting without applying a partial hierarchy change", async () => {
   configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }]);
   tree().entries[1]!.parentId = "weapons";

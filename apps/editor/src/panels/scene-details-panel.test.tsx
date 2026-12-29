@@ -1338,6 +1338,9 @@ describe("SceneDetailsPanel authoring", () => {
     expect(rows()).toEqual(["vignette"]);
     search("bloom weight");
     expect(rows()).toEqual(["bloom", "bloom-weight"]);
+    // Words in another order find the same row.
+    search("weight bloom");
+    expect(rows()).toEqual(["bloom", "bloom-weight"]);
     search("vignette color");
     expect(rows()).toEqual(["vignette"]);
     // Only Scene Linear reads Exposure, so the setting that enables it shows with it.
@@ -1352,7 +1355,7 @@ describe("SceneDetailsPanel authoring", () => {
     search("post-processing");
     const all = rows();
     expect(all.length).toBeGreaterThan(12);
-    search("bloom bloom");
+    search("vignette bloom");
     expect(rows()).toEqual(all);
   });
 
@@ -1890,6 +1893,18 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByTestId("component-card-actor-1-component-2")).toBeTruthy();
     fireEvent.change(screen.getByTestId("details-component-search"), { target: { value: "zzz" } });
     expect(screen.getByTestId("details-component-search-empty")).toBeTruthy();
+  });
+
+  it("finds a component card by its words in another order", () => {
+    scene().actors = [createActor("actor-1", "Actor", { components: [
+      createMeshComponent("actor-1-component-1", "box"),
+      { id: "actor-1-component-2", classId: "PointLightComponent", properties: { intensity: 5 } },
+    ] })];
+    harness.selectedActorIds = ["actor-1"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.change(screen.getByTestId("details-component-search"), { target: { value: "light point" } });
+    expect(screen.getByTestId("component-card-actor-1-component-2")).toBeTruthy();
+    expect(screen.queryByTestId("component-card-actor-1-component-1")).toBeNull();
   });
 
   it("keeps the Inspector searches and Add Component as compact as the Outliner header in the tablet touch layout", () => {

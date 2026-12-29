@@ -10,7 +10,7 @@ When the window opens, Haptic reads the project and shows **Indexing Project** f
 
 ## Search
 
-Type part of a name. Matching is not case-sensitive, and exact and starting matches come first.
+Type part of a name. Matching is not case-sensitive, and exact and starting matches come first. Several words of a name match in any order, so **health get** finds **Get Health**; they come after every name, description or type that holds the text as you typed it.
 
 Results are grouped:
 

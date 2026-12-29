@@ -619,6 +619,14 @@ describe("Haptic project browser", () => {
     );
   });
 
+  it("finds a template by its words in another order", () => {
+    renderHomepage({ templates: [{ id: "arena", name: "Desert Arena" }, { id: "forest", name: "Forest Arena" }] });
+    fireEvent.click(screen.getByTestId("create-project"));
+    fireEvent.change(screen.getAllByTestId("homepage-template-search").at(-1)!, { target: { value: "arena desert" } });
+    expect(screen.getByTestId("create-project-template:arena")).toBeTruthy();
+    expect(screen.queryByTestId("create-project-template:forest")).toBeNull();
+  });
+
   it("says a template project's included Execute Script waits for trust", async () => {
     const onCreateFromTemplate = vi.fn<ComponentProps<typeof Homepage>["onCreateFromTemplate"]>(async (_id, _name, options) => {
       await options!.reviewExecuteScript!([{ pluginGuid: "a", displayName: "Combat Pack", assets: [
