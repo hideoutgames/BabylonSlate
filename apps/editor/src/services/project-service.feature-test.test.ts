@@ -1305,6 +1305,8 @@ describe("FeatureTest starter", () => {
       "FT_LayerSign found its Layer Actor and Scene Layer",
       // Scripting. The Data Probe's report follows every assert in its chain (data, curves, random, tags, Input Mode, Sort Array).
       "Iron Sword: 25 dmg, 3.5 kg (found true, 2 weapons, Math Expression 5)",
+      // Its Data Tree Entry variable names the Sword by id, beside a path no entry has.
+      "Starting Item Weapons/Sword is Iron Sword",
       // The Interface Probe's report follows its asserts: the Fast Spinner's override calling its parent's ComputeWave.
       "Describe Fast Spinner (override) | Spinner - Game Instance booted true, object class FT_ScriptDataObject",
       // Save Game, then Load Game restoring the Save Game Component's variable; the Game Instance hears On Game Loaded.
