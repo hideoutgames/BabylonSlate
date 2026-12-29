@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import { FrameMap, FrameSet, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { FrameMap, FrameSet, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   multiplyQuat,
   normalizePhysicsPoseInto,
@@ -101,7 +101,7 @@ export class PhysicsWorldSync {
     { px: number; py: number; pz: number; rx: number; ry: number; rz: number; rw: number; settleTicks: number }
   >();
   /** Reused linear velocity scratch for `movementBody`. */
-  private readonly linearVelocityScratch: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly linearVelocityScratch: Vec3 = new KeptVector();
   private readonly characterByActor = new Map<string, string>();
   private readonly movementControllerDescriptors = new Map<string, readonly unknown[]>();
   private readonly bodyOwnerByActor = new Map<string, Actor>();
@@ -157,7 +157,7 @@ export class PhysicsWorldSync {
   private readonly liveActors = new Set<string>();
   private readonly poseScratch: unknown[] = [];
   /** The kinematic target each sync writes; backends copy a target, never keep it. */
-  private readonly targetScratch: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
+  private readonly targetScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
   /** Reused by every pre-step composition; readback recomposes into its own. */
   private readonly composition = new PhysicsCompositionScratch();
   /** Reused by every dirty pass's chain composition; its poses are copied into `composition`. */
@@ -190,7 +190,7 @@ export class PhysicsWorldSync {
   private readonly placementBatch: PendingPlacement[] = [];
   /** Actors a flush placed since the last pass, by the transform revision placed: that pass has nothing left to do for them. */
   private readonly placed = new FrameMap<Actor, number>();
-  private readonly placementCheck: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
+  private readonly placementCheck: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
   /** The world scale each actor's colliders were last published at, by actor guid. */
   private readonly publishedScales = new Map<string, Vec3>();
   // Built once in the constructor, after the options their hosts read.
@@ -1406,7 +1406,7 @@ export class PhysicsWorldSync {
     return physicsChainTransforms([actor], this.findLiveActor, this.backend.kind, this.interpolation && this.trueLocalTransform);
   }
 
-  private readonly truePose: Transform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+  private readonly truePose: Transform = { position: new KeptVector(), rotation: new KeptRotation(), scale: new KeptVector(1, 1, 1) };
 
   /** The actor's local transform at its latest step's pose while display interpolation shows it at a blend. */
   private readonly trueLocalTransform = (actor: Actor): Transform | undefined => {
