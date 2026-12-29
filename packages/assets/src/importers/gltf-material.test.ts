@@ -208,7 +208,7 @@ describe("imported glTF material graphs", () => {
 
   it("gives Normal Map the UV its texture lies in where that turns its directions, and leaves tiling and offset to the mesh's UV", () => {
     const bumps = (reference: Record<string, unknown>) => {
-      const { document } = importedGltfMaterial("Wall", { name: "Wall", unlit: false, source: { normalTexture: { index: 0, ...reference } } }, ["bumps"]);
+      const { document } = importedGltfMaterial("Wall", { name: "Wall", unlit: false, albedoImageIndex: null, source: { normalTexture: { index: 0, ...reference } } }, ["bumps"]);
       const source = (target: string, pin: string) => document.edges.find((edge) => edge.targetNodeId === target && edge.targetPinId === pin)?.sourceNodeId;
       return { sampled: source("normal", "uv"), bent: source("normal-map", "uv") };
     };
