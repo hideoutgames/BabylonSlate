@@ -63,6 +63,7 @@ export { createSceneSourceHost, type AcquireRuntimeScene, type RuntimeSceneSourc
 export { applyRuntimeSourceControl } from "./source-content-control";
 export { bootRuntimeInProcess } from "./in-process-boot";
 export { createAssetStatePublisher } from "./asset-load-states";
+export { createScriptUnion } from "./script-union";
 export { createGameFramePump, type GameFramePump } from "./game-frame-pump";
 export { createGameSnapshots, type GameSnapshots } from "./game-snapshots";
 export { readinessToRuntime, runtimePort, viewToRuntimeCallbacks, type RuntimePort, type ViewControl } from "./runtime-port";

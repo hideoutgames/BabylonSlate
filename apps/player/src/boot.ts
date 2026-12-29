@@ -15,6 +15,7 @@ import {
   createGameFramePump,
   createGameSnapshots,
   createSceneSourceHost,
+  createScriptUnion,
   createRuntimeFromLoad,
   captureConsoleLogs,
   diagnosticSourceKey,
@@ -807,6 +808,8 @@ function initializePlayer(
   };
   let nextSourceRequest = 0;
   let publishedScripts: readonly import("@haptic/bridge").ScriptBundleEntry[] | null = [...game.scripts];
+  /** What the game holds: a load sends only the scripts that changed, so a large game is not copied to its worker again. */
+  const scriptUnion = createScriptUnion(game.scripts);
   let sourcePublication: Promise<void> = Promise.resolve();
   const pendingSourceRequests = new Map<number, { resolve: () => void; reject: (error: unknown) => void }>();
   own(() => { for (const request of pendingSourceRequests.values()) request.reject(new DOMException("Player stopped", "AbortError")); pendingSourceRequests.clear(); });
@@ -842,22 +845,28 @@ function initializePlayer(
         if (publishedScripts && control.scripts.length === publishedScripts.length && control.scripts.every((script, index) => script === publishedScripts![index])) continue;
         // A copy: the game's own list goes on changing while a delivery is under way.
         const scheduledScripts = [...control.scripts];
+        const union = { ...control, scripts: scheduledScripts };
         publishedScripts = scheduledScripts;
         sourcePublication = sourcePublication.catch(() => {}).then(async () => {
           if (halted) throw new DOMException("Player stopped", "AbortError");
+          // Read once every earlier delivery has settled.
+          const delta = scriptUnion.delta(union);
+          if (!delta) return;
           if (worker) {
             const requestId = ++nextSourceRequest;
             await new Promise<void>((resolve, reject) => {
               pendingSourceRequests.set(requestId, { resolve, reject });
-              try { worker!.postControl({ ...control, requestId }); }
+              try { worker!.postControl({ ...delta, requestId }); }
               catch (error) { pendingSourceRequests.delete(requestId); reject(error); }
             });
-          } else if (runtime) await applyRuntimeSourceControl(runtime, control);
+          } else if (runtime) await applyRuntimeSourceControl(runtime, delta);
+          scriptUnion.delivered(union);
         });
         // Acquisition paths await this same promise; eviction-only refreshes
         // still report an actionable failure without an unhandled rejection.
         void sourcePublication.catch(error => {
           if (publishedScripts === scheduledScripts) publishedScripts = null;
+          scriptUnion.forget();
           if (!halted) options.onConsoleEvent?.({ type: "log", severity: "error", message: error instanceof Error ? error.message : String(error) });
         });
         continue;
