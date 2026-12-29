@@ -6,8 +6,8 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
 type Proof = typeof runBloomThresholdProof;
 
-// A new 3D project's Bloom starts at a threshold of 1, and white is exactly 1: it must not glow, whichever of the two
-// highlight extracts the view draws with.
+// A new 3D project's Bloom starts at a threshold of 1, and white can reach it as exactly 1: it must not glow, whichever
+// of the two highlight extracts the view draws with.
 for (const fogged of [false, true]) {
   test(`Bloom takes light brighter than its threshold, not light exactly at it${fogged ? ", with volumetric lighting" : ""}`, async ({ page }) => {
     test.setTimeout(120_000);
