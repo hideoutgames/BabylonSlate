@@ -28,6 +28,7 @@ function createTestEngine() {
 }
 import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { MATERIAL_PREVIEW_MESH_NAME } from "./material-preview";
+import * as pngEncode from "./png-encode";
 import { encodeRgbaPng, PNG_SIGNATURE } from "./png-encode";
 import { acquireMaterialTexture, releaseResourceCacheForEngine, resourceCacheForEngine } from "./resource-cache";
 import { nativePreparationForEngine } from "./native-preparation";
@@ -146,6 +147,33 @@ describe("asset thumbnail capture", () => {
     }, undefined, 32));
     expect(png?.subarray(0, 8)).toEqual(PNG_SIGNATURE);
     expect(captured).toEqual({ sphere: false, quad: "ui", corners: true });
+  });
+
+  it("draws a Multiply Material over white, where its color shows, and leaves clear what it does not darken", async () => {
+    const { engine } = fixture();
+    const clears: number[][] = [];
+    vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockImplementation(function (this: RenderTargetTexture) {
+      clears.push(this.getScene()!.clearColor.asArray());
+      // A direct layer's Multiply keeps the alpha beneath: a blue pixel and one it left white, both with none.
+      const pixels = new Uint8Array(32 * 32 * 4).fill(255);
+      for (let at = 3; at < pixels.length; at += 4) pixels[at] = 0;
+      pixels.set([51, 115, 255, 0], 0);
+      return Promise.resolve(pixels);
+    });
+    const encode = vi.spyOn(pngEncode, "encodeRgbaPngCompressed");
+    const capture = async (domain: "text" | "ui" | "surface", blendMode: "multiply" | "translucent") => {
+      const document = { ...createDefaultMaterialDocument("Ink", domain), blendMode };
+      expect((await captureAssetThumbnailPng(engine, { kind: "Material", materialGuid: "ink", materials: new Map([["ink", document]]) }, undefined, 32)).outcome).toBe("captured");
+      return encode.mock.calls.at(-1)![2];
+    };
+    for (const domain of ["text", "ui", "surface"] as const) {
+      const image = await capture(domain, "multiply");
+      // The picture is stored top row first, so the first pixel read is its bottom left.
+      expect([...image.subarray(31 * 32 * 4, 31 * 32 * 4 + 8)], domain).toEqual([51, 115, 255, 255, 255, 255, 255, 0]);
+    }
+    expect(clears).toEqual([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0]]);
+    await capture("text", "translucent");
+    expect(clears.at(-1)).toEqual([0, 0, 0, 0]);
   });
 
   it("captures parented prefab models with slot materials and frames only visible authored geometry", async () => {
