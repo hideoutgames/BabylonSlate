@@ -121,6 +121,7 @@ import {
 } from "./graph-validation";
 import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
+import { graphCompileInputs } from "./graph-compile-inputs";
 import { codeGraphCompileClasses, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
 import { codeParentCatalog } from "../lib/code-header";
 import { codeClassNameFromAsset } from "../lib/class-asset-lookup";
@@ -768,30 +769,24 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Code assets compile on their own path (stripped and parsed, not code generated from a graph) into the same entries.
     const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
     const assets = projectService.registry?.list() ?? [];
-    // Loaded only when a body needs it; the same transform validates and compiles every document.
-    const transformScriptBody = await typeScriptStripperFor([
-      documents.map((doc) => doc.content),
-      animDocuments.map((doc) => doc.document),
-    ]);
+    const settings = (sourceProject ?? options.projectDocument())?.settings;
     // Every document validates and compiles against the same catalogs: build each once.
-    const inputAssets = inputAssetCatalog(assets, openDocuments);
-    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
-    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
-    const dataAssets = collectDataGraphAssets(assets, openDocuments);
-    const materialDomains = materialDomainsFromAssets(assets, openDocuments);
-    // Implementations and Call Interface nodes follow their interfaces; Play checks them as the graph panel does.
-    const scriptInterfaces = collectScriptInterfacesForPalette({ assets, openDocuments });
-    const hierarchy = classHierarchyFromParentOf(parentOf);
-    const classGraphs = collectClassGraphsForPalette({
+    const inputs = await graphCompileInputs({
       assets,
-      openDocuments,
-      classIdForPath: classIdForGraphPath,
+      documents: openDocuments,
+      settings,
+      loadDocument: (kind, path) => closedDocumentContent(kind, path, settings?.saveGame?.definitionGuid ?? undefined, stored),
+      codeClasses: codeGraphCompileClasses(code.bundles, assets),
+      scripts: [documents.map((doc) => doc.content), animDocuments.map((doc) => doc.document)],
     });
+    const { typeSchemas } = inputs;
+    const { inputAssets, globalEvents, animGraphs, dataAssets, scriptInterfaces, saveGameDefinition, transformScriptBody } = inputs.classes;
+    const materialDomains = materialDomainsFromAssets(assets, openDocuments);
+    const hierarchy = classHierarchyFromParentOf(parentOf);
+    const classGraphs = { ...inputs.classes.spawnClassGraphs };
     for (const doc of documents) {
       classGraphs[doc.classId ?? classIdForGraphPath(doc.path)] = doc.content;
     }
-    const typeSchemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
-    const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas, stored);
     const sceneDocuments = collectSceneDocumentsForPalette({
       assets,
       openDocuments,
@@ -825,7 +820,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...ownedClips.map((clip) => clip.classId),
       ...timelineScriptClassIds(timelineAssets),
     ]);
-    const colorPalettes = (sourceProject ?? options.projectDocument())?.settings.colorPalettes ?? [];
+    const colorPalettes = settings?.colorPalettes ?? [];
     const locations = projectService.registry ? assetLocations(projectService.registry) : undefined;
     const validationCatalogKey = fnv1a64(JSON.stringify({
       members: memberSymbols,
@@ -837,7 +832,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       timelineAssets,
       inputAssets,
       globalEvents,
-      animGraphs: animGraphCatalog,
+      animGraphs,
       saveGameDefinition,
       dataAssets,
       colorPalettes,
@@ -857,7 +852,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // the warnings about components that need each other stay in the editor.
     const { scriptGraphRows } = await import("../lib/script-graph-diagnostics");
     const catalogs = {
-      parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs: animGraphCatalog, sceneDocuments,
+      parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs, sceneDocuments,
       sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
     };
     const checks = documents.map((doc): ScriptGraphRows => {
@@ -899,9 +894,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }
     // Play's closure compiles through the same codegen cache: a graph whose key matches an earlier
     // compile (a previous Play, the whole project, Compile on Save) is not generated again.
-    const codeClasses = codeGraphCompileClasses(code.bundles, assets);
     const bundles: ScriptBundleEntry[] = compileOptions?.diagnosticsOnly ? [] : [
       ...compileGraphDocuments(documents, {
+        ...inputs.classes,
         // A graph validation passed whose code generation still failed blocks Play like a validation error.
         onCodegenError: (doc, error) => {
           const embedded = "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : null;
@@ -909,25 +904,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
           const name = projectService.registry?.getByPath(doc.path)?.header.name ?? doc.className ?? classIdForGraphPath(doc.path);
           diagnostics.push(codegenFailure(kind, name, doc.path, documentId({ kind: embedded ?? "graph", path: doc.path }), error));
         },
-        // A Call of an `async` Code method waits for it.
-        codeClasses,
-        // Spawn nodes take the Expose on Spawn inputs of Classes Play loads on demand.
-        spawnClassGraphs: classGraphs,
-        scriptInterfaces,
-        inputAssets,
-        globalEvents,
-        animGraphs: animGraphCatalog,
-        saveGameDefinition,
-        dataAssets,
-        enums: typeSchemas.enums,
-        structs: typeSchemas.structs,
-        dataDefinitions: typeSchemas.dataDefinitions,
-        tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
         instrumentExecutionTrace: compileOptions?.traceExecution,
         cache: compileCache,
-        transformScriptBody,
       }),
       ...compileAnimGraphScripts(animDocuments, {
+        ...inputs.animations,
         // As a Class's: the failure blocks Play and shows at Compile.
         onCodegenError: (doc, error) => {
           const asset = projectService.registry?.getByPath(doc.path);
@@ -937,16 +918,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         },
         // Its Calls wait for the latent functions and `async` methods of the Classes above.
         classDocuments: documents,
-        codeClasses,
         cache: compileCache,
         instrumentExecutionTrace: compileOptions?.traceExecution,
-        inputAssets,
-        globalEvents,
-        saveGameDefinition,
-        dataAssets,
-        ...typeSchemas,
-        tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,
-        transformScriptBody,
       }),
     ];
     bundles.push(...code.bundles);
