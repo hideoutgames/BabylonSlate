@@ -1,5 +1,5 @@
 import type { SerializedScene } from "@haptic/core";
-import type { RuntimeDriver, SessionDiagnosticAggregator } from "@haptic/runtime";
+import { readinessToRuntime, runtimePort, type RuntimeDriver, type SessionDiagnosticAggregator } from "@haptic/runtime";
 import {
   createSceneLoadReadiness,
   createSceneStreamingReadiness,
@@ -59,7 +59,7 @@ export interface PlaySceneReadinessContext {
   options: PlaySessionOptions;
   sources: PlaySourceTracker;
   hostDiagnostics: SessionDiagnosticAggregator;
-  worker(): GameWorkerHost | null;
+  worker(): Pick<GameWorkerHost, "postControl"> | null;
   runtime(): RuntimeDriver | null;
 }
 
@@ -75,6 +75,7 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
   currentSceneGuid(): string | null;
 } {
   const { handle, options, sources, hostDiagnostics } = ctx;
+  const tellGame = readinessToRuntime(runtimePort(ctx.worker, ctx.runtime));
   let hostSceneGuid: string | null = options.sceneAssetGuid ?? null;
   let receivedActiveScene = false;
   const sceneReadiness = createSceneLoadReadiness({
@@ -102,14 +103,8 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
       acquire: () => () => {},
       progress: (state) => options.onSceneLoading?.(state),
       paint: (signal) => waitForGameLoadingPaint(handle.engine, signal),
-      layerPainted: ({ layerId, layerLoadId }) => {
-        ctx.worker()?.postControl({ type: "sceneLayerLoadingPainted", layerId, layerLoadId });
-        ctx.runtime()?.notifySceneLayerLoadingPainted(layerId, layerLoadId);
-      },
-      painted: ({ sceneAssetGuid, sceneLoadId }) => {
-        ctx.worker()?.postControl({ type: "sceneLoadingPainted", sceneAssetGuid, sceneLoadId });
-        ctx.runtime()?.notifySceneLoadingPainted(sceneAssetGuid, sceneLoadId);
-      },
+      layerPainted: tellGame.layerPainted,
+      painted: tellGame.painted,
     },
     activate: ({ sceneAssetGuid }) => {
       hostSceneGuid = applyPlayActiveScene({
@@ -124,20 +119,15 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
       if (receivedActiveScene && options.acquireSceneSources) sources.releaseInitialSources();
       receivedActiveScene = true;
     },
-    onProgress: ({ sceneAssetGuid, sceneLoadId }, progress) => {
-      ctx.worker()?.postControl({ type: "sceneLoadProgress", sceneAssetGuid, sceneLoadId, progress });
-      ctx.runtime()?.notifySceneLoadProgress(sceneAssetGuid, sceneLoadId, progress);
-    },
-    onReady: ({ sceneAssetGuid, sceneLoadId }) => {
+    onProgress: tellGame.progress,
+    onReady: (scene) => {
       markPlayBootPhase("worldReadyMs", true);
-      sources.sceneReady(sceneAssetGuid);
-      ctx.worker()?.postControl({ type: "sceneModelsReady", sceneAssetGuid, sceneLoadId });
-      ctx.runtime()?.notifySceneModelsReady(sceneAssetGuid, sceneLoadId);
+      sources.sceneReady(scene.sceneAssetGuid);
+      tellGame.ready(scene);
     },
-    onLayerReady: ({ layerId, layerLoadId }) => {
+    onLayerReady: (layer) => {
       markPlayBootPhase("lastLayerReadyMs", true);
-      ctx.worker()?.postControl({ type: "sceneLayerReady", layerId, layerLoadId });
-      ctx.runtime()?.notifySceneLayerReady(layerId, layerLoadId);
+      tellGame.layerReady(layer);
     },
     onFailed: (scene, error) => {
       if (scene.sceneAssetGuid) sources.publishAssetStates([scene.sceneAssetGuid], "failed");
@@ -151,20 +141,14 @@ export function createPlaySceneReadiness(ctx: PlaySceneReadinessContext): {
   });
   const streamReadiness = createSceneStreamingReadiness({
     handle,
-    onProgress: ({ actorGuid, streamLoadId }, progress) => {
-      ctx.worker()?.postControl({ type: "sceneStreamProgress", actorGuid, streamLoadId, progress });
-      ctx.runtime()?.notifySceneStreamProgress(actorGuid, streamLoadId, progress);
+    onProgress: tellGame.streamProgress,
+    onReady: (stream) => {
+      sources.streamReady(stream.actorGuid, stream.streamLoadId);
+      tellGame.streamReady(stream);
     },
-    onReady: ({ actorGuid, streamLoadId }) => {
-      sources.streamReady(actorGuid, streamLoadId);
-      ctx.worker()?.postControl({ type: "sceneStreamReady", actorGuid, streamLoadId });
-      ctx.runtime()?.notifySceneStreamReady(actorGuid, streamLoadId);
-    },
-    onFailed: ({ actorGuid, streamLoadId }, error) => {
-      sources.streamFailed(actorGuid, streamLoadId);
-      const message = error instanceof Error ? error.message : String(error);
-      ctx.worker()?.postControl({ type: "sceneStreamFailed", actorGuid, streamLoadId, message });
-      ctx.runtime()?.notifySceneStreamFailed(actorGuid, streamLoadId, message);
+    onFailed: (stream, error) => {
+      sources.streamFailed(stream.actorGuid, stream.streamLoadId);
+      tellGame.streamFailed(stream, error);
     },
   });
   return {

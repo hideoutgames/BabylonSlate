@@ -16,7 +16,10 @@ import {
   createRuntimeFromLoad,
   captureConsoleLogs,
   diagnosticSourceKey,
+  readinessToRuntime,
   ReliantLoads,
+  runtimePort,
+  viewToRuntimeCallbacks,
   type RuntimeDriver,
 } from "@haptic/runtime";
 import {
@@ -265,10 +268,7 @@ function initializePlayer(
   });
 
   own(() => consoleHost.dispose());
-  const publishScalabilityStatus = (acknowledgement: ScalabilityAcknowledgement) => {
-    if (worker) worker.postControl({ type: "scalabilityStatus", acknowledgement });
-    else runtime?.applyScalabilityStatus(acknowledgement);
-  };
+  const port = runtimePort(() => worker, () => runtime);
   let runtimeOutput = manifest.render;
   const sessionFrameCap = resolvePlayFrameCap(manifest.playFrameCap);
   /** Set once the view exists: a runtime output change that extends the framebuffer resizes it. */
@@ -431,70 +431,7 @@ function initializePlayer(
       // Stamped with the frame it travels in.
       else input?.ring.push({ kind: "touchAxis", controlId, value, tick: frames.serial + 1 });
     },
-    onSceneLayerScroll: (event) => {
-      const control = { type: "sceneLayerScroll" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerScroll(event.layerId, event.actorId, event.componentId, event.deltaX, event.deltaY);
-    },
-    onSceneLayerControl: (event) => {
-      const control = { type: "sceneLayerControl" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerControl(control);
-    },
-    onSceneLayerFocusNavigate: (reverse) => {
-      const control = { type: "sceneLayerFocusNavigate" as const, reverse };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerFocusNavigate(reverse);
-    },
-    onSceneLayerPointer: (event) => {
-      const control = { type: "sceneLayerPointer" as const, ...event };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerPointer(control);
-    },
-    onSceneLayerView: (layerId, view) => {
-      const control = { type: "sceneLayerView" as const, layerId, view: { width: view.width, height: view.height, center: [view.center[0], view.center[1]] as [number, number] } };
-      if (worker) worker.postControl(control);
-      else runtime?.applySceneLayerView(layerId, view);
-    },
-    onGameView: (view) => {
-      if (worker) worker.postControl({ type: "gameView", view });
-      else runtime?.applyGameView(view);
-    },
-    onSceneLayerResize: (size) => {
-      const control = { type: "sceneLayerResize" as const, ...size };
-      if (worker) worker.postControl(control);
-      else
-        runtime?.applySceneLayerResize(
-          size.outputWidth,
-          size.outputHeight,
-          size.canvasWidth,
-          size.canvasHeight,
-          size.safeAreaInsets,
-        );
-    },
-    onAudioVoiceEnded: (voiceId, dropped) => {
-      const control = { type: "audioVoiceEnded" as const, voiceId, ...(dropped ? { dropped: true } : {}) };
-      if (worker) worker.postControl(control);
-      else runtime?.applyAudioVoiceEnded(control);
-    },
-    onParticlePlaybackEnded: (report) => {
-      const control = { type: "particlePlaybackEnded" as const, ...report };
-      if (worker) worker.postControl(control);
-      else runtime?.applyParticlePlaybackEnded(control);
-    },
-    onScalabilityApplied: publishScalabilityStatus,
-    onRagdollPoseCaptured: (result) => {
-      if (worker) worker.postControl(result);
-      else runtime?.applyRagdollPoseCaptured(result);
-    },
-    onAnimVisibility: (visible, maxSlotId) => {
-      if (worker) worker.postControl({ type: "animVisibility", visible, maxSlotId });
-      else runtime?.setAnimVisibility(visible, maxSlotId);
-    },
-    onInsideFrustum: (inside, maxWatchId, serial) => {
-      if (worker) worker.postControl({ type: "insideFrustum", inside, maxWatchId, serial });
-      else runtime?.applyInsideFrustum(inside, serial);
-    },
+    ...viewToRuntimeCallbacks(port),
     onSharedSnapshotTick: (tickIndex) => {
       lastWorkerTickIndex = tickIndex;
       ticks = tickIndex;
@@ -811,20 +748,15 @@ function initializePlayer(
     publishGameSceneLoading(loadingRoot, state);
   let hostSceneGuid: string | null = startup;
   let receivedActiveScene = false;
+  const tellGame = readinessToRuntime(port);
   const sceneReadiness = createSceneLoadReadiness({
     handle,
     loading: {
       acquire: () => () => {},
       progress: publishSceneLoading,
       paint: (signal) => waitForGameLoadingPaint(handle.engine, signal),
-      layerPainted: ({ layerId, layerLoadId }) => {
-        worker?.postControl({ type: "sceneLayerLoadingPainted", layerId, layerLoadId });
-        runtime?.notifySceneLayerLoadingPainted(layerId, layerLoadId);
-      },
-      painted: ({ sceneAssetGuid, sceneLoadId }) => {
-        worker?.postControl({ type: "sceneLoadingPainted", sceneAssetGuid, sceneLoadId });
-        runtime?.notifySceneLoadingPainted(sceneAssetGuid, sceneLoadId);
-      },
+      layerPainted: tellGame.layerPainted,
+      painted: tellGame.painted,
     },
     activate: ({ sceneAssetGuid }) => {
       if (!applyPlayerActiveScene(handle, game.scenes, { type: "activeScene", sceneAssetGuid }, hostSceneGuid, receivedActiveScene, content.audioReverbByScene)) {
@@ -834,22 +766,15 @@ function initializePlayer(
       hostSceneGuid = sceneAssetGuid;
       receivedActiveScene = true;
     },
-    onProgress: ({ sceneAssetGuid, sceneLoadId }, progress) => {
-      worker?.postControl({ type: "sceneLoadProgress", sceneAssetGuid, sceneLoadId, progress });
-      runtime?.notifySceneLoadProgress(sceneAssetGuid, sceneLoadId, progress);
-    },
-    onReady: ({ sceneAssetGuid, sceneLoadId }) => {
+    onProgress: tellGame.progress,
+    onReady: (scene) => {
       if (startupLoading) {
         startupLoading = false;
         options.startupRestart?.end();
       }
-      worker?.postControl({ type: "sceneModelsReady", sceneAssetGuid, sceneLoadId });
-      runtime?.notifySceneModelsReady(sceneAssetGuid, sceneLoadId);
+      tellGame.ready(scene);
     },
-    onLayerReady: ({ layerId, layerLoadId }) => {
-      worker?.postControl({ type: "sceneLayerReady", layerId, layerLoadId });
-      runtime?.notifySceneLayerReady(layerId, layerLoadId);
-    },
+    onLayerReady: tellGame.layerReady,
     onFailed: (scene, error) => {
       if (restartStartup(error)) return;
       // Standalone hosts have no parent preview channel. Keep the underlying
@@ -864,19 +789,9 @@ function initializePlayer(
   own(() => sceneReadiness.dispose());
   const streamReadiness = createSceneStreamingReadiness({
     handle,
-    onProgress: ({ actorGuid, streamLoadId }, progress) => {
-      worker?.postControl({ type: "sceneStreamProgress", actorGuid, streamLoadId, progress });
-      runtime?.notifySceneStreamProgress(actorGuid, streamLoadId, progress);
-    },
-    onReady: ({ actorGuid, streamLoadId }) => {
-      worker?.postControl({ type: "sceneStreamReady", actorGuid, streamLoadId });
-      runtime?.notifySceneStreamReady(actorGuid, streamLoadId);
-    },
-    onFailed: ({ actorGuid, streamLoadId }, error) => {
-      const message = error instanceof Error ? error.message : String(error);
-      worker?.postControl({ type: "sceneStreamFailed", actorGuid, streamLoadId, message });
-      runtime?.notifySceneStreamFailed(actorGuid, streamLoadId, message);
-    },
+    onProgress: tellGame.streamProgress,
+    onReady: tellGame.streamReady,
+    onFailed: tellGame.streamFailed,
   });
   own(() => streamReadiness.dispose());
   const saveStorage = options.saveStorage ?? createSaveGameStorage();
@@ -1395,7 +1310,7 @@ function initializePlayer(
   // The view size too: two-finger drags, cursor projection and Scene Layers measure against it.
   handle.publishSceneLayerSize();
   const initialScalability = handle.scalabilityStatus?.();
-  if (initialScalability) publishScalabilityStatus(initialScalability);
+  if (initialScalability) port.send({ type: "scalabilityStatus", acknowledgement: initialScalability });
 
   if (halted) return playerHandle();
   input = attachInputCapture(canvas, {
