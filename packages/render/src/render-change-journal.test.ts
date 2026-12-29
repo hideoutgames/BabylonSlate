@@ -15,6 +15,46 @@ function scene(): Scene {
   return new Scene(engine);
 }
 
+describe("the change log", () => {
+  it("keeps its places between frames, and holds no node every reader has read", () => {
+    const target = scene();
+    const nodes = Array.from({ length: 200 }, (_, index) => new TransformNode(`n${index}`, target));
+    const reader = openRenderChangeReader(target);
+    const log = (target as unknown as { _hapticRenderChanges: { nodes: unknown[]; kinds: number[] } })._hapticRenderChanges;
+    const heard: unknown[] = [];
+    const frame = (moved: number) => {
+      for (const node of nodes.slice(0, moved)) noteRenderChange(node);
+      heard.length = 0;
+      expect(reader.drain((node) => heard.push(node))).toBe(true);
+      expect(heard).toEqual(nodes.slice(0, moved));
+    };
+    frame(200);
+    frame(3);
+    // Cut short, the lists would grow again with the next frame's movers.
+    expect([log.nodes.length, log.kinds.length]).toEqual([200, 200]);
+    expect(log.nodes.every((node) => node === null)).toBe(true);
+    frame(200);
+    expect(log.nodes.length).toBe(200);
+    reader.dispose();
+  });
+
+  it("drops the part every reader has read while a slower one still reads the rest", () => {
+    const target = scene();
+    const nodes = Array.from({ length: 3000 }, (_, index) => new TransformNode(`n${index}`, target));
+    const slow = openRenderChangeReader(target), fast = openRenderChangeReader(target);
+    for (const node of nodes.slice(0, 2000)) noteRenderChange(node);
+    slow.drain(() => {});
+    for (const node of nodes.slice(2000)) noteRenderChange(node);
+    fast.drain(() => {});
+    expect(renderChangeJournalStats(target)).toMatchObject({ entries: 1000, maxLag: 1000 });
+    const { nodes: held } = (target as unknown as { _hapticRenderChanges: { nodes: unknown[] } })._hapticRenderChanges;
+    expect(held.filter((node) => node !== null)).toEqual(nodes.slice(2000));
+    const heard: unknown[] = [];
+    slow.drain((node) => heard.push(node));
+    expect(heard).toEqual(nodes.slice(2000));
+  });
+});
+
 describe("renderChangeJournalStats", () => {
   it("is null for a Scene without a reader, then tells the entries and how far the slowest reader is behind", () => {
     const target = scene();

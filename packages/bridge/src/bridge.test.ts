@@ -251,6 +251,35 @@ describe("SAB seq-lock transport", () => {
     const skipped = reader.tryReadDirty(out, inc.serial, inc.actorCount, dirtyRows)!;
     expect(skipped).toMatchObject({ changed: true, full: true, serial: 6, actorCount: 100 });
   });
+
+  it("copies moving rows through views it keeps, so a steady frame makes none", () => {
+    const writer = SeqLockSnapshotPair.create(8), reader = SeqLockSnapshotPair.fromSharedBuffers(8, writer.sharedBuffers()!);
+    const out = new Float32Array(writer.floatCount), dirtyRows = new Uint32Array(8);
+    let serial = 0, count = -1, frame = 0;
+    const step = () => {
+      frame++;
+      const buffer = writer.beginWrite(), dirty = writer.writerDirtyView()!;
+      writeSnapshotDirtyMeta(dirty, frame, SNAPSHOT_DIRTY_FLAG_TRACKED | (frame < 3 ? SNAPSHOT_DIRTY_FLAG_FULL : 0), 8, true);
+      for (let slotId = 0; slotId < 8; slotId++) {
+        writeActorSlot(buffer, slotId, { slotId, position: { x: frame + slotId, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: 0 });
+        markSnapshotDirtyRow(dirty, slotId);
+      }
+      writeSnapshotHeader(buffer, { frameId: frame, tickIndex: frame, actorCount: 8, scriptMs: 0, physicsMs: 0 });
+      writer.publish();
+      const read = reader.tryReadDirty(out, serial, count, dirtyRows)!;
+      ({ serial, actorCount: count } = read);
+      return read;
+    };
+    for (let warm = 0; warm < 5; warm++) step();
+    const views = vi.spyOn(Float32Array.prototype, "subarray");
+    try {
+      for (let steady = 0; steady < 4; steady++) expect(step()).toMatchObject({ full: false, dirtyCount: 8 });
+      expect(views).not.toHaveBeenCalled();
+    } finally {
+      views.mockRestore();
+    }
+    expect(readActorSlot(out, 7).position.x).toBe(frame + 7);
+  });
 });
 
 describe("transferable ping-pong", () => {
