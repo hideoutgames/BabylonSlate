@@ -289,6 +289,10 @@ describe("ProjectSearchIndex", () => {
       { kind: "graph-node", graphPath: "assets/main.class.hasset", host: "Class", nodeId: "var-2" },
     ]);
 
+    // Words in another order are found in the name alone: "assets" is only in its description.
+    expect(index.query("health get").map((hit) => hit.label)).toEqual(["Get health"]);
+    expect(index.query("health assets")).toEqual([]);
+
     expect(index.query("uniqueBodyTokenShouldNotMatch")).toEqual([]);
   });
 

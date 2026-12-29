@@ -51,6 +51,14 @@ describe("Clone Project", () => {
     );
   });
 
+  it("finds a repository by its words in another order", async () => {
+    render(<CloneProjectDialog open onOpenChange={() => {}} existingNames={[]} onClone={vi.fn()} />);
+    await screen.findByTestId("clone-repository-haptic-test/game");
+    fireEvent.change(screen.getByTestId("clone-search"), { target: { value: "proto haptic" } });
+    expect(screen.getByTestId("clone-repository-haptic-test/prototype")).toBeTruthy();
+    expect(screen.queryByTestId("clone-repository-haptic-test/game")).toBeNull();
+  });
+
   it("refuses a project name that is already listed", async () => {
     render(<CloneProjectDialog open onOpenChange={() => {}} existingNames={["game"]} onClone={vi.fn()} />);
     await chooseGame();

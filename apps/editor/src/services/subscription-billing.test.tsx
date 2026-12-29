@@ -100,6 +100,13 @@ afterEach(() => {
 });
 
 describe("useSubscriptionBilling", () => {
+  it("lists an Account page by its words in another order", async () => {
+    const dialog = await openSubscription();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Search Account" }), { target: { value: "payment plan" } });
+    const pages = within(dialog).getByRole("navigation", { name: "Categories" });
+    expect(within(pages).getAllByRole("button").map((button) => button.textContent)).toEqual(["Subscription"]);
+  });
+
   it("offers Monthly by default with the store's prices and buys the plan the person picks", async () => {
     port.purchase.mockResolvedValue(true);
     const dialog = await openSubscription();

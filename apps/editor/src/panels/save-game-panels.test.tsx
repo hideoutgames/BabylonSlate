@@ -225,6 +225,13 @@ describe("Save Game authoring", () => {
     expect(screen.getByTestId("property-name-score-id")).toHaveProperty("value", "Score");
   });
 
+  it("finds a field by its words in another order", () => {
+    harness.definition.fields.push({ id: "level-id", name: "Best Level", type: "int", defaultValue: 1 }, { id: "lives-id", name: "Best Lives", type: "int", defaultValue: 3 });
+    render(editor());
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Fields" }), { target: { value: "level best" } });
+    expect(within(screen.getByRole("tree", { name: "Save Fields" })).getAllByRole("treeitem").map((row) => row.dataset.testid)).toEqual(["tree-row-level-id"]);
+  });
+
   it("asks before removing a field a Get Save Field node reads, then removes it from the Save Game as edited meanwhile", async () => {
     harness.defaultGuid = "definition";
     harness.user = { nodes: [{ id: "get", type: "saveGame.getField", position: { x: 0, y: 0 }, data: { fieldId: "score-id", fieldName: "Score" } }], edges: [] };

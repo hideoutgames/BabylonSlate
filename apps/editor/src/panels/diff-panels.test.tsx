@@ -281,6 +281,10 @@ describe("Source Control diff windows", () => {
     // Search keeps matching actors; choosing one shows it.
     fireEvent.change(screen.getByTestId("diff-actors-search"), { target: { value: "bri" } });
     expect(within(tree).queryByText("Sky Atmosphere")).toBeNull();
+    // Words in another order find the same row.
+    fireEvent.change(screen.getByTestId("diff-actors-search"), { target: { value: "light directional" } });
+    expect(within(tree).getByText("Directional Light")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("diff-actors-search"), { target: { value: "bri" } });
     act(() => tap(screen.getByTestId("tree-row-bridge")));
     expect(screen.getByTestId("diff-item-name").textContent).toBe("Bridge");
 

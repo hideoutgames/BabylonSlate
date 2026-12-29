@@ -1069,6 +1069,8 @@ describe("content-browser-helpers", () => {
     expect(filterFolderTreeRows(rows, "Content/fx").map((row) => row.path)).toEqual(["assets", "assets/fx"]);
     // Every path is shown in Content, which must not match them all.
     expect(filterFolderTreeRows(rows, "ten").map((row) => row.path)).toEqual(["assets"]);
+    // The words of a path in another order.
+    expect(filterFolderTreeRows(rows, "ui textures").map((row) => row.path)).toEqual(["assets", "assets/textures", "assets/textures/ui"]);
   });
 
   it("remaps contained paths after a folder move", () => {

@@ -1576,6 +1576,23 @@ describe("Tilemap editor views", () => {
     }
   });
 
+  it("finds a tile and an autotile by their words in another order", async () => {
+    const ground = ensureTilesetTiles(normalizeTilesetPayload({
+      textureGuid: "tex-1", atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16,
+      terrains: [{ id: "ledge", name: "Stone Ledge", style: "sides" }, { id: "water", name: "Water", style: "blob" }],
+      tiles: [],
+    }));
+    loadAssetDocument.mockImplementation(async (_kind: string, path: string) => (path === GROUND_PATH ? ground : null));
+    render(<TilemapHarness initial={mapWithGround() as unknown as Record<string, unknown>} onChange={() => {}} />);
+    await screen.findByTestId("tilemap-palette-autotile-setup-ts-ground-ledge");
+    const search = screen.getByLabelText("Search Tiles");
+    fireEvent.change(search, { target: { value: "ledge stone" } });
+    expect(screen.getByTestId("tilemap-palette-autotile-setup-ts-ground-ledge")).toBeTruthy();
+    expect(screen.queryByTestId("tilemap-palette-autotile-setup-ts-ground-water")).toBeNull();
+    fireEvent.change(search, { target: { value: "2 tile" } });
+    expect(screen.getAllByTestId(/^tilemap-palette-tile-\d+$/).map((tile) => tile.dataset.gid)).toEqual(["2"]);
+  });
+
   it("lays out the Palette as the sheet, mounting only the tiles in view, and follows the scroll both ways", async () => {
     loadAssetDocument.mockImplementation(async (_kind: string, path: string) =>
       path === GROUND_PATH ? ensureTilesetTiles({ ...createDefaultTilesetPayload(), atlasWidth: 2048, atlasHeight: 2048 }) : null,
@@ -1613,8 +1630,9 @@ describe("Tilemap editor views", () => {
       expect([at(3).gridColumn, at(3).gridRow, at(128 + 3).gridColumn, at(128 + 3).gridRow]).toEqual(["3", "1", "3", "2"]);
       // A search lists its matches side by side, as many as fit.
       fireEvent.change(screen.getByLabelText("Search Tiles"), { target: { value: "tile 12" } });
-      expect(mounted().slice(0, 3)).toEqual([12, 120, 121]);
-      expect([at(120).gridColumn, at(120).gridRow]).toEqual(["2", "1"]);
+      // In the order of the sheet. 112 is listed too: a typed word may stand anywhere in the row's text.
+      expect(mounted().slice(0, 4)).toEqual([12, 112, 120, 121]);
+      expect([at(112).gridColumn, at(112).gridRow]).toEqual(["2", "1"]);
       fireEvent.change(screen.getByLabelText("Search Tiles"), { target: { value: "" } });
       const scroller = screen.getByTestId("tilemap-palette-scroll");
       scroller.scrollTop = 60 + 100 * 40;

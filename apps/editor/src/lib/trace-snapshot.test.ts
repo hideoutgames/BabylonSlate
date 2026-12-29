@@ -61,6 +61,12 @@ describe("recorded snapshot values", () => {
     );
     expect(compareTraceSnapshots(before, after)).toHaveLength(2);
   });
+  it("finds a value by its words in another order", () => {
+    const value = { extension: { maxHealth: 100, minHealth: 1 } };
+    const rows = flattenTraceSnapshot(traceSnapshotRoots(frame, { status: "ready", value }), new Set(), "health max");
+    expect(rows.map((row) => row.label)).toContain("Max Health");
+    expect(rows.map((row) => row.label)).not.toContain("Min Health");
+  });
   it("treats prototype-named JSON keys as ordinary recorded fields", () => {
     const value = JSON.parse(
       '{"__proto__":7,"constructor":null,"toString":false}',

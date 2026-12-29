@@ -9,6 +9,7 @@ import { documentationHost } from "../lib/documentation-index";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SimulationInspectionStore } from "../services/simulation-inspection-store";
 import { SimulationInspector } from "./simulation-inspector";
+import { SimulationOutliner } from "./simulation-outliner";
 
 const documents = vi.hoisted(() => ({ value: { activeDocumentId: "scene", assetRegistry: null as unknown } }));
 vi.mock("../context/document-context", async () =>
@@ -51,6 +52,32 @@ it("keeps a focused text draft while runtime polls update and commits through th
   const before = store.getSnapshot();
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(store.getSnapshot()).toBe(before);
+});
+
+it("finds a runtime object in the Outliner and its property in the Inspector by words in another order", async () => {
+  vi.useFakeTimers();
+  const row = (guid: string, name: string) => ({ identity: { ...target, actorGuid: guid }, name, classId: "Actor", kind: "actor" as const, parent: null });
+  const store = new SimulationInspectionStore();
+  store.attach(async action => action.kind === "identities"
+    ? reply({ kind: "identities", unchanged: false, rows: [row("actor", "Front Door"), row("back", "Back Door")] })
+    : reply({ kind: "selection", target, classId: "Actor", transform: identitySerializedTransform(), transformCapability: "live", properties: [
+      { key: "open", name: "Open Speed", typeId: "string", capability: "live", value: "fast" },
+      { key: "close", name: "Close Speed", typeId: "string", capability: "live", value: "slow" },
+    ] }));
+  store.select(target);
+  const view = render(<DocumentWorkspaceProvider documentId="scene">
+    <SimulationOutliner store={store} panel={{} as IDockviewPanelProps} /><SimulationInspector store={store} panel={{} as IDockviewPanelProps} />
+  </DocumentWorkspaceProvider>);
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    fireEvent.change(screen.getByPlaceholderText("Search Runtime Objects"), { target: { value: "door front" } });
+    expect(screen.getAllByRole("treeitem").map(item => item.textContent)).toEqual(["Front Door"]);
+    fireEvent.change(screen.getByPlaceholderText("Search Runtime Properties"), { target: { value: "speed open" } });
+    expect(screen.getByDisplayValue("fast")).toBeTruthy();
+    expect(screen.queryByDisplayValue("slow")).toBeNull();
+  } finally {
+    view.unmount();
+  }
 });
 
 it("names the class of a referenced object, and the asset a Scene Layer comes from", async () => {
