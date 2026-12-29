@@ -84,8 +84,6 @@ function spawnGameWorkerHost(): SharedGameWorkerHost {
     onTrail: (detail) => recordSessionTrailEvent(SessionTrailEventKind.worker, detail),
     startWait: "creation",
     claimsErrors: true,
-    // The worker reports its own uncaught errors as runtime diagnostics, and Play goes on.
-    errorAfterStart: "continue",
   });
   liveWorkers.add(worker);
   return {

@@ -543,6 +543,22 @@ describe("player startup and Stop ownership", () => {
       .toContain("Worker stack:\nTypeError: <b>x</b> is not a function\n    at tick (worker.js:3:4)\n");
   });
 
+  it("reports an uncaught error of a started worker once and keeps the game running", async () => {
+    const { game, canvas, handle } = await backendFixture();
+    const session = await startPlayerWithEngine({ game, canvas });
+    sessions.push(session);
+    const worker = TestWorker.instances[0]!;
+    worker.onmessage?.({ data: { channel: "ready" } } as MessageEvent<BridgeWorkerMessage>);
+    // The worker's own listener reports the error first; the same error then reaches the page as a worker error event.
+    worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", frameId: 1, message: "late is not a function" } });
+    worker.onerror?.(new ErrorEvent("error", { message: "Uncaught TypeError: late is not a function" }));
+    expect(worker.terminated).toBe(false);
+    expect(handle.dispose).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="player-error"]:not([hidden])')).toBeNull();
+    const reported = session.stop().diagnostics;
+    expect(reported.map(({ code, message, count }) => [code, message, count ?? 1])).toEqual([["runtime.uncaught", "late is not a function", 1]]);
+  });
+
   it("stops on a detected infinite loop and shows the script's stack", async () => {
     const { game, canvas, handle } = await backendFixture();
     vi.spyOn(console, "error").mockImplementation(() => {});

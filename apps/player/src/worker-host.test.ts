@@ -194,3 +194,13 @@ it("remembers a failure no handler saw, and starts the start wait only once the 
     expect(prewarmed.failed()).toBe(true);
   } finally { vi.useRealTimers(); }
 });
+
+it("leaves a started worker's uncaught errors to its own runtime diagnostics", () => {
+  const host = createPlayerWorkerHost();
+  const failures: string[] = [];
+  host.onError((error) => failures.push(error.message));
+  FakeWorker.instance.receive({ channel: "ready" });
+  FakeWorker.instance.onerror?.({ message: "TypeError: x is undefined", preventDefault() {} } as unknown as ErrorEvent);
+  expect(failures).toEqual([]);
+  expect(host.failed()).toBe(false);
+});

@@ -17,7 +17,7 @@ export interface GameWorkerHost {
   onSnapshotNotify?: (handler: (frameId: number) => void) => void;
   /**
    * The worker cannot run: it failed to load or evaluate, never started, or cannot read a message. Reported once, and to
-   * a handler attached after it too.
+   * a handler attached after it too. An uncaught error after the start is no failure: the worker reports it itself.
    */
   onFailure: (handler: (message: string) => void) => void;
   /** Whether the worker has failed, with or without a handler attached: a prewarmed host is then replaced. */
@@ -44,14 +44,12 @@ export interface GameWorkerHostOptions {
   startWait: "creation" | "firstFailureHandler";
   /** An error that fails the worker is this host's to report: it does not go on to the page's own error handlers. */
   claimsErrors?: boolean;
-  /** An uncaught error after the start: a failure, or left to the diagnostic the worker itself reports it as. */
-  errorAfterStart: "fail" | "continue";
 }
 
 /** How long a worker may take to evaluate its module: the session boundary timeout, which a live worker answers well within. */
 export const GAME_WORKER_START_TIMEOUT_MS = 10_000;
 
-export function createGameWorkerHost({ worker, describeFailure, onTrail, startWait, claimsErrors, errorAfterStart }: GameWorkerHostOptions): GameWorkerHost {
+export function createGameWorkerHost({ worker, describeFailure, onTrail, startWait, claimsErrors }: GameWorkerHostOptions): GameWorkerHost {
   const commandHandlers: Array<(command: CommandMessage) => void> = [];
   const snapshotHandlers: Array<(buffer: Float32Array) => void> = [];
   const snapshotNotifyHandlers: Array<(frameId: number) => void> = [];
@@ -81,10 +79,11 @@ export function createGameWorkerHost({ worker, describeFailure, onTrail, startWa
   if (startWait === "creation") armStartTimer();
 
   // A module worker that fails to fetch, parse or evaluate reports it only here: its own handlers never installed.
+  // Once started, the worker reports its own uncaught errors as runtime diagnostics, and the game goes on.
   worker.onerror = (event: ErrorEvent) => {
     const where = event.filename ? ` (${event.filename}:${event.lineno ?? 0}:${event.colno ?? 0})` : "";
     onTrail?.(`error${started ? " after its start" : ""}: ${event.message || "no message"}${where}`);
-    if (started && errorAfterStart === "continue") return;
+    if (started) return;
     if (claimsErrors) event.preventDefault?.();
     fail({ kind: "error", event });
   };
