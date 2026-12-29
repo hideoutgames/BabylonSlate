@@ -5,7 +5,7 @@ const nodeBuffer = (
   }
 ).Buffer;
 
-/** Base64 of a landscape or foliage chunk's bytes: Node's native encoder where it exists, else `btoa` over binary chunks. */
+/** Base64 of `bytes`, such as a Landscape or Foliage chunk's: Node's native encoder where it exists, else `btoa` over binary chunks. */
 export function bytesToBase64(bytes: Uint8Array): string {
   if (nodeBuffer) {
     return nodeBuffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");

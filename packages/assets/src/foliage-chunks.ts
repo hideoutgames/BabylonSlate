@@ -1,4 +1,5 @@
 import {
+  bytesToBase64,
   decodeFoliageBase64ToBytes,
   decodeFoliageChunk,
   foliageBatchInfos,
@@ -8,7 +9,6 @@ import {
   type SerializedComponent,
 } from "@haptic/core";
 import type { ChunkInput } from "./hasset";
-import { bytesToBase64 } from "./chunk-base64";
 import { mapPayloadComponents, sceneComponentChunkKey } from "./landscape-chunks";
 
 export const FOLIAGE_CHUNK_KIND = "foliage";

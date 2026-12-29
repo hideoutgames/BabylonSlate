@@ -1,3 +1,4 @@
+import { bytesToBase64 } from "./bytes-to-base64";
 import { UNITS_PER_METRE } from "./world-units";
 /** Binary `HPLD` chunk prefix inside Scene/Prefab/Class `.hasset` files. */
 export const LANDSCAPE_CHUNK_PREFIX = "landscape:";
@@ -248,15 +249,6 @@ export function decodeLandscapeChunk(bytes: Uint8Array): DecodedField | null {
     }
   }
   return { subdivisions, heights, weights };
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  const CHUNK = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, Math.min(i + CHUNK, bytes.length))));
-  }
-  return btoa(parts.join(""));
 }
 
 function base64ToBytes(encoded: string): Uint8Array<ArrayBuffer> | null {
