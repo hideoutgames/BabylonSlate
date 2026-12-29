@@ -486,6 +486,22 @@ describe("exportProjectGameArtifact graph compile errors", () => {
     expect((await exportGame(saved, { registryReversed: true })).warnings).toEqual([classError("Broken"), animGraph, missing("Alpha"), ambiguousGate, missing("Zeta")]);
   });
 
+  it("lists the Code warnings of lines that always throw, and none of a line that only reads undefined", async () => {
+    const library = code("math", "MathLib", "Game", "export default class MathLib extends FunctionLibrary {\n  static echo(value: number): number { return value; }\n}\n", "FunctionLibrary");
+    const lines = code("lines", "Lines", "Game", `export default class Lines extends Actor {
+  override beginPlay() {
+    if (MathLib.ecko) this.log(1);
+    this.log((this as any) instanceof Door);
+    Engine.Input.getAxisValue(this.pick());
+  }
+  pick(): string { return ""; }
+}
+`);
+    expect((await exportGame([door("door", "Door", "Game"), library, lines])).warnings).toEqual([
+      'Code "Lines" has a compile error: Line 4: Door is a class value (its class id), not a JavaScript class: instanceof always throws. Use Engine.Casting.castToObject(value, Door).',
+    ]);
+  });
+
   it("leaves out an error that does not stop Play: an execution wire to a pin its node no longer has", async () => {
     // Compiler Results lists it as an error, Play's Compile Errors does not (`isBlockingError`).
     const stale = { ...wrongWire("flow.event.tick") };

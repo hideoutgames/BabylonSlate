@@ -145,12 +145,13 @@ function graphUser(): SerializedGraph {
 
 const GRAPH_PARENTS: Record<string, string> = { MathLib: "FunctionLibrary", EditorMath: "EditorFunctionLibrary" };
 
-async function compileCode(docs: readonly CodeDoc[]) {
+async function compileCode(docs: readonly CodeDoc[], assetOf?: (guid: string) => { type: string } | undefined) {
   const tools = await loadCodeTools();
   const parents = new Map(docs.map((doc) => [doc.name, doc.parent]));
   return compileCodeDocumentsWith(tools, docs.map((doc) => ({ path: `assets/${doc.name}.code.hasset`, parentClassId: doc.parent, content: { source: doc.source } })), {
     parentOf: (id) => parents.get(id) ?? GRAPH_PARENTS[id] ?? null,
     codeClassIds: new Set(parents.keys()),
+    ...(assetOf ? { assetOf } : {}),
     parentCatalog: codeParentCatalog([
       ...docs.map((doc) => ({ path: `assets/${doc.name}.code.hasset`, header: { type: "Code", name: doc.name, parentClass: doc.parent, payload: { codeClassName: doc.name } } })),
       MATH_LIB_HEADER,
@@ -216,6 +217,41 @@ describe("a Function Library as a value in Code", () => {
     ]);
     const tool = await compileCode([{ name: "Tool", parent: "EditorUtilityObject", source: "export default class Tool extends EditorUtilityObject {\n  override editorBeginPlay() {\n    EditorMath.tidy();\n  }\n}\n" }]);
     expect(tool.diagnostics).toEqual([]);
+  });
+});
+
+describe("Code warnings about lines that fail", () => {
+  // What a game does with each line: the message of what it throws, or what it logs.
+  it.each([
+    ["this.log(MathLib.ecko(1));", ["code.library_function"], /ecko is not a function/],
+    ["new MathLib.ecko();", ["code.library_function"], /ecko is not a constructor/],
+    ["this.log(MathLib.ecko.name);", ["code.library_function"], /reading 'name'/],
+    ["MathLib.ecko = 1;", ["code.library_function"], /not extensible/],
+    ["this.log(MathLib.ecko ? 1 : 2);", ["code.library_member"], "2"],
+    ["this.log(typeof MathLib.ecko?.(1));", ["code.library_member"], "undefined"],
+    ["this.log(typeof MathLib.ecko?.name);", ["code.library_member"], "undefined"],
+    ["this.log((this as any) instanceof Helpers);", ["code.class_instanceof"], /instanceof/],
+    ["Engine.Input.bindAction(\"assets/Gone.input.hasset#gone\", {});", ["code.input_missing"], /not an Input Action of this game/],
+    ["Engine.Input.bindAxis(\"assets/MathLib.class.hasset#lib\", {});", ["code.input_kind"], /not an Input Axis of this game/],
+    ["this.log(typeof Engine.Assets.loadAsset(\"assets/Gone.texture.hasset#gone\"));", ["code.asset_missing"], /Gone/],
+  ] as const)("%s", async (line, codes, outcome) => {
+    const { bundles, diagnostics } = await compileCode([{ name: "Lines", parent: "Actor", source: `export default class Lines extends Actor {
+  override beginPlay() {
+    ${line}
+  }
+}
+` }, { name: "Helpers", parent: "Actor", source: "export default class Helpers extends Actor {}\n" }], (guid) => (guid === "lib" ? { type: "Class" } : undefined));
+    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual(codes.map((code) => [code, "warning"]));
+    const graphs = compileGraphDocuments([{ path: "assets/MathLib.class.hasset", content: MATH_LIB, parentClassId: "FunctionLibrary" }], {});
+    const s = await session([...graphs, ...bundles]);
+    try {
+      s.runtime.spawnScriptedActor({ classId: "Lines" });
+      await ticks(s.runtime, 2);
+      if (typeof outcome === "string") expect([s.logs(), s.errors()]).toEqual([[outcome], []]);
+      else expect([s.logs(), s.errors()]).toEqual([[], [expect.stringMatching(outcome)]]);
+    } finally {
+      s.runtime.stop();
+    }
   });
 });
 

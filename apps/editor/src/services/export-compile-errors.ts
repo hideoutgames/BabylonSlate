@@ -7,8 +7,13 @@ import { EMBEDDED_SCRIPT_OWNER_TYPES, SCRIPT_ASSET_TYPES } from "./play-asset-so
 import { createPlayContentService } from "./play-content-service";
 import type { ProjectService } from "./project-service";
 
-/** Warnings listed with the errors: the game goes wrong where it runs them, as a call of a function a library lacks throws. */
-const LISTED_WARNINGS: ReadonlySet<string> = new Set(["code.library_function"]);
+/**
+ * Warnings listed with the errors: those of a line that always throws where the game runs it. Not `code.async_dropped`,
+ * whose method fails only if it calls an engine function after a wait, nor a reference that is no literal.
+ */
+const LISTED_WARNINGS: ReadonlySet<string> = new Set([
+  "code.library_function", "code.class_instanceof", "code.input_missing", "code.input_kind", "code.asset_missing",
+]);
 
 /**
  * The compile errors of the documents a game includes, one line each: the errors Play lists in Compile Errors and lets
