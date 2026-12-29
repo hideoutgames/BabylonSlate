@@ -98,3 +98,49 @@ Two commits matter here. `26a83fbc` is the head of the code. It differs from `41
 - **Skipped in the browser:** the frame cost and GPU step measurements in Play, and the 20-cycle Simulation test. They skip themselves in an ordinary run. The route and performance specs that the Playwright configuration leaves out were not run.
 - **Browser used:** desktop Chromium, an older build than the pinned Playwright asks for. WebKit and an iPad were not tried.
 - **Not run:** the full CI. There is no pull request.
+
+## Review fixes
+
+Four fixes after the review, one commit each, on top of `223c3ab2`. The branch merges with `main` at `a12dbaec` without a conflict.
+
+### 1. An error before the game runs (`e59a4821`)
+
+- **Now:** in the player, an uncaught worker error is a failure until the game runs: the error screen with the real message, `player.worker.failed` and its row in the Session Report. After that it is a diagnostic, and the game goes on.
+- **The signal:** the startup Scene is ready, which is `onReady` of `createSceneLoadReadiness` in `apps/player/src/boot.ts`. The boot already ends `startupLoading` there, because nothing has been played before it. It now also calls `gameRunning` on the worker's host.
+- **In the shared host:** `errorsFailUntil` is `"running"` for the player and `"start"` for Play, whose rule did not change.
+- **A prewarmed worker** that errors after its start, before a game takes it, counts as failed again and is replaced.
+- **Failed first:** the new case in `boot.test.ts` (0.01 s) and the new case in the player's `worker-host.test.ts` (0.01 s). One new case in the bridge's `game-worker-host.test.ts` tests the option.
+- **Changed tests:** the two existing cases for an error in a running game only had a started worker. They now let the game run first, and still pass.
+- **Page:** `docs/publishing/index.md` says "a running game" where it said "the game".
+
+### 2. The two stop limits (`9c59c48c`)
+
+- **Now:** the editor waits `GAME_PAGE_STOP_TIMEOUT_MS`, the player's limit plus one second, beside the other constant in `packages/bridge/src/game-worker-host.ts`. A Preview Build whose Event On End hangs therefore closes after three seconds, or after four if its page does not answer.
+- **Failed first:** `use-preview-build.stop.test.tsx` (0.04 s) stops a running Preview Build and looks at its frame just before the four seconds are over. A second case holds that it closes at once when the player answers.
+
+### 3. A stop that fails in the player's page (`4eacb4b2`)
+
+- **Now:** the page's stop is `createGameStop` in `apps/player/src/game-stop.ts`. It never rejects, so the page always answers the editor, after the game's end is over. A failure becomes a `player.cleanup.failed` diagnostic and a line in the browser's console.
+- **Also:** the editor keeps only the newest list of diagnostics, so the page sends the failure together with what the game had reported.
+- **Quit Game** in an exported game stops the same way, and leaves no rejection either.
+- **Failed first:** two of the five cases in `game-stop.test.ts` (under 0.01 s each), run against the page's old logic moved into that file unchanged. The other three pin what it did before.
+
+### 4. Diagnostics while the game ends (`22dd809a`)
+
+- **Now:** a diagnostic that arrives while the game ends also goes to `onConsoleEvent`, before `onDiagnostic`, as while the game runs.
+- **Failed first:** one more expectation in the case of `boot.test.ts` that runs a game's end.
+
+### Checks of the fixes
+
+All on `22dd809a`.
+
+| Check | Result |
+| --- | --- |
+| Unit tests of the changed files and of the tests that use them, 96 files | 1,537 passed, 12 skipped |
+| The three always-run files | 55 passed |
+| Type checks: bridge, player, editor | Pass |
+| eslint on changed files, and `pnpm lint:promises` | 0 problems |
+| Policy tests and the public hygiene check, with this section | Pass |
+| Browser: save-game-parity, p14-export, p14-preview-build, preview-build-preparation, and the two specs about workers, play-worker-failure and worker-single-start | 18 passed |
+
+No browser spec makes a real worker fail while a game loads in the player. The unit test raises that error.
