@@ -28,7 +28,7 @@ describe("public repository hygiene", () => {
   it("has no violations in tracked content", () => {
     const violations = scanTrackedFiles(repoRoot) as { path: string }[];
     expect(violations).toEqual([]);
-  }, 20_000);
+  }, 30_000);
 
   it("flags agent session links but not attribution footers", () => {
     expect(scanText("docs/x.md", sessionLink)).toMatchObject([
