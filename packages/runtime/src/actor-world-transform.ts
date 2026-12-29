@@ -3,6 +3,8 @@ import {
   createAffineTransform,
   decomposeAffineTransform,
   invertAffineTransform,
+  KeptRotation,
+  KeptVector,
   multiplyAffineTransforms,
   type AffineTransform,
   type Transform,
@@ -464,11 +466,7 @@ export function copyTransformInto(value: Transform, out: Transform): Transform {
 }
 
 function identityTransform(): Transform {
-  return {
-    position: { x: 0, y: 0, z: 0 },
-    rotation: { x: 0, y: 0, z: 0, w: 1 },
-    scale: { x: 1, y: 1, z: 1 },
-  };
+  return { position: new KeptVector(), rotation: new KeptRotation(), scale: new KeptVector(1, 1, 1) };
 }
 
 const parentScratch = createAffineTransform();
