@@ -80,7 +80,7 @@ import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { refreshAnimGraphEvents } from "../lib/anim-graph-events";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
-import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
+import { defaultSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
   collectClassGraphsForPalette,
   collectScriptInterfacesForPalette,
@@ -351,16 +351,6 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     typeSchemas,
   );
 
-  /** The default Save Game Get and Set Save nodes compile and check against (`loadProjectSaveGameDefinition`). */
-  const loadGraphSaveGameDefinition = (
-    project: ProjectDocument | null | undefined,
-    assets: Parameters<typeof defaultSaveGameDefinition>[1],
-    openDocuments: readonly OpenDocument[],
-    typeSchemas: ReturnType<typeof collectGraphTypeSchemas>,
-    stored?: ReadonlyMap<string, StoredPlayDocument>,
-  ) => loadProjectSaveGameDefinition(project?.settings.saveGame?.definitionGuid, assets, openDocuments, typeSchemas,
-    (kind, path) => closedDocumentContent(kind, path, project?.settings.saveGame?.definitionGuid ?? undefined, stored));
-
   /** The signature of the open documents as they are now. */
   const graphSignature = (tags: ProjectDocument["settings"]["tags"] | undefined) =>
     graphSignatureOf(tags, [...documentService.getState().openDocuments.values()]);
@@ -391,37 +381,25 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         path: doc.ref.path,
         document: doc.content,
       }));
-    const typeSchemas = collectGraphTypeSchemas();
-    const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
-    const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
-    const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
-    const animGraphCatalog = collectAnimGraphCatalog(assets, openDocuments);
-    const saveGameDefinition = await loadGraphSaveGameDefinition(options.projectDocument(), assets, openDocuments, typeSchemas);
-    const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     // Open Code assets are read and checked too, so Play reuses their analysis; graphs wait for their `async` methods.
     const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
     const openCode = await compileCodeDocuments(openDocuments.filter((doc) => doc.ref.kind === "code" && doc.content).map((doc) => ({
       path: doc.ref.path, content: doc.content, parentClassId: codeAssets.get(doc.ref.path)?.header.parentClass ?? null,
     })), codeCompileOptions(registryClassParentLookup(projectService.registry)));
-    compileGraphDocuments(graphs, {
-      ...EDITOR_PLAY_COMPILE,
+    const definitionGuid = options.projectDocument()?.settings.saveGame?.definitionGuid;
+    // As Play compiles them, so the warmed keys match.
+    const inputs = await graphCompileInputs({
+      assets,
+      documents: openDocuments,
+      settings: { tags, saveGame: { definitionGuid } },
+      loadDocument: (kind, path) => closedDocumentContent(kind, path, definitionGuid ?? undefined, undefined),
       codeClasses: codeGraphCompileClasses(openCode.bundles, assets),
-      // As Play compiles them, so the warmed keys match.
-      spawnClassGraphs: collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }),
-      scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
-      inputAssets,
-      globalEvents,
-      animGraphs: animGraphCatalog,
-      saveGameDefinition,
-      dataAssets,
-      cache: compileCache,
-      enums: typeSchemas.enums,
-      structs: typeSchemas.structs,
-      dataDefinitions: typeSchemas.dataDefinitions,
-      tagRegistry: tags,
-      transformScriptBody,
+      scripts: [graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)],
     });
-    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, globalEvents, saveGameDefinition, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
+    const { typeSchemas } = inputs;
+    const { inputAssets, dataAssets, globalEvents, animGraphs: animGraphCatalog } = inputs.classes;
+    compileGraphDocuments(graphs, { ...inputs.classes, ...EDITOR_PLAY_COMPILE, cache: compileCache });
+    compileAnimGraphScripts(animGraphs, { ...inputs.animations, ...EDITOR_PLAY_COMPILE, cache: compileCache });
     return graphCompileSignature(
       [...graphs, ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssets,
