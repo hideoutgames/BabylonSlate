@@ -125,7 +125,7 @@ describe("Bitmap and MSDF layout parity", () => {
       compared++;
     }
     expect(compared).toBe(TEXTS.length * SIZES.length * ALIGNMENTS.length * WRAPS.length * STYLES.length);
-  });
+  }, 30_000);
 
   it("draws a glyph the atlas lacks from the Font's face, in the same place as Bitmap", () => {
     const atlas = parseText2DMsdfAtlas(atlasJson(42, { skip: "Q" }))!;

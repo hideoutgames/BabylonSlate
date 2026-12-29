@@ -195,5 +195,5 @@ describe("Water functions that write into a kept output", () => {
     }
     expect(Math.min(found, missed)).toBeGreaterThan(150);
     // The coverage run on a CI runner takes many times longer over these loops than a plain run does.
-  }, 30_000);
+  }, 60_000);
 });
