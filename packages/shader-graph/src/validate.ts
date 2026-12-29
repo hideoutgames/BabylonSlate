@@ -85,6 +85,8 @@ export interface MaterialValidationContext {
   warnPostProcessCost?: boolean;
   /** The project's Global Parameter Collections, so a Global Parameter node whose parameter is gone or retyped warns. */
   globalParameters?: Readonly<GlobalParameterCatalog>;
+  /** The checked Material Function's own asset guid: a call that leads back to it does not check its body again. */
+  functionGuid?: string;
 }
 
 const DEFAULT_CAPABILITIES: Required<MaterialCapabilities> = {
@@ -777,7 +779,7 @@ export function validateMaterialFunctionDocument(
     functionInterface: fn,
   });
   diagnostics.push(...validateFunctionInterface(fn));
-  diagnostics.push(...validateCalledFunctions(fn, context));
+  diagnostics.push(...validateCalledFunctions(fn, context, undefined, undefined, context.functionGuid));
   // A Material's output node has nothing to write to in a function: its results leave through Function Output.
   for (const node of fn.nodes) {
     if (!MATERIAL_TERMINAL_NODE_TYPES.has(node.type)) continue;
@@ -805,12 +807,14 @@ function validateCalledFunctions(
   context: MaterialValidationContext,
   domain?: MaterialDomain,
   resolvers?: Map<string, TypeResolver>,
+  /** The checked graph's own function, whose body its caller has checked already. */
+  ownGuid?: string,
 ): MaterialDiagnostic[] {
   const functions = context.functions ?? {};
   const diagnostics: MaterialDiagnostic[] = [];
   // Body validation is independent of call-site input values. Anchor a shared
   // body's diagnostics at its first call path instead of expanding every path.
-  const visited = new Set<string>();
+  const visited = new Set<string>(ownGuid === undefined ? [] : [ownGuid]);
   const stack = [{ graph, index: 0, prefix: "" }];
   while (stack.length) {
     const frame = stack[stack.length - 1]!;
