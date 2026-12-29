@@ -1,5 +1,7 @@
 # Keyboard wiring in the node graphs: prototype report
 
+**Update:** the owner approved the design as built and chose one refinement, Add Node as an option for Connect to. It is built; see the section at the end. The questions below are closed.
+
 A working prototype: in a Class graph two nodes can be connected, and the link removed again, with the keyboard alone. Material and Particle graphs and the Animation Graph's Animation Object graph got the commands with no extra work. Nothing here should merge before the owner has said yes to the design.
 
 ## Pictures
@@ -121,3 +123,47 @@ Existing expectations changed: the node menu's list of rows, and the two lists o
 ## Skills used
 
 editor-ui-components, shadcn, writing-tests and wait-efficiently.
+
+# Add Node in Connect to
+
+Step two of Connect to now always ends with one row, **Add Node…**.
+
+- It stays when the list is filtered. When no pin fits, or none matches what is typed, a line says so and the row is what Enter takes.
+- It opens the Add Node menu for the chosen pin, through the same function a wire dropped on the empty canvas calls. The nodes listed, the pin wired and the single undo step are the same. A test compares both results.
+- The new node takes the focus, and the message says what was added and connected: "Added Branch. Connected Delay › Then to Branch › Exec."
+- Escape in the Add Node menu goes back to step two.
+
+| Picture | Shows |
+| --- | --- |
+| `11-step-two-ends-with-add-node.png` | Step two with pins and the new row |
+| `12-step-two-where-no-pin-fits.png` | Step two where no pin fits |
+| `13-add-node-for-the-chosen-pin.png` | The Add Node menu it opens, for an input pin |
+| `14-graph-after-a-node-was-added.png` | The graph after a node was added this way |
+
+The earlier pictures were taken again, since step two has changed.
+
+**Placement differs from a dropped wire in one way.** A dropped wire puts the node where the pointer let go. Here there is no such point, so the node goes beside the pin: right of the node for an output, left for an input, level with the pin, and moved up or down when another node is in the way.
+
+**In a list longer than the popup**, the row is at the end and is reached by scrolling, by the arrow keys or by typing. It is not pinned to the bottom of the popup.
+
+Like a dropped wire, Add Node never adds a conversion node: it lists only nodes whose pins fit.
+
+| Commit | What it holds |
+| --- | --- |
+| `7b3ec907` | The row, the way back, the tests and the documentation |
+
+| Tests | Local time | Failed first |
+| --- | --- | --- |
+| `graph-link-menu.test.tsx`, 5 new cases | 213 to 604 ms | 4 of 5 against the code before; the fifth says where the row is not shown |
+| `graph-editor.test.tsx`, the comparison with a dropped wire | 460 ms | Yes |
+| `graph-keyboard-links.spec.ts`, adding a node by keyboard | 14 s with another test beside it | Yes |
+
+| Check, all on `7b3ec907` | Result |
+| --- | --- |
+| Unit tests of the changed files and their users, with the two always required | 74 files, 1786 passed |
+| Every browser spec that touches a graph editor | 139 passed, 9 skipped (touch tests the desktop project skips) |
+| Type checks of graph-ui, editor-kit and the editor | Passed |
+| eslint on the changed files | 0 errors, 15 warnings |
+| The six policy tests, public hygiene | 22 passed, no violations |
+
+The limits in "Not tested" above still apply.

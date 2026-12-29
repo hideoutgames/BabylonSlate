@@ -137,3 +137,40 @@ test("Haptic White: Connect to, step two", async ({ page }) => {
   await expect(page.getByTestId("graph-link-menu-subject")).toHaveText("Print String › In String");
   await capture(page, "09-connect-to-step-two-haptic-white");
 });
+
+test("Add Node at the end of Connect to", async ({ page }) => {
+  await openGraph(page);
+  const editor = page.getByTestId("graph-editor");
+  const row = page.getByTestId("graph-link-menu-item-add-node");
+  await tabToNode(page, "Concat");
+  await page.keyboard.press("Alt+k");
+  await expect(page.getByRole("dialog", { name: "Pin to Connect" })).toBeVisible();
+  // The first pin listed is the output.
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("graph-link-menu-subject")).toHaveText("Concat › Out");
+  await expect(row).toBeVisible();
+  await capture(page, "11-step-two-ends-with-add-node");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // No node here takes or gives a Color.
+  await tabToNode(page, "Print String");
+  await page.keyboard.press("Alt+k");
+  await expect(page.getByRole("dialog", { name: "Pin to Connect" })).toBeVisible();
+  await page.keyboard.type("color");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("graph-link-menu-subject")).toHaveText("Print String › Color");
+  await expect(page.getByTestId("graph-link-menu").getByRole("treeitem")).toHaveCount(1);
+  await capture(page, "12-step-two-where-no-pin-fits");
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("node-palette-search")).toBeFocused();
+  await capture(page, "13-add-node-for-the-chosen-pin");
+  await page.keyboard.type("Make Color");
+  await expect(page.getByRole("treeitem", { name: /^Make Color/, selected: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(editor.getByRole("group", { name: "Make Color", exact: true })).toBeFocused();
+  await expect(page.getByTestId("graph-notice")).toBeVisible();
+  await capture(page, "14-graph-after-a-node-was-added");
+});
