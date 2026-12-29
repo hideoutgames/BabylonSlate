@@ -6,6 +6,7 @@ import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
+import { SurfacePerturbNormalBlock } from "./surface-facing";
 import { StoredTangentNormalBlock, SurfaceTangentBlock } from "./surface-tangent-block";
 import { UnitDirectionBlock } from "./unit-direction-block";
 import { HapticVoronoiNoiseBlock } from "./voronoi-noise-block";
@@ -16,7 +17,6 @@ import { WaterColorsBlock, WaterDepthFadeBlock, WaterFoamBlock, WaterReflectionB
 import { CurrentScreenBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/currentScreenBlock";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
 import { DerivativeBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/derivativeBlock";
-import { PerturbNormalBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/perturbNormalBlock";
 import { FragCoordBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/fragCoordBlock";
 import { ScreenSizeBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/screenSizeBlock";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
@@ -1290,7 +1290,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     };
   },
   "shading.normalMap": ({ name, plumbing, operation }) => {
-    const block = new PerturbNormalBlock(name);
+    const block = new SurfacePerturbNormalBlock(name);
     // Red bends toward +U and green toward the image's top, as glTF's maps do: Babylon's frame turns U around in a
     // left-handed scene, which its own glTF loader undoes the same way.
     block.invertX = true;

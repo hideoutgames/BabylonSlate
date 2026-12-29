@@ -20,6 +20,7 @@ import { declareNormalizedViewDepth, geometryOutputWrite } from "./geometry-surf
 import { geometryViewDepthGlsl } from "./geometry-view-depth";
 import { DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
 import { spriteTintOf } from "./sprite-tint";
+import { surfaceFrontFacing } from "./surface-facing";
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { noteRenderChange } from "./render-change-journal";
@@ -500,7 +501,7 @@ export class UnlitOutputBlock extends FragmentOutputBlock {
       + `${state._declareLocalVar(info, Types.Float)} = ${color}.a > 0.4 ? 1.0 : 0.0;\n`
       + `if (${U.geometry}.x > 0.5) { ${info} = 1.0; }\n`
       + `${state._declareLocalVar(normal, Types.Vector3)} = ${this.geometryNormal.associatedVariableName} * ${U.geometry}.y;\n`
-      + `if (${U.geometry}.z > 0.5 && !gl_FrontFacing) { ${normal} = -${normal}; }\n#endif\n`;
+      + `if (${U.geometry}.z > 0.5 && !${surfaceFrontFacing(state)}) { ${normal} = -${normal}; }\n#endif\n`;
     for (const [define, value] of [
       ["PREPASS_OBJECT_ID", `encodeObjectId(objectId) * ${info}`],
       ["PREPASS_DEPTH", `${vec4}(${geometryViewDepthGlsl(state.sharedData.scene.getEngine().getCaps(), `${viewPosition}.z`)}, 0.0, 0.0, ${info})`],
