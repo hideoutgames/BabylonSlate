@@ -895,7 +895,7 @@ export function compileMaterialPlan(
     pixelCopies = shared;
     for (const id of shared) realized.delete(id);
     for (const [key, { operationId }] of convertedPoints) if (shared.has(operationId)) convertedPoints.delete(key);
-    applyLatticeDeformerPlumbing(MATERIAL_BLOCK_PREFIX, created, plumbing, scene, plan.operations.some((operation) => operation.nodeType === "input.worldTangent"));
+    applyLatticeDeformerPlumbing(MATERIAL_BLOCK_PREFIX, created, plumbing, scene, plan.operations.some((operation) => operation.nodeType === "input.worldTangent" || operation.nodeType === "shading.normalMap"));
     if (!realizeOperations()) return fail();
     if (plumbing.clipPosition && plumbing.worldPosition) {
       plumbing.worldPosition.connectTo(plumbing.clipPosition);

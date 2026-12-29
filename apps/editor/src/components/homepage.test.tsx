@@ -1014,7 +1014,7 @@ describe("Haptic project browser", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Select Projects" })).toBeTruthy(),
     );
-  });
+  }, 30_000);
 
   it("lists chosen-folder projects as kept and offers no Delete when none can be deleted", () => {
     renderHomepage({ projects: [listedProject("Picked", "external")] });

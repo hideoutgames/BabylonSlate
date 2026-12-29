@@ -1,6 +1,7 @@
 import { classIdForAssetPath, CODE_ASSET_TYPE, FALLBACK_FOLDER_NAME, foldNameCase, isClassAssetType, uniqueAssetFileStem } from "@haptic/core";
 import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
+import { collectAssetDependencyMetadata } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID, renamedAssetHeader } from "./asset-document";
 import { stableStringify } from "./bytes";
 import { replaceClassAssetReferences, type ClassAssetReplacement, type StoredValueTypes } from "./class-asset-refs";
@@ -23,7 +24,7 @@ const textDecoder = new TextDecoder();
 
 /**
  * `memberIds` collects a Class copy's member ids (original → copy), so a folder copy can point the other copies'
- * references at them.
+ * references at them; `together` holds the guids of the assets copied with this one.
  */
 export async function duplicateAssetUnlocked(
   host: RegistryHost,
@@ -32,6 +33,7 @@ export async function duplicateAssetUnlocked(
   targetFolderRelative: string,
   signal?: AbortSignal,
   memberIds: Map<string, string> = new Map(),
+  together: ReadonlySet<string> = new Set(),
 ): Promise<IndexedAsset> {
   signal?.throwIfAborted();
   const asset = host.byGuid.get(guid);
@@ -91,7 +93,7 @@ export async function duplicateAssetUnlocked(
   try {
     const { chunks, ...copiedHeader } = decoded.header;
     void chunks;
-    const headerRest = renamedAssetHeader(chunksById, renewMemberIds(chunksById, copiedHeader, memberIds, {
+    const headerRest = renamedAssetHeader(chunksById, renewMemberIds(chunksById, unbindTimelineClips(chunksById, copiedHeader, together), memberIds, {
       from: classIdForAssetPath(asset.path),
       to: classIdForAssetPath(candidate),
     }), uniqueName);
@@ -117,6 +119,42 @@ export async function duplicateAssetUnlocked(
   } finally {
     release();
   }
+}
+
+/**
+ * A Scene or Scene Layer copy's Timeline Clips leave their Timeline, as a copied clip does: it holds one clip of a name,
+ * and the original keeps it. A clip whose Timeline is copied with it (`together`) goes to that copy.
+ */
+function unbindTimelineClips<H extends Pick<HassetHeader, "type" | "payload" | "dependencies" | "requiredDependencies">>(
+  chunks: Map<string, ChunkInput>,
+  header: H,
+  together: ReadonlySet<string>,
+): H {
+  if (header.type !== "Scene" && header.type !== "SceneLayer") return header;
+  const chunk = chunks.get(DOCUMENT_CHUNK_ID);
+  let document: Record<string, unknown>;
+  try {
+    document = chunk ? JSON.parse(textDecoder.decode(chunk.data)) as Record<string, unknown> : header.payload;
+  } catch {
+    return header;
+  }
+  const left = new Set<string>();
+  const unbound = (payload: Record<string, unknown>): Record<string, unknown> => Array.isArray(payload.timelineClips) ? {
+    ...payload,
+    timelineClips: payload.timelineClips.map((clip: Record<string, unknown>) => {
+      if (typeof clip?.timelineAsset !== "string" || together.has(clip.timelineAsset)) return clip;
+      const { timelineAsset, ...rest } = clip;
+      left.add(timelineAsset as string);
+      return rest;
+    }),
+  } : payload;
+  const next = unbound(document), payload = unbound(header.payload);
+  if (left.size === 0) return header;
+  if (chunk) chunks.set(DOCUMENT_CHUNK_ID, { ...chunk, data: textEncoder.encode(JSON.stringify(next)) });
+  // Its script may still use a Timeline that no clip is bound to any more.
+  const used = new Set(collectAssetDependencyMetadata(header.type, next).dependencies);
+  const kept = (guids: string[]) => guids.filter((guid) => !left.has(guid) || used.has(guid));
+  return { ...header, payload, dependencies: kept(header.dependencies), ...(header.requiredDependencies ? { requiredDependencies: kept(header.requiredDependencies) } : {}) };
 }
 
 /**
@@ -276,7 +314,7 @@ export async function copyFolder(
     }
 
     // Every copied Class's member ids, original → copy: one copy's references to another's members follow.
-    const memberIds = new Map<string, string>();
+    const memberIds = new Map<string, string>(), together = new Set(assets.map((asset) => asset.header.guid));
     onProgress?.(0, assets.length);
     for (const [index, asset] of assets.entries()) {
       const parent = asset.path.includes("/")
@@ -289,7 +327,7 @@ export async function copyFolder(
         : destRelative;
       // One deleted since the copy began is not in the folder any more; a folder deleted with it leaves nothing to copy.
       const copy = await host.withCopyWrite(asset.header.guid, async () => host.byGuid.has(asset.header.guid)
-        ? duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds) : null);
+        ? duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds, together) : null);
       if (!copy && !host.knownFolders.has(fromPath)) throw new Error(`The folder ${relativeFolder} was deleted while it was copied.`);
       if (copy) copies.push({ source: asset, copy });
       onProgress?.(index + 1, assets.length);

@@ -50,6 +50,18 @@ export function transparentImageRgba(buffer: ArrayBuffer | ArrayBufferView, widt
 }
 
 /**
+ * What a Multiply Material drew over a white that holds no alpha, as an image: its colour, clear where it left the white
+ * as it was. Multiply keeps the alpha beneath it, so the colour alone says where it drew.
+ */
+export function multipliedImageRgba(buffer: ArrayBuffer | ArrayBufferView, width: number, height: number): Uint8Array {
+  const image = flipReadPixelsRgba(buffer, width, height);
+  for (let at = 0; at < image.length; at += 4) {
+    image[at + 3] = image[at + 3] === 0 && image[at] === 255 && image[at + 1] === 255 && image[at + 2] === 255 ? 0 : 255;
+  }
+  return new Uint8Array(image.buffer);
+}
+
+/**
  * The RGBA8 pixels of a `target` just drawn, bottom row first, read behind a fence (`readPixelsBehindFence`); other
  * Engines than WebGL2 read synchronously. The target may be drawn again or disposed at once. `out` (at least the frame's
  * bytes) receives the pixels, which are the start of it; without one they are a new array. Null when the context was lost

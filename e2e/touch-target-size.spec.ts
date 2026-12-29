@@ -198,6 +198,40 @@ test.describe("Touch Target Size", { tag: IPAD_TEST_TAG }, () => {
     await page.keyboard.press("Escape");
   });
 
+  test("shows a layer's whole name at every size, its buttons under it where both do not fit", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await enableTouchLayout(page);
+    await openMinimalTestProject(page, await editorProjectFiles());
+    const name = page.locator('[data-testid="tilemap-layers"] .truncate').first();
+    for (const scale of [1, 1.5, 2]) {
+      await setTouchTargetSize(page, scale);
+      await openAssetFromBrowser(page, "assets/Ground.tilemap.hasset");
+      await expect(name).toBeVisible();
+      await expect.poll(() => name.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `hidden at ${scale}x` }).toBe(0);
+      expect(await faults(page, '[data-testid="tilemap-layers"]')).toEqual([]);
+    }
+  });
+
+  test("keeps a narrow Outliner's search wide enough to read at every size", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await enableTouchLayout(page);
+    await openMinimalTestProject(page);
+    await openMainScene(page);
+    const panel = page.getByTestId("scene-outliner-panel"), search = page.getByTestId("outliner-search");
+    for (const scale of [1, 1.5, 2]) {
+      await setTouchTargetSize(page, scale);
+      for (const width of [256, 200]) {
+        await panel.evaluate((element, width) => { element.style.width = `${width}px`; }, width);
+        // "Search actors" takes 84px beside the field's icon: all but its last letter shows.
+        const message = `the search in ${width}px at ${scale}x`;
+        await expect.poll(() => search.evaluate((element) => element.clientWidth), { message }).toBeGreaterThan(76);
+        expect(await faults(page, '[data-testid="scene-outliner-panel"]'), message).toEqual([]);
+      }
+    }
+  });
+
   test("leaves no editor's controls over each other or past their window at 2x", async ({ page }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1194, height: 834 });

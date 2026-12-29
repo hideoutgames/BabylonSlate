@@ -92,6 +92,8 @@ const COMMAND_LIST = [
   { id: "edit.rename", label: "Rename", category: "Editing", defaultChords: ["F2"] },
   { id: "edit.delete", label: "Delete", category: "Editing", defaultChords: ["Delete", "Backspace"] },
   { id: "graph.breakLinks", label: "Break Links", category: "Editing", defaultChords: ["Alt+L"] },
+  // For the node that has the keyboard's focus, else the one selected node: the list of pins a keyboard wires with.
+  { id: "graph.connectTo", label: "Connect to", category: "Editing", defaultChords: ["Alt+K"] },
   { id: "graph.refreshNode", label: "Refresh Node", category: "Editing", defaultChords: ["Alt+Shift+R"] },
   { id: "graph.cutLinks", label: "Cut Links", category: "Editing", defaultChords: ["Alt+X"] },
   // Matched by physical key, so Option+S on macOS adds the node instead of typing "ß".

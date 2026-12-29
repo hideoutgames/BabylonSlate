@@ -29,7 +29,7 @@ export function materialDocumentDiagnostics(
       parameters: Parameters<typeof materialInstanceOverrideDiagnostics>[1];
     } | null;
   },
-  options: Pick<NonNullable<Parameters<typeof validateMaterialDocument>[1]>, "functions" | "textureExists" | "globalParameters">,
+  options: Pick<NonNullable<Parameters<typeof validateMaterialDocument>[1]>, "functions" | "textureExists" | "globalParameters" | "functionGuid">,
 ): MaterialDiagnostic[] {
   // An Instance has no graph: its warnings are the overrides it skips, once its root's parameters are known.
   if (instance) return instance.status === "ready" ? materialInstanceOverrideDiagnostics(instance.document, instance.parameters) : [];

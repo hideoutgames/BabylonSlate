@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type CDPSession, type Page } from "@playwright/test";
+import { canvasShot } from "./canvas-pixels";
 import { createFeatureTestProject, openFeatureTestScene, reopenFeatureTestProject, seedEngineSettings, waitForTextureEncodes, type FeatureTestSceneName } from "./feature-test-project";
 import { glCallCensus, hookGlCalls } from "./gl-call-census";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
@@ -212,7 +213,7 @@ test.describe("What a frame of Play costs its threads", () => {
       const image = async () => {
         await page.evaluate(() => (globalThis as unknown as Host).__hapticPlayTest.requestPausedRedraw());
         await page.waitForTimeout(500);
-        return page.getByTestId("play-canvas").screenshot();
+        return canvasShot(page.getByTestId("play-canvas"));
       };
       // What the game left unfinished when it paused (a water contact field works through its changes within a budget per
       // frame, a few redraws apart) comes in over the next redraws: the picture is compared once it stays the same.

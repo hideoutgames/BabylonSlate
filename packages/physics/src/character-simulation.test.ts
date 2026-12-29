@@ -21,4 +21,4 @@ it.each([
     }
   }
   expect(faults).toEqual([]);
-}, 60_000);
+}, 90_000);

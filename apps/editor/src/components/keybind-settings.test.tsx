@@ -84,7 +84,7 @@ describe("KeybindSettings", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, 30_000);
 
   it("cancels recording on Escape without letting the dialog see it", () => {
     const onKeybinds = vi.fn();

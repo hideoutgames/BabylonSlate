@@ -444,7 +444,7 @@ describe("Water contact field", () => {
         const gained = still.map((x, i) => contactAt(field, x, 0, 0) - before[i]!);
         expect(Math.min(...gained)).toBeGreaterThan(0.12);
         field.dispose();
-      });
+      }, 30_000);
 
     it("rebuilds the cells along the old allocation's edges when a move grows it, so carried cells end as a whole build does", () => {
       setup();
@@ -978,7 +978,7 @@ describe("Water contact field", () => {
       kept.dispose();
     }
     // The coverage run on a CI runner takes many times longer over these loops than a plain run does.
-  }, 30_000);
+  }, 50_000);
 
   it("finds a cross-section closed exactly where pairing its rounded endpoints by name leaves none over", () => {
     const paired = (segments: readonly number[]) => {

@@ -206,6 +206,20 @@ describe("imported glTF material graphs", () => {
     expect(validateMaterialDocument(unlit.document, { textureExists: () => true })).toEqual([]);
   });
 
+  it("gives Normal Map the UV its texture lies in where that turns its directions, and leaves tiling and offset to the mesh's UV", () => {
+    const bumps = (reference: Record<string, unknown>) => {
+      const { document } = importedGltfMaterial("Wall", { name: "Wall", unlit: false, albedoImageIndex: null, source: { normalTexture: { index: 0, ...reference } } }, ["bumps"]);
+      const source = (target: string, pin: string) => document.edges.find((edge) => edge.targetNodeId === target && edge.targetPinId === pin)?.sourceNodeId;
+      return { sampled: source("normal", "uv"), bent: source("normal-map", "uv") };
+    };
+    const transform = (value: Record<string, unknown>) => ({ extensions: { KHR_texture_transform: value } });
+    expect(bumps({})).toEqual({ sampled: undefined, bent: undefined });
+    expect(bumps({ texCoord: 1 })).toEqual({ sampled: "uv-0", bent: "uv-0" });
+    expect(bumps(transform({ rotation: 0.5 }))).toEqual({ sampled: "uv-0-transform", bent: "uv-0-transform" });
+    expect(bumps(transform({ scale: [-1, 1] }))).toEqual({ sampled: "uv-0-transform", bent: "uv-0-transform" });
+    expect(bumps(transform({ scale: [4, 4], offset: [0.5, 0] }))).toEqual({ sampled: "uv-0-transform", bent: undefined });
+  });
+
   it("places its nodes to be read from left to right, clear of one another", () => {
     const transform = { extensions: { KHR_texture_transform: { offset: [0.5, 0] } } };
     const { document } = importedGltfMaterial("Wall", { name: "Wall", unlit: false, albedoImageIndex: 0, source: {

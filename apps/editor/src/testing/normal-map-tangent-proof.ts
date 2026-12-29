@@ -1,0 +1,330 @@
+/**
+ * Test-build-only proof of the frame Normal Map bends in: a flat-coloured map on quads seen front-on through the
+ * production scene view, with the node's Normal as the colour. Each quad's stored tangents are given on purpose, unlike
+ * the ones its positions and UVs give, plain and through a mirrored scale, instances and thin instances (mirrored ones
+ * too), bones, morph targets and a Lattice cage. A second proof lights the bent quads, on both their sides.
+ */
+import { Bone } from "@babylonjs/core/Bones/bone";
+import { Skeleton } from "@babylonjs/core/Bones/skeleton";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { Material } from "@babylonjs/core/Materials/material";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { MorphTarget } from "@babylonjs/core/Morph/morphTarget";
+import { MorphTargetManager } from "@babylonjs/core/Morph/morphTargetManager";
+import "@babylonjs/core/Meshes/thinInstanceMesh";
+import { Scene } from "@babylonjs/core/scene";
+import { compileMaterialPlan, disposeMeshLatticeDeformer, setMeshLatticeDeformer } from "@haptic/render";
+import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
+import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
+import "@haptic/render/babylon-registrations";
+
+const SIZE = 64;
+/** The map's one colour: a bend toward +U and, less, toward the image's top. */
+const PACKED = [0.8, 0.65, 0.85] as const;
+
+type Tangent = readonly [number, number, number, number];
+interface Shape {
+  name: string;
+  tangent: Tangent | null;
+  scale?: [number, number, number];
+  through?: "instance" | "bone" | "two bones" | "morph" | "bending morph" | "lattice" | "mirroring lattice";
+  /** The instance's own scale, which it would otherwise take from its mesh. */
+  instanceScale?: [number, number, number];
+  /** One thin instance for each entry, side by side, by its own scale. */
+  thin?: readonly (readonly [number, number, number])[];
+  /** The map's UV, wired into the node: twice the mesh's own, or the mesh's own as it is. */
+  uv?: "tiled" | "own";
+  behind?: true;
+}
+const along = (degrees: number, handedness: number): Tangent => [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180), 0, handedness];
+/** Babylon's quad faces its -Z with U along X and V, which grows away from the image's top, along Y. */
+const OWN: Tangent = [1, 0, 0, 1];
+const SHAPES: readonly Shape[] = [
+  { name: "no tangents", tangent: null },
+  { name: "tangents as the UVs give", tangent: OWN },
+  { name: "turned in the surface", tangent: along(40, 1) },
+  { name: "other handedness", tangent: along(40, -1) },
+  { name: "turned, back face", tangent: along(40, 1), behind: true },
+  { name: "no tangents, back face", tangent: null, behind: true },
+  { name: "tangents as the UVs give, back face", tangent: OWN, behind: true },
+  { name: "turned, scale -1", tangent: along(40, 1), scale: [-1, 1, 1] },
+  { name: "no tangents, scale -1", tangent: null, scale: [-1, 1, 1] },
+  { name: "tangents as the UVs give, scale -1", tangent: OWN, scale: [-1, 1, 1] },
+  { name: "turned, instance", tangent: along(40, 1), through: "instance" },
+  { name: "turned, bone", tangent: along(40, 1), through: "bone" },
+  { name: "turned, morph target", tangent: OWN, through: "morph" },
+  { name: "turned, a map with its own UV", tangent: along(40, 1), uv: "tiled" },
+  { name: "turned, the UV node wired in", tangent: along(40, 1), uv: "own" },
+  { name: "turned, two bones", tangent: along(40, 1), through: "two bones" },
+  { name: "other handedness, two bones, scale -1", tangent: along(40, -1), through: "two bones", scale: [-1, 1, 1] },
+  { name: "turned, instance, its scale -1", tangent: along(40, 1), through: "instance", instanceScale: [-1, 1, 1] },
+  { name: "turned, scale -1, instance not mirrored", tangent: along(40, 1), through: "instance", scale: [-1, 1, 1], instanceScale: [1, 1, 1] },
+  { name: "turned, thin instance, its scale -1", tangent: along(40, 1), thin: [[-1, 1, 1]] },
+  { name: "no tangents, thin instance, its scale -1", tangent: null, thin: [[-1, 1, 1]] },
+  { name: "turned, thin instances, one of them mirrored", tangent: along(40, 1), thin: [[1, 1, 1], [1, -1, 1]] },
+  { name: "turned, scale -1, thin instances, one of them mirrored", tangent: along(40, 1), scale: [-1, 1, 1], thin: [[1, 1, 1], [-1, 1, 1]] },
+  { name: "turned, morph target that bends the surface", tangent: along(40, 1), through: "bending morph" },
+  { name: "turned, lattice", tangent: along(40, 1), through: "lattice" },
+  { name: "turned, lattice that mirrors", tangent: along(40, 1), through: "mirroring lattice" },
+];
+/** Two bones hold every vertex, the second bent this far from its bind pose about an axis of no one's own. */
+const BEND = Matrix.RotationAxis(new Vector3(0.3, 1, 0.2).normalize(), -70 * Math.PI / 180);
+const BEND_WEIGHT = 0.6;
+/** What the cages do to the mesh's own space, by rows (what X, Y and Z become), as Babylon's matrices are. */
+const SHEAR = Matrix.FromValues(1.5, 0, 0.2, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+const MIRROR = Matrix.Scaling(-1, 1, 1);
+/** `from` turned into `to` by `amount`, each value on its own, as skinning and morph targets blend. */
+const blend = (from: Matrix, to: Matrix, amount: number) => Matrix.FromArray(from.asArray().map((value, index) => value + (to.m[index]! - value) * amount));
+
+/** A cage around the quad that takes its space through `turn`. */
+function cage(turn: Matrix) {
+  const reach = 60, offsets: number[] = [];
+  for (const z of [-reach, reach]) for (const y of [-reach, reach]) for (const x of [-reach, reach]) {
+    const corner = new Vector3(x, y, z);
+    offsets.push(...Vector3.TransformNormal(corner, turn).subtract(corner).asArray());
+  }
+  return { enabled: true, resolution: [2, 2, 2] as [number, number, number], strength: 1, offsets, fitToMesh: false,
+    boundsMin: [-reach, -reach, -reach] as [number, number, number], boundsMax: [reach, reach, reach] as [number, number, number] };
+}
+
+/**
+ * The map's normal along a quad's `[x, y, z, handedness]`, carried to the world by `matrix`: the tangent goes along with
+ * the surface, the normal stays square to it, and a matrix that mirrors turns the handedness over.
+ */
+function bentNormal([x, y, z, handedness]: Tangent, matrix: Matrix): number[] {
+  const normal = Vector3.TransformNormal(new Vector3(0, 0, -1), Matrix.Transpose(Matrix.Invert(matrix))).normalize();
+  const along = Vector3.TransformNormal(new Vector3(x, y, z), matrix);
+  const t = along.subtract(normal.scale(Vector3.Dot(normal, along))).normalize();
+  const b = Vector3.Cross(normal, t).scale(matrix.determinant() < 0 ? -handedness : handedness);
+  const [r, g, up] = PACKED.map((value) => value * 2 - 1) as [number, number, number];
+  return t.scale(r).add(b.scale(g)).add(normal.scale(up)).normalize().asArray();
+}
+
+/** Babylon encodes an Engine without `useExactSrgbConversions`, as this one is, by a power alone. */
+const linear = (byte: number) => (byte / 255) ** 2.2;
+/** The turn a bone and a morph target add, about the quad's facing. */
+const POSE = 25 * Math.PI / 180;
+
+function material(scene: Scene, uv: "none" | "tiled" | "own", lit = false) {
+  const doc = createDefaultMaterialDocument("Normal");
+  if (!lit) doc.shadingModel = "unlit";
+  doc.twoSided = true;
+  doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
+  const node = (id: string, type: string, defaults: Record<string, readonly number[]> = {}) =>
+    doc.nodes.push({ id, type, position: { x: 0, y: 0 }, properties: Object.fromEntries(Object.entries(defaults).map(([pin, value]) => [materialPinDefaultPropertyKey(pin), [...value]])) });
+  const wire = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
+    doc.edges.push({ id: `${sourceNodeId}-${targetNodeId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+  node("bump", "shading.normalMap", { packed: PACKED });
+  if (lit) {
+    const output = doc.nodes.find((entry) => entry.id === "output")!.properties;
+    // Rough, without a reflection of its own: what is left is as bright as the light is square to it.
+    for (const [pin, value] of [["baseColor", [0.8, 0.8, 0.8]], ["roughness", [1]], ["specular", [0]]] as const) output[materialPinDefaultPropertyKey(pin)] = [...value];
+    wire("bump", "normal", "output", "normal");
+  } else {
+    node("half", "math.multiply", { b: [0.5] });
+    node("shown", "math.add", { b: [0.5] });
+    wire("bump", "normal", "half", "a");
+    wire("half", "out", "shown", "a");
+    wire("shown", "out", "output", "baseColor");
+  }
+  if (uv !== "none") node("uv", "input.uv");
+  if (uv === "own") wire("uv", "uv", "bump", "uv");
+  if (uv === "tiled") {
+    node("tile", "math.multiply", { b: [2] });
+    wire("uv", "uv", "tile", "a");
+    wire("tile", "out", "bump", "uv");
+  }
+  const lowered = lowerMaterialDocument(doc);
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: `normal ${uv}${lit ? " lit" : ""}` });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  return compiled;
+}
+
+/** Runs `body` with a scene seen front-on through the production scene view: 100 units across, `SIZE` pixels. */
+async function withView<T>(body: (scene: Scene, draw: (name: string) => Promise<void>, read: (x: number, y: number) => Promise<number[]>) => Promise<T>): Promise<T> {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(SIZE, SIZE);
+  const scene = new Scene(engine);
+  const view = new SceneRenderCoordinator(scene);
+  try {
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -300), scene);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -50;
+    camera.orthoRight = camera.orthoTop = 50;
+    scene.activeCamera = camera;
+    return await body(scene, async (name) => {
+      const deadline = performance.now() + 30_000;
+      for (let settled = 0; settled < 2;) {
+        engine.beginFrame();
+        const result = view.render();
+        engine.endFrame();
+        settled = result.rendered && result.readyForPresentation ? settled + 1 : 0;
+        if (performance.now() > deadline) throw new Error(`${name} did not draw`);
+        await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      }
+    }, async (x, y) => {
+      const pixel = (value: number) => Math.round((value / 100 + 0.5) * SIZE);
+      return Array.from(new Uint8Array((await engine.readPixels(pixel(x), pixel(y), 1, 1)).buffer).slice(0, 3), linear);
+    });
+  } finally {
+    view.dispose();
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}
+
+export function runNormalMapTangentProof() {
+  return withView(async (scene, draw, read) => {
+    const materials = { none: material(scene, "none"), tiled: material(scene, "tiled"), own: material(scene, "own") };
+    await Promise.all(Object.values(materials).map(({ ready }) => ready));
+    const results: { name: string; shown: number[]; stored: number[] | null; derived: number[] }[] = [];
+    for (const shape of SHAPES) {
+      const mesh: Mesh = MeshBuilder.CreatePlane("plane", { size: 90, updatable: true }, scene);
+      const count = mesh.getTotalVertices();
+      const every = <T>(value: readonly T[]) => Array.from({ length: count }, () => value).flat();
+      if (shape.tangent) mesh.setVerticesData(VertexBuffer.TangentKind, every(shape.tangent));
+      if (shape.scale) mesh.scaling.fromArray(shape.scale);
+      // Turned, so no axis of the mesh is one of the world's.
+      mesh.rotation.set(0.35, shape.behind ? Math.PI + 0.3 : 0.3, 0.5);
+      mesh.material = materials[shape.uv ?? "none"].material;
+      let drawn: AbstractMesh = mesh;
+      let pose = Matrix.Identity();
+      let tangent = shape.tangent;
+      let skeleton: Skeleton | undefined;
+      const through = shape.through;
+      if (through === "instance") {
+        drawn = mesh.createInstance("instance");
+        if (shape.instanceScale) drawn.scaling.fromArray(shape.instanceScale);
+        drawn.rotation.set(-0.2, 0.4, 1.1);
+        mesh.isVisible = false;
+      } else if (through === "bone" || through === "two bones") {
+        skeleton = new Skeleton("skeleton", "skeleton", scene);
+        const root = new Bone("bone", skeleton, null, Matrix.Identity());
+        mesh.skeleton = skeleton;
+        if (through === "bone") {
+          pose = Matrix.RotationZ(POSE);
+          root.setRotationMatrix(pose);
+        } else {
+          new Bone("bent", skeleton, root, Matrix.Translation(8, 0, 0)).setRotationMatrix(BEND);
+          pose = blend(Matrix.Identity(), BEND, BEND_WEIGHT);
+        }
+        mesh.numBoneInfluencers = through === "bone" ? 1 : 2;
+        mesh.setVerticesData(VertexBuffer.MatricesIndicesKind, every([0, 1, 0, 0]));
+        mesh.setVerticesData(VertexBuffer.MatricesWeightsKind, every(through === "bone" ? [1, 0, 0, 0] : [1 - BEND_WEIGHT, BEND_WEIGHT, 0, 0]));
+      } else if (through === "morph" || through === "bending morph") {
+        const target = new MorphTarget("target", through === "morph" ? 1 : BEND_WEIGHT, scene);
+        const positions = mesh.getVerticesData(VertexBuffer.PositionKind)!, normals = mesh.getVerticesData(VertexBuffer.NormalKind)!;
+        if (through === "morph") {
+          target.setPositions(positions);
+          target.setNormals(normals);
+          tangent = along(40, 1);
+          target.setTangents(every(tangent.slice(0, 3)));
+        } else {
+          const bend = (values: ArrayLike<number>) => Array.from({ length: count }, (_, index) => Vector3.TransformNormal(Vector3.FromArray(values, index * 3), BEND).asArray()).flat();
+          target.setPositions(bend(positions));
+          target.setNormals(bend(normals));
+          target.setTangents(bend(every(shape.tangent!.slice(0, 3))));
+        }
+        mesh.morphTargetManager = new MorphTargetManager(scene);
+        mesh.morphTargetManager.addTarget(target);
+      } else if (through) {
+        pose = through === "lattice" ? SHEAR : MIRROR;
+        setMeshLatticeDeformer(mesh, cage(pose));
+      }
+      const thin = shape.thin?.map((scale, index) => {
+        const size = shape.thin!.length === 1 ? 1 : 0.4;
+        return Matrix.Scaling(scale[0] * size, scale[1] * size, scale[2] * size).multiply(Matrix.RotationZ(0.3)).multiply(Matrix.Translation(shape.thin!.length === 1 ? 0 : index ? 24 : -24, 0, 0));
+      });
+      if (thin) {
+        // One draw has one winding: a mesh whose instances all mirror says so, as Foliage's cells do.
+        if (shape.thin!.every((scale) => scale[0] * scale[1] * scale[2] < 0)) mesh.sideOrientation = Material.ClockWiseSideOrientation;
+        mesh.thinInstanceAdd(thin);
+      }
+      const world = pose.multiply(drawn.computeWorldMatrix(true));
+      await draw(shape.name);
+      for (const [index, matrix] of (thin?.map((own) => own.multiply(world)) ?? [world]).entries()) {
+        const centre = thin ? matrix.getTranslation() : Vector3.Zero();
+        const shown = (await read(centre.x, centre.y)).map((value) => (value - 0.5) * 2);
+        let stored = tangent && bentNormal(tangent, matrix);
+        if (through === "bending morph") {
+          // A morph target blends the normal and the tangent themselves, not the matrix they came by.
+          const world = drawn.getWorldMatrix(), amount = (x: number, y: number, z: number) => Vector3.TransformNormal(new Vector3(x, y, z), blend(Matrix.Identity(), BEND, BEND_WEIGHT));
+          const n = Vector3.TransformNormal(amount(0, 0, -1), world).normalize(), t0 = Vector3.TransformNormal(amount(tangent![0], tangent![1], tangent![2]), world);
+          const t = t0.subtract(n.scale(Vector3.Dot(n, t0))).normalize();
+          const [r, g, up] = PACKED.map((value) => value * 2 - 1) as [number, number, number];
+          stored = t.scale(r).add(Vector3.Cross(n, t).scale(g * tangent![3])).add(n.scale(up)).normalize().asArray();
+        }
+        results.push({ name: thin && thin.length > 1 ? `${shape.name}, ${index + 1}` : shape.name, shown, stored, derived: bentNormal(OWN, matrix) });
+      }
+      if (through === "lattice" || through === "mirroring lattice") disposeMeshLatticeDeformer(mesh);
+      drawn.dispose();
+      mesh.dispose();
+      skeleton?.dispose();
+    }
+    for (const { dispose } of Object.values(materials)) dispose();
+    return results;
+  });
+}
+
+/**
+ * The normal a two-sided lit Material is lit by, on the side the camera sees: how bright three suns make the quad, each as
+ * far from the expected normal as the others, gives the direction back. A surface seen from behind is lit by its bent
+ * normal turned round, so a bump is a dent there, as in the surface itself.
+ */
+export function runNormalMapLitProof() {
+  return withView(async (scene, draw, read) => {
+    const lit = material(scene, "none", true);
+    await lit.ready;
+    const sun = new DirectionalLight("sun", new Vector3(0, 0, 1), scene);
+    const results: { name: string; shown: number[]; expected: number[]; unturned: number[] }[] = [];
+    for (const [tangents, tangent] of [["no tangents", null], ["turned", along(40, 1)]] as const) {
+      for (const scale of [1, -1]) for (const behind of [false, true]) {
+        const name = `${tangents}${scale < 0 ? ", scale -1" : ""}, ${behind ? "back" : "front"}`;
+        const mesh = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
+        if (tangent) mesh.setVerticesData(VertexBuffer.TangentKind, Array.from({ length: mesh.getTotalVertices() }, () => tangent).flat());
+        mesh.scaling.x = scale;
+        mesh.rotation.set(0.15, behind ? Math.PI + 0.1 : 0.1, 0.5);
+        mesh.material = lit.material;
+        const outward = Vector3.FromArray(bentNormal(tangent ?? OWN, mesh.computeWorldMatrix(true)));
+        const expected = behind ? outward.negate() : outward;
+        const side = Vector3.Cross(expected, new Vector3(0, 1, 0)).normalize(), up = Vector3.Cross(side, expected);
+        const toSuns = [0, 1, 2].map((index) => {
+          const around = index * 2 * Math.PI / 3, tilt = 30 * Math.PI / 180;
+          return expected.scale(Math.cos(tilt)).add(side.scale(Math.sin(tilt) * Math.cos(around))).add(up.scale(Math.sin(tilt) * Math.sin(around)));
+        });
+        sun.intensity = 0;
+        await draw(name);
+        const dark = (await read(0, 0))[1]!;
+        sun.intensity = 2;
+        const bright: number[] = [];
+        for (const toSun of toSuns) {
+          sun.direction = toSun.negate();
+          await draw(name);
+          bright.push((await read(0, 0))[1]! - dark);
+        }
+        // Three brightnesses are the normal's shares along three directions: their inverse gives it back.
+        const [a, b, c] = toSuns as [Vector3, Vector3, Vector3];
+        const shown = Vector3.Cross(b, c).scale(bright[0]!).add(Vector3.Cross(c, a).scale(bright[1]!)).add(Vector3.Cross(a, b).scale(bright[2]!)).scale(Math.sign(Vector3.Dot(a, Vector3.Cross(b, c))));
+        // What it would be if only the surface turned round and not its bend.
+        const flat = Vector3.TransformNormal(new Vector3(0, 0, -1), mesh.getWorldMatrix()).normalize();
+        const unturned = outward.subtract(flat.scale(2 * Vector3.Dot(outward, flat)));
+        results.push({ name, shown: shown.asArray(), expected: expected.asArray(), unturned: unturned.asArray() });
+        mesh.dispose();
+      }
+    }
+    lit.dispose();
+    return results;
+  });
+}

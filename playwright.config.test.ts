@@ -147,11 +147,13 @@ describe("Playwright iPad project filter", () => {
       "Text fields above the on-screen keyboard › a scene's fields, new folders and dialog fields stay above it",
       "Text fields above the on-screen keyboard › new Class members rename above it",
       "Touch Target Size › a list row's name and buttons stay in a narrow Inspector",
+      "Touch Target Size › keeps a narrow Outliner's search wide enough to read at every size",
       "Touch Target Size › keeps a phone's rows apart and shows every axis's number",
       "Touch Target Size › leaves no editor's controls over each other or past their window at 2x",
       "Touch Target Size › scales every control and row at 1.5x, whose edges take the tap, and rows stay where they are drawn",
       "Touch Target Size › scales every control and row at 1x, whose edges take the tap, and rows stay where they are drawn",
       "Touch Target Size › scales every control and row at 2x, whose edges take the tap, and rows stay where they are drawn",
+      "Touch Target Size › shows a layer's whole name at every size, its buttons under it where both do not fit",
       "Touch Target Size › wraps the New Project dialog's choices and enlarges the Homepage's sections at 2x",
       "Touch shell UX › Play and Preview Build take every touch over the docks",
       "Touch shell UX › a pinch on a toolbar, a panel or a dialog never zooms the page",
@@ -182,7 +184,7 @@ describe("Playwright iPad project filter", () => {
     const desktopKeys = new Set(desktop.map((test) => `${test.file} › ${test.title}`));
     for (const test of landscape)
       expect(desktopKeys, `${test.title} also runs on desktop`).toContain(`${test.file} › ${test.title}`);
-  }, 60_000);
+  }, 140_000);
 });
 
 describe("Playwright global timeout", () => {

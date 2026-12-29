@@ -13,6 +13,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -223,6 +224,19 @@ function PinVisual({
       >
         {letter}
       </span>
+    </span>
+  );
+}
+
+/** A pin's glyph as the canvas draws it (its shape and colour, filled once linked), at the size of a list row's icon. */
+export function PinListGlyph({ pin, connected }: { pin: SerializedPin; connected: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-4 shrink-0 items-center justify-center"
+      style={{ "--graph-pin-glyph": "14px" } as CSSProperties}
+    >
+      <PinVisual type={pin.type} pin={pin} connected={connected} />
     </span>
   );
 }

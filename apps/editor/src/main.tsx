@@ -28,6 +28,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/lattice-deformer-cost").then(({ runLatticeDeformerCost }) => Object.assign(window, { __latticeDeformerCost: runLatticeDeformerCost }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("latticeDeformerProof")) {
   void import("./testing/lattice-deformer-proof").then(({ runLatticeDeformerProof }) => Object.assign(window, { __latticeDeformerProof: runLatticeDeformerProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("horizonHazeProof")) {
+  void import("./testing/horizon-haze-proof").then(({ runHorizonHazeProof }) => Object.assign(window, { __horizonHazeProof: runHorizonHazeProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("gpuPickProof")) {
   void import("./testing/gpu-pick-proof").then(({ runGpuPickProof }) => Object.assign(window, { __gpuPickProof: runGpuPickProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("fsrUpscalingProof")) {
@@ -125,8 +127,12 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/world-tangent-proof").then(({ runWorldTangentProof }) => Object.assign(window, { __worldTangentProof: runWorldTangentProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("twoSidedProof")) {
   void import("./testing/two-sided-proof").then(({ runTwoSidedProof }) => Object.assign(window, { __twoSidedProof: runTwoSidedProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("normalMapTangentProof")) {
+  void import("./testing/normal-map-tangent-proof").then(({ runNormalMapLitProof, runNormalMapTangentProof }) => Object.assign(window, { __normalMapTangentProof: runNormalMapTangentProof, __normalMapLitProof: runNormalMapLitProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("particleLaunchProof")) {
   void import("./testing/particle-launch-proof").then(({ runParticleGravityProof, runParticleLaunchProof }) => Object.assign(window, { __particleLaunchProof: runParticleLaunchProof, __particleGravityProof: runParticleGravityProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterDepthProof")) {
+  void import("./testing/water-depth-proof").then(({ runWaterDepthProof }) => Object.assign(window, { __waterDepthProof: runWaterDepthProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterSeamProof")) {
   void import("./testing/water-seam-proof").then(({ runWaterJunctionProof, runWaterSeamProof }) => Object.assign(window, { __waterSeamProof: runWaterSeamProof, __waterJunctionProof: runWaterJunctionProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterReflectionProof")) {

@@ -1,6 +1,7 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import type { Scene } from "@babylonjs/core/scene";
+import { Scene } from "@babylonjs/core/scene";
+import { isTwoDViewCamera, unfittedCameraPlanes } from "./ortho-depth-fit";
 
 /** The haze an Atmosphere shows at the horizon, linear: away from the sun, and what the sun's glow adds towards it. */
 export interface SkyFogColors {
@@ -14,13 +15,15 @@ interface SceneFog {
   authored: Color3;
   matchesSky: boolean;
   skies: Map<object, SkyFogColors>;
+  /** `authored` as the drawn sky fades into it (`skyHaze`): linear, without a glow. */
+  haze: SkyFogColors;
 }
 
 const fogs = new WeakMap<Scene, SceneFog>();
 
 function sceneFog(scene: Scene): SceneFog {
   let fog = fogs.get(scene);
-  if (!fog) fogs.set(scene, (fog = { authored: scene.fogColor.clone(), matchesSky: false, skies: new Map() }));
+  if (!fog) fogs.set(scene, (fog = { authored: scene.fogColor.clone(), matchesSky: false, skies: new Map(), haze: { color: new Color3(), glow: Color3.Black(), toSun: Vector3.Zero() } }));
   return fog;
 }
 
@@ -53,8 +56,61 @@ export function setSkyFog(scene: Scene, owner: object, colors: SkyFogColors | nu
   apply(scene, fog);
 }
 
+/**
+ * GLSL: how much of the sun's glow the fog shows (`FOG_GLOW_SHARE`) along a direction `cosine` (an expression) from the
+ * sun: a wide lobe and a narrow one, close to haze's own phase. Surfaces and the sky take the one rule, so they meet.
+ */
+export const FOG_GLOW_SHARE = "(0.4 * toward + 0.6 * narrow * narrow)";
+export const fogGlowSource = (cosine: string): string => `  float toward = max(${cosine}, 0.0);
+  toward *= toward;
+  toward *= toward;
+  float narrow = toward * toward * toward;
+`;
+
 /** The glow the fog takes towards the sun, or null where the scene's own colour fogs it. */
 export function skyFogGlow(scene: Scene): Pick<SkyFogColors, "glow" | "toSun"> | null {
   const fog = fogs.get(scene);
   return fog ? sky(fog) : null;
+}
+
+const hazeless = new WeakSet<Scene>();
+
+/** Draws with the sky as the light sees it, without the fog's haze over it (`skyHaze`): a Reflection Probe's capture. */
+export function withoutSkyHaze<T>(scene: Scene, draw: () => T): T {
+  if (hazeless.has(scene)) return draw();
+  hazeless.add(scene);
+  try { return draw(); } finally { hazeless.delete(scene); }
+}
+
+/**
+ * The fog the drawn sky fades into at the horizon, by `skyHazeAmount`: what the scene's distance fog takes a surface
+ * toward (`sceneFogTint`), the sky's own colour or the authored one, so the sea and far ground end without a line. Null
+ * where the sky stays as it is: without fog, in a 2D view, which has none (`bindSceneFog`), and in a Reflection Probe.
+ */
+export function skyHaze(scene: Scene): SkyFogColors | null {
+  if (!scene.fogEnabled || scene.fogMode === Scene.FOGMODE_NONE || hazeless.has(scene)) return null;
+  if (scene.fogMode !== Scene.FOGMODE_LINEAR && !(scene.fogDensity > 0)) return null;
+  if (scene.activeCamera && isTwoDViewCamera(scene.activeCamera)) return null;
+  const fog = fogs.get(scene);
+  if (!fog) return null;
+  const own = sky(fog);
+  if (own) return own;
+  fog.authored.toLinearSpaceToRef(fog.haze.color, scene.getEngine().useExactSrgbConversions);
+  return fog.haze;
+}
+
+/**
+ * How much of its horizon the drawn sky gives up to `skyHaze`: what the scene's fog takes of a surface where the view
+ * ends (the active camera's far plane), by the rule of every surface (`sceneFogKeep`, Babylon's factor in linear space).
+ * So thin fog hazes the sky as little as the far ground before it, and the thinnest leaves both as they are.
+ */
+export function skyHazeAmount(scene: Scene): number {
+  const camera = scene.activeCamera, far = camera ? unfittedCameraPlanes(camera).far : 0;
+  // A far plane of 0 is none: the view never ends.
+  const distance = far > 0 ? far : Infinity, { fogMode, fogDensity, fogStart, fogEnd } = scene;
+  const kept = fogMode === Scene.FOGMODE_LINEAR ? (fogEnd - distance) / (fogEnd - fogStart)
+    : 2.71828 ** -(fogMode === Scene.FOGMODE_EXP ? distance * fogDensity : (distance * fogDensity) ** 2);
+  const shown = Math.min(1, Math.max(0, kept));
+  if (!scene.getEngine().useExactSrgbConversions) return 1 - shown ** 2.2;
+  return 1 - (shown <= 0.04045 ? shown / 12.92 : ((shown + 0.055) / 1.055) ** 2.4);
 }

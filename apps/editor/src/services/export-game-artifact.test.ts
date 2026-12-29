@@ -36,6 +36,18 @@ function indexedAsset(
   };
 }
 
+/** The Asset Registry of `assets` as an export reads it, and as Play's compile check does: one project root. */
+function registryOf(assets: readonly IndexedAsset[]) {
+  return {
+    generation: 0,
+    list: () => assets,
+    getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid),
+    getByPath: (path: string) => assets.find((entry) => entry.path === path),
+    listRoots: () => [{ id: "project" }],
+    folderTree: () => ({ name: "assets", path: "assets", children: [], assets: [] }),
+  };
+}
+
 describe("exportProjectGameArtifact Scalability", () => {
   const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low"));
   const own = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra"));
@@ -49,7 +61,7 @@ describe("exportProjectGameArtifact Scalability", () => {
     const assets = [indexedAsset("scene", "Scene", "Start", "assets/Start.scene.hasset")];
     const projectService = {
       guid: "project-guid", plugins: [],
-      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      registry: registryOf(assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
       listExportAssets: async () => assets,
       loadDocument: async () => scene,
@@ -144,10 +156,7 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
     const projectService = {
       guid: "project-guid",
       plugins: [],
-      registry: {
-        list: () => assets,
-        getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid),
-      },
+      registry: registryOf(assets),
       extensions: {
         gameLibraries: async () => [],
         assertTrustGatedNodesAllowed: () => {},
@@ -218,7 +227,7 @@ describe("exportProjectGameArtifact content checks", () => {
       : others.find(({ name }) => path === `assets/${name}.hasset`)?.payload ?? scene;
     const projectService = {
       guid: "project-guid", plugins: [],
-      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      registry: registryOf(assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
       listExportAssets: async () => assets,
       loadDocument: read,
@@ -365,6 +374,99 @@ describe("exportProjectGameArtifact content checks", () => {
   });
 });
 
+describe("exportProjectGameArtifact graph compile errors", () => {
+  const at = { x: 0, y: 0 };
+  /** An event whose Delta Seconds, a Float, is wired into a Branch's Bool: Play stops on it with Compile Errors. */
+  const wrongWire = (event: string) => ({
+    nodes: [{ id: "start", type: event, position: at, data: {} }, { id: "branch", type: "flow.branch", position: at, data: {} }],
+    edges: [
+      { id: "exec", source: "start", target: "branch", sourceHandle: "execOut", targetHandle: "execIn" },
+      { id: "delta", source: "start", target: "branch", sourceHandle: "deltaSeconds", targetHandle: "condition" },
+    ],
+  });
+  type Saved = { guid: string; type: string; name: string; path: string; payload: object; parentClass?: string };
+  const brokenClass = (guid: string, name: string, folder: string): Saved =>
+    ({ guid, type: "Class", name, path: `assets/${folder}/${name}.class.hasset`, payload: wrongWire("flow.event.tick"), parentClass: "Actor" });
+  const brokenAnimGraph: Saved = { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "assets/Game/Loco.anim3d.hasset",
+    payload: { ...createDefaultAnimGraph("Loco", { dimension: "3d" }), animationObject: wrongWire("anim.event.update") } };
+  /**
+   * Exports the startup Scene Arena with `script` as its SceneScript, and every saved asset in assets/Game, which is always
+   * packaged. `fileCountWarn` is the export preset's File Count Warn.
+   */
+  async function exportGame(saved: Saved[], { previewBuild = false, script, fileCountWarn }: { previewBuild?: boolean; script?: object; fileCountWarn?: number } = {}) {
+    const project = createEmptyProject("Compile Errors");
+    project.settings.startupSceneGuid = "scene";
+    project.settings.alwaysPackageFolders = ["assets/Game"];
+    if (fileCountWarn !== undefined) project.settings.exportPresets = [{ ...defaultExportPreset(), fileCountWarn }];
+    const documents: Saved[] = [
+      { guid: "scene", type: "Scene", name: "Arena", path: "assets/Arena.scene.hasset", payload: { ...createDefaultScene("3d"), ...(script ? { script } : {}) } },
+      ...saved,
+    ];
+    const assets = documents.map(({ guid, type, name, path, parentClass }) => indexedAsset(guid, type, name, path, parentClass ? { parentClass } : {}));
+    // Each read is a copy, as a file read is.
+    const read = async (_kind: string, path: string) => structuredClone(documents.find((entry) => entry.path === path)!.payload);
+    const projectService = {
+      guid: "project-guid", plugins: [],
+      registry: registryOf(assets),
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
+      listExportAssets: async () => assets,
+      loadDocument: read,
+      loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets.find((entry) => entry.path === path)!.header, chunks: new Map() }),
+      readAssetChunk: async () => null,
+    } as unknown as ProjectService;
+    const result = await exportProjectGameArtifact(projectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(), previewBuild,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+  }
+  const classError = (name: string) =>
+    `Class "${name}" has a compile error at "Branch": "Delta Seconds" of Event Tick is a Float, which does not connect to "Condition" (Bool) on Branch.`;
+
+  it.each([["a package", false], ["a Preview Build", true]])(
+    "%s of a Class, a Scene script and an Animation Graph whose wire does not fit is made, and lists each error as Play's Compile Errors names it", async (_name, previewBuild) => {
+      const game = await exportGame([brokenClass("broken", "Broken", "Game"), brokenAnimGraph],
+        { previewBuild, script: wrongWire("flow.event.tick"), fileCountWarn: 1 });
+      // The errors come first, before the export's own warnings, and alone: the Animation Graph's own warning (a
+      // Sequence Player with no Animation) is not one.
+      expect(game.warnings).toEqual([
+        classError("Broken"),
+        'Scene "Arena" has a compile error at "Branch": "Delta Seconds" of Event Tick is a Float, which does not connect to "Condition" (Bool) on Branch.',
+        '3D Animation Graph "Loco" has a compile error at "Branch": "Delta Seconds" of Event Update Animation is a Float, which does not connect to "Condition" (Bool) on Branch.',
+        expect.stringMatching(/^Export file count \d+ exceeds the warning threshold of 1\.$/),
+      ]);
+      // The game holds every script, the faulty ones included.
+      expect(game.manifest.assets.filter((entry) => entry.type === "CompiledScript")).toHaveLength(3);
+    });
+
+  it("says nothing of a Class with a compile error that the game leaves out, nor of a game without errors", async () => {
+    const spare = brokenClass("spare", "Spare", "Unused");
+    expect((await exportGame([brokenClass("broken", "Broken", "Game"), spare])).warnings).toEqual([classError("Broken")]);
+    expect((await exportGame([spare])).warnings).toEqual([]);
+    const fine: Saved = { ...brokenClass("fine", "Fine", "Game"), payload: { nodes: [{ id: "start", type: "flow.event.tick", position: at, data: {} }], edges: [] } };
+    expect((await exportGame([fine])).warnings).toEqual([]);
+  });
+
+  it("names the asset alone for an error that is at no node, and ends it as a sentence", async () => {
+    // Two Event Dispatchers whose names give one identifier: the message itself has no full stop.
+    const twins = { nodes: [], edges: [], members: [
+      { id: "d1", kind: "dispatcher", name: "On Hit", pins: [] },
+      { id: "d2", kind: "dispatcher", name: "On_Hit", pins: [] },
+    ] };
+    expect((await exportGame([{ ...brokenClass("twins", "Twins", "Game"), payload: twins }])).warnings).toEqual([
+      'Class "Twins" has a compile error: Event Dispatchers "On Hit" and "On_Hit" compile to the same name "On_Hit"; rename one of them.',
+    ]);
+  });
+
+  it("leaves out an error that does not stop Play: an execution wire to a pin its node no longer has", async () => {
+    // Compiler Results lists it as an error, Play's Compile Errors does not (`isBlockingError`).
+    const stale = { ...wrongWire("flow.event.tick") };
+    stale.edges = [{ ...stale.edges[0]!, targetHandle: "gone" }];
+    expect((await exportGame([{ ...brokenClass("stale", "Stale", "Game"), payload: stale }])).warnings).toEqual([]);
+  });
+});
+
 describe("exportProjectGameArtifact with a plugin its preset disables", () => {
   const toolsAsset = (guid: string, type: string, name: string, path: string, parentClass: string | null = null): IndexedAsset =>
     ({ ...indexedAsset(guid, type, name, `plugins/tools/assets/${path}`, { parentClass }), rootId: "plugin:tools" });
@@ -385,7 +487,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     const projectService = {
       guid: "project-guid",
       plugins: [{ pluginGuid: "tools", source: "project", settings: createDefaultPluginSettings({ pluginGuid: "tools", displayName: "Tools" }) }],
-      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      registry: registryOf(assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? { name: "Dialogue", on: false } : null },
       listExportAssets: async (enabled: ReadonlySet<string>) => enabled.has("tools") ? [...assets, ...tools] : assets,
       loadDocument: async () => document,
@@ -446,7 +548,7 @@ describe("exportProjectGameArtifact physics engines", () => {
     const read = async (_kind: string, path: string) => createDefaultScene(worlds[assets.find((asset) => asset.path === path)!.header.guid]);
     const projectService = {
       guid: "project-guid", plugins: [],
-      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      registry: registryOf(assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: () => null },
       listExportAssets: async () => assets,
       loadDocument: read,

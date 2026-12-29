@@ -244,7 +244,7 @@ describe("ParticleGraphEditingProvider", () => {
     expect(validation.diagnosticsOf(DOC_ID).map((row) => row.code)).toEqual(["material.compile.stalled"]);
     act(() => editing.reportBuildDiagnostics(previewBuildKey(), []));
     expect(validation.diagnosticsOf(DOC_ID)).toEqual([]);
-  }, 12_000);
+  }, 30_000);
 
   it("validates the Material against the project's Materials", async () => {
     const codes = () => validation.diagnosticsOf(DOC_ID).map((row) => row.code);

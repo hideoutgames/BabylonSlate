@@ -23,6 +23,8 @@ Turns a normal map color into a world-space normal that follows the surface's sh
 ## Notes
 
 - The map's red channel bends the normal toward the image's right and green toward its top, as in glTF and OpenGL normal maps. For a DirectX-style map, whose green points down, put [**One Minus**](one-minus.md) on its green channel.
+- On a mesh with stored tangents, such as a model exported with them, the map bends along those, which is what a map baked for that model expects. Without them, each pixel works the directions out from the surface and its UVs.
+- Stored tangents follow the mesh's first UV set. When **UV** is wired to anything else than an unchanged [**UV**](uv.md) node, the directions come from that UV instead.
 - Connect the result to **Normal** on [**Material Output**](material-output.md) or [**Decal Output**](decal-output.md).
 - Fragment stage only, so it cannot feed **World Position Offset**.
 - Only in Surface, Landscape and Decal materials.

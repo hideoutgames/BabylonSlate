@@ -168,7 +168,7 @@ describe("Timeline Clip asset proxies", () => {
     choose("Model");
     expect(last().editorPreview!.proxies[proxyId]).toMatchObject({ representation: "model", assets: { model: "door-model" } });
     expect(within(screen.getByTestId("timeline-clip-inspector-preview")).getByTestId("property-timeline-proxy-asset").textContent).toContain("Door Model");
-  });
+  }, 30_000);
 
   it("names a new proxy from the dialog's Name field, numbered when another proxy has it", () => {
     const view = renderBoth();
@@ -188,7 +188,7 @@ describe("Timeline Clip asset proxies", () => {
     addNamed("");
     expect(last().proxies.at(-1)!.name).toBe("Door");
     // Three passes through the Class dialog: each takes over a second on a loaded CI runner.
-  }, 20_000);
+  }, 30_000);
 
   it("offers Material and Texture in 2D, and keeps the Timeline Asset required", () => {
     harness.kind = "timeline-clip-2d";

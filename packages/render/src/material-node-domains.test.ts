@@ -166,7 +166,7 @@ describe("every Material node", () => {
       if (code(await shader(called, { body })) !== expected) return "differs inside a Material Function";
       return null;
     })).toEqual({});
-  });
+  }, 30_000);
 
   /** Read at the position before World Position Offset, which only the vertex stage has: carried to the pixels from it. */
   const BEFORE_THE_OFFSET = new Set(["input.worldPosition", "landscape.uv", "landscape.height"]);

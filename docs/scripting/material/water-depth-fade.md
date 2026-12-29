@@ -26,7 +26,8 @@ Fade rises from 0 at the waterline to 1 in deep water, and Edge Fade shows how t
 
 ## Notes
 
-- With the scene behind the water available (see [**Water Scene Color**](water-scene-color.md)), Depth also counts what stands under the water, such as rocks, and is never more than the terrain under the water or the body's banks and **Depth** give. Otherwise it uses the terrain, or the banks and **Depth**: far from any bank, open water is as deep as **Depth** says.
+- With the scene behind the water available (see [**Water Scene Color**](water-scene-color.md)), Depth is measured down to whatever is seen below the water: a pool floor, a wall, a rock, or terrain. Over terrain it is never more than the terrain right below, even where a flat view sees farther out. Where nothing is below the water, or the scene is not available, it uses the terrain, or an estimate from the body's **Depth** that rises from its banks: far from any bank, open water is as deep as **Depth** says.
+- Deep water with steep sides, such as a pool, is as dark near its edges as its depth makes it. For clearer water, raise the Water asset's **Depth Color Distance**.
 - Beside an object in front of the water, such as one standing in it, Depth measures the scene just next to it, as Water Scene Color shows it there.
 - Use Fade as the blend between Shallow and Deep Color, or as Opacity for soft shorelines.
 - Multiply Opacity by Edge Fade so the water's edges fade out as built-in water's do. The Material has to be Translucent.

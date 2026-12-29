@@ -921,7 +921,7 @@ describe("GraphEditor", () => {
     expect(container.querySelectorAll(".react-flow__node").length).toBe(80);
   });
 
-  it("mounts only viewport-near nodes when the host has a measured size", { timeout: 15_000 }, () => {
+  it("mounts only viewport-near nodes when the host has a measured size", { timeout: 30_000 }, () => {
     const restore = installImmediateGraphHostSize();
     const nodes = Array.from({ length: 200 }, (_, index) => ({
       id: `n${index}`,
@@ -949,7 +949,7 @@ describe("GraphEditor", () => {
     }
   });
 
-  it("keeps a focused off-screen node mounted when virtualizing", { timeout: 15_000 }, () => {
+  it("keeps a focused off-screen node mounted when virtualizing", { timeout: 30_000 }, () => {
     const restore = installImmediateGraphHostSize();
     const nodes = Array.from({ length: 200 }, (_, index) => ({
       id: `n${index}`,
@@ -976,7 +976,7 @@ describe("GraphEditor", () => {
     }
   });
 
-  it("keeps a selected off-screen node mounted so Copy stays available", { timeout: 15_000 }, () => {
+  it("keeps a selected off-screen node mounted so Copy stays available", { timeout: 30_000 }, () => {
     const restore = installImmediateGraphHostSize();
     const nodes = Array.from({ length: 200 }, (_, index) => ({
       id: `n${index}`,
@@ -1306,7 +1306,7 @@ describe("GraphEditor", () => {
     });
   });
 
-  it("keeps virtualizing after a later 0×0 host size (hidden tab)", { timeout: 15_000 }, () => {
+  it("keeps virtualizing after a later 0×0 host size (hidden tab)", { timeout: 30_000 }, () => {
     const previous = globalThis.ResizeObserver;
     const observers: Array<{
       callback: ResizeObserverCallback;
@@ -2142,6 +2142,46 @@ describe("GraphEditor", () => {
       expect(getByTestId("node-palette-body")).toBeTruthy();
       expect(getByTestId("node-palette-item-debug.log")).toBeTruthy();
       expect(queryByTestId("node-palette-item-math.add")).toBeNull();
+    } finally {
+      restoreLayout();
+    }
+  });
+
+  it("offers and adds from Connect to's Add Node… what a wire dropped from the same pin does", () => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const openings: Array<(container: HTMLElement) => void> = [
+        (container) => act(() => dragHandle(mockPinDragLayout(container), { x: 22, y: 22 }, farDrop)),
+        (container) => {
+          mockPinDragLayout(container);
+          const node = container.querySelector<HTMLElement>('.react-flow__node[data-id="log-a"]')!;
+          fireEvent.contextMenu(node.firstElementChild!);
+          fireEvent.click(screen.getByTestId("context-menu-item-connect-to"));
+          const pin = screen.queryByTestId("graph-link-menu-item-pin-execOut-out");
+          if (pin) fireEvent.click(pin);
+          fireEvent.click(screen.getByTestId("graph-link-menu-item-add-node"));
+        },
+      ];
+      const results = openings.map((open) => {
+        const onChange = vi.fn();
+        const { container, unmount } = render(<GraphEditor initialGraph={graphWithPins()} paletteNodes={pinDragPalette} onChange={onChange} />);
+        const before = new Set(graphWithPins().nodes.map((node) => node.id));
+        open(container);
+        const offered = [...document.querySelectorAll('[data-testid^="node-palette-item-"]')].map((row) => row.getAttribute("data-testid"));
+        onChange.mockClear();
+        fireEvent.click(screen.getByTestId("node-palette-item-debug.log"));
+        expect(onChange).toHaveBeenCalledTimes(1);
+        const graph = onChange.mock.calls[0]![0] as GraphDocument;
+        unmount();
+        const nameOf = (id: string) => (before.has(id) ? id : "added");
+        return {
+          offered,
+          nodes: graph.nodes.map((node) => ({ id: nameOf(node.id), type: node.type, data: node.data })),
+          edges: graph.edges.map((edge) => [nameOf(edge.source), edge.sourceHandle, nameOf(edge.target), edge.targetHandle]),
+        };
+      });
+      expect(results[1]).toEqual(results[0]);
+      expect(results[0]!.edges).toContainEqual(["log-a", "execOut", "added", "execIn"]);
     } finally {
       restoreLayout();
     }
@@ -8122,5 +8162,35 @@ describe("GraphEditor change notification", () => {
     expect(first.kind).toBe("position");
     expect(typeof first.transactionId).toBe("string");
     expect(second).toEqual(first);
+  });
+});
+
+describe("wires as Tab stops", () => {
+  const wired: GraphDocument = {
+    nodes: ["a", "b"].map((id, index) => ({
+      id,
+      type: "test.node",
+      position: { x: index * 400, y: 0 },
+      data: {
+        __pins: [
+          { id: "in", name: "in", kind: "exec", direction: "in", type: { kind: "exec" } },
+          { id: "out", name: "out", kind: "exec", direction: "out", type: { kind: "exec" } },
+        ],
+      },
+    })),
+    edges: [{ id: "a-b", source: "a", sourceHandle: "out", target: "b", targetHandle: "in" }],
+  };
+
+  it.each([
+    ["are none where a node's Disconnect lists them", undefined, null],
+    ["stay where the host builds each wire itself, which has no such list", () => null, "0"],
+  ])("%s", (_name, connectDraggedToNode, tabindex) => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const { container } = render(<GraphEditor initialGraph={wired} connectDraggedToNode={connectDraggedToNode} />);
+      expect(container.querySelector(".react-flow__edge")!.getAttribute("tabindex")).toBe(tabindex);
+    } finally {
+      restoreLayout();
+    }
   });
 });

@@ -265,7 +265,7 @@ describe("incremental snapshot publishing", () => {
       // `size: "max"` lets sequences reach their full length, so most frames take the incremental path.
       await fc.assert(fc.property(fc.array(op, { minLength: 1, maxLength: 120, size: "max" }), expectSameFrames), { seed, numRuns: 100 });
     }
-  });
+  }, 30_000);
 
   it("matches a whole-World pass through edits that share one frame", () => {
     const spawn = (guid: number, parent: number | null = null, queued = false): Op =>

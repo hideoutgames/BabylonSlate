@@ -167,3 +167,46 @@ test("Content Browser captures a material sphere and inherited actor geometry, t
   // Unchanged write timestamps prove the reload read disk without another capture.
   expect(await persistedCaptures(page)).toEqual(persisted);
 });
+
+test("a Multiply Material's thumbnail shows its color, clear around it", async ({ page }) => {
+  test.setTimeout(90_000);
+  const files = await minimalProjectFiles();
+  const domains = ["text", "ui", "surface"] as const;
+  const path = (domain: string) => `assets/Multiply_${domain}.material.hasset`;
+  for (const [index, domain] of domains.entries()) {
+    const material = createDefaultMaterialDocument("Ink", domain);
+    material.blendMode = "multiply";
+    if (domain === "surface") material.shadingModel = "unlit";
+    material.nodes = [material.nodes.find((node) => node.id === "output")!, { id: "ink", type: "const.vec3", position: { x: 0, y: 0 }, properties: { value: [0, 0, 1] } }];
+    material.edges = [{ id: "ink-output", sourceNodeId: "ink", sourcePinId: "out", targetNodeId: "output", targetPinId: domain === "surface" ? "baseColor" : "color" }];
+    files.set(path(domain), await encodeAssetDocument({
+      guid: `00000000-0000-4000-8000-00000000020${index}`, type: "Material", name: `Multiply_${domain}`, version: MATERIAL_PAYLOAD_VERSION,
+      payload: material as unknown as Record<string, unknown>,
+    }));
+  }
+  await openMinimalTestProject(page, files);
+  await openContentBrowser(page);
+  await selectContentBrowserAssetsFolder(page);
+  await page.getByTestId("content-browser-search").fill("Multiply");
+  const tile = (domain: string) => page.locator(`[data-asset-path="${path(domain)}"][data-testid], [data-asset-path="${path(domain)}"]`).first();
+  await tile("text").click();
+  for (const domain of ["ui", "surface"]) await tile(domain).click({ modifiers: ["ControlOrMeta"] });
+  await tile("surface").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Generate Thumbnails", exact: true }).click();
+  for (const domain of domains) {
+    const image = page.locator(`[data-asset-path="${path(domain)}"] img`);
+    await expect(image).toBeVisible({ timeout: 30_000 });
+    const [middle, corner] = await image.evaluate(async (element: HTMLImageElement) => {
+      await element.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = element.naturalWidth;
+      canvas.height = element.naturalHeight;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(element, 0, 0);
+      return [canvas.width / 2, 1].map((at) => Array.from(context.getImageData(at, at, 1, 1).data));
+    });
+    expect(middle, domain).toEqual([0, 0, 255, 255]);
+    // A User Interface Material fills the frame.
+    expect(corner![3], domain).toBe(domain === "ui" ? 255 : 0);
+  }
+});

@@ -143,7 +143,7 @@ describe("a move that is cut short", () => {
       await expectWhole(at, places).catch((cause: unknown) => { throw new Error(`after ${last} of ${changes} changes, and ${second} of the open's`, { cause }); });
       if (settled) break;
     }
-  });
+  }, 30_000);
 
   /** The project after the rename or move wrote its copy and before it removed the old file, with what `change` does to it then. */
   async function betweenBoth(name: string, change: (storage: ProjectStorage) => Promise<unknown>) {

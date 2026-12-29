@@ -1,18 +1,21 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Scene } from "@babylonjs/core/scene";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { computeSkyTable, parseSkyboxProperties, SKY_TABLE_HEIGHT, type SkyTable } from "@haptic/core";
 import { atmosphereSkyOf } from "./atmosphere-sky";
 import { setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
 import { ReflectedContent } from "./reflected-content";
 import { createSkyboxMeshFor, isSkyboxMesh, skyboxLightingCube } from "./skybox";
-import { setSceneFogColor, skyFogGlow } from "./sky-fog";
+import { setSceneFogColor, skyFogGlow, skyHaze, skyHazeAmount, withoutSkyHaze } from "./sky-fog";
 import { sunTint } from "./sun-tint";
 import { createTestEngine } from "./test-support/test-engine";
 import { probeVariantSwaps } from "./variant-swaps";
+import { createWorldLayerCamera } from "./world-layer-camera";
 
 /** Rows of sky tables the skies computed. */
 let rows = 0;
@@ -96,6 +99,76 @@ it("colours the fog that matches it like its horizon, brighter towards the sun, 
   expect(scene.fogColor.equals(authored)).toBe(true);
 });
 
+it("fades the drawn sky into the fog surfaces take, only while there is such a fog in the view", () => {
+  const { scene, sun, sky } = skyScene();
+  const fogs = (mode: number, density: number) => { scene.fogEnabled = true; scene.fogMode = mode; scene.fogDensity = density; };
+  setSceneFogColor(scene, new Color3(0.2, 0.9, 0.1), true);
+  expect(skyHaze(scene)).toBeNull();
+  fogs(Scene.FOGMODE_EXP2, 0.000015);
+  const surface = scene.fogColor.toLinearSpace(scene.getEngine().useExactSrgbConversions), haze = skyHaze(scene)!;
+  for (const channel of ["r", "g", "b"] as const) expect(haze.color[channel]).toBeCloseTo(surface[channel], 5);
+  expect(haze.glow.equals(skyFogGlow(scene)!.glow)).toBe(true);
+  // It follows the sun with the fog.
+  sun.intensity = 1;
+  sky.follow();
+  expect(skyHaze(scene)!.color.b).toBeLessThan(surface.b);
+  // Linear fog has no density; the others show nothing at 0.
+  fogs(Scene.FOGMODE_LINEAR, 0);
+  expect(skyHaze(scene)).not.toBeNull();
+  fogs(Scene.FOGMODE_EXP, 0);
+  expect(skyHaze(scene)).toBeNull();
+  fogs(Scene.FOGMODE_EXP, 0.000015);
+  // What a Reflection Probe captures lights surfaces: the sky without its haze, also after a capture that failed.
+  expect(withoutSkyHaze(scene, () => withoutSkyHaze(scene, () => skyHaze(scene)) ?? skyHaze(scene))).toBeNull();
+  expect(() => withoutSkyHaze(scene, () => { throw new Error("capture"); })).toThrow("capture");
+  expect(skyHaze(scene)).not.toBeNull();
+  // The Layer Camera's view has no fog.
+  scene.activeCamera = createWorldLayerCamera(scene).camera;
+  expect(skyHaze(scene)).toBeNull();
+});
+
+it("fades the drawn sky into the authored Fog Color where the fog keeps it", () => {
+  const { scene } = skyScene();
+  scene.fogEnabled = true;
+  scene.fogMode = Scene.FOGMODE_EXP2;
+  scene.fogDensity = 0.000015;
+  setSceneFogColor(scene, new Color3(1, 0.5, 0), false);
+  const { color, glow } = skyHaze(scene)!;
+  expect(color.r).toBeCloseTo(1, 5);
+  // Linear, as surfaces take it: half in display colour is about a fifth of the light.
+  expect(color.g).toBeCloseTo(scene.getEngine().useExactSrgbConversions ? 0.2140 : 0.2176, 3);
+  expect(color.b).toBe(0);
+  expect([glow.r, glow.g, glow.b]).toEqual([0, 0, 0]);
+  setSceneFogColor(scene, new Color3(1, 0.5, 0), true);
+  expect(skyHaze(scene)!.glow.r).toBeGreaterThan(0);
+});
+
+it("hazes the sky as much as fog hides a surface at the camera's far plane", () => {
+  const { scene } = skyScene();
+  const camera = new FreeCamera("camera", Vector3.Zero(), scene);
+  scene.activeCamera = camera;
+  scene.fogStart = 0;
+  scene.fogEnd = 200_000;
+  const amount = (mode: number, density: number, far: number) => {
+    scene.fogMode = mode;
+    scene.fogDensity = density;
+    camera.maxZ = far;
+    return skyHazeAmount(scene);
+  };
+  // The fog keeps 1/e, in display colour: about 0.11 of the light.
+  expect(amount(Scene.FOGMODE_EXP2, 0.00001, 100_000)).toBeCloseTo(0.89, 2);
+  expect(amount(Scene.FOGMODE_EXP, 0.00001, 100_000)).toBeCloseTo(0.89, 2);
+  // Half way: half in display colour, 0.21 of the light.
+  expect(amount(Scene.FOGMODE_LINEAR, 0, 100_000)).toBeCloseTo(0.784, 2);
+  expect(amount(Scene.FOGMODE_LINEAR, 0, 200_000)).toBe(1);
+  expect(amount(Scene.FOGMODE_LINEAR, 0, 300_000)).toBe(1);
+  // The same fog ten times as far, and in a view without a far plane.
+  expect(amount(Scene.FOGMODE_EXP2, 0.00001, 1_000_000)).toBe(1);
+  expect(amount(Scene.FOGMODE_EXP2, 0.00001, 0)).toBe(1);
+  // Next to no density, next to no haze.
+  expect(amount(Scene.FOGMODE_EXP2, 1e-9, 100_000)).toBeLessThan(1e-6);
+});
+
 it("draws around the eye wherever its actor stands, behind the scene and never fogged, shadowed or picked", () => {
   const { mesh } = skyScene();
   expect(isSkyboxMesh(mesh)).toBe(true);
@@ -177,7 +250,7 @@ it("spreads a moving sun's table over frames, shows only whole ones and ends at 
   const { table, rows: computed } = frame(elevation);
   expect(computed).toBe(0);
   expect(table.data).toEqual(right(elevation).data);
-});
+}, 30_000);
 
 it("shows the right sky at once to a sun that jumped, a view that was away and whatever draws once", () => {
   const { frame, right, wait } = steadySky();

@@ -32,21 +32,15 @@ async function createAsset(page: Page, type: string, name: string): Promise<void
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("new-asset-type-menu-query")).toBeFocused();
   await page.keyboard.type(type);
-  await expect(page.getByTestId(`search-item-${type}`)).toBeVisible();
-  await tabToOption(page, page.getByTestId(`search-item-${type}`));
+  // The typed type is the best match, which the menu marks as the row Enter takes. The arrows go on from that row and
+  // never onto it, so Enter in the field is the keyboard's way to it.
+  await expect(page.getByTestId(`search-item-${type}`)).toHaveAttribute("data-enter", "true");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("new-asset-name")).toBeFocused();
   await page.keyboard.type(name);
   await page.keyboard.press("Enter");
   await expect(activeTab(page)).toContainText(name);
   await expect(activeTab(page)).toBeFocused();
-}
-
-/** Arrow Down until a menu's item has the focus. */
-async function tabToOption(page: Page, item: Locator): Promise<void> {
-  for (let presses = 0; presses < 20 && !(await item.evaluate((element) => element === document.activeElement)); presses++)
-    await page.keyboard.press("ArrowDown");
-  await expect(item).toBeFocused();
 }
 
 test("the main paths work with the keyboard alone, and focus is never dropped", async ({ page }) => {

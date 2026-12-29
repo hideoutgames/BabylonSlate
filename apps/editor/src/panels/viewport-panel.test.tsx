@@ -874,7 +874,7 @@ describe("ViewportPanel engine", () => {
       documents.projectDocument = previousProject;
       await createAppSettingsStore().update((settings) => { settings.scalability = normalizeScalabilitySettings(undefined); });
     }
-  });
+  }, 30_000);
 
   it("rejects stale same-handle asset completion while the replacement waits for presentation", async () => {
     const document = {

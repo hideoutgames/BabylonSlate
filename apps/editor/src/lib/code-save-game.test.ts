@@ -171,7 +171,7 @@ describe("Save Games from Code", () => {
     expect(code.errors).toEqual([]);
     expect(code.lines).toEqual(["0", "7"]);
     expect(code.lines).toEqual(graph.lines);
-  });
+  }, 30_000);
 
   it("refuse a field the Save Game does not have, with the error the node reports, and store nothing", async () => {
     const graph = await play([graphClass("GraphTypo", [

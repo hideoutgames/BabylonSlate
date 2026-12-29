@@ -25,7 +25,7 @@ A bound clip shows a link icon in **Clips**. Binding is part of the document's u
 
 - A clip belongs to at most one Timeline Asset.
 - Clip names must be unique within an asset. The bind list shows an asset that already holds a clip with the same name as unavailable, and says which document holds it. If a rename in another document makes two clips of one asset share a name, **Compiler Results** reports it for both documents.
-- **Duplicate**, **Copy** and **Paste** of a clip leave the copy unbound.
+- **Duplicate**, **Copy** and **Paste** of a clip leave the copy unbound. So does copying its whole Scene or Scene Layer in the Content Browser, unless the Timeline Asset is in the same copied folder: the copied clip then belongs to that copy.
 
 ## Editor
 

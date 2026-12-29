@@ -28,7 +28,7 @@ describe("derived rectangular emission", () => {
     expect(progress.at(-1)).toBe(1);
   // Exercise the full 1024-square offline filter, including every output byte.
   // Instrumented hosted CI takes longer than the default 5-second test deadline.
-  }, 30_000);
+  }, 90_000);
 
   it("round-trips its versioned encoding and rejects corruption or a replaced source", async () => {
     const pixels = new Uint8Array(AREA_EMISSION_EDGE ** 2 * 4).fill(97);

@@ -170,6 +170,11 @@ export type PlayScriptCompileOptions = {
    * for it; the Preview window and Compile read only the scripts, and an open graph's problems from its own check.
    */
   checkAnimGraphs?: boolean;
+  /**
+   * Checks without generating the scripts: the diagnostics are the compile's but for a code generation failure, and no
+   * graph script is returned. An export asks for it, since it generates its own scripts and stops on such a failure.
+   */
+  diagnosticsOnly?: boolean;
 };
 
 
@@ -914,7 +919,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Play's closure compiles through the same codegen cache: a graph whose key matches an earlier
     // compile (a previous Play, the whole project, Compile on Save) is not generated again.
     const codeClasses = codeGraphCompileClasses(code.bundles, assets);
-    const bundles = [
+    const bundles: ScriptBundleEntry[] = compileOptions?.diagnosticsOnly ? [] : [
       ...compileGraphDocuments(documents, {
         // A graph validation passed whose code generation still failed blocks Play like a validation error.
         onCodegenError: (doc, error) => {

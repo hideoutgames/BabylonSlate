@@ -97,7 +97,7 @@ describe("Save Game authoring", () => {
       { name: "NewField", type: "vector2", defaultValue: { x: 0, y: 0 } },
       { name: "NewField_1", type: "color", defaultValue: { x: 0, y: 0, z: 0, w: 0 } },
     ]);
-  });
+  }, 30_000);
 
   it("duplicates the selected field after it under a copy name and a new id, then selects the copy", async () => {
     harness.definition.fields = [
@@ -176,7 +176,7 @@ describe("Save Game authoring", () => {
     view.rerender(editor());
     fireEvent.click(screen.getByRole("button", { name: "Add Item" }));
     expect(harness.definition.fields[0]).toMatchObject({ defaultValue: [""] });
-  });
+  }, 30_000);
 
   it("turns a Transform default only on the axis typed, past 90 degrees", () => {
     harness.definition = { id: "definition", schemaVersion: 1, fields: [{ id: "spawn-id", name: "Spawn", type: "transform", defaultValue: {

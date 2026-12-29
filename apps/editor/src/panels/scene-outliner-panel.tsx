@@ -1249,7 +1249,9 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="scene-outliner-panel">
       <RowContextMenu row={menuRow} menu={rowMenu} onClose={closeRowMenu} actions={rowActions} />
       <div ref={outlinerRef} className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center gap-1 px-2 pt-0.5 pb-1.5">
+        {/* In the touch layout a panel too narrow for a readable search beside the buttons puts them under it, 8px apart:
+            each reaches 4px past its top and bottom. */}
+        <div className="flex shrink-0 items-center gap-1 px-2 pt-0.5 pb-1.5 pointer-coarse:flex-wrap pointer-coarse:gap-y-2 pointer-coarse:[&>.editor-search-input]:min-w-[min(100%,7rem)]">
           <PanelHeaderSearch
             ref={searchRef}
             placeholder="Search actors"

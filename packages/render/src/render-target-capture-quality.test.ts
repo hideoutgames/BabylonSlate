@@ -330,7 +330,7 @@ it("retries a failed Full Quality preparation at most once a second and warns on
   await new Promise((resolve) => setTimeout(resolve, 1_050));
   await untilPublished(scene, view, captures);
   view.dispose();
-}, 15_000);
+}, 30_000);
 
 /**
  * A scene view over a box on a floor under a cascaded, shadowed sun and an

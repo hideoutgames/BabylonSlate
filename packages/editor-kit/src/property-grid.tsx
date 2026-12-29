@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   useContext,
   useEffect,
   useId,
@@ -1114,9 +1115,14 @@ function RowControl({ row, controlId, name, linkable = false }: { row: PropertyR
           data-testid={`property-${row.id}`}
         />
       );
-    case "slider":
+    case "slider": {
+      // Room for the largest whole number the field takes, beside its padding and grip.
+      const digits = String(Math.trunc(row.fieldMax ?? row.max)).length;
       return (
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_4rem] items-center gap-x-2 gap-y-1">
+        <div
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)_max(4rem,var(--slider-field))] items-center gap-x-2 gap-y-1"
+          style={{ "--slider-field": `${2.125 + digits * 0.4625}rem` } as CSSProperties}
+        >
           <Slider
             aria-label={name}
             className="min-w-0"
@@ -1163,6 +1169,7 @@ function RowControl({ row, controlId, name, linkable = false }: { row: PropertyR
           </div>
         </div>
       );
+    }
     case "collision-responses":
       return (
         <CollisionResponsesField
