@@ -1,4 +1,5 @@
 import { EXTENSION_NODE_PIN_TYPES, normalizeExtensionFields, type ExtensionField } from "./extension-fields";
+import { list, optionalText, record, text } from "./manifest-readers";
 
 /** A data pin type a graph type adds beside the primitives; wires join only pins of one type. */
 export interface ExtensionGraphPinType {
@@ -84,26 +85,6 @@ const REROUTE_NODE_ID = "reroute";
 const EXEC_IN_PIN_ID = "execIn";
 const ASSET_PIN_TYPE = "asset";
 const ID_RULE = "must start with a letter and use letters, digits, _ or -";
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${what} must be an object.`);
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${what} is required.`);
-  return value.trim();
-}
-
-function optionalText(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function list(value: unknown, what: string): unknown[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error(`${what} must be a list.`);
-  return value;
-}
 
 function flag(value: unknown, what: string): boolean {
   if (value === undefined) return false;
