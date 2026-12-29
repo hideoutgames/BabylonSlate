@@ -6,8 +6,8 @@
  */
 import { createElement } from "react";
 import { walkAncestry, type PropertyRow } from "@haptic/editor-kit";
-import { parseMapDefaultEntries, type GraphClassMember, type SerializedGraph } from "@haptic/core";
-import { defaultJsValue, hydrateStructInstance, pinTypeDisplayName, pinTypeForVariable, slotValueForDocument, type TypeSchemas } from "@haptic/scripting";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, normalizeDataTreeEntryRef, parseMapDefaultEntries, type GraphClassMember, type SerializedGraph } from "@haptic/core";
+import { currentDataEntriesIn, defaultJsValue, hydrateStructInstance, pinTypeDisplayName, pinTypeForVariable, slotValueForDocument, type TypedValueSlot, type TypeSchemas } from "@haptic/scripting";
 import { Button } from "@haptic/ui/components/button";
 import { ContainerValueEditor, type ContainerEntryType } from "../components/container-value-editor";
 import { seedVariableEntry } from "../panels/inspector-member-rows";
@@ -53,6 +53,11 @@ function sameValue(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Whether two stored values of a variable are one value: a Data Tree Entry in them by its entry, not by the path it was stored with. */
+export function sameStoredValue(variable: TypedValueSlot, a: unknown, b: unknown, schemas: Pick<TypeSchemas, "structs" | "dataEntryPaths">): boolean {
+  return sameValue(a, b) || sameValue(currentDataEntriesIn(variable, a, schemas), currentDataEntriesIn(variable, b, schemas));
+}
+
 /**
  * The default as an edit writes it: a Structure with every field, and what an unset value reads as (an Enum's first
  * member, which its row shows; else the type's own default).
@@ -60,6 +65,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 function writtenDefault(variable: LineageVariable, shown: unknown, schemas: TypeSchemas): unknown {
   const type = pinTypeForVariable({ typeId: variable.typeId ?? "float", typeClassId: variable.typeClassId, container: variable.container });
   const structure = type.kind === "structRef" ? schemas.structs[type.guid] : undefined;
+  if (type.kind === "structRef" && type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) return currentDataEntriesIn(variable, normalizeDataTreeEntryRef(variable.defaultValue), schemas);
   if (structure) return hydrateStructInstance(structure.fields, variable.defaultValue, schemas);
   if (type.kind === "enumRef") return shown;
   return variable.defaultValue ?? defaultJsValue(type);
@@ -160,8 +166,9 @@ function containerValueRow(input: ClassVariableValueInput, variable: LineageVari
   const followed = containerEntries(container, copied !== undefined && valueFitsVariable(variable, copied) ? copied : variable.defaultValue);
   const ofClass = containerEntries(container, variable.defaultValue);
   const value = has && fits ? containerEntries(container, own) : ofClass;
+  const same = (a: unknown, b: unknown) => sameStoredValue(variable, a, b, editors.schemas);
   const write = (next: unknown) => input.update(variable.id,
-    copied !== undefined && sameValue(next, followed) ? copied : sameValue(next, ofClass) ? undefined : next);
+    copied !== undefined && same(next, followed) ? copied : same(next, ofClass) ? undefined : next);
   const id = `${input.idPrefix}-var-${variable.id}`;
   const testId = `class-variable-value-${variable.name}`;
   return {
@@ -213,7 +220,7 @@ export function classVariableValueRows(input: ClassVariableValueInput): Property
     const defaultOf = (defaultValue: unknown) => {
       const shown = new Map(rowsOf(defaultValue, () => undefined).map((row) => [row.id, row.value]));
       const unset = writtenDefault({ ...variable, defaultValue }, shown.get(variable.id), input.editors.schemas);
-      return { shown, isBack: (next: unknown) => sameValue(next, defaultValue) || sameValue(next, unset) };
+      return { shown, isBack: (next: unknown) => [defaultValue, unset].some((value) => sameStoredValue(variable, next, value, input.editors.schemas)) };
     };
     const ofClass = defaultOf(variable.defaultValue);
     const copied = input.inherited?.[variable.id];

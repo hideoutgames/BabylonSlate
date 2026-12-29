@@ -16,7 +16,7 @@ import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
 import { collectEnumMembers, variableDefaultPropertyRows } from "../lib/graph-inspector";
-import { danglingVariableValueRows, valueFitsVariable, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
+import { danglingVariableValueRows, valueFitsVariable, valueTypeMismatchMessage, sameStoredValue } from "../lib/class-variable-value-rows";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 
 /** Open type tabs override saved Structures, Enums and Data Definitions. */
@@ -140,7 +140,7 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
     : (Object.hasOwn(stored, member.id) && valueFitsVariable(member, stored[member.id]) ? stored[member.id] : member.defaultValue);
   const write = (member: GraphClassMember) => (value: unknown) => {
     // Its Class's default again is no value of its own.
-    const follows = jsonEqual(value, member.defaultValue);
+    const follows = jsonEqual(value, member.defaultValue) || sameStoredValue(member, value, member.defaultValue, schemas);
     if (member.propertyKey) {
       const next = { ...defaults, [member.propertyKey]: value };
       return setDefaults(follows ? withoutOverride(next, member.propertyKey) : next);

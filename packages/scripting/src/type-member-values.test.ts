@@ -202,8 +202,9 @@ describe("Data Tree Entry values", () => {
     }
   });
 
-  it("keeps the id when a Structure holding the value is completed with its defaults", () => {
-    expect(hydrateStructInstance(typed.structs.loadout!.fields, { "f-main": stored }, typed)).toEqual({ "f-main": stored });
+  it("completes a Structure holding the value with its id and its current path, which an edit of another field then stores", () => {
+    expect(hydrateStructInstance(typed.structs.loadout!.fields, { "f-main": stored }, typed)).toEqual({ "f-main": { ...now, EntryId: "e-sword" } });
+    expect(hydrateStructInstance(typed.structs.loadout!.fields, { "f-main": stored }, { enums: {}, structs: typed.structs })).toEqual({ "f-main": stored });
   });
 
   it("writes a Structure field's default into compiled code with the entry's current path and no id", () => {

@@ -2,7 +2,7 @@ import { defaultJsValue } from "./pin-defaults";
 import type { PinType } from "./types";
 import { pinTypeForMember, pinTypeForVariable } from "./member-pin-type";
 import { ENGINE_ENUMS, ENGINE_STRUCTS, rangeKindForStruct } from "./engine-types";
-import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, normalizeDataTreeEntryRef, normalizeRange, type DataEntryPaths } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, currentDataTreeEntryRef, normalizeRange, type DataEntryPaths } from "@haptic/core";
 import type { EnumMember, StructField } from "./type-assets";
 import { enumMemberId, structFieldKey } from "./type-member-values";
 import type { DataFieldSnapshot } from "@haptic/core";
@@ -179,7 +179,7 @@ function hydrateValue(type: PinType, value: unknown, schemas?: TypeSchemas): unk
     const range = rangeKindForStruct(type.guid);
     if (range) return normalizeRange(range, value);
     // Its id is no declared field, so rebuilding the record from its fields would lose it.
-    if (type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) return normalizeDataTreeEntryRef(value);
+    if (type.guid === ENGINE_DATA_TREE_ENTRY_STRUCT_ID) return currentDataTreeEntryRef(value, schemas?.dataEntryPaths);
     const nested = type.guid ? schemas?.structs[type.guid] : undefined;
     return nested ? hydrateStructInstance(nested.fields, value, schemas) : value;
   }

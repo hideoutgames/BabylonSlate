@@ -1197,7 +1197,7 @@ describe("Data Tree Entry rows", () => {
     ["keeps the entry, by its new id, when the other tree has one at its current path", "other", { Tree: "other", Entry: "Weapons/Blade", EntryId: "o-blade" }],
     ["clears the entry when the other tree has none there", "empty", { Tree: "empty", Entry: "" }],
     ["clears the value for None", "", { Tree: "", Entry: "" }],
-    ["changes nothing for the same tree", "items", stored],
+    ["stores the entry's current path for the same tree", "items", { ...stored, Entry: "Weapons/Blade" }],
   ])("another Tree %s", (_name, tree, expected) => {
     const onChange = vi.fn();
     (rowsOf(REF, stored, onChange)[0] as AssetRow).onChange(tree);
