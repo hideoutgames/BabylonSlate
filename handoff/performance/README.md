@@ -39,6 +39,7 @@ SCENES=main ./sweep.sh frame   # a first check that the GPU is used: read "adapt
 | --- | --- | --- |
 | `./sweep.sh frame` | Six Feature Test scenes in the editor and in Play, with real draws: frame CPU, fps, boot, heap, programs | Replaces every frame, boot and scene ready time below |
 | `./sweep.sh frame-js` | The same with WebGL draws stubbed: the engine's own script only | Compare with the numbers below |
+| `./sweep.sh settle` | The world editor's frames in four windows of 8 s after it opens: how long the selection warm-up slows it | Replaces. Do this one early |
 | `./sweep.sh room` | Synthetic room, 200 and 1,000 movers (`STUB=1` stubs the draws, as below) | Replaces |
 | `./sweep.sh load` | Cold load: programs and their compile time per scene | Replaces the times; counts stand |
 | `./sweep.sh twice` | Two Plays of main in one session: scripts cold, then cached | Replaces |
@@ -62,7 +63,7 @@ What to know before measuring:
 - The `streamed` tick workload stops when bundled, so it is left out of `node`.
 - Do not time `node` items through Vitest: its module getters make calls about four times as dear.
 
-**Not tested:** `sweep.sh` is the scripts I ran, rewritten to be portable. Its order, table and syntax are checked; it has not run end to end, and nothing here has run on macOS.
+**Tested:** `setup`, `members`, `scripts`, `frame-js` (scene 2d) and `settle`, one round each, on Linux with SwiftShader. **Not tested:** the other items through this script (I ran the same commands from other scripts), and anything on macOS or with a GPU.
 
 ## What stands and what a GPU run must replace
 
@@ -75,22 +76,99 @@ All numbers were taken on a shared 4-core Linux machine with SwiftShader and Chr
 
 Each run's value is in `results/*.json` as `{ "name": { "commit": [values] } }`.
 
-## Numbers so far
+## Numbers
 
 Median [lowest..highest], n = runs.
 
-### Final build, `dc5cba80f3` (queue still running)
+### Final build, `dc5cba80f3`: the table that answers the task
 
 <!-- final -->
-Main scene, the runs done when this was written. "Old content" is the final engine with the Feature Test from before the sweep.
+"Real" means that no run of one build lies inside the other's range. "Trust": **yes** stands on any machine, **ratio** stands as a comparison only, **no** must be measured again on a GPU. Draws are stubbed in Play. Main and lights, world, 2d: n5; stress, occlusion, cold load, large project, project scale, first selection, script compile, edits: n3; heap growth: n5; synthetic room: n6. Raw values: `results/*-dc5cba80f3.json`.
 
-| | Before, n1 | Final engine, old content, n2 | Final, n2 |
-| --- | --- | --- | --- |
-| Editor heap, MB | 149.1 | 157.8 [157.6..157.9] | 157.3 [157.1..157.5] |
-| Play heap, MB | 225.4 | 233.7 [232.5..234.8] | 233.8 [233.0..234.5] |
-| Play frame CPU, draws stubbed, ms | 12.1 | 12.3 [11.7..12.8] | 13.4 [13.2..13.6] |
+**What it cost**
 
-If this holds, main's extra frame time is content the sweep added and not the engine, and the extra heap is the engine. A last commit in this folder brings the finished table.
+| | Before | After | Change | Trust |
+| --- | --- | --- | --- | --- |
+| Editor heap, main, MB | 148.9 [147.4..149.1] | 157.5 [157.1..159.7] | +6 %, real | yes |
+| Editor heap, stress | 117.6 [117.6..118.0] | 125.4 [125.3..125.7] | +7 %, real | yes |
+| Editor heap, world | 110.2 [109.8..113.0] | 117.8 [115.8..119.0] | +7 %, real | yes |
+| Editor heap, occlusion | 96.2 [95.6..96.4] | 102.1 [102.1..102.3] | +6 %, real | yes |
+| Editor heap, lights | 90.8 [89.5..91.2] | 98.0 [97.6..98.4] | +8 %, real | yes |
+| Editor heap, 2d | 90.6 [90.2..91.1] | 96.0 [95.1..96.1] | +6 %, real | yes |
+| Play heap, main | 225.6 [225.2..226.8] | 234.6 [233.0..235.2] | +4 %, real | yes |
+| Play heap, stress | 160.1 [159.7..160.6] | 165.8 [165.1..166.4] | +4 %, real | yes |
+| Play heap, world | 132.4 [131.3..134.4] | 140.9 [140.7..142.5] | +6 %, real | yes |
+| Play heap, occlusion | 115.6 [115.4..116.2] | 120.9 [120.8..121.9] | +5 %, real | yes |
+| Play heap, lights | 104.1 [103.7..105.1] | 110.7 [110.3..112.0] | +6 %, real | yes |
+| Play heap, 2d | 111.7 [110.4..111.8] | 116.6 [116.5..116.8] | +4 %, real | yes |
+| Heap route, end of the window: main editor and Play, MB | 150.7 and 224.1 | 160.8 and 234.1 | +7 and +4 %, real | yes |
+| The same: world editor and Play, with main opened first | 183.7 and 193.1 | 198.4 and 207.0 | +8 and +7 %, real | yes |
+| World in the editor, frames in the first 8 s | 36 [35..39] | 8.5 [5..12] | see "slow frames" below, real | no |
+| Programs built by loading world cold | 29 [28..29] | 40 [39..41] | +38 %, real | yes |
+| Programs held by the Feature Test editor after 20 s | 124 | 140 | +13 %, real | yes |
+| Lights, draws and programs in Play | 12 and 14 | 16 and 16 | real, all of it added content | yes |
+| Large project (5,700 assets) open in the browser, s | 5.8 [5.6..5.9] | 6.3 [6.2..6.8] | +10 %, real; 5 % more files | ratio |
+| Longest blocked moment while it opens, ms | 107 [106..114] | 167 [156..176] | +56 %, real | ratio |
+| Its rescan in the browser, ms | 1,253 [1,230..1,461] | 1,656 [1,475..1,680] | +32 %, real, added content | ratio |
+| Its rescan in Node, ms | 344 [313..353] | 399 [377..484] | +16 %, real, added content | ratio |
+| Its Class rename in Node, ms | 2,468 [2,448..2,475] | 2,663 [2,525..2,840] | +8 %, real; 5 % more files | ratio |
+| Compile the Feature Test's scripts, warm, ms | 412 [411..428] | 461 [446..462] | +12 %, real; 15 % more script | ratio |
+| The same, first in the process, ms | 984 [976..1,007] | 1,094 [1,004..1,097] | not real | ratio |
+
+**What it bought**
+
+| | Before | After | Change | Trust |
+| --- | --- | --- | --- | --- |
+| First selection, Scene left alone, ms to selected | 907 [842..975] | 110 [100..111] | 8 times faster, real | no |
+| First selection at once, ms | 1,107 [1,029..1,141] | 299 [209..976] | real | no |
+| First selection in a Prefab, ms | none within 30 s | 66 [62..66] | works now | yes |
+| Second Play of main in one session | failed in 3 of 3 runs | 7.6 s [7.5..7.8], 3 of 3 | works now | see below |
+| World Play boot, s | 16.3 [14.8..16.7] | 12.9 [12.5..13.3] | -21 %, real | no |
+| Lights ready on a cold load, s | 7.5 [6.7..7.5] | 3.6 [2.7..3.8] | -52 %, real | no |
+| Code the editor loads to open a project, MB | 10.1 | 8.3 [8.0..10.1] | about -18 % | yes |
+
+The second Play before the sweep ended in "Presenting First Frame" with a runtime error; its text was not read. The final engine with the old content passes 3 of 3 as well, so the engine changed, not the content. Which commit did it is not known, and a GPU may never show the failure.
+
+**No real difference**
+
+| | Before | After |
+| --- | --- | --- |
+| Play frame CPU, main, ms | 12.9 [12.1..16.4] | 13.6 [12.5..17.6] |
+| Main with the old content on the final engine | | 13.2 [11.7..15.6] |
+| Play frame CPU, stress | 5.93 [5.51..6.24] | 5.72 [5.69..6.11] |
+| Play frame CPU, world | 5.52 [5.13..6.25] | 5.24 [4.74..5.57] |
+| Play frame CPU, occlusion | 1.51 [1.36..1.84] | 1.52 [1.36..1.66] |
+| Play frame CPU, lights | 1.18 [1.07..1.23] | 1.28 [1.17..1.76] |
+| Play frame CPU, 2d | 2.21 [1.97..2.75] | 2.00 [1.91..2.77] |
+| Synthetic room, 200 movers, ms | 8.5 [7.8..11.0] | 8.6 [8.1..12.1] |
+| Synthetic room, 1,000 movers, ms | 34.6 [29.0..36.1] | 36.6 [33.0..46.4] |
+| Heap growth in Play, main, MB per minute | 6.1 [5.2..6.7] | 6.6 [6.5..7.0] |
+| Heap growth in Play, world | 1.4 [0.2..3.0] | 1.3 [0.4..1.8] |
+| Main ready, s | 22.6 [21.3..26.5] | 22.5 [22.3..26.5] |
+| First Play of main, s | 24.9 [24.4..28.5] | 23.4 [22.1..29.9] |
+| React time per edit: numeric, graph, search, tilemap, ms | 14.2, 29.2, 7.8, 31.8 | 15.8, 29.0, 8.3, 33.0 |
+| React commits per edit | 8, 6, 4, 22 | 8, 6, 4, 22 |
+
+Lights Play boot is worth another look: before 5.9 to 6.7 s, after 6.5, 6.7, 9.8, 10.2 and 10.4 s. The ranges touch, and in the interim measurement before also reached 10.1 s.
+
+Content or engine: with the old content the final engine's heap in main is 157.6 [156.8..157.9] MB in the editor and 233.1 [232.5..235.0] MB in Play, the same as with the new content. **The extra heap is the engine.** It is a fixed amount: it does not grow faster.
+
+**Slow frames in the world editor after it opens.** For about 16 s after world opens, the software renderer shows frames of 1 to 2 seconds, with the main thread idle in between; then it is as fast as before. Frames in four windows of 8 s, two runs each (`results/world-editor-by-batch.json`):
+
+| Build | Window 1 | Window 2 | Window 3 | Window 4 |
+| --- | --- | --- | --- | --- |
+| Before | 39, 35 | 36, 32 | 36, 33 | 36, 33 |
+| `a025ae36` | 37, 38 | 40, 34 | 34, 35 | 32, 36 |
+| `bbb0755d` | 5, 5 | 16, 14 | 38, 37 | 39, 39 |
+| `253b9484` | 10, 8 | 4, 5 | 25, 36 | 36, 38 |
+| `944c45e0` | 5, 5 | 16, 15 | 35, 34 | 39, 39 |
+| `3a84cd5a8f` | 5, 12 | 14, 6 | 35, 36 | 39, 38 |
+| `dc5cba80f3` | 5, 12 | 16, 7 | 35, 37 | 38, 39 |
+| `dc5cba80f3`, selection warm-up switched off | 27, 39 | 32, 36 | 33, 36 | 34, 36 |
+
+The range is `a025ae36..bbb0755d`, and the selection warm-up it added (`c833c962e2` and the commits after it, `packages/render/src/selection-warm-up.ts`) is the cause: with its `step` returning at once, the frames are as before. It is the price of the fast first selection, paid while the view is left alone. Not fixed: whether it is felt at all depends on how a real GPU driver compiles and first draws them, so measure it there first with `./sweep.sh settle`.
+
+**Large project:** the slower open, rescan and rename come from the Feature Test content the sweep added, which the project copies ten times. The final engine with the old content makes the same 694 storage calls in a rescan as before and takes 357 [302..373] ms in Node against 333 [298..350]; with today's content it makes 771 and takes 394 [373..489] (`results/project-scale-by-build.json`, n3). Script compile is the same story in its one run: 385 ms before, 404 with the old content, 463 with the new.
 <!-- /final -->
 
 ### Interim build, `3a84cd5a8f` against before, n5 each
@@ -168,11 +246,13 @@ A write costs about 0.05 microseconds before and 0.08 to 0.13 after. `116bc98284
 
 ## What was slower or heavier, and why
 
-1. **Heap, +7 to +11 MB in every scene: real.** Found so far: the Code member table (`7f7b6415e0`, now 2.6 instead of 4.9 MB), the warm-up holding disposed meshes (fixed: 520 held before the fix, 35 after, 34 before the sweep, one snapshot each), about 2 MB of selection Materials built ahead of the first selection (which built them anyway), about 1.3 MB of new code. **The rest is unexplained**, and the fixes helped the editor right after a load more than later: 139.6 MB when ready, 150.7 MB after 20 s.
+1. **Heap, +5 to +9 MB in every scene on `dc5cba80f3` (+10 in main and +14 in world on the longer heap route): real.** Found so far: the Code member table (`7f7b6415e0`, now 2.6 instead of 4.9 MB), the warm-up holding disposed meshes (fixed: 520 held before the fix, 35 after, 34 before the sweep, one snapshot each), about 2 MB of selection Materials built ahead of the first selection (which built them anyway), about 1.3 MB of new code. **The rest is unexplained**, and the fixes helped the editor right after a load more than later: 139.6 MB when ready, 150.7 MB after 20 s.
 2. **Component writes from scripts, 1.5 to 2 times:** ranges, options and lists are now checked. Correct by design; partly won back in `116bc98284`.
 3. **Animated characters, +14 to +28 % tick time, +18 % allocation:** the cost of correct blending, spread over all batches. An option not taken: caching variable names in the animation graph runtime gains only 1 to 3 %.
 4. **Interrupted blends, twice the evaluation and pose cost:** by design, they now hold 4 layers instead of 2.
-5. **Lights scene, 12 to 16 draws and 14 to 16 programs:** scene content the sweep added is the likely reason; not confirmed yet.
+5. **Lights scene, 12 to 16 draws and 14 to 16 programs:** content the sweep added. The final engine with the old content has 12 and 14.
+6. **World in the editor, frames of 1 to 2 s for about 16 s after it opens (software):** the selection warm-up, from `a025ae36..bbb0755d`. See the table above.
+7. **Large project and script compile:** added content, not the code.
 
 What the sweep bought: the first selection about nine times faster (software times), and one in a Prefab that never came within 30 s.
 
@@ -189,14 +269,15 @@ Once started, the warm-up's change reader is not emptied while a view draws with
 
 ## Unfinished, in order
 
-1. The rest of the queue on `dc5cba80f3`: frame (main n5 on three trees, other scenes n3), room, script compile, cold load, Play twice, project scale, large project, heap, editor, edits. Results arrive in this file if this machine lasts; otherwise rerun the items above, best on the GPU.
-2. Explain the remaining heap growth. Next step: `SWEEP_SNAPSHOT_READY` on `before` and `after`, then `heap/compare-types.mjs` and `heap/compare-holders.mjs`. Start with the `old` tree if its heap is still as high as `after`: the content is then ruled out.
-3. Script compile, one run only so far: cold 0.96 to 1.03 s before, 1.33 to 1.38 s at `7cc0e67155`, probably the member table and so fixed. Confirm with `./sweep.sh scripts`.
+1. On the GPU: `./sweep.sh settle`, then `frame`, `editor`, `load` and `twice`. If world still stalls after it opens, ask before changing the warm-up. A first idea, untried: let it pause between programs while frames come late, or leave out the largest.
+2. Explain the remaining heap growth. The content is ruled out (see above), so compare the engine: `SWEEP_SNAPSHOT_READY` on `before` and `old`, then `heap/compare-types.mjs` and `heap/compare-holders.mjs`.
+3. Find out why the second Play of main failed before the sweep, only if it also fails on the GPU.
 4. Local Space particles with gravity: `7ccecba878` changed the cost on main and nobody has measured it here.
 5. The memory route on a long Play (`e2e/feature-test-memory-route.spec.ts`, project `perf-webkit`) has not run.
+6. `./sweep.sh node` on `dc5cba80f3`: the Node benchmarks above stop at `cab7058e90`.
 
 ## For the person's own hardware
 
 - iPad: stress and main in Play, frame rate and heat after ten minutes; memory after a long Play; the first tap on an actor straight after a Scene opens.
-- Desktop GPU: fps and GPU busy time in main, world and stress; the hitch of a first selection; Play start in main.
+- Desktop GPU: how smooth world is in the editor in its first 20 seconds; fps and GPU busy time in main, world and stress; the hitch of a first selection; Play start in main.
 - Both: whether the 10 to 20 seconds after a Scene opens, in which the warm-up prepares the first selection, feel slower than before.

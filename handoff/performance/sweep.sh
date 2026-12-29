@@ -3,7 +3,7 @@
 #   ./sweep.sh setup              the three trees, once (worktrees beside the repository)
 #   ./sweep.sh <item> [rounds]    one item, interleaved, then its table (default rounds: 5)
 #   ./sweep.sh table <item>       the table again
-# Items: frame, frame-js, room, load, twice, large, editor, edits, heap (browser); scripts, scale, node, members (Node)
+# Items: frame, frame-js, settle, room, load, twice, large, editor, edits, heap (browser); scripts, scale, node, members (Node)
 # Env: SWEEP_DIR (work folder, default ../haptic-sweep beside the repository), AFTER (commit, default dc5cba80f3),
 #      TREES (default "before old after" where the old content tells something, else "before after"),
 #      SWEEP_SOFTWARE=1 (SwiftShader in place of the machine's GPU), SCENES (comma list, frame: all six, heap: main,world)
@@ -72,6 +72,9 @@ case "$item" in
     stub=(); if [ "$item" = frame-js ]; then stub=(HAPTIC_PERF_STUB_DRAWS=1); fi
     for r in $(seq "$rounds"); do for s in $(echo "${SCENES:-main,stress,world,lights,occlusion,2d}" | tr , ' '); do for t in $(order "$r" $three); do
       browser "$t" "$item$r-$s" feature-test-perf-route playwright.perf.config.ts "${PLAY[@]}" ${stub[@]+"${stub[@]}"} HAPTIC_PERF_SCENES="$s"; done; done; done ;;
+  settle) # the editor's frames in four windows of 8 s from the moment a Scene shows: how long the warm-up slows it
+    for r in $(seq "$rounds"); do for t in $(order "$r" $two); do
+      browser "$t" "settle$r" feature-test-perf-route playwright.perf.config.ts "${PLAY[@]}" HAPTIC_PERF_SCENES="${SCENES:-world}" HAPTIC_PERF_EDITOR_SAMPLES=4 HAPTIC_PERF_SAMPLES=1 HAPTIC_PERF_LIVE_HEAP=0; done; done ;;
   room) # the synthetic room at two sizes: movers, still, spawns; STUB=1 stubs the draws
     for r in $(seq "$rounds"); do for z in "200 500 2" "1000 3000 8"; do read -r movers still spawns <<< "$z"; for t in $(order "$r" $two); do
       browser "$t" "room$r-$movers" play-performance-route playwright.perf.config.ts HAPTIC_PERF_ROUTE=1 HAPTIC_PERF_MOVERS="$movers" HAPTIC_PERF_STILL="$still" HAPTIC_PERF_SPAWNS="$spawns" HAPTIC_PERF_QUALITY=medium HAPTIC_PERF_WARMUP_MS=5000 HAPTIC_PERF_SAMPLES=1 HAPTIC_PERF_SAMPLE_MS=8000 HAPTIC_PERF_STUB_DRAWS="${STUB:-0}"; done; done; done ;;

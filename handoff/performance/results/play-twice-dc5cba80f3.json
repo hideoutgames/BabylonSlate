@@ -1,0 +1,14 @@
+{
+"scenes.main.play.playBootMs": {"before": [24721, 24030, 24490], "dc5cba80f3 with old content": [26390, 25589, 24542], "dc5cba80f3": [26889, 24037, 24203]},
+"scenes.main.play.bootTimings.sourcesAcquiredMs": {"before": [1204, 1171, 1399], "dc5cba80f3 with old content": [1109, 849.8, 1192], "dc5cba80f3": [1215, 1083, 1226]},
+"scenes.main.play.programs.linked": {"before": [59, 59, 59], "dc5cba80f3 with old content": [60, 59, 60], "dc5cba80f3": [60, 60, 60]},
+"scenes.main.play.programs.linkedEarlier": {"before": [0, 0, 0], "dc5cba80f3 with old content": [0, 0, 0], "dc5cba80f3": [0, 0, 0]},
+"scenes.main.play.windows[0].frameCpu.medianMs": {"before": [15.635, 13.505, 14.475], "dc5cba80f3 with old content": [13.31, 12.565, 16.395], "dc5cba80f3": [12.52, 13.97, 15.72]},
+"scenes.main.editorRestoreMs[0]": {"dc5cba80f3 with old content": [460, 672, 544], "dc5cba80f3": [450, 486, 496]},
+"scenes.main.editorRestoreMs[1]": {"dc5cba80f3 with old content": [503, 516, 461], "dc5cba80f3": [403, 477, 574]},
+"scenes.main.repeatPlays[0].playBootMs": {"dc5cba80f3 with old content": [7160, 7373, 7842], "dc5cba80f3": [7533, 7603, 7775]},
+"scenes.main.repeatPlays[0].bootTimings.sourcesAcquiredMs": {"dc5cba80f3 with old content": [250.9, 453.4, 276.9], "dc5cba80f3": [239.7, 271.4, 424.2]},
+"scenes.main.repeatPlays[0].programs.linked": {"dc5cba80f3 with old content": [1, 1, 1], "dc5cba80f3": [3, 1, 1]},
+"scenes.main.repeatPlays[0].programs.linkedEarlier": {"dc5cba80f3 with old content": [0, 0, 0], "dc5cba80f3": [0, 0, 0]},
+"scenes.main.repeatPlays[0].windows[0].frameCpu.medianMs": {"dc5cba80f3 with old content": [14.145, 13.365, 15.2], "dc5cba80f3": [14.23, 13.72, 16.01]}
+}

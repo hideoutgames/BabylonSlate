@@ -1,0 +1,8 @@
+{
+"create the Feature Test in memory, ms": {"before": [4106, 2235, 2194], "dc5cba80f3": [3482, 2405, 2416]},
+"compile scripts, first in the process, ms": {"before": [1007, 976.108, 983.826], "dc5cba80f3": [1004, 1093, 1097]},
+"compile scripts, a new service in a warm process, ms": {"before": [428.02, 411.854, 411.354], "dc5cba80f3": [446.428, 461.163, 461.832]},
+"compile scripts, the same service again, ms": {"before": [284.058, 286.002, 284.654], "dc5cba80f3": [300.123, 321.742, 314.881]},
+"script bundles, count": {"before": [216, 216, 216], "dc5cba80f3": [227, 227, 227]},
+"script source, chars": {"before": [1032277, 1032277, 1032275], "dc5cba80f3": [1191320, 1191322, 1191320]}
+}

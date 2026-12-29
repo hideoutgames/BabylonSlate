@@ -1,6 +1,7 @@
 """summary.py <out folder> <item> [regular expression]: median [min..max] and runs of every number, per tree.
 
-A `*` marks a difference larger than the spread of both trees: no run of one lies inside the other's range.
+A `*` marks a difference larger than the spread of both trees: no run of one lies inside the other's range. It needs
+three runs of each.
 """
 import glob, json, os, re, statistics as st, sys
 
@@ -96,7 +97,7 @@ for name, by_tree in rows.items():
             continue
         cell = show(values)
         if tree != "before" and base and st.median(base):
-            apart = min(values) > max(base) or max(values) < min(base)
+            apart = min(len(values), len(base)) >= 3 and (min(values) > max(base) or max(values) < min(base))
             cell += f" {100 * (st.median(values) / st.median(base) - 1):+.0f}%{' *' if apart else ''}"
         cells.append(cell)
     print(name, "|", " | ".join(cells))

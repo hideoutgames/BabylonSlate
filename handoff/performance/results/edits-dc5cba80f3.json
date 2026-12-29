@@ -1,0 +1,11 @@
+{
+"idle, commits per edit": {"before": [0, 0, 0], "dc5cba80f3": [0, 0, 0]},
+"scene-details-numeric, commits per edit": {"before": [8.083, 8, 8], "dc5cba80f3": [8, 8, 8]},
+"scene-details-numeric, React ms per edit": {"before": [13.775, 15.293, 14.213], "dc5cba80f3": [15.793, 13.872, 16.52]},
+"class-graph-node-data, commits per edit": {"before": [6, 6, 6], "dc5cba80f3": [6, 6, 6]},
+"class-graph-node-data, React ms per edit": {"before": [28.359, 29.273, 29.236], "dc5cba80f3": [28.958, 28.252, 29.551]},
+"content-browser-search, commits per edit": {"before": [4, 4, 4], "dc5cba80f3": [4, 4, 4]},
+"content-browser-search, React ms per edit": {"before": [7.685, 7.8, 8.183], "dc5cba80f3": [8.323, 8.022, 8.888]},
+"tilemap-paint-stroke, commits per edit": {"before": [22, 22, 22], "dc5cba80f3": [22, 22, 22]},
+"tilemap-paint-stroke, React ms per edit": {"before": [31.68, 31.79, 37.74], "dc5cba80f3": [32.98, 32.01, 43.96]}
+}
