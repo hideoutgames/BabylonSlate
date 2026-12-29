@@ -255,10 +255,10 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await preload("a", "enemy");
       take();
       const release = await page.command(["skin"]);
-      expect(take()).toEqual(kind === "play" ? ["load skin"] : []);
+      expect(take()).toEqual([]);
       await drop("a");
       // The game's command uses the Texture from what the preload held.
-      expect(stage.live()).toEqual(kind === "play" ? ["skin"] : ["enemy", "skin"]);
+      expect(stage.live()).toEqual(["enemy", "skin"]);
       expect(state("skin")).toBe("ready");
       release();
       release();
@@ -289,7 +289,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await preload("a", "prop");
       take();
       (await page.command(["rock"]))();
-      expect(take()).toEqual(kind === "play" ? ["load rock", "free rock"] : []);
+      expect(take()).toEqual([]);
       await preload("b", "enemy");
       take();
       (await page.command(["rock"]))();

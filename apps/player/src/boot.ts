@@ -947,12 +947,9 @@ function initializePlayer(
   const holdSources = (ids: readonly string[], release: () => void) => sourceScopes.hold({ holds: requiredClosure(ids) }, release);
   if (game.acquireAssets) handle.setCommandSourceLoader?.(async (ids, request) => {
     // Sources a held scope covers stay loaded, prepared and published while it is held: share it.
+    request.signal.throwIfAborted();
     const shared = sourceScopes.share(ids, request.fontModes);
-    if (shared) {
-      if (request.signal.aborted) shared();
-      request.signal.throwIfAborted();
-      return shared;
-    }
+    if (shared) return shared;
     const source = await game.acquireAssets!([...ids], { ...request, priority: "gameplay" });
     let releaseRender: (() => void) | undefined;
     try {
