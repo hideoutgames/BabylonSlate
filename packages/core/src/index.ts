@@ -6,13 +6,20 @@ export * from "./scene";
 export {
   ENGINE_COMPONENT_DESCRIPTORS,
   ENGINE_COMPONENT_CLASS_IDS,
+  EDITOR_VISUAL_COMPONENT_CLASS_IDS,
   SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS,
   TRANSFORMLESS_COMPONENT_CLASS_IDS,
   componentHasTransform,
+  componentPlayMeshKind,
+  componentPlayVisual,
   componentSurface,
+  isLayerOnlyMeshKind,
+  type ComponentPlayVisual,
   type ComponentSurface,
+  type EditorVisualComponentClassId,
   type EngineComponentClassId,
   type EngineComponentPlacement,
+  type PlayMeshKind,
 } from "./engine-components";
 export * from "./scene-layer";
 export * from "./default-actor-classes";

@@ -1,17 +1,4 @@
-import type { FontAssetEntry } from "@haptic/render";
-import type {
-  RenderTargetPayload,
-  RenderTargetTexturePayload,
-  WaterDefinition,
-} from "@haptic/core";
-import type {
-  AreaEmissionPixels,
-  ModelPayload,
-  SpritePayload,
-  TilemapPayload,
-  TilesetPayload,
-} from "@haptic/assets";
-import type { MaterialDocument, MaterialFunctionDocument } from "@haptic/shader-graph";
+import type { ViewportAssets } from "./collect-viewport-assets";
 import { changedTextureEncodings } from "./scene-viewport-assets";
 
 /** Max cached scene collections per AssetRegistry (covers active Scene + Play round-trip / sibling tab). */
@@ -19,33 +6,7 @@ const MAX_ENTRIES_PER_REGISTRY = 2;
 /** Max retained raw binary bytes across cached viewport collections per registry. */
 const MAX_BYTES_PER_REGISTRY = 128 * 1024 * 1024;
 
-export interface CachedViewportCollection {
-  sprites: Map<string, SpritePayload>;
-  tileContent: {
-    tilemaps: Map<string, TilemapPayload>;
-    tilesets: Map<string, TilesetPayload>;
-  };
-  waters: Map<string, WaterDefinition>;
-  renderTargetAssets: {
-    renderTargets: Map<string, RenderTargetPayload>;
-    renderTargetTextures: Map<string, RenderTargetTexturePayload>;
-  };
-  modelBytes: Map<string, Uint8Array>;
-  modelPayloads: Map<string, ModelPayload>;
-  materials: {
-    documents: Map<string, MaterialDocument>;
-    functions: Map<string, MaterialFunctionDocument>;
-    textureGuids: string[];
-  };
-  textureBytes: Map<string, Uint8Array>;
-  texturePixelSizes: Map<string, { width: number; height: number }>;
-  fontFacetypeBytes: Map<string, Uint8Array>;
-  areaEmissions: Map<string, AreaEmissionPixels>;
-  msdf: {
-    json: Map<string, Uint8Array>;
-    png: Map<string, Uint8Array>;
-  };
-  fontFaceEntries: FontAssetEntry[];
+export interface CachedViewportCollection extends ViewportAssets {
   payloadRevisions: Map<string, string>;
   /** Texture encodings active when this collection was captured. */
   encodings: Map<string, string>;

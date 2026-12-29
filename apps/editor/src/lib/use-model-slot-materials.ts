@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import {
   installedAssetIdentity,
   modelMaterialGuids,
@@ -15,9 +14,8 @@ import {
   installTextureBytes,
   materialTextureSampling,
   materialUnavailable,
-  prewarmMaterial,
+  prewarmModelMaterial,
   resourceCacheForEngine,
-  visualMeshes,
   type MaterialPreviewScene,
 } from "@haptic/render";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
@@ -97,9 +95,7 @@ export function useModelSlotMaterials({
           if (materialUnavailable(acquired)) throw new Error(acquired.diagnostics.map((d) => d.message).join("; "));
           const errors = await acquired.ready;
           if (errors.length) throw new Error(errors.map((d) => d.message).join("; "));
-          for (const mesh of visualMeshes(host.mesh)) {
-            if (mesh instanceof Mesh) await prewarmMaterial(acquired.material, mesh);
-          }
+          await prewarmModelMaterial(acquired.material, host.mesh);
           if (cancelled || hostRef.current !== host) return;
         }
         applyModelMaterialSlots(host.mesh, current, (guid) =>

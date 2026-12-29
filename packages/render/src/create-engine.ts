@@ -116,7 +116,7 @@ import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
 import type {
   SerializedScene,
 } from "@haptic/core";
-import { engineCommandBus, markSessionTrail, resolvePixelsPerUnit, recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
+import { engineCommandBus, isLayerOnlyMeshKind, markSessionTrail, resolvePixelsPerUnit, recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
@@ -4387,7 +4387,7 @@ function initializeEngine(
           Boolean(command.sceneLayerId) ||
           sceneLayerCompositor?.layerIdForSlot(command.slotId) != null ||
           (sceneLayerCompositor != null &&
-            isOverlayOnlyMeshKind(command.meshKind)) ||
+            isLayerOnlyMeshKind(command.meshKind)) ||
           (sceneLayerCompositor != null &&
             isAmbiguousHudMeshKind(command.meshKind) &&
             !worldPlaySlots.has(command.slotId));
@@ -5352,26 +5352,6 @@ function pendingSceneTextureWork(scene: Scene): string[] {
     }
   }
   return pending;
-}
-
-function isOverlayOnlyMeshKind(meshKind: string | null | undefined): boolean {
-  switch (meshKind) {
-    case "2dcontrol":
-    case "2djoystick":
-    case "2dtexture":
-    case "2dmaterial":
-    case "2dbutton":
-    case "2dpanel":
-    case "2dbackgroundblur":
-    case "2dlayout":
-    case "2dpostprocesspanel":
-    case "2dpainter":
-    case "2dtext":
-    case "2drichtext":
-      return true;
-    default:
-      return false;
-  }
 }
 
 /** World scenes also use these kinds; hold off until spawn classifies the slot. */

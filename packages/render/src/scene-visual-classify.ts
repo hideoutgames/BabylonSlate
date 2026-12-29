@@ -3,8 +3,8 @@
  * origin root and which helper billboard an actor shows. `scene-loader.ts` re-exports the public names.
  */
 import {
-  componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayElementActor, isOverlayLayoutClass,
-  MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, OVERLAY_LAYOUT_CLASSES, overlayButtonHasMaterial, overlayButtons, PORTAL_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
+  componentRenderTransformOf, componentSurface, EDITOR_VISUAL_COMPONENT_CLASS_IDS, type EditorVisualComponentClassId, identitySerializedTransform, isIdentityRenderTransform, isOverlayElementActor, isOverlayLayoutClass,
+  MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, overlayButtonHasMaterial, overlayButtons, PORTAL_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID,
   UNASSIGNED_SCENE_LABEL, UNITS_PER_METRE, waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
 } from "@haptic/core";
@@ -16,57 +16,13 @@ export function stringProp(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-export const VISUAL_COMPONENT_CLASS_IDS = new Set([
-  "2DPainterComponent",
-  ...OVERLAY_LAYOUT_CLASSES,
-  // Its rectangle, invisible, so the 2D box sizes it as it sizes a 2D Panel.
-  POST_PROCESSING_PANEL_CLASS_ID,
-  "DynamicRuntimeMeshComponent",
-  "CableComponent",
-  MIRROR_CLASS_ID,
-  PORTAL_CLASS_ID,
-  "SplineComponent",
-  "GlobalWaterVolumeComponent", "WaterOceanComponent", "WaterLakeComponent", "WaterRiverComponent", "WaterPuddleComponent",
-  "LandscapeComponent",
-  "FoliageComponent",
-  "MeshComponent",
-  "SpriteComponent",
-  "TilemapComponent",
-  "LightComponent",
-  "HemisphericFillLightComponent",
-  "Light2DComponent",
-  "CameraComponent",
-  "RenderTargetCaptureComponent",
-  SPRING_ARM_COMPONENT_CLASS_ID,
-  "AudioComponent",
-  "SkyboxComponent",
-  "Text3DComponent",
-  // Its canvas's preview on a quad (World) or camera-facing (Screen).
-  "LayerComponent",
-  "2DTextComponent",
-  "2DRichTextComponent",
-  "2DJoystickComponent",
-  ...UI_CONTROL_2D_CLASS_IDS,
-  "2DTextureComponent",
-  "2DMaterialComponent",
-  "2DPanelComponent",
-  "2DBackgroundBlurComponent",
-  "2DButtonComponent",
-  "ParticleComponent",
-  "ColliderComponent",
-  "NavMeshComponent",
-  "NavMeshBlockerComponent",
-  "BlockingVolumeComponent",
-  // Editor-only: a Timeline Clip proxy's Outline in the clip asset preview.
-  "TimelineProxyShapeComponent",
-  "WaterRemovalVolumeComponent",
-  "FogVolumeComponent",
-  "DecalComponent",
-  "ReflectionProbeComponent",
-]);
-
-/** The Timeline Clip proxy's Outline is editor-only, so it has no engine descriptor. */
+/** The Timeline Clip proxy's Outline in the clip asset preview is editor-only, so it has no engine descriptor. */
 const EDITOR_SURFACE_COMPONENT_CLASS_ID = "TimelineProxyShapeComponent";
+
+/** What the editor builds a mesh for: a Scene Streaming component's marker is a visual of its own (`visualComponentsOf`). */
+export type EditorVisualClassId = EditorVisualComponentClassId | typeof EDITOR_SURFACE_COMPONENT_CLASS_ID | "SceneStreamingComponent";
+
+export const VISUAL_COMPONENT_CLASS_IDS: ReadonlySet<string> = new Set([...EDITOR_VISUAL_COMPONENT_CLASS_IDS, EDITOR_SURFACE_COMPONENT_CLASS_ID]);
 
 function isEditorOnlyText3D(component: SerializedComponent): boolean {
   return component.classId === "Text3DComponent" && component.properties.editorOnly === true;

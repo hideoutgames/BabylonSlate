@@ -1210,6 +1210,19 @@ index fd246a28148e137932f584b1ba0a625517bf4b42..4d775789c5cf2093921dabe28e0a1a9b
                          }
                      }
                      else {
+diff --git a/Shaders/extractHighlights.fragment.js b/Shaders/extractHighlights.fragment.js
+index 8c5a7b8be60b91d7a9d3f570643a765c56c2ea1d..3a34703c821b1bd5d67e21f5835c0677a16945d4 100644
+--- a/Shaders/extractHighlights.fragment.js
++++ b/Shaders/extractHighlights.fragment.js
+@@ -6,7 +6,7 @@
+ varying vec2 vUV;uniform sampler2D textureSampler;uniform float threshold;uniform float exposure;
+ #define CUSTOM_FRAGMENT_DEFINITIONS
+ void main(void) 
+-{gl_FragColor=texture2D(textureSampler,vUV);float luma=dot(LuminanceEncodeApprox,gl_FragColor.rgb*exposure);gl_FragColor.rgb=step(threshold,luma)*gl_FragColor.rgb;}`;
++{gl_FragColor=texture2D(textureSampler,vUV);float luma=dot(LuminanceEncodeApprox,gl_FragColor.rgb*exposure);gl_FragColor.rgb=float(luma>threshold)*gl_FragColor.rgb;}`;
+ // Sideeffect
+ if (!ShaderStore.ShadersStore[name]) {
+     ShaderStore.ShadersStore[name] = shader;
 diff --git a/Shaders/gpuUpdateParticles.vertex.js b/Shaders/gpuUpdateParticles.vertex.js
 index d9cb5f394ae20745b788fea5a439e67efa62cc8e..2ad8863e1d34c7931565fb5bfac570c901d20239 100644
 --- a/Shaders/gpuUpdateParticles.vertex.js

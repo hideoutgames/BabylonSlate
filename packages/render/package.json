@@ -46,6 +46,7 @@
     "./src/shared-outline-stroke.ts",
     "./src/sky-shader.ts",
     "./src/sprite-batch-block.ts",
+    "./src/surface-facing.ts",
     "./src/surface-tangent-block.ts",
     "./src/test-support/light-block-engine.ts",
     "./src/test-support/node-dom-polyfills.ts",

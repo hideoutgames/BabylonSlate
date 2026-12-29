@@ -2,6 +2,7 @@ import {
   DOCUMENT_CHUNK_ID,
   modelMaterialGuids,
   normalizeModelPayload,
+  sceneComponentAssetGuids,
   type AssetRegistry,
   type IndexedAsset,
   type ModelPayload,
@@ -23,9 +24,7 @@ import {
 import { classIdForGraphPath } from "../services/script-compiler";
 import { texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "./collect-gpu-texture-bytes";
 import {
-  materialAssetGuidsFromScene,
   modelAssetGuidsFromScene,
-  overlayTextureGuidsFromScene,
   playSpritePayloadsFromGuids,
   spriteAssetGuidsFromScene,
 } from "./play-content";
@@ -220,8 +219,8 @@ export async function prepareAssetThumbnailInput(
     return null;
   }
 
-  const materialGuids = new Set(prefab ? materialAssetGuidsFromScene(prefab) : [asset.header.guid]);
-  const textureGuids = new Set(overlayTextureGuidsFromScene(prefab));
+  const materialGuids = new Set(prefab ? sceneComponentAssetGuids(prefab, "Material") : [asset.header.guid]);
+  const textureGuids = new Set(sceneComponentAssetGuids(prefab, "Texture"));
   const modelBytes = new Map<string, Uint8Array>();
   const modelPayloads = new Map<string, ModelPayload>();
   for (const guid of modelAssetGuidsFromScene(prefab)) {

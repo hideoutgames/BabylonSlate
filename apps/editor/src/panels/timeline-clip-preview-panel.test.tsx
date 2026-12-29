@@ -48,6 +48,7 @@ const harness = vi.hoisted(() => {
       harness.content = payload as SerializedTimelineClipAsset;
       return true;
     }),
+    assets: [] as unknown[],
     kind: "timeline-clip-3d" as "timeline-clip-2d" | "timeline-clip-3d",
   };
 });
@@ -68,13 +69,13 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   get openDocuments() {
     return [{ id: DOC, ref: { kind: harness.kind, path: "assets/Swing.timelineclip3d.hasset" }, content: harness.content }];
   },
-  assetRegistry: { generation: 1, list: () => [], getByPath: () => undefined } as never,
+  assetRegistry: { generation: 1, list: () => harness.assets, getByPath: () => undefined } as never,
   applyAssetDocumentChange: harness.applyAssetDocumentChange,
   projectDocument: null,
   collectPlayModelBytes: async () => new Map(),
   collectPlayModelPayloads: async () => new Map(),
-  collectPlayMaterialLibrary: async (scene: SerializedScene) =>
-    ({ documents: new Map(materialGuidsFromScenes([scene]).map((guid) => [guid, {}])), functions: new Map(), textureGuids: [] }),
+  collectPlayMaterialLibrary: async (scene: SerializedScene, _extraScenes?: unknown, extraGuids: readonly string[] = []) =>
+    ({ documents: new Map([...materialGuidsFromScenes([scene]), ...extraGuids].map((guid) => [guid, {}])), functions: new Map(), textureGuids: [] }),
   collectPlayTextureBytes: async () => new Map(),
   collectPlayTexturePixelSizes: () => new Map(),
 })));
@@ -137,6 +138,21 @@ describe("TimelineClipPreviewPanel", () => {
     await waitFor(() => expect(loaded()).toEqual(["rust", "gold"]));
     act(() => tools!.setTimelineUnkeyed(new Map([["look", "moss"]])));
     await waitFor(() => expect(loaded()).toEqual(["rust", "gold", "moss"]));
+  });
+
+  it("reads nothing of what a proxy's Class uses but its preview does not draw", async () => {
+    const asset = (type: string, guid: string, requiredDependencies: string[]) => ({
+      path: `assets/${guid}.hasset`, rootId: "project", header: { guid, type, name: guid, parentClass: "Actor", payload: {}, chunks: [], requiredDependencies, dependencies: requiredDependencies },
+    });
+    // The Door's graph sets a Material when it opens; the clip's proxy of it draws as a Shape.
+    harness.assets = [asset("Class", "Door", ["glow"]), asset("Material", "glow", [])];
+    harness.content = { ...harness.content, proxies: [{ ...harness.content.proxies[0]!, classId: "Door" }] };
+    harness.handle.setMaterialDocuments.mockClear();
+    try {
+      render(<SceneToolsProvider><Probe /><TimelineClipPreviewPanel {...panel} /></SceneToolsProvider>);
+      await waitFor(() => expect(harness.handle.setMaterialDocuments).toHaveBeenCalled());
+      expect([...(harness.handle.setMaterialDocuments.mock.calls.at(-1)![0] as Map<string, unknown>).keys()]).toEqual([]);
+    } finally { harness.assets = []; }
   });
 
   it("moves the proxies with the playhead, and a pick selects the proxy", async () => {

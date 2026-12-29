@@ -261,7 +261,7 @@ const uiNoBabylonNoCapacitor = boundary(
     {
       group: BABYLON_PATTERNS,
       message:
-        "UI packages talk to Babylon through the command bus, not directly.",
+        "UI packages never draw; the editor app does, through functions of @haptic/render.",
     },
     {
       group: CAPACITOR_PATTERNS,
@@ -293,17 +293,47 @@ const playerNoReactNoCapacitor = babylonBoundary(
   ],
 );
 
+const APP_CAPACITOR_GROUP = {
+  group: CAPACITOR_PATTERNS,
+  message: "UI must not call Capacitor directly; go through @haptic/vfs.",
+};
+
 const appNoCapacitor = babylonBoundary(
   "boundary/app",
   ["apps/editor/src/**/*.{ts,tsx}"],
   [
-    {
-      group: CAPACITOR_PATTERNS,
-      message:
-        "UI must not call Capacitor directly; go through @haptic/vfs.",
-    },
+    APP_CAPACITOR_GROUP,
   ],
 );
+
+/**
+ * Editor components and panels, and the hooks they use, draw through functions of `@haptic/render`, so they
+ * construct nothing of Babylon's and call none of its statics. They may name its types. Tests and the browser proof hooks (`src/testing`) build scenes.
+ */
+const APP_BABYLON_MESSAGE = "The editor draws through functions of @haptic/render; import only types from Babylon.";
+const appBabylonTypes = boundary(
+  "boundary/app-babylon-values",
+  ["apps/editor/src/**/*.{ts,tsx}"],
+  [APP_CAPACITOR_GROUP, { group: BABYLON_PATTERNS, allowTypeImports: true, message: APP_BABYLON_MESSAGE }],
+);
+const appNoBabylonValues = {
+  ...appBabylonTypes,
+  rules: {
+    ...appBabylonTypes.rules,
+    // `no-restricted-imports` does not see `import()`, whose path is a string or a template.
+    "no-restricted-syntax": [
+      "error",
+      ...["source.value", "source.quasis.0.value.raw"].map((path) => ({
+        selector: `ImportExpression[${path}=/^@babylonjs\\//]`,
+        message: APP_BABYLON_MESSAGE,
+      })),
+    ],
+  },
+  ignores: [
+    "apps/editor/src/testing/**",
+    "**/*.test.{ts,tsx}",
+  ],
+};
 
 export default defineConfig(
   {
@@ -367,6 +397,7 @@ export default defineConfig(
   ...renderConstructionBans,
   uiNoBabylonNoCapacitor,
   appNoCapacitor,
+  appNoBabylonValues,
   playerNoReactNoCapacitor,
   {
     files: ["apps/desktop/**/*.ts", "apps/player/vite.config.ts", "apps/editor/vite-player-host.ts", "packages/build-config/**/*.ts"],

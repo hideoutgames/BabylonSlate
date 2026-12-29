@@ -5,13 +5,14 @@ import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { applySnapshotTick, createSessionBoundaryClient, endGameWorker, gameLoadControl, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
+import { createSessionBoundaryClient, endGameWorker, gameLoadControl, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
-import { encodeInputEvents } from "@haptic/input";
 import { attachInputCapture } from "@haptic/input/dom";
 import {
   applyRuntimeSourceControl,
   bootRuntimeInProcess,
+  createGameFramePump,
+  createGameSnapshots,
   createSceneSourceHost,
   createRuntimeFromLoad,
   captureConsoleLogs,
@@ -96,8 +97,6 @@ export type PlayerDiagnostic = {
  */
 const MAX_RETAINED_DIAGNOSTICS = 1000;
 const PINNED_DIAGNOSTICS = 100;
-/** The most often an unanswered frame signal is logged, as in Play. */
-const FRAME_STALL_LOG_INTERVAL_MS = 10_000;
 
 export type PlayerStopResult = { diagnostics: PlayerDiagnostic[]; ended: Promise<void> };
 
@@ -429,13 +428,10 @@ function initializePlayer(
     onTouchAxis: (controlId, value) => {
       if (options.previewDiagnostics) input?.setTouchAxis(controlId, value);
       // Stamped with the frame it travels in.
-      else input?.ring.push({ kind: "touchAxis", controlId, value, tick: frames.serial + 1 });
+      else input?.ring.push({ kind: "touchAxis", controlId, value, tick: frames.nextSerial });
     },
     ...viewToRuntimeCallbacks(port),
-    onSharedSnapshotTick: (tickIndex) => {
-      lastWorkerTickIndex = tickIndex;
-      ticks = tickIndex;
-    },
+    onSharedSnapshotTick: (tickIndex) => snapshots.noteTick(tickIndex),
     onRuntimeOutputChanged: (settings) => { runtimeOutput = settings; outputChanged(settings); options.onRenderOutputChanged?.(settings); },
   });
   own(() => { try { handle.dispose(); } finally { onViewReleased(handle.whenReleased()); } });
@@ -587,8 +583,6 @@ function initializePlayer(
     verifySnapshotPublishes: undefined,
   });
 
-  let ticks = 0;
-  let lastWorkerTickIndex = 0;
   let halted = false;
   /** A deliberate Stop runs the game's end: its saves, logs and diagnostics still arrive. Never set by a failure. */
   let ending = false;
@@ -597,26 +591,17 @@ function initializePlayer(
   let finishWorkerStop: (() => void) | undefined;
   let lifecyclePaused = false;
   /** The game's frames, one per presented frame of the view's game-frame cadence, with the input captured since the last. */
-  const frames = new HostFrameDriver({
-    takeInput: (serial) => {
-      if (!input) return null;
-      input.pollGamepads();
-      const drained = input.ring.drain();
-      // Events captured from now on travel with the next frame: the input stamp is the frame serial.
-      input.setTick(serial + 1);
-      return drained.length > 0 ? encodeInputEvents(drained) : null;
-    },
-    onStall: (serial, waitedMs) => {
-      // Logged as editor Play logs it, and no session problem: one slow frame must not open the report at Stop.
-      const now = performance.now();
-      if (now - frameStallLoggedAt < FRAME_STALL_LOG_INTERVAL_MS) return;
-      frameStallLoggedAt = now;
-      options.onConsoleEvent?.({ type: "log", severity: "warning",
-        message: `The game did not answer frame ${serial} within ${Math.round(waitedMs)} ms; it went on with the next frame.` });
-    },
+  const frames = createGameFramePump({
+    view: handle,
+    worker: () => worker,
+    runtime: () => runtime,
+    input: () => input,
+    snapshots: { showFrame: (source) => snapshots.showFrame(source) },
+    stopped: () => halted,
+    // Logged as editor Play logs it, and no session problem: one slow frame must not open the report at Stop.
+    logStall: (message) => options.onConsoleEvent?.({ type: "log", severity: "warning", message }),
+    onSecond: () => emitHudStats(applyPlayerFpsSample(hudStats, handle.scheduler.stats().renderedFps, handle.scheduler.gameFrameIntervalMs())),
   });
-  /** When an unanswered frame was last logged: a worker stuck for seconds logs once, not every 250 ms. */
-  let frameStallLoggedAt = Number.NEGATIVE_INFINITY;
   let acknowledgedPaused = false;
   let editorInputSuppressed = false;
   let inputTransition = 0;
@@ -687,11 +672,15 @@ function initializePlayer(
   let pauseGate: ReturnType<typeof bootRuntimeInProcess>["pauseGate"] | null = null;
   let resetBoot = () => {};
   let hudStats: PlayerHudStats | undefined;
-  let snapBuf = new Float32Array(snapshotFloatCount(256));
-  // In-process Scene markers wait for a complete Actor pose, as the worker
-  // transport holds them; a missed copy defers readiness instead of losing it.
-  const heldRealized: Array<{ type: string } & Record<string, unknown>> = [];
-  own(() => { halted = true; handle.attachGameFrames(null); frames.attach(null); });
+  /** What the game shows: every snapshot goes to the view, and an in-process load is ready with the pose that shows it. */
+  const snapshots = createGameSnapshots<{ type: string } & Record<string, unknown>>({
+    view: handle,
+    deliver: (command) => {
+      sceneReadiness.receive(command);
+      streamReadiness.receive(command);
+    },
+  });
+  own(() => { halted = true; frames.stop(); });
   own(() => resetBoot());
   own(() => pauseGate?.reset());
   own(() => detachLifecycle());
@@ -1203,22 +1192,24 @@ function initializePlayer(
         // The game's own pause alone: the runtime holds a hidden page's under its own reason.
         pauseGate?.setPaused(consolePaused);
         worker?.postControl({ type: "setPaused", paused: consolePaused });
-        // The pause reset the runtime's input: send the pads again, so a held stick moves the game at once.
-        if (!paused) input?.resyncGamepads();
+        if (!paused) {
+          // The pause reset the runtime's input: send the pads again, so a held stick moves the game at once.
+          input?.resyncGamepads();
+          // The game's time stood still: the first frame back carries none, as in Play.
+          frames.resetClock();
+        }
       }
     }
     consoleHost.receive(command);
     options.onConsoleEvent?.(command);
-    if (command.type === "snapshotLayout" && runtime)
-      snapBuf = new Float32Array(snapshotFloatCount(Number(command.capacity)));
+    if (command.type === "snapshotLayout" && runtime) snapshots.resize(Number(command.capacity));
     if (command.type === "snapshotLayout")
       handle.applyCommand(command as never);
     applyPlayerEngineCommand(handle, command);
     const realized = (command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized" ||
       command.type === "sceneBegan" || command.type === "sceneStreamBegan") && runtime;
-    if (realized && !runtime!.copySnapshot(snapBuf)) heldRealized.push(command);
+    if (realized) snapshots.mark(runtime!, command);
     else {
-      if (realized) handle.pushSnapshot(snapBuf);
       sceneReadiness.receive(command);
       streamReadiness.receive(command);
     }
@@ -1234,7 +1225,7 @@ function initializePlayer(
       emitHudStats(
         applyWorkerPlayerStats(hudStats, {
           // A dropped snapshot must not leave the count behind the simulation.
-          ticks: typeof command.tickIndex === "number" ? command.tickIndex : lastWorkerTickIndex,
+          ticks: typeof command.tickIndex === "number" ? command.tickIndex : snapshots.tick,
           fps: Number(command.fps ?? 0),
           scriptMs: Number(command.scriptMs ?? 0),
           physicsMs: Number(command.physicsMs ?? 0),
@@ -1282,22 +1273,9 @@ function initializePlayer(
     worker.onCommand((cmd) => onCommand(cmd as never));
     worker.onSnapshot((buffer) => {
       if (halted) return;
-      lastWorkerTickIndex = applySnapshotTick(
-        lastWorkerTickIndex,
-        buffer,
-      );
-      ticks = lastWorkerTickIndex;
-      handle.pushSnapshot(buffer);
+      snapshots.receive(buffer);
     });
-    worker.onSnapshotNotify?.((frameId) => {
-      if (halted) return;
-      handle.notifySharedSnapshot?.(frameId);
-    });
-    worker.onFrameDone((serial, frameId) => {
-      if (halted) return;
-      handle.releaseSnapshotFrame(frameId);
-      frames.frameDone(serial);
-    });
+    frames.listen(worker);
     worker.postControl(loadControl);
     publishAssetStates();
     for (const control of packedBootControls(content, game.scripts)) {
@@ -1345,49 +1323,9 @@ function initializePlayer(
     },
   });
   own(releaseUnlock);
-  let fpsWindowStart = performance.now();
-  const sampleFrameStats = () => {
-    const now = performance.now();
-    if (now - fpsWindowStart < 1000) return;
-    emitHudStats(applyPlayerFpsSample(hudStats, handle.scheduler.stats().renderedFps, handle.scheduler.gameFrameIntervalMs()));
-    fpsWindowStart = now;
-  };
-  const frameTarget: HostFrameTarget = worker ? {
-    synchronous: false,
-    send: (signal) => {
-      worker?.postFrame(signal);
-      sampleFrameStats();
-    },
-  } : {
-    synchronous: true,
-    // In-process, the frame runs before the view samples: the frame shows the logic it just ran.
-    send: (signal) => {
-      const rt = runtime;
-      if (halted || !rt) return;
-      if (signal.input) rt.pushInputBuffer(signal.input);
-      // Like the worker, a throwing frame is reported and the next frame still runs. A frame can also halt the
-      // player, which disposes the view.
-      try { rt.frame(signal.deltaSeconds, { frameTimeMs: signal.frameTimeMs }); }
-      catch (error) { if (!halted) rt.reportError(error); }
-      if (halted || runtime !== rt) return;
-      if (rt.copySnapshot(snapBuf)) {
-        lastWorkerTickIndex = applySnapshotTick(lastWorkerTickIndex, snapBuf);
-        ticks = lastWorkerTickIndex;
-        handle.pushSnapshot(snapBuf);
-        for (const command of heldRealized.splice(0)) {
-          sceneReadiness.receive(command);
-          streamReadiness.receive(command);
-        }
-      }
-      sampleFrameStats();
-    },
-  };
-  input.setTick(frames.serial + 1);
-  frames.attach(frameTarget);
-  handle.attachGameFrames(frames);
+  frames.start();
   if (!halted) {
     detachLifecycle = attachLifecyclePause((paused) => {
-      const wasPaused = lifecyclePaused;
       lifecyclePaused = paused;
       if (boundaryClient) {
         handle.setPaused(true);
@@ -1402,7 +1340,6 @@ function initializePlayer(
       }
       // The app in the background runs no frames; the first frame back carries no elapsed time.
       frames.setSuspended(paused);
-      if (!paused && wasPaused) fpsWindowStart = performance.now();
     });
   }
   // While the view holds for shaders that are still compiling the game's time waits, as for a blocking load, but its input does not.
@@ -1484,7 +1421,7 @@ function initializePlayer(
         },
         own,
       } satisfies PlayerPreviewDiagnosticPorts } : {}),
-      ticks: () => ticks,
+      ticks: () => snapshots.tick,
       rendering: () => halted ? null : handle.renderDiagnostics(),
       scalability: () => handle.scalabilityStatus?.(),
       shadowDiagnostics: () => halted ? null : captureShadowDiagnostics(handle.scene, { host: "player", meshes: handle.scene.meshes }),

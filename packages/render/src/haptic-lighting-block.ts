@@ -46,6 +46,7 @@ import { spatialEffectsUnsupported } from "./spatial-effects";
 import { isWaterSurfaceMesh } from "./water-surface-block";
 import { waterDebugOff } from "./water-debug";
 import { shadowAtlasTexture } from "./shadow-atlas";
+import { surfaceFrontFacing } from "./surface-facing";
 import { GEOMETRY_PASS_WITHOUT_COLOR, isGeometryPassWithoutColor } from "./geometry-surface-output-block";
 
 interface EnvironmentUboEntry {
@@ -576,6 +577,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
       specular: this.specular.isConnected ? this.specular.associatedVariableName : "0.5",
       roughness: this.roughness.associatedVariableName,
       environmentInfluence: this.environmentInfluence.isConnected ? this.environmentInfluence.associatedVariableName : "1.0",
+      frontFacing: surfaceFrontFacing(state),
     }, {
       diffuseDirect: this.diffuseDirect.associatedVariableName,
       specularDirect: this.specularDirect.associatedVariableName,

@@ -12,13 +12,13 @@ import {
   createDefaultTilemapPayload,
   createDefaultTilesetPayload,
   normalizeTilemapPayload,
+  sceneComponentAssetGuids,
 } from "@haptic/assets";
 import {
   collectPlayScriptDocuments,
   collectAnimGraphCompileDocuments,
   playSpritePayloadsFromGuids,
   spriteAssetGuidsFromScene,
-  skyboxFaceGuidsFromScene,
   environmentTextureGuidsFromScenes,
   postProcessTextureGuidsFromScenes,
   materialInstanceTextureGuidsFromScenes,
@@ -28,13 +28,11 @@ import {
   modelAssetGuidsFromScene,
   modelGuidsForPlayRetarget,
   modelSlotMaterialGuidsFromPayloads,
-  materialAssetGuidsFromScene,
   postProcessMaterialGuidsFromScene,
   materialGuidsFromScenes,
   playMaterialGuidsFromSources,
   playSceneByGuid,
   materialClosureFromGuids,
-  overlayTextureGuidsFromScene,
 } from "./play-content";
 import { sceneViewportFonts } from "./scene-viewport-assets";
 
@@ -292,7 +290,7 @@ describe("scene-referenced Play content", () => {
 
   it("collects override skybox face texture guids and skips engine defaults", () => {
     const scene = createDefaultScene();
-    expect(skyboxFaceGuidsFromScene(scene)).toEqual([]);
+    expect(sceneComponentAssetGuids(scene, "SkyboxFace")).toEqual([]);
     const skybox = scene.actors.find((actor) => actor.id === "actor-skybox");
     expect(skybox).toBeDefined();
     skybox!.components[0]!.properties.faces = {
@@ -303,7 +301,7 @@ describe("scene-referenced Play content", () => {
       ny: null,
       nz: null,
     };
-    expect(skyboxFaceGuidsFromScene(scene)).toEqual(["tex-right", "tex-front"]);
+    expect(sceneComponentAssetGuids(scene, "SkyboxFace")).toEqual(["tex-right", "tex-front"]);
   });
   it("collects distinct environment cubes from the active and destination scene library", () => {
     const active = createDefaultScene();
@@ -336,7 +334,7 @@ describe("scene-referenced Play content", () => {
         ],
       }),
     );
-    expect(materialAssetGuidsFromScene(scene)).toEqual(["mat-rock", "mat-runtime"]);
+    expect(sceneComponentAssetGuids(scene, "Material")).toEqual(["mat-rock", "mat-runtime"]);
   });
 
   it("collects landscape materials and every Model and material in mixed foliage strokes", () => {
@@ -349,7 +347,7 @@ describe("scene-referenced Play content", () => {
       ] } },
     ] })];
     expect(modelAssetGuidsFromScene(scene)).toEqual(["oak", "pine"]);
-    expect(materialAssetGuidsFromScene(scene)).toEqual(["terrain", "leaves"]);
+    expect(sceneComponentAssetGuids(scene, "Material")).toEqual(["terrain", "leaves"]);
   });
 
   it("loads Text Materials referenced by plain and rich SceneLayer labels", () => {
@@ -358,7 +356,7 @@ describe("scene-referenced Play content", () => {
       { id: "plain", classId: "2DTextComponent", properties: { materialGuid: "plain-fill" } },
       { id: "rich", classId: "2DRichTextComponent", properties: { materialGuid: "rich-fill" } },
     ] })];
-    expect(materialAssetGuidsFromScene(scene)).toEqual(["plain-fill", "rich-fill"]);
+    expect(sceneComponentAssetGuids(scene, "Material")).toEqual(["plain-fill", "rich-fill"]);
   });
 
   it("collects post-process stack guids in authored order, including disabled entries", () => {
@@ -422,7 +420,7 @@ describe("scene-referenced Play content", () => {
       },
     };
     const guids = [
-      ...materialAssetGuidsFromScene(scene),
+      ...sceneComponentAssetGuids(scene, "Material"),
       ...postProcessMaterialGuidsFromScene(scene),
     ];
     expect(materialClosureFromGuids(guids, (guid) => docs[guid] ?? null)).toMatchObject({
@@ -513,12 +511,12 @@ describe("SceneLayer Play collection", () => {
       }),
     );
     const scenes = [sceneLayerToEditorScene(layer)];
-    expect(overlayTextureGuidsFromScene(scenes[0])).toEqual([
+    expect(sceneComponentAssetGuids(scenes[0], "Texture")).toEqual([
       "tex-banner",
       "tex-inline",
     ]);
     expect(sceneViewportFonts(scenes[0]!)).toEqual([["font-hud", "bitmap"]]);
-    expect(materialAssetGuidsFromScene(scenes[0])).toEqual(["mat-background", "mat-joystick", "mat-unlit", "mat-normal", "mat-pressed"]);
+    expect(sceneComponentAssetGuids(scenes[0], "Material")).toEqual(["mat-background", "mat-joystick", "mat-unlit", "mat-normal", "mat-pressed"]);
     expect(spriteAssetGuidsFromScene(scenes[0])).toEqual(["sprite-hud"]);
   });
 });
@@ -542,7 +540,7 @@ it("loads the Texture of a Sprite made from one for the editor's views", () => {
     { id: "body", classId: "SpriteComponent", properties: { assetGuid: "texture-sprite:robot-texture" } },
     { id: "hat", classId: "SpriteComponent", properties: { assetGuid: "hat-sprite" } },
   ] })];
-  expect(overlayTextureGuidsFromScene(scene)).toEqual(["robot-texture"]);
+  expect(sceneComponentAssetGuids(scene, "Texture")).toEqual(["robot-texture"]);
 });
 
 it("prepares retained surface textures only for the current component assignment", () => {
@@ -573,7 +571,7 @@ it("loads a Decal's Material, and the Textures of its own Material values, for P
 describe("SceneLayer control dependencies", () => {
   it("loads assigned control visuals for Play", () => {
     const scene = { ...createDefaultScene(), actors: [createActor("switch", "Switcher", { components: [{ id: "slider", classId: "2DSliderComponent", properties: { trackMaterialGuid: "track-material", thumbTextureGuid: "thumb-texture" } }] })] };
-    expect(overlayTextureGuidsFromScene(scene)).toEqual(["thumb-texture"]);
+    expect(sceneComponentAssetGuids(scene, "Texture")).toEqual(["thumb-texture"]);
     expect(materialGuidsFromScenes([scene])).toEqual(["track-material"]);
   });
 });

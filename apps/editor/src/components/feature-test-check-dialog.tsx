@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { EngineStore } from "@babylonjs/core/Engines/engineStore";
-import type { Effect } from "@babylonjs/core/Materials/effect";
 import { CollectionCounter } from "@haptic/debugger";
 import { markSessionTrail } from "@haptic/core";
-import { estimateTextureMemory, isEngineContextLost, observeFrameTasks, renderChangeJournalStats } from "@haptic/render";
+import { isEngineRenderLoop, isRenderingContextLost, observeFrameTasks, sceneHoldings, shaderHoldings, textureHoldings } from "@haptic/render";
 import { getHostDeviceState, getHostMemoryStats, holdScreenAwake, onHostDeviceStateChange, type HostMemoryStats } from "@haptic/vfs";
 import { NumberField } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -90,16 +87,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     const abort = () => { clearTimeout(timer); reject(signal.reason); };
     signal.addEventListener("abort", abort, { once: true });
   });
-}
-
-/** Whether an animation frame callback is an Engine's render loop (Babylon's bound render function). */
-function isRenderCallback(callback: unknown): boolean {
-  // Indexed: asked for every animation frame callback while a Check runs, so it makes no iterator.
-  const engines = EngineStore.Instances;
-  for (let index = 0; index < engines.length; index++) {
-    if ((engines[index] as unknown as { _boundRenderFunction?: unknown })._boundRenderFunction === callback) return true;
-  }
-  return false;
 }
 
 /**
@@ -193,41 +180,10 @@ const RESUME_DELAY_MS = 2_000;
 /** How often a running check samples what the editor holds, so a crash's report shows memory climbing. */
 const RESOURCE_SAMPLE_MS = 2_000;
 
-/** Shader programs every Engine holds that are still compiling: a Breakdown step samples only once none are. */
-function compilingEffects(): number {
-  let compiling = 0;
-  for (const engine of EngineStore.Instances) {
-    const compiled = (engine as AbstractEngine & { _compiledEffects?: Record<string, Effect> })._compiledEffects ?? {};
-    for (const effect of Object.values(compiled)) if (!effect.isReady()) compiling += 1;
-  }
-  return compiling;
-}
-
-/** Textures every Engine holds now, and their estimated GPU bytes. */
-function engineTextureMemory(): { textures: number; bytes: number } {
-  let textures = 0;
-  let bytes = 0;
-  for (const engine of EngineStore.Instances) {
-    const memory = estimateTextureMemory(engine);
-    textures += memory.textures;
-    bytes += memory.bytes;
-  }
-  return { textures, bytes };
-}
-
 /** Shader programs, textures and memory every Engine holds now, and the Play view's drawn and held frames. */
 async function sampleCheckResources(atMs: number, step: string): Promise<FeatureTestCheckResources> {
-  let effects = 0;
-  let compiling = 0;
-  for (const engine of EngineStore.Instances) {
-    // Babylon 9.40 keeps every compiled Effect in `_compiledEffects` until it is released.
-    const compiled = (engine as AbstractEngine & { _compiledEffects?: Record<string, Effect> })._compiledEffects ?? {};
-    for (const effect of Object.values(compiled)) {
-      effects += 1;
-      if (!effect.isReady()) compiling += 1;
-    }
-  }
-  const { textures, bytes: textureBytes } = engineTextureMemory();
+  const { effects, compiling } = shaderHoldings();
+  const { textures, bytes: textureBytes } = textureHoldings();
   const presentation = playProbes.get(PLAY_PROBE_KEY)?.snapshot().rendering?.presentation;
   const [host, device] = await Promise.all([getHostMemoryStats().catch(() => null), getHostDeviceState()]);
   return {
@@ -240,31 +196,6 @@ async function sampleCheckResources(atMs: number, step: string): Promise<Feature
     ...sceneHoldings(),
     recordChars: unfinishedCheckChars(),
   };
-}
-
-/**
- * What every Engine's Scenes hold (their mesh, Material and texture lists' lengths) and their render change journals
- * (entries, and the slowest reader's lag): counts the sampler reads, no walk of the objects.
- */
-function sceneHoldings(): Pick<FeatureTestCheckResources, "sceneObjects" | "changeJournal"> {
-  const objects = { meshes: 0, materials: 0, textures: 0 };
-  const journal = { entries: 0, maxLag: 0 };
-  let scenes = 0;
-  let journals = 0;
-  for (const engine of EngineStore.Instances) {
-    for (const scene of engine.scenes) {
-      scenes += 1;
-      objects.meshes += scene.meshes.length;
-      objects.materials += scene.materials.length;
-      objects.textures += scene.textures.length;
-      const stats = renderChangeJournalStats(scene);
-      if (!stats) continue;
-      journals += 1;
-      journal.entries += stats.entries;
-      journal.maxLag = Math.max(journal.maxLag, stats.maxLag);
-    }
-  }
-  return { sceneObjects: scenes ? objects : null, changeJournal: journals ? journal : null };
 }
 
 /** The native host's memory counters in a check's terms. */
@@ -378,16 +309,16 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
       startPlay: () => playRef.current.requestPlay({ saveChoice: "skip" }),
       play: () => playProbes.get(PLAY_PROBE_KEY),
       sessionIdle: () => playRef.current.sessionOwner.canStart(),
-      renderingContextLost: () => EngineStore.Instances.some((engine) => !engine.isDisposed && isEngineContextLost(engine)),
+      renderingContextLost: isRenderingContextLost,
       onSessionClosed: onPlaySessionClosed,
       sampleFrames,
-      compiling: compilingEffects,
+      compiling: () => shaderHoldings().compiling,
       hostMemory: async () => hostMemoryOf(await getHostMemoryStats()),
       sceneHoldings,
       ...(automatedRef.current ? { savePicture: (name: string, picture: Blob) => automatedRef.current!.savePicture(name, picture) } : {}),
       hostState: getHostDeviceState,
       onHostStateChange: onHostDeviceStateChange,
-      textureBytes: () => engineTextureMemory().bytes,
+      textureBytes: () => textureHoldings().bytes,
       markTrail: (stage) => markSessionTrail(`check: ${stage}`),
       now: () => performance.now(),
       sleep,
@@ -396,7 +327,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
         setPhase({ kind: "running", message });
         automatedRef.current?.progress(message);
       },
-      attributeFrames: () => installFrameAttribution({ isRenderCallback, observeFrameTasks, workers: liveGameWorkers }),
+      attributeFrames: () => installFrameAttribution({ isRenderCallback: isEngineRenderLoop, observeFrameTasks, workers: liveGameWorkers }),
       ...(typeof FinalizationRegistry === "undefined" ? {} : { countCollections: () => new CollectionCounter() }),
       cpuSyntheticLoad: () => runCpuSyntheticLoad(() => performance.now()),
     };

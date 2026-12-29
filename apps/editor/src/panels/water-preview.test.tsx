@@ -15,7 +15,7 @@ type MaterialLibraryResult = { documents: Map<string, unknown>; functions: Map<s
 
 /**
  * The render package is replaced at its scene/mesh boundary: each preview scene is a real Babylon scene on a
- * NullEngine (so the panel's own light works), and the mesh calls record what the panel builds and applies.
+ * NullEngine, and the mesh calls record what the panel builds and applies.
  */
 const harness = vi.hoisted(() => ({
   documents: [] as OpenDocument[],
@@ -60,6 +60,7 @@ vi.mock("@haptic/render", async () => {
       return true;
     },
     setSceneWaterTime: () => {},
+    stageWaterPreview: () => {},
     setSceneRenderSettings: (scene: unknown, settings: Record<string, unknown>) => { harness.renderSettings.push({ scene, settings }); },
     MaterialLibrary: class {
       acquire(_scene: unknown, guid: string) {

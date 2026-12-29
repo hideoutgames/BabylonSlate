@@ -238,7 +238,7 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 
 ## Object model
 
-- `Object` is the root class (TypeScript `EngineObject`: guid, class, variables, `OnCreation` / `OnTick` / `OnDestroyed`); `Actor` adds transform, component tree, world membership, spawn/destroy; `ActorComponent` attaches to an Actor with its own tick and is the component scripting host (each attachment its own object).
+- `Object` is the root class (TypeScript `EngineObject`: guid, class, variables, the hooks `onCreation` / `onTick` / `onDestroyed`); `Actor` adds transform, component tree, world membership, spawn/destroy; `ActorComponent` attaches to an Actor with its own tick and is the component scripting host (each attachment its own object).
 - `GameInstance`: one per session from Project Settings; On Init / Tick / End (End only on application stop, never `changeScene`) plus scene loading events.
 - Subsystems are engine-created singletons: every leaf GameSubsystem lives for the session and wraps the Game Instance lifecycle; every leaf SceneSubsystem lives with each main Scene (never streamed sub-scenes or SceneLayers). Created in class-id order with fixed guids, no registration list; graphs reach them with pure **Get `<ClassId>`** nodes.
 - Engine components are listed in [engine-components.ts](../../packages/core/src/engine-components.ts) with their world/overlay placement. Colliders cover 3D and 2D shapes; the scene's physics world decides which apply.

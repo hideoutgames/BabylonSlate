@@ -73,6 +73,7 @@ const SHAPES: readonly Shape[] = [
   { name: "turned, morph target that bends the surface", tangent: along(40, 1), through: "bending morph" },
   { name: "turned, lattice", tangent: along(40, 1), through: "lattice" },
   { name: "turned, lattice that mirrors", tangent: along(40, 1), through: "mirroring lattice" },
+  { name: "no tangents, lattice that mirrors", tangent: null, through: "mirroring lattice" },
 ];
 /** Two bones hold every vertex, the second bent this far from its bind pose about an axis of no one's own. */
 const BEND = Matrix.RotationAxis(new Vector3(0.3, 1, 0.2).normalize(), -70 * Math.PI / 180);
@@ -290,14 +291,18 @@ export function runNormalMapLitProof() {
     const sun = new DirectionalLight("sun", new Vector3(0, 0, 1), scene);
     const results: { name: string; shown: number[]; expected: number[]; unturned: number[] }[] = [];
     for (const [tangents, tangent] of [["no tangents", null], ["turned", along(40, 1)]] as const) {
-      for (const scale of [1, -1]) for (const behind of [false, true]) {
-        const name = `${tangents}${scale < 0 ? ", scale -1" : ""}, ${behind ? "back" : "front"}`;
+      for (const mirror of ["", ", scale -1", ", lattice that mirrors"]) for (const behind of [false, true]) {
+        const name = `${tangents}${mirror}, ${behind ? "back" : "front"}`;
+        const caged = mirror === ", lattice that mirrors";
         const mesh = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
         if (tangent) mesh.setVerticesData(VertexBuffer.TangentKind, Array.from({ length: mesh.getTotalVertices() }, () => tangent).flat());
-        mesh.scaling.x = scale;
+        if (mirror === ", scale -1") mesh.scaling.x = -1;
         mesh.rotation.set(0.15, behind ? Math.PI + 0.1 : 0.1, 0.5);
         mesh.material = lit.material;
-        const outward = Vector3.FromArray(bentNormal(tangent ?? OWN, mesh.computeWorldMatrix(true)));
+        // The same mirror, by the cage instead of the mesh's scale: both are to be lit alike.
+        if (caged) setMeshLatticeDeformer(mesh, cage(MIRROR));
+        const world = mesh.computeWorldMatrix(true);
+        const outward = Vector3.FromArray(bentNormal(tangent ?? OWN, caged ? MIRROR.multiply(world) : world));
         const expected = behind ? outward.negate() : outward;
         const side = Vector3.Cross(expected, new Vector3(0, 1, 0)).normalize(), up = Vector3.Cross(side, expected);
         const toSuns = [0, 1, 2].map((index) => {
@@ -321,6 +326,7 @@ export function runNormalMapLitProof() {
         const flat = Vector3.TransformNormal(new Vector3(0, 0, -1), mesh.getWorldMatrix()).normalize();
         const unturned = outward.subtract(flat.scale(2 * Vector3.Dot(outward, flat)));
         results.push({ name, shown: shown.asArray(), expected: expected.asArray(), unturned: unturned.asArray() });
+        if (caged) disposeMeshLatticeDeformer(mesh);
         mesh.dispose();
       }
     }

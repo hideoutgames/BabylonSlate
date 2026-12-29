@@ -115,6 +115,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/pixel-art-shimmer-proof").then((proof) => Object.assign(window, { __pixelArtProof: proof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("nearestTexturesProof")) {
   void import("./testing/nearest-textures-proof").then(({ runNearestTexturesProof }) => Object.assign(window, { __nearestTexturesProof: runNearestTexturesProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("bloomThresholdProof")) {
+  void import("./testing/bloom-threshold-proof").then(({ runBloomThresholdProof }) => Object.assign(window, { __bloomThresholdProof: runBloomThresholdProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterCutProof")) {
   void import("./testing/water-cut-proof").then(({ runWaterCutProof }) => Object.assign(window, { __waterCutProof: runWaterCutProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterCoverageProof")) {
