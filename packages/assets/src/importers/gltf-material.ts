@@ -281,6 +281,12 @@ export function importedGltfMaterial(
   if (normal) {
     const unpack = add("normal-map", "shading.normalMap", { "default:strength": [number(record(source.normalTexture).scale, 1)] });
     wire(normal, "rgb", unpack, "packed");
+    // The map's red and green point along the UV it lies in: another UV set, a turn or a mirroring scale turns them.
+    // Tiling and an offset do not, so those stay with the mesh's own UV, whose directions a model's tangents follow.
+    const reference = record(source.normalTexture), motion = motions?.get(reference);
+    const { texCoord, rotation, scale } = textureCoordinates(reference, motion);
+    const uv = uvSource(reference);
+    if (uv && (texCoord !== 0 || rotation !== 0 || scale.some((value) => value < 0) || (motion?.rotation && trackMoves(motion.rotation)))) wire(uv.node, uv.pin, unpack, "uv");
     wire(unpack, "normal", "output", "normal");
   }
   arrange(doc);
