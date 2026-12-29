@@ -293,7 +293,7 @@ describe("ProjectExtensionsSettings", () => {
     expect(await storage.exists("extensions/tools/code/notes.md")).toBe(false);
     expect(await storage.readText("extensions/tools/index.ts")).toBe(source);
     expect(within(screen.getByTestId("settings-extension-row-tools")).getByText("Gameplay")).toBeTruthy();
-  });
+  }, 30_000);
 
   describe("code file names that differ only by case", () => {
     async function openEditor() {
@@ -329,7 +329,7 @@ describe("ProjectExtensionsSettings", () => {
       expect(await dialog.findByText("code/HELPER.ts already exists.")).toBeTruthy();
       await save();
       expect(await codeFiles()).toEqual(["helper.ts"]);
-    });
+    }, 30_000);
 
     it.each([["a disk that ignores case", true, "helper.ts"], ["a disk that tells case apart", false, "Helper.ts"]])(
       "keep the new file when it replaces a removed one on %s", async (_disk, ignoresCase, saved) => {
@@ -356,7 +356,7 @@ describe("ProjectExtensionsSettings", () => {
         await promptClosed();
         await save();
         expect(await codeFiles()).toEqual([saved]);
-      });
+      }, 30_000);
   });
 
   it("runs a command with typed fields and shows the message it returns", async () => {

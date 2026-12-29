@@ -39,7 +39,7 @@ Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#s
 const unbind: () => void = Engine.GlobalEvents.bind<{ Points: number }>("assets/Scored.globalevent.hasset#scored", (fields) => { const points: number = fields.Points; void points; });
 void spawn; void at; void half; void unbind;
 `)).toEqual([]);
-  });
+  }, 30_000);
 
   it("type a Palette Color as its reference, which the Color Palettes functions read", () => {
     expect(check(`

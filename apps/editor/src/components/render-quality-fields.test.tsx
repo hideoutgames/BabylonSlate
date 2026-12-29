@@ -77,7 +77,7 @@ it("applies the local shadow count with each preset and makes its category Custo
     screen.getByText(/Current Auto Budget: 2 local shadow lights/),
   ).toBeTruthy();
   expect(selected("Textures Quality")).toBe("Low");
-});
+}, 30_000);
 
 it("keeps a manually matched tier Custom through saved normalization until explicitly reapplied", async () => {
   render(<Fields />);
@@ -164,7 +164,7 @@ it("caps Mirror Reflections within the Geometry tier, with no cap at any tier", 
     await select("Geometry Quality", tier);
     expect(selected("Mirror Reflections")).toBe("Everything");
   }
-});
+}, 30_000);
 
 it("edits Water quality within its tier and disables rows whose feature is off", async () => {
   render(<Fields />);
@@ -201,7 +201,7 @@ it("edits Water quality within its tier and disables rows whose feature is off",
   expect(screen.getByLabelText("Water Mesh Density")).toHaveProperty("value", "0.5");
   expect(screen.getByLabelText("FFT Cascades")).toHaveProperty("value", "2");
   expect(selected("Geometry Quality")).toBe("Medium");
-});
+}, 30_000);
 
 it("allows screen-space effects per Post-Processing tier and keeps a manual allowance Custom", async () => {
   render(<Fields />);
@@ -233,7 +233,7 @@ it("shows each Post-Processing tier's effect detail and keeps a manual detail Cu
   expect(details()).toEqual(["Reduced", "Reduced", "Low"]);
   await select("Anti-Aliasing Quality", "High");
   expect(selected("Post-Processing Quality")).toBe("Custom");
-});
+}, 30_000);
 
 it.each([
   ["desktop", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"],

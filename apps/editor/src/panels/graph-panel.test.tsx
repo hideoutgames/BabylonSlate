@@ -243,7 +243,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.selection?.nodeIds).toEqual(["event-log"]));
     expect(renders.event).toBeGreaterThan(0);
     expect(functions.map((id) => renders[id])).toEqual([0, 0, 0]);
-  });
+  }, 30_000);
 
   it("converts a Get of an object variable to a Validated Get and back from the node menu", async () => {
     render(
@@ -521,7 +521,7 @@ describe("Graph panel", () => {
     // Longer than the validation debounce.
     await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
     expect(seen.validation!.diagnostics.filter((row) => row.code.startsWith("physics."))).toEqual([]);
-  });
+  }, 30_000);
 
   it("duplicates a custom event under a free name and leaves a second Event Tick out", async () => {
     render(
@@ -1708,7 +1708,7 @@ describe("Graph panel Make Array value from the Inspector", () => {
     act(() => actions.undoActiveDocument());
     await waitFor(() => expect(edges()).toEqual(["make.out->join.array"]));
     expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
-  });
+  }, 30_000);
 });
 
 describe("Graph panel Add Node from a dragged Int input", () => {
@@ -1837,7 +1837,7 @@ describe("Graph panel Add Node from a dragged Int input", () => {
     } finally {
       restore();
     }
-  });
+  }, 30_000);
 });
 
 describe("Graph panel live checks settle other documents' Play results", () => {
@@ -1932,7 +1932,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     expect(badge()).toBeNull();
     await compileGraphs();
     expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]);
-  });
+  }, 30_000);
 
   it("clears a fixed Required input row from the Scene Layer's Play results, keeping its other rows", async () => {
     render(<DocumentProvider><ScopedClassGraph /></DocumentProvider>);

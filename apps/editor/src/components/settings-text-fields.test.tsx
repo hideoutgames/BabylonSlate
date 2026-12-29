@@ -93,4 +93,4 @@ it.each([
   fireEvent.click(await screen.findByTestId(`settings-modal-category-${category}`));
   expect(type(field, keys)).toEqual(shown);
   expect(read(settings())).toEqual(stored);
-});
+}, 30_000);

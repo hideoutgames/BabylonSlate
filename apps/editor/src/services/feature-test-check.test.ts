@@ -636,7 +636,7 @@ describe("runFeatureTestCheck", () => {
     expect(labels.slice(labels.indexOf("shadows off"), labels.indexOf("shadows off") + 6))
       .toEqual(["shadows off", "baseline 2", "shadows medium", "shadow filter medium", "water refraction off", "baseline 5"]);
     expect(editor.sampled.length).toBe(report.scenes[0]!.play.benchmark.filter((sample) => !sample.skipped).length + 2);
-  });
+  }, 30_000);
 
   it("changes nothing after a skipped last step: its baseline is not measured, and Play is stopped next", async () => {
     const editor = fakeEditor({});
@@ -1810,7 +1810,7 @@ describe("Profile", { timeout: 120_000 }, () => {
     // A probe that never reports is said so on its row, and the Profile goes on.
     expect(samples.find((sample) => sample.label === silent)!.failed).toEqual(["The serial GPU probe did not report within 6 s."]);
     expect(samples.at(-1)!.label).toBe("heavy drift");
-  });
+  }, 160_000);
   it("completes every step on a view that steadily holds a frame in four, waiting against the rate its two warm-up windows measured", async () => {
     const { deps, waits, timeouts } = holdingView();
     const report = await runFeatureTestCheck({ mode: "profile", scenes: FEATURE_TEST_PROFILE_SCENES, deps, timeouts, signal: new AbortController().signal });

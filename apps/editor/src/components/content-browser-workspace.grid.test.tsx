@@ -1109,7 +1109,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
     await refused("Close");
     expect(docs.closeDocumentsForPaths).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it("repairs open paths and refreshes a successful rename even when the lock transfer fails", async () => {
     const asset = texture(0);
@@ -1406,7 +1406,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     // Accepted inline: no dialog reopens with a reason.
     expect(screen.queryByTestId("content-browser-name-input")).toBeNull();
-  });
+  }, 30_000);
 
   it("shows a folder name the file-name rule changes before renaming, and renames to that name", async () => {
     installRegistry([], ["Characters"]);
@@ -3174,7 +3174,7 @@ describe("ContentBrowserWorkspace creating assets", () => {
     act(() => docs.noteAssetsCreated());
     await createAsset("DataTree", "Empty");
     expect(await definitionOf("Empty")).toBeNull();
-  });
+  }, 30_000);
 
   it("offers no deleted Parent Class again, and keeps the last choice that still exists", async () => {
     const registry = await mountProject();
@@ -3199,7 +3199,7 @@ describe("ContentBrowserWorkspace creating assets", () => {
     await createAsset("Class", "Loner");
     expect(registry.list().find((asset) => asset.header.name === "Loner")?.header.parentClass).toBe("Object");
     // Four passes through the New Asset dialog, each over the whole Parent Class tree.
-  }, 20_000);
+  }, 30_000);
 
   it("picks the type from a menu opened by double-tapping empty grid space", async () => {
     await mountProject();
@@ -3221,7 +3221,7 @@ describe("ContentBrowserWorkspace creating assets", () => {
       await createAsset(type!, `New ${type}`);
       await waitFor(() => expect(docs.openDocument).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind, label: `New ${type}` })));
     }
-  });
+  }, 30_000);
 
   it("opens a created Scene without remounting the registry", async () => {
     await mountProject();

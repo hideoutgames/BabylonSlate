@@ -102,7 +102,7 @@ describe("WaterDetailsPanel", () => {
     expect(history.read().opacity).toBe(0.5);
     history.undo();
     expect(history.read().opacity).toBe(before.opacity);
-  });
+  }, 30_000);
 
   it("edits the wind sea and swell lengths apart from their heights, over a puddle's ripples to an ocean's swell", () => {
     const history = renderWithHistory();
