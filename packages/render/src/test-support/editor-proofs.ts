@@ -28,6 +28,7 @@ export { HAPTIC_LIGHTING_FUNCTIONS_GLSL, hapticLightingGlsl } from "../haptic-li
 export { setHapticLightCulling } from "../haptic-lights";
 export { instanceParameterOf, prepareInstanceParameters, setMeshInstanceParameters } from "../instance-parameters";
 export { createFoliageMesh, foliagePreparation } from "../foliage-mesh";
+export { createLandscapeMesh } from "../landscape-mesh";
 export { sceneInstancePool, setSceneInstancing } from "../instance-pool";
 export { isForwardLightExcluded, setAuthoredLightEnabled } from "../light-policy";
 export { add2DLight, add2DOccluder } from "../lights-2d";
