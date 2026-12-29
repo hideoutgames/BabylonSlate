@@ -82,6 +82,22 @@ describe("collectViewportAssets", () => {
     expect(new Map(held.asked).get("render targets")).not.toContain("other");
   });
 
+  it("does not read ahead a Texture that only an area light's emission or a component's Class graph names", async () => {
+    const catalog = [...CATALOG, asset("Texture", "panel"), asset("Texture", "screen"), asset("Class", "Gadget", ["icon"]), asset("Texture", "icon")];
+    const read = async (...components: Parameters<typeof sceneWith>) => {
+      const held = heldCollectors();
+      const work = collect(held, sceneWith(["MeshComponent", { materialGuid: "wood" }], ...components), { catalog });
+      const ahead = held.asked.filter(([name]) => name === "textures").flatMap(([, guids]) => guids).sort();
+      held.release();
+      await work;
+      return { ahead, all: held.asked.filter(([name]) => name === "textures").flatMap(([, guids]) => guids).sort() };
+    };
+    // The emission is read as prepared pixels of its own (`collectPlayAreaEmissions`).
+    expect(await read(["AreaRectLightComponent", { textureGuid: "panel" }], ["Gadget", {}])).toEqual({ ahead: ["bark", "unwanted"], all: ["bark", "moss", "unwanted"] });
+    // A picture shown beside the light it emits is read ahead as any other.
+    expect((await read(["AreaRectLightComponent", { textureGuid: "screen" }], ["2DTextureComponent", { textureGuid: "screen" }])).ahead).toEqual(["bark", "screen", "unwanted"]);
+  });
+
   it("stops between its steps when the load is aborted", async () => {
     const held = heldCollectors();
     const controller = new AbortController();

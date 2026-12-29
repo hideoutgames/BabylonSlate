@@ -20,8 +20,10 @@ export type ComponentPlayVisual = "always" | "never" | "inLayer" | "inWorld" | "
  * One row per engine ActorComponent class. Derived lists below replace hand-maintained copies. Every field is required,
  * so a new row states what it draws: `inPlay` and `playMeshKind`, what the game runtime names its visual in Assign Mesh
  * commands (`mesh`, `collider` and `light` stand for a family the component's own properties pick from; null for none),
- * and `inEditor`, whether an editor viewport builds a visual or helper for it. What `placement` calls `overlay` exists
- * only on Scene Layers, and so does its mesh kind.
+ * and `inEditor`, whether an editor viewport builds a visual or helper for it by its class alone. A Scene Streaming
+ * component says false and still shows one: the viewport replaces the visuals of the actor that holds it with a marker
+ * and a label (`visualComponentsOf` in render). What `placement` calls `overlay` exists only on Scene Layers, and so
+ * does its mesh kind.
  */
 export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "SaveGameComponent", placement: "world", surface: null, inPlay: "never", playMeshKind: null, inEditor: false },
@@ -125,7 +127,7 @@ type DescriptorFor<Placement extends EngineComponentPlacement> = Extract<
 
 /** Every mesh kind or family a descriptor names. */
 export type PlayMeshKind = NonNullable<(typeof ENGINE_COMPONENT_DESCRIPTORS)[number]["playMeshKind"]>;
-/** The engine components an editor viewport builds a visual or helper for. */
+/** The engine components an editor viewport builds a visual or helper for by their class (`inEditor`). */
 export type EditorVisualComponentClassId = Extract<(typeof ENGINE_COMPONENT_DESCRIPTORS)[number], { inEditor: true }>["classId"];
 
 /** Engine components with no local transform: their Details show no Transform and no transform getter reads them. */

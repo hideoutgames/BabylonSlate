@@ -1016,4 +1016,26 @@ describe("sceneComponentAssetGuids", () => {
     // The Scene that holds them needs each.
     expect(collectAssetDependencyMetadata("Scene", shown as never).requiredDependencies).toEqual(["back", "banner", "coin", "panel", "right", "robot"]);
   });
+
+  it("finds the Material and the Texture of every part of a 2D control and of a 2D Joystick", () => {
+    const named = (classId: string, parts: string[]) => {
+      const shown = scene([classId, Object.fromEntries(parts.flatMap((part) => [[`${part}MaterialGuid`, `${part}-material`], [`${part}TextureGuid`, `${part}-texture`]]))]);
+      return [sceneComponentAssetGuids(shown, "Material"), sceneComponentAssetGuids(shown, "Texture"), collectAssetDependencyMetadata("Scene", shown as never).requiredDependencies.length];
+    };
+    expect(named("2DSliderComponent", ["background", "track", "fill", "thumb", "indicator"])).toEqual([
+      ["background-material", "track-material", "fill-material", "thumb-material", "indicator-material"],
+      ["background-texture", "track-texture", "fill-texture", "thumb-texture", "indicator-texture"], 10]);
+    expect(named("2DJoystickComponent", ["background", "joystick"])).toEqual([
+      ["background-material", "joystick-material"], ["background-texture", "joystick-texture"], 4]);
+  });
+
+  it("names the assets of the Foliage batches that draw: neither those past the 128th nor the Material of one without a Model", () => {
+    const batches = Array.from({ length: 130 }, (_value, index) => ({ modelGuid: `model-${index}`, materialGuid: `leaves-${index}` }));
+    const long = scene(["FoliageComponent", { batches }]);
+    const drawn = batches.slice(0, 128);
+    expect(sceneComponentAssetGuids(long, "Model")).toEqual(drawn.map((batch) => batch.modelGuid));
+    expect(collectAssetDependencyMetadata("Scene", long as never).requiredDependencies).toEqual(drawn.flatMap((batch) => [batch.modelGuid, batch.materialGuid]).sort());
+    const lost = scene(["FoliageComponent", { batches: [{ modelGuid: null, materialGuid: "lost-leaves" }, { modelGuid: "oak", materialGuid: "leaves" }] }]);
+    expect(collectAssetDependencyMetadata("Scene", lost as never).requiredDependencies).toEqual(["leaves", "oak"]);
+  });
 });

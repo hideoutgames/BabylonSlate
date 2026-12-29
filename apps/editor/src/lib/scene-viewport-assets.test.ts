@@ -1,15 +1,22 @@
-import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, createText2DComponent } from "@haptic/core";
+import { describe, expect, it, vi } from "vitest";
+import { createActor, createDefaultScene, createText2DComponent, richTextImageGuids } from "@haptic/core";
 import { encodeAssetDocument, readAssetDocumentHeader, type ChunkEntry, type IndexedAsset } from "@haptic/assets";
 import {
   changedTextureEncodings,
   sceneViewportAssetKey,
   sceneViewportFonts,
+  sceneViewportRootGuids,
   sceneViewportTextureEncodings,
   stableViewportPayloadRevisions,
   viewportPayloadRevisions,
   viewportWorkingDocumentKey,
 } from "./scene-viewport-assets";
+
+// Counts the parses of a Rich Text's markup.
+vi.mock("@haptic/core", async (original) => {
+  const core = await original<typeof import("@haptic/core")>();
+  return { ...core, richTextImageGuids: vi.fn(core.richTextImageGuids) };
+});
 
 function chunk(id: string, kind: string, sha256: string): ChunkEntry {
   return { id, kind, mime: "application/octet-stream", sha256, byteLength: 4, locator: { inline: { offset: 0, length: 4 } } };
@@ -158,6 +165,18 @@ describe("viewportOpenDocumentKey", () => {
       { ref: { kind: "model", path: "assets/Box.model.hasset" }, content: modelV1 },
     ]);
     expect(edited).not.toBe(base);
+  });
+});
+
+describe("sceneViewportRootGuids", () => {
+  it("names every asset the components read, and parses each Rich Text once", () => {
+    const scene = createDefaultScene();
+    const components = [["2DRichTextComponent", { text: "[img=coin size=14]" }], ["2DRichTextComponent", { text: "[img=gem size=14]", materialGuid: "ink" }], ["SpriteComponent", { assetGuid: "hero" }],
+      ["MeshComponent", { assetGuid: "rock", materialGuid: "ground" }], ["WaterLakeComponent", { assetGuid: "lake" }], ["AreaRectLightComponent", { textureGuid: "panel" }]] as const;
+    scene.actors = components.map(([classId, properties], index) => createActor(`a${index}`, classId, { components: [{ id: `c${index}`, classId, properties }] }));
+    vi.mocked(richTextImageGuids).mockClear();
+    expect([...sceneViewportRootGuids(scene)].sort()).toEqual(["coin", "gem", "ground", "hero", "ink", "lake", "panel", "rock"]);
+    expect(vi.mocked(richTextImageGuids).mock.calls).toEqual([["[img=coin size=14]"], ["[img=gem size=14]"]]);
   });
 });
 
