@@ -302,9 +302,10 @@ export class DocumentEditingService {
       applyScene: async (captured) => {
         const path = lease.baseline.ref.path;
         // The game wrote Enum values as member names; the document keeps member ids, and a value the game left as
-        // Play handed it keeps its stored form.
+        // Play handed it keeps its stored form. Read by the open documents, unsaved edits included, as Play read them:
+        // none changes while the Simulation holds its lease.
         const candidate = capturedDocumentValues("Scene", captured, lease.baseline.content,
-          registryRuntimeValueContext(this.project.registry?.list() ?? [])) as SerializedScene;
+          registryRuntimeValueContext(this.project.registry?.list() ?? [], [...this.documents.getState().openDocuments.values()])) as SerializedScene;
         if (this.isInReadOnlyRoot(path)) return { ok: false, reason: "The Scene belongs to a read-only asset source." };
         if (isMutatingApplyBlocked(this.sourceControl, path, isPluginDocumentReadOnly(this.project.plugins, path), false)) {
           return { ok: false, reason: "The Scene is read-only or locked by source control." };

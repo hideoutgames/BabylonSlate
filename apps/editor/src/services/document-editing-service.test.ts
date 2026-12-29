@@ -52,6 +52,7 @@ function createEditing(options: {
   onRecoveryResolved?: () => void;
   sourceControl?: SourceControlService;
   scheduleDebouncedSave?: () => void;
+  registry?: unknown;
 } = {}) {
   const documents = new DocumentService();
   const editSession = new EditSession({ maxBytes: options.maxBytes ?? DEFAULT_EDIT_BYTE_BUDGET });
@@ -59,7 +60,7 @@ function createEditing(options: {
   const project = {
     guid: "project-guid",
     plugins: [LOCKED_PLUGIN],
-    registry: null,
+    registry: options.registry ?? null,
     registryGeneration: 0,
     loadDocument: vi.fn(async (_kind: string, path: string) => fromDisk(files.get(path))),
   } as unknown as ProjectService;
@@ -902,6 +903,33 @@ describe("DocumentEditingService", () => {
     editing.stepHistory("undo");
     expect(documents.getDocument(SCENE_ID)!.content).toEqual(baseline);
     expect(documents.getDocument(SCENE_ID)!.dirty).toBe(false);
+  });
+
+  it("Keep leaves a value naming a renamed entry or Enum member as stored, by the unsaved documents it was played with", async () => {
+    const tree = (name: string) => ({ kind: "dataTree", defaultDefinitionGuid: null, entries: [{ id: "e", parentId: null, name, values: {} }] });
+    const team = (name: string) => ({ kind: "enum", guid: "team", name: "Team", members: [{ id: "m", name, value: 0 }] });
+    const members = [{ id: "weapon", kind: "variable", name: "Weapon", typeId: "struct", typeClassId: "engine:DataTreeEntry" }, { id: "side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team" }];
+    const assets = [
+      { rootId: "project", path: "Items.hasset", header: { guid: "items", type: "DataTree", name: "Items", payload: tree("Sword") } },
+      { rootId: "project", path: "Team.hasset", header: { guid: "team", type: "Enum", name: "Team", payload: team("Red") } },
+      { rootId: "project", path: "assets/Hero.class.hasset", header: { guid: "hero", type: "Class", name: "Hero", parentClass: "Actor", payload: { variables: members } } },
+    ];
+    const { documents, editing, open } = createEditing({ registry: { list: () => assets, getByPath: (path: string) => assets.find((asset) => asset.path === path) } });
+    const actor = (weapon: unknown, side: string) => ({ ...createActor("a", "Hero 1", { classId: "Hero" }), variables: { weapon, side } });
+    const stored = { Tree: "items", Entry: "Sword", EntryId: "e" };
+    const scene = { ...createDefaultScene("2d"), actors: [actor(stored, "m")] };
+    await open(SCENE_REF, scene);
+    await open({ kind: "data-tree", path: "Items.hasset", label: "Items" }, tree("Blade"));
+    await open({ kind: "enum", path: "Team.hasset", label: "Team" }, team("Navy"));
+    const baseline = documents.getDocument(SCENE_ID)!.content as SerializedScene;
+
+    const simulation = editing.beginSimulationDocument(SCENE_ID);
+    // The game hands both back by name; it only renamed the Scene.
+    expect(await simulation.applyScene(fromDisk({ ...baseline, name: "Simulated", actors: [actor({ Tree: "items", Entry: "Blade" }, "Navy")] }) as SerializedScene)).toEqual({ ok: true, status: "applied" });
+    simulation.release();
+    const kept = documents.getDocument(SCENE_ID)!.content as SerializedScene;
+    expect(kept.name).toBe("Simulated");
+    expect(kept.actors[0]!.variables).toEqual({ weapon: stored, side: "m" });
   });
 
   it("keeps the recovery journal when one of its records cannot be read", async () => {
