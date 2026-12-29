@@ -3,6 +3,7 @@ import { projectPathDiagnostics, projectRootFilePaths } from "../lib/project-pat
 import {
   documentId,
   documentKindForAssetType,
+  isInputAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
   OVERLAY_SURFACE_SIZE,
   componentRenderTransformOf,
@@ -1237,12 +1238,19 @@ describe("FeatureTest starter", () => {
     const startupScripts = new Set(manifest.assets.flatMap((entry) => entry.type === "CompiledScript" && startup.has(entry.guid) ? [entry.classId] : []));
     const named = ["FT_RichTextHintTag", "FT_RichTextTiltEffect", "FT_RichTextRiseMode", "FT_ScriptEaseSquare"];
     // Play loads every Class named only by a string with any Scene (`requiredProjectAssets`).
-    const playClasses = requiredProjectAssets(registry, document).flatMap((guid) => {
+    const playRoots = requiredProjectAssets(registry, document);
+    const playClasses = playRoots.flatMap((guid) => {
       const asset = registry.getByGuid(guid);
       return asset?.header.type === "Class" ? [classIdFromClassAsset(asset)] : [];
     });
     expect(playClasses).toEqual(expect.arrayContaining(named));
     expect(named.filter((classId) => !startupScripts.has(classId))).toEqual([]);
+    // Both start the same assets. Play reads the Input assets beside its roots, and a subsystem Class brings its bases.
+    const starts = manifest.assets.flatMap((entry) => entry.startupRequired && !isInputAssetType(entry.type) ? [entry.guid] : []);
+    expect(starts.length).toBeGreaterThan(named.length);
+    expect(playRoots.filter((guid) => !starts.includes(guid))).toEqual([]);
+    const playStarts = requiredGameAssets(manifest, playRoots);
+    expect(starts.filter((guid) => !playStarts.has(guid))).toEqual([]);
   }, 300_000);
 
   it("generates the same code for every script of the exported game as Play does", async () => {
