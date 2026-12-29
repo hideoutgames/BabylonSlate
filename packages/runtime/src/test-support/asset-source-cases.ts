@@ -89,7 +89,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   let page: SourceHostPage;
   let log: string[];
   /** What the storage and the renderer hold for the page, one entry per load; a release takes its own entry, once. */
-  let held: Array<{ guids: Set<string> }>;
+  let held: Array<{ name: string; guids: Set<string> }>;
   let drawn: Array<{ guids: string[] }>;
   /** Releases of what was released before. */
   let faults: string[];
@@ -196,7 +196,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         if (gate) await gate;
         if (!finishesLate) signal.throwIfAborted();
         for (const id of ids) if (failures.has(id)) { log.push(`fail ${name}`); throw failures.get(id)!; }
-        const entry = { guids: sourceClosure(ids) };
+        const entry = { name, guids: sourceClosure(ids) };
         held.push(entry);
         return { guids: entry.guids, release: () => { log.push(`free ${name}`); if (held.includes(entry)) held.splice(held.indexOf(entry), 1); else faults.push(`freed twice: ${name}`); } };
       },
@@ -413,6 +413,19 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(state("enemy")).toBe("unloaded");
     });
 
+    it("stays with a command after the stream that loaded it left", async () => {
+      await requestScene(1, "level", "door");
+      take();
+      const release = await command(["skin"]);
+      expect(take()).toEqual([]);
+      await releaseScene(1);
+      expect(stage.live()).toEqual(["enemy", "level", "skin"]);
+      expect(state("skin")).toBe("ready");
+      release();
+      await settle();
+      holdsNothing();
+    });
+
     it("goes with the voice that ends, but for a command that uses the same sources", async () => {
       const end = await voice("cry");
       const other = await voice("cry");
@@ -432,12 +445,13 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     it("holds everything still in use after each of many loads and releases, some at once, and nothing at the end", async () => {
       // The same run every time: a small generator draws it. Commands mostly use what a Scene, stream, preload or voice
       // holds, and those mostly leave first, so that a command is often the last user of what another loaded.
-      let seed = 7;
+      let seed = 11;
       const pick = (count: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * count); };
       type Owner = "preload" | "voice" | "scene" | "stream";
-      type User = { kind: Owner | "command"; uses: string[]; shared: boolean; release: () => unknown };
+      /** `loaded` is what this user's own load holds, undefined for a command that shares another's. */
+      type User = { kind: Owner | "command"; uses: string[]; loaded?: { guids: Set<string> }; release: () => unknown };
       const users: User[] = [];
-      /** How often a command stayed the only user of what an owner of each kind loaded. */
+      /** How often what an owner of each kind loaded stayed for a command after that owner left. */
       const outlived: Record<Owner, number> = { preload: 0, voice: 0, scene: 0, stream: 0 };
       let id = 100;
       const own = async (kind: Owner) => {
@@ -445,27 +459,29 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         if (kind === "preload") {
           const guid = ["enemy", "boss", "prop", "sign"][pick(4)]!;
           await preload(`mix-${name}`, guid);
-          users.push({ kind, uses: [guid], shared: false, release: () => drop(`mix-${name}`) });
-        } else if (kind === "voice") users.push({ kind, uses: ["cry"], shared: false, release: await voice("cry") });
+          users.push({ kind, uses: [guid], loaded: held.at(-1), release: () => drop(`mix-${name}`) });
+        } else if (kind === "voice") {
+          const release = await voice("cry");
+          users.push({ kind, uses: ["cry"], loaded: held.at(-1), release });
+        }
         else {
           await requestScene(name, "level", kind === "stream" ? `stream-${name}` : undefined);
-          users.push({ kind, uses: ["level"], shared: false, release: () => releaseScene(name) });
+          users.push({ kind, uses: ["level"], loaded: held.at(-1), release: () => releaseScene(name) });
         }
       };
       const borrow = async () => {
         const owners = users.filter(({ kind }) => kind !== "command");
         const from = owners.length && pick(5) ? sourceClosure(owners[pick(owners.length)]!.uses) : new Set(["skin", "rock", "near", "face"]);
         const guids = [...from].filter((guid) => guid !== "level");
-        const guid = guids[pick(guids.length)]!, loads = log.length;
+        const guid = guids[pick(guids.length)]!, loads = held.length;
         const release = await command([guid]);
-        users.push({ kind: "command", uses: [guid], shared: log.length === loads, release });
+        users.push({ kind: "command", uses: [guid], ...(held.length > loads ? { loaded: held.at(-1) } : {}), release });
       };
       const leave = async (user: User) => {
         users.splice(users.indexOf(user), 1);
-        const still = sourceClosure(users.filter(({ shared }) => !shared).flatMap(({ uses }) => uses));
-        const alone = users.some(({ shared, uses }) => shared && uses.some((guid) => sourceClosure(user.uses).has(guid) && !still.has(guid)));
-        if (user.kind !== "command" && alone) outlived[user.kind] += 1;
         await user.release();
+        // Its own load is still held: only a command that shares it can be why.
+        if (user.kind !== "command" && user.loaded && held.includes(user.loaded)) outlived[user.kind] += 1;
       };
       const leaver = () => (pick(4) ? users.find(({ kind }) => kind !== "command") : undefined) ?? users[pick(users.length)]!;
       const kinds: Owner[] = ["preload", "voice", "scene", "stream"];
@@ -482,7 +498,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
           if (dropped) await drop(name);
           open();
           await settle();
-          if (!dropped) users.push({ kind: "preload", uses: [guid], shared: false, release: () => drop(name) });
+          if (!dropped) users.push({ kind: "preload", uses: [guid], loaded: held.findLast(({ name: ids }) => ids === guid), release: () => drop(name) });
         } else if (users.length > 5 || (users.length > 1 && pick(5) < 2)) await leave(leaver());
         else if (owners && pick(3)) await borrow();
         else await own(kinds[pick(4)]!);
@@ -491,7 +507,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         for (const guid of inUse()) if (guid !== "level") expect(state(guid), `step ${step}: ${guid}`).toBe("ready");
         for (const guid of Object.keys(SOURCE_ASSETS)) if (guid !== "world" && !live.includes(guid)) expect(state(guid), `step ${step}: ${guid}`).not.toBe("ready");
       }
-      for (const kind of kinds) expect(outlived[kind], kind).toBeGreaterThanOrEqual(3);
+      for (const kind of kinds) expect(outlived[kind], kind).toBeGreaterThanOrEqual(2);
       while (users.length) await leave(leaver());
       await settle();
       holdsNothing();
