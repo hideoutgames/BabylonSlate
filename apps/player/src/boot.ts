@@ -1,6 +1,6 @@
 import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed, resolvePlayFrameCap, risingProgress, sourceFilesProgress, sourcePreparationProgress, text2DLayoutTexts } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
-import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetLoadState } from "@haptic/core";
+import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
@@ -11,6 +11,7 @@ import { attachInputCapture } from "@haptic/input/dom";
 import {
   applyRuntimeSourceControl,
   bootRuntimeInProcess,
+  createAssetStatePublisher,
   createGameFramePump,
   createGameSnapshots,
   createSceneSourceHost,
@@ -839,6 +840,7 @@ function initializePlayer(
     for (const control of packedSourceControls(game, content)) {
       if (control.type === "loadScripts") {
         if (publishedScripts && control.scripts.length === publishedScripts.length && control.scripts.every((script, index) => script === publishedScripts![index])) continue;
+        // A copy: the game's own list goes on changing while a delivery is under way.
         const scheduledScripts = [...control.scripts];
         publishedScripts = scheduledScripts;
         sourcePublication = sourcePublication.catch(() => {}).then(async () => {
@@ -1021,29 +1023,15 @@ function initializePlayer(
     if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
     else runtime?.notifyAssetPreloadResult(result);
   };
-  // The runtime merges published states, so each publish posts only the states
-  // that changed since the last one its current receiver accepted (every Audio
-  // voice publishes its own assets', every command load all of them).
-  let publishedStates = new Map<string, RuntimeAssetLoadState>();
-  let publishedTo: PlayerWorkerHost | RuntimeDriver | null = null;
   const catalogGuids = manifest.assets.map(entry => entry.guid);
+  // Every Audio voice publishes its own assets' states, every command load all of them.
+  const assetStates = createAssetStatePublisher({ worker: () => worker, runtime: () => runtime, catalog: catalogGuids });
   /** Of `changed`, the assets a load or release touched, else of the whole catalog. */
   const publishAssetStates = (changed: Iterable<string> = catalogGuids) => {
-    const target = worker ?? runtime;
-    if (!target) return;
-    if (target !== publishedTo) { publishedTo = target; publishedStates = new Map(); changed = catalogGuids; }
     const preparing = new Set([...preparingPreloads.values()].flatMap(ids => [...ids]));
     // An asset a held scope has prepared stays ready while a preload prepares it again.
     if (preparing.size) for (const held of heldSources) for (const id of held.closure) preparing.delete(id);
-    const states: Array<{ guid: string; state: RuntimeAssetLoadState }> = [];
-    for (const guid of changed) {
-      const state = preparing.has(guid) ? "loading" : resourceFailures.has(guid) ? "failed" : game.assets.getLoadState(guid);
-      if (publishedStates.get(guid) !== state) states.push({ guid, state });
-    }
-    if (!states.length) return;
-    if (worker) worker.postControl({ type: "assetLoadStates", states });
-    else runtime?.setAssetLoadStates(states);
-    for (const { guid, state } of states) publishedStates.set(guid, state);
+    assetStates.publish(changed, (guid) => preparing.has(guid) ? "loading" : resourceFailures.has(guid) ? "failed" : game.assets.getLoadState(guid));
   };
   if (game.onSourcesChanged) own(game.onSourcesChanged(() => { if (!halted) { refreshSourceContent(); publishAssetStates(); } }));
   const releasePreload = (id: string) => {
@@ -1066,7 +1054,7 @@ function initializePlayer(
     releasePreload(preloadId);
     const request: { controller: AbortController; release?: () => void } = { controller: new AbortController() };
     preloads.set(preloadId, request);
-    if (ids.length && ids.every(id => publishedStates.get(id) === "ready")) reliant.begin(preloadId);
+    if (ids.length && ids.every(id => assetStates.told(id) === "ready")) reliant.begin(preloadId);
     preparingPreloads.set(preloadId, requiredGameAssets(manifest, ids));
     clearResourceFailures(ids);
     publishAssetStates();
