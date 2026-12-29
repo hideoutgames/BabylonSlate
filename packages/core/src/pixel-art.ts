@@ -1,4 +1,5 @@
 import { DEFAULT_OUTLINE_PROPERTIES, normalizeOutlineColor } from "./outline-component";
+import { resolveOutlineFadeRange } from "./outline-fade-range";
 import { PIXEL_ART_SAMPLES } from "./render-quality";
 import { UNITS_PER_METRE } from "./world-units";
 
@@ -94,14 +95,6 @@ export function resolvePixelArtSettings(project: unknown, overrides?: unknown): 
     ...normalizePixelArtSettings(project),
     ...normalizePixelArtOverrides(overrides),
   });
-}
-
-/** Validate the pair after inheritance without inventing sparse override keys. */
-function resolveOutlineFadeRange(settings: PixelArtSettings): PixelArtSettings {
-  // At large distances a 0.01 range can collapse to equal float32 shader endpoints: keep one representable step.
-  const step = 2 ** (Math.floor(Math.log2(Math.max(1, Math.fround(settings.outlineFadeStart)))) - 23);
-  settings.outlineFadeEnd = Math.max(settings.outlineFadeEnd, settings.outlineFadeStart + Math.max(0.01, step));
-  return settings;
 }
 
 /** How a Pixel Art picture lies on an output. */

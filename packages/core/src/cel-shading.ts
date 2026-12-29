@@ -1,4 +1,5 @@
 import { DEFAULT_OUTLINE_PROPERTIES, normalizeOutlineColor, OUTLINE_RANGES } from "./outline-component";
+import { resolveOutlineFadeRange } from "./outline-fade-range";
 import { UNITS_PER_METRE } from "./world-units";
 
 /** Native surface lighting; PBR is the default project mode. */
@@ -109,13 +110,4 @@ export function resolveCelShadingSettings(
     ...normalizeCelShadingSettings(project),
     ...normalizeCelShadingOverrides(overrides),
   });
-}
-
-/** Validate the pair after inheritance without inventing sparse override keys. */
-function resolveOutlineFadeRange(settings: CelShadingSettings): CelShadingSettings {
-  // At large distances a 0.01 range can collapse to equal float32 shader
-  // endpoints. Keep at least one representable step, including at the cap.
-  const step = 2 ** (Math.floor(Math.log2(Math.max(1, Math.fround(settings.outlineFadeStart)))) - 23);
-  settings.outlineFadeEnd = Math.max(settings.outlineFadeEnd, settings.outlineFadeStart + Math.max(0.01, step));
-  return settings;
 }
