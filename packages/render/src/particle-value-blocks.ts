@@ -87,7 +87,9 @@ export class HapticEmitterSpaceBlock extends NodeParticleBlock {
   }
 
   override _build(): void {
+    // One vector for every read: Gravity, its only reader, multiplies it into a value of its own at once.
+    const turned = new Vector3();
     this.output._storedFunction = (state) =>
-      Vector3.TransformNormal(this.input.getConnectedValue(state) as Vector3, state.emitterInverseWorldMatrix!);
+      Vector3.TransformNormalToRef(this.input.getConnectedValue(state) as Vector3, state.emitterInverseWorldMatrix!, turned);
   }
 }

@@ -80,6 +80,17 @@ export interface SharedOutlineTaskOptions {
   groups?: readonly SharedOutlineGroup[];
 }
 
+const outlineTiles = (width: number, height: number) => ({ width: Math.ceil(width / SHARED_OUTLINE_TILE), height: Math.ceil(height / SHARED_OUTLINE_TILE) });
+
+/**
+ * What an outline task of this size and so many groups takes of graphics memory: RGBA8 ID + depth32 per group at most
+ * (the through and selection groups may share one depth), with no hidden MSAA/mipmap allocation, and the RGBA8 blocks.
+ */
+export function sharedOutlineTargetBytes(width: number, height: number, groups: number): number {
+  const tiles = outlineTiles(width, height);
+  return width * height * 8 * groups + tiles.width * tiles.height * 4;
+}
+
 /** Shared outline masks and composition with a bounded per-view pass budget. */
 export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   camera!: Camera;
@@ -236,7 +247,7 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
   }
   /** Tiles across and down: whole blocks over every pixel. */
   private get tileSize(): { width: number; height: number } {
-    return { width: Math.ceil(this.width / SHARED_OUTLINE_TILE), height: Math.ceil(this.height / SHARED_OUTLINE_TILE) };
+    return outlineTiles(this.width, this.height);
   }
   /** What the stroke and the blocks both read of the groups: which draw this frame, and where their strokes can be. */
   private bindGroups(effect: Effect): void {
@@ -294,10 +305,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     // A scene depth of another size (an authored chain at its own resolution) is not this mask's pixels.
     this.seeded = depthSize?.width === this.width && depthSize.height === this.height;
     if (!this.masks.length && this.groups.length) {
-      // RGBA8 ID + depth32 per drawn group at most (the through and selection groups may share one depth), with no
-      // hidden MSAA/mipmap allocation, and the RGBA8 blocks.
       const tiles = this.tileSize;
-      const bytes = this.width * this.height * 8 * this.groups.length + tiles.width * tiles.height * 4;
+      const bytes = sharedOutlineTargetBytes(this.width, this.height, this.groups.length);
       this.lease = beginManagedRenderAllocation(graph.engine, bytes);
       if (!this.lease) {
         this.shortfall = { features: ["outlines"], bytes, free: availableManagedRenderBytes(graph.engine) };

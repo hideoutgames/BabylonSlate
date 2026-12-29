@@ -377,6 +377,7 @@ function AnimGraphVariablesList() {
                 <PinTypePicker
                   value={variable.typeId === "struct" && variable.typeClassId === "engine:TagContainer" ? "tagContainer" : variable.typeId}
                   types={VARIABLE_TYPES}
+                  aria-label={`${variable.name} Type`}
                   data-testid={`anim-graph-variable-type-${variable.id}`}
                   onChange={(value) => {
                     const typeId: AnimVariableTypeId = value === "tagContainer" ? "struct" : value as AnimVariableTypeId;

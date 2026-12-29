@@ -355,8 +355,8 @@ For example, on a canvas 1600 pixels wide an element at 600, 300 is anchored to 
 
 ## Show a layer in the game
 
-- **With a scene**: in the scene's **Scene Settings**, tap **Add Layer** under **Scene Layers**, pick the asset, and set **Z-Order**. While its switch is on, the layer appears when the scene loads and goes away when the scene unloads.
-- **From a script**: [Create Scene Layer](../scripting/class/create-scene-layer.md) adds a layer and returns it. It stays across [Change Scene](../scripting/class/change-scene.md) until [Remove Scene Layer](../scripting/class/remove-scene-layer.md) or [Clear Scene Layer](../scripting/class/clear-scene-layer.md).
+- **With a scene**: in the scene's **Scene Settings**, tap **Add Layer** under **Scene Layers**, pick the asset, and set **Z-Order**. While its switch is on, the layer appears when the scene loads and goes away when the scene unloads. When the game leaves the scene with [Change Scene](../scripting/class/change-scene.md), the layer keeps running while the new scene's files load. Then the layer and its actors stop ticking, and they are removed; the **Event On Actor Destroyed** of each actor still runs.
+- **From a script**: [Create Scene Layer](../scripting/class/create-scene-layer.md) adds a layer and returns it. It stays, and keeps running, across [Change Scene](../scripting/class/change-scene.md) until [Remove Scene Layer](../scripting/class/remove-scene-layer.md) or [Clear Scene Layer](../scripting/class/clear-scene-layer.md).
 
 Layers with a higher **Z-Order** draw on top, take taps first and own keyboard and gamepad focus. At the same Z-Order, the layer created later is on top for all three: drawing, taps and focus. [Set Scene Layer Z-Order](../scripting/class/set-scene-layer-z-order.md) reorders a layer while the game runs, and [Get Scene Layer Z-Order](../scripting/class/get-scene-layer-z-order.md) reads it. The same asset can be shown more than once.
 

@@ -1191,6 +1191,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const tree = useMemo(
     () => (
       <TreeView
+        aria-label="Actors"
         touchRows={touchSizing}
         nodes={treeNodes}
         selectedId={selectedRowId}

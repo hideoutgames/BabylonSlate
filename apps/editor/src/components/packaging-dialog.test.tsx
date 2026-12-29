@@ -15,7 +15,7 @@ const { exportGameArtifact, zipExportedGame, appendLog, project, shells } = vi.h
   exportGameArtifact: vi.fn(),
   appendLog: vi.fn(),
   zipExportedGame: vi.fn(),
-  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, displayName: "", pixelated: false, pixelArt: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"] },
+  project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, displayName: "", pixelated: false, pixelArt: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"], unsaved: {} as { dirtyDocuments?: unknown; unsavedAssets?: unknown; projectDirty?: boolean } },
   shells: { manifest: null as GameShellManifest | null, loadDesktopShell: vi.fn() },
 }));
 
@@ -60,6 +60,7 @@ vi.mock("../context/document-context", async () => {
     if (project.pixelated) projectDocument.settings.render = { ...projectDocument.settings.render, customResolution: true, upscaling: "pixelated" };
     if (project.pixelArt) projectDocument.settings.render = { ...projectDocument.settings.render, pixelArt: normalizePixelArtSettings({ enabled: true }) };
     return {
+      ...project.unsaved,
       projectDocument,
       projectGuid: "harbour-guid",
       assetRegistry: { list: () => [scene], getByGuid: (guid: string) => assets.get(guid) },
@@ -81,6 +82,7 @@ afterEach(() => {
   project.pixelated = false;
   project.pixelArt = false;
   project.exportScalability = null;
+  project.unsaved = {};
   shells.manifest = null;
   shells.loadDesktopShell.mockReset();
   vi.restoreAllMocks();
@@ -538,6 +540,28 @@ it("says which part of the packaged Scalability is this device's and which the p
   await renderDialog();
   expect(rows()).toEqual(["Project Override", undefined, "High"]);
   expect(warning()).toBeUndefined();
+});
+
+it("says, while something is unsaved, that the package holds the saved project, and names what it leaves out", async () => {
+  const notice = () => screen.queryByTestId("packaging-unsaved")?.textContent;
+  await renderDialog();
+  expect(notice()).toBeUndefined();
+  cleanup();
+
+  project.unsaved = {
+    dirtyDocuments: [{ ref: { label: "MainMenu", path: "assets/MainMenu.scene.hasset" } }],
+    unsavedAssets: [{ path: "assets/Door.class.hasset", label: "Door" }],
+  };
+  await renderDialog();
+  expect(notice()).toContain("Packaging uses the saved project, not unsaved edits in open tabs.");
+  expect(notice()).toContain("MainMenu, Door");
+  expect((screen.getByTestId("packaging-package") as HTMLButtonElement).disabled).toBe(false);
+  cleanup();
+
+  // Project Settings are packaged as they are, saved or not.
+  project.unsaved = { projectDirty: true };
+  await renderDialog();
+  expect(notice()).toBeUndefined();
 });
 
 it("sends a lowered Resolution Scale that follows this device to Engine Settings, though the project sets other groups", async () => {

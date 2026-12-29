@@ -39,6 +39,8 @@ In a compressed Texture made from a PNG, see-through pixels keep the color they 
 
 Compression makes the smaller versions of an image that Materials draw at a distance, and stores the image itself smaller for **Downsample** or the project's size limit. In an Albedo or Particle Texture both average the light the colors give off, so fine detail keeps its brightness. In a Normal or Mask Texture they average the numbers themselves, which is what directions and amounts need.
 
+A Texture that is not compressed, such as a Pixel Art one, and a Texture whose compression has not finished yet, average the numbers themselves too. Fine detail in them looks darker at a distance than in a compressed color Texture.
+
 Set **Mask** on an image that a [Texture Sample](../scripting/material/texture-sample.md) reads as **Data**. An image file imports as Albedo unless its name says otherwise, and a roughness map left on Albedo becomes rougher with distance than it should. A model's metallic-roughness, occlusion and specular strength images import as Mask and its normal maps as Normal. An image that the model also shows as a color stays Albedo.
 
 A Texture that was compressed by an earlier version of Haptic keeps its smaller versions until it is compressed again. To do that, change its **Compression Quality** and change it back.

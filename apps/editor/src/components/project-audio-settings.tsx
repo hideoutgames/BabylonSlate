@@ -56,6 +56,7 @@ export function ProjectAudioSettings({
               variant="outline"
                 className="min-h-[var(--chrome-row,28px)] h-auto w-full justify-start"
               onClick={() => setMixerPickerOpen(true)}
+              aria-label="Audio Mixer"
               data-testid="settings-audio-mixer"
               id="settings-audio-mixer"
             >

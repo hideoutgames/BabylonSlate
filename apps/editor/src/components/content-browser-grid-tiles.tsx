@@ -66,6 +66,8 @@ export type ContentBrowserGridTilesProps = {
   renaming: ContentBrowserTileHit | null;
   /** Select mode: every tile shows its selection mark. */
   selecting: boolean;
+  /** Path of the tile Tab stops at. */
+  tabStop: string | null;
   actions: ContentBrowserGridActions;
 };
 
@@ -93,6 +95,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
   changes,
   renaming,
   selecting,
+  tabStop,
   actions,
 }: ContentBrowserGridTilesProps) {
   const cells = [];
@@ -111,6 +114,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
           selected={selectedFolderPaths.has(item.path)}
           renaming={renaming?.kind === "folder" && renaming.path === item.path}
           selecting={selecting}
+          tabStop={tabStop === item.path}
           actions={actions}
         />,
       );
@@ -137,6 +141,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
         changeStatus={changes.get(asset.path) ?? null}
         renaming={renaming?.kind === "asset" && renaming.guid === guid}
         selecting={selecting}
+        tabStop={tabStop === asset.path}
         actions={actions}
       />,
     );
@@ -157,6 +162,7 @@ const FolderGridCell = memo(function FolderGridCell({
   selected,
   renaming,
   selecting,
+  tabStop,
   actions,
 }: {
   index: number;
@@ -167,6 +173,7 @@ const FolderGridCell = memo(function FolderGridCell({
   selected: boolean;
   renaming: boolean;
   selecting: boolean;
+  tabStop: boolean;
   actions: ContentBrowserGridActions;
 }) {
   const onSelect = useCallback(
@@ -195,6 +202,7 @@ const FolderGridCell = memo(function FolderGridCell({
         onOpen={onOpen}
         onLongPressMenu={onLongPressMenu}
         renaming={renaming}
+        tabStop={tabStop}
         onRenameDone={onRenameDone}
       />
     </div>
@@ -217,6 +225,7 @@ const AssetGridCell = memo(function AssetGridCell({
   changeStatus,
   renaming,
   selecting,
+  tabStop,
   actions,
 }: {
   index: number;
@@ -234,6 +243,7 @@ const AssetGridCell = memo(function AssetGridCell({
   changeStatus: "added" | "modified" | null;
   renaming: boolean;
   selecting: boolean;
+  tabStop: boolean;
   actions: ContentBrowserGridActions;
 }) {
   const guid = asset.header.guid;
@@ -272,6 +282,7 @@ const AssetGridCell = memo(function AssetGridCell({
         onLongPressMenu={onLongPressMenu}
         onPress={onPress}
         renaming={renaming}
+        tabStop={tabStop}
         onRenameDone={onRenameDone}
       />
     </div>

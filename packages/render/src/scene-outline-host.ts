@@ -118,7 +118,11 @@ export class SceneOutlineHost {
   private disposed = false;
   private readonly detach: () => void;
   private readonly scene: Scene;
+  private readonly renderer: SceneRenderCoordinator;
   private readonly invalidate: () => void;
+  /** The most bytes `keepSelectionTargets` may hold (`limitSelectionTargets`), and whether the view's would be more. */
+  private selectionLimit: number | null = null;
+  private overLimit = false;
   /** High and Full Quality capture views: the gameplay contributions, never the selection. */
   private readonly captureViews = new Map<SharedOutlineView, CaptureView>();
   private captureViewCount = 0;
@@ -131,7 +135,7 @@ export class SceneOutlineHost {
   private pending: PendingActors | null = null;
 
   constructor(scene: Scene, renderer: SceneRenderCoordinator, invalidate: () => void) {
-    this.scene = scene; this.invalidate = invalidate;
+    this.scene = scene; this.renderer = renderer; this.invalidate = invalidate;
     this.view = SharedOutlineOwner.forScene(scene).createView("authored-world");
     this.detach = renderer.attachSharedOutline(this.view);
     this.selection = {
@@ -267,9 +271,29 @@ export class SceneOutlineHost {
     this.syncSelectionTargets();
   }
 
+  /**
+   * Keeps the selection's targets only while they take at most `bytes` at the size the view draws, which each frame
+   * looks at again; null keeps them whatever they take.
+   */
+  limitSelectionTargets(bytes: number | null): void {
+    if (this.disposed || bytes === this.selectionLimit) return;
+    this.selectionLimit = bytes;
+    this.checkSelectionLimit();
+  }
+
+  /** Whether the selection's targets would take more than `limitSelectionTargets` allows, so nothing is held for one ahead. */
+  get selectionOverLimit(): boolean { return this.overLimit; }
+
+  private checkSelectionLimit(): void {
+    const over = this.selectionLimit !== null && this.renderer.selectionTargetBytes() > this.selectionLimit;
+    if (over === this.overLimit) return;
+    this.overLimit = over;
+    this.syncSelectionTargets();
+  }
+
   private syncSelectionTargets(): void {
     const { revision } = this.view;
-    this.view.keepGroups(this.outlinesSilhouettes() ? ["selection"] : []);
+    this.view.keepGroups(!this.overLimit && this.outlinesSilhouettes() ? ["selection"] : []);
     if (revision !== this.view.revision) this.invalidate();
   }
 
@@ -290,6 +314,7 @@ export class SceneOutlineHost {
   refreshSettings(): void {
     if (this.disposed) return;
     this.flush();
+    this.checkSelectionLimit();
     const { mode, cel } = sceneRenderingSettings(this.scene);
     const pixelArt = scenePixelArt(this.scene);
     // Settings updates replace the resolved CEL and Pixel Art objects; they never mutate them.

@@ -29,6 +29,7 @@ import {
   PinListEditor,
   CLASS_PIN_PICKER_TYPES,
   PinTypePicker,
+  ValueButton,
   VariableTypeFields,
   PropertyGrid,
   CurveEditor,
@@ -550,6 +551,10 @@ export function GalleryComposites() {
       <div className="rounded-lg border border-border p-3" data-testid="gallery-pin-type-picker">
         <div className="mb-2 text-sm font-medium">Pin Type Picker</div>
         <PinTypePicker value={pinType} onChange={setPinType} />
+      </div>
+      <div className="rounded-lg border border-border p-3" data-testid="gallery-value-button">
+        <div className="mb-2 text-sm font-medium">Value Button</div>
+        <ValueButton variant="outline" size="sm" aria-label="Parent Class">Actor</ValueButton>
       </div>
       <div className="rounded-lg border border-border p-3" data-testid="gallery-variable-type-fields">
         <div className="mb-2 text-sm font-medium">Variable Type Fields</div>

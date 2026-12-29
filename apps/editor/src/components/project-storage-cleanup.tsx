@@ -1,3 +1,4 @@
+import { ValueButton } from "@haptic/editor-kit";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -9,7 +10,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
-import { Button } from "@haptic/ui/components/button";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
 import { useDocumentActions } from "../context/document-context";
 import { projectStorageCleanupStatus } from "../lib/project-storage-cleanup-status";
@@ -40,7 +40,7 @@ export function ProjectStorageCleanup({ sourceControlOn }: { sourceControlOn: bo
     <>
       <Field orientation="horizontal" className="settings-field">
         <FieldLabel htmlFor="clean-unused-project-storage">Unused Storage</FieldLabel>
-        <Button
+        <ValueButton
           variant="outline"
           size="sm"
           className="min-h-[var(--chrome-row,28px)] w-fit justify-self-end"
@@ -50,7 +50,7 @@ export function ProjectStorageCleanup({ sourceControlOn }: { sourceControlOn: bo
           onClick={() => setConfirming(true)}
         >
           Clean Unused Project Storage
-        </Button>
+        </ValueButton>
       </Field>
       {sourceControlOn ? (
         <p className="text-xs text-muted-foreground" data-testid="clean-unused-project-storage-status">

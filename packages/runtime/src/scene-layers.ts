@@ -25,6 +25,8 @@ interface SceneLayerLoad {
   presented: boolean;
   /** Presented outside Play boot loading: its owners may run. */
   ready: boolean;
+  /** Its Scene is being taken down: its owners run no more, while its actors go one by one (`leave`). */
+  leaving: boolean;
 }
 
 /** A Scene Layer's load identity and readiness. */
@@ -172,9 +174,21 @@ export class SceneLayers implements RuntimeSubsystem {
     return this.loads.get(layerGuid);
   }
 
-  /** Some live layer is ready. */
+  /** The layer's owners may run: it is ready and its Scene is not being taken down. */
+  running(layerGuid: string): boolean {
+    const load = this.loads.get(layerGuid);
+    return load !== undefined && load.ready && !load.leaving;
+  }
+
+  /** The layer's Scene is being taken down: from here its script and its actors run no more, only their On Destroyed. */
+  leave(layer: SceneLayer): void {
+    const load = this.loads.get(layer.guid);
+    if (load?.layer === layer) load.leaving = true;
+  }
+
+  /** Some live layer runs. */
   anyReady(): boolean {
-    for (const load of this.loads.values()) if (load.ready && !load.layer.destroyed) return true;
+    for (const load of this.loads.values()) if (load.ready && !load.leaving && !load.layer.destroyed) return true;
     return false;
   }
 
@@ -540,7 +554,7 @@ export class SceneLayers implements RuntimeSubsystem {
     ownedLayer = layer;
     work?.layers.push(layer);
     const actors: Actor[] = [];
-    const layerLoad: SceneLayerLoad = { layer, loadId: ++this.loadId, actors, realized: false, presented: false, ready: false };
+    const layerLoad: SceneLayerLoad = { layer, loadId: ++this.loadId, actors, realized: false, presented: false, ready: false, leaving: false };
     this.loads.set(layer.guid, layerLoad);
     let completed = false;
     try {

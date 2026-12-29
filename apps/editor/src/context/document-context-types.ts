@@ -122,8 +122,10 @@ export type CloseProjectResult =
  * How a Save All ended. `saved` wrote everything; `locked` wrote everything
  * except documents someone else holds a source control lock on, which stay
  * unsaved; `assets-failed` wrote everything except new assets whose files
- * could not be written, which stay unsaved (both list what was left in Save
- * Failed when the user asked for the save). Nothing was written for `authoring-locked` (Play or a Simulation
+ * could not be written, which stay unsaved; `moved` wrote everything except
+ * documents whose asset was renamed or moved during the save, which stay
+ * unsaved for the next one (all three list what was left in Save Failed when
+ * the user asked for the save). Nothing was written for `authoring-locked` (Play or a Simulation
  * holds the project), `recovery-pending` (the recovery choice is still open:
  * a save now would move the saved base the recovered edits replay onto) or
  * `no-document` (no project is open).
@@ -133,7 +135,7 @@ export type CloseProjectResult =
  * `source-changed`: everything else was written, but a Code document stays unsaved because its `.ts` changed on disk;
  * File Changed on Disk asks about it.
  */
-export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "source-changed" | "authoring-locked" | "recovery-pending" | "no-document" | "folder-missing";
+export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "moved" | "source-changed" | "authoring-locked" | "recovery-pending" | "no-document" | "folder-missing";
 
 /** What a Save All the user asked for was for: Play and Preview Build cannot start while documents stay unsaved. */
 export type SaveFailedPurpose = "save" | "play" | "preview";
@@ -141,11 +143,16 @@ export type SaveFailedPurpose = "save" | "play" | "preview";
 /** `recoveryNotice`: documents changed since the project opened (by label), or a journal that could not be read. */
 export type RecoveryNotice = { kind: "changed"; documents: string[] } | { kind: "unreadable" };
 
-/** What a Save All left unsaved: documents someone else has locked (with the lock's holder) and new assets whose files could not be written. */
+/**
+ * What a Save All left unsaved: documents someone else has locked (with the lock's holder), new assets whose files could
+ * not be written, and documents whose asset was renamed or moved meanwhile.
+ */
 export interface SaveFailed {
   documents: readonly { id: string; path: string; label: string; holder: string }[];
   /** New assets whose files could not be written, with why; they stay unsaved in memory. */
   assets: readonly { path: string; label: string; error: string }[];
+  /** Where each such asset is now. */
+  moved: readonly { path: string; label: string }[];
   purpose: SaveFailedPurpose;
 }
 

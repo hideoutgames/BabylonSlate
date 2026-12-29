@@ -674,6 +674,12 @@ export interface EditorTools {
    * them and runs no selection outline pass; gizmos, handles, the grid and picking are unchanged.
    */
   setShowOutlines: (visible: boolean) => void;
+  /**
+   * The most graphics memory this view may hold ahead of a selection (the selection's outline targets at the size it
+   * draws), or null for any (default). A view that would hold more prepares nothing: its first selection takes longer,
+   * and so does the next after none.
+   */
+  setSelectionWarmUpLimit: (bytes: number | null) => void;
   /** Session MeshComponent collision dashes (default off). */
   setDrawMeshCollision: (enabled: boolean) => void;
   /** The Layer Component sources the document shows, as their previews' content (`EditorLayerPreviews.set`). */

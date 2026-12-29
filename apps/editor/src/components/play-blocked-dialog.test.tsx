@@ -29,6 +29,20 @@ describe("PlayBlockedDialog", () => {
     expect(onPlayAnyway).toHaveBeenCalledTimes(1);
   });
 
+  it("returns focus to the Play button, which lost it while it was disabled for starting Play", async () => {
+    const props = { diagnostics, title: "Compile Errors", description: "Fix errors before Play.", onOpenChange: () => {}, onNavigate: () => {} };
+    const page = (open: boolean) => <><button>Settings</button><button data-play-launch="">Play</button><PlayBlockedDialog open={open} {...props} /></>;
+    const { rerender } = render(page(false));
+    screen.getByRole("button", { name: "Settings" }).focus();
+    const play = screen.getByRole("button", { name: "Play" });
+    play.focus();
+    play.blur();
+    rerender(page(true));
+    await waitFor(() => expect(screen.getByRole("alertdialog").contains(document.activeElement)).toBe(true));
+    rerender(page(false));
+    await waitFor(() => expect(document.activeElement).toBe(play));
+  });
+
   it("lists only the errors that stop Play, leaving a wire to a missing pin to Compiler Results", () => {
     const blocking = error("node.unknown_type", "Node of an unknown type.");
     render(<PlayBlockedDialog open diagnostics={[error("ref.missing_pin", "A wire names a missing pin."), blocking]}

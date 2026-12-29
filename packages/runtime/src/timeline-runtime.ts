@@ -463,8 +463,8 @@ export class TimelineRuntime {
 
   /**
    * The objects an object track animates: a scene clip's placed actor, or an
-   * instance's bound objects (destroyed ones unbind themselves; an unbound
-   * proxy is reported once per Play when `report` is set).
+   * instance's bound objects (destroyed ones unbind themselves; a proxy
+   * nothing was bound to is reported once per Play when `report` is set).
    */
   private trackTargets(clip: TimelineClipObject, actorId: string, report: boolean): TrackTarget[] {
     if (!(clip instanceof TimelineClipInstance)) {
@@ -475,7 +475,11 @@ export class TimelineRuntime {
     if (bound?.some(boundTargetGone)) {
       const live = bound.filter((binding) => !boundTargetGone(binding));
       if (live.length > 0) clip.bindings.set(actorId, live);
-      else clip.bindings.delete(actorId);
+      else {
+        clip.bindings.delete(actorId);
+        // It was bound, and its object ended: nothing to tell the author.
+        clip.unboundWarned.add(actorId);
+      }
     }
     const live = clip.bindings.get(actorId);
     if (live) return live.map((binding) => ({ object: binding.target, binding }));

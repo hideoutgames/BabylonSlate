@@ -343,6 +343,12 @@ describe("app settings", () => {
     expect(engineSettingsSchema.safeParse({ undoByteBudget: "16" }).success).toBe(false);
   });
 
+  it("starts the selection warm-up uncapped, with a limit of 10 MB that is never below 0", () => {
+    const limit = (value?: unknown) => engineSettingsSchema.parse(value === undefined ? {} : { selectionWarmUpLimitMb: value }).selectionWarmUpLimitMb;
+    expect(engineSettingsSchema.parse({}).selectionWarmUpUncapped).toBe(true);
+    expect([limit(), limit("40"), limit(-1), limit(0), limit(2.5)]).toEqual([10, 10, 0, 0, 2.5]);
+  });
+
   it("leaves each rendering override unset, following Scalability, until it has a value of its own", () => {
     const overrides = ({ editorResolutionScale, editorPostProcessing, editorTextureByteBudget }: EngineSettings) => [editorResolutionScale, editorPostProcessing, editorTextureByteBudget];
     expect(overrides(defaultEngineSettings())).toEqual([undefined, undefined, undefined]);

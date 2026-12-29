@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildNodeApi,
+  nodeApiCompiler,
+  NodeRegistry,
   NODE_API_EXCLUDED_CATEGORIES,
   NODE_API_NAMESPACES,
   nodeApiManifest,
@@ -33,6 +35,25 @@ describe("the node API", () => {
     if (process.env.HAPTIC_UPDATE_NODE_API_MANIFEST === "1") writeFileSync(MANIFEST, manifestText(built));
     const committed = JSON.parse(readFileSync(MANIFEST, "utf8")) as NodeApiManifest;
     expect(built).toEqual(committed);
+  });
+
+  it("compiles an engine member when its code is first read, once, and describes it without that", () => {
+    const compiled: string[] = [];
+    const counted = new NodeRegistry();
+    counted.registerAll(registry.list().map((def) => def.id !== "variables.get" ? def
+      : { ...def, codegen: (ctx) => { compiled.push(ctx.node.typeId); return def.codegen(ctx); } }));
+    const member = nodeApiCompiler(counted)("variables.get", {
+      variableName: "Visible", typeId: "bool", classId: "SceneComponent", implicitSelf: false, scope: "member", propertyKey: "visible",
+    }, "SceneComponent.Visible");
+    expect(member).toMatchObject({ params: 1, signature: { params: [], returns: "Bool" } });
+    expect(compiled).toEqual([]);
+    const { source } = member;
+    const times = compiled.length;
+    expect(times).toBeGreaterThan(0);
+    expect(source).toContain("return function (ctx, __arg_0)");
+    expect(member.usesContext).toBe(true);
+    expect(member.async).toBe(false);
+    expect(compiled).toHaveLength(times);
   });
 
   it("decides about every node: exposed once or excluded with a reason", () => {

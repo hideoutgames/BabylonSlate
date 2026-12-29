@@ -24,9 +24,10 @@ import { makingSelectionVariants } from "./selection-variants";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
 import { createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "@haptic/assets";
-import { DEFAULT_RENDER_EFFECTS, type AntiAliasingMode, type RenderEffectsSettings, createActor, createDefaultScene, fogVolumeBindings, normalizeRenderingQuality, normalizeShadowSettings, outlineBindings } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, type AntiAliasingMode, type RenderEffectsSettings, createActor, createDefaultScene, fogVolumeBindings, normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, outlineBindings } from "@haptic/core";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
 import { sceneShadowController } from "./shadow-controller";
+import { setSceneOutputScale } from "./scene-output-scale";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { allowSceneScreenShadows, sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
@@ -1571,6 +1572,33 @@ describe("selection outline changes", () => {
     await renderer.prepare();
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.taskNames()).not.toContain("Shared outlines");
+    renderer.dispose();
+  });
+
+  it.each<[string, number, number, Parameters<typeof updateSceneRenderingSettings>[1]]>([
+    ["a plain view", 1, 80 * 64, {}],
+    ["a view with post-processing", 1, 80 * 64, { effects: { ...DEFAULT_RENDER_EFFECTS, vignette: { enabled: true, weight: 2, color: [0, 0, 0] } } }],
+    ["a view at a lower output scale", 0.5, 40 * 32, {}],
+    ["an upscaled view", 1, 40 * 32, { effects: { ...DEFAULT_RENDER_EFFECTS, upscaling: { ...DEFAULT_RENDER_EFFECTS.upscaling, enabled: true, renderScale: 0.5 } } }],
+    ["Pixel Art", 1, 80 * 64, { pixelArt: normalizePixelArtSettings({ enabled: true, height: 32 }) }],
+  ])("says what the selection's targets of %s take, whether it keeps them or not", async (_, scale, pixels, settings) => {
+    const { scene, renderer, outlines } = outlinedScene(false);
+    allowSceneScreenShadows(scene, () => false);
+    updateSceneRenderingSettings(scene, { mode: "pbr", ...settings });
+    setSceneOutputScale(scene, scale);
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true });
+    const bytes = renderer.selectionTargetBytes(), create = vi.spyOn(FrameGraphTextureManager.prototype, "createRenderTargetTexture");
+    outlines.keepSelectionTargets(() => true);
+    await renderer.prepare();
+    expect(renderer.render()).toMatchObject({ rendered: true });
+    // An RGBA8 identity, a 32 bit depth and the RGBA8 blocks.
+    const targets = create.mock.calls.filter(([name]) => /outlines.* (Identity|Depth|Tiles)$/.test(name)).map(([, { size }]) => size as { width: number; height: number });
+    expect(targets).toHaveLength(3);
+    expect(bytes).toBe(targets.reduce((sum, { width, height }) => sum + width * height * 4, 0));
+    expect(bytes).toBeGreaterThan(pixels * 8);
+    expect(bytes).toBeLessThan(pixels * 8.1);
+    expect(renderer.selectionTargetBytes()).toBe(bytes);
     renderer.dispose();
   });
 

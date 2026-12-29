@@ -50,6 +50,8 @@ export interface ContentBrowserAssetTileProps {
   unsaved?: boolean;
   /** Shows the name as a focused inline rename of the file name. */
   renaming?: boolean;
+  /** The grid's one Tab stop; arrow keys reach the other tiles. */
+  tabStop?: boolean;
   /** The trimmed new name, or null when cancelled or unchanged. */
   onRenameDone?: (name: string | null) => void;
 }
@@ -77,6 +79,7 @@ export function ContentBrowserAssetTile({
   encoding = false,
   unsaved = false,
   renaming = false,
+  tabStop = true,
   onRenameDone,
 }: ContentBrowserAssetTileProps) {
   const editing = renaming && Boolean(onRenameDone);
@@ -99,12 +102,12 @@ export function ContentBrowserAssetTile({
       className={cn("content-tile relative h-full w-full gap-0 py-0 ring-0", selected && "content-tile-selected")}
     >
       <Root
-        {...(editing ? {} : { type: "button" as const })}
+        {...(editing ? {} : { type: "button" as const, tabIndex: tabStop ? 0 : -1, "data-grid-key": asset.path })}
         data-testid={`content-item-${asset.path}`}
         data-asset-path={asset.path}
         data-asset-guid={asset.header.guid}
         data-selected={selected ? "true" : "false"}
-        aria-pressed={selecting ? selected : undefined}
+        aria-pressed={selecting || selected ? selected : undefined}
         className="flex h-full w-full flex-col rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={(event) => {
           event.stopPropagation();

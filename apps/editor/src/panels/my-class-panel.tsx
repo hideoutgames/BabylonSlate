@@ -1468,6 +1468,7 @@ function ClassMembersView({
         onPointerCancel={backgroundMenu.onPointerCancel}
       >
         <TreeView
+          aria-label="Class Members"
           touchRows={touchSizing}
           nodes={nodes}
           selectedId={selectedId}

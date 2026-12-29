@@ -571,6 +571,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         </div>
         <div className="min-h-0 flex-1">
           <TreeView
+            aria-label="Components"
             touchRows={touchSizing}
             nodes={treeNodes}
             selectedId={selectedId}

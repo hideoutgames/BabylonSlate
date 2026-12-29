@@ -26,6 +26,7 @@ type LiveEngineSettingsTarget = {
   scheduler?: { setFrameCap: (fps: number) => void; setIdleHalfRate: (enabled: boolean) => void };
   setLocalQualityOverrides?: (overrides: QualityOverrides) => void;
   setPostProcessingEnabled?: (enabled: boolean) => void;
+  setSelectionWarmUpLimit?: (bytes: number | null) => void;
   setAudioBudget?: (bytes: number, enabled: boolean) => void;
   setMaxVoices?: (maxVoices: number) => void;
 };
@@ -39,6 +40,8 @@ export type LiveEngineSettings = {
   editorTextureByteBudget?: number;
   editorTextureLodEnabled?: boolean;
   editorTextureLodQuality?: number;
+  selectionWarmUpUncapped?: boolean;
+  selectionWarmUpLimitMb?: number;
   audioBudgetEnabled?: boolean;
   audioByteCeiling?: number;
   audioMaxVoices?: number;
@@ -74,6 +77,8 @@ export function applyLiveEngineSettings(
   }
   target.setLocalQualityOverrides?.(localRenderingQualityOverrides(settings));
   target.setPostProcessingEnabled?.(settings.editorPostProcessing ?? true);
+  target.setSelectionWarmUpLimit?.(settings.selectionWarmUpUncapped === false && settings.selectionWarmUpLimitMb !== undefined
+    ? settings.selectionWarmUpLimitMb * 1_000_000 : null);
   if (
     typeof settings.audioByteCeiling === "number" ||
     typeof settings.audioBudgetEnabled === "boolean"
@@ -214,6 +219,7 @@ export function attachViewportRenderGate(options: {
   scheduler: ViewportRenderTarget;
   setLocalQualityOverrides?: (overrides: QualityOverrides) => void;
   setPostProcessingEnabled?: (enabled: boolean) => void;
+  setSelectionWarmUpLimit?: (bytes: number | null) => void;
   setAudioBudget?: (bytes: number, enabled: boolean) => void;
   setMaxVoices?: (maxVoices: number) => void;
 }): () => void {
@@ -260,6 +266,7 @@ export function attachViewportRenderGate(options: {
         scheduler,
         setLocalQualityOverrides: options.setLocalQualityOverrides,
         setPostProcessingEnabled: options.setPostProcessingEnabled,
+        setSelectionWarmUpLimit: options.setSelectionWarmUpLimit,
         setAudioBudget: options.setAudioBudget,
         setMaxVoices: options.setMaxVoices,
       },
