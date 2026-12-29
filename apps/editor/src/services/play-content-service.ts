@@ -828,10 +828,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }));
     // The editor's own check, loaded with the first compile. Play passes its own Classes and names, and no Model documents:
     // the warnings about components that need each other stay in the editor.
-    const { scriptGraphRows } = await import("../lib/script-graph-diagnostics");
+    const { classAssetLabels, scriptGraphRows } = await import("../lib/script-graph-diagnostics");
     const catalogs = {
       parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs, sceneDocuments,
       sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
+      classLabel: classAssetLabels(assets),
     };
     const checks = documents.map((doc): ScriptGraphRows => {
       const embedded = "documentKind" in doc ? doc as EmbeddedScriptDocument : undefined;

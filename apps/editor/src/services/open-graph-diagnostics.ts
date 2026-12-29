@@ -40,6 +40,7 @@ import { MODEL_DOCUMENT_KINDS } from "../lib/physics-pairing-diagnostics";
 import { loadProjectSaveGameDefinition } from "../lib/save-game-catalog";
 import { createSceneLayerScriptGraphsSelector } from "../lib/scene-layer-script-graphs";
 import {
+  classAssetLabels,
   scriptGraphDiagnostics,
   scriptKnownClassIds,
   scriptMemberSymbols,
@@ -92,6 +93,7 @@ async function scriptCatalogs(assets: readonly IndexedAsset[], { open, project, 
     dataAssets: collectDataGraphAssets(assets, openDocuments),
     globalEvents: collectGlobalEventCatalog(assets, openDocuments),
     animGraphs: collectAnimGraphCatalog(assets, openDocuments),
+    classLabel: classAssetLabels(assets),
   };
 }
 

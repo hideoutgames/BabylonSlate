@@ -42,8 +42,19 @@ export interface ScriptGraphCatalogs extends Pick<ValidationOptions,
   sceneLayerNames: Readonly<Record<string, string>>;
   timelineAssets: TimelineScriptAsset[];
   typeSchemas: ReturnType<typeof typeSchemasFromGraphAssets>;
+  /** A project Class's name in messages (`classAssetLabels`), built once by a check of several scripts; one of a single script reads it from the registry. */
+  classLabel?: (classId: string) => string | undefined;
   /** An Animation Object's own: the Animation Events its graph can fire. */
   animEvents?: readonly AnimGraphEventEntry[];
+}
+
+/** Each Class of `assets` by its asset's name, as messages name it. Gathered at the first one asked for. */
+export function classAssetLabels(assets: readonly IndexedAsset[]): (classId: string) => string | undefined {
+  let names: Map<string, string> | undefined;
+  return (classId) => {
+    names ??= new Map(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
+    return names.get(classId);
+  };
 }
 
 /** The members a script's nodes can name: every Class's, its owner's Timeline Clips' and the Timeline Assets'. */
@@ -161,10 +172,7 @@ export function scriptGraphRows(check: ScriptGraphCheck): ScriptGraphRows {
   const classValues = (): Diagnostic[] => {
     const switcher = content?.actorDefaults?.properties;
     if (documentKind !== "graph" || !classId || !content || (!content.classDefaults && !switcher)) return [];
-    // Messages name a project Class by its asset's name.
-    const classNames = new Map((assetRegistry?.list() ?? []).flatMap((asset) =>
-      isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
-    const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas, classLabel: (id: string) => classNames.get(id) };
+    const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas, classLabel: catalogs.classLabel ?? classAssetLabels(assetRegistry?.list() ?? []) };
     const name = check.asset?.header.name ?? classId;
     return [
       ...classDefaultsDiagnostics(content, name, parentClass ?? parentOf(classId), values, anchor),
