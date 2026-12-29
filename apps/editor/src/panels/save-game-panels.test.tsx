@@ -240,6 +240,20 @@ describe("Save Game authoring", () => {
     await waitFor(() => expect(harness.definition.fields).toEqual([added]));
   });
 
+  it("picks the Data Tree of a Data Tree Entry field, and only a Data Tree", async () => {
+    harness.assets = [
+      { path: "Items.hasset", header: { guid: "items", name: "Items", type: "DataTree", payload: { kind: "dataTree", defaultDefinitionGuid: null, entries: [] } } },
+      { path: "Brick.hasset", header: { guid: "brick", name: "Brick", type: "Texture", payload: {} } },
+    ];
+    harness.definition.fields = [{ id: "f", name: "Favourite", type: "struct", structId: "engine:DataTreeEntry", defaultValue: { Tree: "", Entry: "" } }];
+    render(editor());
+    expect(screen.getByRole("combobox", { name: "Entry" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
+    expect(screen.queryByTestId("search-item-brick")).toBeNull();
+    fireEvent.click(await screen.findByTestId("search-item-items"));
+    await waitFor(() => expect(harness.definition.fields[0]!.defaultValue).toEqual({ Tree: "items", Entry: "" }));
+  });
+
   it("shows the Missing Member issue on a field's default naming a deleted Enum member", () => {
     harness.assets = [{ path: "assets/Team.enum.hasset", header: { guid: "team", name: "Team", type: "Enum", payload: { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] } } }];
     harness.definition = { id: "definition", schemaVersion: 1, fields: [{ id: "side-id", name: "Side", type: "enum", enumId: "team", defaultValue: "m-gone" }] };
