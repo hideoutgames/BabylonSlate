@@ -94,13 +94,13 @@ export function resolveText3DFontData(
   return { font: bundledAsciiTypeFace, bundled: true };
 }
 
-/** 3D Text draws from both sides, fogged with the world, its back faces' geometry normal flipped. */
+/** 3D Text draws from both sides, fogged with the world. */
 const TEXT3D_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: true, role: "world" };
 
 function text3DBinding(color: readonly [number, number, number]): UnlitBinding {
   const clamp = (value: number) => Math.min(1, Math.max(0, value));
   return {
-    texture: null, color: [clamp(color[0]), clamp(color[1]), clamp(color[2])], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true,
+    texture: null, color: [clamp(color[0]), clamp(color[1]), clamp(color[2])], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
   };
 }
 

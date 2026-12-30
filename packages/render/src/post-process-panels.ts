@@ -448,7 +448,7 @@ export class ScenePostProcessPanels {
     quad.setEnabled(false);
     resultQuads.add(quad);
     setUnlitMaterial(quad, PANEL_RESULT, {
-      texture: output, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, twoSided: false,
+      texture: output, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true,
     });
     const objectList: FrameGraphObjectList = { meshes: [], particleSystems: null };
     const stack: ScenePostProcessEntry[] = [{

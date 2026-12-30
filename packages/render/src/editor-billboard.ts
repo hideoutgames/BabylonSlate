@@ -146,7 +146,6 @@ export function createEditorBillboard(
   // The icon multiplies the status tint (`applyEditorBillboardFromActor` rewrites it).
   setUnlitMaterial(mesh, BILLBOARD_MATERIAL, {
     texture, color: DEFAULT_FILL.asArray() as [number, number, number], alpha: 1, cutoff: 0, blend: true, textureAlpha: true,
-    twoSided: false,
   });
   return mesh;
 }

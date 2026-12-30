@@ -100,7 +100,7 @@ export function createTimelineProxyShapeMesh(scene: Scene, name: string, options
   }
   const color = /^#[0-9a-f]{6}$/i.test(options.color) ? Color3.FromHexString(options.color) : COLLIDER_COLOR;
   setUnlitMaterial(shape, { textured: false, backFaceCulling: !options.twoD, fog: false, role: "helper" }, {
-    texture: null, color: [color.r, color.g, color.b], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: options.twoD,
+    texture: null, color: [color.r, color.g, color.b], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
   });
   return shape;
 }
@@ -123,6 +123,6 @@ export function createNavDebugBlockerMesh(
 /** Draws `mesh` as an invisible pick fill: black at zero alpha, blended. */
 export function applyVolumeFillMaterial(mesh: AbstractMesh): void {
   setUnlitMaterial(mesh, VOLUME_FILL_MATERIAL, {
-    texture: null, color: [0, 0, 0], alpha: 0, cutoff: 0, blend: true, textureAlpha: false, twoSided: false,
+    texture: null, color: [0, 0, 0], alpha: 0, cutoff: 0, blend: true, textureAlpha: false,
   });
 }

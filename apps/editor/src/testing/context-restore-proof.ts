@@ -234,7 +234,7 @@ export async function runContextRestoreProof(subject: RestoreSubject): Promise<C
         screen.position.set(index ? 180 : -180, 260, 420);
         screens.push(screen);
         setUnlitMaterial(screen, { textured: true, backFaceCulling: true, fog: false, role: "world" },
-          { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
+          { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
         captures.request(quality);
       }
       ready = () => captures.diagnostics().every((entry) => entry.published);

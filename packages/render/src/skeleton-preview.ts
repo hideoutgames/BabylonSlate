@@ -188,7 +188,7 @@ export function attachSkeletonPreview(
   overlay.isPickable = false;
   overlay.alwaysSelectAsActiveMesh = true;
   setUnlitMaterial(overlay, SKELETON_MATERIAL, {
-    texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true,
+    texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
   });
   overlay.setVerticesData(VertexBuffer.PositionKind, positions, true);
   overlay.setVerticesData(VertexBuffer.ColorKind, colors, true, 4);

@@ -98,7 +98,7 @@ export function createPainter2DMesh(scene: Scene, name: string, value: unknown):
     // A canvas a Material samples: Nearest Texture Filtering draws its texels square, like any other.
     trackMaterialTexture(scene.getEngine(), texture, undefined);
     setUnlitMaterial(mesh, PAINTER_MATERIAL, {
-      texture, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, twoSided: false,
+      texture, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true,
     });
     visuals.set(mesh, { texture, properties });
     updatePainter2DMesh(mesh, value);

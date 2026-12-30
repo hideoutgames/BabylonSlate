@@ -48,7 +48,7 @@ function texture(target: Scene): Texture {
 }
 
 function binding(overrides: Partial<UnlitBinding> = {}): UnlitBinding {
-  return { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, twoSided: false, ...overrides };
+  return { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, ...overrides };
 }
 
 /** The build finishes once its blocks' shader code has loaded. */
@@ -101,6 +101,20 @@ describe("unlit Material", () => {
     // No light block: no light defines, and the surface reads no normal.
     expect(plane.subMeshes[0]!.effect!.defines).not.toMatch(/#define LIGHT\d|#define NORMAL\b|#define UV2\b/);
     expect(plane.subMeshes[0]!.effect!.defines).toMatch(/#define UV1\b/);
+  });
+
+  it("writes the geometry normal by the drawn position and the facing alone, whatever the binding and the view", async () => {
+    const target = scene();
+    const plane = MeshBuilder.CreatePlane("plane", {}, target);
+    const material = setUnlitMaterial(plane, solid, binding());
+    await ready(material, plane);
+    const fragment = material.compiledShaders.split("// Fragment shader")[1]!.replace(/\s+/g, " ");
+    // The side the camera sees, and round on a back face; a mirrored view turns both, which cancels.
+    const seen = fragment.match(/vec3 (\w+) = normalize\(cross\(dFdy\((\w+)\.xyz\), dFdx\(\2\.xyz\)\)\);/);
+    expect(seen).not.toBeNull();
+    const written = fragment.match(new RegExp(`vec3 (\\w+) = ${seen![1]}; if \\(!HAPTIC_FRONT_FACING\\) \\{ \\1 = -\\1; \\} #endif`));
+    expect(written).not.toBeNull();
+    expect(fragment).toContain(`vec4(${written![1]} * 0.5 + 0.5, `);
   });
 
   it("transforms a draw batch's mesh by the world matrix each vertex carries, with a program that differs by that alone", async () => {

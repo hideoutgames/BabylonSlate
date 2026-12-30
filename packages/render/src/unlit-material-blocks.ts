@@ -44,8 +44,6 @@ export type UnlitBinding = Readonly<{
   blend: boolean;
   /** The texture's alpha multiplies the surface's (Standard's `useAlphaFromDiffuseTexture` with a texture that has alpha). */
   textureAlpha: boolean;
-  /** Back faces flip the geometry pass's normal (Standard's `twoSidedLighting`). */
-  twoSided: boolean;
   /**
    * An MSDF glyph's field (`UnlitMaterialKey.msdf`, `msdfFieldOf`): its outline colour and width, the atlas's distance
    * range in texels, and the bold weight that moves its edge out. Width and weight are in field units (0: none).
@@ -55,7 +53,7 @@ export type UnlitBinding = Readonly<{
 
 const bindings = new WeakMap<AbstractMesh, UnlitBinding>();
 const DEFAULT_BINDING: UnlitBinding = {
-  texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, twoSided: false,
+  texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true,
 };
 
 const materialBindings = new WeakMap<object, UnlitBinding>();
@@ -136,7 +134,7 @@ const U = {
   alpha: "unlitAlpha",
   finish: "unlitFinish",
   tint: "unlitTint",
-  geometry: "unlitGeometry",
+  geometryCutout: "unlitGeometryCutout",
   msdf: "unlitMsdf",
   msdfField: "unlitMsdfField",
   texel: "unlitTexel",
@@ -246,8 +244,7 @@ function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTex
   const { opacity, tint } = overlayVisualStyle(mesh);
   const sprite = spriteTintOf(mesh);
   effect.setFloat4(U.tint, tint[0] * sprite[0], tint[1] * sprite[1], tint[2] * sprite[2], tint[3] * opacity * sprite[3]);
-  const scene = mesh.getScene();
-  effect.setFloat4(U.geometry, binding.cutoff > 0 && !binding.blend ? 1 : 0, scene._mirroredCameraPosition ? -1 : 1, binding.twoSided ? 1 : 0, 0);
+  effect.setFloat(U.geometryCutout, binding.cutoff > 0 && !binding.blend ? 1 : 0);
 }
 
 /**
@@ -370,8 +367,9 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
     state._emitExtension("derivatives", "#extension GL_OES_standard_derivatives : enable");
     const sample = state._getFreeVariableName("unlitSample");
     const position = this.worldPosition.associatedVariableName;
-    // Standard's normal without a normal attribute (`default.fragment`); outside any branch, as derivatives need.
-    state.compilationString += `${state._declareOutput(this.faceNormal)} = normalize(cross(dFdx(${position}.xyz), dFdy(${position}.xyz)));\n`;
+    // The face's side the camera sees, from the drawn position, so a mesh needs no normals; outside any branch, as
+    // derivatives need. `UnlitOutputBlock` makes it the outside's.
+    state.compilationString += `${state._declareOutput(this.faceNormal)} = normalize(cross(dFdy(${position}.xyz), dFdx(${position}.xyz)));\n`;
     if (this.textured && this.uv.isConnected) interpolateAtCentroid(state, this.uv);
     const vec2 = state._getShaderType(Types.Vector2);
     let uv = this.uv.isConnected ? this.uv.associatedVariableName : `${vec2}(0.0)`;
@@ -467,9 +465,13 @@ RegisterClass("BABYLON.UnlitFinishBlock", UnlitFinishBlock);
 
 /**
  * The colour output with Standard's unlit geometry encodings (`default.fragment`): view depth, normalized view depth,
- * the derivative face normal (mirrored views and back faces of two-sided surfaces flip it), no reflectivity and
- * object ID, each scaled by Standard's `writeGeometryInfo` (1 for an alpha-tested surface, else alpha
- * above 0.4).
+ * the derivative face normal, no reflectivity and object ID, each scaled by Standard's `writeGeometryInfo` (1 for an
+ * alpha-tested surface, else alpha above 0.4). The normal is the one of the side the camera sees, turned round on a back
+ * face as Standard's two-sided lighting does: the face's outside, from behind too, as a lit Material writes, so Scene
+ * Normal does not change between an unlit surface and a lit one that face the same way. A mirrored view (a Scene's
+ * `_mirroredCameraPosition`) needs no factor of its own, as Standard has: it turns the derivatives' normal away from the
+ * camera, and also makes `gl_FrontFacing` false on the outside, since Babylon then swaps the culled side and leaves the
+ * front one, so the turn on a back face puts it right.
  */
 export class UnlitOutputBlock extends FragmentOutputBlock {
   constructor(name: string) {
@@ -490,7 +492,7 @@ export class UnlitOutputBlock extends FragmentOutputBlock {
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
-    state._emitUniformFromString(U.geometry, Types.Vector4);
+    state._emitUniformFromString(U.geometryCutout, Types.Float);
     const vec4 = state._getShaderType(Types.Vector4);
     const color = this.rgba.isConnected ? this.rgba.associatedVariableName : "";
     const info = state._getFreeVariableName("unlitGeometryInfo");
@@ -499,9 +501,9 @@ export class UnlitOutputBlock extends FragmentOutputBlock {
     const camera = this.geometryCamera.associatedVariableName;
     state.compilationString += `#ifdef PREPASS\n`
       + `${state._declareLocalVar(info, Types.Float)} = ${color}.a > 0.4 ? 1.0 : 0.0;\n`
-      + `if (${U.geometry}.x > 0.5) { ${info} = 1.0; }\n`
-      + `${state._declareLocalVar(normal, Types.Vector3)} = ${this.geometryNormal.associatedVariableName} * ${U.geometry}.y;\n`
-      + `if (${U.geometry}.z > 0.5 && !${surfaceFrontFacing(state)}) { ${normal} = -${normal}; }\n#endif\n`;
+      + `if (${U.geometryCutout} > 0.5) { ${info} = 1.0; }\n`
+      + `${state._declareLocalVar(normal, Types.Vector3)} = ${this.geometryNormal.associatedVariableName};\n`
+      + `if (!${surfaceFrontFacing(state)}) { ${normal} = -${normal}; }\n#endif\n`;
     for (const [define, value] of [
       ["PREPASS_OBJECT_ID", `encodeObjectId(objectId) * ${info}`],
       ["PREPASS_DEPTH", `${vec4}(${geometryViewDepthGlsl(state.sharedData.scene.getEngine().getCaps(), `${viewPosition}.z`)}, 0.0, 0.0, ${info})`],

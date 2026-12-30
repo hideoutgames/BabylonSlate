@@ -19,7 +19,7 @@ import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { parseMirrorProperties } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
-import { setLatticeBinding } from "./lattice-deformer-binding";
+import { setLatticeBinding, setMeshWindingTurned } from "./lattice-deformer-binding";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { acquireAuthoredOutlineVariant, compileMaterialPlan } from "./material-compiler";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -351,6 +351,24 @@ describe("a mask over compiled Materials", () => {
       // Morph influences change the program without a mark: a morphed mesh is read every pass.
       box.morphTargetManager = new MorphTargetManager(scene);
       expect([pass(), pass(), pass()]).toEqual([1, 1, 1]);
+    } finally { await dispose(); }
+  });
+
+  it("culls by the winding a cage turned since, though it keeps the program's last answer", async () => {
+    const { scene, box, pass, dispose } = await masked();
+    try {
+      pass();
+      const states = vi.spyOn(scene.getEngine(), "setState");
+      const reversed = () => { states.mockClear(); expect(pass()).toBe(0); return states.mock.calls.at(-1)![3]; };
+      const plain = reversed();
+      // Inactive, so that the program stays the one it is: only the winding changes.
+      const cage = { active: false, revision: () => 0, widens: () => false, bindEffect() {}, bindBuffer() {} };
+      setLatticeBinding(box, cage);
+      setMeshWindingTurned(box, cage, true);
+      expect(reversed()).toBe(!plain);
+      setMeshWindingTurned(box, cage, false);
+      expect(reversed()).toBe(plain);
+      setLatticeBinding(box);
     } finally { await dispose(); }
   });
 

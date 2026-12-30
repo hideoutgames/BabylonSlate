@@ -292,7 +292,7 @@ interface GizmoAxisCache {
 
 function gizmoUnlitMaterial(scene: Scene, color: Color3, alpha: number): NodeMaterial {
   const material = ownedUnlitMaterial(scene, GIZMO_MATERIAL, {
-    texture: null, color: [color.r, color.g, color.b], alpha, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+    texture: null, color: [color.r, color.g, color.b], alpha, cutoff: 0, blend: false, textureAlpha: false,
   });
   // Babylon's gizmos copy the material's `diffuseColor` to their line meshes.
   (material as unknown as { diffuseColor: Color3 }).diffuseColor = color.clone();

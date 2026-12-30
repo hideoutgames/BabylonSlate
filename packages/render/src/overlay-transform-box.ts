@@ -636,7 +636,7 @@ function overlayHandleWorldSize(scene: Scene, cssHeight?: number): number {
 const HANDLE_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: false, role: "helper" };
 
 function handleBinding(color: Color3, alpha = 1): UnlitBinding {
-  return { texture: null, color: [color.r, color.g, color.b], alpha, cutoff: 0, blend: false, textureAlpha: false, twoSided: false };
+  return { texture: null, color: [color.r, color.g, color.b], alpha, cutoff: 0, blend: false, textureAlpha: false };
 }
 
 function worldToParentXy(

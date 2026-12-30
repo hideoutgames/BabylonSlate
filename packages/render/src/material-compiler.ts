@@ -1310,19 +1310,24 @@ export function compileMaterialPlan(
     if (perMeshBlocks.length === 0 && lightingBlocks.length === 0 && waterBlocks.length === 0 && !record) return;
     // `bindForSubMesh` asks `_mustRebind` once for each draw, binds every block if it says so, then notifies the observer
     // below: a draw it bound in full holds this mesh's values already.
-    let boundInFull = false;
+    let boundInFull = false, bound: SubMesh | undefined;
     if (perMeshBlocks.length > 0 || waterBlocks.length > 0) {
       const draws = material as unknown as { _mustRebind(scene: Scene, effect: Effect, subMesh: SubMesh, visibility?: number): boolean };
       const mustRebind = draws._mustRebind;
-      draws._mustRebind = (scene, effect, subMesh, visibility) => (boundInFull = mustRebind.call(material, scene, effect, subMesh, visibility));
+      draws._mustRebind = (scene, effect, subMesh, visibility) => {
+        bound = subMesh;
+        return (boundInFull = mustRebind.call(material, scene, effect, subMesh, visibility));
+      };
     }
     material.onBindObservable.add((mesh) => {
+      const subMesh = bound;
+      bound = undefined;
       // A pool member Babylon draws on its own (`_actAsRegularMesh`, its handedness apart from its source's) binds as
       // itself: an instance carries no bones, morphs or per-mesh text, so it rebinds as a rigid mesh does.
       if (!(mesh instanceof Mesh || mesh instanceof InstancedMesh) || !material.isFrozen) return;
       const effect = material.getEffect();
       if (effect) {
-        if (!boundInFull) for (const block of perMeshBlocks) block.bind(effect, material, mesh as Mesh);
+        if (!boundInFull) for (const block of perMeshBlocks) block.bind(effect, material, mesh as Mesh, subMesh);
         for (const block of lightingBlocks) block.bindReceiver(effect, mesh as Mesh);
         if (!boundInFull && waterBlocks.length > 0) {
           // Water Reflection reads the drawn sub-mesh's defines, which every sub-mesh this program draws shares.

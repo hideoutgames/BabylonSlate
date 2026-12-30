@@ -19,6 +19,7 @@ import { sceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { createPooledPrimitiveVisual, setScenePrimitiveLods } from "./pooled-primitive-visual";
 import { pooledLeafOf } from "./pooled-visuals";
 import { updateSceneRenderingSettings } from "./render-settings";
+import { setLatticeBinding, setMeshWindingTurned, type LatticeBinding } from "./lattice-deformer-binding";
 import { noteRenderChange } from "./render-change-journal";
 
 type Internals = {
@@ -394,6 +395,29 @@ describe("lean render preparation", () => {
     expect(w.opaque()).toEqual(["source"]);
     expect(listed()).toEqual(["first", "second", "fourth"]);
     expect(w.work()).toMatchObject({ mismatches: 0, mismatchExamples: [], heals: 0, verifiedPasses: SELF_CHECK_STRIDE });
+  });
+
+  it("follows a cage that starts and stops to mirror a batch, or one instance of it, without another change", () => {
+    const w = world();
+    w.engine.getCaps().instancedArrays = true;
+    const source = w.box("source");
+    w.list.length = 0;
+    const [first, second, third] = ["first", "second", "third"].map((name) => source.createInstance(name));
+    w.list.push(first!, second!, third!);
+    const cage: LatticeBinding = { active: true, revision: () => 0, widens: () => true, bindEffect() {}, bindBuffer() {} };
+    for (const mesh of [source, first!, second!, third!]) setLatticeBinding(mesh, cage);
+    const turn = (turned: boolean, ...meshes: AbstractMesh[]) => { for (const mesh of meshes) setMeshWindingTurned(mesh, cage, turned); };
+    for (let frame = 0; frame < 3; frame++) w.prepare();
+    expect(w.opaque()).toEqual(["source"]);
+    turn(true, second!);
+    w.prepare();
+    expect(w.opaque()).toEqual(["source", "second"]);
+    turn(true, source, first!, third!);
+    w.prepare();
+    expect(w.opaque()).toEqual(["source"]);
+    turn(false, source, first!, second!, third!);
+    w.prepare();
+    expect(w.opaque()).toEqual(["source"]);
   });
 
   it("batches instances by the level of detail each draws, following each to another level and out of levels", () => {

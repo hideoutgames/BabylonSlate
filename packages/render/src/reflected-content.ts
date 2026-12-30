@@ -496,7 +496,6 @@ export class ReflectedContent {
     state.value(binding.cutoff);
     state.value(binding.blend);
     state.value(binding.textureAlpha);
-    state.value(binding.twoSided);
     const stroke = binding.msdf;
     state.value(stroke?.strokeColor[0]); state.value(stroke?.strokeColor[1]); state.value(stroke?.strokeColor[2]);
     state.value(stroke?.strokeWidth);

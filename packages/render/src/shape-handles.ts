@@ -226,7 +226,7 @@ export function createShapeHandles<Body extends object, Handle extends ShapeHand
       visual.isPickable = false; visual.parent = pick;
       const color = adapter.color(handle), alpha = handle.kind === "insert" ? 0.45 : 1;
       setUnlitMaterial(visual, HANDLE_MATERIAL, {
-        texture: null, color: [color.r, color.g, color.b], alpha, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+        texture: null, color: [color.r, color.g, color.b], alpha, cutoff: 0, blend: false, textureAlpha: false,
       });
       bind(pick, handle.id); meshes.set(handle.id, pick); visuals.set(handle.id, visual);
     }

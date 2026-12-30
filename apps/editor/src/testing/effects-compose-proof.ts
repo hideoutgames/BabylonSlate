@@ -205,7 +205,7 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
     const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 50, height: 160, tessellation: 16 }, scene);
     pillar.position.set(20, 80, 240);
     setUnlitMaterial(pillar, { textured: false, backFaceCulling: true, fog: true, role: "world", lighting: "3d" }, {
-      texture: null, color: [0.9, 0.4, 0.2], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+      texture: null, color: [0.9, 0.4, 0.2], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
     });
 
     if (view.reflective === "mirrors" || view.reflective === "behind") {

@@ -53,7 +53,7 @@ const base = (material: StandardMaterial) => {
   material.emissiveColor = Color3.White();
   material.diffuseColor = Color3.White();
 };
-const unbound: UnlitBinding = { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, twoSided: false };
+const unbound: UnlitBinding = { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true };
 
 const CASES: Case[] = [
   {
@@ -116,7 +116,7 @@ const CASES: Case[] = [
     binding: (texture) => ({ ...unbound, texture, cutoff: 0.4 }),
   },
   {
-    // 3D Text (`text3d-mesh.ts` before the migration): both sides, its back faces' normal flipped.
+    // 3D Text (`text3d-mesh.ts` before the migration): both sides.
     name: "text3d",
     standard: (material) => {
       material.disableLighting = true;
@@ -127,7 +127,7 @@ const CASES: Case[] = [
       material.specularColor = Color3.Black();
     },
     key: { textured: false, backFaceCulling: false, fog: true, role: "world" },
-    binding: () => ({ ...unbound, color: [0.9, 0.7, 0.1], twoSided: true }),
+    binding: () => ({ ...unbound, color: [0.9, 0.7, 0.1] }),
   },
   {
     name: "opaque",
