@@ -441,9 +441,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       last.x === destination.x && last.y === destination.y && last.z === destination.z) return last.reachable;
     const start = nav.agentPosition(agentId);
     if (!start) return true;
-    // A route ends at the ground nearest to the destination, which may be too far from it to arrive.
-    const end = nav.findPath(start, destination).at(-1);
-    const reachable = !!end && Math.hypot(end.x - destination.x, end.z - destination.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS;
+    // A route ends at the ground nearest to the destination, which may be too far from it to arrive, or a floor below.
+    const end = nav.findPath(start, destination).length > 0 ? nav.closestPoint(destination) : null;
+    const reachable = !!end && Math.hypot(end.x - destination.x, end.y - destination.y, end.z - destination.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS;
     this.routeChecks.set(actor.guid, {
       nav, revision, x: destination.x, y: destination.y, z: destination.z, reachable,
       tick: this.host.tickIndex(), turn: last?.turn ?? this.nextRouteTurn++ % ROUTE_CHECK_TICKS,
@@ -544,7 +544,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const actor = this.host.world().findActor(actorGuid);
     const position = this.navAgentPoint;
     if (!agentId || !actor || !nav.agentPositionInto(agentId, position)) return null;
-    if (Math.hypot(position.x - walk.x, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) return "Success";
+    // Height counts, or the agent would arrive under a destination on the floor above.
+    if (Math.hypot(position.x - walk.x, position.y - walk.y, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS &&
+      !this.overGround(actor, position.y, DEFAULT_MOVE_TO_ACCEPT_RADIUS)) return "Success";
     if (!nav.agentOnNavMesh(agentId)) {
       // A blocker covers its ground. It goes on once that is free again (`returnToGround`).
       walk.still += 1;
@@ -574,6 +576,17 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // The crowd lets go of a destination that was covered meanwhile, or takes the ground beside it.
     nav.setAgentTarget(agentId, walk);
     return null;
+  }
+
+  /**
+   * Whether physics has the actor far over (or under) the ground at height `ground` its agent stands for, as in a fall:
+   * the crowd walks the surface, so its agent may be there long before the actor. Root pivots can be at the feet or
+   * inside the collider, so up to the agent's height counts as standing.
+   */
+  private overGround(actor: Actor, ground: number, accept: number): boolean {
+    if (!this.isDynamicNavActor(actor)) return false;
+    const component = actor.components.find((entry) => entry.classId === "NavAgentComponent" && !entry.destroyed);
+    return Math.abs(this.navActorWorldPosition(actor).y - ground) > Math.max(this.navAgentHeight(component), accept);
   }
 
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
@@ -1346,14 +1359,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       Number.isFinite(node.properties.acceptRadius)
         ? Math.max(MIN_ACCEPT_RADIUS, node.properties.acceptRadius)
         : DEFAULT_MOVE_TO_ACCEPT_RADIUS;
-    if (world) {
-      const navComponent = actor.components.find((component) =>
-        component.classId === "NavAgentComponent" && !component.destroyed);
-      const height = this.navAgentHeight(navComponent);
-      // Root pivots can be at the feet or inside the collider. The crowd is
-      // surface-based; do not report arrival for a distant airborne owner.
-      if (Math.abs(world.y - position.y) > Math.max(height, accept)) return underway;
-    }
+    if (this.overGround(actor, position.y, accept)) return underway;
     // A physical owner arrives by its own horizontal position, not the nearest
     // navmesh point, which can lie up to the query reach away.
     const horizontal = world ? this.toNav(world) : position;

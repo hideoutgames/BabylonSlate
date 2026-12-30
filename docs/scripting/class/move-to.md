@@ -27,7 +27,7 @@ Sends an actor toward a destination along the navigation mesh.
 | Result | When |
 | --- | --- |
 | **None** | The move has not finished yet. **Out** always sees this. |
-| **Success** | The actor arrived within 75 units (0.75 m) of the destination. |
+| **Success** | The actor arrived within 75 units (0.75 m) of the destination, height included: right under a destination on the floor above, it has not arrived. |
 | **Failed** | The move could not happen (see below), or no route leads to the destination and the actor stopped as close as it could get. |
 | **Aborted** | Another Move to (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move. |
 
