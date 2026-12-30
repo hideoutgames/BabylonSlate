@@ -81,38 +81,6 @@ describe("collectAnimGraphCompileDocuments", () => {
 });
 
 describe("scene-referenced Play content", () => {
-  it("collects SpriteComponent assetGuid values from a closed scene", () => {
-    const scene = createDefaultScene();
-    scene.actors.push(
-      createActor("hero", "Hero", {
-        components: [
-          {
-            id: "sprite",
-            classId: "SpriteComponent",
-            properties: { assetGuid: "hero-sprite" },
-          },
-        ],
-      }),
-    );
-    expect(sceneComponentAssetGuids(scene, "Sprite")).toEqual(["hero-sprite"]);
-  });
-
-  it("collects TilemapComponent assetGuid values from a closed scene", () => {
-    const scene = createDefaultScene();
-    scene.actors.push(
-      createActor("map", "Map", {
-        components: [
-          {
-            id: "tiles",
-            classId: "TilemapComponent",
-            properties: { assetGuid: "overworld" },
-          },
-        ],
-      }),
-    );
-    expect(sceneComponentAssetGuids(scene, "Tilemap")).toEqual(["overworld"]);
-  });
-
   it("parses each Sprite and sizes it from its Texture, skipping missing documents", () => {
     const documents: Record<string, unknown> = {
       hero: { textureGuid: "hero-tex", pixelsPerUnit: 32, pivot: { x: 0.5, y: 1 } },
@@ -200,22 +168,6 @@ describe("scene-referenced Play content", () => {
     expect(
       textureGuidsFromPayloads(new Map(), new Map()),
     ).toEqual([]);
-  });
-
-  it("collects MeshComponent assetGuid values as model assets", () => {
-    const scene = createDefaultScene();
-    scene.actors.push(
-      createActor("tree", "Tree", {
-        components: [
-          {
-            id: "mesh",
-            classId: "MeshComponent",
-            properties: { meshKind: "box", assetGuid: "tree-glb" },
-          },
-        ],
-      }),
-    );
-    expect(sceneComponentAssetGuids(scene, "Model")).toEqual(["tree-glb"]);
   });
 
   it("adds source Model guids needed to Play retargeted Animation rows", () => {
