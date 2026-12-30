@@ -13,7 +13,7 @@ import { risingProgress, sourceFilesProgress, sourcePreparationProgress, type Ru
 import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
-import { PlayAssetPreparationError, playAssetPreparationErrorOf } from "./play-asset-problems";
+import { formatPlayAsset, PlayAssetPreparationError, playAssetPreparationErrorOf } from "./play-asset-problems";
 import type {
   PlaySceneSourceLoader,
   PlaySessionOptions,
@@ -66,11 +66,12 @@ export interface PlaySourceTracker {
 /**
  * A failed load request as the game worker reports it: the cause in the user's terms, the requested assets by name
  * and where the cause lies (a node that does not compile, a missing asset's reference), so the runtime names the
- * assets and reports the failure there. Never the requester's object id, which means nothing to the user.
+ * assets and reports the failure there. Never the requester's object id, which means nothing to the user. `requested`
+ * names the assets for an error that does not.
  */
-export function preloadFailure(error: unknown): Pick<RuntimeAssetPreloadHostResult, "error" | "assetLabel" | "sources"> {
+export function preloadFailure(error: unknown, requested: () => string): Pick<RuntimeAssetPreloadHostResult, "error" | "assetLabel" | "sources"> {
   const preparation = playAssetPreparationErrorOf(error);
-  if (!preparation) return { error: error instanceof Error ? error.message : String(error) };
+  if (!preparation) return { error: error instanceof Error ? error.message : String(error), assetLabel: requested() };
   return {
     error: preparation.reason, assetLabel: preparation.assets,
     ...(preparation.diagnostics.length ? { sources: preparation.diagnostics.map((entry) => ({
@@ -349,6 +350,11 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const sceneSources = acquireScene ? createSceneSourceHost({ acquireScene,
     send: (control) => ctx.worker()?.postControl(control),
   }) : undefined;
+  /** How a message names assets by the game's catalog, which a session may lack and which may lack one: never by an id. */
+  const describeAssets = (guids: readonly string[]) => guids.map((guid) => {
+    const asset = options.assetCatalog?.find((entry) => entry.guid === guid);
+    return asset ? formatPlayAsset({ guid, name: asset.name, type: asset.type, path: "" }) : "an asset of this project";
+  }).join(", ");
   const preloads = createAssetPreloadHost({
     worker: ctx.worker,
     runtime: ctx.runtime,
@@ -368,7 +374,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
         throw new PlayAssetPreparationError(reason, { assets: sources.coverage.describe(assetGuids), reason, cause: error });
       }
     } : null,
-    failure: preloadFailure,
+    failure: (error, { assetGuids }) => preloadFailure(error, () => describeAssets(assetGuids)),
     started: ({ preloadId, assetGuids }) => {
       preparingPreloads.set(preloadId, new Set(assetGuids));
       for (const guid of assetGuids) failedAssets.delete(guid);
