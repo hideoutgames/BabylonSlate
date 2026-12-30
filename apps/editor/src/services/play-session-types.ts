@@ -272,6 +272,8 @@ export type PlaySessionOptions = {
   releaseInitialSources?: () => void | ControlMessage[];
   sessionSources?: SceneSourceAssets;
   getAssetLoadState?: (guid: string) => import("@haptic/core").RuntimeAssetLoadState;
+  /** Has `listener` called each time the storage no longer says that a load failed; what comes back ends it. */
+  onAssetFailuresForgotten?: (listener: () => void) => () => void;
   getSourceControls?: () => ControlMessage[];
   sceneLayers?: Array<{ guid: string; layer: SerializedSceneLayer }>;
   onStats?: (stats: PlayHudStats) => void;

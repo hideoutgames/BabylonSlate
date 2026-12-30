@@ -143,6 +143,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     assetRegistry: null,
     createAssetLoadScope: () => { throw new Error("createAssetLoadScope is not mocked in this test."); },
     getAssetLoadState: () => "unloaded",
+    onAssetFailuresForgotten: () => () => {},
     extensionService: inertExtensionService(),
     projectGuid: null,
     registryEpoch: 0,

@@ -152,6 +152,7 @@ export interface PlayOverlayProps {
   acquireAssetSources?: PlayAssetSourceLoader;
   sessionSources?: import("@haptic/render").SceneSourceAssets;
   getAssetLoadState?: (guid: string) => import("@haptic/core").RuntimeAssetLoadState;
+  onAssetFailuresForgotten?: (listener: () => void) => () => void;
   getSourceControls?: () => import("@haptic/bridge").ControlMessage[];
   initialSourcesCurrent?: () => boolean;
   releaseInitialSources?: () => void | import("@haptic/bridge").ControlMessage[];
@@ -449,6 +450,7 @@ function PlayOverlayView({
   acquireAssetSources,
   sessionSources,
   getAssetLoadState,
+  onAssetFailuresForgotten,
   getSourceControls,
   initialSourcesCurrent,
   releaseInitialSources,
@@ -996,6 +998,7 @@ function PlayOverlayView({
     acquireAssetSources,
     sessionSources,
     getAssetLoadState,
+    onAssetFailuresForgotten,
     getSourceControls,
     initialSourcesCurrent,
     releaseInitialSources,
@@ -1016,6 +1019,7 @@ function PlayOverlayView({
     acquireAssetSources,
     sessionSources,
     getAssetLoadState,
+    onAssetFailuresForgotten,
     getSourceControls,
     initialSourcesCurrent,
     releaseInitialSources,
@@ -1155,6 +1159,7 @@ function PlayOverlayView({
           acquireAssetSources: sceneRef.current.acquireAssetSources,
           sessionSources: sceneRef.current.sessionSources,
           getAssetLoadState: sceneRef.current.getAssetLoadState,
+          onAssetFailuresForgotten: sceneRef.current.onAssetFailuresForgotten,
           getSourceControls: sceneRef.current.getSourceControls,
           initialSourcesCurrent: sceneRef.current.initialSourcesCurrent,
           releaseInitialSources: sceneRef.current.releaseInitialSources,

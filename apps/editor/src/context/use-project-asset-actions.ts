@@ -271,6 +271,11 @@ export function useProjectAssetActions({
     [projectService],
   );
 
+  const onAssetFailuresForgotten = useCallback(
+    (listener: () => void) => projectService.registry ? projectService.assetLoadingService.onFailuresForgotten(listener) : () => {},
+    [projectService],
+  );
+
   // These write the asset's file at once, so someone else's lock refuses them.
   const writeSceneNavmeshChunk = useCallback(
     async (path: string, bytes: Uint8Array, payload: Record<string, unknown>) => {
@@ -366,6 +371,7 @@ export function useProjectAssetActions({
       | "zipExportedGame"
       | "createAssetLoadScope"
       | "getAssetLoadState"
+      | "onAssetFailuresForgotten"
       | "writeSceneNavmeshChunk"
       | "writeSceneAudioReverbChunk"
       | "stageSceneAudioReverb"
@@ -395,6 +401,7 @@ export function useProjectAssetActions({
       zipExportedGame,
       createAssetLoadScope,
       getAssetLoadState,
+      onAssetFailuresForgotten,
       writeSceneNavmeshChunk,
       writeSceneAudioReverbChunk,
       stageSceneAudioReverb,
@@ -425,6 +432,7 @@ export function useProjectAssetActions({
       zipExportedGame,
       createAssetLoadScope,
       getAssetLoadState,
+      onAssetFailuresForgotten,
       writeSceneNavmeshChunk,
       writeSceneAudioReverbChunk,
       stageSceneAudioReverb,

@@ -35,6 +35,7 @@ describe("the assets a game in the player loads", () => {
     };
     game.acquireAssets = load;
     let changed: (() => void) | undefined;
+    stage.failuresForgotten = () => changed?.();
     game.onSourcesChanged = (listener) => { changed = listener; return () => { changed = undefined; }; };
     game.acquireScene = async (guid, request) => ({ ...await load([guid], request), scene });
     game.releaseStartup = () => { stage.log.push("free first"); };

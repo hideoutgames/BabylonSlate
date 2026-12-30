@@ -36,6 +36,7 @@ describe("the assets a game in Play loads", () => {
       acquireAssetSources: load,
       acquireSceneSources: async (guid, request) => ({ ...await load([guid], request), scene, audioReverb: null }),
       getAssetLoadState: (guid) => stage.loadState(guid),
+      onAssetFailuresForgotten: (listener) => { stage.failuresForgotten = listener; return () => { stage.failuresForgotten = () => {}; }; },
       initialSourcesCurrent: () => !stage.savedSinceStart,
       releaseInitialSources: () => { stage.log.push("free first"); },
     });

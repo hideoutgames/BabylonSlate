@@ -372,6 +372,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     createAssetLoadScope,
     exportGameArtifact,
     getAssetLoadState,
+    onAssetFailuresForgotten,
     getAuthoringLock,
     getOpenDocuments,
     loadAssetDocument,
@@ -1450,6 +1451,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             consoleCommands={registryViews?.consoleCommands}
             audioAssetGuids={registryViews?.audioAssetGuids}
             getAssetLoadState={getAssetLoadState}
+            onAssetFailuresForgotten={onAssetFailuresForgotten}
             getSourceControls={mergedSourceControls}
             acquireSceneSources={acquireSceneSources}
             acquireAssetSources={acquireAssetSources}

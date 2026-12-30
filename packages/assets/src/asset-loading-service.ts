@@ -251,6 +251,7 @@ export class AssetLoadingService {
   private loads = 0;
   private disposed = false;
   private trimTimer?: ReturnType<typeof setTimeout>;
+  private readonly failureListeners = new Set<() => void>();
 
   constructor(options: AssetLoadingServiceOptions) {
     this.options = options;
@@ -258,6 +259,12 @@ export class AssetLoadingService {
     for (const value of Object.values(this.budgets)) byteCount(value);
     if (this.budgets.concurrency === 0) throw new Error("Asset loading concurrency must be positive");
     this.now = options.now ?? Date.now;
+  }
+
+  /** Calls `listener` each time a trim dropped a failure, whose assets `getLoadState` no longer calls failed. */
+  onFailuresForgotten(listener: () => void): () => void {
+    this.failureListeners.add(listener);
+    return () => { this.failureListeners.delete(listener); };
   }
 
   createScope(owner: string, options: AssetLoadScopeOptions = {}): AssetLoadScope {
@@ -322,16 +329,21 @@ export class AssetLoadingService {
   /** Eviction never touches an owned entry, including during replacement loads. `force` also drops kept entries. */
   trim(options: { force?: boolean } = {}): void {
     const before = this.now() - this.budgets.retentionMs;
+    let forgot = false;
     for (const entry of [...this.entries.values()].sort((a, b) => a.lastUsed - b.lastUsed)) {
       if (entry.owners.size === 0 && entry.state !== "loading" && (options.force || (!isKeptIdle(entry) && entry.lastUsed <= before))) {
+        forgot ||= entry.state === "failed";
         this.evict(entry);
       }
     }
     for (const failures of [...this.rootFailures.values()]) {
       for (const failure of [...failures.values()]) {
-        if (options.force || failure.lastUsed <= before) this.deleteRootFailure(failure.assetId, failure.representation);
+        if (!options.force && failure.lastUsed > before) continue;
+        this.deleteRootFailure(failure.assetId, failure.representation);
+        forgot = true;
       }
     }
+    if (forgot && !this.disposed) for (const listener of [...this.failureListeners]) listener();
   }
 
   dispose(): void {
@@ -341,6 +353,7 @@ export class AssetLoadingService {
     if (this.trimTimer !== undefined) clearTimeout(this.trimTimer);
     this.trimTimer = undefined;
     this.trim({ force: true });
+    this.failureListeners.clear();
   }
 
   /** @internal Use a scope so successful requests always have a release boundary. */
