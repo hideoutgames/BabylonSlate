@@ -200,7 +200,8 @@ export function layerQuadHit(ray: CursorRay, node: AbstractMesh, host: LayerComp
  * A Screen component's view this frame: its usual view (`base`, the output in layer units) moved so its pivot shows at
  * the output pixel its node projects to, rounded so the canvas's top left sits on a whole output pixel, or on a whole
  * `grid` of them (output pixels per world pixel, under Native Resolution Scene Layers); null when the node is behind
- * the camera, past Max Draw Distance or the canvas is wholly off the output.
+ * the camera, past Max Draw Distance or the canvas is wholly off the output. `distance` orders the band far to near: in
+ * a 2D view, which may stand among what it shows, the depth along its axis.
  */
 export function layerHostScreenView(
   base: SceneLayerRect,
@@ -233,7 +234,7 @@ export function layerHostScreenView(
         corner.y - (0.5 - top / output.height) * base.height,
       ],
     },
-    distance: anchor.distance,
+    distance: view.twoD ? anchor.depth : anchor.distance,
   };
 }
 

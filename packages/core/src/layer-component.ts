@@ -266,21 +266,21 @@ export function projectViewPoint(
 }
 
 /**
- * A Screen component's placement: the canvas pixel where its pivot shows, or null when it is behind the camera or past
- * its Max Draw Distance. `distance` orders screen components far to near.
+ * A Screen component's placement: the canvas pixel where its pivot shows, or null when it is behind the camera (nothing
+ * is behind a 2D view) or past its Max Draw Distance. `depth` is along the view's axis, `distance` from its position.
  */
 export function layerComponentScreenPoint(
   position: Vec3,
   canvas: { width: number; height: number },
   view: CameraView,
   maxDrawDistance: number,
-): { x: number; y: number; distance: number } | null {
+): { x: number; y: number; depth: number; distance: number } | null {
   const projected = projectViewPoint(position, canvas, view);
-  if (!projected.inFront) return null;
+  if (!projected.inFront && !view.twoD) return null;
   const distance = Math.hypot(position.x - view.position.x, position.y - view.position.y, position.z - view.position.z);
   if (maxDrawDistance > 0 && distance > maxDrawDistance) return null;
   if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) return null;
-  return { x: projected.x, y: projected.y, distance };
+  return { x: projected.x, y: projected.y, depth: projected.depth, distance };
 }
 
 /**

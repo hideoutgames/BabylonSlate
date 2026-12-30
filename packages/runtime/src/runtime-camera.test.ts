@@ -506,6 +506,16 @@ describe("RuntimeCamera Layer Component projection", () => {
     expect(f.camera.projectCursorToLayerComponent(f.component, f.layer).canvasPosition.x).toBeCloseTo(200 + 10 * 1080 / 100);
   });
 
+  it("finds a Screen component in a 2D view though its Z-Order puts it past the camera", () => {
+    const f = layerFixture("screen");
+    // Back to the Layer Camera, which stands 50,000 units in front of the plane.
+    f.camera.possess(null);
+    f.component.owner!.transform.position.z = -60_000;
+    f.cursor.x = 50;
+    f.cursor.y = 50;
+    expect(f.camera.projectCursorToLayerComponent(f.component, f.layer)).toMatchObject({ hit: true, canvasPosition: { x: 200, y: 100 } });
+  });
+
   it.each(["world", "screen"] as const)("misses a %s component while it or its actor is hidden", (space) => {
     const f = layerFixture(space);
     f.cursor.x = 50;
