@@ -126,7 +126,7 @@ function mirrorsWhole({ data, resolutionX, resolutionY, resolutionZ }: Lattice):
     }
   return true;
 }
-/** How far past the cage, as a share of its size, a mesh may reach and still count as wholly in it: rounding of a cage fit to it. */
+/** How far past the cage, as a share of its size, the centre of a mesh may lie and still count as in it: rounding, where the centre is on the cage's face. */
 const INSIDE_TOLERANCE = 0.001;
 
 type Part = {
