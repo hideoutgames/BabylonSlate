@@ -93,7 +93,7 @@ Characters find their way round Tilemap collision, 2D Colliders and NavMesh Bloc
 | Box | A rectangle. A box over a whole tile is a solid tile: neighbouring solid tiles merge into one outline. |
 | Circle | A circle. Its radius is measured across the image's width. |
 | Polygon | A closed outline, convex or concave. |
-| Chain | A line through points, one-sided for light. Turn on **Loop** to close it. |
+| Chain | A line through points: a thin wall that blocks light from both sides. Turn on **Loop** to close it. |
 
 Each shape has **Blocks**:
 
