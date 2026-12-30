@@ -1,87 +1,115 @@
 # The first frame of a loaded Scene has its world
 
-Branch `agent/first-frame-world-s8a13`, cut from `7a103c31`. The code's head is `5e4f7b6a`. This report is a commit of its own on top, not for merging.
+Branch `agent/first-frame-world-s8a13`, cut from `7a103c31`. The code's head is `910641f3`.
+
+**What to take:** `d0e229c2`, `394be638`, `5e4f7b6a`, and the seven commits after `22c6d23f` up to `910641f3`. Leave out `22c6d23f` and this report. All of them apply to `main` at `7a103c31`.
 
 **For the owner to know**
-- It was real, in Play, a Preview Build and an exported game alike. For one to four frames the game was reported as shown with only its HUD on a plain background.
-- The last picture, such as a loading screen, now stays until the world takes its place. No start got slower in the runs measured.
-- A loading screen that a script creates in Begin Play for a blocking load can appear up to a second late.
+- A Scene and its own HUD now come into the picture together, in Play, a Preview Build and an exported game. Before that, a game shows its loading screen, or the plain background if it has none.
+- A Scene's own layers can therefore not serve as its loading screen. A layer that the Game Instance creates can, as the page says.
+- No start got slower in the runs measured.
 
-## Was it real
+**Correction to the first report:** it said that the fault was fixed in every case. For a game without a loading screen only the report of the load had moved. The player still saw the HUD on a plain background, and the test asserted only the report.
 
-Yes. A test read the game's canvas after every animation frame, with a large green box in the world. Rendering was in software, so a frame takes about 50 to 200 ms.
+## Why it happened
 
-| Host | Without a loading screen | With one the game removes in Event On Scene Finish Loading |
+A loaded world draws, but the renderer covers it until the game's first tick after Begin Play has sent its pose, so that nobody sees rest poses or the default camera. Scene Layers showed over the cover, the load was reported as over before that tick, and a loading screen removed in Event On Scene Finish Loading went before it too.
+
+## The five points of the review
+
+| Point | Commits | What |
 | --- | --- | --- |
-| Play | Reported as shown 1 to 2 frames early, 100 to 200 ms | Reported 1 frame early, then in most runs 1 frame with neither the loading screen nor the world |
-| Preview Build | 2 to 4 frames early, 90 to 200 ms | 2 frames early. In one run of the first probe, 2 frames (110 ms) with neither |
-| Exported game | 1 to 2 frames early, 50 to 100 ms | 2 frames early, no empty frame seen |
+| 1. The HUD | `c976de6f` | Below |
+| 2. The hold | `1f760023` | Below |
+| 3. A report that needs a drawn frame | `41b1072f` | The comment is corrected, and the specs are below. One hole closed on the way: when the first frame of the world is found not ready after it drew, and the next one repeats it, the load might never have been reported. No test covers that, as the test engine cannot repeat frames. |
+| 4. The browser test | `1a5a39bd`, `910641f3` | Below |
+| 5. Input during the hold | `9d82fffc` | Below |
+| Tests that deliberate breaks showed missing | `1610fce9` | A page shown again, and a press while the frame that shows the world is on its way |
 
-The "sky" in the tablet's picture was most likely the Scene's background colour, which the renderer clears to. I could not check that without the project.
+**1. The HUD comes with its world.** A Scene's own layers draw before the cover's clear, so their programs and Textures are ready and their loads complete. They show in the frame that shows the world.
+- They take no pointer, touch, scroll or Tab until that frame has been presented. Focus or an edit that a script gives a hidden control is kept, and opens when it shows.
+- The same holds for Layer Components of the Scene, also ones made in Begin Play.
+- They also go with their world when the game leaves the Scene, and stay hidden after a load that failed.
+- The page says so now: the layers a Scene lists itself appear together with it.
 
-## Why
+**2. The hold follows the game's signal.** The last picture stays until the world shows, but not while a blocking load holds the game or one of the Scene's own layers still loads. Three seconds on the clock are only a guard, and removing a layer no longer restarts anything.
+- **The gap before the signal** was 0 or 1 refused frame in six runs, 2 to 100 ms after the covered frame. I left it.
+- **Not possible in the renderer:** a loading screen made in Begin Play cannot appear before a blocking load in that same Begin Play. The game's runtime lets Create Scene Layer return only after the block. When the load is chained behind the Create node, the world shows for a few frames before that loading screen. A change would have to be made in the runtime.
 
-- A loaded world draws, but the renderer covers it until the game's first tick after Begin Play has sent its pose, so that nobody sees rest poses or the default camera. Scene Layers show over the cover.
-- The load was reported as over with the first covered frame, before that tick.
-- Event On Scene Finish Loading also runs before that tick, so a loading screen it removes left the picture first.
+**4. The test judges frames.** An empty frame is a fault unless the picture before it stood for three seconds, which only a stalled machine does. In the loading screen case the game hears the page 100 ms late, so that the gap is likely where the hold is missing.
+- With the hold taken out, that case failed 3 of 3 times in Play, 2 of 3 in an exported game and 1 of 3 in a Preview Build. A single run in a Preview Build can therefore miss the fault.
+- With the world delayed by 4.5 seconds, all 8 tests pass.
 
-So the world did not wait for Materials, Textures or a draw list. It waited for the first tick.
+**5. Input during the hold.** A stick on a loading screen that was removed or hidden during the hold stayed pushed, and the first tick would have read it. Sticks and controls that the player can no longer see are now let go at once.
 
-## The fix
+## What a player sees, without a loading screen
 
-| Commit | What |
-| --- | --- |
-| `d0e229c2` | After the covered first frame the view draws nothing until the frame that shows the world |
-| `394be638` | The load is reported as over with that frame. The game is told as early as before, since its first tick is what the world waits for. |
-| `5e4f7b6a` | The browser test |
+One run each, before (`5e4f7b6a`) and after:
 
-- **At most a second.** A blocking load in Begin Play keeps the game from ticking, and its loading screen has to draw. After a second the view draws covered frames as before.
-- **Not while one of the Scene's own layers loads.** The game waits for its HUD before it begins, so the HUD must be able to draw.
-- **A Scene Layer that is removed starts the second again,** as it may be the loading screen of such a blocking load.
-- **A newer load, a failed load, a lost graphics context or Stop** ends the hold.
-- **Also closed:** a covered world whose frame turned out not ready after it had drawn could reach the canvas. It is cleared now.
-- The game's runtime and the messages between the page and the game did not change.
+| Host | Before | After |
+| --- | --- | --- |
+| Play | HUD on the plain background for 5 frames, then the world | Plain background for 3 frames, then world and HUD together |
+| Preview Build | 15 frames | 14 frames of plain background, then together |
+| Exported game | 5 frames | 5 frames of plain background, then together |
+
+With a loading screen, the HUD used to show beside it for 3, 11 and 6 frames. Now it shows in none.
 
 ## Start times
 
-In milliseconds from the game's canvas, four starts each: the mean, with the shortest and the longest.
+Milliseconds to the first frame with the world: the mean of four starts, `5e4f7b6a` and the new code in turns. Play counts from the game's canvas, the others from the page's start. The rows with a loading screen contain the 100 ms delay of the test.
 
-| Start | World in the picture, before | After | Reported as shown, before | After |
-| --- | --- | --- | --- | --- |
-| Play, without a loading screen | 823 (732 to 1,012) | 617 (561 to 653) | 639 (551 to 803) | 617 (561 to 653) |
-| Play, with a loading screen | 2,459 (2,334 to 2,586) | 2,032 (1,916 to 2,248) | 2,280 (2,148 to 2,467) | 2,032 (1,916 to 2,248) |
-| A Preview Build, without a loading screen | 1,478 (1,392 to 1,566) | 1,311 (1,287 to 1,348) | 1,319 (1,187 to 1,455) | 1,311 (1,287 to 1,348) |
-| A Preview Build, with a loading screen | 2,342 (2,250 to 2,579) | 2,129 (2,001 to 2,288) | 2,221 (2,123 to 2,454) | 2,129 (2,001 to 2,288) |
-| An exported game, without a loading screen | 727 (626 to 767) | 643 (585 to 690) | 666 (579 to 718) | 643 (585 to 690) |
-| An exported game, with a loading screen | 1,137 (1,073 to 1,205) | 1,031 (960 to 1,092) | 1,078 (1,032 to 1,140) | 1,031 (960 to 1,092) |
+| Start | Before | After |
+| --- | --- | --- |
+| Play, without a loading screen | 552 | 498 |
+| Play, with one | 2,512 | 2,390 |
+| Preview Build, without | 1,431 | 1,441 |
+| Preview Build, with one | 3,522 | 3,428 |
+| Exported game, without | 906 | 938 |
+| Exported game, with one | 2,020 | 1,958 |
 
-The two versions ran one after the other, not in turns, so a difference of a tenth of a second can be the machine. What the numbers show is that nothing got slower: the first tick does not wait for the picture. The report now comes with the world, not before it.
+Single starts of the same version lie up to 280 ms apart, so none of these differences means anything.
 
-Play has the same gap and the same fix. It costs Play no start time, so there was no reason to leave it out.
+The first round, measured one version after the other, gave 823 before and 617 after for Play without a loading screen, against `main`. It showed no added time either.
 
 ## Tests
 
 | Test | Time | Failed first |
 | --- | --- | --- |
-| `e2e/first-frame-world.spec.ts`: three hosts, with and without a loading screen | Play 10 to 11 s, Preview Build 13 to 15 s, exported game 2 to 3 s each | Yes, all 6 on the code before |
-| `create-engine.play.test.ts`: 7 new cases, 1 extended | | On deliberate breaks |
-| `scene-load-readiness.test.ts`: 3 new cases | | On deliberate breaks |
+| `e2e/first-frame-world.spec.ts`: 8 cases, the blocking load in Play and an exported game only | Play 9 to 13 s, Preview Build 13 to 18 s, exported game 2 to 4 s each | The HUD and the loading screen: yes, 6 of 6. The blocking load: no, it passed before and guards what works. |
+| Unit: the Scene's own layers | | Yes |
+| Unit: a first tick after 2 seconds, a blocking load, an own layer that loads for long | | Yes, on the commit before |
+| Unit: a stick on a loading screen that goes, or is hidden, during the hold | | Yes, both |
+| Unit: a checkbox pressed and let go during the hold | | No, it worked |
 
-- 15 deliberate breaks were tried, and each failed at least one test. Among them: no hold, no limit, the Scene's own layers held, the report given early.
-- One older case ("routes current-owner entry writes") now also lets the game begin before it draws.
-- With a loading screen, the browser test starts in an empty Scene and changes to the level. Create Scene Layer returns only once its layer is ready, and in a tiny Scene that is after the load has finished, so there would be nothing to remove.
+**Ten times in a row:** 80 of 80 passed.
+
+| Case | Play | Preview Build | Exported game |
+| --- | --- | --- | --- |
+| Without a loading screen | 8.6 to 9.6 s | 12.1 to 14.2 s | 1.7 to 2.1 s |
+| With one | 12.1 to 13.0 s | 16.1 to 18.2 s | 3.0 to 3.2 s |
+| With a blocking load | 9.7 to 10.6 s | not run | 2.3 to 3.6 s |
+
+A Preview Build runs the exported game's player, so the blocking load is left out there. 18 breaks in the renderer's code were tried. 16 failed a test at once, and the other two led to the tests in `1610fce9`.
 
 ## Checks
 
-All on `5e4f7b6a`.
+| Check | On | Result |
+| --- | --- | --- |
+| The renderer's load, layer and control tests and the always-run files, 8 files | `910641f3` | 524 passed |
+| `e2e/first-frame-world.spec.ts` | `910641f3` | 8 passed |
+| `pnpm test:tooling` | `910641f3` | 283 passed |
+| Type checks: render, player, the editor's four programs | `910641f3` | Pass |
+| Unit tests, 38 files | `1610fce9` | 1,325 passed, 13 skipped |
+| Browser: all scene-layer specs, layer-component, runtime-scene-loading, scene-change-keeps-shared-assets, p4-play, input-mode, viewport-joystick, render-settings-export, worker-single-start, scene-scripts, and the specs of point 3 | During this round | 102 passed |
+| eslint on changed files, and the public hygiene check | `910641f3` | Pass |
 
-| Check | Result |
-| --- | --- |
-| Unit tests, 137 files | 2,378 passed, 13 skipped |
-| Browser: the new test, the 21 spec files of the last branch, all simulation specs, and feature-test-smoke, play-paused-context-loss, layer-component, render-settings-export, worker-single-start | 107 passed, 1 skipped |
-| `pnpm test:tooling` | 283 passed |
-| Type checks: render, runtime, player, the editor's four programs | Pass |
-| eslint on changed files, and the public hygiene check | Pass |
+`910641f3` only removes a print from the browser test.
+
+**Specs of point 3**
+- **A lost graphics context:** play-paused-context-loss, startup-context-loss, touch-shell.
+- **A blocking load in Begin Play:** only the new spec has one. scene-streaming blocks later in the game.
+- **Hidden pages and tabs:** extension-dialogue, preview-build-preparation and p11-ai switch tabs. No spec was found that hides the page during a load.
+- **Not run:** the performance routes that have to be switched on.
 
 ## A failed Scene load, for the report only
 
@@ -97,15 +125,14 @@ From reading the code; nothing was changed.
 
 ## Known limits
 
-- **`data-scene-loading` stays "true"** while a blocking load in Begin Play runs, and while the view is hidden or its lost graphics context is not back. Play's background captures in the editor wait for that too.
-- **A game that never ticks** would be reported as loading for good. Its world never showed before either.
-- **A shader that compiles for the first uncovered frame** keeps the old picture up until it is ready, as any frame that is not ready does.
-- **Several blocking loads in a row in Begin Play,** each with a loading screen of its own, can each hold the picture for up to a second.
+- **A load is reported as open** while a blocking load in Begin Play runs, while the view is hidden, and until a lost graphics context is back. A game that never ticks is reported as loading for good; its world never showed before either.
+- **A shader that compiles for the first frame of the world** keeps the old picture until it is ready, and the HUD waits with it.
+- **A gamepad press in the very first tick** could reach a control of the HUD before it shows, since the game's runtime moves that focus. Read in the code, not seen.
+- **A loading screen that is ready only after the covered frame** stays out until the world shows, or for three seconds at most.
 
 ## Not confirmed
 
-- The tablet and its project. The gap was found and closed in a desktop browser with software rendering.
-- A blocking load in Begin Play in a browser. The limit is covered by unit tests only.
+- The tablet and its project. Everything ran in a desktop browser with software rendering.
 - WebKit and the full CI. The browser was an older Chromium than the pinned Playwright asks for.
 
 Skills used: babylonjs, writing-tests, wait-efficiently.
