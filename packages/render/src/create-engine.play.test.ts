@@ -1447,7 +1447,9 @@ describe("Play createEngine view", () => {
     expect(gate.stats()).toMatchObject({ mode: 2, inFlight: 3, skipped: 1 });
   });
 
-  it("shows a loaded world only from the frame that applies the pose sent before its game began", async () => {
+  /** A Play view with one actor, the poses, frames and Scene loads its host gives it, and a clock only the test advances. */
+  function loadedPlayView() {
+    const clock = frozenClock();
     const engine = sharedEngine();
     engine._features.supportCSM = true;
     const { handle } = playHandle(engine);
@@ -1459,41 +1461,171 @@ describe("Play createEngine view", () => {
       writeActorSlot(snapshot, 0, { slotId: 1, position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE });
       handle.pushSnapshot(snapshot);
     };
-    /** One frame: whether the world drew, and whether a clear covered it afterwards. */
+    /** One frame: whether the view drew it at all, or kept its picture, and whether the world drew with no clear over it afterwards. */
     const frame = async () => {
-      let drew = false;
+      let world = false;
       let covered = false;
-      const rendered = handle.scene.onAfterRenderObservable.add(() => { drew = true; covered = false; });
+      const { attempted } = handle.renderDiagnostics().presentation!;
+      const rendered = handle.scene.onAfterRenderObservable.add(() => { world = true; covered = false; });
       const clear = vi.spyOn(engine, "clear").mockImplementation((color) => { if (color === handle.scene.clearColor) covered = true; });
       handle.scheduler.invalidate("manual");
       engine.beginFrame(); renderViews(engine); engine.endFrame();
       await Promise.resolve();
       clear.mockRestore();
       handle.scene.onAfterRenderObservable.remove(rendered);
-      return { shown: drew && !covered, x: handle.scene.getMeshByName("actor-1")!.position.x };
+      return { drew: handle.renderDiagnostics().presentation!.attempted > attempted, shown: world && !covered, x: handle.scene.getMeshByName("actor-1")!.position.x };
     };
-    const load = async (sceneLoadId: number) => {
+    /** Loads a Scene through its presented frame; `realize` sends what its realization does. */
+    const load = async (sceneLoadId: number, realize = () => {}) => {
       handle.applyCommand({ type: "activeScene", sceneAssetGuid: "level", sceneLoadId });
+      realize();
       await handle.prewarmSceneMaterials();
-      const presented = handle.presentFirstFrame();
-      const frames = [await frame(), await frame(), await frame()];
+      let loaded = false;
+      const presented = handle.presentFirstFrame().then(() => { loaded = true; });
+      const frames = [];
+      while (!loaded) {
+        frames.push(await frame());
+        expect(frames.length).toBeLessThan(20);
+      }
       await presented;
       return frames;
     };
+    const begin = (sceneLoadId: number) => handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "level", sceneLoadId });
+    /** Whether `whenWorldShown` has settled for a load. */
+    const worldShown = (sceneLoadId: number) => {
+      const state = { settled: false };
+      void handle.whenWorldShown(sceneLoadId).then(() => { state.settled = true; });
+      return state;
+    };
+    return { clock, engine, handle, pose, frame, load, begin, worldShown };
+  }
+
+  it("shows a loaded world only from the frame that applies the pose sent before its game began, and keeps its picture until then", async () => {
+    const { handle, pose, frame, load, begin, worldShown } = loadedPlayView();
     pose(0, 1);
     expect((await load(1)).some(({ shown }) => shown)).toBe(false);
+    const first = worldShown(1);
     // Presented, and waiting for its game: a stale load's command shows nothing either.
-    handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "level", sceneLoadId: 7 });
-    expect((await frame()).shown).toBe(false);
+    begin(7);
+    expect(await frame()).toMatchObject({ drew: false, shown: false });
+    expect(await frame()).toMatchObject({ drew: false, shown: false });
+    expect(first.settled).toBe(false);
     // A paused start sends its pose with the frame id the load's own had.
+    handle.setPaused(true);
     pose(5, 1);
-    handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "level", sceneLoadId: 1 });
-    expect(await frame()).toEqual({ shown: true, x: 5 });
+    begin(1);
+    expect(await frame()).toEqual({ drew: true, shown: true, x: 5 });
+    expect(first.settled).toBe(true);
+    handle.setPaused(false);
     expect((await frame()).shown).toBe(true);
     // The next Scene covers its own world again.
     expect((await load(2)).some(({ shown }) => shown)).toBe(false);
-    handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "level", sceneLoadId: 2 });
+    const second = worldShown(2);
+    await Promise.resolve();
+    expect(second.settled).toBe(false);
+    begin(2);
     pose(6, 2);
+    expect((await frame()).shown).toBe(true);
+    expect(second.settled).toBe(true);
+  });
+
+  it("draws again, the world still covered, once its game takes long to begin, and keeps the picture as a Scene Layer goes", async () => {
+    const { clock, handle, pose, frame, load, begin, worldShown } = loadedPlayView();
+    pose(0, 1);
+    await load(1);
+    const shown = worldShown(1);
+    clock.advance(999);
+    expect((await frame()).drew).toBe(false);
+    // A blocking load started in Begin Play: its loading screen has to draw.
+    clock.advance(1);
+    expect(await frame()).toMatchObject({ drew: true, shown: false });
+    // Removed once that load is done, its picture stays until the world takes its place.
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "cover", assetGuid: "cover-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    clock.advance(20);
+    expect((await frame()).drew).toBe(true);
+    handle.applyCommand({ type: "sceneLayerRemove", layerId: "cover" });
+    clock.advance(20);
+    expect((await frame()).drew).toBe(false);
+    expect(shown.settled).toBe(false);
+    pose(5, 2);
+    begin(1);
+    expect(await frame()).toEqual({ drew: true, shown: true, x: 5 });
+    expect(shown.settled).toBe(true);
+  });
+
+  it("clears a covered world whose frame turned incoherent after it drew its output", async () => {
+    const { clock, handle, pose, frame, load } = loadedPlayView();
+    pose(0, 1);
+    await load(1);
+    clock.advance(1000);
+    const { held } = handle.renderDiagnostics().presentation!;
+    const changed = handle.scene.onBeforeRenderObservable.add(() => markSceneReadinessDirty(handle.scene));
+    expect(await frame()).toMatchObject({ drew: true, shown: false });
+    handle.scene.onBeforeRenderObservable.remove(changed);
+    expect(handle.renderDiagnostics().presentation!.held).toBe(held + 1);
+  });
+
+  it("draws the Scene's own layers while the game waits for them to load, before it keeps the picture", async () => {
+    const { clock, handle, pose, frame, load, begin } = loadedPlayView();
+    const hud = { layerId: "hud", layerLoadId: 1 };
+    const later = { layerId: "later", layerLoadId: 2 };
+    const create = (owner: typeof hud) => {
+      handle.applyCommand({ type: "sceneLayerLoading", ...owner, assetGuid: "hud-asset" });
+      handle.applyCommand({ type: "sceneLayerCreate", layerId: owner.layerId, assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: "level", canvas: layerCanvas(32, 18) });
+    };
+    pose(0, 1);
+    await load(1, () => create(hud));
+    clock.advance(20);
+    expect(await frame()).toMatchObject({ drew: true, shown: false });
+    await handle.prewarmSceneMaterials(hud);
+    let ready = false;
+    void handle.presentFirstFrame(hud).then(() => { ready = true; });
+    for (let count = 0; !ready && count < 20; count++) { clock.advance(count ? 20 : 1200); expect((await frame()).shown).toBe(false); }
+    expect(ready).toBe(true);
+    // Its own time from the layer's frame on, however long the layer took.
+    clock.advance(900);
+    expect((await frame()).drew).toBe(false);
+    // One its Begin Play adds is none the game waits for.
+    create(later);
+    expect((await frame()).drew).toBe(false);
+    begin(1);
+    expect((await frame()).shown).toBe(true);
+  });
+
+  it.each(["a newer load", "its failure", "Stop"] as const)("waits for a covered world's first frame no longer than %s", async (ending) => {
+    const { handle, pose, frame, load, worldShown } = loadedPlayView();
+    pose(0, 1);
+    await load(1);
+    const shown = worldShown(1);
+    await frame();
+    expect(shown.settled).toBe(false);
+    if (ending === "a newer load") handle.applyCommand({ type: "sceneLoading", sceneAssetGuid: "next", sceneLoadId: 2 });
+    else if (ending === "its failure") handle.applyCommand({ type: "sceneLoadFailed", sceneAssetGuid: "level", sceneLoadId: 1, message: "Begin Play failed" });
+    else handle.dispose();
+    await Promise.resolve();
+    expect(shown.settled).toBe(true);
+    if (ending === "its failure") expect((await frame()).drew).toBe(true);
+    // The load it asks for is over: nothing is left to wait for.
+    const late = worldShown(1);
+    await Promise.resolve();
+    expect(late.settled).toBe(true);
+    if (ending !== "a newer load") return;
+    const next = worldShown(2);
+    await Promise.resolve();
+    expect(next.settled).toBe(false);
+  });
+
+  it("draws at once under the cover after a lost graphics context took the picture", async () => {
+    const { engine, pose, frame, load, begin } = loadedPlayView();
+    pose(0, 1);
+    await load(1);
+    expect((await frame()).drew).toBe(false);
+    engine.onContextLostObservable.notifyObservers(engine);
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    expect(await frame()).toMatchObject({ drew: true, shown: false });
+    begin(1);
+    // The view prepares its graph again first.
+    for (let count = 0; count < 20 && !(await frame()).shown; count++) await new Promise((resolve) => setTimeout(resolve, 0));
     expect((await frame()).shown).toBe(true);
   });
 
@@ -5778,6 +5910,11 @@ describe("Play createEngine view", () => {
       await frame;
     };
     await present();
+    // Its game begins, so the view goes on drawing.
+    const pose = new Float32Array(snapshotFloatCount(4));
+    writeSnapshotHeader(pose, { frameId: 1, tickIndex: 1, actorCount: 0, scriptMs: 0, physicsMs: 0 });
+    handle.pushSnapshot(pose);
+    handle.applyCommand({ type: "sceneBegan", sceneAssetGuid: "world", sceneLoadId: 1 });
     write(worldOwner, "first", 0.7); write(worldOwner, "disabled", 0.9);
     expect(values(handle.scene)).toEqual([0.7, 0.5]);
     handle.setPostProcessStack(authored.map((entry) => ({ ...entry, enabled: true })));

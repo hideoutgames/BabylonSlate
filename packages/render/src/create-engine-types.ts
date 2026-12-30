@@ -337,6 +337,13 @@ export interface EngineHandle {
   actorName: (slotId: number) => string | undefined;
   /** Present one loading frame without resuming normal paused/obstructed drawing. */
   presentFirstFrame: (owner?: SceneLayerLoadIdentity) => Promise<void>;
+  /**
+   * Settles once a frame that shows this load's world was presented: in Play that is after `presentFirstFrame`, whose
+   * frame keeps the world covered until its game has begun. Settles as well, and never rejects, when a newer load
+   * replaces this one, the load fails or the view closes, and at once for a load that is not the view's current one or a
+   * view that is not Play's.
+   */
+  whenWorldShown: (sceneLoadId: number) => Promise<void>;
   /** Unlock AudioV2 after a user gesture and drain the pre-unlock queue. */
   unlockAudio: () => Promise<void>;
   /** Clear session mixer volumes and stop voices (scene change / Play stop). */
