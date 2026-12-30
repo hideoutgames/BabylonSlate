@@ -72,8 +72,9 @@ describe("Play source tracker: failed load requests", () => {
   const stale = (nodeId: string, message: string) => ({ severity: "error" as const, code: "member.missing_function", message,
     assetGuid: widget.path, graphId: "graph:assets/Widget.class.hasset", nodeId });
 
-  const failedResult = async (error: unknown) => {
-    const { sources, posted } = tracker({ acquireAssetSources: vi.fn(async () => { throw error; }) });
+  const CATALOG = [{ guid: "hud", type: "SceneLayer", name: "HUD_Main" }] as unknown as PlaySessionOptions["assetCatalog"];
+  const failedResult = async (error: unknown, assetCatalog: PlaySessionOptions["assetCatalog"] | null = CATALOG) => {
+    const { sources, posted } = tracker({ ...(assetCatalog ? { assetCatalog } : {}), acquireAssetSources: vi.fn(async () => { throw error; }) });
     expect(sources.receive({ type: "assetPreload", preloadId: "load-1", ownerId: "rt-1", assetGuids: ["hud"], priority: "gameplay" })).toBe(true);
     await vi.waitFor(() => expect(posted.some((control) => control.type === "assetPreloadResult")).toBe(true));
     return posted.find((control) => control.type === "assetPreloadResult");
@@ -98,9 +99,11 @@ describe("Play source tracker: failed load requests", () => {
     });
   });
 
-  it("reports any other failure by its own message, without the requester's id", async () => {
+  it("reports any other failure by its own message, with the requested assets by name and without the requester's id", async () => {
     expect(await failedResult(new Error("The Play asset session is closed."))).toEqual({
-      type: "assetPreloadResult", preloadId: "load-1", success: false, error: "The Play asset session is closed." });
+      type: "assetPreloadResult", preloadId: "load-1", success: false, error: "The Play asset session is closed.", assetLabel: 'Scene Layer "HUD_Main"' });
+    // Without the catalog, which Play leaves out when it cannot say what a package holds.
+    expect(await failedResult(new Error("The Play asset session is closed."), null)).toMatchObject({ assetLabel: "an asset of this project" });
   });
 });
 
