@@ -104,7 +104,7 @@ Select a placed Switcher, or open a Class whose parent is **Scene Layer Actor Sw
 - **Z-Order** decides first: a higher Z-Order draws in front ([Draw order](../2d/index.md#draw-order)).
 - At the same Z-Order, the **Outliner** decides. An actor draws beneath its child actors, and an actor higher in the list draws beneath the ones after it, with all their children.
 - On one actor, components draw in the order the **Inspector** lists them: an earlier component draws beneath a later one, and every component draws beneath the actor's child actors.
-- This holds whatever the elements draw: an opaque image, a cut-out icon, a translucent Material or text. A form control's or joystick's own parts keep their order inside it.
+- This holds whatever the elements draw: an opaque image, a cut-out icon, a translucent Material or text. A form control's or joystick's own parts keep their order inside it, and an element after it covers them all. Only the open list of a [2D Dropdown](../components/2d-dropdown.md) draws above the elements after it at its Z-Order.
 - A Sprite's **Sorting Layer** picks its band. On **Background** it draws among the 2D elements by these rules, and its **Order in Layer** never moves it past them. On **Default** or a later Sorting Layer it draws above every 2D element of the layer, ordered among such sprites by Sorting Layer, then Order in Layer, as in a scene ([Sprite](../components/sprite.md)).
 
 So a backdrop needs no Z-Order of its own: make it the parent of what it backs, an earlier component on the same actor, or an actor above it in the **Outliner**. Selecting with a tap in the viewport picks the element that draws on top, and in Play that element takes the tap first.
