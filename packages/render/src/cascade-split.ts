@@ -61,7 +61,7 @@ interface CascadeSplit {
 
 /**
  * The split the sun's map draws for `input`: Babylon 9.40's `_splitFrustum`, with the log split anchored at `input.anchor` where it
- * applies and the first cascade's end set by `AtlasCascadedShadowGenerator.firstCascadeEnd`. Ends mirror Babylon's own
+ * applies and the first cascade's end moved to `firstEnd` by `AtlasCascadedShadowGenerator.splitView`. Ends mirror Babylon's own
  * computation, so they equal its `_viewSpaceFrustumsZ` for the same camera.
  */
 export function cascadeSplit(input: CascadeSplitInput): CascadeSplit {
@@ -72,14 +72,16 @@ export function cascadeSplit(input: CascadeSplitInput): CascadeSplit {
   const k = Math.hypot(tanY * input.aspect, tanY);
   const anchor = input.anchor;
   const q = anchor === null ? 0 : (end / anchor) ** (1 / cascades);
-  // Over a short range (a near far plane) the anchored first cascade can end later than the mix's: keep the mix there.
+  // Over a short range (a near far plane, Low's 80 m) the first cascade can end later than the mix's, whose nearest shadows are
+  // then the finer: keep the mix there.
+  const first = anchor === null ? 0 : anchor * q * (cascades > 1 ? Math.min(FIRST_CASCADE_STRETCH, Math.sqrt(q)) : 1);
   const mixEnd = CASCADE_UNIFORM_LAMBDA * (near * (end / near) ** (1 / cascades) - near - (end - near) / cascades) + near + (end - near) / cascades;
   const logSplit = input.fov !== null && anchor !== null && anchor > near && anchor < end
-    && k * k * q >= LOG_SPLIT_MARGIN && anchor * q < mixEnd;
+    && k * k * q >= LOG_SPLIT_MARGIN && first < mixEnd;
   const minDistance = logSplit ? (anchor - near) / (far - near) : 0;
   const lambda = logSplit ? 1 : CASCADE_UNIFORM_LAMBDA;
   const start = near + minDistance * (far - near);
-  const firstEnd = logSplit && cascades > 1 ? anchor * q * Math.min(FIRST_CASCADE_STRETCH, Math.sqrt(q)) : null;
+  const firstEnd = logSplit && cascades > 1 ? first : null;
   const ends: number[] = [];
   const texelsPerMetre: number[] = [];
   for (let index = 0; index < cascades; index++) {
