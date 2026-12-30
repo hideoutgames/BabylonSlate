@@ -219,13 +219,15 @@ describe("unlit Material", () => {
       return bound;
     };
     expect(boundFor(member)).toEqual({ unlitTextureSampler: own });
-    // Its members share one texture: the one the batch's mesh binds. A sampler nothing reads is bound all the same.
-    const alone = boundFor(batch), white = alone.unlitTextureSamplerBatch1!;
-    expect(alone.unlitTextureSampler).toBe(own);
+    // Its members share one texture: the one the batch's mesh binds, and the only one its program reads.
+    expect(boundFor(batch)).toEqual({ unlitTextureSampler: own });
+    textures.push(second);
+    expect(boundFor(batch)).toEqual({ unlitTextureSampler: second });
+    // A place that no member samples holds the fallback; there is none past the last.
+    textures.splice(0, 1, null, second, own);
+    const mixed = boundFor(batch), white = mixed.unlitTextureSampler!;
     expect(white.name).toBe("haptic:unlitFallback");
-    textures.push(null, second, own, null);
-    const mixed = boundFor(batch);
-    expect(["", "Batch1", "Batch2", "Batch3"].map((suffix) => mixed[`unlitTextureSampler${suffix}`])).toEqual([white, second, own, white]);
+    expect(mixed).toEqual({ unlitTextureSampler: white, unlitTextureSamplerBatch1: second, unlitTextureSamplerBatch2: own });
     vi.spyOn(second, "isReady").mockReturnValue(false);
     expect([member, batch].map((mesh) => surface.isReady(mesh, material, null as never))).toEqual([true, false]);
   });
@@ -274,18 +276,17 @@ describe("unlit Material", () => {
       `vec2 (\\w+) = ${grid}\\.x != 0\\.0 \\? \\(max\\(${grid}\\.zw, vec2\\(0\\.0\\)\\) \\+ ${texel} \\+ vec2\\(0\\.5\\)\\) / ${sampled} : ${uv};`))?.[1];
     expect(lookup).toBeDefined();
     expect(fragment).toContain(`texture2D(unlitTextureSampler, ${lookup})`);
-    // A batch reads each of its textures there too, outside any branch as a lookup's derivatives need, and takes the one
+    // A batch reads each of its textures there too, and no more of them than it has, outside any branch as a lookup's derivatives need, and takes the one
     // its member's number says; so it does with their sizes, before the texel is found. No other draw has any of it.
     const others = [1, 2, 3].map((index) => `unlitTextureSamplerBatch${index}`);
-    const picked = (type: string, value: string, read: (sampler: string) => string) => {
-      const names = others.map((other) => fragment.match(new RegExp(`${type} (\\w+) = ${read(other).replace(/[()]/g, "\\$&")};`))?.[1]);
-      return `#ifdef HAPTIC_BATCH ${others.map((other, index) => `${type} ${names[index]} = ${read(other)}; `).join("")}`
-        + `${names.map((name, index) => `if (v_batchAlpha.w > ${index}.5) { ${value} = ${name}; } `).join("")}#endif`;
-    };
+    const picked = (type: string, value: string, read: (sampler: string) => string) => others.map((other, index) => {
+      const name = fragment.match(new RegExp(`${type} (\\w+) = ${read(other).replace(/[()]/g, "\\$&")};`))?.[1];
+      return `#ifdef HAPTIC_BATCH_TEXTURES_${index + 2} ${type} ${name} = ${read(other)}; if (v_batchAlpha.w > ${index}.5) { ${value} = ${name}; } #endif`;
+    }).join(" ");
     const sample = fragment.match(new RegExp(`vec4 (\\w+) = texture2D\\(unlitTextureSampler, ${lookup}\\);`))![1]!;
     expect(fragment).toContain(`texture2D(unlitTextureSampler, ${lookup}); ${picked("vec4", sample, (sampler) => `texture2D(${sampler}, ${lookup})`)}`);
     expect(fragment).toContain(`textureSize(unlitTextureSampler, 0)); ${picked("vec2", sampled!, (sampler) => `vec2(textureSize(${sampler}, 0))`)}`);
-    for (const other of others) expect(fragment).toContain(`#if defined(HAPTIC_BATCH) uniform sampler2D ${other}; #endif`);
+    others.forEach((other, index) => expect(fragment).toContain(`#if defined(HAPTIC_BATCH_TEXTURES_${index + 2}) uniform sampler2D ${other}; #endif`));
     // Nothing else samples the texture.
     expect(fragment.split("texture2D(unlitTextureSampler").length - 1).toBe(4);
     // A draw binds how its texture leaves its image along each axis (it repeats along U here and clamps along V), over

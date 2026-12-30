@@ -1,6 +1,7 @@
 import type { InstancesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/instancesBlock";
 import { NodeMaterialBlockConnectionPointTypes as Types } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import { NodeMaterialBlockTargets as Targets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
+import type { DrawWrapper } from "@babylonjs/core/Materials/drawWrapper";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { NodeMaterial, NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -9,6 +10,7 @@ import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 
 /**
@@ -53,7 +55,17 @@ export const DRAW_BATCH_MSDF_KINDS = ["batchMsdf", "batchMsdfField"] as const;
 
 /** The most textures one batch samples: with a Material's own, well inside the sixteen WebGL2 promises. */
 export const DRAW_BATCH_TEXTURES = 4;
-/** What a batch's members sample, by the number each vertex carries (null: none of them samples that one); empty while they share the one texture the batch's mesh binds as a member does. */
+/**
+ * Set for each number of textures from two up that a batch samples at least: a batch of one texture declares and reads
+ * one sampler, as its members do, and one of two reads two. So a Material whose batches mix has five programs at most
+ * (its own and a batch's of one to four textures), and any other batching Material two.
+ */
+const DRAW_BATCH_TEXTURE_DEFINES = Array.from({ length: DRAW_BATCH_TEXTURES - 1 }, (_, index) => `HAPTIC_BATCH_TEXTURES_${index + 2}`);
+/**
+ * What a batch's members sample: up to the last one any of them does, by the number each vertex carries (null: none
+ * samples that one); a single one whatever number they carry; empty while they share the one the batch's mesh binds as a
+ * member does.
+ */
 export type DrawBatchTextures = ReadonlyArray<BaseTexture | null>;
 
 const batchMeshes = new WeakMap<AbstractMesh, DrawBatchTextures>();
@@ -123,6 +135,64 @@ export function isDrawBatchTextMaterial(material: Material): boolean {
   return batchMaterials.get(material) === true;
 }
 
+/** Gives `set` every define of a batch that samples `count` textures; 0 for a draw that is no batch's. */
+function setBatchDefines(count: number, set: (name: string, on: boolean) => void): void {
+  set("HAPTIC_BATCH", count > 0);
+  for (let index = 0; index < DRAW_BATCH_TEXTURE_DEFINES.length; index += 1) set(DRAW_BATCH_TEXTURE_DEFINES[index]!, count > index + 1);
+}
+
+const BATCH_DEFINES = /#define HAPTIC_BATCH(?:_TEXTURES_\d)?\n/g;
+
+/** How many textures the batch program with these `defines` samples (1 where its Material samples none); 0 for a program that is no batch's. */
+export function drawBatchDefined(defines: string): number {
+  return defines.match(BATCH_DEFINES)?.length ?? 0;
+}
+
+/** `defines` without a batch's own: its members'. */
+export function withoutBatchDefines(defines: string): string {
+  return defines.replace(BATCH_DEFINES, "");
+}
+
+/** The parts of a NodeMaterial that `isReadyForSubMesh` compiles from. */
+interface CompiledNodeMaterial {
+  _buildId: number;
+  _vertexCompilationState: { compilationString: string; attributes: string[]; uniforms: string[]; samplers: string[] };
+  _fragmentCompilationState: { compilationString: string };
+  maxSimultaneousLights: number;
+}
+
+/** The program `subMesh` last drew with in any render pass, with its defines; null for one that has none yet. */
+export function drawnProgram(subMesh: SubMesh): { effect: Effect; defines: { [name: string]: unknown; toString(): string } } | null {
+  for (const wrapper of (subMesh as unknown as { _drawWrappers: ReadonlyArray<DrawWrapper | undefined> })._drawWrappers)
+    if (wrapper?.effect && wrapper.defines && typeof wrapper.defines !== "string") return { effect: wrapper.effect, defines: wrapper.defines as never };
+  return null;
+}
+
+/**
+ * Asks for the program that batches of `count` textures of the draw `subMesh` makes will use, under the key Babylon's own
+ * gate will ask for it: the draw's defines and a batch's. Null while the draw has no program itself. The caller disposes it.
+ */
+export function requestBatchProgram(subMesh: SubMesh, count: number): Effect | null {
+  const program = drawnProgram(subMesh);
+  if (!program || program.defines.HAPTIC_BATCH === undefined) return null;
+  const { effect: own, defines } = program;
+  const material = subMesh.getMaterial() as NodeMaterial, compiled = material as unknown as CompiledNodeMaterial;
+  setBatchDefines(count, (name, on) => { defines[name] = on; });
+  const join = defines.toString();
+  setBatchDefines(0, (name, on) => { defines[name] = on; });
+  const { _vertexCompilationState: vertex, _fragmentCompilationState: fragment } = compiled, name = `nodeMaterial${compiled._buildId}`;
+  const engine = material.getScene().getEngine();
+  return engine.createEffect(
+    { vertex: name, fragment: name, vertexSource: vertex.compilationString, fragmentSource: fragment.compilationString },
+    {
+      attributes: vertex.attributes, uniformsNames: vertex.uniforms, uniformBuffersNames: own.getUniformBuffersNames(), samplers: vertex.samplers, defines: join,
+      fallbacks: null, onCompiled: material.onCompiled ?? null, onError: material.onError ?? null,
+      indexParameters: { maxSimultaneousLights: compiled.maxSimultaneousLights }, shaderLanguage: material.shaderLanguage,
+    },
+    engine,
+  );
+}
+
 /**
  * Vertex: the world matrix a draw transforms with. A draw batch's mesh (`overlay-draw-batcher.ts`) holds its members'
  * own vertices and, per vertex, the rows of the member's world matrix as its own draw uploads them
@@ -141,7 +211,8 @@ export class DrawBatchWorldBlock extends NodeMaterialBlock {
   override getClassName(): string { return "DrawBatchWorldBlock"; }
 
   override prepareDefines(defines: NodeMaterialDefines, _material: NodeMaterial, mesh?: AbstractMesh): void {
-    defines.setValue("HAPTIC_BATCH", !!mesh && batchMeshes.has(mesh), true);
+    const textures = mesh && batchMeshes.get(mesh);
+    setBatchDefines(textures ? Math.max(1, textures.length) : 0, (name, on) => defines.setValue(name, on, true));
   }
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
@@ -187,30 +258,37 @@ function drawBatchVarying(state: NodeMaterialBuildState, kind: string): string {
   return varying;
 }
 
-/** The samplers of a batch's textures after the first, which `sampler` reads. */
-export function drawBatchSamplers(sampler: string): string[] {
-  return Array.from({ length: DRAW_BATCH_TEXTURES - 1 }, (_, index) => `${sampler}Batch${index + 1}`);
+const batchSamplers = new Map<string, readonly string[]>();
+
+/** The samplers of a batch's textures after the first, which `sampler` reads. Kept: every batch's draw binds by them. */
+export function drawBatchSamplers(sampler: string): readonly string[] {
+  let names = batchSamplers.get(sampler);
+  if (!names) batchSamplers.set(sampler, names = Array.from({ length: DRAW_BATCH_TEXTURES - 1 }, (_, index) => `${sampler}Batch${index + 1}`));
+  return names;
 }
 
 /**
  * Fragment: gives `value`, a local that holds `read(sampler)`, what the member's own texture answers under
- * `HAPTIC_BATCH`. Every texture is read, outside any branch and as the member's own draw reads it, and the number each
+ * `HAPTIC_BATCH`. Every texture the batch samples (`DRAW_BATCH_TEXTURE_DEFINES`) is read, outside any branch and as the member's own draw reads it, and the number each
  * vertex carries picks one: a lookup takes its level and its anisotropic taps from the UV's derivatives, which have to be
  * defined, and a lookup told either (`textureLod`, `textureGrad`) need not answer the same on every device.
  */
 export function drawBatchSampled(state: NodeMaterialBuildState, sampler: string, type: Types, value: string, read: (sampler: string) => string): void {
   const which = `${drawBatchVarying(state, DRAW_BATCH_ALPHA_KIND)}.w`;
-  const samplers = drawBatchSamplers(sampler), values = samplers.map(() => state._getFreeVariableName(`${value}Batch`));
-  for (const other of samplers) state._emit2DSampler(other, "defined(HAPTIC_BATCH)");
-  state.compilationString += `#ifdef HAPTIC_BATCH\n${samplers.map((other, index) => `${state._declareLocalVar(values[index]!, type)} = ${read(other)};\n`).join("")}`
-    + `${values.map((other, index) => `if (${which} > ${index}.5) { ${value} = ${other}; }\n`).join("")}#endif\n`;
+  const samplers = drawBatchSamplers(sampler);
+  samplers.forEach((other, index) => {
+    const define = DRAW_BATCH_TEXTURE_DEFINES[index]!, own = state._getFreeVariableName(`${value}Batch`);
+    state._emit2DSampler(other, `defined(${define})`);
+    state.compilationString += `#ifdef ${define}\n${state._declareLocalVar(own, type)} = ${read(other)};\nif (${which} > ${index}.5) { ${value} = ${own}; }\n#endif\n`;
+  });
 }
 
 /** Binds a batch's textures (`drawBatchTextures`), in place of the first member's own, and `fallback` where no member samples one. */
 export function bindDrawBatchTextures(effect: Effect, sampler: string, textures: DrawBatchTextures, own: BaseTexture | null, fallback: BaseTexture | null): void {
   effect.setTexture(sampler, textures.length > 0 ? textures[0] ?? fallback : own);
-  // Bound though unread: a unit may still hold the target being drawn, or a texture of another kind.
-  drawBatchSamplers(sampler).forEach((other, index) => effect.setTexture(other, textures[index + 1] ?? fallback));
+  const others = drawBatchSamplers(sampler);
+  // A place no member samples is bound though: a unit may still hold the target being drawn, or a texture of another kind.
+  for (let index = 1; index < textures.length; index += 1) effect.setTexture(others[index - 1]!, textures[index] ?? fallback);
 }
 
 /**

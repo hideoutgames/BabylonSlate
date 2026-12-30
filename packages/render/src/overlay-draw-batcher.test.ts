@@ -36,7 +36,7 @@ import { setSpriteTint } from "./sprite-tint";
 import { compileMaterialPlan } from "./material-compiler";
 import { setOverlayHardCutouts } from "./overlay-paint-order";
 import { RENDERING_GROUP } from "./sorting";
-import { drawBatchTextures, isDrawBatchMesh } from "./draw-batch-world-block";
+import { drawBatchDefined, drawBatchTextures, drawnProgram, isDrawBatchMesh, requestBatchProgram } from "./draw-batch-world-block";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -829,7 +829,7 @@ describe("Scene Layer draw batching", () => {
     expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 3 });
     setSceneDrawBatching(scene, true);
     const paged = drawnMeshes(() => layerDraws(engine, compositor, 1))[0]!;
-    expect(drawBatchTextures(paged)).toEqual([atlas, other, null, null]);
+    expect(drawBatchTextures(paged)).toEqual([atlas, other]);
     expect(Object.fromEntries(Object.entries(carried(paged, "batchAlpha")).map(([x, rule]) => [x, rule[3]]))).toEqual({ "-3": 0, "0": 0, "3": 1 });
     // An MSDF glyph's coverage reads the size of its one atlas: such glyphs of two atlases draw apart.
     for (const mesh of glyphs) bindTextMaterialGlyph(mesh, { ...textMaterialGlyphBinding(mesh)!, mode: "msdf", distanceRange: 8 });
@@ -890,7 +890,7 @@ describe("Scene Layer draw batching", () => {
     // The frame that first draws them asks for their cells, in its draw order: each still samples its own texture.
     const first = drawnMeshes(() => layerDraws(engine, compositor, 1));
     expect(first).toHaveLength(1);
-    expect(drawBatchTextures(first[0]!)).toEqual([...sprites.map((mesh) => unlitBinding(mesh).texture), null]);
+    expect(drawBatchTextures(first[0]!)).toEqual([...sprites.map((mesh) => unlitBinding(mesh).texture)]);
     expect(sceneImagePages(scene)).toEqual({ images: 3, drawn: 0 });
     // From the next frame on, one draw samples the page.
     const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
@@ -975,7 +975,7 @@ describe("Scene Layer draw batching", () => {
     const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
     expect(drawn).toHaveLength(1);
     // The shared page is one texture, however its images' own count their alpha (the third of the alpha rule).
-    expect(drawBatchTextures(drawn[0]!)!.map((texture) => texture?.name ?? null)).toEqual(["layer-image-atlas:alpha", null, null, null]);
+    expect(drawBatchTextures(drawn[0]!)!.map((texture) => texture?.name ?? null)).toEqual(["layer-image-atlas:alpha"]);
     expect(Object.fromEntries(Object.entries(carried(drawn[0]!, "batchAlpha")).map(([x, rule]) => [x, rule[2]]))).toEqual({ "-3": 1, "-1": 0, "1": 1, "3": 0 });
     await compositor.dispose();
   });
@@ -1056,10 +1056,43 @@ describe("Scene Layer draw batching", () => {
     setSceneImagePages(scene, false);
     expect(sceneImagePages(scene)).toEqual({ images: 0, drawn: 0 });
     const batches = () => drawnMeshes(() => layerDraws(engine, compositor, 1)).map(drawBatchTextures);
-    expect(batches()).toEqual([[...sprites.map((mesh) => unlitBinding(mesh).texture), null]]);
+    expect(batches()).toEqual([[...sprites.map((mesh) => unlitBinding(mesh).texture)]]);
     setSceneImagePages(scene, true);
     layerDraws(engine, compositor);
-    expect(batches().map((textures) => textures!.map((texture) => texture?.name ?? null))).toEqual([["layer-image-atlas:alpha", null, null, null]]);
+    expect(batches().map((textures) => textures!.map((texture) => texture?.name ?? null))).toEqual([["layer-image-atlas:alpha"]]);
+    await compositor.dispose();
+  });
+
+  it("draws with the program of as many textures as a batch samples, asked for before the layer first shows", async () => {
+    const key = { textured: true, backFaceCulling: true, fog: true, role: "world" } as const;
+    const { engine, compositor, scene } = host({ webgl2: true });
+    const images = [0, 1, 2].map(() => layerImage(scene, 16));
+    setSceneImagePages(scene, false);
+    const sprites = [0, 1, 2].map((index) => sprite(scene, `sprite${index}`, -2 + index * 2, images[index]!));
+    await compositor.prepare("hud", () => {});
+    const programs = () => Object.keys((engine as unknown as { _compiledEffects: object })._compiledEffects).sort(), warmed = programs();
+    const batch = (drawn = drawnMeshes(() => layerDraws(engine, compositor, 1))[0]!) =>
+      ({ textures: drawBatchTextures(drawn)!.length, samplers: drawBatchDefined(drawnProgram(drawn.subMeshes[0]!)!.effect.defines) });
+    layerDraws(engine, compositor);
+    expect(batch()).toEqual({ textures: 3, samplers: 3 });
+    // One image for all, and then two: each reads as many as there are.
+    const show = (...of: number[]) => sprites.forEach((mesh, index) => { setUnlitMaterial(mesh, key, { ...unlitBinding(mesh), texture: images[of[index]!]! }); });
+    show(1, 1, 1);
+    layerDraws(engine, compositor, 1);
+    expect(batch()).toEqual({ textures: 1, samplers: 1 });
+    show(0, 1, 1);
+    layerDraws(engine, compositor, 1);
+    expect(batch()).toEqual({ textures: 2, samplers: 2 });
+    // A program asked for ahead binds the uniform buffers its member's does: one left out is an error at the draw.
+    const named = vi.spyOn(drawnProgram(sprites[0]!.subMeshes[0]!)!.effect, "getUniformBuffersNames").mockReturnValue(["Scene", "Light0"]);
+    const asked = vi.spyOn(engine, "createEffect");
+    requestBatchProgram(sprites[0]!.subMeshes[0]!, 2)!.dispose();
+    expect(asked.mock.calls[0]![1]).toMatchObject({ uniformBuffersNames: ["Scene", "Light0"] });
+    named.mockRestore();
+    asked.mockRestore();
+    // Nothing compiled for it since the layer was prepared.
+    expect(programs()).toEqual(warmed);
+    expect(sceneDrawBatchWork(scene)).toMatchObject({ mismatches: 0 });
     await compositor.dispose();
   });
 

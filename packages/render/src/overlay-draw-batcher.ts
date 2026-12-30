@@ -15,7 +15,7 @@ import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
 import type { OverlayLayoutRect } from "@haptic/core";
 import {
   DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_CLIP_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_MSDF_KINDS, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
-  DRAW_BATCH_TEXTURES, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures,
+  DRAW_BATCH_TEXTURES, drawBatchDefined, drawnProgram, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures, requestBatchProgram, withoutBatchDefines,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
@@ -60,8 +60,8 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   would be one more to link for each Material, in the frame a list first scrolls out of its box. Where the pass is not
  *   measured in its target's pixels (`measurePass`) a batch's members share one clip, which it scissors to.
  * - **Textures.** A batch of the unlit Material or a text's samples up to `DRAW_BATCH_TEXTURES` textures (`mixes` says
- *   which may): each vertex carries the number of its member's, and the program reads every one at the member's UV, as the
- *   member's own draw reads it, and takes that one (`drawBatchSampled`). A pass's textures are in sets of as many, one
+ *   which may): each vertex carries the number of its member's, and the program, one for each number of textures a batch
+ *   has, reads every one at the member's UV, as the member's own draw reads it, and takes that one (`drawBatchSampled`). A pass's textures are in sets of as many, one
  *   Material's each (`seatTextures`), and draws share a batch only within a set, so the order holds as it does between any
  *   two kinds of draw.
  * - **Images.** Members whose small images sit on the Scene's shared page (`layer-image-atlas.ts`) sample the page in
@@ -75,7 +75,7 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   vertex is transformed by the same expression on the same values as in its member's draw, whatever its pose. A
  *   mirrored member, whose faces Babylon draws the other way round, draws on its own.
  * - **Readiness.** A batch draws only when every member's own draw would draw now (Babylon's readiness gate) and its
- *   mesh is ready with their program's batch variant (the same defines and `HAPTIC_BATCH`); otherwise its members draw
+ *   mesh is ready with their program's batch variant (the same defines and a batch's); otherwise its members draw
  *   one by one, each through its own gate. The gate's yes is kept while nothing named the draw since (`Entry.ready`;
  *   for a batch mesh, `Slot.askedAt`) and given to `Mesh.render` in place of asking again (`answerGate`).
  * - **Retention.** Each pass of an Engine frame (by its place among the frame's passes) keeps its members' readings,
@@ -922,6 +922,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private readonly scratchViewport = new Viewport(0, 0, 1, 1);
   /** The Scene's shared page of small images, which its batches sample; null while they sample their own textures. */
   private atlas: LayerImageAtlas | null;
+  /** The batch programs asked for ahead (`warmPrograms`), by their Material, from one texture up, with the program of the draw they were taken from. */
+  private readonly warmed = new Map<Material, { own: Effect; effects: Effect[] }>();
   /** The meshes drawn in the Engine frame `drawnFrame` (`drawn`) and in the frame that drew before it (`drawnBefore`). */
   private drawn: AbstractMesh[] = [];
   private drawnBefore: AbstractMesh[] = [];
@@ -951,6 +953,46 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /** Copies the images the shared page was asked for into their cells now (`LayerImageAtlas.flush`). */
   flushImagePages(): void {
     this.atlas?.flush();
+  }
+
+  /**
+   * Asks for the programs that batches of what the Scene shows now can draw with, so that the first of them does not
+   * compile one: for each Material with two draws or more, a batch's of one texture and up to as many as its draws
+   * sample. Nothing waits for them; a batch whose program is not ready leaves its members to their own draws.
+   */
+  warmPrograms(): void {
+    const drawn = new Map<Material, { subMesh: SubMesh; draws: number; textures: Set<BaseTexture> }>();
+    for (const mesh of this.scene.meshes) {
+      const subMesh = mesh.isEnabled() && mesh.isVisible && mesh.subMeshes?.length === 1 ? mesh.subMeshes[0]! : null, material = subMesh?.getMaterial();
+      if (!subMesh || !material || !(isUnlitMaterial(material) || isDrawBatchMaterial(material))) continue;
+      let held = drawn.get(material);
+      if (!held) drawn.set(material, held = { subMesh, draws: 0, textures: new Set() });
+      else if (!drawnProgram(held.subMesh)) held.subMesh = subMesh;
+      held.draws += 1;
+      const texture = mixesBatchTextures(material) ? ((mesh instanceof Mesh ? textMaterialGlyphBinding(mesh)?.atlas : null) ?? unlitBinding(mesh).texture) : null;
+      if (texture) held.textures.add(texture);
+    }
+    for (const [material, { subMesh, draws, textures }] of drawn) {
+      if (draws < 2) continue;
+      const own = drawnProgram(subMesh)?.effect;
+      if (!own) continue;
+      let warmed = this.warmed.get(material);
+      if (warmed?.own !== own) {
+        warmed?.effects.forEach((effect) => effect.dispose());
+        if (!warmed) material.onDisposeObservable.addOnce(() => { this.cool(material); });
+        this.warmed.set(material, warmed = { own, effects: [] });
+      }
+      for (let count = warmed.effects.length + 1; count <= Math.min(DRAW_BATCH_TEXTURES, Math.max(1, textures.size)); count += 1) {
+        const effect = requestBatchProgram(subMesh, count);
+        if (!effect) break;
+        warmed.effects.push(effect);
+      }
+    }
+  }
+
+  private cool(material: Material): void {
+    this.warmed.get(material)?.effects.forEach((effect) => effect.dispose());
+    this.warmed.delete(material);
   }
 
   /** The shared page's images and those drawn there. */
@@ -1055,6 +1097,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.scheduled.length = this.firsts.length = 0;
     this.atlas?.dispose();
     this.atlas = null;
+    for (const material of [...this.warmed.keys()]) this.cool(material);
     this.drawn.length = 0;
     this.drawnBefore.length = 0;
   }
@@ -1847,6 +1890,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (this.gateHolds(slot, members)) answerGate(subMesh);
     else {
       slot.askedAt = 0;
+      if (subMesh.effect && !samplesEnough(slot, subMesh.effect)) askAnew(subMesh);
       if (!first.material!.isReadyForSubMesh(mesh, subMesh, false)) return false;
       const effect = subMesh.effect;
       if (!effect || !sameProgram(slot, effect, members)) return false;
@@ -2184,7 +2228,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (differ(slot.worlds, from * WORLD_FLOATS, arrays.worlds, vertices * WORLD_FLOATS)) return "world";
     if (differ(slot.styles, from * STYLE_FLOATS, arrays.styles, vertices * STYLE_FLOATS)) return "style";
     if (differ(slot.indices, kept.indexAt, arrays.indices, count)) return "indices";
-    const bound = slot.textures[kept.at];
+    const bound = slot.textures[slot.textures.length === 1 ? 0 : kept.at];
     if (entry.mixed ? !bound || !samplesAs(entry.mixed, samplingOf(bound)) : slot.textures.length > 0) return "textures";
     if (glyphKinds(entry.layout).length > 0 && differ(slot.texts, from * TEXT_FLOATS, arrays.texts, vertices * TEXT_FLOATS)) return "glyph";
     for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1)
@@ -2237,28 +2281,53 @@ function differs(kept: Entry, fresh: Entry): string | null {
   return null;
 }
 
-/** Has `slot`'s mesh sample the textures of `members`, by the number each carries; as its first member does, where they share one. */
+/**
+ * Has `slot`'s mesh sample the textures of `members`, by the number each carries, up to the last; the one all of them
+ * sample first, whatever its number; or as its first member does, where they are in no set. Another number of textures
+ * is another program, so the mesh is asked again.
+ */
 function sampleFor(slot: Slot, members: readonly Entry[]): void {
-  const { textures } = slot;
-  textures.length = 0;
-  if (!members[0]!.set) return;
-  for (let at = 0; at < DRAW_BATCH_TEXTURES; at += 1) textures.push(null);
-  for (const entry of members) textures[entry.at] ??= entry.mixed;
+  const { textures } = slot, before = textures.length, first = members[0]!;
+  let last = -1, shared = true;
+  if (first.set) for (const entry of members) {
+    if (entry.at > last) last = entry.at;
+    if (entry.at !== first.at) shared = false;
+  }
+  if (last >= 0 && shared) {
+    textures.length = 1;
+    textures[0] = first.mixed;
+  } else {
+    textures.length = last + 1;
+    textures.fill(null);
+    if (last >= 0) for (const entry of members) textures[entry.at] ??= entry.mixed;
+  }
+  if (textures.length !== before) slot.askedAt = 0;
 }
 
-const BATCH_DEFINE = "#define HAPTIC_BATCH\n";
+/** Whether `effect` is a batch's that samples as many textures as `slot` does now. */
+function samplesEnough(slot: Slot, effect: Effect): boolean {
+  return drawBatchDefined(effect.defines) === Math.max(1, slot.textures.length);
+}
+
+/** Has Babylon's gate work `subMesh`'s program out again: a frozen Material answers for the one it drew with last. */
+function askAnew(subMesh: SubMesh): void {
+  subMesh._drawWrapper._wasPreviouslyReady = false;
+  const defines = subMesh.materialDefines as unknown as { _renderId: number } | null;
+  if (defines) defines._renderId = -1;
+}
 
 /**
- * Whether the batch's `effect` is its members' program but for the batch's own define: every member draws with one
- * Effect, and the batch mesh, set up as its first member, compiled with the same defines and `HAPTIC_BATCH`.
+ * Whether the batch's `effect` is its members' program but for the batch's own defines: every member draws with one
+ * Effect, and the batch mesh, set up as its first member, compiled with the same defines and a batch's for as many
+ * textures as it samples now: while the program of another number compiles, Babylon keeps the one before.
  */
 function sameProgram(slot: Slot, effect: Effect, members: readonly Entry[]): boolean {
   const memberEffect = members[0]!.subMesh.effect;
   if (!memberEffect) return false;
   for (const entry of members) if (entry.subMesh.effect !== memberEffect) return false;
+  if (!samplesEnough(slot, effect)) return false;
   if (slot.batchEffect === effect && slot.memberEffect === memberEffect) return true;
-  const defines = effect.defines.replace(BATCH_DEFINE, "");
-  if (defines === effect.defines || defines !== memberEffect.defines) return false;
+  if (withoutBatchDefines(effect.defines) !== memberEffect.defines) return false;
   slot.batchEffect = effect;
   slot.memberEffect = memberEffect;
   return true;
@@ -2341,6 +2410,12 @@ export function setSceneImagePages(scene: Scene, enabled: boolean): void {
 export function flushSceneImagePages(scene: Scene): void {
   const batcher = sceneDrawBatcher(scene);
   if (batcher instanceof OverlayDrawBatcher) batcher.flushImagePages();
+}
+
+/** Asks for the programs `scene`'s batches can draw with (`OverlayDrawBatcher.warmPrograms`): once it is ready, before it shows. */
+export function warmSceneDrawBatches(scene: Scene): void {
+  const batcher = sceneDrawBatcher(scene);
+  if (batcher instanceof OverlayDrawBatcher) batcher.warmPrograms();
 }
 
 /** The images on `scene`'s shared page and those drawn there; zeros for a Scene that does not batch. */

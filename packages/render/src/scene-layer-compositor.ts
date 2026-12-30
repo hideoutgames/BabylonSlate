@@ -39,7 +39,7 @@ import {
   type MaterialParameterValue,
 } from "@haptic/core";
 import { installEngineDefaultMaterial, syncEngineDefaultMaterialEmission } from "./default-material";
-import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, type OverlayBatchWork } from "./overlay-draw-batcher";
+import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, warmSceneDrawBatches, type OverlayBatchWork } from "./overlay-draw-batcher";
 import { uploadSceneGlyphPages } from "./text2d-glyph-atlas";
 import { setSceneGlyphRasterScale } from "./text2d-bitmap";
 import { countLayerPhase, emptyLayerFrameStats, installLayerFrameCounters, type LayerFrameStats } from "./layer-frame-stats";
@@ -897,6 +897,7 @@ export class SceneLayerCompositor {
       try {
         await renderer.prepare(assertCurrent);
         assertCurrent();
+        if (current()) warmSceneDrawBatches(layer.scene);
         if (passes && current()) await passes.prepare(assertCurrent);
       } catch (error) {
         assertCurrent();
@@ -1276,6 +1277,7 @@ export class SceneLayerCompositor {
       const ready = record.renderer.isReady();
       record.probedReady = ready;
       if (!ready) return false;
+      warmSceneDrawBatches(record.scene);
     }
     // A layer reaches the screen only through the passes while there are any.
     return !checked || !this.stack || this.stackReady(this.stack);
