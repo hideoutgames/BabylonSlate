@@ -8,8 +8,8 @@
  *   slot (a grid gives each the next free cell) and the Z-Order it drew at, which now counts from the container's.
  *   Boxes are created sized by their content where they can be (`wrapContainerProperties`), so wrapping changes the
  *   look as little as it can.
- * - Replace With changes a container's class in place: same id, name, parent, order, slot, Visibility, Size Limits,
- *   Render Transform and children. What both types have (Padding, Gap, Width and Height and their modes, Clipping)
+ * - Replace With changes a container's class in place: same id, name, parent, order, slot, size (`sizedReplacement`),
+ *   Visibility, Size Limits, Render Transform and children. What both types have (Padding, Gap, Width and Height and their modes, Clipping)
  *   carries over; the rest takes the new type's defaults. Each child keeps the slot fields the new parent's schema has.
  */
 import {
@@ -18,10 +18,15 @@ import {
   isOverlaySlotBoxClass,
   normalizeOverlayLayoutContainer,
   normalizeOverlayLayoutSlot,
+  OVERLAY_SIZE_BOX_CLASS_ID,
+  OVERLAY_SURFACE_SIZE,
+  overlayActorElementSizesToContent,
   overlayActorRootBox,
   overlayNamedSlotComponent,
   overlayClassHasClipping,
   overlaySlotForSchema,
+  overlaySlotParent,
+  overlaySlotParentComponent,
   overlaySlotInNextGridCell,
   overlaySlotSchema,
   overlaySlotSchemaForComponent,
@@ -104,6 +109,58 @@ export function replacedContainerProperties(component: SerializedComponent, clas
     if (component.properties[key] !== undefined) next[key] = structuredClone(component.properties[key]);
   }
   return next;
+}
+
+/** 2D Panel and 2D Button: their Size is their scale over a 100-pixel square, unless they size to their content. */
+const isSurfaceContainer = (classId: string): boolean => classId === PANEL || classId === BUTTON;
+type Scale = [number, number, number];
+const AXES = [{ size: "width", mode: "widthMode", override: "widthOverride" }, { size: "height", mode: "heightMode", override: "heightOverride" }] as const;
+
+/** The size a container has of its own per axis, in pixels as drawn at `scale`; undefined where its content (or, `slotted`, its slot alone) sizes it. */
+function ownContainerSize({ classId, properties }: SerializedComponent, scale: Scale, slotted: boolean, contentSized: boolean): Array<number | undefined> {
+  const scrolls = classId === SCROLL_BOX ? scrollBoxScrollAxes(properties) : { width: false, height: false };
+  return AXES.map(({ size, mode, override }, axis) => {
+    if (isSurfaceContainer(classId)) return slotted || contentSized ? undefined : OVERLAY_SURFACE_SIZE * Math.abs(scale[axis]!) || undefined;
+    const value = properties[classId === OVERLAY_SIZE_BOX_CLASS_ID ? override : size];
+    if (typeof value !== "number" || !(value > 0)) return undefined;
+    if (classId === OVERLAY_SIZE_BOX_CLASS_ID) return value;
+    return properties[mode] === "content" && !scrolls[size] ? undefined : value * (slotted ? 1 : Math.abs(scale[axis]!) || 1);
+  });
+}
+
+/**
+ * `replaced`, the replacement of `component`, and its `scale`, drawing at the size `component` had: the two may keep a
+ * size in different places (a Panel's or Button's scale and Size to Content, a box's Width and Height, a Size Box's
+ * overrides). A Panel or Button fixed on one axis alone is sized by its content. `contentSized`: `component` is a Panel
+ * or Button that sizes to its content.
+ */
+function sizedReplacement<C extends SerializedComponent>(component: C, replaced: C, scale: Scale, slotted: boolean, contentSized: boolean): { replaced: C; scale: Scale } {
+  const from = component.classId, to = replaced.classId, properties = { ...replaced.properties };
+  const container = (sizeToContent: boolean) => normalizeOverlayLayoutContainer({ ...properties.layoutContainer as object | undefined, sizeToContent });
+  const done = (next: Scale) => ({ replaced: { ...replaced, properties }, scale: next });
+  if (isSurfaceContainer(from) && isSurfaceContainer(to)) {
+    properties.layoutContainer = container(contentSized);
+    return done(scale);
+  }
+  const own = ownContainerSize(component, scale, slotted, contentSized), widthless = (classId: string) => isSurfaceContainer(classId) || classId === OVERLAY_SIZE_BOX_CLASS_ID;
+  if (!widthless(from) && !widthless(to)) {
+    // Width, Height and their modes carried over; a Scroll Box is fixed along its scroll axis whatever its mode says.
+    if (from === SCROLL_BOX) AXES.forEach(({ mode }, axis) => { if (own[axis] !== undefined) properties[mode] = "fixed"; });
+    return done(scale);
+  }
+  const plain = scale.map((value, axis) => axis < 2 ? Math.sign(value) || 1 : value) as Scale;
+  const [width, height] = own;
+  if (isSurfaceContainer(to)) {
+    const fixed = width !== undefined && height !== undefined;
+    properties.layoutContainer = container(!fixed);
+    return done(fixed ? [plain[0] * width / OVERLAY_SURFACE_SIZE, plain[1] * height / OVERLAY_SURFACE_SIZE, plain[2]] : plain);
+  }
+  const scrolls = to === SCROLL_BOX ? scrollBoxScrollAxes(properties) : { width: false, height: false };
+  AXES.forEach(({ size, mode, override }, axis) => {
+    if (to === OVERLAY_SIZE_BOX_CLASS_ID) { if (own[axis] !== undefined) properties[override] = own[axis]; return; }
+    if (own[axis] !== undefined) { properties[size] = own[axis]; properties[mode] = "fixed"; } else if (!scrolls[size]) properties[mode] = "content";
+  });
+  return done(plain);
 }
 
 type Refusal = { reason: string };
@@ -224,7 +281,11 @@ export function replaceSceneContainer(scene: SerializedScene, actorId: string, c
   const target = sceneReplaceTarget(scene, actorId);
   if (!target || target.refusal || !isWrapContainerClass(classId) || classId === target.component.classId) return undefined;
   const actor = scene.actors.find((entry) => entry.id === actorId)!;
-  const replaced: SerializedComponent = { ...target.component, classId, properties: replacedContainerProperties(target.component, classId) };
+  // The actor's scale and its container's make one size; the container keeps its own scale.
+  const inner = target.component.transform?.scale ?? [1, 1, 1], outer = actor.transform.scale;
+  const slotted = overlaySlotParent(actor, (id) => scene.actors.find((entry) => entry.id === id)) !== null;
+  const { replaced, scale } = sizedReplacement(target.component, { ...target.component, classId, properties: replacedContainerProperties(target.component, classId) },
+    [outer[0] * inner[0], outer[1] * inner[1], outer[2]], slotted, overlayActorElementSizesToContent(actor));
   const fromGrid = isOverlayGridClass(target.component.classId);
   const components = actor.components.map((component) => component.id === replaced.id ? replaced : component);
   const childComponents = components.filter((component) => component.parentId === replaced.id);
@@ -232,6 +293,9 @@ export function replaceSceneContainer(scene: SerializedScene, actorId: string, c
   const componentSlot = new Map(childComponents.map((component, index) => [component.id, componentSlots[index]]));
   const nextActor: SerializedActor = {
     ...actor,
+    transform: { ...actor.transform, scale: [scale[0] / (inner[0] || 1), scale[1] / (inner[1] || 1), scale[2]] },
+    // The container's own block says whether its content sizes it (`sizedReplacement`).
+    layoutContainer: normalizeOverlayLayoutContainer({ ...actor.layoutContainer, sizeToContent: false }),
     components: components.map((component) => componentSlot.has(component.id) ? withPropertySlot(component, componentSlot.get(component.id)) : component),
   };
   // Children a Named Slot of this actor holds keep their slot: the container they sit in does not change.
@@ -306,7 +370,11 @@ export function componentReplaceTarget(components: readonly ComponentRow[], comp
 export function replaceComponentContainer<C extends ComponentRow>(components: readonly C[], componentId: string, classId: string): C[] | undefined {
   const target = componentReplaceTarget(components, componentId);
   if (!target || target.refusal || !isWrapContainerClass(classId) || classId === target.component.classId) return undefined;
-  const replaced = { ...target.component, classId, properties: replacedContainerProperties(target.component, classId) } as C;
+  const original = target.component as C, transform = original.transform ?? identitySerializedTransform();
+  const sized = sizedReplacement(original, { ...original, classId, properties: replacedContainerProperties(original, classId) },
+    transform.scale, overlaySlotParentComponent(original as SerializedComponent, (id) => components.find((entry) => entry.id === id)) !== null,
+    normalizeOverlayLayoutContainer(original.properties.layoutContainer)?.sizeToContent === true);
+  const replaced = sized.scale.every((value, axis) => value === transform.scale[axis]) ? sized.replaced : { ...sized.replaced, transform: { ...transform, scale: sized.scale } };
   const withReplaced = components.map((component) => component.id === componentId ? replaced : component);
   const children = withReplaced.filter((component) => component.parentId === componentId);
   const slots = keptSlots(children.map((component) => component.properties.layoutSlot), overlaySlotSchemaForComponent(replaced, withReplaced), replaced,
