@@ -649,7 +649,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     );
     const mass = rawMass ?? record.desc.mass;
     if (mass <= 0) return null;
-    // Worked out in plain numbers, by the arithmetic of `rotateQuatVec`, `multiplyQuat` and `vec3Cross`: buoyancy asks for
+    // Worked out in plain numbers, by the arithmetic of `rotateQuatVec`, `multiplyQuatsRaw` and `vec3Cross`: buoyancy asks for
     // every wetted support of every floating body each step, and only the answer is allocated.
     const { x: qx, y: qy, z: qz, w: qw } = record.pose.rotation, { position } = record.pose;
     const ox = com[0] / HAVOK_METRES_PER_UNIT, oy = com[1] / HAVOK_METRES_PER_UNIT, oz = com[2] / HAVOK_METRES_PER_UNIT;

@@ -1,4 +1,4 @@
-import { FrameMap, KeptRotation, KeptVector, namePlaces, type Transform } from "@haptic/core";
+import { multiplyQuatsRaw, FrameMap, KeptRotation, KeptVector, namePlaces, type Transform } from "@haptic/core";
 import { isFlatScale, type PhysicsBackend, type PhysicsTransform } from "@haptic/physics";
 import type { Actor } from "@haptic/object-model";
 import {
@@ -6,7 +6,6 @@ import {
   composeParentChildTransform,
   copyTransform,
   inverseQuaternion,
-  multiplyQuaternion,
   relativeTransform,
   rotateVector,
   type ActorTransformMap,
@@ -304,7 +303,7 @@ function localPhysicsTransform(
       y: divideScale(offset.y, sy, local.position.y),
       z: divideScale(offset.z, sz, local.position.z),
     },
-    rotation: flat ? { ...local.rotation } : multiplyQuaternion(inverseRotation, world.rotation),
+    rotation: flat ? { ...local.rotation } : multiplyQuatsRaw(inverseRotation, world.rotation),
   };
 }
 

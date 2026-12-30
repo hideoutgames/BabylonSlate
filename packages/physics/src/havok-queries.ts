@@ -1,3 +1,4 @@
+import { multiplyQuatsRaw } from "@haptic/core";
 import type {
   ContactPoint,
   HavokPhysicsWithBindings,
@@ -17,7 +18,7 @@ import type {
   Quat,
   Vec3,
 } from "./types";
-import { multiplyQuat, rotateQuatVec } from "./collider-bake";
+import { rotateQuatVec } from "./collider-bake";
 import { linearSweepPoses, validateColliderShape } from "./collider-validation";
 import { ownIgnoredActors, queryHitsTriggers } from "./query-filter";
 import {
@@ -108,7 +109,7 @@ function shapeOwner(record: BodyRecord, shapeHpId: bigint): string {
  * round surface. A side hit gets the radial normal at the hit point instead; the flat ends keep theirs.
  */
 function cylinderSideNormal(record: BodyRecord, collider: ColliderRecord, location: Vec3, normal: Vec3): Vec3 {
-  const rotation = collider.desc.rotation ? multiplyQuat(record.pose.rotation, collider.desc.rotation) : record.pose.rotation;
+  const rotation = collider.desc.rotation ? multiplyQuatsRaw(record.pose.rotation, collider.desc.rotation) : record.pose.rotation;
   const offset = collider.desc.translation ? rotateQuatVec(record.pose.rotation, collider.desc.translation) : { x: 0, y: 0, z: 0 };
   const inverse = conjugateQuat(rotation);
   const localNormal = rotateQuatVec(inverse, normal);
@@ -307,7 +308,7 @@ export class HavokQueries {
     for (const { desc, shape, proxy } of record.colliders.values()) {
       const offset = rotateQuatVec(rotation, desc.translation!);
       const at = { x: position.x + offset.x, y: position.y + offset.y, z: position.z + offset.z };
-      const turned = multiplyQuat(rotation, desc.rotation!);
+      const turned = multiplyQuatsRaw(rotation, desc.rotation!);
       this.shapeOverlaps(record, shape, at, turned, desc.isTrigger, depth, visit);
       if (proxy) this.shapeOverlaps(record, proxy, at, turned, true, depth, visit);
     }

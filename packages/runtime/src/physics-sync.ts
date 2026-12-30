@@ -1,8 +1,7 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import { FrameMap, FrameSet, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
-  multiplyQuat,
   normalizePhysicsPoseInto,
   parseRigidBodyProperties,
   rotateQuatVec,
@@ -550,7 +549,7 @@ export class PhysicsWorldSync {
       shapes.push({
         shape: collider.shape,
         offset: collider.translation ? rotateQuatVec(pose.rotation, collider.translation) : { x: 0, y: 0, z: 0 },
-        rotation: collider.rotation ? multiplyQuat(pose.rotation, collider.rotation) : { ...pose.rotation },
+        rotation: collider.rotation ? multiplyQuatsRaw(pose.rotation, collider.rotation) : { ...pose.rotation },
       });
     }
     const ignore = [actor.guid, ...(this.hosting.hostedChildren(actor.guid)?.map((child) => child.guid) ?? [])];
@@ -2005,7 +2004,7 @@ export class PhysicsWorldSync {
       if (collider.isTrigger || (collider.actorId ?? actor.guid) !== actor.guid ||
         collider.shape.kind === "mesh" || collider.shape.kind === "chain") continue;
       const offset = collider.translation ? rotateQuatVec(pose.rotation, collider.translation) : undefined;
-      const rotation = collider.rotation ? multiplyQuat(pose.rotation, collider.rotation) : pose.rotation;
+      const rotation = collider.rotation ? multiplyQuatsRaw(pose.rotation, collider.rotation) : pose.rotation;
       const x = pose.position.x + (offset?.x ?? 0), y = pose.position.y + (offset?.y ?? 0), z = pose.position.z + (offset?.z ?? 0);
       ignore ??= [actor.guid, ...(this.hosting.hostedChildren(actor.guid)?.map((child) => child.guid) ?? [])];
       const hit = this.backend.shapeSweep(collider.shape,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import {
+  multiplyQuatsRaw,
   AFFINE_SHEAR_TOLERANCE,
   composeAffineTransform,
   createSeededRng,
@@ -16,7 +17,6 @@ import {
   composeActorWorldTransforms,
   composeParentChildTransform,
   actorGuidIndex,
-  multiplyQuaternion,
   relativeTransform,
   transformPointInto,
   WorldTransformComposer,
@@ -82,7 +82,7 @@ const signedScale = fc.tuple(fc.double({ min: 0.25, max: 3, noNaN: true }), sign
 const position = fc.double({ min: -10, max: 10, noNaN: true });
 const axisAlignedRotation = fc
   .array(fc.constantFrom(...quarterTurns), { maxLength: 3 })
-  .map((turns) => turns.reduce(multiplyQuaternion, { x: 0, y: 0, z: 0, w: 1 }));
+  .map((turns) => turns.reduce(multiplyQuatsRaw, { x: 0, y: 0, z: 0, w: 1 }));
 const component = fc.double({ min: -1, max: 1, noNaN: true });
 const anyRotation = fc
   .tuple(component, component, component, component)

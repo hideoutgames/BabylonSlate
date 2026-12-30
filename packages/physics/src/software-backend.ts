@@ -3,7 +3,7 @@ import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./col
 import { colliderWorldPosition, listDebugCollidersFromRecords } from "./debug-colliders";
 import { ownIgnoredActors, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
 import { colliderPairResponse } from "./collision-response";
-import { isIdentityQuat, rotateQuatVec, multiplyQuat } from "./collider-bake";
+import { isIdentityQuat, rotateQuatVec } from "./collider-bake";
 import { inverseTransformPoint } from "./contact-shape";
 import type {
   CharacterControllerDesc,
@@ -26,7 +26,7 @@ import type {
   Vec3,
 } from "./types";
 import { DEFAULT_CHARACTER_GROUND_SNAP, NO_AXIS_LOCKS, sameAxisLocks, type AxisLocks } from "./types";
-import { UNITS_PER_METRE } from "@haptic/core";
+import { multiplyQuatsRaw, UNITS_PER_METRE } from "@haptic/core";
 
 /** The software backend's diagonal inertia: its mass at a metre (kg·cm²), so off-centre impulses turn bodies alike at any scale. */
 const unitInertia = (mass: number) => Math.max(mass, 1e-6) * UNITS_PER_METRE * UNITS_PER_METRE;
@@ -65,7 +65,7 @@ function aabbForCollider(
   return aabbForShape(
     desc.shape,
     colliderWorldPosition(desc, body),
-    desc.rotation ? multiplyQuat(body.rotation, desc.rotation) : body.rotation,
+    desc.rotation ? multiplyQuatsRaw(body.rotation, desc.rotation) : body.rotation,
   );
 }
 
@@ -817,7 +817,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       const speed = Math.hypot(body.angularVelocity.x, body.angularVelocity.y, body.angularVelocity.z);
       if (speed > 0) {
         const sine = Math.sin(speed * dt / 2) / speed;
-        body.transform.rotation = multiplyQuat({ x: body.angularVelocity.x * sine, y: body.angularVelocity.y * sine,
+        body.transform.rotation = multiplyQuatsRaw({ x: body.angularVelocity.x * sine, y: body.angularVelocity.y * sine,
           z: body.angularVelocity.z * sine, w: Math.cos(speed * dt / 2) }, body.transform.rotation);
       }
 
@@ -924,7 +924,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       if (collider.desc.shape.kind === "heightfield") {
         const position = colliderWorldPosition(collider.desc, body.transform);
         const rotation = collider.desc.rotation
-          ? multiplyQuat(body.transform.rotation, collider.desc.rotation)
+          ? multiplyQuatsRaw(body.transform.rotation, collider.desc.rotation)
           : body.transform.rotation;
         intersection = rayHeightField(collider.desc.shape, start, end, position, rotation);
         if (!intersection) continue;

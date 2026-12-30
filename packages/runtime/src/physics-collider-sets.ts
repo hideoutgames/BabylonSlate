@@ -1,4 +1,4 @@
-import { MIN_BLOCKING_VOLUME_HALF_EXTENT, rotateVectorRawInto, VOLUME_UNIT_SIZE } from "@haptic/core";
+import { multiplyQuatsRaw, MIN_BLOCKING_VOLUME_HALF_EXTENT, rotateVectorRawInto, VOLUME_UNIT_SIZE } from "@haptic/core";
 import {
   normalizeWaterBuoyancy,
   resolveCollisionFilter,
@@ -11,7 +11,6 @@ import {
   colliderCapsule,
   colliderHasVolume,
   movementCapsule,
-  multiplyQuat,
   parseColliderProperties,
   rotateQuatVec,
   type AuthoredColliderShape,
@@ -457,7 +456,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
           y: relative.position.y + offset.y,
           z: relative.position.z + offset.z,
         },
-        rotation: collider.rotation ? multiplyQuat(rotation, collider.rotation) : rotation,
+        rotation: collider.rotation ? multiplyQuatsRaw(rotation, collider.rotation) : rotation,
       });
     }
     own.clear();
