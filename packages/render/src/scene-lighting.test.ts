@@ -11,6 +11,7 @@ import { onSceneReadinessDirty } from "./scene-readiness-signal";
 import { updateSceneRenderingSettings } from "./render-settings";
 import { createRenderDiagnostics } from "./render-diagnostics";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine, NullEngineOptions } from "@babylonjs/core/Engines/nullEngine";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -296,6 +297,17 @@ describe("scene material lighting", () => {
     admitLocals(scene, 1);
     expect(dark.isEnabled()).toBe(true);
     expect(isForwardLightExcluded(visible)).toBe(true);
+  });
+
+  it("lights with the first fill in scene order again once it is back on", () => {
+    const scene = host(false);
+    const fills = ["first", "second"].map((name) => new HemisphericLight(name, Vector3.Up(), scene));
+    const lit = () => { syncSceneLighting(scene); return fills.filter((light) => light.isEnabled()).map((light) => light.name); };
+    expect(lit()).toEqual(["first"]);
+    setAuthoredLightEnabled(fills[0]!, false);
+    expect(lit()).toEqual(["second"]);
+    setAuthoredLightEnabled(fills[0]!, true);
+    expect(lit()).toEqual(["first"]);
   });
 
   it("uses one directional light and transfers illumination without changing authored intent", () => {

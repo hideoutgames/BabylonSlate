@@ -286,7 +286,8 @@ export function sortLightsByAdmission(
           : 0;
       distances.set(
         light,
-        Math.max(1, squared) / (previous.has(light) ? INCUMBENT_DISTANCE_BONUS : 1),
+        // A fill has no distance: only its place in the Scene's order picks it.
+        Math.max(1, squared) / (previous.has(light) && !isGlobalLight(light) ? INCUMBENT_DISTANCE_BONUS : 1),
       );
     }
     lights.sort(
