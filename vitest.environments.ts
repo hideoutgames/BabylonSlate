@@ -2,7 +2,9 @@
 export const domLogicTests = [
   "apps/player/src/boot.test.ts",
   "apps/player/src/boot.frames.test.ts",
+  "apps/player/src/boot.sources.test.ts",
   "apps/editor/src/services/play-session.frames.test.ts",
+  "apps/editor/src/services/play-session.sources.test.ts",
   "apps/editor/src/lib/audio-preview.test.ts",
   "apps/editor/src/lib/journal-buffer.test.ts",
   "apps/editor/src/services/project-service.test.ts",

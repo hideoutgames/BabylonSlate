@@ -94,6 +94,8 @@ export class AssetLoadError extends Error {
   readonly code: AssetLoadErrorCode;
   readonly assetId: string;
   readonly consumer: string;
+  /** The message without its start, which names the asset and its consumer by id. The loader's own text can still hold ids. */
+  readonly reason: string;
   constructor(
     code: AssetLoadErrorCode,
     assetId: string,
@@ -105,6 +107,7 @@ export class AssetLoadError extends Error {
     this.code = code;
     this.assetId = assetId;
     this.consumer = consumer;
+    this.reason = message;
     this.name = "AssetLoadError";
   }
 }

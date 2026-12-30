@@ -1,6 +1,6 @@
 import type { EditorTextureLod, IndexedAsset, AreaEmissionPixels, ModelPayload, SpritePayload, TilemapPayload, TilesetPayload } from "@haptic/assets";
-import { sceneComponentAssetGuids } from "@haptic/assets";
-import type { RenderTargetPayload, RenderTargetTexturePayload, SerializedScene, WaterDefinition } from "@haptic/core";
+import { sceneComponentAssets } from "@haptic/assets";
+import { isClassAssetType, type RenderTargetPayload, type RenderTargetTexturePayload, type SerializedScene, type WaterDefinition } from "@haptic/core";
 import type { FontAssetEntry } from "@haptic/render";
 import type { MaterialDocument, MaterialFunctionDocument } from "@haptic/shader-graph";
 import type { DocumentContextValue } from "../context/document-context-types";
@@ -97,10 +97,6 @@ export interface ViewportAssetOptions {
   effectsAssetGuids?: readonly string[];
   /** Editor Texture LOD; the stored Engine Settings when absent. */
   editorLod?: EditorTextureLod;
-  /** Also read what an open tab's unsaved content names, before it is saved. */
-  followUnsavedReferences?: boolean;
-  /** Read only Models, Materials and the Textures those and the 2D quads draw with; everything else comes back empty. */
-  surfacesOnly?: boolean;
   /** Stops the collection between its steps. */
   signal?: AbortSignal;
 }
@@ -113,14 +109,15 @@ function started<T>(work: Promise<T>): Promise<T> {
 
 /**
  * Reads the assets a viewport needs to draw `scene`: those its components, settings and rendering effects name and what
- * those need in turn (`sceneViewportRequiredAssets`), and no other asset of the project.
+ * those need in turn, an open tab's unsaved content included (`sceneViewportRequiredAssets`), and no other asset of the
+ * project.
  *
  * Independent collectors read at once. When no open Model or Water tab can introduce unindexed references, Materials
  * and Textures start immediately from the transitive header closure instead of waiting behind a 3-deep waterfall. The
  * Scene viewport's loading time depends on this order.
  */
 export async function collectViewportAssets(scene: SerializedScene, options: ViewportAssetOptions): Promise<ViewportAssets> {
-  const { collectors, catalog, defaultFontGuid, effectsAssetGuids = [], editorLod, surfacesOnly = false, signal } = options;
+  const { collectors, catalog, defaultFontGuid, effectsAssetGuids = [], editorLod, signal } = options;
   const fontSources = catalog.map((asset) => ({ guid: asset.header.guid, path: asset.path, type: asset.header.type, payload: asset.header.payload }));
   const bitmapFonts = new Set(fontGuidsForSceneRepresentation([scene], fontSources, "source", defaultFontGuid));
   const preserveSourceGuids = effectsAssetGuids.length > 0 ? new Set(effectsAssetGuids) : undefined;
@@ -129,19 +126,26 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
     ...effectsAssetGuids,
     ...bitmapFonts,
     ...fontGuidsForSceneRepresentation([scene], fontSources, "msdf", defaultFontGuid),
-  ], options.followUnsavedReferences ? openDocuments : []);
+  ], openDocuments);
   const hasOpenModelOrWater = openDocuments.some((doc) => doc.ref.kind === "model" || doc.ref.kind === "water");
-  const { materials: requiredMaterialGuids, textures: prefetchedTextureGuids } = requiredMaterialsAndTextures(required, catalog);
+  const named = sceneComponentAssets(scene);
+  // The Textures the scene itself names as pictures, in two lists: the Materials' Textures are read between them.
+  const settingsTextures = [
+    ...environmentTextureGuidsFromScenes([scene]),
+    ...postProcessTextureGuidsFromScenes([scene]),
+    // A component's own Material Instance values (a Mesh's or a Decal's) may sample other Textures.
+    ...materialInstanceTextureGuidsFromScenes([scene]),
+  ];
+  const componentTextures = [...named.get("SkyboxFace") ?? [], ...named.get("Texture") ?? [], ...effectsAssetGuids];
+  const { materials: requiredMaterialGuids, textures: prefetchedTextureGuids } = requiredMaterialsAndTextures(
+    required, catalog, [...settingsTextures, ...componentTextures], named.get("AreaEmission") ?? []);
   const readTextures = (guids: readonly string[]) =>
     collectors.collectPlayTextureBytes(new Map(), new Map(), guids, undefined, false, editorLod, preserveSourceGuids);
 
-  /** Work `surfacesOnly` leaves out. */
-  const other = <T>(empty: T, read: () => Promise<T>): Promise<T> => surfacesOnly ? Promise.resolve(empty) : started(read());
-
-  const spritesWork = other<ViewportAssets["sprites"]>(new Map(), () => collectors.collectPlaySpritePayloads(scene));
-  const tileContentWork = other<ViewportAssets["tileContent"]>({ tilemaps: new Map(), tilesets: new Map() }, () => collectors.collectPlayTilemapContent(scene));
-  const watersWork = other<ViewportAssets["waters"]>(new Map(), () => collectors.collectPlayWaterContent(required));
-  const renderTargetsWork = other<ViewportAssets["renderTargetAssets"]>({ renderTargets: new Map(), renderTargetTextures: new Map() }, () => collectors.collectPlayRenderTargets(required));
+  const spritesWork = started(collectors.collectPlaySpritePayloads(scene));
+  const tileContentWork = started(collectors.collectPlayTilemapContent(scene));
+  const watersWork = started(collectors.collectPlayWaterContent(required));
+  const renderTargetsWork = started(collectors.collectPlayRenderTargets(required));
   const modelBytesWork = started(collectors.collectPlayModelBytes(scene, [], required));
   const modelPayloadsWork = started(collectors.collectPlayModelPayloads(scene));
   const materialsWork = started(
@@ -155,16 +159,7 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
   );
   const prefetchedTexturesWork = prefetchedTextureGuids.length > 0 ? started(readTextures(prefetchedTextureGuids)) : null;
   const texturesWork = started(Promise.all([spritesWork, tileContentWork, materialsWork]).then(async ([spritePayloads, tiles, materialLibrary]) => {
-    const extraTextureGuids = surfacesOnly ? [...materialLibrary.textureGuids, ...sceneComponentAssetGuids(scene, "Texture")] : [
-      ...environmentTextureGuidsFromScenes([scene]),
-      ...postProcessTextureGuidsFromScenes([scene]),
-      // A component's own Material Instance values (a Mesh's or a Decal's) may sample other Textures.
-      ...materialInstanceTextureGuidsFromScenes([scene]),
-      ...materialLibrary.textureGuids,
-      ...sceneComponentAssetGuids(scene, "SkyboxFace"),
-      ...sceneComponentAssetGuids(scene, "Texture"),
-      ...effectsAssetGuids,
-    ];
+    const extraTextureGuids = [...settingsTextures, ...materialLibrary.textureGuids, ...componentTextures];
     const pixelSizes = () => collectors.collectPlayTexturePixelSizes(spritePayloads, tiles.tilesets, extraTextureGuids);
     if (!prefetchedTexturesWork) {
       const bytes = await collectors.collectPlayTextureBytes(spritePayloads, tiles.tilesets, extraTextureGuids, undefined, false, editorLod, preserveSourceGuids);
@@ -178,10 +173,10 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
     if (missing.length > 0) for (const [guid, data] of await readTextures(missing)) bytes.set(guid, data);
     return { bytes, pixelSizes: pixelSizes() };
   }));
-  const fontFacetypeWork = other<ViewportAssets["fontFacetypeBytes"]>(new Map(), () => collectors.collectPlayFontFacetypeBytes(scene));
-  const areaEmissionsWork = other<ViewportAssets["areaEmissions"]>(new Map(), () => collectors.collectPlayAreaEmissions([scene]));
-  const msdfWork = other<Awaited<ReturnType<ViewportAssetCollectors["collectPlayFontMsdfPair"]>>>(new Map(), () => collectors.collectPlayFontMsdfPair(scene));
-  const fontFaceEntriesWork = other<ViewportAssets["fontFaceEntries"]>([], () => collectors.collectPlayFontFaceEntries(bitmapFonts));
+  const fontFacetypeWork = started(collectors.collectPlayFontFacetypeBytes(scene));
+  const areaEmissionsWork = started(collectors.collectPlayAreaEmissions([scene]));
+  const msdfWork = started(collectors.collectPlayFontMsdfPair(scene));
+  const fontFaceEntriesWork = started(collectors.collectPlayFontFaceEntries(bitmapFonts));
   /** The first failure in this order is the one reported. */
   const step = async <T>(work: Promise<T>): Promise<T> => {
     const result = await work;
@@ -206,14 +201,27 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
   };
 }
 
-function requiredMaterialsAndTextures(required: ReadonlySet<string>, catalog: readonly IndexedAsset[]): { materials: string[]; textures: string[] } {
+/**
+ * The Materials and Textures of the closure `required` to read ahead. A Texture that only a Class's graph or an area
+ * light's emission names is left out: the view does not draw a graph's assets, and `collectPlayAreaEmissions` reads an
+ * emission's prepared pixels. `pictures` are the Textures the scene names to draw. A Texture left out that a Material
+ * turns out to sample is read after the Materials, as any other.
+ */
+function requiredMaterialsAndTextures(
+  required: ReadonlySet<string>, catalog: readonly IndexedAsset[], pictures: readonly string[], emissions: Iterable<string>,
+): { materials: string[]; textures: string[] } {
   const typeOf = new Map(catalog.map((asset) => [asset.header.guid, asset.header.type]));
+  const drawn = new Set(pictures);
+  const undrawn = new Set(emissions);
+  for (const { header } of catalog) {
+    if (required.has(header.guid)) for (const guid of header.requiredDependencies) (isClassAssetType(header.type) ? undrawn : drawn).add(guid);
+  }
   const materials: string[] = [];
   const textures: string[] = [];
   for (const guid of required) {
     const type = typeOf.get(guid);
     if (type === "Material" || type === "MaterialInstance") materials.push(guid);
-    else if (type === "Texture") textures.push(guid);
+    else if (type === "Texture" && (drawn.has(guid) || !undrawn.has(guid))) textures.push(guid);
   }
   return { materials, textures };
 }

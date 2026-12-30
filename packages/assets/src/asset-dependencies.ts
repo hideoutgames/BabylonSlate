@@ -271,24 +271,37 @@ function componentListedAssets(classId: string, properties: Row): ComponentAsset
   }
 }
 
-/** The distinct assets the components of `scene` name for `use`: by component class in the table's order, then as the actors list them. */
-export function sceneComponentAssetGuids(scene: Pick<SerializedScene, "actors"> | null | undefined, use: ComponentAssetUse): string[] {
+/**
+ * The distinct assets the components of `scene` name, by use, in one pass: a Rich Text or a Foliage is parsed once
+ * whatever the number of uses asked for. Each use lists its assets by component class in the table's order, then as
+ * the actors list them; a use nothing names is absent.
+ */
+export function sceneComponentAssets(scene: Pick<SerializedScene, "actors"> | null | undefined): ReadonlyMap<ComponentAssetUse, ReadonlySet<string>> {
   const byClass = new Map<string, Row[]>();
   for (const actor of scene?.actors ?? []) for (const { classId, properties } of actor.components) {
     const known = byClass.get(classId);
     if (known) known.push(properties);
     else byClass.set(classId, [properties]);
   }
-  const guids = new Set<string>();
+  const assets = new Map<ComponentAssetUse, Set<string>>();
+  const add = (use: ComponentAssetUse, guid: string) => {
+    const known = assets.get(use);
+    if (known) known.add(guid);
+    else assets.set(use, new Set([guid]));
+  };
   for (const [classId, fields] of Object.entries(COMPONENT_ASSET_FIELDS)) for (const properties of byClass.get(classId) ?? []) {
-    for (const [field, fieldUse] of Object.entries(fields)) {
+    for (const [field, use] of Object.entries(fields)) {
       const guid = properties[field];
-      if (fieldUse === use && typeof guid === "string" && guid) guids.add(guid);
+      if (typeof guid === "string" && guid) add(use, guid);
     }
-    for (const [listedUse, guid] of componentListedAssets(classId, properties)) if (listedUse === use) guids.add(guid);
+    for (const [use, guid] of componentListedAssets(classId, properties)) add(use, guid);
   }
-  return [...guids];
+  return assets;
 }
+
+/** The assets `sceneComponentAssets` gives for one `use`. A caller that needs several uses takes them from one pass. */
+export const sceneComponentAssetGuids = (scene: Pick<SerializedScene, "actors"> | null | undefined, use: ComponentAssetUse): string[] =>
+  [...sceneComponentAssets(scene).get(use) ?? []];
 
 const fieldIdentity = (field: Row): string => String(field.id);
 

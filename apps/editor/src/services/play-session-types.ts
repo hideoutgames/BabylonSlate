@@ -155,6 +155,25 @@ export interface PlaySession {
   stop: () => PlaySessionResult;
 }
 
+export interface PlaySourceCoverage {
+  /**
+   * What each asset of `required` requires by the registry. `required` also holds what only a document as Play reads it
+   * names, without an edge here: the Fonts of its texts, the project's lookup Texture, and assets of any type that a
+   * placed instance takes from its Class or Prefab since the document was saved. A load of the document itself is covered
+   * by what loaded it, which read the same document, so these are there; none of them is looked at for the Model and
+   * Font rules, which ask about the assets a command names and their edges.
+   */
+  dependencies: ReadonlyMap<string, readonly string[]>;
+  /** How a message names assets, by type and name. */
+  describe(guids: readonly string[]): string;
+  /** The type of an asset of `required`, from the registry. */
+  typeOf(guid: string): string | undefined;
+  /**
+   * Whether the registry still has every asset at the revision read. It does not see a Code asset's `.ts` saved on its
+   * own: the loads that ask are an actor's Textures, Materials, Models and particles, which no source is part of.
+   */
+  current(): boolean;
+}
 export type PlaySourcePreparation = {
   sources: SceneSourceAssets;
   controls?: ControlMessage[];
@@ -162,6 +181,8 @@ export type PlaySourcePreparation = {
   release(): void;
   controlsAfterRelease?: () => ControlMessage[];
   required?: ReadonlySet<string>;
+  /** What a further load needs to know to use these instead of its own. */
+  coverage: PlaySourceCoverage;
 };
 export type PlaySceneSourceLoader = (guid: string, options: {
   consumer: string; signal: AbortSignal;
@@ -244,6 +265,8 @@ export type PlaySessionOptions = {
   audioAssetGuids?: string[];
   acquireSceneSources?: PlaySceneSourceLoader;
   acquireAssetSources?: PlayAssetSourceLoader;
+  /** Whether what Play started with is still as it was read; false once one of its assets was saved. */
+  initialSourcesCurrent?: () => boolean;
   releaseInitialSources?: () => void | ControlMessage[];
   sessionSources?: SceneSourceAssets;
   getAssetLoadState?: (guid: string) => import("@haptic/core").RuntimeAssetLoadState;

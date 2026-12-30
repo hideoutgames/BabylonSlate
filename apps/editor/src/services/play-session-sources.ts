@@ -1,19 +1,23 @@
 import {
+  createAssetPreloadHost,
+  createAssetStatePublisher,
   createSceneSourceHost,
   applyRuntimeSourceControl,
-  compiledScriptKey,
-  ReliantLoads,
+  createScriptUnion,
+  createSourceScopes,
   type AcquireRuntimeScene,
   type RuntimeDriver,
+  type SourceScope,
 } from "@haptic/runtime";
 import { risingProgress, sourceFilesProgress, sourcePreparationProgress, type RuntimeAssetPreloadHostResult, type SerializedScene } from "@haptic/core";
 import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
-import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
-import { playAssetPreparationErrorOf } from "./play-asset-problems";
+import { PlayAssetPreparationError, playAssetPreparationErrorOf } from "./play-asset-problems";
 import type {
   PlaySceneSourceLoader,
   PlaySessionOptions,
+  PlaySourceCoverage,
   PlaySourcePreparation,
 } from "./play-session-types";
 
@@ -64,11 +68,11 @@ export interface PlaySourceTracker {
  * and where the cause lies (a node that does not compile, a missing asset's reference), so the runtime names the
  * assets and reports the failure there. Never the requester's object id, which means nothing to the user.
  */
-export function preloadFailure(preloadId: string, error: unknown): RuntimeAssetPreloadHostResult {
+export function preloadFailure(error: unknown): Pick<RuntimeAssetPreloadHostResult, "error" | "assetLabel" | "sources"> {
   const preparation = playAssetPreparationErrorOf(error);
-  if (!preparation) return { preloadId, success: false, error: error instanceof Error ? error.message : String(error) };
+  if (!preparation) return { error: error instanceof Error ? error.message : String(error) };
   return {
-    preloadId, success: false, error: preparation.reason, assetLabel: preparation.assets,
+    error: preparation.reason, assetLabel: preparation.assets,
     ...(preparation.diagnostics.length ? { sources: preparation.diagnostics.map((entry) => ({
       code: entry.code, message: entry.message, assetGuid: entry.assetGuid, graphId: entry.graphId,
       ...(entry.nodeId ? { nodeId: entry.nodeId } : {}), ...(entry.bodyLine !== undefined ? { bodyLine: entry.bodyLine } : {}),
@@ -107,41 +111,6 @@ function sameContent(a: unknown, b: unknown): boolean {
   return keys.every((key) => Object.hasOwn(b, key) && sameContent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
-/** Same module and metadata: the runtime keeps a held script that compares equal. */
-function sameScript(held: ScriptBundleEntry | undefined, next: ScriptBundleEntry): boolean {
-  return held === next || (held !== undefined && held.source === next.source &&
-    JSON.stringify({ ...held, source: "" }) === JSON.stringify({ ...next, source: "" }));
-}
-
-/**
- * A replacing `loadScripts` reduced to the scripts the runtime does not hold, retaining the held ones that stay;
- * null when the runtime already holds exactly this union. Anything else is sent as it is.
- */
-function scriptDelta(held: ReadonlyMap<string, ScriptBundleEntry> | null,
-  control: Extract<ControlMessage, { type: "loadScripts" }>): Extract<ControlMessage, { type: "loadScripts" }> | null {
-  if (!held || !control.replace || control.retain || control.spawn?.length) return control;
-  const union = new Set(control.scripts.map(compiledScriptKey));
-  const changed = control.scripts.filter((script) => !sameScript(held.get(compiledScriptKey(script)), script));
-  if (!changed.length && [...held.keys()].every((key) => union.has(key))) return null;
-  const sent = new Set(changed.map(compiledScriptKey));
-  return { ...control, scripts: changed, retain: [...union].filter((key) => held.has(key) && !sent.has(key)) };
-}
-
-/** What the runtime holds once `control` is delivered. */
-function heldScriptsAfter(held: ReadonlyMap<string, ScriptBundleEntry> | null,
-  control: Extract<ControlMessage, { type: "loadScripts" }>): Map<string, ScriptBundleEntry> | null {
-  if (control.replace) {
-    if (control.retain && !held) return null;
-    const next = new Map(control.retain?.flatMap((key) => held?.has(key) ? [[key, held.get(key)!] as const] : []) ?? []);
-    for (const script of control.scripts) next.set(compiledScriptKey(script), script);
-    return next;
-  }
-  if (!held) return null;
-  const next = new Map(held);
-  for (const script of control.scripts) next.set(compiledScriptKey(script), script);
-  return next;
-}
-
 export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySourceTracker {
   const { options, handle } = ctx;
   let releaseSessionSources: (() => void) | undefined;
@@ -156,15 +125,11 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const sceneSourceOwners = new Map<string, number>();
   let nextSourceRequestId = 0;
   const sourceRequests = new Map<number, { resolve(): void; reject(error: Error): void }>();
-  /**
-   * The script union the runtime holds, by `compiledScriptKey`: the boot scripts, then each union a
-   * `loadScripts` delivered. Null after a failed delivery, so the next one sends its whole union again.
-   */
-  let heldScripts: Map<string, ScriptBundleEntry> | null = new Map((options.scripts ?? []).map((script) => [compiledScriptKey(script), script]));
+  const scriptUnion = createScriptUnion(options.scripts ?? []);
   /** The last content control of each type the runtime applied; a failed delivery forgets its type. */
   const appliedContent = new Map<ControlMessage["type"], ControlMessage>();
   const publishSourceControl = async (requested: ControlMessage) => {
-    const control = requested.type === "loadScripts" ? scriptDelta(heldScripts, requested) : requested;
+    const control = requested.type === "loadScripts" ? scriptUnion.delta(requested) : requested;
     // The runtime holds exactly this union already.
     if (!control) return;
     const content = SOURCE_CONTENT_CONTROLS.has(control.type);
@@ -190,11 +155,11 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       else if (runtime && !await applyRuntimeSourceControl(runtime, control))
         throw new Error(`Unsupported source preparation control: ${control.type}.`);
     } catch (error) {
-      if (control.type === "loadScripts") heldScripts = null;
+      if (control.type === "loadScripts") scriptUnion.forget();
       if (content) appliedContent.delete(control.type);
       throw error;
     }
-    if (requested.type === "loadScripts") heldScripts = heldScriptsAfter(heldScripts, requested);
+    if (requested.type === "loadScripts") scriptUnion.delivered(requested);
     if (content) appliedContent.set(control.type, control);
   };
   // Runtime fallback for a Complex Collision Model the content scan missed. The
@@ -230,35 +195,38 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const preparedSourceScopes = new Map<PlaySourcePreparation, { guids: string[]; ready: boolean }>();
   const sceneSourceScopes = new Map<string, Set<PlaySourcePreparation>>();
   const streamSceneAssets = new Map<string, { guid: string; loadId: number; prepared?: PlaySourcePreparation }>();
-  /**
-   * What the current receiver holds of each published state: the runtime merges published states and changes none
-   * itself, so each publish posts only the states that changed since its receiver last took one.
-   */
-  let postedAssetStates = new Map<string, import("@haptic/core").RuntimeAssetLoadState>();
-  let postedTo: GameWorkerHost | RuntimeDriver | null = null;
+  const assetStates = createAssetStatePublisher({ worker: ctx.worker, runtime: ctx.runtime });
   const publishAssetStates = (guids: readonly string[], fallback: import("@haptic/core").RuntimeAssetLoadState, queryCache = false) => {
-    const states = guids.map((guid) => {
+    for (const guid of guids) {
       knownAssetGuids.add(guid);
       if (!queryCache && fallback === "ready") preparedAssetGuids.add(guid);
       const cached = queryCache ? options.getAssetLoadState?.(guid) : undefined;
       let state = cached === "ready" && !preparedAssetGuids.has(guid) ? "unloaded" as const : cached ?? fallback;
       if (state === "unloaded" && publishedAssetStates.get(guid) === "failed") state = "failed";
       publishedAssetStates.set(guid, state);
-      return { guid, state };
-    });
-    const worker = ctx.worker();
-    const target = worker ?? ctx.runtime();
-    if (!target) return;
-    if (target !== postedTo) { postedTo = target; postedAssetStates = new Map(); }
-    const changed = states.filter(({ guid, state }) => postedAssetStates.get(guid) !== state);
-    if (!changed.length) return;
-    for (const { guid, state } of changed) postedAssetStates.set(guid, state);
-    if (worker) worker.postControl({ type: "assetLoadStates", states: changed });
-    else ctx.runtime()?.setAssetLoadStates(changed);
+    }
+    assetStates.publish(guids, (guid) => publishedAssetStates.get(guid)!);
   };
   /** An asset another scope holds ready stays ready, whatever a further preparation of it comes to. */
   const publishUnlessReady = (guids: readonly string[], state: "loading" | "failed" | "unloaded") =>
     publishAssetStates(guids.filter((guid) => publishedAssetStates.get(guid) !== "ready"), state);
+  /**
+   * The prepared sources of the game's Scenes, preloads, voices and command loads. A voice's are not prepared for drawing,
+   * which is enough: a sound requires only what is heard (its mixer, attenuation and curves), so that is all a command can
+   * share of it.
+   */
+  const sourceScopes = createSourceScopes<SourceScope & { coverage: PlaySourceCoverage }>({
+    closure: (ids, { coverage }) => {
+      const closure = new Set<string>();
+      const visit = (guid: string) => { if (!closure.has(guid)) { closure.add(guid); coverage.dependencies.get(guid)?.forEach(visit); } };
+      ids.forEach(visit);
+      return closure;
+    },
+    isFont: (guid, { coverage }) => coverage.typeOf(guid) === "Font",
+    isModel: (guid, { coverage }) => coverage.typeOf(guid) === "Model",
+    failed: (guid) => publishedAssetStates.get(guid) === "failed",
+    classes: () => scriptUnion.scripts,
+  });
   const markSourceReady = (prepared: PlaySourcePreparation) => {
     const scope = preparedSourceScopes.get(prepared);
     if (!scope) return;
@@ -271,12 +239,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     const work = sourceControlWork.catch(() => {}).then(async () => {
       if (ctx.stopped()) return;
       const controls = options.getSourceControls?.() ?? getControls() ?? [];
-      if (controls.length > 0 && controls === lastPublishedBatch && heldScripts !== null) return;
+      if (controls.length > 0 && controls === lastPublishedBatch && scriptUnion.known) return;
       lastPublishedBatch = null;
       for (const control of controls) {
         await publishSourceControl(control);
       }
-      if (heldScripts !== null) lastPublishedBatch = controls;
+      if (scriptUnion.known) lastPublishedBatch = controls;
     });
     sourceControlWork = work;
     return work;
@@ -311,16 +279,14 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       await publishSourceBatch(() => prepared.getControls?.() ?? prepared.controls);
       signal.throwIfAborted();
       if (prepare) markSourceReady(prepared);
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
+      const { required: holds = new Set<string>(), coverage } = prepared;
+      return sourceScopes.hold({ holds, coverage, current: coverage.current }, () => {
         releaseRender?.();
         releaseRender = undefined;
         prepared.release();
         releaseState();
         publishReleasedSources(prepared.controlsAfterRelease);
-      };
+      });
     } catch (error) {
       releaseRender?.();
       prepared.release();
@@ -366,66 +332,43 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       release();
     } };
   } : undefined;
-  handle.setCommandSourceLoader?.(options.acquireAssetSources ? async (guids, request) =>
-    prepareSources(await options.acquireAssetSources!([...guids], request), request.signal, true) : null);
+  handle.setCommandSourceLoader?.(options.acquireAssetSources ? async (guids, request) => {
+    request.signal.throwIfAborted();
+    // What a held scope covers stays loaded, prepared and published while it is held: the command uses that.
+    return sourceScopes.share(guids, request.fontModes)
+      ?? prepareSources(await options.acquireAssetSources!([...guids], request), request.signal, true);
+  } : null);
   const sceneSources = acquireScene ? createSceneSourceHost({ acquireScene,
     send: (control) => ctx.worker()?.postControl(control),
   }) : undefined;
-  const preloads = new Map<string, { controller: AbortController; release?: () => void; guids: string[] }>();
-  /** A global Scene Layer's actor outlives the first Scene, whose sources its own load may still rely on. */
-  const reliant = new ReliantLoads();
-  const publishPreloadResult = (result: RuntimeAssetPreloadHostResult) => {
-    const worker = ctx.worker();
-    if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
-    else ctx.runtime()?.notifyAssetPreloadResult(result);
-  };
-  const releasePreload = (preloadId: string) => {
-    const request = preloads.get(preloadId);
-    if (!request) return;
-    preloads.delete(preloadId);
-    request.controller.abort(new Error("Asset preload was released."));
-    request.release?.();
-    reliant.settle(preloadId);
-    if (options.getAssetLoadState) publishAssetStates(request.guids, "unloaded", true);
-  };
-  const receivePreload = (command: CommandMessage) => {
-    if (command.type === "assetPreloadRelease") { releasePreload(command.preloadId); return true; }
-    if (command.type !== "assetPreload") return false;
-    const { preloadId, assetGuids, ownerId, priority } = command;
-    if (preloads.has(preloadId)) return true;
-    if (!options.acquireAssetSources) {
-      publishPreloadResult({ preloadId, success: false, error: "This Play session has no asset source loader." });
-      return true;
-    }
-    const request: { controller: AbortController; release?: () => void; guids: string[] } = {
-      controller: new AbortController(), guids: assetGuids,
-    };
-    preloads.set(preloadId, request);
-    if (assetGuids.length && assetGuids.every((guid) => publishedAssetStates.get(guid) === "ready")) reliant.begin(preloadId);
-    publishUnlessReady(assetGuids, "loading");
-    const report = risingProgress((progress) => { if (preloads.get(preloadId) === request) publishPreloadResult({ preloadId, success: true, progress }); });
-    void options.acquireAssetSources(assetGuids, { consumer: ownerId, signal: request.controller.signal, priority,
-      onProgress: (progress) => report(sourceFilesProgress(progress)),
+  const preloads = createAssetPreloadHost({
+    worker: ctx.worker,
+    runtime: ctx.runtime,
+    ready: (guid) => publishedAssetStates.get(guid) === "ready",
+    unavailable: "This Play session has no asset source loader.",
     // A preload is a latent spawn's (Spawn Actor, a Class load): it resolves with the actor's variants compiled.
-    }).then((prepared) => prepareSources(prepared, request.controller.signal, true, priority, true, (progress) => report(sourcePreparationProgress(progress)))).then((release) => {
-      if (preloads.get(preloadId) !== request) { release(); return; }
-      request.release = release;
-      reliant.settle(preloadId);
-      publishAssetStates(assetGuids, "ready");
-      publishPreloadResult({ preloadId, success: true, progress: 1 });
-    }).catch((error: unknown) => {
-      if (preloads.get(preloadId) !== request) return;
-      releasePreload(preloadId);
-      publishUnlessReady(assetGuids, "failed");
-      publishPreloadResult(preloadFailure(preloadId, error));
-    });
-    return true;
-  };
+    load: options.acquireAssetSources ? async ({ assetGuids, ownerId, signal, priority, filesRead, prepared }) => {
+      const sources = await options.acquireAssetSources!([...assetGuids], { consumer: ownerId, signal, priority, onProgress: filesRead });
+      try { return await prepareSources(sources, signal, true, priority, true, prepared); }
+      catch (error) {
+        // The loader's errors name their assets themselves; what fails after it, in the renderer or the game, names none.
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new PlayAssetPreparationError(reason, { assets: sources.coverage.describe(assetGuids), reason, cause: error });
+      }
+    } : null,
+    failure: preloadFailure,
+    started: ({ assetGuids }) => publishUnlessReady(assetGuids, "loading"),
+    loaded: ({ assetGuids }) => publishAssetStates(assetGuids, "ready"),
+    failing: ({ assetGuids }) => publishUnlessReady(assetGuids, "failed"),
+    dropped: ({ assetGuids }) => { if (options.getAssetLoadState) publishAssetStates(assetGuids, "unloaded", true); },
+    repeated: "ignore",
+    waitersFirst: true,
+  });
   let initialSourcesReleased = false;
   const releaseInitialSources = () => {
     if (initialSourcesReleased) return;
     initialSourcesReleased = true;
-    reliant.after(dropInitialSources);
+    preloads.afterReliant(dropInitialSources);
   };
   const dropInitialSources = () => {
     handle.releaseInitialSources();
@@ -482,14 +425,14 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     }
     if (command.type === "requestComplexCollision") { answerComplexCollision(command.assetGuid); return true; }
     if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests); return true; }
-    if (receivePreload(command)) return true;
+    if (preloads.receive(command)) return true;
     return sceneSources?.receive(command) ?? false;
   };
   const dispose = () => {
     for (const request of sourceRequests.values()) request.reject(new Error("Play stopped during script preparation."));
     sourceRequests.clear();
     sceneSources?.dispose();
-    for (const preloadId of preloads.keys()) releasePreload(preloadId);
+    preloads.dispose();
     preparedScenes.clear();
     preparedSceneReverbs.clear();
     sceneSourceOwners.clear();

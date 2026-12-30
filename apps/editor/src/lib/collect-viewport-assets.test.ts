@@ -69,25 +69,33 @@ describe("collectViewportAssets", () => {
     expect(new Map(held.asked).get("materials")).toEqual(["lake-surface"]);
   });
 
-  it("follows what an open tab names before it is saved only when asked to", async () => {
-    const open = [{ ref: { kind: "material", path: "assets/wood.hasset" }, content: { nodes: [{ id: "t", type: "param.texture", properties: { textureGuid: "monitor" } }], edges: [] } }];
-    const scene = sceneWith(["MeshComponent", { materialGuid: "wood" }]);
-    const required = async (options: Partial<ViewportAssetOptions>) => {
-      const held = heldCollectors(open);
-      const work = collect(held, scene, { catalog: [...CATALOG, asset("RenderTargetTexture", "monitor")], ...options });
-      held.release();
-      await work;
-      return new Map(held.asked).get("render targets")!.includes("monitor");
-    };
-    expect(await required({ followUnsavedReferences: true })).toBe(true);
-    expect(await required({})).toBe(false);
+  it("reads the Render Target Texture an open Material names before it is saved", async () => {
+    const held = heldCollectors([
+      { ref: { kind: "material", path: "assets/wood.hasset" }, content: { nodes: [{ id: "t", type: "param.texture", properties: { textureGuid: "monitor" } }], edges: [] } },
+    ]);
+    const work = collect(held, sceneWith(["MeshComponent", { materialGuid: "wood" }]), {
+      catalog: [...CATALOG, asset("RenderTargetTexture", "monitor", ["camera-image"]), asset("RenderTarget", "camera-image"), asset("RenderTargetTexture", "other")],
+    });
+    held.release();
+    await work;
+    expect(new Map(held.asked).get("render targets")).toEqual(expect.arrayContaining(["monitor", "camera-image"]));
+    expect(new Map(held.asked).get("render targets")).not.toContain("other");
   });
 
-  it("reads Models, Materials and Textures alone for a preview of surfaces only", async () => {
-    const held = heldCollectors();
-    held.release();
-    await collect(held, sceneWith(["WaterLakeComponent", { assetGuid: "lake" }], ["2DTextureComponent", { textureGuid: "moss" }]), { surfacesOnly: true });
-    expect([...new Set(held.names())]).toEqual(["model bytes", "model payloads", "materials", "textures"]);
+  it("does not read ahead a Texture that only an area light's emission or a component's Class graph names", async () => {
+    const catalog = [...CATALOG, asset("Texture", "panel"), asset("Texture", "screen"), asset("Class", "Gadget", ["icon"]), asset("Texture", "icon")];
+    const read = async (...components: Parameters<typeof sceneWith>) => {
+      const held = heldCollectors();
+      const work = collect(held, sceneWith(["MeshComponent", { materialGuid: "wood" }], ...components), { catalog });
+      const ahead = held.asked.filter(([name]) => name === "textures").flatMap(([, guids]) => guids).sort();
+      held.release();
+      await work;
+      return { ahead, all: held.asked.filter(([name]) => name === "textures").flatMap(([, guids]) => guids).sort() };
+    };
+    // The emission is read as prepared pixels of its own (`collectPlayAreaEmissions`).
+    expect(await read(["AreaRectLightComponent", { textureGuid: "panel" }], ["Gadget", {}])).toEqual({ ahead: ["bark", "unwanted"], all: ["bark", "moss", "unwanted"] });
+    // A picture shown beside the light it emits is read ahead as any other.
+    expect((await read(["AreaRectLightComponent", { textureGuid: "screen" }], ["2DTextureComponent", { textureGuid: "screen" }])).ahead).toEqual(["bark", "screen", "unwanted"]);
   });
 
   it("stops between its steps when the load is aborted", async () => {

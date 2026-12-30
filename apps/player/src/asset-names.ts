@@ -1,4 +1,5 @@
 import { assetTypeLabel, humanizePropertyLabel } from "@haptic/core";
+import { AssetLoadError } from "@haptic/assets";
 import { NAVMESH_EXPORT_TYPE, type GameAssetIndexEntry } from "@haptic/exporter";
 
 /** What turns the ids in an error into names: the export's catalog, and the name of the actor in a render slot. */
@@ -39,6 +40,42 @@ export function exportedAssetName(entry: GameAssetIndexEntry, find: FindAsset): 
   if (ownerName) return `${generatedTypeLabel(entry.type)} of ${assetTypeLabel(owner.type)} ${ownerName}`;
   const name = assetNameAndPath(entry);
   return name ? `${assetTypeLabel(entry.type)} ${name}` : null;
+}
+
+/** An entry the export made for another (`ownerOf`), also when it no longer knows that one. */
+const isGenerated = (entry: GameAssetIndexEntry): boolean => entry.ownerGuid !== undefined || entry.guid.includes(":");
+
+/** `Class "Enemy"`; an unnamed asset by its type, and a generated entry by its owner: `Compiled Script of Class "Enemy"`. */
+function shortAssetName(entry: GameAssetIndexEntry, find: FindAsset): string {
+  if (!isGenerated(entry)) return entry.name ? `${assetTypeLabel(entry.type)} "${entry.name}"` : `${assetTypeLabel(entry.type)} without a name`;
+  const owner = ownerOf(entry, find);
+  return owner && !isGenerated(owner) ? `${generatedTypeLabel(entry.type)} of ${shortAssetName(owner, find)}` : generatedTypeLabel(entry.type);
+}
+
+/** The assets a game asked for, as Play names them: `Scene Layer "HUD", Class "Enemy"`, never by an id or an internal type. */
+export function requestedAssetNames(guids: readonly string[], find: FindAsset): string {
+  return guids.map((guid) => {
+    const asset = find(guid);
+    return asset ? shortAssetName(asset, find) : "an asset this game does not include";
+  }).join(", ");
+}
+
+/**
+ * Why a load failed, in the user's terms. Ids the export can name read as names (`withNames`), and the asset the loader
+ * failed on is named unless the reason names it. An id of anything else in the text, which nothing here can tell from a
+ * word, stays.
+ */
+export function loadFailureReason(error: unknown, assets: readonly GameAssetIndexEntry[]): string {
+  if (!(error instanceof AssetLoadError)) return withNames(error instanceof Error ? error.message : String(error), { assets });
+  const find: FindAsset = (guid) => assets.find((entry) => entry.guid === guid);
+  const entry = find(error.assetId);
+  const failed = requestedAssetNames([error.assetId], find);
+  // What a loader writes for an entry it cannot name: its type or "Asset", then its id.
+  const types = ["Asset", "asset", ...(entry ? [entry.type, assetTypeLabel(entry.type)] : [])].map(escaped).join("|");
+  const reason = withNames(error.reason, { assets })
+    .replace(new RegExp(`(^|[^\\w-])(?:(?:${types}) )?${escaped(error.assetId)}(?![\\w-])`, "g"), (_match, before: string) => `${before}${failed}`);
+  const named = entry && exportedAssetName(entry, find);
+  return reason.includes(failed) || (named && reason.includes(named)) ? reason : `${failed}: ${reason}`;
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

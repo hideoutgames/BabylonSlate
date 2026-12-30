@@ -13,6 +13,7 @@ import {
   type RuntimeDriver,
 } from "@haptic/runtime";
 import { createEngine, RenderingContextLostError } from "@haptic/render";
+import { TEXTURE_COVERAGE } from "../testing/play-source-coverage";
 import { createGameWorkerHost } from "./game-worker-host";
 import { startPlaySession, type PlaySceneSourceLoader, type PlaySession } from "./play-session";
 
@@ -457,7 +458,7 @@ describe.each(["worker", "in-process"] as const)(
         audioReverbByScene: new Map([["scene", reverbs.scene!]]),
         onAudioReverbField: (field) => fields.push(field),
         sceneSources: async (guid) => ({
-          sources: {} as never, release() {}, scene: { ...createDefaultScene(), actors: [] }, audioReverb: reverbs[guid] ?? null,
+          sources: {} as never, coverage: TEXTURE_COVERAGE, release() {}, scene: { ...createDefaultScene(), actors: [] }, audioReverb: reverbs[guid] ?? null,
         }),
       });
       const change = async (guid: string) => {
@@ -541,7 +542,7 @@ describe.each(["worker", "in-process"] as const)(
     it.each([["Low", "background"], ["Normal", "preload"], ["High", "gameplay"]] as const)(
       "schedules a script's %s priority asset load as %s in source and renderer preparation",
       async (priority, scheduled) => {
-        const acquireAssetSources = vi.fn(async () => ({ sources: {} as never, release() {} }));
+        const acquireAssetSources = vi.fn(async () => ({ sources: {} as never, coverage: TEXTURE_COVERAGE, release() {} }));
         const acquireSceneSources = vi.fn(async () => () => {});
         await play({
           actors: [createActor("loader", "Loader", { classId: "Loader" })],
@@ -573,7 +574,7 @@ describe.each(["worker", "in-process"] as const)(
       const runtime = await play({
         actors: [createActor("loader", "Loader", { classId: "Loader" })],
         scripts: [loader],
-        acquireAssetSources: vi.fn(async (guids: string[]) => ({ sources: {} as never, release() {}, required: new Set(guids) })),
+        acquireAssetSources: vi.fn(async (guids: string[]) => ({ sources: {} as never, coverage: TEXTURE_COVERAGE, release() {}, required: new Set(guids) })),
         getSourceControls: () => [
           { type: "loadScripts", scripts: [...union], spawn: [], replace: true },
           { type: "loadModels", models: [{ guid: "crate", document: crate }], complexMeshes: [] },
@@ -640,7 +641,7 @@ describe.each(["worker", "in-process"] as const)(
           { id: "anim", classId: "AnimationGraphComponent", properties: { graphGuid: "g1" } },
         ] })],
         scripts: [loader],
-        acquireAssetSources: vi.fn(async (guids: string[]) => ({ sources: {} as never, release() {}, required: new Set(guids) })),
+        acquireAssetSources: vi.fn(async (guids: string[]) => ({ sources: {} as never, coverage: TEXTURE_COVERAGE, release() {}, required: new Set(guids) })),
         getSourceControls: () => union(),
         onRuntime: (created) => {
           const registerTree = created.registerBehaviourTree.bind(created);
@@ -675,8 +676,8 @@ describe.each(["worker", "in-process"] as const)(
 
     it("pauses render game time while a blocking asset load holds the simulation", async () => {
       let finish!: () => void;
-      const acquireAssetSources = vi.fn(() => new Promise<{ sources: never; release(): void }>((resolve) => {
-        finish = () => resolve({ sources: {} as never, release() {} });
+      const acquireAssetSources = vi.fn(() => new Promise<{ sources: never; coverage: typeof TEXTURE_COVERAGE; release(): void }>((resolve) => {
+        finish = () => resolve({ sources: {} as never, coverage: TEXTURE_COVERAGE, release() {} });
       }));
       const onSceneStreamingPaused = vi.fn();
       const runtime = await play({

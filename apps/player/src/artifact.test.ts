@@ -225,6 +225,35 @@ describe("loadGameFromFiles", () => {
     expect(game.textureBytes.has("texture")).toBe(false);
     game.dispose!();
   });
+  it.each([
+    ["before its body, with what the browser says", () => { throw new TypeError("Failed to fetch"); }, 'Texture "Bricks" could not be downloaded (Failed to fetch).'],
+    ["before its body, for no reason given", () => { throw new TypeError(""); }, 'Texture "Bricks" could not be downloaded.'],
+    ["within its body", () => new Response(new ReadableStream({ pull(controller) { controller.error(new TypeError("network error")); } })), 'Texture "Bricks" could not be downloaded (network error).'],
+    ["as the host refused it", () => new Response(null, { status: 403 }), /^Asset texture requested by test: Texture "Bricks" could not be downloaded: where the game is hosted, its data file \S+ was not handed out \(HTTP 403\)\.$/],
+    ["as it ended short", () => new Response(new Uint8Array(0)), /Texture "Bricks" arrived incomplete: its data file \S+ ended after 0 of 1 bytes\.$/],
+    ["at its start, whose length is wrong", () => {
+      const response = new Response(new ReadableStream({ start(controller) { controller.error(new TypeError("network error")); } }), { headers: { "Content-Length": "9" } });
+      return response;
+    }, /Texture "Bricks" has a corrupt data file \S+ \(expected 1 bytes, received 9\)\.$/],
+  ] as Array<[string, () => Response, string | RegExp]>)("names the asset whose download failed %s, and keeps a cancelled load a cancelled one", async (_when, fail, message) => {
+    const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
+      { guid: "scene", type: "Scene", sceneGuid: "scene", requiredDependencies: [], bytes: encoder.encode(JSON.stringify(createDefaultScene())) },
+      { guid: "texture", type: "Texture", name: "Bricks", sceneGuid: "scene", bytes: new Uint8Array([1]) },
+    ] });
+    if (!exported.ok) throw new Error(exported.error);
+    const texture = exported.value.manifest.assets.find(asset => asset.guid === "texture")!.path!;
+    let cut: () => void = () => {};
+    const game = await loadGameFromHttp("https://game.example/", async input => {
+      const path = new URL(String(input)).pathname.slice(1);
+      if (path === texture) { cut(); return fail(); }
+      return new Response(body(exported.value.files.get(path)));
+    });
+    await expect(game.acquireAssets!(["texture"], { consumer: "test", signal: new AbortController().signal })).rejects.toThrow(message);
+    const cancelled = new AbortController();
+    cut = () => cancelled.abort(new Error("dropped"));
+    await expect(game.acquireAssets!(["texture"], { consumer: "test", signal: cancelled.signal })).rejects.toMatchObject({ code: "cancelled" });
+    game.dispose!();
+  });
   it("loads prepared emission independently of visual texture bytes", async () => {
     const emission = await encodeAreaEmission(new Uint8Array(AREA_EMISSION_EDGE ** 2 * 4).fill(200), "a".repeat(64));
     const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [

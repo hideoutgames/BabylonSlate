@@ -1,7 +1,7 @@
-import { sceneComponentAssetGuids, type ComponentAssetUse, type IndexedAsset } from "@haptic/assets";
+import { sceneComponentAssets, type ComponentAssetUse, type IndexedAsset } from "@haptic/assets";
 import { areaEmissionTextureGuids, componentTextFont, text2DEffectiveFontGuid, type SerializedScene, type TextFontMode } from "@haptic/core";
 import {
-  environmentTextureGuidsFromScenes, materialGuidsFromScenes, materialInstanceTextureGuidsFromScenes, postProcessTextureGuidsFromScenes,
+  environmentTextureGuidsFromScenes, materialInstanceTextureGuidsFromScenes, postProcessMaterialGuidsFromScene, postProcessTextureGuidsFromScenes,
 } from "./play-content";
 import { assetHeaderDependencyMetadata } from "./content-browser-helpers";
 import { textureContentSignature, textureEncodingSignature } from "./texture-upload-signature";
@@ -11,7 +11,7 @@ const resourceTypes = new Set(["Water", "Material", "MaterialInstance", "Materia
 
 /**
  * Live authored values choose roots; deferred Scene/prefab references stay cold. Saved headers say what each asset
- * needs in turn; with `openDocuments`, an open tab's unsaved content does too.
+ * needs in turn; an open tab's unsaved content in `openDocuments` does too.
  */
 export function sceneViewportRequiredAssets(
   scene: SerializedScene,
@@ -58,13 +58,14 @@ export function sceneViewportFonts(scene: SerializedScene | null, defaultFontGui
   return [...fonts].sort(([left], [right]) => (left < right ? -1 : 1)).map(([, font]) => font);
 }
 
-/** The component assets a viewport reads besides Materials, Fonts and emissions, which `sceneViewportRootGuids` takes with their other sources. */
-const VIEWPORT_COMPONENT_ASSET_USES: readonly ComponentAssetUse[] = ["Model", "Sprite", "Tilemap", "Texture", "SkyboxFace", "Water", "RenderTarget"];
+/** The component assets a viewport reads besides Fonts and emissions, which `sceneViewportRootGuids` takes with their other sources. */
+const VIEWPORT_COMPONENT_ASSET_USES: readonly ComponentAssetUse[] = ["Model", "Sprite", "Tilemap", "Texture", "SkyboxFace", "Water", "RenderTarget", "Material"];
 
 /** The assets a viewport showing `scene` reads directly; what they use in turn is their dependency closure. A 2D Text without a Font and a labelled control read `defaultFontGuid`. */
 export function sceneViewportRootGuids(scene: SerializedScene | null, defaultFontGuid?: string | null): Set<string> {
+  const named = sceneComponentAssets(scene);
   return new Set([
-    ...VIEWPORT_COMPONENT_ASSET_USES.flatMap((use) => sceneComponentAssetGuids(scene, use)), ...materialGuidsFromScenes([scene]),
+    ...VIEWPORT_COMPONENT_ASSET_USES.flatMap((use) => [...named.get(use) ?? []]), ...postProcessMaterialGuidsFromScene(scene),
     ...sceneViewportFonts(scene, defaultFontGuid).map(([guid]) => guid), ...environmentTextureGuidsFromScenes([scene]),
     ...postProcessTextureGuidsFromScenes([scene]), ...materialInstanceTextureGuidsFromScenes([scene]), ...areaEmissionTextureGuids(scene),
   ]);
