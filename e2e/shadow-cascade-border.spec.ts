@@ -12,9 +12,9 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
  * the second one's edges cannot widen all the way to its: that border is softened, not gone.
  */
 const borders = [
-  { level: "medium", border: 0, ends: 8.5, strip: 65, softer: 1.25, change: 0.035 },
+  { level: "medium", border: 0, ends: 8.5, strip: 65, softer: 1.3, change: 0.035 },
   { level: "medium", border: 1, ends: 17.32, strip: 88, softer: 3, change: 0.13 },
-  { level: "low", border: 0, ends: 8.67, strip: 86, softer: 1.3, change: 0.04 },
+  { level: "low", border: 0, ends: 8.67, strip: 86, softer: 1.5, change: 0.04 },
   { level: "high", border: 0, ends: 9.66, strip: 77, softer: 1.3, change: 0.035 },
   { level: "ultra", border: 0, ends: 10.87, strip: 89, softer: 1.3, change: 0.035 },
 ] as const;
