@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor } from "@haptic/core";
+import { createActor, createDefaultScene } from "@haptic/core";
 import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { compileClassScript, graphNode, startGraphScenario, wire, type GraphScenario } from "./testing/graph-scenario";
@@ -127,6 +127,53 @@ describe("Set Game Paused", () => {
     scenario.stop();
     expect(after(scenario, resumed, "setVoicePaused")).toEqual([{ type: "setVoicePaused", voiceId: music, paused: false }]);
     expect(after(scenario, resumed, "setSimulationTimeScale")).toEqual([{ type: "setSimulationTimeScale", scale: 1 }]);
+  });
+
+  it("holds an Audio component's sound played again during the pause, which the host starts unheld", async () => {
+    const scenario = await startGraphScenario({
+      scripts: [{
+        assetGuid: "speaker.class", classId: "Speaker", parentClassId: "Actor", anchors: [],
+        entryPoints: [{ name: "Replay", event: "Replay", isAsync: false }],
+        source: 'export function Replay(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "music"), "playAudio", {}); }',
+      }],
+      actors: [createActor("speaker", "Speaker", { classId: "Speaker", components: [
+        { id: "music", classId: "AudioComponent", properties: { audioAssetGuid: "song", loop: true } },
+      ] })],
+    });
+    scenario.runtime.setGamePaused(true);
+    await scenario.tick();
+    const replayed = scenario.commands.length;
+    // A click reaches the paused actor.
+    scenario.runtime.invokeScriptEvent("Speaker", "Replay", scenario.runtime.getWorld().findActor("speaker")!);
+    const sent = scenario.commands.slice(replayed).filter((command) => command.type === "playSound" || command.type === "setVoicePaused");
+    expect(sent).toEqual([
+      expect.objectContaining({ type: "playSound", voiceId: "music" }),
+      { type: "setVoicePaused", voiceId: "music", paused: true },
+    ]);
+    const resumed = scenario.commands.length;
+    scenario.runtime.setGamePaused(false);
+    await scenario.tick();
+    scenario.stop();
+    expect(after(scenario, resumed, "setVoicePaused")).toEqual([{ type: "setVoicePaused", voiceId: "music", paused: false }]);
+  });
+
+  it("holds the sounds of a Scene loaded again while the game stays paused", async () => {
+    const scene = { ...createDefaultScene(), actors: [createActor("speaker", "Speaker", { components: [
+      { id: "music", classId: "AudioComponent", properties: { audioAssetGuid: "song", loop: true } },
+    ] })] };
+    const scenario = await startGraphScenario({
+      scripts: [], actors: scene.actors,
+      runtime: { sceneLibrary: { Level: scene }, sceneGuidByKey: { Level: "scenario-scene" } },
+    });
+    scenario.runtime.setGamePaused(true);
+    await scenario.tick();
+    const restarted = scenario.commands.length;
+    scenario.runtime.executeConsoleCommand("changescene Level");
+    await scenario.tick(5);
+    scenario.stop();
+    const sent = scenario.commands.slice(restarted).flatMap((command) =>
+      command.type === "playSound" ? ["play"] : command.type === "setVoicePaused" ? [`paused ${String(command.paused)}`] : []);
+    expect(sent).toEqual(["play", "paused true"]);
   });
 
   it("keeps the Game Instance ticking only when its class defaults set Tick on Pause", async () => {
