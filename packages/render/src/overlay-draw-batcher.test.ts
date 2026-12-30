@@ -1,4 +1,5 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -6,6 +7,7 @@ import { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { Scene } from "@babylonjs/core/scene";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -1089,6 +1091,25 @@ describe("Scene Layer draw batching", () => {
     await compositor.dispose();
   });
 
+  it("parts a batch around a still draw it cannot take in, in the frame that draw's bounds alone are replaced", async () => {
+    const { engine, compositor, scene } = host();
+    quad(scene, "a", 0, 0, { z: 0.9 });
+    const panel = MeshBuilder.CreatePlane("panel", { size: 1 }, scene);
+    panel.material = new StandardMaterial("panel", scene);
+    panel.material.alpha = 0.5;
+    panel.position.set(4, 0, 0.5);
+    quad(scene, "c", 1.2, 0, { z: 0.1 });
+    await compositor.prepare("hud", () => {});
+    const drawn = () => drawnMeshes(() => layerDraws(engine, compositor, 1)).map((mesh) => mesh.name);
+    layerDraws(engine, compositor);
+    // The panel, between them in the paint order, covers neither: they share a draw.
+    expect(drawn().sort()).toEqual(["drawBatch:0", "panel"]);
+    // Reaching over both, it draws between them.
+    panel.setBoundingInfo(new BoundingInfo(new Vector3(-5, -1, 0), new Vector3(1, 1, 0), panel.getWorldMatrix()));
+    expect(drawn()).toEqual(["a", "panel", "c"]);
+    expect(sceneDrawBatchWork(scene)).toMatchObject({ heals: 0 });
+  });
+
   describe("keeping its work between frames", () => {
     beforeEach(() => verifyRetainedOverlayBatches(true));
     afterEach(() => verifyRetainedOverlayBatches(false));
@@ -1481,7 +1502,7 @@ describe("Scene Layer draw batching", () => {
       expect(pass()).toEqual({ draws: 1, drawn: 1, skipped: 2, reread: 0 });
     });
 
-    it("keeps a member's readiness answer when only its pose or style changed, and asks again for any other change", async () => {
+    it("keeps a member's readiness answer when only its pose, bounds or style changed, and asks again for any other change", async () => {
       const { frame, scene, quads } = await retainedLayer();
       const quad = quads[1]!;
       frame();
@@ -1500,8 +1521,9 @@ describe("Scene Layer draw batching", () => {
         return asked.mock.calls.filter(([mesh]) => mesh === quad).length;
       };
       expect(asks(() => {})).toBe(0);
-      // A move, and a tint that stays translucent: the gate answers as before.
+      // A move, other bounds, and a tint that stays translucent: the gate answers as before.
       expect(asks(() => { quad.position.y += 0.25; })).toBe(0);
+      expect(asks(() => { quad.setBoundingInfo(new BoundingInfo(new Vector3(-1, -1, 0), new Vector3(1, 1, 0), quad.getWorldMatrix())); })).toBe(0);
       expect(asks(() => applyOverlayVisualStyle(quad, { tint: [0.2, 0.6, 0.1, 0.5], opacity: 0.75 }))).toBe(0);
       // Any other change asks again: a Haptic-owned write, a visibility.
       expect(asks(() => noteRenderChange(quad))).toBeGreaterThan(0);

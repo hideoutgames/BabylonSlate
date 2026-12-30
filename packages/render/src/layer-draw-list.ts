@@ -43,9 +43,10 @@ import { blendsWholePaintOrder } from "./unlit-material";
  *   flags and parent links, an ancestor's asked once for all it holds). So a write of any kind, by any writer, is caught,
  *   and exactly the moved meshes (and the descendants they move) are recomputed. Each recompute notes `Transform` in the
  *   render change journal.
- * - The render change journal (all kinds): a mesh it names is read again. `Transform` moves its frustum answer and its
- *   distance to the camera; `Style` alone changes nothing here (a style that crosses full opacity marks the readiness
- *   revision of the meshes it makes blend differently); any other kind asks its readiness again too.
+ * - The render change journal (its default kinds): a mesh it names is read again. `Transform` and `BoundsReplaced` move
+ *   its frustum answer and its distance to the camera; `Style` alone changes nothing here (a style that crosses full
+ *   opacity marks the readiness revision of the meshes it makes blend differently); any other kind asks its readiness
+ *   again too.
  * - The drawable list's rebuilds (members added, removed or reordered), the readiness revision, the reveal revision,
  *   the camera (view, projection, eye, layer mask) and the renderer's and groups' settings: each reads what it moves.
  * - Polled every frame, as no write point reaches them: each drawable mesh's `alphaIndex` and `alwaysSelectAsActiveMesh`,
@@ -95,7 +96,7 @@ export interface LayerDrawListWork {
   checkedFrames: number;
   fullReads: number;
   rereads: number;
-  /** Meshes only their pose named, whose scaling and frustum tests alone were asked again. */
+  /** Meshes only their pose or replaced bounds named, whose scaling and frustum tests alone were asked again. */
   reposes: number;
   /** What sent the list down a full read: never read, a lost journal, renderer settings, readiness or reveal revisions. */
   fullReadReasons: Partial<Record<"invalid" | "journal" | "settings" | "readiness" | "reveal", number>>;
@@ -458,7 +459,7 @@ export class LayerDrawList {
         const entry = this.entries.get(mesh);
         // Style alone moves neither membership nor list (where crossing full opacity does, it marks the readiness revision).
         if (!entry || !(kinds & ~RenderChange.Style)) return;
-        if (!(kinds & ~(RenderChange.Transform | RenderChange.Style))) this.repose(renderer, entry);
+        if (!(kinds & ~(RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style))) this.repose(renderer, entry);
         else this.reread(renderer, entry, true);
       });
     }
@@ -586,14 +587,15 @@ export class LayerDrawList {
     this.rekey(before);
   }
 
-  /** The cull's tests a pose moves: scaling and frustum. */
+  /** The cull's tests a pose or other bounds move: scaling and frustum. */
   private inView(mesh: AbstractMesh): boolean {
     return !mesh.scaling.hasAZeroComponent && (this.scene.skipFrustumClipping || mesh.alwaysSelectAsActiveMesh || mesh.isInFrustum(this.frustum()));
   }
 
   /**
-   * A mesh only its pose named: the cull's other tests keep their answers (a change of any of their inputs is named or
-   * polled), so only its scaling and frustum tests are asked again, and a blended member's sort keys set anew.
+   * A mesh only its pose or its replaced bounds named: the cull's other tests keep their answers (a change of any of
+   * their inputs is named or polled), so only its scaling and frustum tests are asked again, and a blended member's sort
+   * keys set anew.
    */
   private repose(renderer: ObjectRenderer, entry: Entry): void {
     if ((entry.posed && this.inView(entry.mesh)) !== entry.member) {

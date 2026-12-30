@@ -1,4 +1,5 @@
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
+import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -412,13 +413,38 @@ describe("layer draw list", () => {
     expect(work().fallbacks).toEqual({ lod: 2, batcher: 1 });
   });
 
+  it("drops and draws a still visual again, and places it among the others, in the frame its bounds alone are replaced", async () => {
+    let q0!: Mesh;
+    const { frames, work } = await layer((scene) => {
+      q0 = quad(scene, "q0", -3, 0);
+      quad(scene, "q1", 0, 2);
+    });
+    const own = q0.getBoundingInfo(), before = work();
+    const bounds = (x: number, z: number) => new BoundingInfo(new Vector3(x, -0.5, z), new Vector3(x + 1, 0.5, z), q0.getWorldMatrix());
+    q0.setBoundingInfo(bounds(500, 0));
+    expect(blended(frames())).toEqual(["q1"]);
+    q0.setBoundingInfo(own);
+    expect(blended(frames())).toEqual(["q1", "q0"]);
+    // Blended draws sort by the depth of their bounds' centre: past the other, it draws first.
+    q0.setBoundingInfo(bounds(-0.5, 5));
+    expect(blended(frames())).toEqual(["q0", "q1"]);
+    expect(work()).toMatchObject({ fullReads: before.fullReads, checkedFrames: before.checkedFrames, heals: 0 });
+    // Still in view and in its place, it alone is asked again, and the frame after asks nothing.
+    const { rereads, reposes, relists } = work();
+    q0.setBoundingInfo(bounds(-0.5, 5));
+    frames();
+    expect(work()).toMatchObject({ rereads, reposes: reposes + 1, relists });
+    frames();
+    expect(work()).toMatchObject({ rereads, reposes: reposes + 1, relists });
+  });
+
   it("heals a change nothing heard at its next periodic check, and counts it", async () => {
     let q0!: Mesh;
     const { frames, work } = await layer((scene) => {
       q0 = quad(scene, "q0", -3, 0);
       quad(scene, "q1", 0, 2);
     });
-    // Bounds replaced without a pose or geometry change: the cull would now leave it out.
+    // Bounds written in place without a pose or geometry change: the cull would now leave it out.
     q0.getBoundingInfo().reConstruct(new Vector3(500, 500, 0), new Vector3(501, 501, 0), q0.getWorldMatrix());
     expect(blended(frames())).toEqual(["q1", "q0"]);
     frames(24);

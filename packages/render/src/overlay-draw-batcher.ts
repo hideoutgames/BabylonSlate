@@ -2201,10 +2201,11 @@ const ANY_CHANGE = -1;
 
 /**
  * Changes after which Babylon's readiness gate answers as before, so a member they alone named keeps its answer: a
- * world matrix (the gate reads no pose; a mirrored pose draws on its own, through its own gate) and an overlay style
- * (one that blends differently because its style crosses full opacity has its readiness marked: `markBlendChange`).
+ * world matrix (the gate reads no pose; a mirrored pose draws on its own, through its own gate), replaced bounds (which
+ * only say where a draw that joins no batch may reach, `project`) and an overlay style (one that blends differently
+ * because its style crosses full opacity has its readiness marked: `markBlendChange`).
  */
-const KEEPS_READINESS = RenderChange.Transform | RenderChange.Style;
+const KEEPS_READINESS = RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style;
 
 /** Marks `entry` to be read again at its record's next pass, for changes of `kinds`. */
 function markDirty(entry: Entry, kinds: number = ANY_CHANGE): void {
