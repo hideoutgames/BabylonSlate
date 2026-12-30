@@ -206,6 +206,25 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
+  it("repeats a held direction in real time while Time Dilation slows the game", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [0, 1, 2, 3].map((index) => {
+      const actor = createActor(`item-${index}`, "Item", { classId: "SceneLayerActor", components: [{ id: `button-${index}`, classId: "2DButtonComponent", properties: { focusInitial: index === 0 } }] });
+      actor.transform.position = [0, -100 * index, 0];
+      return actor;
+    });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: () => {} });
+    try {
+      runtime.realizePlayWorld(); runtime.createSceneLayer("menu"); runtime.start(); runtime.tick();
+      runtime.setTimeDilation(0.1);
+      const focused = () => runtime.getWorld().getActors().flatMap((actor) => actor.components).filter((component) => component.getVariable("focused") === true).map((component) => component.sourceId ?? component.guid).join();
+      runtime.pushInput([{ kind: "key", tick: 0, code: "ArrowDown", phase: "down" }]);
+      const after = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) runtime.tick(); return focused(); };
+      // Repeat Delay is 0.4 s and Repeat Interval 0.1 s, at 60 ticks a second.
+      expect([after(1), after(20), after(8), after(8)]).toEqual(["button-1", "button-1", "button-2", "button-3"]);
+    } finally { runtime.stop(); }
+  });
+
   it("runs Event On Focus Activate once, after the control's own change, for a key the view handled and for a gamepad", async () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("menu", "Menu", { classId: "MenuActor", components: [
