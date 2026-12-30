@@ -10,6 +10,12 @@ export interface SourceScope {
   readonly current?: () => boolean;
 }
 
+/** What a load prepared, and what lets go of it. Nothing holds it yet. */
+export interface LoadedSources<Scope extends SourceScope = SourceScope> {
+  readonly scope: Scope;
+  release(): void;
+}
+
 export interface SourceScopesOptions<Scope extends SourceScope> {
   /** `ids` and everything they require. `scope` holds `ids`. */
   closure(ids: readonly string[], scope: Scope): ReadonlySet<string>;
@@ -74,8 +80,8 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     return smallest;
   };
   return {
-    /** Holds a prepared scope, which others may share. What comes back is its owner's release: `release` runs with the last user's. */
-    hold(scope: Scope, release: () => void): () => void {
+    /** Holds what a load prepared, which others may share. What comes back is its owner's release: the load's own runs with the last user's. */
+    hold({ scope, release }: LoadedSources<Scope>): () => void {
       const held: Held<Scope> = { scope, classes: options.classes(), users: 1, release };
       scopes.add(held);
       return once(() => leave(held));

@@ -16,7 +16,7 @@ const ENEMY = new Set(["enemy", "skin", "rock"]);
 it("keeps a shared scope until its last user leaves, however often one of them says so", () => {
   const { held } = scopes();
   const free = vi.fn();
-  const owner = held.hold({ holds: ENEMY }, free);
+  const owner = held.hold({ scope: { holds: ENEMY }, release: free });
   const first = held.share(["skin"])!, second = held.share(["enemy"])!;
   owner(); owner(); first(); first();
   expect(free).not.toHaveBeenCalled();
@@ -30,8 +30,8 @@ it("keeps a shared scope until its last user leaves, however often one of them s
 it("shares nothing a load of its own could read differently", () => {
   const { held, failed, setClasses } = scopes();
   let current = true;
-  held.hold({ holds: ENEMY, current: () => current }, () => {});
-  held.hold({ holds: new Set(["sign", "face"]) }, () => {});
+  held.hold({ scope: { holds: ENEMY, current: () => current }, release: () => {} });
+  held.hold({ scope: { holds: new Set(["sign", "face"]) }, release: () => {} });
   expect(held.covers(["skin"])).toBe(true);
   expect(held.covers(["skin", "sign"])).toBe(false);
   expect(held.covers(["face"])).toBe(false);
@@ -49,10 +49,10 @@ it("shares nothing a load of its own could read differently", () => {
 it("works out what a load needs, and lists the Classes, once however many scopes it looks at", () => {
   const closure = vi.fn((ids: readonly string[]) => new Set([...ids, "rock"])), classes = vi.fn((): readonly unknown[] => ["Enemy"]);
   const held = createSourceScopes<SourceScope>({ closure, isFont: () => false, isModel: (guid) => guid === "rock", failed: () => false, classes });
-  for (let i = 0; i < 5; i++) held.hold({ holds: new Set(["enemy"]) }, () => {});
+  for (let i = 0; i < 5; i++) held.hold({ scope: { holds: new Set(["enemy"]) }, release: () => {} });
   classes.mockClear();
   expect(held.share(["enemy"])).toBeNull();
-  held.hold({ holds: ENEMY }, () => {});
+  held.hold({ scope: { holds: ENEMY }, release: () => {} });
   expect(held.covers(["enemy"])).toBe(true);
   expect([closure.mock.calls.length, classes.mock.calls.length]).toEqual([2, 3]);
 });
@@ -60,7 +60,7 @@ it("works out what a load needs, and lists the Classes, once however many scopes
 it("uses the smallest scope that covers a load, and the oldest of equal ones", () => {
   const { held } = scopes();
   const freed: string[] = [];
-  const hold = (name: string, ...holds: string[]) => held.hold({ holds: new Set(holds) }, () => { freed.push(name); });
+  const hold = (name: string, ...holds: string[]) => held.hold({ scope: { holds: new Set(holds) }, release: () => { freed.push(name); } });
   const others = [hold("scene", "level", "enemy", "skin", "rock"), hold("preload", "skin", "a"), hold("later", "skin", "b"), hold("other", "a")];
   held.share(["skin"]);
   // All but the preload's go at once: the load uses that one.
