@@ -16,7 +16,7 @@ Select an actor, then choose **Add Component > Particles > Particle**. You can a
 | --- | --- |
 | Particle System | The [Particle System](../assets/particle-system.md) to play. A graph that sets it plays the new one at once, whatever **Play on Start** says; set to None, the effect goes. |
 | Play on Start | Starts the effect when Play begins. Default on. |
-| Retrigger | What **Play** does while the effect is still on screen. **Overlap** (default) lets the earlier run finish while a new run starts, keeping up to three earlier runs; a looping system that is playing keeps playing. **Restart** cuts the effect and starts again. |
+| Retrigger | What **Play** does while the effect is still on screen. **Overlap** (default) stops the earlier run emitting and lets its particles finish while a new run starts, keeping up to three earlier runs; a looping system that is playing keeps playing. **Restart** cuts the effect and starts again. |
 | Sorting Layer | The layer the particles draw on. Default **Default**. |
 | Order in Layer | Order within the layer. Default 0. |
 | Parameters | One row per [parameter](../graphics/particles.md#parameters) of the Particle System, at the System's default (slightly greyed). Edit a value to override it for this actor; **Reset** goes back to the default. Shown only when the System has parameters. |
@@ -31,7 +31,7 @@ Call the component's own functions on a reference to it: in a Class, its entry u
 | Restart | Cuts the particles on screen and plays from the start, whatever **Retrigger** says. |
 | Stop | Stops emitting. Live particles finish their lifetime. |
 | Is Playing | Whether the component is playing. |
-| Emit Burst | Emits **Count** extra particles from every emitter, or only the one at **Slot**. Does nothing unless the component is playing. |
+| Emit Burst | Emits **Count** extra particles from every emitter, or only the one at **Slot**: 0 is the first of the System's **Emitters**, and -1 (the default) means all. At most an emitter's Capacity at once. Does nothing unless the component is playing. |
 | Set Float Parameter, Set Vector2 Parameter, Set Vector3 Parameter, Set Color Parameter | Sets a [parameter](../graphics/particles.md#parameters) of the System by **Name** while it plays, without restarting. Not saved. |
 | Get Float Parameter, Get Vector2 Parameter, Get Vector3 Parameter, Get Color Parameter | The value set while playing, else the component's override, else the System's default. **Found** is false when the System does not declare **Name**. |
 | Reset Parameter | Drops the value set while playing, back to the override or the default. |
@@ -56,7 +56,8 @@ The actor's scale scales the whole effect: an effect made at scale 1 and placed 
 
 - **Scales:** particle size (Size, Scale and the size curve, and the sizes a Particle Graph sets), the emitter shape, Speed, Speed Limit and Gravity. Gravity scales with the rest so that particles follow the same paths, only larger: a fountain at scale 2 rises twice as high and lands twice as far.
 - **Does not scale:** lifetime, spawn rate and bursts, Drag and Speed Over Life (fractions), rotation and color.
-- A non-uniform scale stretches the shape along each axis and sizes particles and scales Gravity by the average of the three axes, so the result is close to, but not exactly, a stretched copy. A negative scale counts as positive; a scale of 0 shows nothing.
+- A non-uniform scale stretches the shape along each axis and sizes particles and scales Gravity by the geometric mean of the three axes (the cube root of their product: 2 for a scale of 8, 1, 1), so the result is close to, but not exactly, a stretched copy. A scale of 0 on any axis shows nothing.
+- A negative scale mirrors the shape and the directions particles launch in, so a fountain at a negative Y scale launches downward. Size and Gravity count it as positive.
 - When the scale changes while the effect plays, particles emitted from then on use the new size; particles already on screen keep their size, while Gravity and Speed Limit change for every particle at once.
 - In a Particle Graph, the Gravity node scales with the actor. Other values the graph computes itself, such as Update Direction or Update Position, are not rescaled in World Space.
 - Effects started by a Spawn Emitter node take the scale of the effect that spawned them.
