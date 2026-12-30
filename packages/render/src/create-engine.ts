@@ -1928,6 +1928,11 @@ function initializeEngine(
     layerTakesInput,
   );
   onRollback(() => uiControls.reset());
+  /** Lets go of every stick and control the player can no longer use: each frame, and at once where frames wait or a layer goes. */
+  const refreshLayerInput = () => {
+    joysticks.refresh();
+    uiControls.refresh();
+  };
   const overlayLayouts = new OverlayLayoutRenderer(id => sceneLayerCompositor?.layers().find(layer => layer.layerId === id)?.scene);
   onRollback(() => overlayLayouts.dispose());
   const playCursor = options.playMode ? attachPlayCursor(canvas) : null;
@@ -3440,8 +3445,7 @@ function initializeEngine(
         // the world had drawn its output, which may reach the canvas.
         if (coherentFrame || worldDrewOutput) engine.clear(scene.clearColor, true, true, true);
       }
-      joysticks.refresh();
-      uiControls.refresh();
+      refreshLayerInput();
       if (sceneLayerCompositor && !layersHidden) {
         enterDrawPass(engine, "layers", true);
         try {
@@ -3555,7 +3559,10 @@ function initializeEngine(
   };
   const presentationObserver = engine.onEndFrameObservable.add(() => {
     if (presentationStats.attempted === attemptedAtFrameEnd) {
-      const standsStill = contextLost || !laidOut || !hasReadyContent() || holdsPictureForWorld() ||
+      // The picture held for the world stands still, but the game may tick next: it must not read a stick that is gone.
+      const holds = holdsPictureForWorld();
+      if (holds) refreshLayerInput();
+      const standsStill = contextLost || !laidOut || !hasReadyContent() || holds ||
         (registeredView !== null && !registeredViewIsEnabled(registeredView));
       scheduler.noteUndrawnFrame(engine.getDeltaTime(), standsStill);
     }
@@ -3563,7 +3570,11 @@ function initializeEngine(
     snapshotAdmitted = false;
     if (!registeredView && !rttPresent && frameCopyReady) acknowledgeFrameCopy();
     if (presentedWorldLoad !== null) {
-      if (presentedWorldLoad === worldLoadId && !worldShownSettled) settleWorldShown();
+      if (presentedWorldLoad === worldLoadId && !worldShownSettled) {
+        settleWorldShown();
+        // The Scene's own layers take input from here on: an edit the game opened in one of them opens.
+        refreshLayerInput();
+      }
       presentedWorldLoad = null;
     }
     if (framePresented) {
@@ -4389,6 +4400,7 @@ function initializeEngine(
         layerLoads.delete(command.layerId);
         worldLayers.delete(command.layerId);
         sceneLayerCompositor?.remove(command.layerId);
+        refreshLayerInput();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
@@ -4405,6 +4417,7 @@ function initializeEngine(
         particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
         for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
         sceneLayerCompositor?.clear(true);
+        refreshLayerInput();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
