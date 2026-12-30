@@ -109,6 +109,15 @@ describe.each(KINDS)("Movement steering a dynamic Rigid Body on %s", (kind) => {
     expect(events).toEqual(["onMovementJumped", "onMovementLeftGround", "onMovementLanded"]);
   });
 
+  it.each([0, 0.1])("lands, then jumps from the ground, for a jump pressed as it comes down (Jump Buffer Time %s)", async (jumpBufferTime) => {
+    const { hero, tick, events } = await scene(kind);
+    const walker = hero("hero", 0, 2.5, { motionType: "dynamic" }, { jumpBufferTime });
+    // Pressed on every step of the fall, as in the step that reaches the ground.
+    for (let step = 0; step < 90 && !events.includes("onMovementJumped"); step++) { walker.send("jumpMovement"); tick(); }
+    expect(events).toEqual(["onMovementLanded", "onMovementJumped", "onMovementLeftGround"]);
+    expect(walker.velocity().y).toBeGreaterThan(5);
+  });
+
   it("caps the fall at Max Fall Speed", async () => {
     const { hero, tick, backend } = await scene(kind);
     hero("hero", 0, 40, { motionType: "dynamic" }, { maxFallSpeed: 2 });
