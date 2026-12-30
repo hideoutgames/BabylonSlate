@@ -271,6 +271,50 @@ describe("compiled runtime input rebinding", () => {
       message: "Import Input Bindings skipped 1 saved change: the game no longer has its action, axis or binding." }]);
     runtime.stop();
   });
+
+  it("removes a key with its chords once, and moves a binding of Get Input Bindings to another key while it is held", async () => {
+    const logs: LogCommand[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      inputAssets: assets.map((asset) => asset.guid !== "jump" ? asset : { ...asset, bindings: [
+        { id: "jump-key", device: "key", code: "Space" },
+        { id: "jump-chord", device: "key", code: "Space", modifiers: { ctrl: true } },
+        { id: "jump-pad", device: "gamepadButton", code: "0:0" },
+      ] }),
+      onCommand: (command) => { if (command.type === "log") logs.push(command); },
+    });
+    const removal = { "default:input": jump, "default:key": "Space" };
+    await load(
+      runtime,
+      [
+        node("any", "input.onAnyKeyPressed"),
+        node("remove", "input.removeActionBinding", removal),
+        node("again", "input.removeActionBinding", removal),
+        node("bindings", "input.bindings", { "default:input": move }),
+        node("first", "array.get", { "default:index": 0 }),
+        node("set", "input.setAxisBinding", { "default:key": "KeyT" }),
+        ...["removed", "repeated", "moved"].map((id) => node(id, "debug.log", { category: id })),
+      ],
+      [
+        edge("any", "execOut", "remove", "execIn"), edge("remove", "execOut", "removed", "execIn"), edge("remove", "success", "removed", "message"),
+        edge("removed", "execOut", "again", "execIn"), edge("again", "execOut", "repeated", "execIn"), edge("again", "success", "repeated", "message"),
+        edge("repeated", "execOut", "set", "execIn"), edge("bindings", "bindings", "first", "array"), edge("first", "out", "set", "binding"),
+        edge("set", "execOut", "moved", "execIn"), edge("set", "success", "moved", "message"),
+      ],
+    );
+    runtime.start();
+    runtime.pushInput([{ kind: "key", tick: 0, phase: "down", code: "KeyW" }]);
+    runtime.tick();
+    expect(logs.map((entry) => [entry.category, entry.message])).toEqual([["removed", "true"], ["repeated", "false"], ["moved", "true"]]);
+    expect(runtime.inputBindings.getInputBindings!(jump).map((binding) => binding.Key)).toEqual(["Gamepad1Button0"]);
+    // W is still down but no longer moves; T takes its direction.
+    runtime.tick();
+    expect(runtime.getResolvedInput().inputs.move).toMatchObject({ released: true, value: { x: 0, y: 0 } });
+    runtime.pushInput([{ kind: "key", tick: 2, phase: "down", code: "KeyT" }]);
+    runtime.tick();
+    expect(runtime.getResolvedInput().inputs.move.value).toEqual({ x: 0, y: 1 });
+    runtime.stop();
+  });
 });
 
 describe("compiled gamepad connection events", () => {
