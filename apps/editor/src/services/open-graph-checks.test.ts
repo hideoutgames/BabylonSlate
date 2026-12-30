@@ -201,6 +201,39 @@ describe("a check with nothing changed since the last one", () => {
     expect(checked).toHaveBeenCalledTimes(2);
   });
 
+  const variable = (typeId: string, typeClassId: string, defaultValue: unknown) =>
+    ({ nodes: [], edges: [], members: [{ id: "held", kind: "variable", name: "Held", typeId, typeClassId, defaultValue }] });
+  const item = (...fields: string[]) => ({ guid: "item", name: "Item", fields: fields.map((id) => ({ id, name: id, typeId: "float" })) });
+  const team = (...members: string[]) => ({ guid: "team", name: "Team", members: members.map((id, value) => ({ id, name: id, value })) });
+  const base = (...variables: string[]) =>
+    ({ nodes: [], edges: [], members: variables.map((id) => ({ id, kind: "variable", name: id, typeId: "bool", defaultValue: false })) });
+  /** A Class whose Branch takes `armed`, a variable of its parent. */
+  const readsArmed = {
+    nodes: [...MISMATCH.nodes, { id: "get", type: "variables.get", position: { x: 0, y: 0 }, data: { variableId: "armed", variableName: "armed", implicitSelf: true, typeId: "bool" } }],
+    edges: [MISMATCH.edges[0], { id: "e2", source: "get", target: "branch", sourceHandle: "value", targetHandle: "condition" }],
+  };
+
+  it.each<[string, OpenDocument, unknown, unknown, string]>([
+    ["Structure loses the field a variable's default sets", open("structure", "assets/Item.struct.hasset", item("price", "weight")),
+      item("price"), variable("struct", "item", { price: 1, weight: 2 }), "struct.missing_field"],
+    ["Enum loses the member a variable's default names", open("enum", "assets/Team.enum.hasset", team("red", "blue")),
+      team("red"), variable("enum", "team", "blue"), "enum.missing_member"],
+    ["parent Class loses the variable a child reads", open("graph", "assets/Base.class.hasset", base("armed")),
+      base(), readsArmed, "member.missing_variable"],
+  ])("shows a problem of an unchanged graph when an open %s, and clears it when it is back", async (_change, dependency, broken, graph, code) => {
+    const child = open("graph", "assets/Child.class.hasset", graph);
+    const childAsset = asset(child.ref.path, "Class");
+    childAsset.header.parentClass = "Base";
+    const checks = setup([child, dependency], [asset("assets/Base.class.hasset", "Class"), childAsset]);
+    const codes = async () => (await checks.check([child.id])).map((check) => [check.documentId, check.rows.map((row) => row.code)]);
+    const intact = dependency.content;
+    expect(await codes()).toEqual([[child.id, []]]);
+    dependency.content = broken as never;
+    expect(await codes()).toEqual([[child.id, [code]]]);
+    dependency.content = intact;
+    expect(await codes()).toEqual([[child.id, []]]);
+  });
+
   it("checks again once its result was dropped, as a closed project drops it", async () => {
     const checks = setup([hero()]);
     await checks.check();
