@@ -19,7 +19,7 @@ import { ensureNativeLatticeShadowDepthWrapper, releaseNativeLatticeShadowDepthW
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { isEditorHelperMesh } from "./helper-mesh";
 import { materialBaseBounds, setMaterialBoundsExpansion } from "./material-bounds";
-import { ensureLatticeShadowAdapter, isLatticeComponentRoot, latticeAncestorsMoved, latticeMarksRevision, markLatticeComponentRoot, meshLatticeBinding, releaseLatticeShadowAdapter, setLatticeBinding, setMeshWindingTurned } from "./lattice-deformer-binding";
+import { ensureLatticeShadowAdapter, isLatticeComponentRoot, latticeMarksRevision, markLatticeComponentRoot, meshLatticeBinding, releaseLatticeShadowAdapter, setLatticeBinding, setMeshWindingTurned } from "./lattice-deformer-binding";
 import { ensureLatticeDeformerPlugin } from "./lattice-deformer-native";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 export { markLatticeComponentRoot } from "./lattice-deformer-binding";
@@ -190,8 +190,6 @@ class LatticeOwner {
   private config?: LatticeDeformerConfig;
   private readonly parts = new Map<AbstractMesh, Part>();
   private readonly instanceSources = new Set<Mesh>();
-  /** The nodes between the root and its parts, each with its parent when last seen: a part cannot tell that one moved away. */
-  private readonly ancestors = new Map<Node, Node | null>();
   private readonly nativeShadowMaterials = new Set<Material>();
   private readonly authoredShadowMaterials = new Set<Material>();
   private nextNativeMaterials?: Set<Material>;
@@ -239,7 +237,6 @@ class LatticeOwner {
       }
       if (this.materialsDirty) this.refresh();
       if (!this.resource) return;
-      for (const [node, parent] of this.ancestors) if (node.parent !== parent) { this.collectAncestors(); latticeAncestorsMoved(); break; }
       this.validateInstanceOwners();
       // Babylon re-reads a node's world matrix once per render id, so a second pass with the same frame
       // and render ids would only see the cached matrices again. Skip it unless the root's matrix changed;
@@ -293,7 +290,6 @@ class LatticeOwner {
       }
     }
     for (const [mesh, part] of this.parts) if (!found.has(mesh)) { mesh.onMaterialChangedObservable.remove(part.materialObserver); setMaterialBoundsExpansion(mesh, null); setMeshWindingTurned(mesh, this, false); this.parts.delete(mesh); this.fit = undefined; }
-    this.collectAncestors();
     this.instanceSources.clear();
     for (const mesh of this.parts.keys()) {
       const source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh instanceof Mesh ? mesh : undefined;
@@ -354,11 +350,6 @@ class LatticeOwner {
       let active = activeByScene.get(scene); if (!active) { active = new Set(); activeByScene.set(scene, active); }
       active.add(this);
     } else if (!this.resource && this.frameObserver) { scene.onBeforeRenderObservable.remove(this.frameObserver); this.frameObserver = null; activeByScene.get(scene)?.delete(this); }
-  }
-  private collectAncestors(): void {
-    this.ancestors.clear();
-    for (const mesh of this.parts.keys())
-      for (let node = (mesh._masterMesh ?? mesh).parent; node && node !== this.root && !this.ancestors.has(node); node = node.parent) this.ancestors.set(node, node.parent);
   }
   private validateInstanceOwners(): void {
     for (const source of this.instanceSources) {
@@ -500,7 +491,6 @@ class LatticeOwner {
     if (wasActive) this.invalidateMaterials();
     for (const [mesh, part] of this.parts) { mesh.onMaterialChangedObservable.remove(part.materialObserver); setMaterialBoundsExpansion(mesh, null); setMeshWindingTurned(mesh, this, false); }
     this.parts.clear();
-    this.ancestors.clear();
     this.instanceSources.clear();
     this.acceptedBatches.clear();
   }

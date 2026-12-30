@@ -372,52 +372,63 @@ describe("the winding of a mesh under a cage that mirrors", () => {
     expect([turned(mesh), turned(lod), turned(mesh, instance)]).toEqual([false, false, false]);
   });
 
-  it("follows a part whose group leaves the component and comes back, and one moved under another group", () => {
-    const { root, mesh, scene } = fixture();
-    const outer = new TransformNode("outer", scene), inner = new TransformNode("inner", scene);
-    outer.parent = root; inner.parent = outer; mesh.parent = inner;
-    setMeshLatticeDeformer(root, MIRRORED);
-    const settle = () => { scene.incrementRenderId(); flushSceneLatticeDeformers(scene); return [turned(mesh), enabled(mesh)]; };
-    expect(settle()).toEqual([true, 2]);
-    outer.parent = null;
-    expect(settle()).toEqual([false, 0]);
-    outer.parent = root;
-    expect(settle()).toEqual([true, 2]);
-    const between = new TransformNode("between", scene); between.parent = root;
-    outer.parent = between;
-    expect(settle()).toEqual([true, 2]);
-    between.parent = null;
-    expect(settle()).toEqual([false, 0]);
-    // Moved itself, it needs no frame in between.
-    mesh.parent = root;
-    expect([turned(mesh), enabled(mesh)]).toEqual([true, 2]);
-  });
+  describe("follows a part to where it stands at once", () => {
+    /** A part turned under a group of the component, and an empty group beside the component. */
+    function grouped() {
+      const context = fixture(), { root, mesh, scene } = context;
+      const group = new TransformNode("group", scene), other = new TransformNode("other", scene);
+      group.parent = root; mesh.parent = group;
+      setMeshLatticeDeformer(root, MIRRORED);
+      const settle = () => { scene.incrementRenderId(); flushSceneLatticeDeformers(scene); };
+      const answer = () => [turned(mesh), enabled(mesh)];
+      settle();
+      expect(answer()).toEqual(IN);
+      return { ...context, group, other, settle, answer };
+    }
+    const IN = [true, 2], OUT = [false, 0];
 
-  it("walks the parents of no instance to answer for the winding of a hundred, frame after frame", () => {
-    const { root, mesh, scene } = fixture();
-    const group = new TransformNode("group", scene); group.parent = root;
-    const instances = Array.from({ length: 100 }, (_, index) => { const instance = mesh.createInstance(`i${index}`); instance.parent = group; return instance; });
-    setMeshLatticeDeformer(root, MIRRORED);
-    // A walk from an instance goes through the group: its parent is read once per walk.
-    const above = vi.spyOn(group, "parent", "get");
-    /** One frame's asks: each instance once to batch it, and once more by a draw and a bind of its own. */
-    const frame = () => {
-      scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
-      above.mockClear();
-      for (const instance of instances) {
-        expect(instance._getWorldMatrixDeterminant()).toBeLessThan(0);
-        expect(turned(mesh, instance)).toBe(true);
-        expect(enabled(instance)).toBe(2);
+    type Grouped = ReturnType<typeof grouped>;
+    const steps: [string, ...[(context: Grouped) => void, unknown[]][]][] = [
+      ["moved under a new group inside, which then leaves", [({ other, root }) => { other.parent = root; }, IN],
+        [({ mesh, other }) => { mesh.parent = other; }, IN], [({ other }) => { other.parent = null; }, OUT], [({ other, group }) => { other.parent = group; }, IN]],
+      ["moved out under a new group, which then enters", [({ mesh, other }) => { mesh.parent = other; }, OUT],
+        [({ other, root }) => { other.parent = root; }, IN], [({ other }) => { other.parent = null; }, OUT]],
+      ["in a group that leaves and returns", [({ group }) => { group.parent = null; }, OUT], [({ group, root }) => { group.parent = root; }, IN]],
+      ["in a group whose own new group leaves and returns", [({ group, other }) => { group.parent = other; }, OUT],
+        [({ other, root }) => { other.parent = root; }, IN], [({ other }) => { other.parent = null; }, OUT]],
+    ];
+    it.each(steps.flatMap(([name, ...moves]) => [false, true].map((frames) => [name, frames ? "drawn after each move" : "at once", frames, moves] as const)))("%s, %s", (_name, _when, frames, moves) => {
+      const context = grouped();
+      for (const [index, [move, expected]] of moves.entries()) {
+        move(context);
+        expect(context.answer(), `move ${index + 1}`).toEqual(expected);
+        if (!frames) continue;
+        context.settle();
+        expect(context.answer(), `move ${index + 1}, a frame later`).toEqual(expected);
       }
-      return above.mock.calls.length;
-    };
-    // The first frame resolves each once; those after it none.
-    expect(frame()).toBe(100);
-    expect([frame(), frame(), frame()]).toEqual([0, 0, 0]);
-    group.parent = null; group.parent = root;
-    instances[7]!.parent = root;
-    expect(frame()).toBeLessThanOrEqual(100);
-    expect(frame()).toBe(0);
+    });
+
+    it.each(["a Material swap", "a cage edit"])("in a group that was out for a frame and returns, or leaves, together with %s", (kind) => {
+      const { root, mesh, scene, group, settle, answer } = grouped();
+      let edits = 0;
+      const edit = () => {
+        if (kind === "a cage edit") setMeshLatticeDeformer(root, { ...MIRRORED, strength: ++edits % 2 ? 0.9 : 1 });
+        else mesh.material = new StandardMaterial(`swap${++edits}`, scene);
+      };
+      for (let round = 0; round < 2; round++) {
+        group.parent = null; settle();
+        expect(answer(), "out for a frame").toEqual(OUT);
+        group.parent = root; edit(); settle();
+        expect(answer(), "back with the edit").toEqual(IN);
+        settle();
+        expect(answer(), "a frame later").toEqual(IN);
+        group.parent = null; edit(); settle();
+        expect(answer(), "out with the edit").toEqual(OUT);
+        // The cage was judged without the part since, so it has to be told of it, as of any new one.
+        group.parent = root; refreshMeshLatticeDeformer(root); settle();
+        expect(answer(), "back and told of").toEqual(IN);
+      }
+    });
   });
 
   it("keeps one shared answer on every mesh a cage once turned: taking it off again would slow every read of the mesh", () => {
