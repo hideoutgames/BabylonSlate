@@ -59,6 +59,8 @@ describe("humanizePropertyLabel", () => {
     expect(humanizePropertyLabel("dørÅpen")).toBe("Dør Åpen");
     expect(humanizePropertyLabel("скоростьБега")).toBe("Скорость Бега");
     expect(formatMemberName("naïveCount")).toBe("Naïve Count");
+    // A letter alone is a symbol.
+    expect(humanizePropertyLabel("π")).toBe("π");
     // An apostrophe too: what follows one starts no word.
     expect(humanizePropertyLabel("player's health")).toBe("Player's Health");
     expect(formatEventTitle("on tür geöffnet")).toBe("Event On Tür Geöffnet");
