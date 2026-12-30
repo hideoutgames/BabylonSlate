@@ -132,6 +132,7 @@ export function SpriteAnimationDetailsPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="sprite-animation-details-panel">
       <SpriteAnimationDetails
         payload={payload}
+        selectionKey={`${documentId}:spriteanim`}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
