@@ -24,9 +24,12 @@ export interface UIControl2DMesh {
   surfaces: Surface[];
   expanded: boolean;
   focused: boolean;
+  /** False while its Visibility, or that of something holding it, is Not Hit-Testable: pointers pass it. */
+  hitTestable: boolean;
   update(source: UIControl2DSource): void;
   setExpanded(expanded: boolean): void;
   setFocused(focused: boolean): void;
+  setHitTestable(hitTestable: boolean): void;
   setEditing(text: string | null, start?: number, end?: number): void;
   textOffsetAt(x: number, y: number): number;
 }
@@ -146,6 +149,14 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       part.scaling.set(Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
       part.position.x = x; part.position.y = y;
     };
+    /** Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's. */
+    const stampPick = () => {
+      const interactive = visual.properties.enabled && visual.hitTestable && visual.classId !== "2DProgressBarComponent";
+      mesh.isPickable = interactive;
+      mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
+        overlayHitTest: interactive ? "block" : "ignore", overlayHasButton: false };
+      return interactive;
+    };
     const render = () => {
       const p = visual.properties;
       const kind = visual.classId;
@@ -166,10 +177,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       }
       for (const part of [track, fill, thumb, upperThumb, indicator, caret, selection]) part.setEnabled(false);
       for (const entry of labels.values()) entry.mesh.setEnabled(false);
-      const interactive = p.enabled && kind !== "2DProgressBarComponent";
-      mesh.isPickable = interactive;
-      mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
-        overlayHitTest: interactive ? "block" : "ignore", overlayHasButton: false };
+      const interactive = stampPick();
       // The background and its option rows draw this binding: the colour reaches them at their next draws.
       // Written only when focus changes it.
       const backgroundColor = visual.focused ? BACKGROUND_FOCUSED : BACKGROUND;
@@ -272,10 +280,11 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     };
     const visual: UIControl2DMesh = {
       mesh, classId: source.classId, properties: parseUIControl2DProperties(source.classId, source.properties), surfaces,
-      expanded: false, focused: false,
+      expanded: false, focused: false, hitTestable: true,
       update(next) { visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties); render(); },
       setExpanded(expanded) { if (visual.expanded !== expanded) { visual.expanded = expanded; render(); } },
       setFocused(focused) { if (visual.focused !== focused) { visual.focused = focused; render(); } },
+      setHitTestable(hitTestable) { visual.hitTestable = hitTestable; stampPick(); },
       setEditing(text, start = 0, end = start) {
         if (editingText === text && selectionStart === start && selectionEnd === end) return;
         editingText = text; selectionStart = start; selectionEnd = end; render();

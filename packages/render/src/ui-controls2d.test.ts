@@ -314,6 +314,17 @@ describe("SceneLayer controls", () => {
     expect(events.some(event => event.action === "focus" || event.action === "blur")).toBe(false);
   });
 
+  it("lets pointers pass a Not Hit-Testable control, its open list included, also after a script changes its value", () => {
+    const { layer, binding, command, visual, hits } = setup("2DDropdownComponent", { options: ["a", "b"], selectedIndex: 0 });
+    visual.setExpanded(true);
+    expect([hits(), hits(400, 275)].map(({ length }) => length)).toEqual([1, 1]);
+    applyAssignMesh(layer.scene, binding, { ...command, hitTest: "ignore", notHitTestable: true });
+    applyUIControl2DCommand(binding, { type: "setUIControl2D", slotId: 1, componentId: "control", uiControl: { classId: visual.classId, properties: { ...visual.properties, selectedIndex: 1 } } });
+    expect([hits(), hits(400, 275)].map(({ length }) => length)).toEqual([0, 0]);
+    applyAssignMesh(layer.scene, binding, command);
+    expect(hits()).toHaveLength(1);
+  });
+
   it("works by pointer on a control the simulation gives no focus, which draws unfocused and leaves the keys to the game", () => {
     const { visual, input, key, events, hits } = setup("2DDropdownComponent", { options: ["a", "b"], selectedIndex: 0 });
     const tap = (y: number) => { input.down(1, hits(400, y), 400, y); input.refuseFocus(visual.mesh); input.release(1, false, 400, y); };

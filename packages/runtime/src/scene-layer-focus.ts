@@ -7,7 +7,7 @@ import { Actor, ActorComponent, type SceneLayer, type World } from "@haptic/obje
 import { InputResolver, type AxisBinding, type RawInputEvent } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
 import { isInWorld, SceneLayerStructureChanges } from "./scene-layer-structure-changes";
-import { layerVisibilityOf } from "./scene-layer-visibility";
+import { layerParentHoldsInput, layerVisibilityOf } from "./scene-layer-visibility";
 import { sceneLayerActors } from "./world-layer-index";
 
 /** x/y are the rectangle center in the owning layer's design coordinates. */
@@ -259,11 +259,12 @@ export class SceneLayerFocusNavigation {
     if (!available(actor) || !takesFocus(actor) || !this.host.canRun(actor)) return;
     const byGuid = this.actors;
     const visited = new Set<string>([actor.guid]);
-    let parentId = actorParentGuid(actor);
+    let parentId = actorParentGuid(actor), child = actor;
     while (parentId) {
       const parent = byGuid.get(parentId);
-      if (!parent || visited.has(parentId) || !available(parent) || !holdsFocus(parent) || parent.sceneLayerId !== actor.sceneLayerId) return;
+      if (!parent || visited.has(parentId) || !available(parent) || !layerParentHoldsInput(parent, child) || parent.sceneLayerId !== actor.sceneLayerId) return;
       visited.add(parentId);
+      child = parent;
       parentId = actorParentGuid(parent);
     }
     const actorTransform = actorWorldTransform(actor, byGuid);

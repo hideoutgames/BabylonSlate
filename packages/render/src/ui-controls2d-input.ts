@@ -88,7 +88,7 @@ export class UIControls2DInput {
   /** Whether the control can have the focus, also while its layer is not in the picture yet. */
   private live(target: Target): boolean {
     const { mesh, properties } = target.visual;
-    return properties.enabled && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
+    return properties.enabled && target.visual.hitTestable && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
       && properties.opacity * properties.tint[3] > 0 && this.layers().includes(target.layer);
   }
 

@@ -942,6 +942,8 @@ export type CommandMessage =
       hasButton?: boolean;
       /** Prefab / live guid of the sole `2DButtonComponent` when there is one. */
       buttonComponentId?: string;
+      /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
+      notHitTestable?: true;
       /** Primitive mesh kind from MeshComponent (`box`, `sphere`, …). */
       meshKind?: string | null;
       /** Sprite / tilemap sorting layer name (project `twoD.sortingLayers`). */
@@ -1000,7 +1002,7 @@ export type CommandMessage =
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
         /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
-        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string };
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; notHitTestable?: true };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;
