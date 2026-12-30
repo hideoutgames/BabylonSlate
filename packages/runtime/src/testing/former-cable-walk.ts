@@ -4,7 +4,7 @@ import { springArmSocketOffset } from "../spring-arm-socket";
 
 type Point = [number, number, number];
 
-/** The Cable's own walk before it shared `transformPointInto`: each step written into the tuple it was given. */
+/** The Cable's own walk before it shared `transformPointInPlace`: each step written into the tuple it was given. */
 export function formerWorldPoint(world: World, actor: Actor, component: ActorComponent | null, point: readonly number[], out: Point, local: Point): boolean {
   out[0] = point[0]!; out[1] = point[1]!; out[2] = point[2]!;
   let current = component;
