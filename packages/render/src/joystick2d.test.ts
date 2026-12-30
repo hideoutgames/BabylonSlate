@@ -60,7 +60,7 @@ describe("SceneLayer joystick", () => {
     expect(Math.hypot(visual.thumb.position.x, visual.thumb.position.y)).toBeCloseTo(1);
     input.release(7);
     expect(value()).toEqual({ x: 0, y: 0 });
-    expect(visual.thumb.position.asArray()).toEqual([0, 0, -0.01]);
+    expect(visual.thumb.position.asArray()).toEqual([0, 0, 0]);
   });
 
   it("uses component-local travel after actor rotation and scale and cancels hidden or retired visuals", () => {

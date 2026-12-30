@@ -15,7 +15,9 @@ import { setSceneDrawBatching } from "./overlay-draw-batcher";
 import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKeysByName } from "./overlay-paint-order";
 import { applyOverlayUnlitMaterial } from "./overlay-texture-quad";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { createJoystick2DMesh } from "./joystick2d-mesh";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
+import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { editorComponentMeshName, editorMeshName } from "./scene-loader";
 import { applySortingToMesh, RENDERING_GROUP, resolveSortingLayer } from "./sorting";
@@ -167,6 +169,44 @@ describe("Scene Layer 2D paint order", () => {
     await layer.prepare();
     expect(layer.order()).toEqual(["background", "control", "label"]);
     expect(drawOrder(layer.frame, () => true)).toEqual(["actor-1|background", "actor-1|control", "part1", "part2", "actor-2|label"]);
+  });
+
+  it.each(["2DSliderComponent", "2DRangeSliderComponent", "2DProgressBarComponent", "2DCheckboxComponent", "2DToggleComponent", "2DTextInputComponent", "2DDropdownComponent", "2DJoystickComponent"])(
+    "covers every part of a %s with an opaque element that comes after it at its Z-Order, but for an open list", async (classId) => {
+      const layer = await playLayer();
+      const name = "actor-1|control";
+      const control = classId === "2DJoystickComponent" ? createJoystick2DMesh(layer.scene, name, { radius: 8, joystickRadius: 4 })
+        : createUIControl2DMesh(layer.scene, name, { classId, properties: { width: 20, height: 4, fontSize: 2, value: 0.5, lowerValue: 0.2, upperValue: 0.8, checked: true, text: "Typed", options: ["One", "Two"], selectedIndex: 0 } }, undefined, "control");
+      control.parent = layer.root(1);
+      const cover = layer.component(2, "cover", "opaque");
+      cover.scaling.setAll(100);
+      control.metadata = { ...control.metadata, overlayActorGuid: "control" };
+      cover.metadata = { overlayActorGuid: "cover", overlayHitTest: "block" };
+      layer.compositor.setPaintOrder({ slotId: 1, rank: 0, components: ["control"] });
+      layer.compositor.setPaintOrder({ slotId: 2, rank: 1, components: ["cover"] });
+      await layer.prepare();
+      const drawn = () => { layer.frame(); const names = drawOrder(layer.frame, () => true); return { before: names.slice(0, names.indexOf(cover.name)), after: names.slice(names.indexOf(cover.name) + 1) }; };
+      const closed = drawn();
+      expect(closed.before.length).toBeGreaterThan(1);
+      expect(closed.before[0]).toBe(name);
+      expect(closed.after).toEqual([]);
+      expect(layer.compositor.pickHits(640, 360)[0]?.actorGuid).toBe("cover");
+      if (classId === "2DDropdownComponent") {
+        uiControl2DMesh(control)!.setExpanded(true);
+        await layer.prepare();
+        const { before, after } = drawn();
+        expect(before[0]).toBe(name);
+        expect(after).toEqual([":option:0", ":option:1", ":selected-option", ":option-label:0:glyphs:0", ":option-label:1:glyphs:0"].map((part) => name + part));
+      }
+    });
+
+  it("draws a slider's parts from its track to its thumb over its body", async () => {
+    const layer = await playLayer();
+    createUIControl2DMesh(layer.scene, "actor-1|control", { classId: "2DSliderComponent", properties: { width: 200, height: 40, value: 0.5 } }).parent = layer.root(1);
+    layer.compositor.setPaintOrder({ slotId: 1, rank: 0, components: ["control"] });
+    await layer.prepare();
+    layer.frame();
+    expect(drawOrder(layer.frame, () => true)).toEqual(["", ":track", ":fill", ":thumb"].map((part) => `actor-1|control${part}`));
   });
 
   it("keeps a visual's place when it is built again, and forgets a despawned slot's", async () => {

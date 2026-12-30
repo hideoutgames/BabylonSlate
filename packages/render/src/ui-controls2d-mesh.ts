@@ -9,6 +9,7 @@ import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiC
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
+import { sceneOverlayPaintOrder } from "./overlay-paint-order";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { copyMaterialOf } from "./unlit-material";
 import { updateUnlitBinding } from "./unlit-material-blocks";
@@ -87,6 +88,9 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     surfaces.push({ mesh, role, fallback });
     return mesh;
   };
+  // A layer draws in paint order, a control's parts by their `alphaIndex` (`overlay-paint-order.ts`): there they lie at the
+  // control's own depth, since a nearer one would draw over what comes after the control. Any other scene tells them apart by depth.
+  const lift = (z: number) => sceneOverlayPaintOrder(scene) ? 0 : z;
   try {
     const mesh = surface("background", name, BACKGROUND_HEX);
     const background = surfaces[0]!;
@@ -99,7 +103,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     const selection = surface("indicator", `${name}:selection`, SELECTION_HEX, SELECTION_ALPHA);
     for (const [index, child] of [track, fill, thumb, upperThumb, indicator, caret, selection].entries()) {
       child.parent = mesh;
-      child.position.z = -0.002 * (index + 1);
+      child.position.z = lift(-0.002 * (index + 1));
       child.metadata = { uiControl2DDecoration: true };
     }
     // Keep the parent at unit scale: component transforms and authored layout
@@ -138,7 +142,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         entry = { mesh: next, key };
         labels.set(id, entry);
       }
-      entry.mesh.position.set(x, y, -0.02);
+      entry.mesh.position.set(x, y, lift(-0.02));
       const measured = text2DMeshLayout(entry.mesh);
       entry.mesh.scaling.setAll(fit === "shrink" && measured && measured.width > width ? width / measured.width : 1);
       entry.mesh.setEnabled(true);
@@ -237,8 +241,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           const height = Math.min(p.fontSize * 1.2, p.height * 0.85);
           if (selectionStart === selectionEnd) place(caret, Math.max(1.2, p.fontSize * 0.045), height, start);
           else place(selection, Math.max(0.1, end - start), height, (start + end) / 2);
-          caret.position.z = -0.06; selection.position.z = -0.025;
-          caret.alphaIndex = 24; selection.alphaIndex = 19;
+          caret.position.z = lift(-0.06); selection.position.z = lift(-0.025);
+          caret.alphaIndex = 24; selection.alphaIndex = 21; // Over the label's glyphs.
         }
       }
       const nextMenuKey = visual.expanded ? JSON.stringify([p.options, p.width, p.height, p.fontSize, p.textColor]) : "";
@@ -249,6 +253,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           p.options.forEach((option, index) => {
             const row = createEnginePlane(`${name}:option:${index}`, { width: p.width, height: p.height }, scene);
             row.parent = mesh; background.fallback.apply(row);
+            // An open list is nearer than the layer's elements at its Z-Order: it stays above those placed after the control.
             row.position.set(0, -(index + 1) * p.height, -0.04);
             row.alphaIndex = 30;
             row.isPickable = interactive;
