@@ -1565,23 +1565,18 @@ describe("Play createEngine view", () => {
     expect(second.settled).toBe(true);
   });
 
-  it("draws again, the world still covered, once its game takes long to begin, and keeps the picture as a Scene Layer goes", async () => {
-    const { clock, handle, pose, frame, load, begin, worldShown } = loadedPlayView();
+  it("keeps its picture through a late first tick, and draws again, the world still covered, only past a guard", async () => {
+    const { clock, pose, frame, load, begin, worldShown } = loadedPlayView();
     pose(0, 1);
     await load(1);
     const shown = worldShown(1);
+    // Native physics or fonts still loading at the start, or a long Begin Play.
+    clock.advance(2000);
+    expect((await frame()).drew).toBe(false);
     clock.advance(999);
     expect((await frame()).drew).toBe(false);
-    // A blocking load started in Begin Play: its loading screen has to draw.
     clock.advance(1);
     expect(await frame()).toMatchObject({ drew: true, shown: false });
-    // Removed once that load is done, its picture stays until the world takes its place.
-    handle.applyCommand({ type: "sceneLayerCreate", layerId: "cover", assetGuid: "cover-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
-    clock.advance(20);
-    expect((await frame()).drew).toBe(true);
-    handle.applyCommand({ type: "sceneLayerRemove", layerId: "cover" });
-    clock.advance(20);
-    expect((await frame()).drew).toBe(false);
     expect(shown.settled).toBe(false);
     pose(5, 2);
     begin(1);
@@ -1589,11 +1584,35 @@ describe("Play createEngine view", () => {
     expect(shown.settled).toBe(true);
   });
 
+  it("draws a blocking load's loading screen before the first tick at once, and keeps its picture from the load's end until the world shows", async () => {
+    const { clock, handle, pose, frame, load, createLayer, presentLayer, begin } = loadedPlayView();
+    pose(0, 1);
+    await load(1, () => createLayer("hud", 1, true));
+    await presentLayer("hud", 1);
+    expect((await frame()).drew).toBe(false);
+    handle.setSceneStreamingPaused(true);
+    createLayer("loading", 2, false);
+    expect((await presentLayer("loading", 2)).find(({ drew }) => drew)).toMatchObject({ shown: false, hidden: ["hud"], layers: ["loading"] });
+    // However long it takes, what its loading screen changes draws, and neither the world nor its HUD shows.
+    clock.advance(20_000);
+    pose(0, 2);
+    expect(await frame()).toMatchObject({ drew: true, shown: false, hidden: ["hud"], layers: ["loading"] });
+    // The game removes it as the load ends.
+    handle.setSceneStreamingPaused(false);
+    handle.applyCommand({ type: "sceneLayerRemove", layerId: "loading" });
+    expect((await frame()).drew).toBe(false);
+    clock.advance(2900);
+    expect((await frame()).drew).toBe(false);
+    pose(5, 3);
+    begin(1);
+    expect(await frame()).toMatchObject({ drew: true, shown: true, x: 5, layers: ["hud"] });
+  });
+
   it("clears a covered world whose frame turned incoherent after it drew its output", async () => {
     const { clock, handle, pose, frame, load } = loadedPlayView();
     pose(0, 1);
     await load(1);
-    clock.advance(1000);
+    clock.advance(3000);
     const { held } = handle.renderDiagnostics().presentation!;
     const changed = handle.scene.onBeforeRenderObservable.add(() => markSceneReadinessDirty(handle.scene));
     expect(await frame()).toMatchObject({ drew: true, shown: false });
@@ -1606,12 +1625,12 @@ describe("Play createEngine view", () => {
     pose(0, 1);
     await load(1, () => { createLayer("hud", 1, true); createLayer("cover", 2, false); });
     // Each load's first draw completes: the HUD's under the cover, the loading screen's in the picture.
-    clock.advance(1200);
+    clock.advance(3200);
     const drawn = (frames: Awaited<ReturnType<typeof presentLayer>>) => frames.filter(({ drew }) => drew).at(-1);
     expect(drawn(await presentLayer("cover", 2))).toMatchObject({ shown: false, layers: ["cover"] });
     expect(drawn(await presentLayer("hud", 1))).toMatchObject({ shown: false, hidden: ["hud"], layers: ["cover"] });
     // The hold has its own time from the layer's frame on, however long the layer took.
-    clock.advance(900);
+    clock.advance(2900);
     expect((await frame()).drew).toBe(false);
     // One its Begin Play adds is none the game waits for.
     createLayer("later", 3, true);
