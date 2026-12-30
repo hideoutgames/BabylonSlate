@@ -51,7 +51,7 @@ The table is from reading the code, apart from the structure of the loaded Model
 **2.** A source that has drawn instances now goes on saying so: `hasInstances` stays true. The review named two that predict by it. Babylon's `Scene.isReady`, its pick pass and Haptic's shadow, outline and warm-up code ask the same question, and a pick pass prepared for the plain shader would have found the instanced one not ready. So the rule sits at the source, and each of them follows. Whoever needs live instances reads `instances.length`, as the layer's list now does.
 
 - After a Material change on such a source, its instanced shader is prepared, and drawing compiles nothing. A test holds it.
-- The browser proof has the case in which the plain shader was never compiled: right from the first frame on, with nothing compiled since. It was not seen to fail on the reviewed patch, which draws it right as well.
+- The browser proof has the case in which the plain shader was never compiled: right from the first frame on, with nothing compiled since. Whether it fails on the reviewed patch is not known: that run did not finish.
 
 **3.** Babylon keys the lists of frozen queues below -1. An evaluation outside them no longer overwrites such a key.
 
