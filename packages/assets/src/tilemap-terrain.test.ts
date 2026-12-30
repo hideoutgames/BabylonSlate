@@ -16,11 +16,12 @@ import {
   createDefaultTilemapPayload,
   getTile,
   setTile,
+  tilemapTileIdentity,
   TilemapChunkIndex,
   type TilemapPayload,
 } from "./tilemap-payload";
 import { applyTilemapPaint, type TileCell, type TilemapPaintStroke } from "./tilemap-paint";
-import { paintTilemapTerrain, refreshStaleTilemapTerrains, type TilemapTerrainBrush } from "./tilemap-terrain";
+import { paintTilemapTerrain, refreshStaleTilemaps, refreshStaleTilemapTerrains, type TilemapTerrainBrush } from "./tilemap-terrain";
 
 const N = TERRAIN_N;
 const E = TERRAIN_E;
@@ -445,5 +446,31 @@ describe("refreshStaleTilemapTerrains", () => {
     const stamped = refreshStaleTilemapTerrains(map, new Map([["plain", plain]]));
     expect(stamped.layers).toBe(map.layers);
     expect(refreshStaleTilemapTerrains(stamped, new Map([["plain", normalizeTilesetPayload({ atlasWidth: 48 })]]))).toBe(stamped);
+  });
+});
+
+describe("refreshStaleTilemaps", () => {
+  it("gives a map the tiles its Tilesets gained since it was last edited, keeping every painted tile its own", () => {
+    // Saved with two Tilesets of two tiles, GIDs 1-2 and 3-4; both sheets have four tiles now, 2 to 4 a ledge's end, middle and end.
+    const grown = normalizeTilesetPayload({
+      atlasWidth: 64,
+      terrains: [{ id: "ledge", name: "Ledge", style: "sides" }],
+      tiles: [0, E, E | W, W].map((mask, at) => ({ id: at + 1, terrain: { id: "ledge", mask } })),
+    });
+    const tilesets = new Map([["first", grown], ["second", normalizeTilesetPayload({ atlasWidth: 64 })]]);
+    let saved: TilemapPayload = {
+      ...emptyMap(),
+      tilesets: [{ guid: "first", firstGid: 1, tileCount: 2 }, { guid: "second", firstGid: 3, tileCount: 2 }],
+    };
+    for (const [x, gid] of [[1, 1], [2, 1], [3, 1], [5, 3], [6, 4]] as const) saved = setTile(saved, "layer-1", x, 0, gid);
+    const before = structuredClone(saved);
+    const map = refreshStaleTilemaps(new Map([["level", saved]]), tilesets).get("level")!;
+    const tile = (x: number) => tilemapTileIdentity(map, getTile(map, "layer-1", x, 0));
+    expect([1, 2, 3].map(tile)).toEqual([2, 3, 4].map((localId) => ({ guid: "first", localId })));
+    expect([5, 6].map(tile)).toEqual([1, 2].map((localId) => ({ guid: "second", localId })));
+    expect(map.tilesets.map((ref) => ref.tileCount)).toEqual([4, 4]);
+    // The saved map is left as it was, and every later load of the refreshed one keeps its numbers.
+    expect(saved).toEqual(before);
+    expect(refreshStaleTilemaps(new Map([["level", map]]), tilesets).get("level")).toBe(map);
   });
 });

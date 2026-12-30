@@ -42,7 +42,7 @@ function beginPlay(steps: Array<GraphNode | [string, string]>, sources: GraphNod
   return { id: "event-graph", kind: "event", nodes, edges };
 }
 
-async function play(logic: LogicGraph, map = groundMap()): Promise<GraphScenario> {
+async function play(logic: LogicGraph, map = groundMap(), tiles = tileset): Promise<GraphScenario> {
   return startGraphScenario({
     scripts: [
       compileClassScript({ registry, classId: "Probe", graph: logic }),
@@ -50,7 +50,7 @@ async function play(logic: LogicGraph, map = groundMap()): Promise<GraphScenario
       compileClassScript({ registry, classId: "Plain", graph: { id: "event-graph", kind: "event", nodes: [], edges: [] } }),
     ],
     actors: [tilemapActor("probe", 100), tilemapActor("other", -100, "Other"), createActor("plain", "plain", { classId: "Plain" })],
-    runtime: { physicsWorld: "2d", pixelsPerUnit: 16, tilemaps: { "map-1": map }, tilesets: { "tileset-1": tileset } },
+    runtime: { physicsWorld: "2d", pixelsPerUnit: 16, tilemaps: { "map-1": map }, tilesets: { "tileset-1": tiles } },
   });
 }
 
@@ -101,6 +101,20 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
     scenario.stop();
     expect(printed(scenario)).toEqual(["tileset-1", "1", "true", "false", "true", "false", "true", "false", "true"]);
     expect(sentCells(scenario)).toEqual([[{ layerId: "layer-1", x: 1, y: 0, gid: 0 }, { layerId: "layer-1", x: 1, y: 2, gid: 1 }]]);
+  });
+
+  it("places a tile the Tileset gained since the map was last edited, and still refuses one it does not have", async () => {
+    // The map was saved when the sheet held one tile; it holds two now.
+    const scenario = await play(beginPlay([
+      graphNode(registry, "place", "tilemap.setTile", { "default:x": 0, "default:y": 2, "default:tileset": "tileset-1", "default:tileId": 2 }),
+      ["place", "success"], ["placed", "tileId"],
+      graphNode(registry, "past", "tilemap.setTile", { "default:x": 0, "default:y": 3, "default:tileset": "tileset-1", "default:tileId": 3 }),
+      ["past", "success"],
+    ], [self(), graphNode(registry, "placed", "tilemap.getTile", { "default:x": 0, "default:y": 2 })], targets("place", "past", "placed")),
+    groundMap(), { ...tileset, atlasWidth: 32 });
+    await scenario.tick(1);
+    scenario.stop();
+    expect(printed(scenario)).toEqual(["true", "2", "false"]);
   });
 
   it("send the cells a loop writes together, in a tick and after a Delay", async () => {
