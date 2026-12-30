@@ -13,6 +13,8 @@
  * is still there after this wait gets a load. The storage keeps what is released about as long.
  */
 const HAND_OVER_DELAY_MS = 1000;
+/** How often loads for the sharers of one scope are started, as far as they fail. */
+const HAND_OVER_TRIES = 3;
 
 /** What one load holds: everything its assets require, prepared for the renderer and told to the game. */
 export interface SourceScope {
@@ -44,7 +46,7 @@ export interface SourceScopesOptions<Scope extends SourceScope> {
    * it fails, as when `signal` ends it because the last of those sharers went.
    */
   load(ids: readonly string[], signal: AbortSignal): Promise<LoadedSources<Scope>>;
-  /** Such a load failed. Its sharers keep the scope they have, whole, so nothing they use is gone. */
+  /** Such a load failed. Its sharers keep the scope they have, whole, so nothing they use is gone. Called for each of its tries. */
   loadFailed(ids: readonly string[], error: unknown): void;
   /** Whether the session has ended: nothing is loaded any more, and what is held waits for its users. */
   stopped(): boolean;
@@ -57,8 +59,11 @@ interface Held<Scope extends SourceScope> extends LoadedSources<Scope> {
   readonly replacements: Set<Replacement<Scope>>;
   /** Runs while its sharers wait for their hand-over. */
   timer: ReturnType<typeof setTimeout> | undefined;
-  /** A load for its sharers failed. They keep it until they leave, and it is not tried again. */
-  failed: boolean;
+  /**
+   * How often loads for its sharers were started. One that failed leaves them here, and is tried again when a sharer
+   * leaves or another scope is handed over. From the first on, nothing new comes to it: that would keep it whole for longer.
+   */
+  tries: number;
 }
 interface User<Scope extends SourceScope> {
   /** The scope it uses now. */
@@ -103,7 +108,7 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     let smallest: Held<Scope> | null = null;
     for (const held of scopes) {
       const { scope } = held;
-      if (held.replacements.size) continue;
+      if (held.replacements.size || held.tries) continue;
       if ((smallest && scope.holds.size >= smallest.scope.holds.size) || !holdsAll(scope, ids) || (scope.current && !scope.current())) continue;
       if (!closure) {
         if (ids.some((id) => options.isFont(id, scope))) return null;
@@ -118,7 +123,7 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     return smallest;
   };
   const add = ({ scope, release }: LoadedSources<Scope>): Held<Scope> => {
-    const held: Held<Scope> = { scope, release, classes: options.classes(), users: new Set(), replacements: new Set(), timer: undefined, failed: false };
+    const held: Held<Scope> = { scope, release, classes: options.classes(), users: new Set(), replacements: new Set(), timer: undefined, tries: 0 };
     scopes.add(held);
     return held;
   };
@@ -161,12 +166,19 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
       if (scopes.delete(held)) held.release();
       return;
     }
-    if (held.timer !== undefined || held.replacements.size || held.failed) return;
-    for (const { ids } of held.users) if (!ids) return;
+    if (!mayHandOver(held)) return;
     held.timer = setTimeout(() => {
       held.timer = undefined;
-      if (!options.stopped()) handOver(held);
+      if (options.stopped()) return;
+      handOver(held);
+      for (const other of [...scopes]) if (other !== held && other.tries && mayHandOver(other)) handOver(other);
     }, HAND_OVER_DELAY_MS);
+  };
+  /** Only sharers are left, nothing for them waits or is under way, and it did not fail too often. */
+  const mayHandOver = (held: Held<Scope>): boolean => {
+    if (!held.users.size || held.timer !== undefined || held.replacements.size || held.tries >= HAND_OVER_TRIES) return false;
+    for (const { ids } of held.users) if (!ids) return false;
+    return true;
   };
   /**
    * Takes the sharers of a scope without an owner to scopes of what they use: one that is held already, else a load of
@@ -195,6 +207,7 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
       if (other) move(replacement, held, other, "sharers");
     }
     if (!held.users.size) { settle(held); return; }
+    held.tries += 1;
     for (const replacement of held.replacements) replace(held, replacement);
   };
   const replace = (held: Held<Scope>, replacement: Replacement<Scope>) => {
@@ -208,7 +221,6 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
       if (!users.size) return;
       held.replacements.delete(replacement);
       for (const user of users) user.replacement = null;
-      held.failed = true;
       options.loadFailed(ids, error);
     });
   };
