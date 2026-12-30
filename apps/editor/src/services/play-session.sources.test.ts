@@ -35,7 +35,7 @@ describe("the assets a game in Play loads", () => {
       sceneAssetGuid: "world", scene, scripts: [],
       acquireAssetSources: load,
       acquireSceneSources: async (guid, request) => ({ ...await load([guid], request), scene, audioReverb: null }),
-      getAssetLoadState: (guid) => stage.live().includes(guid) ? "ready" : "unloaded",
+      getAssetLoadState: (guid) => stage.loadState(guid),
       initialSourcesCurrent: () => !stage.savedSinceStart,
       releaseInitialSources: () => { stage.log.push("free first"); },
     });
