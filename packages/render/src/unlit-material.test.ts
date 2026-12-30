@@ -64,6 +64,9 @@ function effectCount(engine: AbstractEngine): number {
   return Object.keys((engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects).length;
 }
 
+/** The end of a program that may draw a batch. */
+const BATCH_CLIP = "#ifdef HAPTIC_BATCH if (any(lessThan(gl_FragCoord.xy, v_batchClip.xy)) || any(greaterThanEqual(gl_FragCoord.xy, v_batchClip.zw))) { discard; } #endif }";
+
 describe("unlit Material", () => {
   it("shares one instance per key and one program per texturing across keys", async () => {
     const target = scene();
@@ -153,6 +156,11 @@ describe("unlit Material", () => {
       // Nothing else reads the uniform.
       expect(fragment.split(uniform).length - 1, kind).toBe(2);
     }
+    // What a member's clip leaves, from its first pixel up to the one past its last: the rest goes at the program's very
+    // end, after every lookup and derivative (the text is the contract: a scissor cuts the same pixels).
+    expect(vertex).toContain("#ifdef HAPTIC_BATCH attribute vec4 batchClip; #endif");
+    for (const stage of [vertex, fragment]) expect(stage).toContain("#ifdef HAPTIC_BATCH flat varying vec4 v_batchClip; #endif");
+    expect(fragment.trimEnd()).toSatisfy((code: string) => code.endsWith(BATCH_CLIP));
     const own = member.subMeshes[0]!.effect!.defines, batched = batch.subMeshes[0]!.effect!.defines;
     expect(own).not.toContain("#define HAPTIC_BATCH");
     expect(batched).toContain("#define HAPTIC_BATCH\n");

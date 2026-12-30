@@ -5,6 +5,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { Scene } from "@babylonjs/core/scene";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -131,18 +132,24 @@ function layerImage(scene: Scene, edge: number): RawTexture {
   return texture;
 }
 
-/** Each member's texel grid as a batch carries it, by where the member stands (the translation its world rows end in). */
-function batchGrids(mesh: Mesh): Record<string, number[]> {
-  const at = (kind: string, vertex: number) => Array.from(mesh.getVerticesData(kind)!.slice(vertex * 4, vertex * 4 + 4));
-  const grids = new Map<number, number[]>();
+/** What a batch carries of `kind` for each member, by where the member stands (the translation its world rows end in). */
+function carried(mesh: Mesh, kind: string): Record<string, number[]> {
+  const at = (name: string, vertex: number) => Array.from(mesh.getVerticesData(name)!.slice(vertex * 4, vertex * 4 + 4));
+  const values = new Map<number, number[]>();
   for (let vertex = 0; vertex < mesh.subMeshes[0]!.verticesCount; vertex += 1) {
-    const x = at("batchWorld0", vertex)[3]!, grid = at("batchTexel", vertex);
-    // Every vertex of a member carries the member's grid.
-    expect(grids.get(x) ?? grid).toEqual(grid);
-    grids.set(x, grid);
+    const x = at("batchWorld0", vertex)[3]!, value = at(kind, vertex);
+    // Every vertex of a member carries the member's value.
+    expect(values.get(x) ?? value).toEqual(value);
+    values.set(x, value);
   }
-  return Object.fromEntries(grids);
+  return Object.fromEntries(values);
 }
+
+/** Each member's texel grid as a batch carries it. */
+const batchGrids = (mesh: Mesh) => carried(mesh, "batchTexel");
+
+/** What a member no clip cuts carries for its clip. */
+const UNCUT = [0, 0, 2 ** 20, 2 ** 20];
 
 /**
  * An authored unlit, translucent Material compiled for a Scene Layer, as a Feature Test panel's is; `edit` changes its
@@ -319,25 +326,64 @@ describe("Scene Layer draw batching", () => {
     return { quads, clip };
   }
 
-  it("batches clipped draws under their clip's scissor, and those no clip cuts with each other", async () => {
+  it("batches draws of any clip, and of none, each cut to the pixels its own draw scissors to", async () => {
     const context = host();
-    const { scene, engine } = context;
+    const { scene, engine, compositor } = context;
     const left = { x: -4, y: 0, width: 4, height: 2 }, right = { x: 4, y: 0, width: 4, height: 2 };
     // Two of each three stand across an end of their clip.
     clippedRow(scene, [[-6, left], [-4, left], [-2, left], [2, right], [4, right], [6, right]]);
+    quad(scene, "free", 0, 3);
     const scissor = vi.spyOn(engine, "enableScissor");
-    await context.compositor.prepare("hud", () => {});
-    setSceneDrawBatching(scene, true);
+    await compositor.prepare("hud", () => {});
+    layerDraws(engine, compositor);
     scissor.mockClear();
-    expect(layerDraws(engine, context.compositor, 1)).toBe(3);
-    const batched = scissor.mock.calls.map((call) => call.join());
+    const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(drawn).toHaveLength(1);
+    expect(scissor).not.toHaveBeenCalled();
+    const clips = carried(drawn[0]!, "batchClip");
     setSceneDrawBatching(scene, false);
+    layerDraws(engine, compositor);
     scissor.mockClear();
-    expect(layerDraws(engine, context.compositor, 1)).toBe(6);
-    const unbatched = scissor.mock.calls.map((call) => call.join());
-    // One scissor for each clip's cut draws, the same rectangles their own draws set.
-    expect(batched).toHaveLength(2);
-    expect(new Set(unbatched)).toEqual(new Set(batched));
+    const own = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(own).toHaveLength(7);
+    // A unit is 40 pixels: the left clip takes the 160 pixels from 400 on, 80 of them high about the middle.
+    expect(new Set(scissor.mock.calls.map((call) => call.join()))).toEqual(new Set(["400,320,160,80", "720,320,160,80"]));
+    // From the first pixel up to the one past the last; a clip that cuts nothing of its draw is none.
+    expect(clips).toEqual({ "-6": [400, 320, 560, 400], "-4": UNCUT, "-2": [400, 320, 560, 400], "0": UNCUT, "2": [720, 320, 880, 400], "4": UNCUT, "6": [720, 320, 880, 400] });
+  });
+
+  it("batches draws of one clip under its scissor where the pass is not measured in its target's pixels", async () => {
+    const context = host();
+    const { scene, engine, compositor } = context;
+    const left = { x: -4, y: 0, width: 4, height: 2 }, right = { x: 4, y: 0, width: 4, height: 2 };
+    clippedRow(scene, [[-6, left], [-4, left], [-2, left], [2, right], [4, right], [6, right]]);
+    await compositor.prepare("hud", () => {});
+    layerDraws(engine, compositor);
+    scene.activeCamera!.viewport = new Viewport(0, 0, 0.5, 1);
+    const scissor = vi.spyOn(engine, "enableScissor");
+    const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(drawn).toHaveLength(2);
+    expect(new Set(scissor.mock.calls.map((call) => call.join())).size).toBe(2);
+    for (const mesh of drawn) expect(Object.values(carried(mesh, "batchClip"))).toEqual([UNCUT, UNCUT, UNCUT]);
+  });
+
+  it("draws overlapping visuals of other clips in one batch in their paint order, and parts them around another draw between them", async () => {
+    const context = host();
+    const { scene, engine, compositor } = context;
+    const box = { x: 0, y: 0, width: 4, height: 0.25 }, wide = { x: 0, y: 0, width: 4, height: 0.375 };
+    // Three pile up, each a tenth of a unit to the right of the one it covers.
+    const { quads } = clippedRow(scene, [[0, box], [0.1, wide], [0.2, box]]);
+    quads.forEach((mesh, index) => { mesh.position.z = 0.5 - index * 0.1; });
+    await compositor.prepare("hud", () => {});
+    layerDraws(engine, compositor);
+    const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(drawn).toHaveLength(1);
+    const places = drawn[0]!.getVerticesData("batchWorld0")!;
+    // A draw's triangles draw in the order of its indices: the member behind first.
+    expect(Array.from(drawn[0]!.getIndices()!.slice(0, 18), (vertex) => places[vertex * 4 + 3]!).filter((_x, index) => index % 6 === 0)).toEqual([0, 0.1, 0.2].map(Math.fround));
+    // Another kind of draw over the first and under the last.
+    quads[1]!.visibility = 0.5;
+    expect(drawnMeshes(() => layerDraws(engine, compositor, 1))).toEqual(quads);
   });
 
   it("leaves out draws that cover no pixel, and draws them once something of them shows", async () => {
@@ -356,13 +402,13 @@ describe("Scene Layer draw batching", () => {
     };
     // Babylon's own culling already left out the one that is off the target.
     expect(counted()).toEqual({ visuals: 4, draws: 1, batched: 2, uncovered: 2 });
-    // Half of the third shows: it draws under the scissor, apart from the two the clip does not cut.
+    // Half of the third shows.
     quads[2]!.position.x = 2;
-    expect(counted()).toEqual({ visuals: 4, draws: 2, batched: 2, uncovered: 1 });
+    expect(counted()).toEqual({ visuals: 4, draws: 1, batched: 3, uncovered: 1 });
     clip([box, box, box, { ...box, width: 16 }]);
-    expect(counted()).toEqual({ visuals: 4, draws: 2, batched: 3, uncovered: 0 });
+    expect(counted()).toEqual({ visuals: 4, draws: 1, batched: 4, uncovered: 0 });
     away.position.x = -5;
-    expect(counted()).toEqual({ visuals: 5, draws: 2, batched: 4, uncovered: 0 });
+    expect(counted()).toEqual({ visuals: 5, draws: 1, batched: 5, uncovered: 0 });
   });
 
   it("draws a list of rows, whose backgrounds and labels meet, in a draw for the backgrounds and one for the labels", async () => {
@@ -809,7 +855,7 @@ describe("Scene Layer draw batching", () => {
     const unbatched = layerDraws(engine, compositor);
     // The unevenly scaled cards' and the turned widgets' unlit visuals batch with the rest, as do texts of different
     // colours: each visual carries its own pose, colour and tint.
-    expect({ batched, unbatched }).toEqual({ batched: 45, unbatched: 195 });
+    expect({ batched, unbatched }).toEqual({ batched: 43, unbatched: 195 });
     // Batch meshes join no Scene list: nothing culls, picks, probes or counts them.
     expect(scene.meshes).toHaveLength(meshes);
     await compositor.dispose();
@@ -974,9 +1020,9 @@ describe("Scene Layer draw batching", () => {
         return mesh;
       });
       const layout = new OverlayLayoutRenderer(() => scene);
-      const applyClip = (rect: typeof clip) => layout.apply({
+      const applyClip = (rect: typeof clip | null) => layout.apply({
         type: "sceneLayerLayout", layerId: "hud",
-        entries: quads.map((_mesh, index) => ({ slotId: index + 1, actorId: `actor-${index + 1}`, rect, clip: { ...rect }, scrollAncestors: [] })),
+        entries: quads.map((_mesh, index) => ({ slotId: index + 1, actorId: `actor-${index + 1}`, rect: rect ?? clip, clip: rect && { ...rect }, scrollAncestors: [] })),
       });
       applyClip(clip);
       const sprites = [0, 1].map((index) => sprite(scene, `sprite${index}`, -2 + index * 4, layerImage(scene, 16)));
@@ -1044,23 +1090,25 @@ describe("Scene Layer draw batching", () => {
 
     it("skips regrouping on isolated member moves, and groups again on cross-batch overlap, clip, camera or render size changes", async () => {
       const { work, frame, engine, compositor, scene, quads, applyClip } = await retainedLayer();
+      // In front of the others: it draws last.
+      quads[2]!.position.z = -0.01;
       frame();
       frame();
       // Moving within an isolated region skips regrouping (verified identical against full path).
       quads[2]!.position.x += 0.5;
       expect(await work(frame)).toEqual(counts(5, 1, 0, 0));
       expect(await work(frame)).toEqual(unchanged);
-      // Adding an unclipped quad creates a second batch; moving a clipped quad onto it triggers regrouping.
+      // Adding a quad of another visibility creates a second batch; moving the quad in front onto it triggers regrouping.
       const separate = quad(scene, "separate", 8, 0);
+      separate.visibility = 0.5;
       expect(await work(frame)).toEqual(counts(6, 1, 0, 1));
       quads[2]!.position.x = 8;
       expect(await work(frame)).toEqual(counts(6, 1, 0, 1));
       separate.dispose();
       expect(await work(frame)).toEqual(counts(6, 0, 0, 1));
-      // The clip's refresh names each quad drawing through it; the batch of the same members keeps its fill and draws
-      // under the new scissor.
+      // The clip's refresh names each quad drawing through it; its pixels go with the vertices, so the batches stay.
       applyClip({ x: 0, y: 0, width: 15, height: 4 });
-      expect(await work(frame)).toEqual(counts(2, 4, 0, 1));
+      expect(await work(frame)).toEqual(counts(2, 4, 0, 0));
       expect(await work(frame)).toEqual(unchanged);
       // Moved, zoomed and rolled, the layer's camera projects every member elsewhere: both passes group again, and no
       // member is read again.
@@ -1074,6 +1122,44 @@ describe("Scene Layer draw batching", () => {
       await compositor.prepare("hud", () => {});
       expect(await work(frame)).toEqual(counts(6, 0, 0, 2));
       expect(await work(frame)).toEqual(unchanged);
+    });
+
+    it("cuts each member to what its clip leaves in the frame the clip, the member, the camera or the output's size changes", async () => {
+      const { work, frame, engine, compositor, quads, applyClip } = await retainedLayer();
+      frame();
+      frame();
+      let batch: Mesh | undefined;
+      const clips = async () => {
+        let drawn: Mesh[] = [];
+        await work(() => { drawn = drawnMeshes(frame); });
+        // The quads' batch, which keeps its mesh throughout: the sprites' has no quad.
+        const quadBatch = drawn.find((mesh) => mesh.name.startsWith("drawBatch") && mesh.material === quads[0]!.material)!;
+        expect((batch ?? quadBatch).name).toBe(quadBatch.name);
+        batch = quadBatch;
+        return carried(quadBatch, "batchClip");
+      };
+      const uncut = { "-6": UNCUT, "-3": UNCUT, "0": UNCUT, "3": UNCUT };
+      // A unit is 40 pixels, the middle at (640, 360): the clip holds every quad, half a unit to each side of its middle.
+      expect(await clips()).toEqual(uncut);
+      // Its left end moves over the first quad, at -6.
+      applyClip({ x: 2, y: 0, width: 16, height: 4 });
+      expect(await clips()).toEqual({ ...uncut, "-6": [400, 280, 1040, 440] });
+      // The clip stays where it is and a quad scrolls out of its top, and back in.
+      quads[1]!.position.y = 2;
+      expect(await clips()).toEqual({ ...uncut, "-6": [400, 280, 1040, 440], "-3": [400, 280, 1040, 440] });
+      quads[1]!.position.y = 0;
+      expect(await clips()).toEqual({ ...uncut, "-6": [400, 280, 1040, 440] });
+      // The camera moves a unit to the right with no quad read again: the same quad, other pixels.
+      compositor.setCamera("hud", { x: 1, y: 0, rotation: 0, zoom: 1 });
+      expect(await clips()).toEqual({ ...uncut, "-6": [360, 280, 1000, 440] });
+      expect(await clips()).toEqual({ ...uncut, "-6": [360, 280, 1000, 440] });
+      // An output 1000 pixels wide: a unit is 31.25 of them.
+      vi.spyOn(engine, "getRenderWidth").mockReturnValue(1000);
+      await compositor.prepare("hud", () => {});
+      expect(await clips()).toEqual({ ...uncut, "-6": [281, 297, 782, 423] });
+      // The clip goes away.
+      applyClip(null);
+      expect(await clips()).toEqual(uncut);
     });
 
     it("groups a pass again when a member is added, removed or reordered, or changes Material or texture", async () => {
@@ -1361,8 +1447,8 @@ describe("Scene Layer draw batching", () => {
     // Written behind the binding's back: no write point tells the journal.
     (unlitBinding(quads[1]).color as unknown as number[])[0] = 0.25;
     const batch = drawnMeshes(() => layerDraws(engine, compositor, 1))[0]!;
-    // Each vertex's red: the first of its twelve style floats, for the batch's twelve vertices.
-    const held = () => Array.from(batch.getVertexBuffer("batchColor")!.getData() as Float32Array).filter((_value, index) => index % 12 === 0).slice(0, 12);
+    // Each vertex's red: the first of its twenty style floats, for the batch's twelve vertices.
+    const held = () => Array.from(batch.getVertexBuffer("batchColor")!.getData() as Float32Array).filter((_value, index) => index % 20 === 0).slice(0, 12);
     expect(held()).not.toContain(0.25);
     layerDraws(engine, compositor, 32);
     const work = sceneDrawBatchWork(scene)!;
@@ -1420,6 +1506,9 @@ describe("Scene Layer draw batching", () => {
 
   it("asks Babylon's readiness gate again only for draws something changed, batched or not", async () => {
     const { engine, compositor, scene } = await featureTestHud();
+    // No other draw is as faint: it draws on its own.
+    quad(scene, "faint", 0, 0, { size: 100 }).visibility = 0.37;
+    await compositor.prepare("hud", () => {});
     const frame = () => layerDraws(engine, compositor, 1);
     const draws = frame();
     const batches = drawnMeshes(frame);
@@ -1483,7 +1572,7 @@ describe("Scene Layer draw batching", () => {
     setSceneImagePages(scene, false);
     const own = layerDraws(engine, compositor);
     // The row of turned widgets draws its seven icons in one draw in place of seven, as far as draw order allows.
-    expect({ shared, own }).toEqual({ shared: 10, own: 15 });
+    expect({ shared, own }).toEqual({ shared: 5, own: 10 });
     await compositor.dispose();
   });
 });

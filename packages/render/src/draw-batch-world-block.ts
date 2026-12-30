@@ -32,6 +32,11 @@ export const DRAW_BATCH_TEXEL_KIND = "batchTexel";
  */
 export const DRAW_BATCH_ALPHA_KIND = "batchAlpha";
 /**
+ * The vertex attribute a draw batch's mesh carries what its member's clip leaves in (`DrawBatchClipBlock`): the
+ * rectangle's first pixel and the one past its last, of the target's, from its bottom left.
+ */
+export const DRAW_BATCH_CLIP_KIND = "batchClip";
+/**
  * The vertex attributes a batch of a text Material's glyphs carries each glyph's own values in: its rectangle on the
  * atlas, its rectangle in the text's Material space, and its span colour with its visibility.
  */
@@ -132,6 +137,45 @@ export function drawBatchWorld(name: string, instances: InstancesBlock, blocks: 
   return world.output;
 }
 
+/** Hands the vertex attribute `kind` of a draw batch's mesh to the fragment stage, flat (`drawBatchValue`), and returns the varying, which `HAPTIC_BATCH` alone declares. */
+function drawBatchVarying(state: NodeMaterialBuildState, kind: string): string {
+  const vertex = state._vertexState;
+  const varying = `v_${kind}`;
+  if (vertex.attributes.includes(kind)) return varying;
+  vertex.attributes.push(kind);
+  vertex._attributeDeclaration += `#ifdef HAPTIC_BATCH\nattribute vec4 ${kind};\n#endif\n`;
+  state._emitVaryingFromString(varying, Types.Vector4, "HAPTIC_BATCH");
+  // The declaration is `varying vec4 v;`, which Babylon's processor turns into `flat in/out`.
+  const declaration = new RegExp(`(^|\\n)varying (\\w+ ${varying};)`, "g");
+  const shared = state.sharedData;
+  shared.varyingDeclaration = shared.varyingDeclaration.replace(declaration, "$1flat varying $2");
+  shared.varyingDeclarationFragment = shared.varyingDeclarationFragment.replace(declaration, "$1flat varying $2");
+  vertex.compilationString += `#ifdef HAPTIC_BATCH\n${varying} = ${kind};\n#endif\n`;
+  return varying;
+}
+
+/**
+ * Fragment, a terminal block of a Material whose draws may batch: under `HAPTIC_BATCH`, drops the pixels outside the
+ * member's clip (`DRAW_BATCH_CLIP_KIND`), which the member's own draw scissors away. `gl_FragCoord` and a scissor count a
+ * target's pixels from the same corner, and a pixel's centre is a half past its number, so the two leave the same
+ * pixels. It comes last in the program: every derivative and lookup is taken as without it, and no colour differs. Any
+ * other draw's program has none of it.
+ */
+export class DrawBatchClipBlock extends NodeMaterialBlock {
+  constructor(name: string) {
+    super(name, Targets.Fragment);
+  }
+  override getClassName(): string { return "DrawBatchClipBlock"; }
+
+  protected override _buildBlock(state: NodeMaterialBuildState): this {
+    super._buildBlock(state);
+    const clip = drawBatchVarying(state, DRAW_BATCH_CLIP_KIND);
+    state._injectAtEnd += `#ifdef HAPTIC_BATCH\nif (any(lessThan(gl_FragCoord.xy, ${clip}.xy)) || any(greaterThanEqual(gl_FragCoord.xy, ${clip}.zw))) { discard; }\n#endif\n`;
+    return this;
+  }
+}
+RegisterClass("BABYLON.DrawBatchClipBlock", DrawBatchClipBlock);
+
 /**
  * Fragment: a per-mesh vec4 that a draw batch's mesh carries with each vertex instead of binding it. Under `HAPTIC_BATCH`
  * the value is the vertex attribute `kind`, handed on flat: every vertex of a member holds the same value, and a flat
@@ -144,19 +188,7 @@ export function drawBatchValue(
   bound: string,
   alternate?: { define: string; varying: string },
 ): string {
-  const vertex = state._vertexState;
-  const varying = `v_${kind}`;
-  if (!vertex.attributes.includes(kind)) {
-    vertex.attributes.push(kind);
-    vertex._attributeDeclaration += `#ifdef HAPTIC_BATCH\nattribute vec4 ${kind};\n#endif\n`;
-    state._emitVaryingFromString(varying, Types.Vector4, "HAPTIC_BATCH");
-    // The declaration is `varying vec4 v;`, which Babylon's processor turns into `flat in/out`.
-    const declaration = new RegExp(`(^|\\n)varying (\\w+ ${varying};)`, "g");
-    const shared = state.sharedData;
-    shared.varyingDeclaration = shared.varyingDeclaration.replace(declaration, "$1flat varying $2");
-    shared.varyingDeclarationFragment = shared.varyingDeclarationFragment.replace(declaration, "$1flat varying $2");
-    vertex.compilationString += `#ifdef HAPTIC_BATCH\n${varying} = ${kind};\n#endif\n`;
-  }
+  const varying = drawBatchVarying(state, kind);
   const local = state._getFreeVariableName(`${kind}Value`);
   const declared = state._declareLocalVar(local, Types.Vector4);
   state.compilationString += `#ifdef HAPTIC_BATCH\n${declared} = ${varying};\n`

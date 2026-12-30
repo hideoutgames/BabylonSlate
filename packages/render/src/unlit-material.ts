@@ -46,7 +46,7 @@ import {
 } from "./unlit-material-blocks";
 import { Light2DBlock, UnlitLinearColorBlock } from "./unlit-lighting-blocks";
 import { registerAlphaToCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
-import { drawBatchWorld } from "./draw-batch-world-block";
+import { DrawBatchClipBlock, drawBatchWorld } from "./draw-batch-world-block";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
 import { ViewVectorBlock } from "./view-vector-block";
@@ -225,9 +225,11 @@ function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: Surf
   const camera = new InputBlock(`${NAME}_camera`);
   camera.setAsSystemValue(NodeMaterialSystemValues.CameraParameters);
   camera.output.connectTo(output.geometryCamera);
-  blocks.push(surface, fog, merge, imageProcessing, finish, output, viewPosition, camera);
+  const batchClip = new DrawBatchClipBlock(`${NAME}_batchClip`);
+  blocks.push(surface, fog, merge, imageProcessing, finish, output, viewPosition, camera, batchClip);
   material.addOutputNode(vertexOutput);
   material.addOutputNode(output);
+  material.addOutputNode(batchClip);
 }
 
 /**

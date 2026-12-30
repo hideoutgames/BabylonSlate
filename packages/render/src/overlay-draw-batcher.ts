@@ -13,7 +13,7 @@ import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
 import type { OverlayLayoutRect } from "@haptic/core";
 import {
-  DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
+  DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_CLIP_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
   isDrawBatchTextMaterial, markDrawBatchMesh,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
@@ -48,10 +48,15 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   draw whose bounds cannot be trusted (skinning, morphs, a lattice, instances, a vertex stage that moves vertices)
  *   overlaps everything.
  * - **Values.** A batch's members draw the same Material and Effect and bind the same values: the unlit binding's
- *   texture and alpha rules, visibility, side orientation and the clip that cuts them (one scissor; a clip that cuts
- *   nothing of a draw is none), which the batch mesh binds as its first member. Each member's own colour, alpha and overlay tint go with its vertices (`drawBatchValue`), so members
- *   that differ in those alone still share a draw. An authored Material's members share Receive Shadows, the one
+ *   texture and alpha rules, visibility and side orientation, which the batch mesh binds as its first member. Each
+ *   member's own colour, alpha and overlay tint go with its vertices (`drawBatchValue`), so members that differ in those
+ *   alone still share a draw. An authored Material's members share Receive Shadows, the one
  *   other value its lighting binds per mesh, and the batch carries their normals, tangents and second UVs too.
+ * - **Clips.** What a member's clip leaves goes with its vertices too, as the rectangle of the target's pixels its own
+ *   draw scissors to, and the batch's program drops the pixels outside it last (`DrawBatchClipBlock`): the same pixels
+ *   go. Every batch's program has the test, also for members no clip cuts: a program of its own for clipped batches
+ *   would be one more to link for each Material, in the frame a list first scrolls out of its box. Where the pass is not
+ *   measured in its target's pixels (`measurePass`) a batch's members share one clip, which it scissors to.
  * - **Images.** Members whose small images sit on the Scene's shared page (`layer-image-atlas.ts`) sample the page in
  *   place of their own textures, so they share a draw whatever their images. Each vertex carries its member's texel
  *   grid (`unlitTexelGrid`, with the size of its image's cell and where the cell starts on the page): the unlit graph
@@ -120,8 +125,10 @@ interface Entry {
   /** A text Material's glyph: what it binds for itself. */
   text: TextMaterialBinding | null;
   clip: OverlayLayoutRect | null;
-  /** `clip` where it cuts any pixel the draw covers, as last bounded (`bound`): what its batch scissors to. */
+  /** `clip` where the pass is not measured in the target's pixels: what its batch scissors to. */
   scissor: OverlayLayoutRect | null;
+  /** Where it is, what its clip leaves (`DRAW_BATCH_CLIP_KIND`), as last bounded: `UNCUT` where the clip cuts no pixel the draw covers. */
+  cut: [number, number, number, number];
   /** `ownBake` while the draw may batch. */
   bake: Bake | null;
   ownBake: Bake;
@@ -143,6 +150,8 @@ interface Entry {
   filledVertices: number;
   filledIndices: number;
   unfilled: boolean;
+  /** Whether `cut` changed since its vertices were last written: a slot that holds them otherwise still needs it. */
+  recut: boolean;
   /** Why the draw goes on its own, as last read; null when it may batch. */
   alone: ClassifiedReason | null;
   /** What `sameDraw` and `drawKey` compare, as last read (`stampDraw`): a re-read that changes it regroups. */
@@ -160,7 +169,7 @@ interface Entry {
   /** The Material and texture it is polled through (`track`). */
   trackedMaterial: object | null;
   trackedTexture: object | null;
-  /** What the member's own draw binds that a batch carries per vertex: colour with alpha, tint, texel grid, alpha rule (`styleOf`). */
+  /** What the member's own draw binds that a batch carries per vertex: colour with alpha, tint, texel grid, alpha rule and clip (`styleOf`). */
   style: Float32Array;
   /** A glyph's own values a batch carries per vertex (`styleOf`). */
   glyph: Float32Array;
@@ -329,7 +338,7 @@ interface Slot {
   /** Each vertex's world matrix, three rows of four floats, in `worldBuffer` (the `DRAW_BATCH_WORLD_KINDS` attributes). */
   worlds: Float32Array;
   worldBuffer: Buffer | null;
-  /** Each vertex's colour with alpha, its tint, its texel grid, then its alpha rule: sixteen floats, in `styleBuffer` (the four style attributes). */
+  /** Each vertex's colour with alpha, its tint, its texel grid, its alpha rule, then its clip: twenty floats, in `styleBuffer` (the five style attributes). */
   styles: Float32Array;
   styleBuffer: Buffer | null;
   /** A batch of glyphs: each vertex's atlas rectangle, Material rectangle, and colour with visibility (`textBuffer`). */
@@ -481,9 +490,11 @@ function bakeInto(bake: Bake, mesh: Mesh, eye: Eye): boolean {
 
 /** Floats of a world matrix a batch carries per vertex: three rows. */
 const WORLD_FLOATS = 12;
-/** Floats of a member's own values a batch carries per vertex: its colour with alpha, its tint, its texel grid, then its alpha rule. */
-const STYLE_FLOATS = 16;
-const STYLE_KINDS = [DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TINT_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_ALPHA_KIND] as const;
+/** Floats of a member's own values a batch carries per vertex: its colour with alpha, its tint, its texel grid, its alpha rule, then its clip. */
+const STYLE_FLOATS = 20;
+const STYLE_KINDS = [DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TINT_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_CLIP_KIND] as const;
+/** What a member no clip cuts carries for one: more pixels than any target has. */
+const UNCUT = [0, 0, 2 ** 20, 2 ** 20] as const;
 /**
  * The vertex data a batch carries besides positions, where its members have it: UVs for any Material, and for an
  * authored one, whose graph may read them, normals, tangents and second UVs.
@@ -607,9 +618,9 @@ function createBake(): Bake {
 
 function createEntry(subMesh: SubMesh, record: PassRecord | null): Entry {
   return {
-    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, clip: null, scissor: null, bake: null, ownBake: createBake(),
+    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, clip: null, scissor: null, cut: [...UNCUT], bake: null, ownBake: createBake(),
     extras: EXTRA_KINDS.map(() => null), layout: 0, indices: null, minX: 0, minY: 0, maxX: 0, maxY: 0, index: -1, batch: -1,
-    vertexAt: 0, indexAt: 0, filledVertices: 0, filledIndices: 0, unfilled: false, ordered: false, alone: null, drawStamp: new Stamp(),
+    vertexAt: 0, indexAt: 0, filledVertices: 0, filledIndices: 0, unfilled: false, recut: false, ordered: false, alone: null, drawStamp: new Stamp(),
     ready: false, readyKnown: false, askedAt: 0, queued: false, changes: 0, polled: false, trackedMaterial: null, trackedTexture: null,
     style: new Float32Array(STYLE_FLOATS), glyph: new Float32Array(TEXT_FLOATS),
   };
@@ -636,8 +647,8 @@ function sameList(kept: readonly SubMesh[], sorted: readonly SubMesh[], count: n
 
 /**
  * Puts what grouping compares for `entry` into its draw stamp and says whether any of it changed since its last reading:
- * whether it may batch, and what `sameDraw` and `drawKey` compare (at full precision) but for its scissor, which follows
- * from its bounds.
+ * whether it may batch, and what `sameDraw` and `drawKey` compare (at full precision) but for its scissor, which its
+ * bounds give (`bound`).
  */
 function stampDraw(entry: Entry): boolean {
   const stamp = entry.drawStamp;
@@ -695,7 +706,8 @@ function styleOf(entry: Entry): void {
   style[10] = cell?.x ?? UNLIT_TEXEL_WHOLE; style[11] = cell?.y ?? UNLIT_TEXEL_WHOLE;
   // The unlit graph alone has one.
   if (binding) unlitAlphaRule(entry.mesh!, binding, style, 12);
-  else style.fill(0, 12);
+  else style.fill(0, 12, 16);
+  style.set(entry.cut, 16);
   if (entry.text) {
     const glyph = entry.glyph;
     glyph.set(entry.text.atlasRect, 0);
@@ -1269,7 +1281,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         const before = this.scratchBounds;
         before.minX = entry.minX; before.minY = entry.minY; before.maxX = entry.maxX; before.maxY = entry.maxY;
         this.bound(entry);
-        // Its clip cuts it now, or no longer does: it draws with others.
+        // It scissors to another rectangle: it draws with others.
         if (!sameClip(scissor, entry.scissor)) regroup = true;
         if (!sameBounds(before, entry)) {
           const batch = entry.batch >= 0 && entry.batch < record.batchCount ? batches[entry.batch]! : null;
@@ -1317,7 +1329,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /**
    * Groups the record's pass anew (with every bound anew when `bound`, else with the bounds its members have, which
    * re-read members have just had made). A new batch of exactly a kept batch's members, in order, takes over the slot that
-   * holds their fill: what a slot holds is a function of its members' values in order alone.
+   * holds their fill, where only members whose clip now leaves other pixels are written again: what a slot holds is a
+   * function of its members' values in order alone.
    */
   private regroup(record: PassRecord, bound: boolean): void {
     const kept = this.keptFills;
@@ -1338,6 +1351,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         batch.slot = fill.slot;
         batch.serial = fill.serial;
         batch.unfilled.push(...fill.unfilled);
+        // The camera or the output's size moved what their clips leave.
+        for (const entry of members) if (entry.recut && !entry.unfilled) { entry.unfilled = true; batch.unfilled.push(entry); }
         fill.slot.owner = batch;
       }
     } finally {
@@ -1367,7 +1382,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const clip = overlayDrawClip(mesh);
     const hooks = clip === undefined ? 0 : 1;
     if (mesh.onBeforeRenderObservable.hasObservers() || mesh.onBeforeDrawObservable.hasObservers() ||
-      mesh.onBeforeBindObservable.observers.length !== hooks || mesh.onAfterRenderObservable.observers.length !== hooks) return "other";
+      observerCount(mesh.onBeforeBindObservable) !== hooks || observerCount(mesh.onAfterRenderObservable) !== hooks) return "other";
     const indices = mesh.getIndices(false, false);
     const vertices = mesh.getTotalVertices();
     if (!indices || subMesh.indexStart !== 0 || subMesh.indexCount !== indices.length || subMesh.verticesStart !== 0 || subMesh.verticesCount !== vertices)
@@ -1416,15 +1431,24 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /**
    * What `entry` covers: a rectangle of the target's pixels, its clip's cut off, where the pass is measured in them, else
-   * its projected bounds, two of the viewport's pixels wider on each side; everything when not known.
+   * its projected bounds, two of the viewport's pixels wider on each side; everything when not known. With it, how a
+   * batch clips the draw: by the pixels each vertex carries (`Entry.cut`) where the pass is measured in them, else by a
+   * scissor its members share.
    */
   private bound(entry: Entry): void {
     this.project(entry);
-    entry.scissor = entry.clip;
-    // What the clip cuts away is not covered; one that cuts nothing need not split the draw from others.
-    if (!entry.clip || this.gridWidth === 0 || entry.minX === Number.NEGATIVE_INFINITY) return;
+    const measured = this.gridWidth > 0;
+    entry.scissor = measured ? null : entry.clip;
+    if (!entry.clip || !measured) {
+      cutTo(entry, ...UNCUT);
+      return;
+    }
     const { x, y, width, height } = this.pixelsOf(entry.clip), right = x + width - 1, top = y + height - 1;
-    if (entry.minX >= x && entry.maxX <= right && entry.minY >= y && entry.maxY <= top) entry.scissor = null;
+    // One that cuts nothing need not be written again as it moves.
+    if (entry.minX >= x && entry.maxX <= right && entry.minY >= y && entry.maxY <= top) cutTo(entry, ...UNCUT);
+    else cutTo(entry, x, y, x + width, y + height);
+    if (entry.minX === Number.NEGATIVE_INFINITY) return;
+    // What the clip cuts away is not covered.
     if (entry.minX < x) entry.minX = x;
     if (entry.maxX > right) entry.maxX = right;
     if (entry.minY < y) entry.minY = y;
@@ -1770,7 +1794,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       entry.indexAt = index;
       entry.filledVertices = entry.bake!.copy.length / 3;
       entry.filledIndices = entry.indices!.length;
-      entry.unfilled = false;
+      entry.unfilled = entry.recut = false;
       styleOf(entry);
       writeMember(slot, entry, vertex, index, vertex, spans);
       vertex += entry.filledVertices;
@@ -1790,7 +1814,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
           if (data) mesh.setVerticesData(EXTRA_KINDS[kind]!, data, true);
           else if (mesh.isVerticesDataPresent(EXTRA_KINDS[kind]!)) mesh.removeVerticesData(EXTRA_KINDS[kind]!);
         }
-        // One buffer for the world rows, one for the colour and tint and, for glyphs, one for theirs; their views do
+        // One buffer for the world rows, one for the styles and, for glyphs, one for theirs; their views do
         // not own them.
         const previous = [slot.worldBuffer, slot.styleBuffer, slot.textBuffer];
         const world = slot.worldBuffer = new Buffer(mesh.getEngine(), worlds, true, WORLD_FLOATS);
@@ -1821,7 +1845,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private refill(slot: Slot, batch: Batch): void {
     this.spans.clear();
     for (const entry of batch.unfilled) {
-      entry.unfilled = false;
+      entry.unfilled = entry.recut = false;
       styleOf(entry);
       writeMember(slot, entry, entry.vertexAt, entry.indexAt, entry.vertexAt, this.spans);
     }
@@ -1898,6 +1922,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (found) return { kind: found, where };
       this.bound(entry);
       if (!sameBounds(kept, entry) || !sameClip(kept.scissor, entry.scissor)) return { kind: "bounds", where };
+      if (kept.cut.some((value, index) => value !== entry.cut[index])) return { kind: "clipPixels", where };
       // Asking the gate rewrites the submesh's Effect: an answer that changes, or an Effect that does, was missed.
       // A draw found not ready is asked again every pass anyway.
       if (kept.mesh && kept.readyKnown && kept.ready) {
@@ -2080,11 +2105,26 @@ function refillable(unfilled: readonly Entry[]): boolean {
   return true;
 }
 
+/** How many observers `observable` calls: Babylon lists one that was removed until a timer runs, and calls it no more. */
+function observerCount(observable: { readonly observers: ReadonlyArray<{ _willBeUnregistered: boolean }> }): number {
+  let count = 0;
+  for (const observer of observable.observers) if (!observer._willBeUnregistered) count += 1;
+  return count;
+}
+
 /** Leaves `mesh`'s flags as its own render would have. */
 function rendered(mesh: Mesh): void {
   const flags = (mesh as unknown as MeshInternals)._internalAbstractMeshDataInfo;
   if (flags._isActiveIntermediate) flags._isActiveIntermediate = false;
   else flags._isActive = false;
+}
+
+/** Has a batch cut `entry` to the pixels from (`left`, `bottom`) up to (`right`, `top`). */
+function cutTo(entry: Entry, left: number, bottom: number, right: number, top: number): void {
+  const cut = entry.cut;
+  if (cut[0] === left && cut[1] === bottom && cut[2] === right && cut[3] === top) return;
+  cut[0] = left; cut[1] = bottom; cut[2] = right; cut[3] = top;
+  entry.recut = true;
 }
 
 /** Bounds that overlap nothing, for a draw that covers no pixel. */

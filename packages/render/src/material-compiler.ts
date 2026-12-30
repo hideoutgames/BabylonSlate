@@ -97,7 +97,7 @@ import { WaterCoverageBlock, WaterCutBlock, WaterNodeBlock } from "./water-node-
 import { WaterSurfaceBlock } from "./water-surface-block";
 import { WaterWavesBlock } from "./water-waves-block";
 import { markCageShadowWrapper, registerLatticeShadowAdapter } from "./lattice-deformer-binding";
-import { markBoundedMaterial, markDrawBatchMaterial } from "./draw-batch-world-block";
+import { DrawBatchClipBlock, markBoundedMaterial, markDrawBatchMaterial } from "./draw-batch-world-block";
 import { OverlayStyleBlock } from "./overlay-style-block";
 import { SceneFogBlock } from "./scene-fog-block";
 import { createDecalPlumbing } from "./decal-projection-block";
@@ -1294,6 +1294,12 @@ export function compileMaterialPlan(
   const bounded = (plan.domain === "surface" || plan.domain === "text" || plan.domain === "ui") && plan.cost.customBlocks === 0 &&
     plan.outputFlags.identityWorldPositionOffset;
   const batches = bounded && (options.overlay || plan.domain === "text" || plan.domain === "ui") && created.every(bindsAsABatchDoes);
+  if (batches) {
+    // A batch cuts each member by the member's own clip.
+    const clip = new DrawBatchClipBlock(`${MATERIAL_BLOCK_PREFIX}_batchClip`);
+    created.push(clip);
+    material.addOutputNode(clip);
+  }
   // A Scene Layer Material with the stock vertex stage draws every mesh the same but for its world matrix, its overlay
   // style and Receive Shadows, so its draws may batch, provided nothing else it binds can depend on the mesh. A text's
   // Material binds each glyph's own rectangles, colour and visibility, which a batch of glyphs carries with them. A

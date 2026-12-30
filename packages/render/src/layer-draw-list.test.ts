@@ -623,7 +623,7 @@ describe("layer draw list", () => {
     expect(text).toEqual({ changed: own, asked: own, probes: 0, rereads: 2, reposes: 0, relists: 1, fullReads: 0, members: 1, regrouped: 1, laidOut: ["score"], pages: 1 });
     // In the texts' batch, past the eight vertices of the text before it.
     expect(uploads.map(([kind]) => kind).sort()).toEqual(["batchColor", "batchWorld0", "position", "uv"]);
-    const floats: Record<string, number> = { position: 3, uv: 2, batchWorld0: 12, batchColor: 16 };
+    const floats: Record<string, number> = { position: 3, uv: 2, batchWorld0: 12, batchColor: 20 };
     for (const [kind, from] of uploads) expect([kind, from]).toEqual([kind, Math.max(from, 8 * floats[kind]!)]);
     expect(work()).toEqual(NOTHING);
 

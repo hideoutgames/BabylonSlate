@@ -9,6 +9,8 @@
  * page must undercut. Sprites that read past their images join them (`pastTheirImages`): what a cell answers there
  * must be what the image's own sampler answers.
  *
+ * Both add piles of visuals of one kind under other clips (`cutPiles`), which share a draw.
+ *
  * `runSceneLayerBatchingRandom` does the same with layers made at random of what a grouping can get wrong: rows whose
  * backgrounds and labels meet at whole pixels, between them and at their centres, boxes that cut, hide or hold what is in
  * them, cutouts, opaque and blended draws of one Material and image, turned draws, and Background Blurs, which read what
@@ -94,6 +96,33 @@ function pastTheirImages(scene: Scene): void {
   });
 }
 
+/**
+ * Quads and images piled up in three boxes that cut them, two of which cover each other, with edges anywhere in a pixel
+ * and some turned: draws of a kind under other clips, over each other and over one that no clip cuts.
+ */
+function cutPiles(scene: Scene): void {
+  const image = RawTexture.CreateRGBATexture(iconPixels(21), 64, 64, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+  image.hasAlpha = true;
+  const boxes = [{ x: -420.3, y: -140, width: 231.7, height: 97.1 }, { x: 60.4, y: -140, width: 180.9, height: 120.3 }, { x: 131.8, y: -171.2, width: 210.5, height: 71.9 }];
+  const entries: Parameters<OverlayLayoutRenderer["apply"]>[0]["entries"] = [];
+  for (let index = 0; index < 24; index += 1) {
+    // Slots far past the HUD's own.
+    const slotId = 9000 + index, box = boxes[index % 3]!, root = new Mesh(`actor-${slotId}`, scene), pictured = index % 4 === 1;
+    root.position.set(box.x + ((index * 7) % 5 - 2) * box.width / 4.3, box.y + ((index * 5) % 3 - 1) * box.height / 2.2, -0.31 - index * 0.001);
+    if (index % 5 === 3) root.rotation.z = 0.21 * index;
+    const mesh = pictured ? createSpriteQuad(scene, `cut:${index}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1) : MeshBuilder.CreatePlane(`cut:${index}`, { size: 70 }, scene);
+    if (pictured) setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: true, role: "world" }, { texture: image, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true });
+    else {
+      applyOverlayUnlitMaterial(mesh);
+      applyOverlayVisualStyle(mesh, { tint: [(index % 3) / 2, (index % 7) / 6, 1 - (index % 5) / 4, 0.7] });
+    }
+    mesh.parent = root;
+    const clip = index % 8 === 7 ? null : { ...box };
+    entries.push({ slotId, actorId: `actor-${slotId}`, rect: box, clip, scrollAncestors: [] });
+  }
+  new OverlayLayoutRenderer(() => scene).apply({ type: "sceneLayerLayout", layerId: "piles", entries });
+}
+
 export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" = "filtered") {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -141,6 +170,7 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
       },
     });
     if (images === "nearest") pastTheirImages(layer.scene);
+    cutPiles(layer.scene);
     const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
     const compiling = () => pendingDriverEffects(engine).length > 0;
     /**
