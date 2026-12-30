@@ -25,9 +25,11 @@ interface LatticeMark { root: boolean; binding?: LatticeBinding }
 const marks = new WeakMap<Node, LatticeMark>();
 /** Bound owners, active or not: a zero-strength or identity cage stays bound. While zero no mesh can resolve a binding, so the per-draw parent walk is skipped. */
 let liveBindings = 0;
-/** Bumps whenever a mark is added or changed, so a cached ownership proof can tell the walk's stopping points moved. */
+/** Bumps whenever a mark is added or changed, or a cage finds a node above its parts re-parented, so a cached ownership proof can tell the walk may end elsewhere. */
 let marksRevision = 0;
 export function latticeMarksRevision(): number { return marksRevision; }
+/** A node between a cage's root and its parts has another parent: which cage each part is under is resolved again. */
+export function latticeAncestorsMoved(): void { marksRevision++; }
 export function markLatticeComponentRoot(root: AbstractMesh): void {
   const mark = marks.get(root);
   if (mark) { if (!mark.root) { mark.root = true; marksRevision++; } }
@@ -78,16 +80,29 @@ export function effectDeforms(effect: Effect): boolean {
 }
 /** Babylon's sign of a mesh's world matrix, which the passes that cull by winding ask. */
 type Determined = { _getWorldMatrixDeterminant(): number };
-/** The meshes whose winding is turned round, each with the cage that turns it. */
-const turnedBy = new WeakMap<AbstractMesh, LatticeBinding>();
-/** Whether a cage turns `mesh` itself, as long as the mesh is still under it: one re-parented away is right at once. */
-function turnedItself(mesh: AbstractMesh): boolean {
-  const cage = turnedBy.get(mesh);
-  return cage !== undefined && meshLatticeBinding(mesh) === cage;
+/**
+ * The cage that turns a mesh's winding, or none any more, and whether the mesh was under it when that was last resolved:
+ * of which node (its master, for a level of detail), under which parent, at which `marksRevision`.
+ */
+interface Turn { cage?: LatticeBinding; under: boolean; origin: Node | null; parent: Node | null; marks: number }
+const turns = new WeakMap<AbstractMesh, Turn>();
+/**
+ * The cage that turns `mesh` itself, as long as the mesh is still under it: one re-parented away is right at once. Asked
+ * by each draw of each pass and for each instance each frame, so its parents are walked only when one of them changed.
+ */
+function turningCage(mesh: AbstractMesh): LatticeBinding | undefined {
+  const turn = turns.get(mesh);
+  if (!turn?.cage) return undefined;
+  const origin = mesh._masterMesh ?? mesh, parent = origin.parent;
+  if (turn.marks !== marksRevision || turn.parent !== parent || turn.origin !== origin) {
+    turn.marks = marksRevision; turn.parent = parent; turn.origin = origin;
+    turn.under = meshLatticeBinding(mesh) === turn.cage;
+  }
+  return turn.under ? turn.cage : undefined;
 }
 /** Whether the draws of `mesh` turn its winding for a cage. A level of detail answers by its master, as Babylon does. */
 export function meshWindingTurned(mesh: AbstractMesh): boolean {
-  return turnedItself(mesh) || (!!mesh._masterMesh && turnedItself(mesh._masterMesh));
+  return !!turningCage(mesh) || (!!mesh._masterMesh && !!turningCage(mesh._masterMesh));
 }
 type Draws = {
   render(subMesh: SubMesh, enableAlphaMode: boolean, replacement?: AbstractMesh): Mesh;
@@ -124,13 +139,15 @@ function sideTurned(this: Mesh, material: Material, effectiveMesh?: AbstractMesh
  */
 function turnedDeterminant(this: AbstractMesh & Determined): number {
   const own = (Object.getPrototypeOf(this) as Determined)._getWorldMatrixDeterminant.call(this);
-  return drawsUndeformed || (this._masterMesh && turnedItself(this._masterMesh)) || !turnedItself(this) ? own : -own;
+  return drawsUndeformed || (this._masterMesh && turningCage(this._masterMesh)) || !turningCage(this) ? own : -own;
 }
 /** Has the draws of `mesh` by programs with the cage turn its winding round, for a `cage` that mirrors it, or no longer. */
 export function setMeshWindingTurned(mesh: AbstractMesh, cage: LatticeBinding, turned: boolean): void {
-  if (turned === (turnedBy.get(mesh) === cage)) return;
-  if (!turned) { turnedBy.delete(mesh); return; }
-  turnedBy.set(mesh, cage);
+  let turn = turns.get(mesh);
+  if (turned === (turn?.cage === cage)) return;
+  if (!turned) { turn!.cage = undefined; return; }
+  if (!turn) turns.set(mesh, turn = { under: false, origin: null, parent: null, marks: -1 });
+  turn.cage = cage; turn.marks = -1;
   (mesh as unknown as Determined)._getWorldMatrixDeterminant = turnedDeterminant;
   // An instance is drawn by its source, alone or in its batch.
   const drawn = ((mesh as InstancedMesh).sourceMesh ?? mesh) as unknown as Draws;
@@ -141,13 +158,15 @@ export function setMeshWindingTurned(mesh: AbstractMesh, cage: LatticeBinding, t
 function latticeState(binding: LatticeBinding | undefined, mesh: AbstractMesh | undefined): number {
   return !binding?.active ? 0 : meshWindingTurned(mesh!) ? 2 : 1;
 }
+/** `meshLatticeBinding` for a draw, without its walk for a mesh whose winding a cage turns. */
+const drawnCage = (mesh: AbstractMesh | undefined) => (mesh && turningCage(mesh)) ?? meshLatticeBinding(mesh);
 export function bindMeshLatticeDeformer(effect: Effect, mesh?: AbstractMesh): void {
-  const binding = meshLatticeBinding(mesh);
+  const binding = drawnCage(mesh);
   effect.setFloat("hapticLatticeEnabled", latticeState(binding, mesh));
   if (binding?.active) binding.bindEffect(effect);
 }
 export function bindMeshLatticeDeformerBuffer(buffer: UniformBuffer, mesh?: AbstractMesh): void {
-  const binding = meshLatticeBinding(mesh);
+  const binding = drawnCage(mesh);
   buffer.updateFloat("hapticLatticeEnabled", latticeState(binding, mesh));
   if (binding?.active) binding.bindBuffer(buffer);
 }

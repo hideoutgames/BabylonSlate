@@ -369,6 +369,54 @@ describe("the winding of a mesh under a cage that mirrors", () => {
     expect([turned(mesh), turned(lod), turned(mesh, instance)]).toEqual([false, false, false]);
   });
 
+  it("follows a part whose group leaves the component and comes back, and one moved under another group", () => {
+    const { root, mesh, scene } = fixture();
+    const outer = new TransformNode("outer", scene), inner = new TransformNode("inner", scene);
+    outer.parent = root; inner.parent = outer; mesh.parent = inner;
+    setMeshLatticeDeformer(root, MIRRORED);
+    const settle = () => { scene.incrementRenderId(); flushSceneLatticeDeformers(scene); return [turned(mesh), enabled(mesh)]; };
+    expect(settle()).toEqual([true, 2]);
+    outer.parent = null;
+    expect(settle()).toEqual([false, 0]);
+    outer.parent = root;
+    expect(settle()).toEqual([true, 2]);
+    const between = new TransformNode("between", scene); between.parent = root;
+    outer.parent = between;
+    expect(settle()).toEqual([true, 2]);
+    between.parent = null;
+    expect(settle()).toEqual([false, 0]);
+    // Moved itself, it needs no frame in between.
+    mesh.parent = root;
+    expect([turned(mesh), enabled(mesh)]).toEqual([true, 2]);
+  });
+
+  it("walks the parents of no instance to answer for the winding of a hundred, frame after frame", () => {
+    const { root, mesh, scene } = fixture();
+    const group = new TransformNode("group", scene); group.parent = root;
+    const instances = Array.from({ length: 100 }, (_, index) => { const instance = mesh.createInstance(`i${index}`); instance.parent = group; return instance; });
+    setMeshLatticeDeformer(root, MIRRORED);
+    // A walk from an instance goes through the group: its parent is read once per walk.
+    const above = vi.spyOn(group, "parent", "get");
+    /** One frame's asks: each instance once to batch it, and once more by a draw and a bind of its own. */
+    const frame = () => {
+      scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
+      above.mockClear();
+      for (const instance of instances) {
+        expect(instance._getWorldMatrixDeterminant()).toBeLessThan(0);
+        expect(turned(mesh, instance)).toBe(true);
+        expect(enabled(instance)).toBe(2);
+      }
+      return above.mock.calls.length;
+    };
+    // The first frame resolves each once; those after it none.
+    expect(frame()).toBe(100);
+    expect([frame(), frame(), frame()]).toEqual([0, 0, 0]);
+    group.parent = null; group.parent = root;
+    instances[7]!.parent = root;
+    expect(frame()).toBeLessThanOrEqual(100);
+    expect(frame()).toBe(0);
+  });
+
   it("keeps one shared answer on every mesh a cage once turned: taking it off again would slow every read of the mesh", () => {
     const { root, mesh, scene } = fixture();
     const other = MeshBuilder.CreateBox("other", { size: 1 }, scene); other.material = mesh.material; other.parent = root;
