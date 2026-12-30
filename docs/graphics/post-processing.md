@@ -8,10 +8,10 @@ Open **Project Settings > Rendering > Post-Processing**. New 3D projects start w
 
 | Effect | Settings | Description |
 | --- | --- | --- |
-| **Ambient Occlusion** | **Occlusion Radius**, **Occlusion Strength**, **Occlusion Distance**, **Occlusion Resolution Scale**, **Occlusion Samples** | Darkens creases and contact points between PBR surfaces, most of all in shade: a surface in direct light keeps most of its light. |
-| **Real-Time Reflections** | **Reflection Resolution Scale**, **Reflection Steps**, **Reflection Distance**, **Reflection Thickness**, **Reflection Strength** | Reflects visible objects on lit surfaces whose Material has **Metallic** above 0 or **Specular** above 0.5; unlit surfaces never reflect. It applies in PBR and CEL alike. Environment lighting still covers what is off screen. Built-in water keeps its own [Water Reflections](water.md#water-quality) instead. |
+| **Ambient Occlusion** | **Occlusion Radius** (50), **Occlusion Strength** (1), **Occlusion Distance** (10,000), **Occlusion Resolution Scale** (0.5), **Occlusion Samples** (16) | Darkens creases and contact points between PBR surfaces, most of all in shade: a surface in direct light keeps most of its light. Radius is how far around a point it looks, and it fades out towards Distance from the camera, both in centimetres. A new 3D project has a Strength of 1.2. |
+| **Real-Time Reflections** | **Reflection Resolution Scale** (0.5), **Reflection Steps** (32), **Reflection Distance** (5,000), **Reflection Thickness** (20), **Reflection Strength** (1) | Reflects visible objects on lit surfaces whose Material has **Metallic** above 0 or **Specular** above 0.5; unlit surfaces never reflect. It applies in PBR and CEL alike. Distance is how far a reflected ray looks and Thickness how deep it takes objects to be, both in centimetres. Environment lighting still covers what is off screen. Built-in water keeps its own [Water Reflections](water.md#water-quality) instead. |
 | **Volumetric Fog** | See [Sky and Fog](sky-and-fog.md#volumetric-fog) | Fog lit by scene lights. |
-| **Bloom** | **Bloom Threshold** (0.9), **Bloom Weight** (0.15), **Bloom Kernel** (64), **Bloom Scale** (0.5) | Glow around surfaces brighter than the Threshold. A new 3D project has a Threshold of 1: plain white does not glow, and anything brighter does. In CEL and **Display Space** nothing is brighter than white, so a Threshold of 1 or more shows no glow there. |
+| **Bloom** | **Bloom Threshold** (0.9), **Bloom Weight** (0.15), **Bloom Kernel** (64), **Bloom Scale** (0.5) | Glow around surfaces brighter than the Threshold. A new 3D project has a Threshold of 1, a Weight of 0.12, a Kernel of 96 and a Scale of 0.25. At that Threshold plain white does not glow, and anything brighter does. In CEL and **Display Space** nothing is brighter than white, so a Threshold of 1 or more shows no glow there. |
 | **Vignette** | **Vignette Weight** (1.5), **Vignette Color** (black) | Darkens the frame edges. |
 | **Color Grading** | **LUT Texture** | Remaps final colors through a lookup table. |
 | **FSR Upscaling** | **Render Scale** (0.67), **Sharpness** (0.2) | Renders at a lower resolution, then upscales and sharpens with AMD FSR 1. In Play with Scene Layers on a high-density screen, it upscales to the view's size and the result is stretched to the device's pixels; Scene Layers stay at the device's resolution. Stays off while **Upscaling** is **Pixelated**, even when a scene turns it on. |
@@ -34,7 +34,7 @@ A scene can change any project effect for itself, such as turning off Volumetric
 2. Expand **Post-Processing**. Each field shows the project value it follows. To find one, type part of its name in **Filter Properties**, with several words in any order: only the fields that match stay, and a setting of an effect that is off leads you to the switch of that effect. When no single field holds every word but the fields of a section do together, such as **vignette bloom**, the whole section shows.
 3. Edit a field to change it for this scene only. It gets its full color and a **Reset** button, which makes it follow the project again.
 
-A number or color you change, such as **Bloom Weight**, shows in the Scene view as you change it. Turning an effect on or off, picking another mode or LUT, or changing **Occlusion Samples**, **Volumetric Steps**, **Volumetric Light Limit**, **Bloom Kernel** or **Bloom Scale** shows **Updating Rendering** for a moment.
+A number or color you change, such as **Bloom Weight**, shows in the Scene view as you change it. Turning an effect on or off, picking another mode or LUT, or changing **Occlusion Samples**, **Reflection Steps**, **Volumetric Steps**, **Volumetric Light Limit**, **Bloom Kernel**, **Bloom Scale**, the **Render Scale** of FSR Upscaling or the **Resolution Scale** of occlusion, reflections or volumetric fog shows **Updating Rendering** for a moment.
 
 Fields you do not override keep following Project Settings, so later project changes still reach the scene. A scene that turns an effect on or off hides or shows that effect's settings, whatever the project says. Scripts that change effects for the session apply on top of the scene's overrides.
 
@@ -61,14 +61,14 @@ Post-processing cost follows the **Post-Processing** group in **Engine Settings 
 | High | 1 | High | On | On | On | Reduced | Reduced |
 | Ultra | 1 | High | On | On | On | Full | Reduced |
 
-An **Allow** switch never turns an effect on; the effect also has to be on in **Post-Processing**. **Post-Processing Resolution Scale** applies to passes marked **Scalable**.
+An **Allow** switch never turns an effect on; the effect also has to be on in **Post-Processing**. **Post-Processing Resolution Scale** applies to passes marked **Scalable**, and multiplies the Resolution Scale of occlusion, reflections and volumetric fog, which never draw below a quarter of the view's width and height.
 
 The two **Detail** settings choose how much of an effect's work the level runs. **Full** runs what the project asks for. **Reduced** keeps the effect's look while doing less:
 
 | Setting | Reduced |
 | --- | --- |
 | **Ambient Occlusion Detail** | Two thirds of **Occlusion Samples** (the default 16 become 11), smoothed by one blur pass instead of two. |
-| **Volumetric Detail** | Half of **Volumetric Steps** (the default 24 become 12), at half the **Volumetric Resolution Scale**. Every level uses it, since **Full** costs more and hardly looks different. |
+| **Volumetric Detail** | Half of **Volumetric Steps** (the default 24 become 12), at half the **Volumetric Resolution Scale**, but never below a quarter of the view's width and height. Every level uses it, since **Full** costs more and hardly looks different. |
 
 The project's own values keep their meaning: a level scales them, so raising **Occlusion Samples** raises them on every level.
 
