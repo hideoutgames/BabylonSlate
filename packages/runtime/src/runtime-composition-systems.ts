@@ -686,6 +686,7 @@ export function createParticleEffects(rt: RuntimeComposition, options: RuntimeDr
     findActor: (guid) => rt.world.findActor(guid),
     knowsParticleSystem: (guid) => catalog.length === 0 || systems.has(guid),
     spawnEngineActor: (spawn) => rt.actors.spawnEngine(spawn),
+    hasEnded: (actorGuid, componentGuid) => rt.particles.hasEnded(actorGuid, componentGuid),
     destroyActor: (actor) => {
       const world = rt.world;
       const queued = world.isSpawnQueued(actor);
