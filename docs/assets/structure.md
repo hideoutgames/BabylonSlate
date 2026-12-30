@@ -26,6 +26,7 @@ Double-tap a Structure to open it.
 | Enum Type, Record Type | For an **Enum** or **Structure / Data Definition** field: which Enum, Structure or Data Definition it uses. |
 | Container | **Single**, **Array** or **Map**. A Map also asks for a **Key Type**. Changing it empties the field's default. |
 | Loading | For Asset and Class fields. **Hard (Load With Owner)**, the default, loads with the object that holds it; **Soft (Load on Demand)** loads on first use. Make and Break draw a Soft field's pin dashed. See [Soft and Hard assets](../scripting/variables.md#soft-and-hard-assets). |
+| Unit | For Int, Float and Vector fields. A unit, such as **Pixels**, shown after the value wherever the field is edited. The value is unchanged. **None** by default. |
 | Default | The field's starting value. The editor depends on the type. An Array lists its items and a Map its entries, with **Add Item** or **Add Entry**. |
 
 ## Notes
