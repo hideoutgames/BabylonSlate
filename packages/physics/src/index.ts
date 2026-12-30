@@ -70,7 +70,6 @@ export {
   foldHeightFieldMirror,
   scaleColliderShape,
   rotateQuatVec,
-  multiplyQuat,
   quatToPlanarAngle,
   type ColliderLocalTransform,
 } from "./collider-bake";

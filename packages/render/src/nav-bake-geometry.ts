@@ -5,6 +5,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import {
+  multiplyQuatsRaw,
   composeAffineTransform,
   decomposeAffineTransform,
   identitySerializedTransform,
@@ -35,7 +36,6 @@ import {
   bakeColliderLocal,
   colliderAffectsNavigation,
   meshAffectsNavigation,
-  multiplyQuat,
   parseColliderProperties,
   placedShape2DCollider,
   quatToPlanarAngle,
@@ -170,7 +170,7 @@ function actorWorldPose(
     if (!parent) break;
     const parentLocal = runtimeTransform(parent.transform);
     multiplyAffineTransforms(matrix, composeAffineTransform(parentLocal), matrix);
-    reference = multiplyQuat(parentLocal.rotation, reference);
+    reference = multiplyQuatsRaw(parentLocal.rotation, reference);
     signs.x *= parentLocal.scale.x;
     signs.y *= parentLocal.scale.y;
     signs.z *= parentLocal.scale.z;

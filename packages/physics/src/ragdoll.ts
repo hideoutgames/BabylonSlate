@@ -1,6 +1,6 @@
-import { parseRagdollProperties, type RagdollBonePose, type RagdollProperties } from "@haptic/core";
+import { multiplyQuatsRaw, parseRagdollProperties, type RagdollBonePose, type RagdollProperties } from "@haptic/core";
 import type { PhysicsBackend } from "./backend";
-import { multiplyQuat, rotateQuatVec } from "./collider-bake";
+import { rotateQuatVec } from "./collider-bake";
 import { normalizedPhysicsPose } from "./collider-validation";
 import type { BodyVelocity, ColliderDesc, ConstraintDesc, PhysicsTransform, Quat, RigidBodyDesc, Vec3 } from "./types";
 
@@ -108,7 +108,7 @@ export class RagdollPhysics {
       const joint: ConstraintDesc | undefined = parent ? {
         id: `${bodyId}:joint`, kind: "ballSocket", bodyAId: parent.bodyId, bodyBId: bodyId,
         anchorA: rotateQuatVec(inverse(parent.bone.rotation), subtract(bone.position, parent.bone.position)), anchorB: zero(),
-        frameA: multiplyQuat(inverse(parent.bone.rotation), bone.rotation), frameB: identity(),
+        frameA: multiplyQuatsRaw(inverse(parent.bone.rotation), bone.rotation), frameB: identity(),
         angularLimits: { min: { x: -angle, y: -angle, z: -angle }, max: { x: angle, y: angle, z: angle } },
         collideConnected: false,
       } : undefined;

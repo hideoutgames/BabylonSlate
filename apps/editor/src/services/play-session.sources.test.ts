@@ -9,6 +9,11 @@ import type { PlayAssetSourceLoader } from "./play-session-types";
 
 vi.mock("@haptic/render", async (importOriginal) => ({ ...(await importOriginal<typeof import("@haptic/render")>()), createEngine: vi.fn() }));
 
+vi.mock("@haptic/runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@haptic/runtime")>();
+  return { ...actual, createSourceScopes: (await import("@haptic/runtime/test-support/asset-source-cases")).watchSourceScopes(actual.createSourceScopes) };
+});
+
 const registry = { getByGuid: (guid: string) => SOURCE_ASSETS[guid] && { path: `assets/${guid}.hasset`, header: { guid, ...SOURCE_ASSETS[guid] } } } as unknown as Parameters<typeof describePlayAssetsForMessage>[0];
 
 describe("the assets a game in Play loads", () => {
@@ -35,7 +40,8 @@ describe("the assets a game in Play loads", () => {
       sceneAssetGuid: "world", scene, scripts: [],
       acquireAssetSources: load,
       acquireSceneSources: async (guid, request) => ({ ...await load([guid], request), scene, audioReverb: null }),
-      getAssetLoadState: (guid) => stage.live().includes(guid) ? "ready" : "unloaded",
+      getAssetLoadState: (guid) => stage.loadState(guid),
+      onAssetFailuresForgotten: (listener) => { stage.failuresForgotten = listener; return () => { stage.failuresForgotten = () => {}; }; },
       initialSourcesCurrent: () => !stage.savedSinceStart,
       releaseInitialSources: () => { stage.log.push("free first"); },
     });

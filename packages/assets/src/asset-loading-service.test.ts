@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AssetLoadingService,
   type AssetCatalogRecord,
@@ -207,6 +207,34 @@ describe("project asset loading", () => {
     expect(await scope.acquire("scene")).toBe("scene");
     expect(service.getLoadState("scene")).toBe("ready");
     service.dispose();
+  });
+
+  it("says once that it no longer answers failed, when the failure is trimmed", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service } = setup([catalog("scene", ["texture"]), catalog("texture"), catalog("other")], async (asset) => {
+        if (asset.id === "texture") throw new Error("Corrupt image");
+        return { value: asset.id };
+      });
+      const forgotten = vi.fn(() => { expect([service.getLoadState("scene"), service.getLoadState("texture")]).toEqual(["unloaded", "unloaded"]); });
+      const stop = service.onFailuresForgotten(forgotten);
+      const other = service.createScope("other"), scope = service.createScope("scene instance");
+      await other.acquire("other");
+      other.dispose();
+      await vi.advanceTimersByTimeAsync(5_000);
+      // What it lets go of otherwise is no failure.
+      expect(forgotten).not.toHaveBeenCalled();
+      await expect(scope.acquire("scene")).rejects.toMatchObject({ code: "load" });
+      scope.dispose();
+      expect(service.getLoadState("scene")).toBe("failed");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(forgotten).toHaveBeenCalledTimes(1);
+      stop();
+      await expect(service.createScope("again").acquire("scene")).rejects.toMatchObject({ code: "load" });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(forgotten).toHaveBeenCalledTimes(1);
+      service.dispose();
+    } finally { vi.useRealTimers(); }
   });
 
   it("reports root readiness only after required dependencies finish and preserves a surviving waiter on cancellation", async () => {

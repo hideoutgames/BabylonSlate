@@ -6,6 +6,11 @@ import { describeAssetSources, SOURCE_ASSETS } from "@haptic/runtime/test-suppor
 import { loadGameFromFiles } from "./artifact";
 import { startPlayer } from "./boot";
 
+vi.mock("@haptic/runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@haptic/runtime")>();
+  return { ...actual, createSourceScopes: (await import("@haptic/runtime/test-support/asset-source-cases")).watchSourceScopes(actual.createSourceScopes) };
+});
+
 beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(() => { document.body.replaceChildren(); });
 
@@ -35,10 +40,11 @@ describe("the assets a game in the player loads", () => {
     };
     game.acquireAssets = load;
     let changed: (() => void) | undefined;
+    stage.failuresForgotten = () => changed?.();
     game.onSourcesChanged = (listener) => { changed = listener; return () => { changed = undefined; }; };
     game.acquireScene = async (guid, request) => ({ ...await load([guid], request), scene });
     game.releaseStartup = () => { stage.log.push("free first"); };
-    vi.spyOn(game.assets, "getLoadState").mockImplementation((guid) => guid === "world" || stage.live().includes(guid) ? "ready" : "unloaded");
+    vi.spyOn(game.assets, "getLoadState").mockImplementation((guid) => guid === "world" ? "ready" : stage.loadState(guid));
     const canvas = document.createElement("canvas");
     document.body.append(canvas);
     vi.spyOn(rendering, "createGameEngine").mockReturnValue(stage.view as unknown as rendering.EngineHandle);

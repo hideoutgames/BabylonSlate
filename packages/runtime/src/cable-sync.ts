@@ -1,7 +1,8 @@
-import { CableSimulation, cablePropertiesEqual, parseCableProperties, type CableProperties, type Transform } from "@haptic/core";
+import { CableSimulation, cablePropertiesEqual, parseCableProperties, type CableProperties } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend, SphereSweepQuery, PhysicsTransform } from "@haptic/physics";
+import { transformPointInPlace } from "./actor-world-transform";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { springArmSocketOffset } from "./spring-arm-socket";
 
@@ -89,13 +90,13 @@ export class CableWorldSync implements RuntimeSubsystem {
       }
       const properties = state.properties;
       if (!properties.enabled || actor.sceneLayerId || !this.host.eligible(actor)) continue;
-      if (!worldPoint(this.host.world, actor, component, ZERO, state.start, state.startLocal)) continue;
+      if (!cableWorldPoint(this.host.world, actor, component, ZERO, state.start, state.startLocal)) continue;
       const target = properties.targetActorId ? this.host.world.findActor(properties.targetActorId) : actor;
       const liveTarget = target && !target.destroyed && !target.sceneLayerId ? target : actor;
       const targetComponent = properties.targetComponentId
         ? findComponent(liveTarget, properties.targetComponentId)
         : properties.targetActorId ? null : component;
-      if (!worldPoint(this.host.world, liveTarget, targetComponent, properties.endPosition, state.end, state.endLocal)) continue;
+      if (!cableWorldPoint(this.host.world, liveTarget, targetComponent, properties.endPosition, state.end, state.endLocal)) continue;
       state.startSlot = this.host.slot(actor) ?? -1;
       state.endSlot = this.host.slot(liveTarget) ?? -1;
       let anchorsChanged = state.sentAnchors[0] !== state.startSlot || state.sentAnchors[1] !== state.endSlot;
@@ -165,14 +166,20 @@ function findComponent(actor: Actor, id: string): ActorComponent | null {
   return null;
 }
 
-/** Transform a point through actual TRS ancestry without per-tick matrix allocation. */
-function worldPoint(world: World, actor: Actor, component: ActorComponent | null, point: readonly number[], out: [number, number, number], local: [number, number, number]): boolean {
+/** The finite numbers' ends: comparing with them, false for NaN too, allocates in no tier, where V8's middle one allocates what it hands to `Number.isFinite`. */
+const HIGHEST = Number.MAX_VALUE, LOWEST = -Number.MAX_VALUE;
+
+/**
+ * Transform a point through actual TRS ancestry without per-tick matrix allocation: into `local` in the actor's space and
+ * `out` in the world's. False where the chain is not live or not finite, and `out` then holds nothing to use.
+ */
+export function cableWorldPoint(world: World, actor: Actor, component: ActorComponent | null, point: readonly number[], out: [number, number, number], local: [number, number, number]): boolean {
   out[0] = point[0]!; out[1] = point[1]!; out[2] = point[2]!;
   let current = component;
   let depth = 0;
   while (current) {
     if (++depth > 128) return false;
-    transformPoint(current.transform, out);
+    transformPointInPlace(current.transform, out);
     const parentId = current.parentId;
     current = parentId ? findComponent(actor, parentId) : null;
     const socket = current ? springArmSocketOffset(current) : null;
@@ -182,23 +189,12 @@ function worldPoint(world: World, actor: Actor, component: ActorComponent | null
   let owner: Actor | undefined = actor;
   while (owner) {
     if (++depth > 256 || owner.destroyed) return false;
-    transformPoint(owner.transform, out);
+    transformPointInPlace(owner.transform, out);
     const parentId = owner.getVariable("parentId");
     owner = typeof parentId === "string" ? world.findActor(parentId) : undefined;
   }
-  return Number.isFinite(out[0]) && Number.isFinite(out[1]) && Number.isFinite(out[2]);
-}
-
-function transformPoint(transform: Transform, point: [number, number, number]): void {
-  const x = point[0] * transform.scale.x, y = point[1] * transform.scale.y, z = point[2] * transform.scale.z;
-  const q = transform.rotation;
-  const ix = q.w * x + q.y * z - q.z * y;
-  const iy = q.w * y + q.z * x - q.x * z;
-  const iz = q.w * z + q.x * y - q.y * x;
-  const iw = -q.x * x - q.y * y - q.z * z;
-  point[0] = transform.position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
-  point[1] = transform.position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
-  point[2] = transform.position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
+  const x = out[0], y = out[1], z = out[2];
+  return x >= LOWEST && x <= HIGHEST && y >= LOWEST && y <= HIGHEST && z >= LOWEST && z <= HIGHEST;
 }
 
 const NO_TRIGGERS = { includeTriggers: false } as const;

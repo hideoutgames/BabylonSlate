@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import {
+  multiplyQuatsRaw,
   AFFINE_SHEAR_TOLERANCE,
   composeAffineTransform,
+  createAffineTransform,
+  decomposeAffineTransform,
+  invertAffineTransform,
   multiplyAffineTransforms,
   type AffineTransform,
   type Quat,
@@ -15,10 +19,12 @@ import {
   composeActorWorldTransforms,
   composeParentChildTransform,
   actorGuidIndex,
-  multiplyQuaternion,
   relativeTransform,
+  rotateVector,
+  transformPointInPlace,
   WorldTransformComposer,
 } from "./actor-world-transform";
+import { rawTransforms, sameBits } from "./testing/raw-transforms";
 
 type Node = { parent: number; transform: Transform };
 
@@ -80,7 +86,7 @@ const signedScale = fc.tuple(fc.double({ min: 0.25, max: 3, noNaN: true }), sign
 const position = fc.double({ min: -10, max: 10, noNaN: true });
 const axisAlignedRotation = fc
   .array(fc.constantFrom(...quarterTurns), { maxLength: 3 })
-  .map((turns) => turns.reduce(multiplyQuaternion, { x: 0, y: 0, z: 0, w: 1 }));
+  .map((turns) => turns.reduce(multiplyQuatsRaw, { x: 0, y: 0, z: 0, w: 1 }));
 const component = fc.double({ min: -1, max: 1, noNaN: true });
 const anyRotation = fc
   .tuple(component, component, component, component)
@@ -298,5 +304,111 @@ describe("relativeTransform", () => {
       }),
       { numRuns: 200 },
     );
+  });
+});
+
+/** The poses' own arithmetic before they took core's, by which each caller below is held to its former numbers. */
+const former = {
+  rotate({ x, y, z, w }: Quat, v: Transform["position"]): Transform["position"] {
+    const ix = w * v.x + y * v.z - z * v.y;
+    const iy = w * v.y + z * v.x - x * v.z;
+    const iz = w * v.z + x * v.y - y * v.x;
+    const iw = -x * v.x - y * v.y - z * v.z;
+    return { x: ix * w + iw * -x + iy * -z - iz * -y, y: iy * w + iw * -y + iz * -x - ix * -z, z: iz * w + iw * -z + ix * -y - iy * -x };
+  },
+  multiply(a: Quat, b: Quat): Quat {
+    return {
+      x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+      y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+      z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+      w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    };
+  },
+  inverse({ x, y, z, w }: Quat): Quat {
+    const lengthSquared = x * x + y * y + z * z + w * w;
+    return lengthSquared === 0 ? { x: 0, y: 0, z: 0, w: 1 } : { x: -x / lengthSquared, y: -y / lengthSquared, z: -z / lengthSquared, w: w / lengthSquared };
+  },
+  compose(parent: Transform, local: Transform): Transform {
+    const { x: sx, y: sy, z: sz } = parent.scale, r = local.rotation;
+    if ((sx === sy && sy === sz) || (r.x === 0 && r.y === 0 && r.z === 0)) {
+      const turned = former.rotate(parent.rotation, { x: local.position.x * sx, y: local.position.y * sy, z: local.position.z * sz });
+      return {
+        position: { x: parent.position.x + turned.x, y: parent.position.y + turned.y, z: parent.position.z + turned.z },
+        rotation: former.multiply(parent.rotation, r),
+        scale: { x: sx * local.scale.x, y: sy * local.scale.y, z: sz * local.scale.z },
+      };
+    }
+    const out = blank();
+    decomposeAffineTransform(multiplyAffineTransforms(composeAffineTransform(local), composeAffineTransform(parent)), former.multiply(parent.rotation, r), out,
+      { x: sx * local.scale.x, y: sy * local.scale.y, z: sz * local.scale.z });
+    return out;
+  },
+  relative(parent: Transform, world: Transform): Transform | null {
+    const { x: sx, y: sy, z: sz } = parent.scale, inverse = former.inverse(parent.rotation);
+    if (sx === sy && sy === sz) {
+      const offset = former.rotate(inverse, { x: world.position.x - parent.position.x, y: world.position.y - parent.position.y, z: world.position.z - parent.position.z });
+      return {
+        position: { x: offset.x / sx, y: offset.y / sx, z: offset.z / sx },
+        rotation: former.multiply(inverse, world.rotation),
+        scale: { x: world.scale.x / sx, y: world.scale.y / sx, z: world.scale.z / sx },
+      };
+    }
+    const inverted = createAffineTransform();
+    if (!invertAffineTransform(composeAffineTransform(parent), inverted)) return null;
+    const out = blank();
+    decomposeAffineTransform(multiplyAffineTransforms(composeAffineTransform(world), inverted), former.multiply(inverse, world.rotation), out,
+      { x: world.scale.x * sx, y: world.scale.y * sy, z: world.scale.z * sz });
+    return out;
+  },
+  /** The cables' and the dynamic mesh collision's, before they shared one: the position first in each sum. */
+  point({ position: p, rotation: q, scale }: Transform, point: Transform["position"]): Transform["position"] {
+    const x = point.x * scale.x, y = point.y * scale.y, z = point.z * scale.z;
+    const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x, iw = -q.x * x - q.y * y - q.z * z;
+    return { x: p.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y, y: p.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z, z: p.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x };
+  },
+};
+const blank = (): Transform => ({ position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+
+describe("the poses' numbers, to the last bit as they were", () => {
+  it.each([["a uniform", true], ["a sheared", false]])("composes under %s parent and takes the pose back", (_name, uniform) => {
+    const raw = rawTransforms(uniform ? 41 : 43);
+    let taken = 0;
+    for (let index = 0; index < 5_000; index += 1) {
+      const parent = raw.transform(uniform), local = raw.transform();
+      if (!sameBits(composeParentChildTransform(parent, local), former.compose(parent, local))) throw new Error(`Composition ${index} changed`);
+      const now = relativeTransform(parent, local), was = former.relative(parent, local);
+      if (now === null || was === null) expect(now).toBe(was);
+      else if (sameBits(now, was)) taken += 1;
+      else throw new Error(`Relative pose ${index} changed`);
+    }
+    expect(taken).toBeGreaterThan(4_000);
+  });
+
+  it("turns a vector", () => {
+    const raw = rawTransforms(47);
+    for (let index = 0; index < 5_000; index += 1) {
+      const rotation = raw.rotation(), vector = raw.vector(200);
+      if (!sameBits(rotateVector(rotation, vector), former.rotate(rotation, vector))) throw new Error(`Vector ${index} changed`);
+    }
+  });
+
+  it("takes a point through a transform", () => {
+    const raw = rawTransforms(53);
+    for (let index = 0; index < 5_000; index += 1) {
+      const through = raw.transform(index % 4 === 0), point = raw.vector(200), tuple: [number, number, number] = [point.x, point.y, point.z];
+      transformPointInPlace(through, tuple);
+      if (!sameBits(tuple, former.point(through, point))) throw new Error(`Point ${index} changed`);
+    }
+  });
+});
+
+describe("transformPointInPlace", () => {
+  it("scales a point, then turns it, then moves it", () => {
+    // A quarter turn about Y takes +X to -Z.
+    const point: [number, number, number] = [3, 4, 0];
+    transformPointInPlace(transform([10, 20, 30], { x: 0, y: S, z: 0, w: S }, [2, 1, 1]), point);
+    expect(point[0]).toBeCloseTo(10);
+    expect(point[1]).toBeCloseTo(24);
+    expect(point[2]).toBeCloseTo(24);
   });
 });

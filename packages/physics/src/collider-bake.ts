@@ -1,3 +1,4 @@
+import { multiplyQuatsRaw, rotateVectorByUnitRawInto } from "@haptic/core";
 import type { ColliderShape, Quat, Vec3 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 
@@ -12,24 +13,7 @@ export function identityQuat(): Quat {
 }
 
 export function rotateQuatVec(rotation: Quat, offset: Vec3): Vec3 {
-  const { x, y, z, w } = rotation;
-  const tx = 2 * (y * offset.z - z * offset.y);
-  const ty = 2 * (z * offset.x - x * offset.z);
-  const tz = 2 * (x * offset.y - y * offset.x);
-  return {
-    x: offset.x + w * tx + (y * tz - z * ty),
-    y: offset.y + w * ty + (z * tx - x * tz),
-    z: offset.z + w * tz + (x * ty - y * tx),
-  };
-}
-
-export function multiplyQuat(a: Quat, b: Quat): Quat {
-  return {
-    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-  };
+  return rotateVectorByUnitRawInto(rotation, offset.x, offset.y, offset.z, { x: 0, y: 0, z: 0 });
 }
 
 export function isIdentityQuat(rotation: Quat | undefined): boolean {
@@ -228,7 +212,7 @@ export function foldHeightFieldMirror(scale: Vec3, rotation: Quat): { scale: Vec
   if (!(scale.x * scale.z < 0)) return { scale, rotation };
   return {
     scale: { x: -scale.x, y: -scale.y, z: scale.z },
-    rotation: normalizedPhysicsPose({ position: { x: 0, y: 0, z: 0 }, rotation: multiplyQuat(rotation, HALF_TURN_Z) }).rotation,
+    rotation: normalizedPhysicsPose({ position: { x: 0, y: 0, z: 0 }, rotation: multiplyQuatsRaw(rotation, HALF_TURN_Z) }).rotation,
   };
 }
 

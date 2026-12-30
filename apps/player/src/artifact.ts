@@ -328,9 +328,14 @@ export async function loadGameFromFiles(
 
   const sourceListeners = new Set<() => void>();
   let notificationPending = false;
+  const notifySourcesChanged = () => {
+    if (notificationPending) return;
+    notificationPending = true;
+    queueMicrotask(() => { notificationPending = false; for (const listener of sourceListeners) listener(); });
+  };
   function evict(entry: GameAssetIndexEntry, retained: Uint8Array): void {
     if (payloads.get(entry.guid) !== retained) return;
-    if (!notificationPending) { notificationPending = true; queueMicrotask(() => { notificationPending = false; for (const listener of sourceListeners) listener(); }); }
+    notifySourcesChanged();
     payloads.delete(entry.guid);
     if (entry.type === "CompiledScript") {
       const index = scripts.findIndex(script => script.assetGuid === entry.ownerGuid && script.classId === entry.classId);
@@ -428,6 +433,7 @@ export async function loadGameFromFiles(
     const [buffer] = await Promise.all([source.arrayBuffer(), gltfGeometryDecodersReady()]);
     return cookComplexCollisionMesh(new Uint8Array(buffer), modelPayloads.get(guid));
   };
+  service.onFailuresForgotten(notifySourcesChanged);
   game.onSourcesChanged = listener => { sourceListeners.add(listener); return () => { sourceListeners.delete(listener); }; };
   game.getReadMetrics = () => ({ ...readMetrics });
   function acquireCollision(scope: AssetLoadScope, id: string, model: { source: Blob; payload: ModelPayload }, signal?: AbortSignal, priority: AssetLoadPriority = "gameplay") {

@@ -6,6 +6,7 @@ import {
   createScriptUnion,
   createSourceScopes,
   type AcquireRuntimeScene,
+  type LoadedSources,
   type RuntimeDriver,
   type SourceScope,
 } from "@haptic/runtime";
@@ -15,11 +16,14 @@ import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
 import { formatPlayAsset, PlayAssetPreparationError, playAssetPreparationErrorOf } from "./play-asset-problems";
 import type {
+  PlayAssetSourceLoader,
   PlaySceneSourceLoader,
   PlaySessionOptions,
   PlaySourceCoverage,
   PlaySourcePreparation,
 } from "./play-session-types";
+
+type PlaySourceScope = SourceScope & { coverage: PlaySourceCoverage };
 
 /** What a Play session's source tracker reads from the session. */
 export interface PlaySourceTrackerContext {
@@ -208,7 +212,10 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       if (!queryCache && fallback === "ready") { preparedAssetGuids.add(guid); failedAssets.delete(guid); }
       if (!queryCache && fallback === "failed") failedAssets.add(guid);
       const cached = queryCache ? options.getAssetLoadState?.(guid) : undefined;
-      let state = cached === "ready" && !preparedAssetGuids.has(guid) ? "unloaded" as const : cached ?? fallback;
+      let state = cached ?? fallback;
+      if (cached === "ready" && !preparedAssetGuids.has(guid)) state = "unloaded";
+      // The storage says how the newest load of it goes. One that something holds prepared is ready whatever that comes to.
+      if ((cached === "loading" || cached === "failed") && preparedAssetGuids.has(guid) && !failedAssets.has(guid)) state = "ready";
       if (state === "unloaded" && failedAssets.has(guid)) state = "failed";
       // Whatever another load of it came to, one that a preload prepares is loading, unless something holds it ready.
       if (state !== "ready" && isPreparing(guid)) state = "loading";
@@ -224,7 +231,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
    * which is enough: a sound requires only what is heard (its mixer, attenuation and curves), so that is all a command can
    * share of it.
    */
-  const sourceScopes = createSourceScopes<SourceScope & { coverage: PlaySourceCoverage }>({
+  const sourceScopes = createSourceScopes<PlaySourceScope>({
     closure: (ids, { coverage }) => {
       const closure = new Set<string>();
       const visit = (guid: string) => { if (!closure.has(guid)) { closure.add(guid); coverage.dependencies.get(guid)?.forEach(visit); } };
@@ -235,6 +242,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     isModel: (guid, { coverage }) => coverage.typeOf(guid) === "Model",
     failed: (guid) => failedAssets.has(guid),
     classes: () => scriptUnion.scripts,
+    // After what the game waits for, such as the Scene it is changing to.
+    load: (ids, signal) => loadAssets(ids, { consumer: "what the game still uses", signal, priority: "background" }),
+    loadFailed: (ids, error) => {
+      const { error: reason, assetLabel } = preloadFailure(error, () => describeAssets(ids));
+      console.warn(`[play] What was loaded with ${assetLabel} stays loaded, as a load without the rest failed: ${reason}`);
+    },
   });
   const markSourceReady = (prepared: PlaySourcePreparation) => {
     const scope = preparedSourceScopes.get(prepared);
@@ -265,11 +278,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     });
     if (options.getAssetLoadState) publishAssetStates([...knownAssetGuids], "unloaded", true);
   };
-  const prepareSources = async (
+  /** Prepares what was read for the renderer and the game. Nothing holds it yet. */
+  const loadSources = async (
     prepared: PlaySourcePreparation, signal: AbortSignal, prepare = false,
     priority: import("@haptic/core").RuntimeAssetSchedulerPriority = "gameplay", warm = false,
     onProgress?: (progress: number) => void,
-  ) => {
+  ): Promise<LoadedSources<PlaySourceScope>> => {
     let releaseRender: (() => void) | undefined;
     const scope = { guids: [...(prepared.required ?? [])], ready: false };
     preparedSourceScopes.set(prepared, scope);
@@ -289,13 +303,13 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       signal.throwIfAborted();
       if (prepare) markSourceReady(prepared);
       const { required: holds = new Set<string>(), coverage } = prepared;
-      return sourceScopes.hold({ holds, coverage, current: coverage.current }, () => {
+      return { scope: { holds, coverage, current: coverage.current }, release: () => {
         releaseRender?.();
         releaseRender = undefined;
         prepared.release();
         releaseState();
         publishReleasedSources(prepared.controlsAfterRelease);
-      });
+      } };
     } catch (error) {
       releaseRender?.();
       prepared.release();
@@ -305,6 +319,25 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       throw error;
     }
   };
+  /** Loads `ids` whole, for a preload or for commands that go on without what loaded their assets. Nothing holds it yet. */
+  const loadAssets = async (
+    ids: readonly string[],
+    request: Parameters<PlayAssetSourceLoader>[1],
+    warm = false, prepared?: (share: number) => void,
+  ) => {
+    const sources = await options.acquireAssetSources!([...ids], request);
+    try { return await loadSources(sources, request.signal, true, request.priority, warm, prepared); }
+    catch (error) {
+      // The loader's errors name their assets themselves; what fails after it, in the renderer or the game, names none.
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new PlayAssetPreparationError(reason, { assets: sources.coverage.describe(ids), reason, cause: error });
+    }
+  };
+  // Nothing else may happen in the game for long, and it would go on taking the asset for a damaged one.
+  const stopListening = options.onAssetFailuresForgotten?.(() => {
+    if (!ctx.stopped()) publishAssetStates([...publishedAssetStates].flatMap(([guid, state]) => state === "failed" ? [guid] : []), "unloaded", true);
+  });
+  const prepareSources = async (...load: Parameters<typeof loadSources>) => sourceScopes.hold(await loadSources(...load));
   const acquireScene: AcquireRuntimeScene | undefined = options.acquireSceneSources ? async (guid, request) => {
     publishAssetStates([guid], "loading");
     if (request.stream) streamSceneAssets.set(request.stream.actorGuid, { guid, loadId: request.stream.streamLoadId });
@@ -362,17 +395,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     unavailable: "This Play session has no asset source loader.",
     // A preload is a latent spawn's (Spawn Actor, a Class load): it resolves with the actor's variants compiled.
     load: options.acquireAssetSources ? async ({ preloadId, assetGuids, ownerId, signal, priority, filesRead, prepared }) => {
-      const sources = await options.acquireAssetSources!([...assetGuids], { consumer: ownerId, signal, priority, onProgress: filesRead, onRequired: (guids) => {
+      const loaded = await loadAssets(assetGuids, { consumer: ownerId, signal, priority, onProgress: filesRead, onRequired: (guids) => {
         if (!preparingPreloads.has(preloadId)) return;
         preparingPreloads.set(preloadId, guids);
         publishUnlessReady([...guids], "loading");
-      } });
-      try { return await prepareSources(sources, signal, true, priority, true, prepared); }
-      catch (error) {
-        // The loader's errors name their assets themselves; what fails after it, in the renderer or the game, names none.
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new PlayAssetPreparationError(reason, { assets: sources.coverage.describe(assetGuids), reason, cause: error });
-      }
+      } }, true, prepared);
+      return sourceScopes.hold(loaded);
     } : null,
     failure: (error, { assetGuids }) => preloadFailure(error, () => describeAssets(assetGuids)),
     started: ({ preloadId, assetGuids }) => {
@@ -383,9 +411,10 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     loaded: ({ preloadId, assetGuids }) => { preparingPreloads.delete(preloadId); publishAssetStates(assetGuids, "ready"); },
     failing: ({ assetGuids }) => { for (const guid of assetGuids) if (publishedAssetStates.get(guid) !== "ready") failedAssets.add(guid); },
     dropped: ({ preloadId, assetGuids }) => {
-      const prepared = preparingPreloads.get(preloadId) ?? [];
+      const prepared = [...new Set([...assetGuids, ...preparingPreloads.get(preloadId) ?? []])];
       preparingPreloads.delete(preloadId);
-      if (options.getAssetLoadState) publishAssetStates([...new Set([...assetGuids, ...prepared])], "unloaded", true);
+      if (options.getAssetLoadState) publishAssetStates(prepared, "unloaded", true);
+      else publishUnlessReady(prepared, "unloaded");
     },
     repeated: "ignore",
     waitersFirst: true,
@@ -459,6 +488,8 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     sourceRequests.clear();
     sceneSources?.dispose();
     preloads.dispose();
+    sourceScopes.dispose();
+    stopListening?.();
     preparedScenes.clear();
     preparedSceneReverbs.clear();
     sceneSourceOwners.clear();

@@ -1,6 +1,7 @@
 import type { ActorComponent } from "@haptic/object-model";
 import { prepareColliderShape, type ColliderShape, type Vec3 } from "@haptic/physics";
-import { collisionIndexArray, type DynamicRuntimeMeshGeometry, type Transform } from "@haptic/core";
+import { collisionIndexArray, type DynamicRuntimeMeshGeometry } from "@haptic/core";
+import { transformPointInPlace } from "./actor-world-transform";
 import { componentChain } from "./component-actor-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import { sameDescriptor, transformDescriptor } from "./physics-preparation";
@@ -33,13 +34,13 @@ export class DynamicMeshCollisionCache {
     const chain = componentChain(component);
     const vertexCount = geometry.positions.length / 3;
     const positions = new Float32Array(vertexCount * 3);
-    const point = { x: 0, y: 0, z: 0 };
+    const point: [number, number, number] = [0, 0, 0];
     for (let i = 0; i < vertexCount; i++) {
-      point.x = geometry.positions[i * 3]!; point.y = geometry.positions[i * 3 + 1]!; point.z = geometry.positions[i * 3 + 2]!;
-      for (const entry of chain) transformPoint(point, entry.transform);
-      positions[i * 3] = point.x * actorScale.x;
-      positions[i * 3 + 1] = point.y * actorScale.y;
-      positions[i * 3 + 2] = point.z * actorScale.z;
+      point[0] = geometry.positions[i * 3]!; point[1] = geometry.positions[i * 3 + 1]!; point[2] = geometry.positions[i * 3 + 2]!;
+      for (const entry of chain) transformPointInPlace(entry.transform, point);
+      positions[i * 3] = point[0] * actorScale.x;
+      positions[i * 3 + 1] = point[1] * actorScale.y;
+      positions[i * 3 + 2] = point[2] * actorScale.z;
     }
     // Collapsed triangles have no collision surface. Excluding them keeps a legal
     // render deformation from rejecting the entire native collider transaction.
@@ -58,14 +59,4 @@ export class DynamicMeshCollisionCache {
     this.states.set(geometry, { descriptor, shape });
     return shape;
   }
-}
-
-function transformPoint(point: Vec3, transform: Transform): void {
-  const x = point.x * transform.scale.x, y = point.y * transform.scale.y, z = point.z * transform.scale.z;
-  const q = transform.rotation;
-  const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x;
-  const iw = -q.x * x - q.y * y - q.z * z;
-  point.x = transform.position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
-  point.y = transform.position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
-  point.z = transform.position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
 }

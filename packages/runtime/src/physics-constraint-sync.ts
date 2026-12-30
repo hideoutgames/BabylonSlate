@@ -1,6 +1,6 @@
+import { multiplyQuatsRaw } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import {
-  multiplyQuat,
   parseConstraintProperties,
   rotateQuatVec,
   type ConstraintDesc,
@@ -308,7 +308,7 @@ function describeConstraint(
     return { x: on.position.x + offset.x, y: on.position.y + offset.y, z: on.position.z + offset.z };
   };
   const axis = (on: BodyFrame | undefined, v: Vec3): Vec3 => on ? rotateQuatVec(on.rotation, v) : v;
-  const orient = (on: BodyFrame | undefined, q: Quat): Quat => on ? multiplyQuat(on.rotation, q) : q;
+  const orient = (on: BodyFrame | undefined, q: Quat): Quat => on ? multiplyQuatsRaw(on.rotation, q) : q;
   const base = {
     id, bodyAId, bodyBId,
     // Anchors are authored actor-local points. Orientations are body-local axes;

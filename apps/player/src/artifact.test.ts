@@ -707,7 +707,8 @@ describe("demand-driven exported sources", () => {
     expect(downloads).toHaveLength(2);
   });
 
-  it("does not publish a failed scene dependency and permits a later retry", async () => {
+  it("does not publish a failed scene dependency, says when it forgets the failure, and permits a later retry", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const scene = encoder.encode(JSON.stringify(createDefaultScene()));
     const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
       { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, requiredDependencies: [] },
@@ -726,11 +727,16 @@ describe("demand-driven exported sources", () => {
       const request = { consumer: "stream", signal: new AbortController().signal };
       await expect(game.acquireScene!("b", request)).rejects.toThrow(/texture.*stream/);
       expect(game.scenes.has("b")).toBe(false);
+      expect(game.assets.getLoadState("texture")).toBe("failed");
+      const changed = vi.fn(() => game.assets.getLoadState("texture"));
+      game.onSourcesChanged!(changed);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(changed.mock.results).toEqual([{ type: "return", value: "unloaded" }]);
       missing = false;
       const source = await game.acquireScene!("b", request);
       expect(game.scenes.has("b")).toBe(true);
       source.release();
-    } finally { game.dispose?.(); }
+    } finally { game.dispose?.(); vi.useRealTimers(); }
   });
 
   it("keeps a released Scene's documents: entering it again reads, hashes, parses and normalizes none of them, and finds them pristine", async () => {
