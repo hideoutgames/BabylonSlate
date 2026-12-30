@@ -1,6 +1,6 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import type { UITextInputType } from "@haptic/core";
+import type { UIControl2DProperties, UITextInputType } from "@haptic/core";
 import { clampUIControl2DValue, stepUIControl2DValue, normalizeUIControl2DText, sceneLayerCanvasToLayer, uiControl2DValueAt, type OverlayPointerHit } from "@haptic/core";
 import { uiControl2DMesh, type UIControl2DMesh } from "./ui-controls2d-mesh";
 import type { SceneLayerView } from "./scene-layer-compositor";
@@ -14,7 +14,7 @@ export type SceneLayerControlEvent = {
   layerId: string; actorGuid: string; componentId: string;
   action: "change" | "commit" | "focus" | "blur" | "activate" | "expand" | "collapse";
   value?: number | boolean | string; secondaryValue?: number;
-  /** Numbers a text, so the simulation's answer to it can be told from an earlier one. */
+  /** Numbers a value or text, so the simulation's answer to it can be told from an earlier one. */
   serial?: number;
 };
 type Target = { visual: UIControl2DMesh; layer: SceneLayerView; actorGuid: string; componentId: string };
@@ -39,6 +39,8 @@ export class UIControls2DInput {
   private serial = 0;
   /** The focused field's newest sent text while the simulation has not answered it: anything it says until then is older. */
   private unanswered: { serial: number; text: string } | null = null;
+  /** The same for every other control's newest sent value, as the properties it shows. */
+  private readonly proposed = new WeakMap<UIControl2DMesh, { serial: number; shown: Partial<UIControl2DProperties> }>();
   private editorValue = "";
   private removeSelectionListener: (() => void) | null = null;
   private synchronizingFocus = false;
@@ -98,10 +100,15 @@ export class UIControls2DInput {
   }
 
   private event(target: Target, action: SceneLayerControlEvent["action"], value?: SceneLayerControlEvent["value"], secondaryValue?: number): void {
-    if (typeof value === "string") this.unanswered = { serial: ++this.serial, text: value };
+    if (value !== undefined) this.serial += 1;
+    if (typeof value === "string") this.unanswered = { serial: this.serial, text: value };
+    else if (value !== undefined) {
+      const { value: number, lowerValue, upperValue, checked, selectedIndex } = target.visual.properties;
+      this.proposed.set(target.visual, { serial: this.serial, shown: { value: number, lowerValue, upperValue, checked, selectedIndex } });
+    }
     this.emit({ layerId: target.layer.layerId, actorGuid: target.actorGuid, componentId: target.componentId, action,
       ...(value !== undefined ? { value } : {}), ...(secondaryValue !== undefined ? { secondaryValue } : {}),
-      ...(typeof value === "string" ? { serial: this.serial } : {}) });
+      ...(value !== undefined ? { serial: this.serial } : {}) });
   }
 
   /** Opens or closes a Dropdown's list, and tells the simulation, whose focus navigation walks an open one. */
@@ -302,8 +309,14 @@ export class UIControls2DInput {
     if (this.focused?.visual.mesh === mesh && this.usable(this.focused)) this.focused.visual.setExpanded(expanded);
   }
 
-  /** The simulation sent `mesh`'s control state; `answers` is the serial of the text it replies to. */
-  syncText(mesh: Mesh, answers?: number): void {
+  /** The simulation sent `mesh`'s control state; `answers` is the serial of the value or text it replies to. */
+  syncValue(mesh: Mesh, answers?: number): void {
+    const visual = uiControl2DMesh(mesh), proposed = visual && this.proposed.get(visual);
+    if (proposed) {
+      if (answers === proposed.serial) this.proposed.delete(visual);
+      // It had not heard the newest value yet: the control keeps showing it, and the next key steps from it.
+      else visual.update({ classId: visual.classId, properties: { ...visual.properties, ...proposed.shown } });
+    }
     const target = this.focused;
     if (target?.visual.mesh !== mesh || target.visual.classId !== "2DTextInputComponent") return;
     const { properties } = target.visual;

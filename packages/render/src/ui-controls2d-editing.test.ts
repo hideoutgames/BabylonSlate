@@ -170,7 +170,7 @@ function conversation(text: string, extra: Record<string, unknown> = {}) {
     },
     say(next: string, answers?: number, properties: Record<string, unknown> = {}) {
       visual.update({ classId: visual.classId, properties: { ...visual.properties, ...properties, text: next } });
-      input.syncText(visual.mesh, answers);
+      input.syncValue(visual.mesh, answers);
     },
     key: (key: string) => native.dispatchEvent(new KeyboardEvent("keydown", { key })),
     caretAt: () => [native.selectionStart, native.selectionEnd],
@@ -420,7 +420,7 @@ it("shows a Set Text in a field a script began editing, and confirms for the scr
   // One `setUIControl2D`, applied in the order Play applies it: the properties, the text, then the focus and the editor.
   const command = (text: string, sent: { answers?: number; editing?: "caret" | "end" } = {}) => {
     visual.update({ classId: visual.classId, properties: { ...visual.properties, text } });
-    input.syncText(visual.mesh, sent.answers);
+    input.syncValue(visual.mesh, sent.answers);
     if (sent.editing === "end") input.endEditing(visual.mesh);
     else if (sent.editing) input.syncFocus(visual.mesh, true, sent.editing);
   };

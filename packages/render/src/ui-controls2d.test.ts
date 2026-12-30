@@ -54,8 +54,35 @@ describe("SceneLayer controls", () => {
     input.move(1, 400, -500);
     input.release(1);
     expect(events.filter(event => event.action === "commit")).toEqual([
-      { layerId: "controls", actorGuid: "control-actor", componentId: "control", action: "commit", value: 10 },
+      { layerId: "controls", actorGuid: "control-actor", componentId: "control", action: "commit", value: 10, serial: expect.any(Number) },
     ]);
+  });
+
+  it.each([
+    ["2DNumericInputComponent", { value: 0 }, "value"], ["2DSliderComponent", { value: 0 }, "value"], ["2DDropdownComponent", { options: ["a", "b", "c", "d"], selectedIndex: 0 }, "selectedIndex"],
+  ] as const)("keeps every step of quick arrow presses on a %s while the simulation's answers to earlier ones arrive", (classId, start, shown) => {
+    const { visual, input, hits, events, key } = setup(classId, start);
+    input.down(1, hits(380), 380, 225); input.release(1);
+    if (visual.expanded) { input.down(1, hits(380), 380, 225); input.release(1); }
+    const say = (value: number, answers?: number) => {
+      visual.update({ classId, properties: { ...visual.properties, [shown]: value } });
+      input.syncValue(visual.mesh, answers);
+    };
+    say(0, events.filter(event => event.value !== undefined).at(-1)?.serial);
+    events.length = 0;
+    const value = () => visual.properties[shown];
+    key("ArrowRight"); key("ArrowRight");
+    const sent = events.filter(event => event.action === "commit").map(event => event.serial!);
+    // The answer to the first press, and what the simulation sent with it, are older than the second.
+    say(1); say(1, sent[0]);
+    expect(value()).toBe(2);
+    key("ArrowRight");
+    expect([value(), events.at(-1)!.value]).toEqual([3, 3]);
+    // Once it has heard everything its word counts: a graph took the last step back.
+    say(2, events.at(-1)!.serial);
+    expect(value()).toBe(2);
+    say(1);
+    expect(value()).toBe(1);
   });
 
   it("drags through a moved, turned and zoomed layer camera", () => {
