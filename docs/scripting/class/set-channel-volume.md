@@ -4,7 +4,7 @@ node: audio.setChannelVolume
 
 # Set Channel Volume
 
-Sets the volume of an Audio Channel for the current session.
+Sets the volume of an Audio Channel until another Scene loads.
 
 ## Inputs
 
