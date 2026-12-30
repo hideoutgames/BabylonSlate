@@ -623,7 +623,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       stale.set(path, { document, hash, checked: { id: documentId(ref), ref, content: document as OpenDocument["content"], layout: null, dirty: false } });
     }
     if (stale.size > 0) {
-      // Loaded with the first Play, as the content checks are.
+      // Loaded with the first compile or Play; the open graphs' check, which shares them, may have loaded them already.
       const { openGraphDiagnostics } = await graphDiagnosticsModule();
       const checks = await openGraphDiagnostics([...stale.values()].map((entry) => entry.checked), { open: openDocuments, project: projectService, projectDocument });
       for (const { path, rows } of checks) {
