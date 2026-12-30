@@ -21,6 +21,7 @@ export function overlayContainerScriptVariables(classId: string): EngineScriptVa
       ...all("float", "insetLeft", "insetRight", "insetTop", "insetBottom"),
     ] : []),
     ...all("float", "width", "height", ...(gap ? ["gap"] : []), ...PADDING, ...(scrolls ? ["scrollX", "scrollY"] : [])),
-    ...all("string", "widthMode", "heightMode", ...(scrolls ? ["scrollAxis"] : [])),
+    // A virtualized collection is always its Width by its Height, so its modes would do nothing (`overlayBoxFixedAxes`).
+    ...all("string", ...(virtualized ? [] : ["widthMode", "heightMode"]), ...(scrolls ? ["scrollAxis"] : [])),
   ];
 }
