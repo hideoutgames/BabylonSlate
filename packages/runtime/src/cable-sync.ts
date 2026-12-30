@@ -2,6 +2,7 @@ import { CableSimulation, cablePropertiesEqual, parseCableProperties, type Cable
 import type { CommandMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend, SphereSweepQuery, PhysicsTransform } from "@haptic/physics";
+import { transformPointInto } from "./actor-world-transform";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { springArmSocketOffset } from "./spring-arm-socket";
 
@@ -172,7 +173,7 @@ function worldPoint(world: World, actor: Actor, component: ActorComponent | null
   let depth = 0;
   while (current) {
     if (++depth > 128) return false;
-    transformPoint(current.transform, out);
+    liftPoint(current.transform, out);
     const parentId = current.parentId;
     current = parentId ? findComponent(actor, parentId) : null;
     const socket = current ? springArmSocketOffset(current) : null;
@@ -182,23 +183,20 @@ function worldPoint(world: World, actor: Actor, component: ActorComponent | null
   let owner: Actor | undefined = actor;
   while (owner) {
     if (++depth > 256 || owner.destroyed) return false;
-    transformPoint(owner.transform, out);
+    liftPoint(owner.transform, out);
     const parentId = owner.getVariable("parentId");
     owner = typeof parentId === "string" ? world.findActor(parentId) : undefined;
   }
   return Number.isFinite(out[0]) && Number.isFinite(out[1]) && Number.isFinite(out[2]);
 }
 
-function transformPoint(transform: Transform, point: [number, number, number]): void {
-  const x = point[0] * transform.scale.x, y = point[1] * transform.scale.y, z = point[2] * transform.scale.z;
-  const q = transform.rotation;
-  const ix = q.w * x + q.y * z - q.z * y;
-  const iy = q.w * y + q.z * x - q.x * z;
-  const iz = q.w * z + q.x * y - q.y * x;
-  const iw = -q.x * x - q.y * y - q.z * z;
-  point[0] = transform.position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
-  point[1] = transform.position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
-  point[2] = transform.position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
+function liftPoint(transform: Transform, point: [number, number, number]): void {
+  // Made here so that V8 folds it away with the call: one kept between calls is written to and costs more.
+  const lifted = { x: 0, y: 0, z: 0 };
+  transformPointInto(transform, point[0], point[1], point[2], lifted);
+  point[0] = lifted.x;
+  point[1] = lifted.y;
+  point[2] = lifted.z;
 }
 
 const NO_TRIGGERS = { includeTriggers: false } as const;

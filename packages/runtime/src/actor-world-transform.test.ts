@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 import {
   AFFINE_SHEAR_TOLERANCE,
   composeAffineTransform,
+  createSeededRng,
   multiplyAffineTransforms,
   type AffineTransform,
   type Quat,
@@ -17,6 +18,7 @@ import {
   actorGuidIndex,
   multiplyQuaternion,
   relativeTransform,
+  transformPointInto,
   WorldTransformComposer,
 } from "./actor-world-transform";
 
@@ -298,5 +300,36 @@ describe("relativeTransform", () => {
       }),
       { numRuns: 200 },
     );
+  });
+});
+
+describe("transformPointInto", () => {
+  /** The cables' and the dynamic mesh collision's own, before they shared one. */
+  function before({ position, rotation: q, scale }: Transform, point: { x: number; y: number; z: number }) {
+    const x = point.x * scale.x, y = point.y * scale.y, z = point.z * scale.z;
+    const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x, iw = -q.x * x - q.y * y - q.z * z;
+    return [position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y, position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z, position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x];
+  }
+
+  it("gives the former copies' numbers to the last bit, in place too, at any length of the rotation", () => {
+    const random = createSeededRng(191);
+    const number = (size: number) => random.nextFloat() < 0.05 ? -0 : (random.nextFloat() * 2 - 1) * size;
+    const vector = (size: number) => ({ x: number(size), y: number(size), z: number(size) });
+    for (let index = 0; index < 20_000; index += 1) {
+      const turn = { ...vector(1), w: number(1) }, length = index % 2 ? Math.hypot(turn.x, turn.y, turn.z, turn.w) || 1 : 1;
+      const through: Transform = { position: vector(5000), scale: vector(3), rotation: { x: turn.x / length, y: turn.y / length, z: turn.z / length, w: turn.w / length } };
+      const point = vector(200), expected = before(through, point);
+      transformPointInto(through, point.x, point.y, point.z, point);
+      if (![point.x, point.y, point.z].every((value, axis) => Object.is(value, expected[axis]))) throw new Error(`Point ${index} changed`);
+    }
+  });
+
+  it("scales a point, then turns it, then moves it", () => {
+    // A quarter turn about Y takes +X to -Z.
+    const out = { x: 0, y: 0, z: 0 };
+    transformPointInto(transform([10, 20, 30], { x: 0, y: S, z: 0, w: S }, [2, 1, 1]), 3, 4, 0, out);
+    expect(out.x).toBeCloseTo(10);
+    expect(out.y).toBeCloseTo(24);
+    expect(out.z).toBeCloseTo(24);
   });
 });
