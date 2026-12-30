@@ -6,6 +6,7 @@ import type { Node } from "@babylonjs/core/node";
 import { DEFAULT_EDITOR_DROP_DISTANCE, type SerializedScene, type SerializedTransform } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { isColliderVisualTree } from "./collider-visual";
+import { isEditorHelperMesh } from "./helper-mesh";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import {
   collisionSurfaces,
@@ -180,21 +181,7 @@ function sourceBounds(
       skip(mesh)
     )
       continue;
-    const meta = mesh.metadata as {
-      editorPickProxy?: boolean;
-      editorBillboard?: string;
-      editorCameraModel?: boolean;
-      editorVolume?: boolean;
-    } | null;
-    if (
-      meta?.editorPickProxy ||
-      meta?.editorBillboard ||
-      meta?.editorCameraModel ||
-      meta?.editorVolume ||
-      mesh.visibility === 0 ||
-      mesh.infiniteDistance
-    )
-      continue;
+    if (isEditorHelperMesh(mesh) || mesh.visibility === 0 || mesh.infiniteDistance) continue;
     mesh.computeWorldMatrix(true);
     const box = mesh.getBoundingInfo().boundingBox;
     if (!bounds)
