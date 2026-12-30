@@ -16,5 +16,5 @@ Runs when the actor's Movement component starts a jump.
 
 ## Notes
 
-- Fires on the step the jump is applied. It never fires without gravity, where Jump does nothing. A jump from the ground also runs [**Event On Movement Left Ground**](event-on-movement-left-ground.md).
+- Fires on the step the jump is applied. It never fires without gravity, where Jump does nothing. A jump from the ground also runs [**Event On Movement Left Ground**](event-on-movement-left-ground.md), right after this event. A jump during **Coyote Time** runs only this one, since the actor has already left the ground.
 - Belongs to a **Movement** component on an Actor.
