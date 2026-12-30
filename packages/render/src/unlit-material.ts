@@ -433,7 +433,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   material.needAlphaBlending = () => false;
   material.needAlphaTesting = () => false;
   // A Scene Layer's 2D visual blends whatever it draws, so it sorts with every other in its paint order (`overlay-paint-order.ts`).
-  material.needAlphaBlendingForMesh = (mesh) => unlitNeedsBlending(mesh) || drawsInOverlayPaintOrder(mesh);
+  material.needAlphaBlendingForMesh = (mesh) => drawsInOverlayPaintOrder(mesh) || unlitNeedsBlending(mesh);
   material.needAlphaTestingForMesh = (mesh) => {
     const binding = unlitBinding(mesh);
     return binding.cutoff > 0 && !binding.blend && !drawsInOverlayPaintOrder(mesh);
@@ -523,6 +523,14 @@ export function ownedUnlitMaterial(scene: Scene, key: UnlitMaterialKey, binding:
 /** Whether `material` is an unlit Material instance. */
 export function isUnlitMaterial(material: Material | null | undefined): material is NodeMaterial {
   return !!material && instanceOf.has(material);
+}
+
+/**
+ * Whether `material` blends every mesh it draws in its Scene's 2D paint order (`drawsInOverlayPaintOrder`), whatever the
+ * mesh's or its own state: its answer for such a mesh need not be asked again.
+ */
+export function blendsWholePaintOrder(material: Material): boolean {
+  return isUnlitMaterial(material);
 }
 
 /**

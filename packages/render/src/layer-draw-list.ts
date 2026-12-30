@@ -16,12 +16,13 @@ import type { Scene } from "@babylonjs/core/scene";
 import { observeSortedPasses, sceneDrawBatcher, setPresortedPass } from "./draw-batching";
 import { layerDrawableMeshes, layerDrawableMeshRevision } from "./layer-drawable-meshes";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
-import { compareOverlayPaintDraws, overlayPaintRevision } from "./overlay-paint-order";
+import { compareOverlayPaintDraws, drawsInOverlayPaintOrder, overlayPaintRevision } from "./overlay-paint-order";
 import { isRevealPending, revealPendingRevision } from "./reveal-pending";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
 import { computeUnsettledPoses } from "./settled-poses";
 import { setTransparentBlendKeys } from "./transparent-depth-pre-pass";
 import { NodeTable } from "./node-table";
+import { blendsWholePaintOrder } from "./unlit-material";
 
 /**
  * A Scene Layer's retained draw list: what its objects pass draws, kept between frames, so that Babylon's per-frame
@@ -50,8 +51,10 @@ import { NodeTable } from "./node-table";
  * - Polled every frame, as no write point reaches them: each drawable mesh's `alphaIndex` and `alwaysSelectAsActiveMesh`,
  *   the alpha-test sort keys (`compareAlphaTestDraws`: sorting metadata and name) of one that draws alpha-tested, and each
  *   drawing mesh's submeshes, their Materials and which list each Material puts them in (blending, alpha testing, depth
- *   pre-pass). A mesh the journal cannot hear (`journalFollows` false) and one that was not ready are read again every
- *   frame, as Babylon asks them every frame.
+ *   pre-pass), but for a mesh of the Scene's 2D paint order whose Material blends all of those (`blendsWholePaintOrder`,
+ *   the unlit Material): only another rendering group or Material changes that, which the journal hears, as a layer's
+ *   paint order is set once, before anything draws. A mesh the journal cannot hear (`journalFollows` false) and one that
+ *   was not ready are read again every frame, as Babylon asks them every frame.
  *
  * A blended list whose members only moved keeps its order when each moved member still sits between its neighbours
  * (Babylon's compare, ties by dispatch order, which is what its stable sort keeps); any other change rebuilds the list
@@ -164,6 +167,8 @@ interface Part {
   blends: boolean;
   tests: boolean;
   depth: boolean;
+  /** Whether that answer holds until the mesh is read again (`blendsWholePaintOrder`): it is not polled. */
+  fixed: boolean;
   /** Its place in its list's dispatch order and in its sorted list, as last listed. */
   seq: number;
   at: number;
@@ -639,17 +644,19 @@ export class LayerDrawList {
     if (!entry.member) return;
     entry.blocker = entry.own = meshBlocker(mesh);
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
+    const ordered = drawsInOverlayPaintOrder(mesh);
     for (const subMesh of subMeshes) {
       const material = subMesh.getMaterial();
       if (!material) continue;
       const group = manager.getRenderingGroup(mesh.renderingGroupId) as unknown as GroupInternals;
-      const blends = material.needAlphaBlendingForMesh(mesh);
+      const fixed = ordered && blendsWholePaintOrder(material);
+      const blends = fixed || material.needAlphaBlendingForMesh(mesh);
       const tests = !blends && material.needAlphaTestingForMesh(mesh);
       const depth = !blends && material.needDepthPrePass && !group.disableDepthPrePass;
       if (depth) entry.blocker ??= "depthPrePass";
       const kind = blends ? BLENDED : tests ? ALPHA_TEST : OPAQUE;
       if (kind === ALPHA_TEST) entry.sorted = true;
-      entry.parts.push({ subMesh, material, key: mesh.renderingGroupId * 4 + kind, blends, tests, depth: material.needDepthPrePass, seq: -1, at: -1 });
+      entry.parts.push({ subMesh, material, key: mesh.renderingGroupId * 4 + kind, blends, tests, depth: material.needDepthPrePass, fixed, seq: -1, at: -1 });
     }
     if (entry.blocker) this.blocked += 1;
   }
@@ -684,6 +691,7 @@ export class LayerDrawList {
       // hints) changes unheard.
       for (let index = 0; !changed && index < entry.parts.length; index += 1) {
         const part = entry.parts[index]!, material = part.material;
+        if (part.fixed) continue;
         if (material.needDepthPrePass !== part.depth) changed = true;
         else {
           const blends = material.needAlphaBlendingForMesh(mesh);

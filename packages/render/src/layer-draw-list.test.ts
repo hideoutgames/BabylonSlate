@@ -6,12 +6,14 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { drawLayersFullPath, layerDrawListWork, verifyLayerDrawLists } from "./layer-draw-list";
-import { setSceneDrawBatching } from "./overlay-draw-batcher";
+import { sceneDrawBatchWork, setSceneDrawBatching } from "./overlay-draw-batcher";
 import { applyOverlayUnlitMaterial } from "./overlay-texture-quad";
 import { applyOverlayVisualStyle, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
@@ -20,6 +22,9 @@ import { openRenderChangeReader, RenderChange } from "./render-change-journal";
 import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { RENDERING_GROUP } from "./sorting";
+import { createSpriteQuad } from "./sprite-quad";
+import { createText2DMesh } from "./text2d-mesh";
+import { setUnlitMaterial } from "./unlit-material";
 import { tableDrops } from "@haptic/test-kit";
 
 const engines: NullEngine[] = [];
@@ -451,5 +456,65 @@ describe("layer draw list", () => {
     control.update(at(10));
     expect(blended(frames())).toEqual(["meter", "meter:track", "meter:fill"]);
     expect(batchedX(scene)).toEqual([0]);
+  });
+  it("does nothing again in a steady layer of quads, a sprite, a text and a control", async () => {
+    let q0!: Mesh;
+    const { engine, scene, compositor, frames, work } = await layer((scene) => {
+      q0 = quad(scene, "q0", -3, 0, { opaque: true });
+      quad(scene, "q1", 0, 2);
+      const image = RawTexture.CreateRGBATexture(new Uint8Array(64).fill(255), 4, 4, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
+      const sprite = createSpriteQuad(scene, "sprite", { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 100);
+      setUnlitMaterial(sprite, { textured: true, backFaceCulling: true, fog: true, role: "world" },
+        { texture: image, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true });
+      createText2DMesh(scene, "text", { text: "Steady", size: 1, renderer: "bitmap" }).position.y = 4;
+      createUIControl2DMesh(scene, "slider", { classId: "2DSliderComponent", properties: { width: 4, height: 1, min: 0, max: 10, value: 5 } }).position.y = -4;
+    });
+    // The shared page takes the sprite's image, and the draws that sample it settle.
+    frames(4);
+    const { fallbackFrames, checkedFrames, fullReads, rereads, reposes, relists, keptOrders, retainedFrames } = work();
+    const renderer = () => {
+      const { strictReadinessChecks, shadowAdmissions, graphBuilds } = compositor.diagnostics()[0]!.work;
+      return { strictReadinessChecks, shadowAdmissions, graphBuilds };
+    };
+    renderer();
+    frames();
+    const batching = sceneDrawBatchWork(scene)!, before = renderer();
+    // Who is asked how it blends outside its own draw.
+    const asked: string[] = [];
+    let drawing = false;
+    const batcher = sceneDrawBatcher(scene)!, draw = batcher.draw.bind(batcher);
+    batcher.draw = (...args) => {
+      drawing = true;
+      try { draw(...args); } finally { drawing = false; }
+    };
+    for (const material of new Set(scene.meshes.map((mesh) => mesh.material))) {
+      if (!material) continue;
+      const blends = material.needAlphaBlendingForMesh.bind(material);
+      vi.spyOn(material, "needAlphaBlendingForMesh").mockImplementation((mesh) => {
+        if (!drawing) asked.push(mesh.name);
+        return blends(mesh);
+      });
+    }
+    const uploads = [vi.spyOn(engine, "updateDynamicVertexBuffer"), vi.spyOn(engine, "updateDynamicIndexBuffer"), vi.spyOn(engine, "createVertexBuffer"),
+      vi.spyOn(engine, "createDynamicVertexBuffer"), vi.spyOn(engine, "createIndexBuffer")];
+    const changes = openRenderChangeReader(scene);
+    for (let frame = 0; frame < 10; frame += 1) {
+      frames();
+      expect(compositor.frameStats).toMatchObject({ uploads: 0, beforeWorld: { uploads: 0 } });
+    }
+    expect(asked).toEqual([]);
+    expect(changes.pending()).toBe(false);
+    changes.dispose();
+    for (const upload of uploads) expect(upload).not.toHaveBeenCalled();
+    expect(renderer()).toEqual(before);
+    expect(work()).toMatchObject({ fallbackFrames, checkedFrames, fullReads, rereads, reposes, relists, keptOrders, retainedFrames: retainedFrames + 11 });
+    const { rereadMembers, fullMembers, regroupedPasses, tightenedPasses, fullPasses, heals } = batching;
+    expect(sceneDrawBatchWork(scene)).toMatchObject({ rereadMembers, fullMembers, regroupedPasses, tightenedPasses, fullPasses, heals });
+    // One that leaves the paint order draws by its own alpha, and blends again once back.
+    const opaque = () => frames().filter((list) => !list.transparent).flatMap((list) => list.names);
+    q0.renderingGroupId = RENDERING_GROUP.world;
+    expect(opaque()).toEqual(["q0"]);
+    q0.renderingGroupId = RENDERING_GROUP.background;
+    expect(opaque()).toEqual([]);
   });
 });
