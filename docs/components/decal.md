@@ -38,7 +38,7 @@ Decals of one Material draw together, whatever their Tint and Opacity. A [Materi
 - Decals project onto opaque and alpha-tested geometry (floors, walls, meshes and landscapes) and draw before transparent meshes and water.
 - Decals show in the Scene viewport, Prefab previews and Play. A decal whose Material is still compiling appears as soon as it is ready.
 - Decals stay in place with **Large World Rendering** on.
-- Mirrors, Reflection Probes and planar water reflections do not show decals.
+- Mirrors, Reflection Probes and planar water reflections do not show decals, nor do [Render Target Captures](render-target-capture.md) at **Fast** quality, their default.
 - For runtime effects such as bullet impacts or footprints, use [Spawn Decal](../scripting/class/spawn-decal.md).
 
 ## Related
