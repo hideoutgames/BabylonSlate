@@ -1,6 +1,6 @@
 # Audit of the gameplay systems
 
-Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a checkpoint.** Input, Movement and AI navigation, and Audio are finished: their fixes and page corrections are reviewed and on this branch. The other two areas are still running, and none of their fixes is on this branch yet: there, "fault fixed" and "page corrected" mean that the change is written and waits for its checks and my review.
+Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a checkpoint.** Every area but Physics and collision has a result for each page, and its fixes and page corrections are reviewed and on this branch. Physics is still handing over: there, "fault fixed" and "page corrected" mean that the change is written and waits for its checks and my review.
 
 "What checked it before" is found by searching the browser specs, the Feature Test starter and the unit tests for the node's id or the component's class. A test that reaches a feature some other way is not found, so "nothing" means that no test names it.
 
@@ -9,7 +9,7 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | Physics and collision | 43 | 10 |
 | Movement and AI navigation | 34 | 34 |
 | Input | 50 | 50 |
-| Save Game, Scenes, Game Instance, Global Events, timers | 114 | 111 |
+| Save Game, Scenes, Game Instance, Global Events, timers | 114 | 114 |
 | Audio at run time | 26 | 26 |
 
 ### Physics and collision
@@ -158,7 +158,7 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 
 | Page | Kind | What checked it before | Result |
 | --- | --- | --- | --- |
-| [Save Games](../../docs/scripting/save-games.md) | guide | read as a whole | not reached |
+| [Save Games](../../docs/scripting/save-games.md) | guide | read as a whole | partly checked. run, and in a browser: fields, a saved actor and a level to come back to, the same in Play and Preview Build; settings page not opened |
 | [Game Instance and Subsystems](../../docs/scripting/game-instance.md) | guide | read as a whole | works. run: every lifecycle event in the page's order, timers and delays over a Scene change |
 | [Events](../../docs/scripting/events.md) | guide | read as a whole | partly checked. read; the runtime rules hold, the editor's menus were not opened |
 | [Event Dispatchers](../../docs/scripting/event-dispatchers.md) | guide | read as a whole | works. read the page against the code and the unit tests that run it: order, bound twice, unbound during a Call, destroyed listener, 64 levels |
@@ -166,10 +166,10 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | [Scene Scripts](../../docs/scripting/scene-scripts.md) | guide | read as a whole | works. read the page against the code and the unit tests that run it; the editor side by its browser tests, read |
 | [Scene Streaming](../../docs/scenes/streaming.md) | guide | read as a whole | works. run through the nodes: loads, unloads, failures, a Scene change, game pause; placement by the unit tests |
 | [Scenes](../../docs/scenes/index.md) | guide | read as a whole | partly checked. read; rules at run time hold, the viewport controls were not opened |
-| [Save Game](../../docs/assets/save-game.md) | asset | browser: save-game-parity; Feature Test: scripting; unit: 21 files | not reached |
+| [Save Game](../../docs/assets/save-game.md) | asset | browser: save-game-parity; Feature Test: scripting; unit: 21 files | partly checked. in a browser: Add Field, its type and name; linked Data Definition and the Map settings only by existing tests, not read closely |
 | [Global Event](../../docs/assets/global-event.md) | asset | browser: global-event; Feature Test: code, scripting; unit: 21 files | works. read the page against the code and the unit tests that run it: order, called before Begin Play, destroyed or loaded during a call, every kind of receiver |
 | [Scene](../../docs/assets/scene.md) | asset | browser: black-bars-world-size, code-components and 61 more; Feature Test: scripting; unit: 129 files | partly checked. read against the code and its tests, not opened in the editor |
-| [Save Game](../../docs/components/save-game.md) | component | browser: save-game-parity, save-game-workflow; Feature Test: code, scripting; unit: 34 files | not reached |
+| [Save Game](../../docs/components/save-game.md) | component | browser: save-game-parity, save-game-workflow; Feature Test: code, scripting; unit: 34 files | fault for the owner. in a browser: added, Save Hp ticked, restored; spawned actors are saved without being registered, unlike the page |
 | [Scene Streaming](../../docs/components/scene-streaming.md) | component | unit: 24 files | page corrected. run, and Target Scene picked in a browser; a new Target Scene needs an unload first, which the page had wrong |
 | [Add Days to Date](../../docs/scripting/class/add-days-to-date.md) | node | unit: 1 files | works. read the page against the code and the unit tests that run it: month ends, leap year, month 13, negative days, a date never set |
 | [Bind Event to Event Dispatcher](../../docs/scripting/class/bind-event-to-event-dispatcher.md) | node | Feature Test: scene-scripts, scripting and 1 more; unit: 21 files | works. read the page against the code and the unit tests that run it: order, bound twice, unbound during a Call, destroyed listener, 64 levels |
@@ -184,7 +184,7 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | [Days Between Dates](../../docs/scripting/class/days-between-dates.md) | node | unit: 1 files | works. read the page against the code and the unit tests that run it: month ends, leap year, month 13, negative days, a date never set |
 | [Delay One Tick](../../docs/scripting/class/delay-one-tick.md) | node | unit: 3 files | works. run: from Event Tick, at dilation 0, in the frame that pauses the game (goes on when it resumes) |
 | [Delay](../../docs/scripting/class/delay.md) | node | browser: add-node-search-focus, graph-keyboard-links and 5 more; Feature Test: ai, animation and 7 more; unit: 38 files | works. run: 0, negative, dilation 0 and 8, game paused, over a Scene change in the Game Instance; other rules by the unit tests |
-| [Delete Save](../../docs/scripting/class/delete-save.md) | node | nothing | works. run: slot that never existed, a good slot, a damaged slot then saved again; Load Game then gives missing |
+| [Delete Save](../../docs/scripting/class/delete-save.md) | node | unit: 1 files | works. run: slot that never existed, a good slot, a damaged slot then saved again; Load Game then gives missing |
 | [Does Timer Exist by Handle](../../docs/scripting/class/does-timer-exist-by-handle.md) | node | unit: 1 files | works. run in a graph, readouts at every frame: set, paused, cleared, ended, inside its own event |
 | [Event Begin Play](../../docs/scripting/class/event-begin-play.md) | node | browser: add-node-search-focus, array-by-field-nodes and 26 more; Feature Test: ai, animation and 13 more; unit: 189 files | works. run: over a Scene change and a reload of the same Scene; edges by the unit tests |
 | [Event Custom](../../docs/scripting/class/event-custom.md) | node | browser: graph-format-delegate, graph-reroute and 1 more; Feature Test: scene-scripts, scripting and 1 more; unit: 57 files | works. read the page against the code and the unit tests that run it: empty target, inherited events, a run that waits while the event runs again |
@@ -204,10 +204,10 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | [Event On Scene Start Loading](../../docs/scripting/class/event-on-scene-start-loading.md) | node | unit: 5 files | works. run: order over Play, a Scene change, a reload of the same Scene and Stop, in the Game Instance and both subsystem kinds |
 | [Event On Streamed Scene Loaded](../../docs/scripting/class/event-on-streamed-scene-loaded.md) | node | Feature Test: scripting; unit: 3 files | works. read the page against the code and the unit tests that run it: order, layers and streamed Scenes, only leaf classes |
 | [Event On Streamed Scene Unloaded](../../docs/scripting/class/event-on-streamed-scene-unloaded.md) | node | Feature Test: scripting; unit: 3 files | works. read the page against the code and the unit tests that run it: order, layers and streamed Scenes, only leaf classes |
-| [Event Tick](../../docs/scripting/class/event-tick.md) | node | browser: compiler-results-open, graph-reroute and 16 more; Feature Test: ai, animation and 6 more; unit: 76 files | partly checked. read; Tick Interval rules read in the code and settled by the unit tests, not run on their own |
+| [Event Tick](../../docs/scripting/class/event-tick.md) | node | browser: compiler-results-open, graph-reroute and 16 more; Feature Test: ai, animation and 6 more; unit: 79 files | partly checked. read; Tick Interval rules read in the code and settled by the unit tests, not run on their own |
 | [Format Time](../../docs/scripting/class/format-time.md) | node | unit: 1 files | works. read the page against the code and the unit tests that run it: hours past 24, fractions, negative, not a number |
 | [Get Asset Load State](../../docs/scripting/class/get-asset-load-state.md) | node | unit: 3 files | works. run with a stand-in for the host's files; Failed and shared holds by the unit tests |
-| [Get Current Frame Count](../../docs/scripting/class/get-current-frame-count.md) | node | Feature Test: scripting; unit: 2 files | works. run by the unit tests: game pause, dilation, first frame, after a Delay of 0 |
+| [Get Current Frame Count](../../docs/scripting/class/get-current-frame-count.md) | node | Feature Test: scripting; unit: 3 files | works. run by the unit tests: game pause, dilation, first frame, after a Delay of 0 |
 | [Get Date Now](../../docs/scripting/class/get-date-now.md) | node | Feature Test: scripting; unit: 1 files | works. read the page against the code and the unit tests that run it: leap day, last day of the year, half-hour zone, daylight saving |
 | [Get Delta Seconds](../../docs/scripting/class/get-delta-seconds.md) | node | Feature Test: scripting; unit: 3 files | works. read the page against the code and the unit tests that run it: dilation, long frames, before the first frame |
 | [Get Frames per Second](../../docs/scripting/class/get-frames-per-second.md) | node | unit: 3 files | works. read the page against the code and the unit tests that run it: dilation, long frames, before the first frame |
@@ -220,7 +220,7 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | [Get Migration Field](../../docs/scripting/class/get-migration-field.md) | node | unit: 2 files | works. run: two steps in order, a missing step, no steps, outside the event, by a Game Instance |
 | [Get Real Time in Seconds](../../docs/scripting/class/get-real-time-in-seconds.md) | node | Feature Test: scripting; unit: 3 files | works. run by the unit tests: game pause, dilation, first frame, after a Delay of 0 |
 | [Get Save Data](../../docs/scripting/class/get-save-data.md) | node | nothing | works. run: returns every field by name, before and after New Game and Load Game |
-| [Get Save Field](../../docs/scripting/class/get-save-field.md) | node | browser: save-game-workflow; Feature Test: scripting; unit: 11 files | works. run with 19 field types, single, Array and Map, before and after a load |
+| [Get Save Field](../../docs/scripting/class/get-save-field.md) | node | browser: save-game-workflow; Feature Test: scripting; unit: 12 files | works. run with 19 field types, single, Array and Map, before and after a load |
 | [Get Scene Actor Component](../../docs/scripting/class/get-scene-actor-component.md) | node | browser: scene-scripts; unit: 1 files | works. read the page against the code and the unit tests that run it: each layer copy gets its own actor, component and clip |
 | [Get Scene Actor](../../docs/scripting/class/get-scene-actor.md) | node | browser: scene-scripts; unit: 3 files | works. read the page against the code and the unit tests that run it: each layer copy gets its own actor, component and clip |
 | [Get Scene Load Progress](../../docs/scripting/class/get-scene-load-progress.md) | node | nothing | works. run frame by frame: load, load again, unload, missing files, no target, a Scene change |
@@ -241,7 +241,7 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | [Is Scene Loaded](../../docs/scripting/class/is-scene-loaded.md) | node | Feature Test: scripting | works. run frame by frame: load, load again, unload, missing files, no target, a Scene change |
 | [Is Timer Active by Handle](../../docs/scripting/class/is-timer-active-by-handle.md) | node | unit: 1 files | works. run in a graph, readouts at every frame: set, paused, resumed, ended |
 | [Is Timer Paused by Handle](../../docs/scripting/class/is-timer-paused-by-handle.md) | node | unit: 1 files | works. run in a graph, readouts at every frame: set, paused, resumed, ended |
-| [List Saves](../../docs/scripting/class/list-saves.md) | node | nothing | works. run: empty, two slots sorted, another profile, a damaged slot listed as corrupt, no default Save Game gives unavailable |
+| [List Saves](../../docs/scripting/class/list-saves.md) | node | unit: 1 files | works. run: empty, two slots sorted, another profile, a damaged slot listed as corrupt, no default Save Game gives unavailable |
 | [Load Asset (Async)](../../docs/scripting/class/load-asset-async.md) | node | unit: 7 files | works. run with a stand-in for the host's files: ready, failed, nothing chosen, an engine Class; blocking holds the game |
 | [Load Asset (Blocking)](../../docs/scripting/class/load-asset-blocking.md) | node | unit: 2 files | works. run with a stand-in for the host's files: ready, failed, nothing chosen, an engine Class; blocking holds the game |
 | [Load Assets (Async)](../../docs/scripting/class/load-assets-async.md) | node | Feature Test: rendering; unit: 1 files | works. read the page against the code and the unit tests that run its requests |
@@ -251,15 +251,15 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | [Load Game](../../docs/scripting/class/load-game.md) | node | Feature Test: scripting; unit: 4 files | fault fixed. run: missing, damaged, newer save, other Scene and back; a Class without a script made every load fail |
 | [Load Scene (Async)](../../docs/scripting/class/load-scene-async.md) | node | Feature Test: scripting; unit: 2 files | page corrected. run: twice, while unloading, missing files, other Physics World, itself, no target; what a second Load does was missing |
 | [Load Scene (Blocking)](../../docs/scripting/class/load-scene-blocking.md) | node | nothing | page corrected. run: twice, while unloading, missing files, other Physics World, itself, no target; what a second Load does was missing |
-| [New Game](../../docs/scripting/class/new-game.md) | node | unit: 1 files | works. run: fields back to defaults, spawned actors removed; placed actors by the unit tests |
-| [Pause Timer by Handle](../../docs/scripting/class/pause-timer-by-handle.md) | node | unit: 1 files | works. run in a graph, readouts at every frame: twice, inside its own event, after the timer ended |
+| [New Game](../../docs/scripting/class/new-game.md) | node | unit: 2 files | works. run: fields back to defaults, spawned actors removed; placed actors read in the unit tests |
+| [Pause Timer by Handle](../../docs/scripting/class/pause-timer-by-handle.md) | node | unit: 2 files | works. run in a graph, readouts at every frame: twice, inside its own event, after the timer ended |
 | [Quit Game](../../docs/scripting/class/quit-game.md) | node | Feature Test: scripting; unit: 3 files | works. read the page against the code and the unit tests that run it: nodes after it run, the session ends after the frame; app and browser behaviour not run |
-| [Register Save Actor](../../docs/scripting/class/register-save-actor.md) | node | nothing | fault fixed. run over two sessions; registering an actor in the Event Tick that spawned it failed with an error |
+| [Register Save Actor](../../docs/scripting/class/register-save-actor.md) | node | unit: 1 files | fault fixed. run over two sessions; registering an actor in the Event Tick that spawned it failed with an error |
 | [Register Save Migration](../../docs/scripting/class/register-save-migration.md) | node | unit: 1 files | page corrected. run: gap, registered twice, the current version; the allowed From Version was missing from the page |
 | [Release Load Handle](../../docs/scripting/class/release-load-handle.md) | node | unit: 1 files | works. run with a stand-in for the host's files: loading, loaded, released twice, unknown handle, empty list |
 | [Request Load (Async)](../../docs/scripting/class/request-load-async.md) | node | unit: 3 files | works. run with a stand-in for the host's files: loading, loaded, released twice, unknown handle, empty list |
 | [Retriggerable Delay](../../docs/scripting/class/retriggerable-delay.md) | node | unit: 1 files | works. run: called on three frames in a row runs once after the last; each object on its own by the unit tests |
-| [Save Game](../../docs/scripting/class/save-game.md) | node | Feature Test: scripting; unit: 3 files | fault for the owner. run: slots, profiles, two at once, damaged slot, while paused; fails once an Actor Reference field names a destroyed actor |
+| [Save Game](../../docs/scripting/class/save-game.md) | node | Feature Test: scripting; unit: 4 files | fault for the owner. run: slots, profiles, two at once, damaged slot, while paused; fails once an Actor Reference field names a destroyed actor |
 | [Set Game Paused](../../docs/scripting/class/set-game-paused.md) | node | Feature Test: scripting; unit: 2 files | works. run: what ticks on pause, timers, delays; sounds by the unit tests |
 | [Set Migration Field](../../docs/scripting/class/set-migration-field.md) | node | unit: 3 files | fault fixed. run; setting a Class or Asset field to None made the whole load fail |
 | [Set Save Field](../../docs/scripting/class/set-save-field.md) | node | browser: save-game-workflow; Feature Test: scripting; unit: 8 files | fault fixed. run with 19 field types, single, Array and Map; a Class or Asset field could not be set to None |
@@ -270,7 +270,7 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 | [Unload Asset](../../docs/scripting/class/unload-asset.md) | node | unit: 2 files | works. run with a stand-in for the host's files; Failed and shared holds by the unit tests |
 | [Unload Scene (Async)](../../docs/scripting/class/unload-scene-async.md) | node | Feature Test: scripting | page corrected. run: while loading, twice, with nothing loaded; that case was missing from the page |
 | [Unload Scene (Blocking)](../../docs/scripting/class/unload-scene-blocking.md) | node | nothing | page corrected. run: while loading, twice, with nothing loaded; that case was missing from the page |
-| [Unpause Timer by Handle](../../docs/scripting/class/unpause-timer-by-handle.md) | node | unit: 1 files | works. run in a graph, readouts at every frame: counts on from where it stopped, twice in a row |
+| [Unpause Timer by Handle](../../docs/scripting/class/unpause-timer-by-handle.md) | node | unit: 2 files | works. run in a graph, readouts at every frame: counts on from where it stopped, twice in a row |
 | [Wait for Load Handle](../../docs/scripting/class/wait-for-load-handle.md) | node | unit: 1 files | works. run with a stand-in for the host's files: loading, loaded, released twice, unknown handle, empty list |
 
 ### Audio at run time
