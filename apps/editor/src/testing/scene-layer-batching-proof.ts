@@ -10,7 +10,7 @@
  * must be what the image's own sampler answers.
  *
  * Both add piles of visuals of one kind under other clips and with other textures (`cutPiles`), and lines of text on more
- * than one glyph page (`pagedText`), which share draws.
+ * than one glyph page (`pagedText`) and MSDF glyphs of other outlines (`outlinedGlyphs`), which share draws.
  *
  * `runSceneLayerBatchingRandom` does the same with layers made at random of what a grouping can get wrong: rows whose
  * backgrounds and labels meet at whole pixels, between them and at their centres, boxes that cut, hide or hold what is in
@@ -144,6 +144,26 @@ function pagedText(scene: Scene): void {
   });
 }
 
+/** Glyphs of one distance field over each other, as an MSDF 2D Text draws them, each with an outline and a weight of its own. */
+function outlinedGlyphs(scene: Scene): void {
+  // A ring's field: the distance to its edge over eight texels, the same in all three channels.
+  const field = new Uint8Array(64 * 64 * 4).fill(255);
+  for (let pixel = 0; pixel < 64 * 64; pixel += 1) {
+    const distance = 7 - Math.abs(Math.hypot(pixel % 64 - 31.5, Math.floor(pixel / 64) - 31.5) - 18);
+    field.fill(Math.max(0, Math.min(255, Math.round((0.5 + distance / 8) * 255))), pixel * 4, pixel * 4 + 3);
+  }
+  const atlas = RawTexture.CreateRGBATexture(field, 64, 64, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+  for (let index = 0; index < 8; index += 1) {
+    const mesh = createSpriteQuad(scene, `glyph:${index}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1);
+    setUnlitMaterial(mesh, { textured: true, msdf: true, backFaceCulling: false, fog: false, role: "world", imageProcessing: "atlas" }, {
+      texture: atlas, color: [1, 1 - index * 0.1, 0.4], alpha: index % 3 ? 1 : 0.6, cutoff: 0.01, blend: true, textureAlpha: false,
+      msdf: { strokeColor: [index % 2, 0.2, 0.7], strokeWidth: (index % 3) * 0.13, distanceRange: 8, weight: (index % 4) * 0.04 },
+    });
+    mesh.position.set(420.3 + index * 38.7, 250 + (index % 3) * 21.3, -0.37 - index * 0.001);
+    mesh.scaling.setAll(0.8 + index * 0.23);
+  }
+}
+
 export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" = "filtered") {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -193,6 +213,7 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
     if (images === "nearest") pastTheirImages(layer.scene);
     cutPiles(layer.scene);
     pagedText(layer.scene);
+    outlinedGlyphs(layer.scene);
     const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
     const compiling = () => pendingDriverEffects(engine).length > 0;
     /**

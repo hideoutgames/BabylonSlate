@@ -45,6 +45,11 @@ export const DRAW_BATCH_CLIP_KIND = "batchClip";
  * atlas, its rectangle in the text's Material space, and its span colour with its visibility.
  */
 export const DRAW_BATCH_TEXT_KINDS = ["batchTextAtlasRect", "batchTextMaterialRect", "batchTextTint"] as const;
+/**
+ * The vertex attributes a batch of the unlit Material's MSDF glyphs carries each glyph's field in (`unlitMsdfField`): its
+ * outline's colour and width, and its atlas's distance range and bold weight.
+ */
+export const DRAW_BATCH_MSDF_KINDS = ["batchMsdf", "batchMsdfField"] as const;
 
 /** The most textures one batch samples: with a Material's own, well inside the sixteen WebGL2 promises. */
 export const DRAW_BATCH_TEXTURES = 4;

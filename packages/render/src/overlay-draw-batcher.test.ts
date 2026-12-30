@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
-import { createSeededRng, OVERLAY_SURFACE_SIZE } from "@haptic/core";
+import { createSeededRng, OVERLAY_SURFACE_SIZE, TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import {
   copyOverlayBatchStats, countOverlayBatches, emptyOverlayBatchStats, sceneDrawBatchWork, sceneImagePages, setSceneDrawBatching, setSceneImagePages,
@@ -1302,6 +1302,46 @@ describe("Scene Layer draw batching", () => {
       sprites[3]!.dispose();
       expect(frame()).toEqual([{ "-6": "a", "-4": "replaced", "-2": "c" }, rest[1], { "6": "f", "7": "f" }]);
       expect(numbers()).not.toContain(0);
+    });
+
+    it("draws MSDF glyphs of any outline, weight and distance range in one draw, and follows a glyph's new outline", async () => {
+      const { engine, compositor, scene } = host();
+      const atlas = filtered(scene, "atlas"), key = { textured: true, msdf: true, backFaceCulling: false, fog: false, role: "world", imageProcessing: "atlas" } as const;
+      const fields = [undefined, { strokeColor: [0.5, 0.25, 1], strokeWidth: 0.25, distanceRange: 8, weight: 0 }, { strokeColor: [0, 0, 0], strokeWidth: 0, distanceRange: 4, weight: 0.125 }] as const;
+      const bindingOf = (msdf: UnlitBinding["msdf"]): UnlitBinding => ({ texture: atlas, color: [1, 1, 1], alpha: 1, cutoff: 0.01, blend: true, textureAlpha: false, ...(msdf ? { msdf } : {}) });
+      const glyphs = fields.map((field, index) => {
+        const mesh = MeshBuilder.CreatePlane(`glyph${index}`, { size: 1 }, scene);
+        setUnlitMaterial(mesh, key, bindingOf(field));
+        mesh.position.x = index * 3 - 3;
+        return mesh;
+      });
+      await compositor.prepare("hud", () => {});
+      layerDraws(engine, compositor, 2);
+      const drawn = () => {
+        const [batch, ...more] = drawnMeshes(() => layerDraws(engine, compositor, 1));
+        expect(more).toEqual([]);
+        expect(sceneDrawBatchWork(scene)!.mismatchDetails).toEqual([]);
+        return { outlines: carried(batch!, "batchMsdf"), fields: carried(batch!, "batchMsdfField") };
+      };
+      // The outline's colour and width, then the atlas's distance range and the bold weight; one without a field has none
+      // of either, and the range Text2D's fonts are made with.
+      const range = TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE;
+      expect(drawn()).toEqual({
+        outlines: { "-3": [0, 0, 0, 0], "0": [0.5, 0.25, 1, 0.25], "3": [0, 0, 0, 0] },
+        fields: { "-3": [range, 0, 0, 0], "0": [8, 0, 0, 0], "3": [4, 0.125, 0, 0] },
+      });
+      setUnlitMaterial(glyphs[2]!, key, bindingOf({ strokeColor: [1, 0, 0], strokeWidth: 0.5, distanceRange: 4, weight: 0 }));
+      const { outlines, fields: after } = drawn();
+      expect([outlines["3"], after["3"]]).toEqual([[1, 0, 0, 0.5], [4, 0, 0, 0]]);
+      // Two atlases draw apart: a glyph's coverage reads the size of its own.
+      setUnlitMaterial(glyphs[2]!, key, { ...unlitBinding(glyphs[2]), texture: filtered(scene, "other") });
+      expect(layerDraws(engine, compositor)).toBe(2);
+      // The batch mesh then draws other visuals without the glyphs' vertex data.
+      for (const mesh of glyphs) mesh.setEnabled(false);
+      for (const x of [-2, 2]) quad(scene, `after${x}`, x, 0);
+      await compositor.prepare("hud", () => {});
+      const [after2] = drawnMeshes(() => layerDraws(engine, compositor, 1));
+      expect(isDrawBatchMesh(after2!) && !after2!.isVerticesDataPresent("batchMsdf")).toBe(true);
     });
 
     it("draws each visual once, with its own texture and clip and over what it covers, through random moves, clips, textures, cameras and sizes", async () => {

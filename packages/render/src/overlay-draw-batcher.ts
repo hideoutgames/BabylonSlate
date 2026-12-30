@@ -14,7 +14,7 @@ import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
 import type { OverlayLayoutRect } from "@haptic/core";
 import {
-  DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_CLIP_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
+  DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_CLIP_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_MSDF_KINDS, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
   DRAW_BATCH_TEXTURES, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
@@ -32,8 +32,8 @@ import { spriteTintOf } from "./sprite-tint";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
 import { hasStockOrPlannedVertexStage } from "./shadow-material-policy";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
-import { isUnlitMaterial } from "./unlit-material";
-import { setUnlitBinding, UNLIT_TEXEL_WHOLE, unlitAlphaRule, unlitAlphaUse, unlitBinding, unlitTexelGrid, type UnlitBinding } from "./unlit-material-blocks";
+import { isMsdfUnlitMaterial, isUnlitMaterial } from "./unlit-material";
+import { setUnlitBinding, UNLIT_TEXEL_WHOLE, unlitAlphaRule, unlitAlphaUse, unlitBinding, unlitMsdfField, unlitTexelGrid, type UnlitBinding } from "./unlit-material-blocks";
 import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
 
 /**
@@ -50,9 +50,10 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   overlaps everything.
  * - **Values.** A batch's members draw the same Material and Effect and bind the same values: the unlit binding's
  *   alpha rules, visibility and side orientation, which the batch mesh binds as its first member. Each
- *   member's own colour, alpha and overlay tint go with its vertices (`drawBatchValue`), so members that differ in those
- *   alone still share a draw. An authored Material's members share Receive Shadows, the one
- *   other value its lighting binds per mesh, and the batch carries their normals, tangents and second UVs too.
+ *   member's own colour, alpha and overlay tint, and an MSDF glyph's outline and weight, go with its vertices
+ *   (`drawBatchValue`), so members that differ in those alone still share a draw. An authored Material's members share
+ *   Receive Shadows, the one other value its lighting binds per mesh, and the batch carries their normals, tangents and
+ *   second UVs too.
  * - **Clips.** What a member's clip leaves goes with its vertices too, as the rectangle of the target's pixels its own
  *   draw scissors to, and the batch's program drops the pixels outside it last (`DrawBatchClipBlock`): the same pixels
  *   go. Every batch's program has the test, also for members no clip cuts: a program of its own for clipped batches
@@ -182,7 +183,7 @@ interface Entry {
   trackedTexture: object | null;
   /** What the member's own draw binds that a batch carries per vertex: colour with alpha, tint, texel grid, alpha rule and clip (`styleOf`). */
   style: Float32Array;
-  /** A glyph's own values a batch carries per vertex (`styleOf`). */
+  /** A glyph's own values a batch carries per vertex (`styleOf`, `glyphKinds`). */
   glyph: Float32Array;
   /** Whether it draws in its Scene's 2D paint order, where every draw blends: its alpha rule then goes with its vertices. */
   ordered: boolean;
@@ -360,7 +361,7 @@ interface Slot {
   /** Each vertex's colour with alpha, its tint, its texel grid, its alpha rule, then its clip: twenty floats, in `styleBuffer` (the five style attributes). */
   styles: Float32Array;
   styleBuffer: Buffer | null;
-  /** A batch of glyphs: each vertex's atlas rectangle, Material rectangle, and colour with visibility (`textBuffer`). */
+  /** A batch of glyphs: each vertex's atlas rectangle, Material rectangle, and colour with visibility, or an MSDF glyph's field (`glyphKinds`, in `textBuffer`). */
   texts: Float32Array;
   textBuffer: Buffer | null;
   indices: Uint16Array | Uint32Array;
@@ -524,8 +525,17 @@ const EXTRA_KINDS = [VertexBuffer.UVKind, VertexBuffer.NormalKind, VertexBuffer.
 const EXTRA_SIZES = [2, 3, 4, 2] as const;
 /** The layout bit of a batch of a text Material's glyphs, which carries `DRAW_BATCH_TEXT_KINDS` too. */
 const TEXT_LAYOUT = 1 << EXTRA_KINDS.length;
-/** Floats of a glyph's own values a batch carries per vertex. */
+/** The layout bit of a batch of the unlit Material's MSDF glyphs, which carries `DRAW_BATCH_MSDF_KINDS` too. */
+const MSDF_LAYOUT = TEXT_LAYOUT << 1;
+/** Floats of a glyph's own values a batch carries per vertex, of either kind: an MSDF glyph's leave the last four unread. */
 const TEXT_FLOATS = DRAW_BATCH_TEXT_KINDS.length * 4;
+
+const NO_KINDS: readonly string[] = [];
+
+/** The vertex attributes a batch of `layout` carries its glyphs' own values in; none where it draws no glyphs. */
+function glyphKinds(layout: number): readonly string[] {
+  return layout & TEXT_LAYOUT ? DRAW_BATCH_TEXT_KINDS : layout & MSDF_LAYOUT ? DRAW_BATCH_MSDF_KINDS : NO_KINDS;
+}
 
 /**
  * The first three rows of `world` as a draw uploads it (`OffsetWorldToRef`, then 32 bits), into `rows`; null for a
@@ -586,17 +596,14 @@ function seat(entry: Entry, set: TextureSet | null, at: number): void {
 
 /**
  * Whether two unlit draws bind the same values (`bindUnlitUniforms`) but for those a batch carries per vertex: the colour
- * and alpha and, where every draw blends (a Scene Layer's paint order), the alpha rule.
+ * and alpha, an MSDF glyph's field and, where every draw blends (a Scene Layer's paint order), the alpha rule.
  */
 function sameBinding(entryA: Entry, entryB: Entry): boolean {
   const a = entryA.binding!, b = entryB.binding!;
   if (entryA.ordered !== entryB.ordered) return false;
   if (!entryA.ordered && (a.cutoff !== b.cutoff || a.blend !== b.blend || a.textureAlpha !== b.textureAlpha || unlitAlphaUse(entryA.mesh!, a) !== unlitAlphaUse(entryB.mesh!, b)))
     return false;
-  if (!sampleTogether(entryA, entryB)) return false;
-  if (!a.msdf || !b.msdf) return !a.msdf && !b.msdf;
-  return sameColor(a.msdf.strokeColor, b.msdf.strokeColor) && a.msdf.strokeWidth === b.msdf.strokeWidth &&
-    a.msdf.distanceRange === b.msdf.distanceRange && a.msdf.weight === b.msdf.weight;
+  return sampleTogether(entryA, entryB);
 }
 
 /** `binding` with `page` for its texture, in the slot's own object. */
@@ -728,12 +735,6 @@ function stampDraw(entry: Entry): boolean {
     if (binding) {
       stamp.put(entry.ordered);
       if (!entry.ordered) { stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(unlitAlphaUse(mesh, binding)); }
-      const msdf = binding.msdf;
-      stamp.put(!!msdf);
-      if (msdf) {
-        stamp.put(msdf.strokeColor[0]); stamp.put(msdf.strokeColor[1]); stamp.put(msdf.strokeColor[2]); stamp.put(msdf.strokeWidth);
-        stamp.put(msdf.distanceRange); stamp.put(msdf.weight);
-      }
     } else {
       stamp.put(mesh.receiveShadows);
     }
@@ -771,6 +772,9 @@ function styleOf(entry: Entry): void {
     glyph.set(entry.text.materialRect, 4);
     glyph.set(entry.text.color, 8);
     glyph[11] = entry.mesh!.visibility;
+  } else if (entry.layout & MSDF_LAYOUT) {
+    unlitMsdfField(binding!, entry.glyph);
+    entry.glyph.fill(0, 8);
   }
 }
 
@@ -799,7 +803,7 @@ function writeMember(into: BatchArrays, entry: Entry, vertex: number, index: num
   write(into.positions, vertex * 3, own, own.length, spans, POSITIONS);
   write(into.worlds, vertex * WORLD_FLOATS, entry.bake!.world!, vertices * WORLD_FLOATS, spans, WORLDS);
   write(into.styles, vertex * STYLE_FLOATS, entry.style, vertices * STYLE_FLOATS, spans, STYLES);
-  if (entry.text) write(into.texts, vertex * TEXT_FLOATS, entry.glyph, vertices * TEXT_FLOATS, spans, TEXTS);
+  if (glyphKinds(entry.layout).length > 0) write(into.texts, vertex * TEXT_FLOATS, entry.glyph, vertices * TEXT_FLOATS, spans, TEXTS);
   for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) {
     const target = into.extras[kind], size = EXTRA_SIZES[kind]!;
     if (target) write(target, vertex * size, entry.extras[kind]!, vertices * size, spans, EXTRAS + kind);
@@ -1460,6 +1464,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const text = !unlit && isDrawBatchTextMaterial(material) ? textMaterialGlyphBinding(mesh) ?? null : null;
     if (!unlit && !text && isDrawBatchTextMaterial(material)) return "other";
     if (text) layout |= TEXT_LAYOUT;
+    else if (unlit && isMsdfUnlitMaterial(material)) layout |= MSDF_LAYOUT;
     const bake = entry.ownBake;
     if (!bakeInto(bake, mesh, eye)) return "other";
     // A pose that mirrors, or is not affine.
@@ -1484,8 +1489,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
    * Whether a batch may sample `texture` for `entry` beside others for its other members. What a draw binds with its
    * texture has to go with the vertices or be the same: its texel grid and whether its alpha counts go with them; its
    * matrix must leave the UVs as they are; how it wraps and filters is the GPU texture's own (`Sampling`). A draw
-   * outside the paint order binds alpha-to-coverage by its texture's filtering, and an MSDF glyph its field, so those
-   * keep to one texture. So does a texture still loading, which would hold up the whole batch.
+   * outside the paint order binds alpha-to-coverage by its texture's filtering, and an MSDF glyph's coverage
+   * reads the size of its one atlas, so those keep to one texture. So does a texture still loading, which would hold up the whole batch.
    */
   private mixes(entry: Entry, texture: BaseTexture): boolean {
     if (!mixesBatchTextures(entry.material!) || (entry.text ? entry.text.mode === "msdf" : !entry.ordered)) return false;
@@ -1929,7 +1934,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         slot.extras[kind] = slot.layout & (1 << kind) ? new Float32Array(slot.vertexCapacity * EXTRA_SIZES[kind]!) : null;
       slot.worlds = new Float32Array(slot.vertexCapacity * WORLD_FLOATS);
       slot.styles = new Float32Array(slot.vertexCapacity * STYLE_FLOATS);
-      slot.texts = new Float32Array(slot.layout & TEXT_LAYOUT ? slot.vertexCapacity * TEXT_FLOATS : 0);
+      slot.texts = new Float32Array(glyphKinds(slot.layout).length > 0 ? slot.vertexCapacity * TEXT_FLOATS : 0);
       slot.indices = slot.vertexCapacity > 65536 ? new Uint32Array(slot.indexCapacity) : new Uint16Array(slot.indexCapacity);
     }
     const { positions, extras, worlds, styles, texts, indices } = slot;
@@ -1970,11 +1975,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         const styled = slot.styleBuffer = new Buffer(mesh.getEngine(), styles, true, STYLE_FLOATS);
         STYLE_KINDS.forEach((kind, part) => mesh.setVerticesBuffer(styled.createVertexBuffer(kind, part * 4, 4)));
         slot.textBuffer = null;
-        if (slot.layout & TEXT_LAYOUT) {
+        const kinds = glyphKinds(slot.layout);
+        for (const kind of [...DRAW_BATCH_TEXT_KINDS, ...DRAW_BATCH_MSDF_KINDS]) if (!kinds.includes(kind) && mesh.isVerticesDataPresent(kind)) mesh.removeVerticesData(kind);
+        if (kinds.length > 0) {
           const glyphs = slot.textBuffer = new Buffer(mesh.getEngine(), texts, true, TEXT_FLOATS);
-          DRAW_BATCH_TEXT_KINDS.forEach((kind, part) => mesh.setVerticesBuffer(glyphs.createVertexBuffer(kind, part * 4, 4)));
-        } else {
-          for (const kind of DRAW_BATCH_TEXT_KINDS) if (mesh.isVerticesDataPresent(kind)) mesh.removeVerticesData(kind);
+          kinds.forEach((kind, part) => mesh.setVerticesBuffer(glyphs.createVertexBuffer(kind, part * 4, 4)));
         }
         for (const buffer of previous) buffer?.dispose();
         mesh.setIndices(indices, slot.vertexCapacity, true);
@@ -2163,7 +2168,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     arrays.positions = grown(arrays.positions, vertices * 3);
     arrays.worlds = grown(arrays.worlds, vertices * WORLD_FLOATS);
     arrays.styles = grown(arrays.styles, vertices * STYLE_FLOATS);
-    arrays.texts = grown(arrays.texts, entry.text ? vertices * TEXT_FLOATS : 0);
+    arrays.texts = grown(arrays.texts, glyphKinds(entry.layout).length > 0 ? vertices * TEXT_FLOATS : 0);
     for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1)
       arrays.extras[kind] = entry.layout & (1 << kind) ? grown(arrays.extras[kind] ?? new Float32Array(0), vertices * EXTRA_SIZES[kind]!) : null;
     if (arrays.indices.length < count) arrays.indices = new Float64Array(count);
@@ -2181,7 +2186,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (differ(slot.indices, kept.indexAt, arrays.indices, count)) return "indices";
     const bound = slot.textures[kept.at];
     if (entry.mixed ? !bound || !samplesAs(entry.mixed, samplingOf(bound)) : slot.textures.length > 0) return "textures";
-    if (entry.text && differ(slot.texts, from * TEXT_FLOATS, arrays.texts, vertices * TEXT_FLOATS)) return "glyph";
+    if (glyphKinds(entry.layout).length > 0 && differ(slot.texts, from * TEXT_FLOATS, arrays.texts, vertices * TEXT_FLOATS)) return "glyph";
     for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1)
       if (arrays.extras[kind] && differ(slot.extras[kind]!, from * EXTRA_SIZES[kind]!, arrays.extras[kind]!, vertices * EXTRA_SIZES[kind]!)) return EXTRA_KINDS[kind]!;
     return null;

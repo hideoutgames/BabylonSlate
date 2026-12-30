@@ -348,6 +348,14 @@ describe("unlit Material", () => {
     expect(outlined.subMeshes[0]!.effect).toBe(glyph.subMeshes[0]!.effect);
     expect(material.needAlphaBlendingForMesh(glyph)).toBe(true);
     expect(material.fogEnabled).toBe(false);
+    // A draw batch carries the outline, range and weight with each vertex, and nothing else reads the bound ones.
+    const fragment = material.compiledShaders.split("// Fragment shader")[1]!.replace(/\s+/g, " ");
+    for (const [kind, uniform] of [["batchMsdf", "unlitMsdf"], ["batchMsdfField", "unlitMsdfField"]] as const) {
+      expect(fragment).toMatch(new RegExp(`#ifdef HAPTIC_BATCH vec4 (\\w+) = v_${kind}; #else vec4 \\1 = ${uniform}; #endif`));
+      expect(fragment.match(new RegExp(`\\b${uniform}\\b`, "g"))).toHaveLength(2);
+    }
+    // Its coverage reads the size of its atlas: a batch samples one.
+    expect(fragment).not.toContain("unlitTextureSamplerBatch");
   });
 
   it("binds each mesh's own colour on every draw of a frozen Material that Babylon skips rebinding", async () => {

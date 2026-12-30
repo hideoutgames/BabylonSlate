@@ -131,7 +131,7 @@ function surfaceKind(key: UnlitMaterialKey): SurfaceKind {
   return { textured: key.textured, msdf: key.textured && key.msdf === true, lighting: key.lighting ?? null };
 }
 
-/** Whether a batch samples its members' own textures: an MSDF field binds more than its atlas, and 3D lighting needs the samplers. */
+/** Whether a batch samples its members' own textures: an MSDF glyph's coverage reads the size of its one atlas, and 3D lighting needs the samplers. */
 function mixesTextures({ textured, msdf, lighting }: SurfaceKind): boolean {
   return textured && !msdf && lighting !== "3d";
 }
@@ -532,6 +532,12 @@ export function ownedUnlitMaterial(scene: Scene, key: UnlitMaterialKey, binding:
 /** Whether `material` is an unlit Material instance. */
 export function isUnlitMaterial(material: Material | null | undefined): material is NodeMaterial {
   return !!material && instanceOf.has(material);
+}
+
+/** Whether `material` is an unlit Material instance that draws MSDF glyphs (`UnlitMaterialKey.msdf`). */
+export function isMsdfUnlitMaterial(material: Material): boolean {
+  const key = instanceOf.get(material)?.key;
+  return key !== undefined && surfaceKind(key).msdf;
 }
 
 /**
