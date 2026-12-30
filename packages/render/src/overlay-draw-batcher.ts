@@ -762,6 +762,18 @@ function stampDraw(entry: Entry): boolean {
 /**
  * Writes what the member's own draw binds and a batch carries per vertex (`bindUnlitUniforms`, `TextMaterialBlock.bind`),
  * rounded to 32 bits as an upload rounds it, into `entry.style` and, for a glyph, `entry.glyph`.
+ *
+ * The member's own draw reads these objects as it draws; a batch keeps what it read until the render change journal names
+ * the member. So whoever writes one has to note its mesh (`noteRenderChange`), or the batch shows the old value until a
+ * check finds it, up to `LAYER_FULL_CHECK_INTERVAL` frames later. Those that do:
+ * - the unlit binding, its MSDF field among it: `setUnlitBinding` and what else notes it in `unlit-material-blocks.ts`.
+ *   Give it a new field; none of its writers changes one in place;
+ * - a glyph's binding: `bindTextMaterialGlyph`;
+ * - the clip `entry.cut` came from: `OverlayLayoutRenderer` and `applyEditorLayoutClips` through the refresh of the
+ *   Scene's clips, which compares a mesh's rectangle with the object it saw last. A rectangle written in place is equal
+ *   to itself there: a changed clip has to be a new object. A camera or target that moves it is the pass's own to see
+ *   (`measurePass`);
+ * - the overlay style and tint, the Sprite Tint, the visibility and the world matrix, each at its setter.
  */
 function styleOf(entry: Entry): void {
   const style = entry.style;
