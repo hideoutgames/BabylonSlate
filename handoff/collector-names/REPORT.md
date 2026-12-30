@@ -1,12 +1,12 @@
 # Names of the content collectors
 
-Branch `agent/collector-names-s9e7`, cut from `7a103c31ac`. Checked at `1719ded94f`; only this file came after it. No behaviour changes.
+Branch `agent/collector-names-s9e7`, cut from `7a103c31ac`. Checked at `a807d9751a`; only this file came after it. This replaces the first report. No behaviour changes.
 
-**The fifteen loaders that Play never calls are named after the editor now, and the compile that Play, Simulation, the toolbar and the export share is `compileGameScripts`.**
+**`collectEditor…` now names the content loaders of the editor's own views and nothing else. What compiles is called a compile: `compileGameScripts` and `compileEditorUtilityScripts`.**
 
 ## Old and new names
 
-The list was checked against `7a103c31ac` by the callers of each name outside tests. All fifteen still have none in Play.
+The loaders and the compile:
 
 | Old | New | Asked by |
 | --- | --- | --- |
@@ -26,40 +26,85 @@ The list was checked against `7a103c31ac` by the callers of each name outside te
 | `collectPlayTilemapContent` | `collectEditorTilemapContent` | Scene and Prefab viewports, the Timeline Clip preview, navmesh baking |
 | `collectPlayWaterContent` | `collectEditorWaterContent` | Scene and Prefab viewports, the Timeline Clip preview |
 | `collectPlayPreviewScripts` | `compileGameScripts` | Play, Simulation, the toolbar's Compile, the export's error check, the Animation Graph preview |
+| `collectEditorUtilityScripts` | `compileEditorUtilityScripts` | The Editor Utilities' runtime |
 
-**The pattern:** `collectEditor` and what is collected. Each has a caller in the editor's own views only, so one word covers the viewports, the previews and the bakes. The compile left the family, since it compiles rather than collects.
+What belongs to the compile of the game's scripts:
 
-**Kept:** `collectPlayInputAssets`, which Play calls, and `collectPlayScriptDocuments`, a step of the compile. `collectEditorUtilityScripts` existed before and is about Editor Utilities, not of this family.
+| Old | New |
+| --- | --- |
+| `collectPlayScriptDocuments` | `collectGameScriptDocuments` |
+| `filterPlayScriptDocuments` | `filterGameScriptDocuments` |
+| `PlayScriptCompileOptions` | `GameScriptCompileOptions` |
+| `onPreviewScriptsCompiled` | `onGameScriptsCompiled` |
 
-No file was renamed: `play-content-service.ts` and `play-content.ts` hold what Play uses as well. `play-content.ts` still has helpers with `play` in their names that the viewports use too, such as `playSpritePayloadsFromGuids`. They were outside this task.
+Helpers that the loaders call. The Sprites' one also serves the asset thumbnails, and `loadAssetContent` also `collectPlayInputAssets`, so they are named for what they do:
+
+| Old | New |
+| --- | --- |
+| `loadPlayAssetContent` | `loadAssetContent` |
+| `modelGuidsForPlayRetarget` | `modelGuidsForRetarget` |
+| `playSpritePayloadsFromGuids` | `spritePayloadsFromGuids` |
+| `playTilemapPayloadsFromGuids` | `tilemapPayloadsFromGuids` |
+| `playTilesetPayloadsFromGuids` | `tilesetPayloadsFromGuids` |
+| `playMaterialGuidsFromSources` | `materialGuidsFromSources` |
+| `textureGuidsFromPlayPayloads` | `textureGuidsFromPayloads` |
+| `playAudioLibraryFromAssets` | `audioLibraryFromAssets` |
+| `createPlayAudioSourceLoader` | `createAudioSourceLoader` |
+
+## Why the Editor Utilities' function was renamed, and not the family
+
+- "Viewport" would be wrong for part of the family: the Particle, Model and Water previews and the navmesh bake use the loaders without a viewport. `ViewportAssetCollectors` stays right for what it is, the set a viewport takes.
+- `collectEditorUtilityScripts` was the one with the wrong verb: it returns compiled scripts, as `compileGameScripts` does. Renamed, the two compiles read as a pair, and one rename of 29 places does what fifteen of 413 would have.
+
+## What is Play's and stays
+
+- `collectPlayInputAssets`: Play calls it.
+- `checkPlayContent`, `behaviourTreePlayDiagnostics`, `PlayContentDocument`, `StoredPlayDocument`, `PlayAssetSourceHost`, `PlaySourceError`: Play's preparation and its checks.
+- `playSceneByGuid`: Play's Scene readiness.
+- `PlayAnimGraphEntry`, `PlayBehaviourTreeEntry`, `PlayBlackboardEntry`, `PlayAudioLibrary`, `PlayAudioSourceLoader`: types that Play's content and its overlay hold.
+- `createPlayContentService`, `play-content-service.ts`, `play-content.ts` and `play-audio.ts`: they hold what Play uses beside the editor's loaders.
 
 ## The commits, and how to replay them
 
-1. **`925eb68413`, the fifteen.** One substitution, and one comment in `play-content-service.ts` that described the family as Play's:
+Renames, whole words over `apps`, `packages`, `e2e`, `scripts`, `.agents` and `docs`:
+
+1. `925eb68413`, the fifteen loaders, and one comment that described them as Play's:
 
    ```bash
    git grep -lwE 'collectPlay(AreaEmissions|Audio|FontCssStacks|FontFaceEntries|FontFacetypeBytes|FontMsdfPair|MaterialLibrary|ModelBytes|ModelPayloads|RenderTargets|SpritePayloads|TextureBytes|TexturePixelSizes|TilemapContent|WaterContent)' -- apps packages e2e scripts .agents docs | xargs sed -i -E 's/\bcollectPlay(AreaEmissions|Audio|FontCssStacks|FontFaceEntries|FontFacetypeBytes|FontMsdfPair|MaterialLibrary|ModelBytes|ModelPayloads|RenderTargets|SpritePayloads|TextureBytes|TexturePixelSizes|TilemapContent|WaterContent)\b/collectEditor\1/g'
    ```
 
-2. **`dc52b2e341`, the compile.** One substitution:
+2. `dc52b2e341`, the compile: `collectPlayPreviewScripts` to `compileGameScripts`.
+3. `99567b4d95`, the Editor Utilities' compile.
+4. `f2ab541d84`, the four names of the compile's own parts.
+5. `4fb6e0c568`, the nine helpers.
+
+For 2 to 5, run this for each pair of the tables above:
 
    ```bash
-   git grep -lw collectPlayPreviewScripts -- apps packages e2e scripts .agents docs | xargs sed -i 's/\bcollectPlayPreviewScripts\b/compileGameScripts/g'
+   git grep -lw OLD -- apps packages e2e scripts .agents docs | xargs sed -i 's/\bOLD\b/NEW/g'
    ```
 
-3. **`1719ded94f`, the wrappers.** `spriteAssetGuidsFromScene`, `tilemapAssetGuidsFromScene` and `modelAssetGuidsFromScene` are gone. Their callers ask `sceneComponentAssetGuids` with the use. `asset-thumbnail-input.ts` asked for Materials, Textures, Models and Sprites of one scene and now takes them from one pass (`sceneComponentAssets`), in the same order.
+Not renames:
 
-Whoever lands second: take the other side's version of a conflicting file, run both commands again over the tree, and the renames are whole. Run on `7a103c31ac`, the two commands give these commits but for that one comment.
+- `1719ded94f`: the three wrappers `spriteAssetGuidsFromScene`, `tilemapAssetGuidsFromScene` and `modelAssetGuidsFromScene` are gone; their callers ask `sceneComponentAssetGuids`, and the asset thumbnail takes its four uses from one pass (`sceneComponentAssets`).
+- `0b4bd74082`: comments. The three the review named, with the one on Input assets moved off the audio loader, and five more that named Play for what the editor's loaders do.
+- `a807d9751a`: tests, below.
+
+Whoever lands second: take the other side's version of a conflicting file and run the renames again over the tree.
+
+## Tests
+
+The three cases of `play-content.test.ts` that only asked `sceneComponentAssetGuids` for a scene's Sprites, Tilemaps and Models are deleted. The assets package's own tests already covered Sprites and Models. They did not ask for Tilemaps, so one line there does now. A few more cases in that file test the same function for Materials, Skybox faces and Textures. They stood there before this branch and were left.
 
 ## Pages
 
-The second command also renamed `compileGameScripts` on six pages of the agent reference, and the first `collectEditorTilemapContent` on the Tilemaps page. `docs/` names none of them. The data flow diagram on the architecture page names no renamed function, so it stands.
+Every page of the agent reference that named one of these follows. `docs/` names none. The data flow diagram on the architecture page names none.
 
 ## Checks
 
-- Unit tests: 927 passed in 33 files: the tests of the changed files, the boot imports, the Feature Test gate and the three always-run files.
+- Unit tests: 944 passed in 35 files: the tests of the changed files, the boot imports, the asset thumbnails, the Feature Test gate and the three always-run files.
 - Browser: `p4-play`, `editor-smoke`, `asset-thumbnails`, `timeline-clip-proxy` and `p14-export`: 18 passed, in Chromium 159, older than the version the repository pins.
-- The editor's four type checks and ESLint over `apps/editor/src` (0 errors, 101 warnings). Tooling tests, the reference's code names among them: 283 passed. Hygiene: no violations.
-- The first two commits also pass the editor's type checks on their own.
+- The editor's four type checks pass at every commit. ESLint over `apps/editor/src`: 0 errors, 101 warnings. Tooling tests, the reference's code names among them: 283 passed. Hygiene: no violations.
 
 The work was done directly, without sub-agents.
