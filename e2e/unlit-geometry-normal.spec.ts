@@ -4,7 +4,7 @@ import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
-type Proofs = { __unlitNormalReaderProof: typeof runUnlitNormalReaderProof; __unlitNormalCaptureProof: typeof runUnlitNormalCaptureProof };
+type Proofs = { __unlitNormalReaderProof: typeof runUnlitNormalReaderProof; __unlitNormalCaptureProof: typeof runUnlitNormalCaptureProof; __unlitSurfaceNormalsProof: typeof runUnlitSurfaceNormalsProof };
 type Picture = Awaited<ReturnType<typeof runUnlitNormalReaderProof>>;
 
 async function draw(page: Page, ...args: Parameters<typeof runUnlitNormalReaderProof>): Promise<Picture> {
@@ -19,18 +19,15 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => "__unlitNormalReaderProof" in window);
 });
 
-test("the geometry pass holds an unlit quad's normal opposite to a lit one's, which a Post-Process Material shows as an edge", async ({ page }) => {
+test("an unlit quad's normal in the geometry pass points out of its surface as a lit one's, so a Post-Process Material draws no edge between them", async ({ page }) => {
   test.setTimeout(120_000);
-  // What it does now, not what it should: an unlit normal that agrees with a lit one's changes the signs and the edge here.
-  for (const behind of [false, true]) {
-    const outside = behind ? 1 : -1;
-    for (const [kind, sign] of [["lit", outside], ["unlit", -outside]] as const) {
-      const picture = await draw(page, "normal", kind, false, behind);
-      const [, , z] = colour(picture, picture.onQuad).map((byte) => byte / 127.5 - 1);
-      expect(z, `${kind}, ${behind ? "back" : "front"}`).toBeCloseTo(sign, 1);
-    }
+  for (const behind of [false, true]) for (const kind of ["lit", "unlit"] as const) {
+    const picture = await draw(page, "normal", kind, false, behind);
+    // The front looks at the camera, along -Z; from behind the outside is still the far side.
+    const normal = colour(picture, picture.onQuad).map((byte) => byte / 127.5 - 1);
+    for (const [axis, value] of [0, 0, behind ? 1 : -1].entries()) expect(normal[axis]!, `${kind}, ${behind ? "back" : "front"}`).toBeCloseTo(value, 1);
   }
-  /** Orange pixels in the quad's middle row, from its middle to the wall beside it. */
+  /** Orange pixels in the quad's middle row, from the wall beside it to its middle. */
   const edges = async (kind: "unlit" | "lit") => {
     const picture = await draw(page, "edges", kind), row = picture.onQuad - picture.onQuad % picture.width;
     let orange = 0;
@@ -40,8 +37,9 @@ test("the geometry pass holds an unlit quad's normal opposite to a lit one's, wh
     }
     return orange;
   };
+  // The quad and the wall face the same way.
   expect(await edges("lit")).toBe(0);
-  expect(await edges("unlit")).toBeGreaterThan(0);
+  expect(await edges("unlit")).toBe(0);
 });
 
 for (const reader of ["occlusion", "reflections"] as const)
