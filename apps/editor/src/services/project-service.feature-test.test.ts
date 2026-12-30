@@ -835,7 +835,7 @@ describe("FeatureTest starter", () => {
       projectDocument: () => document,
       onPreviewScriptsCompiled: () => {},
     });
-    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts(undefined, undefined, undefined, { checkAnimGraphs: true });
+    const { bundles, diagnostics } = await playContent.compileGameScripts(undefined, undefined, undefined, { checkAnimGraphs: true });
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
     // Nor a wire to a missing pin, or an input reading a node that never runs, even where those are warnings.
     expect(diagnostics.filter((diagnostic) => ["ref.missing_pin", "pin.unexecuted_source"].includes(diagnostic.code))).toEqual([]);
@@ -981,7 +981,7 @@ describe("FeatureTest starter", () => {
       projectDocument: () => document,
       onPreviewScriptsCompiled: () => {},
     });
-    const { bundles } = await playContent.collectPlayPreviewScripts(undefined, undefined, undefined, { traceExecution: true });
+    const { bundles } = await playContent.compileGameScripts(undefined, undefined, undefined, { traceExecution: true });
     expect(bundles.some((bundle) => bundle.source.includes("__dbg"))).toBe(true);
     // The starter's Animation Graphs are probed too, their Animation Object graph under its own id.
     expect(bundles.some((bundle) => bundle.classId.startsWith("AnimGraph:") && bundle.source.includes('"animation-object")'))).toBe(true);

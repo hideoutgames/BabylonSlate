@@ -609,14 +609,14 @@ async function brokenGameInstanceProject() {
   // The compile reports what the real one reports for the Game Instance: its path, graph and node.
   const problem = { severity: "error" as const, code: "function.unknown", message: 'Function "Jump" is not declared.',
     assetGuid: "assets/MyGame.hasset", graphId: "graph:assets/MyGame.hasset", nodeId: "begin" };
-  const collectPlayPreviewScripts = vi.fn(async (required: ReadonlySet<string>) => ({
+  const compileGameScripts = vi.fn(async (required: ReadonlySet<string>) => ({
     bundles: required.has("my-game") ? [{ assetGuid: "my-game", classId: "MyGame", source: "", anchors: [], entryPoints: [] }] : [],
     diagnostics: required.has("my-game") ? [problem] : [],
   }));
   host.documents = {
     ...host.noProject, openDocuments, activeDocumentId: scene.id, assetRegistry: registry, projectDocument,
     createAssetLoadScope: (owner: string, options?: { keep?: boolean }) => loading.createScope(owner, options),
-    openDocument, setActiveDocument: vi.fn(), collectPlayPreviewScripts, checkOpenGraphs: async () => GRAPH_CHECKS,
+    openDocument, setActiveDocument: vi.fn(), compileGameScripts, checkOpenGraphs: async () => GRAPH_CHECKS,
     lockAuthoringWrites: () => ({ ready: Promise.resolve(true), release() {} }),
     beginSimulationDocument: () => ({ baseline: scene, release() {} }),
   };
@@ -646,7 +646,7 @@ it("stops Play on a Game Instance Class that does not compile with Compile Error
 
 it("starts Play over an error in an open Class the played Scene does not use, and shows it on that Class", async () => {
   const { loading } = await brokenGameInstanceProject();
-  host.documents = { ...host.documents, collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: [] }) };
+  host.documents = { ...host.documents, compileGameScripts: async () => ({ bundles: [], diagnostics: [] }) };
   let controls!: ReturnType<typeof usePlay>;
   function Controls() {
     controls = usePlay();
@@ -670,7 +670,7 @@ it("links Play Failed to each node that an untrusted project may not run", async
   const { openDocument, loading } = await brokenGameInstanceProject();
   const refusal = "This project is not trusted on this computer, so the Execute Script in MyGame cannot run.";
   const documents = host.documents as Record<string, unknown>;
-  documents.collectPlayPreviewScripts = async (required: ReadonlySet<string>) => ({
+  documents.compileGameScripts = async (required: ReadonlySet<string>) => ({
     bundles: required.has("my-game") ? [{ assetGuid: "my-game", classId: "MyGame", source: "", anchors: [], entryPoints: [],
       trustGatedNodes: [{ nodeId: "begin", kind: "executeScript", title: "Execute Script" }] }] : [],
     diagnostics: [],
@@ -700,7 +700,7 @@ it("links Play Failed to each node that an untrusted project may not run", async
 it("says in a dialog when the cause of a failed Play does not open", async () => {
   const { openDocument, loading } = await brokenGameInstanceProject();
   const documents = host.documents as Record<string, unknown>;
-  documents.collectPlayPreviewScripts = async () => { throw new PlaySourceError("Could not load Class MyGame.", [{ assetGuid: "my-game" }]); };
+  documents.compileGameScripts = async () => { throw new PlaySourceError("Could not load Class MyGame.", [{ assetGuid: "my-game" }]); };
   openDocument.mockRejectedValueOnce(new Error("The file is damaged."));
   let controls!: ReturnType<typeof usePlay>;
   function Controls() { controls = usePlay(); return null; }

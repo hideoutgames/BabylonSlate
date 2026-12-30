@@ -293,7 +293,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   );
   const {
     collectGraphTypeSchemas,
-    collectPlayPreviewScripts,
+    compileGameScripts,
     checkPlayContent,
     collectEditorUtilityScripts,
     collectEditorSpritePayloads,
@@ -1138,7 +1138,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       isDockWindowOpen,
       getOpenDockWindowCount,
       toggleLayoutFocus,
-      collectPlayPreviewScripts,
+      compileGameScripts,
       checkPlayContent,
       checkOpenGraphs,
       subscribeGraphChecks,
@@ -1216,7 +1216,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       isDockWindowOpen,
       getOpenDockWindowCount,
       toggleLayoutFocus,
-      collectPlayPreviewScripts,
+      compileGameScripts,
       checkPlayContent,
       checkOpenGraphs,
       subscribeGraphChecks,

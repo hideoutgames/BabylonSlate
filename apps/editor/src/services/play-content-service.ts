@@ -355,7 +355,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   /**
    * Compile on Save: warm the codegen cache for open Class and Animation
    * Graphs only, with editor Play's options, and return their signature, which
-   * the caller records as compiled. Play still runs `collectPlayPreviewScripts`
+   * the caller records as compiled. Play still runs `compileGameScripts`
    * for its closure and reuses each graph whose compile key matches.
    */
   const compileOpenGraphs = async (tags: ProjectDocument["settings"]["tags"] | undefined): Promise<string> => {
@@ -706,7 +706,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles];
   };
 
-  const collectPlayPreviewScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{
+  const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{
     bundles: ScriptBundleEntry[];
     diagnostics: Diagnostic[];
   }> => {
@@ -1412,7 +1412,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       compileCache.clear();
       animGraphChecks.clear();
     },
-    collectPlayPreviewScripts,
+    compileGameScripts,
     collectEditorUtilityScripts,
     collectEditorSpritePayloads,
     collectEditorWaterContent,

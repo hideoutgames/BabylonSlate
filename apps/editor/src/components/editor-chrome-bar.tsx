@@ -364,7 +364,7 @@ export function EditorChromeBar({
     undoActiveDocument,
     redoActiveDocument,
     toggleLayoutFocus,
-    collectPlayPreviewScripts,
+    compileGameScripts,
     checkOpenGraphs,
     activateDockPanel,
     getOpenDocuments,
@@ -684,7 +684,7 @@ export function EditorChromeBar({
     const { id, ref: { kind, path } } = focused;
     // The project's scripts compile, but Compiler Results shows only this document, as its live check does. Play
     // checks the assets it needs when it starts.
-    const scripts = isScriptGraphDocumentKind(kind) ? await collectPlayPreviewScripts() : null;
+    const scripts = isScriptGraphDocumentKind(kind) ? await compileGameScripts() : null;
     const buildErrors = await buildPreview(id);
     const checks = await checkOpenGraphs([id]);
     // What only the compile finds (a node it could not generate code for); the check has the graphs' own problems.
