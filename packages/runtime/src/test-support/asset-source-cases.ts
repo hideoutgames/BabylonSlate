@@ -937,7 +937,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       /** What stays whole because a load of the part in use failed. */
       const whole = new Set<Entry>();
       /** The assets that failed loads of commands left behind were for, as the page's warnings since the last step name them. */
-      const failedIds = () => warned.mock.calls.slice(warnings).map(([text]) => Object.keys(SOURCE_ASSETS).find((guid) => String(text).includes(`"${SOURCE_ASSETS[guid]!.name}"`))!);
+      const failedIds = (): string[] => warned.mock.calls.slice(warnings).map(([text]: unknown[]) => Object.keys(SOURCE_ASSETS).find((guid) => String(text).includes(`"${SOURCE_ASSETS[guid]!.name}"`))!);
       let id = 100, warnings = 0;
       const latest = (name: string) => [...held].reverse().find((entry) => entry.name === name);
       const own = async (kind: Owner) => {
