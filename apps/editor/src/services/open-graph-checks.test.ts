@@ -13,15 +13,18 @@ vi.mock("./open-graph-diagnostics", async (importOriginal) => {
   return { ...original, openGraphDiagnostics: vi.fn(original.openGraphDiagnostics) };
 });
 
-type Asset = { path: string; header: { guid: string; name: string; type: string; payload?: unknown } };
+type Asset = { path: string; rootId: string; header: { guid: string; name: string; type: string; parentClass?: string; payload?: unknown } };
 
-const asset = (path: string, type: string, guid = path): Asset => ({ path, header: { guid, name: path.split("/").at(-1)!.split(".")[0]!, type } });
+const asset = (path: string, type: string, guid = path, rootId = "project"): Asset => ({ path, rootId, header: { guid, name: path.split("/").at(-1)!.split(".")[0]!, type } });
 const open = (kind: string, path: string, content: unknown): OpenDocument =>
   ({ id: `${kind}:${path}`, ref: { kind, path, label: path }, content, layout: null, dirty: true }) as unknown as OpenDocument;
 
 /** What a check reads besides documents and files, as a test changes it. */
-interface Host { registry: { generation: number }; settings: Record<string, unknown>; assetTypes: unknown[] }
-const createHost = (): Host => ({ registry: { generation: 1 }, settings: {}, assetTypes: [] });
+interface Host {
+  registry: { generation: number }; settings: Record<string, unknown>; assetTypes: unknown[];
+  /** The content roots on storage whose revisions tell every write apart. */ strongRoots: string[];
+}
+const createHost = (): Host => ({ registry: { generation: 1 }, settings: {}, assetTypes: [], strongRoots: ["project"] });
 
 /** The service over `documents`, whose files `stored` holds by path. */
 function setup(documents: OpenDocument[], assets: Asset[] = [], stored: Record<string, () => unknown> = {}, host = createHost()) {
@@ -29,6 +32,7 @@ function setup(documents: OpenDocument[], assets: Asset[] = [], stored: Record<s
     list: () => assets, listRoots: () => [], folderTree: () => ({ path: "", children: [] }),
     getByPath: (path: string) => assets.find((entry) => entry.path === path),
     getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid),
+    storageFor: (rootId: string) => ({ hasStrongSourceRevisions: host.strongRoots.includes(rootId) }),
   });
   const project = {
     get registry() { return registry(); },
@@ -215,6 +219,38 @@ describe("a check with nothing changed since the last one", () => {
     expect(checked).toHaveBeenCalledTimes(2);
     expect(await missing()).toBe(false);
     expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  /** The errors of `rock` under `host`, before and after the closed `wave` begins to call itself with no generation step. */
+  async function rowsAroundStoredEdit(host: Host, wave: Asset) {
+    const content = createDefaultMaterialFunctionDocument("Wave");
+    const checks = setup([rock()], [wave], { [wave.path]: () => content }, host);
+    const codes = async () => (await checks.check())[0]!.rows.map((row) => row.code).filter((code) => code.startsWith("material.function."));
+    const before = await codes();
+    content.nodes.push({ id: "again", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "wave" } });
+    return { before, after: await codes() };
+  }
+
+  it.each<[string, string[], string]>([
+    ["the project's storage", [], "project"],
+    ["another content root's storage", ["project"], "plugin:waves"],
+  ])("reads a closed document again, whose file changed unnoticed, when %s has weak revisions", async (_storage, strongRoots, rootId) => {
+    const { before, after } = await rowsAroundStoredEdit({ ...createHost(), strongRoots }, asset(WAVE.path, "MaterialFunction", "wave", rootId));
+    expect(before).toEqual([]);
+    expect(after).toEqual(["material.function.recursive"]);
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a check that read a closed document from storage with strong revisions", async () => {
+    await rowsAroundStoredEdit({ ...createHost(), strongRoots: ["plugin:waves"] }, asset(WAVE.path, "MaterialFunction", "wave", "plugin:waves"));
+    expect(checked).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a check that read no file, whatever its storage", async () => {
+    const checks = setup([hero()], [], {}, { ...createHost(), strongRoots: [] });
+    await checks.check();
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(1);
   });
 
   it("checks again after a check that threw, or whose documents changed until its last round", async () => {
